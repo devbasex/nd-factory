@@ -74,6 +74,11 @@
       "ok": false,
       "status": 409,
       "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_solo"
     }
   ],
   "byRole": null,

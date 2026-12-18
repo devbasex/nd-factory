@@ -96,6 +96,30 @@
     "owner": "#626"
   },
   {
+    "operation": "machine.runtime_updates.create",
+    "owner": "#700"
+  },
+  {
+    "operation": "machine.ndf_setting_reports.create",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.ndf_settings.list",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.ndf_setting_results.create",
+    "owner": "#752"
+  },
+  {
+    "operation": "machine.session_secrets.list",
+    "owner": "#754"
+  },
+  {
+    "operation": "machine.cloud_tokens.list",
+    "owner": "#1019"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

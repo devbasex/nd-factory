@@ -1,0 +1,65 @@
+{
+  "operation": "shared_document_places.update",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "version": 2
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_allowed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_is_work"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_in_project"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

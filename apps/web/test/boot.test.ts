@@ -73,7 +73,8 @@ function setup(
     // サインインの戻りで受ける token
     token?: string;
     refresh?: "invalid_grant" | "network";
-    sessions?: ApiReply;
+    // 並べたときは、sessions.create の応答を 1 回ごとに前から使う
+    sessions?: ApiReply | ApiReply[];
     users?: ApiReply;
     // sessions.create の応答を返す前に起きること
     inFlight?: () => Promise<void> | void;
@@ -96,7 +97,8 @@ function setup(
       cached: await loginRows(),
     });
     if (op === "sessions.create") await opts.inFlight?.();
-    const reply = op === "sessions.create" ? (opts.sessions ?? created) : (opts.users ?? self);
+    const sessions = Array.isArray(opts.sessions) ? opts.sessions.shift() : opts.sessions;
+    const reply = op === "sessions.create" ? (sessions ?? created) : (opts.users ?? self);
     if (reply === "network") throw new TypeError("offline");
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status });
   });
@@ -107,8 +109,11 @@ function setup(
       return value === null ? null : User.fromStorageString(value);
     }),
     signinRedirect: vi.fn(async (_args?: unknown) => {}),
-    signinRedirectCallback: vi.fn(async () => {
+    signinRedirectCallback: vi.fn(async (href?: string) => {
       if (opts.callback === "fail") throw new Error("state mismatch");
+      // oidc-client-ts は error 付きの戻りを ErrorResponse で投げる
+      const error = new URL(href ?? "https://app.example.com/").searchParams.get("error");
+      if (error !== null) throw new ErrorResponse({ error });
       await loginStore.set(STORE_KEY, stored(token));
       return { access_token: token, expired: false, state: { returnTo: opts.returnTo } };
     }),
@@ -129,7 +134,7 @@ function setup(
   };
   const deps: BootDeps = {
     fetch: fetchFn as unknown as typeof fetch,
-    location: { href: opts.href ?? "https://app.example.com/", reload: vi.fn() },
+    location: { href: opts.href ?? "https://app.example.com/", reload: vi.fn(), assign: vi.fn() },
     history: { replaceState: vi.fn() },
     sessionStorage,
     createAuth: vi.fn(() => auth as unknown as AuthClient),
@@ -219,6 +224,18 @@ describe("サインインの前", () => {
     expect(state.idps).toEqual(["google"]);
   });
 
+  it("独自のドメインへ移した設置で、古い URL から移ってきた（印のクエリがある）ときだけ、サインインの状態に知らせの印が付き、URL から印を消す（#693・#718）", async () => {
+    const arrived = setup({ config: { ...CONFIG, origin_moved: true }, href: "https://app.example.com/me?tab=a&moved=1#x" });
+    expect(as(await boot(arrived.deps), "signin").moved).toBe(true);
+    expect(arrived.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me?tab=a#x");
+    // 移した設置でも、新しい URL を直に開いたときは出さない
+    const direct = setup({ config: { ...CONFIG, origin_moved: true } });
+    expect(as(await boot(direct.deps), "signin")).not.toHaveProperty("moved");
+    expect(direct.deps.history.replaceState).not.toHaveBeenCalled();
+    // 移していない設置では、印があっても出さない
+    expect(as(await boot(setup({ href: "https://app.example.com/?moved=1" }).deps), "signin")).not.toHaveProperty("moved");
+  });
+
   it("サインアウトか解除の途中のフラグがあれば、キャッシュを使わず、サインインの流れも始めない", async () => {
     await cachedSignin();
     const s = setup();
@@ -243,12 +260,12 @@ describe("サインインの前", () => {
 describe("ログインをつなぐ戻り", () => {
   const LINK_RETURN = "https://app.example.com/me/logins/return?code=a&state=b";
 
-  it("キャッシュのサインインで始め、履歴を /me へ置き換えて、検索の値を R14 へ渡す", async () => {
+  it("キャッシュのサインインで始め、履歴をサインイン方法の項目を開いた /me へ置き換えて、検索の値を R14 へ渡す", async () => {
     await cachedSignin();
     const s = setup({ href: LINK_RETURN });
     const state = as(await boot(s.deps), "ready");
     expect(state.linkReturn).toBe("?code=a&state=b");
-    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me?item=logins");
     expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
     expect(opsOf(s.apiCalls)).toEqual(["users.get"]);
   });
@@ -266,7 +283,7 @@ describe("ログインをつなぐ戻り", () => {
   it("サインインしていなければ、認可コードを履歴から消してサインインの画面を出す", async () => {
     const s = setup({ href: LINK_RETURN });
     as(await boot(s.deps), "signin");
-    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me?item=logins");
     expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
   });
 
@@ -373,6 +390,89 @@ describe("サインインの戻り", () => {
     const s = setup({ href: RETURN, token: "not-a-jwt" });
     expect(as(await boot(s.deps), "signin").failed).toBe(true);
     expect(s.apiCalls).toHaveLength(0);
+  });
+});
+
+describe("IdP か Cognito が断った戻りと、最初からのやり直し（#1157）", () => {
+  const PORT = { apiUrl: CONFIG.api_url } as unknown as SignoutPort;
+
+  it.each([
+    ["access_denied", "denied"],
+    ["server_error", "other"],
+  ] as const)("error=%s の戻りは、サインインの画面に理由（%s）を出し、交換も API も送らず、URL から error を消す", async (error, idpError) => {
+    const s = setup({ href: `https://app.example.com/?error=${error}&error_description=x&state=xyz` });
+    s.deps.signout = () => PORT;
+    const state = as(await boot(s.deps), "signin");
+    expect(state.idpError).toBe(idpError);
+    expect(state.failed).toBeUndefined();
+    // 入り直す道として、各社のボタンと、最初からやり直す操作を持つ
+    expect(state.idps).toEqual(["google", "github"]);
+    expect(state.restart).toBeTypeOf("function");
+    expect(s.apiCalls).toHaveLength(0);
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/");
+  });
+
+  it("最初からやり直すと、Cognito の /logout へ移り、専用の戻り先（/signed-out）へ戻させる", async () => {
+    const s = setup({ href: "https://app.example.com/me" });
+    s.deps.signout = () => PORT;
+    await as(await boot(s.deps), "signin").restart?.();
+    expect(s.deps.location.assign).toHaveBeenCalledWith(
+      `${CONFIG.authority}/logout?client_id=${CONFIG.client_id}&logout_uri=${encodeURIComponent("https://app.example.com/signed-out")}`,
+    );
+  });
+
+  it("サインアウトの途中のフラグがあれば、最初からやり直す操作は何もしない", async () => {
+    const s = setup();
+    s.deps.signout = () => PORT;
+    const state = as(await boot(s.deps), "signin");
+    s.flag.on = true;
+    await state.restart?.();
+    expect(s.deps.location.assign).not.toHaveBeenCalled();
+  });
+
+  it("サインアウトの手順の無いダミーでは、最初からやり直す操作を出さない", async () => {
+    const s = setup();
+    expect(as(await boot(s.deps), "signin").restart).toBeUndefined();
+  });
+});
+
+describe("初めて見るログインの案内（#720）", () => {
+  const firstSignin: ApiReply = { status: 200, body: [{ ok: false, status: 409, reason: "first_signin" }] };
+
+  it("sessions.create が first_signin なら、端末に何も置かずに案内の状態を返し、「新しく始める」で start_new を送って ready", async () => {
+    const token = tokenOf("jti-new");
+    const s = setup({ href: RETURN, token, sessions: [firstSignin, created] });
+    const state = as(await boot(s.deps), "first_signin");
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create"]);
+    expect(s.apiCalls[0]!.body).toEqual([{ idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    expect(await loginRows()).toBe(0);
+
+    const next = as(await state.start(), "ready");
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create", "sessions.create", "users.get"]);
+    expect(s.apiCalls[1]!.body).toEqual([{ idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/), start_new: true }]);
+    expect(s.apiCalls[1]!.authorization).toBe(`Bearer ${token}`);
+    await expect(s.loginStore.readSession()).resolves.toMatchObject({ userId: SAMPLE_SELF_ID });
+    expect(next.self).toMatchObject({ kind: "ok", user: { id: SAMPLE_SELF_ID } });
+  });
+
+  it("「別の方法でサインインする」は、利用者を作らず token を捨てて、失敗の知らせの無いサインインの画面へ戻す", async () => {
+    const s = setup({ href: RETURN, sessions: [firstSignin] });
+    const state = as(await boot(s.deps), "first_signin");
+    const next = as(await state.back(), "signin");
+    expect(next.failed).toBeUndefined();
+    expect(opsOf(s.apiCalls)).toEqual(["sessions.create"]);
+    expect(s.auth.removeUser).toHaveBeenCalledOnce();
+    await expect(s.loginStore.get(STORE_KEY)).resolves.toBeNull();
+    expect(await loginRows()).toBe(0);
+  });
+
+  it("「新しく始める」の sessions.create が失敗すれば、token を捨てて失敗を知らせるサインインの画面へ戻す", async () => {
+    const s = setup({ href: RETURN, sessions: [firstSignin, failure("unavailable")] });
+    const state = as(await boot(s.deps), "first_signin");
+    const next = as(await state.start(), "signin");
+    expect(next.failed).toBe(true);
+    expect(s.auth.removeUser).toHaveBeenCalledOnce();
+    expect(await loginRows()).toBe(0);
   });
 });
 

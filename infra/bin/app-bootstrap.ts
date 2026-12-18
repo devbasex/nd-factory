@@ -2,13 +2,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs as parseNodeArgs } from "node:util";
 import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { fromIni } from "@aws-sdk/credential-providers";
 import { RegionInfo } from "aws-cdk-lib/region-info";
 import { restrictBootstrapTemplate } from "../lib/app-bootstrap-template.ts";
 import { type BootstrapReader, checkQualifier } from "../lib/bootstrap-collision.ts";
+import { readOptions } from "../lib/command-options.ts";
+import { errorName } from "../lib/error-name.ts";
 import { TAG_KEYS, appBootstrapNames, appQualifier } from "../lib/naming.ts";
 import { loadSettingsFile } from "../lib/settings-file.ts";
 import { type Target, resolveProfile } from "../setup/aws-reader.ts";
@@ -46,24 +47,15 @@ export function parseArgs(argv: string[]): CheckArgs | TemplateArgs | UsageError
   const usage = (message: string): UsageError => ({ kind: "usage", message });
   const [sub, ...rest] = argv;
   if (sub !== "check" && sub !== "template") return usage("check か template を指定する");
-  let values;
-  try {
-    ({ values } = parseNodeArgs({
-      args: rest,
-      strict: true,
-      allowPositionals: false,
-      options: {
-        profile: { type: "string" },
-        settings: { type: "string" },
-        out: { type: "string" },
-        "direct-role": { type: "string", multiple: true },
-      },
-    }));
-  } catch (e) {
-    return usage((e as Error).message);
-  }
-  const { profile, settings, out } = values;
-  const directRoles = values["direct-role"] ?? [];
+  const read = readOptions(rest, {
+    profile: { type: "string" },
+    settings: { type: "string" },
+    out: { type: "string" },
+    "direct-role": { type: "string", multiple: true },
+  });
+  if (!read.ok) return usage(read.message);
+  const { profile, settings, out } = read.values;
+  const directRoles = read.values["direct-role"] ?? [];
   if (!profile || !settings) return usage("--profile と --settings が要る");
   if (sub === "check") {
     if (out !== undefined || directRoles.length > 0) return usage("check は --out と --direct-role を受けない");
@@ -73,10 +65,6 @@ export function parseArgs(argv: string[]): CheckArgs | TemplateArgs | UsageError
   const bad = directRoles.filter((arn) => !ROLE_ARN.test(arn));
   if (bad.length > 0) return usage(`--direct-role は IAM のロールの ARN にする: ${bad.join(", ")}`);
   return { kind: "template", profile, settings, out, directRoles };
-}
-
-function errorName(e: unknown): string {
-  return e instanceof Error ? e.name : "unknown";
 }
 
 export function bootstrapReader(target: Target): BootstrapReader {

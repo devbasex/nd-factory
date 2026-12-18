@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX } from "../rows/local.ts";
+import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, runtimeUpdatePhase, runtimeUpdateProblem } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -16,6 +16,7 @@ import { list, uuid } from "./samples.ts";
 const { read, human } = ownedBy("#7");
 const { human: humanTeams } = ownedBy("#620");
 const { human: humanConcurrency } = ownedBy("#628");
+const { human: humanUpdate } = ownedBy("#700");
 
 // プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開するときの理由
 export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
@@ -47,6 +48,8 @@ const machineRow = z.strictObject({
   // 最後のハートビートの runtime_version が最小の版より古いか（決定 30）
   runtime_outdated: z.boolean(),
   min_runtime_version: z.string().min(1).max(64),
+  // 最後のハートビートの nd ランタイムが、クラウドの 1 時間の証明を受け取れるか（docs/nd-factory/detail/secrets.md の「渡し方」）。偽のマシンで始めると、連携の無いまま始まる
+  cloud_tokens: z.boolean(),
   quota_state: z.enum(["storage_full", "requests_limited", "none"]),
   // 30 日の窓の中に保存した量と、その上限（決定 28）
   stored_bytes_30d: z.int().min(0),
@@ -62,8 +65,29 @@ const machineRow = z.strictObject({
   // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
+  // 最後のハートビートの値。開発コンテナの会話への画面からの送信と回答を、PC で許しているか（#794）
+  dev_container_input: z.boolean(),
+  // 会話の文に添えた画像を受け取れる版の nd ランタイムか
+  input_images: z.boolean(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
+  // nd ランタイムの更新（#700）。available_version は、この PC の版より新しい配っている版。無ければ null。
+  // supported は、この PC の版が画面の操作と自動の更新を受けられるか。auto は自動で更新するか。state は最後の更新
+  runtime_update: z.strictObject({
+    available_version: z.string().min(1).max(64).nullable(),
+    supported: z.boolean(),
+    auto: z.boolean(),
+    state: z
+      .strictObject({
+        phase: runtimeUpdatePhase,
+        version: z.string().min(1).max(64),
+        // no_response は、求めたか始めた更新が進まないまま時間が過ぎた
+        problem: z.enum([...runtimeUpdateProblem.options, "no_response"]).nullable(),
+        started_at: at,
+        at,
+      })
+      .nullable(),
+  }),
 });
 type MachineRow = z.infer<typeof machineRow>;
 
@@ -75,11 +99,12 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   key_storage: "secure_enclave",
   collector_state: "running",
   suspended_reason: null,
-  runtime_version: ND_RUNTIME_MIN_VERSION,
+  runtime_version: "2026.1216.2230",
   clock_skew_seconds: 0,
   paused: false,
   runtime_outdated: false,
   min_runtime_version: ND_RUNTIME_MIN_VERSION,
+  cloud_tokens: true,
   quota_state: "none",
   stored_bytes_30d: 1_048_576,
   max_stored_bytes: 1_073_741_824,
@@ -89,12 +114,16 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   free_memory_bytes: 8_589_934_592,
   container_concurrency: null,
   machine_concurrency: null,
+  dev_container_input: false,
+  input_images: true,
   response_unverified_at: null,
+  runtime_update: { available_version: null, supported: true, auto: true, state: null },
   ...over,
 });
 
 const MACHINES: MachineRow[] = [
-  machine(1, { container_concurrency: 3, machine_concurrency: 12 }),
+  // 見本の会話（dev-1）に送信と回答ができるよう、PC で許したマシンにする
+  machine(1, { container_concurrency: 3, machine_concurrency: 12, dev_container_input: true }),
   machine(2, { state: "offline", key_storage: "file", last_heartbeat_at: "2026-01-01T12:00:00.000Z", clock_skew_seconds: 3, collector_state: "not_used", places: [] }),
   machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z", paused: true }),
 ];
@@ -118,6 +147,11 @@ const CONCURRENCY_FIELDS = z.strictObject({
   container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX),
   machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
 });
+
+// 更新を求める入力欄は無い。入れる版はサーバーが決める
+const NO_FIELDS = z.strictObject({});
+// 自動の更新を使うか
+const AUTO_UPDATE_FIELDS = z.strictObject({ enabled: z.boolean() });
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
@@ -174,5 +208,22 @@ export const MACHINE_OPERATIONS = [
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), container_concurrency: z.int().min(1), machine_concurrency: z.int().min(1).nullable() })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, container_concurrency: 3, machine_concurrency: 12 } }], edge: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, container_concurrency: 1, machine_concurrency: null } }] },
+  }),
+  // nd ランタイムの更新を求める（#700）。反映先を持たない。進み具合は machines.list の runtime_update で読む
+  humanUpdate("machine_runtime.update", ["F18"], "machines.list", {}, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, { machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), version: z.string().min(1).max(64) })),
+    // 入れる新しい版が無いか、この PC の版が画面からの更新を受けられない
+    reasons: [{ code: "runtime_update_unavailable", when: "always", status: 409 }],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, version: "0.2.2" } }], edge: [] },
+  }),
+  humanUpdate("machine_auto_update.update", ["F18"], "machines.list", {}, {
+    fields: AUTO_UPDATE_FIELDS,
+    item: itemWith(AUTO_UPDATE_FIELDS, { machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled: z.boolean() })),
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled: false } }], edge: [] },
   }),
 ] as const;

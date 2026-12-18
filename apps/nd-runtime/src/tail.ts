@@ -16,9 +16,8 @@ const NEWLINE = 0x0a;
 /**
  * `offset` から最大 256 KB を読む。改行があれば最後の改行までを返す。改行が無く 256 KB を読めたら、その 256 KB を返す（長い行をバイトで切る）。
  * 改行が無く 256 KB に満たなければ `null`（行の途中なので次の変化を待つ）。ファイルが `offset` より短い・消えたときは `shrunk`。
- * `end` を渡すと、ファイルがそれより大きくても `end` の手前までしか読まない（終わった会話ログの送る範囲の終端）
  */
-export async function readChunk(path: string, offset: number, end?: number): Promise<ReadChunkResult> {
+export async function readChunk(path: string, offset: number): Promise<ReadChunkResult> {
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | O_NOFOLLOW);
@@ -29,7 +28,7 @@ export async function readChunk(path: string, offset: number, end?: number): Pro
   try {
     const { size } = await handle.stat();
     if (size < offset) return { shrunk: true, size };
-    const want = Math.min(CHUNK_LIMIT, Math.min(size, end ?? size) - offset);
+    const want = Math.min(CHUNK_LIMIT, size - offset);
     if (want <= 0) return null;
     const buffer = Buffer.alloc(want);
     const { bytesRead } = await handle.read(buffer, 0, want, offset);
@@ -59,20 +58,6 @@ export async function tailDigest(path: string, end: number): Promise<string> {
 
 export function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex");
-}
-
-/**
- * 新しい会話ログが、前の会話ログの送信済みの範囲をそのまま頭に持つか。大きさが `prev.offset` 以上で、
- * `tailDigest(path, prev.offset)` が `prev.tailSha256` と等しければ真。読めなければ偽
- */
-export async function continuesFrom(path: string, prev: { offset: number; tailSha256: string }): Promise<boolean> {
-  try {
-    const { size } = await stat(path);
-    if (size < prev.offset) return false;
-    return (await tailDigest(path, prev.offset)) === prev.tailSha256;
-  } catch {
-    return false;
-  }
 }
 
 export type WatchOptions = {

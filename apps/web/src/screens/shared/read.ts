@@ -7,6 +7,7 @@ import { retryUntilFrom } from "../../offline/send-wait.ts";
 import { kindDefOf, projectIdsOf, type SnapshotKind } from "../../offline/snapshot-kinds.ts";
 import type { ReadTicket, ScreenRead } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
+import { onStaleReads } from "./stale-reads.ts";
 
 // 画面の読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
 // そろえ方の判定（apply）を通ったものだけを表示に反映する。写しの書き換えはそろえ方に任せ、ここでは書かない
@@ -441,6 +442,8 @@ export type ScreenReadView<T> = ReadState<T> & {
   reload(): void;
   // first で読んだ一覧の続きがあれば読み足す
   loadMore: (() => void) | null;
+  // 読み直しを頼んでから、その読み出しが終わるまでの間。読み直しの間も前の値を出し続けるので、古い値と見分けるのに使う
+  reloading: boolean;
 };
 
 /** 読み出しの応答の一覧の値を行の並びにする。配列でなければ 0 件 */
@@ -545,6 +548,8 @@ export function useScreenRead<R extends RouteId, T>(
   );
 
   const reload = useCallback(() => setRound((n) => n + 1), []);
+  // 読み終えた回。round と違えば読み直している
+  const [settled, setSettled] = useState(-1);
 
   useEffect(() => {
     let alive = true;
@@ -560,6 +565,8 @@ export function useScreenRead<R extends RouteId, T>(
     };
     void run(specRef.current, client, io, generation, hold, innerRef, memory, depth.current.pages, order.current, set, () => alive, reload).catch(() => {
       if (alive && innerRef.current.state.kind === "loading") set({ ...LOADING, state: { kind: "error" } });
+    }).finally(() => {
+      if (alive) setSettled(round);
     });
     return () => {
       alive = false;
@@ -581,9 +588,12 @@ export function useScreenRead<R extends RouteId, T>(
   useEffect(() => {
     if (outdated) reload();
   }, [outdated, current, reload]);
+  // 書く操作が済み、書いた後の読み直しの表（stale-reads.ts）でこの画面の読み出しが当たったら読み直す
+  const readOps = spec.reads.map((r) => r.op).join(",");
+  useEffect(() => onStaleReads(readOps.split(","), reload), [readOps, reload]);
   const view = describe(inner, current, hold, spec.select);
   const loadMore = useMore(spec, client, io, generation, inner, setInner, () => depth.current.pages++);
-  return { ...view, reload, loadMore };
+  return { ...view, reload, loadMore, reloading: settled !== round };
 }
 
 // 内側の状態を描く状態へ。値の世代より今の世代が新しいか、世代を読めなければ、プロジェクトに属する値を描かない

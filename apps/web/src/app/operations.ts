@@ -11,7 +11,7 @@ import type { ScreenDevice } from "./device-view.ts";
 // 呼べる操作を型で絞ったクライアントと、画面の読み書きが使う口。送信は送信の口に任せ、クライアントは名前と結果の型を絞るだけにする。
 // 画面は送信の口を持たず、ここで作ったクライアントと口だけを受ける（#28 の詳細設計の「ルートごとのクライアント」）
 
-// 枠（どのルートでも出る画面の外側）が読む操作。画面一覧の R2 の行にある 2 つ（R2 のほかの操作は、セッションの一覧とベルが R2 のクライアントで読む）
+// 枠（どのルートでも出る画面の外側）が読む操作。画面一覧の R2 の行にある 2 つ（R2 のほかの操作は、セッションの一覧と「承認待ち・問い合わせ」の入口の件数が R2 のクライアントで読む）
 const FRAME_OPERATIONS = ["teams.list", "projects.list"] as const;
 
 // ルートごとの操作は、画面の文書の画面一覧の表から作った ROUTE_OPERATIONS だけを正にする
@@ -66,6 +66,9 @@ type PagedName = "teams.list" | "projects.list";
 
 // 一覧の操作の成功の結果の 1 行
 export type ListRow<N extends (typeof OPERATIONS)[number]["name"]> = Extract<ResultOf<OpNamed<N>>, { ok: true }> extends { items: readonly (infer T)[] } ? T : never;
+
+// 1 件を返す操作の成功の結果のアイテム
+export type OneItem<N extends (typeof OPERATIONS)[number]["name"]> = Extract<ResultOf<OpNamed<N>>, { ok: true }> extends { item: infer T } ? T : never;
 
 // 全ページを読んだ結果。kind は端末のデータのそろえ方の読み手（offline/sync.ts の ListResult）と同じ分け方にする。
 // denied はアイテムの 403・404、auth は 401、temporary はそのほか（通信の失敗・送らなかった・5xx・途中のページの失敗）
@@ -139,6 +142,12 @@ export type ScreenIo = {
   readTime(): Promise<TimeRead | null>;
   // 端末のデータを使えないときは null
   device: ScreenDevice | null;
+  // 端末のデータを開いている途中（ほかのタブがサインインのロックを持つ間を含む）なら真。無ければ偽とする
+  deviceWaiting?: () => boolean;
+  // API が出した期限付きの送り先へ、ファイルを直に送る。受け取られたら真。ダミーには無い
+  postForm?: (url: string, form: FormData) => Promise<boolean>;
+  // 枠の一覧を読むクライアント。照合できない間の作る操作が、送る前に一覧を読み直す
+  frame?: RouteClient<"frame">;
   auth: ScreenAuth;
   clock: Clock;
 };
@@ -147,6 +156,8 @@ export type ScreenIoDeps = {
   send: ApiSender;
   online: () => boolean;
   device: ScreenDevice | null;
+  deviceWaiting?: () => boolean;
+  postForm?: ScreenIo["postForm"];
   auth: ScreenAuth;
   clock: Clock;
   // 送り方と同じ単調な時計
@@ -159,6 +170,9 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
     online: d.online,
     readTime: async () => (d.online() ? readApiTime(d.send, { perfNow: d.perfNow, wallNow: () => d.clock.epochMs() }) : null),
     device: d.device,
+    ...(d.deviceWaiting === undefined ? {} : { deviceWaiting: d.deviceWaiting }),
+    ...(d.postForm === undefined ? {} : { postForm: d.postForm }),
+    frame: frameClientOf(d.send),
     auth: d.auth,
     clock: d.clock,
   };
@@ -174,9 +188,7 @@ export type FrameState = {
   projectTeams: ReadonlyMap<string, string> | null;
   // teams.list の行（自分が席を持つチームの ID・名前・自分の席の役割）。読み込み中と読めないときは null。
   // 設定の区分のチームの選択と所属チームの一覧、プロジェクトの項目の割り当てたチームの名前と移す先の選択肢に使う
-  teams: readonly { readonly team_id: string; readonly name: string; readonly my_role: string }[] | null;
-  // 枠のチームとプロジェクト（teams.list・projects.list）を読み直す。チームを作った後と招待を受けた後に R9 が呼ぶ。読み直す口が無ければ持たない
-  reloadPlaces?: () => void;
+  teams: readonly { readonly team_id: string; readonly name: string; readonly my_role: string; readonly solo?: true | undefined }[] | null;
   // 画面の対象のチームの、自分の席の役割。R9 のプロジェクトの項目は割り当て先のチームを決める projects.get の結果を渡し、ほかは null を渡す。
   // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
   role(project: ProjectRead | null): Role;

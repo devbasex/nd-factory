@@ -12,6 +12,8 @@ type Row = Record<string, unknown>;
 
 export type LocalWorld = {
   chunks: Chunk[];
+  // session のほかの会話のチャンク（会話の ID ごと）。無い会話は chunks を返す
+  chunksOf: Record<string, Chunk[]>;
   session: Row | null;
   machine: Row;
   // session のほかに local_sessions.list が返す行
@@ -29,9 +31,9 @@ const PAGE_BYTES = 4 * 1024 * 1024;
 export function sessionRow(over: Row = {}): Row {
   return {
     machine_id: MACHINE,
-    container_id: "host",
-    place: { kind: "host", name: null },
-    place_state: "online",
+    container_id: "dev-0",
+    place: { name: "dev-0" },
+    place_state: "running",
     session_id: "organizer-1",
     agent_id: null,
     parent_file_id: null,
@@ -45,6 +47,7 @@ export function sessionRow(over: Row = {}): Row {
     status_received_at: null,
     open_questions: [],
     state: { kind: "waiting", at: new Date().toISOString() },
+    continues: null,
     ...over,
   };
 }
@@ -63,6 +66,7 @@ export function machineRow(over: Row = {}): Row {
     response_unverified_at: null,
     paused: false,
     runtime_outdated: false,
+    cloud_tokens: true,
     min_runtime_version: "0.1.0",
     quota_state: "none",
     stored_bytes_30d: 1048576,
@@ -73,63 +77,48 @@ export function machineRow(over: Row = {}): Row {
     free_memory_bytes: null,
     container_concurrency: null,
     machine_concurrency: null,
+    dev_container_input: true,
+    input_images: true,
+    runtime_update: { available_version: null, supported: true, auto: true, state: null },
     ...over,
   };
 }
 
 export function newWorld(over: Partial<LocalWorld> = {}): LocalWorld {
-  return { chunks: [], session: sessionRow(), machine: machineRow(), others: [], replies: {}, calls: [], repliedAt: [], ...over };
+  return { chunks: [], chunksOf: {}, session: sessionRow(), machine: machineRow(), others: [], replies: {}, calls: [], repliedAt: [], ...over };
 }
 
 export const humanLine = (n: number, pad = ""): string =>
   JSON.stringify({ type: "user", uuid: `u-${n}`, timestamp: "2026-01-02T00:00:00.000Z", message: { role: "user", content: `発言 ${n}${pad}` } });
 
+// 会話ログの ID の続きのオフセットと、続きの連番で、チャンクを 1 つ世界の末尾へ足す
+function pushChunk(world: LocalWorld, fileId: string, part: Pick<Chunk, "length" | "gap" | "gap_reason" | "body">): void {
+  const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
+  world.chunks.push({
+    seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
+    file_id: fileId,
+    offset: last === undefined ? 0 : last.offset + last.length,
+    length: part.length,
+    read_at: "2026-01-02T00:00:00.000Z",
+    gap: part.gap,
+    gap_reason: part.gap_reason,
+    body: part.body,
+  });
+}
+
 // 行の並びを、1 行 1 チャンクにして世界の末尾へ足す。連番は続け、オフセットは同じ会話ログの ID の続きにする
 export function pushLines(world: LocalWorld, lines: readonly string[], fileId = "0123456789abcdef-0"): void {
   const encoder = new TextEncoder();
-  for (const line of lines) {
-    const bytes = encoder.encode(`${line}\n`);
-    const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
-    world.chunks.push({
-      seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
-      file_id: fileId,
-      offset: last === undefined ? 0 : last.offset + last.length,
-      length: bytes.length,
-      read_at: "2026-01-02T00:00:00.000Z",
-      gap: false,
-      gap_reason: null,
-      body: Buffer.from(bytes).toString("base64"),
-    });
-  }
+  for (const line of lines) pushBytes(world, encoder.encode(`${line}\n`), fileId);
 }
 
 // 任意のバイト列を 1 つのチャンクとして足す（行を複数のチャンクに分ける試験に使う）
 export function pushBytes(world: LocalWorld, bytes: Uint8Array, fileId = "0123456789abcdef-0"): void {
-  const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
-  world.chunks.push({
-    seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
-    file_id: fileId,
-    offset: last === undefined ? 0 : last.offset + last.length,
-    length: bytes.length,
-    read_at: "2026-01-02T00:00:00.000Z",
-    gap: false,
-    gap_reason: null,
-    body: Buffer.from(bytes).toString("base64"),
-  });
+  pushChunk(world, fileId, { length: bytes.length, gap: false, gap_reason: null, body: Buffer.from(bytes).toString("base64") });
 }
 
 export function pushGap(world: LocalWorld, reason: "missing" | "paused", length = 100, fileId = "0123456789abcdef-0"): void {
-  const last = [...world.chunks].reverse().find((c) => c.file_id === fileId);
-  world.chunks.push({
-    seq: (world.chunks.at(-1)?.seq ?? 1000) + 1,
-    file_id: fileId,
-    offset: last === undefined ? 0 : last.offset + last.length,
-    length,
-    read_at: "2026-01-02T00:00:00.000Z",
-    gap: true,
-    gap_reason: reason,
-    body: null,
-  });
+  pushChunk(world, fileId, { length, gap: true, gap_reason: reason, body: null });
 }
 
 // 向きとカーソルに従い、50 チャンクか本文の合計 4 MB の早い方で切って返す
@@ -152,7 +141,7 @@ function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]
   return { ok: true, items: sorted, next_cursor: more && edge !== undefined ? String(edge.seq) : null };
 }
 
-const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list", "session_containers.list"];
+const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list", "session_secrets.list", "session_clouds.list"];
 
 export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 
@@ -167,26 +156,24 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
     const items = JSON.parse(req.postData() ?? "[]") as Row[];
     const item = items[0] ?? {};
     world.calls.push({ name, item });
-    let result: unknown;
-    if (name in world.replies) result = world.replies[name];
-    else if (name === "machines.list") result = listOf([world.machine]);
-    else if (name === "local_sessions.list") {
-      result =
-        world.session === null
-          ? { ok: false, status: 404, reason: "not_found" }
-          : listOf(item["session_id"] === undefined ? [world.session, ...world.others] : [world.session]);
-    } else if (name === "local_runs.list" || name === "local_inputs.list" || name === "session_containers.list") result = listOf([]);
-    else {
-      result = pageOf(world.chunks, item);
+    const resultOf = (one: Row): unknown => {
+      if (name in world.replies) return world.replies[name];
+      if (name === "machines.list") return listOf([world.machine]);
+      if (name === "local_sessions.list") {
+        if (world.session === null) return { ok: false, status: 404, reason: "not_found" };
+        return listOf(one["session_id"] === undefined ? [world.session, ...world.others] : [world.others.find((row) => row["session_id"] === one["session_id"]) ?? world.session]);
+      }
+      if (name !== "local_messages.list") return listOf([]);
       world.repliedAt.push(Date.now());
-    }
+      return pageOf(world.chunksOf[String(one["session_id"])] ?? world.chunks, one);
+    };
     return route.fulfill({
       status: 200,
       headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" },
       // 結果は、入力の件数だけ並べる
-      json: items.map(() => result),
+      json: items.map(resultOf),
     });
   });
 }
 
-export const urlOf = (): string => `/m/${MACHINE}/c/host/sessions/organizer-1`;
+export const urlOf = (): string => `/m/${MACHINE}/c/dev-0/sessions/organizer-1`;

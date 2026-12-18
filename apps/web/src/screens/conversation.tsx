@@ -1,4 +1,7 @@
 import { Component, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { onTouched } from "../sw/kept-scroll.ts";
+import { keepOnSwitch, keptView } from "../sw/kept-view.ts";
 import { Button } from "../ui/button.tsx";
 
 // 会話の流れの入れ物。R17 が使う
@@ -30,38 +33,69 @@ class KeepPlace extends Component<{ watch: unknown; take: () => () => void }> {
   }
 }
 
-// 画面の外の単位は、描画を省くために高さを見積もりで置くので、送った先で描くと高さが変わる。
-// correct を数フレームのあいだ繰り返して、決めた位置に保つ。利用者が自分でスクロールしたらやめる
-type Hold = (scroller: Scroller, correct: () => void) => void;
-function useHold(): Hold {
+// フレームごとに step を呼ぶ。step が false を返すか、limit フレームを過ぎたら終わる（ended）。利用者が自分でスクロールしたとき（user）と、
+// 新しく始めたり画面を離れたりして前のものをやめたとき（replaced）も止め、done に止まった理由を渡す
+type FramesEnd = "ended" | "user" | "replaced";
+type RunFrames = (step: () => boolean, limit: number, done?: (end: FramesEnd) => void) => void;
+function useFrames(): RunFrames {
   const stopRef = useRef<() => void>(() => {});
   useEffect(() => () => stopRef.current(), []);
-  return useCallback((scroller, correct) => {
+  return useCallback((step, limit, done) => {
     stopRef.current();
     let frame = 0;
-    const stop = () => {
+    const finish = (end: FramesEnd) => {
       window.cancelAnimationFrame(frame);
-      window.removeEventListener("wheel", stop);
-      window.removeEventListener("touchstart", stop);
-      window.removeEventListener("keydown", stop);
+      window.removeEventListener("wheel", byInput);
+      window.removeEventListener("touchstart", byInput);
+      window.removeEventListener("keydown", byInput);
+      stopRef.current = () => {};
+      done?.(end);
     };
-    stopRef.current = stop;
-    window.addEventListener("wheel", stop, { passive: true });
-    window.addEventListener("touchstart", stop, { passive: true });
-    window.addEventListener("keydown", stop);
+    const byInput = () => finish("user");
+    stopRef.current = () => finish("replaced");
+    window.addEventListener("wheel", byInput, { passive: true });
+    window.addEventListener("touchstart", byInput, { passive: true });
+    window.addEventListener("keydown", byInput);
     let frames = 0;
-    let last: { top: number; height: number } | null = null;
-    const step = () => {
-      // 中身の高さが同じなのに位置が変わっていれば、スクロールバーなどで送られている
-      if (last !== null && last.height === scroller.height() && Math.abs(last.top - scroller.top()) > 1) return stop();
-      correct();
-      last = { top: scroller.top(), height: scroller.height() };
+    const next = () => {
       frames += 1;
-      if (frames > 12) stop();
-      else frame = window.requestAnimationFrame(step);
+      if (!step() || frames > limit) finish("ended");
+      else frame = window.requestAnimationFrame(next);
     };
-    step();
+    next();
   }, []);
+}
+
+// 画像や開閉で単位の高さが変わると、送った先がずれる。数フレームのあいだ見て、中身の高さが変わったときだけ correct で決めた位置に戻す。
+// 中身の高さが同じなのに位置が変わっていれば、スクロールバーなどで利用者が送っているので、やめる
+type Hold = (scroller: Scroller, correct: () => void) => void;
+const HOLD_FRAMES = 12;
+function holdWith(run: RunFrames): Hold {
+  return (scroller, correct) => {
+    let last: { top: number; height: number } | null = null;
+    run(() => {
+      const height = scroller.height();
+      if (last !== null && last.height === height && Math.abs(last.top - scroller.top()) > 1) return false;
+      if (last === null || last.height !== height) correct();
+      last = { top: scroller.top(), height: scroller.height() };
+      return true;
+    }, HOLD_FRAMES);
+  };
+}
+
+// 末尾に付いている間に届いた分へは、残りの距離の一部ずつ、なめらかに送る。残りが見えている高さを超えるときは、一度に送る
+const GLIDE_RATE = 0.2;
+const GLIDE_FRAMES = 60;
+
+// ページ全体のスクロールで、末尾へ送るときに画面の下端へ合わせる印（流れの後ろに置く）
+const endOf = (flow: HTMLElement): Element | null | undefined => flow.parentElement?.querySelector(":scope > .nd-chat-end");
+
+// ページ全体のスクロールで、印を下に固定した領域のすぐ上に合わせるまでに、あと送る距離
+function gapToEnd(flow: HTMLElement): number {
+  const end = endOf(flow);
+  if (end === null || end === undefined) return 0;
+  const margin = Number.parseFloat(getComputedStyle(end).scrollMarginBottom) || 0;
+  return end.getBoundingClientRect().bottom + margin - window.innerHeight;
 }
 
 /** 末尾に付いているかを scroll の事象で保ち、付いていない間に増えた単位を数える */
@@ -70,6 +104,7 @@ function useFollowTail(
   dock: RefObject<HTMLElement | null>,
   followKey: string | null,
   keys: readonly string[],
+  run: RunFrames,
   hold: Hold,
 ): { atEnd: boolean; atEndRef: RefObject<boolean>; unseen: number; jumpToEnd(): void } {
   const [atEnd, setAtEnd] = useState(true);
@@ -77,11 +112,18 @@ function useFollowTail(
   // 末尾に付いていたときの最後の単位の鍵（これより後ろが「新しい発言」）
   const [baseline, setBaseline] = useState<string | null>(null);
   const lastKey = keys.at(-1) ?? null;
+  // 下に固定した領域の、送り直しを済ませた高さ。ResizeObserver が無ければ null のまま
+  const dockHeight = useRef<number | null>(null);
+  // なめらかに送っている間は真。送っている途中の位置で、末尾から離れたとみなさない
+  const gliding = useRef(false);
 
   useEffect(() => {
     const element = flow.current;
     if (element === null) return;
     const update = () => {
+      if (gliding.current) return;
+      // 固定の領域の高さが変わった直後は、利用者が送ったのではない。末尾から離れたとみなさず、下の送り直しに任せる
+      if (dockHeight.current !== null && dockHeight.current !== dock.current?.offsetHeight) return;
       const scroller = scrollerOf(element);
       // ページ全体のスクロールでは、流れの下端が、下に固定した領域の上端から離れているかで見る
       const edge = dock.current?.getBoundingClientRect().top ?? window.innerHeight;
@@ -99,32 +141,68 @@ function useFollowTail(
     };
   }, [flow, dock]);
 
+  // 末尾へ一度に送る
+  const toEnd = useCallback(
+    (element: HTMLElement, scroller: Scroller) => {
+      if (scroller.self) scroller.to(scroller.height());
+      else endOf(element)?.scrollIntoView?.({ block: "end" });
+      atEndRef.current = true;
+      setAtEnd(true);
+    },
+    [],
+  );
+
   const jumpToEnd = useCallback(() => {
     const element = flow.current;
     if (element === null) return;
     const scroller = scrollerOf(element);
-    hold(scroller, () => {
-      if (scroller.self) scroller.to(scroller.height());
-      else element.parentElement?.querySelector(":scope > .nd-chat-end")?.scrollIntoView?.({ block: "end" });
-      atEndRef.current = true;
-      setAtEnd(true);
-    });
-  }, [flow, hold]);
+    hold(scroller, () => toEnd(element, scroller));
+  }, [flow, hold, toEnd]);
 
-  // 開いたときと末尾が変わったとき、付いていれば末尾へ送る。付いていなければ送らない
+  // 届いた分へ、残りが見えている高さまでなら、フレームごとに残りの一部ずつ送る。利用者がスクロールしたら、そこで任せる
+  const glideToEnd = useCallback(() => {
+    const element = flow.current;
+    if (element === null) return;
+    const scroller = scrollerOf(element);
+    const left = () => (scroller.self ? scroller.height() - scroller.top() - scroller.view() : gapToEnd(element));
+    if (left() > scroller.view()) return jumpToEnd();
+    gliding.current = true;
+    run(
+      () => {
+        const gap = left();
+        if (gap <= 1) return false;
+        const before = scroller.top();
+        scroller.to(before + Math.max(1, Math.ceil(gap * GLIDE_RATE)));
+        // もう送れない（ページの下端に着いた）
+        return scroller.top() !== before;
+      },
+      GLIDE_FRAMES,
+      (end) => {
+        gliding.current = false;
+        // 回数の上限で終わったときは、残りを一度に送る
+        if (end === "ended") toEnd(element, scroller);
+      },
+    );
+  }, [flow, run, jumpToEnd, toEnd]);
+
+  // 開いたときは末尾へ一度に送り、その後に末尾が変わったときは、付いていればなめらかに送る。付いていなければ送らない
+  const opened = useRef(false);
   useEffect(() => {
     if (followKey === null) return;
-    if (atEndRef.current) jumpToEnd();
-  }, [followKey, jumpToEnd]);
+    if (atEndRef.current) (opened.current ? glideToEnd : jumpToEnd)();
+    opened.current = true;
+  }, [followKey, jumpToEnd, glideToEnd]);
 
   // 入力欄が伸びると流れの末尾が隠れるので、付いていれば送り直す
   useEffect(() => {
     const element = dock.current;
     if (element === null || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (atEndRef.current) jumpToEnd();
+      dockHeight.current = element.offsetHeight;
+      // なめらかに送っている間は、送る先を毎フレーム測り直すので任せる
+      if (atEndRef.current && !gliding.current) jumpToEnd();
     });
-    observer.observe(element);
+    observer.observe(element, { box: "border-box" });
     return () => observer.disconnect();
   }, [dock, jumpToEnd]);
 
@@ -139,7 +217,8 @@ function useFollowTail(
 
 export type ConversationFlowProps = {
   label: string;
-  items: readonly { key: string; node: ReactNode }[];
+  // mark は、読み直しても変わらない中身の指紋
+  items: readonly { key: string; node: ReactNode; mark?: () => string }[];
   // 古い分を前に足す。無ければ「古い分を読む」を出さない
   onLoadOlder: (() => void) | null;
   followKey: string | null;
@@ -177,13 +256,73 @@ function visiblePart(flow: HTMLElement): Element | undefined {
   return shown.flatMap((child) => [...child.querySelectorAll(PARTS)]).find(starts) ?? shown[0];
 }
 
+// 新しい版への切り替えをまたいで残す、読んでいた発言。番号と鍵は読み直すと変わるので、中身の指紋（mark）と末尾から数えた位置で探す。
+// open は、その発言の中の開閉するボタンの、開いていたか
+type KeptPlace = { mark: string; fromEnd: number; offset: number; open: boolean[] };
+
+const toggles = (item: Element) => [...item.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+
+// 同じ指紋の発言のうち、末尾から数えた位置が最も近いもの。無ければ -1
+function indexOfPlace(items: ConversationFlowProps["items"], place: KeptPlace): number {
+  const expected = items.length - place.fromEnd;
+  return items.reduce((best, item, i) => (item.mark?.() === place.mark && (best < 0 || Math.abs(i - expected) < Math.abs(best - expected)) ? i : best), -1);
+}
+
+// 切り替えの前に読んでいた発言へ戻す。読んだ範囲に無ければ、古い分を読み足して探す。利用者が触れたらやめる
+function useKeptPlace(flow: RefObject<HTMLElement | null>, atEndRef: RefObject<boolean>, items: ConversationFlowProps["items"], loadOlder: (() => void) | null, settle: (saved: Anchor) => void): void {
+  const latest = useRef(items);
+  latest.current = items;
+  useEffect(
+    () =>
+      keepOnSwitch("conversation", (): KeptPlace | null => {
+        const children = [...(flow.current?.children ?? [])];
+        const top = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        const index = children.findIndex((child) => child.getBoundingClientRect().bottom > top);
+        const [child, item] = [children[index], latest.current[index]];
+        if (atEndRef.current || child === undefined || item?.mark === undefined) return null;
+        return { mark: item.mark(), fromEnd: children.length - index, offset: child.getBoundingClientRect().top, open: toggles(child).map((button) => button.ariaExpanded === "true") };
+      }),
+    [flow, atEndRef],
+  );
+  const [kept] = useState(() => keptView<KeptPlace>("conversation"));
+  const place = useRef(kept);
+  useEffect(() => (kept === null ? undefined : onTouched(() => (place.current = null))), [kept]);
+  // 戻す発言の数だけ読んでも見つからないとき、さらに読み足した回数。間に増えた発言の分だけ、末尾からの位置がずれる
+  const extra = useRef(0);
+  useEffect(() => {
+    const want = place.current;
+    const element = flow.current;
+    if (want === null || element === null || items.length === 0) return;
+    // 読んだ数が足りない間は、同じ文の別の発言を取り違えないよう、探さずに読み足す
+    let index = items.length < want.fromEnd && loadOlder !== null ? -1 : indexOfPlace(items, want);
+    if (index < 0) {
+      if (items.length >= want.fromEnd) extra.current += 1;
+      if (loadOlder !== null && extra.current < 2) return loadOlder();
+      // 指紋が変わった（発言の続きが届いた）か、サーバーに無い。末尾からの位置で戻す
+      index = Math.max(0, items.length - want.fromEnd);
+    }
+    place.current = null;
+    atEndRef.current = false;
+    const child = element.children[index];
+    if (child === undefined) return;
+    // 開くと中に新しいボタンが出るので、上から順に 1 つずつ開く
+    want.open.forEach((open, i) => {
+      const button = toggles(child)[i];
+      if (open && button?.ariaExpanded === "false") flushSync(() => button.click());
+    });
+    settle({ find: () => child, offset: want.offset });
+    // 読み足した分が届く（items が変わる）たびに探し直す
+  }, [items.length, items[0]?.key]);
+}
+
 /** 会話の流れの入れ物。末尾に付いているかを見て送り、「新しい発言 N 件」と「古い分を読む」を出し、前に足したとき位置を保つ */
 export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLabel, dataState, unseenLabel, toEndLabel, layoutKey = null, children, dock }: ConversationFlowProps) {
   const flowRef = useRef<HTMLOListElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
-  const hold = useHold();
+  const run = useFrames();
+  const hold = useMemo(() => holdWith(run), [run]);
   const keys = useMemo(() => items.map((item) => item.key), [items]);
-  const { atEnd, atEndRef, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, keys, hold);
+  const { atEnd, atEndRef, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, keys, run, hold);
   // 古い分を前に足す前に、見えていた最初の単位（末尾から数えた位置）と、その単位の画面の上端からの距離を覚える。
   // 足した後に、その単位が同じ距離に戻るようにスクロールを直す（overflow-anchor と、画面の外の単位の高さの見積もりに頼らない）
   const anchor = useRef<(Anchor & { first: string | null }) | null>(null);
@@ -225,6 +364,7 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
     anchor.current = null;
     settle(saved);
   }, [firstKey, settle]);
+  useKeptPlace(flowRef, atEndRef, items, onLoadOlder, settle);
   // 末尾に付いていれば末尾のまま、離れていれば、見えていた部分を同じ高さに保つ
   const take = () => {
     if (atEndRef.current) return jumpToEnd;

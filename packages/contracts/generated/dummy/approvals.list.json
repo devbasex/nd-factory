@@ -14,10 +14,12 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "waiting",
           "waiting_since": "2026-01-02T01:00:00.000Z",
           "version": 1,
-          "place": null
+          "place": null,
+          "answerable": true
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
@@ -29,10 +31,12 @@
             "acme/web#15"
           ],
           "title": "新しい工程の承認",
+          "estimate": null,
           "state": "waiting",
           "waiting_since": "2026-01-02T02:30:00.000Z",
           "version": 1,
-          "place": null
+          "place": null,
+          "answerable": true
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
@@ -44,6 +48,7 @@
             "acme/api#34"
           ],
           "title": "請求の API の本番へのマージ",
+          "estimate": null,
           "state": "waiting",
           "waiting_since": "2026-01-02T00:30:00.000Z",
           "version": 1,
@@ -51,7 +56,8 @@
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
-          }
+          },
+          "answerable": true
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
@@ -61,6 +67,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "2.4.0 を出す確認",
+          "estimate": null,
           "state": "waiting",
           "waiting_since": "2026-01-02T02:40:00.000Z",
           "version": 1,
@@ -68,7 +75,8 @@
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
-          }
+          },
+          "answerable": true
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
@@ -78,6 +86,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "有料の検証環境を足すか",
+          "estimate": null,
           "state": "waiting",
           "waiting_since": "2026-01-02T02:50:00.000Z",
           "version": 1,
@@ -85,7 +94,29 @@
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
-          }
+          },
+          "answerable": true
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+          "gate": "verify",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#123"
+          ],
+          "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+          "estimate": "約 5 分。動いているセッションには影響しない",
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:55:00.000Z",
+          "version": 1,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-2-d4e5f6",
+            "repository": "acme/api"
+          },
+          "answerable": true
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
@@ -97,10 +128,12 @@
             "acme/web#12"
           ],
           "title": "受付の終わった依頼の確認",
+          "estimate": null,
           "state": "waiting",
           "waiting_since": "2026-01-02T01:40:00.000Z",
           "version": 1,
-          "place": null
+          "place": null,
+          "answerable": true
         },
         {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
@@ -112,10 +145,12 @@
             "acme/web#12"
           ],
           "title": "資料の変わった依頼の確認",
+          "estimate": null,
           "state": "waiting",
           "waiting_since": "2026-01-02T01:50:00.000Z",
           "version": 1,
-          "place": null
+          "place": null,
+          "answerable": true
         }
       ],
       "next_cursor": null
@@ -159,10 +194,12 @@
             "acme/web#20"
           ],
           "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "estimate": null,
           "state": "waiting",
           "waiting_since": "2026-01-02T02:00:00.000Z",
           "version": 1,
-          "place": null
+          "place": null,
+          "answerable": true
         }
       ],
       "next_cursor": null
@@ -202,10 +239,12 @@
               "acme/web#12"
             ],
             "title": "ログイン画面の設計の承認",
+            "estimate": null,
             "state": "waiting",
             "waiting_since": "2026-01-02T01:00:00.000Z",
             "version": 1,
-            "place": null
+            "place": null,
+            "answerable": true
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
@@ -217,10 +256,12 @@
               "acme/web#15"
             ],
             "title": "新しい工程の承認",
+            "estimate": null,
             "state": "waiting",
             "waiting_since": "2026-01-02T02:30:00.000Z",
             "version": 1,
-            "place": null
+            "place": null,
+            "answerable": true
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d042",
@@ -232,10 +273,12 @@
               "acme/web#12"
             ],
             "title": "受付の終わった依頼の確認",
+            "estimate": null,
             "state": "waiting",
             "waiting_since": "2026-01-02T01:40:00.000Z",
             "version": 1,
-            "place": null
+            "place": null,
+            "answerable": true
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d052",
@@ -247,10 +290,12 @@
               "acme/web#12"
             ],
             "title": "資料の変わった依頼の確認",
+            "estimate": null,
             "state": "waiting",
             "waiting_since": "2026-01-02T01:50:00.000Z",
             "version": 1,
-            "place": null
+            "place": null,
+            "answerable": true
           }
         ],
         "next_cursor": null
@@ -270,6 +315,7 @@
               "acme/api#34"
             ],
             "title": "請求の API の本番へのマージ",
+            "estimate": null,
             "state": "waiting",
             "waiting_since": "2026-01-02T00:30:00.000Z",
             "version": 1,
@@ -277,7 +323,8 @@
               "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
               "container_id": "dev-1-a1b2c3",
               "repository": "acme/api"
-            }
+            },
+            "answerable": true
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
@@ -287,6 +334,7 @@
             "organizer_title": null,
             "issues": [],
             "title": "2.4.0 を出す確認",
+            "estimate": null,
             "state": "waiting",
             "waiting_since": "2026-01-02T02:40:00.000Z",
             "version": 1,
@@ -294,7 +342,8 @@
               "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
               "container_id": "dev-1-a1b2c3",
               "repository": "acme/api"
-            }
+            },
+            "answerable": true
           },
           {
             "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
@@ -304,6 +353,7 @@
             "organizer_title": null,
             "issues": [],
             "title": "有料の検証環境を足すか",
+            "estimate": null,
             "state": "waiting",
             "waiting_since": "2026-01-02T02:50:00.000Z",
             "version": 1,
@@ -311,7 +361,29 @@
               "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
               "container_id": "dev-1-a1b2c3",
               "repository": "acme/api"
-            }
+            },
+            "answerable": true
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+            "gate": "verify",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/api#123"
+            ],
+            "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+            "estimate": "約 5 分。動いているセッションには影響しない",
+            "state": "waiting",
+            "waiting_since": "2026-01-02T02:55:00.000Z",
+            "version": 1,
+            "place": {
+              "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+              "container_id": "dev-2-d4e5f6",
+              "repository": "acme/api"
+            },
+            "answerable": true
           }
         ],
         "next_cursor": null

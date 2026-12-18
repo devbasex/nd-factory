@@ -12,7 +12,7 @@
 | `apps/web/` | 画面（React と TypeScript、Vite で束ねる）と e2e |
 | `infra/` | AWS CDK のスタック（アプリのスタック・反映のパイプライン）と設置のコマンド |
 | `tools/` | 参照の検査と CI の定義のテスト |
-| `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方 |
+| `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方・シークレットを控えから戻す手順 |
 | `docs/nd-factory/` | 今の nd-factory を読むための文書の一式。入口は [README.md](docs/nd-factory/README.md) で、要求定義書・設計書・機能ごとの詳細設計書と、何をどの順で作るかの [実装計画](docs/nd-factory/plan.md)・用語集（`glossary.json`）を持つ。まだ作っていない部分の設計も、詳細設計書の「これから作るもの」にある（入口は [設計書の主題ごとの設計](docs/nd-factory/design.md#主題ごとの設計)）。ファイルを足したら、受け持つ詳細設計書の `covers:` に当てる（`tools/test/nd-factory-docs.test.ts` が落とす） |
 | `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）。このキーはこのファイルの 1 か所だけに置く |
 
@@ -42,6 +42,6 @@
 - インフラの実際の値（アカウント ID・資源の ID・ARN・端点）・実在の profile の名前・運用する環境の名前をリポジトリに置かない。AWS のアカウントとリージョンは profile から、ほかの環境の値はリポジトリの外の設定のファイルから受ける（[docs/operations/settings.md](docs/operations/settings.md)）
 - 例・テスト・見本には作り物の値だけを使う（アカウント `123456789012`・リージョン `us-west-2`・接頭辞 `acme`・メール `ops@example.com`）
 - S3 の置き場の名前と端点の例には `acme` を使わず（実在の名前になり得る）、`amzn-s3-demo-bucket` の形か置き換え記号（`<名前>`・`${名前}`）を使う。ARN の例は、資源の欄を置き換え記号にするか、`.gitleaks.toml` の一覧にあるものを使う。理由と許す形は [漏れの検査](docs/nd-factory/detail/leak-check.md) にある
-- CI は AWS の資格情報を持たない。ワークフローに資格情報を足さない（`tools/test/ci-definition.test.ts` が落とす）
+- CI は AWS の資格情報を持たない。ワークフローに資格情報を足さない（`tools/test/ci-definition.test.ts` が落とす）。例外は、GitHub Pages へ公開するジョブの `id-token: write` だけである
 - 照合の語（参照の検査が探す旧い側の名前）はリポジトリに書かない。CI の秘密 `REF_CHECK_TERMS` から受ける
 - 実際の値（アカウント・profile・環境の名前）を探す正規表現はリポジトリに書かない。秘密 `LEAK_CHECK_PATTERN` から受け、Pull Request は NDF のマージの直前に検査用の非公開リポジトリで、main への push は環境 `leak-scan` を持つ `leak-check-push` で、`.gitleaks.toml` に重ねて探す（[docs/operations/ci-checks.md](docs/operations/ci-checks.md)）。gitleaks の当たりは値の行の `gitleaks:allow` と `.gitleaksignore` では外せない。正当な当たりは当てた規則の `[[rules.allowlists]]`（`.gitleaks.toml` か `tools/checks/gitleaks-default.toml`）に理由を添えて足す。許可は、対象を含む Pull Request より先に、許可の変更だけの Pull Request で main へ入れる（[docs/operations/ci-checks.md](docs/operations/ci-checks.md) の「正当な当たりを規則単位で外す」）

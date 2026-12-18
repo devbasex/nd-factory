@@ -34,6 +34,8 @@ const selfRow = z.strictObject({
   time_zone: z.string().min(1).max(64),
   created_at: at,
   logins: z.array(loginRow).min(1).max(2),
+  // 仕事のリポジトリのプロジェクト。登録していなければ（アーカイブした後も）持たない。本人の読み出しだけが返す
+  work_project_id: idOf("prj").optional(),
   version,
 });
 type SelfRow = z.infer<typeof selfRow>;
@@ -41,7 +43,7 @@ type SelfRow = z.infer<typeof selfRow>;
 // ログインをつなぐ流れの ID（認可の URL の state。rows/users.ts の LINK#<流れの ID>）
 const LINK_ID = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
 
-// 自分の設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）
+// アカウントの設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）
 const UPDATE_FIELDS = z.strictObject({
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),
@@ -56,8 +58,19 @@ const LINK_INVALID = { code: "link_invalid", status: 409, when: "always" } as co
 // どちらも state は login_links.create が返した流れの ID
 const LOGIN_EXCHANGE_ITEM = z.strictObject({ state: uuidValue, code: z.string().min(1).max(2048), idempotency_key: uuidValue });
 const LOGIN_CONFIRM_ITEM = z.strictObject({ state: uuidValue, confirm: z.literal(true), idempotency_key: uuidValue });
-// つなぐ候補のアカウントと、結んだかどうか。交換は候補（linked: false）を、確定は結んだログイン（linked: true）を返す。表示の名前は IdP が返したメールアドレス
-const loginsCreateResult = z.strictObject({ idp, account_label: z.string().max(254), linked: z.boolean() });
+// ログインの移しを止める、移しの元の利用者に残っているもの（#720）。teams: チームの席・machines: PC（登録の途中と削除待ちを含む）・
+// logins: ほかのログインか、連携の解除の予約・delegations: 委任・notices: 通知・other: そのほかの行
+const MOVE_BLOCKERS = ["teams", "machines", "logins", "delegations", "notices", "other"] as const;
+
+// つなぐ候補のアカウントと、結んだかどうか。交換は候補（linked: false）を、確定は結んだログイン（linked: true）を返す。表示の名前は IdP が返したメールアドレス。
+// move は、つなぐアカウントが別の利用者に結ばれているときだけ交換が返す。remaining が空なら、確定でログインを今の利用者へ移し、元の利用者を消す。
+// 空でなければ確定を断る（409 login_not_movable）
+const loginsCreateResult = z.strictObject({
+  idp,
+  account_label: z.string().max(254),
+  linked: z.boolean(),
+  move: z.strictObject({ remaining: z.array(z.enum(MOVE_BLOCKERS)).max(MOVE_BLOCKERS.length) }).optional(),
+});
 
 const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
 const GITHUB = { idp: "github", subject: "acme-github", account_label: "ops@example.com", is_current: false, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
@@ -88,9 +101,11 @@ const LOGIN_DELETE_ITEM = z.strictObject({
 
 export const USER_OPERATIONS = [
   // IdP から戻った token（Authorization）で、初回・既存・付け替えを同じ操作で受け、サインインした本人の利用者の ID を返す
+  // 初めて見るログインは、start_new が真のときだけ利用者を作る。無ければ何も書かずに 409 first_signin を返し、画面が案内を出す（#720）
   human("sessions.create", ["F1"], "users.get", IDEMPOTENT, {
-    item: z.strictObject({ idempotency_key: uuidValue }),
+    item: z.strictObject({ idempotency_key: uuidValue, start_new: z.literal(true).optional() }),
     sameTarget: "item",
+    reasons: [{ code: "first_signin", status: 409, when: "always" }],
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
     examples: { normal: [{ ok: true, item: { user_id: SAMPLE_SELF_ID } }], edge: [] },
   }),
@@ -136,15 +151,25 @@ export const USER_OPERATIONS = [
   human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }, {
     item: z.union([LOGIN_EXCHANGE_ITEM, LOGIN_CONFIRM_ITEM]),
     sameTarget: "item",
-    // account_unidentifiable: IdP がメールアドレスを返さず、利用者がどのアカウントかを確かめられない。already_linked: 選んだ IdP で既につないだアカウントが返った
-    reasons: [LINK_INVALID, { code: "already_linked", status: 409, when: "always" }, { code: "account_unidentifiable", status: 409, when: "always" }],
+    // account_unidentifiable: IdP がメールアドレスを返さず、利用者がどのアカウントかを確かめられない。already_linked: 選んだ IdP で既につないだアカウントが返った。
+    // login_not_movable: 別の利用者に結ばれたアカウントで、その利用者にチームや PC などが残っているため、ログインを移さない（#720）
+    reasons: [
+      LINK_INVALID,
+      { code: "already_linked", status: 409, when: "always" },
+      { code: "account_unidentifiable", status: 409, when: "always" },
+      { code: "login_not_movable", status: 409, when: "always" },
+    ],
     result: okItem(loginsCreateResult),
     examples: {
       normal: [
         { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: false } },
         { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: true } },
       ],
-      edge: [],
+      // 別の空の利用者に結ばれたアカウント（移せる）と、チームと PC が残る利用者に結ばれたアカウント（移せない）
+      edge: [
+        { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: false, move: { remaining: [] } } },
+        { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: false, move: { remaining: ["teams", "machines"] } } },
+      ],
     },
   }),
   // ログインを外す処理の中で Cognito を呼ぶ（要求の中で外へ働きかける）

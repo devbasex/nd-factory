@@ -103,6 +103,17 @@ describe("parseSettings", () => {
     ).toBe(false);
   });
 
+  it("確認のロールの発行者は末尾の / の無い https の URL、sub はチームとプロジェクトの ID の組に限る", () => {
+    const ISSUER = "https://api.example.com/oidc/cloud";
+    const UUID = "01890000-0000-7000-8000-000000000001";
+    const SUBJECT = `team_${UUID}:prj_${UUID}`;
+    const ok = (check_role: unknown) => parseSettings({ ...base(), pipeline: { repository: "example-org/example-app", branch: "main", check_role } }).ok;
+    expect(ok({ issuer_url: ISSUER, subject: SUBJECT })).toBe(true);
+    for (const issuer_url of ["http://api.example.com/oidc/cloud", `${ISSUER}/`, `${ISSUER}?a=1`]) expect(ok({ issuer_url, subject: SUBJECT })).toBe(false);
+    for (const subject of ["*", `team_${UUID}:*`, `team_${UUID}`, `prj_${UUID}`]) expect(ok({ issuer_url: ISSUER, subject })).toBe(false);
+    expect(ok({ issuer_url: ISSUER })).toBe(false);
+  });
+
   it("オブジェクトでない入力を最上位の誤りにする", () => {
     expect(parseSettings([])).toEqual({ ok: false, issues: [expect.stringMatching(/^\(最上位\): /)] });
   });
@@ -182,6 +193,40 @@ describe("parseSettings の login.github", () => {
   });
 });
 
+describe("parseSettings の cloud_federation（#1018）", () => {
+  const KEYS = { signing_keys: ["k1"], active_signing_key: "k1" };
+
+  function issuesOf(cloud_federation: unknown): string[] {
+    const r = parseSettings({ ...base(), cloud_federation });
+    return r.ok ? [] : r.issues;
+  }
+
+  it("枠と使う枠がそろう設定を受け、値をそのまま返す。無い設定も受ける", () => {
+    expect(parseSettings({ ...base(), cloud_federation: KEYS })).toEqual({ ok: true, value: { ...base(), cloud_federation: KEYS } });
+    expect(parseSettings(base())).toEqual({ ok: true, value: base() });
+  });
+
+  it("枠が 2 つの差し替えの途中を受ける", () => {
+    expect(issuesOf({ signing_keys: ["k1", "k2"], active_signing_key: "k2" })).toEqual([]);
+  });
+
+  it.each([
+    ["枠が 3 つ", { ...KEYS, signing_keys: ["k1", "k2", "k3"] }, "signing_keys"],
+    ["同じ枠の名前", { ...KEYS, signing_keys: ["k1", "k1"] }, "signing_keys"],
+    ["枠の名前が大文字", { ...KEYS, signing_keys: ["k1", "K2"] }, "signing_keys.1"],
+    ["使う枠が枠に無い", { ...KEYS, active_signing_key: "k2" }, "active_signing_key"],
+  ])("%sを、login.github と同じ規則で 1 件の誤りにする", (_name, value, key) => {
+    const issues = issuesOf(value);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(new RegExp(`^cloud_federation\\.${key.replace(".", "\\.")}: `));
+  });
+
+  it("必須のキーの欠けと、知らないキー（client_id など）を拒む", () => {
+    expect(issuesOf({ signing_keys: ["k1"] })).toEqual(["cloud_federation.active_signing_key: 必須のキーが無い"]);
+    expect(issuesOf({ ...KEYS, client_id: "x" })).toEqual(["cloud_federation.client_id: 知らないキー"]);
+  });
+});
+
 describe("parseSettings の web_push（#286）", () => {
   const accepts = (web_push: unknown) => parseSettings({ ...base(), web_push }).ok;
 
@@ -190,6 +235,33 @@ describe("parseSettings の web_push（#286）", () => {
     expect(accepts({})).toBe(true);
     expect(accepts({ public_key })).toBe(true);
     for (const bad of [{ public_key: "a".repeat(43) }, { public_key: "" }, { public_key, private_key: "example" }]) expect(accepts(bad)).toBe(false);
+  });
+});
+
+describe("parseSettings の domain（#693）", () => {
+  const accepts = (domain: unknown) => parseSettings({ ...base(), domain }).ok;
+  const DOMAIN = { name: "nd.example.com", hosted_zone_id: "Z0000000EXAMPLE" };
+
+  it("ドメイン名とホストゾーンの ID を受け、無くても受ける", () => {
+    expect(accepts(DOMAIN)).toBe(true);
+    expect(parseSettings(base()).ok).toBe(true);
+  });
+
+  it("片方が無いもの・URL や大文字の名前・65 文字以上の名前・形の違う ID・知らないキーを拒む", () => {
+    const long = `${"a".repeat(53)}.example.com`;
+    expect(long.length).toBe(65);
+    for (const bad of [
+      { name: DOMAIN.name },
+      { hosted_zone_id: DOMAIN.hosted_zone_id },
+      { ...DOMAIN, name: "https://nd.example.com" },
+      { ...DOMAIN, name: "ND.example.com" },
+      { ...DOMAIN, name: "localhost" },
+      { ...DOMAIN, name: long },
+      { ...DOMAIN, hosted_zone_id: "/hostedzone/Z0000000EXAMPLE" },
+      { ...DOMAIN, certificate_arn: "x" },
+    ]) {
+      expect(accepts(bad)).toBe(false);
+    }
   });
 });
 

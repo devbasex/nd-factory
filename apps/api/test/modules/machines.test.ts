@@ -1,3 +1,4 @@
+import { dateVersion } from "@nd-factory/contracts/version";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, machineCodec, machineCountCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
@@ -51,7 +52,7 @@ function setup(over: Partial<MachineDeps> = {}): Setup {
   for (const userId of [OWNER, OTHER]) {
     table.seed("users", { pk: `COGNITO#${subOf(userId)}`, sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: subOf(userId), user_id: userId, bound_auth_time: BOUND_AT });
   }
-  const machineDeps: MachineDeps = { limits: LIMITS, downloads: null, apiUrl: API_URL, responseChain: null, ...over };
+  const machineDeps: MachineDeps = { limits: LIMITS, downloads: null, release: null, apiUrl: API_URL, responseChain: null, ...over };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: createMachineHandlers(machineDeps),
@@ -496,6 +497,12 @@ describe("machineView", () => {
     expect(view({ runtime_version: "0.10.0" }, NOW, { ...LIMITS, minRuntimeVersion: "0.9.9" }).runtime_outdated).toBe(false);
   });
 
+  it("nd ランタイムがクラウドの 1 時間の証明を受け取れると知らせたマシンだけを cloud_tokens にする", () => {
+    expect(view({ runtime_version: "1.0.0", runtime_features: ["cloud_tokens"] }).cloud_tokens).toBe(true);
+    expect(view({ runtime_version: "1.0.0", runtime_features: ["consultation"] }).cloud_tokens).toBe(false);
+    expect(view({ runtime_version: "0.13.0" }).cloud_tokens).toBe(false);
+  });
+
   it("まだ版を送っていないマシン（登録待ち）は runtime_outdated にしない", () => {
     expect(view({ state: "pending", runtime_version: undefined, last_heartbeat_at: undefined }).runtime_outdated).toBe(false);
   });
@@ -512,15 +519,15 @@ describe("machineView", () => {
 
 describe("localLimitsOf", () => {
   it("環境変数が無ければ既定を返す", () => {
-    expect(localLimitsOf({})).toEqual({ ...LIMITS, minRuntimeVersion: "0.2.0" });
+    expect(localLimitsOf({})).toEqual({ ...LIMITS, minRuntimeVersion: "0.3.0" });
   });
 
   it("環境変数の値を読む", () => {
-    expect(localLimitsOf({ LOCAL_MAX_STORED_BYTES: "2048", LOCAL_MAX_REQUESTS_PER_MINUTE: "60", LOCAL_MAX_MACHINES_PER_USER: "3", ND_RUNTIME_MIN_VERSION: "0.2.0" })).toEqual({
+    expect(localLimitsOf({ LOCAL_MAX_STORED_BYTES: "2048", LOCAL_MAX_REQUESTS_PER_MINUTE: "60", LOCAL_MAX_MACHINES_PER_USER: "3", ND_RUNTIME_MIN_VERSION: "0.3.0" })).toEqual({
       maxStoredBytes: 2048,
       maxRequestsPerMinute: 60,
       maxMachinesPerUser: 3,
-      minRuntimeVersion: "0.2.0",
+      minRuntimeVersion: "0.3.0",
     });
   });
 
@@ -550,6 +557,13 @@ describe("compareVersions", () => {
 
   it("ビルドメタデータは比べに使わない（0.1.0+build.1 は 0.1.0 と同じ）", () => {
     expect(compareVersions("0.1.0+build.1", "0.1.0")).toBe(0);
+  });
+
+  it("日付と時刻のバージョンを、月・日・時が 1 桁でも、年をまたいでも、新しい順に比べ、0.x のすべてより新しい", () => {
+    const minute = (iso: string): number => Date.parse(iso) / 60_000;
+    const times = ["2027-01-01T00:00+09:00", "2027-01-01T00:03+09:00", "2027-01-05T09:03+09:00", "2027-01-05T10:00+09:00", "2027-01-12T09:03+09:00", "2027-10-01T00:00+09:00", "2027-12-31T23:59+09:00", "2028-01-01T00:00+09:00"];
+    const versions = ["0.13.3", "0.999.999", dateVersion(minute("2026-12-16T22:30+09:00")), ...times.map((iso) => dateVersion(minute(iso)))];
+    for (const [i, version] of versions.entries()) if (i > 0) expect(compareVersions(version, versions[i - 1]!), version).toBe(1);
   });
 
   it("semver として読めない版は null", () => {

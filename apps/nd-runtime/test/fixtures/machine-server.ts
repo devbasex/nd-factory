@@ -1,4 +1,5 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type InputResult, type MachineInput, type SessionInstruction, type SessionReport, type WantedApproval, sessionReportsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest } from "@nd-factory/contracts/machine-endpoint";
+import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
@@ -37,6 +38,14 @@ export type MachineServer = {
   answerResults: ApprovalAnswerResult[];
   /** セッションのコンテナの指示（終わりの知らせを受けるまで返す）と、受けた知らせ */
   sessionInstructions: SessionInstruction[];
+  /** 始めるセッションに渡すシークレット（渡さないなら null）と、受け取りの要求の数 */
+  sessionSecrets: SessionSecrets | null;
+  secretRequests: number;
+  /** セッションに渡すクラウドの証明（渡さないなら null）と、受けた受け取りの要求 */
+  cloudTokens: CloudTokens | null;
+  cloudTokenRequests: { session_id: string; generation: number }[];
+  /** 受けた、セッションのコンテナの指示を求める要求 */
+  instructionRequests: unknown[];
   sessionReports: SessionReport[];
   /** セッションのコンテナの指示に添える、使用するチーム */
   enabledTeams: string[];
@@ -44,6 +53,29 @@ export type MachineServer = {
   approvals: ApprovalRequest[];
   /** 応答の `approvals_wanted`（資料を求める承認）。資料を受けると外れる */
   wantedApprovals: WantedApproval[];
+  /** 画面で選んだ、開発コンテナの会話の表示（応答の `dev_containers_wanted`） */
+  devContainersWanted: NonNullable<HeartbeatResponse["dev_containers_wanted"]>;
+  /** 画面で見ている ndf設定の場所（応答の `ndf_settings_viewed`）と、受けた読み取り。定義の本体は、まだ受けていない要約値のときに求める */
+  settingsViewed: string | null;
+  /** 共有文書の置き場（応答の `shared_document_places`） */
+  documentPlaces: NonNullable<HeartbeatResponse["shared_document_places"]>;
+  /** 短いセッション ID の一覧（応答の `session_numbers`）。null なら載せない */
+  sessionNumbers: NonNullable<HeartbeatResponse["session_numbers"]> | null;
+  sessionProjects: NonNullable<HeartbeatResponse["session_projects"]> | null;
+  /** 開発コンテナに渡す置き場（応答の `dev_container_document_places`）。null なら載せない */
+  devDocumentPlaces: NonNullable<HeartbeatResponse["dev_container_document_places"]> | null;
+  settingReports: NdfSettingReportRequest[];
+  /** 画面で変えた ndf設定（結果を受けるまで渡す）と、受けた結果 */
+  settingChanges: Pick<NdfSettingsResponse, "user" | "changes" | "repositories">;
+  settingResults: NdfSettingResultsRequest[];
+  /** nd ランタイムの更新。release が null でない間は入れる版を返し、wanted があればハートビートで知らせる。終わりの知らせを受けると wanted を消す */
+  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted">;
+  /** 受けた更新の段階と、要求に付いた版 */
+  updateReports: (NonNullable<RuntimeUpdateRequest["report"]> & { from: string })[];
+  /** 503 を返し続ける経路（`/v1/machine/` の後。途中で替えられる） */
+  unavailable: Set<string>;
+  /** 決めた応答を返し続ける経路（`/v1/machine/` の後。途中で替えられる） */
+  fixed: Map<string, { status: number; body: unknown }>;
   /** 要求の本文の検査で落ちたものの数 */
   invalid: number;
   /** 応答に署名する関数。null なら署名しない（途中で替えられる） */
@@ -56,6 +88,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     http: undefined as unknown as FakeServer,
     origin: "",
     heartbeats: [],
+    devContainersWanted: [],
     chunkRequests: [],
     paths: [],
     streams: new Map(),
@@ -65,10 +98,27 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     answers: [],
     answerResults: [],
     sessionInstructions: [],
+    sessionSecrets: null,
+    secretRequests: 0,
+    cloudTokens: null,
+    cloudTokenRequests: [],
+    instructionRequests: [],
     sessionReports: [],
     enabledTeams: [],
     approvals: [],
     wantedApprovals: [],
+    settingsViewed: null,
+    documentPlaces: [],
+    sessionNumbers: null,
+    sessionProjects: null,
+    devDocumentPlaces: null,
+    settingReports: [],
+    settingChanges: { user: null, changes: [] },
+    settingResults: [],
+    runtimeUpdate: { release: null, wanted: null },
+    updateReports: [],
+    unavailable: new Set(),
+    fixed: new Map(),
     invalid: 0,
     signer: null,
     close: async () => undefined,
@@ -83,6 +133,10 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       void server.signer(response).then((signed) => send(to, status, body, { ...headers, ...signed }));
     };
     server.paths.push(req.path);
+    const route = req.path.replace("/v1/machine/", "");
+    if (server.unavailable.has(route)) return reply(res, 503, { type: "about:blank", status: 503, reason: "unavailable" });
+    const fixed = server.fixed.get(route);
+    if (fixed !== undefined) return reply(res, fixed.status, fixed.body);
     const json = JSON.parse(req.body.toString("utf8")) as unknown;
     if (req.path.endsWith("/heartbeats/create")) {
       const index = heartbeatCount++;
@@ -94,7 +148,31 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    if (req.path.endsWith("/runtime_updates/create")) {
+      const { report } = runtimeUpdateRequest.parse(json);
+      if (report !== undefined) server.updateReports.push({ ...report, from: String(req.headers["nd-runtime-version"]) });
+      if (report?.phase === "failed") server.runtimeUpdate = { ...server.runtimeUpdate, wanted: null };
+      return reply(res, 200, { ...server.runtimeUpdate, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/ndf_setting_reports/create")) {
+      const report = ndfSettingReportRequest.parse(json);
+      server.settingReports.push(report);
+      const digest = report.reading.definitions_digest;
+      const wanted = digest !== null && !server.settingReports.some((r) => r.definitions !== undefined && r.reading.definitions_digest === digest);
+      return reply(res, 200, { result: "recorded", definitions_wanted: wanted, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/ndf_settings/list")) {
+      ndfSettingsRequest.parse(json);
+      return reply(res, 200, { ...server.settingChanges, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/ndf_setting_results/create")) {
+      const request = ndfSettingResultsRequest.parse(json);
+      server.settingResults.push(request);
+      const { user, changes, repositories } = server.settingChanges;
+      server.settingChanges = { user: request.user === undefined ? user : null, changes: changes.filter((c) => !request.results.some((r) => r.change_id === c.change_id)), ...(request.pulls === undefined && repositories !== undefined ? { repositories } : {}) };
+      return reply(res, 200, { results: request.results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/approvals/create")) {
       const parsed = approvalRequest.safeParse(json);
@@ -114,7 +192,22 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       server.answers = server.answers.filter((i) => !results.some((r) => r.answer_id === i.answer_id));
       return reply(res, 200, { results: results.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
-    if (req.path.endsWith("/session_instructions/list")) return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/cloud_tokens/list")) {
+      const { public_key, session_id, generation } = cloudTokensRequest.parse(json);
+      server.cloudTokenRequests.push({ session_id, generation });
+      const sealing = server.cloudTokens === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.cloudTokens), "cloud-tokens");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
+    if (req.path.endsWith("/session_instructions/list")) {
+      server.instructionRequests.push(json);
+      return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_secrets/list")) {
+      const { public_key } = sessionSecretsRequest.parse(json);
+      server.secretRequests += 1;
+      const sealing = server.sessionSecrets === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.sessionSecrets), "session-secrets");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
     if (req.path.endsWith("/session_reports/create")) {
       const { reports } = sessionReportsRequest.parse(json);
       server.sessionReports.push(...reports);
@@ -122,9 +215,12 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       return reply(res, 200, { results: reports.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_inputs/list")) {
-      if (!inputsRequest.safeParse(json).success) server.invalid += 1;
-      const owner = server.inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
-      return reply(res, 200, { inputs: server.inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
+      const request = inputsRequest.safeParse(json);
+      if (!request.success) server.invalid += 1;
+      // API と同じく、出所を読めると知らせない版には、出所の付いた文を返さない
+      const inputs = server.inputs.filter((i) => i.origin === undefined || request.data?.origins === true);
+      const owner = inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
+      return reply(res, 200, { inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/local_input_results/create")) {
       const results = inputResultsRequest.parse(json).results.map((result) => {

@@ -1,12 +1,12 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
-import { AuditAppendOnlyError, checkAuditAppendOnly, expressionsOf, type Condition, type TransactItem, type Update } from "./conditional-write.ts";
+import { AuditAppendOnlyError, checkAuditAppendOnly, expressionsOf, WriteConversionError, type Condition, type TransactItem, type Update } from "./conditional-write.ts";
 import { awsClient } from "./outbound.ts";
 
 // Db のポートと、DynamoDB の文書のクライアントで満たす実装。条件式は conditional-write の expressionsOf だけが書き出す
 
-// 表の用途（docs/nd-factory/detail/database.md の「サービスのテーブル」の 10 の表と、手元のマシンの表 local）。実際の名前は起点が環境変数から TableNames で渡す
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local"] as const;
+// 表の用途（docs/nd-factory/detail/database.md の「サービスのテーブル」）。実際の名前は起点が環境変数から TableNames で渡す
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets"] as const;
 
 export type TableName = (typeof TABLE_PURPOSES)[number];
 
@@ -136,6 +136,34 @@ function transactItemOf(item: TransactItem, names: TableNames): TransactWriteIte
   }
 }
 
+type Handler = (args: unknown) => Promise<unknown>;
+type RelativeStack = { addRelativeTo(middleware: (next: Handler) => Handler, options: { name: string; relation: "before" | "after"; toMiddleware: string; override: true }): void };
+
+// 書き込みの命令に、値の変換（SDK の DocumentMarshall）だけの失敗を見分ける段を足す。SDK は変換の失敗を名前の無い Error で投げ、届かない失敗と区別できない
+function markConversion<C extends TransactWriteCommand | UpdateCommand>(command: C): C {
+  let converted = false;
+  const stack = command.middlewareStack as unknown as RelativeStack;
+  stack.addRelativeTo(
+    (next) => async (args) => {
+      converted = false;
+      try {
+        return await next(args);
+      } catch (error) {
+        throw converted ? error : new WriteConversionError("書く値を変換できない", { cause: error });
+      }
+    },
+    { name: "ConversionGuard", relation: "before", toMiddleware: "DocumentMarshall", override: true },
+  );
+  stack.addRelativeTo(
+    (next) => async (args) => {
+      converted = true;
+      return next(args);
+    },
+    { name: "ConversionDone", relation: "after", toMiddleware: "DocumentMarshall", override: true },
+  );
+  return command;
+}
+
 export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db {
   return {
     async get(table, key, consistent) {
@@ -180,14 +208,14 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
       checkAuditAppendOnly(items);
       // 件を組み終えてから送る。名前の無い表を 1 件でも含めば、何も送らずに投げる
       const TransactItems = items.map((item) => transactItemOf(item, names));
-      await client.send(new TransactWriteCommand({ TransactItems }));
+      await client.send(markConversion(new TransactWriteCommand({ TransactItems })));
     },
     async update(table, key, update, condition) {
       // 記録の表は追記だけ（I9）
       if (table === "audit") throw new AuditAppendOnlyError("記録の表の行を書き換えない（追記だけ）");
       const expressions = expressionsOf(condition, update) as ReturnType<typeof expressionsOf> & { UpdateExpression: string };
       try {
-        await client.send(new UpdateCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ...expressions }));
+        await client.send(markConversion(new UpdateCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ...expressions })));
         return true;
       } catch (error) {
         if (error instanceof Error && error.name === "ConditionalCheckFailedException") return false;

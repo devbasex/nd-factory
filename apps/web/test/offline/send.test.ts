@@ -88,7 +88,7 @@ describe("段 2 の結果の判定", () => {
 
 describe("冪等キーを持たず、2 回実行すると結果が変わり得る操作の送り直し（#92）", () => {
   const decide = (answer: Parameters<typeof classifyResult>[0]["reply"], resent = false) =>
-    classifyResult({ cls: operationClassOf("projects.close"), resent, idempotent: false, hasInput: true, reply: answer });
+    classifyResult({ cls: operationClassOf("projects.archive"), resent, idempotent: false, hasInput: true, reply: answer });
 
   it.each([
     ["通信の失敗", { kind: "network" as const, owner: { userId: "u", fingerprint: "f" } }],
@@ -328,7 +328,7 @@ describe("送る列を送る", () => {
 
   it("冪等キーを持たない確定待ちは、要求全体の 429 を重ねて受けても結果未確認にせず、待機の期限を書いて次の回で送り直す（#92 の受け入れ条件 12）", async () => {
     const t = await setup();
-    await t.enqueue("projects.close");
+    await t.enqueue("projects.archive");
     const limited = () => json({}, { status: 429, headers: { "retry-after": "30" } });
     t.replies.push(limited, limited);
     for (let round = 0; round < 2; round += 1) {
@@ -419,7 +419,7 @@ describe("送る列を送る", () => {
 
   it("送り始めた冪等キーを受けない確定待ちは送り直さず、結果未確認にする", async () => {
     const t = await setup();
-    const item = await t.enqueue("projects.close");
+    const item = await t.enqueue("projects.archive");
     await t.outbox.markSendStarted(item, NOW);
     await t.run();
     expect(t.writes()).toEqual([]);
@@ -989,6 +989,73 @@ describe("件のアイテム", () => {
     expect(await t.held()).toEqual(["unknown-result"]);
     expect(await t.db.count("outbox")).toBe(0);
     expect(t.logs).toContain("取り下げのアイテムを組めなかった");
+    t.db.close();
+  });
+});
+
+// NOTE: 現状固定。送信の照合で送らずに中止した応答（aborted）の扱いを、構造を変える前のいまの出力で固定する（#1132）
+describe("送らずに中止した送信の扱い（現状固定）", () => {
+  type Abort = "session" | "gone" | "stale-time" | "deadline";
+  async function aborting(reason: Abort) {
+    const t = await sendSetup();
+    const events: SendEvent[] = [];
+    let aborts = 0;
+    const { run, held } = assembleSender(
+      t,
+      {
+        send: async (call) => {
+          if (call.name === "projects.list") return t.sender(call);
+          aborts += 1;
+          return { kind: "aborted", reason };
+        },
+      },
+      { report: (event) => void events.push(event) },
+    );
+    return { ...t, run, held, events, aborts: () => aborts };
+  }
+
+  it("セッションが替わったら、送り始めの印を戻して件を残し、回を止める", async () => {
+    const t = await aborting("session");
+    await t.enqueue("users.update", "first");
+    await t.enqueue("users.update", "second");
+    expect(await t.run()).toBe("stopped");
+    expect(t.aborts()).toBe(1);
+    const items = (await t.outbox.readBatch()).items;
+    expect(items.map((i) => i.sendStarted)).toEqual([false, false]);
+    expect(t.events).toEqual([]);
+    t.db.close();
+  });
+
+  it("回が終わっていたら、件を残したまま後続の件へ進む", async () => {
+    const t = await aborting("gone");
+    await t.enqueue("users.update", "first");
+    await t.enqueue("users.update", "second");
+    expect(await t.run()).toBe("done");
+    expect(t.aborts()).toBe(2);
+    const items = (await t.outbox.readBatch()).items;
+    expect(items.map((i) => i.sendStarted)).toEqual([true, true]);
+    expect(await t.held()).toEqual([]);
+    t.db.close();
+  });
+
+  it("期限を過ぎたら、印を戻した件を期限切れの保留にして後続の件へ進む", async () => {
+    const t = await aborting("deadline");
+    await t.enqueue("users.update", "first");
+    expect(await t.run()).toBe("done");
+    expect(t.aborts()).toBe(1);
+    expect(await t.held()).toEqual(["expired"]);
+    expect(t.events.map((e) => e.kind)).toEqual(["expired"]);
+    t.db.close();
+  });
+
+  it("時刻が古ければ 1 回だけ送り直し、それでも中止なら件を残して回を止める", async () => {
+    const t = await aborting("stale-time");
+    await t.enqueue("users.update", "first");
+    expect(await t.run()).toBe("stopped");
+    expect(t.aborts()).toBe(2);
+    const items = (await t.outbox.readBatch()).items;
+    expect(items.map((i) => i.sendStarted)).toEqual([false]);
+    expect(await t.held()).toEqual([]);
     t.db.close();
   });
 });

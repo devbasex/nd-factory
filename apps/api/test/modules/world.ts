@@ -12,14 +12,19 @@ import type { Db } from "@nd-factory/core/db";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
+import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
-import { approvalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
+import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
+import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
+import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
+import { createSecretHandlers } from "../../src/modules/secrets/index.ts";
+import { createTeamHandlers } from "../../src/modules/teams/index.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -56,7 +61,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -93,14 +98,22 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   machine(MEMBER_MCH, MEMBER);
 
   const scope = createApiScope(db);
-  const github = options.issues === undefined && options.pullRequest === undefined ? null : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }) } as GithubApp);
+  const github =
+    options.github ??
+    (options.issues === undefined && options.pullRequest === undefined && options.pullTitles === undefined
+      ? null
+      : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }), ...(options.pullTitles === undefined ? {} : { pullTitles: options.pullTitles }) } as GithubApp));
+  const isPrivateRepository = async () => options.isPrivate?.() ?? true;
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: {
-      ...createProjectHandlers({ ...modules, clock, webOrigin: "https://app.example.com", log }),
+      ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
       ...createDecisionHandlers(modules),
-      ...createLocalHandlers(options.connections === undefined ? {} : { connections: options.connections }),
+      ...createTeamHandlers({ clock, log }),
+      ...createAllowedDomainHandlers(),
+      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }), isPrivateRepository }),
+      ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
     },
     scope,
@@ -121,14 +134,18 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const session = (over: Partial<SessionContainerRow> = {}) =>
     table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, session_id: SES, project_id: PRJ, team_id: TEAM, repository: "acme/Web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over }));
 
+  // マシン側の部品は、マシンの API の関数に許した表だけに触れる
+  const machineDb = grantedDb(db);
+  const approvalMachineRoutes = createApprovalMachineRoutes({ github });
   // 待っている承認を載せたハートビート（要求の照合が済んだ後の部分）。sessions は、Docker にあるコンテナ
   const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id)) =>
-    approvalMachineRoutes.heartbeat(db, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), log });
-  const answers = () => approvalMachineRoutes.answers(db, MCH, log);
-  const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(db, MCH, result, new Date(now.ms).toISOString(), log);
+    approvalMachineRoutes.heartbeat(machineDb, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log });
+  const answers = () => approvalMachineRoutes.answers(machineDb, MCH, log);
+  const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
-  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(db, { machine_id: machineId, user_id }, request, clock, log);
-  return { waits, requestApproval, answers, answerFailed, table, db, log, now, clock, call, read, machine, project, seat, session };
+  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log);
+  const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
+  return { waits, requestApproval, answers, answerFailed, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });

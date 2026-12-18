@@ -33,7 +33,6 @@ afterEach(async () => {
 
 async function seed(api: string, over: Partial<RuntimeState> = {}): Promise<void> {
   await writeState(dir, {
-    extra_config_dirs: [],
     api,
     token: TOKEN,
     machine_state: "pending",
@@ -67,6 +66,7 @@ describe("sendSigned", () => {
     expect(result.kind).toBe("ok");
     expect(server.requests[0]!.path).toBe("/v1/machine/heartbeats/create");
     expect(server.requests[0]!.headers[RUNTIME_VERSION_HEADER.toLowerCase()]).toBe("0.1.7");
+    expect(server.requests[0]!.headers["nd-runtime-features"]).toBe("runtime_update,consultation,continue_run,container_settings,repository_settings,cloud_tokens,images");
     expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
   });
 
@@ -183,6 +183,28 @@ describe("sendSigned", () => {
     expect(server.requests).toHaveLength(2);
   });
 
+  // 現状固定: nonce を受けられないか、同じ求めが続けば、止めずに後で送り直す
+  it.each([
+    ["nonce の無い", {}, 1],
+    ["nonce を返し続ける", { "DPoP-Nonce": "server-nonce-0003" }, 3],
+  ])("%s 401 use_dpop_nonce では、登録し直しの印を書かずに retry を返す", async (_name, headers, requests) => {
+    server = await startServer((_req, res) => reply(res, 401, { reason: "use_dpop_nonce" }, headers));
+    await seed(server.origin);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual({ kind: "retry", reason: "use_dpop_nonce" });
+    expect(server.requests).toHaveLength(requests);
+    await expect(stat(join(dir, REREGISTER_FLAG_FILE))).rejects.toThrow();
+  });
+
+  it.each([
+    [409, { kind: "retry", reason: "409" }],
+    [400, { kind: "rejected", status: 400, reason: "body_invalid" }],
+  ])("%i の扱い", async (status, expected) => {
+    server = await startServer((_req, res) => reply(res, status, { reason: "body_invalid" }));
+    await seed(server.origin);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(expected);
+    expect(server.requests).toHaveLength(1);
+  });
+
   it("同じ 401 dpop_invalid が 3 回続いたら終了コード 3 で止める。時計のずれは終了コード 1", async () => {
     server = await startServer((_req, res) => reply(res, 401, { reason: "dpop_invalid" }));
     await seed(server.origin);
@@ -228,7 +250,7 @@ describe("sendSigned", () => {
   });
 
   it("状態に接続先か token か端末キーが無ければ送らずに止める", async () => {
-    await writeState(dir, { extra_config_dirs: [] });
+    await writeState(dir, {});
     expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject({ kind: "stopped", exitCode: 1, reason: "not_registered" });
   });
 });

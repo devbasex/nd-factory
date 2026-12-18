@@ -18,7 +18,7 @@ import { minorDigitsOf } from "./shared/currency.ts";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）の利用量と上限の項目。料金プランの名前・今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（Issue ごと、新しい順）を出し、
 // 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「画面の決まり」）。オフラインでは「読めない」画面。
@@ -113,7 +113,7 @@ function CapForm({ usage, action, online }: { usage: Usage; action: SettingsActi
   return (
     <section aria-label={t("screens.usage.sections.cap")} data-section="cap">
       <h2>{t("screens.usage.sections.cap")}</h2>
-      <TextField label={t("fields.spend_caps_update.amount.label")} value={text} onChange={setText} errorKey={errors["amount"]} />
+      <TextField label={t("fields.spend_caps_update.amount.label")} value={text} onChange={setText} errorKey={errors["amount"]} {...(usage.cap === null ? {} : { saved: String(major(usage.cap)) })} />
       <p className="nd-note">{t("screens.usage.items.currency", { currency })}</p>
       <p>
         <Button needsConnection={!online} disabled={action.busy} onClick={submit}>
@@ -247,7 +247,7 @@ export function UsageScreen({ client, io, frame, params, onSummary }: RouteScree
   return (
     <>
       {body}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }

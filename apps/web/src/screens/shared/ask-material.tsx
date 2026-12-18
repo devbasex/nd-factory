@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
+import { RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import type { Approval } from "./approval-material.tsx";
 
@@ -14,7 +15,7 @@ type Tab = "overview" | "compare" | "evidence";
 const TABS: readonly Tab[] = ["overview", "compare", "evidence"];
 
 /** 根拠を開く URL の後ろの値を作る。index は根拠の位置 */
-export type EvidenceHref = (index: number) => string;
+type EvidenceHref = (index: number) => string;
 
 /** 判断資料の中で根拠を開く URL の後ろの値。ほかの値（パネルの種類など）は残す */
 const evidenceSearch = (search: string, index: number): string => {
@@ -24,7 +25,10 @@ const evidenceSearch = (search: string, index: number): string => {
   return `?${params}`;
 };
 
-/** 文の中の根拠の場所（`src/a.ts:10-12`・`acme/api#34` など）を、根拠を開くリンクにする。長い場所から先に当てる */
+/**
+ * 文の中の根拠の場所（`src/a.ts:10-12`・`acme/api#34` など）を、根拠を開くリンクにする。長い場所から先に当てる。
+ * 根拠に無い PR と Issue の参照は、GitHub へのリンクにする（#1153）
+ */
 function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
   const refs = ask.evidence.map((e, index) => ({ ref: e.ref, index })).sort((a, b) => b.ref.length - a.ref.length);
   const parts: ReactNode[] = [];
@@ -37,10 +41,10 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
       if (at >= 0 && (hit === null || at < hit.at)) hit = { at, ref, index };
     }
     if (hit === null) {
-      parts.push(rest);
+      parts.push(<RefText key={key} text={rest} />);
       break;
     }
-    if (hit.at > 0) parts.push(rest.slice(0, hit.at));
+    if (hit.at > 0) parts.push(<RefText key={key++} text={rest.slice(0, hit.at)} />);
     parts.push(
       <Link key={key++} className="nd-inline" to={{ search: hrefOf(hit.index) }} data-evidence-link={hit.index}>
         {hit.ref}
@@ -74,7 +78,7 @@ function Options({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
 }
 
 /** 質問のカードの中身。カードだけで選べるよう、何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨とその理由を出す */
-export function AskFacts({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
+function AskFacts({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
   const { t } = useI18n();
   return (
     <div data-part="ask-facts">

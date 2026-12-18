@@ -2,7 +2,6 @@
   "name": "@nd-factory/nd-runtime",
   "private": true,
   "type": "module",
-  "version": "0.2.0",
   "scripts": {
     "bundle": "node scripts/bundle.ts",
     "typecheck": "tsc --noEmit -p ."
@@ -15,6 +14,7 @@
   "dependencies": {
     "@nd-factory/contracts": "*",
     "@nd-factory/core": "*",
+    "file-type": "22.3.0",
     "jose": "6.3.1",
     "ws": "8.23.2"
   }

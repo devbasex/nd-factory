@@ -18,9 +18,14 @@ const SNAPSHOT_KINDS = {
   notices: { operations: ["notices.list"], limit: 100 },
   // 手元の会話（R17）。チャンクは古い順で、新しい方の 200 チャンクかつ本文の合計 4 MB を残す
   "local-messages": { operations: ["local_messages.list"], limit: 200, maxBytes: 4 * 1024 * 1024 },
-  "local-sessions": { operations: ["machines.list", "local_sessions.list", "local_runs.list"] },
+  "local-sessions": { operations: ["machines.list", "local_sessions.list"] },
   // 設定の「自分のマシン」（R19）。マシンと、集めている置き場を出すための会話の一覧
   "own-machines": { operations: [] },
+  // ndf設定（R23）の、見る場所ごとの最後に読んだ値
+  "ndf-settings": { operations: ["ndf_settings.list"] },
+  // 仕事のリポジトリのテーマの一覧（R14）と、開いたテーマ（R24）。ほかの文書は端末に置かない
+  themes: { operations: ["themes.list"] },
+  theme: { operations: ["themes.get"] },
   // teams.list と projects.list から段 1 が作る
   places: { operations: [] },
   self: { operations: ["users.get"] },
@@ -30,6 +35,8 @@ const SNAPSHOT_KINDS = {
   // ヘッダーで選んだチームと、会話をチームに結び付けるのに使うチーム・プロジェクト・リポジトリ
   "selected-team": { operations: [] },
   "team-places": { operations: [] },
+  // 左ペインに固定したセッションと、外したセッション
+  "session-marks": { operations: [] },
   section: { operations: [] },
   // セットアップを一度終えたこと（自分のセッションを一度でも読めた）。ステップが済んだかには使わない
   "setup-done": { operations: [] },

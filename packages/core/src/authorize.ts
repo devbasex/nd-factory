@@ -1,5 +1,5 @@
 import type { DelegationKind, OperationDef } from "@nd-factory/contracts/operation";
-import { LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
+import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
 import { SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
 import type { Id } from "./ids.ts";
 import type { Logger } from "./log.ts";
@@ -18,7 +18,7 @@ export type Seat = { readonly teamId: TeamId; readonly role: SeatRole };
 // チームに今割り当てたプロジェクト（本体を強い整合で読み直した値）
 export type TeamProject = { readonly projectId: ProjectId; readonly teamId: TeamId };
 
-// 要素の対象。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（閉じたら null）
+// 要素の対象。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（永久にアーカイブしたら null）
 export type Target =
   | { readonly kind: "project"; readonly projectId: ProjectId; readonly teamId: TeamId | null }
   | { readonly kind: "team"; readonly teamId: TeamId }
@@ -66,6 +66,9 @@ const ROLE_INSUFFICIENT: ItemAuthz = Object.freeze({ decision: "deny", status: 4
 const HUMAN_ONLY: ItemAuthz = Object.freeze({ decision: "deny", status: 403, reason: "human_only" });
 
 const LOCAL_READ_SET: ReadonlySet<string> = new Set(LOCAL_READ_OPERATIONS);
+
+// 委任には在ることも見せない操作。要求全体の 403 でなく、要素ごとの 404 で断る
+const HIDDEN_SET: ReadonlySet<string> = new Set(HIDDEN_FROM_DELEGATION);
 
 const DELEGATION_RANK: Record<DelegationKind, number> = { read: 0, run: 1, manage: 2 };
 
@@ -174,7 +177,7 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
       // そのチームに割り当てたプロジェクトの全部に及ぶ（月の使った額・上限額・既定の実行の設定など）ため、チームに今割り当てた
       // プロジェクトが 1 件以上あり、その全部が委任の範囲に入るときだけ通す。1 つでも範囲の外にあるとき、0 件のときは、存在しない
       // ときと同じに扱う（1 つのプロジェクトに絞った委任が、範囲の外のプロジェクトも合わせたチームの値を読めないように。0 件の
-      // チームは委任の範囲のどのプロジェクトも含まないので範囲の外であり、移したプロジェクト・閉じたプロジェクトのその月の額も
+      // チームは委任の範囲のどのプロジェクトも含まないので範囲の外であり、移したプロジェクト・永久にアーカイブしたプロジェクトのその月の額も
       // 合計に入る。Value 9）
       if (view.principal.kind === "delegation") {
         const assigned = (await scope.projectsOfTeams([target.teamId])).filter((p) => p.teamId === target.teamId);
@@ -201,6 +204,10 @@ async function itemAuthz(principal: Principal, view: View, op: OperationDef, ite
 }
 
 export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger): Promise<AuthzDecision> {
+  if (principal.kind === "delegation" && HIDDEN_SET.has(op.name)) {
+    log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: items.length, reasons: ["not_found"] });
+    return { items: items.map(() => NOT_FOUND) };
+  }
   const reject = requestReject(principal, op);
   if (reject !== null) {
     log?.info("認可で要求全体を断った", { operation: op.name, principal: principal.kind, items: items.length, reason: reject });

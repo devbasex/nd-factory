@@ -1,0 +1,237 @@
+import type { LocalQuestion } from "@nd-factory/contracts/local-question";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
+import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
+import { useI18n } from "../i18n/context.ts";
+import { formatElapsed } from "../i18n/format.ts";
+import { CopyButton } from "../ui/copy-button.tsx";
+import { DetailList } from "../ui/detail-list.tsx";
+import { TimeText } from "../ui/time-text.tsx";
+import type { BellItem } from "./frame/bell-items.ts";
+import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
+import { NO_KEPT_DRAFTS } from "./local/kept-draft.ts";
+import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
+import { connectCommand } from "./local/session-head.tsx";
+import { sessionPath } from "./local/session-nav.tsx";
+import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
+import { useForegroundPolling } from "./shared/foreground-polling.ts";
+import { useSettingsAction } from "./shared/settings-action.ts";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { StoppedWaiting } from "./waiting-run.tsx";
+
+// 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。
+// 答えの欄は会話のものをそのまま使い、答えられる人の決まりも同じにする
+
+type Client = RouteClient<"R16">;
+type Place = NonNullable<BellItem["place"]>;
+
+/** 質問の中身を読む間隔。会話ログは、質問が開いたことより後に届くことがある */
+const QUESTIONS_POLL_MS = 5_000;
+/** 送った回答の状態を読む間隔。会話（R17）と同じ */
+const INPUTS_POLL_MS = 2_000;
+
+const idsOf = ({ machine_id, container_id, session_id }: Place) => ({ machine_id: machine_id as never, container_id, session_id });
+
+/** 一覧の標準の質問の中身を、会話ログの末尾のページから読む。鍵は行の鍵で、まだ読めていない行は無い */
+export function useAskedQuestions(client: Client, io: ScreenIo, items: readonly BellItem[]): ReadonlyMap<string, readonly AskedQuestion[]> {
+  const [found, setFound] = useState<ReadonlyMap<string, readonly AskedQuestion[]>>(new Map());
+  const wanted = items.flatMap(({ key, place, about }) => (about.type === "question" && place !== null && about.openQuestions.length > 0 ? [{ key, place, openIds: about.openQuestions }] : []));
+  const missing = wanted.filter(({ key, openIds }) => !openIds.every((id) => found.get(key)?.some((q) => q.questionId === id) === true));
+  const read = async () => {
+    if (!io.online()) return;
+    for (const { key, place, openIds } of missing) {
+      const reply = await client.call("local_messages.list", [{ ...idsOf(place), direction: "older" }]);
+      const page = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+      if (page === undefined || !page.ok) continue;
+      const asked = askedQuestionsOf(page.items, openIds);
+      setFound((prev) => new Map(prev).set(key, asked));
+    }
+  };
+  useForegroundPolling(read, QUESTIONS_POLL_MS);
+  // 新しい質問が並んだら、次の間隔を待たずに読む
+  const asking = wanted.map(({ openIds }) => openIds.join()).join(" ");
+  useEffect(() => {
+    if (asking !== "") void read().catch(() => {});
+  }, [asking]);
+  return found;
+}
+
+type DetailProps = { client: Client; io: ScreenIo };
+
+/** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
+export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled }: DetailProps & { frame: FrameState; approvalId: string; projectId: string; onSettled: () => void }) {
+  const open = useApproval({ client, io, approvalId, projectId, returnTo: "/approvals", onSettled });
+  return <ApprovalBody open={open} io={io} frame={frame} />;
+}
+
+/** 標準の質問（AskUserQuestion）。会話のカードと同じ欄で答える */
+function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: DetailProps & { place: Place; openQuestions: readonly string[]; asked: readonly AskedQuestion[]; onSent: () => void }) {
+  const { t } = useI18n();
+  const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
+  const { machine_id, container_id, session_id } = place;
+  const readInputs = useCallback(async () => {
+    const reply = await client.call("local_inputs.list", [idsOf({ machine_id, container_id, session_id })]);
+    const page = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+    if (page === undefined || !page.ok) throw new Error("read");
+    setInputs(page.items as readonly ListRow<"local_inputs.list">[]);
+  }, [client, machine_id, container_id, session_id]);
+  useForegroundPolling(readInputs, INPUTS_POLL_MS);
+  const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: () => void readInputs().catch(() => {}) });
+  const online = io.online();
+  const answers = useMemo<QuestionAnswers>(
+    () => ({
+      openQuestions,
+      inputs,
+      online,
+      busy: action.busy,
+      send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids: { machine_id, container_id, session_id } }, "local.answer.sent", onSent),
+      withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id, input_id: inputId } }, "local.answer.withdrawn"),
+      draft: null,
+      // 書きかけを残すのは会話の画面だけ（#1040）
+      kept: NO_KEPT_DRAFTS,
+    }),
+    [openQuestions, inputs, online, action, machine_id, container_id, session_id, onSent],
+  );
+  return (
+    <>
+      {asked.length === 0 ? <p className="nd-note">{t(openQuestions.length === 0 ? "screens.approvals.detail.askPreparing" : "screens.approvals.detail.questionLoading")}</p> : null}
+      <QuestionAnswersContext value={answers}>
+        {asked.map(({ questionId, questions }) => (
+          <section key={questionId} className="nd-question-card" data-question={questionId}>
+            <QuestionAnswer questions={questions}>
+              <QuestionText questions={questions} />
+            </QuestionAnswer>
+          </section>
+        ))}
+      </QuestionAnswersContext>
+      <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
+    </>
+  );
+}
+
+const QuestionText = ({ questions }: { questions: readonly LocalQuestion[] }) =>
+  questions.map((q, i) => (
+    <p key={i} className="nd-plain">
+      {q.question}
+    </p>
+  ));
+
+// コマンドが待つブラウザーでの承認。開く URL・入れるコード・期限
+function BrowserWaiting({ approval, now }: { approval: Extract<BellItem["about"], { type: "browser" }>["approval"]; now: number }) {
+  const { t, locale, timeZone } = useI18n();
+  return (
+    <>
+      <p>{t("screens.approvals.detail.browser", { command: approval.command })}</p>
+      <DetailList
+        items={[
+          {
+            name: t("screens.approvals.detail.url"),
+            value: (
+              <a className="nd-inline" href={approval.url} target="_blank" rel="noopener noreferrer">
+                {approval.url}
+              </a>
+            ),
+          },
+          {
+            name: t("screens.approvals.detail.code"),
+            value: (
+              <>
+                <code data-part="code">{approval.code}</code> <CopyButton text={approval.code} labelKey="copy.deviceCode" />
+              </>
+            ),
+          },
+          {
+            name: t("screens.approvals.detail.expires"),
+            value: (
+              <>
+                <TimeText iso={approval.expires_at} mode="absolute" />{" "}
+                {/* 残りの時間。経過の書き方を、今から期限までに当てる */}
+                <span className="nd-note">{t("screens.approvals.detail.left", { time: formatElapsed(new Date(now).toISOString(), Date.parse(approval.expires_at), { locale, timeZone }) })}</span>
+              </>
+            ),
+          },
+        ]}
+      />
+      <p className="nd-note">{t("screens.approvals.detail.browserCare")}</p>
+    </>
+  );
+}
+
+// 端末で選ぶ許可など。画面からは答えられないので、つなぐコマンドを出す
+function PermissionWaiting({ place }: { place: Place }) {
+  const { t } = useI18n();
+  const { command } = connectCommand(place);
+  return (
+    <>
+      <p>{t("screens.approvals.detail.permission")}</p>
+      <div className="nd-scroll nd-code" tabIndex={0}>
+        <pre>{command}</pre>
+      </div>
+      <CopyButton text={command} labelKey="copy.command" />
+    </>
+  );
+}
+
+/** 承認の依頼のほかの、待っているもの */
+export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: DetailProps & { item: BellItem; asked: readonly AskedQuestion[]; onSent: () => void; onDismissed: () => void }) {
+  const { t } = useI18n();
+  const { about, place } = item;
+  return (
+    <>
+      {about.type === "question" && place !== null ? <QuestionWaiting client={client} io={io} place={place} openQuestions={about.openQuestions} asked={asked} onSent={onSent} /> : null}
+      {about.type === "permission" && place !== null ? <PermissionWaiting place={place} /> : null}
+      {about.type === "browser" ? <BrowserWaiting approval={about.approval} now={io.clock.epochMs()} /> : null}
+      {about.type === "failure" || about.type === "interrupted" ? (
+        <>
+          <p className="nd-plain">{about.type === "interrupted" ? t(`screens.approvals.detail.interrupted.${about.cause}`) : (about.reason ?? t("screens.approvals.detail.noReason"))}</p>
+          {about.type === "interrupted" && about.continueProblem !== null ? (
+            <div data-part="resume-problem">
+              <p>{t("screens.approvals.detail.interrupted.notContinued")}</p>
+              {about.continueProblem === "" ? null : <pre className="nd-plain">{about.continueProblem}</pre>}
+            </div>
+          ) : null}
+          {place === null ? null : <StoppedWaiting client={client} io={io} item={{ ...item, about, place }} onDismissed={onDismissed} />}
+          <p>
+            <Link className="nd-link-block" to={item.to}>
+              {t("screens.approvals.detail.openRun")}
+            </Link>
+          </p>
+        </>
+      ) : null}
+      {about.type === "queue" ? (
+        <>
+          {about.reason === null ? null : <p className="nd-plain">{about.reason}</p>}
+          <p className="nd-note">{t("screens.approvals.detail.queue")}</p>
+          <p>
+            <Link className="nd-link-block" to={item.to}>
+              {t(about.release ? "screens.approvals.detail.openQueue" : "screens.approvals.detail.openRun")}
+            </Link>
+          </p>
+        </>
+      ) : null}
+      {about.type === "login" ? (
+        <>
+          <p>{t("screens.approvals.detail.login")}</p>
+          <p>
+            <Link className="nd-link-block" to={item.to}>
+              {t("screens.approvals.detail.openLogin")}
+            </Link>
+          </p>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** 待っているものの会話へのリンク。会話が残っていなければ出さない */
+export function ConversationLink({ place }: { place: BellItem["place"] }) {
+  const { t } = useI18n();
+  return place === null ? null : (
+    <p>
+      <Link className="nd-link-block" to={sessionPath(place)} data-part="conversation">
+        {t("screens.approvals.detail.conversation")}
+      </Link>
+    </p>
+  );
+}

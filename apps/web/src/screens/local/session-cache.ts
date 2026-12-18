@@ -84,7 +84,7 @@ export function createSessionCache(targetId: string): SessionCache {
     tail: () => tail,
     replace: setTail,
     newer(items) {
-      const last = tail.items.at(-1)?.seq ?? -1;
+      const last = tail.items.at(-1)?.seq ?? Number.NEGATIVE_INFINITY;
       const fresh = items.filter((row) => row.seq > last);
       if (fresh.length > 0) setTail([...tail.items, ...fresh], tail.older);
     },

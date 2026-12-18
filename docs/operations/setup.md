@@ -13,7 +13,7 @@ AWS へ設置するときは、設置のコマンド `npm run nd-setup` を使�
 
 | 要るもの | 中身 |
 | --- | --- |
-| Node | 24（`.node-version`）。最上位で `npm ci` を打っておく |
+| Node | 24（`.node-version`）。最上位で `npm ci` を打っておく。リポジトリは、履歴の全部を持つ `git clone` で取る（[バージョン](../nd-factory/detail/repository.md#バージョン) をコミットの時刻から決めるため） |
 | AWS の profile | 反映する先のアカウントへ入れる profile。アカウントは profile の主体（`sts get-caller-identity`）から、リージョンは profile の `region` から読む。資格情報は profile だけから受け、環境変数の資格情報を混ぜない。環境変数 `AWS_REGION` を置いているとそちらのリージョンが先になるため、外して打つ |
 | 設定のファイル | リポジトリの外に置く JSON。キーと置き場は [settings.md](settings.md) にある |
 | CDK の bootstrap | 反映する先のアカウントとリージョンに、既定の qualifier（`hnb659fds`）の bootstrap があり、その版が合成の結果の求める版以上であること |
@@ -137,7 +137,7 @@ npm run nd-setup -- deploy --profile <profile> --assembly <合成の結果の置
 
 1. 設定のファイルに `"login": { "google": {} }` を置く（`client_id` は書かない）
 2. `diff` を打ち、差分と資源の名前を読む
-3. 差分に納得したら、出た確認の値で `deploy` を打つ。確認の値は端末にしか出ないため、控えておく（スタックを消して作り直すときに、反映した先のアカウントとリージョンの出所になる）。秘密の器ができ、画面は「ログインの設定を待っています」を示す
+3. 差分に納得したら、出た確認の値で `deploy` を打つ。確認の値は端末にしか出ないため、控えておく（スタックを消して作り直すときに、反映した先のアカウントとリージョンの出所になる）。秘密の器ができ、画面は「サインインの設定を待っています」を示す
 4. [idp-and-apps.md](idp-and-apps.md) の順で Google のクライアントを作り、器へ secret を入れて確かめる
 5. 設定のファイルへ `client_id` を書き、`diff` と `deploy` を打ち直す
 
@@ -181,6 +181,71 @@ DB の用意の関数は、プロジェクトの役割のパスワードを SCRA
 3. 1 を打ち直して状態が `in-sync` であることを読み、実効値を読む: `aws rds-data execute-statement --resource-arn <クラスタの ARN> --secret-arn <管理の役割の秘密の器の ARN> --database postgres --sql "SHOW rds.restrict_password_commands" …` が `on` を返すことを確かめる。一時停止の後は `DatabaseResumingException` が返るため、間を置いて打ち直す。`off` なら群の値がスタックの値と合っているかを確かめて 2 から打ち直す
 
 実効値が `on` になるまで、プロジェクトの役割のパスワードの差し替えを始めない（始めても関数が止まり、保留が残る）。
+
+## 画面の独自のドメイン
+
+設定のファイルに `domain` を書くと、画面を独自のドメイン（例 `nd.example.com`）で配る。書かなければ、今までどおり CloudFront の既定の名前で配る。実際のドメイン名とホストゾーンの ID は設定のファイルにだけ書き、リポジトリ・Issue・Pull Request に書かない。本番の環境も、同じキーに値を入れるだけで付く。
+
+### 変わること
+
+| 所 | 変わり方 |
+| --- | --- |
+| 画面の URL（出力の `WebUrl`） | `https://<domain.name>/` になる |
+| CloudFront | 別名に `domain.name` を付け、`us-east-1` の ACM の証明書を付ける |
+| ホストゾーン | `domain.name` の A と AAAA のエイリアスと、証明書の検証の CNAME だけを作る。既にあるレコードは変えない |
+| 画面の出所を使う所 | API の CORS・Cognito の戻り先とサインアウト先・GitHub App の戻り先・通知の中のリンク・登録のコマンドの取得元・nd ランタイムの配布物の URL が新しい名前になる |
+| 古い URL | CloudFront の既定の名前で開くと、パスとクエリを保って新しい URL へ移す（302）。`/downloads/` の配布物だけは移さずにそのまま返し、登録済みの PC が古い URL の配布物を読める |
+| API の URL | 変わらない。登録済みの PC は登録し直さずに接続を続ける |
+
+ブラウザの保存（サインインの状態・端末のデータ・Web Push の登録）は URL ごとなので、利用者は新しい URL で 1 度サインインし、通知を受ける端末を通知先に足し直す。サインインの画面がこれを案内する。
+
+### 証明書の置き場と反映の順
+
+CloudFront の証明書は `us-east-1` の ACM にしか置けない。アプリのスタックを別のリージョンに置いても 1 つのスタックのまま反映できるよう、スタックの中の関数（カスタムリソース）が `us-east-1` へ証明書を求め、ホストゾーンへ検証の CNAME を書き、発行を待つ（15 分まで）。1 回の反映の中で、次の順に進む。
+
+1. 証明書を求め、DNS で検証して発行を待つ
+2. CloudFront に別名と証明書を付ける
+3. ホストゾーンに A と AAAA を作る
+4. 画面の出所を使う関数・Cognito・CORS と、古い URL を移す関数を新しい名前に変える
+
+CloudFront の関数とディストリビューションの更新が行き渡るまでの数分は、古い URL から移った先がまだ開けないことがある。使う人の少ない時に反映する。
+
+### 手順
+
+1. ホストゾーンを用意する。アプリのスタックと同じアカウントに、`domain.name` か、その上の名前の Route 53 の公開のホストゾーンを置く。上の名前を別の所で登録しているときは、そこでホストゾーンの NS へ委任する。ホストゾーンはスタックが作らず、スタックを消しても残る。ID は次で読む
+
+   ```bash
+   aws route53 list-hosted-zones-by-name --profile <profile> --dns-name <ホストゾーンの名前> \
+     --query 'HostedZones[0].Id' --output text
+   ```
+
+   出た値の `/hostedzone/` より後ろが ID である。
+
+2. 設定のファイルに `domain` を書く
+
+   ```json
+   "domain": { "name": "nd.example.com", "hosted_zone_id": "<ホストゾーンの ID>" }
+   ```
+
+3. 反映する。自分で設置する人は `diff` で、証明書の関数・A と AAAA のレコード・ディストリビューションの別名・関数の環境変数の差分を読んでから `deploy` を打つ。反映のパイプラインを併設した設置は、`domain` を書いた設定のファイルで、先にアプリ専用の bootstrap（証明書と Route 53 のレコードの権限が、このホストゾーンと名前に限って足される）とパイプラインのスタック（`--stack pipeline`）を更新し、その後にパイプラインでアプリを反映する。権限の差分は、反映の前に持ち主へ示す。順を逆にすると、反映が権限の不足か方針の本文の食い違いで止まる
+4. GitHub の側で人が変える（下の表）
+5. 確かめる: 新しい URL でサインインし、セッションを開いて送れること・リアルタイムの更新が届くこと・GitHub App を組織へ入れて画面へ戻れること・通知のリンクが新しい URL を開くこと。古い URL のいくつかのパス（クエリつき）を開き、新しい URL の同じ画面へ移ること。登録済みの PC が接続を続け、画面の登録のコマンドで更新できること
+
+| GitHub の設定 | 項目 | 新しい値 |
+| --- | --- | --- |
+| GitHub App（「Developer settings > GitHub Apps」） | Callback URL | `https://<domain.name>/github/return` |
+| GitHub App | Setup URL（入れているときだけ） | 新しい URL の同じパス |
+| GitHub の OAuth App（サインインに使う） | Homepage URL | `https://<domain.name>/`。Authorization callback URL は利用者プールの戻り先なので変えない |
+
+Google のクライアントは、戻り先が利用者プールのドメインなので変えない。
+
+### 戻し方
+
+1. 設定のファイルから `domain` を消し、3 と同じ経路で反映する。画面の出所を使う所が CloudFront の既定の名前へ戻り、別名を外した後に A と AAAA・証明書・検証の CNAME が消える。古い URL への移しは 302 なので、ブラウザは移し先を覚えたままにならない
+2. GitHub App の Callback URL を `https://<CloudFront の既定の名前>/github/return` に戻す
+3. 利用者は古い URL で 1 度サインインし直し、通知を受ける端末を通知先に足し直す
+
+データ（テーブル・DB・置き場）は変わらない。
 
 ## アプリのスタックを消した後に作り直す
 

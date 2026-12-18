@@ -3,13 +3,16 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
+import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { localValues, type Settings } from "@nd-factory/contracts/settings";
 import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SIGNIN_TEAM_OPERATIONS, EXECUTION_OPERATIONS } from "../lib/api-operations.ts";
+import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS, EXECUTION_OPERATIONS } from "../lib/api-operations.ts";
 import { AppStack } from "../lib/app-stack.ts";
+import { MACHINE_API_ENV } from "../../packages/contracts/test/fixtures/machine-env.ts";
+import { MACHINE_API_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
@@ -193,6 +196,7 @@ describe("AppStack（client_id なし）", () => {
         "ENABLED_IDPS",
         "IDEMPOTENCY_TABLE",
         "IDP_NAMES",
+        "INPUT_IMAGES_BUCKET",
         "LOCAL_MAX_MACHINES_PER_USER",
         "LOCAL_MAX_REQUESTS_PER_MINUTE",
         "LOCAL_MAX_STORED_BYTES",
@@ -204,6 +208,8 @@ describe("AppStack（client_id なし）", () => {
         "NOTICES_TABLE",
         "NOTIFY_SECRET_PREFIX",
         "PROJECTS_TABLE",
+        "SECRETS_KEY_ID",
+        "SECRETS_TABLE",
         "SPRINTS_TABLE",
         "EVENTS_TABLE",
         "DECISIONS_TABLE",
@@ -220,6 +226,7 @@ describe("AppStack（client_id なし）", () => {
       ["EVENTS_TABLE", "acme-test-db-events"],
       ["DECISIONS_TABLE", "acme-test-db-decisions"],
       ["NOTICES_TABLE", "acme-test-db-notices"],
+      ["SECRETS_TABLE", "acme-test-db-secrets"],
       ["AUDIT_TABLE", "acme-test-db-audit"],
       ["IDEMPOTENCY_TABLE", "acme-test-db-idempotency"],
       ["LOCAL_TABLE", "acme-test-db-local"],
@@ -265,7 +272,7 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local の 11 で、db-teams などは残る", () => {
+  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local・db-secrets の 12 で、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
       "acme-test-accounts",
@@ -276,6 +283,7 @@ describe("AppStack（client_id なし）", () => {
       "acme-test-db-local",
       "acme-test-db-notices",
       "acme-test-db-projects",
+      "acme-test-db-secrets",
       "acme-test-db-sprints",
       "acme-test-db-teams",
       "acme-test-db-users",
@@ -372,13 +380,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューとコマンド 1 つの登録と使用するチームと同時実行の上限と NDF の認証の 26 の操作と、プロジェクトの 17 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定の 43 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
-    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(19 + 26 + 17 + 2 + 4 + 7);
+    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
+    expect(expected).toHaveLength(19 + 43 + 28 + 2 + 4 + 7 + 3 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -715,10 +723,34 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
   it("手元のマシンの 3 つの関数も、表 local に同じ操作だけを持ち、鍵を使える", () => {
     for (const fn of ["acme-test-machine-api", "acme-test-machine-socket", "acme-test-local-purge", "acme-test-api-fn"]) {
       expect(tableActions(fn, "local"), fn).toEqual(TABLE_ACTIONS);
-      const keys = statementsFor(built.template, functionNamed(built.template, fn), "kms:Decrypt");
+      const keys = statementsFor(built.template, functionNamed(built.template, fn), "kms:Decrypt").filter((s) => !JSON.stringify(s["Resource"]).includes("SecretsKey"));
       expect(keys.map((s) => s["Action"]), fn).toEqual([["kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]]);
       expect(JSON.stringify(keys[0]!["Resource"]), fn).toContain("LocalKey");
     }
+  });
+
+  it("マシンの API の関数の許可は、apps/api のテストが触ってよいとするテーブルと操作と同じ（#939）", () => {
+    const fn = "acme-test-machine-api";
+    const indexes = JSON.stringify(statementsFor(built.template, functionNamed(built.template, fn), "dynamodb:Query"));
+    // usage の表は、まだスタックに無い
+    const granted = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => {
+      const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${purpose}`).id, "Arn"] }, "/index/*"]] };
+      return [purpose, [...tableActions(fn, purpose), ...(indexes.includes(JSON.stringify(index)) ? ["QueryIndex"] : [])].sort()];
+    });
+    const expected = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => [purpose, [...(MACHINE_API_GRANTS[purpose] ?? [])].sort()]);
+    expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(expected));
+    expect(MACHINE_API_GRANTS).not.toHaveProperty("usage");
+  });
+
+  it("マシンの API の関数に、起点が読む必須の環境変数をすべて渡し、使わないものを渡さない（#943）", () => {
+    const given = Object.keys(variablesOf(functionNamed(built.template, "acme-test-machine-api")));
+    expect(MACHINE_API_ENV.required.filter((name) => !given.includes(name))).toEqual([]);
+    expect(given.filter((name) => ![...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional].includes(name))).toEqual([]);
+  });
+
+  it("マシンの API の関数に渡す WEB_ORIGIN は、画面の URL と同じ（#943）", () => {
+    const webUrl = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [onlyResource(built.template, "AWS::CloudFront::Distribution").id, "DomainName"] }]] };
+    expect(variablesOf(functionNamed(built.template, "acme-test-machine-api"))["WEB_ORIGIN"]).toEqual(webUrl);
   });
 
   it("ストリームを読む許可は、通知を送る関数だけが持つ", () => {
@@ -829,8 +861,39 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     }
   });
 
-  it("本文の S3 の保存先を作らない（置き場は画面の配信のものだけ）", () => {
-    built.template.resourceCountIs("AWS::S3::Bucket", 1);
+  it("本文の S3 の保存先を作らない（置き場は画面の配信と、画像の一時置き場だけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 2);
+  });
+
+  // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machines.md の「画像で守ること」
+  const imagesBucket = () => soleResource(built.template, "InputImagesBucket", (r) => r.Type === "AWS::S3::Bucket" && JSON.stringify(r.Properties).includes("expire-input-images"));
+
+  it("画像の一時置き場は公開せず SSE-S3 で暗号化し、バージョニングを使わず、1 日の後に画像と途中の送信を消す", () => {
+    const { props } = imagesBucket();
+    expect(props["PublicAccessBlockConfiguration"]).toEqual({ BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true });
+    expect(props["BucketEncryption"]).toEqual({ ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } }] });
+    expect(props["VersioningConfiguration"]).toBeUndefined();
+    expect(props["LifecycleConfiguration"]).toEqual({ Rules: [{ Id: "expire-input-images", Status: "Enabled", ExpirationInDays: 1, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }] });
+  });
+
+  it("画像の一時置き場の CORS は、画面のオリジンからの POST だけを許す", () => {
+    const webOrigin = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [onlyResource(built.template, "AWS::CloudFront::Distribution").id, "DomainName"] }]] };
+    expect(imagesBucket().props["CorsConfiguration"]).toEqual({ CorsRules: [{ AllowedOrigins: [webOrigin], AllowedMethods: ["POST"], MaxAge: 3600 }] });
+  });
+
+  it("画像の一時置き場は HTTPS でない要求を拒む", () => {
+    const { id } = imagesBucket();
+    const policy = Object.values(resources(built.template)).find((r) => r.Type === "AWS::S3::BucketPolicy" && JSON.stringify(r.Properties?.["Bucket"]).includes(id));
+    expect(JSON.stringify(policy?.Properties?.["PolicyDocument"])).toContain('"aws:SecureTransport":"false"');
+  });
+
+  it("画像の一時置き場へ、api-fn は置く・読む・消す、マシンの API の関数は読む・消すだけができ、ほかの関数は触れない", () => {
+    const { id } = imagesBucket();
+    const can = (fn: FoundResource, action: string) => statementsFor(built.template, fn, `s3:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${id}"`));
+    const actions = ["PutObject", "GetObject", "DeleteObject", "ListBucket"];
+    expect(actions.map((a) => can(apiFunction(built.template), a))).toEqual([true, true, true, false]);
+    expect(actions.map((a) => can(functionNamed(built.template, "acme-test-machine-api"), a))).toEqual([false, true, true, false]);
+    for (const name of ["acme-test-machine-socket", "acme-test-local-purge"]) expect(actions.map((a) => can(functionNamed(built.template, name), a)), name).toEqual([false, false, false, false]);
   });
 
   it("WebSocket API は $connect と $default を machine-socket-fn の関数へつなぎ、認可を付けない", () => {
@@ -885,7 +948,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
   });
 
   it("配布物は /downloads/ に、名前へ SHA-256 の先頭 12 字を入れて置き、URL と値を API の関数へ渡す", () => {
-    const content = "export const main = () => 7;\n";
+    const content = "// nd-runtime 2026.1216.2230\nexport const main = () => 7;\n";
     const sha = createHash("sha256").update(content).digest("hex");
     const withBundle = buildLocal(BASE_SETTINGS, tempNdRuntimeBundle(content));
     const variables = variablesOf(functionNamed(withBundle.template, "acme-test-machine-api"));
@@ -947,12 +1010,33 @@ describe("AppStack の量の上限と最小の版", () => {
       ]);
     }
   });
+});
 
-  it("束ねた nd ランタイムの版は、サーバーが受ける最小の版以上である", () => {
-    const pkg = JSON.parse(readFileSync(new URL("../../apps/nd-runtime/package.json", import.meta.url), "utf8")) as { version: string };
-    const parse = (v: string): number[] => v.split(".").map(Number);
-    const [a, b] = [parse(pkg.version), parse(ND_RUNTIME_MIN_VERSION)];
-    const cmp = a.reduce((acc, x, i) => (acc !== 0 ? acc : x - (b[i] ?? 0)), 0);
-    expect(cmp).toBeGreaterThanOrEqual(0);
+// NOTE: 現状固定。#1092 で、利用者とチームの操作の一覧を手で書く形から、形の正本の操作の表（#4 が持つ操作）から引く形へ寄せる前の一覧を固定する
+describe("SIGNIN_TEAM_OPERATIONS", () => {
+  it("利用者とログインの 7 つと、チーム・席・招待の 12 の操作である", () => {
+    expect([...SIGNIN_TEAM_OPERATIONS].sort()).toEqual(
+      [
+        "sessions.create",
+        "sessions.delete",
+        "users.get",
+        "users.update",
+        "login_links.create",
+        "logins.create",
+        "logins.delete",
+        "teams.list",
+        "teams.get",
+        "teams.create",
+        "teams.update",
+        "seats.list",
+        "seats.update",
+        "seats.delete",
+        "seats.leave",
+        "invitations.list",
+        "invitations.create",
+        "invitations.accept",
+        "invitations.delete",
+      ].sort(),
+    );
   });
 });

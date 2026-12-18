@@ -18,6 +18,7 @@ const AUTHS = (machineId: unknown) => ({
     ],
     reported_at: "2026-01-03T00:00:00.000Z",
     running_sessions: 0,
+    unused: [],
     logins: [],
   },
 });
@@ -33,7 +34,7 @@ function freshWorld(teams: readonly unknown[]): LocalWorld {
     "local_sessions.list": listOf([]),
     "session_containers.list": listOf([]),
     "github_installations.list": listOf([]),
-    "ndf_auths.get": { ok: true, item: { machine_id: world.machine["machine_id"], statuses: [], reported_at: null, running_sessions: 0, logins: [] } },
+    "ndf_auths.get": { ok: true, item: { machine_id: world.machine["machine_id"], statuses: [], reported_at: null, running_sessions: 0, unused: [], logins: [] } },
     "teams.create": { ok: true, item: { team_id: TEAM } },
   };
   return world;
@@ -61,22 +62,25 @@ test("最初の 1 人は、5 つのステップを今の状態から進め、終
 
   // 1. チームを作成（設定と同じダイアログ）。作っても R9 へ移らず、次のステップを出す
   world.replies["teams.list"] = listOf([OWNER]);
-  await step(page, "team").getByRole("button", { name: "チームを作る" }).click();
-  await page.getByRole("dialog", { name: "チームを作る" }).getByRole("button", { name: "作る" }).click();
+  await step(page, "team").getByRole("button", { name: "チームを作成" }).click();
+  await page.getByRole("dialog", { name: "チームを作成" }).getByRole("button", { name: "作成" }).click();
   await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
   await expect(page).toHaveURL(/\/setup$/);
+  // 持ち主のチームができても、サーバーの側の無い月間上限額の入口は「あとで設定できること」に出さない（#958）
+  await expect(page.locator(".nd-setup-later")).toContainText("メンバーを招待");
+  await expect(page.locator(".nd-setup-later")).not.toContainText("月間上限額");
 
   // 2. GitHub と接続。承認を待つ間も、マシンの登録へ進める。最初のセッションは待つ
   await expect(step(page, "github")).toHaveAttribute("data-step-state", "open");
-  await expect(step(page, "github").getByRole("link", { name: "GitHub と接続する" })).toHaveAttribute("href", `/t/${TEAM}?item=github`);
+  await expect(step(page, "github").getByRole("link", { name: "GitHub App 連携を設定する" })).toHaveAttribute("href", `/t/${TEAM}?item=github`);
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "open");
-  await expect(step(page, "session")).toContainText("「GitHub と接続」を済ませると進められます");
+  await expect(step(page, "session")).toContainText("「GitHub App 連携」を済ませると進められます");
 
   // 3. マシンを登録（設定から開くのと同じ R20 へ移る）
-  await expect(step(page, "machine").getByRole("link", { name: "マシンを登録する" })).toHaveAttribute("href", "/me/machines/new");
+  await expect(step(page, "machine").getByRole("link", { name: "PC を登録する" })).toHaveAttribute("href", "/me/machines/new");
 
   // 設定の画面で 2〜4 を済ませた後に戻ると、最初のセッションへ進める
-  world.replies["github_installations.list"] = listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web"] }]);
+  world.replies["github_installations.list"] = listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web"], private_repositories: [], readers: null }]);
   world.replies["machines.list"] = listOf([world.machine]);
   world.replies["ndf_auths.get"] = AUTHS(world.machine["machine_id"]);
   // 最初の画面へ戻ると、セットアップの途中なので R18 へ移り、読み直す（左の列は狭い幅では隠れるので、どの幅でも出るヘッダーから戻る）
@@ -134,6 +138,8 @@ test("途中で閉じて開き直すと、最初の画面から続きのステ�
   await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done");
   await expect(step(page, "auth")).toHaveAttribute("data-step-state", "open");
+  // 足りない認証の続けて許可を開く（#895）
+  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}`);
 
   // 閉じて開き直す。保存した印でなく今の状態から、同じ続きが出る
   await page.goto("about:blank");

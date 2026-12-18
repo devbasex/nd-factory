@@ -50,6 +50,13 @@ describe("事前に保存する一覧", () => {
     expect(list).not.toContain("/assets/other-c.js");
   });
 
+  it("図を描く部品は、図のある文書を開いたときだけ読むので載せない", async () => {
+    const manifest = JSON.stringify({ "index.html": { file: "assets/index-a.js", assets: ["assets/mermaid.min-d4.js"] } });
+    const list = await precacheList(await dist({ ...FILES, ".vite/manifest.json": manifest, "assets/mermaid.min-d4.js": "mermaid" }));
+    expect(list).toContain("/assets/index-a.js");
+    expect(list).not.toContain("/assets/mermaid.min-d4.js");
+  });
+
   it("参照するファイルが無ければ止める", async () => {
     const { "icon.svg": _icon, ...rest } = FILES;
     await expect(precacheList(await dist(rest))).rejects.toThrow("/icon.svg");

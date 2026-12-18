@@ -1,6 +1,8 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "./button.tsx";
+import { useUnsaved } from "./draft.ts";
+import { openModal } from "./open-modal.ts";
 
 export type ConfirmProps = {
   open: boolean;
@@ -8,10 +10,18 @@ export type ConfirmProps = {
   body: string;
   // 確定のボタンには操作の名前を書く（「OK」にしない）
   confirmLabel: string;
+  // 元に戻せない操作なら真。確定のボタンを赤くする
+  danger?: boolean;
+  // やめるボタンの文言。「キャンセル」では何をやめるのか分からないとき（入力の取り消しの確認など）だけ渡す
+  closeLabel?: string;
+  // 確定を押せない間（確定の前に出すものを読んでいる、など）だけ真
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onClose: () => void;
   // 確定の前に書く欄（取り消しの理由など）
   children?: ReactNode;
+  // やめると確定のほかに並べる選択肢（見つけたものを開く、など）。やめるの前に置く
+  actions?: ReactNode;
 };
 
 // 開いたときにフォーカスする入力欄。チェックボックスとラジオは書く欄でないので含めない
@@ -21,18 +31,17 @@ export function ConfirmDialog(props: ConfirmProps) {
   return props.open ? <OpenDialog {...props} /> : null;
 }
 
-function OpenDialog({ title, body, confirmLabel, onConfirm, onClose, children }: ConfirmProps) {
+function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, confirmDisabled = false, onConfirm, onClose, children, actions }: ConfirmProps) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  useUnsaved(true);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     const previous = document.activeElement;
-    // showModal の無い環境では open の属性で出す
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
+    openModal(dialog);
     (dialog.querySelector<HTMLElement>(FIELDS) ?? dialog.querySelector<HTMLElement>("button"))?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();
@@ -62,8 +71,9 @@ function OpenDialog({ title, body, confirmLabel, onConfirm, onClose, children }:
       <p>{body}</p>
       {children}
       <div className="nd-dialog-actions">
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
-        <Button variant="primary" onClick={onConfirm}>
+        {actions}
+        <Button onClick={onClose}>{closeLabel ?? t("common.cancel")}</Button>
+        <Button variant={danger ? "danger" : "primary"} disabled={confirmDisabled} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </div>

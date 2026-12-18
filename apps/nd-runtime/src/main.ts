@@ -1,49 +1,59 @@
 import { createInterface } from "node:readline/promises";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { collectCommand, RELAY_ROOT } from "./collect.ts";
+import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
+import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
 import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
+import { EXIT_RESTART, WATCH_COMMAND, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
-import { stateDir } from "./state.ts";
-import { pauseCommand, resumeCommand, statusCommand } from "./status.ts";
+import { ndDocCommand } from "./shared-documents.ts";
+import { sleep, stateDir } from "./state.ts";
+import { statuslineCommand } from "./statusline.ts";
+import { confirmServiceReached, pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
-// 終了コード: 0 正常・1 手元で直せる失敗・2 入力の形の誤り・3 登録し直しが要る・4 更新が要る
+// 終了コード: 0 正常・1 手元で直せる失敗・2 入力の形の誤り・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
 
-// esbuild の define が package.json の版を入れる（scripts/bundle.ts）。束ねない実行（テスト）では仮の値
+// esbuild の define が、コミットの時刻から決めたバージョンを入れる（scripts/bundle.ts）。束ねない実行（テスト）では仮の値
 declare const __ND_RUNTIME_VERSION__: string | undefined;
 export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? __ND_RUNTIME_VERSION__ : "0.0.0-dev";
 
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
-  setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>]
-                                             画面に出たコマンド 1 つで、端末キー・登録・常駐サービス・hook までを終える
-  init [--new-key [--force]]                 端末キーを OS の鍵の保管庫に作る
+  setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>] [--key-storage file]
+                                             画面に出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える
+                                             （--key-storage file は端末キーをファイルに置く。画面ログインの無い常駐で使うとき）
+  init [--new-key [--force]] [--key-storage file]
+                                             端末キーを OS のキーの保管庫に作成する（--key-storage file はファイルに置く）
   register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
-                                             登録の token を標準入力で受け、最初のハートビートを送る
-  run                                        常駐して、手元の会話を画面へ送る（常駐サービスが打つ）
+                                             登録トークンを標準入力で受け、最初のハートビートを送る
+  run                                        常駐して、コンテナの中の会話を画面へ送る（常駐サービスが実行する）
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
-  pause                                      マシンの全体で会話を送るのを止める（ハートビートだけを送る）
+  pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
-  install [--yes] [--config-dir <パス>]... [--run-repo <パス>]... [--tool <名前>]... [--session-titles <on|off>]
-                                             常駐サービスとして入れる（--config-dir は読む設定のディレクトリを、
-                                             --run-repo は ndf run の進み具合を送るリポジトリを、
-                                             --tool はサービスの PATH に入れる道具を足す。
-                                             --session-titles は会話の今の状況のタイトルを作るか。既定は on）
-  uninstall [--yes] [--purge]                常駐サービスを外す（--purge は状態ディレクトリも消す）
-  hook-install                               Claude Code の hook を入れる（これから始める会話を画面とつなぐ）
-  hook-uninstall                             Claude Code の hook を外す
-  hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面の答えと文を受ける（Claude Code の hook が打つ）
-  collect                                    収集コンテナの中で、開発コンテナの会話を集める（nd ランタイムが docker exec で打つ）
-  --version                                  版を出す`;
+  install [--yes] [--session-titles <on|off>]
+                                             常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
+                                             （--session-titles は会話の状況を表すタイトルを自動で作成するか。既定は on）
+  uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
+  dev-containers [add <名前>]                 自分で作成したコンテナのうち画面に出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
+                                             （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
+  dev-containers input <on|off>              自分で作成したコンテナの会話への、画面からの送信と回答を許可する・止める（既定は off）
+  hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
+  hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
+  hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
+  statusline                                 モデル・使用率・料金を端末に 1 行で出し、画面へ送るファイルに書く（Claude Code の statusLine が実行する）
+  nd-doc                                     コンテナの中で、共有文書を公開・取得・一覧・削除する（コンテナの中の nd-doc が実行する）
+  collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
+  --version                                  バージョンを出す`;
 
 export type MainDeps = {
   /** 本物の `Io` の代わりに使う（テスト） */
@@ -56,7 +66,7 @@ export type MainDeps = {
   stdout?: Writable;
 };
 
-/** コマンドを振り分け、終了コードを返す。`collect` と hook のほかは、root で動いていれば止める */
+/** コマンドを振り分け、終了コードを返す。`collect`・hook・statusline のほかは、root で動いていれば止める */
 export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps: MainDeps = {}): Promise<number> {
   const io = deps.io ?? createIo(env);
   const [command, ...rest] = argv;
@@ -70,12 +80,13 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
     const startedMs = Math.floor(performance.timeOrigin);
     return await withStopSignal((signal) => hookCommand(io, deps.relayRoot, signal, { wait: rest[0] === "wait", startedMs }));
   }
+  if (command === "statusline") return await statuslineCommand(io, deps.relayRoot, rest);
   const uid = deps.uid ?? process.getuid?.();
   const isHookSetup = command === "hook-install" || command === "hook-uninstall";
-  // 開発コンテナの中では、root で Claude Code を動かすことがある
+  // コンテナの中では、root で Claude Code を動かすことがある
   const rootAllowed = command === "collect" || (isHookSetup && (await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT)) !== null);
   if (!rootAllowed && uid === 0) {
-    io.err("root（sudo）では動かしません。自分の OS ユーザーで、sudo を付けずに打ってください");
+    io.err("root（sudo）では動かしません。自分の OS ユーザーで、sudo を付けずに実行してください");
     return EXIT_USAGE;
   }
 
@@ -83,29 +94,32 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
     switch (command) {
       case "collect": {
         // 収集コンテナの中で docker exec から root で呼ばれる。状態ディレクトリ・端末キー・token に触れない
-        const args = parseOrNull(rest, {}, io);
+        // `--dev` は画面から表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
+        const args = parseOrNull(rest, { dev: { type: "boolean" }, "user-root": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
+        const stdout = deps.stdout ?? process.stdout;
+        if (args.dev === true) return await collectDevCommand(join(dirname(io.scriptPath), DEV_RELAY_DIR), io.stdin, stdout, runAsUser(io));
+        if (args["user-root"] !== undefined) return await collectUserCommand(args["user-root"], io.stdin, stdout);
         const root = deps.relayRoot ?? RELAY_ROOT;
         const info = await stat(root).catch(() => null);
         if (info === null || !info.isDirectory()) {
           io.err(`名前つきボリューム nd-relay が ${root} にマウントされていません`);
           return EXIT_USAGE;
         }
-        return await collectCommand(root, io.stdin, deps.stdout ?? process.stdout);
+        return await collectCommand(root, io.stdin, stdout);
       }
       case "install": {
-        const many = { type: "string", multiple: true } as const;
-        const args = parseOrNull(rest, { yes: { type: "boolean" }, "config-dir": many, "run-repo": many, tool: many, "session-titles": { type: "string" } }, io);
+        const args = parseOrNull(rest, { yes: { type: "boolean" }, "session-titles": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
         const titles = args["session-titles"];
         if (titles !== undefined && titles !== "on" && titles !== "off") {
           io.err("--session-titles は on か off です");
           return EXIT_USAGE;
         }
-        return await installCommand(
-          { yes: args.yes === true, configDirs: args["config-dir"] ?? [], runRepos: args["run-repo"] ?? [], tools: args.tool ?? [], sessionTitles: titles === undefined ? null : titles === "on" },
-          io,
-        );
+        // 起こし直した常駐から要求が届くまで確かめる（#1129）
+        return await installCommand({ yes: args.yes === true, sessionTitles: titles === undefined ? null : titles === "on" }, io, {
+          confirmReached: (dir, sinceMs) => confirmServiceReached(dir, sinceMs, io),
+        });
       }
       case "uninstall": {
         const args = parseOrNull(rest, { yes: { type: "boolean" }, purge: { type: "boolean" } }, io);
@@ -113,13 +127,15 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await uninstallCommand({ yes: args.yes === true, purge: args.purge === true }, io);
       }
       case "init": {
-        const args = parseOrNull(rest, { "new-key": { type: "boolean" }, force: { type: "boolean" } }, io);
+        const args = parseOrNull(rest, { "new-key": { type: "boolean" }, force: { type: "boolean" }, "key-storage": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
         if (args.force === true && args["new-key"] !== true) {
           io.err("--force は --new-key と一緒に使います");
           return EXIT_USAGE;
         }
-        return await initCommand(stateDir(io.platform, io.env, io.home), { newKey: args["new-key"] === true, force: args.force === true }, io);
+        const keyStorage = keyStorageOrNull(args["key-storage"], io);
+        if (keyStorage === null) return EXIT_USAGE;
+        return await initCommand(stateDir(io.platform, io.env, io.home), { newKey: args["new-key"] === true, force: args.force === true, ...keyStorage }, io);
       }
       case "register": {
         const args = parseOrNull(rest, { api: { type: "string" }, "distribution-key": { type: "string" }, yes: { type: "boolean" } }, io);
@@ -134,16 +150,18 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         });
       }
       case "setup": {
-        const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" } }, io);
+        const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" }, "key-storage": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
         if (args.api === undefined || args.code === undefined) {
-          io.err("--api と --code を指定してください。画面のコマンドをそのまま写してください");
+          io.err("--api と --code を指定してください。画面のコマンドをそのままコピーしてください");
           return EXIT_USAGE;
         }
+        const keyStorage = keyStorageOrNull(args["key-storage"], io);
+        if (keyStorage === null) return EXIT_USAGE;
         const distributionKey = args["distribution-key"];
         return await setupCommand(
           stateDir(io.platform, io.env, io.home),
-          { api: args.api, code: args.code, name: args.name ?? hostname(), ...(distributionKey === undefined ? {} : { distributionKey }) },
+          { api: args.api, code: args.code, name: args.name ?? hostname(), ...(distributionKey === undefined ? {} : { distributionKey }), ...keyStorage },
           io,
           { version: ND_RUNTIME_VERSION },
         );
@@ -151,8 +169,14 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
       case "run": {
         const args = parseOrNull(rest, {}, io);
         if (args === null) return EXIT_USAGE;
-        return await withStopSignal((signal) => runCommand(stateDir(io.platform, io.env, io.home), io, { version: ND_RUNTIME_VERSION, signal }));
+        const code = await withStopSignal((signal) => runCommand(stateDir(io.platform, io.env, io.home), io, { version: ND_RUNTIME_VERSION, signal }));
+        // 裏で進めている作業（docker の子プロセスなど）を待たずに終わり、常駐サービスに新しい版を起こさせる
+        if (code === EXIT_RESTART) process.exit(code);
+        return code;
       }
+      // 更新が自分で起こす（使い方には出さない）
+      case WATCH_COMMAND:
+        return await watchUpdate(stateDir(io.platform, io.env, io.home), io, sleep);
       case "status": {
         const args = parseOrNull(rest, { json: { type: "boolean" } }, io);
         if (args === null) return EXIT_USAGE;
@@ -165,14 +189,27 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         const dir = stateDir(io.platform, io.env, io.home);
         return command === "pause" ? await pauseCommand(dir, io) : await resumeCommand(dir, io);
       }
+      case "dev-containers": {
+        if (rest[0] === "input" && rest.length === 2 && (rest[1] === "on" || rest[1] === "off")) {
+          return await devContainersInputCommand(stateDir(io.platform, io.env, io.home), rest[1] === "on", io);
+        }
+        const add = rest[0] === "add" ? rest[1] : null;
+        if (add === undefined || rest.length !== (add === null ? 0 : 2)) {
+          io.err("dev-containers か dev-containers add <名前> か dev-containers input <on|off> の形で実行してください");
+          return EXIT_USAGE;
+        }
+        return await devContainersCommand(stateDir(io.platform, io.env, io.home), add, io);
+      }
+      case "nd-doc":
+        return await ndDocCommand(rest, io);
       case "hook-install":
       case "hook-uninstall": {
         const args = parseOrNull(rest, {}, io);
         if (args === null) return EXIT_USAGE;
-        return command === "hook-install" ? await hookInstallCommand(io) : await hookUninstallCommand(io);
+        return command === "hook-install" ? await hookInstallCommand(io, deps.relayRoot) : await hookUninstallCommand(io, deps.relayRoot);
       }
       default:
-        io.err(command === undefined ? "コマンドを指定してください" : `知らないコマンドです: ${command}`);
+        io.err(command === undefined ? "コマンドを指定してください" : `未対応のコマンドです: ${command}`);
         io.err(USAGE);
         return EXIT_USAGE;
     }
@@ -196,7 +233,24 @@ async function withStopSignal(run: (signal: AbortSignal) => Promise<number>): Pr
   }
 }
 
-function parseOrNull<T extends Record<string, { type: "boolean" | "string"; multiple?: boolean }>>(
+/** 利用者 1 人分の読み出しの出力の上限。本文は 1 回 1 MB までで、残りは会話の一覧 */
+const USER_OUTPUT_MAX_BYTES = 64 * 1_048_576;
+
+/** 同じ配布物を、別の利用者で動かす */
+const runAsUser =
+  (io: Io): RunAsUser =>
+  ({ uid, gid }, root, input) =>
+    execFileSync(io.execPath, [io.scriptPath, "collect", "--user-root", root], { uid, gid, input, encoding: "utf8", maxBuffer: USER_OUTPUT_MAX_BYTES });
+
+/** `--key-storage` の値。選べるのは `file` だけ（OS の鍵の保管庫は、省いたときに使えるものを選ぶ）。誤りなら理由を出して null */
+function keyStorageOrNull(value: string | undefined, io: Io): { keyStorage?: "file" } | null {
+  if (value === undefined) return {};
+  if (value === "file") return { keyStorage: "file" };
+  io.err("--key-storage に指定できるのは file だけです");
+  return null;
+}
+
+function parseOrNull<T extends Record<string, { type: "boolean" | "string" }>>(
   args: readonly string[],
   options: T,
   io: Io,
@@ -220,6 +274,7 @@ function createIo(env: NodeJS.ProcessEnv): Io {
     stdin: process.stdin,
     interactive: process.stdin.isTTY === true,
     execPath: process.execPath,
+    nodePath: isAbsolute(process.argv0) ? process.argv0 : process.execPath,
     scriptPath: process.argv[1] ?? "",
     out: (line) => void process.stdout.write(`${line}\n`),
     err: (line) => void process.stderr.write(`${line}\n`),

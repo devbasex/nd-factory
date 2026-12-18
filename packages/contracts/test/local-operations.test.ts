@@ -1,9 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { itemReasonsOf, type OperationDef } from "../src/operation.ts";
 import { operationByName, operationByRoute, OPERATIONS } from "../src/operations/index.ts";
@@ -82,7 +78,7 @@ const USR = "usr_01935b4e-7c2a-7d10-8f3e-00000000b001";
 
 function chunk(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    container_id: "host",
+    container_id: "dev-0",
     session_id: "wrapper-1",
     role: "organizer",
     file_id: FILE,
@@ -101,7 +97,7 @@ const gap = (over: Record<string, unknown> = {}): Record<string, unknown> => {
   return rest;
 };
 
-const status = (over: Record<string, unknown> = {}) => ({ container_id: "host", session_id: "wrapper-1", status: { schema: 1 }, read_at: AT, ...over });
+const status = (over: Record<string, unknown> = {}) => ({ container_id: "dev-0", session_id: "wrapper-1", status: { schema: 1 }, read_at: AT, ...over });
 const ok = (schema: z.ZodType, value: unknown): boolean => schema.safeParse(value).success;
 
 describe("手元のマシンの操作の表の行", () => {
@@ -140,7 +136,7 @@ describe("手元のマシンの操作の表の行", () => {
 
   it("local_messages.list は direction を省くと newer になり、limit は 50 まで", () => {
     const item = (operationByName("local_messages.list") as OperationDef).item as z.ZodType;
-    const input = { machine_id: MCH, container_id: "host", session_id: "wrapper-1" };
+    const input = { machine_id: MCH, container_id: "dev-0", session_id: "wrapper-1" };
     expect(item.parse(input)).toEqual({ ...input, direction: "newer" });
     expect(ok(item, { ...input, direction: "older" })).toBe(true);
     expect(ok(item, { ...input, direction: "sideways" })).toBe(false);
@@ -153,9 +149,9 @@ describe("手元のマシンの操作の表の行", () => {
     const item = (operationByName("local_sessions.list") as OperationDef).item as z.ZodType;
     expect(ok(item, {})).toBe(true);
     expect(ok(item, { machine_id: MCH })).toBe(true);
-    expect(ok(item, { container_id: "host", session_id: "wrapper-1" })).toBe(true);
+    expect(ok(item, { container_id: "dev-0", session_id: "wrapper-1" })).toBe(true);
     expect(ok(item, { session_id: "wrapper-1" })).toBe(false);
-    expect(ok(item, { container_id: "host" })).toBe(false);
+    expect(ok(item, { container_id: "dev-0" })).toBe(false);
   });
 
   it("local_sessions.list の行は、本体とサブエージェントの会話の見本が形に合う", () => {
@@ -163,11 +159,10 @@ describe("手元のマシンの操作の表の行", () => {
     const items = (op.examples?.normal?.[0] as { items: Record<string, unknown>[] }).items;
     expect(items.some((row) => row["agent_id"] === null)).toBe(true);
     expect(items.some((row) => row["agent_id"] !== null && row["parent_file_id"] !== null && row["status"] === null)).toBe(true);
-    expect(items.some((row) => (row["place"] as { kind: string }).kind === "container")).toBe(true);
   });
 
-  it("範囲が空の委任が呼べる操作は 5 つで、どれも表にある読む操作", () => {
-    expect([...LOCAL_READ_OPERATIONS]).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "local_runs.list", "local_inputs.list"]);
+  it("範囲が空の委任が呼べる操作は 4 つで、どれも表にある読む操作", () => {
+    expect([...LOCAL_READ_OPERATIONS]).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list"]);
     for (const name of LOCAL_READ_OPERATIONS) expect(OPERATIONS.find((o) => o.name === name)?.access).toBe("read");
   });
 });
@@ -230,10 +225,11 @@ describe("chunkRequest", () => {
     expect(ok(chunkItem, chunk({ parent_file_id: FILE }))).toBe(false);
   });
 
-  it("container_id が無いか形の外なら落ちる。host と開発コンテナの ID は通る", () => {
+  it("container_id が無いか形の外なら落ちる。host（PC のシェル）も落ち、開発コンテナの ID は通る", () => {
     const { container_id: _c, ...noContainer } = chunk();
     expect(ok(chunkItem, noContainer)).toBe(false);
     expect(ok(chunkItem, chunk({ container_id: "Bad#Id" }))).toBe(false);
+    expect(ok(chunkItem, chunk({ container_id: "host" }))).toBe(false);
     expect(ok(chunkItem, chunk({ container_id: "dev-1-a1b2c3" }))).toBe(true);
   });
 
@@ -276,10 +272,10 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(heartbeatResponse, {})).toBe(false);
   });
 
-  const session = (container_id: string, session_id: string) => ({ container_id, ...(container_id === "host" ? {} : { container_name: "dev" }), session_id, name: "acme", role: "organizer", started_at: AT });
+  const session = (container_id: string, session_id: string) => ({ container_id, ...(container_id === "dev-0" ? {} : { container_name: "dev" }), session_id, name: "acme", role: "organizer", started_at: AT });
   const place = (container_id: string) => ({ container_id, container_name: "dev", state: "running", last_seen_at: AT });
   const heartbeat = (over: Record<string, unknown> = {}) => ({
-    sessions: [session("host", "h1"), session("c1", "a"), session("c2", "b")],
+    sessions: [session("dev-0", "h1"), session("c1", "a"), session("c2", "b")],
     places: [place("c1"), place("c2")],
     statuses: [],
     paused: false,
@@ -290,13 +286,13 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     ...over,
   });
 
-  it("ハートビートは、ホストと 2 つのコンテナの見本と、1 つの置き場に 3 つのセッションの見本が通る", () => {
+  it("ハートビートは、3 つのコンテナの見本と、1 つの置き場に 3 つのセッションの見本が通る", () => {
     expect(ok(heartbeatRequest, heartbeat())).toBe(true);
     expect(ok(heartbeatRequest, heartbeat({ sessions: [session("c1", "a"), session("c1", "b"), session("c1", "c")], places: [place("c1")] }))).toBe(true);
   });
 
   it("ハートビートと会話の行は、会話の 4 つの状態と、状態の無い会話（前の版の nd ランタイム）を通し、知らない状態と時刻の無い状態を落とす", () => {
-    const beat = (state?: unknown) => ok(heartbeatRequest, heartbeat({ sessions: [{ ...session("host", "h1"), ...(state === undefined ? {} : { state }) }] }));
+    const beat = (state?: unknown) => ok(heartbeatRequest, heartbeat({ sessions: [{ ...session("dev-0", "h1"), ...(state === undefined ? {} : { state }) }] }));
     const row = (state?: unknown) => localSessionRow.safeParse({ ...ROW_CASES["local_session"]?.sample, ...(state === undefined ? {} : { state }) }).success;
     for (const check of [beat, row]) {
       expect(["asking", "working", "waiting", "ended"].map((kind) => check({ kind, at: AT }))).toEqual([true, true, true, true]);
@@ -308,9 +304,8 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     const { places: _p, ...paused } = heartbeat({ paused: true, sessions: [] });
     expect(ok(heartbeatRequest, paused)).toBe(true);
     expect(ok(heartbeatRequest, { ...paused, places: [place("c1")] })).toBe(false);
-    expect(ok(heartbeatRequest, { ...paused, sessions: [session("host", "h1")] })).toBe(false);
+    expect(ok(heartbeatRequest, { ...paused, sessions: [session("dev-0", "h1")] })).toBe(false);
     expect(ok(heartbeatRequest, { ...paused, statuses: [status()] })).toBe(false);
-    expect(ok(heartbeatRequest, { ...paused, runs: [] })).toBe(false);
   });
 
   it("places は 32 個ちょうどで通り、33 個・host・形の外の container_id は落ちる。statuses の 17 個も落ちる", () => {
@@ -331,7 +326,7 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
 
   it("collectRequest と collectResponse の見本が通る", () => {
     expect(ok(collectRequest, { op: "sweep", docker_ids: ["abc"], now: 1_767_000_000_000 })).toBe(true);
-    expect(ok(collectRequest, { op: "collect", cursors: [{ container_id: "host", path: "/p", device: 1, inode: 2, offset: 0 }], max_bytes: BATCH_BODY_LIMIT })).toBe(true);
+    expect(ok(collectRequest, { op: "collect", cursors: [{ container_id: "dev-0", path: "/p", device: 1, inode: 2, offset: 0 }], max_bytes: BATCH_BODY_LIMIT })).toBe(true);
     expect(ok(collectResponse, { op: "collect", containers: [{ container_id: "c1", container_json: true, container_name: "dev", changed_at: 1 }], sessions: [], statuses: [{ container_id: "c1", session_id: "a", skipped: "too_large" }], reads: [] })).toBe(true);
     expect(ok(collectResponse, { op: "sweep", removed: ["c1"] })).toBe(true);
     expect(ok(collectRequest, { op: "collect", cursors: [], max_bytes: 1, changed_since: 0 })).toBe(true);
@@ -352,12 +347,12 @@ describe("形の部品の型と定数", () => {
     const problem: MachineProblem = machineProblem.parse({ type: "about:blank", status: 429, reason: "storage_limit" });
     const req: CollectRequest = collectRequest.parse({ op: "sweep", docker_ids: [], now: 0 });
     const col: CollectResponse = collectResponse.parse({ op: "sweep", removed: [] });
-    expect([request.chunks.length, stat.container_id, hb.paused, hbRes.request_interval_seconds, res.results.length, msg.type, problem.status, req.op, col.op]).toEqual([1, "host", true, 2, 0, "wake", 429, "sweep", "sweep"]);
+    expect([request.chunks.length, stat.container_id, hb.paused, hbRes.request_interval_seconds, res.results.length, msg.type, problem.status, req.op, col.op]).toEqual([1, "dev-0", true, 2, 0, "wake", 429, "sweep", "sweep"]);
     expect(ok(chunkEnvelope, { ...chunk(), body: undefined })).toBe(false);
     const { body: _body, ...envelope } = chunk();
     expect(ok(chunkEnvelope, envelope)).toBe(true);
     expect(ok(chunkResult, { result: "log_changed", expected_offset: 0 })).toBe(true);
-    expect(ok(heartbeatSession, { container_id: "host", session_id: "w", name: "n", role: "conductor", started_at: AT })).toBe(true);
+    expect(ok(heartbeatSession, { container_id: "dev-0", session_id: "w", name: "n", role: "conductor", started_at: AT })).toBe(true);
     expect(ok(heartbeatPlace, { container_id: "c1", container_name: null, state: "removed", last_seen_at: AT })).toBe(true);
     expect([requestIntervalSeconds.parse(2), requestIntervalSeconds.parse(60)]).toEqual([2, 60]);
     expect(TAIL_BYTES).toBe(4096);
@@ -404,11 +399,11 @@ describe("db-local のキーの関数", () => {
     const s = session();
     expect(machineKey(m)).toEqual({ pk: `USER#${m.user_id}`, sk: `MACHINE#${m.machine_id}` });
     expect(connectionKey(conn)).toEqual({ pk: `USER#${conn.user_id}`, sk: `CONNECTION#${conn.machine_id}` });
-    expect(localSessionKey(s)).toEqual({ pk: `MACHINE#${s.machine_id}`, sk: "SESSION#host#wrapper-1" });
-    expect(tailKey(tailRow.parse(sample("tail"))).sk).toBe(`TAIL#host#wrapper-1#${FILE}`);
+    expect(localSessionKey(s)).toEqual({ pk: `MACHINE#${s.machine_id}`, sk: "SESSION#dev-0#wrapper-1" });
+    expect(tailKey(tailRow.parse(sample("tail"))).sk).toBe(`TAIL#dev-0#wrapper-1#${FILE}`);
     expect(purgeMarkKey(purgeMarkRow.parse(sample("purge_mark"))).sk).toBe("PURGE");
     expect(readMarkKey(readMarkRow.parse(sample("read_mark"))).sk).toBe("LOCAL_READ");
-    expect(statusKey(statusRow.parse(sample("status"))).sk).toBe("STATUS#host#wrapper-1");
+    expect(statusKey(statusRow.parse(sample("status"))).sk).toBe("STATUS#dev-0#wrapper-1");
     expect(machineCountKey(machineCountRow.parse(sample("machine_count"))).sk).toBe("MACHINE_COUNT");
     expect(userPurgeMarkKey(userPurgeMarkRow.parse(sample("user_purge_mark"))).sk).toBe("PURGE_USER");
   });
@@ -428,13 +423,14 @@ describe("db-local のキーの関数", () => {
     const ordered = [a.session, a.chunk, aSub.session, aSub.chunk, next.session];
     expect(ordered).toEqual([...ordered].sort());
     expect(aSub.chunk).toContain("#SUB#x1#CHUNK#");
-    expect(a.chunk).toBe(`SESSION#host#a#CHUNK#${chunkSeqKey(1_767_000_000_000)}`);
+    expect(a.chunk).toBe(`SESSION#dev-0#a#CHUNK#${chunkSeqKey(1_767_000_000_000)}`);
   });
 
-  it("ID が 64 字・コンテナの ID が host・連番が 16 桁で通り、# を含む ID は形の検査で落ちる", () => {
+  it("ID が 64 字・連番が 16 桁で通り、# を含む ID は形の検査で落ちる", () => {
     const long = "a".repeat(64);
     const check = (over: Record<string, unknown>) => localSessionRow.safeParse(sample("local_session", over)).success;
     expect(check({ session_id: long, container_id: long })).toBe(true);
+    // 前の版が書いた PC の会話の行は、期限で消えるまで読める
     expect(check({ container_id: "host" })).toBe(true);
     expect(chunkSeqKey(1_767_000_000_000)).toHaveLength(16);
     for (const bad of ["a#b", "a".repeat(65), ""]) expect(check({ session_id: bad })).toBe(false);
@@ -451,7 +447,7 @@ describe("db-local のキーの関数", () => {
   });
 });
 
-describe("開発コンテナの設置の手順（data/nd-relay-container-setup.sh）", () => {
+describe("セッションのコンテナの準備（data/nd-relay-container-setup.sh）", () => {
   const script = readFileSync(new URL("../data/nd-relay-container-setup.sh", import.meta.url), "utf8");
 
   it("コンテナの ID を 1 回だけ作り、アカウントごとの projects と container.json の名前を用意する", () => {
@@ -459,146 +455,5 @@ describe("開発コンテナの設置の手順（data/nd-relay-container-setup.s
     expect(script).toContain('"$dir/accounts"');
     expect(script).toContain("container.json");
     expect(script).toContain('"name":"%s"');
-  });
-});
-
-describe("会話ログの退避と復元（data/nd-relay-logs.sh）", () => {
-  const script = fileURLToPath(new URL("../data/nd-relay-logs.sh", import.meta.url));
-  let root: string;
-  const run = (home: string, mode: string, input?: Buffer) =>
-    spawnSync("sh", [script, mode], { env: { ...process.env, HOME: join(root, home) }, input });
-
-  beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "nd-relay-logs-"));
-    mkdirSync(join(root, "old"));
-    mkdirSync(join(root, "new"));
-  });
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-  it("リンク先の会話ログとアカウントだけの会話ログを退避し、新しいホームへ戻す", () => {
-    const claude = join(root, "old/.claude");
-    const accounts = join(claude, "ndf/accounts");
-    mkdirSync(join(root, "elsewhere/p"), { recursive: true });
-    mkdirSync(join(accounts, "a/projects/q"), { recursive: true });
-    mkdirSync(join(accounts, "b"));
-    writeFileSync(join(root, "elsewhere/p/1.jsonl"), "main");
-    writeFileSync(join(accounts, "a/projects/q/2.jsonl"), "account");
-    symlinkSync(join(root, "elsewhere"), join(claude, "projects"));
-    symlinkSync(join(claude, "projects"), join(accounts, "b/projects"));
-
-    const saved = run("old", "save");
-    expect(saved.status).toBe(0);
-    rmSync(join(root, "elsewhere"), { recursive: true });
-    expect(run("new", "restore", saved.stdout).status).toBe(0);
-    const restored = join(root, "new/.claude");
-    expect(readFileSync(join(restored, "projects/p/1.jsonl"), "utf8")).toBe("main");
-    expect(readFileSync(join(restored, "ndf/accounts/a/projects/q/2.jsonl"), "utf8")).toBe("account");
-    // ~/.claude/projects へのリンクだったアカウントは、同じ会話ログを二重に入れない
-    expect(existsSync(join(restored, "ndf/accounts/b"))).toBe(false);
-  });
-
-  it("会話ログが無ければ、空の控えを作らずに止まる", () => {
-    const saved = run("old", "save");
-    expect(saved.status).toBe(1);
-    expect(saved.stdout).toHaveLength(0);
-    expect(saved.stderr.toString()).toContain("会話ログがありません");
-  });
-
-  it("compose の手順は、退避してから作り直し、戻してから設置する", () => {
-    const setup = readFileSync(new URL("../data/nd-relay-dev-compose-setup.sh", import.meta.url), "utf8");
-    const at = ["sh save", "docker compose up", "sh restore", "nd-relay-container-setup.sh"].map((part) => setup.indexOf(part));
-    expect(at).not.toContain(-1);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
-  });
-
-  // 手順の ( ) の後ろに && や || をつなぐと、中の set -e が効かず、退避に失敗しても作り直してしまう。
-  // 手順は zsh にも貼り付けるので、既定でコメントを受け付けない zsh に合わせ、注意はここに書く
-  describe.each(["sh", "bash"])("compose の手順を %s で打つ", (shell) => {
-    // docker の代わりに、打たれた引数を記録し、FAIL_AT を含む呼び出しだけを失敗させる。
-    // save は SAVED のファイルを、退避した中身として書き出す
-    const compose = (failAt: string, saved: string) => {
-      const bin = join(root, "bin");
-      const log = join(root, "docker.log");
-      mkdirSync(bin);
-      writeFileSync(
-        join(bin, "docker"),
-        `#!/bin/sh
-printf '%s\\n' "$*" >> "$DOCKER_LOG"
-if [ -n "$FAIL_AT" ]; then case "$*" in *"$FAIL_AT"*) exit 1 ;; esac; fi
-case "$*" in
-*" ps "*) echo old-container ;;
-*" sh save") cat "$SAVED" ;;
-esac
-`,
-        { mode: 0o755 },
-      );
-      const setup = fileURLToPath(new URL("../data/nd-relay-dev-compose-setup.sh", import.meta.url));
-      const result = spawnSync(shell, [setup], {
-        cwd: fileURLToPath(new URL("../data/", import.meta.url)),
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: root, DOCKER_LOG: log, FAIL_AT: failAt, SAVED: saved },
-        input: "",
-      });
-      return { status: result.status, calls: readFileSync(log, "utf8"), backup: existsSync(join(root, "nd-relay-logs-dev.tar")) };
-    };
-    const tarFile = () => {
-      const file = join(root, "saved.tar");
-      expect(spawnSync("tar", ["-cf", file, "-C", root, "old"]).status).toBe(0);
-      return file;
-    };
-    const brokenFile = () => {
-      const file = join(root, "broken.tar");
-      writeFileSync(file, "tar ではない中身");
-      return file;
-    };
-
-    it("すべて成功すると、控えを残して作り直し、最後にシェルを開く", () => {
-      const { status, calls, backup } = compose("", tarFile());
-      expect(status).toBe(0);
-      expect(backup).toBe(true);
-      expect(calls).toContain("compose up -d dev");
-      expect(calls.trimEnd().endsWith("compose exec dev bash")).toBe(true);
-    });
-
-    it.each([
-      ["元のコンテナを調べられない", " ps ", tarFile],
-      ["元のコンテナを起こせない", "compose start", tarFile],
-      ["会話ログを退避できない", " sh save", tarFile],
-      ["控えが tar として読めない", "", brokenFile],
-    ])("%s ときは、控えを確定せず、コンテナを作り直さない", (_, failAt, saved) => {
-      const { status, calls, backup } = compose(failAt, saved());
-      expect(status).not.toBe(0);
-      expect(backup).toBe(false);
-      expect(calls).not.toContain("compose up");
-    });
-
-    it.each([
-      ["作り直し", "compose up"],
-      ["復元", " sh restore"],
-      ["設置", " sh -s"],
-    ])("%sに失敗したときは、控えを残し、シェルを開かずに止まる", (_, failAt) => {
-      const { status, calls, backup } = compose(failAt, tarFile());
-      expect(status).not.toBe(0);
-      expect(backup).toBe(true);
-      expect(calls).not.toContain("compose exec dev bash");
-    });
-  });
-});
-
-describe("開発コンテナの設置の見本（data/nd-relay-*）", () => {
-  const doc = readFileSync(new URL("../../../docs/operations/nd-runtime-setup.md", import.meta.url), "utf8");
-
-  it.each([
-    "nd-relay-collector-run.sh",
-    "nd-relay-collector.compose.yaml",
-    "nd-relay-container-setup.sh",
-    "nd-relay-dev-compose-setup.sh",
-    "nd-relay-dev.compose.yaml",
-    "nd-relay-devcontainer-restore.sh",
-    "nd-relay-devcontainer-save.sh",
-    "nd-relay-devcontainer.json",
-    "nd-relay-logs.sh",
-  ])("%s の中身が、運用の文書のコードブロックと同じ", (file) => {
-    const blocks = [...doc.matchAll(/^```[a-z]+\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
-    expect(blocks).toContain(readFileSync(new URL(`../data/${file}`, import.meta.url), "utf8"));
   });
 });

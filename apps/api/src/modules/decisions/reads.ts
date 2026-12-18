@@ -1,15 +1,14 @@
 import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow } from "@nd-factory/contracts/rows/decisions";
-import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { load, loadAll, parsed, projectPk, projectTargetOf } from "../projects/rows.ts";
+import { load, parsed, projectPk, projectTargetOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
+import { answerableNow, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial } from "./material.ts";
-import { sessionWaits } from "./session.ts";
 import { loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
 
 // waiting_counts.get・approvals.list・approvals.get
@@ -29,7 +28,7 @@ function placeOf(ctx: HandlerContext, { origin }: ApprovalRow) {
   return { machine_id: origin.machine_id, container_id: origin.container_id, repository: origin.repository };
 }
 
-const listView = (ctx: HandlerContext, row: ApprovalRow) => ({
+const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) => ({
   approval_id: row.approval_id,
   gate: row.gate,
   project_id: row.project_id,
@@ -38,18 +37,27 @@ const listView = (ctx: HandlerContext, row: ApprovalRow) => ({
   organizer_title: null,
   issues: row.issue === undefined ? [] : [row.issue],
   title: row.title,
+  estimate: row.estimate ?? null,
   state: stateOf(row),
   waiting_since: row.waiting_since ?? null,
   version: row.version,
   place: placeOf(ctx, row),
+  answerable,
 });
 
-// 枠のバッジの数。一覧と同じく、見えるプロジェクトの待っている依頼を数える。止まったオーガナイザーは #10 が足すまで 0 件
+// 一覧の行。どの行も、人が今答えられるかを同じ判定で添える。waiting は行のプロジェクトの待っている依頼で、同じ承認を後から出し直した依頼を探す
+const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly ApprovalRow[], waiting: readonly ApprovalRow[]) =>
+  Promise.all(rows.map(async (row) => listView(ctx, row, await answerableNow(deps.github, ctx.db, row, waiting))));
+
+const waitingOf = async (db: Db, projects: readonly string[]): Promise<ApprovalRow[]> => (await Promise.all(projects.map((id) => waitingApprovals(db, id)))).flat();
+
+// 枠のバッジの数。一覧と同じく、見えるプロジェクトの待っている依頼のうち、人が今答えられるものを数える。止まったオーガナイザーは #10 が足すまで 0 件
 export const waitingCountsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (_raw, ctx) => {
-    const waiting = await Promise.all((await deps.visibleProjects(ctx.principal)).map((id) => waitingApprovals(ctx.db, id)));
-    return { result: { ok: true, item: { waiting: waiting.flat().length, stopped: 0 } }, writes: [] };
+    const waiting = await waitingOf(ctx.db, await deps.visibleProjects(ctx.principal));
+    const answerable = await Promise.all(waiting.map((row) => answerableNow(deps.github, ctx.db, row, waiting)));
+    return { result: { ok: true, item: { waiting: answerable.filter(Boolean).length, stopped: 0 } }, writes: [] };
   };
 
 // 1 つのプロジェクトの依頼を、cursor より前から新しい順に count 件まで。同じ区切りにある答えの行は飛ばす
@@ -76,35 +84,23 @@ export const approvalsListHandler =
     if (item.project_ids?.some((id) => !visible.includes(id as Id<"prj">))) return NOT_FOUND;
     const projects = [...new Set<string>(item.project_ids ?? visible)];
     if (item.state === "waiting") {
-      const rows = (await Promise.all(projects.map((id) => waitingApprovals(ctx.db, id)))).flat();
+      const rows = await waitingOf(ctx.db, projects);
       const page = pageOf(rows, (r) => r.approval_id, item);
-      return { result: { ok: true, items: page.items.map((row) => listView(ctx, row)), next_cursor: page.next_cursor }, writes: [] };
+      return { result: { ok: true, items: await listViews(deps, ctx, page.items, rows), next_cursor: page.next_cursor }, writes: [] };
     }
     const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
     const wanted = (row: ApprovalRow): boolean => item.state === undefined || stateOf(row) === item.state;
     const rows = (await Promise.all(projects.map((id) => newestApprovals(ctx.db, id, wanted, item.cursor, limit + 1)))).flat().sort((a, b) => (a.approval_id < b.approval_id ? 1 : -1));
     const items = rows.slice(0, limit);
-    return { result: { ok: true, items: items.map((row) => listView(ctx, row)), next_cursor: rows.length > limit ? (items.at(-1)?.approval_id ?? null) : null }, writes: [] };
+    const waiting = items.some((row) => stateOf(row) === "waiting") ? await waitingOf(ctx.db, projects) : [];
+    return { result: { ok: true, items: await listViews(deps, ctx, items, waiting), next_cursor: rows.length > limit ? (items.at(-1)?.approval_id ?? null) : null }, writes: [] };
   };
-
-// Issue の Pull Request の今の値。要約値に入れないので、読むたびに GitHub へ聞く。読めなくても承認資料は見せる
-async function pullRequestOf(deps: DecisionModuleDeps, db: Db, projectId: string, name: string, number: number) {
-  const url = `https://github.com/${name}/pull/${number}`;
-  const repository = (await loadAll(db, repositoryCodec, projectPk(projectId), "REPO#")).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase()) ?? null;
-  if (repository === null || deps.github === null) return { url, github: null };
-  try {
-    const found = await deps.github.pullRequest(repository.row.installation_id, repository.row.github_repo, number);
-    return { url, github: found === "unreadable" ? null : found };
-  } catch {
-    return { url, github: null };
-  }
-}
 
 async function answerOf(db: Db, row: ApprovalRow) {
   const answer = row.answer_id === undefined ? null : await load<AnswerRow>(db, answerCodec, answerKey({ project_id: row.project_id, parent_id: row.approval_id, answer_id: row.answer_id }), "decisions");
   if (answer === null) return null;
-  const { word, reason, option, answered_by: by, answered_at } = answer.row;
-  return { word, reason: reason ?? null, option: option ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at };
+  const { word, reason, option, step, answered_by: by, answered_at } = answer.row;
+  return { word, reason: reason ?? null, option: option ?? null, step: step ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at };
 }
 
 export const approvalsGetHandler =
@@ -114,28 +110,34 @@ export const approvalsGetHandler =
     const approval = ctx.authz.projectId === null ? null : await loadApproval(ctx.db, ctx.authz.projectId, approval_id);
     if (approval === null) return NOT_FOUND;
     const { row } = approval;
-    // 廃止したスプリントの依頼は置き場を持たないので、Issue のリポジトリを使う
-    const repository = row.origin?.repository ?? row.issue?.split("#")[0];
+    const repository = repositoryOf(row);
     const place = placeOf(ctx, row);
-    const [material, answer, pullRequest, waits] = await Promise.all([
+    const waiting = stateOf(row) === "waiting";
+    const [material, answer, pullRequest, notWaited] = await Promise.all([
       readMaterial(ctx.db, approval_id),
       answerOf(ctx.db, row),
-      repository === undefined || row.pr === undefined ? null : pullRequestOf(deps, ctx.db, row.project_id, repository, row.pr),
-      sessionWaits(ctx.db, row),
+      repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
+      waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
     ]);
+    // 答えられない理由。待っていない依頼は、だれが読んでも同じ理由にする（#1181）
+    const cannotAnswer = !waiting ? null : (notWaited ?? (place === null ? "not_owner" : null));
+    const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
     return {
       result: {
         ok: true,
         item: {
-          ...listView(ctx, row),
+          // 一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う
+          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material, pullRequest?.github ?? null)),
           delivery: row.delivery ?? null,
           delivery_reason: row.delivery_reason ?? null,
           // 置き場は、持ち主本人のログインにだけ返る
           delivery_text: place === null ? null : (row.delivery_text ?? null),
-          can_answer: place !== null && row.state === "waiting" && waits !== null,
+          can_answer: waiting && cannotAnswer === null,
+          cannot_answer_reason: cannotAnswer,
           material_digest: row.material_digest,
           material,
           pull_request: pullRequest,
+          pull_titles: pullTitles,
           issue_request: null,
           answer,
         },

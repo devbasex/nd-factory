@@ -1,4 +1,4 @@
-import { LOCAL_READ_OPERATIONS, OPERATIONS, operationByName } from "@nd-factory/contracts/operations";
+import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS, OPERATIONS, operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticate.ts";
 import { authorize, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
@@ -143,7 +143,7 @@ describe("authorize: 索引に残った古い行で見せない", () => {
     }
   });
 
-  it("閉じたプロジェクト（今の割り当てが無い）はだれにも見えない", async () => {
+  it("永久にアーカイブしたプロジェクト（今の割り当てが無い）はだれにも見えない", async () => {
     const table = world();
     table.seed("projects", { pk: `PROJECT#${P_A}`, sk: "PROJECT", schema_version: 1, version: 2, project_id: P_A });
     expect(items(await authorize(human(OWNER), projectsGet, [{ project_id: P_A }], fakeScope(table, { trustIndex: true })))).toEqual([NOT_FOUND]);
@@ -240,6 +240,18 @@ describe("authorize: 範囲の並びが 1 件以上ある委任の判定（リ�
     }
   });
 
+  it("在ることも見せない操作は、委任の種類と範囲によらず要素ごとの 404 で、読み手を呼ばない", async () => {
+    for (const held of KINDS) {
+      for (const projects of [[], [P_A]]) {
+        for (const name of HIDDEN_FROM_DELEGATION) {
+          const scope = fakeScope(world());
+          expect(await authorize(delegation(OWNER, projects, held), operationByName(name)!, [{}, {}], scope), `${held} の委任で ${name}`).toEqual({ items: [NOT_FOUND, NOT_FOUND] });
+          expect(scope.calls).toEqual([]);
+        }
+      }
+    }
+  });
+
   it("利用者向けでない経路（ランナー・手元のマシン向け）は、委任の種類によらず要求全体の 403 scope_insufficient", async () => {
     const table = world();
     for (const held of KINDS) {
@@ -315,8 +327,9 @@ describe("authorize: 範囲が空の委任は LOCAL_READ_OPERATIONS の外を呼
     }
   });
 
-  it("操作の表のほかの全操作を表から並べて呼ぶと、どれも 403 scope_insufficient（種類が manage でも）", async () => {
-    const others = OPERATIONS.filter((op) => !local.has(op.name));
+  it("操作の表のほかの全操作を表から並べて呼ぶと、在ることも見せない操作のほかは、どれも 403 scope_insufficient（種類が manage でも）", async () => {
+    const hidden = new Set<string>(HIDDEN_FROM_DELEGATION);
+    const others = OPERATIONS.filter((op) => !local.has(op.name) && !hidden.has(op.name));
     expect(others.length).toBeGreaterThan(0);
     for (const held of ["read", "run", "manage"] as const) {
       for (const op of others) {

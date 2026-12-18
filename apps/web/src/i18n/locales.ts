@@ -9,7 +9,7 @@ function match(tag: string): Locale | undefined {
   return LOCALES.find((l) => l === language);
 }
 
-// 自分の設定 → ブラウザーの言語の最初に当たるもの → 日本語
+// アカウントの設定 → ブラウザーの言語の最初に当たるもの → 日本語
 export function pickLocale(setting: string | null, preferred: readonly string[]): Locale {
   for (const tag of setting === null ? preferred : [setting, ...preferred]) {
     const found = match(tag);
@@ -18,7 +18,7 @@ export function pickLocale(setting: string | null, preferred: readonly string[])
   return "ja";
 }
 
-// 自分の設定の言語を、端末に残すキー（条件 81）。サインアウトの後やサインインの戻りで読み直した R1 も、選んだ言語で出す。
+// アカウントの設定の言語を、端末に残すキー（条件 81）。サインアウトの後やサインインの戻りで読み直した R1 も、選んだ言語で出す。
 // 残すのは ja か en の 2 択だけで、秘密を含まない。サインアウトでも消さない
 
 /** @internal */
@@ -36,7 +36,7 @@ export function savedLocale(storage: LocaleStorage): Locale | null {
   }
 }
 
-// 自分の設定の言語を端末に残す。書けない端末（プライベートの窓など）では残さずに続ける
+// アカウントの設定の言語を端末に残す。書けない端末（プライベートの窓など）では残さずに続ける
 export function saveLocale(storage: LocaleStorage, locale: Locale): void {
   try {
     storage.setItem(LOCALE_KEY, locale);

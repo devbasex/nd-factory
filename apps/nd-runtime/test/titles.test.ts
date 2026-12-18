@@ -28,14 +28,17 @@ const user = (content: unknown, over: Record<string, unknown> = {}): string => l
 const reply = (text: string, stop_reason: string | null = "end_turn"): string => line({ type: "assistant", timestamp: new Date(nowMs).toISOString(), message: { role: "assistant", stop_reason, content: [{ type: "text", text }] } });
 const aiTitle = (title: string): string => line({ type: "ai-title", aiTitle: title, sessionId: "w-org" });
 const customTitle = (title: string): string => line({ type: "custom-title", customTitle: title, sessionId: "w-org" });
-const made = (result: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ type: "result", is_error: false, result }), stderr: "" });
+/** 形に合った出力。`structured_output` は、Claude Code が JSON Schema に合うと確かめたときだけ付く */
+const made = (title: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ type: "result", is_error: false, result: JSON.stringify({ title }), structured_output: { title } }), stderr: "" });
+/** 形に合わず、文だけが返った出力 */
+const prose = (result: string): CommandResult => ({ code: 0, stdout: JSON.stringify({ type: "result", is_error: false, result }), stderr: "" });
 
 type Called = { args: readonly string[]; input: string };
 type World = { titles: TitleManager; calls: Called[]; problems: string[]; changes: () => number; title: () => string | null | undefined; poll: (over?: Partial<TitleLog>, enabled?: boolean) => Promise<void> };
 
 /** `answers` は、モデルが順に返す値。関数なら投げる・終了コードを変えるのに使う */
 function world(answers: (string | (() => CommandResult))[] = [], over: { records?: TitleRecord[]; containerId?: string } = {}): World {
-  const containerId = over.containerId ?? "host";
+  const containerId = over.containerId ?? "c0";
   const calls: Called[] = [];
   const problems: string[] = [];
   let changes = 0;
@@ -68,6 +71,18 @@ async function turn(text: string, answer = "見本: 終わりました"): Promis
 }
 
 describe("会話ログに書かれたタイトル", () => {
+  it("続きの会話は、前の会話で人が付けた名前を引き継ぎ、自分に付けた名前があればそれを使う", async () => {
+    const w = world();
+    await appendFile(path, customTitle("見本: 請求の直し"));
+    await w.poll({ sessionId: "w-before" });
+    await writeFile(path, "");
+    await w.poll({ path });
+    expect([w.title(), w.titles.titleOf("c0", "w-org", ["w-before"])]).toEqual([null, "見本: 請求の直し"]);
+    await appendFile(path, customTitle("見本: 別の名前"));
+    await w.poll();
+    expect(w.titles.titleOf("c0", "w-org", ["w-before"])).toBe("見本: 別の名前");
+  });
+
   it("人が付けた名前・作ったタイトル・Claude Code の要約の順に使う", async () => {
     const w = world(["検索の速度の調査"]);
     expect(w.title()).toBeUndefined();
@@ -96,7 +111,7 @@ describe("会話ログに書かれたタイトル", () => {
 
   it("セッションのコンテナが渡す名前は人が付けた名前にせず、その後も人が付けた名前を残す", async () => {
     await writeFile(path, aiTitle("要約") + customTitle("session"));
-    const container = world([], { containerId: "ses_1" });
+    const container = world([], { containerId: "ses_0190a0b0-0000-7000-8000-000000000001" });
     await container.poll();
     expect(container.title()).toBe("要約");
     await appendFile(path, customTitle("人が付けた名前") + customTitle("session"));
@@ -233,9 +248,39 @@ describe("今の状況のタイトル", () => {
     expect(w.problems).toEqual(["call_failed", "call_failed"]);
   });
 
+  const PREAMBLE = "読書会の案内メールの作成へ話題が変わったので、前のタイトルは使えません。新しいタイトルを作ります。";
+  it("モデルが前置きの文を書いても、決めた形の中のタイトルだけを使う", async () => {
+    const title = "社内読書会案内メール";
+    const w = world([() => ({ code: 0, stdout: JSON.stringify({ is_error: false, result: `${PREAMBLE}\n\n${title}`, structured_output: { title } }), stderr: "" })]);
+    await turn("見本: 読書会の案内メールを作ってください");
+    await w.poll();
+    expect(w.title()).toBe(title);
+  });
+
+  it.each([
+    ["前置きとタイトルの文だけの出力", prose(`${PREAMBLE}\n\n社内読書会案内メール`)],
+    ["タイトルの欄に前置きが入った複数行", made("話題が変わりました\n社内読書会案内メール")],
+    ["タイトルの欄に前置きが入った 1 行", made("新しいタイトルを作ります。 社内読書会案内メール")],
+    ["長すぎるタイトル", made("あ".repeat(61))],
+    ["空白だけのタイトル", made(" ")],
+  ])("%sは使わず、前のタイトルを残し、次の発言ではまた作る", async (_, output) => {
+    const w = world(["家計簿の集計", () => output, "社内読書会案内メール"]);
+    await turn("見本: 家計簿を集計してください");
+    await w.poll();
+    nowMs += TITLE_INTERVAL_MS;
+    await turn("見本: 読書会の案内メールを作ってください");
+    await w.poll();
+    expect(w.title()).toBe("家計簿の集計");
+    expect(w.problems).toEqual(["call_failed"]);
+    nowMs += TITLE_INTERVAL_MS;
+    await turn("見本: 案内メールに日時を足してください");
+    await w.poll();
+    expect(w.title()).toBe("社内読書会案内メール");
+  });
+
   it("止める設定では呼ばず、前に作ったタイトルも使わない", async () => {
     await writeFile(path, aiTitle("要約"));
-    const w = world([], { records: [{ container_id: "host", session_id: "w-org", title: "前に作った題", asked_at: START - MINUTE, called_at: START - MINUTE }] });
+    const w = world([], { records: [{ container_id: "c0", session_id: "w-org", title: "前に作った題", asked_at: START - MINUTE, called_at: START - MINUTE }] });
     await turn("見本: 新しい話題です");
     await w.poll();
     expect(w.title()).toBe("前に作った題");
@@ -271,10 +316,17 @@ describe("今の状況のタイトル", () => {
     await w.poll();
     expect(w.calls).toEqual([]);
     const notice = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "nd-runtime hook wait": （nd-factory の画面から送った）\n見本: 画面からの話題\n</system-reminder>';
-    await appendFile(path, user(notice) + user("<command-name>/fix</command-name>\n<command-args>見本: 直す所</command-args>") + reply("見本"));
+    const midway = `${JSON.stringify({ type: "attachment", attachment: { type: "hook_additional_context", hookEvent: "PostToolBatch", content: ["（nd-factory の画面から送った）\n見本: 途中の話題"] } })}\n`;
+    // nd-factory の仕組みが組んだ文は、開発者の発言にしない（#1085）
+    const agent = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "nd-runtime hook wait": （nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）\n見本: 決まった依頼\n</system-reminder>';
+    const agentMidway = `${JSON.stringify({ type: "attachment", attachment: { type: "hook_additional_context", hookEvent: "PostToolBatch", content: ["（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」）\n見本: 途中の決まった依頼"] } })}\n`;
+    await appendFile(path, user(notice) + midway + user(agent) + agentMidway + user("<command-name>/fix</command-name>\n<command-args>見本: 直す所</command-args>") + reply("見本"));
     await w.poll();
     expect(w.calls[0]!.input).toContain("# 開発者の発言\n見本: 画面からの話題\n");
+    expect(w.calls[0]!.input).toContain("# 開発者の発言\n見本: 途中の話題\n");
     expect(w.calls[0]!.input).toContain("# 開発者の発言\n見本: 直す所\n");
+    expect(w.calls[0]!.input).not.toContain("見本: 決まった依頼");
+    expect(w.calls[0]!.input).not.toContain("見本: 途中の決まった依頼");
     expect(w.calls[0]!.input).not.toContain("<");
   });
 
@@ -287,6 +339,7 @@ describe("今の状況のタイトル", () => {
     expect(args).toEqual(expect.arrayContaining(["--print", "--safe-mode", "--no-session-persistence", "--strict-mcp-config"]));
     expect(args[args.indexOf("--tools") + 1]).toBe("");
     expect(args[args.indexOf("--model") + 1]).toBe("haiku");
+    expect(JSON.parse(args[args.indexOf("--json-schema") + 1]!)).toMatchObject({ $schema: "http://json-schema.org/draft-07/schema#", type: "object", required: ["title"], additionalProperties: false });
     // 会話の中身は、ほかのプロセスから見える引数に入れない
     expect(args.join("\n")).not.toContain("見本: 話題です");
   });

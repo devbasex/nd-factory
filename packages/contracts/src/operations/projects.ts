@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { awsRoleArn, gcpProvider, gcpServiceAccount } from "../cloud-federation.ts";
+import { DEFAULT_DOC_PATHS, docBranch, docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { secretDelivery } from "../rows/secrets.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
-import { at, REASON_FIELDS, version } from "./fields.ts";
+import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
@@ -11,16 +14,17 @@ import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 // F4〜F6: プロジェクト・GitHub App の導入・リポジトリ・割り当ての移し（受け持つ子 #5）。
 // 画面 R8・R10 が読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#5");
+const { human: humanCloud } = ownedBy("#1019");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
-// projects.create はプロジェクト・主リポジトリ・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
-// 5 + 10 = 15 件、repositories.add はリポジトリの行・プロジェクトの行・記録の行・冪等の済みの行の 4 件。
+// projects.create はプロジェクト・主リポジトリ・メインの控え・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
+// 6 + 10 = 16 件、repositories.add はリポジトリの行・プロジェクトの行・記録の行・冪等の済みの行の 4 件。
 // どちらも、呼び出し元が今も持ち主であることの席の照らしが 1 件加わる（要素ごとにチームが違うときが最大）。
 // 主体が人のときは要求元の対応の行とセッションの取り消しの行の照らしの 2 件が 1 回だけ入るため、
 // 上限は 100 件から 2 件を残して決める（データの文書の「人の書き込みの要求元の照らし」）。
-// projects.create は 6 × 16 + 2 = 98 件、repositories.add は 19 × 5 + 2 = 97 件
+// projects.create は 5 × 17 + 2 = 87 件、repositories.add は 19 × 5 + 2 = 97 件
 const SUB_REPOSITORIES_MAX = 10;
-const PROJECTS_CREATE_MAX_ITEMS = 6;
+const PROJECTS_CREATE_MAX_ITEMS = 5;
 const REPOSITORIES_ADD_MAX_ITEMS = 19;
 
 // プロジェクトの名前（画面の「プロジェクトを作る」の 1〜100 字）
@@ -34,6 +38,9 @@ const projectListRow = z.strictObject({
   project_id: idOf("prj"),
   team_id: idOf("team"),
   name: z.string().min(1),
+  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null。
+  // リポジトリを選ぶ画面が、登録できないものを選ぶ前に示すために読む
+  shared_document_repository: githubRepo.nullable(),
 });
 
 // 割り当てを移す途中の状態（rows/projects.ts の transfer）。画面は移す先と状態だけを読む。
@@ -47,12 +54,22 @@ const transferView = z.strictObject({
 });
 
 // プロジェクトの 1 件。設定の「プロジェクト」が、名前・割り当て・移行・動いているセッションの数を読む。
-// running_sessions は、このプロジェクトで動いているセッション（準備中と止めている途中を含む）の数で、移すと止まり、ある間は閉じられない。確認のダイアログに出す
+// running_sessions は、このプロジェクトで動いているセッション（準備中と止めている途中を含む）の数で、移すと止まり、ある間はアーカイブできない。確認のダイアログに出す
 const projectDetail = z.strictObject({
   ...projectListRow.shape,
   version,
   transfer: transferView.nullable(),
   running_sessions: z.int().min(0),
+  // クラウドの連携（docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）。設定のファイルに cloud_federation を書かない設置では null。
+  // issuer と subject は、利用者が自分のクラウドに作る信頼の設定へ書く値。クラウドごとの値は、決めていなければ null
+  cloud_federation: z
+    .strictObject({
+      issuer: z.url(),
+      subject: z.string().min(1),
+      aws: z.strictObject({ role_arn: awsRoleArn, delivery: secretDelivery }).nullable(),
+      gcp: z.strictObject({ provider: gcpProvider, service_account: gcpServiceAccount.nullable(), delivery: secretDelivery }).nullable(),
+    })
+    .nullable(),
 });
 type ProjectDetail = z.infer<typeof projectDetail>;
 
@@ -63,8 +80,14 @@ const repositoryListRow = z.strictObject({
   github_repo: githubRepo,
   primary: z.boolean(),
   added_at: at,
+  // 文書ビューアが読むブランチ（null は既定のブランチ）と文書の置き場
+  doc_branch: docBranch,
+  doc_paths: docPaths,
 });
 type RepositoryListRow = z.infer<typeof repositoryListRow>;
+
+/** GitHub で読める人を数える上限 */
+export const READERS_MAX = 100;
 
 // チームが結んだ GitHub App の導入の行。導入の状態・アカウントの名前・導入の対象のリポジトリは、使う時に GitHub から読んだ値
 // （docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
@@ -74,6 +97,11 @@ const installationRow = z.strictObject({
   account: z.string().min(1).max(39),
   state: z.enum(["active", "suspended"]),
   repositories: z.array(githubRepo).max(1000),
+  // repositories のうち、GitHub で private のもの。仕事のリポジトリに選べる
+  private_repositories: z.array(githubRepo).max(1000),
+  // readers_of で指したリポジトリを GitHub で読める人の数。READERS_MAX 人で数え止める。
+  // この導入のリポジトリでないか、GitHub から数を読めなければ null
+  readers: z.int().min(0).max(READERS_MAX).nullable(),
 });
 
 // 開いている GitHub の Issue の行。開始の画面（R17）が、勧める作業として出す（docs/nd-factory/detail/web-screens.md）。
@@ -108,8 +136,16 @@ const TRANSFER_A = `trf_${uuid(0xa201)}`;
 
 const one = <T>(item: T) => ({ ok: true, item });
 
-const PROJECT: ProjectDetail = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 2 };
-const PROJECT_OTHER: ProjectDetail = { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", version: 1, transfer: null, running_sessions: 1 };
+// 見本の連携。値はすべて作り物
+const cloudFederation = (projectId: string, teamId: string): NonNullable<ProjectDetail["cloud_federation"]> => ({
+  issuer: "https://api.example.com/oidc/cloud",
+  subject: `${teamId}:${projectId}`,
+  aws: { role_arn: "arn:aws:iam::123456789012:role/acme-deploy", delivery: "always" },
+  gcp: null,
+});
+
+const PROJECT: ProjectDetail = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 2, shared_document_repository: null, cloud_federation: { ...cloudFederation(PROJECT_A, TEAM_A), aws: null } };
+const PROJECT_OTHER: ProjectDetail = { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", version: 1, transfer: null, running_sessions: 1, shared_document_repository: null, cloud_federation: { ...cloudFederation(PROJECT_B, TEAM_B), aws: null } };
 
 const repository = (n: number, over: Partial<RepositoryListRow>): RepositoryListRow => ({
   repo_id: `repo_${uuid(0xa100 + n)}`,
@@ -117,6 +153,8 @@ const repository = (n: number, over: Partial<RepositoryListRow>): RepositoryList
   github_repo: "acme/web",
   primary: false,
   added_at: "2026-01-01T00:00:00.000Z",
+  doc_branch: null,
+  doc_paths: [...DEFAULT_DOC_PATHS],
   ...over,
 });
 
@@ -138,6 +176,8 @@ const INSTALLATIONS = [
     account: "acme",
     state: "active" as const,
     repositories: ["acme/web", "acme/ui", "acme/docs", "acme/api"],
+    private_repositories: ["acme/docs"],
+    readers: null,
   },
 ];
 
@@ -149,10 +189,21 @@ const CREATED_PROJECTS: ProjectDetail[] = Array.from({ length: AFTER_ROWS }, (_,
   version: 1,
   transfer: null,
   running_sessions: 0,
+  shared_document_repository: null,
+  cloud_federation: null,
 }));
 
 // 名前を変える入力欄（R8）
 const UPDATE_FIELDS = z.strictObject({ name: projectName });
+
+// 共有文書の置き場を決める入力欄（R9 のプロジェクトの項目）。null は外す
+const SHARED_DOCUMENT_PLACE_FIELDS = z.strictObject({ github_repo: githubRepo.nullable() });
+
+// クラウドの連携を決める入力欄（R9 のプロジェクトの項目）。ロールの ARN かプロバイダの名前が null なら、そのクラウドの設定を消す
+const CLOUD_FEDERATION_FIELDS = z.discriminatedUnion("cloud", [
+  z.strictObject({ cloud: z.literal("aws"), role_arn: awsRoleArn.nullable(), delivery: secretDelivery }),
+  z.strictObject({ cloud: z.literal("gcp"), provider: gcpProvider.nullable(), service_account: gcpServiceAccount.nullable(), delivery: secretDelivery }),
+]);
 
 // 作るの入力欄（R10）。主のリポジトリはちょうど 1 つ（I1）なので 1 つの欄に持ち、サブは 0 以上を別の欄に持つ
 const CREATE_FIELDS = z.strictObject({
@@ -164,14 +215,26 @@ const CREATE_FIELDS = z.strictObject({
 // リポジトリを足す入力欄（R8）。足すのはサブのリポジトリで、主は作るときに決める
 const ADD_FIELDS = z.strictObject({ github_repo: githubRepo });
 
+// 文書の読み方を変える入力欄（R9 のプロジェクトの項目）
+const REPOSITORY_UPDATE_FIELDS = z.strictObject({ doc_branch: docBranch, doc_paths: docPaths });
+
 // 画面を通らない要求が主を欠いても、形の誤り（400）でなく 409 で拒む（I1）ため、アイテムでは主を省ける
 const CREATE_ITEM_FIELDS = CREATE_FIELDS.partial({ primary_repository: true });
+
+// 呼び出した人に見えるプロジェクトの、共有文書の置き場。登録すると、Issue とセッションの候補に出る
+export const REPOSITORY_IS_DOCUMENT_PLACE = { code: "repository_is_document_place", status: 409, when: "always" } as const;
 
 // 登録の 409。not_allowed は、登録する人が GitHub で読めると確かめて選んだ一覧（github_installations.link）の外か、導入が使えない
 const REPOSITORY_REASONS = [
   { code: "repository_not_allowed", status: 409, when: "always" },
   { code: "repository_already_added", status: 409, when: "always" },
+  // 呼び出した人の仕事のリポジトリ。ほかのプロジェクトへ足すと、チームの人に見える（I36）
+  { code: "repository_is_work", status: 409, when: "always" },
+  REPOSITORY_IS_DOCUMENT_PLACE,
 ] as const;
+
+// 同じチームの別のプロジェクトが、同じリポジトリをもうメインにしている（#775）
+export const PRIMARY_TAKEN = { code: "primary_repository_taken", status: 409, when: "always" } as const;
 
 // GitHub App を設定していない設置
 const APP_UNCONFIGURED = { code: "github_app_unconfigured", status: 409, when: "always" } as const;
@@ -268,14 +331,14 @@ export const PROJECT_OPERATIONS = [
         {
           ok: true,
           items: [
-            { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web" },
-            { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api" },
+            { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", shared_document_repository: null },
+            { project_id: PROJECT_B, team_id: TEAM_B, name: "acme-api", shared_document_repository: null },
           ],
           next_cursor: null,
         },
       ],
-      edge: [{ ok: true, items: [{ project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200) }], next_cursor: null }],
-      after: { "projects.create": CREATED_PROJECTS.map(({ project_id, team_id, name }) => ({ project_id, team_id, name })) },
+      edge: [{ ok: true, items: [{ project_id: PROJECT_A, team_id: TEAM_A, name: "p".repeat(200), shared_document_repository: `${"o".repeat(39)}/${"r".repeat(100)}` }], next_cursor: null }],
+      after: { "projects.create": CREATED_PROJECTS.map(({ project_id, team_id, name, shared_document_repository }) => ({ project_id, team_id, name, shared_document_repository })) },
     },
   }),
   read("projects.get", ["F4"], {
@@ -289,12 +352,19 @@ export const PROJECT_OPERATIONS = [
           ...PROJECT,
           name: "p".repeat(200),
           running_sessions: 999,
+          shared_document_repository: `${"o".repeat(39)}/${"r".repeat(100)}`,
+          cloud_federation: {
+            ...cloudFederation(PROJECT_A, TEAM_A),
+            gcp: { provider: "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-pool/providers/nd-factory", service_account: null, delivery: "ask" },
+          },
           transfer: { ...transferred(PROJECT, "stopping").transfer!, to_team_name: "t".repeat(100) },
         }),
       ],
       after: {
         "projects.create": CREATED_PROJECTS.map(one),
         "projects.update": [one({ ...PROJECT, name: "acme-web-renamed", version: 2 }), one({ ...PROJECT_OTHER, name: "acme-api-renamed", version: 2 })],
+        "shared_document_places.update": [PROJECT, PROJECT_OTHER].map((p) => one({ ...p, shared_document_repository: "acme/docs", version: 2 })),
+        "cloud_federations.update": [PROJECT, PROJECT_OTHER].map((p) => one({ ...p, cloud_federation: cloudFederation(p.project_id, p.team_id), version: 2 })),
         "project_transfers.create": [one(transferred(PROJECT, "stopping")), one(transferred(PROJECT_OTHER, "stopping"))],
         "project_transfers.delete": [one(transferred(PROJECT, "withdrawn")), one(transferred(PROJECT_OTHER, "withdrawn"))],
       },
@@ -302,7 +372,7 @@ export const PROJECT_OPERATIONS = [
   }),
   human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS } }, {
     fields: CREATE_FIELDS,
-    reasons: [{ code: "primary_repository_missing", status: 409, when: "always" }, ...REPOSITORY_REASONS],
+    reasons: [{ code: "primary_repository_missing", status: 409, when: "always" }, PRIMARY_TAKEN, ...REPOSITORY_REASONS],
     item: itemWith(CREATE_ITEM_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
@@ -322,12 +392,40 @@ export const PROJECT_OPERATIONS = [
     after: [{ read: "projects.get", target: "item.project_id" }],
     examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
   }),
+  // 共有文書の置き場を決める・外す。見られる範囲を決めるので人だけ（P2）。projects.update に足さないのは、委任から呼べる操作と印を分けるため
+  human("shared_document_places.update", ["F4"], "projects.get", OWNER_ONLY, {
+    fields: SHARED_DOCUMENT_PLACE_FIELDS,
+    item: itemWith(SHARED_DOCUMENT_PLACE_FIELDS, { project_id: idOf("prj"), version }),
+    sameTarget: ["project_id"],
+    reasons: [
+      { code: "repository_not_allowed", status: 409, when: "always" },
+      // GitHub で private と確かめられない（公開・組織の内部への公開を含む）
+      { code: "repository_not_private", status: 409, when: "always" },
+      { code: "repository_is_work", status: 409, when: "always" },
+      // 呼び出した人に見えるプロジェクトが登録している。登録したリポジトリは、Issue とセッションの候補に出る
+      { code: "repository_in_project", status: 409, when: "always" },
+    ],
+    result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
+    after: [{ read: "projects.get", target: "item.project_id" }],
+    examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
+  }),
+  // クラウドの連携を決める・消す。委任から強いロールへ向け替えると、セッションに渡る権限が人の判断なしに広がるので、人だけ
+  humanCloud("cloud_federations.update", ["F44"], "projects.get", { ...OWNER_ONLY, auditKeys: ["project_id"] }, {
+    fields: CLOUD_FEDERATION_FIELDS,
+    item: itemWith(CLOUD_FEDERATION_FIELDS, { project_id: idOf("prj"), version }),
+    sameTarget: ["project_id"],
+    // 設定のファイルに cloud_federation を書かない設置
+    reasons: [{ code: "cloud_federation_unconfigured", status: 409, when: "always" }],
+    result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
+    after: [{ read: "projects.get", target: "item.project_id" }],
+    examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
+  }),
   read("github_installations.list", ["F5"], {
-    item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
+    item: z.strictObject({ team_id: idOf("team"), readers_of: githubRepo.optional(), ...pageItem }),
     result: okList(installationRow),
     examples: {
       normal: [list(INSTALLATIONS)],
-      edge: [list([{ ...INSTALLATIONS[0]!, account: "a".repeat(39), state: "suspended" as const, repositories: [] }])],
+      edge: [list([{ ...INSTALLATIONS[0]!, account: "a".repeat(39), state: "suspended" as const, repositories: [], private_repositories: [], readers: 100 }])],
     },
   }),
   // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
@@ -367,7 +465,21 @@ export const PROJECT_OPERATIONS = [
           z.strictObject({
             installation_id: githubId,
             account: z.string().min(1).max(39),
-            repositories: z.array(z.strictObject({ repository_id: githubId, name: githubRepo })).max(REPOSITORIES_PER_INSTALLATION_MAX),
+            // 呼び出した人が、この導入をこのチームへもう結んでいれば真。偽なら画面は候補をすべて選んで出す
+            linked: z.boolean(),
+            repositories: z
+              .array(
+                z.strictObject({
+                  repository_id: githubId,
+                  name: githubRepo,
+                  // 今の結びで許したリポジトリか。ID で照らすので、名前を変えても外れない
+                  linked: z.boolean(),
+                  // このチームのプロジェクトのうち呼び出した人に見えるものが、このリポジトリを登録しているか（repository）、
+                  // 共有文書の置き場にしているか（shared_documents）。結びから外すときに、何が使えなくなるかを示す
+                  uses: z.array(z.strictObject({ project: projectName, as: z.enum(["repository", "shared_documents"]) })),
+                }),
+              )
+              .max(REPOSITORIES_PER_INSTALLATION_MAX),
           }),
         ),
       }),
@@ -376,10 +488,23 @@ export const PROJECT_OPERATIONS = [
       normal: [
         one({
           state: FLOW_ID,
-          installations: [{ installation_id: 1001, account: "acme", repositories: ["acme/web", "acme/ui", "acme/docs", "acme/api"].map((name, k) => ({ repository_id: 2001 + k, name })) }],
+          installations: [
+            {
+              installation_id: 1001,
+              account: "acme",
+              linked: true,
+              repositories: ["acme/web", "acme/ui", "acme/docs", "acme/api"].map((name, k) => ({
+                repository_id: 2001 + k,
+                name,
+                linked: k < 2,
+                uses: k === 0 ? [{ project: "acme-web", as: "repository" as const }] : [],
+              })),
+            },
+          ],
         }),
       ],
-      edge: [],
+      // このチームへ初めて結ぶ導入
+      edge: [one({ state: FLOW_ID, installations: [{ installation_id: 1001, account: "acme", linked: false, repositories: [{ repository_id: 2001, name: "acme/web", linked: false, uses: [] }] }] })],
     },
   }),
   // 取引に控えた候補の中から、チームに許すリポジトリを選んで結ぶ。候補の外が 1 つでもあれば結ばない
@@ -404,8 +529,19 @@ export const PROJECT_OPERATIONS = [
     examples: {
       normal: [list(REPOSITORIES)],
       edge: [list([repository(4, { github_repo: `${"o".repeat(39)}/${"r".repeat(100)}`, primary: true })])],
-      after: { "repositories.add": ADDED_REPOSITORIES },
+      after: {
+        "repositories.add": ADDED_REPOSITORIES,
+        "repositories.update": Object.fromEntries([...REPOSITORIES, ...ADDED_REPOSITORIES].map((row) => [row.repo_id, { row: { ...row, doc_branch: "docs", doc_paths: ["docs", "design"] } }])),
+      },
     },
+  }),
+  // 登録したリポジトリが GitHub で非公開か。GitHub へ聞くので、枠が繰り返し読む repositories.list には入れない
+  read("repositories.get", ["F5"], {
+    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo }),
+    // private は、非公開と確かめられたときだけ真。確かめられなければ公開とみなして偽
+    result: okItem(z.strictObject({ project_id: idOf("prj"), repository: githubRepo, private: z.boolean() })),
+    targetId: "repository",
+    examples: { normal: [one({ project_id: PROJECT_A, repository: "acme/web", private: true })], edge: [one({ project_id: PROJECT_A, repository: "acme/web", private: false })] },
   }),
   write("repositories.add", ["F5"], "manage", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: REPOSITORIES_ADD_MAX_ITEMS } }, {
     fields: ADD_FIELDS,
@@ -416,6 +552,15 @@ export const PROJECT_OPERATIONS = [
     result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),
     after: [{ read: "repositories.list", target: "result.item.repo_id" }],
     examples: { normal: ADDED_REPOSITORIES.map((r) => one({ repo_id: r.repo_id, project_id: r.project_id })), edge: [] },
+  }),
+  // 照合の値を持たない。後から保存した値で置き換える
+  write("repositories.update", ["F5", "F38"], "manage", OWNER_ONLY, {
+    fields: REPOSITORY_UPDATE_FIELDS,
+    item: itemWith(REPOSITORY_UPDATE_FIELDS, { repo_id: idOf("repo"), project_id: idOf("prj") }),
+    sameTarget: ["repo_id"],
+    result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),
+    after: [{ read: "repositories.list", target: "item.repo_id" }],
+    examples: { normal: REPOSITORIES.map((r) => one({ repo_id: r.repo_id, project_id: r.project_id })), edge: [] },
   }),
   // 外した行は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）。主は外せない
   write("repositories.remove", ["F5"], "manage", OWNER_ONLY, {
@@ -444,7 +589,7 @@ export const PROJECT_OPERATIONS = [
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
     after: [{ read: "projects.get", target: "item.project_id" }],
-    reasons: TRANSFER_BLOCKED,
+    reasons: [...TRANSFER_BLOCKED, TEAM_SOLO],
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
   }),
   // 確定待ちに置くとき、対象のバージョン・移行の ID・受け入れ先のチームの ID を保存する（web-data.md の「操作の 3 つの扱い」）。
@@ -452,6 +597,7 @@ export const PROJECT_OPERATIONS = [
   human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY, {
     item: z.strictObject({ transfer_id: idOf("trf"), team_id: idOf("team"), version }),
     sameTarget: ["transfer_id"],
+    reasons: [PRIMARY_TAKEN, TEAM_SOLO],
     result: okItem(z.strictObject({ transfer_id: idOf("trf"), project_id: idOf("prj") })),
     examples: { normal: [one({ transfer_id: INCOMING.transfer_id, project_id: INCOMING.project_id })], edge: [] },
   }),
@@ -464,8 +610,8 @@ export const PROJECT_OPERATIONS = [
     after: [{ read: "projects.get", target: "item.project_id" }],
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
   }),
-  // 閉じた後のプロジェクトはどのチームからも見えない（読み出しは not_found）ので、反映先を持たない。確定待ちに置くとき、対象のバージョンを保存する
-  human("projects.close", ["F6"], "projects.get", OWNER_ONLY, {
+  // 永久にアーカイブした後のプロジェクトはどのチームからも見えない（読み出しは not_found）ので、反映先を持たない。確定待ちに置くとき、対象のバージョンを保存する
+  human("projects.archive", ["F6"], "projects.get", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],

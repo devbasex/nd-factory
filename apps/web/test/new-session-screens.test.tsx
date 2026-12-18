@@ -4,8 +4,10 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NewSessionDialog, NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { type SessionCleanup, SessionCleanupContext } from "../src/screens/local/session-cleanup.tsx";
 import { SessionStartPanel } from "../src/screens/local/session-start.tsx";
-import { click, render, typeInto, unmountAll } from "./support/render.tsx";
+import { useLocation } from "react-router";
+import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // 新しいセッションのダイアログと開始の画面（#627）
 
@@ -19,6 +21,7 @@ const machine = (name: string, over: Record<string, unknown> = {}) => ({
   state: "online",
   paused: false,
   runtime_outdated: false,
+  cloud_tokens: true,
   containers: "ready",
   enabled_team_ids: null,
   free_memory_bytes: 4 * 1024 ** 3,
@@ -40,6 +43,11 @@ const container = (sessionId: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+function Where() {
+  return <output data-where={useLocation().pathname} />;
+}
+const whereIn = (host: HTMLElement) => host.querySelector("[data-where]")?.getAttribute("data-where");
+
 const feedOf = (over: Partial<SessionFeed> = {}): SessionFeed => ({
   ...NO_FEED,
   kind: "ready",
@@ -48,6 +56,15 @@ const feedOf = (over: Partial<SessionFeed> = {}): SessionFeed => ({
   ...over,
 });
 
+const IO = {
+  online: () => true,
+  readTime: async () => null,
+  // 端末のデータを使えないと、送る前に確かめのダイアログが出る
+  device: { begin: async () => ({}), pendingOf: async () => null, watch: () => () => {}, records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} }, subscribe: () => () => {} },
+  auth: { current: () => ({ userId: "usr_example-a", fingerprint: "fp-a" }), isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+  clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") },
+};
+
 afterEach(() => {
   unmountAll();
   vi.restoreAllMocks();
@@ -55,14 +72,6 @@ afterEach(() => {
 
 describe("新しいセッションのダイアログ", () => {
   const READY = ["github", "claude"].map((kind) => ({ kind, name: null, state: "ready", usage_percent: null, resets_at: null }));
-  const IO = {
-    online: () => true,
-    readTime: async () => null,
-    // 端末のデータを使えないと、送る前に確かめのダイアログが出る
-    device: { begin: async () => ({}), pendingOf: async () => null, watch: () => () => {}, records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} }, subscribe: () => () => {} },
-    auth: { current: () => ({ userId: "usr_example-a", fingerprint: "fp-a" }), isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
-    clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") },
-  };
   beforeEach(() => {
     // ロックの名前の要約は本物だと別のスレッドで終わり、いつ送るかが機械の負荷で変わる。同じ値をその場で返す
     vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_algorithm, data) => new Uint8Array(createHash("sha256").update(data as Uint8Array).digest()).buffer);
@@ -75,14 +84,29 @@ describe("新しいセッションのダイアログ", () => {
     vi.restoreAllMocks();
   });
   // auths はマシンの ID から認証の状態。null は読めない
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY) => {
+  // authsRead は、NDF の認証の答えを返すまで待たせる
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => []) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
+      if (name === "ndf_auths.get") await authsRead;
+      if (name === "session_clouds.list") {
+        const found = clouds();
+        return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
+      }
+      if (name === "session_secrets.list") {
+        const found = secrets(String(items[0]?.["repository"]));
+        return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
+      }
+      if (name === "repositories.get") {
+        const found = isPrivate(String(items[0]?.["repository"]));
+        return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, item: { ...items[0], private: found } }] } };
+      }
       const statuses = name === "ndf_auths.get" ? auths(String(items[0]?.["machine_id"])) : null;
       return statuses === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, item: { statuses, reported_at: null, logins: [] } }] } };
     });
     const { host } = render(
       <NewSessionWriterContext value={{ client: { call }, io: IO } as never}>
         <NewSessionDialog open onClose={() => {}} feed={feed} teamId={TEAM} owned={[{ team_id: TEAM }]} />
+        <Where />
       </NewSessionWriterContext>,
     );
     await act(async () => {});
@@ -96,6 +120,48 @@ describe("新しいセッションのダイアログ", () => {
     };
     return { host, field, start };
   };
+  const pick = (select: Element, value: string) =>
+    act(async () => {
+      (select as HTMLSelectElement).value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const TALKING = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
+  const existingIn = (host: HTMLElement) => host.querySelector('[data-part="existing-session"]');
+
+  it("同じリポジトリの動いているセッションがあれば、名前と開くボタンを出し、押すと作らずにその会話へ移る。開始で 2 つ目も作れる", async () => {
+    const row = { machine_id: MACHINE, container_id: TALKING, session_id: "claude-1", agent_id: null, role: "organizer", started_at: "2026-01-02T23:00:00.000Z" };
+    const feed = feedOf({
+      machines: [machine("acme-pc", { machine_id: MACHINE })] as never,
+      containers: [container(SELF, { state: "stopped" }), container(TALKING, { name: "ログインの改善" })] as never,
+      rows: [{ row, name: "ログインの改善", nameIsStartedAt: false }] as never,
+    });
+    const { host, start } = await show(feed);
+    expect(existingIn(host)?.textContent).toContain("ログインの改善");
+    expect(await start()).toHaveLength(1);
+
+    const opened = await show(feed);
+    click(buttonNamed(existingIn(opened.host) as HTMLElement, "開く"));
+    expect(whereIn(opened.host)).toBe(`/m/${MACHINE}/c/${TALKING}/sessions/claude-1`);
+  });
+
+  it("停止中のセッションだけなら、最後に使ったものを出し、押すと再開できる準備の画面へ移る", async () => {
+    const containers = [container(SELF, { state: "stopped", name: "前の作業", updated_at: "2026-01-01T00:00:00.000Z" }), container(TALKING, { state: "stopped", name: "最後の作業" })];
+    const { host } = await show(feedOf({ containers: containers as never }));
+    expect(existingIn(host)?.textContent).toContain("最後の作業");
+    click(existingIn(host)?.querySelector("button"));
+    expect(whereIn(host)).toBe(`/m/${MACHINE}/c/${TALKING}/sessions/${TALKING}`);
+  });
+
+  it("リポジトリの選択を変えると知らせも変わり、自分のセッションが無いリポジトリでは出さない", async () => {
+    const repositories = ["acme/web", "acme/api", "acme/docs"].map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
+    const containers = [container(SELF, { name: "画面" }), container(TALKING, { name: "サーバー", repository: "acme/api" })];
+    const { host, field } = await show(feedOf({ repositories: repositories as never, containers: containers as never }));
+    expect(existingIn(host)?.textContent).toContain("画面");
+    await pick(field("リポジトリ"), "acme/api");
+    expect(existingIn(host)?.textContent).toContain("サーバー");
+    await pick(field("リポジトリ"), "acme/docs");
+    expect(existingIn(host)).toBeNull();
+  });
 
   it("選べないマシンは理由を出し、空きの多いマシンを初めから選ぶ", async () => {
     const machines = [machine("acme-small", { free_memory_bytes: 2 * 1024 ** 3 }), machine("acme-big", { free_memory_bytes: 16 * 1024 ** 3 }), machine("acme-off", { enabled_team_ids: ["team_b"] }), machine("acme-old", { containers: "docker_too_old" })];
@@ -104,16 +170,29 @@ describe("新しいセッションのダイアログ", () => {
     expect(select.value).toBe("mch_acme-big");
     expect([...select.options].filter((o) => o.disabled).map((o) => o.value)).toEqual(["mch_acme-off", "mch_acme-old"]);
     const reasons = [...host.querySelectorAll("[data-machine-block]")].map((li) => li.textContent);
-    expect(reasons).toEqual(["acme-off: このチームでの使用がオフです", "acme-old: Docker が古いです（26 以降が要ります）"]);
-    // 公開リポジトリでは、書き込み権限のある人の Issue だけを開発すると知らせる
-    expect(host.querySelector('[data-part="public-note"]')?.textContent).toContain("書き込み権限のある人が作成した Issue だけ");
+    expect(reasons).toEqual(["acme-off: このチームでの使用がオフです", "acme-old: Docker が古いです（26 以降が必要です）"]);
     expect(host.querySelector('a[href="/t/team_a?item=projects&new=1"]')).not.toBeNull();
+  });
+
+  it("公開リポジトリの説明は、非公開を選ぶと出さず、公開のときと読めないときは、リポジトリを選ぶ欄のすぐ下に出す", async () => {
+    const known: Record<string, boolean | null> = { "acme/private": true, "acme/public": false, "acme/unread": null };
+    const repositories = Object.keys(known).map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
+    const { host, field } = await show(feedOf({ repositories: repositories as never }), undefined, undefined, (repository) => known[repository] ?? null);
+    const noteIn = () => host.querySelector('[data-part="public-note"]');
+    expect(noteIn()).toBeNull();
+    for (const repository of ["acme/public", "acme/unread"]) {
+      await pick(field("リポジトリ"), repository);
+      expect(noteIn()?.textContent).toContain("書き込み権限のある人が作成した Issue だけ");
+      expect(noteIn()?.previousElementSibling?.contains(field("リポジトリ"))).toBe(true);
+    }
+    await pick(field("リポジトリ"), "acme/private");
+    expect(noteIn()).toBeNull();
   });
 
   it("選べるマシンが無ければ、マシンの設定へ案内する", async () => {
     const { host } = await show(feedOf({ machines: [machine("acme-pc", { state: "offline" })] as never }));
     expect(host.querySelector('[data-part="no-machines"]')).not.toBeNull();
-    expect(host.querySelector('[data-machine-block="offline"]')?.textContent).toBe("acme-pc: つながっていません");
+    expect(host.querySelector('[data-machine-block="offline"]')?.textContent).toBe("acme-pc: オフライン");
   });
 
   it("必須の認証がそろっていないマシンでは始められず、理由と直す画面へのリンクを出す", async () => {
@@ -122,6 +201,21 @@ describe("新しいセッションのダイアログ", () => {
     expect(reason?.textContent).toContain("acme-pc: 必須の NDF の認証");
     expect(reason?.querySelector("a")?.getAttribute("href")).toBe("/me/machines?machine=mch_acme-pc&item=auth");
     expect(await start()).toEqual([]);
+  });
+
+  it("マシンの NDF の認証を読んでいる間は「開始」を押せず、読み終えて選べるマシンがあれば押して始められる", async () => {
+    let finish = () => {};
+    const authsRead = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { host, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => READY, () => [], () => null, authsRead);
+    const confirm = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "開始");
+    expect(confirm()?.disabled).toBe(true);
+    await act(async () => {
+      finish();
+    });
+    expect(confirm()?.disabled).toBe(false);
+    expect(await start()).toEqual([expect.objectContaining({ machine_id: MACHINE, repository: "acme/web" })]);
   });
 
   it("前のセッションで NDF の設定が無いと分かったリポジトリでは、セットアップを勧める文を出す", async () => {
@@ -134,7 +228,7 @@ describe("新しいセッションのダイアログ", () => {
   it("ブランチの候補を読めないときも、名前を書いて始められる", async () => {
     const { host, field, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => null);
     expect(host.querySelector("datalist")).toBeNull();
-    expect(host.querySelector('[data-part="branch-note"]')?.textContent).toContain("名前を書いて始められます");
+    expect(host.querySelector('[data-part="branch-note"]')?.textContent).toContain("名前を入力して始められます");
     typeInto(field("ブランチ"), "feature/login");
     expect(await start()).toEqual([expect.objectContaining({ machine_id: MACHINE, repository: "acme/web", branch: "feature/login" })]);
   });
@@ -148,17 +242,107 @@ describe("新しいセッションのダイアログ", () => {
     const [sent] = await start();
     expect(sent).toMatchObject({ name: "ログインの改善" });
     expect(sent).not.toHaveProperty("branch");
+    // 当たるシークレットが無ければ、何も出さず、何も送らない
+    expect(host.querySelector('[data-part="secrets"]')).toBeNull();
+    expect(sent).not.toHaveProperty("secret_ids");
+  });
+
+  const SECRETS = [
+    { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true },
+    { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f402", holder: "user", name: "ACME_API_KEY", kind: "env", delivery: "ask", has_value: true },
+    { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f403", holder: "project", name: "ACME_OTHER", kind: "env", delivery: "ask", has_value: true },
+    { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f404", holder: "project", name: "ACME_DATABASE_URL", kind: "env", delivery: "always", has_value: false },
+  ];
+
+  it("渡るシークレットと値の無い名前を出し、いつも渡すものと選んだものだけを送る", async () => {
+    const { host, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => READY, () => SECRETS);
+    expect(host.querySelector('[data-part="secrets-given"]')?.textContent).toBe("ACME_REGISTRY_TOKEN ・ チーム");
+    expect(host.querySelector('[data-part="secrets-missing"]')?.textContent).toContain("ACME_DATABASE_URL");
+    expect(host.querySelector('[data-part="secrets"] [data-part="secrets-risk"]')?.textContent).toContain("AI とコードがすべて読めます");
+    const choice = [...host.querySelectorAll('[data-part="secrets-ask"] label')].find((l) => l.textContent?.includes("ACME_API_KEY"));
+    expect(choice?.querySelector("input")?.checked).toBe(false);
+    click(choice?.querySelector("input"));
+    expect(await start()).toEqual([expect.objectContaining({ secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "sec_01935b4e-7c2a-7d10-8f3e-00000000f402"] })]);
+  });
+
+  it("渡すシークレットが無ければ、渡した値の説明を出さない", async () => {
+    const onlyMissing = SECRETS.filter((secret) => !secret.has_value);
+    for (const secrets of [[], onlyMissing]) {
+      const { host } = await show(feedOf(), undefined, () => secrets);
+      expect(host.textContent).not.toContain("渡した値は");
+    }
+  });
+
+  it("リポジトリを替えると読み直し、前のリポジトリで選んだものを送らない", async () => {
+    const repositories = ["acme/web", "acme/api"].map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
+    const { host, field, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never, repositories: repositories as never }), () => READY, () => SECRETS);
+    click(host.querySelector('[data-part="secrets-ask"] input'));
+    const select = field("リポジトリ") as unknown as HTMLSelectElement;
+    await act(async () => {
+      select.value = "acme/api";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(await start()).toEqual([expect.objectContaining({ repository: "acme/api", secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] })]);
+  });
+
+  it("渡るシークレットを読めなければそう書き、選択を送らずに始められる", async () => {
+    const { host, start } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }), () => READY, () => null);
+    expect(host.querySelector('[data-part="secrets-unread"]')).not.toBeNull();
+    const [sent] = await start();
+    expect(sent).toMatchObject({ repository: "acme/web" });
+    expect(sent).not.toHaveProperty("secret_ids");
+  });
+
+  describe("クラウドの 1 時間の証明（#1008）", () => {
+    const CLOUDS = [
+      { cloud: "aws", delivery: "always" },
+      { cloud: "gcp", delivery: "ask" },
+    ];
+    const ROLE_SECRET = { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f405", holder: "user", name: "AWS_ROLE_ARN", kind: "env", delivery: "always", has_value: true };
+    const open = (over: object = {}, secrets: unknown[] = [], clouds: () => unknown[] | null = () => CLOUDS) => show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE, ...over })] as never }), () => READY, () => secrets, () => true, Promise.resolve(), clouds);
+
+    it("渡るクラウドと選ぶクラウドと権限の注意を出し、いつも渡すものと選んだものだけを送る", async () => {
+      const { host, start } = await open();
+      expect(host.querySelector('[data-part="clouds-given"]')?.textContent).toBe("AWS");
+      expect(host.querySelector('[data-part="clouds-risk"]')).not.toBeNull();
+      expect(host.querySelector('[data-part="clouds-outdated"]')).toBeNull();
+      const choice = [...host.querySelectorAll('[data-part="clouds-ask"] label')].find((l) => l.textContent?.includes("Google Cloud"));
+      expect(choice?.querySelector("input")?.checked).toBe(false);
+      click(choice?.querySelector("input"));
+      expect(await start()).toEqual([expect.objectContaining({ clouds: ["aws", "gcp"] })]);
+    });
+
+    it("同じ名前のシークレットを渡すクラウドには、シークレットを優先すると出す", async () => {
+      const { host } = await open({}, [ROLE_SECRET]);
+      expect([...host.querySelectorAll('[data-part="clouds-preferred"]')].map((p) => p.textContent)).toEqual([expect.stringContaining("AWS")]);
+    });
+
+    it("証明を受け取れない nd ランタイムのマシンでは、更新を案内する", async () => {
+      const { host } = await open({ cloud_tokens: false });
+      expect(host.querySelector('[data-part="clouds-outdated"]')).not.toBeNull();
+    });
+
+    it("設定のあるクラウドが無ければ何も出さず、読めなければそう書いて、選択を送らずに始められる", async () => {
+      const none = await open({}, [], () => []);
+      expect(none.host.querySelector('[data-part="clouds"]')).toBeNull();
+      const unread = await open({}, [], () => null);
+      expect(unread.host.querySelector('[data-part="clouds-unread"]')).not.toBeNull();
+      const [sent] = await unread.start();
+      expect(sent).not.toHaveProperty("clouds");
+    });
   });
 });
 
 describe("開始の画面", () => {
   const reply = (items: unknown[]) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items, next_cursor: null }] } });
-  const show = (feed: SessionFeed, issues: unknown[] | null) => {
+  const show = (feed: SessionFeed, issues: unknown[] | null, cleanup: Partial<SessionCleanup> = {}) => {
     const call = vi.fn(async () => (issues === null ? { kind: "network" } : reply(issues)));
     const onFill = vi.fn();
     const { host } = render(
       <SessionFeedContext value={feed}>
-        <SessionStartPanel client={{ call } as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
+        <SessionCleanupContext value={{ kept: [], discard: () => {}, cancel: () => {}, dismiss: () => {}, ...cleanup }}>
+          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
+        </SessionCleanupContext>
       </SessionFeedContext>,
     );
     return { host, call, onFill };
@@ -194,9 +378,25 @@ describe("開始の画面", () => {
 
   it("同じリポジトリを別のセッションが実行していれば、そのセッションを開くよう勧める", async () => {
     const other = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
-    const { host } = show(feedOf({ containers: [container(SELF), container(other)] as never }), [{}]);
+    const discard = vi.fn();
+    const { host } = show(feedOf({ containers: [container(SELF), container(other)] as never }), [{}], { discard });
     await settle();
     expect(host.querySelector("[data-part=start]")?.getAttribute("data-situation")).toBe("runningElsewhere");
+    // 押すと、今の空のセッションを片付けることを、押す前に書く
+    expect(host.querySelector("[data-suggestion]")?.textContent).toContain("空のセッションは自動で削除します");
+    click(host.querySelector("[data-suggestion]"));
+    expect(discard).toHaveBeenCalledWith(expect.objectContaining({ session_id: SELF }), expect.objectContaining({ session_id: other }));
+  });
+
+  it("停止中のセッションを再開できないマシンなら、押せなくして理由を出す。中断したキューが無ければ、あるとは書かない", async () => {
+    const other = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
+    const { host } = show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE, state: "offline" })] as never, containers: [container(SELF), container(other, { state: "stopped" })] as never }), []);
+    await settle();
+    const suggestion = host.querySelector<HTMLButtonElement>('[data-suggestion="stopped"]')!;
+    expect(suggestion.disabled).toBe(true);
+    expect(host.querySelector(`#${CSS.escape(suggestion.getAttribute("aria-describedby")!)}`)?.textContent).toBe("オフライン");
+    expect(host.textContent).toContain("停止中のセッションがあります");
+    expect(host.textContent).not.toContain("中断した");
   });
 
   it("判定できないときは、分からないと示し、勧める作業を出さない", async () => {

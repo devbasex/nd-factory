@@ -23,7 +23,7 @@ export async function makeContainer(root: string, id: string, over: { name?: str
 export async function addContainerSession(
   container: FakeContainer,
   sessionId: string,
-  over: { role?: "organizer" | "conductor"; content?: string; transcriptPath?: string; containerId?: string; relay?: boolean; process?: { pid: number; started: string } } = {},
+  over: { role?: "organizer" | "conductor"; content?: string; transcriptPath?: string; containerId?: string; relay?: boolean; process?: { pid: number; started: string }; continues?: string[] } = {},
 ): Promise<string> {
   const path = over.transcriptPath ?? join(container.projects, "-work-app", `${sessionId}.jsonl`);
   if (over.content !== undefined) await writeFile(path, over.content);
@@ -34,6 +34,7 @@ export async function addContainerSession(
     containerId: over.containerId ?? container.id,
     ...(over.relay === undefined ? {} : { relay: over.relay }),
     ...(over.process === undefined ? {} : { process: over.process }),
+    ...(over.continues === undefined ? {} : { continues: over.continues }),
   });
   return path;
 }

@@ -1,5 +1,6 @@
 import { CONTAINER_CONCURRENCY_DEFAULT } from "@nd-factory/contracts/rows/local";
-import { type ReactNode, useContext, useMemo, useState } from "react";
+import { displayVersion } from "@nd-factory/contracts/version";
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
@@ -12,26 +13,29 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
-import { StatusBadge } from "../ui/status-badge.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { collectedPlaces, type PlacementData, placementLabel } from "./local/group-sessions.ts";
-import { machineNotices } from "./local/machine-notices.ts";
-import { MachineDot, MachineNotices } from "./local/machine-status.tsx";
+import { collectedPlaces } from "./local/group-sessions.ts";
+import { MachineDot } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { NdfContainersPanel, NdfContainersSummary, OtherContainersPanel, OtherContainersSummary, splitContainers, useDevContainers } from "./me-dev-containers.tsx";
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
-import { NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
-import { machineNeedsAction } from "./settings/attention.ts";
+import { type MissingAuth, missingAuths } from "./me-ndf-auth-steps.ts";
+import { type NdfAuths, NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
+import { environmentState } from "./settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・コンテナ・同時実行の上限・登録の解除を項目に並べる。
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931・#956）・同時実行の上限・登録の解除を項目に並べる。
 // 登録は R20 の画面で行う。コンテナの操作（#617）は、その課題がこの枠に項目を足す（web-screens.md の「設定」）。
 // 一覧は端末に写しを置き、つながらないときも読める。NDF の認証は写しに置かない。登録の後に状態が変わるので、間隔ごとに読み直す
 
@@ -60,6 +64,18 @@ const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
   no_longer_used: "screens.me.machines.removalKinds.no_longer_used",
   compromised: "screens.me.machines.removalKinds.compromised",
 };
+
+/** 選んだ PC に足りない認証。本人のほかの PC の認証と比べる。ほかの PC を読めない間は、この PC だけから決める */
+function useMissingAuths(client: RouteClient<"R19">, io: ScreenIo, machines: readonly Machine[], own: NdfAuths | null): readonly MissingAuth[] {
+  const [auths, setAuths] = useState<ReadonlyMap<string, NdfAuths>>(new Map());
+  const key = machines.length < 2 ? "" : machines.map((m) => m.machine_id).join(",");
+  const online = io.online();
+  useEffect(() => {
+    if (!online || key === "") return;
+    return untilCleanup(readNdfAuths(client, key.split(",")), setAuths);
+  }, [client, online, key]);
+  return useMemo(() => (own === null ? [] : missingAuths(own, machines.flatMap((m) => (m.machine_id === own.machine_id ? [] : (auths.get(m.machine_id) ?? []))))), [own, machines, auths]);
+}
 
 export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const { t } = useI18n();
@@ -105,6 +121,8 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const chosen = search.get("machine");
   const machine = value?.machines.find((m) => m.machine_id === chosen) ?? value?.machines[0] ?? null;
   const auths = useNdfAuths(client, io, machine?.machine_id ?? null);
+  const missing = useMissingAuths(client, io, value?.machines ?? [], auths.value);
+  const devContainers = useDevContainers(client, io, machine?.machine_id ?? null);
 
   const close = () => {
     setRemoving(null);
@@ -168,21 +186,23 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       },
     ];
   } else if (value !== null && machine !== null) {
-    const places = collectedPlaces(machine, value.sessions);
+    // このマシンの会話の数を、会話のコンテナの ID で数える
+    const conversations = (containerId: string) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length;
+    const { ndf, others, viewOnly } = splitContainers(machine, collectedPlaces(machine, value.sessions), devContainers.value?.items ?? []);
     items = [
       {
         id: "environment",
         title: "settings.machines.environment",
-        state: machineNeedsAction(machine) ? "action" : "done",
+        state: environmentState(machine),
         value: machine.state === "suspended" ? t("settings.machines.suspended") : <MachineSeen machine={machine} />,
-        body: <Environment machine={machine} online={online} onUpdate={() => setUpdating(true)} />,
+        body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} />,
       },
       {
         id: "auth",
         title: "settings.machines.auth.title",
         state: ndfAuthsState(auths.value),
         value: <NdfAuthsSummary value={auths.value} />,
-        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} reload={auths.reload} />,
+        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} missing={missing} reload={auths.reload} />,
       },
       ...(usesTeams(machine, teams)
         ? [
@@ -198,18 +218,25 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       {
         id: "containers",
         title: "settings.machines.containers",
-        state: places.length === 0 ? "unset" : "done",
-        value: places.length === 0 ? t("settings.machines.containersNone") : t("settings.machines.containersCount", { count: places.length }),
-        body:
-          places.length === 0 ? (
-            <p className="nd-note">{t("settings.machines.containersNone")}</p>
-          ) : (
-            <ul>
-              {places.map((place) => (
-                <PlaceItem key={place.containerId} place={place} />
-              ))}
-            </ul>
-          ),
+        state: ndf.length === 0 ? "unset" : "done",
+        value: <NdfContainersSummary rows={ndf} />,
+        body: (
+          <NdfContainersPanel
+            machine={machine}
+            client={client}
+            io={io}
+            reload={devContainers.reload}
+            rows={ndf}
+            conversations={conversations}
+          />
+        ),
+      },
+      {
+        id: "dev-containers",
+        title: "settings.machines.devContainers.title",
+        state: null,
+        value: <OtherContainersSummary value={devContainers.value} others={others} viewOnly={viewOnly} />,
+        body: <OtherContainersPanel machine={machine} client={client} io={io} others={others} viewOnly={viewOnly} conversations={conversations} {...devContainers} />,
       },
       {
         id: "limits",
@@ -281,11 +308,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
           ]}
           onChange={setKind}
         />
-        {errors["removal_kind"] === undefined ? null : (
-          <p className="nd-error" role="alert">
-            {t(errors["removal_kind"])}
-          </p>
-        )}
+        <FieldAlert errorKey={errors["removal_kind"]} />
         <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
       </ConfirmDialog>
       <WriteDialogs action={action} anew={anew} onAnew={removeAnew} onClose={() => setAnew(false)} />
@@ -304,8 +327,10 @@ function MachineSeen({ machine }: { machine: Machine }) {
   );
 }
 
-// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせ（版の食い違いは更新の手順を開く）
-function Environment({ machine, online, onUpdate }: { machine: Machine; online: boolean; onUpdate: () => void }) {
+type EnvironmentProps = { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void };
+
+// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
+function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps & { onUpdate: () => void }) {
   const { t } = useI18n();
   return (
     <div className="nd-machine-item">
@@ -320,17 +345,50 @@ function Environment({ machine, online, onUpdate }: { machine: Machine; online: 
       {machine.collector_state === null ? null : <p className="nd-note">{t(COLLECTOR_KEYS[machine.collector_state])}</p>}
       {machine.suspended_reason === null ? null : <p className="nd-note">{t(SUSPENDED_KEYS[machine.suspended_reason])}</p>}
       {machine.state === "suspended" ? <p className="nd-note">{t("screens.me.machines.suspendedHelp")}</p> : null}
-      <MachineNotices
-        notices={machineNotices(machine)}
-        action={(notice) =>
-          notice.kind === "outdated" ? (
-            <Button needsConnection={!online} onClick={onUpdate}>
-              {t("local.notices.updateSteps")}
-            </Button>
-          ) : null
+      {machine.runtime_version === null ? null : (
+        <p className="nd-note" data-part="runtime-version">
+          {t("screens.me.machines.runtimeVersion", { version: displayVersion(machine.runtime_version) })}
+        </p>
+      )}
+      <MachineAlerts
+        machine={machine}
+        client={client}
+        io={io}
+        returnTo={routePath("R19")}
+        reload={reload}
+        steps={
+          <Button needsConnection={!io.online()} onClick={onUpdate}>
+            {t("local.notices.updateSteps")}
+          </Button>
         }
       />
+      <AutoUpdate machine={machine} client={client} io={io} reload={reload} />
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+    </div>
+  );
+}
+
+// nd ランタイムを自動で更新するか。何も決めていなければオン
+function AutoUpdate({ machine, client, io, reload }: EnvironmentProps) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
+  const online = io.online();
+  const update = machine.runtime_update ?? null;
+  if (update === null) return null;
+  return (
+    <div data-part="auto-update">
+      <label>
+        <input
+          type="checkbox"
+          checked={update.auto}
+          disabled={!online || action.busy}
+          onChange={(event) => action.run("machine_auto_update.update", { enabled: event.target.checked }, { ids: { machine_id: machine.machine_id } }, "screens.me.machines.autoUpdate.saved")}
+        />
+        {t("fields.machine_auto_update_update.enabled.label")}
+      </label>
+      <p className="nd-note">{t("screens.me.machines.autoUpdate.help")}</p>
+      <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
     </div>
   );
 }
@@ -370,7 +428,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
     <div data-part="machine-teams">
       <p className="nd-note">{t("screens.me.machines.teams.help")}</p>
       <ActionNotes action={action} online={online} />
-      <ul>
+      <ul className="nd-queue">
         {(teams ?? []).map((team) => (
           <li key={team.team_id}>
             <label>
@@ -382,7 +440,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
                 onChange={(event) => (event.target.checked ? send(team.team_id, { use: "on" }) : setTurningOff(team))}
               />
               {team.name}
-            </label>{" "}
+            </label>
             <span className="nd-note">{projectsOf(team.team_id).join("・")}</span>
           </li>
         ))}
@@ -406,13 +464,9 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
           ]}
           onChange={setUse}
         />
-        {error === undefined ? null : (
-          <p className="nd-error" role="alert">
-            {t(error)}
-          </p>
-        )}
+        <FieldAlert errorKey={error} />
       </ConfirmDialog>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </div>
   );
 }
@@ -448,8 +502,8 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
     <div data-part="machine-concurrency">
       <p>{t("screens.me.machines.concurrency.help")}</p>
       <ActionNotes action={action} online={online} />
-      <TextField label={t("fields.machine_concurrency_update.container.label")} value={container} onChange={setContainer} errorKey={errors["container"]} />
-      <TextField label={t("fields.machine_concurrency_update.machine.label")} value={whole} onChange={setWhole} errorKey={errors["machine"]} />
+      <TextField label={t("fields.machine_concurrency_update.container.label")} value={container} onChange={setContainer} errorKey={errors["container"]} saved={String(machine.container_concurrency ?? CONTAINER_CONCURRENCY_DEFAULT)} />
+      <TextField label={t("fields.machine_concurrency_update.machine.label")} value={whole} onChange={setWhole} errorKey={errors["machine"]} saved={String(machine.machine_concurrency ?? "")} />
       <p className="nd-note">{t("screens.me.machines.concurrency.machineHelp")}</p>
       <p className="nd-note">{t("screens.me.machines.concurrency.keepRunning")}</p>
       <p>
@@ -457,24 +511,7 @@ function MachineConcurrency({ machine, client, io, reload }: { machine: Machine;
           {t("screens.me.machines.concurrency.save")}
         </Button>
       </p>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </div>
-  );
-}
-
-function PlaceItem({ place }: { place: PlacementData }) {
-  const { t } = useI18n();
-  const label = placementLabel(place.kind === "host" ? { kind: "host" } : { kind: "container", id: place.containerId, name: place.name });
-  return (
-    <li data-place={place.containerId}>
-      <span>{label.text ?? t("local.session.placeHost")}</span>
-      {place.kind === "host" ? null : <code>{place.containerId}</code>}
-      {place.stopped ? <StatusBadge tone="stopped" labelKey="local.session.stopped" /> : null}
-      {place.lastReceivedAt === null ? null : (
-        <span className="nd-note">
-          {t("local.session.lastReceived")} <TimeText iso={place.lastReceivedAt} mode="relative" />
-        </span>
-      )}
-    </li>
   );
 }

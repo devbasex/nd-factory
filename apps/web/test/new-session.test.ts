@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { knownRepository, machineChoices, type MachineAuth, repoSituation, suggestionFor, unregisteredRepos } from "../src/screens/local/new-session.ts";
+import { containerKey } from "../src/screens/local/session-list.ts";
 
 // 新しいセッションの判定（#627）。選べないマシンの理由・勧める作業・プロジェクトの候補
 
@@ -24,8 +25,12 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   response_unverified_at: null,
   container_concurrency: null,
   machine_concurrency: null,
+  dev_container_input: false,
+  input_images: false,
+  runtime_update: { available_version: null, supported: true, auto: true, state: null },
   paused: false,
   runtime_outdated: false,
+  cloud_tokens: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,
@@ -44,7 +49,12 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
   repository: "acme/web",
   branch: null,
   name: null,
+  short_id: null,
   repository_facts: null,
+  consultation: null,
+  continued_run: null,
+  dismissed_runs: [],
+  dismissed_items: [],
   state: "running",
   step: null,
   problem: null,
@@ -123,27 +133,34 @@ describe("前のセッションで分かったリポジトリの値", () => {
 
 describe("リポジトリの状態と勧める作業", () => {
   const self = container(0, { state: "running" });
-  const facts = { self, containers: [self], ndf: true, openIssues: 3 };
+  const facts = { self, containers: [self], interrupted: new Set<string>(), ndf: true, openIssues: 3 };
 
-  it("5 つの状態のそれぞれで、勧める作業が変わる", () => {
+  it("6 つの状態のそれぞれで、勧める作業が変わる", () => {
     const cases = [
       repoSituation({ ...facts, ndf: false }),
       repoSituation({ ...facts, openIssues: 0 }),
       repoSituation(facts),
       repoSituation({ ...facts, containers: [self, container(1, { state: "stopped" })] }),
+      repoSituation({ ...facts, containers: [self, container(1, { state: "stopped" })], interrupted: new Set([containerKey(container(1))]) }),
       repoSituation({ ...facts, containers: [self, container(2, { state: "running" })] }),
     ];
-    expect(cases.map((c) => c.kind)).toEqual(["ndfMissing", "noIssues", "openIssues", "interrupted", "runningElsewhere"]);
+    expect(cases.map((c) => c.kind)).toEqual(["ndfMissing", "noIssues", "openIssues", "stopped", "interrupted", "runningElsewhere"]);
     const found = cases.map((c) => suggestionFor(c));
     expect(found.map((f) => f?.suggestion.title)).toEqual([
       "local.start.suggest.ndfMissing.title",
       "local.start.suggest.noIssues.title",
       "local.start.suggest.openIssues.title",
+      "local.start.suggest.stopped.title",
       "local.start.suggest.interrupted.title",
       "local.start.suggest.runningElsewhere.title",
     ]);
     // 文を入れるのは 3 つ。残りはほかのセッションへ移る
-    expect(found.map((f) => Object.keys(f?.suggestion.action ?? {})[0])).toEqual(["prompt", "prompt", "prompt", "resume", "open"]);
+    expect(found.map((f) => Object.keys(f?.suggestion.action ?? {})[0])).toEqual(["prompt", "prompt", "prompt", "resume", "resume", "open"]);
+  });
+
+  it("中断したキューがあると出すのは、勧めるセッションのものだけにする", () => {
+    const containers = [self, container(1, { state: "stopped" }), container(2, { state: "stopped", updated_at: "2026-01-01T00:00:00.000Z" })];
+    expect(repoSituation({ ...facts, containers, interrupted: new Set([containerKey(container(2))]) }).kind).toBe("stopped");
   });
 
   it("別のリポジトリのセッションは数えない。実行中は中断より先に勧める", () => {
@@ -160,8 +177,8 @@ describe("リポジトリの状態と勧める作業", () => {
   });
 });
 
-describe("プロジェクトの候補", () => {
-  it("作成済みのリポジトリを、もう一度候補に出さない", () => {
+describe("サブの候補", () => {
+  it("登録済みのリポジトリを、もう一度候補に出さない", () => {
     expect(unregisteredRepos(["acme/web", "acme/api", "acme/docs"], ["Acme/Web", "acme/docs"])).toEqual(["acme/api"]);
   });
 });

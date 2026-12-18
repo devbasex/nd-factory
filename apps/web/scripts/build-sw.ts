@@ -17,7 +17,10 @@ export async function precacheList(distDir: string): Promise<string[]> {
   const manifest = JSON.parse(await readFile(join(distDir, ".vite/manifest.json"), "utf8")) as ViteManifest;
   const paths = new Set(["/index.html", "/manifest.webmanifest"]);
   for (const entry of Object.values(manifest)) {
-    for (const file of [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]) paths.add(`/${file}`);
+    for (const file of [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]) {
+      // mermaid の部品（約 6 MB）は、図のある文書を開いたときだけ読む。文書はつながっていないと読めないので、保存しない
+      if (!/^assets\/mermaid\./.test(file)) paths.add(`/${file}`);
+    }
   }
   // Web Worker の束ね（会話の解析。assets/<名前>.worker-<ハッシュ>.js）。ビルドの一覧に載らない版でも、オフラインの会話の読み出しに要るので保存する
   for (const name of await readdir(join(distDir, "assets")).catch(() => [] as string[])) {

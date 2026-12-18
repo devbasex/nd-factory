@@ -5,11 +5,17 @@ import type { MessageKey } from "../i18n/translate.ts";
 import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
-import { useSettingsAction } from "./shared/settings-action.ts";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { useCancel } from "./settings/settings-pane.tsx";
+import { useUnsaved } from "../ui/draft.ts";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import type { ReadSpec } from "./shared/read.ts";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 
 // 設定の「チーム」（R9）の GitHub との接続の項目の、GitHub App の導入を結ぶ欄。始めると GitHub へ移り、戻ると本人の読めるリポジトリを確かめて、
-// チームに許すものを選んでから結ぶ。始める・確かめる・結ぶはどれも、つながってから押す操作
+// チームに許すものを選んでから結ぶ。始める・確かめる・結ぶはどれも、つながってから押す操作。
+// 照合できない間の印で止めた押下は確認のダイアログを通して送り、結果の分からない件は確かめ直す操作を出す
 
 type Installation = ListRow<"github_installations.list">;
 
@@ -19,8 +25,27 @@ export const INSTALLATION_STATES: Record<Installation["state"], { tone: StatusBa
   suspended: { tone: "stopped", key: "screens.projectNew.installationStates.suspended" },
 };
 
+/** 使える導入の対象のリポジトリ */
+/** チームの GitHub の連携の一覧を読む（プロジェクトの作成・チーム・プロジェクトの設定の画面） */
+export const installationsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", Installation[]> => ({
+  reads: [{ op: "github_installations.list", item: { team_id: teamId }, pages: "all" }],
+  offline: "unreadable",
+  returnTo,
+  select: (parts) => (parts["github_installations.list"] ?? []) as Installation[],
+});
+
+export const availableRepositories = (installations: readonly Installation[]): string[] => [...new Set(installations.filter((i) => i.state === "active").flatMap((i) => i.repositories))];
+
 type Verified = Extract<ResultOf<OpNamed<"github_installations.verify">>, { ok: true }>["item"];
 type Candidate = Verified["installations"][number];
+type CandidateRepository = Candidate["repositories"][number];
+
+// 初めのチェック。もう結んだ導入は今の結びで許したものだけ、初めて結ぶ導入はすべてを選んで出す
+const initiallyChosen = (candidate: Candidate, repo: CandidateRepository): boolean => !candidate.linked || repo.linked;
+
+// 結びから外すと使えなくなるもの（「リポジトリ: プロジェクト（使い方）」の並び）
+const lostUses = (candidate: Candidate, chosen: (repo: CandidateRepository) => boolean): { repository: string; project: string; as: CandidateRepository["uses"][number]["as"] }[] =>
+  candidate.repositories.filter((r) => r.linked && !chosen(r)).flatMap((r) => r.uses.map((use) => ({ repository: r.name, ...use })));
 
 // App を新しく入れる入口と、もう入っている App を結ぶ入口（GitHub は、入っている App の導入の画面からは戻さない）
 const ENTRIES = [
@@ -34,12 +59,24 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
   const { t } = useI18n();
   const online = io.online();
   const [verified, setVerified] = useState<Verified | null>(null);
-  const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.github.failed", reload: () => undefined });
+  // 初めのチェックから変えたリポジトリの ID。ID は GitHub の全体で重ならない
+  const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
+  // 外すと使えなくなるものを確かめている導入。確かめていなければ null
+  const [losing, setLosing] = useState<Candidate | null>(null);
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.github.failed" });
+  // 戻りの認可コードは 1 度しか使えないので、確かめた結果も失わない
+  useUnsaved(verified !== null);
   const ids = { ids: { team_id: teamId } };
+  // 最後に押した操作の文言と後の処理。結果の分からない件を確かめ直して確定したら、同じに当てる
+  const pressed = useRef<{ done: MessageKey; onConfirmed: (item: Record<string, unknown>) => void } | null>(null);
+  const run: SettingsAction["run"] = (op, values, ctx, done, onConfirmed = () => undefined) => {
+    pressed.current = { done, onConfirmed };
+    action.run(op, values, ctx, done, onConfirmed);
+  };
+  const recheck = () => (pressed.current === null ? action.recheck() : action.recheckAs(pressed.current.done, pressed.current.onConfirmed));
 
   const start = (entry: (typeof ENTRIES)[number]["url"]) =>
-    action.run("github_installations.start", {}, ids, "screens.projectNew.github.leaving", (item) => {
+    run("github_installations.start", {}, ids, "screens.projectNew.github.leaving", (item) => {
       const { state, [entry]: url } = item;
       if (typeof state !== "string" || typeof url !== "string") return;
       saveGithubFlow(window.sessionStorage, teamId, state);
@@ -55,7 +92,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
     }
     const { state, code, installationId } = returned;
     const values = { state, code, ...(installationId === undefined ? {} : { installation_id: installationId }) };
-    action.run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => setVerified(item as Verified));
+    run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => setVerified(item as Verified));
   };
   // 戻りの受け取りは、画面の送信の口がそろった後の 1 度だけ（認可コードは送り直せない）
   const received = useRef(false);
@@ -65,31 +102,50 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
     receive();
   });
 
-  const link = (candidate: Candidate) => {
+  const chosenIn = (candidate: Candidate) => (repo: CandidateRepository) => initiallyChosen(candidate, repo) !== toggled.has(repo.repository_id);
+  const send = (candidate: Candidate) => {
     const values = {
       state: verified?.state,
       installation_id: candidate.installation_id,
-      repository_ids: candidate.repositories.map((r) => r.repository_id).filter((id) => !excluded.has(id)),
+      repository_ids: candidate.repositories.filter(chosenIn(candidate)).map((r) => r.repository_id),
     };
-    action.run("github_installations.link", values, ids, "screens.projectNew.github.linked", () => {
+    run("github_installations.link", values, ids, "screens.projectNew.github.linked", () => {
       setVerified(null);
+      setToggled(new Set());
       onLinked();
     });
   };
-  const toggle = (id: number, on: boolean) => setExcluded((before) => new Set(on ? [...before].filter((other) => other !== id) : [...before, id]));
+  // 使っているリポジトリを外すときは、何が使えなくなるかを見せてから送る
+  const link = (candidate: Candidate) => (lostUses(candidate, chosenIn(candidate)).length > 0 ? setLosing(candidate) : send(candidate));
+  const toggle = (id: number) => setToggled((before) => new Set(before.has(id) ? [...before].filter((other) => other !== id) : [...before, id]));
+
+  // 選ぶのをやめて、始めるボタンへ戻る。GitHub の側のインストールは残る
+  const entries = useRef<HTMLParagraphElement>(null);
+  const cancelled = useRef(false);
+  const cancel = useCancel({
+    dirty: toggled.size > 0,
+    busy: action.busy,
+    onCancel: () => {
+      cancelled.current = true;
+      setVerified(null);
+      setToggled(new Set());
+      action.setNote(null);
+    },
+  });
+  useEffect(() => {
+    if (verified !== null || !cancelled.current) return;
+    cancelled.current = false;
+    entries.current?.querySelector("button")?.focus();
+  }, [verified]);
 
   return (
     <section aria-label={t("screens.projectNew.github.title")} data-section="github">
       <h2>{t("screens.projectNew.github.title")}</h2>
-      {action.note === null ? null : (
-        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="github-note">
-          {t(action.note.key)}
-        </p>
-      )}
+      <ActionNotes action={{ ...action, recheck }} online={online} part="github-note" />
       {verified === null ? (
         <>
           <p>{t("screens.projectNew.github.lead")}</p>
-          <p>
+          <p ref={entries}>
             {ENTRIES.map(({ url, label }) => (
               <Button key={url} needsConnection={!online} disabled={action.busy} onClick={() => start(url)}>
                 {t(label)}
@@ -98,26 +154,60 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
           </p>
         </>
       ) : (
-        verified.installations.map((candidate) => (
-          <fieldset key={candidate.installation_id} className="nd-choices" data-link-installation={candidate.account}>
-            <legend>{t("screens.projectNew.github.allow", { account: candidate.account })}</legend>
-            {candidate.repositories.map((repo) => (
-              <label key={repo.repository_id} className="nd-choice">
-                <input type="checkbox" name="allowed_repositories" value={repo.name} checked={!excluded.has(repo.repository_id)} onChange={(event) => toggle(repo.repository_id, event.target.checked)} />
-                <span>{repo.name}</span>
-              </label>
-            ))}
-            <Button
-              variant="primary"
-              needsConnection={!online}
-              disabled={action.busy || candidate.repositories.every((r) => excluded.has(r.repository_id))}
-              onClick={() => link(candidate)}
-            >
-              {t("screens.projectNew.github.link")}
+        <div ref={cancel.box}>
+          {verified.installations.map((candidate) => (
+            <fieldset key={candidate.installation_id} className="nd-choices" data-link-installation={candidate.account}>
+              <legend>{t("screens.projectNew.github.allow", { account: candidate.account })}</legend>
+              {candidate.repositories.map((repo) => (
+                <label key={repo.repository_id}>
+                  <input type="checkbox" name="allowed_repositories" value={repo.name} checked={chosenIn(candidate)(repo)} onChange={() => toggle(repo.repository_id)} />
+                  <span>{repo.name}</span>
+                  {/* 結んだ導入のうち今の結びで許していないもの（結んだ後に GitHub で増えたものを含む）。オフで出すので、気付けるように印を付ける */}
+                  {candidate.linked && !repo.linked ? (
+                    <span className="nd-note" data-part="unlinked">
+                      {t("screens.projectNew.github.unlinked")}
+                    </span>
+                  ) : null}
+                </label>
+              ))}
+              <Button
+                variant="primary"
+                needsConnection={!online}
+                disabled={action.busy || !candidate.repositories.some(chosenIn(candidate))}
+                onClick={() => link(candidate)}
+              >
+                {t("screens.projectNew.github.link")}
+              </Button>
+            </fieldset>
+          ))}
+          <div className="nd-pane-actions">
+            <Button disabled={action.busy} onClick={cancel.request}>
+              {t("common.cancel")}
             </Button>
-          </fieldset>
-        ))
+          </div>
+        </div>
       )}
+      {cancel.dialog}
+      <ConfirmDialog
+        open={losing !== null}
+        title={t("screens.projectNew.github.losing.title")}
+        body={t("screens.projectNew.github.losing.body")}
+        confirmLabel={t("screens.projectNew.github.link")}
+        onConfirm={() => {
+          if (losing !== null) send(losing);
+          setLosing(null);
+        }}
+        onClose={() => setLosing(null)}
+      >
+        <ul data-part="losing">
+          {losing === null
+            ? null
+            : lostUses(losing, chosenIn(losing)).map((lost) => (
+                <li key={`${lost.repository}/${lost.project}/${lost.as}`}>{t(`screens.projectNew.github.losing.${lost.as}`, { repository: lost.repository, project: lost.project })}</li>
+              ))}
+        </ul>
+      </ConfirmDialog>
+      <AskDialog action={action} />
     </section>
   );
 }

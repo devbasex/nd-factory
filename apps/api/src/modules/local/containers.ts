@@ -1,33 +1,52 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type SessionInstruction, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { CloudName } from "@nd-factory/contracts/cloud-federation";
+import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
+import { queueFailures } from "@nd-factory/contracts/queue-failures";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
+  branchName,
+  DISMISSED_RUNS_MAX,
+  type LocalInputRow,
+  type LocalSessionRow,
   type MachineRow,
+  type QueueRun,
   SESSION_CONTAINERS_MAX,
   SESSION_PROBLEM_TEXT_MAX,
   sessionContainerCodec,
   sessionContainerKey,
   type SessionContainerRow,
+  ndfValuesKey,
   sessionQueueCodec,
   sessionQueueKey,
+  type SessionQueue,
   type SessionQueueRow,
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
-import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
+import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../machines/limits.ts";
+import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
-import { load, loadAll, loadProject, projectPk } from "../projects/rows.ts";
+import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
+import { readSessionSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownMachine } from "./inputs.ts";
+import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
+import { ownMachine, readInputs } from "./inputs.ts";
+import { type AskAudit, askedFailures, autoAskWrites } from "./queue-asks.ts";
+import { readSessions } from "./rows.ts";
+import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
+import { chooseClouds } from "./session-clouds.ts";
+import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// セッションのコンテナ（#617）とセッションのキュー（#625）。持ち主の 6 つの操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
+// セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）と、名前の変更（#989）。持ち主の 12 の操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
 // 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）
 
 // 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
@@ -38,14 +57,13 @@ const NOT_FOUND = refuse(404, "not_found");
 const STATE_MISMATCH = refuse(409, "state_mismatch");
 const accepted = (row: Pick<SessionContainerRow, "session_id" | "state">, writes: readonly TransactItem[] = []): HandlerOutput => ({ result: { ok: true, item: { session_id: row.session_id, state: row.state } }, writes });
 
-export const readContainers = async (db: Db, machineId: string): Promise<SessionContainerRow[]> => (await loadAll<SessionContainerRow>(db, sessionContainerCodec, `MACHINE#${machineId}`, "CONTAINER#", "local")).map((l) => l.row);
 const readContainer = async (db: Db, machineId: string, sessionId: string): Promise<SessionContainerRow | null> => (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
 
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "clouds" | "push" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
 const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
@@ -58,36 +76,50 @@ const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactI
 });
 
 // マシンへの新しい指示。前の世代の知らせは、この後は受けない
-function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id">, now: string): HandlerOutput {
-  const next = { problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
+function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "clouds" | "push" | "continued_run" | "resumed_at">, now: string): HandlerOutput {
+  // push の間に別の指示を出すと、push の知らせは受けない。終わっていても、同じコミットの push はやり直せる
+  const interrupted = row.instruction === "push" && row.push !== undefined ? { push: { ...row.push, state: "failed" as const, problem: { code: "push_failed" as const, text: "" } } } : {};
+  const run = row.instruction === "run" && row.continued_run !== undefined ? { continued_run: { ...row.continued_run, state: "failed" as const, problem: { code: "run_not_started" as const, text: "" }, at: now } } : {};
+  const next = { ...interrupted, ...run, problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
   return accepted({ ...row, ...next }, [patched(row, next, now)]);
 }
 
-type Startable = { readonly teamId: string; readonly repository: string; readonly checks: readonly TransactItem[] };
-
-// 始める・再開するときの照らし。使ってよいのは、持ち主が今席を持ち、このマシンで使用するチームの、プロジェクトに登録したリポジトリだけ。
-// 確定のときも同じであることを、トランザクションの条件にする
-async function startable(ctx: HandlerContext, machine: MachineRow, projectId: string, repository: string): Promise<Startable | HandlerOutput> {
-  const project = await loadProject(ctx.db, projectId);
+// 使ってよいリポジトリ。持ち主が今席を持ち、このマシンで使用するチームの、プロジェクトに登録したものだけ
+type AllowedRepository = { readonly teamId: string; readonly repository: RepositoryRow; readonly project: ProjectRow };
+export async function allowedRepository(db: Db, machine: Pick<MachineRow, "user_id" | "enabled_team_ids">, projectId: string, repository: string): Promise<AllowedRepository | { readonly status: number; readonly reason: string }> {
+  const project = await loadProject(db, projectId);
   const teamId = project?.row.current_team_id;
-  if (project === null || teamId === undefined || (await seatOf(ctx.db, teamId as Id<"team">, machine.user_id as Id<"usr">)) === null) return NOT_FOUND;
-  if (project.row.transfer_in_progress !== undefined) return refuse(409, "project_transfer_in_progress");
-  if (!teamEnabled(machine, teamId)) return refuse(409, "team_not_enabled");
-  const registered = (await loadAll(ctx.db, repositoryCodec, projectPk(projectId), "REPO#")).find((r) => r.row.github_repo.toLowerCase() === repository.toLowerCase());
-  if (registered === undefined) return refuse(409, "repo_not_in_project");
+  if (project === null || teamId === undefined || (await seatOf(db, teamId as Id<"team">, machine.user_id as Id<"usr">)) === null) return { status: 404, reason: "not_found" };
+  if (project.row.transfer_in_progress !== undefined) return { status: 409, reason: "project_transfer_in_progress" };
+  if (!teamEnabled(machine, teamId)) return { status: 409, reason: "team_not_enabled" };
+  const registered = (await loadAll(db, repositoryCodec, projectPk(projectId), "REPO#")).find((r) => r.row.github_repo.toLowerCase() === repository.toLowerCase());
+  return registered === undefined ? { status: 409, reason: "repo_not_in_project" } : { teamId, repository: registered.row, project: project.row };
+}
+
+type Startable = { readonly teamId: string; readonly repository: RepositoryRow; readonly project: ProjectRow; readonly checks: readonly TransactItem[] };
+
+// 始める・再開するときの照らし。
+// 確定のときも同じであることを、トランザクションの条件にする。projectVersion を渡すと、並んだ 2 つの開始の片方だけが通る
+async function startable(ctx: HandlerContext, machine: MachineRow, projectId: string, repository: string, projectVersion?: number): Promise<Startable | HandlerOutput> {
+  const allowed = await allowedRepository(ctx.db, machine, projectId, repository);
+  if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
+  const { teamId } = allowed;
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true || machine.containers !== "ready") return refuse(409, "containers_unavailable");
   return {
     teamId,
-    // GitHub の綴りにそろえる
-    repository: registered.row.github_repo,
+    repository: allowed.repository,
+    project: allowed.project,
     checks: [
-      // 版を上げて、プロジェクトを閉じる操作と並んで通らないようにする（閉じる側は、動いているセッションを数えた後の版を条件にする）
-      { table: "projects", op: "update", key: { pk: projectPk(projectId), sk: "PROJECT" }, update: [{ kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress")), onConflict: "rebuild" },
+      // 版を上げて、プロジェクトを永久にアーカイブする操作と並んで通らないようにする（アーカイブする側は、動いているセッションを数えた後の版を条件にする）
+      { table: "projects", op: "update", key: { pk: projectPk(projectId), sk: "PROJECT" }, update: [{ kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("current_team_id", teamId), cond.notExists("transfer_in_progress"), ...(projectVersion === undefined ? [] : [cond.eq("version", projectVersion)])), onConflict: "rebuild" },
       // 登録の解除と並んで始めない（解除の後に、誰も受け取らない指示を残さない）
       { table: "local", op: "check", key: { pk: `USER#${machine.user_id}`, sk: `MACHINE#${machine.machine_id}` }, condition: cond.and(cond.eq("state", "online"), teamsUnchanged(machine)), onConflict: "rebuild" },
     ],
   };
 }
+
+// 連携の「いつも渡す」を、このリポジトリで渡してよいか。分からなければ公開とみなす
+const privateCheck = (deps: LocalDeps, repository: RepositoryRow) => async (): Promise<boolean> => (await deps.isPrivateRepository?.(repository)) === true;
 
 // 自分のマシンのコンテナを返す。本人が読み、残したばかりの指示があれば、そのマシンを起こす。
 // 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、画面が作った直後に読むここで起こす
@@ -97,19 +129,26 @@ function listHandler(deps: LocalDeps): Handler {
     const wanted = (raw as { readonly machine_id?: string }).machine_id;
     if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
     const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted" && (wanted === undefined || m.machine_id === wanted));
-    const rows = await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)));
+    const [read, hidden] = await Promise.all([Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id))), hiddenContainers(ctx, machines.map((m) => m.machine_id))]);
+    const rows = read.map((of) => of.filter((row) => !hidden.has(row.session_id)));
     for (const [index, machine] of machines.entries()) {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, repository_facts, state, step, problem, unsaved, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, continued_run, dismissed_runs, dismissed_items, resumed_at, state, step, problem, unsaved, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
       repository,
       branch,
       name: name ?? null,
+      short_id: short_id ?? null,
       repository_facts: repository_facts ?? null,
+      consultation: consultation === undefined ? null : { ...consultation, push: push ?? null },
+      continued_run: continued_run ?? null,
+      dismissed_runs: dismissed_runs ?? [],
+      dismissed_items: dismissed_items ?? [],
+      ...(resumed_at === undefined ? {} : { resumed_at }),
       state,
       step,
       problem,
@@ -121,6 +160,12 @@ function listHandler(deps: LocalDeps): Handler {
   };
 }
 
+// セッション 1 つの、最後に届いたキュー。まだ届いていないか期限を過ぎていれば null
+async function readQueue(db: Db, machineId: string, sessionId: string, nowMs: number): Promise<SessionQueueRow | null> {
+  const row = (await load<SessionQueueRow>(db, sessionQueueCodec, sessionQueueKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
+  return row === null || row.expire_at * 1000 <= nowMs ? null : row;
+}
+
 // 自分のマシンの 1 つのセッションのキュー。ほかのセッションの行は読まない。まだ届いていないか期限を過ぎていれば空
 const queuesListHandler: Handler = async (raw, ctx) => {
   const item = raw as { readonly machine_id: string; readonly session_id: string };
@@ -129,31 +174,45 @@ const queuesListHandler: Handler = async (raw, ctx) => {
   if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return empty;
   const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === item.machine_id);
   const sessionId = parseId("ses", item.session_id);
-  if (machine === undefined || sessionId === null) return empty;
-  const row = (await load<SessionQueueRow>(ctx.db, sessionQueueCodec, sessionQueueKey({ machine_id: machine.machine_id, session_id: sessionId }), "local"))?.row ?? null;
-  if (row === null || row.expire_at * 1000 <= ctx.clock.epochMs()) return empty;
-  return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at }], next_cursor: null }, writes: [] };
+  if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return empty;
+  const nowMs = ctx.clock.epochMs();
+  const row = await readQueue(ctx.db, machine.machine_id, sessionId, nowMs);
+  if (row === null) return empty;
+  // 会話へ対処を頼んだ失敗。失敗が無ければ、会話への文を読まない
+  const asked = queueFailures(row.queue).length === 0 ? [] : askedFailures(sessionId, row.queue, await readInputs(ctx.db, machine.machine_id, nowMs));
+  return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at, asked }], next_cursor: null }, writes: [] };
 };
 
-type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string };
+type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[] };
 
-const createHandler: Handler = async (raw, ctx) => {
+const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as CreateItem;
   const machine = await ownMachine(ctx, item.machine_id);
   if (machine === null) return NOT_FOUND;
   const can = await startable(ctx, machine, item.project_id, item.repository);
   if ("result" in can) return can;
+  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: item.project_id, teamId: can.teamId }, can.repository, item.secret_ids, deps.isPrivateRepository);
+  if (!secrets.ok) return refuse(409, secrets.reason);
+  const clouds = await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository));
+  if (!clouds.ok) return refuse(409, clouds.reason);
+  return addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }) });
+};
+
+// 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）
+async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "clouds">): Promise<HandlerOutput> {
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
+  const numbered = await readSessionNumber(ctx.db, machine.user_id);
+  const shortId = nextSessionNumber(numbered);
   const now = ctx.clock.iso();
   const row: Omit<SessionContainerRow, "incarnation" | "schema_version"> = {
     version: 1,
     machine_id: machine.machine_id,
     session_id: newId("ses", ctx.clock),
-    project_id: item.project_id,
     team_id: can.teamId,
-    repository: can.repository,
-    branch: item.branch ?? null,
-    ...(item.name === undefined ? {} : { name: item.name }),
+    // GitHub の綴りにそろえる
+    repository: can.repository.github_repo,
+    ...over,
+    short_id: shortId,
     state: "preparing",
     step: "image",
     problem: null,
@@ -164,16 +223,18 @@ const createHandler: Handler = async (raw, ctx) => {
     created_at: now,
     updated_at: now,
   };
-  return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), ...can.checks]);
-};
+  return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), sessionNumberWrite(machine.user_id, numbered, shortId, "rebuild"), ...can.checks]);
+}
 
-type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: { readonly confirmed?: UnsavedWork }) => HandlerOutput | Promise<HandlerOutput>;
+// name は、名前の変更では新しい名前（null で外す）、キューの項目の操作では項目の名前
+type ChangeItem = { readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string | null; readonly reason?: string | null };
+type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: ChangeItem) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
 const changeHandler =
   (change: Change): Handler =>
   async (raw, ctx) => {
-    const item = raw as { readonly machine_id: string; readonly session_id: string; readonly confirmed?: UnsavedWork };
+    const item = raw as ChangeItem & { readonly machine_id: string; readonly session_id: string };
     const machine = await ownMachine(ctx, item.machine_id);
     const sessionId = parseId("ses", item.session_id);
     const row = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
@@ -200,14 +261,136 @@ export async function stopTeamContainers(ctx: HandlerContext, machineId: string,
   return rows.flatMap((row) => stopWrites(row, ctx.clock.iso()));
 }
 
-const resume: Change = async (row, ctx, machine) => {
+// 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう
+async function consultationRefused(deps: LocalDeps, ctx: HandlerContext, machine: MachineRow, projectId: string): Promise<HandlerOutput | null> {
+  if (!supportsFeature(machine, "consultation")) return refuse(409, "runtime_outdated");
+  return (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, projectId)) ? null : refuse(409, "repository_not_private");
+}
+
+const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   if (row.state === "deleting" || row.state === "stopping") return STATE_MISMATCH;
   if (row.state !== "stopped" && row.state !== "failed") return accepted(row);
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
+  const refused = row.consultation === undefined ? null : await consultationRefused(deps, ctx, machine, row.project_id);
+  if (refused !== null) return refused;
+  // 相談には渡さない。画面が見せた値が黙って落ちないよう、選んで送ったものは断る
+  if (row.consultation !== undefined && ((item.secret_ids?.length ?? 0) > 0 || (item.clouds?.length ?? 0) > 0)) return STATE_MISMATCH;
+  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: can.teamId }, can.repository, row.consultation === undefined ? item.secret_ids : [], deps.isPrivateRepository);
+  if (!secrets.ok) return refuse(409, secrets.reason);
+  const clouds = row.consultation === undefined ? await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository)) : { ok: true as const, clouds: [] };
+  if (!clouds.ok) return refuse(409, clouds.reason);
   // 止めている間にプロジェクトのチームが移ることがある
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId }, ctx.clock.iso());
+  const now = ctx.clock.iso();
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: secrets.ids, clouds: clouds.clouds, resumed_at: now }, now);
   return { ...out, writes: [...out.writes, ...can.checks] };
+};
+
+type ConsultItem = { readonly project_id: string; readonly theme_id: string; readonly machine_id: string; readonly web: boolean };
+
+// テーマの相談を始める。どのマシンかにあれば、それを再開して返す。仕事のリポジトリでないプロジェクトは、無いときと同じに断る
+const consultHandler =
+  (deps: LocalDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as ConsultItem;
+    const machine = await ownMachine(ctx, item.machine_id);
+    // 先に版を読む。並んで始まった相談があれば、確定の条件に外れて読み直す
+    const work = machine === null ? null : await workProjectOf(ctx.db, machine.user_id);
+    if (machine === null || work?.row.project_id !== item.project_id) return NOT_FOUND;
+    for (const own of (await readOwnerMachines(ctx.db, machine.user_id as Id<"usr">)).filter((m) => m.state !== "deleted")) {
+      const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === item.theme_id && r.project_id === item.project_id);
+      if (row !== undefined) return resume(deps)(row, ctx, own, {});
+    }
+    const primary = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.primary);
+    if (primary === undefined) return refuse(409, "repo_not_in_project");
+    // 文書を読むブランチで相談する。決めていなければ、リポジトリの既定のブランチ
+    const branch = branchName.nullable().safeParse(primary.row.doc_branch ?? null);
+    if (!branch.success) return refuse(409, "version_not_found");
+    const can = await startable(ctx, machine, item.project_id, primary.row.github_repo, work.row.version);
+    if ("result" in can) return can;
+    return (await consultationRefused(deps, ctx, machine, item.project_id)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, consultation: { theme_id: item.theme_id, web: item.web } });
+  };
+
+// 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける
+const push = (deps: LocalDeps): Change => async (row, ctx, machine, { commit }) => {
+  if (row.consultation === undefined || commit === undefined) return NOT_FOUND;
+  if (row.instruction === "push" && row.push?.commit === commit) return accepted(row);
+  if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
+  const can = await startable(ctx, machine, row.project_id, row.repository);
+  if ("result" in can) return can;
+  const refused = await consultationRefused(deps, ctx, machine, row.project_id);
+  if (refused !== null) return refused;
+  const out = instruct(row, { state: "running", step: "push", instruction: "push", push: { commit, state: "pushing", problem: null } }, ctx.clock.iso());
+  return { ...out, writes: [...out.writes, ...can.checks] };
+};
+
+// 画面が見せた実行。その後に動いていれば null。続きを流すのはセッションのリポジトリの中なので、ほかのリポジトリの名前が付いたものは外す
+async function shownRun(ctx: HandlerContext, row: SessionContainerRow, { issue, updated_at }: ChangeItem): Promise<QueueRun | null> {
+  const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
+  return queue?.queue.runs.find((run) => run.issue === issue && run.updated_at === updated_at && isSessionRun(run.repo, row.repository)) ?? null;
+}
+
+// 止まった実行の続きを流す指示を残す。始めるときと同じ照らしを通す
+const continueRun: Change = async (row, ctx, machine, item) => {
+  // 相談では開発の工程を流さない
+  if (row.consultation !== undefined) return NOT_FOUND;
+  const last = row.continued_run;
+  if (row.instruction === "run" && last?.issue === item.issue && last?.run_updated_at === item.updated_at) return accepted(row);
+  if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
+  const run = await shownRun(ctx, row, item);
+  if (run === null || !NDF_UNFINISHED_RESULTS.has(run.result)) return STATE_MISMATCH;
+  if (!supportsFeature(machine, "continue_run")) return refuse(409, "runtime_outdated");
+  const can = await startable(ctx, machine, row.project_id, row.repository);
+  if ("result" in can) return can;
+  const now = ctx.clock.iso();
+  const out = instruct(row, { state: "running", step: "run", instruction: "run", continued_run: { issue: run.issue, run_updated_at: run.updated_at, run_step: run.step, run_reason: run.reason, state: "starting", problem: null, at: now } }, now);
+  return { ...out, writes: [...out.writes, ...can.checks] };
+};
+
+/** 止まっているセッションでは、画面が中断と出す結果（apps/web の queue-view.ts）。実行中か、スロットの空きを待ったまま止まったもの */
+const HALTED_RESULTS: ReadonlySet<string> = new Set(["running", "queued"]);
+
+// 止まった実行を「承認待ち・問い合わせ」から外す。止まっているセッションの実行は、止まる間に進んだ最終更新がまだ届いていないので、外した時刻まで隠す
+const dismissRun: Change = async (row, ctx, _machine, item) => {
+  const run = await shownRun(ctx, row, item);
+  const halted = row.state === "stopped" || row.state === "failed";
+  if (run === null || !(NDF_UNFINISHED_RESULTS.has(run.result) || (halted && HALTED_RESULTS.has(run.result)))) return STATE_MISMATCH;
+  const before = row.dismissed_runs ?? [];
+  if (before.some((d) => d.issue === run.issue && d.until >= run.updated_at)) return accepted(row);
+  const now = ctx.clock.iso();
+  const until = halted && now > run.updated_at ? now : run.updated_at;
+  return accepted(row, [patched(row, { dismissed_runs: [...before.filter((d) => d.issue !== run.issue), { issue: run.issue, until }].slice(-DISMISSED_RUNS_MAX) }, now)]);
+};
+
+// 実行の無いキューの項目（リリースの失敗など）を、対処済みにして「承認待ち・問い合わせ」から外す。画面が見せた理由と今の理由が違えば、
+// 新しい失敗を見ていないので断る。同じ項目の前の印は、新しい理由のものに置き換える。
+// 同じリポジトリ・名前の項目は 2 つ並びうる（NDF は、失敗したリリースと、同じ種別を出すかの質問を同じ名前で返す）ので、理由まで同じものを指す
+const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = null }) => {
+  const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
+  const shown = queue?.queue.items.find((item) => item.repo === repo && item.name === name && item.reason === reason) ?? null;
+  if (shown === null) return STATE_MISMATCH;
+  const before = row.dismissed_items ?? [];
+  if (before.some((d) => d.repo === shown.repo && d.name === shown.name && d.reason === reason)) return accepted(row);
+  const rest = before.filter((d) => d.repo !== shown.repo || d.name !== shown.name);
+  return accepted(row, [patched(row, { dismissed_items: [...rest, { repo: shown.repo, name: shown.name, reason }].slice(-DISMISSED_RUNS_MAX) }, ctx.clock.iso())]);
+};
+
+// 名前（タイトル）を変える。マシンへの指示を残さず、世代も進めないので、止めたセッションとマシンがつながっていないセッションも変えられる。
+// null は人の決めた名前を外し、nd ランタイムが決める会話のタイトルへ戻す。削除の途中は断る。同じ名前の 2 回目は何も書かない
+const rename: Change = (row, ctx, _machine, { name = null }) => {
+  if (row.state === "deleting") return STATE_MISMATCH;
+  if ((row.name ?? null) === name) return accepted(row);
+  const update = name === null ? { kind: "remove" as const, path: "name" } : { kind: "set" as const, path: "name", value: name };
+  return accepted(row, [
+    {
+      table: "local",
+      op: "update",
+      key: sessionContainerKey(row),
+      update: [update, { kind: "set", path: "updated_at", value: ctx.clock.iso() }, { kind: "increment", path: "version", by: 1 }],
+      condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
+      onConflict: "state_mismatch",
+    },
+  ]);
 };
 
 // 人が確かめた中身（confirmed）だけを渡す。マシンが数え直し、違っていれば消さずに知らせ直す
@@ -220,10 +403,16 @@ const remove: Change = (row, ctx, _machine, item) => {
 export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "session_containers.list": listHandler(deps),
   "session_queues.list": queuesListHandler,
-  "session_containers.create": createHandler,
+  "session_containers.create": createHandler(deps),
   "session_containers.stop": changeHandler((row, ctx) => stop(row, ctx.clock.iso())),
-  "session_containers.resume": changeHandler(resume),
+  "session_containers.resume": changeHandler(resume(deps)),
+  "session_containers.rename": changeHandler(rename),
   "session_containers.delete": changeHandler(remove),
+  "session_runs.continue": changeHandler(continueRun),
+  "session_runs.dismiss": changeHandler(dismissRun),
+  "session_queue_items.dismiss": changeHandler(dismissItem),
+  "consultations.create": consultHandler(deps),
+  "consultations.push": changeHandler(push(deps)),
 });
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
@@ -231,37 +420,167 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
 // ほかの書き込みと並んで外れたら false（次のハートビートか、送り直しで続ける）
 const write = async (db: Db, item: TransactItem): Promise<boolean> => (await writeAtomically(db, [item])).ok;
 
-// マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。sessions が無ければ（Docker に聞けなかった回）何も変えない。
-// 返す値は、マシンがまだ終えていない指示があるか
-export async function containersHeartbeat(db: Db, machineId: Id<"mch">, sessions: HeartbeatContainers["sessions"], nowMs: number): Promise<boolean> {
-  const rows = await readContainers(db, machineId);
+// 持ち主の席が無くなったチームの、動いているか準備しているセッションの ID。渡したシークレットを使い続けさせないために止める（secrets.md の「消す・移す・外れる」）
+async function seatlessSessions(db: Db, userId: Id<"usr">, rows: readonly SessionContainerRow[]): Promise<ReadonlySet<string>> {
+  const active = rows.filter(isActive);
+  const teams = [...new Set(active.map((row) => row.team_id as Id<"team">))];
+  const seats = await Promise.all(teams.map((id) => seatOf(db, id, userId)));
+  return new Set(active.filter((row) => seats[teams.indexOf(row.team_id as Id<"team">)] === null).map((row) => row.session_id));
+}
+
+// 持ち主が席を失ったチームのセッションを止め、マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。
+// 短いセッション ID の無い行（付ける前に作ったもの）には番号を付ける。並んだ採番に外れたら、次の回に付ける。
+// sessions が無ければ（Docker に聞けなかった回）状態を合わせない。返す値は、マシンがまだ終えていない指示があるか
+export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number): Promise<boolean> {
+  const unnumbered = await readContainers(db, machineId);
+  const backfill = unnumbered.some((row) => row.short_id === undefined) ? backfillWrites(userId, await readSessionNumber(db, userId), unnumbered) : [];
+  if (backfill.length > 0) await writeAtomically(db, backfill);
+  const rows = backfill.length === 0 ? unnumbered : await readContainers(db, machineId);
   const now = new Date(nowMs).toISOString();
+  const seatless = await seatlessSessions(db, userId, rows);
+  for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
   for (const row of sessions === undefined ? [] : rows) {
-    if (row.instruction !== null || (row.state !== "running" && row.state !== "stopped")) continue;
+    if (seatless.has(row.session_id) || row.instruction !== null || (row.state !== "running" && row.state !== "stopped")) continue;
     const actual = sessions?.find((s) => s.session_id === row.session_id)?.state;
     if (actual === row.state) continue;
     await write(db, patched(row, actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual }, now));
   }
-  return rows.some((row) => row.instruction !== null);
+  return seatless.size > 0 || rows.some((row) => row.instruction !== null);
 }
 
-// 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる
-export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number): Promise<void> {
+/** コンテナの `nd-doc` に渡す、プロジェクトの共有文書の置き場 */
+export const documentPlaceOf = (webOrigin: string, team_id: string, project: ProjectRow): SharedDocumentPlace => ({ web_origin: webOrigin, team_id, project_id: project.project_id, github_repo: project.shared_documents?.github_repo ?? null });
+
+// 始めるか動いているセッションごとの、共有文書の置き場（shared-documents.md の「置き場をコンテナへ伝える」）。相談のセッションと、
+// 持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
+export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, webOrigin: string): Promise<SessionDocumentPlace[]> {
+  const rows = (await readContainers(db, machineId)).filter((row) => isActive(row) && row.consultation === undefined);
+  const seatless = await seatlessSessions(db, userId, rows);
+  const projects = new Map(await Promise.all([...new Set(rows.map((row) => row.project_id))].map(async (id) => [id, (await loadProject(db, id))?.row] as const)));
+  return rows.flatMap(({ session_id, team_id, project_id }) => {
+    const project = projects.get(project_id);
+    if (seatless.has(session_id) || project === undefined || project.current_team_id !== team_id) return [];
+    return [{ session_id, place: documentPlaceOf(webOrigin, team_id, project) }];
+  });
+}
+
+// 始めるか動いているセッションごとの、プロジェクトの設定の写し（machines.md の「プロジェクトの設定の写し」）。秘密の値は読まない。
+// シークレットとクラウドは、そのセッションに渡すと決めたものだけを載せる。持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
+export async function sessionProjects(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionProjectOf[]> {
+  const rows = (await readContainers(db, machineId)).filter(isActive);
+  const seatless = await seatlessSessions(db, userId, rows);
+  const projectIds = [...new Set(rows.map((row) => row.project_id))];
+  const projects = new Map(await Promise.all(projectIds.map(async (id) => [id, { project: (await loadProject(db, id))?.row, repositories: (await repositoriesOf(db, id)).map(({ row }) => row) }] as const)));
+  const listed = rows.flatMap((row) => {
+    const { project, repositories = [] } = projects.get(row.project_id) ?? {};
+    return seatless.has(row.session_id) || project === undefined || project.current_team_id !== row.team_id || repositories.length === 0 ? [] : [{ row, name: project.name, repositories }];
+  });
+  return await Promise.all(
+    listed.map(async ({ row, name, repositories }) => {
+      const given = row.secret_ids ?? [];
+      const secrets = given.length === 0 ? [] : (await readSessionSecrets(db, { userId, projectId: row.project_id, teamId: row.team_id })).filter(({ row: secret }) => given.includes(secret.secret_id));
+      return {
+        session_id: row.session_id,
+        project: {
+          name,
+          consultation: row.consultation !== undefined,
+          repositories: [...repositories]
+            .sort((a, b) => Number(b.primary) - Number(a.primary) || a.added_at.localeCompare(b.added_at))
+            .slice(0, SESSION_PROJECT_REPOSITORIES_MAX)
+            .map(({ github_repo, primary }) => ({ github_repo, primary })),
+          secrets: secrets.map(({ row: { name: secretName, kind, description } }) => ({ name: secretName, kind, description: description ?? null })),
+          clouds: row.clouds ?? [],
+        },
+      };
+    }),
+  );
+}
+
+// 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない
+const numberGroupOf = (row: SessionContainerRow): string => (row.consultation === undefined ? `team:${row.team_id}` : "consultation");
+
+// 始めるか動いているセッションごとの、自分の短いセッション ID と、同じ組の持ち主のセッション（ほかのマシンの分も含む）の一覧（machines.md の「短いセッション ID」）。
+// 持ち主の席が無いチームのセッションと、番号の無いセッションは返さず、一覧にも載せない
+export async function sessionNumberLists(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionNumbersOf[]> {
+  const machines = (await readOwnerMachines(db, userId)).filter((m) => m.state !== "deleted");
+  const all = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id))))
+    .flat()
+    .flatMap((row) => (row.short_id === undefined || row.state === "deleting" ? [] : [{ row, shortId: row.short_id }]))
+    .sort((a, b) => b.shortId - a.shortId);
+  const own = all.filter(({ row }) => row.machine_id === machineId && isActive(row));
+  const seatless = await seatlessSessions(db, userId, own.map(({ row }) => row));
+  return own.flatMap(({ row, shortId }) => {
+    if (seatless.has(row.session_id)) return [];
+    const sessions = all
+      .filter((other) => other.row.session_id !== row.session_id && numberGroupOf(other.row) === numberGroupOf(row))
+      .slice(0, SESSION_NUMBER_ENTRIES_MAX)
+      .map(({ row: { name, repository, branch, state }, shortId: id }) => ({ short_id: id, name: name ?? null, repository, branch, state }));
+    return [{ session_id: row.session_id, numbers: { short_id: shortId, sessions } }];
+  });
+}
+
+/**
+ * キューの項目に、今の結果と理由で初めて届いた時刻（since）を付ける。NDF は項目の時刻を返さないので、前に届いたキューに同じ項目
+ * （リポジトリ・名前・結果・理由が同じ）があればその時刻を引き継ぎ、無ければ届いた時刻にする。画面は、古い失敗かを見分けるのに使う
+ */
+function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt: string): SessionQueue {
+  const items = queue.items.map(({ since: _sent, ...item }) => {
+    const same = before?.items.find((b) => b.repo === item.repo && b.name === item.name && b.result === item.result && b.reason === item.reason);
+    return { ...item, since: same?.since ?? receivedAt };
+  });
+  return { ...queue, items };
+}
+
+/** キューの失敗を会話へ自動で頼むのに要るもの（#1084）。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */
+export type QueueAsk = { readonly clock: Clock; readonly audit: AskAudit };
+
+// 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる。
+// ask があれば、キューの失敗のうちまだ頼んでいないものを、そのセッションの会話へ頼む（queue-asks.ts）。頼めなくてもキューは書く
+export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number, ask?: QueueAsk): Promise<void> {
   if (queues.length === 0) return;
-  const known = new Set((await readContainers(db, machineId)).map((row) => row.session_id));
+  const containers = await readContainers(db, machineId);
   const received_at = new Date(nowMs).toISOString();
-  for (const { session_id, queue } of queues) {
-    if (!known.has(session_id)) continue;
+  // 会話と会話への文の行は、失敗があるときに 1 回だけ読む
+  let read: { sessions: readonly LocalSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
+  for (const { session_id, queue: sent } of queues) {
+    const container = containers.find((row) => row.session_id === session_id);
+    if (container === undefined) continue;
+    // 項目が無ければ、前のキューを読まない
+    const before = sent.items.length === 0 ? null : await readQueue(db, machineId, session_id, nowMs);
+    const queue = stampSince(sent, before?.queue ?? null, received_at);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
     await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
+    if (ask === undefined || queueFailures(queue).length === 0) continue;
+    read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };
+    const writes = autoAskWrites({ machineId, container, queue, ...read, ...ask });
+    // 書けなければ、次のハートビートで同じ失敗をまた頼む
+    if (writes.length > 0) await writeAtomically(db, writes);
   }
 }
 
+const startsWithSecrets = (row: SessionContainerRow): boolean => row.instruction === "start" && (row.secret_ids?.length ?? 0) > 0;
+const startsWithClouds = (row: SessionContainerRow): boolean => row.instruction === "start" && (row.clouds?.length ?? 0) > 0;
+
 // まだ終えていない指示を、作った順（セッションの ID の順）に返す。withTeams なら、使用するチームを添えて nd ランタイムに判定させ、
-// 判定できない前の版には、使用するチームの外（席を失ったか、オフにした）の start を渡さない
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, withTeams: boolean): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
-  const rows = await readContainers(db, machine.machine_id);
-  const open = rows.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id }]));
+// 判定できない前の版には、使用するチームの外（席を失ったか、オフにした）の start を渡さない。
+// シークレットを受け取れない前の版には、渡すシークレットのある start を渡さず、失敗にする（値の無いまま始めさせない）。
+// withConsultations でない前の版には、相談の start と push を渡さない。withRuns でない前の版には、run を渡さない。
+// withClis なら、渡すシークレットと、証明を渡すクラウドが要る CLI を start に添える。
+// withCloudTokens なら、クラウドの 1 時間の証明を渡すと決めた start に印を付ける。受け取れない前の版には付けず、連携を渡さない
+type Supports = { readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly nowMs: number };
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+  const all = await readContainers(db, machine.machine_id);
+  const unable = withSecrets ? [] : all.filter(startsWithSecrets);
+  for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
+  const handed = all.filter((row) => !unable.includes(row) && (withRuns || row.instruction !== "run") && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
+  const clis = new Map(
+    await Promise.all(
+      handed
+        .filter((row) => withClis && (startsWithSecrets(row) || (withCloudTokens && startsWithClouds(row))))
+        .map(async (row) => [row.session_id, await clisFor(db, { userId: machine.user_id, projectId: row.project_id, teamId: row.team_id }, row.secret_ids ?? [], withCloudTokens ? (row.clouds ?? []) : [])] as const),
+    ),
+  );
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: row.consultation, ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit } : {}) } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);
@@ -272,41 +591,55 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
 const ENDED: Patch = { step: null, problem: null, instruction: null };
 
 // 知らせを行に当てる。指示の種類と合わない知らせは null
-function afterReport(row: SessionContainerRow, report: SessionReport): Patch | "deleted" | null {
+function afterReport(row: SessionContainerRow, report: SessionReport, now: string): Patch | "deleted" | null {
   switch (report.kind) {
     case "step":
       return { step: report.step };
     case "running":
       return row.instruction === "start" ? { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }) } : null;
     case "stopped":
-      return row.instruction === "stop" ? { ...ENDED, state: "stopped" } : null;
+      return row.instruction === "stop" ? { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null } : null;
     case "deleted":
       return row.instruction === "delete" ? "deleted" : null;
     case "unsaved":
       return row.instruction === "delete" ? { ...ENDED, state: report.state, unsaved: report.unsaved } : null;
-    case "failed":
-      return { state: "failed", step: report.step, problem: { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) }, instruction: null };
+    case "pushed":
+      return row.instruction === "push" && row.push !== undefined ? { ...ENDED, push: { ...row.push, state: "pushed", problem: null } } : null;
+    case "run_started":
+      return row.instruction === "run" && row.continued_run !== undefined ? { ...ENDED, continued_run: { ...row.continued_run, state: "started", problem: null, at: now } } : null;
+    case "failed": {
+      const problem = { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) };
+      // push の失敗では、セッションは動いたままである
+      if (row.instruction === "push") return row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "failed", problem } };
+      // 続きを始められなくても、セッションは動いたままである
+      if (row.instruction === "run") return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "failed", problem, at: now } };
+      return { state: "failed", step: report.step, problem, instruction: null };
+    }
   }
 }
 
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
 export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number): Promise<("recorded" | "closed")[]> {
   const results: ("recorded" | "closed")[] = [];
+  const now = new Date(nowMs).toISOString();
   for (const report of reports) {
     const row = await readContainer(db, machineId, report.session_id);
-    const after = row === null || row.generation !== report.generation || row.instruction === null ? null : afterReport(row, report);
+    const after = row === null || row.generation !== report.generation || row.instruction === null ? null : afterReport(row, report, now);
     if (row === null || after === null) {
       results.push("closed");
       continue;
     }
-    // 削除したセッションのキューは、行と一緒に消す
+    // 相談は会話も消す。行を先に消すと、途中で止まったときに続きから消せない
+    if (after === "deleted" && row.consultation !== undefined) await purgeConversation(db, machineId, row.session_id);
+    // 削除したセッションのキューと ndf設定の値は、行と一緒に消す
     const items: TransactItem[] =
       after === "deleted"
         ? [
             { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
             { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
+            { table: "local", op: "delete", key: ndfValuesKey({ machine_id: row.machine_id, place: row.session_id }), condition: ANY, onConflict: "fail" },
           ]
-        : [patched(row, after, new Date(nowMs).toISOString())];
+        : [patched(row, after, now)];
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     results.push("recorded");
   }

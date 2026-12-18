@@ -53,13 +53,13 @@ describe("useDecision の結果を確かめられない行", () => {
   it.each<[RereadRow, string, boolean, boolean]>([
     ["not_confirmed", "確定していません。もう一度押せます", false, false],
     ["changed", "送った操作が確定したかは分かりません", true, false],
-    ["in_progress", "処理中か、確定したかを確かめられませんでした", true, true],
-    ["unknown", "確定したかを確かめられませんでした", true, true],
+    ["in_progress", "処理中か、確定したかを確認できませんでした", true, true],
+    ["unknown", "確定したかを確認できませんでした", true, true],
   ])("%s は文言「%s」を出して読み直す", async (row, note, locked, recheck) => {
     const host = await answer(row);
     expect(notes(host)).toEqual([note]);
     expect(buttonNamed(host, "答える")?.disabled).toBe(locked);
-    expect(buttonNamed(host, "確かめ直す") !== undefined).toBe(recheck);
+    expect(buttonNamed(host, "確認し直す") !== undefined).toBe(recheck);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });

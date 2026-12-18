@@ -1,17 +1,14 @@
-import { LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
+import { type ContextLevel, contextUsage, LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus, usageLevel } from "@nd-factory/contracts/local-session-status";
 
-// 手元の会話の status（会話ログの外の、モデル・使用率・料金など）の並べ方・しきい値・古さ（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
+// 手元の会話の status（会話ログの外の、モデル・使用率・費用など）の並べ方・古さ（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
 // text は値だけで、単位と言葉は描く側（session-status-view.tsx）が言語に合わせて付ける
 
-/** 使用率の注意と警告のしきい値（%） */
-const NOTE_FROM = 80;
-const WARN_FROM = 95;
 const STALE_MS = LOCAL_STATUS_STALE_SECONDS * 1000;
 
 export type StatusCell = {
   id: "model" | "effort" | "context" | "cost" | "limit_5h" | "limit_7d" | "updated" | "workspace" | "version" | "account";
   text: string;
-  tone: "plain" | "note" | "warn";
+  tone: ContextLevel;
 };
 
 /** 更新から 5 分を過ぎたか、更新の時刻が無い */
@@ -19,15 +16,15 @@ export function isStale(status: LocalSessionStatus, now: number): boolean {
   return status.updated_at === undefined || now - Date.parse(status.updated_at) > STALE_MS;
 }
 
-// 範囲の外の使用率は無いものとして扱う
-const inRange = (used: number | undefined): number | null => (used === undefined || !(used >= 0 && used <= 100) ? null : used);
+function contextCell(context: LocalSessionStatus["context"], stale: boolean): StatusCell | null {
+  const used = contextUsage(context);
+  // 上限に達した会話は動かないので値が古くなるが、止まったことは変わらない
+  return used === null ? null : { id: "context", text: used.text, tone: stale && used.level !== "reached" ? "plain" : used.level };
+}
 
-function usageCell(id: "context" | "limit_5h" | "limit_7d", value: number | undefined, stale: boolean): StatusCell | null {
-  const used = inRange(value);
-  if (used === null) return null;
-  let tone: StatusCell["tone"] = "plain";
-  if (!stale && used >= NOTE_FROM) tone = used >= WARN_FROM ? "warn" : "note";
-  return { id, text: String(Math.floor(used)), tone };
+function limitCell(id: "limit_5h" | "limit_7d", value: number | undefined, stale: boolean): StatusCell | null {
+  const used = usageLevel(value);
+  return used === null ? null : { id, text: String(used.percent), tone: stale ? "plain" : used.level };
 }
 
 const textCell = (id: StatusCell["id"], text: string | undefined): StatusCell | null =>
@@ -35,19 +32,19 @@ const textCell = (id: StatusCell["id"], text: string | undefined): StatusCell | 
 
 const present = (cells: readonly (StatusCell | null)[]): StatusCell[] => cells.filter((cell) => cell !== null);
 
-/** ある項目だけを statusline と同じ順に並べる。古い値（更新から 5 分を過ぎたか、更新の時刻が無い）には注意の調子を付けない */
+/** ある項目だけを statusline と同じ順に並べる。古い値（更新から 5 分を過ぎたか、更新の時刻が無い）には、運用上限に達したことのほかは注意の調子を付けない */
 export function statusCells(status: LocalSessionStatus | null, now: number): { cells: readonly StatusCell[]; stale: boolean } {
   if (status === null) return { cells: [], stale: false };
   const stale = isStale(status, now);
-  const cost = status.cost_usd;
+  const cost = status.usd_metered;
   const workspace = [status.workspace?.repository, status.workspace?.branch].filter((part) => part !== undefined && part !== "");
   const cells = present([
     textCell("model", status.model?.display_name),
     textCell("effort", status.effort),
-    usageCell("context", status.context?.used_percentage, stale),
+    contextCell(status.context, stale),
     textCell("cost", cost === undefined || !(cost >= 0) ? undefined : String(cost)),
-    usageCell("limit_5h", status.rate_limits?.five_hour_used_percentage, stale),
-    usageCell("limit_7d", status.rate_limits?.seven_day_used_percentage, stale),
+    limitCell("limit_5h", status.rate_limits?.five_hour_used_percentage, stale),
+    limitCell("limit_7d", status.rate_limits?.seven_day_used_percentage, stale),
     textCell("updated", status.updated_at),
     textCell("workspace", workspace.join("・")),
     textCell("version", status.claude_code_version),

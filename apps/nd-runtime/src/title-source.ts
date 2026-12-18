@@ -1,11 +1,13 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { readHookNotice } from "@nd-factory/contracts/hook-notice";
+import { readHookContext, readHookNotice } from "@nd-factory/contracts/hook-notice";
+import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { TitleScan, TitleSource } from "@nd-factory/contracts/machine-endpoint";
+import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { cut } from "./approvals.ts";
 
 // 会話ログから、会話のタイトルの元になる値を読む（docs/nd-factory/detail/machines.md の「会話のタイトル」）。
-// ホストの会話ログは nd ランタイムが、開発コンテナの会話ログは収集コンテナが、同じ関数で読む。会話ログには書かない
+// 会話ログは収集コンテナの中で読む。会話ログには書かない
 
 const READ_BYTES = 1_048_576;
 /** 1 回に読む量の上限。続きは次の回に読む */
@@ -23,9 +25,7 @@ const MACHINE_TEXT = /^(?:<(?:command-|local-command-|bash-|task-notification|sy
 const COMMAND_ARGS = /^<command-(?:name|message)>[\s\S]*<command-args>([\s\S]*?)<\/command-args>/;
 
 // セッションのコンテナでは、nd ランタイムが会話にいつも同じ名前を付ける（session/session.sh の wrapper）
-const SESSION_CONTAINER = /^ses_/;
 const SESSION_WRAPPER = "session";
-export const isSessionContainer = (containerId: string): boolean => SESSION_CONTAINER.test(containerId);
 
 export type SkipRange = { start: number; end: number };
 
@@ -50,10 +50,16 @@ function textsOf(content: unknown): string {
 
 /** 人が打った文。機械が人の発言の形で書いた行と、ツールの結果は null */
 function humanText(row: Json): string | null {
+  if (row["type"] === "attachment") {
+    const sent = readHookContext(row["attachment"]);
+    // nd-factory の仕組み（エージェント）が組んだ文は、人の発言でないので材料にしない
+    return sent === null || sent.agent !== undefined ? null : textOrNull(splitImageLines(sent.text).text);
+  }
   if (row["isMeta"] === true || row["isCompactSummary"] === true || !isObject(row["message"])) return null;
   const text = textsOf(row["message"]["content"]);
   const notice = readHookNotice(text);
-  if (notice !== null) return textOrNull(notice.text);
+  // nd-factory の仕組み（エージェント）が組んだ文は、人の発言でないので材料にしない
+  if (notice !== null) return notice.agent === undefined ? textOrNull(notice.text === null ? null : splitImageLines(notice.text).text) : null;
   // スラッシュコマンドは、人が添えた文だけを使う
   const command = COMMAND_ARGS.exec(text);
   if (command !== null) return textOrNull(command[1]);
@@ -80,6 +86,7 @@ function foldTitleLine(source: TitleSource, line: string, containerId: string): 
       const away = row["subtype"] === "away_summary" ? textOrNull(row["content"]) : null;
       return away === null ? source : { ...source, away: cut(away, TEXT_MAX) };
     }
+    case "attachment":
     case "user": {
       const text = humanText(row);
       if (text === null) return source;

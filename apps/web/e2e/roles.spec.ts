@@ -1,3 +1,4 @@
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 
@@ -22,8 +23,8 @@ for (const role of ["owner", "member"] as const) {
       await expect(projects).toHaveText(["acme にプロジェクトを作成", "acme-lab にプロジェクトを作成"]);
       expect(await projects.evaluateAll((all) => all.map((a) => a.getAttribute("href")))).toEqual([`/t/${TEAM_A}?item=projects&new=1`, `/t/${TEAM_B}?item=projects&new=1`]);
     } else await expect(projects).toHaveCount(0);
-    await teams(page).getByRole("button", { name: "チームを作る" }).click();
-    await expect(page.getByRole("dialog", { name: "チームを作る" })).toBeVisible();
+    await teams(page).getByRole("button", { name: "チームを作成" }).click();
+    await expect(page.getByRole("dialog", { name: "チームを作成" })).toBeVisible();
   });
 }
 
@@ -48,12 +49,15 @@ const byButton =
   (item: string, name: string): Pick =>
   (page) =>
     inItem(item)(page).getByRole("button", { name, exact: true });
+const USAGE_CASE: RoleCase = { item: "usage", query: "", read: (p) => inItem("usage")(p).locator('[data-section="usage"]'), manage: byButton("usage", "上限額を保存する") };
 const ROLE_CASES: readonly RoleCase[] = [
-  { item: "members", query: "", read: (p) => inItem("members")(p).locator('[data-section="seats"] [data-seat]').first(), manage: byButton("members", "人を招く") },
-  { item: "projects", query: `&project=${PROJECT_A}`, read: (p) => inItem("projects")(p).locator('[data-section="name"]'), manage: byButton("projects", "移す") },
-  { item: "projects", query: "&new=1", read: (p, role) => inItem("projects")(p).locator(role === "owner" ? "[data-candidate]" : "[data-member]").first(), manage: byButton("projects", "作る") },
-  { item: "usage", query: "", read: (p) => inItem("usage")(p).locator('[data-section="usage"]'), manage: byButton("usage", "上限額を保存する") },
-  { item: "audit", query: "", read: (p) => inItem("audit")(p).locator("[data-record]").first(), manage: (p) => inItem("audit")(p).getByLabel("主体") },
+  { item: "members", query: "", read: (p) => inItem("members")(p).locator('[data-section="seats"] [data-seat]').first(), manage: byButton("members", "メンバーを招待") },
+  { item: "projects", query: `&project=${PROJECT_A}`, read: (p) => inItem("projects")(p).locator('[data-section="name"]'), manage: byButton("projects", "移管") },
+  { item: "projects", query: "&new=1", read: (p, role) => inItem("projects")(p).locator(role === "owner" ? "[data-candidate]" : "[data-member]").first(), manage: byButton("projects", "作成") },
+  { item: "secrets", query: "", read: (p) => inItem("secrets")(p).locator("[data-secret]").first(), manage: byButton("secrets", "シークレットを登録") },
+  // サーバーの側ができるまで出ない項目は確かめない（#958）
+  ...(UNSERVED_OPERATIONS.some((op) => op === "usage.get") ? [] : [USAGE_CASE]),
+  { item: "audit", query: "", read: (p) => inItem("audit")(p).locator("[data-record]").first(), manage: (p) => inItem("audit")(p).getByLabel("実行者") },
 ];
 
 for (const c of ROLE_CASES) {
@@ -66,6 +70,6 @@ for (const c of ROLE_CASES) {
     await page.goto(`${DUMMY}/t/${TEAM_A}?item=${c.item}${c.query}&role=member`);
     await expect(c.read(page, "member")).toBeVisible();
     await expect(c.manage(page, "member")).toHaveCount(0);
-    await expect(owner).toHaveText("変えられるのはオーナーだけです。メンバーには、見られる項目だけを出しています。");
+    await expect(owner).toHaveText("変更できるのはオーナーだけです。メンバーには、見られる項目だけを表示しています。");
   });
 }

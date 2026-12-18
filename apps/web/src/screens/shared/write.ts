@@ -3,8 +3,10 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import type { CallOptions, RouteClient, ScreenIo } from "../../app/operations.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 import { WITHDRAW } from "../../offline/conversation.ts";
+import { lockNameOf } from "../../offline/direct-records.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
 import type { Draft } from "../../offline/outbox.ts";
@@ -12,6 +14,7 @@ import { checkDeadline } from "../../offline/resend-time.ts";
 import { retryUntilFrom } from "../../offline/send-wait.ts";
 import type { ReadTicket } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
+import { type Found, type ListWords, pressCheckOf } from "./press-check.ts";
 import { handleAuthReply, type MemoryHold } from "./read.ts";
 
 // 画面の書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
@@ -132,6 +135,9 @@ export function isUnappliedEnd(lastReply: DirectVerdict | null): boolean {
 export type RereadRow = "changed" | "not_confirmed" | "in_progress" | "unknown";
 
 type Row = Record<string, unknown>;
+type BuiltItem = { item: Row; idempotencyKey: string | null; localId: string };
+// 送る列に置く件の対象の ID。操作が決めた欄、無ければプロジェクトのほかの欄、それも無ければプロジェクト
+const targetIdOf = (def: OperationDef, ids: SubmitContext["ids"]): string => ids[def.targetId ?? ""] ?? Object.entries(ids).find(([k]) => k !== PROJECT_FIELD)?.[1] ?? ids[PROJECT_FIELD] ?? "";
 type RereadRule = {
   // 読み直す操作。frame は枠のクライアントで読む
   read: string;
@@ -187,7 +193,7 @@ export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | nu
 }
 
 // 判断できないときに、画面で確かめる場所
-const CHECK_AT: Readonly<Record<string, RouteId>> = { "model_keys.create": "R9", "projects.close": "R9" };
+const CHECK_AT: Readonly<Record<string, RouteId>> = { "model_keys.create": "R9", "projects.archive": "R9" };
 
 // ---- 待ち ----
 
@@ -282,17 +288,11 @@ export type UnconfirmedStoreDeps = {
   wallNow: () => number;
   // 記録をメモリにだけ持つ間、タブを離れる前にブラウザーの確認を出す
   unload?: Pick<Window, "addEventListener" | "removeEventListener">;
+  // 記録をメモリにだけ持つ間、新しい版への切り替えを止める。返す関数で放す
+  hold?: () => () => void;
 };
 
 type Mark = { n: string; until: number };
-
-const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
-
-// ロックの名前は、利用者の ID・操作の名前・対象の ID の SHA-256。推し量れない値で中身を持たない
-async function lockNameOf(write: Pick<UnconfirmedWrite, "userId" | "operation" | "target">): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify([write.userId, write.operation, write.target]));
-  return `nd-direct-${hex(await crypto.subtle.digest("SHA-256", data))}`;
-}
 
 export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStore {
   // 印の乱数。横断の部品の鍵（時刻と乱数だけの UUID）を使う
@@ -324,12 +324,18 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
   const memoryCount = () => (d.records === null ? [...slots.values()].reduce((n, s) => n + s.writes.size, 0) : 0);
   const onUnload = (event: Event) => event.preventDefault();
   let guarding = false;
+  let letGo: (() => void) | undefined;
   const guardUnload = () => {
     const want = memoryCount() > 0;
-    if (want === guarding || d.unload === undefined) return;
+    if (want === guarding) return;
     guarding = want;
-    if (want) d.unload.addEventListener("beforeunload", onUnload);
-    else d.unload.removeEventListener("beforeunload", onUnload);
+    if (want) {
+      letGo = d.hold?.();
+      d.unload?.addEventListener("beforeunload", onUnload);
+    } else {
+      letGo?.();
+      d.unload?.removeEventListener("beforeunload", onUnload);
+    }
   };
 
   // 排他ロックを ifAvailable で取り、放すまで持ち続ける。取れなければ null
@@ -446,14 +452,21 @@ export type WriteOutcome =
   | { kind: "busy" }
   // 同じ操作と対象に残った件がある。新しく組まず、残った件の「確かめ直す」を主の操作にする
   | { kind: "resume"; pending: UnconfirmedWrite }
-  // 照合できない間の印がある。確認のダイアログを通してから startAnew で送る
-  | { kind: "confirm-first" };
+  // 照合できない間に、画面が確かめても送ってよいと決められなかった。聞いてから startAnew で送る
+  | { kind: "ask"; ask: PressAsk };
+
+// 照合できない間の押下で、人に聞く中身（press-check.ts）。found は同じ名前や宛先のものがある、unreadable は一覧を読み直せない、
+// twice は確かめる方法の無い操作で、何が 2 回起きるかを操作の言葉で書く
+export type PressAsk =
+  | { why: "found"; words: ListWords; found: Found }
+  | { why: "unreadable"; words: ListWords }
+  | { why: "twice"; twice: MessageKey };
 
 export type SubmitContext = {
   // ルートの ID（アイテムの項目の名前と値）
   ids: Record<string, string>;
   // 確定を押した時点に画面が表示していた照合の値
-  check?: Record<string, string | number>;
+  check?: Record<string, string | number | null>;
   // 割り当ての受け入れの、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
   // 送り直しを始めた（「確定を確かめています」を出し、確定のボタンを押せなくする）
@@ -463,7 +476,7 @@ export type SubmitContext = {
 export type Writer<R extends RouteId> = {
   submit(op: Parameters<RouteClient<R>["call"]>[0], values: unknown, ctx: SubmitContext): Promise<WriteOutcome>;
   recheck(pending: UnconfirmedWrite): Promise<WriteOutcome>;
-  // 残った件か、照合できない間の印で止めた押下を、確認のダイアログの後に新しいキーで送る
+  // 残った件か、照合できない間に聞いた押下を、確認のダイアログの後に新しいキーで送る
   startAnew(from: UnconfirmedWrite | { op: string; values: unknown; ctx: SubmitContext }): Promise<WriteOutcome>;
 };
 
@@ -474,7 +487,7 @@ export type WriterOptions = {
   routeProjectId?: string | null;
   // 端末のデータを使えないときの拒否の渡し先
   hold?: Pick<MemoryHold, "hold">;
-  // 枠の操作で読み直す行（invitations.accept）のクライアント
+  // 枠の操作で読み直す行（invitations.accept と、照合できない間の作る操作の一覧）のクライアント。無ければ ScreenIo の枠のクライアント
   frame?: RouteClient<"frame">;
   ops?: readonly OperationDef[];
   perfNow?: () => number;
@@ -503,7 +516,8 @@ const DENIED: WriteOutcome = { kind: "rejected", status: 404, reason: "not_found
 export function createWriter<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: WriterOptions): Writer<R> {
   const ops = options.ops ?? (OPERATIONS as readonly OperationDef[]);
   const call = callerOf(client);
-  const frame = options.frame === undefined ? null : callerOf(options.frame);
+  const frameClient = options.frame ?? io.frame ?? null;
+  const frame = frameClient === null ? null : callerOf(frameClient);
   const perfNow = options.perfNow ?? (() => performance.now());
   const sleep = options.sleep ?? sleepFor;
   const { store, signal } = options;
@@ -634,7 +648,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
   async function direct(
     owner: SessionOwner,
     def: OperationDef,
-    built: { item: Row; idempotencyKey: string | null; localId: string },
+    built: BuiltItem,
     input: unknown,
     ctx: SubmitContext,
     anew: boolean,
@@ -699,6 +713,44 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     return resend(owner, def, claim, current, built.item, ticket, reply, RESEND_LIMIT);
   }
 
+  // 照合できない間の押下を、聞かずに送れるか確かめる。送れるなら null
+  async function pressAsk(name: string, item: Row): Promise<PressAsk | null> {
+    const check = pressCheckOf(name);
+    switch (check.kind) {
+      case "repeatable":
+        return null;
+      case "ask":
+        // 端末のデータを開いている途中（ほかのタブがサインインのロックを持つ間を含む）は聞かずに送る
+        return io.deviceWaiting?.() === true ? null : { why: "twice", twice: check.twice };
+      case "list": {
+        const found = await check.find({ frame: frameClient, call }, item).catch(() => "unreadable" as const);
+        if (found === null) return null;
+        return found === "unreadable" ? { why: "unreadable", words: check.words } : { why: "found", words: check.words, found };
+      }
+    }
+  }
+
+  // 端末の送る列に置く。queued は、キャッシュして送る操作か。偽なら確定待ちに置く
+  async function pressQueued(device: NonNullable<ScreenIo["device"]>, def: OperationDef, queued: boolean, built: BuiltItem, values: unknown, ctx: SubmitContext): Promise<WriteOutcome> {
+    const { name } = def;
+    if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
+    const draft: Draft = {
+      operation: name,
+      targetId: targetIdOf(def, ctx.ids),
+      projectId: ctx.ids[PROJECT_FIELD] ?? options.routeProjectId ?? null,
+      input: values,
+      ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
+      ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
+      item: built.item,
+      localId: built.localId,
+      idempotencyKey: built.idempotencyKey,
+    };
+    const answerTag = await device.press(draft);
+    // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
+    if (answerTag === null) return { kind: "failed" };
+    return queued ? { kind: "queued", answerTag } : { kind: "pending" };
+  }
+
   async function submitWith(name: string, values: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> {
     const def = ops.find((o) => o.name === name);
     if (def === undefined) return { kind: "failed" };
@@ -708,32 +760,17 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     const queueable = device !== null && (cls.class === "queued" || (cls.class === "confirm" && !online));
     if (!online && !queueable) return { kind: "offline" };
 
-    // 照合の値を持たない冪等キーつきの操作は、照合できない間の印があれば確認のダイアログを通す
-    const noCheck = ctx.check?.["version"] === undefined;
-    if (!queueable && !anew && def.idempotencyKey && noCheck && store.blinded()) return { kind: "confirm-first" };
-
     const built = buildItem({ operation: name, fields: values, ids: ctx.ids, check: ctx.check }, { clock: io.clock, ops });
     if (!built.ok) return { kind: "failed" };
 
-    if (queueable) {
-      if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
-      const targetId = ctx.ids[def.targetId ?? ""] ?? Object.entries(ctx.ids).find(([k]) => k !== PROJECT_FIELD)?.[1] ?? ctx.ids[PROJECT_FIELD] ?? "";
-      const draft: Draft = {
-        operation: name,
-        targetId,
-        projectId: ctx.ids[PROJECT_FIELD] ?? options.routeProjectId ?? null,
-        input: values,
-        ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
-        ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
-        item: built.item,
-        localId: built.localId,
-        idempotencyKey: built.idempotencyKey,
-      };
-      const answerTag = await device.press(draft);
-      // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
-      if (answerTag === null) return { kind: "failed" };
-      return cls.class === "queued" ? { kind: "queued", answerTag } : { kind: "pending" };
+    // 照合の値を持たない冪等キーつきの操作は、照合できない間は画面が確かめ、送ってよいと決められなければ聞く
+    const noCheck = ctx.check?.["version"] === undefined;
+    if (!queueable && !anew && def.idempotencyKey && noCheck && store.blinded()) {
+      const ask = await pressAsk(name, built.item);
+      if (ask !== null) return { kind: "ask", ask };
     }
+
+    if (queueable) return pressQueued(device, def, cls.class === "queued", built, values, ctx);
     return forSession((owner) => direct(owner, def, built, values, ctx, anew));
   }
 

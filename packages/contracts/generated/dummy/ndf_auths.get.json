@@ -29,6 +29,12 @@
           }
         ],
         "reported_at": "2026-01-03T00:00:00.000Z",
+        "unused": [
+          {
+            "kind": "codex",
+            "name": null
+          }
+        ],
         "running_sessions": 1,
         "logins": [
           {
@@ -41,6 +47,10 @@
             "user_code": null,
             "public_key": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
             "problem": null,
+            "phase": null,
+            "build_steps": null,
+            "image_started_at": null,
+            "phase_reported_at": null,
             "created_at": "2026-01-03T00:00:00.000Z",
             "expires_at": "2026-01-03T00:10:00.000Z"
           }
@@ -61,6 +71,7 @@
           }
         ],
         "reported_at": "2026-01-03T00:00:00.000Z",
+        "unused": [],
         "running_sessions": 0,
         "logins": [
           {
@@ -73,6 +84,10 @@
             "user_code": "ABCD-1234",
             "public_key": null,
             "problem": null,
+            "phase": null,
+            "build_steps": null,
+            "image_started_at": null,
+            "phase_reported_at": null,
             "created_at": "2026-01-03T00:00:00.000Z",
             "expires_at": "2026-01-03T00:10:00.000Z"
           }
@@ -92,6 +107,7 @@
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e701",
         "statuses": [],
         "reported_at": null,
+        "unused": [],
         "running_sessions": 0,
         "logins": [
           {
@@ -104,8 +120,44 @@
             "user_code": null,
             "public_key": null,
             "problem": "rejected",
+            "phase": null,
+            "build_steps": null,
+            "image_started_at": null,
+            "phase_reported_at": null,
             "created_at": "2026-01-03T00:00:00.000Z",
             "expires_at": "2026-01-03T00:10:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e701",
+        "statuses": [],
+        "reported_at": null,
+        "unused": [],
+        "running_sessions": 0,
+        "logins": [
+          {
+            "login_id": "aul_01935b4e-7c2a-7d10-8f3e-00000000e804",
+            "kind": "github",
+            "name": null,
+            "removal": false,
+            "state": "requested",
+            "url": null,
+            "user_code": null,
+            "public_key": null,
+            "problem": null,
+            "phase": "image",
+            "build_steps": {
+              "step": 3,
+              "total": 8
+            },
+            "image_started_at": "2026-01-03T00:00:01.000Z",
+            "phase_reported_at": "2026-01-03T00:02:00.000Z",
+            "created_at": "2026-01-03T00:00:00.000Z",
+            "expires_at": "2026-01-03T00:12:00.000Z"
           }
         ]
       }

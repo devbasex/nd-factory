@@ -14,7 +14,6 @@ import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/a
 import {
   Function as CloudFrontFunction,
   Distribution,
-  type IDistribution,
   FunctionCode,
   FunctionEventType,
   FunctionRuntime,
@@ -23,6 +22,7 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
+import { DnsValidatedCertificate } from "aws-cdk-lib/aws-certificatemanager";
 import {
   CfnManagedLoginBranding,
   ManagedLoginVersion,
@@ -39,9 +39,11 @@ import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { type IKey, Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
 import { FilterCriteria, FilterRule, type IFunction, StartingPosition } from "aws-cdk-lib/aws-lambda";
+import { AaaaRecord, ARecord, HostedZone, type IHostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
+import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
-import { BlockPublicAccess, Bucket, BucketEncryption, type IBucket } from "aws-cdk-lib/aws-s3";
+import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, type IBucket } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
 import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
@@ -66,9 +68,11 @@ import { Network } from "./network.ts";
 import { nodeFunction } from "./node-function.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
+import { RELEASE_METADATA } from "./runtime-release.ts";
+import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
-import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
+import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・画面の配信・API・サービスの表・画面の設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
@@ -77,11 +81,14 @@ import { WEB_REWRITE_CODE } from "./web-rewrite.ts";
 
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
+const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
+// 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
+const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 
@@ -96,8 +103,16 @@ const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
   [HttpMethod.GET, "/userinfo"],
   [HttpMethod.GET, "/jwks"],
 ];
-// 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る
-const GITHUB_IDP_THROTTLE = { rate: 5, burst: 10 } as const;
+// 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る。クラウドの 1 時間の証明の公開の端点も同じ値で絞る
+const PUBLIC_ROUTE_THROTTLE = { rate: 5, burst: 10 } as const;
+
+// クラウドの 1 時間の証明の発行者の公開の端点（docs/nd-factory/detail/secrets.md の「発行者」）。
+// パスは公開の端点の関数（apps/api/src/modules/cloud-oidc）が照らすものと同じ
+const CLOUD_OIDC_PATH = "/oidc/cloud";
+const CLOUD_OIDC_ROUTES: readonly (readonly [HttpMethod, string])[] = [
+  [HttpMethod.GET, "/.well-known/openid-configuration"],
+  [HttpMethod.GET, "/jwks"],
+];
 
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
@@ -125,6 +140,8 @@ export type AppStackProps = StackProps & {
   webDistPath: string;
   // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
   ndRuntimeBundlePath?: string;
+  // サービスのバージョンとコミットの番号。API が応答のヘッダで返す。省くと返さない
+  serviceVersion?: string;
 };
 
 export class AppStack extends Stack {
@@ -172,9 +189,11 @@ export class AppStack extends Stack {
     const notices = new ServiceTable(this, "DbNotices", { purpose: "notices", names: s, stream: true });
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
+    const secrets = addSecretStore(this, s);
 
-    const { webBucket, distribution } = this.addWeb(names);
-    const webOrigin = `https://${distribution.distributionDomainName}`;
+    const { webBucket, distribution } = this.addWeb(names, s.domain);
+    // 画面の出所。domain を書いた設置は独自のドメイン、無ければ CloudFront の既定の名前
+    const webOrigin = `https://${s.domain?.name ?? distribution.distributionDomainName}`;
     const webRoot = `${webOrigin}/`;
 
     const { userPool, client, githubSecret } = this.addLogin(names, s.login, webOrigin);
@@ -184,7 +203,7 @@ export class AppStack extends Stack {
 
     const fn = this.addApiFunction({
       names,
-      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency],
+      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, secrets.table],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
@@ -192,6 +211,8 @@ export class AppStack extends Stack {
       idps,
     });
 
+    fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
+    grantSecretEncrypt(fn, secrets.key);
     this.addGithubApp(names, s.github_app, fn);
     const notify = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users } });
     this.addNotificationTargets(names, fn, notify);
@@ -223,8 +244,10 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
+    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, serviceVersion: props.serviceVersion });
 
-    this.addLocalMachines({ names, settings: s, api, webBucket, distribution, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, userFunction: fn });
+    // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
+    if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
 
     this.webConfig = {
       api_url: api.apiEndpoint,
@@ -234,6 +257,8 @@ export class AppStack extends Stack {
       login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
       idps,
       ...(s.web_push?.public_key ? { web_push_public_key: s.web_push.public_key } : {}),
+      // 独自のドメインへ移した設置は、サインインの画面で、サインインと通知の端末の追加をし直す案内を出す
+      ...(s.domain ? { origin_moved: true as const } : {}),
     };
 
     new BucketDeployment(this, "WebDeployment", {
@@ -378,7 +403,7 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 19 の操作・プロジェクトの 17 の操作・手元のマシンと手元の会話の 24 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 36 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作・シークレットの 4 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
@@ -390,26 +415,30 @@ export class AppStack extends Stack {
   }
 
   // 手元のマシンと手元の会話（#399）の資源: 表 local（専用の KMS のキー）・エンドポイント machine の経路（JWT の認可なし）・
-  // WebSocket API・定期ジョブ・nd ランタイムの配布物。量の上限と最小の版は、設置の設定から既定を入れた値を関数の環境変数へ入れる
+  // WebSocket API・定期ジョブ・nd ランタイムの配布物。マシンの API の関数を返す。量の上限と最小の版は、設置の設定から既定を入れた値を関数の環境変数へ入れる
   private addLocalMachines(props: {
     names: AppResourceNames;
     settings: Settings;
     api: HttpApi;
     webBucket: IBucket;
-    distribution: IDistribution;
+    webOrigin: string;
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
     shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
+    // セッションへ渡すシークレット（#754）
+    secrets: SecretStore;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
-  }): void {
+    serviceVersion: string | undefined;
+  }): NodejsFunction {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
     // （apps/api/src/modules/machines の machineAuditItem）
     const { names, settings: s, api, audit, userFunction } = props;
     const key = this.addLocalKey();
     const local = new ServiceTable(this, "DbLocal", { purpose: "local", names: s, encryptionKey: key });
-    const download = this.addNdRuntimeDownload({ bucket: props.webBucket, distribution: props.distribution, bundlePath: props.ndRuntimeBundlePath });
+    const download = this.addNdRuntimeDownload({ bucket: props.webBucket, webOrigin: props.webOrigin, bundlePath: props.ndRuntimeBundlePath });
+    const inputImages = this.addInputImages(props.webOrigin);
     const values = localValues(s);
     // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
     // 権限は表 local・記録を書く関数への表 audit の行の追加・承認と割り当てを書く関数への grantShared の分にしか与えない
@@ -427,7 +456,8 @@ export class AppStack extends Stack {
     const apiFunction = this.addLocalFunction("MachineApiFunction", {
       functionName: names.machineApiFunction,
       entry: API_ENTRY,
-      environment: { ...environment, ...endpoint },
+      // 画面の URL は、共有文書の置き場の応答に載せる
+      environment: { ...environment, ...endpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin },
       table: local,
       key,
       audit,
@@ -444,14 +474,26 @@ export class AppStack extends Stack {
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
     grantTables(userFunction, [local]);
     key.grant(userFunction, ...LOCAL_KEY_ACTIONS);
+    for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.inputImagesBucket, inputImages.bucketName);
+    // 画像の一時置き場: api-fn は送り先の署名（PutObject）・大きさと種類を見る（GetObject）・取り下げで消す（DeleteObject）。
+    // マシンの API の関数は取り出し先の署名（GetObject）と、渡した結果を記すときに消す（DeleteObject）。どちらもバケットの一覧は読めない
+    userFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
+    apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
+    if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
+    grantSecretDelivery(apiFunction, props.secrets);
+    // 表示している開発コンテナへ、持ち主が見られるプロジェクトの共有文書の置き場を渡す（apps/api/src/modules/local の devContainerDocumentPlaces）。席とプロジェクトを索引で引き、登録したリポジトリを読む
+    const [teamsArn, projectsArn] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teamsArn}/index/*`, projectsArn, `${projectsArn}/index/*`] }));
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
+    return apiFunction;
   }
 
   // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。
@@ -552,7 +594,7 @@ export class AppStack extends Stack {
 
   // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
   // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない
-  private addNdRuntimeDownload(props: { bucket: IBucket; distribution: IDistribution; bundlePath: string }): { url: string; sha256: string } {
+  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string } {
     let content: Buffer;
     try {
       content = readFileSync(props.bundlePath);
@@ -568,11 +610,32 @@ export class AppStack extends Stack {
       contentType: "text/javascript; charset=utf-8",
       cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
     });
-    return { url: `https://${props.distribution.distributionDomainName}/${name}`, sha256 };
+    // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
+    const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
+    if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
+    this.addMetadata(RELEASE_METADATA, { version, sha256 });
+    return { url: `${props.webOrigin}/${name}`, sha256 };
   }
 
-  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る
-  private addWeb(names: AppResourceNames) {
+  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。画面は期限付きの送り先へ直に送り、
+  // nd ランタイムは期限付きの取り出し先から取る。届けたときに API が消し、消しそこねたものと入力を作らずに残ったものは 1 日の後にライフサイクルが消す。
+  // 消したものが残らないようバージョニングは使わない。CORS は画面のオリジンからの POST（期限付きの送り先への送信）だけを許す。
+  // 名前は CloudFormation に任せる（実際の値をリポジトリに書かない）。ほかの置き場と同じく、スタックを消しても残す
+  private addInputImages(webOrigin: string): Bucket {
+    return new Bucket(this, "InputImagesBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      versioned: false,
+      lifecycleRules: [{ id: "expire-input-images", expiration: Duration.days(1), abortIncompleteMultipartUploadAfter: Duration.days(1) }],
+      cors: [{ allowedOrigins: [webOrigin], allowedMethods: [HttpMethods.POST], maxAge: Duration.hours(1).toSeconds() }],
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+  }
+
+  // 画面の配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る。domain があれば、
+  // 証明書・別名・ホストゾーンの A と AAAA も作り、関数は古い名前の要求を独自のドメインへ移す
+  private addWeb(names: AppResourceNames, domain: Settings["domain"]) {
     // 画面の配信。置き場は公開せず、CloudFront だけが OAC で読む
     const webBucket = new Bucket(this, "WebBucket", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
@@ -585,14 +648,16 @@ export class AppStack extends Stack {
     // 画面のルート（path の最後の区切りに . が無い）を /index.html に書き換える関数（決定 141・#177）
     const webRewrite = new CloudFrontFunction(this, "WebRewrite", {
       functionName: names.webRewriteFunction,
-      code: FunctionCode.fromInline(WEB_REWRITE_CODE),
+      code: FunctionCode.fromInline(domain ? webMoveCode(domain.name) : WEB_REWRITE_CODE),
       runtime: FunctionRuntime.JS_2_0,
       autoPublish: true,
     });
     // 403・404 を index.html に差し替えるエラーレスポンスは置かない。無い設定のファイルや成果物まで HTML の 200 で返すと、
     // 配信の失敗が隠れるため（決定 141）
+    const zone = domain ? this.webHostedZone(domain) : undefined;
     const distribution = new Distribution(this, "WebDistribution", {
       comment: names.distributionComment,
+      ...(domain && zone ? { domainNames: [domain.name], certificate: this.addWebCertificate(domain, zone) } : {}),
       defaultRootObject: "index.html",
       priceClass: PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
@@ -605,7 +670,35 @@ export class AppStack extends Stack {
         "/assets/*": { origin: webBucketOrigin, viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS },
       },
     });
+    if (domain && zone) this.addWebRecords(domain, zone, distribution);
     return { webBucket, distribution };
+  }
+
+  // 独自のドメインのホストゾーン。ゾーンの名前は資源に書かない（記録は末尾に . を付けた完全な名前で渡す）。
+  // CDK の証明書は、ゾーンの名前が証明書の名前を含むかを合成で照らすので、ゾーンの名前には画面のドメイン名を置く
+  private webHostedZone(domain: NonNullable<Settings["domain"]>): IHostedZone {
+    return HostedZone.fromHostedZoneAttributes(this, "WebHostedZone", { hostedZoneId: domain.hosted_zone_id, zoneName: domain.name });
+  }
+
+  // CloudFront の証明書は us-east-1 の ACM にしか置けない。アプリのスタックは別のリージョンに置くので、スタックの中の
+  // 関数（カスタムリソース）が us-east-1 へ証明書を求め、ホストゾーンに DNS の検証のレコードを書いて、発行を待つ。
+  // ディストリビューションは証明書の ARN を参照するので、証明書の発行の後に別名を付ける。domain を外すと、
+  // 別名を外した後に証明書と検証のレコードを消す
+  private addWebCertificate(domain: NonNullable<Settings["domain"]>, zone: IHostedZone) {
+    return new DnsValidatedCertificate(this, "WebCertificate", {
+      domainName: domain.name,
+      hostedZone: zone,
+      region: "us-east-1",
+      cleanupRoute53Records: true,
+    });
+  }
+
+  // 画面のドメイン名の A と AAAA のエイリアス。既にあるレコードは変えず、この名前のレコードだけを作る
+  private addWebRecords(domain: NonNullable<Settings["domain"]>, zone: IHostedZone, distribution: Distribution): void {
+    const target = RecordTarget.fromAlias(new CloudFrontTarget(distribution));
+    const recordName = `${domain.name}.`;
+    new ARecord(this, "WebAliasA", { zone, recordName, target });
+    new AaaaRecord(this, "WebAliasAaaa", { zone, recordName, target });
   }
 
   // Google と GitHub の secret の器・利用者プール・Google の IdP・画面のクライアントを作る。GitHub の IdP は
@@ -700,7 +793,7 @@ export class AppStack extends Stack {
   }): void {
     const { github, api } = props;
     const issuer = `${api.apiEndpoint}${GITHUB_IDP_PATH}`;
-    const keys = this.addGithubSigningKeys(github.signingKeys);
+    const keys = this.addSigningKeys("GithubSigningKey", github.signingKeys);
     const fn = this.addGithubIdpFunction({
       names: props.names,
       github,
@@ -717,11 +810,11 @@ export class AppStack extends Stack {
   }
 
   // 署名の鍵は枠ごとに 1 本。枠の名前が同じ間は、構成の ID が同じで同じ鍵が残る。秘密鍵は KMS の外へ出ない。
-  // 公開鍵は利用者プールがその都度読むので、枠を消した鍵は残さない
-  private addGithubSigningKeys(slots: readonly string[]): { slot: string; key: Key }[] {
+  // 公開鍵は検証する側（利用者プールか利用者のクラウド）がその都度読むので、枠を消した鍵は残さない
+  private addSigningKeys(idPrefix: string, slots: readonly string[]): { slot: string; key: Key }[] {
     return slots.map((slot) => ({
       slot,
-      key: new Key(this, `GithubSigningKey-${slot}`, {
+      key: new Key(this, `${idPrefix}-${slot}`, {
         keySpec: KeySpec.RSA_2048,
         keyUsage: KeyUsage.SIGN_VERIFY,
         removalPolicy: RemovalPolicy.DESTROY,
@@ -769,7 +862,7 @@ export class AppStack extends Stack {
       api.addRoutes({ path: `${GITHUB_IDP_PATH}${path}`, methods: [method], integration }),
     );
     const routeKeys = GITHUB_IDP_ROUTES.map(([method, path]) => `${method} ${GITHUB_IDP_PATH}${path}`);
-    this.throttleRoutes(api, routeKeys, GITHUB_IDP_THROTTLE);
+    this.throttleRoutes(api, routeKeys, PUBLIC_ROUTE_THROTTLE);
     // ステージの経路ごとの設定は、経路ができた後でないと API Gateway が拒む
     api.defaultStage?.node.addDependency(...routes);
     return routes;
@@ -802,14 +895,45 @@ export class AppStack extends Stack {
     });
   }
 
-  // HTTP API の既定のステージの経路ごとの設定に、経路のスロットルを書く。経路のキーは . を含むので、
-  // addPropertyOverride の点で区切るパスを使わず、値をまとめて代入する
+  // クラウドの 1 時間の証明の発行者（署名の KMS の鍵・公開の端点の関数・2 つの経路）を作り、証明に署名する権限をマシンの API の関数に足す。
+  // 公開の端点の関数は公開鍵を読むだけにし、api-fn には、利用者の手順に出す発行者の URL だけを渡す
+  private addCloudOidc(props: { names: AppResourceNames; settings: NonNullable<Settings["cloud_federation"]>; api: HttpApi; machineApi: NodejsFunction; userApi: NodejsFunction }): void {
+    const { names, settings, api, machineApi, userApi } = props;
+    const keys = this.addSigningKeys("CloudSigningKey", settings.signing_keys);
+    const issuer = `${api.apiEndpoint}${CLOUD_OIDC_PATH}`;
+    const environment = { CLOUD_OIDC_ISSUER: issuer, CLOUD_SIGNING_KEYS: this.toJsonString(keys.map(({ slot, key }) => ({ slot, key_arn: key.keyArn }))) };
+    const fn = nodeFunction(this, "CloudOidcFunction", {
+      functionName: names.cloudOidcFunction,
+      entry: CLOUD_OIDC_ENTRY,
+      // KMS の公開鍵の読みだけを待つ。控えが無い初めの読みでも数百ミリ秒で終わる見込み
+      timeout: Duration.seconds(10),
+      environment,
+    });
+    // 認証の無い公開の端点なので、署名と復号の権限を持たせない
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["kms:GetPublicKey"], resources: keys.map(({ key }) => key.keyArn) }));
+    const integration = new HttpLambdaIntegration("CloudOidcIntegration", fn);
+    const routes = CLOUD_OIDC_ROUTES.flatMap(([method, path]) =>
+      api.addRoutes({ path: `${CLOUD_OIDC_PATH}${path}`, methods: [method], integration }),
+    );
+    this.throttleRoutes(api, CLOUD_OIDC_ROUTES.map(([method, path]) => `${method} ${CLOUD_OIDC_PATH}${path}`), PUBLIC_ROUTE_THROTTLE);
+    api.defaultStage?.node.addDependency(...routes);
+
+    userApi.addEnvironment("CLOUD_OIDC_ISSUER", issuer);
+    for (const [name, value] of Object.entries({ ...environment, CLOUD_ACTIVE_SIGNING_KEY: settings.active_signing_key })) machineApi.addEnvironment(name, value);
+    // 証明のヘッダーの kid を公開鍵から作るので、署名に使う枠の公開鍵も読む
+    const active = keys.filter(({ slot }) => slot === settings.active_signing_key).map(({ key }) => key.keyArn);
+    machineApi.addToRolePolicy(new PolicyStatement({ actions: ["kms:Sign", "kms:GetPublicKey"], resources: active }));
+  }
+
+  // HTTP API の既定のステージの経路ごとの設定に、経路のスロットルを書く。前に書いた経路の設定は残す。
+  // 経路のキーは . を含むので、addPropertyOverride の点で区切るパスを使わず、値をまとめて代入する
   private throttleRoutes(api: HttpApi, routeKeys: readonly string[], limit: { rate: number; burst: number }): void {
     const stage = api.defaultStage?.node.defaultChild as CfnStage | undefined;
     if (!stage) throw new Error("API に既定のステージが無い");
-    stage.routeSettings = Object.fromEntries(
-      routeKeys.map((key) => [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }]),
-    );
+    stage.routeSettings = {
+      ...(stage.routeSettings as Record<string, unknown> | undefined),
+      ...Object.fromEntries(routeKeys.map((key) => [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }])),
+    };
   }
 
   // AZ を反映の時に Fn::GetAZs から 2 つ選ぶ。既定の getter は環境を明示したスタックで lookup を走らせ、

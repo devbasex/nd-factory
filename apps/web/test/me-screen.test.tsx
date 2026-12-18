@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
+import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,18 +11,19 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
-import { IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
+import { Delegations, IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
 import { installLocks, itemError, ok, signedInPort } from "./support/signout-env.ts";
 
-// R14 自分の設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
+// R14 アカウントの設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
 
 type Row = Record<string, unknown>;
 type Self = Row & { user_id: string; logins: Row[] };
 const NORMAL = (usersGetDoc as { normal: { item: Self }[] }).normal[0]!.item;
 const EDGE = (usersGetDoc as { edge: { item: Self }[] }).edge[0]!.item;
 const DELEGATIONS = (delegationsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
+const SECRETS = (secretsListDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items;
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
@@ -189,67 +191,62 @@ describe("R14 の利用者の表示の出所", () => {
   });
 });
 
-describe("サインインの手段", () => {
+describe("サインイン方法", () => {
   it("最後の 1 つの手段には「外す」を出さない", async () => {
     const { host } = meScreen({ handler: handlerOf(EDGE), unlinkCurrent: vi.fn() });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
-    expect(buttonNamed(loginRow(host, "google")!, "外す")).toBeUndefined();
+    expect(buttonNamed(loginRow(host, "google")!, "連携を解除")).toBeUndefined();
   });
 
   it("2 つあれば、今のログインでない手段の「外す」は確認の後に logins.delete を送る", async () => {
     const { host, calls } = meScreen();
     await until(() => expect(loginRow(host, "github")).not.toBeNull());
-    click(buttonNamed(loginRow(host, "github")!, "外す"));
-    click(dialogButton("外す"));
+    click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
     await until(() => expect(calls.some((c) => c.name === "logins.delete")).toBe(true));
     expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
   });
 
-  // 端末のデータを開けないと io.device が null になる。冪等キーを持ち版の照合の無い logins.delete は、
-  // write.ts が通信の前に confirm-first を返すので、確認のダイアログを通してから新しく送る（ほかの画面と同じ）
-  it("端末のデータを使えないときは、確認の後に「新しく送る」の確認を出し、押してから logins.delete を送る", async () => {
+  // 端末のデータを開けないと io.device が null になる。logins.delete は 2 回送っても結果が増えないので、
+  // 照合できない間も聞かずに送る（press-check.ts）
+  it("端末のデータを使えないときも、「外す」の確認の後にほかのダイアログを出さずに logins.delete を送る", async () => {
     const { host, calls } = meScreen({ device: null });
     await until(() => expect(loginRow(host, "github")).not.toBeNull());
-    click(buttonNamed(loginRow(host, "github")!, "外す"));
-    click(dialogButton("外す"));
-    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
-    expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
-    expect(host.textContent).not.toContain("操作できませんでした");
-    click(dialogButton("新しく送る"));
+    click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
     await until(() => expect(calls.some((c) => c.name === "logins.delete")).toBe(true));
     expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
-  });
-
-  it("端末のデータを使えないときの「新しく送る」の確認で「やめる」を押すと、logins.delete を送らない", async () => {
-    const { host, calls } = meScreen({ device: null });
-    await until(() => expect(loginRow(host, "github")).not.toBeNull());
-    click(buttonNamed(loginRow(host, "github")!, "外す"));
-    click(dialogButton("外す"));
-    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
-    click(dialogButton("やめる"));
-    await until(() => expect(dialogButton("新しく送る")).toBeUndefined());
-    expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("今のログインの「外す」は、確認の後に入口（unlinkCurrent）を呼び、write.ts を通らない", async () => {
     const unlink = vi.fn<UnlinkCurrent>(async () => ({ kind: "signed_out" }));
     const { host, calls } = meScreen({ unlinkCurrent: unlink });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
-    click(buttonNamed(loginRow(host, "google")!, "外す"));
+    click(buttonNamed(loginRow(host, "google")!, "連携を解除"));
     expect(unlink).not.toHaveBeenCalled();
-    click(dialogButton("外す"));
+    click(dialogButton("連携を解除"));
     await until(() => expect(unlink).toHaveBeenCalledTimes(1));
     expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
+  });
+
+  it("入口が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    const { host } = meScreen({ unlinkCurrent: vi.fn<UnlinkCurrent>().mockRejectedValue(new Error("切れた")) });
+    await until(() => expect(loginRow(host, "google")).not.toBeNull());
+    click(buttonNamed(loginRow(host, "google")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(loginRow(host, "google")!, "連携を解除")?.disabled).toBe(false);
   });
 
   it("今のログインの「外す」は、入口が無ければ出さず、端末のデータを使えないときとつながっていないときは押せない", async () => {
     const none = meScreen();
     await until(() => expect(loginRow(none.host, "google")).not.toBeNull());
-    expect(buttonNamed(loginRow(none.host, "google")!, "外す")).toBeUndefined();
+    expect(buttonNamed(loginRow(none.host, "google")!, "連携を解除")).toBeUndefined();
     for (const o of [{ device: null }, { online: false }] as const) {
       const view = meScreen({ ...o, unlinkCurrent: vi.fn() });
       await until(() => expect(loginRow(view.host, "google")).not.toBeNull());
-      expect(buttonNamed(loginRow(view.host, "google")!, "外す")?.disabled).toBe(true);
+      expect(buttonNamed(loginRow(view.host, "google")!, "連携を解除")?.disabled).toBe(true);
     }
   });
 });
@@ -268,8 +265,8 @@ describe("今のログインの外しの結果", () => {
     const { host, calls } = meScreen({ unlinkCurrent: unlink });
     await until(() => expect(loginRow(host, current.idp)).not.toBeNull());
     const before = calls.filter((c) => c.name === "users.get").length;
-    click(buttonNamed(loginRow(host, current.idp)!, "外す"));
-    click(dialogButton("外す"));
+    click(buttonNamed(loginRow(host, current.idp)!, "連携を解除"));
+    click(dialogButton("連携を解除"));
     await until(() => expect(host.querySelector('[data-part="unlink-kept"]')).not.toBeNull());
     const notes = [...host.querySelectorAll('[data-part="unlink-kept"]')].map((n) => n.textContent);
     return { env, ui, notes, host, reread: calls.filter((c) => c.name === "users.get").length > before };
@@ -281,7 +278,7 @@ describe("今のログインの外しの結果", () => {
     expect(env.calls.map((c) => c.name)).toEqual(["logins.delete", "users.get"]);
     expect(env.calls[0]!.item).not.toHaveProperty("result_only");
     expect(env.calls[0]!.item).toMatchObject({ idp: current.idp, idempotency_key: expect.any(String) });
-    expect(notes).toEqual(["ログインの連携を解除できたかを確認できませんでした。一覧で今のサインインの手段を見てください"]);
+    expect(notes).toEqual(["サインイン方法の連携を解除できたか確認できませんでした。一覧で今のサインイン方法を確認してください"]);
     expect(reread).toBe(true);
     // サインインのまま止まり、サインアウトへ移らない
     expect(ui.completed).not.toHaveBeenCalled();
@@ -291,7 +288,7 @@ describe("今のログインの外しの結果", () => {
   it("そのログインの delete_pending が真なら、続きから再開する案内も出す", async () => {
     const { notes } = await unlinkWith(true);
     expect(notes).toEqual([
-      "ログインの連携を解除できたかを確認できませんでした。一覧で今のサインインの手段を見てください",
+      "サインイン方法の連携を解除できたか確認できませんでした。一覧で今のサインイン方法を確認してください",
       "連携の解除が途中で止まっています。もう一度解除すると、続きから再開します",
     ]);
   });
@@ -299,13 +296,13 @@ describe("今のログインの外しの結果", () => {
   it("入口が使えないと返せば、使えない旨を出す", async () => {
     const { host } = meScreen({ unlinkCurrent: async () => ({ kind: "unavailable" }) });
     await until(() => expect(loginRow(host, current.idp)).not.toBeNull());
-    click(buttonNamed(loginRow(host, current.idp)!, "外す"));
-    click(dialogButton("外す"));
-    await until(() => expect(host.textContent).toContain("今はこの手段を外せません"));
+    click(buttonNamed(loginRow(host, current.idp)!, "連携を解除"));
+    click(dialogButton("連携を解除"));
+    await until(() => expect(host.textContent).toContain("今はこの連携を解除できません"));
   });
 });
 
-describe("サインインの手段をつなぐ", () => {
+describe("サインイン方法を連携する", () => {
   const READY: LinkFlow = { id: "flow-1", stage: "confirm_ready", idp: "github", accountLabel: "ops@example.com" };
 
   it("戻った後の確認のダイアログに、サーバーが照合したアカウントを出し、「つなぐ」を押したときだけ結ぶ", async () => {
@@ -313,7 +310,7 @@ describe("サインインの手段をつなぐ", () => {
     const { calls } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
     await until(() => expect(dialog()?.textContent).toContain("ops@example.com"));
     expect(link.confirm).not.toHaveBeenCalled();
-    click(dialogButton("つなぐ"));
+    click(dialogButton("連携する"));
     await until(() => expect(link.confirm).toHaveBeenCalledWith("flow-1"));
     expect(calls.some((c) => c.name === "logins.create" || c.name === "login_links.create")).toBe(false);
   });
@@ -324,7 +321,7 @@ describe("サインインの手段をつなぐ", () => {
     link.confirm.mockImplementation(() => new Promise<LinkFlow>((resolve) => (finish = resolve)));
     meScreen({ handler: handlerOf(EDGE), linkLogin: link });
     await until(() => expect(dialog()).not.toBeNull());
-    click(dialogButton("つなぐ"));
+    click(dialogButton("連携する"));
     await until(() => expect(dialog()).toBeNull());
     expect(link.cancel).not.toHaveBeenCalled();
     finish({ id: "flow-1", stage: "linked" });
@@ -334,41 +331,71 @@ describe("サインインの手段をつなぐ", () => {
     const link = linkOf(READY);
     meScreen({ handler: handlerOf(EDGE), linkLogin: link });
     await until(() => expect(dialog()).not.toBeNull());
-    click(dialogButton("やめる"));
+    click(dialogButton("キャンセル"));
     await until(() => expect(link.cancel).toHaveBeenCalledWith("flow-1"));
     expect(link.confirm).not.toHaveBeenCalled();
     expect(dialog()).toBeNull();
   });
 
+  it("空の利用者に結ばれたアカウントは、統合して空の利用者を削除することを確認のダイアログに出す", async () => {
+    const link = linkOf({ ...READY, move: { remaining: [] } });
+    meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(dialog()?.textContent).toContain("あなたのユーザーへ統合"));
+    click(dialogButton("連携する"));
+    await until(() => expect(link.confirm).toHaveBeenCalledWith("flow-1"));
+  });
+
+  it("移しの元にチームや PC が残っていれば、確定の操作を出さずに残っているものを並べ、流れを取り下げる", async () => {
+    const link = linkOf({ ...READY, move: { remaining: ["teams", "machines"] } });
+    const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(host.querySelector('[data-part="link-blocked"]')).not.toBeNull());
+    const items = [...host.querySelectorAll('[data-part="link-blocked"] li')].map((li) => li.textContent);
+    expect(items).toEqual(["チーム", "PC"]);
+    expect(dialogButton("連携する")).toBeUndefined();
+    await until(() => expect(link.cancel).toHaveBeenCalledWith("flow-1"));
+    expect(link.confirm).not.toHaveBeenCalled();
+  });
+
   it("表示の名前が空なら確定の操作を出さない", async () => {
     meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf({ ...READY, accountLabel: "" }) });
     await until(() => expect(document.body.textContent).toContain("メールアドレス"));
-    expect(dialogButton("つなぐ")).toBeUndefined();
+    expect(dialogButton("連携する")).toBeUndefined();
+  });
+
+  it("入口の start が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    const link = linkOf(null);
+    link.start.mockRejectedValue(new Error("切れた"));
+    const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(buttonNamed(host, "GitHub と連携する")).toBeDefined());
+    click(buttonNamed(host, "GitHub と連携する"));
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(host, "GitHub と連携する")?.disabled).toBe(false);
   });
 
   it("「つなぐ」は入口の start を呼び、一般の送信で送らない。入口が無ければ出さず、つながっていなければ押せない", async () => {
     const link = linkOf(null);
     const { host, calls } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
-    await until(() => expect(buttonNamed(host, "GitHub をつなぐ")).toBeDefined());
-    click(buttonNamed(host, "GitHub をつなぐ"));
+    await until(() => expect(buttonNamed(host, "GitHub と連携する")).toBeDefined());
+    click(buttonNamed(host, "GitHub と連携する"));
     await until(() => expect(link.start).toHaveBeenCalledWith("github"));
     expect(calls.some((c) => c.name === "login_links.create")).toBe(false);
 
     const none = meScreen({ handler: handlerOf(EDGE) });
     await until(() => expect(loginRow(none.host, "google")).not.toBeNull());
-    expect(buttonNamed(none.host, "GitHub をつなぐ")).toBeUndefined();
+    expect(buttonNamed(none.host, "GitHub と連携する")).toBeUndefined();
 
     const offline = meScreen({ linkLogin: linkOf(null), online: false, snapshot: EDGE });
-    await until(() => expect(buttonNamed(offline.host, "GitHub をつなぐ")).toBeDefined());
-    expect(buttonNamed(offline.host, "GitHub をつなぐ")?.disabled).toBe(true);
+    await until(() => expect(buttonNamed(offline.host, "GitHub と連携する")).toBeDefined());
+    expect(buttonNamed(offline.host, "GitHub と連携する")?.disabled).toBe(true);
   });
 
   it.each([
     ["already_linked", "別のアカウント"],
     ["account_unidentifiable", "メールアドレス"],
-    ["link_invalid", "始め直して"],
-    ["cancelled", "つなぐのをやめました"],
-    ["refused", "つなげませんでした。もう一度つなぐ操作を始めてください"],
+    ["login_not_movable", "統合できません"],
+    ["link_invalid", "連携をやり直してください"],
+    ["cancelled", "連携をキャンセルしました"],
+    ["refused", "連携できませんでした。もう一度連携をやり直してください"],
   ] as const)("流れが %s で終わったら案内を出す", async (reason, text) => {
     const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf({ id: "flow-1", stage: "failed", reason }) });
     await until(() => expect(host.querySelector('[data-part="link-note"]')?.textContent).toContain(text));
@@ -376,8 +403,8 @@ describe("サインインの手段をつなぐ", () => {
 });
 
 describe("つないだ知らせと外した知らせ", () => {
-  const LINKED = "サインインの手段をつなぎました";
-  const REMOVED = "サインインの手段を外しました";
+  const LINKED = "サインイン方法を連携しました";
+  const REMOVED = "連携を解除しました";
   const linkNote = (host: HTMLElement) => host.querySelector('[data-part="link-note"]')?.textContent;
   const logins = (host: HTMLElement) => host.querySelector('[data-part="logins"]')?.textContent;
   // 外すと GitHub が一覧から消え、つなぐと戻る API の作り物
@@ -393,9 +420,9 @@ describe("つないだ知らせと外した知らせ", () => {
     return { state, handler };
   }
   async function removeGithub(host: HTMLElement): Promise<void> {
-    await until(() => expect(buttonNamed(loginRow(host, "github")!, "外す")?.disabled).toBe(false));
-    click(buttonNamed(loginRow(host, "github")!, "外す"));
-    click(dialogButton("外す"));
+    await until(() => expect(buttonNamed(loginRow(host, "github")!, "連携を解除")?.disabled).toBe(false));
+    click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
     await until(() => expect(logins(host)).toContain(REMOVED));
   }
 
@@ -412,9 +439,9 @@ describe("つないだ知らせと外した知らせ", () => {
     // 結果の分からない流れを残しておき、外した後の「もう一度」でつなぐ
     const link = linkOf({ id: "flow-1", stage: "confirming" });
     const { host } = meScreen({ handler, linkLogin: link });
-    await until(() => expect(linkNote(host)).toContain("確かめています"));
+    await until(() => expect(linkNote(host)).toContain("確認しています"));
     await removeGithub(host);
-    expect(linkNote(host)).toContain("確かめています");
+    expect(linkNote(host)).toContain("確認しています");
     link.resume.mockImplementation(async () => {
       state.linked = true;
       return { id: "flow-1", stage: "linked" };
@@ -429,8 +456,8 @@ describe("つないだ知らせと外した知らせ", () => {
     const { host } = meScreen({ handler, linkLogin: linkOf(null) });
     await until(() => expect(loginRow(host, "github")).not.toBeNull());
     await removeGithub(host);
-    await until(() => expect(buttonNamed(host, "GitHub をつなぐ")?.disabled).toBe(false));
-    click(buttonNamed(host, "GitHub をつなぐ"));
+    await until(() => expect(buttonNamed(host, "GitHub と連携する")?.disabled).toBe(false));
+    click(buttonNamed(host, "GitHub と連携する"));
     await until(() => expect(logins(host)).not.toContain(REMOVED));
   });
 
@@ -438,8 +465,8 @@ describe("つないだ知らせと外した知らせ", () => {
     const { handler } = withGithub();
     const { host } = meScreen({ handler, linkLogin: linkOf({ id: "flow-1", stage: "failed", reason: "already_linked" }) });
     await until(() => expect(linkNote(host)).toContain("別のアカウント"));
-    click(buttonNamed(loginRow(host, "github")!, "外す"));
-    click(dialogButton("やめる"));
+    click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
+    click(dialogButton("キャンセル"));
     await until(() => expect(dialog()).toBeNull());
     expect(linkNote(host)).toContain("別のアカウント");
     await removeGithub(host);
@@ -450,9 +477,9 @@ describe("つないだ知らせと外した知らせ", () => {
 // #4 の受け入れ条件 2。一覧は画面の設定の値の idps だけから出し、結んだ IdP は外す
 describe("つなぐ候補", () => {
   it.each([
-    [["google", "github"], ["GitHub をつなぐ"]],
+    [["google", "github"], ["GitHub と連携する"]],
     [["google"], []],
-    [["github"], ["GitHub をつなぐ"]],
+    [["github"], ["GitHub と連携する"]],
   ] as const)("idps が %j で Google を結んだ利用者には %j を出す", async (idps, expected) => {
     const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf(null), idps });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
@@ -462,24 +489,24 @@ describe("つなぐ候補", () => {
   it("結果の分からない流れには確かめている旨を出し、「もう一度」で再開する", async () => {
     const link = linkOf({ id: "flow-1", stage: "exchanging" });
     const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
-    await until(() => expect(host.querySelector('[data-part="link-note"]')?.textContent).toContain("確かめています"));
+    await until(() => expect(host.querySelector('[data-part="link-note"]')?.textContent).toContain("確認しています"));
     click(buttonNamed(host.querySelector<HTMLElement>('[data-part="link"]')!, "もう一度"));
     await until(() => expect(link.resume).toHaveBeenCalledTimes(2));
   });
 
   it("入口が端末の保存先を自分で持つ（本番）なら、端末のデータを使えなくても、つなぐと今のログインの「外す」を押せる", async () => {
     const { host } = meScreen({ device: null, ownStorage: true, linkLogin: linkOf(null), unlinkCurrent: vi.fn(), idps: ["google", "github"], handler: handlerOf(EDGE) });
-    await until(() => expect(buttonNamed(host, "GitHub をつなぐ")).toBeDefined());
-    expect(buttonNamed(host, "GitHub をつなぐ")?.disabled).toBe(false);
+    await until(() => expect(buttonNamed(host, "GitHub と連携する")).toBeDefined());
+    expect(buttonNamed(host, "GitHub と連携する")?.disabled).toBe(false);
     const two = meScreen({ device: null, ownStorage: true, unlinkCurrent: vi.fn() });
     await until(() => expect(loginRow(two.host, "google")).not.toBeNull());
-    expect(buttonNamed(loginRow(two.host, "google")!, "外す")?.disabled).toBe(false);
+    expect(buttonNamed(loginRow(two.host, "google")!, "連携を解除")?.disabled).toBe(false);
   });
 });
 
 // #4 の受け入れ条件 65（要求仕様書の番号 41）
 describe("最後の 1 つのログイン", () => {
-  const REASON = "サインインの手段が 0 になるため、最後のログインは外せません";
+  const REASON = "最後のサインイン方法は連携を解除できません";
 
   it("外せない理由を出し、2 つあれば出さない", async () => {
     const one = meScreen({ handler: handlerOf(EDGE) });
@@ -502,15 +529,15 @@ describe("連携の解除が途中で止まったログイン", () => {
     const { host, calls } = meScreen({ handler: handlerOf(withPending("github")) });
     await until(() => expect(loginRow(host, "github")?.textContent).toContain(PENDING));
     expect(loginRow(host, "google")?.textContent).not.toContain(PENDING);
-    click(buttonNamed(loginRow(host, "github")!, "外す"));
-    click(dialogButton("外す"));
+    click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
     await until(() => expect(calls.find((c) => c.name === "logins.delete")?.item).toMatchObject({ idp: "github" }));
   });
 
   const OUTCOMES = [
-    ["別のログイン", ["google"], "Google の連携の解除が途中で止まっています。先にそのログインをもう一度解除してください"],
-    ["解除しようとしたログイン", ["github"], "このログインの連携の解除をほかの操作が進めています。数分待ってから一覧を確かめ、残っていればもう一度解除してください"],
-    ["どのログインでもない", [], "ほかの操作で連携の解除が終わりました。一覧で今のサインインの手段を確かめてください"],
+    ["別のログイン", ["google"], "Google の連携の解除が途中で止まっています。先にそのサインイン方法の連携をもう一度解除してください"],
+    ["解除しようとしたログイン", ["github"], "このサインイン方法の連携は、ほかの操作で解除している途中です。数分待ってから一覧を確認し、残っていればもう一度解除してください"],
+    ["どのログインでもない", [], "ほかの操作でサインイン方法の連携が解除されました。一覧で今のサインイン方法を確認してください"],
   ] as const;
 
   it.each(OUTCOMES)("409 login_delete_in_progress の後に読み直した一覧で、途中なのが%sなら、その案内を出す", async (_name, after, text) => {
@@ -524,8 +551,8 @@ describe("連携の解除が途中で止まったログイン", () => {
     });
     const { host } = meScreen({ handler });
     await until(() => expect(loginRow(host, "github")).not.toBeNull());
-    click(buttonNamed(loginRow(host, "github")!, "外す"));
-    click(dialogButton("外す"));
+    click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
     await until(() => expect(host.querySelector('[data-part="unlink-blocked"]')?.textContent).toBe(text));
   });
 
@@ -540,11 +567,11 @@ describe("連携の解除が途中で止まったログイン", () => {
       },
     });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
-    click(buttonNamed(loginRow(host, "google")!, "外す"));
-    click(dialogButton("外す"));
+    click(buttonNamed(loginRow(host, "google")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
     await until(() =>
       expect(host.querySelector('[data-part="unlink-blocked"]')?.textContent).toBe(
-        "GitHub の連携の解除が途中で止まっています。先にそのログインをもう一度解除してください",
+        "GitHub の連携の解除が途中で止まっています。先にそのサインイン方法の連携をもう一度解除してください",
       ),
     );
   });
@@ -589,7 +616,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
     const { host } = meScreen({ device: null, onSettings, handler });
     await until(() => expect(profile(host)).not.toBeNull());
     fillProfile(host, { name: "acme-ops", locale: "en", timeZone: "UTC" });
-    await until(() => expect(profile(host).textContent).toContain("ほかで先に変わりました"));
+    await until(() => expect(profile(host).textContent).toContain("別の操作で先に変更されました"));
     expect(onSettings).not.toHaveBeenCalled();
   });
 
@@ -598,7 +625,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
     await until(() => expect(profile(host)).not.toBeNull());
     typeInto(profile(host).querySelector("input"), "x".repeat(33));
     click(buttonNamed(profile(host), "設定を保存する"));
-    await until(() => expect(profile(host).textContent).toContain("呼び名が長すぎます"));
+    await until(() => expect(profile(host).textContent).toContain("表示名が長すぎます"));
     expect(calls.some((c) => c.name === "users.update")).toBe(false);
   });
 });
@@ -663,10 +690,35 @@ describe("設定の変更が画面全体に反映される", () => {
   });
 });
 
-describe("委任", () => {
+describe("委任（画面の名前は Personal Access Token）", () => {
+  // サーバーの側（#11）ができるまで設定に出ないので、節を直に描く
+  function delegations(o: Pick<Options, "handler" | "device" | "isCurrent" | "locale"> = {}) {
+    const { client, calls } = clientOf(o.handler ?? handlerOf());
+    const view = render(<Delegations client={client as RouteClient<"R14">} io={ioOf(o)} frame={FRAME} returnTo="/me" />, createI18n(o.locale ?? "ja", "UTC", () => NOW));
+    return { ...view, calls };
+  }
+
+  it("サーバーの側ができるまで、設定の「アカウント」に節も件数も出さず、操作も呼ばない。?item= で直に開いても出ない（#958）", async () => {
+    window.history.replaceState(null, "", "/me?item=delegations");
+    const { host, calls } = meScreen();
+    await until(() => expect(host.querySelector('[data-item="profile"]')).not.toBeNull());
+    expect(host.querySelector('[data-item="delegations"], [data-part="delegations"]')).toBeNull();
+    expect(host.textContent).not.toMatch(/委任|Personal Access Token/);
+    expect(calls.filter((c) => c.name.startsWith("delegations."))).toEqual([]);
+  });
+
+  it.each([
+    ["ja", "Personal Access Token", "AI などの外部のツールが、あなたの代わりに nd-factory を操作するためのものです"],
+    ["en", "Personal access tokens", "Lets external tools such as AI agents operate nd-factory on your behalf"],
+  ] as const)("節は %s で Personal Access Token の名前と、何のためのものかを出す", (locale, title, lead) => {
+    const { host } = delegations({ locale });
+    expect(host.querySelector("h2")!.textContent).toBe(title);
+    expect(host.textContent).toContain(lead);
+  });
+
   async function issue(host: HTMLElement) {
-    await until(() => expect(buttonNamed(host, "委任を発行する")).toBeDefined());
-    click(buttonNamed(host, "委任を発行する"));
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    click(buttonNamed(host, "Personal Access Token を発行"));
     const name = dialog()!.querySelector<HTMLInputElement>("input:not([type])");
     await act(async () => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -679,7 +731,7 @@ describe("委任", () => {
   }
 
   it("発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async () => {
-    const { host, calls } = meScreen();
+    const { host, calls } = delegations();
     await issue(host);
     await until(() => expect(document.body.textContent).toContain("example-delegation-token-1"));
     expect(calls.find((c) => c.name === "delegations.create")!.item).toMatchObject({ client_name: "acme-ci", project_ids: [PROJECT] });
@@ -695,27 +747,66 @@ describe("委任", () => {
         return { ok: true, item: { delegation_id: "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010", token: "example-delegation-token-1" } };
       },
     });
-    const { host, calls } = meScreen({ handler, isCurrent: async () => current });
+    const { host, calls } = delegations({ handler, isCurrent: async () => current });
     await issue(host);
     await until(() => expect(calls.some((c) => c.name === "delegations.create")).toBe(true));
     // 応答の後の処理が終わると、発行のボタンが押せる状態へ戻る
-    await until(() => expect((buttonNamed(host, "委任を発行する") as HTMLButtonElement).disabled).toBe(false));
+    await until(() => expect((buttonNamed(host, "Personal Access Token を発行") as HTMLButtonElement).disabled).toBe(false));
     expect(document.body.textContent).not.toContain("example-delegation-token-1");
     expect(dialog()).toBeNull();
   });
 
-  it("クライアントの名前が空なら確定せず、その項目の文言を出す", async () => {
-    const { host, calls } = meScreen();
-    await until(() => expect(buttonNamed(host, "委任を発行する")).toBeDefined());
-    click(buttonNamed(host, "委任を発行する"));
+  // 委任の発行は確かめる方法が無いので、照合できない間は何が 2 回起きるかを書いて聞く（#688）
+  it("端末のデータを使えないときは、同じ委任が 2 つできることを示して聞き、送るを押すと発行する", async () => {
+    const { host, calls } = delegations({ device: null });
+    await issue(host);
+    await until(() => expect(dialog()?.textContent).toContain("前に押していると、同じ Personal Access Token が 2 つできます"));
+    expect(calls.some((c) => c.name === "delegations.create")).toBe(false);
+    expect(host.textContent).not.toContain("操作できませんでした");
+    click(dialogButton("送る"));
+    await until(() => expect(document.body.textContent).toContain("example-delegation-token-1"));
+    expect(calls.filter((c) => c.name === "delegations.create")).toHaveLength(1);
+  });
+
+  it("セッションを照合できずに投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    let broken = false;
+    const { host } = delegations({
+      isCurrent: async () => {
+        if (broken) throw new Error("読めない");
+        return true;
+      },
+    });
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    broken = true;
+    await issue(host);
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(host, "Personal Access Token を発行")?.disabled).toBe(false);
+  });
+
+  it("プロジェクトを選ばなければ確定せず、選ぶ枠と結んだ文を出す（現状固定。#1101）", async () => {
+    const { host, calls } = delegations();
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    click(buttonNamed(host, "Personal Access Token を発行"));
     click(dialogButton("発行する"));
-    await until(() => expect(dialog()?.textContent).toContain("クライアントの名前を書いてください"));
+    const group = dialog()!.querySelector("fieldset")!;
+    const error = group.querySelector("span.nd-error")!;
+    expect(error.textContent).not.toBe("");
+    expect(group.getAttribute("aria-describedby")).toBe(error.id);
+    expect(calls.some((c) => c.name === "delegations.create")).toBe(false);
+  });
+
+  it("クライアントの名前が空なら確定せず、その項目の文言を出す", async () => {
+    const { host, calls } = delegations();
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    click(buttonNamed(host, "Personal Access Token を発行"));
+    click(dialogButton("発行する"));
+    await until(() => expect(dialog()?.textContent).toContain("クライアント名を入力してください"));
     expect(calls.some((c) => c.name === "delegations.create")).toBe(false);
   });
 
   it("送り直しの成功で token が無ければ、token を表示できないことと、取り消してから発行し直す案内を出す", () => {
     const { host } = render(<IssuedDialog issued={{ kind: "lost" }} onClose={() => {}} />);
-    expect(document.body.textContent).toContain("発行は済みましたが、token を表示できません");
+    expect(document.body.textContent).toContain("発行は済みましたが、値を表示できません");
     expect(document.body.textContent).toContain("取り消してから");
     expect(host.textContent).not.toContain("example-delegation-token");
   });
@@ -723,15 +814,15 @@ describe("委任", () => {
   it("token を受け取れなかった委任を取り消すまで、発行し直しのボタンを出さない", async () => {
     const lostId = DELEGATIONS[0]!["delegation_id"] as string;
     const handler = handlerOf(NORMAL, { "delegations.create": () => ({ ok: true, item: { delegation_id: lostId, token: null } }) });
-    const { host } = meScreen({ handler });
+    const { host } = delegations({ handler });
     await issue(host);
-    await until(() => expect(document.body.textContent).toContain("token を表示できません"));
+    await until(() => expect(document.body.textContent).toContain("値を表示できません"));
     click(dialogButton("閉じる"));
-    await until(() => expect(buttonNamed(host, "委任を発行する")).toBeUndefined());
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeUndefined());
   });
 
   it("取り消すは確認のダイアログの後に delegations.revoke を送る", async () => {
-    const { host, calls } = meScreen();
+    const { host, calls } = delegations();
     const id = DELEGATIONS[0]!["delegation_id"] as string;
     await until(() => expect(host.querySelector(`[data-delegation="${id}"]`)).not.toBeNull());
     click(buttonNamed(host.querySelector(`[data-delegation="${id}"]`)!, "取り消す"));
@@ -741,7 +832,7 @@ describe("委任", () => {
   });
 
   it("取り消す理由が長すぎると、欄に文言を出して送らない", async () => {
-    const { host, calls } = meScreen();
+    const { host, calls } = delegations();
     const id = DELEGATIONS[0]!["delegation_id"] as string;
     await until(() => expect(host.querySelector(`[data-delegation="${id}"]`)).not.toBeNull());
     click(buttonNamed(host.querySelector(`[data-delegation="${id}"]`)!, "取り消す"));
@@ -785,7 +876,31 @@ describe("R14 の所属チーム（#621）", () => {
   it("最後の持ち主は抜けられず、先に別の人を持ち主にするよう出す", async () => {
     const { host } = meScreen({ teams: TEAMS, handler: handlerOf(NORMAL, { "seats.leave": () => ({ ok: false, status: 409, reason: "last_owner" }) }) });
     await leave(host, 0);
-    await until(() => expect(host.textContent).toContain("チームの持ち主が 0 人になるため、操作できません"));
+    await until(() => expect(host.textContent).toContain("チームのオーナーが 0 人になるため、操作できません"));
+  });
+});
+
+describe("項目の行の状態と今の値（現状固定。#1067）", () => {
+  const IDS = ["notifications", "domains", "secrets", "teams"];
+  const rowsOf = (host: HTMLElement) => IDS.map((id) => host.querySelector(`[data-item="${id}"]`)).map((row) => [row?.getAttribute("data-item-state"), row?.querySelector(".nd-settings-name .nd-note")?.textContent ?? null]);
+  const unread = () => ({ ok: false, status: 503, reason: "unavailable" });
+  const every = (answer: () => unknown) => ({ "notification_targets.list": answer, "allowed_domains.list": answer, "secrets.list": answer });
+  it.each<[string, Partial<Record<string, () => unknown>>, FrameState["teams"], unknown[]]>([
+    ["0 件", every(() => list([])), [], [["unset", "画面を開いていないときも、承認の依頼などを受け取れます"], ["unset", "外部のリンクは、開く前に毎回行き先を確認します"], ["unset", "API キーや接続情報を登録できます"], ["unset", "チームの作成が必要です"]]],
+    ["読めない", every(unread), null, [["unknown", null], ["unknown", null], ["unknown", null], ["unknown", null]]],
+    [
+      "1 件以上",
+      {
+        "notification_targets.list": () => list([{ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", show_details: false, created_at: "2026-01-01T00:00:00.000Z" }]),
+        "allowed_domains.list": () => list([{ domain: "example.com" }, { domain: "example.org" }]),
+        "secrets.list": () => list(SECRETS),
+      },
+      [{ team_id: "team_a", name: "acme", my_role: "owner" }, { team_id: "team_b", name: "acme-web", my_role: "member" }],
+      [["done", "通知先 1 件"], ["done", "2 件のドメインを確認せずに開きます"], ["done", "2 件登録済み"], ["done", "acme ・ acme-web"]],
+    ],
+  ])("%s", async (_name, over, teams, expected) => {
+    const { host } = meScreen({ handler: handlerOf(NORMAL, over), teams });
+    await until(() => expect(rowsOf(host)).toEqual(expected));
   });
 });
 
@@ -821,24 +936,24 @@ describe("R14 の通知先（F15）", () => {
     const own = target({ kind: "web_push", last4: "vice", fingerprint: await fingerprintOf(ENDPOINT) });
     const over = { "notification_targets.list": () => list(rows), "notification_targets.create": () => ((rows = [own]), { ok: true, item: own }), "notification_targets.delete": () => ((rows = []), { ok: true, item: {} }) };
     const { host, calls } = meScreen({ handler: handlerOf(NORMAL, over), webPushPublicKey: PUBLIC_KEY });
-    await until(() => expect(buttonNamed(targets(host), "この端末を足す")?.disabled).toBe(false));
+    await until(() => expect(buttonNamed(targets(host), "この端末を追加")?.disabled).toBe(false));
     expect(browser.requestPermission).not.toHaveBeenCalled();
-    click(buttonNamed(targets(host), "この端末を足す"));
+    click(buttonNamed(targets(host), "この端末を追加"));
     expect(dialog()?.textContent).toContain("自分だけが使う端末");
-    click(dialogButton("足す"));
-    await until(() => expect(targets(host).textContent).toContain("通知先を足しました"));
+    click(dialogButton("追加"));
+    await until(() => expect(targets(host).textContent).toContain("通知先を追加しました"));
     expect(browser.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: PUBLIC_KEY });
     expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "web_push", endpoint: ENDPOINT, p256dh: "A".repeat(87), auth: "A".repeat(22), show_details: false, idempotency_key: expect.any(String) }]);
     await until(() => expect(targets(host).querySelector("[data-target]")?.textContent).toContain("この端末"));
     // この端末の通知先を外したら、ブラウザーの購読も外す
-    click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "外す"));
-    click(dialogButton("外す"));
+    click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "削除"));
+    click(dialogButton("削除"));
     await until(() => expect(browser.unsubscribe).toHaveBeenCalledTimes(1));
   });
 
   it.each([
-    { locale: "ja", add: "この端末を足す", told: "通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります" },
-    { locale: "ja", add: "Slack を足す", told: "通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります" },
+    { locale: "ja", add: "この端末を追加", told: "通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります" },
+    { locale: "ja", add: "Slack を追加", told: "通知が届いたこと自体で、画面を見た人にプロジェクトの動きが伝わることがあります" },
     { locale: "en", add: "Add this device", told: "the arrival of a notification can itself reveal project activity to anyone who sees the screen" },
     { locale: "en", add: "Add Slack", told: "the arrival of a notification can itself reveal project activity to anyone who sees the screen" },
   ] as const)("足す前の案内に、着信そのもので動きが伝わりうることを出す（$locale・$add）", async ({ locale, add, told }) => {
@@ -852,9 +967,9 @@ describe("R14 の通知先（F15）", () => {
   it("許可を断られたら、何も送らずに直し方を出す", async () => {
     pushBrowser("denied");
     const { host, calls } = meScreen({ webPushPublicKey: PUBLIC_KEY });
-    await until(() => expect(buttonNamed(targets(host), "この端末を足す")?.disabled).toBe(false));
-    click(buttonNamed(targets(host), "この端末を足す"));
-    click(dialogButton("足す"));
+    await until(() => expect(buttonNamed(targets(host), "この端末を追加")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "この端末を追加"));
+    click(dialogButton("追加"));
     await until(() => expect(targets(host).textContent).toContain("通知が許可されていません"));
     expect(sentOf(calls, "notification_targets.create")).toEqual([]);
   });
@@ -862,40 +977,40 @@ describe("R14 の通知先（F15）", () => {
   it("受け取れないブラウザーにはホーム画面に加える手順を出し、公開鍵の無い設置では端末を足す操作を出さない", async () => {
     const ios = meScreen({ webPushPublicKey: PUBLIC_KEY });
     await until(() => expect(targets(ios.host).textContent).toContain("ホーム画面に追加"));
-    expect(buttonNamed(targets(ios.host), "この端末を足す")).toBeUndefined();
+    expect(buttonNamed(targets(ios.host), "この端末を追加")).toBeUndefined();
     pushBrowser("granted");
     const none = meScreen();
-    await until(() => expect(buttonNamed(targets(none.host), "Slack を足す")?.disabled).toBe(false));
-    expect(buttonNamed(targets(none.host), "この端末を足す")).toBeUndefined();
+    await until(() => expect(buttonNamed(targets(none.host), "Slack を追加")?.disabled).toBe(false));
+    expect(buttonNamed(targets(none.host), "この端末を追加")).toBeUndefined();
     expect(targets(none.host).textContent).not.toContain("ホーム画面に追加");
   });
 
   it("Slack の Webhook の URL を照らしてから送り、試しが届かなければそう出す", async () => {
     const over = { "notification_targets.list": () => list([target({ state: "failed" })]), "notification_targets.test": () => ({ ok: true, item: { destination_id: target()["destination_id"], sent: false, state: "failed" } }) };
     const { host, calls } = meScreen({ handler: handlerOf(NORMAL, over) });
-    await until(() => expect(buttonNamed(targets(host), "Slack を足す")?.disabled).toBe(false));
-    click(buttonNamed(targets(host), "Slack を足す"));
+    await until(() => expect(buttonNamed(targets(host), "Slack を追加")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "Slack を追加"));
     typeInto(dialog()!.querySelector("input"), "https://example.com/hook");
-    click(dialogButton("足す"));
-    expect(dialog()?.textContent).toContain("で始まる URL を入れてください");
+    click(dialogButton("追加"));
+    expect(dialog()?.textContent).toContain("で始まる URL を入力してください");
     expect(sentOf(calls, "notification_targets.create")).toEqual([]);
     typeInto(dialog()!.querySelector("input"), SLACK_URL);
-    click(dialogButton("足す"));
+    click(dialogButton("追加"));
     await until(() => expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "slack", webhook_url: SLACK_URL, show_details: false, idempotency_key: expect.any(String) }]));
-    await until(() => expect(buttonNamed(targets(host), "試す")?.disabled).toBe(false));
+    await until(() => expect(buttonNamed(targets(host), "テスト送信")?.disabled).toBe(false));
     expect(targets(host).textContent).toContain("Slack が宛先を受け付けませんでした");
-    click(buttonNamed(targets(host), "試す"));
-    await until(() => expect(targets(host).textContent).toContain("試しの通知を送れませんでした"));
+    click(buttonNamed(targets(host), "テスト送信"));
+    await until(() => expect(targets(host).textContent).toContain("テスト通知を送れませんでした"));
   });
 
   it("試しが届いたか分からなければ、送れなかったと断定せずにそう出し、通知先は送れるままにする", async () => {
     const over = { "notification_targets.list": () => list([target({ state: "active" })]), "notification_targets.test": () => ({ ok: true, item: { destination_id: target()["destination_id"], sent: null, state: "active" } }) };
     const { host } = meScreen({ handler: handlerOf(NORMAL, over) });
-    await until(() => expect(buttonNamed(targets(host), "試す")?.disabled).toBe(false));
-    click(buttonNamed(targets(host), "試す"));
-    await until(() => expect(targets(host).textContent).toContain("試しの通知が届いたか分かりません"));
+    await until(() => expect(buttonNamed(targets(host), "テスト送信")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "テスト送信"));
+    await until(() => expect(targets(host).textContent).toContain("テスト通知が届いたか分かりません"));
     expect(targets(host).textContent).not.toContain("送れませんでした");
-    expect(targets(host).textContent).not.toContain("試しの通知を送りました");
+    expect(targets(host).textContent).not.toContain("テスト通知を送りました");
     expect(targets(host).querySelector("[data-target]")?.textContent).toContain("送れます");
   });
 });

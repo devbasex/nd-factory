@@ -1,19 +1,23 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
+import { useUnsaved } from "../../ui/draft.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { SessionFeedContext } from "../local/session-feed.ts";
 import { type Approval, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, projectNameOf, ReasonField, useDecision, Waiting } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
+import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers } from "./verify-material.tsx";
 import { useVisibleReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
@@ -29,7 +33,11 @@ const WORD_KEYS: Record<Word, MessageKey> = {
   drop: "screens.approvalDetail.words.drop",
   rejected: "screens.approvalDetail.words.rejected",
   reply: "screens.approvalDetail.words.reply",
+  ...VERIFY_WORD_KEYS,
 };
+
+/** 答えに添えた文の名前。回答は回答の文、検証依頼は答えごとの名前、ほかは理由 */
+const noteKeyOf = (word: Word): MessageKey => (word === "reply" ? "local.ask.note" : word === "as_expected" || word === "different" || word === "cannot" ? VERIFY_NOTE_KEYS[word] : "fields.approvals_answer.reason.label");
 
 // 起票の依頼の 2 つの答えの語
 const ISSUE_WORD_KEYS: Partial<Record<Word, MessageKey>> = {
@@ -53,8 +61,8 @@ export type ApprovalClient = RouteClient<"R6">;
 
 export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision };
 
-/** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う */
-export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string }): OpenApproval {
+/** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う。onSettled は、開いている間に答えが確定したときに呼ぶ */
+export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string; onSettled?: () => void }): OpenApproval {
   const { client, io, approvalId, projectId, returnTo } = o;
   const spec = useMemo(
     () => ({
@@ -75,6 +83,21 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   if (projectId === undefined && approval !== null) known.current = approval.project_id;
   const ids = useMemo(() => ({ approval_id: approvalId }), [approvalId]);
   const decision = useDecision({ client, io, op: ANSWER, ids, targetId: approvalId, projectId: known.current, returnTo, reload: read.reload });
+  // 開いている間に待ちが解けたら、一覧・入口の件数・会話からも消えるように、枠の一覧を読み直す
+  const { reload: reloadFeed } = useContext(SessionFeedContext);
+  const settled = useRef({ waited: false, run: () => {} });
+  settled.current.run = () => {
+    reloadFeed();
+    o.onSettled?.();
+  };
+  const state = approval?.state ?? null;
+  useEffect(() => {
+    if (state === "waiting") settled.current.waited = true;
+    else if (state !== null && settled.current.waited) {
+      settled.current.waited = false;
+      settled.current.run();
+    }
+  }, [state]);
   return { read, approval, decision };
 }
 
@@ -134,7 +157,9 @@ function Answered({ approval }: { approval: Approval }) {
           { name: t("screens.decision.items.answeredBy"), value: answer.answered_by_name },
           { name: t("screens.decision.items.answeredAt"), value: <TimeText iso={answer.answered_at} mode="absolute" /> },
           ...(answer.option === null ? [] : [{ name: t("local.ask.answeredOption"), value: answer.option }]),
-          ...(answer.reason === null ? [] : [{ name: t(answer.word === "reply" ? "local.ask.note" : "fields.approvals_answer.reason.label"), value: answer.reason }]),
+          // 前の版が端末に残した写しには step が無い
+          ...(answer.step == null ? [] : [{ name: t("local.verify.answeredStep"), value: String(answer.step) }]),
+          ...(answer.reason === null ? [] : [{ name: t(noteKeyOf(answer.word)), value: answer.reason }]),
         ]}
       />
       {outcome !== undefined && outcome !== null && outcome.reason !== null ? <p role="status">{t(OUTCOME_KEYS[outcome.reason])}</p> : null}
@@ -152,6 +177,7 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
   const [option, setOption] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const reasonId = useId();
+  useUnsaved(option !== null);
   // 開いた理由の欄へ移す。下の方に開くので、移さないと開いたことに気づけない
   useEffect(() => {
     if (rejecting) document.getElementById(reasonId)?.focus();
@@ -175,6 +201,9 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
   const reasonField = (
     <ReasonField id={reasonId} label={t("fields.approvals_answer.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
   );
+  const verify = approval.material?.verify;
+  // 検証依頼は、その 3 つの答えだけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
+  if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} />;
   const ask = approval.material?.ask;
   if (approval.gate === "ask" && ask !== undefined) {
     // 回答は、選択肢の名前か文の少なくともどちらか。マージとリリースの承認は、承認カードでだけ受ける
@@ -193,16 +222,12 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
         <fieldset className="nd-choices" aria-describedby={errors["option"] === undefined ? undefined : `${reasonId}-option-error`}>
           <legend>{t("fields.approvals_answer.option.label")}</legend>
           {[...ask.options.map((o) => o.label), ""].map((label) => (
-            <label key={label} className="nd-choice">
+            <label key={label}>
               <input type="radio" name={`${reasonId}-option`} value={label} checked={option === label} onChange={() => setOption(label)} />
               {label === "" ? t("local.ask.noOption") : label === ask.recommendation.option ? `${label}（${t("local.ask.recommended")}）` : label}
             </label>
           ))}
-          {errors["option"] === undefined ? null : (
-            <span className="nd-error" id={`${reasonId}-option-error`}>
-              {t(errors["option"])}
-            </span>
-          )}
+          <FieldError id={`${reasonId}-option-error`} errorKey={errors["option"]} />
         </fieldset>
         <ReasonField id={reasonId} label={t("local.ask.note")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
         <p className="nd-note">{t("local.ask.approvalOnly")}</p>
@@ -257,8 +282,15 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
   );
 }
 
+// 答えられない理由の文。前の版が端末に残した写しは理由を持たないので、持ち主かどうかの文にする
+const CANNOT_ANSWER_KEYS = {
+  not_waiting: "screens.approvalDetail.items.notWaiting",
+  replaced: "screens.approvalDetail.items.replaced",
+  not_owner: "screens.approvalDetail.items.ownerOnly",
+} as const satisfies Record<NonNullable<Approval["cannot_answer_reason"]>, MessageKey>;
+
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果 */
-export function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
+function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
   const { t } = useI18n();
   const { approval, decision } = open;
   if (approval === null) return null;
@@ -271,8 +303,8 @@ export function AnswerPart({ open, io, extra }: { open: OpenApproval; io: Screen
       {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (
         <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} />
       ) : (
-        <p className="nd-note" role="status" data-owner-only="">
-          {t("screens.approvalDetail.items.ownerOnly")}
+        <p className="nd-note" role="status" data-cannot-answer={approval.cannot_answer_reason ?? "not_owner"}>
+          {t(CANNOT_ANSWER_KEYS[approval.cannot_answer_reason ?? "not_owner"])}
         </p>
       )}
     </>

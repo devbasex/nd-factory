@@ -127,6 +127,7 @@ export function fakeIo(over: {
     home: over.home,
     uid: 1000,
     execPath: "/usr/bin/node",
+    nodePath: "/usr/bin/node",
     scriptPath: "/tmp/nd-runtime.mjs",
     stdin: Readable.from(over.stdin === undefined ? [] : [over.stdin]),
     interactive: over.interactive ?? false,

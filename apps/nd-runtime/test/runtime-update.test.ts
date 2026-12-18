@@ -1,0 +1,286 @@
+import { createHash } from "node:crypto";
+import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createClock } from "@nd-factory/core/clock";
+import { signRuntimeManifest } from "@nd-factory/core/runtime-manifest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Installation, makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
+import { OUTDATED_FILE } from "../src/client.ts";
+import { RUNTIME_FILE } from "../src/install.ts";
+import type { ExecResult } from "../src/io.ts";
+import type { RunDeps } from "../src/run.ts";
+import { createRuntimeUpdater, EXIT_RESTART, UPDATE_FILE, watchUpdate } from "../src/runtime-update.ts";
+import { updateState } from "../src/state.ts";
+import type { MachineServerOptions } from "./fixtures/machine-server.ts";
+import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { fakeIo } from "./support.ts";
+
+// nd ランタイムの更新（#700）。偽の API・配布物・見張りで、run が新しい版へ入れ替えて終わるまでと、前の版へ戻すまでを確かめる
+
+const URL_OF_RELEASE = "https://nd.example.com/downloads/nd-runtime-0123456789ab.mjs";
+const OLD = "// 前の版\n";
+const NEW = "// 新しい版\n";
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+let h: Harness;
+let api: Installation;
+let watched: [string, string][];
+let executed: [string, readonly string[]][];
+let startResult: () => Promise<ExecResult>;
+let served: string;
+
+async function setup(server: MachineServerOptions = {}): Promise<void> {
+  h = await createHarness({ server });
+  api = await makeInstallation(createClock(() => h.clock.now()));
+  await updateState(h.dir, (state) => ({ ...state, response_trust: { key: api.key } }));
+  h.server.signer = api.sign;
+  await writeFile(join(h.dir, RUNTIME_FILE), OLD);
+  h.io.io.scriptPath = join(h.dir, RUNTIME_FILE);
+  h.io.io.nodePath = "/opt/homebrew/bin/node";
+  h.io.io.exec = async (command, args) => {
+    executed.push([command, args]);
+    return await startResult();
+  };
+}
+
+beforeEach(async () => {
+  watched = [];
+  executed = [];
+  served = NEW;
+  startResult = async () => ({ code: 0, output: "0.5.0\n" });
+});
+afterEach(async () => {
+  await h.cleanup();
+});
+
+const release = async (over: { version?: string; signedVersion?: string; sha?: string; by?: Installation } = {}) => ({
+  version: over.version ?? "0.5.0",
+  url: URL_OF_RELEASE,
+  manifest: await signRuntimeManifest((over.by ?? api).distribution, { version: over.signedVersion ?? over.version ?? "0.5.0", sha256: over.sha ?? sha256(NEW) }),
+});
+const start = (over: Partial<RunDeps> = {}): void =>
+  h.start({
+    version: "0.4.0",
+    fetch: async (input, init) => (String(input) === URL_OF_RELEASE ? new Response(served) : await fetch(input, init)),
+    updateWatch: (nodePath, script) => watched.push([nodePath, script]),
+    ...over,
+  });
+/** 時計を進めながら、`run` が自分で終わるのを待つ */
+async function finish(): Promise<number> {
+  const ended: { code?: number } = {};
+  const done = h.finished().then((code) => void (ended.code = code));
+  while (ended.code === undefined) {
+    await Promise.race([h.settle(), done]);
+    const next = h.clock.nextAt();
+    if (ended.code === undefined && next !== null) h.clock.advanceTo(Math.max(next, h.clock.now() + 1));
+  }
+  return ended.code;
+}
+/** 今動いているバージョン */
+let from = "0.4.0";
+const phases = (): string[] => h.server.updateReports.map((r) => r.phase);
+const current = (): Promise<string> => readFile(join(h.dir, RUNTIME_FILE), "utf8");
+const marker = async (): Promise<unknown> => JSON.parse(await readFile(join(h.dir, UPDATE_FILE), "utf8").catch(() => "null"));
+
+describe("新しい版への入れ替え", () => {
+  it.each([
+    ["0.13.3", "2026.1216.2230"],
+    ["2026.1231.2359", "2027.105.903"],
+  ])("%s から、日付のバージョン %s へ上がる", async (version, next) => {
+    await setup();
+    startResult = async () => ({ code: 0, output: `${next}\n` });
+    h.server.runtimeUpdate = { release: await release({ version: next }), wanted: "auto" };
+    start({ version });
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(await current()).toBe(NEW);
+    expect(await marker()).toEqual({ state: "restarting", from: version, to: next });
+  });
+
+  it("段階を知らせながら取得・確認・入れ替えをし、見張りを起こして終了コード 5 で終わる。新しい版は、最初の応答を受けたら入れ替えの印を消す", async () => {
+    await setup();
+    h.server.runtimeUpdate = { release: await release(), wanted: "requested" };
+    start();
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(phases()).toEqual(["fetching", "verifying", "replacing", "restarting"]);
+    expect(h.server.updateReports.every((r) => r.version === "0.5.0" && r.from === "0.4.0")).toBe(true);
+    expect(await current()).toBe(NEW);
+    const previous = join(h.dir, "nd-runtime.previous.mjs");
+    expect(await readFile(previous, "utf8")).toBe(OLD);
+    // サービスと同じ node で、入れ替える前に動くかを確かめる
+    expect(executed).toEqual([["/opt/homebrew/bin/node", [join(h.dir, "nd-runtime.next.mjs"), "--version"]]]);
+    expect(watched).toEqual([["/opt/homebrew/bin/node", previous]]);
+    expect(await marker()).toEqual({ state: "restarting", from: "0.4.0", to: "0.5.0" });
+    expect((await stat(join(h.dir, RUNTIME_FILE))).mode & 0o777).toBe(0o600);
+    expect(await readdir(h.dir)).not.toContain("nd-runtime.next.mjs");
+
+    h.server.runtimeUpdate = { release: null, wanted: null };
+    const before = h.server.heartbeats.length;
+    start({ version: "0.5.0" });
+    await h.runUntil(() => h.server.heartbeats.length > before);
+    await h.settle();
+    expect(await marker()).toBeNull();
+  });
+
+  it.each<[string, () => Promise<void>, string]>([
+    ["別のキーが署名した", async () => void (h.server.runtimeUpdate = { release: await release({ by: await makeInstallation(createClock(() => h.clock.now())) }), wanted: "requested" }), "signature_invalid"],
+    ["署名した版と応答の版が違う", async () => void (h.server.runtimeUpdate = { release: await release({ signedVersion: "0.2.2" }), wanted: "requested" }), "signature_invalid"],
+    ["今の版より新しくない", async () => void (h.server.runtimeUpdate = { release: await release({ version: "0.4.0" }), wanted: "requested" }), "signature_invalid"],
+    ["日付のバージョンの PC に、正しく署名した 0.x", async () => void ((h.server.runtimeUpdate = { release: await release({ version: "0.13.3" }), wanted: "requested" }), (from = "2026.1216.2230")), "signature_invalid"],
+    ["要約値が合わない", async () => void (served = "// すり替えた中身\n"), "digest_mismatch"],
+    ["新しい版が違う版を名乗る", async () => void (startResult = async () => ({ code: 0, output: "0.4.0\n" })), "start_failed"],
+    ["新しい版が動かない", async () => void (startResult = async () => ({ code: 1, output: "SyntaxError\n" })), "start_failed"],
+    ["サービスの node が無い", async () => void (startResult = () => Promise.reject(Object.assign(new Error("spawn"), { code: "ENOENT" }))), "node_missing"],
+    ["置いた場所で動いていない", async () => void (h.io.io.scriptPath = "/tmp/nd-runtime.mjs"), "not_installed"],
+  ])("%s配布物は入れず、理由を知らせて今の版のまま動き続ける", async (_, arrange, problem) => {
+    await setup();
+    h.server.runtimeUpdate = { release: await release(), wanted: "requested" };
+    from = "0.4.0";
+    await arrange();
+    start({ version: from });
+    await h.runUntil(() => phases().includes("failed"));
+    expect(h.server.updateReports.at(-1)).toMatchObject({ phase: "failed", problem });
+    const beats = h.server.heartbeats.length;
+    await h.runUntil(() => h.server.heartbeats.length > beats);
+    expect(await current()).toBe(OLD);
+    expect(await marker()).toBeNull();
+    expect(watched).toEqual([]);
+  });
+
+  it("取得できなければ、取得の失敗を知らせる", async () => {
+    await setup();
+    h.server.runtimeUpdate = { release: await release(), wanted: "auto" };
+    start({ fetch: async (input, init) => (String(input) === URL_OF_RELEASE ? new Response("", { status: 503 }) : await fetch(input, init)) });
+    await h.runUntil(() => phases().includes("failed"));
+    expect(h.server.updateReports.at(-1)).toMatchObject({ problem: "fetch_failed" });
+    expect(await current()).toBe(OLD);
+  });
+
+  it("自動の更新は、作業の途中なら 30 分まで待つ。画面で求めた更新は待たない", async () => {
+    await setup();
+    const updater = createRuntimeUpdater({
+      dir: h.dir,
+      io: h.io.io,
+      ctx: { dir: h.dir, version: "0.4.0", signer: async () => new Uint8Array(64), nowMs: h.clock.now, fetch: async (input, init) => (String(input) === URL_OF_RELEASE ? new Response(served) : await fetch(input, init)) },
+      busy: () => true,
+      now: h.clock.now,
+      sleep: async () => {},
+      watch: () => {},
+      log: () => {},
+    });
+    h.server.runtimeUpdate = { release: await release(), wanted: "auto" };
+    expect(await updater.step()).toEqual({ kind: "idle", released: true });
+    h.clock.advanceTo(h.clock.now() + 29 * 60_000);
+    expect(await updater.step()).toEqual({ kind: "idle", released: true });
+    expect(phases()).toEqual([]);
+    h.clock.advanceTo(h.clock.now() + 60_000);
+    expect(await updater.step()).toEqual({ kind: "restart" });
+    h.server.runtimeUpdate = { release: await release({ version: "0.5.0" }), wanted: "requested" };
+    expect(await updater.step()).toEqual({ kind: "restart" });
+  });
+});
+
+describe("前の版へ戻す", () => {
+  it.each([
+    ["linux", "systemctl", ["--user", "restart", "nd-runtime.service"]],
+    ["darwin", "launchctl", ["kickstart", "-k", "gui/1000/nd-factory.nd-runtime"]],
+  ] as const)("%s: 5 分たっても印が消えなければ、見張りが前の版を置いて起こし直し、前の版が画面へ知らせる", async (platform, command, args) => {
+    await setup();
+    await writeFile(join(h.dir, RUNTIME_FILE), NEW);
+    await writeFile(join(h.dir, "nd-runtime.previous.mjs"), OLD);
+    await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify({ state: "restarting", from: "0.4.0", to: "0.5.0" }));
+    const { io } = fakeIo({ home: h.root, platform });
+    io.exec = async (...given) => {
+      executed.push(given);
+      return { code: 0, output: "" };
+    };
+    let waited = 0;
+    await watchUpdate(h.dir, io, async (ms) => void (waited += ms));
+    expect(waited).toBe(300_000);
+    expect(executed).toEqual([[command, args]]);
+    expect(await current()).toBe(OLD);
+
+    start();
+    await h.runUntil(() => phases().length > 0);
+    expect(h.server.updateReports).toEqual([{ phase: "failed", version: "0.5.0", problem: "rolled_back", from: "0.4.0" }]);
+    await h.settle();
+    expect(await marker()).toBeNull();
+  });
+
+  it("新しい版が応答を受けて印を消したら、見張りは何もせずに終わる", async () => {
+    await setup();
+    await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify({ state: "restarting", from: "0.4.0", to: "0.5.0" }));
+    let waits = 0;
+    expect(
+      await watchUpdate(h.dir, h.io.io, async () => {
+        waits += 1;
+        if (waits === 2) await writeFile(join(h.dir, UPDATE_FILE), "");
+      }),
+    ).toBe(0);
+    expect(waits).toBe(2);
+    expect(executed).toEqual([]);
+  });
+
+  it("API に要求の形を断られる新しい版は、起きたとみなさない", async () => {
+    await setup({ respondWith: () => ({ status: 400, body: { reason: "body_invalid" } }) });
+    const restarting = { state: "restarting", from: "0.4.0", to: "0.5.0" };
+    await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify(restarting));
+    start({ version: "0.5.0" });
+    await h.runUntil(() => h.server.paths.length >= 2);
+    expect(await marker()).toEqual(restarting);
+  });
+});
+
+it("API につながらない新しい版は、つながるまで起きたとみなさない", async () => {
+  await setup();
+  const restarting = { state: "restarting", from: "0.4.0", to: "0.5.0" };
+  await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify(restarting));
+  let attempts = 0;
+  let connected = false;
+  start({
+    version: "0.5.0",
+    fetch: async (input, init) => {
+      attempts += 1;
+      if (!connected) throw new TypeError("fetch failed");
+      return await fetch(input, init);
+    },
+  });
+  await h.runUntil(() => attempts >= 2);
+  expect(await marker()).toEqual(restarting);
+  connected = true;
+  await h.runUntil(() => h.server.heartbeats.length > 0);
+  await h.settle();
+  expect(await marker()).toBeNull();
+});
+
+describe("最小の版より古いとき", () => {
+  const outdated = { status: 426, body: { type: "about:blank", status: 426, reason: "runtime_outdated", min_version: "0.5.0" } };
+
+  it("終わらずに更新を待ち、配られたら入れ替える。起こし直された後も同じ", async () => {
+    await setup({ respondWith: () => outdated });
+    start();
+    await h.runUntil(() => h.server.paths.some((p) => p.endsWith("/runtime_updates/create")));
+    await h.stop();
+    expect(await readFile(join(h.dir, OUTDATED_FILE), "utf8")).toContain("0.5.0");
+    const beats = h.server.paths.filter((p) => p.endsWith("/heartbeats/create")).length;
+    h.server.runtimeUpdate = { release: await release(), wanted: "auto" };
+    start();
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(h.server.paths.filter((p) => p.endsWith("/heartbeats/create"))).toHaveLength(beats);
+    expect(await current()).toBe(NEW);
+  });
+
+  it.each([404, 426])("更新の経路を知らない API（%i）なら、待たずに前と同じ終了コードで終わる", async (status) => {
+    await setup();
+    await updateState(h.dir, ({ response_trust: _trust, ...state }) => state);
+    const updater = createRuntimeUpdater({
+      dir: h.dir,
+      io: h.io.io,
+      ctx: { dir: h.dir, version: "0.4.0", signer: async () => new Uint8Array(64), nowMs: h.clock.now, fetch: async () => new Response("{}", { status }) },
+      busy: () => false,
+      now: h.clock.now,
+      sleep: async () => {},
+      log: () => {},
+    });
+    expect(await updater.awaitUpdate(4)).toBe(4);
+  });
+});

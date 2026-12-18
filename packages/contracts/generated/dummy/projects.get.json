@@ -9,7 +9,14 @@
         "name": "acme-web",
         "version": 1,
         "transfer": null,
-        "running_sessions": 2
+        "running_sessions": 2,
+        "shared_document_repository": null,
+        "cloud_federation": {
+          "issuer": "https://api.example.com/oidc/cloud",
+          "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a001:prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "aws": null,
+          "gcp": null
+        }
       }
     }
   ],
@@ -33,7 +40,21 @@
           "state": "stopping",
           "created_at": "2026-01-02T03:00:00.000Z"
         },
-        "running_sessions": 999
+        "running_sessions": 999,
+        "shared_document_repository": "ooooooooooooooooooooooooooooooooooooooo/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "cloud_federation": {
+          "issuer": "https://api.example.com/oidc/cloud",
+          "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a001:prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "aws": {
+            "role_arn": "arn:aws:iam::123456789012:role/acme-deploy",
+            "delivery": "always"
+          },
+          "gcp": {
+            "provider": "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-pool/providers/nd-factory",
+            "service_account": null,
+            "delivery": "ask"
+          }
+        }
       }
     }
   ],
@@ -65,7 +86,9 @@
           "name": "acme-new-1",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null,
+          "cloud_federation": null
         }
       },
       {
@@ -76,7 +99,9 @@
           "name": "acme-new-2",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null,
+          "cloud_federation": null
         }
       },
       {
@@ -87,7 +112,9 @@
           "name": "acme-new-3",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null,
+          "cloud_federation": null
         }
       },
       {
@@ -98,7 +125,9 @@
           "name": "acme-new-4",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null,
+          "cloud_federation": null
         }
       },
       {
@@ -109,7 +138,9 @@
           "name": "acme-new-5",
           "version": 1,
           "transfer": null,
-          "running_sessions": 0
+          "running_sessions": 0,
+          "shared_document_repository": null,
+          "cloud_federation": null
         }
       }
     ],
@@ -122,7 +153,14 @@
           "name": "acme-web-renamed",
           "version": 2,
           "transfer": null,
-          "running_sessions": 2
+          "running_sessions": 2,
+          "shared_document_repository": null,
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a001:prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "aws": null,
+            "gcp": null
+          }
         }
       },
       {
@@ -133,7 +171,96 @@
           "name": "acme-api-renamed",
           "version": 2,
           "transfer": null,
-          "running_sessions": 1
+          "running_sessions": 1,
+          "shared_document_repository": null,
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a002:prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "aws": null,
+            "gcp": null
+          }
+        }
+      }
+    ],
+    "shared_document_places.update": [
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-web",
+          "version": 2,
+          "transfer": null,
+          "running_sessions": 2,
+          "shared_document_repository": "acme/docs",
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a001:prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "aws": null,
+            "gcp": null
+          }
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+          "name": "acme-api",
+          "version": 2,
+          "transfer": null,
+          "running_sessions": 1,
+          "shared_document_repository": "acme/docs",
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a002:prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "aws": null,
+            "gcp": null
+          }
+        }
+      }
+    ],
+    "cloud_federations.update": [
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+          "name": "acme-web",
+          "version": 2,
+          "transfer": null,
+          "running_sessions": 2,
+          "shared_document_repository": null,
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a001:prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "aws": {
+              "role_arn": "arn:aws:iam::123456789012:role/acme-deploy",
+              "delivery": "always"
+            },
+            "gcp": null
+          }
+        }
+      },
+      {
+        "ok": true,
+        "item": {
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+          "name": "acme-api",
+          "version": 2,
+          "transfer": null,
+          "running_sessions": 1,
+          "shared_document_repository": null,
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a002:prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "aws": {
+              "role_arn": "arn:aws:iam::123456789012:role/acme-deploy",
+              "delivery": "always"
+            },
+            "gcp": null
+          }
         }
       }
     ],
@@ -152,7 +279,14 @@
             "state": "stopping",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "running_sessions": 2
+          "running_sessions": 2,
+          "shared_document_repository": null,
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a001:prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "aws": null,
+            "gcp": null
+          }
         }
       },
       {
@@ -169,7 +303,14 @@
             "state": "stopping",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "running_sessions": 1
+          "running_sessions": 1,
+          "shared_document_repository": null,
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a002:prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "aws": null,
+            "gcp": null
+          }
         }
       }
     ],
@@ -188,7 +329,14 @@
             "state": "withdrawn",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "running_sessions": 2
+          "running_sessions": 2,
+          "shared_document_repository": null,
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a001:prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "aws": null,
+            "gcp": null
+          }
         }
       },
       {
@@ -205,7 +353,14 @@
             "state": "withdrawn",
             "created_at": "2026-01-02T03:00:00.000Z"
           },
-          "running_sessions": 1
+          "running_sessions": 1,
+          "shared_document_repository": null,
+          "cloud_federation": {
+            "issuer": "https://api.example.com/oidc/cloud",
+            "subject": "team_01935b4e-7c2a-7d10-8f3e-00000000a002:prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "aws": null,
+            "gcp": null
+          }
         }
       }
     ]

@@ -7,6 +7,7 @@ import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { MachineRegisterScreen } from "../src/screens/me-machine-setup.tsx";
+import { loginStage } from "../src/screens/me-ndf-auths.tsx";
 import { MachinesScreen } from "../src/screens/me-machines.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
@@ -141,6 +142,7 @@ const registration = (over: Row): Row => ({
   attempts_left: 3,
   containers: null,
   runtime_outdated: false,
+  cloud_tokens: true,
   expires_at: "2026-01-03T00:10:00.000Z",
   ...over,
 });
@@ -158,8 +160,10 @@ const machineRow = (over: Row = {}): Row => ({
   response_unverified_at: null,
   container_concurrency: null,
   machine_concurrency: null,
+  dev_container_input: false,
   paused: false,
   runtime_outdated: false,
+  cloud_tokens: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,
@@ -168,11 +172,11 @@ const machineRow = (over: Row = {}): Row => ({
   ...over,
 });
 
-const hostSession = (): Row => ({
+const containerSession = (): Row => ({
   machine_id: MACHINE,
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: "organizer-1",
   agent_id: null,
   parent_file_id: null,
@@ -191,14 +195,15 @@ const machinesHandler =
   (name, item) => {
     const replies: Record<string, (item: Row) => unknown> = {
       "machines.list": () => list(machines),
-      "local_sessions.list": () => list([hostSession()]),
+      "local_sessions.list": () => list([containerSession()]),
       "machine_downloads.list": () => list([DOWNLOAD]),
       "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: TOKEN, register_command: "node nd-runtime.mjs register --api https://api.example.com" } }),
       "machines.delete": () => ({ ok: true, item: { machine_id: MACHINE } }),
       "machine_registrations.create": () => ({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: CONFIRM, commands: { macos: `macos-setup ${REG_CODE}`, linux: `linux-setup ${REG_CODE}` }, expires_at: "2026-01-03T00:10:00.000Z" } }),
       "machine_registrations.confirm_code": () => ({ ok: true, item: { machine_id: MACHINE, confirm_code: RENEWED } }),
       "machine_registrations.get": () => ({ ok: true, item: registration({}) }),
-      "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [] } }),
+      "ndf_auths.get": () => ({ ok: true, item: { machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, unused: [], logins: [] } }),
+      "dev_containers.list": () => list([]),
       ...over,
     };
     return (replies[name] ?? (() => ({ ok: true, item: {} })))(item);
@@ -217,7 +222,7 @@ async function issueToken() {
   const inputs = reg().querySelectorAll("input");
   typeInto(inputs[0], "example-fingerprint");
   typeInto(inputs[1], "acme-pc");
-  click(buttonNamed(reg(), "登録の token を発行"));
+  click(buttonNamed(reg(), "登録トークンを発行"));
 }
 
 describe("R19 の自分のマシン", () => {
@@ -227,14 +232,26 @@ describe("R19 の自分のマシン", () => {
     const row = machineItem(host)!;
     expect(row.textContent).toContain("acme-pc");
     expect(row.textContent).toContain("Secure Enclave");
-    const [hostPlace, container] = row.querySelectorAll("[data-place]");
-    expect(hostPlace!.textContent).toContain("ホスト");
-    expect(hostPlace!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
+    const [receiving, container] = row.querySelectorAll("[data-place]");
+    expect(receiving!.textContent).toContain("dev-0");
+    expect(receiving!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T23:00:00.000Z");
     expect(container!.textContent).toContain("dev-1");
     expect(container!.textContent).toContain("dev-1-a1b2c3");
     expect(container!.textContent).toContain("停止中");
     expect(container!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T22:00:00.000Z");
-    expect(machines(host).textContent).toContain("会話が出ないときは、手元で `nd-runtime status` を打つと");
+    expect(machines(host).textContent).toContain("会話が出ないときは、PC で `nd-runtime status` を実行すると");
+  });
+
+  it.each([
+    ["受信が続いている", { state: "online" }, "done", true],
+    ["受信が途絶えた", { state: "offline", last_heartbeat_at: "2026-01-02T23:44:00.000Z" }, "unknown", false],
+    ["まだ受信が無い", { state: "pending", last_heartbeat_at: null }, "unknown", false],
+  ])("動作環境は、%s PC で「設定済み」を出すかを受信で決める（#1129）", async (_label, over, itemState, showsDone) => {
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow(over)]) });
+    await until(() => expect(host.querySelector('[data-item="environment"]')).not.toBeNull());
+    const item = host.querySelector<HTMLElement>('[data-item="environment"]')!;
+    expect(item.getAttribute("data-item-state")).toBe(itemState);
+    expect(item.textContent!.includes("設定済み")).toBe(showsDone);
   });
 
   it("キーの保存先がファイルなら理由の候補を出し、収集コンテナ・版・止めたマシンの文言を出す", async () => {
@@ -245,10 +262,10 @@ describe("R19 の自分のマシン", () => {
     });
     await until(() => expect(machineItem(host)).not.toBeNull());
     const text = machineItem(host)!.textContent!;
-    expect(text).toContain("このマシンのキーはファイルに置いています（鍵の保管庫を使えませんでした）");
+    expect(text).toContain("このPCのキーはファイルに置いています（キーの保管庫を使えませんでした）");
     expect(text).toContain("Intel の Mac・WSL2・TPM が無い");
     expect(text).toContain("収集コンテナが動いていません");
-    expect(text).toContain("nd ランタイムを更新してください（0.2.0 以上が要ります）");
+    expect(text).toContain("nd ランタイムを更新してください（0.2.0 以上が必要です）");
     expect(text).toContain("盗まれた兆候");
     expect(text).toContain("init --new-key");
     // 版の文言から更新の手順（配布物と install）へ進める
@@ -262,7 +279,7 @@ describe("R19 の自分のマシン", () => {
     await until(() => expect(machineItem(host)).not.toBeNull());
     click(buttonNamed(machineItem(host)!, "登録を解除"));
     click(dialogButton("登録を解除"));
-    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toMatch(/^外す理由の種類を選/);
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toMatch(/^解除する理由の種類を選/);
     expect(calls.some((c) => c.name === "machines.delete")).toBe(false);
     typeSelect(dialog()!.querySelector("select")!, "no_longer_used");
     click(dialogButton("登録を解除"));
@@ -284,30 +301,29 @@ describe("R19 の自分のマシン", () => {
     await until(() => expect(machineItem(host)).not.toBeNull());
     await pressRemove(host, "no_longer_used");
     await until(() => expect(machineItem(host)).toBeNull());
-    await until(() => expect(written.filter((w) => w.targetId === `${MACHINE}/host/organizer-1`)).toEqual([
-      { kind: "local-sessions", targetId: `${MACHINE}/host/organizer-1`, value: { session: null } },
-      { kind: "local-messages", targetId: `${MACHINE}/host/organizer-1`, value: { items: [], older: false } },
+    await until(() => expect(written.filter((w) => w.targetId === `${MACHINE}/dev-0/organizer-1`)).toEqual([
+      { kind: "local-sessions", targetId: `${MACHINE}/dev-0/organizer-1`, value: { session: null } },
+      { kind: "local-messages", targetId: `${MACHINE}/dev-0/organizer-1`, value: { items: [], older: false } },
     ]));
   });
 
-  it("端末のデータを使えないときは、登録解除を、二重に届くかもしれない確認の後に送る", async () => {
+  // 登録の解除は 2 回送っても結果が増えないので、照合できない間も聞かずに送る（#688）
+  it("端末のデータを使えないときも、登録解除をほかのダイアログ無しに送る", async () => {
     const { host, calls } = machinesScreen({ device: null, handler: machinesHandler([machineRow()]) });
     const sent = (name: string) => calls.filter((c) => c.name === name);
     await until(() => expect(machineItem(host)).not.toBeNull());
     await pressRemove(host, "compromised");
-    await until(() => expect(dialog()?.textContent).toContain("端末のデータを使えず、二重に届かないかを確かめられません"));
-    expect(sent("machines.delete")).toHaveLength(0);
-    click(dialogButton("新しく送る"));
     await until(() => expect(machines(host).textContent).toContain("登録を解除しました"));
     expect(sent("machines.delete")).toHaveLength(1);
     expect(sent("machines.delete")[0]!.item).toMatchObject({ machine_id: MACHINE, removal_kind: "compromised" });
+    expect(dialog()).toBeNull();
   });
 
   it("結果の分からない登録解除が残っていれば、確かめ直すか、確認の後に今の押下の値を新しいキーで送る", async () => {
     const { host, calls } = machinesScreen({ device: leftDevice("machines.delete", { machine_id: MACHINE, removal_kind: "no_longer_used" }), handler: machinesHandler([machineRow()]) });
     await until(() => expect(machineItem(host)).not.toBeNull());
     await pressRemove(host, "compromised");
-    await until(() => expect(buttonNamed(machines(host), "確かめ直す")).toBeDefined());
+    await until(() => expect(buttonNamed(machines(host), "確認し直す")).toBeDefined());
     expect(calls.some((c) => c.name === "machines.delete")).toBe(false);
     click(buttonNamed(machines(host), "新しく送る"));
     click(dialogButton("新しく送る"));
@@ -323,7 +339,7 @@ describe("R19 の使用するチーム（#620）", () => {
   const [ALPHA, BETA] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a001", "team_01935b4e-7c2a-7d10-8f3e-00000000a002"];
   const frame = { ...FRAME, teams: [{ team_id: ALPHA, name: "acme-alpha" }, { team_id: BETA, name: "acme-beta" }] } as unknown as FrameState;
   const boxes = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('[data-part="machine-teams"] input[type="checkbox"]')];
-  const open = () => [...document.querySelectorAll<HTMLDialogElement>("dialog")].find((d) => d.textContent!.includes("使用するチームから外しますか"))!;
+  const open = () => [...document.querySelectorAll<HTMLDialogElement>("dialog")].find((d) => d.textContent!.includes("このチームをオフにしますか"))!;
 
   it("所属するチームごとに変える。オフは、動いているセッションをどうするかを選ぶまで送らない", async () => {
     // まだ選んでいないマシンは、所属するすべてのチームがオン
@@ -367,7 +383,7 @@ describe("R19 の同時実行の上限（#628）", () => {
   it("決めていなければ既定を出し、2 段を保存する。マシン全体を空にすると既定に戻す", async () => {
     const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()]) });
     await until(() => expect(part(host)).not.toBeNull());
-    expect(host.textContent).toContain("コンテナごと 5 件 ・ マシン全体 自動");
+    expect(host.textContent).toContain("コンテナごと 5 件 ・ PC 全体 自動");
     expect(fields(host).map((f) => f.value)).toEqual(["5", ""]);
     typeInto(fields(host)[0], "3");
     typeInto(fields(host)[1], "12");
@@ -377,7 +393,7 @@ describe("R19 の同時実行の上限（#628）", () => {
 
     const set = machinesScreen({ handler: machinesHandler([machineRow({ container_concurrency: 3, machine_concurrency: 12 })]) });
     await until(() => expect(part(set.host)).not.toBeNull());
-    expect(set.host.textContent).toContain("コンテナごと 3 件 ・ マシン全体 12 件");
+    expect(set.host.textContent).toContain("コンテナごと 3 件 ・ PC 全体 12 件");
     typeInto(fields(set.host)[1], "");
     click(buttonNamed(part(set.host)!, "保存"));
     await until(() => expect(set.calls.find((c) => c.name === "machine_concurrency.update")?.item).toEqual({ machine_id: MACHINE, container: 3, machine: null }));
@@ -389,12 +405,85 @@ describe("R19 の同時実行の上限（#628）", () => {
     typeInto(fields(host)[0], "0");
     typeInto(fields(host)[1], "2.5");
     click(buttonNamed(part(host)!, "保存"));
-    await until(() => expect(part(host)!.textContent).toContain("1 から 64 までの整数を書いてください"));
-    expect(part(host)!.textContent).toContain("1 から 64 までの整数を書くか、空にしてください");
+    await until(() => expect(part(host)!.textContent).toContain("1 から 64 までの整数を入力してください"));
+    expect(part(host)!.textContent).toContain("1 から 64 までの整数を入力するか、空にしてください");
     typeInto(fields(host)[0], "");
     click(buttonNamed(part(host)!, "保存"));
-    await until(() => expect(part(host)!.textContent).toContain("コンテナごとの上限を書いてください"));
+    await until(() => expect(part(host)!.textContent).toContain("コンテナごとの上限を入力してください"));
     expect(calls.some((c) => c.name === "machine_concurrency.update")).toBe(false);
+  });
+});
+
+describe("R19 の nd ランタイムの更新（#700）", () => {
+  const AT = new Date(NOW - 5_000).toISOString();
+  const update = (over: Row = {}): Row => ({ available_version: "0.5.0", supported: true, auto: true, state: null, ...over });
+  const at = (phase: string, over: Row = {}): Row => ({ phase, version: "0.5.0", problem: null, started_at: AT, at: AT, ...over });
+  const open = async (runtimeUpdate: Row, over: Row = {}) => {
+    const rows = [machineRow({ runtime_version: "0.4.0", runtime_update: runtimeUpdate, ...over })];
+    const screen = machinesScreen({ handler: machinesHandler(rows, { "machine_runtime.update": () => ({ ok: true, item: { machine_id: MACHINE, version: "0.5.0" } }), "machine_auto_update.update": () => ({ ok: true, item: { machine_id: MACHINE, enabled: false } }) }) });
+    await until(() => expect(machineItem(screen.host)).not.toBeNull());
+    return { ...screen, item: machineItem(screen.host)!, rows };
+  };
+  const part = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="runtime-update"]');
+
+  it("新しい版があれば「更新する」を出し、押すと求めて、進んでいる段階から新しい版までを出す", async () => {
+    const { host, calls, item, rows } = await open(update());
+    expect(item.textContent).toContain("nd ランタイムのバージョン: 0.4.0");
+    expect(part(host)!.textContent).toContain("0.5.0 があります");
+    rows[0] = machineRow({ runtime_version: "0.4.0", runtime_update: update({ state: at("fetching") }) });
+    click(buttonNamed(part(host)!, "更新する"));
+    await until(() => expect(calls.find((c) => c.name === "machine_runtime.update")?.item).toEqual({ machine_id: MACHINE }));
+    await until(() => expect(part(host)!.textContent).toContain("0.5.0 を取得しています"));
+    expect(buttonNamed(part(host)!, "更新する")).toBeUndefined();
+    unmountAll();
+
+    const done = await open(update({ available_version: null, state: at("succeeded") }), { runtime_version: "2027.105.903" });
+    expect(part(done.host)!.textContent).toBe("nd ランタイムを 2027.01.05-0903 に更新しました");
+    expect(done.host.querySelector('[data-part="runtime-version"]')!.textContent).toBe("nd ランタイムのバージョン: 2027.01.05-0903");
+  });
+
+  it.each([
+    ["requested", "PC に伝えています", "spinner", null],
+    ["fetching", "取得しています", "bar", "1 / 4 段"],
+    ["verifying", "署名と中身を確認しています", "bar", "2 / 4 段"],
+    ["replacing", "置き換えています", "bar", "3 / 4 段"],
+    ["restarting", "再接続しています", "bar", "4 / 4 段"],
+  ])("%s の間は、インジケーターと今の段階と経過時間を出す", async (phase, label, indicator, steps) => {
+    const { host } = await open(update({ state: at(phase) }), { runtime_outdated: true });
+    const working = part(host)!.querySelector('[data-part="working"]')!;
+    expect(working.getAttribute("data-indicator")).toBe(indicator);
+    expect(working.textContent).toContain(label);
+    expect(working.textContent).toContain("経過 0 分 5 秒");
+    if (steps !== null) expect(working.textContent).toContain(steps);
+    expect(buttonNamed(host, "更新の手順")).toBeUndefined();
+  });
+
+  it.each([
+    ["signature_invalid", "署名を確認できなかったため、更新しませんでした", false],
+    ["digest_mismatch", "署名された値（SHA-256）と違うため、更新しませんでした", false],
+    ["rolled_back", "起動か接続ができなかったため、前のバージョンに戻しました", false],
+    ["no_response", "10 分進んでいません", false],
+    ["node_missing", "Node.js の場所が変わっています", true],
+  ])("%s で失敗したら理由とやり直すボタンを出し、PC での打ち直しが要るときだけ手順を添える", async (problem, reason, manual) => {
+    const { host } = await open(update({ state: at("failed", { problem }) }));
+    expect(part(host)!.querySelector('[role="alert"]')!.textContent).toContain(reason);
+    expect(buttonNamed(part(host)!, "更新する")).toBeDefined();
+    expect(buttonNamed(host, "更新の手順") !== undefined).toBe(manual);
+  });
+
+  it("画面から更新できない版では、1 回だけ PC で更新する手順を出す", async () => {
+    const { host } = await open(update({ supported: false }), { runtime_version: "0.2.0" });
+    expect(part(host)!.textContent).toContain("1 回だけ PC で更新すると");
+    expect(buttonNamed(part(host)!, "更新する")).toBeUndefined();
+    expect(buttonNamed(part(host)!, "更新の手順")).toBeDefined();
+  });
+
+  it("自動の更新は初めからオンで、オフにできる", async () => {
+    const { host, calls } = await open(update());
+    const box = (scope: HTMLElement) => scope.querySelector<HTMLInputElement>('[data-part="auto-update"] input')!;
+    expect(box(host).checked).toBe(true);
+    click(box(host));
+    await until(() => expect(calls.find((c) => c.name === "machine_auto_update.update")?.item).toEqual({ machine_id: MACHINE, enabled: false }));
   });
 });
 
@@ -412,7 +501,7 @@ describe("R20 の前の手順の登録", () => {
     const inputs = reg().querySelectorAll("input");
     typeInto(inputs[0], "example-fingerprint");
     typeInto(inputs[1], "acme-pc");
-    click(buttonNamed(reg(), "登録の token を発行"));
+    click(buttonNamed(reg(), "登録トークンを発行"));
     await until(() => expect(step()).toBe("3"));
     expect(calls.find((c) => c.name === "machines.create")!.item).toMatchObject({ fingerprint: "example-fingerprint", name: "acme-pc" });
     expect(reg().querySelector('[data-part="token"]')!.textContent).toBe(TOKEN);
@@ -420,31 +509,20 @@ describe("R20 の前の手順の登録", () => {
     for (const part of [
       "node nd-runtime.mjs register --api https://api.example.com",
       "node nd-runtime.mjs install",
-      "node nd-runtime.mjs hook-install",
       "ND_RUNTIME_NO_RELAY=1 claude",
-      "docker exec --user vscode dev node /tmp/nd-runtime.mjs hook-install",
       "nd-runtime status",
     ]) {
       expect(text).toContain(part);
     }
-    // 開発コンテナを使う人向け: 収集コンテナのコマンドと、定義に足す数行と、設置の手順の中身
-    expect(text).toContain("docker run -d --name nd-relay-collector --restart unless-stopped");
-    expect(text).toContain("source=nd-relay,target=/nd-relay,type=volume");
-    expect(text).toContain('ln -sfn "$dir/projects" "$link"');
-    // compose では設置の手順が自動で動かないので、コンテナの中で打つコマンドまで出す
-    expect(text).toContain("docker compose exec -T dev sh -s < nd-relay-container-setup.sh");
-    // 作り直すと消える会話ログの退避と復元を、どちらの定義の場合にも出す
-    expect(text).toContain("コンテナの中だけにある会話ログは消えます");
-    expect(text).toContain('docker exec --user vscode dev sh -c "$logs" sh save');
-    expect(text).toContain('docker exec -i --user vscode dev sh -c "$logs" sh restore');
-    expect(text).toContain('docker compose exec -T dev sh -c "$logs" sh restore');
+    // hook の手順も、開発コンテナを作り直す手順も出さない（#794）
+    for (const gone of ["hook-install", "nd-relay", "docker"]) expect(text).not.toContain(gone);
     // 画面を離れると token はどこにも残らない。同じ URL を読み直すと、やり直す案内を出す
     expect(url).toBe("/me/machines/new?legacy=3");
     unmountAll();
     expect(document.body.innerHTML).not.toContain(TOKEN);
     expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain(TOKEN);
     registerScreen({ at: url, handler: machinesHandler([]) });
-    await until(() => expect(reg().textContent).toContain("token を受け取れませんでした"));
+    await until(() => expect(reg().textContent).toContain("トークンを受け取れませんでした"));
     expect(reg().innerHTML).not.toContain(TOKEN);
   });
 
@@ -455,7 +533,7 @@ describe("R20 の前の手順の登録", () => {
     const inputs = reg().querySelectorAll("input");
     typeInto(inputs[0], "example-fingerprint");
     typeInto(inputs[1], "acme-pc");
-    click(buttonNamed(reg(), "登録の token を発行"));
+    click(buttonNamed(reg(), "登録トークンを発行"));
     await until(() => expect(reg().textContent).toContain("node nd-runtime.mjs init --new-key"));
     expect(step()).toBe("2");
   });
@@ -471,9 +549,9 @@ describe("R20 の前の手順の登録", () => {
     const { calls } = registerScreen({ at: LEGACY, handler: machinesHandler([]) });
     await until(() => expect(buttonNamed(reg(), "次へ")).toBeDefined());
     click(buttonNamed(reg(), "次へ"));
-    click(buttonNamed(reg(), "登録の token を発行"));
-    expect(reg().textContent).toContain("フィンガープリントを入れてください");
-    expect(reg().textContent).toContain("マシンの名前を入れてください");
+    click(buttonNamed(reg(), "登録トークンを発行"));
+    expect(reg().textContent).toContain("フィンガープリントを入力してください");
+    expect(reg().textContent).toContain("PC の名前を入力してください");
     expect(calls.some((c) => c.name === "machines.create")).toBe(false);
   });
 
@@ -483,7 +561,7 @@ describe("R20 の前の手順の登録", () => {
     });
     await issueToken();
     await until(() => expect(step()).toBe("3"));
-    expect(reg().textContent).toContain("token を受け取れませんでした");
+    expect(reg().textContent).toContain("トークンを受け取れませんでした");
     expect(reg().querySelector('[data-part="token"]')).toBeNull();
   });
 
@@ -494,19 +572,21 @@ describe("R20 の前の手順の登録", () => {
       handler: machinesHandler([], { "machines.create": () => ({ ok: true, item: { machine_id: MACHINE, token: null, register_command: "node nd-runtime.mjs register" } }) }),
     });
     await issueToken();
-    await until(() => expect(buttonNamed(reg(), "確かめ直す")).toBeDefined());
+    await until(() => expect(buttonNamed(reg(), "確認し直す")).toBeDefined());
     expect(calls.some((c) => c.name === "machines.create")).toBe(false);
-    click(buttonNamed(reg(), "確かめ直す"));
-    await until(() => expect(reg().textContent).toContain("token を受け取れませんでした"));
+    click(buttonNamed(reg(), "確認し直す"));
+    await until(() => expect(reg().textContent).toContain("トークンを受け取れませんでした"));
     expect(calls.filter((c) => c.name === "machines.create").map((c) => c.item["idempotency_key"])).toEqual([LEFT_KEY]);
   });
 
-  it("端末のデータを使えないときは、二重に届くかもしれない確認の後に送る", async () => {
+  // マシンの登録は確かめる方法が無いので、何が 2 回起きるかを書いて聞く（#688）
+  it("端末のデータを使えないときは、同じマシンが 2 つ登録されることを示して聞き、送るを押してから送る", async () => {
     const { calls } = registerScreen({ at: LEGACY, device: null, handler: machinesHandler([]) });
     await issueToken();
-    await until(() => expect(dialogButton("新しく送る")).toBeDefined());
+    await until(() => expect(dialog()?.textContent).toContain("前に押していると、同じ PC が 2 つ登録されます"));
+    expect(dialog()?.textContent).not.toMatch(/端末のデータ|二重に届/);
     expect(calls.some((c) => c.name === "machines.create")).toBe(false);
-    click(dialogButton("新しく送る"));
+    click(dialogButton("送る"));
     await until(() => expect(step()).toBe("3"));
     expect(reg().querySelector('[data-part="token"]')!.textContent).toBe(TOKEN);
   });
@@ -518,8 +598,8 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
 
   it("R19 の「マシンを登録」は R20 を開く", async () => {
     const { host } = machinesScreen({ handler: machinesHandler([machineRow()]) });
-    await until(() => expect(buttonNamed(host, "マシンを登録")?.disabled).toBe(false));
-    click(buttonNamed(host, "マシンを登録"));
+    await until(() => expect(buttonNamed(host, "PC を登録")?.disabled).toBe(false));
+    click(buttonNamed(host, "PC を登録"));
     expect(url).toBe("/me/machines/new");
     expect(dialog()).toBeNull();
   });
@@ -530,6 +610,10 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     expect(count(calls, "machine_registrations.create")).toBe(1);
     expect(reg().textContent).toContain(`linux-setup ${REG_CODE}`);
     expect(reg().textContent).not.toContain(CONFIRM);
+    // 通信を監視するツールが証明書を差し替えると、登録の後のセッションの準備が失敗する
+    expect(reg().textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
+    // 長いコマンドを手で選ばずに写せる
+    expect(reg().querySelector(".nd-command + .nd-copy")?.getAttribute("aria-label")).toContain("コピー");
     click(buttonNamed(reg(), "macOS"));
     await until(() => expect(reg().textContent).toContain(`macos-setup ${REG_CODE}`));
     click(buttonNamed(reg(), "Windows（WSL2）"));
@@ -539,7 +623,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
 
   it("端末のデータを開き終えるまで登録を作らず、開いた後に確認を出さずに 1 回だけ作る", async () => {
     const { calls, update } = registerScreen({ device: null, frame: { ...FRAME, deviceOpening: true }, handler: machinesHandler([]) });
-    await until(() => expect(buttonNamed(reg(), "前の手順で登録する")).toBeDefined());
+    await until(() => expect(buttonNamed(reg(), "以前の方法で登録する")).toBeDefined());
     expect(count(calls, "machine_registrations.create")).toBe(0);
     expect(dialog()).toBeNull();
     update({ device: deviceOf() });
@@ -566,11 +650,33 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     current = registration({ step: "ready", name: "acme-linux", os: "linux", containers: "ready" });
     await until(() => expect(step()).toBe("done"));
     expect(reg().textContent).toContain("acme-linux を登録しました");
-    // 続けて、同じマシンの NDF の認証の項目を開ける
-    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=auth`);
+    // 続けて、同じマシンの、足りない認証の続けて許可を開ける（#895）
+    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me?item=auth&machine=${MACHINE}`);
     const reads = count(calls, "machine_registrations.get");
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(count(calls, "machine_registrations.get")).toBe(reads);
+  });
+
+  // 現状固定（#1067）
+  it.each([
+    ["expired", "コードの期限が切れました。再発行してください。"],
+    ["declined", "ターミナルでキャンセルしました。何も登録していません。"],
+    ["failed", "確認コードを 3 回間違えたので、このコードは使えなくなりました。再発行してください。"],
+  ])("登録が %s で閉じると、理由とコードの再発行を出す", async (closed, text) => {
+    registerScreen({ handler: machinesHandler([], getOf(() => registration({ step: closed }))) });
+    await until(() => expect(step()).toBe(closed));
+    expect(reg().querySelector('[data-step] [role="alert"]')!.textContent).toBe(text);
+    expect(buttonNamed(reg(), "コードを再発行")?.getAttribute("data-variant")).toBe("primary");
+  });
+
+  it("動作環境の足りないものを、直し方と並べて出す（現状固定。#1067）", async () => {
+    registerScreen({ handler: machinesHandler([], getOf(() => registration({ step: "ready", name: "acme-linux", os: "linux", containers: "docker_too_old", runtime_outdated: true }))) });
+    await until(() => expect(step()).toBe("environment"));
+    const rows = [...reg().querySelectorAll("[data-step] li")].map((li) => li.textContent!);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("Docker のバージョンが古すぎます（26 以上が必要です）。");
+    expect(rows[1]).toBe("nd ランタイム が古いバージョンです。コードを再発行して、もう一度コマンドを実行してください。 コードを再発行");
+    expect([...reg().querySelectorAll("[data-step-state]")].map((li) => li.getAttribute("data-step-state"))).toEqual(["done", "done", "open"]);
   });
 
   it("コマンドを打つ前後に読み直しても、登録を作り直さずに待ち、見つかれば確認コードを出し直して続ける", async () => {
@@ -583,7 +689,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
 
     const { calls } = registerScreen({ handler, at: url });
     await until(() => expect(step()).toBe("waiting"));
-    expect(reg().textContent).toContain("もう打ったなら、このまま待ってください");
+    expect(reg().textContent).toContain("もう実行したなら、このまま待ってください");
     expect(reg().textContent).not.toContain(REG_CODE);
     current = registration({ step: "found", name: "acme-linux", os: "linux" });
     await until(() => expect(step()).toBe("found"));
@@ -635,7 +741,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     });
     await until(() => expect(step()).toBe("expired"));
     gone = false;
-    click(buttonNamed(reg(), "コードを作り直す"));
+    click(buttonNamed(reg(), "コードを再発行"));
     await until(() => expect(step()).toBe("waiting"));
     expect(count(calls, "machine_registrations.create")).toBe(1);
     expect(url).toBe(`/me/machines/new?machine=${MACHINE}`);
@@ -643,7 +749,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
 
   it("つながらずに開くと、登録を作らず「つながると読めます」を出す", async () => {
     const { calls } = registerScreen({ online: false, handler: machinesHandler([]) });
-    await until(() => expect(reg().textContent).toContain("つながると読めます"));
+    await until(() => expect(reg().textContent).toContain("オンラインになると表示できます"));
     expect(calls).toEqual([]);
   });
 
@@ -651,7 +757,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     let current: Row = registration({ step: "ready", name: "acme-mac", os: "macos", containers: "docker_unavailable" });
     registerScreen({ handler: machinesHandler([], getOf(() => current)) });
     await until(() => expect(step()).toBe("environment"));
-    expect(reg().textContent).toContain("Docker Desktop を入れて起動してください");
+    expect(reg().textContent).toContain("Docker Desktop をインストールして起動してください");
     current = registration({ step: "ready", name: "acme-win", os: "wsl", containers: "docker_unavailable" });
     await until(() => expect(reg().textContent).toContain("WSL integration"));
   });
@@ -660,11 +766,11 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     let current: Row = registration({ step: "failed", attempts_left: 0 });
     const { calls } = registerScreen({ handler: machinesHandler([], getOf(() => current)) });
     await until(() => expect(step()).toBe("failed"));
-    expect(reg().textContent).toContain("3 回違えた");
+    expect(reg().textContent).toContain("3 回間違えた");
     // 作り直した登録は、別の ID を持つ
     const next = MACHINE.replace(/1$/, "3");
     current = registration({ machine_id: next });
-    click(buttonNamed(reg(), "コードを作り直す"));
+    click(buttonNamed(reg(), "コードを再発行"));
     await until(() => expect(count(calls, "machine_registrations.create")).toBe(2));
   });
 
@@ -674,7 +780,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     const { calls } = registerScreen({ handler: machinesHandler([], { "machine_registrations.create": () => created }) });
     await until(() => expect(count(calls, "machine_registrations.create")).toBe(1));
     act(() => {
-      buttonNamed(reg(), "前の手順で登録する")!.click();
+      buttonNamed(reg(), "以前の方法で登録する")!.click();
       finish({ ok: true, item: { machine_id: MACHINE, code: REG_CODE, confirm_code: CONFIRM, commands: { macos: "x", linux: "x" }, expires_at: "2026-01-03T00:10:00.000Z" } });
     });
     await act(async () => {
@@ -687,7 +793,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
   it("前の手順（init・register・install）へ移れる", async () => {
     registerScreen({ handler: machinesHandler([]) });
     await until(() => expect(step()).toBe("waiting"));
-    click(buttonNamed(reg(), "前の手順で登録する"));
+    click(buttonNamed(reg(), "以前の方法で登録する"));
     await until(() => expect(step()).toBe("1"));
     expect(reg().textContent).toContain(DOWNLOAD.sha256);
   });
@@ -695,7 +801,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
 
 describe("R19 をつながらずに開く（#668）", () => {
   const offline = (over: { value?: unknown } = {}) => {
-    const value = over.value ?? { "machines.list": [machineRow({ enabled_team_ids: null })], "local_sessions.list": [hostSession()] };
+    const value = over.value ?? { "machines.list": [machineRow({ enabled_team_ids: null })], "local_sessions.list": [containerSession()] };
     const asked: string[] = [];
     const device = {
       ...deviceOf(),
@@ -710,11 +816,11 @@ describe("R19 をつながらずに開く（#668）", () => {
     const { host, calls } = machinesScreen({ online: false, device, frame, handler: machinesHandler([]) });
     await until(() => expect(machineItem(host)?.querySelectorAll("[data-place]")).toHaveLength(2));
     expect(machineItem(host)!.textContent).toContain("acme-pc");
-    for (const name of ["マシンを登録", "保存", "登録を解除"]) expect(buttonNamed(host, name)!.disabled).toBe(true);
+    for (const name of ["PC を登録", "保存", "登録を解除"]) expect(buttonNamed(host, name)!.disabled).toBe(true);
     expect(host.querySelector<HTMLInputElement>('[data-part="machine-teams"] input')!.disabled).toBe(true);
     // NDF の認証は写しに置かないので、操作ごと出さない
     const auth = host.querySelector<HTMLElement>('[data-item="auth"]')!;
-    expect(auth.textContent).toContain("つながると読めます");
+    expect(auth.textContent).toContain("オンラインになると表示できます");
     expect(auth.querySelectorAll(".nd-settings-body button")).toHaveLength(0);
     expect(calls).toEqual([]);
   });
@@ -770,7 +876,7 @@ describe("R19 の NDF の認証（#626）", () => {
   const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
   // 作り物の認証コード
   const PLAIN = "example-auth-code-0123456789#example-state";
-  const auths = (over: Row = {}): Row => ({ machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, logins: [], ...over });
+  const auths = (over: Row = {}): Row => ({ machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, unused: [], logins: [], ...over });
   const login = (over: Row = {}): Row => ({ login_id: LOGIN, kind: "claude", name: "main", removal: false, state: "waiting", url: "https://claude.example.com/oauth/authorize", user_code: null, public_key: null, problem: null, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-03T00:10:00.000Z", ...over });
   const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="ndf-auths"]');
   const READY = [
@@ -785,14 +891,62 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(host.textContent).toContain("sub の再ログインが必要です");
     expect(host.textContent).toContain("要対応");
     expect(panel(host)!.textContent).toContain("使用率 42%");
-    expect(panel(host)!.textContent).toContain("claude auth login");
+  });
+
+  it("ほかの PC だけにある認証を「使わない」にでき、「使う」に戻せる。GitHub には出さない（#896）", async () => {
+    const HOME = MACHINE.replace(/.$/, (last) => (last === "9" ? "8" : "9"));
+    const readyOf = (kind: string, name: string | null = null) => ({ kind, name, state: "ready", usage_percent: null, resets_at: null });
+    let unused: Row[] = [];
+    const { host, calls } = machinesScreen({
+      handler: machinesHandler([machineRow(), machineRow({ machine_id: HOME, name: "home" })], {
+        "ndf_auths.get": (item) => ({ ok: true, item: item["machine_id"] === HOME ? auths({ machine_id: HOME, statuses: [readyOf("github"), readyOf("claude", "sub")] }) : auths({ statuses: READY.slice(1), unused }) }),
+        "ndf_auths.update": (item) => {
+          unused = item["unused"] === true ? [{ kind: item["kind"], name: item["name"] ?? null }] : [];
+          return { ok: true, item: { machine_id: MACHINE, unused } };
+        },
+      }),
+      at: `/me/machines?item=auth&machine=${MACHINE}`,
+    });
+    const sub = () => panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-account"][data-name="sub"]')!;
+    await until(() => expect(sub()).not.toBeNull());
+    // GitHub は足りなくても出さず、ほかの PC で使っていない Codex にも出さない
+    expect(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-github"]')!, "このPCでは使わない")).toBeUndefined();
+    expect(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-codex"]')!, "このPCでは使わない")).toBeUndefined();
+    click(buttonNamed(sub(), "このPCでは使わない"));
+    await until(() => expect(sub().getAttribute("data-state")).toBe("unused"));
+    expect(calls.find((c) => c.name === "ndf_auths.update")?.item).toEqual({ machine_id: MACHINE, kind: "claude", name: "sub", unused: true });
+    expect([...sub().querySelectorAll("button")].map((b) => b.textContent)).toEqual(["使う"]);
+    click(buttonNamed(sub(), "使う"));
+    await until(() => expect(sub().getAttribute("data-state")).toBe("unset"));
+  });
+
+  it("「使わない」にした認証の再ログインは求めない（#896）", async () => {
+    const statuses = [...READY, { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses, unused: [{ kind: "claude", name: "sub" }] }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-name="sub"]')?.getAttribute("data-state")).toBe("unused"));
+    expect(host.textContent).not.toContain("再ログイン");
+    expect(host.textContent).not.toContain("要対応");
+  });
+
+  it("PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えると伝え、両方でのログインを止めない（#701）", async () => {
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths() }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)).not.toBeNull());
+    const text = panel(host)!.querySelector('[data-part="ndf-auth-claude"]')!.textContent;
+    // 文言の出典: i18n/ja.json の settings.machines.auth.separateLogin
+    expect(text).toContain("PC で使っている Claude アカウントも、ここで 1 回ログインすれば使えます。PC のログインはそのまま使えます。");
+    expect(text).not.toContain("両方でログインしないでください");
   });
 
   it("必須の認証がそろえば設定済みになり、Claude アカウントを名前を付けて足せる", async () => {
     const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY }) }), "ndf_auth_logins.create": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }) }), at: "/me/machines?item=auth" });
     await until(() => expect(host.textContent).toContain("GitHub ・ Claude アカウント 1 件"));
-    typeInto(panel(host)!.querySelector('[data-part="ndf-auth-add"] input'), "sub");
-    click(buttonNamed(panel(host)!, "アカウントを追加"));
+    // 名前の入力は、Claude アカウントの並びの最後の行で、押したときにその場に開き、入力欄へフォーカスが移る
+    const add = panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-claude"] [data-part="ndf-auth-add"]')!;
+    expect(add.querySelector("input")).toBeNull();
+    click(buttonNamed(add, "Claude アカウントを追加"));
+    expect(document.activeElement).toBe(add.querySelector("input"));
+    typeInto(add.querySelector("input"), "sub");
+    click(buttonNamed(add.querySelector("form")!, "追加"));
     await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "sub" }));
   });
 
@@ -804,6 +958,8 @@ describe("R19 の NDF の認証（#626）", () => {
       at: "/me/machines?item=auth",
     });
     await until(() => expect(host.querySelector('[data-part="ndf-auth-login"] input')).not.toBeNull());
+    // 「登録」と「キャンセル」は同じ行に並べる
+    expect([...host.querySelectorAll('[data-part="ndf-auth-login"] > .nd-auth-actions button')].map((e) => e.textContent)).toEqual(["登録", "キャンセル"]);
     typeInto(host.querySelector('[data-part="ndf-auth-login"] input'), PLAIN);
     click(buttonNamed(host.querySelector<HTMLElement>('[data-part="ndf-auth-login"]')!, "登録"));
     await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.code")).toBeDefined());
@@ -831,8 +987,9 @@ describe("R19 の NDF の認証（#626）", () => {
       at: "/me/machines?item=auth",
     });
     await until(() => expect(host.querySelector('[data-part="ndf-auth-user-code"]')).not.toBeNull());
-    typeInto(host.querySelector('[data-part="ndf-auth-login"] input'), PLAIN);
-    click(buttonNamed(host.querySelector<HTMLElement>('[data-part="ndf-auth-login"]')!, "登録"));
+    const claude = host.querySelector<HTMLElement>('[data-part="ndf-auth-account"] [data-part="ndf-auth-login"]')!;
+    typeInto(claude.querySelector("input"), PLAIN);
+    click(buttonNamed(claude, "登録"));
     await until(() => expect(calls.some((c) => c.name === "ndf_auth_logins.code")).toBe(true));
     await until(() => expect(written.some((w) => (w as Row)["kind"] === "own-machines")).toBe(true));
     const sealed = calls.find((c) => c.name === "ndf_auth_logins.code")!.item["sealed"] as Row;
@@ -847,20 +1004,168 @@ describe("R19 の NDF の認証（#626）", () => {
     await until(() => expect(host.querySelector('[data-part="ndf-auth-user-code"]')?.textContent).toBe("ABCD-1234"));
     expect(buttonNamed(host, "許可の画面を開く")).toBeDefined();
     expect(panel(host)!.textContent).toContain("認証コードが違うか、期限が切れています");
-    expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "再ログイン")).toBeDefined();
+    expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "ログインし直す")).toBeDefined();
   });
 
   it("認証を外す前に動いているセッションを知らせ、確かめると、その認証だけを外す指示を送る", async () => {
     const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY, running_sessions: 2 }) }), "ndf_auths.delete": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }) }), at: "/me/machines?item=auth" });
     await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-account"]')).not.toBeNull());
     // 未設定の認証には、外すボタンを出さない
-    expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-codex"]')!, "外す")).toBeUndefined();
-    click(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "外す"));
+    expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-codex"]')!, "削除")).toBeUndefined();
+    click(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "削除"));
     expect(dialog()!.textContent).toContain("Claude アカウント main");
     expect(dialog()!.querySelector('[role="alert"]')?.textContent).toContain("セッションが 2 件動いています");
     expect(calls.some((c) => c.name === "ndf_auths.delete")).toBe(false);
-    click(dialogButton("外す"));
+    click(dialogButton("削除"));
     await until(() => expect(calls.find((c) => c.name === "ndf_auths.delete")?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "main" }));
+  });
+
+  describe("待っている間の印（#691）", () => {
+    const at = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+    const github = (over: Row) => login({ kind: "github", name: null, state: "requested", url: null, phase: null, build_steps: null, image_started_at: null, phase_reported_at: null, created_at: at(1), ...over });
+    const opened = (logins: Row[], more: Record<string, (item: Row) => unknown> = {}) =>
+      machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY, logins }) }), ...more }), at: "/me/machines?item=auth" });
+    const working = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="ndf-auth-login"] [data-part="working"]');
+
+    it("段階は、受け取り・準備の知らせ・コード・確かめの順に決まり、60 秒応答が無ければ応答が無いとする", () => {
+      const base = { state: "requested", phase: null, created_at: at(0), phase_reported_at: null } as const;
+      expect(loginStage(base, NOW + 59_000)).toBe("connecting");
+      expect(loginStage(base, NOW + 60_000)).toBe("noResponse");
+      expect(loginStage({ ...base, phase: "image", phase_reported_at: at(-600) }, NOW + 610_000)).toBe("image");
+      expect(loginStage({ ...base, phase: "image", phase_reported_at: at(0) }, NOW + 60_000)).toBe("noResponse");
+      expect(loginStage({ ...base, phase: "starting", phase_reported_at: at(0) }, NOW)).toBe("starting");
+      expect(loginStage({ ...base, state: "waiting" }, NOW + 3_600_000)).toBe("code");
+      expect(loginStage({ ...base, state: "received" }, NOW)).toBe("checking");
+    });
+
+    it("PC が受け取る前は回る印と「PC に接続しています」を、項目の行には「準備中」を出す", async () => {
+      const { host } = opened([github({})]);
+      await until(() => expect(working(host)?.textContent).toContain("PC に接続しています"));
+      expect(working(host)?.getAttribute("data-indicator")).toBe("spinner");
+      expect(working(host)?.querySelector('[role="status"]')?.textContent).toBe("PC に接続しています");
+      expect(panel(host)!.querySelector('[data-part="ndf-auth-github"]')?.textContent).toContain("準備中");
+    });
+
+    it("初回の準備は、段の数のバーと経過時間と一文を出す。段の数が分からなければ回る印と経過時間を出す", async () => {
+      const { host } = opened([github({ phase: "image", build_steps: { step: 3, total: 8 }, image_started_at: at(95), phase_reported_at: at(5) })]);
+      await until(() => expect(working(host)?.textContent).toContain("初回の準備をしています。数分かかります（2 回目からは不要です）"));
+      const bar = working(host)!.querySelector("progress")!;
+      expect([bar.value, bar.max]).toEqual([3, 8]);
+      expect(working(host)!.textContent).toContain("3 / 8 段");
+      expect(working(host)!.textContent).toContain("経過 1 分 35 秒");
+      unmountAll();
+      const unknown = opened([github({ phase: "image", image_started_at: at(10), phase_reported_at: at(5) })]).host;
+      await until(() => expect(working(unknown)?.getAttribute("data-indicator")).toBe("spinner"));
+      expect(working(unknown)!.querySelector("progress")).toBeNull();
+      expect(working(unknown)!.textContent).toContain("経過 0 分 10 秒");
+    });
+
+    it("用意が済むと「ログインを準備しています」、コードが出たらその下に許可を待つ印、許可の後は確かめている印を出す", async () => {
+      const { host } = opened([github({ phase: "starting", phase_reported_at: at(1) })]);
+      await until(() => expect(working(host)?.textContent).toContain("ログインを準備しています"));
+      unmountAll();
+      const code = opened([github({ state: "waiting", user_code: "ABCD-1234", url: "https://github.com/login/device" })]).host;
+      await until(() => expect(working(code)?.textContent).toContain("GitHub での許可を待っています"));
+      expect(buttonNamed(code, "許可の画面を開く")).toBeDefined();
+      unmountAll();
+      const checking = opened([login({ state: "received", url: null })]).host;
+      await until(() => expect(working(checking)?.textContent).toContain("PC が設定を確認しています"));
+    });
+
+    it("PC から 60 秒応答が無ければ、確かめることと「やり直す」を出し、押すと取り消してから始め直す", async () => {
+      const { host, calls } = opened([github({ created_at: at(61) })], {
+        "ndf_auth_logins.cancel": () => ({ ok: true, item: { login_id: LOGIN, state: "failed" } }),
+        "ndf_auth_logins.create": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }),
+      });
+      await until(() => expect(host.querySelector('[data-part="ndf-auth-no-response"]')).not.toBeNull());
+      const alert = host.querySelector<HTMLElement>('[data-part="ndf-auth-no-response"]')!;
+      expect(alert.getAttribute("role")).toBe("alert");
+      expect(alert.textContent).toContain("PC から応答がありません");
+      expect(alert.textContent).toContain("起動しているか");
+      click(buttonNamed(alert, "やり直す"));
+      await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ machine_id: MACHINE, kind: "github" }));
+      expect(calls.findIndex((c) => c.name === "ndf_auth_logins.cancel")).toBeLessThan(calls.findIndex((c) => c.name === "ndf_auth_logins.create"));
+    });
+
+    it("初回の準備の失敗は、ログインの失敗にまとめず理由と直し方を出す。済んだら設定済みの印を出し、処理中の印を消す", async () => {
+      const { host } = opened([github({ state: "failed", problem: "image_failed" })]);
+      await until(() => expect(panel(host)?.textContent).toContain("初回の準備"));
+      expect(panel(host)!.textContent).toContain("Docker が動いているか");
+      expect(panel(host)!.textContent).not.toContain("ログインを進められませんでした");
+      unmountAll();
+      const done = opened([github({ state: "succeeded" })]).host;
+      await until(() => expect(panel(done)?.querySelector('[data-part="ndf-auth-github"]')?.textContent).toContain("✓設定済み"));
+      expect(panel(done)!.querySelector('[data-part="working"]')).toBeNull();
+    });
+
+    it("認証を外している間も、同じ処理中の印を出す", async () => {
+      const { host } = opened([github({ removal: true })]);
+      await until(() => expect(host.querySelector('[data-part="ndf-auth-removal"] [data-part="working"]')?.textContent).toContain("GitHub"));
+    });
+  });
+
+  it("Claude アカウントと GitHub のログインが成功すると、どの行にも「設定済み」は 1 つだけ出て、成功は読み上げに伝わる（#711）", async () => {
+    const logins = [login({ state: "succeeded", url: null }), login({ login_id: LOGIN.replace(/1$/, "2"), kind: "github", name: null, state: "succeeded", url: null })];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY, logins }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-account"]')).not.toBeNull());
+    for (const row of [panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, panel(host)!.querySelector('[data-part="ndf-auth-github"]')!]) {
+      expect(row.textContent!.split("設定済み")).toHaveLength(2);
+      const status = row.querySelector<HTMLElement>('[role="status"]');
+      // 文言の出典: i18n/ja.json の settings.machines.auth.succeeded
+      expect(status?.textContent).toBe("ログインしました。");
+      expect(status?.className).toBe("nd-visually-hidden");
+    }
+  });
+
+  it("GitHub に workflow の権限が無ければ、設定済みのまま案内と「権限を追加」を出す（#781）", async () => {
+    const statuses = [{ ...READY[0], workflow_missing: true }, READY[1]];
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }), "ndf_auth_logins.create": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-workflow-missing"]')).not.toBeNull());
+    // 必須の認証はそろっている扱いのまま
+    expect(host.textContent).toContain("GitHub ・ Claude アカウント 1 件");
+    expect(host.textContent).not.toContain("要対応");
+    click(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-github"]')!, "権限を追加"));
+    await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.create")?.item).toMatchObject({ machine_id: MACHINE, kind: "github" }));
+  });
+
+  it("どの行も、状態のラベルは 1 つで、同じ働きのボタンは同じ名前にする（#712）", async () => {
+    const statuses = [...READY, { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelectorAll('[data-part="ndf-auth-account"]')).toHaveLength(2));
+    const rows = [...panel(host)!.querySelectorAll<HTMLElement>(".nd-auth-row:not([data-part='ndf-auth-add'])")];
+    expect(rows.map((row) => row.getAttribute("data-part"))).toEqual(["ndf-auth-github", "ndf-auth-account", "ndf-auth-account", "ndf-auth-codex", "ndf-auth-kiro"]);
+    const buttons = (row: HTMLElement) => [...row.querySelectorAll(".nd-auth-actions button")].map((b) => b.textContent);
+    // 文言の出典: i18n/ja.json の settings.states と settings.machines.auth の set・relogin・remove・reloginNeeded
+    expect(rows.map((row) => [row.querySelectorAll(".nd-badge").length, row.querySelector(".nd-badge")!.textContent!.slice(1), buttons(row)])).toEqual([
+      [1, "設定済み", ["ログインし直す", "削除"]],
+      [1, "設定済み", ["ログインし直す", "削除"]],
+      [1, "再ログインが必要", ["ログインし直す", "削除", "このPCでは使わない"]],
+      [1, "未設定", ["設定する"]],
+      [1, "未設定", ["設定する"]],
+    ]);
+    // Claude アカウントは見出しの下に、GitHub と同じ深さの行で並び、追加の行が最後に来る
+    const claude = panel(host)!.querySelector('[data-part="ndf-auth-claude"]')!;
+    expect(claude.querySelector("h4")?.textContent).toBe("Claude アカウント");
+    expect([...claude.querySelectorAll(".nd-auth-rows > li")].map((li) => li.getAttribute("data-name") ?? li.getAttribute("data-part"))).toEqual(["main", "sub", "ndf-auth-add"]);
+  });
+
+  it("設定の途中は、その認証の行の下に出し、行の状態は処理中の 1 つだけにする。別の場所にカードを出さない（#712）", async () => {
+    const logins = [
+      login({ kind: "github", name: null, user_code: "ABCD-1234", url: "https://github.com/login/device" }),
+      login({ login_id: LOGIN.replace(/1$/, "2"), name: "sub", state: "requested", url: null, phase: null, phase_reported_at: null, created_at: new Date(NOW).toISOString() }),
+    ];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY.slice(1), logins }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelectorAll('[data-part="ndf-auth-login"]')).toHaveLength(2));
+    const github = panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-github"]')!;
+    expect(github.querySelector('[data-part="ndf-auth-login"] [data-part="ndf-auth-user-code"]')?.textContent).toBe("ABCD-1234");
+    expect(github.querySelector('[data-part="ndf-auth-login"]')?.getAttribute("aria-label")).toBe("GitHub");
+    expect([...github.querySelectorAll(".nd-badge")].map((b) => b.textContent)).toEqual(["▶準備中"]);
+    expect(github.querySelectorAll(".nd-auth-line > .nd-auth-actions button")).toHaveLength(0);
+    // 追加の途中のアカウントも、Claude アカウントの並びに 1 行として出る
+    const sub = panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-account"][data-name="sub"]')!;
+    expect(sub.querySelector('[data-part="ndf-auth-login"]')?.getAttribute("aria-label")).toBe("Claude アカウント sub");
+    expect(sub.querySelector('[data-part="working"]')?.textContent).toContain("PC に接続しています");
+    expect([...panel(host)!.querySelectorAll('[data-part="ndf-auth-login"]')].every((card) => card.closest(".nd-auth-row") !== null)).toBe(true);
   });
 
   it("外した認証は未設定になり、外せなかったアカウントは理由を出す。外している間は取り消しを出さない", async () => {
@@ -871,8 +1176,189 @@ describe("R19 の NDF の認証（#626）", () => {
     await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-removal"]')?.textContent).toContain("GitHub"));
     const codex = panel(host)!.querySelector('[data-part="ndf-auth-codex"]')!;
     expect(codex.textContent).toContain("未設定");
-    expect(codex.textContent).toContain("認証を外しました");
-    expect(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!.textContent).toContain("外していません");
+    expect(codex.textContent).toContain("認証を削除しました");
+    expect(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!.textContent).toContain("削除していません");
     expect(panel(host)!.querySelector('[data-part="ndf-auth-login"]')).toBeNull();
+  });
+});
+
+describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#931・#956）", () => {
+  const container = (name: string, state: string, source: Row | null = null, over: Row = {}): Row => ({ docker_container_id: name, name, source, state, requested: null, ...over });
+  const listOfContainers = (items: Row[] | null) => () => list(items === null ? [] : [{ machine_id: MACHINE, items, reported_at: "2026-01-02T23:59:00.000Z" }]);
+  const opened = (items: Row[] | null, o: { machine?: Row; sessions?: Row[]; at?: string } = {}) =>
+    machinesScreen({
+      handler: machinesHandler([machineRow({ places: [], ...o.machine })], { "dev_containers.list": listOfContainers(items), "local_sessions.list": () => list(o.sessions ?? []) }),
+      at: `/me/machines?item=${o.at ?? "dev-containers"}`,
+    });
+  const ndf = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="containers"]')!;
+  const others = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="dev-containers"]')!;
+  const head = (item: HTMLElement) => item.querySelector(".nd-settings-head")!.textContent;
+  const row = (item: HTMLElement, name: string) => item.querySelector<HTMLElement>(`[data-dev-container="${name}"]`);
+  const names = (item: HTMLElement) => [...item.querySelectorAll("[data-dev-container]")].map((li) => li.getAttribute("data-dev-container"));
+  const placeRow = (over: Row = {}): Row => ({ container_id: "web-dev-1-a1b2c3", container_name: "web-dev-1", state: "running", last_seen_at: "2026-01-02T22:00:00.000Z", removed_at: null, ...over });
+  const sessionIn = (id: string, name: string): Row => ({ ...containerSession(), container_id: id, place: { kind: "container", name } });
+
+  it("送信と回答を許したマシンでは、まだ設定していないものだけを「その他のコンテナ」に、理由と一緒に並べる。表示できないものは、ボタンを押せない", async () => {
+    const { host } = opened(
+      [
+        container("batch-dev-1", "not_installed", { kind: "compose", name: "batch" }),
+        container("legacy-dev-1", "node_missing"),
+        container("tools-dev-1", "stopped"),
+        container("web-dev-1", "shown"),
+        container("broken-dev-1", "install_failed"),
+      ],
+      { machine: { dev_container_input: true } },
+    );
+    await until(() => expect(names(others(host))).toEqual(["batch-dev-1", "legacy-dev-1", "tools-dev-1"]));
+    const text = (name: string) => row(others(host), name)!.textContent;
+    expect(text("batch-dev-1")).toContain("compose ・ batch ・ 起動中 ・ 会話は表示していません");
+    expect(text("legacy-dev-1")).toContain("Node.js 24 以降");
+    expect(text("tools-dev-1")).toContain("停止中 ・ 起動すると表示できます");
+    expect(["batch-dev-1", "legacy-dev-1", "tools-dev-1"].map((name) => buttonNamed(row(others(host), name)!, "会話を表示する")?.disabled)).toEqual([false, true, true]);
+    expect(names(ndf(host))).toEqual(["web-dev-1", "broken-dev-1"]);
+    expect([head(ndf(host)), head(others(host))]).toEqual([expect.stringContaining("ndfコンテナ2 件 ・ うち自分で作成 2 件"), expect.stringContaining("その他のコンテナ3 件")]);
+    expect(head(others(host))).not.toContain("表示のみ");
+  });
+
+  it("送信と回答を許していなければ、表示しているコンテナも「その他のコンテナ」に「会話を表示中（表示のみ）」と出し、「ndfコンテナ」に出さない", async () => {
+    const PLACE = "web-dev-1-a1b2c3";
+    const { host } = opened(
+      [container("batch-dev-1", "not_installed"), container("web-dev-1", "shown", null, { container_id: PLACE }), container("broken-dev-1", "install_failed")],
+      { machine: { places: [placeRow()] }, sessions: [sessionIn(PLACE, "web-dev-1")] },
+    );
+    await until(() => expect(names(others(host))).toEqual(["batch-dev-1", "web-dev-1", "broken-dev-1"]));
+    expect(names(ndf(host))).toEqual([]);
+    expect(ndf(host).querySelector(`[data-place="${PLACE}"]`)).toBeNull();
+    expect(row(others(host), "web-dev-1")!.textContent).toContain("会話を表示中（表示のみ）");
+    expect(row(others(host), "web-dev-1")!.textContent).toContain("会話 1 件を表示中");
+    expect(row(others(host), "batch-dev-1")!.textContent).not.toContain("表示のみ");
+    expect(head(others(host))).toContain("3 件 ・ うち表示のみ 2 件");
+  });
+
+  it("表示のみの行には、次にすること（送信と回答を許すコマンド）と「表示を終了する」を出し、「会話を表示する」は出さない", async () => {
+    const { host } = opened([container("batch-dev-1", "not_installed"), container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" })]);
+    await until(() => expect(row(others(host), "web-dev-1")).not.toBeNull());
+    const viewOnly = row(others(host), "web-dev-1")!;
+    expect(viewOnly.querySelector('[data-part="dev-container-input"]')!.textContent).toContain("次にすること");
+    expect(viewOnly.querySelector('[data-part="dev-container-input"] pre')!.textContent).toContain("dev-containers input on");
+    expect(buttonNamed(viewOnly, "表示を終了する")).toBeDefined();
+    expect(buttonNamed(viewOnly, "会話を表示する")).toBeUndefined();
+    // コマンドは、段 1 が済んだ行のそばだけに出す
+    expect(row(others(host), "batch-dev-1")!.querySelector('[data-part="dev-container-input"]')).toBeNull();
+    expect(others(host).querySelectorAll('[data-part="dev-container-input"]')).toHaveLength(1);
+  });
+
+  it.each([
+    ["許す", true, ["web-dev-1"], []],
+    ["やめる", false, [], ["web-dev-1"]],
+  ])("PC で送信と回答を%sと、表示しているコンテナは%sの項目へ移る", async (_name, input, inNdf, inOthers) => {
+    const { host } = opened([container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" })], { machine: { dev_container_input: input, places: [placeRow()] } });
+    await until(() => expect(names(ndf(host)).length + names(others(host)).length).toBe(1));
+    expect([names(ndf(host)), names(others(host))]).toEqual([inNdf, inOthers]);
+    expect(ndf(host).querySelectorAll('[data-place="web-dev-1-a1b2c3"]')).toHaveLength(inNdf.length);
+  });
+
+  it("2 段で「ndfコンテナ」になることを、会話を読む段と送信と回答を許す段に分けて出す", async () => {
+    const { host } = opened([]);
+    await until(() => expect(others(host).textContent).toContain("次の 2 段で「ndfコンテナ」になり"));
+    const [read, send] = others(host).querySelectorAll('[data-part="dev-container-steps"] > li');
+    expect(read!.textContent).toContain("「会話を表示する」を押すと、中の Claude Code の会話を読めます");
+    expect(read!.textContent).not.toContain("ndfコンテナ");
+    expect(send!.textContent).toContain("dev-containers input on");
+    expect(send!.textContent).toContain("「ndfコンテナ」になります");
+    expect(others(host).textContent).toContain("nd-runtime dev-containers");
+  });
+
+  it("まだ届いていない PC と、届いて 0 件の PC を、別の文で出す", async () => {
+    const before = opened(null);
+    await until(() => expect(others(before.host).textContent).toContain("PC から一覧がまだ届いていません"));
+    const none = opened([]);
+    await until(() => expect(others(none.host).textContent).toContain("Claude Code の入ったコンテナはありません"));
+    expect(others(none.host).textContent).not.toContain("PC から一覧がまだ届いていません");
+  });
+
+  it("送信と回答を許したマシンで「会話を表示する」を押したコンテナは「ndfコンテナ」へ移り、「表示を終了する」で「その他のコンテナ」へ戻る", async () => {
+    const ID = "a".repeat(64);
+    const PLACE = "batch-dev-1-a1b2c3";
+    let current = container("batch-dev-1", "not_installed", null, { docker_container_id: ID });
+    const { host, calls } = machinesScreen({
+      handler: machinesHandler([machineRow({ places: [], dev_container_input: true })], {
+        "dev_containers.list": () => listOfContainers([current])(),
+        // 前にも表示していたので、会話の置き場が残っている
+        "local_sessions.list": () => list([sessionIn(PLACE, "batch-dev-1")]),
+        // PC が表示を始めるのは押した後、やめるのは次のハートビートの後。どちらも、押してから済むまでは requested が付く
+        "dev_containers.update": (sent) => {
+          current = { ...current, requested: sent["show"] === true ? "show" : "hide" };
+          return { ok: true, item: sent };
+        },
+      }),
+      at: "/me/machines?item=dev-containers",
+    });
+    const sent = () => calls.filter((c) => c.name === "dev_containers.update").map((c) => c.item);
+    await until(() => expect(names(others(host))).toEqual(["batch-dev-1"]));
+    expect(ndf(host).querySelectorAll("[data-place]")).toHaveLength(0);
+    click(buttonNamed(row(others(host), "batch-dev-1")!, "会話を表示する"));
+    expect(row(others(host), "batch-dev-1")!.textContent).toContain("コンテナは再作成しません");
+    click(buttonNamed(row(others(host), "batch-dev-1")!, "キャンセル"));
+    expect(sent()).toEqual([]);
+    click(buttonNamed(row(others(host), "batch-dev-1")!, "会話を表示する"));
+    click(buttonNamed(row(others(host), "batch-dev-1")!, "表示する"));
+    await until(() => expect(row(ndf(host), "batch-dev-1")?.textContent).toContain("準備しています"));
+    expect(names(others(host))).toEqual([]);
+    expect(others(host).textContent).toContain("「ndfコンテナ」に表示します");
+    expect(row(ndf(host), "batch-dev-1")!.querySelectorAll("button")).toHaveLength(0);
+    unmountAll();
+
+    current = { ...current, state: "shown", container_id: PLACE, requested: null };
+    const after = machinesScreen({
+      handler: machinesHandler([machineRow({ places: [], dev_container_input: true })], {
+        "dev_containers.list": () => listOfContainers([current])(),
+        "local_sessions.list": () => list([sessionIn(PLACE, "batch-dev-1")]),
+        "dev_containers.update": (item) => {
+          current = { ...current, requested: "hide" };
+          return { ok: true, item };
+        },
+      }),
+      at: "/me/machines?item=containers",
+    });
+    await until(() => expect(row(ndf(after.host), "batch-dev-1")?.textContent).toContain("会話 1 件を表示中 ・ 送信できます"));
+    expect(row(ndf(after.host), "batch-dev-1")!.getAttribute("data-place")).toBe(PLACE);
+    click(buttonNamed(row(ndf(after.host), "batch-dev-1")!, "表示を終了する"));
+    await until(() => expect(row(others(after.host), "batch-dev-1")?.textContent).toContain("表示を終了しています"));
+    expect(ndf(after.host).querySelectorAll("li")).toHaveLength(0);
+    expect([...sent(), ...after.calls.filter((c) => c.name === "dev_containers.update").map((c) => c.item)]).toEqual([
+      { machine_id: MACHINE, docker_container_id: ID, show: true },
+      { machine_id: MACHINE, docker_container_id: ID, show: false },
+    ]);
+  });
+
+  it("「ndfコンテナ」に、新しいセッションごとのものと自分で作成したものを見分けて出す", async () => {
+    const SES = "ses_01935b4e-7c2a-7d10-8f3e-000000000001";
+    const { host } = opened([container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" })], { machine: { places: [placeRow()], dev_container_input: true }, sessions: [sessionIn(SES, "web-dev-1")], at: "containers" });
+    await until(() => expect(names(ndf(host))).toEqual(["web-dev-1"]));
+    const own = [...ndf(host).querySelectorAll("[data-place]")].map((li) => [li.getAttribute("data-place"), li.querySelector('[data-part="own-container"]') !== null]);
+    expect(own).toEqual(expect.arrayContaining([[SES, false], ["web-dev-1-a1b2c3", true]]));
+    expect(own).toHaveLength(2);
+    expect(head(ndf(host))).toContain("2 件 ・ うち自分で作成 1 件");
+  });
+
+  it.each([
+    ["表示を続けるもの", "stopped", ["web-dev-1"], []],
+    ["表示をやめたもの", "removed", [], ["web-dev-1"]],
+  ])("停止中のコンテナは、PC が置き場を知らせ続けているかで分ける: %s", async (_name, state, inNdf, inOthers) => {
+    const { host } = opened([container("web-dev-1", "stopped")], { machine: { places: [placeRow({ state })], dev_container_input: true } });
+    await until(() => expect(names(ndf(host)).length + names(others(host)).length).toBe(1));
+    expect([names(ndf(host)), names(others(host))]).toEqual([inNdf, inOthers]);
+    expect(ndf(host).querySelectorAll("[data-place]")).toHaveLength(inNdf.length);
+  });
+
+  it("PC で送信と回答を許していれば、送信できることと、止めるコマンドを出す（#794）", async () => {
+    const { host } = opened([container("web-dev-1", "shown", null, { container_id: "web-dev-1-a1b2c3" })], { machine: { dev_container_input: true }, at: "containers" });
+    await until(() => expect(row(ndf(host), "web-dev-1")?.textContent).toContain("送信できます"));
+    const input = ndf(host).querySelector('[data-part="dev-container-input"]')!;
+    expect(input.textContent).toContain("input off");
+    expect(input.querySelectorAll("button")).toHaveLength(0);
+    expect(others(host).textContent).toContain("許可済み");
+    expect(others(host).querySelector('[data-part="dev-container-input"]')).toBeNull();
   });
 });

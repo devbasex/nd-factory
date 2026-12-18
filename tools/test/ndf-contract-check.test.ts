@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { compareContract, mainNdfContractCheck } from "../checks/src/ndf-contract-check.ts";
-import { ARGS_PATH, CONTRACT_DIR, ContractFetchError, fetchContract, PIN_KEY, RESULT_PATH } from "../checks/src/ndf-contract-fetch.ts";
+import { ARGS_PATH, CONTRACT_DIR, ContractFetchError, fetchContract, MATERIAL_PATH, PIN_KEY, RESULT_PATH } from "../checks/src/ndf-contract-fetch.ts";
 
 type Json = Record<string, unknown>;
 
-/** 固定の点の 2 つのスキーマから、説明の文の列を除いて写したもの */
-const PINNED_DIR = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "ndf-contract-46706c6");
+/** 固定の点の 3 つのスキーマから、説明の文の列を除いて写したもの */
+const PINNED_DIR = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "ndf-contract-a0d753c");
 
 /** 固定の点の契約。`edit` で、上流が変えた所を作る */
 function contract(edit: (args: Json, item: Json) => void = () => undefined): Record<string, Json> {
@@ -19,7 +19,7 @@ function contract(edit: (args: Json, item: Json) => void = () => undefined): Rec
   const args = read("run.args.schema.json");
   const result = read("run.result.schema.json");
   edit(args.oneOf[0].properties, result.properties.items.items.properties);
-  return { [ARGS_PATH]: args, [RESULT_PATH]: result };
+  return { [ARGS_PATH]: args, [RESULT_PATH]: result, [MATERIAL_PATH]: read("approval-material.schema.json") };
 }
 
 const addResult = (_args: Json, item: Json) => void (item.result as { enum: string[] }).enum.push("paused");
@@ -127,6 +127,9 @@ describe("compareContract", () => {
 
   it("4: 読む項目の型が変わると、見本がスキーマに通らない", () => {
     expect(new Set(compared(contract((_args, item) => void (item.usd = { type: "string" }))).map((line) => line[0]))).toEqual(new Set(["4"]));
+    // 承認の材料の形を参照できなければ、読める見本と確かめられない
+    const { [MATERIAL_PATH]: _material, ...noMaterial } = contract();
+    expect(new Set(compared(noMaterial).map((line) => line[0]))).toEqual(new Set(["4"]));
   });
 
   it("契約のファイルの形が読めなければ、食い違いにする", () => {
@@ -172,12 +175,15 @@ describe("mainNdfContractCheck", () => {
     expect(result.summary).toContain("食い違いの行は無い");
   });
 
-  it("固定の点で食い違えば 1、先端だけなら要約に並べて 0", async () => {
+  // 上流の作成と照合は本物の git を 1 回ずつ打つ。2 つを 1 件にまとめると、混んだ CI で時間の上限を超えたので分ける
+  it("固定の点で食い違えば 1", async () => {
     const fixed = makeUpstream(contract(addResult), contract());
     const failed = await run(fixed.url, fixed.fixed);
     expect(failed.code).toBe(1);
     expect(failed.out).toContain(`mismatch: fixed 3 ${CONTRACT_DIR}/${RESULT_PATH} paused:`);
-    vi.restoreAllMocks();
+  });
+
+  it("先端だけで食い違えば、要約に並べて 0", async () => {
     const tip = makeUpstream(contract(), contract(addResult));
     const passed = await run(tip.url, tip.fixed);
     expect(passed.code).toBe(0);

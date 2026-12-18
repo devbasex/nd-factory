@@ -349,14 +349,16 @@ describe("deployBuildSpec", () => {
     expect(commands.at(-1)).toContain("--no-previous-parameters");
   });
 
-  it("検査と要約値の照合の後に応答キーの証明を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
-    expect(commands.at(-2)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
+  it("検査と要約値の照合の後に応答キーの証明と配布物の署名を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
+    expect(commands.at(-2)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
+    expect(commands.at(-3)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
     expect(indexOf("RESPONSE_KEY_CHAIN=")).toBeGreaterThan(indexOf("exit 1"));
-    const args = (chain: string) =>
-      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain } })
+    const args = (chain: string, release = "") =>
+      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain, RUNTIME_RELEASE: release } })
         .trim()
         .split("\n");
     expect(args("a.b-c,d_e").slice(-3)).toEqual(["acme-test-app", "--parameters", "acme-test-app:ResponseKeyChain=a.b-c,d_e"]);
+    expect(args("a.b-c", "0.5.0,h.p.s").slice(-2)).toEqual(["--parameters", "acme-test-app:RuntimeRelease=0.5.0,h.p.s"]);
     expect(args("").at(-1)).toBe("acme-test-app");
   });
 

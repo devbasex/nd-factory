@@ -51,12 +51,30 @@
       }
     },
     "primary": {
+      "soft": {
+        "$value": "#45332b",
+        "$type": "color"
+      },
       "bg": {
         "$value": "#eb9a7b",
         "$type": "color"
       },
       "text": {
         "$value": "#262624",
+        "$type": "color"
+      }
+    },
+    "danger": {
+      "bg": {
+        "$value": "#d1302d",
+        "$type": "color"
+      },
+      "text": {
+        "$value": "#ffffff",
+        "$type": "color"
+      },
+      "border": {
+        "$value": "#f85149",
         "$type": "color"
       }
     },
@@ -149,6 +167,36 @@
     "link": {
       "$value": "#eb9a7b",
       "$type": "color"
+    },
+    "brand": {
+      "google": {
+        "bg": {
+          "$value": "#131314",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#e3e3e3",
+          "$type": "color"
+        },
+        "border": {
+          "$value": "#8e918f",
+          "$type": "color"
+        }
+      },
+      "github": {
+        "bg": {
+          "$value": "#000000",
+          "$type": "color"
+        },
+        "text": {
+          "$value": "#ffffff",
+          "$type": "color"
+        },
+        "border": {
+          "$value": "#8e918f",
+          "$type": "color"
+        }
+      }
     }
   }
 }

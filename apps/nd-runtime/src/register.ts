@@ -28,10 +28,17 @@ export type RegisterDeps = KeyDeps & {
   sleep?: (ms: number) => Promise<void>;
 };
 
+/** 配布キーのフィンガープリント（省ける）の形が正しいか。違えば、理由を出して false */
+export function acceptsDistributionKey(key: string | undefined, io: Io): boolean {
+  if (key === undefined || /^[A-Za-z0-9_-]{43}$/.test(key)) return true;
+  io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください");
+  return false;
+}
+
 export async function registerCommand(dir: string, opts: RegisterOptions, io: Io, deps: RegisterDeps): Promise<number> {
   const state = await readState(dir);
   if (state?.key_jwk === undefined || state.key_storage === undefined) {
-    io.err("端末キーがありません。先に init を打ってください");
+    io.err("端末キーがありません。先に init を実行してください");
     return 1;
   }
   const api = parseApi(opts.api);
@@ -39,23 +46,20 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
     io.err("接続先は https の URL で指定してください（--api）");
     return 2;
   }
-  if (opts.distributionKey !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(opts.distributionKey)) {
-    io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのまま写してください");
-    return 2;
-  }
+  if (!acceptsDistributionKey(opts.distributionKey, io)) return 2;
   io.out(`接続先: ${api}`);
   if (io.interactive) {
-    const answer = (await io.ask("この接続先へ登録の token を送ります。続けますか？ [y/N] ")).trim().toLowerCase();
+    const answer = (await io.ask("この接続先へ登録トークンを送ります。続けますか？ [y/N] ")).trim().toLowerCase();
     if (answer !== "y" && answer !== "yes") {
-      io.err("取りやめました");
+      io.err("キャンセルしました");
       return 1;
     }
   }
 
-  if (io.interactive) io.out("登録の token を貼り付けてください（表示されません）:");
+  if (io.interactive) io.out("登録トークンを貼り付けてください（表示されません）:");
   const token = (await readSecretLine(io.stdin)).trim();
   if (!machineToken.safeParse(token).success) {
-    io.err("登録の token の形が違います");
+    io.err("登録トークンの形式が違います");
     return 2;
   }
 
@@ -63,17 +67,17 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
   if (sent.code !== 0) return sent.code;
   const { pending, owner } = sent;
   io.out("登録しました");
-  if (owner !== undefined) io.out(`この PC の Claude Code の会話ログを画面で読めるのは ${owner} さんだけです`);
+  if (owner !== undefined) io.out(`このPCの Claude Code の会話ログを画面で読めるのは ${owner} さんだけです`);
   const proceed = opts.yes === true || (io.interactive && isYes(await io.ask("続けますか？ [y/N] ")));
   const latest = (await readState(dir)) ?? pending;
   if (!proceed) {
     await writeState(dir, { ...latest, send_declined: true });
-    io.out("会話ログを送らない設定にしました。送るには、--yes を付けて register をもう一度打ってください");
+    io.out("会話ログを送らない設定にしました。送るには、--yes を付けて register をもう一度実行してください");
     return 0;
   }
   const { send_declined: _declined, ...rest } = latest;
   await writeState(dir, rest);
-  io.out("続けて、install を打って常駐サービスとして入れてください");
+  io.out("続けて、install を実行して常駐サービスとしてインストールしてください");
   return 0;
 }
 
@@ -130,25 +134,25 @@ export async function sendFirstHeartbeat(
     case "ok":
       break;
     case "outdated":
-      io.err(`nd ランタイムを更新してください（必要な版 ${result.outdated}）`);
+      io.err(`nd ランタイムを更新してください（必要なバージョン ${result.outdated}）`);
       return { code: 4 };
     case "stopped":
     case "rejected":
       io.err(
         result.kind === "stopped" && result.reason === "clock_skew"
-          ? "手元の時計がずれています。時計を合わせてもう一度打ってください"
+          ? "PC の時計がずれています。時計を合わせてもう一度実行してください"
           : `登録を受け付けられませんでした（${result.status} ${result.reason}）。画面で登録し直してください`,
       );
       return { code: 1 };
     case "limited":
-      io.err(`送る量の上限に達しています（${result.limited}）。しばらくしてからもう一度打ってください`);
+      io.err(`送る量の上限に達しています（${result.limited}）。しばらくしてからもう一度実行してください`);
       return { code: 1 };
     case "retry":
       if (result.reason === "response_unverified") {
-        io.err("応答の署名を検証できませんでした。画面のコマンドをそのまま写したかを確かめて、もう一度打ってください");
+        io.err("応答の署名を検証できませんでした。画面のコマンドをそのままコピーしたかを確認して、もう一度実行してください");
         return { code: 1 };
       }
-      io.err(`接続先へ送れませんでした（${result.reason}）。接続を確かめて、もう一度打ってください`);
+      io.err(`接続先へ送れませんでした（${result.reason}）。接続を確認して、もう一度実行してください`);
       return { code: 1 };
   }
 

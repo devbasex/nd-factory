@@ -191,7 +191,7 @@ describe("そろえ方", () => {
 
   it("projects.list を読み切れない回は、送り始めたまま結果の無い件も保留へ移さない", async () => {
     const t = await setup();
-    const item = await t.enqueue("projects.close", "c");
+    const item = await t.enqueue("projects.archive", "c");
     await t.outbox.markSendStarted(item, NOW);
     t.readers.projects = async () => ({ kind: "temporary" });
     expect(await t.sync.runOnce()).toMatchObject({ kind: "failed" });
@@ -257,8 +257,8 @@ describe("そろえ方", () => {
 
   it("受け入れは、受け入れ待ちに移行があれば送り、無ければ保留にする", async () => {
     const t = await setup();
-    await t.enqueue("projects.close", "kept", accept);
-    await t.enqueue("projects.close", "gone", { ...accept, transfer: { teamId: "t-new", transferId: "tr-gone" } });
+    await t.enqueue("projects.archive", "kept", accept);
+    await t.enqueue("projects.archive", "gone", { ...accept, transfer: { teamId: "t-new", transferId: "tr-gone" } });
     await t.sync.runOnce();
     expect(t.writes().map((r) => (r.items[0] as { text: string }).text)).toEqual(["kept"]);
     expect(await t.held()).toEqual(["transfer-unavailable"]);
@@ -267,7 +267,7 @@ describe("そろえ方", () => {
 
   it("受け入れ待ちの一覧が一時の失敗なら件を残して送らず、403 ならチームの表示を保留する", async () => {
     const t = await setup();
-    await t.enqueue("projects.close", "a", accept);
+    await t.enqueue("projects.archive", "a", accept);
     t.readers.transfers = async () => ({ kind: "temporary" });
     expect(await t.sync.runOnce()).toMatchObject({ sent: "skipped" });
     expect(await t.db.count("outbox")).toBe(1);

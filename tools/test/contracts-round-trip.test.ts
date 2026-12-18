@@ -147,30 +147,47 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.delete",
   "machine_teams.update",
   "machine_concurrency.update",
+  "machine_runtime.update",
+  "machine_auto_update.update",
   "machine_downloads.list",
   "machine_registrations.confirm_code",
   "machine_registrations.create",
   "machine_registrations.get",
   "local_sessions.list",
   "local_messages.list",
-  "local_runs.list",
   "local_inputs.list",
   "local_inputs.create",
+  "local_input_images.create",
   "local_inputs.withdraw",
+  "local_inputs.interrupt",
   "session_containers.list",
   "session_queues.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.delete",
+  "session_runs.continue",
+  "session_runs.dismiss",
+  "session_queue_items.dismiss",
+  "session_containers.rename",
+  "consultations.create",
+  "consultations.push",
   "ndf_auths.get",
   "ndf_auths.delete",
+  "ndf_auths.update",
   "ndf_auth_logins.create",
   "ndf_auth_logins.code",
   "ndf_auth_logins.cancel",
+  "dev_containers.list",
+  "dev_containers.update",
+  "ndf_settings.list",
+  "ndf_setting_changes.get",
+  "ndf_setting_changes.create",
+  "ndf_setting_changes.withdraw",
+  "ndf_setting_pulls.create",
 ];
 
-/** #5 と #285 が api-fn へつなぐ受け口 user の 16 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・閉じる）。スタックの PROJECT_OPERATIONS と同じ集まり */
+/** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・プロジェクトを永久にアーカイブする）。スタックの PROJECT_OPERATIONS と同じ集まり */
 const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
@@ -181,29 +198,35 @@ const PROJECT_OPERATIONS: readonly string[] = [
   "github_installations.verify",
   "github_installations.link",
   "repositories.list",
+  "repositories.get",
   "repositories.add",
+  "repositories.update",
   "repositories.remove",
   "project_transfers.list",
   "project_transfers.create",
   "project_transfers.accept",
   "project_transfers.delete",
-  "projects.close",
+  "projects.archive",
 ];
 
 /** #8 が api-fn へつなぐ受け口 user の 4 の操作（人を待つものの数と承認の依頼）。スタックの DECISION_OPERATIONS と同じ集まり */
 const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-/** Issue の候補と実行の場所の 3 つの操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
-const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "execution_settings.get", "execution_settings.update"];
+// シークレットの 7 つの操作（#754・#1008）
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list"];
+/** 許可されたドメインの 3 つの操作（#770） */
+const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+/** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・クラウドの連携・実行の場所の 12 の操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
+const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "work_repositories.create", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get", "execution_settings.get", "execution_settings.update"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#6 は Issue の候補と実行の場所の 3 の操作を、#286 と #606 は通知と通知先の 7 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補と実行の場所の 3 の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#754 はシークレットの 4 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
@@ -1640,8 +1663,8 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
-    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで SHA-256 を求める）
-    writeFileSync(join(webDist, "nd-runtime.mjs"), "export const main = () => 0;\n");
+    // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで、1 行目のバージョンと SHA-256 を求める）
+    writeFileSync(join(webDist, "nd-runtime.mjs"), "// nd-runtime 2026.1216.2230\nexport const main = () => 0;\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);
 

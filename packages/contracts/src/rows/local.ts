@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
+import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
-import { utcDateTime } from "../values.ts";
+import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { secretName } from "./secrets.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
@@ -13,12 +16,17 @@ import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "
 export const WRAPPER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 export const wrapperId = z.string().regex(WRAPPER_ID_PATTERN);
 
-// コンテナの ID。host か、開発コンテナの ID（host は開発コンテナの ID には使わない）
+// コンテナの ID。セッションのコンテナか開発コンテナを指す。host は、PC のシェルの会話を扱っていた版（0.2 台までの nd ランタイム）が使った値なので受けない
 export const HOST_CONTAINER_ID = "host";
-const CONTAINER_ID_PATTERN = /^(?:host|[a-z0-9][a-z0-9_.-]{0,63})$/;
+export const CONTAINER_ID_PATTERN = /^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const containerId = z.string().regex(CONTAINER_ID_PATTERN);
-// 置き場の一覧の要素のコンテナの ID（ホストの置き場は常にあるので載せない）
-export const placeContainerId = z.string().regex(/^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/);
+// nd ランタイムが作るセッションのコンテナの ID か。ほかの会話のコンテナは、利用者の開発コンテナ
+export const isSessionContainer = (id: string): boolean => idOf("ses").safeParse(id).success;
+// 会話へ、画面から送信と回答ができるか。開発コンテナの会話は、持ち主が PC で許したときだけ（machines.md の「開発コンテナへの送信と回答」）。API の断りと、画面の要対応・件数・答える欄が使う
+export const acceptsScreenInput = (machine: { readonly dev_container_input?: boolean | undefined }, containerId: string): boolean => isSessionContainer(containerId) || machine.dev_container_input === true;
+// 保存した行のコンテナの ID。PC のシェルの会話の行（host）が期限で消えるまでは読めるようにする。形に合わない行にすると、行の移行が止まる。
+// 最小の版を 0.3.0 に上げた反映から 30 日たったら containerId に戻し、apps/api の isPcConversation と一緒に HOST_CONTAINER_ID の除外を消す
+const storedContainerId = z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/);
 
 // サブエージェントの会話のエージェントの ID（ソートキーの区切りの # と重ならない。Claude Code の今の ID は 17 字の英数字）
 export const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -35,7 +43,8 @@ export const questionId = z.string().regex(QUESTION_ID_PATTERN);
 // 1 つの会話で同時に開いている問いの数の上限
 export const OPEN_QUESTIONS_MAX = 16;
 // 問いごとの答えの文。問いの並びの順（AskUserQuestion の問いは 1 回に 4 つまで）。複数選択の答えは、画面がコンマでつなぐ
-export const questionAnswers = z.array(z.string().min(1).max(4_000)).min(1).max(4);
+export const inputAnswers = z.array(z.string().min(1).max(4_000)).max(4);
+export const questionAnswers = inputAnswers.min(1);
 
 // 1 つの要求で送るチャンクの数と、復号した本文の合計の上限
 export const BATCH_MAX_CHUNKS = 16;
@@ -56,9 +65,9 @@ export const machineState = z.enum(["pending", "online", "suspended", "deleted"]
 export const placeState = z.enum(["running", "stopped", "removed"]);
 export const gapReason = z.enum(["missing", "paused"]);
 
-// 置き場（開発コンテナ）の 1 件。ホストは持たない
+// 置き場（コンテナ）の 1 件
 export const placeEntry = z.object({
-  container_id: placeContainerId,
+  container_id: containerId,
   container_name: z.string().min(1).max(64).nullable(),
   state: placeState,
   last_seen_at: utcDateTime,
@@ -84,10 +93,71 @@ export const MACHINE_CONCURRENCY_DEFAULT = 20;
 export const CONTAINER_CONCURRENCY_MAX = 64;
 export const MACHINE_CONCURRENCY_MAX = 64;
 
+// nd ランタイムの更新（#700。machines.md の「画面からの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
+// fetching は取得・verifying は確認・replacing は入れ替え・restarting は起き直しと再接続、succeeded と failed は終わり
+export const runtimeUpdatePhase = z.enum(["requested", "fetching", "verifying", "replacing", "restarting", "succeeded", "failed"]);
+export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;
+// 更新できなかった理由。fetch_failed は取得できない、signature_invalid と digest_mismatch は確かめられず入れなかった、
+// node_missing は常駐サービスの使う node が無い、start_failed は新しい版が動かず入れ替えなかった、replace_failed はファイルを置けない、
+// rolled_back は入れ替えた後に起きられず前の版へ戻した、not_installed は決まった場所に置かれた nd ランタイムで動いていない
+export const runtimeUpdateProblem = z.enum(["fetch_failed", "signature_invalid", "digest_mismatch", "node_missing", "start_failed", "replace_failed", "rolled_back", "not_installed"]);
+export type RuntimeUpdateProblem = z.infer<typeof runtimeUpdateProblem>;
+// version は入れる（入れた）版。started_at はこの更新を始めた時刻、at は段階が最後に変わった時刻
+export const runtimeUpdate = z.object({
+  phase: runtimeUpdatePhase,
+  version: z.string().min(1).max(64),
+  problem: runtimeUpdateProblem.optional(),
+  started_at: utcDateTime,
+  at: utcDateTime,
+});
+export type RuntimeUpdate = z.infer<typeof runtimeUpdate>;
+
+// 利用者の開発コンテナ（docs/nd-factory/detail/machines.md の「開発コンテナの一覧」）。nd ランタイムが、自分のものと確かめ、中に Claude Code があるものだけを送る。
+// フォルダのパスと環境変数は持たない
+export const DEV_CONTAINERS_MAX = 64;
+export const DEV_CONTAINER_NAME_MAX = 128;
+// not_installed まだ会話を集めていない・shown 会話を集めている・install_failed 会話を集めるための設置に失敗し、試し直している・node_missing Node.js 24 以降が無い・read_only 中に書き込めない・stopped 止まっている
+export const devContainerState = z.enum(["not_installed", "shown", "install_failed", "node_missing", "read_only", "stopped"]);
+const devContainerName = z.string().min(1).max(DEV_CONTAINER_NAME_MAX);
+export const devContainer = z.strictObject({
+  // Docker のコンテナの ID
+  docker_container_id: sha256Hex,
+  name: devContainerName,
+  // 何から作ったか。compose はプロジェクトの名前、devcontainer はフォルダの名前（パスでない）。どちらでもなければ null
+  source: z.strictObject({ kind: z.enum(["compose", "devcontainer"]), name: devContainerName }).nullable(),
+  state: devContainerState,
+  // 中の会話のコンテナの ID。画面から表示を始め、nd ランタイムが設置しているものだけが持つ（前の手順で設置したものには無い）
+  container_id: containerId.optional(),
+});
+export type DevContainer = z.infer<typeof devContainer>;
+
+// 持ち主が画面で選んだ、開発コンテナの会話の表示（#793）。マシンの行に、選んだ順に持つ。作り直した後のコンテナへの引き継ぎは nd ランタイムが行う
+export const devContainerRequest = z.strictObject({ docker_container_id: sha256Hex, show: z.boolean(), requested_at: utcDateTime });
+export type DevContainerRequest = z.infer<typeof devContainerRequest>;
+
+// NDF の認証の種類。github・codex・kiro はデバイスの形で、画面に URL とコードを出すだけ。claude は、画面から認証コードの暗号文を戻す
+export const ndfAuthKind = z.enum(["github", "claude", "codex", "kiro"]);
+export type NdfAuthKind = z.infer<typeof ndfAuthKind>;
+// 利用者が付けた Claude アカウントの名前。NDF の決まり（英小文字・数字・- と _ の 32 字まで）に合わせ、引数に渡すので - で始まるものを断つ
+export const ndfAccountName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
+// 1 台のマシンが持つ認証と、その印の数の上限
+export const NDF_AUTHS_MAX = 32;
+// 持ち主が「この PC では使わない」と決められる認証の種類（#896）。GitHub は、無いとセッションを始められないので入れない
+export const unusableAuthKind = ndfAuthKind.exclude(["github"]);
+// 使わないと決めた認証 1 つ。名前は Claude アカウントだけが持つ
+export const unusedAuth = z.strictObject({ kind: unusableAuthKind, name: ndfAccountName.nullable() });
+export type UnusedAuth = z.infer<typeof unusedAuth>;
+
+// 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
+// 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
+const ownerName = z.string().min(1).max(32).optional();
+
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
   user_id: idOf("usr"),
   machine_id: idOf("mch"),
+  // 登録した時点の、持ち主の呼び名。最初のハートビートの応答に載せる
+  owner_name: ownerName,
   name: z.string().min(1).max(64),
   fingerprint: z.string().min(1).max(128),
   key_storage: keyStorage.optional(),
@@ -101,6 +171,8 @@ export const machineRow = overwriteRow(1, {
   removal_kind: z.enum(["no_longer_used", "compromised", "owner_deleted"]).optional(),
   last_heartbeat_at: utcDateTime.optional(),
   runtime_version: z.string().min(1).max(64).optional(),
+  // 最後に知らせた、nd ランタイムが使える機能の名前。この項目ができる前の行には無い
+  runtime_features: z.array(z.string().min(1).max(64)).max(32).optional(),
   clock_skew_seconds: z.int().optional(),
   // nd ランタイムが、署名を検証できない応答を受けたと最後に報告した時刻
   response_unverified_at: utcDateTime.optional(),
@@ -117,6 +189,16 @@ export const machineRow = overwriteRow(1, {
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).optional(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).optional(),
+  // 持ち主が選んだ、開発コンテナの会話の表示。最後に知らせた一覧に無いコンテナの分は、ハートビートのたびに落とす
+  dev_container_requests: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
+  // 最後のハートビートの値。持ち主が PC で、開発コンテナの会話への画面からの送信と回答を許しているか（#794）。無ければ許していない
+  dev_container_input: z.boolean().optional(),
+  // 持ち主がこの PC では使わないと決めた認証（#896）。足りない認証に数えない。秘密の値ではない
+  unused_auths: z.array(unusedAuth).max(NDF_AUTHS_MAX).optional(),
+  // nd ランタイムを自動で更新するか（#700）。持ち主が決めていなければ無く、更新する
+  runtime_auto_update: z.boolean().optional(),
+  // 最後の nd ランタイムの更新（#700）
+  runtime_update: runtimeUpdate.optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),
@@ -137,6 +219,27 @@ export const machineCountRow = overwriteRow(1, {
 export type MachineCountRow = z.infer<typeof machineCountRow>;
 export const machineCountKey = (row: MachineCountRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MACHINE_COUNT" });
 
+// 短いセッション ID（machines.md の「短いセッション ID」）。持ち主ごとの連番で、画面と会話では S<番号> と書く。
+// 一度付けたら変えず、削除したセッションの番号も使い回さない
+export const SESSION_NUMBER_MAX = 999_999_999;
+export const sessionNumber = z.int().min(1).max(SESSION_NUMBER_MAX);
+export const SHORT_SESSION_ID_PATTERN = /^[Ss]([1-9]\d{0,8})$/;
+/** 短いセッション ID の書き方（S12） */
+export const shortSessionId = (n: number): string => `S${n}`;
+/** 書かれた文字が短いセッション ID なら番号、違えば null。小文字の s も受ける */
+export function parseShortSessionId(text: string): number | null {
+  const found = SHORT_SESSION_ID_PATTERN.exec(text.trim());
+  return found === null ? null : Number(found[1]);
+}
+
+// 短いセッション ID の採番（USER#<持ち主> / SESSION_NUMBER）。last は最後に付けた番号。減らさないので、削除したセッションの番号を使い回さない。上書き
+export const sessionNumberRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  last: z.int().min(0).max(SESSION_NUMBER_MAX),
+});
+export type SessionNumberRow = z.infer<typeof sessionNumberRow>;
+export const sessionNumberKey = (row: Pick<SessionNumberRow, "user_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: "SESSION_NUMBER" });
+
 // コマンド 1 つの登録（USER#<持ち主> / REGISTRATION#<マシン>）。上書き。画面が作り、期限の後に TTL で消える（machines.md の「コマンド 1 つの登録」）。
 // マシンの ID は作るときに決め、登録が終わればその ID でマシンの行を作る（更新では今のマシンの ID を existing_machine_id に持つ）。
 // 状態: 待っている waiting → 見つかった found → 登録した confirmed・更新した updated。断った declined・確認コードを 3 回違えた failed で閉じる。
@@ -154,6 +257,8 @@ export const registrationRow = overwriteRow(1, {
   code_sha256: sha256Hex,
   confirm_sha256: sha256Hex,
   state: registrationState,
+  // 登録コードを作った時点の、持ち主の呼び名
+  owner_name: ownerName,
   // 見つかった後の値。端末キーのフィンガープリント・マシンの名前・OS
   fingerprint: z.string().min(1).max(128).optional(),
   name: z.string().min(1).max(64).optional(),
@@ -187,6 +292,10 @@ export const connectionRow = overwriteRow(1, {
 export type ConnectionRow = z.infer<typeof connectionRow>;
 export const connectionKey = (row: ConnectionRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `CONNECTION#${row.machine_id}` });
 
+// 相手のサービスの画面で認可する URL と、その画面に入れるコード
+export const authUrl = z.string().max(2_000).regex(/^https:\/\/\S+$/);
+export const authUserCode = z.string().regex(/^[A-Za-z0-9-]{1,32}$/);
+
 // 手元の会話の行のソートキーの部分。本体は SESSION#<コンテナの ID>#<ラッパーの ID>、
 // サブエージェントの会話は本体の後ろに #SUB#<エージェントの ID> を付ける（本体の行と本体のチャンクの行の後ろに並ぶ）
 type SessionPart = { readonly container_id: string; readonly session_id: string; readonly agent_id?: string | undefined };
@@ -200,7 +309,30 @@ function sessionSort(row: SessionPart): string {
 // at は、マシンがその状態だと最後に確かめた時刻（ended は、終わったと分かった時刻）
 export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
 export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
-export const localSessionStateShape = { kind: localSessionStateKind, at: utcDateTime };
+// terminal_waiting は、端末が選択画面（Claude Code のお知らせ・許可の確認など）の答えを待っている印。画面からは答えられない
+// browser_approval は、会話のコマンド（gh auth refresh など）が待っている、ブラウザーでの承認。承認されるか期限が切れると載らなくなる
+export const browserApproval = z.strictObject({
+  // 待っているコマンド（引数の値は載せない）
+  command: z.string().min(1).max(64),
+  url: authUrl,
+  code: authUserCode,
+  expires_at: utcDateTime,
+  // コマンドが始まった時刻。送らない版の nd ランタイムの会話には無い
+  since: utcDateTime.optional(),
+});
+export type BrowserApproval = z.infer<typeof browserApproval>;
+// since は、作業中の会話が今の作業を始めた時刻。background は、会話が最後に応答を終えたときに残っていた裏の作業（背景のコマンドなど）の数と、
+// そのうち最も早く見つけた時刻で、待機中の会話だけが持つ。どちらも、送らない版の nd ランタイムの会話には無い
+export const localSessionStateShape = {
+  kind: localSessionStateKind,
+  at: utcDateTime,
+  terminal_waiting: z.literal(true).optional(),
+  // nd ランタイムが、選択画面を初めて見つけた時刻。送らない版の nd ランタイムの会話には無い
+  terminal_waiting_since: utcDateTime.optional(),
+  browser_approval: browserApproval.optional(),
+  since: utcDateTime.optional(),
+  background: z.strictObject({ count: z.int().min(1), since: utcDateTime }).optional(),
+};
 
 // 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。files は会話ログの ID ごとの送り済みの位置（最大 32 個）
 const sessionFile = z.object({
@@ -215,7 +347,7 @@ export const sessionTitle = z.string().min(1).max(SESSION_TITLE_MAX);
 
 export const localSessionRow = overwriteRow(1, {
   machine_id: idOf("mch"),
-  container_id: containerId,
+  container_id: storedContainerId,
   container_name: z.string().min(1).max(64).optional(),
   session_id: wrapperId,
   agent_id: agentId.optional(),
@@ -236,6 +368,8 @@ export const localSessionRow = overwriteRow(1, {
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
   // 最後のハートビートで知らせた会話の状態。状態を送らない版の nd ランタイムの会話と、プロセスの分からない会話には無い
   state: z.object(localSessionStateShape).optional(),
+  // 中継が、同じセッションの中で新しい会話へ切り替えたときの、前の会話の ID（local-conversation.md の「続きの会話」）。つなぎはここにだけ持つ
+  continues: wrapperId.optional(),
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
@@ -253,7 +387,7 @@ export function chunkSeqKey(seq: number): string {
 // 本文（body）は Binary で、欠落範囲のマーカー（gap）では持たない
 export const chunkRow = versionlessRow(1, {
   machine_id: idOf("mch"),
-  container_id: containerId,
+  container_id: storedContainerId,
   session_id: wrapperId,
   agent_id: agentId.optional(),
   seq: z.int().min(0),
@@ -275,7 +409,7 @@ export const chunkKey = (row: ChunkRow): RowKey => ({ pk: `MACHINE#${row.machine
 // 末尾（MACHINE#<マシン> / TAIL#<コンテナの ID>#<ラッパーの ID>#<会話ログの ID>）。手元の会話の行と TTL を分けるため別の行にする。上書き
 export const tailRow = overwriteRow(1, {
   machine_id: idOf("mch"),
-  container_id: containerId,
+  container_id: storedContainerId,
   session_id: wrapperId,
   file_id: fileId,
   // 次のオフセットの直前の最大 4,096 バイト
@@ -289,7 +423,7 @@ export const tailKey = (row: TailRow): RowKey => ({ pk: `MACHINE#${row.machine_i
 // セッションの状態（MACHINE#<マシン> / STATUS#<コンテナの ID>#<ラッパーの ID>）。上書き
 export const statusRow = overwriteRow(1, {
   machine_id: idOf("mch"),
-  container_id: containerId,
+  container_id: storedContainerId,
   session_id: wrapperId,
   status: localSessionStatus,
   received_at: utcDateTime,
@@ -298,53 +432,70 @@ export const statusRow = overwriteRow(1, {
 export type StatusRow = z.infer<typeof statusRow>;
 export const statusKey = (row: StatusRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STATUS#${row.container_id}#${row.session_id}` });
 
-// ndf run の進み具合（MACHINE#<マシン> / RUNS）。マシンごとに 1 行で、nd ランタイムが送った最新の一覧で丸ごと上書きする。
-// 一覧の長さと止まった理由の長さ（字）の上限
-export const RUNS_MAX = 30;
-export const RUN_REASON_MAX = 2_000;
-export const runState = z.enum(["running", "stopped", "done"]);
-
-const runEntryShape = {
-  // リポジトリのディレクトリの名前
-  repo: z.string().min(1).max(128),
-  issue: z.int().min(1),
-  // NDF の工程の ID。決まる前は null
-  step: z.string().min(1).max(64).nullable(),
-  pr: z.int().min(1).nullable(),
-  state: runState,
-  // 止まった理由。止まっていなければ null
-  reason: z.string().max(RUN_REASON_MAX).nullable(),
-  usd: z.number().min(0),
-  updated_at: utcDateTime,
-};
-export const runEntry = z.strictObject(runEntryShape);
-export type RunEntry = z.infer<typeof runEntry>;
-
-export const runsRow = overwriteRow(1, {
-  machine_id: idOf("mch"),
-  runs: z.array(z.object(runEntryShape)).max(RUNS_MAX),
-  expire_at: expireAt,
-});
+// 0.4.3 までの nd ランタイムが書かせた、PC で直に動かした ndf run の一覧（MACHINE#<マシン> / RUNS）。もう読み書きしない。
+// 行の移行が知らない行として止まらないよう、最小の版を 0.3.0 に上げた反映から 30 日たち、行が期限で消えるまで残す
+export const runsRow = overwriteRow(1, { machine_id: idOf("mch"), runs: z.array(z.unknown()), expire_at: expireAt });
 export type RunsRow = z.infer<typeof runsRow>;
 export const runsKey = (row: Pick<RunsRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "RUNS" });
 
 // 手元の入力（MACHINE#<マシン> / INPUT#<入力の ID>）。画面から送った、問いへの答えか会話の文。上書き。作ってから 24 時間で TTL。
 // 状態: 渡す前 pending → 渡し始めた claimed → 渡した delivered・渡せなかった failed。渡す前だけ取り下げ withdrawn にできる（I35）。
-// 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る
+// 応答の停止は取り下げられず、pending から delivered（止めた）か failed（もう終わっていた）へ直に移る。
+// 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る。渡せなかった文は、画面で消すと failed から withdrawn に移る
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
-// 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る
+// 渡せなかった会話の文が、届いていないと確かか（not_delivered）、届いたか確かめられないか（unconfirmed）
+export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
+// 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る。応答の停止なら null で、answers は空
 export const inputQuestionId = questionId.nullable();
-export const localInputRow = overwriteRow(1, {
+
+// 会話の文に添える画像（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。種類と、1 枚・1 回の枚数・1 回の合計の上限。
+// 種類と 1 枚の上限は Claude の API が受ける範囲に合わせる
+export const INPUT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export const INPUT_IMAGE_BYTES_MAX = 5 * 1024 * 1024;
+export const INPUT_IMAGES_MAX = 5;
+export const INPUT_IMAGES_BYTES_MAX = 20 * 1024 * 1024;
+// 縦横の上限（px）。画面だけが見る（サーバーは画像を開かない）
+export const INPUT_IMAGE_EDGE_MAX = 8_000;
+// 画像 1 枚。ID はサーバーが決め、利用者の付けたファイル名は持たない。sha256 は nd ランタイムが取った画像と照らす
+export const inputImageFacts = { type: z.enum(INPUT_IMAGE_TYPES), bytes: z.int().min(1).max(INPUT_IMAGE_BYTES_MAX), sha256: sha256Hex };
+const inputImage = z.strictObject({ image_id: idOf("img"), ...inputImageFacts });
+export type InputImage = z.infer<typeof inputImage>;
+export const isWithinImagesTotal = (images: readonly { readonly bytes: number }[]): boolean => images.reduce((sum, image) => sum + image.bytes, 0) <= INPUT_IMAGES_BYTES_MAX;
+const inputImages = z
+  .array(inputImage)
+  .min(1)
+  .max(INPUT_IMAGES_MAX)
+  .refine(isWithinImagesTotal, { message: "画像の合計が上限を超える" });
+
+// 会話の文の出所。無ければ人が書いた文（入力欄に打った文）。あれば、人でなく nd-factory の仕組み（エージェント）が組んだ文で、
+// 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文
+export const INPUT_ORIGINS = ["ask_conversation"] as const;
+export const inputOrigin = z.enum(INPUT_ORIGINS);
+export type InputOrigin = z.infer<typeof inputOrigin>;
+
+const localInputColumns = {
   machine_id: idOf("mch"),
   input_id: idOf("inp"),
-  container_id: containerId,
+  container_id: storedContainerId,
   session_id: wrapperId,
   question_id: inputQuestionId,
-  answers: questionAnswers,
+  answers: inputAnswers,
+  // 応答の停止にだけ付く
+  interrupt: z.literal(true).optional(),
+  // エージェントが組んだ会話の文にだけ付く
+  origin: inputOrigin.optional(),
+  // 会話の文にだけ付く、送った時点の持ち主の呼び名
+  owner_name: ownerName,
   state: localInputState,
+  // 渡せなかった会話の文にだけ付く。0.10.1 までの nd ランタイムが返した結果には無い
+  failure: inputFailure.optional(),
   created_at: utcDateTime,
   expire_at: expireAt,
-});
+};
+const localInputRowV1 = overwriteRow(1, localInputColumns);
+// 版 2 は、会話の文にだけ添えた画像（images）を持つ。版 1 の行は images を持たない。
+// 画像を持つ行だけを版 2 で書き、ほかの行は版 1 のまま書く（下の localInputWithImagesCodec）
+export const localInputRow = overwriteRow(2, { ...localInputColumns, images: inputImages.optional() });
 export type LocalInputRow = z.infer<typeof localInputRow>;
 export const localInputKey = (row: LocalInputRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `INPUT#${row.input_id}` });
 
@@ -355,7 +506,7 @@ export const SESSION_CONTAINERS_MAX = 64;
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "claude", "stop", "delete"]);
+export const sessionStep = z.enum(["image", "access", "container", "repository", "secrets", "claude", "stop", "delete", "push", "run"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -370,10 +521,22 @@ export const sessionProblemCode = z.enum([
   "container_missing",
   "clone_failed",
   "issue_authors_open",
+  "secrets_unavailable",
+  // 渡すシークレットがあるのに、nd ランタイムがシークレットを受け取れない版
+  "runtime_outdated",
   "claude_login_required",
   "claude_failed",
   "stop_failed",
   "delete_failed",
+  // 仕事のリポジトリが private でないか、確かめられない（I38）
+  "repo_not_private",
+  // push の失敗。人が確かめたコミットから先へ進んでいた・リモートが先に進んでいた・GitHub が断った（保護されたブランチなど）・ほかの失敗
+  "push_changed",
+  "push_conflict",
+  "push_refused",
+  "push_failed",
+  // 止まった実行の続きを始められなかった
+  "run_not_started",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -382,7 +545,37 @@ export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
 export type UnsavedWork = z.infer<typeof unsavedWork>;
-export const sessionInstructionKind = z.enum(["start", "stop", "delete"]);
+// push は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す
+export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run"]);
+
+// 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか
+export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean() });
+export type Consultation = z.infer<typeof consultation>;
+// 最後に指示した push。problem は失敗の種類で、失敗していなければ null
+export const consultationPush = z.strictObject({ commit: commitSha, state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
+
+// キューの理由（停止の理由など）の長さ（字）の上限
+export const QUEUE_REASON_MAX = 500;
+// キューの項目のリポジトリのディレクトリの名前（パスでない）と、項目の名前
+const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
+const queueItemName = z.string().min(1).max(64);
+
+// 最後に指示した、止まった実行の続き。run_updated_at は、指示したときの実行の最終更新（同じ止まりへの指示かを見分ける）、at は state が変わった時刻。
+// run_step と run_reason は、指示したときに止まっていた工程（ID）と理由で、続きがまた止まったときに同じ所で止まったかを見分ける。#974 より前に指示したものには無い
+export const continuedRun = z.strictObject({
+  issue: z.int().min(1),
+  run_updated_at: utcDateTime,
+  run_step: z.string().min(1).max(64).nullable().optional(),
+  run_reason: z.string().max(QUEUE_REASON_MAX).nullable().optional(),
+  state: z.enum(["starting", "started", "failed"]),
+  problem: sessionProblem.nullable(),
+  at: utcDateTime,
+});
+// 「承認待ち・問い合わせ」から外した実行。最終更新が until より後になったら（もう一度動いたら）、また出す
+export const DISMISSED_RUNS_MAX = 30;
+export const dismissedRun = z.strictObject({ issue: z.int().min(1), until: utcDateTime });
+// 「承認待ち・問い合わせ」で対処済みにした、実行の無いキューの項目（リリースの失敗など）。理由が違えば新しい失敗として、また出す
+export const dismissedItem = z.strictObject({ repo: queueRepo, name: queueItemName, reason: z.string().max(QUEUE_REASON_MAX).nullable() });
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const branchName = z.string().max(200).regex(/^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/);
@@ -397,6 +590,9 @@ export const REPOSITORY_BRANCHES_MAX = 30;
 export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX) });
 export type RepositoryFacts = z.infer<typeof repositoryFacts>;
 
+// 1 つのセッションに渡せるシークレットの数
+export const SESSION_SECRETS_MAX = 64;
+
 export const sessionContainerRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   session_id: idOf("ses"),
@@ -405,15 +601,29 @@ export const sessionContainerRow = overwriteRow(1, {
   repository: z.string().min(1).max(141),
   // 始めるブランチ。決めていなければ null（リポジトリの既定のブランチ）
   branch: branchName.nullable(),
-  // 決めていなければ無い
+  // 人が決めた名前。決めていなければ無く、nd ランタイムが決めた会話のタイトルを出す
   name: sessionName.optional(),
+  // 短いセッション ID の番号。付ける前に作った行には、持ち主のマシンの次のハートビートまで無い
+  short_id: sessionNumber.optional(),
+  // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
+  secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
+  // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
+  clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い
   repository_facts: repositoryFacts.optional(),
+  // 相談のセッションだけ
+  consultation: consultation.optional(),
+  push: consultationPush.optional(),
+  continued_run: continuedRun.optional(),
+  dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
+  dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
+  // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
+  resumed_at: utcDateTime.optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),
   problem: sessionProblem.nullable(),
-  // 確認の無い削除を止めた理由。無ければ null
+  // 停止したときに残っていたか、確認の無い削除を止めた未保存の変更。無いか、まだ数えていなければ null
   unsaved: unsavedWork.nullable(),
   // 指示のたびに 1 つ進める。マシンは受けた指示の世代を付けて知らせ、前の世代の知らせは捨てる
   generation: z.int().min(1),
@@ -427,19 +637,29 @@ export const sessionContainerRow = overwriteRow(1, {
 export type SessionContainerRow = z.infer<typeof sessionContainerRow>;
 export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `CONTAINER#${row.session_id}` });
 
-// セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf queue --status` と
+// 渡したことのあるシークレット（TEAM#<チーム> / GIVEN#<利用者>#<シークレット>）。プロジェクトとチームの置き場の分だけを、その人のセッションへ渡すたびに上書きする。
+// 席を外すときに、元のサービスで替える値の名前を持ち主に出す。操作の記録は ID だけを持ち、人とチームで引けないので分けて持つ
+export const givenSecretRow = overwriteRow(1, {
+  team_id: idOf("team"),
+  user_id: idOf("usr"),
+  secret_id: idOf("sec"),
+  name: secretName,
+  given_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type GivenSecretRow = z.infer<typeof givenSecretRow>;
+export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" | "secret_id">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `GIVEN#${row.user_id}#${row.secret_id}` });
+
+// セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf supervisor --status` と
 // `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
 export const QUEUE_ITEMS_MAX = 60;
 export const QUEUE_RUNS_MAX = 30;
 export const QUEUE_STEPS_MAX = 30;
-// 理由・題・工程の出力の末尾の長さ（字）の上限
-export const QUEUE_REASON_MAX = 500;
+// 題・工程の出力の末尾の長さ（字）の上限。理由の上限（QUEUE_REASON_MAX）は、コンテナの行が使うので上に置く
 export const QUEUE_TITLE_MAX = 256;
 export const QUEUE_OUTPUT_MAX = 4_000;
 // NDF の状態と種類の語
 const queueWord = z.string().min(1).max(32);
-// リポジトリのディレクトリの名前（パスでない）
-const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
 // 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
 export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.strictObject({ repo: z.string().min(1).max(141), number: z.int().min(1) })).max(10) });
 // キューの 1 件。title・position・waits は、項目を持たない前の NDF では null
@@ -447,12 +667,16 @@ export const queueItem = z.strictObject({
   kind: queueWord,
   repo: queueRepo,
   // Issue なら #<番号>、バージョンを出す判断なら種別、切れた認証なら種類
-  name: z.string().min(1).max(64),
+  name: queueItemName,
   result: queueWord,
   reason: z.string().max(QUEUE_REASON_MAX).nullable(),
   title: z.string().max(QUEUE_TITLE_MAX).nullable(),
   position: z.int().min(1).nullable(),
   waits: z.array(queueWait).max(8).nullable(),
+  // リポジトリの GitHub の owner/name。nd ランタイムが clone の origin から読む。読めないものと前の nd ランタイムでは無い（画面は repo から引く）
+  github: githubRepo.optional(),
+  // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
+  since: utcDateTime.optional(),
 });
 export type QueueItem = z.infer<typeof queueItem>;
 // 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）
@@ -466,23 +690,44 @@ export const queueStep = z.strictObject({
 });
 export type QueueStep = z.infer<typeof queueStep>;
 // 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
+// title は、キューの行に題が無いとき（キューに無い実行と、題を返さない前の NDF）に nd ランタイムが GitHub から読んだ題。前の nd ランタイムは送らない
 export const queueRun = z.strictObject({
   repo: queueRepo,
+  // リポジトリの GitHub の owner/name（queueItem の github と同じ）
+  github: githubRepo.optional(),
   issue: z.int().min(1),
+  title: z.string().max(QUEUE_TITLE_MAX).nullable().optional(),
   result: queueWord,
   step: z.string().min(1).max(64).nullable(),
   reason: z.string().max(QUEUE_REASON_MAX).nullable(),
+  // まだ始めていない実行（queued）にだけ付く並び順。前の nd ランタイムは送らない
+  position: z.int().min(1).optional(),
   pr: z.int().min(1).nullable(),
+  // API の単価で換算した額の累計。月額固定では払う額と合わないので、画面に出さない
   usd: z.number().min(0),
+  // トークン量の累計。used は入力・出力・キャッシュの書き込みの和で、cache_read（キャッシュの読み取り）を含まない。
+  // 量を返さない前の NDF と、まだ使っていない実行では付けない。前の nd ランタイムは送らない
+  tokens: z.strictObject({ used: z.int().min(0), cache_read: z.int().min(0) }).optional(),
+  // usd のうち、従量で払った額。払っていなければ付けない。前の nd ランタイムは送らない
+  usd_metered: z.number().min(0).optional(),
   started_at: utcDateTime.nullable(),
   updated_at: utcDateTime,
   steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
+  // セッションの停止で止めた実行にだけ付く。人が `ndf run --stop` で止めたものと見分ける
+  interrupted: z.literal(true).optional(),
+  // セッションの再開で続きを始められなかった理由（コマンドの出力の末尾）。始められなかった実行にだけ付く。前の nd ランタイムは送らない
+  continue_problem: z.string().max(QUEUE_REASON_MAX).optional(),
+  // 止まった実行のうち、Issue が閉じたか PR がマージされたものにだけ付く
+  settled: z.literal(true).optional(),
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
-// どちらも項目を持たない前の NDF では null
+// どちらも項目を持たない前の NDF では null。command は、そのコンテナの NDF が受ける `ndf supervisor` の名前で、画面の案内に使う。前の nd ランタイムは送らない。
+// unread は、キューか実行のどちらかを読めなかったときにだけ付く。読めた分だけを持ち、無いとは言えない。項目を持たない前の NDF と見分ける
 export const sessionQueue = z.strictObject({
+  command: z.enum(NDF_SUPERVISOR_NAMES).optional(),
   status_version: z.string().min(1).max(64),
+  unread: z.literal(true).optional(),
   state: queueWord.nullable(),
   concurrency: z.int().min(1).nullable(),
   running: z.int().min(0).nullable(),
@@ -502,15 +747,202 @@ export const sessionQueueRow = overwriteRow(1, {
 export type SessionQueueRow = z.infer<typeof sessionQueueRow>;
 export const sessionQueueKey = (row: Pick<SessionQueueRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `QUEUE#${row.session_id}` });
 
+// ---- ndf設定（#752。detail/ndf-settings.md） ----
+
+// 見る場所。セッションと開発コンテナは会話のコンテナの ID で、PC だけのときは pc
+export const NDF_PC_PLACE = "pc";
+export const NDF_SETTINGS_MAX = 500;
+export const NDF_SCOPES_MAX = 16;
+export const NDF_SETTING_VALUE_MAX = 4_000;
+export const NDF_SETTING_TEXT_MAX = 1_000;
+export const ndfSettingKey = z.string().min(1).max(200);
+// スコープ・区分・使わなかった理由の語は NDF が決める。NDF が語を足しても受けられるよう、形だけを縛る
+const ndfSettingWord = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
+const ndfSettingPath = z.string().min(1).max(300).nullable();
+
+// 画面から値を入れられるキーの形（NDF の定義の JSON Schema のうち、1 つの欄で表せるもの）。ほかの語を使う定義には付けず、変えられないキーとして扱う
+export const ndfSettingRule = z.strictObject({
+  type: z.enum(["string", "integer", "number", "boolean"]),
+  enum: z.array(z.union([z.string().max(200), z.number()])).min(1).max(100).optional(),
+  minimum: z.number().optional(),
+  maximum: z.number().optional(),
+  exclusiveMinimum: z.number().optional(),
+  exclusiveMaximum: z.number().optional(),
+  minLength: z.int().min(0).optional(),
+  maxLength: z.int().min(0).optional(),
+  pattern: z.string().min(1).max(500).optional(),
+});
+export type NdfSettingRule = z.infer<typeof ndfSettingRule>;
+
+// キーの定義（`ndf settings schema`）のうち、画面が使うもの。pending は、NDF がまだこの設定を使わないこと（書いても動きは変わらない）。
+// settable は NDF がコマンドからの書き込みを受けるか、managed は別の画面で決めるので ndf設定では変えないこと。rule とこの 2 つを付けない前の nd ランタイムのキーは、変えられない
+export const ndfSettingDefinition = z.strictObject({
+  key: ndfSettingKey,
+  description: z.string().max(NDF_SETTING_TEXT_MAX),
+  description_en: z.string().max(NDF_SETTING_TEXT_MAX).nullable(),
+  unit: z.string().min(1).max(64).nullable(),
+  class: ndfSettingWord,
+  scopes: z.array(ndfSettingWord).max(NDF_SCOPES_MAX),
+  pending: z.boolean(),
+  settable: z.boolean().optional(),
+  rule: ndfSettingRule.optional(),
+  managed: z.literal("concurrency").optional(),
+});
+export type NdfSettingDefinition = z.infer<typeof ndfSettingDefinition>;
+
+// スコープ 1 つの値。value は値の JSON の文字列。omitted は値を送らなかった理由で、command は実行の中身を決める区分（知らない区分も同じ扱い）、too_large は大きすぎる値
+const ndfScopeValue = {
+  scope: ndfSettingWord,
+  value: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(),
+  omitted: z.enum(["command", "too_large"]).optional(),
+  path: ndfSettingPath,
+};
+const checkOmitted = (v: { value: string | null; omitted?: string | undefined }): boolean => (v.value === null) === (v.omitted !== undefined);
+const OMITTED = { message: "値が無いのは、送らなかった理由があるときだけ" };
+// 効いている値と、決めたスコープ（`ndf settings list`）。unused は使わなかった値と、その理由。merged は重ねて 1 つの値にしたスコープ。
+// after_removal は、removed のスコープの値を消した後に効く値と、決めるスコープ（NDF に、そのスコープの無い設定を読ませた答え）
+export const ndfSettingValue = z
+  .strictObject({
+    key: ndfSettingKey,
+    ...ndfScopeValue,
+    merged: z.array(ndfSettingWord).max(NDF_SCOPES_MAX),
+    unused: z.array(z.strictObject({ ...ndfScopeValue, reason: ndfSettingWord }).refine(checkOmitted, OMITTED)).max(NDF_SCOPES_MAX),
+    after_removal: z.array(z.strictObject({ ...ndfScopeValue, removed: ndfSettingWord }).refine(checkOmitted, OMITTED)).max(NDF_SCOPES_MAX).optional(),
+  })
+  .refine(checkOmitted, OMITTED);
+export type NdfSettingValue = z.infer<typeof ndfSettingValue>;
+
+// 値を出せない理由。unsupported は settings の無い前の NDF、format_unknown は nd ランタイムが知らない出力の形、
+// ndf_missing は NDF が見つからない、unreadable は NDF が設定のファイルを読めない（text は NDF の理由）
+export const ndfSettingProblem = z.strictObject({ code: z.enum(["unsupported", "format_unknown", "ndf_missing", "unreadable"]), text: z.string().max(NDF_SETTING_TEXT_MAX) });
+export type NdfSettingProblem = z.infer<typeof ndfSettingProblem>;
+
+// 見る場所 1 つの読み取り。definitions_digest はキーの定義の要約値で、読めなければ null。unknown は、その NDF が知らないキー。
+// undelivered は、PC の設定をこの場所の NDF へ渡せなかったスコープと、NDF の断った理由
+export const ndfSettingReading = z.strictObject({
+  place: containerId,
+  ndf_version: z.string().min(1).max(64).nullable(),
+  definitions_digest: sha256Hex.nullable(),
+  problem: ndfSettingProblem.nullable(),
+  values: z.array(ndfSettingValue).max(NDF_SETTINGS_MAX),
+  unknown: z.array(z.strictObject({ key: ndfSettingKey, scope: ndfSettingWord, path: ndfSettingPath })).max(NDF_SETTINGS_MAX),
+  undelivered: z.array(z.strictObject({ scope: ndfSettingWord, text: z.string().max(NDF_SETTING_TEXT_MAX) })).max(NDF_SCOPES_MAX).optional(),
+  read_at: utcDateTime,
+});
+export type NdfSettingReading = z.infer<typeof ndfSettingReading>;
+
+// 最後に届いた読み取りの行（MACHINE#<マシン> / NDF_VALUES#<場所>）。届くたびに丸ごと上書きし、セッションを削除すると消す
+export const ndfValuesRow = overwriteRow(1, { machine_id: idOf("mch"), ...ndfSettingReading.shape, received_at: utcDateTime, expire_at: expireAt });
+export type NdfValuesRow = z.infer<typeof ndfValuesRow>;
+export const ndfValuesKey = (row: Pick<NdfValuesRow, "machine_id" | "place">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_VALUES#${row.place}` });
+
+// キーの定義の行（MACHINE#<マシン> / NDF_SCHEMA#<要約値>）。同じ定義の NDF を使う場所で共有し、使われなくなると期限で消える
+export const ndfDefinitions = z.array(ndfSettingDefinition).max(NDF_SETTINGS_MAX);
+export const ndfSchemaRow = overwriteRow(1, { machine_id: idOf("mch"), digest: sha256Hex, definitions: ndfDefinitions, expire_at: expireAt });
+export type NdfSchemaRow = z.infer<typeof ndfSchemaRow>;
+export const ndfSchemaKey = (row: Pick<NdfSchemaRow, "machine_id" | "digest">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_SCHEMA#${row.digest}` });
+
+// 持ち主が ndf設定の画面で見ている場所と、最後に読んだ時刻の行（MACHINE#<マシン> / NDF_VIEW）。見ている間だけ、nd ランタイムに読み直しを頼む
+export const ndfViewRow = overwriteRow(1, { machine_id: idOf("mch"), place: containerId, viewed_at: utcDateTime, expire_at: expireAt });
+export type NdfViewRow = z.infer<typeof ndfViewRow>;
+export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_VIEW" });
+
+// PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ
+export const ndfPcFileScope = z.enum(["user", "pc"]);
+export type NdfPcFileScope = z.infer<typeof ndfPcFileScope>;
+// 1 つのキーずつ、PC かコンテナに書くスコープ
+export const ndfHostScope = z.enum([...ndfPcFileScope.options, "container"]);
+export type NdfHostScope = z.infer<typeof ndfHostScope>;
+// 画面から変えられるスコープ。リポジトリの変更は、まとめて Pull Request にする
+export const ndfWritableScope = z.enum([...ndfHostScope.options, "repo"]);
+export type NdfWritableScope = z.infer<typeof ndfWritableScope>;
+// 画面から書く値（値の JSON の文字列）の上限
+export const NDF_WRITTEN_VALUE_MAX = 1_000;
+// 画面に返す変更の数の上限（新しい順）
+export const NDF_CHANGES_SHOWN_MAX = 100;
+export const ndfWrittenValue = z.string().min(1).max(NDF_WRITTEN_VALUE_MAX);
+export const ndfWrittenSetting = z.strictObject({ key: ndfSettingKey, value: ndfWrittenValue });
+export type NdfWrittenSetting = z.infer<typeof ndfWrittenSetting>;
+
+// ユーザーの設定の正本の行（USER#<利用者> / NDF_SETTINGS）。version は、PC が受け取ったかを比べる版でもある
+export const ndfUserSettingsRow = overwriteRow(1, { user_id: idOf("usr"), values: z.array(ndfWrittenSetting).max(NDF_SETTINGS_MAX), updated_at: utcDateTime });
+export type NdfUserSettingsRow = z.infer<typeof ndfUserSettingsRow>;
+export const ndfUserSettingsKey = (row: Pick<NdfUserSettingsRow, "user_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: "NDF_SETTINGS" });
+
+// PC がユーザーの設定を受け取った結果の行（MACHINE#<マシン> / NDF_USER）。settings_version は最後に試した版で、problem は書けなかった理由（書けたら null）。
+// reported_at はその結果を最初に知らせた時刻で、同じ結果の知らせ直しでは進めない（#967）
+export const ndfUserReceiptRow = overwriteRow(1, { machine_id: idOf("mch"), settings_version: z.int().min(1), problem: z.string().max(NDF_SETTING_TEXT_MAX).nullable(), reported_at: utcDateTime });
+export type NdfUserReceiptRow = z.infer<typeof ndfUserReceiptRow>;
+export const ndfUserReceiptKey = (row: Pick<NdfUserReceiptRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_USER" });
+
+// 変更 1 つの行。所有PC の変更は MACHINE#<マシン>、ユーザーの変更は USER#<利用者> の下の NDF_CHANGE#<変更の ID>。value が null なら削除。
+// コンテナの変更は place（見る場所）を持ち、MACHINE#<マシン> の下の NDF_CHANGE_IN#<変更の ID> に置く。place を知らない前の API が、所有PC の変更として読まないためである。
+// pending 渡す前・handed PC に渡した（結果待ち）・applied 反映した（ユーザーの変更は保存した）・conflict 待つ間に PC かコンテナの値が変わった・
+// failed PC かコンテナの NDF が断った・withdrawn 取り下げたか、後の変更に置き換えたか、コンテナが無くなった。expected は画面で見ていた値、current は断ったときの値。
+// settings_version は、ユーザーの変更を保存した版
+export const ndfChangeState = z.enum(["pending", "handed", "applied", "conflict", "failed", "withdrawn"]);
+export type NdfChangeState = z.infer<typeof ndfChangeState>;
+const seenValue = z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable();
+export const ndfChangeRow = overwriteRow(1, {
+  change_id: idOf("nsc"),
+  user_id: idOf("usr"),
+  machine_id: idOf("mch").nullable(),
+  place: containerId.optional(),
+  key: ndfSettingKey,
+  value: ndfWrittenValue.nullable(),
+  expected: seenValue,
+  state: ndfChangeState,
+  current: seenValue,
+  text: z.string().max(NDF_SETTING_TEXT_MAX),
+  settings_version: z.int().min(1).nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type NdfChangeRow = z.infer<typeof ndfChangeRow>;
+export const ndfChangeKey = (row: Pick<NdfChangeRow, "change_id" | "user_id" | "machine_id" | "place">): RowKey => ({
+  pk: row.machine_id === null ? `USER#${row.user_id}` : `MACHINE#${row.machine_id}`,
+  sk: `${row.place === undefined ? "NDF_CHANGE" : "NDF_CHANGE_IN"}#${row.change_id}`,
+});
+
+// リポジトリの変更 1 回分の行（MACHINE#<マシン> / NDF_PULL#<変更の ID>）。まとめて 1 つの Pull Request にする。place は、値を見ていたセッション。
+// pending 渡す前・handed PC に渡した（結果待ち）・open Pull Request が開いている・merged マージした・closed マージせずに閉じた・unchanged 宛て先の値がもう同じ・
+// conflict 宛て先の値が画面で見ていた値と違う（conflicts に今の値）・failed 作れなかった・withdrawn 取り下げた。updated_at は、open の間は最後に GitHub で確かめた時刻
+export const NDF_PULL_CHANGES_MAX = 50;
+export const ndfRepositoryChange = z.strictObject({ key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: seenValue });
+export type NdfRepositoryChange = z.infer<typeof ndfRepositoryChange>;
+export const ndfPullState = z.enum(["pending", "handed", "open", "merged", "closed", "unchanged", "conflict", "failed", "withdrawn"]);
+export type NdfPullState = z.infer<typeof ndfPullState>;
+export const ndfPullProblem = z.enum(["github_login_required", "repo_not_writable", "repo_not_allowed", "clone_failed", "push_refused", "setting_refused", "pull_request_failed"]);
+export type NdfPullProblem = z.infer<typeof ndfPullProblem>;
+// PC が返す中身。number は Pull Request の番号（無ければ null）、text は失敗の理由
+export const ndfPullOutcome = {
+  number: z.int().min(1).nullable(),
+  conflicts: z.array(z.strictObject({ key: ndfSettingKey, current: seenValue })).max(NDF_PULL_CHANGES_MAX),
+  problem: ndfPullProblem.nullable(),
+  text: z.string().max(NDF_SETTING_TEXT_MAX),
+};
+export const ndfPullRow = overwriteRow(1, {
+  change_id: idOf("nsc"),
+  user_id: idOf("usr"),
+  machine_id: idOf("mch"),
+  project_id: idOf("prj"),
+  place: idOf("ses"),
+  repository: githubRepo,
+  changes: z.array(ndfRepositoryChange).min(1).max(NDF_PULL_CHANGES_MAX),
+  state: ndfPullState,
+  ...ndfPullOutcome,
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type NdfPullRow = z.infer<typeof ndfPullRow>;
+export const ndfPullKey = (row: Pick<NdfPullRow, "machine_id" | "change_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_PULL#${row.change_id}` });
+
 // ---- NDF の認証（#626。machines.md の「画面からの認証」） ----
 
-// 認証の種類。github・codex・kiro はデバイスの形で、画面に URL とコードを出すだけ。claude は、画面から認証コードの暗号文を戻す
-export const ndfAuthKind = z.enum(["github", "claude", "codex", "kiro"]);
-export type NdfAuthKind = z.infer<typeof ndfAuthKind>;
 // 画面から暗号文を戻す種類
 export const SEALED_AUTH_KINDS: readonly NdfAuthKind[] = ["claude"];
-// 利用者が付けた Claude アカウントの名前。NDF の決まり（英小文字・数字・- と _ の 32 字まで）に合わせ、引数に渡すので - で始まるものを断つ
-export const ndfAccountName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
 // 状態: 未設定 unset・設定済み ready・再ログインが必要 relogin
 export const ndfAuthState = z.enum(["unset", "ready", "relogin"]);
 export type NdfAuthState = z.infer<typeof ndfAuthState>;
@@ -522,9 +954,10 @@ export const ndfAuthStatus = z.strictObject({
   // 使用率（%）と戻る時刻。分からなければ null
   usage_percent: z.int().min(0).max(100).nullable(),
   resets_at: utcDateTime.nullable(),
+  // GitHub のログインに、CI の定義を変える権限（workflow）が無い。有るときと、権限の一覧を読めないときは付けない（#781）
+  workflow_missing: z.literal(true).optional(),
 });
 export type NdfAuthStatus = z.infer<typeof ndfAuthStatus>;
-export const NDF_AUTHS_MAX = 32;
 
 // P-256 の公開鍵（非圧縮の 65 バイト）と、暗号文の各部の base64url
 const base64url = (min: number, max: number) => z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${String(min)},${String(max)}}$`));
@@ -534,18 +967,26 @@ export const SEALED_PLAIN_MAX = 4_096;
 // ブラウザーで暗号化した認証コード。epk は使い捨ての公開鍵、iv は 12 バイト、data は AES-256-GCM の暗号文とタグ
 export const sealedCode = z.strictObject({ epk: authPublicKey, iv: base64url(16, 16), data: base64url(22, Math.ceil(((SEALED_PLAIN_MAX + 16) * 4) / 3)) });
 export type SealedCode = z.infer<typeof sealedCode>;
+// 同じ形で包んだ、1 つのセッションに渡すシークレットの一覧。1 件 4,096 バイトまでの 64 件が、JSON の書き方で伸びても入る長さ
+const SEALED_SECRETS_DATA_MAX = 3_000_000;
+export const sealedSecrets = z.strictObject({ epk: authPublicKey, iv: base64url(16, 16), data: z.string().min(22).max(SEALED_SECRETS_DATA_MAX).regex(/^[A-Za-z0-9_-]+$/) });
+export type SealedSecrets = z.infer<typeof sealedSecrets>;
 
 // ログイン 1 回の進み。requested 画面が始めた → waiting マシンが URL を出した → sent 暗号文を置いた → received マシンが受け取った（暗号文を消した）→ succeeded・failed
 export const authLoginState = z.enum(["requested", "waiting", "sent", "received", "succeeded", "failed"]);
 export type AuthLoginState = z.infer<typeof authLoginState>;
 // 失敗の種類。expired 10 分を過ぎた・cancelled 画面で取り消した・rejected 違うコードか拒まれた・account_in_use 使うセッションが動いていて登録し直せないか外せない・
-// cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった
-export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed"]);
+// cli_missing CLI が無い・cli_failed CLI がほかの理由で終わった・image_failed 初回の準備（コンテナのイメージの組み立て）に失敗した・
+// ndf_mismatch NDF の結果 JSON の形が nd ランタイムの読む形と違う
+export const authLoginProblem = z.enum(["expired", "cancelled", "rejected", "account_in_use", "cli_missing", "cli_failed", "image_failed", "ndf_mismatch"]);
 export type AuthLoginProblem = z.infer<typeof authLoginProblem>;
-// ログインの期限（秒）。ログインのプロセスも 10 分で終わる
+// ログインの期限（秒）。ログインのプロセスも 10 分で終わる。マシンが準備を知らせている間は、知らせるたびに延ばし、URL を出した時点から数え直す（#691）
 export const AUTH_LOGIN_TTL_SECONDS = 600;
-export const authUrl = z.string().max(2_000).regex(/^https:\/\/\S+$/);
-export const authUserCode = z.string().regex(/^[A-Za-z0-9-]{1,32}$/);
+// マシンがログインを受け取った後の、URL を出すまでの段階。image 初回の準備（コンテナのイメージの組み立て）・starting ログインの CLI を起こしている
+export const authLoginPhase = z.enum(["image", "starting"]);
+export type AuthLoginPhase = z.infer<typeof authLoginPhase>;
+// イメージの組み立ての段（済んだ段の数と全体の数）
+export const imageBuildSteps = z.strictObject({ step: z.int().min(0).max(1_000), total: z.int().min(1).max(1_000) });
 
 // ログイン 1 回か、認証を外す指示 1 回（MACHINE#<マシン> / AUTH#<ログインの ID>）。上書き。10 分で TTL で消え、読み手も期限を過ぎた行の暗号文を渡さない
 export const authLoginRow = overwriteRow(1, {
@@ -565,6 +1006,11 @@ export const authLoginRow = overwriteRow(1, {
   // 画面が置いた暗号文。マシンが受け取るか、閉じたら null にする
   sealed: sealedCode.nullable(),
   problem: authLoginProblem.nullable(),
+  // マシンが知らせた準備の段階と、イメージの組み立ての段（分からなければ null）。最後に知らせた時刻と、初回の準備を始めた時刻（#691）
+  phase: authLoginPhase.optional(),
+  build_steps: imageBuildSteps.nullable().optional(),
+  phase_reported_at: utcDateTime.optional(),
+  image_started_at: utcDateTime.optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
   expire_at: expireAt,
@@ -580,6 +1026,15 @@ export const authStatesRow = overwriteRow(1, {
 });
 export type AuthStatesRow = z.infer<typeof authStatesRow>;
 export const authStatesKey = (row: Pick<AuthStatesRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "AUTHS" });
+
+// マシンが最後に知らせた開発コンテナの一覧（MACHINE#<マシン> / DEV_CONTAINERS）。上書き
+export const devContainersRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  items: z.array(devContainer).max(DEV_CONTAINERS_MAX),
+  reported_at: utcDateTime,
+});
+export type DevContainersRow = z.infer<typeof devContainersRow>;
+export const devContainersKey = (row: Pick<DevContainersRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "DEV_CONTAINERS" });
 
 // 削除待ちのフラグの値（スパースインデックス purge-pending のパーティションキー。フラグを消すとインデックスから外れる）
 export const PURGE_PENDING = "1";
@@ -616,6 +1071,7 @@ export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user
 export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
 export const registrationCodec = rowCodec({ latest: { version: 1, schema: registrationRow }, writeVersion: 1, keyOf: registrationKey });
 export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
+export const sessionNumberCodec = rowCodec({ latest: { version: 1, schema: sessionNumberRow }, writeVersion: 1, keyOf: sessionNumberKey });
 export const retiredKeyCodec = rowCodec({ latest: { version: 1, schema: retiredKeyRow }, writeVersion: 1, keyOf: retiredKeyKey });
 export const connectionCodec = rowCodec({ latest: { version: 1, schema: connectionRow }, writeVersion: 1, keyOf: connectionKey });
 export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localSessionRow }, writeVersion: 1, keyOf: localSessionKey });
@@ -623,11 +1079,38 @@ export const chunkCodec = rowCodec({ latest: { version: 1, schema: chunkRow }, w
 export const tailCodec = rowCodec({ latest: { version: 1, schema: tailRow }, writeVersion: 1, keyOf: tailKey });
 export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow }, writeVersion: 1, keyOf: statusKey });
 export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
-export const localInputCodec = rowCodec({ latest: { version: 1, schema: localInputRow }, writeVersion: 1, keyOf: localInputKey });
+export const localInputCodec = rowCodec({
+  latest: { version: 2, schema: localInputRow },
+  previous: {
+    version: 1,
+    schema: localInputRowV1,
+    upgrade: (row) => ({ ...row, schema_version: 2 }),
+    // 画像を持つ行は版 1 で表せない。この書き手で書くと writeRow が value_lost で投げる
+    downgrade: (row: LocalInputRow): z.infer<typeof localInputRowV1> => {
+      const { images, ...previous } = row;
+      void images;
+      return { ...previous, schema_version: 1 };
+    },
+  },
+  writeVersion: 1,
+  keyOf: localInputKey,
+});
+// 画像を持つ行の書き手。画像を持つ行は、画像を受け取れる nd ランタイムがつながってからしかできない。そのバージョンは、版 2 を読める API と同じ反映で配るので、
+// 前の読み手が版 2 の行に当たることは無く、画像を持たない行は反映の途中でも、API を前に戻しても読める
+export const localInputWithImagesCodec = rowCodec({ latest: { version: 2, schema: localInputRow }, writeVersion: 2, keyOf: localInputKey });
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
+export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
+export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
+export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
+export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
+export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
+export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
+export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
+export const ndfPullCodec = rowCodec({ latest: { version: 1, schema: ndfPullRow }, writeVersion: 1, keyOf: ndfPullKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
+export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
 export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });

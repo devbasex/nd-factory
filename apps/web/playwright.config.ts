@@ -11,8 +11,21 @@ const WIDTHS = [
   { name: "desktop", viewport: { width: 1280, height: 800 } },
 ];
 
+/** 表示の速さの上限を見る spec。ほかのテストと並べず、playwright.speed.config.ts で流す */
+export const SPEED_SPECS = ["**/local-session-large.spec.ts", "**/local-session-scroll.spec.ts"];
+
+/** 本番の mode の配信物を出すサーバー */
+export const PROD_SERVER = {
+  command: "npm run build && npm run preview",
+  cwd: import.meta.dirname,
+  url: `http://localhost:${PORT}`,
+  reuseExistingServer: !process.env.CI,
+  timeout: 120_000,
+};
+
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: SPEED_SPECS,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   // 手数の目標の待ち時間は、始めに前の記録を消し（timings-setup.ts）、終わりに 1 つにまとめて場面と幅の不足で落とす（merge-timings.ts）。
@@ -36,13 +49,7 @@ export default defineConfig({
   },
   projects: WIDTHS.map(({ name, viewport }) => ({ name, use: { ...devices["Desktop Chrome"], viewport } })),
   webServer: [
-    {
-      command: "npm run build && npm run preview",
-      cwd: import.meta.dirname,
-      url: `http://localhost:${PORT}`,
-      reuseExistingServer: !process.env.CI,
-      timeout: 120_000,
-    },
+    PROD_SERVER,
     {
       command: "npx vite build --mode dummy && npx vite preview --mode dummy",
       cwd: import.meta.dirname,

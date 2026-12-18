@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -169,6 +169,31 @@ describe("dockerContainerStates", () => {
 });
 
 describe("collectCommand", () => {
+  it("hook が受け取った文が、置いた後の会話ログに載ったかを返す。前に載った同じ文と、置き場の外の会話ログでは、載ったとしない（#841）", async () => {
+    const container = await makeContainer(root, "c1");
+    const { id, dir } = container;
+    const text = "（nd-factory の画面から ops が送った）\n\"続けて\" と答えて";
+    const row = `${JSON.stringify({ type: "user", message: { role: "user", content: `Stop hook blocking error from command "Stop": ${text}\n` } })}\n`;
+    const log = await addContainerSession(container, "w-org", { content: row });
+    const fileOf = (kind: string): string => join(dir, "messages", `w-org.${kind}`);
+    await mkdir(join(dir, "messages"));
+    await writeFile(fileOf("idle"), "1");
+    const message = { input_id: "inp_0190a0b0-0000-7000-8000-000000000001", text };
+    await runCollect({ op: "message", container_id: id, session_id: "w-org", message });
+    await rename(fileOf("message"), fileOf("handed"));
+    const landed = async () => (await runCollect({ op: "collect", cursors: [], max_bytes: 1 })).response.messages?.[0]?.landed;
+    expect(await landed()).toBe(false);
+    // 確認の画面で止まっている間は、queue-operation の行だけが載る（#903）
+    await appendFile(log, `${JSON.stringify({ type: "queue-operation", operation: "enqueue", content: `Stop hook blocking error: ${text}` })}\n`);
+    expect(await landed()).toBe(false);
+    await appendFile(log, row);
+    expect(await landed()).toBe(true);
+    const outside = join(tmp, "outside.jsonl");
+    await writeFile(outside, row);
+    await writeFile(fileOf("log"), JSON.stringify({ input_id: message.input_id, path: outside, offset: 0 }));
+    expect(await landed()).toBe(false);
+  });
+
   it("2 つのコンテナの 3 つのセッションファイル・status・cursors の増えた分を、コンテナの ID と container.json の名前を付けて返す", async () => {
     const c1 = await makeContainer(root, "c1-aaaaaa", { name: "開発 1", dockerId: "d1" });
     const c2 = await makeContainer(root, "c2-bbbbbb", { name: "開発 2", dockerId: "d2" });

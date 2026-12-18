@@ -1,3 +1,4 @@
+import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { expect, type Locator, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 
@@ -15,7 +16,9 @@ for (const [width, narrow] of [
     await page.goto(`${DUMMY}/approvals`);
     const items = page.locator("header [data-nav]:visible");
     await expect(page.locator("main h1")).toBeVisible();
-    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["list", "home", "search", "notices"] : ["home", "search", "notices"]);
+    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "search", "waiting", "account", "list"] : ["home", "search"]);
+    // 「承認待ち・問い合わせ」の入口は、どの幅でも 1 か所だけにする（#994）
+    await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
     const header = (await page.locator("header").first().boundingBox())!;
     expect([header.x, header.y, header.width]).toEqual([0, 0, width]);
     const side = page.locator(".nd-side");
@@ -85,13 +88,13 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${DUMMY}/`);
     await page.locator(".nd-teams > button").click();
-    await page.locator(".nd-teams").getByRole("button", { name: "チームを作る" }).click();
-    const dialog = page.getByRole("dialog", { name: "チームを作る" });
+    await page.locator(".nd-teams").getByRole("button", { name: "チームを作成" }).click();
+    const dialog = page.getByRole("dialog", { name: "チームを作成" });
     const name = dialog.getByRole("textbox");
     await expect(name).toBeFocused();
     expect(await actionsGap(dialog, name)).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
     // 空のまま押すと、最後がエラーの文になる
-    await dialog.getByRole("button", { name: "作る", exact: true }).click();
+    await dialog.getByRole("button", { name: "作成", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator(".nd-error"))).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
     await name.focus();
     await page.keyboard.type("acme-new");
@@ -102,10 +105,11 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const dialog = page.getByRole("dialog");
     await page.goto(`${DUMMY}/me?item=notifications`);
-    await page.getByRole("button", { name: "Slack を足す", exact: true }).click();
+    await page.getByRole("button", { name: "Slack を追加", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator("label").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
+    if (UNSERVED_OPERATIONS.some((op) => op === "delegations.list")) return; // 選択の欄が最後のダイアログは、サーバーの側ができるまで出ない（#11）
     await page.goto(`${DUMMY}/me?item=delegations`);
-    await page.locator("main").getByRole("button", { name: "委任を発行する", exact: true }).click();
+    await page.locator("main").getByRole("button", { name: "Personal Access Token を発行", exact: true }).click();
     expect(await actionsGap(dialog, dialog.locator("select").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
   });
 }

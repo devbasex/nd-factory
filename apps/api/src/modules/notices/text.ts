@@ -1,7 +1,7 @@
 import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notices";
 
-// 通知の文（docs/nd-factory/detail/decisions.md の「通知先」）。1 行目は種類と課題の番号で、どの通知先でも同じにする。
-// 2 行目のプロジェクトの名前と課題の題は、詳しい内容を出す通知先だけに付ける
+// 通知の文（docs/nd-factory/detail/decisions.md の「通知先」）。1 行目は、何を決めるか・課題の番号・今できるかで、どの通知先でも同じにする。
+// 2 行目のプロジェクトの名前と課題の題と変わる動作の 1 文は、詳しい内容を出す通知先だけに付ける
 
 export type Language = "ja" | "en";
 
@@ -11,27 +11,68 @@ export type Message = {
   readonly tag: string;
   // 知らせる課題の番号。前の版の書き手が作った通知と試しは持たない
   readonly issues?: readonly number[] | undefined;
+  // 承認の通知の、何を承認するかと CI。前の版の書き手が作った通知には無い
+  readonly approval?: NoticeRow["approval"];
   readonly details?: { readonly project: string | undefined; readonly title: string | undefined };
 };
+
+type Approval = NonNullable<NoticeRow["approval"]>;
 
 const ISSUES: Record<Language, (first: number, others: number) => string> = {
   ja: (first, others) => `（#${first}${others === 0 ? "" : ` ほか ${others} 件`}）`,
   en: (first, others) => ` (#${first}${others === 0 ? "" : ` and ${others} more`})`,
 };
 
-// sprint_ の 2 つは、廃止したスプリントの通知（#632）。廃止の前にできて、まだ送っていない通知だけが使う
-const TEXT: Record<Language, Record<Message["kind"], (issues: string) => string>> = {
+// 何を承認するか。版はリリースの区分だけが使う。ask と verify は質問と検証依頼の通知になるので、ここに来ない
+const GATE: Record<Language, Record<Approval["gate"], (version: string) => string>> = {
   ja: {
-    approval: (issues) => `承認を待っています${issues}。答えるまで進みません`,
-    question: () => "質問が回答を待っています。答えるまで会話は進みません",
-    sprint_finished: (issues) => `スプリントが終わりました${issues}`,
-    sprint_stopped: (issues) => `課題が止まりました${issues}。続きから流すには確かめが要ります`,
-    cap_reached: () => "月の上限額に達しました",
-    test: () => "通知のテストです",
+    design: () => "設計の承認",
+    merge: () => "本番へのマージの承認",
+    release: (v) => `${v === "" ? "" : `${v} の`}リリースの確認`,
+    release_pull: (v) => `${v === "" ? "" : `${v} の`}リリースの PR のマージの承認`,
+    issue_request: () => "Issue の作成の承認",
+    other: () => "承認",
+    ask: () => "質問",
+    verify: () => "検証依頼",
   },
   en: {
-    approval: (issues) => `Waiting for your approval${issues}. Nothing moves until you answer`,
-    question: () => "A question is waiting for your reply. The conversation waits until you answer",
+    design: () => "Design approval",
+    merge: () => "Approval to merge to production",
+    release: (v) => `Approval to release${v === "" ? "" : ` ${v}`}`,
+    release_pull: (v) => `Approval to merge the release pull request${v === "" ? "" : ` for ${v}`}`,
+    issue_request: () => "Approval to open an issue",
+    other: () => "Approval",
+    ask: () => "Question",
+    verify: () => "Verification request",
+  },
+};
+
+// 今承認できるか。通知は人が今答えられる依頼にだけ作るので、CI が実行中・失敗の文は無い
+const CI: Record<Language, Record<Approval["ci"], string>> = {
+  ja: { passed: "CI は通過し、今承認できます", none: "CI の対象が無く、今承認できます" },
+  en: { passed: "CI passed; you can approve now", none: "No CI to wait for; you can approve now" },
+};
+
+const approvalLine: Record<Language, (issues: string, approval: Approval | undefined, plain: (text: string) => string) => string> = {
+  ja: (issues, a, plain) => (a === undefined ? `承認の依頼${issues}` : `${GATE.ja[a.gate](plain(oneLine(a.version ?? "", VERSION_MAX)))}${issues}。${CI.ja[a.ci]}`),
+  en: (issues, a, plain) => (a === undefined ? `Approval requested${issues}` : `${GATE.en[a.gate](plain(oneLine(a.version ?? "", VERSION_MAX)))}${issues}. ${CI.en[a.ci]}`),
+};
+
+// sprint_ の 2 つは、廃止したスプリントの通知（#632）。廃止の前にできて、まだ送っていない通知だけが使う
+const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: Message, plain: (text: string) => string) => string>> = {
+  ja: {
+    approval: (issues, m, plain) => approvalLine.ja(issues, m.approval, plain),
+    question: (issues) => `質問への回答を待っています${issues}`,
+    verification: (issues) => `あなたにしかできない確認を頼まれています${issues}。手順を見て結果を回答してください`,
+    sprint_finished: (issues) => `スプリントが終わりました${issues}`,
+    sprint_stopped: (issues) => `Issue が停止しました${issues}。続きから再開するには確認が必要です`,
+    cap_reached: () => "月の上限額に達しました",
+    test: () => "テスト通知です",
+  },
+  en: {
+    approval: (issues, m, plain) => approvalLine.en(issues, m.approval, plain),
+    question: (issues) => `A question is waiting for your reply${issues}`,
+    verification: (issues) => `You have been asked to check something only you can do${issues}. Follow the steps and report the result`,
     sprint_finished: (issues) => `The sprint has finished${issues}`,
     sprint_stopped: (issues) => `Work has stopped${issues}. Check it before you resume`,
     cap_reached: () => "The monthly spend cap has been reached",
@@ -42,6 +83,8 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string) => string>
 // Web Push の本文は、暗号化した後で 4,096 バイトまでしか運べない。ロック画面に出る長さとしてもこれで足りる
 const PROJECT_MAX = 40;
 const TITLE_MAX = 80;
+const BEHAVIOR_MAX = 80;
+const VERSION_MAX = 32;
 
 // 改行と、見えない文字・文の向きを変える文字を空白にし、長ければ切り詰める
 function oneLine(text: string, max: number): string {
@@ -56,9 +99,9 @@ export const slackPlain = (text: string): string => text.replace(/[&<>*_~`@]/g, 
 
 export function messageText(message: Message, language: Language, to: Pick<DestinationRow, "show_details">, plain: (text: string) => string): string {
   const [first, ...others] = message.issues ?? [];
-  const line = TEXT[language][message.kind](first === undefined ? "" : ISSUES[language](first, others.length));
+  const line = TEXT[language][message.kind](first === undefined ? "" : ISSUES[language](first, others.length), message, plain);
   if (to.show_details !== true) return line;
   const { project = "", title = "" } = message.details ?? {};
-  const details = [oneLine(project, PROJECT_MAX), oneLine(title, TITLE_MAX)].filter((part) => part !== "").map(plain);
+  const details = [oneLine(project, PROJECT_MAX), oneLine(title, TITLE_MAX), oneLine(message.approval?.behavior ?? "", BEHAVIOR_MAX)].filter((part) => part !== "").map(plain);
   return details.length === 0 ? line : `${line}\n${details.join(" / ")}`;
 }

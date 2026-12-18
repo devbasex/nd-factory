@@ -159,7 +159,7 @@ describe("利用量と上限（R9）", () => {
     type(inputLabeled(section(host, "cap"), "月間上限額"), "100");
     click(buttonNamed(host, "上限額を保存する"));
     expect(dialog(host)?.textContent).toContain("サービスが費用を払う実行を、今月はこの後始められなくなります");
-    click(dialogButton(host, "やめる"));
+    click(dialogButton(host, "キャンセル"));
     expect(named("spend_caps.update")).toHaveLength(0);
     click(buttonNamed(host, "上限額を保存する"));
     click(dialogButton(host, "保存する"));
@@ -175,7 +175,7 @@ describe("利用量と上限（R9）", () => {
     expect(section(host, "cap").textContent).toContain("0 以上の額を");
     type(inputLabeled(section(host, "cap"), "月間上限額"), "");
     click(buttonNamed(host, "上限額を保存する"));
-    expect(section(host, "cap").textContent).toContain("月間上限額を書いてください");
+    expect(section(host, "cap").textContent).toContain("月間上限額を入力してください");
     expect(named("spend_caps.update")).toHaveLength(0);
     type(inputLabeled(section(host, "cap"), "月間上限額"), "123.45");
     click(buttonNamed(host, "上限額を保存する"));
@@ -199,9 +199,9 @@ describe("監査ログ（R9）", () => {
     await ready(host);
     expect(host.querySelectorAll("[data-record]")).toHaveLength(roleRecords("owner").length);
     expect(host.textContent).toContain("acme-ci");
-    const actor = inputLabeled(section(host, "filters"), "主体");
+    const actor = inputLabeled(section(host, "filters"), "実行者");
     expect(actor).not.toBeNull();
-    type(inputLabeled(section(host, "filters"), "入口"), "mcp");
+    type(inputLabeled(section(host, "filters"), "操作元"), "mcp");
     await until(() => expect(named("audit_records.list").at(-1)!.item).toMatchObject({ team_id: TEAM_ID, entry: "mcp" }));
   });
 
@@ -209,7 +209,7 @@ describe("監査ログ（R9）", () => {
     const { host, named } = screen(AuditScreen as Screen, handlerOf({}, "member"), "member");
     await ready(host);
     expect(host.querySelectorAll("[data-record]")).toHaveLength(roleRecords("member").length);
-    expect(inputLabeled(section(host, "filters"), "主体")).toBeNull();
+    expect(inputLabeled(section(host, "filters"), "実行者")).toBeNull();
     expect(named("audit_records.list").every((c) => !("actor" in c.item))).toBe(true);
   });
 

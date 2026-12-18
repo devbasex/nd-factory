@@ -3,7 +3,7 @@ import { generatePath, Link } from "react-router";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { authSetupPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
@@ -13,14 +13,15 @@ import { TopBar } from "../../ui/top-bar.tsx";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
 import { machineNeedsAction } from "../settings/attention.ts";
+import { itemServed } from "../settings/served-items.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
 import { readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
 // R18 サインイン直後のセットアップ（web-screens.md の「サインイン直後のセットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
-// チームの作成のほかは、設定と同じ画面（R9 の GitHub との接続・R20 のマシンの登録・R19 の NDF の認証）へ移る。同じ項目を 2 通りに作らない
+// チームの作成のほかは、設定と同じ画面（R9 の GitHub との接続・R20 のマシンの登録・R14 の NDF の認証）へ移る。同じ項目を 2 通りに作らない
 
 const TITLES: Record<SetupStepId, MessageKey> = {
   team: "screens.setup.steps.team.title",
@@ -51,7 +52,7 @@ export function SetupScreen({ client, io, frame, online }: SetupProps) {
       <TopBar title={t("routes.setup.title")} />
       <ActionNotes action={action} online={online} />
       {body}
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </>
   );
 }
@@ -101,7 +102,7 @@ function Steps({ progress, setup, feed, frame, action, online }: StepsProps) {
         {owned[0] === undefined ? null : (
           <>
             <Later title="screens.setup.later.members" lead="screens.setup.later.membersLead" to={teamPath(owned[0].team_id, "members")} />
-            <Later title="screens.setup.later.spendCap" lead="screens.setup.later.spendCapLead" to={teamPath(owned[0].team_id, "usage")} />
+            {itemServed("usage") ? <Later title="screens.setup.later.spendCap" lead="screens.setup.later.spendCapLead" to={teamPath(owned[0].team_id, "usage")} /> : null}
           </>
         )}
         <Later title="screens.setup.later.logins" lead="screens.setup.later.loginsLead" to={`${routePath("R14")}?item=logins`} />
@@ -134,7 +135,7 @@ function Later({ title, lead, to }: { title: MessageKey; lead: MessageKey; to: s
 
 type BodyProps = Omit<StepsProps, "progress"> & { id: SetupStepId; owned: readonly { team_id: string }[] };
 
-function StepBody({ id, setup, feed, frame, action, online, owned }: BodyProps) {
+function StepBody({ id, setup, feed, action, online, owned }: BodyProps) {
   const { t } = useI18n();
   const [starting, setStarting] = useState(false);
   const go = (to: string, label: MessageKey) => (
@@ -149,7 +150,7 @@ function StepBody({ id, setup, feed, frame, action, online, owned }: BodyProps) 
       return (
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.team.lead")}</p>
-          <CreateTeam frame={frame} action={action} online={online} defaultName={t("screens.team.defaults.name")} onCreated={setup.reload} />
+          <CreateTeam action={action} online={online} defaultName={t("screens.team.defaults.name")} onCreated={setup.reload} />
           <p className="nd-note">{t("screens.setup.steps.team.invited")}</p>
         </div>
       );
@@ -170,6 +171,7 @@ function StepBody({ id, setup, feed, frame, action, online, owned }: BodyProps) 
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.machine.lead")}</p>
           <p className="nd-note">{t("screens.setup.steps.machine.terminal")}</p>
+          <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
           {broken === undefined
             ? go(routePath("R20"), "screens.setup.steps.machine.action")
             : go(machinePath({ machine: broken.machine_id, item: "environment" }), "screens.setup.steps.machine.fix")}
@@ -181,7 +183,7 @@ function StepBody({ id, setup, feed, frame, action, online, owned }: BodyProps) 
       return (
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.auth.lead")}</p>
-          {machine === undefined ? null : go(machinePath({ machine: machine.machine_id, item: "auth" }), "screens.setup.steps.auth.action")}
+          {machine === undefined ? null : go(authSetupPath(machine.machine_id), "screens.setup.steps.auth.action")}
         </div>
       );
     }

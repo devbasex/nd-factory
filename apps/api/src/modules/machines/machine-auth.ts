@@ -24,6 +24,8 @@ export type MachineEndpointDeps = MachineDeps & {
   readonly logFor: (context: LogContext) => Logger;
   // WebSocket API の URL（応答の socket_url）。無ければ載せない
   readonly socketUrl: string | null;
+  // 画面の URL。共有文書の URL に使う。無ければ、共有文書の置き場を伝えず、エラーのログに残す（createMachineHandler）
+  readonly webOrigin: string | null;
   // 応答に署名する関数。無ければ署名しない
   readonly signResponse?: ResponseSigner;
 };
@@ -127,7 +129,7 @@ function subjectOf(row: MachineRow): DpopSubject {
 }
 
 // 操作の記録の 1 行（入口 machine。主体は持ち主のマシン）。本文・token は載せない
-export function machineAuditEntry(deps: Pick<MachineEndpointDeps, "clock">, input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected" }): AuditEntry {
+export function machineAuditEntry(deps: Pick<MachineEndpointDeps, "clock">, input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>> }): AuditEntry {
   return {
     auditId: newId("aud", deps.clock),
     requestId: input.requestId,
@@ -135,7 +137,7 @@ export function machineAuditEntry(deps: Pick<MachineEndpointDeps, "clock">, inpu
     actor: { principal: { kind: "machine", userId: input.userId, machineId: input.machineId }, mcpClientName: null },
     channel: "machine",
     operation: input.operation,
-    targetIds: { machine_id: input.machineId },
+    targetIds: { machine_id: input.machineId, ...input.targetIds },
     projectId: null,
     result: { outcome: input.outcome, status: input.status, reasons: input.reasons },
     itemIndex: null,

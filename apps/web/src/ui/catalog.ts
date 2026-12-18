@@ -10,22 +10,26 @@ import { DocumentBody } from "./document-body.tsx";
 import { EmptyState } from "./empty-state.tsx";
 import { ErrorNotice } from "./error-notice.tsx";
 import { ExternalLinkDialog } from "./external-link-dialog.tsx";
+import { GithubRef } from "./github-ref.tsx";
 import { Loading } from "./loading.tsx";
 import { Menu } from "./menu.tsx";
 import { MoneyText } from "./money-text.tsx";
 import { OfflineBanner } from "./offline-banner.tsx";
 import { PendingBadge } from "./pending-badge.tsx";
 import { SelectField } from "./select-field.tsx";
+import { SideDivider } from "./side-divider.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 import { TextField } from "./text-field.tsx";
 import { TimeText } from "./time-text.tsx";
 import { TopBar } from "./top-bar.tsx";
 import { UpdateNotice } from "./update-notice.tsx";
+import { WorkingNote } from "./working-note.tsx";
 
 // 部品のカタログ。このディレクトリの *.tsx と両方向で一致することを単体テストが照合する
 
 export const CATALOG = [
   { name: "AppFrame", file: "app-frame.tsx", component: AppFrame },
+  { name: "SideDivider", file: "side-divider.tsx", component: SideDivider },
   { name: "Menu", file: "menu.tsx", component: Menu },
   { name: "TopBar", file: "top-bar.tsx", component: TopBar },
   { name: "DataList", file: "data-list.tsx", component: DataList },
@@ -37,6 +41,7 @@ export const CATALOG = [
   { name: "ErrorNotice", file: "error-notice.tsx", component: ErrorNotice },
   { name: "ConfirmDialog", file: "confirm-dialog.tsx", component: ConfirmDialog },
   { name: "ExternalLinkDialog", file: "external-link-dialog.tsx", component: ExternalLinkDialog },
+  { name: "GithubRef", file: "github-ref.tsx", component: GithubRef },
   { name: "OfflineBanner", file: "offline-banner.tsx", component: OfflineBanner },
   { name: "PendingBadge", file: "pending-badge.tsx", component: PendingBadge },
   { name: "ActionResult", file: "action-result.tsx", component: ActionResult },
@@ -48,4 +53,5 @@ export const CATALOG = [
   { name: "TextField", file: "text-field.tsx", component: TextField },
   { name: "SelectField", file: "select-field.tsx", component: SelectField },
   { name: "UpdateNotice", file: "update-notice.tsx", component: UpdateNotice },
+  { name: "WorkingNote", file: "working-note.tsx", component: WorkingNote },
 ] as const;

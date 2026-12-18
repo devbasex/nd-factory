@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { PendingBadge } from "../../ui/pending-badge.tsx";
+import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { useWriter } from "./use-writer.ts";
 import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
@@ -269,26 +270,28 @@ export function Waiting({ since, now }: { since: string | null; now: number }) {
   );
 }
 
-type ReasonFieldProps = { id: string; label: string; value: string; onChange: (value: string) => void; errorKey: MessageKey | undefined };
+/** hint は欄の上に添える案内（書いてはいけないものなど）。読み上げでも欄の説明として読む */
+type ReasonFieldProps = { id: string; label: string; value: string; onChange: (value: string) => void; errorKey: MessageKey | undefined; hint?: string };
 
-export function ReasonField({ id, label, value, onChange, errorKey }: ReasonFieldProps) {
-  const { t } = useI18n();
+export function ReasonField({ id, label, value, onChange, errorKey, hint }: ReasonFieldProps) {
   useDraft(value);
+  const described = [...(hint === undefined ? [] : [`${id}-hint`]), ...(errorKey === undefined ? [] : [`${id}-error`])].join(" ");
   return (
     <div className="nd-field">
       <label htmlFor={id}>{label}</label>
+      {hint === undefined ? null : (
+        <p className="nd-note" id={`${id}-hint`} data-part="field-hint">
+          {hint}
+        </p>
+      )}
       <textarea
         id={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={errorKey !== undefined}
-        aria-describedby={errorKey === undefined ? undefined : `${id}-error`}
+        aria-describedby={described === "" ? undefined : described}
       />
-      {errorKey === undefined ? null : (
-        <span className="nd-error" id={`${id}-error`}>
-          {t(errorKey)}
-        </span>
-      )}
+      <FieldError id={`${id}-error`} errorKey={errorKey} />
     </div>
   );
 }

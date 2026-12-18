@@ -8,11 +8,13 @@ import type { Logger } from "@nd-factory/core/log";
 import { activeSessions, stopTransferSessions } from "../local/project-sessions.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
-import { readTeam } from "../teams/teams.ts";
+import { isSolo, readTeam } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { type Loaded, loadProject, ownedProject, ownedTeam } from "./rows.ts";
+import { withoutCloudFederation } from "./cloud-federation.ts";
+import { primaryClaim } from "./primary-repository.ts";
+import { type Loaded, loadProject, ownedProject, ownedTeam, repositoriesOf } from "./rows.ts";
 
-// project_transfers.list・create・accept・delete と projects.close、定期の処理が呼ぶ移しの続き。
+// project_transfers.list・create・accept・delete と projects.archive、定期の処理が呼ぶ移しの続き。
 // 流れは docs/nd-factory/detail/users-and-teams.md の「割り当てを変える流れ」にある
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
@@ -44,9 +46,15 @@ function withoutTransfer(row: ProjectRow): ProjectRow {
   return rest;
 }
 
-// 割り当てを外した行
+// 受け入れた後の行。前のチームの共有文書を新しいチームに黙って見せず、前のチームのクラウドを使わせないよう、置き場とクラウドの連携も外す
+function accepted(row: ProjectRow, teamId: Id<"team">, assignId: string): ProjectRow {
+  const { shared_documents: _place, ...rest } = withoutCloudFederation(withoutTransfer(row));
+  return { ...rest, current_team_id: teamId, current_assign_id: assignId };
+}
+
+// 割り当てを外した行。クラウドの連携も外す
 function unassigned(row: ProjectRow): ProjectRow {
-  const { current_team_id: _team, current_assign_id: _assign, ...rest } = row;
+  const { current_team_id: _team, current_assign_id: _assign, ...rest } = withoutCloudFederation(row);
   return rest;
 }
 
@@ -98,7 +106,7 @@ export const transfersListHandler =
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
 
-// 差し替えと移しの途中は、次の移しも閉じるも始めない（I20）
+// 差し替えと移しの途中は、次の移しもアーカイブも始めない（I20）
 const blockedBy = (row: ProjectRow): string | null =>
   row.progress_db_rotation_pending ? "credential_rotation_in_progress" : row.transfer_in_progress !== undefined ? "project_transfer_in_progress" : null;
 
@@ -116,6 +124,7 @@ export const transfersCreateHandler =
     if (item.to_team_id === owned.teamId) return refuse(400, "item_invalid");
     // 席の無いチームは、無いチームと同じ応答にする
     if ((await seatOf(ctx.db, item.to_team_id, owned.person)) === null) return refuse(404, "not_found");
+    if ((await isSolo(ctx.db, owned.teamId)) || (await isSolo(ctx.db, item.to_team_id))) return refuse(409, "team_solo");
     const transferId = newId("trf", deps.clock);
     const now = deps.clock.iso();
     const next: ProjectRow = { ...row, transfer_in_progress: transferId, transfer_pending: TRANSFER_PENDING, transfer_to_team_id: item.to_team_id, transfer: { confirmed_by: owned.person, created_at: now } };
@@ -133,19 +142,25 @@ export const transfersAcceptHandler =
     const item = raw as { readonly transfer_id: string; readonly team_id: Id<"team">; readonly version: number };
     const owned = await ownedTeam(ctx, item.team_id);
     if (!owned.ok) return owned.refused;
+    if (await isSolo(ctx.db, item.team_id)) return refuse(409, "team_solo");
     const project = (await transferring(ctx.db, item.team_id)).find((p) => p.row.transfer_in_progress === item.transfer_id);
     const transfer = project === undefined ? null : transferOf(project.row);
     if (project === undefined || transfer === null || transfer.withdrawn) return refuse(404, "not_found");
     if ((await runningOf(ctx.db, project.row)) > 0) return refuse(409, "state_mismatch");
     if (project.row.version !== item.version) return refuse(409, "version_mismatch");
-    const assignId = newIdempotencyKey(deps.clock);
     const projectId = project.row.project_id;
+    const primary = (await repositoriesOf(ctx.db, projectId)).find((r) => r.row.primary);
+    if (primary === undefined) throw new Error("主のリポジトリが無いプロジェクト");
+    const claim = await primaryClaim(ctx, { teamId: item.team_id, githubRepo: primary.row.github_repo, projectId });
+    if (claim === null) return refuse(409, "primary_repository_taken");
+    const assignId = newIdempotencyKey(deps.clock);
     const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: item.team_id, confirmed_by: transfer.confirmedBy, accepted_by: owned.person, confirmed_at: deps.clock.iso() });
     return {
       result: { ok: true, item: { transfer_id: item.transfer_id, project_id: projectId } },
       writes: [
-        replaceProject(project, { ...withoutTransfer(project.row), current_team_id: item.team_id, current_assign_id: assignId }, cond.eq("transfer_in_progress", item.transfer_id)),
+        replaceProject(project, accepted(project.row, item.team_id, assignId), cond.eq("transfer_in_progress", item.transfer_id)),
         putIfAbsent({ table: "projects", item: assignment, onConflict: "state_mismatch" }),
+        claim,
         owned.seatCheck,
       ],
     };
@@ -168,7 +183,7 @@ export const transfersDeleteHandler =
 
 // 今の割り当てを外す。数えた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/containers.ts の startable）。
 // 割り当ての無いプロジェクトは、どのチームからも見えない。オーガナイザー（#10）はまだ無いので照らさない
-export const projectsCloseHandler =
+export const projectsArchiveHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as { readonly project_id: string; readonly version: number };
@@ -178,12 +193,12 @@ export const projectsCloseHandler =
     const blocked = blockedBy(row) ?? ((await runningOf(ctx.db, row)) > 0 ? "sessions_not_stopped" : null);
     if (blocked !== null) return refuse(409, blocked);
     if (row.version !== item.version) return refuse(409, "version_mismatch");
-    const closed = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(deps.clock), project_id: item.project_id, confirmed_by: owned.person, confirmed_at: deps.clock.iso() });
+    const archived = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(deps.clock), project_id: item.project_id, confirmed_by: owned.person, confirmed_at: deps.clock.iso() });
     return {
       result: { ok: true, item: { project_id: item.project_id } },
       writes: [
         replaceProject(owned.project, unassigned(row)),
-        putIfAbsent({ table: "projects", item: closed, onConflict: "state_mismatch" }),
+        putIfAbsent({ table: "projects", item: archived, onConflict: "state_mismatch" }),
         owned.seatCheck,
       ],
     };

@@ -1,3 +1,4 @@
+import { RELAY_PROMPT_MARK } from "@nd-factory/contracts/relay-prompt";
 import { describe, expect, it, vi } from "vitest";
 import { classifyLine } from "../../src/transcript/classify.ts";
 import { createRawReporter, foldEntries, isAgentCall } from "../../src/transcript/fold.ts";
@@ -43,6 +44,17 @@ describe("foldEntries の正常", () => {
     expect(units[10]).toMatchObject({ kind: "human", text: "見本: 画像つきの発言", images: [{ line: 17, path: [1], mediaType: "image/png" }] });
   });
 
+  it("出力の token の数は、会話ログに書かれた値を 1 つの応答で 1 回だけ持ち、書かれていなければ持たない", () => {
+    const part = (uuid: string, id: string, at: string, usage?: object) => JSON.stringify({ type: "assistant", uuid, timestamp: at, message: { id, model: "m", ...(usage === undefined ? {} : { usage }), content: [{ type: "text", text: "見本" }] } });
+    const units = fold(sourceLines([
+      part("a", "m1", "2026-01-02T00:00:00.000Z", { output_tokens: 300 }),
+      part("b", "m1", "2026-01-02T00:00:05.000Z", { output_tokens: 300 }),
+      part("c", "m2", "2026-01-02T00:00:06.000Z"),
+    ]));
+    expect(units[0]).toMatchObject({ outputTokens: 300, at: "2026-01-02T00:00:00.000Z", lastAt: "2026-01-02T00:00:05.000Z" });
+    expect(units[1]).not.toHaveProperty("outputTokens");
+  });
+
   it("同じ message.id の 3 行（thinking・text・tool_use）が 1 単位になり、結果が呼び出しのカードへ付く", () => {
     const units = foldIds(["a-0001", "a-0002", "a-0003", "u-0002"]);
     expect(units).toHaveLength(1);
@@ -85,6 +97,18 @@ describe("foldEntries の正常", () => {
     expect(units[3]).toMatchObject({ rewritten: true });
   });
 
+  it("続きの会話の最初の行に区切りが入り、引継ぎの文をその中へ畳む。後の発言はそのまま出す", () => {
+    const next = { fileId: "bbbb-0", generation: 0 };
+    const units = fold([
+      sourceLine(human("u-a", "見本: 前"), 0, { fileId: "aaaa-0", generation: 0 }),
+      { ...sourceLine(human("u-b", "見本: 引継ぎ"), 1, next), opens: true },
+      sourceLine(human("u-c", "見本: 次の指示"), 2, next),
+    ]);
+    expect(units.map((unit) => unit.kind)).toEqual(["human", "relay_switch", "human"]);
+    expect(units[1]).toMatchObject({ handover: "見本: 引継ぎ", source: { lines: [1] } });
+    expect(units[2]).toMatchObject({ text: "見本: 次の指示" });
+  });
+
   it("画面から送った文の印を単位へ写し、元の行を参照する", () => {
     const entry = { ...classifyLine(sourceLine(human("u-a", "見本: 送った文"), 3)), kind: "human", text: "見本: 送った文", fromScreen: true } as const;
     expect(foldEntries([entry])).toEqual([{ kind: "human", key: "L3", at: null, text: "見本: 送った文", images: [], fromScreen: true, source: { lines: [3] } }]);
@@ -94,6 +118,42 @@ describe("foldEntries の正常", () => {
     const gap: SourceLine = { line: 1, seq: 1, fileId: "f-0", generation: 0, gap: true, reason: "paused" };
     const units = fold([sourceLine(human("u-a", "見本: 前")), gap]);
     expect(units[1]).toEqual({ kind: "gap", key: "G1", reason: "paused" });
+  });
+});
+
+describe("中継が会話を起動し直して送った文（#911）", () => {
+  const ORDER = "見本: 引継ぎ文書を書き継ぐ";
+  // Claude Code 2.1.349 が SessionStart の hook の出力を残す行の形
+  const attachment = (uuid: string, stdout: string, hookEvent = "SessionStart") =>
+    JSON.stringify({ type: "attachment", uuid, attachment: { type: "hook_success", hookName: `${hookEvent}:resume`, hookEvent, content: "", stdout: `${stdout}\n`, stderr: "", exitCode: 0 } });
+  const mark = attachment("m-1", RELAY_PROMPT_MARK);
+  const reply = JSON.stringify({ type: "assistant", uuid: "a-1", message: { id: "msg_1", model: "m", content: [{ type: "text", text: "見本: 応答" }] } });
+  const kinds = (lines: readonly string[]) => fold(sourceLines(lines)).map((unit) => unit.kind);
+
+  it("印の次の発言だけを、人の発言でない単位にする。同じ文を利用者が送れば人の発言のまま", () => {
+    const units = fold(sourceLines([human("u-0", ORDER), mark, meta("m-2"), human("u-1", ORDER), reply, human("u-2", ORDER)]));
+    expect(units.map((unit) => unit.kind)).toEqual(["human", "internal", "relay_prompt", "assistant", "human"]);
+    expect(units[2]).toMatchObject({ text: ORDER, source: { lines: [3] } });
+  });
+
+  it("コマンドの形の指示も、同じ単位にする", () => {
+    const command = JSON.stringify({ type: "user", uuid: "c-1", message: { role: "user", content: "<command-name>/goal</command-name><command-args>見本</command-args>" } });
+    expect(fold(sourceLines([mark, command]))[1]).toMatchObject({ kind: "relay_prompt", text: "/goal 見本" });
+  });
+
+  it("続きの会話の最初の指示は区切りへ入れ、その次の発言は人の発言のまま出す", () => {
+    const [first, ...rest] = sourceLines([mark, human("u-1", ORDER), human("u-2", "見本: 次の指示")]);
+    expect(fold([{ ...first!, opens: true }, ...rest]).map((unit) => unit.kind)).toEqual(["relay_switch", "internal", "human"]);
+  });
+
+  it("指示が届かないまま応答が来たら、後の発言は人の発言のまま出す", () => {
+    expect(kinds([mark, reply, human("u-1", ORDER)])).toEqual(["internal", "assistant", "human"]);
+  });
+
+  it("ほかの hook の出力と、印の文を貼り付けた利用者の発言は、印にしない", () => {
+    expect(kinds([attachment("m-3", "{}"), human("u-1", ORDER)])).toEqual(["internal", "human"]);
+    expect(kinds([attachment("m-4", RELAY_PROMPT_MARK, "Stop"), human("u-1", ORDER)])).toEqual(["internal", "human"]);
+    expect(kinds([human("u-1", RELAY_PROMPT_MARK), human("u-2", ORDER)])).toEqual(["human", "human"]);
   });
 });
 

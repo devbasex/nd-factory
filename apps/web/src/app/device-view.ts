@@ -9,7 +9,7 @@ import { createCacheStore } from "../offline/cache-store.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
 import { CREATE, conversationIdOf, overlayQueuedItem, prepareConversationWrite, withoutAnswer } from "../offline/conversation.ts";
 import { tagOf } from "../offline/crypto.ts";
-import { createDirectRecords, type DirectRecordStore } from "../offline/direct-records.ts";
+import { createDirectRecords, type DirectRecordStore, withoutSending } from "../offline/direct-records.ts";
 import { type DeviceDb, nextSeq, readOwner } from "../offline/db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
 import { createHeldStore, type HeldStore, type HeldView, readHeldAuthz, visibleFieldsOf } from "../offline/held-store.ts";
@@ -72,6 +72,8 @@ export type DeviceViewDeps = {
   generation?: GenerationStore;
   // 保留を端末のデータベースへ保存できないときの、メモリの保留と合図（SyncDeps.holdInMemory）
   holdInMemory?: SyncDeps["holdInMemory"];
+  // 直の送信の記録のロックを引く口。ほかのタブを含め、送っている最中の記録を保留の件数と一覧から除く。無ければ除かない
+  locks?: Pick<LockManager, "query">;
 };
 
 // 写しの読み出しの結果。value は判定を通った写しと、判定に使った失効の世代。held は保留中のプロジェクトの写しか、
@@ -87,7 +89,7 @@ type Conversation = { organizerId: string; projectId: string };
 // removed: 送る前の件を消した。held: 送信が始まっていた件を保留の件にした（保留の一覧で確かめる）。
 // enqueued: 取り下げの件を送る列に置いた。unconfirmed: 送り終えたが、写しに項目の ID がまだ無く取り下げられない
 // 画面の状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ）
-type ScreenStateKind = "last-conversation" | "selected-team" | "team-places" | "setup-done";
+type ScreenStateKind = "last-conversation" | "selected-team" | "team-places" | "setup-done" | "session-marks";
 export const STATE_TARGET = "self";
 
 type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
@@ -188,6 +190,8 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
   const wait = createSendWait({ db });
   const cache = createCacheStore({ db, wallNow, log, notify: () => d.channel.post() });
   const heldStore = createHeldStore({ db, owner });
+  // 送れなかったか結果が分からないままになった保留の件。送っている最中の直の送信の記録は数えず、一覧にも出さない
+  const settledHeld = () => withoutSending(() => heldStore.list(), d.locks);
 
   // このタブが最後に受けた API の Date と、受けた時点
   let lastDate: { ms: number; since: number } | null = null;
@@ -220,7 +224,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
     const { items } = await outbox.readBatch();
     const found = await unreadableQuarantine(db, owner.userId, () => owner.fingerprint, owner.flagged);
     const quarantined = typeof found === "string" ? null : found;
-    const held = (await heldStore.count()) + (quarantined?.items.length ?? 0);
+    const held = (await settledHeld()).length + (quarantined?.items.length ?? 0);
     const iv = (await db.get("authz", "authz"))?.iv ?? null;
     // 読んでいる間に替わっていれば、読んだ件を出さない
     if (found === "stale" || !(await sessionMatches(db, owner))) return dropStale();
@@ -442,7 +446,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
         if (!(await sessionMatches(db, owner))) return "stale";
         const keys = await readOwner(db);
         const record = keys === null ? null : await readHeldAuthz(db, keys);
-        const items = await heldStore.list();
+        const items = await settledHeld();
         if (!(await sessionMatches(db, owner))) return "stale";
         return items.map((item) => visibleFieldsOf(item, record));
       }),

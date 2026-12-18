@@ -13,6 +13,8 @@ type CommandOptions = {
    * 指定したときは子を自分のプロセスグループで起こし、打ち切るときは子の子（docker の plugin と credential helper など）までまとめて止める
    */
   idleMs?: number;
+  /** 標準出力と標準エラーのかたまりを、出るたびに受ける（イメージの組み立ての進み具合） */
+  onOutput?: (text: string) => void;
 };
 
 /**
@@ -21,8 +23,8 @@ type CommandOptions = {
  */
 export type CommandRunner = (args: readonly string[], opts?: CommandOptions) => Promise<CommandResult>;
 
-/** 本物の実行器。`killSignal` は打ち切るときに子へ送るシグナル。`env` を渡すと、子の環境変数をその値にする */
-export function createCommandRunner(command: string, killSignal: NodeJS.Signals = "SIGKILL", env?: NodeJS.ProcessEnv): CommandRunner {
+/** 本物の実行器。`env` を渡すと、子の環境変数をその値にする */
+export function createCommandRunner(command: string, env?: NodeJS.ProcessEnv): CommandRunner {
   return (args, opts = {}) =>
     new Promise<CommandResult>((resolve, reject) => {
       const group = opts.idleMs !== undefined;
@@ -51,13 +53,13 @@ export function createCommandRunner(command: string, killSignal: NodeJS.Signals 
         if (group && child.pid !== undefined) {
           try {
             // 負の番号はプロセスグループ。子が起こしたプロセスまで止める
-            process.kill(-child.pid, killSignal);
+            process.kill(-child.pid, "SIGKILL");
             return;
           } catch {
             // グループが既に無い。子だけを止める
           }
         }
-        child.kill(killSignal);
+        child.kill("SIGKILL");
       };
       const onAbort = (): void => giveUp(`${command} を止めました`, "ABORT_ERR");
       const timer = opts.timeoutMs === undefined ? undefined : setTimeout(() => giveUp(`${command} が時間内に終わりませんでした`, "ETIMEDOUT"), opts.timeoutMs);
@@ -71,10 +73,12 @@ export function createCommandRunner(command: string, killSignal: NodeJS.Signals 
       watch();
       child.stdout.on("data", (chunk: Buffer) => {
         out.push(chunk);
+        opts.onOutput?.(chunk.toString("utf8"));
         watch();
       });
       child.stderr.on("data", (chunk: Buffer) => {
         err.push(chunk);
+        opts.onOutput?.(chunk.toString("utf8"));
         watch();
       });
       child.on("error", (error) => settle(() => reject(error)));
@@ -122,3 +126,6 @@ export function createStreamRunner(command: string): StreamRunner {
     };
   };
 }
+
+/** 標準入力の中身で `$1` のファイルを置き換えるシェルの文。`$2` は中身のバイト数で、途中で切れたら変えずに 1 で終わる */
+export const receiveFile = (mode: string): string => `new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod ${mode} "$new" && mv -f "$new" "$1" || { rm -f "$new"; exit 1; }`;

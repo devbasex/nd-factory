@@ -12,11 +12,12 @@
           "key_storage": "secure_enclave",
           "collector_state": "running",
           "suspended_reason": null,
-          "runtime_version": "0.2.0",
+          "runtime_version": "2026.1216.2230",
           "clock_skew_seconds": 0,
           "paused": false,
           "runtime_outdated": false,
-          "min_runtime_version": "0.2.0",
+          "min_runtime_version": "0.3.0",
+          "cloud_tokens": true,
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
@@ -34,7 +35,15 @@
           "free_memory_bytes": 8589934592,
           "container_concurrency": 3,
           "machine_concurrency": 12,
-          "response_unverified_at": null
+          "dev_container_input": true,
+          "input_images": true,
+          "response_unverified_at": null,
+          "runtime_update": {
+            "available_version": null,
+            "supported": true,
+            "auto": true,
+            "state": null
+          }
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
@@ -44,11 +53,12 @@
           "key_storage": "file",
           "collector_state": "not_used",
           "suspended_reason": null,
-          "runtime_version": "0.2.0",
+          "runtime_version": "2026.1216.2230",
           "clock_skew_seconds": 3,
           "paused": false,
           "runtime_outdated": false,
-          "min_runtime_version": "0.2.0",
+          "min_runtime_version": "0.3.0",
+          "cloud_tokens": true,
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
@@ -58,7 +68,15 @@
           "free_memory_bytes": 8589934592,
           "container_concurrency": null,
           "machine_concurrency": null,
-          "response_unverified_at": null
+          "dev_container_input": false,
+          "input_images": true,
+          "response_unverified_at": null,
+          "runtime_update": {
+            "available_version": null,
+            "supported": true,
+            "auto": true,
+            "state": null
+          }
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e203",
@@ -68,11 +86,12 @@
           "key_storage": "secure_enclave",
           "collector_state": "running",
           "suspended_reason": "token_reused",
-          "runtime_version": "0.2.0",
+          "runtime_version": "2026.1216.2230",
           "clock_skew_seconds": 0,
           "paused": true,
           "runtime_outdated": false,
-          "min_runtime_version": "0.2.0",
+          "min_runtime_version": "0.3.0",
+          "cloud_tokens": true,
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
@@ -90,7 +109,15 @@
           "free_memory_bytes": 8589934592,
           "container_concurrency": null,
           "machine_concurrency": null,
-          "response_unverified_at": null
+          "dev_container_input": false,
+          "input_images": true,
+          "response_unverified_at": null,
+          "runtime_update": {
+            "available_version": null,
+            "supported": true,
+            "auto": true,
+            "state": null
+          }
         }
       ],
       "next_cursor": null
@@ -117,7 +144,8 @@
           "clock_skew_seconds": null,
           "paused": false,
           "runtime_outdated": false,
-          "min_runtime_version": "0.2.0",
+          "min_runtime_version": "0.3.0",
+          "cloud_tokens": true,
           "quota_state": "none",
           "stored_bytes_30d": 1048576,
           "max_stored_bytes": 1073741824,
@@ -127,7 +155,15 @@
           "free_memory_bytes": 8589934592,
           "container_concurrency": null,
           "machine_concurrency": null,
-          "response_unverified_at": null
+          "dev_container_input": false,
+          "input_images": true,
+          "response_unverified_at": null,
+          "runtime_update": {
+            "available_version": null,
+            "supported": true,
+            "auto": true,
+            "state": null
+          }
         }
       ],
       "next_cursor": null
@@ -165,7 +201,8 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -175,7 +212,15 @@
         "free_memory_bytes": 8589934592,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        }
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e211",
@@ -189,7 +234,8 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -199,7 +245,15 @@
         "free_memory_bytes": 8589934592,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        }
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e212",
@@ -213,7 +267,8 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -223,7 +278,15 @@
         "free_memory_bytes": 8589934592,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        }
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e213",
@@ -237,7 +300,8 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -247,7 +311,15 @@
         "free_memory_bytes": 8589934592,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        }
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e214",
@@ -261,7 +333,8 @@
         "clock_skew_seconds": null,
         "paused": false,
         "runtime_outdated": false,
-        "min_runtime_version": "0.2.0",
+        "min_runtime_version": "0.3.0",
+        "cloud_tokens": true,
         "quota_state": "none",
         "stored_bytes_30d": 1048576,
         "max_stored_bytes": 1073741824,
@@ -271,7 +344,15 @@
         "free_memory_bytes": 8589934592,
         "container_concurrency": null,
         "machine_concurrency": null,
-        "response_unverified_at": null
+        "dev_container_input": false,
+        "input_images": true,
+        "response_unverified_at": null,
+        "runtime_update": {
+          "available_version": null,
+          "supported": true,
+          "auto": true,
+          "state": null
+        }
       }
     ]
   },

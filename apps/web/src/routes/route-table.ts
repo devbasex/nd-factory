@@ -29,6 +29,10 @@ const ROWS: Row[] = [
   ["R18", "/setup", "main", "setup", false],
   ["R19", "/me/machines", "me", "machines", true],
   ["R20", "/me/machines/new", "me", "machineNew", false],
+  ["R22", "/p/:projectId/docs", "project", "documents", false],
+  ["R23", "/me/ndf-settings", "me", "ndfSettings", true],
+  ["R24", "/p/:projectId/themes/:themeId", "project", "theme", true],
+  ["R25", "/sessions", "main", "pastSessions", true],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -72,6 +76,30 @@ export function machineSettingsPath(machineId: string | undefined, item: "enviro
   return `${routePath("R19")}?${new URLSearchParams({ machine: machineId, item }).toString()}`;
 }
 
+/** 設定の「アカウント」の「NDF の認証」を開く path。PC を指すと、その PC の続けて許可を開く */
+export function authSetupPath(machineId?: string): string {
+  return `${routePath("R14")}?${new URLSearchParams({ item: "auth", ...(machineId === undefined ? {} : { machine: machineId }) }).toString()}`;
+}
+
+/**
+ * プロジェクトの文書を開く path。リポジトリと文書のパスを省くと、主のリポジトリの最初の文書を開く。
+ * ref は文書の版（branch:<名前>・tag:<名前>・pr:<番号>・commit:<SHA>）で、省くと設定で決めたブランチの先頭。
+ * doc は共有文書の ID で、渡すときは repo と path を渡さない。repo に SHARED_DOCUMENTS を渡すと、共有文書の一覧を開く
+ */
+export function documentsPath(projectId: string, query: { readonly repo?: string; readonly doc?: string; readonly ref?: string; readonly path?: string; readonly view?: "source" }, hash = ""): string {
+  const search = new URLSearchParams(query).toString();
+  return `${routePath("R22").replace(":projectId", encodeURIComponent(projectId))}${search === "" ? "" : `?${search}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
+}
+
+/** 設定の「チーム」で、プロジェクトの設定を開く path */
+export const projectSettingsPath = (teamId: string, projectId: string): string => teamSettingsPath(teamId, { item: "projects", project: projectId }, "");
+
+/** 設定の「自分の仕事」を開く path */
+export const myWorkPath = `${routePath("R14")}?item=work`;
+
+/** 仕事のリポジトリのテーマを開く path */
+export const themePath = (projectId: string, themeId: string): string => routePath("R24").replace(":projectId", encodeURIComponent(projectId)).replace(":themeId", encodeURIComponent(themeId));
+
 export function isMapPath(pathname: string): boolean {
   return PATTERNS.some((pattern) => pattern.test(pathname)) || MOVED.some((m) => m.pattern.test(pathname)) || MOVED_PROJECT.test(pathname) || MOVED_TO_SESSIONS.test(pathname);
 }
@@ -107,11 +135,13 @@ export function movedPath(pathname: string, search: string, projectTeams: Readon
 
 export type ReturnKind = "return:signin" | "return:link" | "return:github" | "return:signout";
 
-// ルーターより先に戻り先を判定する。順は、サインアウト → ログインをつなぐ → GitHub App を結ぶ → サインイン
+// ルーターより先に戻り先を判定する。順は、サインアウト → ログインをつなぐ → GitHub App を結ぶ → サインイン。
+// サインインの戻りは、認可コードの付いた戻りと、IdP か Cognito が断った error 付きの戻り（#1157）の両方
 export function matchReturn(url: URL): ReturnKind | null {
   if (url.pathname === "/signed-out") return "return:signout";
   if (url.pathname === "/me/logins/return") return "return:link";
   if (url.pathname === "/github/return") return "return:github";
-  if (url.pathname === "/" && url.searchParams.has("code") && url.searchParams.has("state")) return "return:signin";
+  const answered = url.searchParams.has("code") || url.searchParams.has("error");
+  if (url.pathname === "/" && answered && url.searchParams.has("state")) return "return:signin";
   return null;
 }

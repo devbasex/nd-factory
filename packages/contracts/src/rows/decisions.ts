@@ -11,13 +11,17 @@ export const deliveryState = z.enum(["pending", "delivering", "delivered", "fail
 // 答えを NDF へ渡せなかった理由。NDF の口が足りない・待っている承認が読んだものと違う・起動できなかった
 export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", "launch_failed"]);
 
-// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認・`ndf ask` の質問
+// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認（バージョンを出すか）・
+// リリースの PR のマージの承認・`ndf ask` の質問・`ndf ask` の検証依頼（人にしかできない確認の手順）
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
-export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "ask"]);
+export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "release_pull", "ask", "verify"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
-// 答えの語。rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが使う。
+// 答えの語。rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが、VERIFY_WORDS の 3 つは検証依頼だけが使う。
 // drop（この課題を外す）は、廃止したスプリントの課題だけが使った（#632）。前の答えを読むためだけに残し、新しい答えには使わない
-export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected", "reply"]);
+export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected", "reply", "as_expected", "different", "cannot"]);
+// 検証依頼の答え。期待どおり・期待と違う（違った手順の番号と起きたことを添える）・できない（理由を添える。後でを含む）
+export const VERIFY_WORDS = ["as_expected", "different", "cannot"] as const satisfies readonly z.infer<typeof approvalWord>[];
+export type VerifyWord = (typeof VERIFY_WORDS)[number];
 // 答えの理由の上限
 export const ANSWER_REASON_MAX = 2_000;
 
@@ -27,6 +31,12 @@ export const MATERIAL_SUMMARY_MAX = 20_000;
 export const MATERIAL_DIFF_MAX = 1_048_576;
 export const MATERIAL_ITEMS_MAX = 100;
 export const MATERIAL_PULLS_MAX = 500;
+// 本番へのマージの材料の含む Pull Request の上限
+export const MERGE_PULLS_MAX = 100;
+// GitHub の Pull Request のタイトルの上限（GitHub は 256 字で切る）
+export const PULL_TITLE_MAX = 256;
+// 承認の 1 件が返す Pull Request のタイトルの上限。依頼の Pull Request 1 つと、含む Pull Request
+export const PULL_TITLES_MAX = MERGE_PULLS_MAX + 1;
 const fieldNames = z.array(z.string().min(1).max(100)).max(50);
 const materialLine = z.string().max(2_000);
 export const designFinding = z.strictObject({
@@ -118,6 +128,26 @@ export const askMaterial = z.strictObject({
 });
 export type AskMaterial = z.infer<typeof askMaterial>;
 
+// `ndf ask` の検証依頼の材料（docs/nd-factory/detail/decisions.md の「検証依頼」）。NDF の検証リクエスト（ask.schema.json の verification の request）の欄で、
+// 書式の欄と手順を NDF の決めた順に持つ。手順は、開く所・すること・こうなれば正しい、を分けて持つ
+export const VERIFY_STEPS_MAX = 50;
+export const verifyStep = z.strictObject({ open: askText, do: askText, expect: askText });
+export const verifyMaterial = z.strictObject({
+  // NDF の質問の ID。答えを渡すときに使う
+  question_id: askMaterial.shape.question_id,
+  title: askText,
+  // 対象の Issue か PR（#<番号>）・その題・確かめるバージョン
+  target: z.strictObject({ ref: z.string().regex(/^#\d+$/).max(20), title: askText, version: askText }),
+  purpose: askText,
+  why_you: askText,
+  cost: askText,
+  preparation: askText,
+  steps: z.array(verifyStep).min(1).max(VERIFY_STEPS_MAX),
+  rollback: askText,
+  asked_at: utcDateTime,
+});
+export type VerifyMaterial = z.infer<typeof verifyMaterial>;
+
 export const approvalMaterial = z.strictObject({
   // 設計の要約（Markdown）
   summary: z.string().max(MATERIAL_SUMMARY_MAX).nullable(),
@@ -130,7 +160,7 @@ export const approvalMaterial = z.strictObject({
   // 本番へのマージの材料。NDF が「何が無いか」を書いた欄も、そのまま持つ
   merge: z
     .strictObject({
-      pulls: z.array(materialLine).max(100),
+      pulls: z.array(materialLine).max(MERGE_PULLS_MAX),
       head: z.string().max(64).nullable(),
       into: materialLine.nullable(),
       deploys_checked: z.array(materialLine).max(100),
@@ -138,9 +168,17 @@ export const approvalMaterial = z.strictObject({
       reask: materialLine.nullable(),
     })
     .nullable(),
+  // リリースの PR が出すバージョン
+  version: z.string().max(64).optional(),
+  // GitHub の上の承認かマージを待つとき、人がすること（NDF の文）
+  on_github: materialLine.optional(),
+  // 推奨（承認してよいか、直すか、直すならどう直すか。NDF の文）。知らせない NDF の資料には無い
+  recommendation: materialLine.optional(),
   ...z.object(toldMaterial).partial().shape,
   // `ndf ask` の質問だけが持つ判断資料
   ask: askMaterial.optional(),
+  // `ndf ask` の検証依頼だけが持つ材料
+  verify: verifyMaterial.optional(),
   unknown_fields: fieldNames,
   truncated: fieldNames,
 });
@@ -163,7 +201,9 @@ export const approvalRow = overwriteRow(1, {
   gate: approvalGate,
   // 何を承認するか（NDF の文）
   title: z.string().min(1).max(200),
-  // Issue の Pull Request の番号。まだ無ければ無い
+  // 検証依頼のかかる時間と影響（材料の cost を切ったもの）。一覧が資料を読まずに出す。ほかの区分と前に書いた行には無い
+  estimate: z.string().min(1).max(200).optional(),
+  // Issue の Pull Request か、リリースの PR の番号。まだ無ければ無い
   pr: z.int().min(1).optional(),
   material_digest: sha256Hex,
   state: decisionState,
@@ -174,6 +214,9 @@ export const approvalRow = overwriteRow(1, {
   delivery_reason: deliveryReason.optional(),
   delivery_text: z.string().max(STOP_TEXT_MAX).optional(),
   waiting_since: utcDateTime.optional(),
+  // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていない。答えられるようになったら 1 回だけ知らせて消す。
+  // この印の無い行（前の版が作った行を含む）は、もう知らせてある
+  notice_pending: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });
@@ -223,9 +266,14 @@ export const answerRow = overwriteRow(1, {
   reason: z.string().max(ANSWER_REASON_MAX).optional(),
   // `ndf ask` の質問の答えで選んだ選択肢の名前。文（reason）だけの答えには無い
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
+  // 検証依頼の「期待と違う」で、違った手順の番号（1 から）
+  step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
   material_digest: sha256Hex.optional(),
   head_sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   answered_by: answeredBy,
+  // 質問に回答した人の、答えた時点の呼び名。マシンの API の関数は利用者のテーブルを読めないので、答えと一緒に残す（#939）。
+  // 呼び名の無い人の答え・前に書いた行・質問でない答えには無い
+  answered_by_name: z.string().min(1).max(100).optional(),
   answered_at: utcDateTime,
   claimed_generation: z.int().min(0).optional(),
   ndf_event_seqs: z.array(z.int().min(0)).optional(),

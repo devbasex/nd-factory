@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { ControlButtons, controlBlock, ControlNotices, useSessionControl } from "../src/screens/local/session-control.tsx";
+import { useResume } from "../src/screens/local/session-secrets.tsx";
+import { act } from "react";
 import { click, render, unmountAll } from "./support/render.tsx";
 
 // セッションの停止・再開・削除（#667）。指示を送ってからの流れは e2e（session-control.spec.ts）で確かめる
@@ -13,7 +15,7 @@ const TEAM = "team_a";
 const machine = (over: Record<string, unknown> = {}) =>
   ({ machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, runtime_outdated: false, containers: "ready", enabled_team_ids: null, places: [], ...over }) as unknown as MachineRow;
 const container = (over: Record<string, unknown> = {}) =>
-  ({ machine_id: "mch_1", session_id: "ses_1", project_id: "prj_a", repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, ...over }) as unknown as ContainerRow;
+  ({ machine_id: "mch_1", session_id: "ses_1", project_id: "prj_a", repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, consultation: null, ...over }) as unknown as ContainerRow;
 
 function Probe({ held, at, online }: { held: ContainerRow; at: MachineRow | null; online: boolean }) {
   const client = { call: vi.fn() } as unknown as RouteClient<"R17">;
@@ -22,6 +24,15 @@ function Probe({ held, at, online }: { held: ContainerRow; at: MachineRow | null
     <>
       <ControlButtons control={control} only={["stop", "resume", "delete"]} />
       <ControlNotices control={control} />
+    </>
+  );
+}
+function ResumeProbe({ client, send, consultation }: { client: Parameters<typeof useResume>[0]; send: () => void; consultation: object | null }) {
+  const resume = useResume(client, send);
+  return (
+    <>
+      <button onClick={() => resume.press({ project_id: "prj_a", repository: "acme/web", consultation })} />
+      {resume.dialog}
     </>
   );
 }
@@ -43,17 +54,39 @@ describe("停止・再開・削除のボタン", () => {
   it("つながらないときと、マシンが止まっているときは押せず、理由を出す", () => {
     const stopped = container({ state: "stopped" });
     const offline = show(stopped, machine(), false);
-    expect([buttons(offline), reason(offline)]).toEqual([[["resume", true], ["delete", true]], "つながると使えます"]);
+    expect([buttons(offline), reason(offline)]).toEqual([[["resume", true], ["delete", true]], "オンラインになると使えます"]);
     const down = show(stopped, machine({ state: "offline" }));
-    expect([buttons(down), reason(down)]).toEqual([[["resume", true], ["delete", true]], "つながっていません"]);
+    expect([buttons(down), reason(down)]).toEqual([[["resume", true], ["delete", true]], "オフライン"]);
     const paused = show(container(), machine({ paused: true }));
     expect([buttons(paused), reason(paused)]).toEqual([[["stop", true], ["delete", true]], "一時停止しています"]);
-    expect(reason(show(container(), null))).toBe("つながっていません");
+    expect(reason(show(container(), null))).toBe("オフライン");
   });
 
   it("チームでの使用がオフでも、停止と削除はできる", () => {
     const at = { online: true, machine: machine({ enabled_team_ids: ["team_b"] }), teamId: TEAM };
     expect((["stop", "resume", "delete"] as const).map((kind) => controlBlock(kind, at))).toEqual([null, "local.start.block.teamOff", null]);
+  });
+
+  it.each([
+    ["ふつうのセッションは、渡るシークレットとクラウドを読んでから再開する", null, [["session_secrets.list", "session_clouds.list"], 0]],
+    ["相談は、シークレットも証明も渡さないので読まずに再開する", {}, [[], 1]],
+  ])("再開: %s", (_name, consultation, expected) => {
+    const call = vi.fn((_name: string) => new Promise<never>(() => {}));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call }} send={send} consultation={consultation} />);
+    click(host.querySelector("button"));
+    expect([call.mock.calls.map(([name]) => name), send.mock.calls.length]).toEqual(expected);
+  });
+
+  it("再開: 証明を渡せるクラウドがあれば確かめを出し、いつも渡すものと選んだものだけを送る", async () => {
+    const items = (name: string) => (name === "session_clouds.list" ? [{ cloud: "aws", delivery: "always" }, { cloud: "gcp", delivery: "ask" }] : []);
+    const call = vi.fn(async (name: string) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: items(name), next_cursor: null }] } }));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
+    await act(async () => click(host.querySelector("button")));
+    expect(document.querySelector('[data-part="clouds-given"]')?.textContent).toBe("AWS");
+    click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === "再開"));
+    expect(send.mock.calls).toEqual([[{ clouds: ["aws"] }]]);
   });
 
   it("停止を押すと最長 120 秒かかることを示し、未保存の変更があるものの削除では数を示す", () => {

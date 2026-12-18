@@ -2,15 +2,19 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
+import { approvalGate } from "./decisions.ts";
 import { ISSUE_TITLE_MAX, overwriteRow, type RowKey, sha256Hex } from "./common.ts";
 
 // db-notices の行（知らせ・通知先）
 
-// question は `ndf ask` の質問（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。
+// question は `ndf ask` の質問（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）、verification は `ndf ask` の検証依頼（同じ文書の「検証依頼」）。
 // sprint_finished と sprint_stopped は、廃止したスプリントの通知（#632）。届いた通知を読むためだけに残し、新しい行には書かない
-export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question"]);
+export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification"]);
 // 1 つの通知に載せる Issue の番号の数の上限
 const NOTICE_ISSUES_MAX = 20;
+// 承認の通知に書いておくリリースの版と、変わる動作の 1 文の上限
+const NOTICE_VERSION_MAX = 64;
+export const NOTICE_BEHAVIOR_MAX = 200;
 export const destinationKind = z.enum(["web_push", "slack"]);
 // 送れる・購読が切れた（Web Push）・相手が宛先の誤りを返した（Slack）
 export const destinationState = z.enum(["active", "invalid", "failed"]);
@@ -32,6 +36,11 @@ export const noticeRow = overwriteRow(1, {
   // 知らせる Issue の番号と、その 1 つ目の題。前の版の書き手が作った行には無い
   issue_numbers: z.array(z.int().min(1)).min(1).max(NOTICE_ISSUES_MAX).optional(),
   issue_title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),
+  // 承認の通知の 1 行目に載せる、何を承認するか（区分とリリースの版）と、知らせた時点の CI（passed: PR の CI が通った・none: PR が無く CI を待たない）。
+  // behavior は承認資料の変わる動作の 1 文で、詳しい内容を出す通知先にだけ載せる。送る関数は承認資料を読めないので、行を作るときに書いておく。前の版の行と質問には無い
+  approval: z
+    .strictObject({ gate: approvalGate, ci: z.enum(["passed", "none"]), version: z.string().min(1).max(NOTICE_VERSION_MAX).optional(), behavior: z.string().min(1).max(NOTICE_BEHAVIOR_MAX).optional() })
+    .optional(),
   occurred_at: utcDateTime,
   read_at: utcDateTime.optional(),
   // 通知先の ID から送達の状態への地図
@@ -50,7 +59,7 @@ export const destinationRow = overwriteRow(1, {
   fingerprint: sha256Hex,
   last4: z.string().min(1).max(4),
   state: destinationState,
-  // 詳しい内容（プロジェクトの名前と Issue の題）を文に出すか。無ければ出さない
+  // 詳しい内容（プロジェクトの名前と Issue の題と、承認資料の変わる動作の 1 文）を文に出すか。無ければ出さない
   show_details: z.boolean().optional(),
   created_at: utcDateTime,
 });

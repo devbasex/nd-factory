@@ -114,6 +114,29 @@ describe("classifyLine の hook の知らせ", () => {
     expect(entryOf(notice(output))).toMatchObject({ kind: "internal", type: "user" });
   });
 
+  it("応答の途中に渡した文の行も、送った文のとおりの human になる。印が頭に無い行と、ほかの hook の行は内部の行のまま（#1023）", () => {
+    const attached = (content: string, hookEvent = "PostToolBatch") =>
+      classifyLine(sourceLine(JSON.stringify({ type: "attachment", uuid: "u-a", attachment: { type: "hook_additional_context", hookEvent, content: [content] } })));
+    const sent = "（nd-factory の画面から ops が送った）\n見本: 1 行目\n2 行目";
+    expect(attached(sent)).toMatchObject({ kind: "human", text: "見本: 1 行目\n2 行目", fromScreen: true });
+    expect(attached(`見本: ほかの文\n${sent}`)).toMatchObject({ kind: "internal", type: "attachment" });
+    expect(attached(sent, "SessionStart")).toMatchObject({ kind: "internal", type: "attachment" });
+    const agentMark = "（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）";
+    const agent = attached(`${agentMark}\n見本: 止まっています`);
+    expect(agent).toMatchObject({ kind: "human", text: "見本: 止まっています", agent: { origin: "ask_conversation", by: "ops" } });
+    expect(agent).not.toHaveProperty("fromScreen");
+  });
+
+  it.each([
+    ["押した人の呼び名のある印", "（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）", { origin: "ask_conversation", by: "ops" }],
+    ["呼び名の無い印", "（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」）", { origin: "ask_conversation", by: null }],
+    ["知らない出所の印", "（nd-factory が送った依頼。人が書いた文ではない。出所: 「見本の仕組み」）", { origin: null, by: null }],
+  ])("nd-factory の仕組みが組んだ文は、人の印を付けず、出所を持つ human になる（%s・#1085）", (_, mark, agent) => {
+    const entry = entryOf(notice(`${mark}\n見本: 止まっています`));
+    expect(entry).toMatchObject({ kind: "human", text: "見本: 止まっています", agent });
+    expect(entry).not.toHaveProperty("fromScreen");
+  });
+
   it("包みの無い発言は、印の文字を含んでいても元の文のまま", () => {
     const text = "（nd-factory の画面から送った）\n見本: 端末で打った文";
     const entry = entryOf(text);

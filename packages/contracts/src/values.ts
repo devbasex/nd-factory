@@ -44,6 +44,25 @@ const GITHUB_REPO = "[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}";
 export const githubRepo = z.string().regex(new RegExp(`^${GITHUB_REPO}$`));
 export const githubIssueRef = z.string().regex(new RegExp(`^${GITHUB_REPO}#[1-9]\\d*$`));
 
+// Git のブランチの名前。Git が許さない文字（空白・~ ^ : ? * [ \）を含まない
+export const gitBranch = z.string().max(255).regex(/^[^\s~^:?*[\\]+$/);
+
+// コミットの SHA。短い値は受けない。GitHub は、フォークにしか無いコミットも、短い SHA だけで元のリポジトリの名前で返す
+export const commitSha = z.string().regex(/^[0-9a-f]{40}$/);
+
+// 文書の版の書き方（docs/nd-factory/detail/documents.md の「どの版を読むか」）。ブランチ・タグ・Pull Request の番号・コミットの SHA
+export const documentRef = z
+  .string()
+  .max(262)
+  .regex(/^(?:(?:branch|tag):[^\s~^:?*[\\]+|pr:[1-9]\d{0,8}|commit:[0-9a-f]{40})$/);
+
+// リポジトリの根からのパス。先頭と末尾の /、空の段、「.」と「..」の段を含まない。1 段は 255 文字まで、32 段まで
+const PATH_SEGMENT = String.raw`\.{0,2}[^\/\\.\x00-\x1f][^\/\\\x00-\x1f]{0,252}`;
+const REPO_PATH = String.raw`${PATH_SEGMENT}(?:\/${PATH_SEGMENT}){0,31}`;
+export const repoPath = z.string().regex(new RegExp(`^${REPO_PATH}$`));
+// リポジトリの中のディレクトリ。「.」は根
+export const repoDirectory = z.string().regex(new RegExp(String.raw`^(?:\.|${REPO_PATH})$`));
+
 // 要求の本文の配列。1 件のときも要素 1 個の配列にする（I12）
 export function itemsArray<T extends z.ZodType>(item: T, max: number = MAX_ITEMS): z.ZodArray<T> {
   return z.array(item).min(1).max(max);

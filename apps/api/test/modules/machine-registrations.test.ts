@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler, setupCommandsOf } from "../../src/modules/machines/registrations.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
-import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { API_URL, bodyOf, heartbeatBody, machineRowNow, makeKey, MCH, newEnv, OWNER, send, type Env, type KeyPair } from "./machine-harness.ts";
 
 // コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面の 2 つの操作のハンドラーを直に呼び、マシンの 2 つの経路は本物の
@@ -16,13 +16,13 @@ const CONFIRM_PATH = "/v1/machine/registration_confirmations/create";
 const OTHER = "usr_01890a5d-ac96-774b-bcce-000000000002";
 
 const ctxOf = (e: Env, userId: string = OWNER): HandlerContext =>
-  ({ principal: { kind: "human", userId, cognitoSub: "acme-sub", sessionId: "acme-jti", boundAuthTime: "2026-12-11T03:00:00.000Z", authTime: 0 }, db: e.deps.db, clock: e.deps.clock }) as unknown as HandlerContext;
+  ({ principal: { kind: "human", userId, cognitoSub: "acme-sub", sessionId: "acme-jti", boundAuthTime: "2026-12-11T03:00:00.000Z", authTime: 0 }, db: e.userDb, clock: e.deps.clock }) as unknown as HandlerContext;
 
 type Issued = { machine_id: string; code: string; confirm_code: string };
 
 async function issue(e: Env): Promise<Issued> {
   const out = await machineRegistrationsCreateHandler(e.deps)({ idempotency_key: "0193a1b2-0000-7000-8000-000000000001" }, ctxOf(e));
-  const outcome = await writeAtomically(e.deps.db, out.writes);
+  const outcome = await writeAtomically(e.userDb, out.writes);
   if (!outcome.ok) throw new Error("登録コードを書けない");
   return (out.result as unknown as { item: Issued }).item;
 }
@@ -34,7 +34,7 @@ async function stepOf(e: Env, machineId: string): Promise<Record<string, unknown
 
 async function reissue(e: Env, machineId: string, userId: string = OWNER): Promise<{ result: Record<string, unknown>; code: string }> {
   const out = await machineRegistrationsConfirmCodeHandler()({ machine_id: machineId, idempotency_key: "0193a1b2-0000-7000-8000-000000000002" }, ctxOf(e, userId));
-  if (out.writes.length > 0 && !(await writeAtomically(e.deps.db, out.writes)).ok) throw new Error("確認コードを書けない");
+  if (out.writes.length > 0 && !(await writeAtomically(e.userDb, out.writes)).ok) throw new Error("確認コードを書けない");
   const result = out.result as unknown as Record<string, unknown>;
   return { result, code: String((result["item"] as Record<string, unknown> | undefined)?.["confirm_code"]) };
 }
@@ -70,6 +70,7 @@ describe("コマンド 1 つの登録", () => {
     // 最初のハートビート（setup が送る）と、常駐サービスのハートビート（Docker の様子を載せる）
     const first = await send(e, { token, key, body: heartbeatBody({}, key) });
     expect(first.statusCode).toBe(200);
+    expect(bodyOf(first)["owner_name"]).toBe("acme-owner");
     expect((await stepOf(e, issued.machine_id))["step"]).toBe("installing");
     const next = String(bodyOf(first)["token"]);
     const nonce = first.headers["DPoP-Nonce"] ?? "";
@@ -146,6 +147,16 @@ describe("コマンド 1 つの登録", () => {
     expect((await stepOf(e, issued.machine_id))["step"]).toBe("declined");
   });
 
+  it("呼び名の無い持ち主の登録は、端末へ空の呼び名を返す", async () => {
+    const e = await newEnv();
+    e.table.seed("users", { ...e.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" })!, display_name: "" });
+    const key = await makeKey();
+    const issued = await issue(e);
+    expect(bodyOf(await claim(e, issued.code, key))).toEqual({ account: "", update: false });
+    const token = String(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))["token"]);
+    expect(bodyOf(await send(e, { token, key, body: heartbeatBody({}, key) }))).not.toHaveProperty("owner_name");
+  });
+
   it("登録済みのマシンで打つと、新しいマシンを作らず更新になる", async () => {
     const e = await newEnv({ machine: { state: "online", containers: "ready" } });
     const issued = await issue(e);
@@ -211,7 +222,7 @@ describe("コマンド 1 つの登録", () => {
     const lines: string[] = [];
     const base = await newEnv();
     const deps = { ...base.deps, logFor: (context: Parameters<typeof base.deps.logFor>[0]) => createLogger(context, (line) => void lines.push(line)) };
-    const e: Env = { ...base, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(base.localDeps), approvalMachineRoutes) };
+    const e: Env = { ...base, deps, handler: createMachineHandler(deps, createLocalMachineRoutes(base.localDeps), createApprovalMachineRoutes({ github: null })) };
     const key = await makeKey();
     const issued = await issue(e);
     await claim(e, issued.code, key);

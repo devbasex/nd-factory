@@ -13,15 +13,18 @@ import { buildFirstSignin, buildRelink } from "./writes.ts";
 
 const rejected = { ok: false, status: 409, reason: "state_mismatch" } as const;
 
+// 初めて見るログインで、まだ「新しく始める」を選んでいない。何も書かず、画面が案内を出す（#720）
+const firstSignin = { ok: false, status: 409, reason: "first_signin" } as const;
+
 const reject = (): HandlerOutput => ({ result: rejected, writes: [] });
 
 const succeeded = (userId: string): HandlerOutput["result"] => ({ ok: true, item: { user_id: userId } });
 
 // 主体が human（利用者の行がある人）なら自分の行を返す。newcomer（利用者プールには居るが、利用者の行がまだ無い人）なら、
-// IdP の主体の一意の行を読んで、初回・付け替え・別の要求が先に結んだ場合のどれかにする
+// IdP の主体の一意の行を読んで、初回・付け替え・別の要求が先に結んだ場合のどれかにする。初回は start_new が真のときだけ利用者を作る
 export const sessionsCreateHandler =
   (deps: UserModuleDeps): Handler =>
-  async (_item, ctx) => {
+  async (item, ctx) => {
     const { principal } = ctx;
     if (principal.kind === "human") return signedIn(deps, ctx, principal.userId);
     if (principal.kind !== "newcomer") throw new Error("人の主体だけが呼べる操作");
@@ -30,6 +33,10 @@ export const sessionsCreateHandler =
 
     // 初めてのサインイン
     if (subject === null) {
+      if ((item as { start_new?: true }).start_new !== true) {
+        deps.log?.info("サインインを止めて案内した", { result: "first_signin" });
+        return { result: firstSignin, writes: [] };
+      }
       const userId = newId("usr", deps.clock);
       deps.log?.info("サインインを処理した", { result: "first" });
       return { result: succeeded(userId), writes: buildFirstSignin(login, userId, deps.clock.iso()), createdUserId: userId };

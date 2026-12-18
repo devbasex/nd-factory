@@ -8,6 +8,12 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 全体の組み立てと、その理由 | [設計書](design.md) |
 | 機能ごとの作りと、その理由 | [詳細設計書](#機能の一覧) |
 | これから作るもの | [実装計画](plan.md) |
+| 自分の仕事から始まる画面（承認済みの設計。画面はまだ作っていない） | [ミッションモード](mission-mode.md) |
+| テーマ・仕事のリポジトリ・開発への渡し方 | [自分の仕事を進める場](mission-work.md) |
+| AI が作った文書を URL で渡す（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [共有文書](shared-documents.md) |
+| PC ごとの NDF の認証を 1 つの画面で続けて許可し、使わない認証を決める | [NDF の認証を続けて許可する](account-auth.md) |
+| 開発役が実機の PC（Linux・macOS）で確かめる手段（承認待ちの設計） | [開発役が実機の PC で確かめる](verification-machines.md) |
+| 開発役が、検証環境の画面をブラウザーで確かめる（部品はできている。検証環境にはまだつないでいない） | [検証環境の画面をブラウザーで確かめる](verification-browser.md) |
 
 ## 機能の一覧
 
@@ -42,10 +48,15 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 25 | 承認と通知 | [detail/decisions.md](detail/decisions.md) |
 | 26 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 27 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
+| 28 | 文書ビューア | [detail/documents.md](detail/documents.md) |
+| 29 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
+| 30 | 仕事のリポジトリとテーマ | [detail/work-repository.md](detail/work-repository.md) |
+| 31 | ndf設定 | [detail/ndf-settings.md](detail/ndf-settings.md) |
+| 32 | 検証環境の画面の確かめ | [detail/verify-browser.md](detail/verify-browser.md) |
 
-まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。用語の意味は [用語集](glossary.md) にある。
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[開発役が実機の PC で確かめる](verification-machines.md) も、受け持つコードが無いので同じである。[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md)・[検証環境の画面をブラウザーで確かめる](verification-browser.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/machines.md#共有文書を出す)・[続けて許可](detail/machines.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
 
-画面の見た目の手本は [mock/](mock/README.md) にある。新しい画面の手本は、そのうちの `ui-v12/` である。
+画面の見た目の手本は [mock/](mock/README.md) にある。新しい画面の手本は、チャットモードが `ui-v12/`、ミッションモードが `mission/`、共有文書が `documents/` である。
 
 ## この一式に無いもの
 

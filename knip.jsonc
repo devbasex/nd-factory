@@ -8,7 +8,7 @@
   "workspaces": {
     ".": {
       // 画面のモックの確認のスクリプト。手で打つので import では辿れない（docs/nd-factory/mock/README.md）
-      "entry": ["docs/nd-factory/mock/ui-v12/audit.mjs", "docs/nd-factory/mock/ui-v12/flow.mjs", "docs/nd-factory/mock/ui-v12/setup-shot.mjs"]
+      "entry": ["docs/nd-factory/mock/*/*.mjs"]
     },
     "packages/*": {},
     "apps/api": {

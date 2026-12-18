@@ -6,27 +6,34 @@ import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
+import { openModal } from "../ui/open-modal.ts";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldError, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
+import { AllowedDomainList } from "./me-allowed-domains.tsx";
+import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
-import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { SecretList } from "./secrets.tsx";
+import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, BlindDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskConfirm, AskDialog, ReadList } from "./shared/settings-parts.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
-import type { SubmitContext, WriteOutcome } from "./shared/write.ts";
+import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
+import { MyWork } from "./work/my-work.tsx";
 
-// R14 設定の「自分」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・通知先・委任・所属チームを項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（画面の名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・自分の仕事を項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -45,17 +52,21 @@ export type UnlinkCurrent = (
 type Idp = "google" | "github";
 type Locale = "ja" | "en";
 
-/** 保存した自分の設定のうち、画面全体の出し方を決める値 */
+/** 保存したアカウントの設定のうち、画面全体の出し方を決める値 */
 export type DisplaySettings = { locale: Locale; timeZone: string };
 
 /** つなぐ流れの段。confirm_ready はサーバーが照合したつなぐアカウントを持つ */
 export type LinkFlow =
   | { id: string; stage: "exchanging" }
-  | { id: string; stage: "confirm_ready"; idp: Idp; accountLabel: string }
+  // move は、つなぐアカウントが別の利用者に結ばれているときだけ持つ。remaining が空なら確定でログインを移し、空でなければ移せない（#720）
+  | { id: string; stage: "confirm_ready"; idp: Idp; accountLabel: string; move?: { remaining: readonly MoveBlocker[] } }
   | { id: string; stage: "confirming" }
   | { id: string; stage: "linked" }
   // cancelled は利用者が IdP で断った。refused は IdP か Cognito が認可のエラーを返した
-  | { id: string; stage: "failed"; reason: "already_linked" | "account_unidentifiable" | "link_invalid" | "cancelled" | "refused" };
+  | { id: string; stage: "failed"; reason: "already_linked" | "account_unidentifiable" | "login_not_movable" | "link_invalid" | "cancelled" | "refused" };
+
+/** ログインの移しを止める、移しの元の利用者に残っているもの */
+type MoveBlocker = "teams" | "machines" | "logins" | "delegations" | "notices" | "other";
 
 /** サインインの手段をつなぐ入口。resume は連携の戻り先から戻った後と、R14 を読み込み直した後に呼ぶ */
 export type LinkLogin = {
@@ -86,6 +97,8 @@ type SelfRow = {
   time_zone: string;
   created_at: string;
   logins: Login[];
+  // 仕事のリポジトリのプロジェクト。登録していなければ無い
+  work_project_id?: string;
   version: number;
 };
 type Login = { idp: Idp; subject: string; account_label: string; is_current: boolean; bound_auth_time: string; delete_pending: boolean };
@@ -122,12 +135,34 @@ const EXPIRES = [
 const FAILED_KEYS: Record<Extract<LinkFlow, { stage: "failed" }>["reason"], MessageKey> = {
   already_linked: "screens.me.link.alreadyLinked",
   account_unidentifiable: "screens.me.link.accountUnidentifiable",
+  login_not_movable: "screens.me.link.notMovable",
   link_invalid: "screens.me.link.linkInvalid",
   cancelled: "screens.me.link.cancelled",
   refused: "screens.me.link.refused",
 };
 
+const MOVE_BLOCKER_KEYS: Record<MoveBlocker, MessageKey> = {
+  teams: "screens.me.link.remaining.teams",
+  machines: "screens.me.link.remaining.machines",
+  logins: "screens.me.link.remaining.logins",
+  delegations: "screens.me.link.remaining.delegations",
+  notices: "screens.me.link.remaining.notices",
+  other: "screens.me.link.remaining.other",
+};
+
 const BLOCKED_REASON: MessageKey = "errors.reason.login_delete_in_progress";
+
+// 操作の間は押せなくし、投げたら操作できなかったと出す
+async function whileBusy(setBusy: (busy: boolean) => void, setNote: (note: MessageKey | null) => void, work: () => Promise<void>): Promise<void> {
+  setBusy(true);
+  try {
+    await work();
+  } catch {
+    setNote("screens.me.failed");
+  } finally {
+    setBusy(false);
+  }
+}
 
 // 書き込みの結果の文言。確定のほかは理由か共通の文を出す
 function noteOf(outcome: WriteOutcome): MessageKey | null {
@@ -170,7 +205,12 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
   const user = useScreenRead(userSpec, client, io);
   const row = user.kind === "rows" || user.kind === "empty" || user.kind === "offline" ? user.value : null;
   const [notices, setNotices] = useState<number | null>(null);
+  const [domains, setDomains] = useState<number | null>(null);
+  const [secrets, setSecrets] = useState<number | null>(null);
   const [delegations, setDelegations] = useState<number | null>(null);
+
+  const authSetup = useAuthSetup(client, io);
+  const missing = io.online() ? missingCount(authSetup) : null;
 
   // 読めないときの表示。起動が読んだ利用者（本番）は、識別の表示を出したまま読み直しを出す
   let status: ReactNode = null;
@@ -202,7 +242,8 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
         ]}
       />
     );
-  const reload = user.reload;
+  const { reload } = user;
+  const { teams } = frame;
   const items: SettingsItem[] =
     row === null
       ? []
@@ -227,25 +268,49 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             body: <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />,
           },
           {
+            id: "auth",
+            title: "settings.machines.auth.title",
+            // 足りなくても要対応にはしない（account-auth.md の「足りない認証の求め方」）
+            state: missing === null ? null : missing === 0 ? "done" : "unset",
+            value: missing === null ? null : missing === 0 ? t("settings.authSetup.none") : t("settings.authSetup.missing", { count: missing }),
+            body: <AuthSetupPanel {...{ client, io }} setup={authSetup} />,
+          },
+          {
             id: "notifications",
             title: "settings.me.notifications",
-            state: notices === null ? null : notices === 0 ? "unset" : "done",
-            value: notices === null ? null : notices === 0 ? t("settings.me.notificationsNone") : t("settings.me.notificationsCount", { count: notices }),
+            ...countItem(notices, t("settings.me.notificationsNone"), (count) => t("settings.me.notificationsCount", { count })),
             body: <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} onCount={setNotices} />,
+          },
+          {
+            id: "domains",
+            title: "settings.me.domains",
+            ...countItem(domains, t("settings.me.domainsNone"), (count) => t("settings.me.domainsCount", { count })),
+            body: <AllowedDomainList {...{ client, io }} onCount={setDomains} />,
+          },
+          {
+            id: "secrets",
+            title: "settings.secrets.title",
+            ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
+            body: <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />,
           },
           {
             id: "delegations",
             title: "settings.me.delegations",
-            state: delegations === null ? null : delegations === 0 ? "unset" : "done",
-            value: delegations === null ? null : t("settings.me.delegationsCount", { count: delegations }),
+            ...countItem(delegations, t("settings.me.delegationsCount", { count: 0 }), (count) => t("settings.me.delegationsCount", { count })),
             body: <Delegations {...{ client, io, frame, returnTo }} onCount={setDelegations} />,
           },
           {
             id: "teams",
             title: "settings.me.teams",
-            state: frame.teams === null ? null : frame.teams.length === 0 ? "unset" : "done",
-            value: frame.teams === null ? null : frame.teams.length === 0 ? t("settings.attention.noTeam") : frame.teams.map((team) => team.name).join(" ・ "),
+            ...countItem(teams?.length ?? null, t("settings.attention.noTeam"), () => (teams ?? []).map((team) => team.name).join(" ・ ")),
             body: <MyTeams client={client} io={io} frame={frame} />,
+          },
+          {
+            id: "work",
+            title: "settings.me.work",
+            state: row.work_project_id === undefined ? "unset" : "done",
+            value: t(row.work_project_id === undefined ? "settings.me.workNone" : "settings.me.workRegistered"),
+            body: <MyWork {...{ client, io, frame, reload }} projectId={row.work_project_id ?? null} />,
           },
         ];
 
@@ -291,7 +356,7 @@ export function BootIdentity({ self }: { self: SelfResult }) {
 function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload: () => frame.reloadPlaces?.() });
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed" });
   const online = io.online();
   const [leaving, setLeaving] = useState<{ team_id: string; name: string } | null>(null);
   const leave = () => {
@@ -317,14 +382,18 @@ function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">
               <Link className="nd-link-block" to={generatePath(routePath("R9"), { teamId: team.team_id })}>
                 {t(team.my_role === "owner" ? "settings.me.manage" : "settings.me.view")}
               </Link>
-              <Button needsConnection={!online} disabled={action.busy} onClick={() => setLeaving(team)}>
-                {t("settings.me.leave")}
-              </Button>
+              {team.solo === true ? (
+                <span className="nd-note">{t("settings.team.solo")}</span>
+              ) : (
+                <Button needsConnection={!online} disabled={action.busy} onClick={() => setLeaving(team)}>
+                  {t("settings.me.leave")}
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       )}
-      <CreateTeam frame={frame} action={action} online={online} defaultName="" />
+      <CreateTeam action={action} online={online} defaultName="" />
       <ConfirmDialog
         open={leaving !== null}
         title={t("settings.me.leaveTitle")}
@@ -333,7 +402,7 @@ function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">
         onConfirm={leave}
         onClose={() => setLeaving(null)}
       />
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </section>
   );
 }
@@ -367,6 +436,7 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
     setLocale(row.locale);
     setTimeZone(row.time_zone);
   }, [row.version, row.display_name, row.locale, row.time_zone]);
+  useUnsaved(locale !== row.locale || timeZone !== row.time_zone);
   const zones = useMemo(() => timeZonesWith(row.time_zone), [row.time_zone]);
 
   const save = () => {
@@ -382,7 +452,7 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
   return (
     <section data-part="profile">
       <ActionNotes action={action} online={online} />
-      <TextField label={t("fields.users_update.display_name.label")} value={name} onChange={setName} errorKey={errors["display_name"]} />
+      <TextField label={t("fields.users_update.display_name.label")} value={name} onChange={setName} errorKey={errors["display_name"]} saved={row.display_name} />
       <SelectField
         label={t("fields.users_update.locale.label")}
         value={locale}
@@ -400,7 +470,7 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
           {t("screens.me.profile.save")}
         </Button>
       </p>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
     </section>
   );
 }
@@ -432,8 +502,6 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   const [busy, setBusy] = useState(false);
   // 解除が確定していないログイン。before は押した時点の一覧で、読み直した後に案内を出す
   const [blocked, setBlocked] = useState<{ idp: Idp; before: readonly Login[] } | null>(null);
-  // 端末の記録を持たない構成で、確認を通してから新しく送る外し（write.ts の confirm-first）
-  const [blind, setBlind] = useState<{ login: Login; ctx: SubmitContext } | null>(null);
   // 最後の 1 つは外せない
   const removable = logins.length > 1;
   const stored = ownStorage || io.device !== null;
@@ -444,13 +512,12 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   }, []);
   const waiting = blocked === null || blocked.before === logins ? null : blockedMessage(logins, blocked.idp);
 
-  const remove = async (login: Login) => {
+  const remove = (login: Login) => {
     setRemoving(null);
-    setBusy(true);
     setNote(null);
     setKept([]);
     setBlocked(null);
-    try {
+    return whileBusy(setBusy, setNote, async () => {
       if (login.is_current) {
         // 今のログインの連携の解除は入口へ渡す。成功の後のサインアウトは入口が行う
         const result = unlinkCurrent === undefined ? { kind: "unavailable" as const } : await unlinkCurrent(login);
@@ -464,38 +531,17 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
         return;
       }
       const ctx: SubmitContext = { ids: { idp: login.idp, subject: login.subject }, check: { bound_auth_time: login.bound_auth_time } };
-      settle(login, ctx, await writer.submit("logins.delete", {}, ctx));
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
+      settle(await writer.submit("logins.delete", {}, ctx), login);
+    });
   };
 
-  const settle = (login: Login, ctx: SubmitContext, outcome: WriteOutcome) => {
-    if (outcome.kind === "confirm-first") {
-      setBlind({ login, ctx });
-      return;
-    }
+  // ログインの連携の解除は 2 回送っても結果が増えないので、照合できない間も聞かずに送る（press-check.ts）
+  const settle = (outcome: WriteOutcome, login: Login) => {
     if (outcome.kind === "rejected" && outcome.reason === "login_delete_in_progress") {
       setNote(null);
       setBlocked({ idp: login.idp, before: logins });
     } else setNote(outcome.kind === "confirmed" ? "screens.me.logins.removed" : noteOf(outcome));
     if (outcome.kind === "confirmed" || outcome.kind === "rejected") reload();
-  };
-
-  const sendBlind = async () => {
-    if (blind === null) return;
-    const { login, ctx } = blind;
-    setBlind(null);
-    setBusy(true);
-    try {
-      settle(login, ctx, await writer.startAnew({ op: "logins.delete", values: {}, ctx }));
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
   };
 
   const linked = new Set(logins.map((l) => l.idp));
@@ -558,14 +604,6 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
         onConfirm={() => removing !== null && void remove(removing)}
         onClose={() => setRemoving(null)}
       />
-      <ConfirmDialog
-        open={blind !== null}
-        title={t("write.blind.title")}
-        body={t("write.blind.body")}
-        confirmLabel={t("write.blind.action")}
-        onConfirm={() => void sendBlind()}
-        onClose={() => setBlind(null)}
-      />
     </section>
   );
 }
@@ -587,9 +625,21 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
   const [busy, setBusy] = useState(false);
   // 結果の分からない送信が残っている。「もう一度」で同じ冪等キーのまま送り直す
   const [unsettled, setUnsettled] = useState(false);
+  // つなぐアカウントが別の利用者に結ばれていて、その利用者に残っているものがあるため移せない。残っているものを並べて出す
+  const [blocked, setBlocked] = useState<readonly MoveBlocker[] | null>(null);
 
   const settle = useCallback(
     (next: LinkFlow | null) => {
+      const remaining = next?.stage === "confirm_ready" ? (next.move?.remaining ?? []) : [];
+      setBlocked(remaining.length > 0 ? remaining : null);
+      // 移せない流れは確定へ進めないので、確認のダイアログを出さずに流れを捨てる
+      if (next?.stage === "confirm_ready" && remaining.length > 0) {
+        setFlow(null);
+        setUnsettled(false);
+        setNote(null);
+        void linkLogin.cancel(next.id);
+        return;
+      }
       setFlow(next?.stage === "confirm_ready" ? next : null);
       setUnsettled(next?.stage === "exchanging" || next?.stage === "confirming");
       if (next === null) return;
@@ -600,33 +650,18 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
       else if (next.stage === "confirm_ready") setNote(next.accountLabel === "" ? FAILED_KEYS.account_unidentifiable : null);
       else setNote("screens.me.link.checking");
     },
-    [onLinked, setNote],
+    [linkLogin, onLinked, setNote],
   );
 
   useEffect(() => {
-    let alive = true;
-    void linkLogin.resume().then(
-      (next) => alive && settle(next),
-      () => alive && setNote("screens.me.failed"),
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(linkLogin.resume(), settle, () => setNote("screens.me.failed"));
   }, [linkLogin, settle, setNote]);
 
-  const run = async (send: () => Promise<void>) => {
-    setBusy(true);
-    try {
-      await send();
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const run = (send: () => Promise<void>) => whileBusy(setBusy, setNote, send);
   const start = (idp: Idp) =>
     void run(async () => {
       setNote(null);
+      setBlocked(null);
       if ((await linkLogin.start(idp)) === "unavailable") setNote("screens.me.link.unavailable");
     });
   // 外す操作で知らせが消えても、結果の分からない送信が残る間は「もう一度」の理由を出す
@@ -642,6 +677,16 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
           {t(message)}
         </p>
       )}
+      {blocked === null ? null : (
+        <div role="status" data-part="link-blocked">
+          <p className="nd-note">{t("screens.me.link.notMovable")}</p>
+          <ul>
+            {blocked.map((b) => (
+              <li key={b}>{t(MOVE_BLOCKER_KEYS[b])}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {unsettled ? (
         <Button needsConnection={!online} disabled={busy} onClick={() => void run(async () => settle(await linkLogin.resume()))}>
           {t("common.retry")}
@@ -655,7 +700,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
       <ConfirmDialog
         open={confirmable}
         title={t("screens.me.link.title")}
-        body={ready === null ? "" : t("screens.me.link.body", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
+        body={ready === null ? "" : t(ready.move === undefined ? "screens.me.link.body" : "screens.me.link.moveBody", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
         confirmLabel={t("screens.me.link.confirm")}
         onConfirm={() => {
           if (ready === null) return;
@@ -682,7 +727,8 @@ type Issued = { kind: "token"; token: string } | { kind: "lost" };
 // onCount は、有効な委任の数を設定の項目の行へ返す。読めていなければ null
 type DelegationsProps = Pick<MeProps, "client" | "io" | "frame"> & { returnTo: string; onCount?: (count: number | null) => void };
 
-function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps) {
+/** サーバーの側（#11）ができるまで設定に出ないので、テストが直に描く @internal */
+export function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps) {
   const { t } = useI18n();
   const writer = useWriter(client, io, { returnTo });
   const spec = useMemo(
@@ -704,25 +750,24 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
   const [note, setNote] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = async (send: () => Promise<WriteOutcome>, done: (item: Record<string, unknown>, outcome: WriteOutcome) => void) => {
-    setBusy(true);
+  // 照合できない間に聞いた発行。送るを押すと、押した値を新しいキーで送る（write.ts の ask）
+  const [asked, setAsked] = useState<{ ask: PressAsk; values: IssueValues } | null>(null);
+
+  const run = (send: () => Promise<WriteOutcome>, done: (item: Record<string, unknown>, outcome: WriteOutcome) => void, onAsk?: (ask: PressAsk) => void) => {
     setNote(null);
-    try {
+    return whileBusy(setBusy, setNote, async () => {
       const outcome = await send();
       if (outcome.kind === "confirmed") done((outcome.item["item"] ?? {}) as Record<string, unknown>, outcome);
+      else if (outcome.kind === "ask" && onAsk !== undefined) onAsk(outcome.ask);
       else setNote(noteOf(outcome));
       if (outcome.kind === "confirmed" || outcome.kind === "rejected") read.reload();
-    } catch {
-      setNote("screens.me.failed");
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const issue = (values: IssueValues) => {
+  const issue = (values: IssueValues, anew = false) => {
     setIssuing(false);
     void run(
-      () => writer.submit("delegations.create", values, { ids: {} }),
+      () => (anew ? writer.startAnew({ op: "delegations.create", values, ctx: { ids: {} } }) : writer.submit("delegations.create", values, { ids: {} })),
       (item, outcome) => {
         const token = item["token"];
         // 送り直しの成功は token を null で返す。token を出せないので、取り消してから発行し直す案内を出す
@@ -733,6 +778,7 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
         setIssued({ kind: "lost" });
         if (typeof item["delegation_id"] === "string") setLost(item["delegation_id"]);
       },
+      (ask) => setAsked({ ask, values }),
     );
   };
   const revoke = (target: Delegation, values: { reason?: string }) => {
@@ -750,48 +796,11 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
   const active = rows === null ? null : rows.filter((d) => d.state === "active").length;
   useEffect(() => onCount?.(active), [active, onCount]);
   const lostActive = lost !== null && (rows ?? []).some((d) => d.delegation_id === lost && d.state === "active");
-  let list;
-  if (read.kind === "loading") list = <p className="nd-note">{t("common.loading")}</p>;
-  else if (read.kind === "offline") list = <p className="nd-note">{t("state.offlineNotCached")}</p>;
-  else if (rows === null) {
-    list = (
-      <div role="alert">
-        <p>{t(reasonKey("unavailable"))}</p>
-        <Button onClick={read.reload}>{t("common.retry")}</Button>
-      </div>
-    );
-  } else if (rows.length === 0) list = <p className="nd-note">{t("screens.me.delegations.empty")}</p>;
-  else {
-    list = (
-      <ul className="nd-queue">
-        {rows.map((d) => (
-          <li key={d.delegation_id} data-delegation={d.delegation_id}>
-            <span>{d.client_name}</span>
-            <StatusBadge tone={DELEGATION_STATES[d.state].tone} labelKey={DELEGATION_STATES[d.state].key} />
-            <span className="nd-note">
-              {t(KIND_KEYS[d.kind])}・{d.project_ids.map((p) => projectNameOf(frame, p)).join("・")}
-            </span>
-            <span className="nd-note">
-              {t("screens.me.delegations.expires")} <TimeText iso={d.expires_at} mode="absolute" />
-            </span>
-            <span className="nd-note">
-              {t("screens.me.delegations.lastUsed")}{" "}
-              {d.last_used_at === null ? t("screens.me.delegations.unused") : <TimeText iso={d.last_used_at} mode="relative" />}
-            </span>
-            {d.state === "active" ? (
-              <Button needsConnection={!online} disabled={busy} onClick={() => setRevoking(d)}>
-                {t("screens.me.delegations.revoke")}
-              </Button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    );
-  }
 
   return (
     <section data-part="delegations">
       <h2>{t("screens.me.delegations.title")}</h2>
+      <p className="nd-note">{t("screens.me.delegations.lead")}</p>
       {note === null ? null : (
         <p className="nd-note" role="status">
           {t(note)}
@@ -806,8 +815,44 @@ function Delegations({ client, io, frame, returnTo, onCount }: DelegationsProps)
           {t("screens.me.delegations.issue")}
         </Button>
       )}
-      {list}
-      {issuing ? <IssueDialog frame={frame} now={io.clock.epochMs()} onIssue={issue} onClose={() => setIssuing(false)} /> : null}
+      <ReadList read={read} emptyKey="screens.me.delegations.empty">
+        {(rows) => (
+          <ul className="nd-queue">
+            {rows.map((d) => (
+              <li key={d.delegation_id} data-delegation={d.delegation_id}>
+                <span>{d.client_name}</span>
+                <StatusBadge tone={DELEGATION_STATES[d.state].tone} labelKey={DELEGATION_STATES[d.state].key} />
+                <span className="nd-note">
+                  {t(KIND_KEYS[d.kind])}・{d.project_ids.map((p) => projectNameOf(frame, p)).join("・")}
+                </span>
+                <span className="nd-note">
+                  {t("screens.me.delegations.expires")} <TimeText iso={d.expires_at} mode="absolute" />
+                </span>
+                <span className="nd-note">
+                  {t("screens.me.delegations.lastUsed")}{" "}
+                  {d.last_used_at === null ? t("screens.me.delegations.unused") : <TimeText iso={d.last_used_at} mode="relative" />}
+                </span>
+                {d.state === "active" ? (
+                  <Button needsConnection={!online} disabled={busy} onClick={() => setRevoking(d)}>
+                    {t("screens.me.delegations.revoke")}
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ReadList>
+      {issuing ? <IssueDialog frame={frame} now={io.clock.epochMs()} onIssue={(values) => issue(values)} onClose={() => setIssuing(false)} /> : null}
+      {asked === null ? null : (
+        <AskConfirm
+          ask={asked.ask}
+          onSend={() => {
+            setAsked(null);
+            issue(asked.values, true);
+          }}
+          onClose={() => setAsked(null)}
+        />
+      )}
       {issued === null ? null : <IssuedDialog issued={issued} onClose={() => setIssued(null)} />}
       {revoking === null ? null : <RevokeDialog target={revoking} onRevoke={(v) => revoke(revoking, v)} onClose={() => setRevoking(null)} />}
     </section>
@@ -863,16 +908,12 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
       <fieldset className="nd-field" aria-describedby={errors["project_ids"] === undefined ? undefined : `${groupId}-error`}>
         <legend>{t("fields.delegations_create.project_ids.label")}</legend>
         {projects.map((p) => (
-          <label key={p} className="nd-check">
+          <label key={p}>
             <input type="checkbox" checked={chosen.has(p)} onChange={() => toggle(p)} />
             {projectNameOf(frame, p)}
           </label>
         ))}
-        {errors["project_ids"] === undefined ? null : (
-          <span className="nd-error" id={`${groupId}-error`}>
-            {t(errors["project_ids"])}
-          </span>
-        )}
+        <FieldError id={`${groupId}-error`} errorKey={errors["project_ids"]} />
       </fieldset>
       <SelectField
         label={t("fields.delegations_create.expires_at.label")}
@@ -893,12 +934,10 @@ export function IssuedDialog({ issued, onClose }: { issued: Issued; onClose: () 
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [copied, setCopied] = useState(false);
+  useUnsaved(true);
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
-    dialog.querySelector<HTMLElement>("button")?.focus();
+    openModal(ref.current);
+    ref.current?.querySelector<HTMLElement>("button")?.focus();
   }, []);
   const copy = (token: string) =>
     void navigator.clipboard?.writeText(token).then(

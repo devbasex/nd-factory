@@ -27,7 +27,6 @@ afterEach(async () => {
 
 async function seed(over: { socket_url?: string } = {}): Promise<void> {
   await writeState(dir, {
-    extra_config_dirs: [],
     api: "https://api.example.test",
     token: TOKEN,
     machine_state: "online",
@@ -158,7 +157,7 @@ describe("connectWake", () => {
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 1);
     expect(closed[0]).toEqual({ everOpened: false });
-    await writeState(dir, { extra_config_dirs: [], api: "https://api.example.test", token: TOKEN, key_jwk: jwk as Record<string, unknown> });
+    await writeState(dir, { api: "https://api.example.test", token: TOKEN, key_jwk: jwk as Record<string, unknown> });
     connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
     await waitUntil(() => closed.length === 2);
   });

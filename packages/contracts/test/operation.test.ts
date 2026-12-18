@@ -87,6 +87,7 @@ describe("defineOperation", () => {
       "idempotencyKey",
       "sameTarget",
       "resultOnlyField",
+      "secretFields",
       "onceOnly",
       "item",
       "result",
@@ -186,6 +187,15 @@ describe("defineOperation", () => {
     expect(declare).toThrow(OperationDefinitionError);
     expect(declare).toThrow(/結果の照会の項目がアイテムに無い/);
     expect(declare).not.toThrow(/lookup_only/);
+  });
+
+  it("指紋に入れない項目は、冪等キーを持ち秘密の値を受ける操作の、アイテムにある項目だけを宣言でき、診断に宣言の値を載せない", () => {
+    const item = z.strictObject({ report_id: idOf("msg"), value: z.string() });
+    const declare = (over: object) => () => defineOperation(reportsGetInput(report, { ...ONCE_WRITE, item, secretInput: true, secretFields: ["value"], ...over }));
+    expect(declare({})().secretFields).toEqual(["value"]);
+    for (const over of [{ idempotencyKey: false }, { secretInput: false }]) expect(declare(over)).toThrow(/指紋に入れない項目は、冪等キーを持ち/);
+    expect(declare({ secretFields: ["no_such"] })).toThrow(/指紋に入れない項目がアイテムに無い/);
+    expect(declare({ secretFields: ["no_such"] })).not.toThrow(/no_such/);
   });
 
   const ONCE_RESULT = okItem(z.strictObject({ delegation_id: idOf("dlg"), token: z.string().nullable(), token_expires_at: z.string() }));

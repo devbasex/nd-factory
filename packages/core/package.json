@@ -5,6 +5,7 @@
   "exports": {
     "./clock": "./src/clock.ts",
     "./ids": "./src/ids.ts",
+    "./document-title": "./src/document-title.ts",
     "./redact": "./src/redact.ts",
     "./log": "./src/log.ts",
     "./retry": "./src/retry.ts",
@@ -16,8 +17,10 @@
     "./auth/verify-login-link": "./src/auth/verify-login-link.ts",
     "./dpop": "./src/auth/dpop.ts",
     "./response-signature": "./src/auth/response-signature.ts",
+    "./runtime-manifest": "./src/auth/runtime-manifest.ts",
     "./sealed-code": "./src/sealed-code.ts",
     "./audit": "./src/audit.ts",
+    "./ndf-setting": "./src/ndf-setting.ts",
     "./authorize": "./src/authorize.ts",
     "./usage-limit": "./src/usage-limit.ts",
     "./dispatch": "./src/dispatch/dispatch.ts"
@@ -34,11 +37,15 @@
     "aws-jwt-verify": "5.2.1",
     "jose": "6.3.1",
     "ky": "2.2.0",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm": "3.1.0",
+    "micromark-extension-gfm": "3.0.0",
     "p-retry": "9.0.0",
     "pino": "10.4.0",
     "uuid": "14.0.3"
   },
   "devDependencies": {
+    "@types/mdast": "4.0.4",
     "zod": "4.6.7"
   }
 }

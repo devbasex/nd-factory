@@ -5,7 +5,8 @@ import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, appr
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
-import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
+import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
+import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
@@ -13,6 +14,8 @@ import {
   authLoginRow,
   authStatesKey,
   authStatesRow,
+  devContainersKey,
+  devContainersRow,
   chunkKey,
   chunkRow,
   connectionKey,
@@ -21,11 +24,27 @@ import {
   localInputRow,
   sessionContainerKey,
   sessionContainerRow,
+  ndfSchemaKey,
+  ndfSchemaRow,
+  ndfValuesKey,
+  ndfValuesRow,
+  ndfViewKey,
+  ndfViewRow,
+  ndfChangeKey,
+  ndfChangeRow,
+  ndfPullKey,
+  ndfPullRow,
+  ndfUserReceiptKey,
+  ndfUserReceiptRow,
+  ndfUserSettingsKey,
+  ndfUserSettingsRow,
   sessionQueueKey,
   sessionQueueRow,
   localSessionKey,
   localSessionRow,
   machineCountKey,
+  sessionNumberKey,
+  sessionNumberRow,
   machineCountRow,
   machineKey,
   machineRow,
@@ -48,6 +67,8 @@ import {
 } from "../../src/rows/local.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
+  allowedDomainKey,
+  allowedDomainRow,
   cognitoSubjectKey,
   cognitoSubjectRow,
   delegationKey,
@@ -87,6 +108,7 @@ const SPR = id("spr", 4);
 const LANE = id("lane", 5);
 const SES = id("ses", 7);
 const APR = id("apr", 6);
+const SEC = id("sec", 14);
 
 export type RowCase = {
   readonly schema: z.ZodType;
@@ -180,6 +202,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       lease_until: AT,
     },
   },
+  allowed_domain: {
+    schema: allowedDomainRow,
+    keyOf: allowedDomainKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, domain: "*.example.com", created_at: AT },
+  },
   delegation_used: {
     schema: delegationUsedRow,
     keyOf: delegationUsedKey,
@@ -222,6 +250,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: machineCountKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, active: 1 },
+  },
+  session_number: {
+    schema: sessionNumberRow,
+    keyOf: sessionNumberKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, last: 12 },
   },
   registration: {
     schema: registrationRow,
@@ -276,7 +310,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: statusRow,
     keyOf: statusKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "host", session_id: "wrapper-1", status: { schema: 1 }, received_at: AT, expire_at: 1_900_000_000 },
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "dev-0", session_id: "wrapper-1", status: { schema: 1 }, received_at: AT, expire_at: 1_900_000_000 },
   },
   runs: {
     schema: runsRow,
@@ -288,7 +322,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: tailRow,
     keyOf: tailKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "host", session_id: "wrapper-1", file_id: "0123456789abcdef-0", tail: new Uint8Array([1, 2, 3]), tail_since: AT, expire_at: 1_900_000_000 },
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "dev-0", session_id: "wrapper-1", file_id: "0123456789abcdef-0", tail: new Uint8Array([1, 2, 3]), tail_since: AT, expire_at: 1_900_000_000 },
   },
   chunk: {
     schema: chunkRow,
@@ -298,7 +332,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       schema_version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       seq: 1_767_000_000_000,
       file_id: "0123456789abcdef-0",
@@ -321,7 +355,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       name: "acme-organizer",
       role: "organizer",
@@ -336,12 +370,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: localInputKey,
     overwrite: true,
     sample: {
-      schema_version: 1,
+      schema_version: 2,
       version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
       input_id: id("inp", 1),
-      container_id: "host",
+      container_id: "dev-0",
       session_id: "wrapper-1",
       question_id: `${"0123456789abcdef".repeat(2)}-1767000000000`,
       answers: ["A"],
@@ -364,6 +398,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       team_id: id("team", 1),
       repository: "acme/web",
       branch: null,
+      short_id: 12,
       state: "preparing",
       step: "image",
       problem: null,
@@ -426,6 +461,83 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       reported_at: AT,
     },
   },
+  dev_containers: {
+    schema: devContainersRow,
+    keyOf: devContainersKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      items: [{ docker_container_id: "a".repeat(64), name: "dev-1", source: { kind: "compose", name: "web" }, state: "not_installed" }],
+      reported_at: AT,
+    },
+  },
+  ndf_values: {
+    schema: ndfValuesRow,
+    keyOf: ndfValuesKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      place: "pc",
+      ndf_version: "12.3.19",
+      definitions_digest: "a".repeat(64),
+      problem: null,
+      values: [{ key: "sample.limit", scope: "pc", value: "3", path: "~/.config/ndf/settings/pc.json", merged: [], unused: [{ scope: "default", value: "5", path: null, reason: "overridden" }] }],
+      unknown: [],
+      read_at: AT,
+      received_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  ndf_schema: {
+    schema: ndfSchemaRow,
+    keyOf: ndfSchemaKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      digest: "a".repeat(64),
+      definitions: [{ key: "sample.limit", description: "見本の上限", description_en: null, unit: "件", class: "normal", scopes: ["user", "pc"], pending: false }],
+      expire_at: 1_900_000_000,
+    },
+  },
+  ndf_view: {
+    schema: ndfViewRow,
+    keyOf: ndfViewKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), place: "pc", viewed_at: AT, expire_at: 1_900_000_000 },
+  },
+  ndf_user_settings: {
+    schema: ndfUserSettingsRow,
+    keyOf: ndfUserSettingsKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 2, incarnation: INC, user_id: USR, values: [{ key: "sample.limit", value: "3" }], updated_at: AT },
+  },
+  ndf_user_receipt: {
+    schema: ndfUserReceiptRow,
+    keyOf: ndfUserReceiptKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), settings_version: 2, problem: null, reported_at: AT },
+  },
+  ndf_change: {
+    schema: ndfChangeRow,
+    keyOf: ndfChangeKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, change_id: id("nsc", 9), user_id: USR, machine_id: id("mch", 9), key: "sample.limit", value: "3", expected: null, state: "pending", current: null, text: "", settings_version: null, created_at: AT, updated_at: AT, expire_at: 1_900_000_000 },
+  },
+  ndf_pull: {
+    schema: ndfPullRow,
+    keyOf: ndfPullKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, change_id: id("nsc", 9), user_id: USR, machine_id: id("mch", 9), project_id: PRJ, place: id("ses", 9), repository: "acme/web", changes: [{ key: "sample.limit", value: "3", expected: null }], state: "open", number: 42, conflicts: [], problem: null, text: "", created_at: AT, updated_at: AT, expire_at: 1_900_000_000 },
+  },
   usage_month: {
     schema: usageMonthRow,
     keyOf: usageMonthKey,
@@ -482,6 +594,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: githubInstallationKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: USR, installation_id: 1, repository_ids: [2, 3], linked_at: AT },
+  },
+  primary_repository: {
+    schema: primaryRepositoryRow,
+    keyOf: primaryRepositoryKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, github_repo: "acme/App", project_id: PRJ },
   },
   sprint: {
     schema: sprintRow,
@@ -562,6 +680,15 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: id("ses", 9), digest: SHA, approval_id: APR, project_id: PRJ },
   },
+  secret: {
+    schema: secretRow,
+    keyOf: secretKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: USR, updated_at: AT },
+  },
+  secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
+  secret_name: { schema: secretNameRow, keyOf: secretNameKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN" } },
+  secret_deleted: { schema: secretDeletedRow, keyOf: secretDeletedKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", deleted_by: USR, deleted_at: AT, expire_at: 1795000000 } },
   approval_material: {
     schema: materialPartRow,
     keyOf: materialPartKey,

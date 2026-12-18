@@ -9,7 +9,7 @@ test.skip(({ viewport }) => viewport?.width !== 1280);
 
 const OLD = "https://api.example.com";
 const NEW = "https://api2.example.com";
-const WAITING = "ログインの設定を待っています";
+const WAITING = "サインインの設定を待っています";
 
 let delivery: Delivery;
 let versions: Release[];
@@ -83,7 +83,6 @@ test("旧い版のタブは新しい版を反映した後も自分の版のチ�
   expect(await status(next, b.lazyChunk)).toBe(200);
 });
 
-const switchButton = (page: Page) => page.getByRole("button", { name: "新しい版に切り替える" });
 const status = (page: Page, path: string) => page.evaluate(async (url) => (await fetch(url)).status, path);
 // 読み直すと消える印
 const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { ndMark: true }));
@@ -92,34 +91,40 @@ const marked = (page: Page) => page.evaluate(() => "ndMark" in window);
 // 読み直されて、Service Worker の受け持ちも部品も next だけになるまで
 async function expectSwitched(page: Page, old: Release, next: Release): Promise<void> {
   // 読み直しの途中は評価が失敗する
-  await expect.poll(() => marked(page).catch(() => true)).toBe(false);
+  // 切り替えてよいかは 5 秒ごとに確かめるので、次の回が来る長さまで待つ
+  await expect.poll(() => marked(page).catch(() => true), { timeout: 15_000 }).toBe(false);
   await expect(page.getByText(WAITING)).toBeVisible();
-  await expect(switchButton(page)).toBeHidden();
   expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
   expect(await cacheNames(page)).toEqual([nameOf(next)]);
   expect(await status(page, next.lazyChunk)).toBe(200);
   expect(await status(page, old.lazyChunk)).toBe(404);
 }
 
-test("新しい版が待つと知らせが出て、押すまでは読み直しても切り替わらず、押すと新しい版で開き直す", async ({ context }) => {
-  const [a, b] = versions as [Release, Release];
-  const page = await openControlled(context);
-  await expect(switchButton(page)).toBeHidden();
-  await update(page, b);
-  await expect(switchButton(page)).toBeVisible();
+// 画面の時計を進める。30 秒ごとに、裏の取得と install が進む間を実時間で少し空ける
+async function pass(context: BrowserContext, seconds: number): Promise<void> {
+  for (let left = seconds; left > 0; left -= 30) {
+    await context.clock.fastForward(Math.min(left, 30) * 1000);
+    await context.pages()[0]!.waitForTimeout(150);
+  }
+}
 
-  await page.reload();
-  await expect(switchButton(page)).toBeVisible();
-  expect(await cacheNames(page)).toEqual([nameOf(a), nameOf(b)].sort());
-  expect(await status(page, a.lazyChunk)).toBe(200);
+test("操作していない画面は、反映から 5 分以内に、何も押さずに新しい版で開き直し、繰り返さない", async ({ context }) => {
+  const [a, b] = versions as [Release, Release];
+  await context.clock.install();
+  const page = await openControlled(context);
+  await mark(page);
+  delivery.deploy(b);
+  await pass(context, 300);
+  await expectSwitched(page, a, b);
 
   await mark(page);
-  await switchButton(page).click();
-  await expectSwitched(page, a, b);
+  await pass(context, 600);
+  expect(await marked(page)).toBe(true);
 });
 
-test("開いているタブの 1 つで切り替えると、受け持ちの無いタブも含めて、どのタブも新しい版で開き直す", async ({ context }) => {
+test("操作が続いている間は切り替えず、どのタブも操作が無くなると、受け持ちの無いタブも含めて開き直す", async ({ context }) => {
   const [a, b] = versions as [Release, Release];
+  await context.clock.install();
   // 初回の訪問のまま、Service Worker の受け持ちを持たないタブ
   const uncontrolled = await context.newPage();
   await uncontrolled.goto(delivery.url);
@@ -128,18 +133,21 @@ test("開いているタブの 1 つで切り替えると、受け持ちの無�
   expect(await uncontrolled.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
   await update(first, b);
   const pages = [first, second, uncontrolled];
-  for (const page of pages) {
-    await expect(switchButton(page)).toBeVisible();
-    await mark(page);
-  }
+  for (const page of pages) await mark(page);
 
-  await first.bringToFront();
-  await switchButton(first).click();
+  for (let i = 0; i < 8; i += 1) {
+    await second.mouse.move(100 + i, 100);
+    await pass(context, 30);
+  }
+  expect(await Promise.all(pages.map(marked))).toEqual([true, true, true]);
+
+  await pass(context, 120);
   for (const page of pages) await expectSwitched(page, a, b);
 });
 
-test("ほかのタブに書きかけの文がある間は、押しても切り替えず、どのタブも読み直さない", async ({ context }) => {
+test("ほかのタブに書きかけの文がある間は、どのタブも読み直さず、終わると切り替わる", async ({ context }) => {
   const [a, b] = versions as [Release, Release];
+  await context.clock.install();
   const first = await openControlled(context);
   const second = await openControlled(context);
   // 入力欄が書きかけの間に持つロック（src/ui/draft.ts）
@@ -149,14 +157,60 @@ test("ほかのタブに書きかけの文がある間は、押しても切り�
   await update(first, b);
   for (const page of [first, second]) await mark(page);
 
-  await switchButton(first).click();
-  await expect(first.getByText("書きかけの文があるので切り替えていません")).toBeVisible();
+  await pass(context, 600);
   expect(await cacheNames(first)).toEqual([nameOf(a), nameOf(b)].sort());
   expect(await Promise.all([first, second].map(marked))).toEqual([true, true]);
 
   await second.close();
-  await switchButton(first).click();
+  await pass(context, 30);
   await expectSwitched(first, a, b);
+});
+
+test("待っている版よりさらに新しい版が配信されていれば、1 回の自動の切り替えで最新の版になり、繰り返さない", async ({ context }) => {
+  const [a, b, c] = versions as [Release, Release, Release];
+  await context.clock.install();
+  const page = await openControlled(context);
+  await update(page, b);
+  await mark(page);
+  delivery.deploy(c);
+  // 新しい版を探す 2 分ごとの回より前に、操作が無いことで切り替わる。切り替えの途中は時計を飛ばさない（探す上限も過ぎてしまう）
+  await pass(context, 60);
+  await expectSwitched(page, a, c);
+
+  await mark(page);
+  await pass(context, 600);
+  expect(await marked(page)).toBe(true);
+});
+
+test("設定の値の応答が返らない間でも、自動で新しい版に切り替わる", async ({ context }) => {
+  const [, b] = versions as [Release, Release];
+  await context.clock.install();
+  const page = await openControlled(context);
+  await update(page, b);
+  await mark(page);
+  delivery.configHang();
+  // 切り替えを頼むときに、今の Service Worker が応答を待っているようにする
+  await page.evaluate(() => void fetch("/config.json").catch(() => {}));
+  await pass(context, 60);
+  await expect.poll(() => marked(page).catch(() => true), { timeout: 20_000 }).toBe(false);
+  await expect(page.getByText(WAITING)).toBeVisible({ timeout: 15_000 });
+  expect(await cacheNames(page)).toEqual([nameOf(b)]);
+});
+
+test("新しい版のファイルを取れなければ、今の版で使い続け、読み直さない", async ({ context }) => {
+  const [a, b] = versions as [Release, Release];
+  await context.clock.install();
+  const page = await openControlled(context);
+  await mark(page);
+  delivery.deploy({ ...b, files: new Map([...b.files].filter(([path]) => path !== b.lazyChunk)) });
+  await pass(context, 600);
+  expect(await marked(page)).toBe(true);
+  expect(await status(page, a.lazyChunk)).toBe(200);
+
+  // 配信が直れば、次に探した回で切り替わる
+  delivery.deploy(b);
+  await pass(context, 300);
+  await expectSwitched(page, a, b);
 });
 
 test("新しい版の install の後も旧い版のタブは旧い設定の値を読み、開き直すと新しい値になる", async ({ context }) => {

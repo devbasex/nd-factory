@@ -7,7 +7,7 @@ import { machineNotices } from "../local/machine-notices.ts";
 // 数えるのは、枠が読んだチームとマシンから分かるものだけにする。区分の中でだけ読む値で数えると、開いた区分で件数が変わる。
 // 無くても動く項目（通知・上限額など）は「未設定」にして数えない
 
-export type SettingsTab = "me" | "machines" | "team";
+export type SettingsTab = "me" | "machines" | "team" | "ndf";
 
 type MachineRow = ListRow<"machines.list">;
 
@@ -28,9 +28,21 @@ export type Attention = {
   machineId?: string;
 };
 
-/** マシンの動作環境が要対応か。送信の止まったマシンと、注意の知らせ（版の食い違い・量の上限など）があるマシン */
+// 入れる版があるのに、最後の更新が失敗したまま。runtime_update は、この項目ができる前に端末へ置いた写しには無い
+const updateFailed = ({ runtime_update: update }: MachineRow): boolean => update?.state?.phase === "failed" && update.available_version !== null;
+
+/** マシンの動作環境が要対応か。送信の止まったマシンと、nd ランタイムの更新に失敗したマシンと、注意の知らせ（版の食い違い・量の上限など）があるマシン */
 export function machineNeedsAction(machine: MachineRow): boolean {
-  return machine.state === "suspended" || machineNotices(machine).some((n) => n.tone === "warn");
+  return machine.state === "suspended" || updateFailed(machine) || machineNotices(machine).some((n) => n.tone === "warn");
+}
+
+/**
+ * 設定の「動作環境」の項目の状態。要対応なら action。受信の途絶えた（offline。サーバーが最後の受信から決めた時間で決める）マシンと、
+ * まだ受信の無い（pending）マシンは、今の動作環境が分からないので null（「設定済み」にしない。#1129）。受信が続いていれば done
+ */
+export function environmentState(machine: MachineRow): "action" | "done" | null {
+  if (machineNeedsAction(machine)) return "action";
+  return machine.state === "online" ? "done" : null;
 }
 
 /** 要対応の項目を、上に出す順（チーム → マシン）に返す。読めていない値からは数えない */
@@ -46,11 +58,20 @@ export function attentionOf({ teams, machines }: AttentionFacts): readonly Atten
 
 /** 区分ごとの要対応の件数 */
 export function attentionCounts(list: readonly Attention[]): Readonly<Record<SettingsTab, number>> {
-  const counts = { me: 0, machines: 0, team: 0 };
+  const counts = { me: 0, machines: 0, team: 0, ndf: 0 };
   for (const a of list) counts[a.tab] += 1;
   return counts;
 }
 
+/** ヘッダーのチームの切り替え。設定の「チーム」が、開いているチームとそろえるのに使う */
+export type HeaderTeam = {
+  // ヘッダーで選んでいるチーム。null は「すべてのチーム」
+  selected: string | null;
+  // ヘッダーで人が最後に選んだチームと、選んだ回数（同じ選びを 2 度目と見分ける）。まだ選んでいなければ null
+  picked: { teamId: string | null; count: number } | null;
+  select: (teamId: string | null) => void;
+};
+
 /** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）。設定の区分の画面が読む */
-export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null };
+export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null; header?: HeaderTeam };
 export const SettingsPlaceContext = createContext<SettingsPlace>({ attention: [], teamId: null });

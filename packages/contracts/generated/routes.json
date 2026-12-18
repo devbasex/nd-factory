@@ -50,6 +50,27 @@
 
   {
     "method": "POST",
+    "path": "/v1/allowed_domains/list",
+    "operation": "allowed_domains.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/allowed_domains/create",
+    "operation": "allowed_domains.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/allowed_domains/delete",
+    "operation": "allowed_domains.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/teams/list",
     "operation": "teams.list",
     "endpoint": "user"
@@ -162,6 +183,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/shared_document_places/update",
+    "operation": "shared_document_places.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/cloud_federations/update",
+    "operation": "cloud_federations.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/github_installations/list",
     "operation": "github_installations.list",
     "endpoint": "user"
@@ -197,8 +232,22 @@
 
   {
     "method": "POST",
+    "path": "/v1/repositories/get",
+    "operation": "repositories.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/repositories/add",
     "operation": "repositories.add",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/repositories/update",
+    "operation": "repositories.update",
     "endpoint": "user"
   },
 
@@ -239,8 +288,8 @@
 
   {
     "method": "POST",
-    "path": "/v1/projects/close",
-    "operation": "projects.close",
+    "path": "/v1/projects/archive",
+    "operation": "projects.archive",
     "endpoint": "user"
   },
 
@@ -248,6 +297,55 @@
     "method": "POST",
     "path": "/v1/issue_candidates/list",
     "operation": "issue_candidates.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/documents/list",
+    "operation": "documents.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/documents/get",
+    "operation": "documents.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/documents/search",
+    "operation": "documents.search",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/documents/history",
+    "operation": "documents.history",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/work_repositories/create",
+    "operation": "work_repositories.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/themes/list",
+    "operation": "themes.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/themes/get",
+    "operation": "themes.get",
     "endpoint": "user"
   },
 
@@ -421,6 +519,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_runtime/update",
+    "operation": "machine_runtime.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine_auto_update/update",
+    "operation": "machine_auto_update.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_registrations/get",
     "operation": "machine_registrations.get",
     "endpoint": "user"
@@ -463,13 +575,6 @@
 
   {
     "method": "POST",
-    "path": "/v1/local_runs/list",
-    "operation": "local_runs.list",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/local_inputs/list",
     "operation": "local_inputs.list",
     "endpoint": "user"
@@ -484,8 +589,22 @@
 
   {
     "method": "POST",
+    "path": "/v1/local_input_images/create",
+    "operation": "local_input_images.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/local_inputs/withdraw",
     "operation": "local_inputs.withdraw",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_inputs/interrupt",
+    "operation": "local_inputs.interrupt",
     "endpoint": "user"
   },
 
@@ -526,8 +645,50 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_containers/rename",
+    "operation": "session_containers.rename",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_containers/delete",
     "operation": "session_containers.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_runs/continue",
+    "operation": "session_runs.continue",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_runs/dismiss",
+    "operation": "session_runs.dismiss",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_queue_items/dismiss",
+    "operation": "session_queue_items.dismiss",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/consultations/create",
+    "operation": "consultations.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/consultations/push",
+    "operation": "consultations.push",
     "endpoint": "user"
   },
 
@@ -542,6 +703,13 @@
     "method": "POST",
     "path": "/v1/ndf_auths/delete",
     "operation": "ndf_auths.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_auths/update",
+    "operation": "ndf_auths.update",
     "endpoint": "user"
   },
 
@@ -563,6 +731,104 @@
     "method": "POST",
     "path": "/v1/ndf_auth_logins/cancel",
     "operation": "ndf_auth_logins.cancel",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/dev_containers/list",
+    "operation": "dev_containers.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/dev_containers/update",
+    "operation": "dev_containers.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_settings/list",
+    "operation": "ndf_settings.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_setting_changes/get",
+    "operation": "ndf_setting_changes.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_setting_changes/create",
+    "operation": "ndf_setting_changes.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_setting_changes/withdraw",
+    "operation": "ndf_setting_changes.withdraw",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/ndf_setting_pulls/create",
+    "operation": "ndf_setting_pulls.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secrets/list",
+    "operation": "secrets.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secrets/create",
+    "operation": "secrets.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secrets/update",
+    "operation": "secrets.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secrets/delete",
+    "operation": "secrets.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_secrets/list",
+    "operation": "session_secrets.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_clouds/list",
+    "operation": "session_clouds.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/given_secrets/list",
+    "operation": "given_secrets.list",
     "endpoint": "user"
   },
 
@@ -815,6 +1081,48 @@
     "method": "POST",
     "path": "/v1/machine/auth_reports/create",
     "operation": "machine.auth_reports.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/runtime_updates/create",
+    "operation": "machine.runtime_updates.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/ndf_setting_reports/create",
+    "operation": "machine.ndf_setting_reports.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/ndf_settings/list",
+    "operation": "machine.ndf_settings.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/ndf_setting_results/create",
+    "operation": "machine.ndf_setting_results.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_secrets/list",
+    "operation": "machine.session_secrets.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/cloud_tokens/list",
+    "operation": "machine.cloud_tokens.list",
     "endpoint": "machine"
   },
 

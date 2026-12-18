@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import type { CommandRunner } from "../src/command.ts";
+import { awaitsChoice, closableNotice, interruptResponse, settleTerminal, terminalAwaitsChoice } from "../src/terminal.ts";
+
+const DIALOG = [" Try the new fullscreen renderer?", "", "   Flicker-free output", "", " ❯ 1. Yes", "   2. Not now", ""].join("\n");
+// Claude Code 2.1.349 の、フォルダの信頼の画面
+const TRUST = ["──────────", " Accessing workspace:", "", " ❯ No, exit", "   Yes, I trust this folder", "", " enter to confirm · esc to cancel"].join("\n");
+const PROMPT = ["───────", "❯ ", "───────", "  auto mode on"].join("\n");
+// 2026-12-17 に新しいセッションの始めに出たお知らせ（#973）
+const AUTOCOMPACT = ["Autocompact now defaults to 400k tokens", "❯ Apply (all models)", "  Apply (Opus 5.5 only)", "  Keep 1M", "enter to confirm · esc to close"].join("\n");
+// Claude Code のツールの許可の確認
+const PERMISSION = ["│ Bash command", "│   rm -rf build", "│ Do you want to proceed?", "│ ❯ 1. Yes", "│   2. No, and tell Claude what to do differently (esc)", "", " Esc to cancel"].join("\n");
+
+describe("端末が選択画面の答えを待っているか", () => {
+  it("番号の付いた選択肢を指していれば、枠の中でも、どの番号でも、待っている", () => {
+    expect(awaitsChoice(DIALOG)).toBe(true);
+    expect(awaitsChoice("│ Do you want to proceed?\n│   1. Yes\n│ ❯ 2. No")).toBe(true);
+  });
+
+  it("番号の無い選択肢でも、決めるキーの案内が続けば、待っている。入力欄の罫線をはさめば、待っていない（#903）", () => {
+    expect(awaitsChoice(TRUST)).toBe(true);
+    expect(awaitsChoice(`❯ 前の発言\n\n${TRUST}`)).toBe(true);
+    expect(awaitsChoice(`❯ 前の発言\n● enter to confirm と出ます\n${PROMPT}`)).toBe(false);
+    expect(awaitsChoice(`${PROMPT}\n  enter to view tasks`)).toBe(false);
+    expect(awaitsChoice("❯ 前の発言\n\n● 進めます")).toBe(false);
+  });
+
+  it("入力欄が出ていれば、その上に番号の並ぶ発言があっても、待っていない", () => {
+    expect(awaitsChoice(PROMPT)).toBe(false);
+    expect(awaitsChoice(`❯ 1. テストを足す\n  2. 直す\n\n● 進めます\n${PROMPT}`)).toBe(false);
+    expect(awaitsChoice("● 手順:\n  1. 直す\n  2. 試す")).toBe(false);
+    expect(awaitsChoice("")).toBe(false);
+  });
+
+  it("端末を読めなければ、待っているとしない", async () => {
+    expect(await terminalAwaitsChoice(async () => ({ code: 0, stdout: DIALOG, stderr: "" }))).toBe(true);
+    expect(await terminalAwaitsChoice(async () => ({ code: 1, stdout: DIALOG, stderr: "" }))).toBe(false);
+    expect(await terminalAwaitsChoice(async () => Promise.reject(new Error("ETIMEDOUT")))).toBe(false);
+  });
+});
+
+describe("閉じてよいお知らせを Esc で閉じる（#973）", () => {
+  it("決めるキーの案内が esc to close の選択画面は、文言を知らない版のお知らせでも閉じてよい", () => {
+    expect(closableNotice(AUTOCOMPACT)).toBe(true);
+    expect(closableNotice(`❯ 前の発言\n\n● 進めます\n───────\n${AUTOCOMPACT.replace("Autocompact now defaults to 400k tokens", "Try the new memory view")}`)).toBe(true);
+  });
+
+  it("ツールの許可・フォルダの信頼の確認と、閉じ方の分からない画面は閉じない", () => {
+    expect(closableNotice(PERMISSION)).toBe(false);
+    expect(closableNotice(TRUST)).toBe(false);
+    expect(closableNotice(TRUST.replace("esc to cancel", "esc to close"))).toBe(false);
+    expect(closableNotice(["Allow Claude to use the browser?", "❯ 1. Yes", "  2. No", "enter to confirm · esc to close"].join("\n"))).toBe(false);
+    expect(closableNotice(DIALOG)).toBe(false);
+    expect(closableNotice(`${PROMPT}\n  esc to close`)).toBe(false);
+  });
+
+  /** 端末の画面を持ち、Esc を送ると `closed` の画面に変わる tmux */
+  const terminalOf = (screen: string, closed: string | null, sendCode = 0) => {
+    const keys: string[] = [];
+    const tmux: CommandRunner = async (args) => {
+      if (args.includes("send-keys")) {
+        keys.push(args.at(-1)!);
+        if (sendCode === 0 && closed !== null) screen = closed;
+        return { code: sendCode, stdout: "", stderr: "" };
+      }
+      return { code: 0, stdout: screen, stderr: "" };
+    };
+    return { tmux, keys };
+  };
+  const noWait = async (): Promise<void> => {};
+
+  it("お知らせは Esc を 1 回送って閉じ、入力欄に変われば、答えを待っていないとする", async () => {
+    const { tmux, keys } = terminalOf(AUTOCOMPACT, PROMPT);
+    expect(await settleTerminal(tmux, noWait)).toBe(false);
+    expect(keys).toEqual(["Escape"]);
+  });
+
+  it("閉じても閉じきれなかったときと、Esc を送れなかったときは、答えを待っているとして人へ回す", async () => {
+    expect(await settleTerminal(terminalOf(AUTOCOMPACT, null).tmux, noWait)).toBe(true);
+    expect(await settleTerminal(terminalOf(AUTOCOMPACT, PROMPT, 1).tmux, noWait)).toBe(true);
+  });
+
+  it("許可と信頼の確認には何も送らず、答えを待っているとする", async () => {
+    for (const screen of [PERMISSION, TRUST, DIALOG]) {
+      const { tmux, keys } = terminalOf(screen, PROMPT);
+      expect(await settleTerminal(tmux, noWait)).toBe(true);
+      expect(keys).toEqual([]);
+    }
+  });
+});
+
+describe("応答を Esc で止める（#765）", () => {
+  const notice = { containerId: "ses_01890a5d-ac96-774b-bcce-0000000000a1", sessionId: "w-org", process: { pid: 4242, started: "900" } };
+  const ending = (code: number) => async () => ({ code, stdout: "", stderr: "" });
+
+  it("会話の作業の印とプロセスを渡し、止めた・もう終わっていた・届かなかったを分ける", async () => {
+    let given: readonly string[] = [];
+    const result = await interruptResponse(async (args) => {
+      given = args;
+      return { code: 0, stdout: "", stderr: "" };
+    }, notice);
+    expect(result).toBe("delivered");
+    expect(given.slice(-2)).toEqual([`/nd-relay/${notice.containerId}/sessions/w-org.working`, "4242"]);
+    expect(await interruptResponse(ending(3), notice)).toBe("failed");
+    expect(await interruptResponse(ending(1), notice)).toBeNull();
+    expect(await interruptResponse(async () => Promise.reject(new Error("ETIMEDOUT")), notice)).toBeNull();
+  });
+
+  it("プロセスの分からない会話には、何も打たない", async () => {
+    const { process: _unknown, ...rest } = notice;
+    expect(await interruptResponse(async () => Promise.reject(new Error("打った")), rest)).toBeNull();
+  });
+});

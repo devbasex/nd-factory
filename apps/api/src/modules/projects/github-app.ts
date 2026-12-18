@@ -4,7 +4,7 @@ import { GetSecretValueCommand, type SecretsManagerClient } from "@aws-sdk/clien
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { githubRepo } from "@nd-factory/contracts/values";
 import type { Clock } from "@nd-factory/core/clock";
-import { callHttp, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
+import { callHttp, type HttpPolicyName, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
 
 // リポジトリの GitHub App への呼び出し。結ぶ人の確かめは利用者の token、導入の今の状態は App の token で読む。
 // GitHub に届かない・形の違う応答は投げる（要求全体の 503）。ログは callHttp の要約だけで、URL・本文・token を出さない
@@ -20,14 +20,38 @@ const JWT_TTL_S = 540;
 const JWT_SKEW_S = 60;
 
 type GithubRepository = { readonly repository_id: number; readonly name: string };
+// private は、GitHub で private と確かめられたか。公開・組織の内部への公開・分からないものは偽
+type InstalledRepository = GithubRepository & { readonly private: boolean };
 type UserInstallation = { readonly installation_id: number; readonly account: string; readonly repositories: readonly GithubRepository[] };
-export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly GithubRepository[] };
+export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly InstalledRepository[] };
 
 export type GithubIssue = { readonly number: number; readonly title: string; readonly url: string; readonly author: string | null; readonly milestone: string | null; readonly updated_at: string };
 // 先頭のコミットの検査をまとめた値。検査が 1 つも無ければ none
 type GithubPullRequest = { readonly head_sha: string; readonly changed_files: number; readonly changed_lines: number; readonly ci: "success" | "failure" | "pending" | "none" };
 // App がリポジトリの課題か Pull Request を読めない（権限が無い・導入の範囲に無い・導入が無いか止められた）
 type Unreadable = "unreadable";
+
+// リポジトリの中身を読めない。rate は GitHub の呼び出しの上限に当たった、access は App から読めない（権限・導入の範囲・止められた導入）
+export class GithubContentsError extends Error {
+  override name = "GithubContentsError";
+  readonly cause: "rate" | "access";
+  constructor(cause: "rate" | "access") {
+    super(`GitHub のリポジトリの中身を読めない（${cause}）`);
+    this.cause = cause;
+  }
+}
+
+// リポジトリ 1 つと、読む中身に要る権限だけに絞った token の読み手。読めなければ GithubContentsError を投げる
+export type GithubContents = {
+  // GraphQL の repository の下の値。selection は repository { … } の中身で、$owner と $name のほかの変数を params で宣言する
+  query(selection: string, params?: string, variables?: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>>>;
+  // REST の /repos/<リポジトリ> の下の値
+  get(path: string): Promise<Readonly<Record<string, unknown>>>;
+};
+
+// 中身だけを読むか、Pull Request の変えたファイルも読むか
+export type ContentsScope = "contents" | "contents_and_pulls";
+const CONTENTS_PERMISSIONS: Readonly<Record<ContentsScope, object>> = { contents: { contents: "read" }, contents_and_pulls: { contents: "read", pull_requests: "read" } };
 
 export type GithubApp = {
   readonly clientId: string;
@@ -45,6 +69,10 @@ export type GithubApp = {
   openIssue(installationId: number, repository: string, number: number): Promise<GithubIssue | null | Unreadable>;
   // Pull Request の変更の量と検査の結果。無い番号なら null
   pullRequest(installationId: number, repository: string, number: number): Promise<GithubPullRequest | null | Unreadable>;
+  // Pull Request のタイトル。1 回の問い合わせで読み、無い番号は入らない
+  pullTitles(installationId: number, repository: string, numbers: readonly number[]): Promise<ReadonlyMap<number, string> | Unreadable>;
+  // リポジトリの中身の読み手。呼ぶたびに、App が今そのリポジトリを読めるかを token の発行で確かめる（発行した token は控える）
+  contents(installationId: number, repository: string, scope: ContentsScope): Promise<GithubContents>;
 };
 
 export type GithubAppConfig = { readonly appId: string; readonly clientId: string; readonly slug: string; readonly clientSecretId: string; readonly privateKeyId: string };
@@ -124,7 +152,7 @@ function pullRequestOf(value: unknown): GithubPullRequest {
 }
 
 export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: string) => Promise<string>, deps: OutboundDeps): GithubApp {
-  const call = (method: "get" | "post", path: string, token: string, body?: unknown): Promise<OutboundResult> =>
+  const call = (method: "get" | "post", path: string, token: string, body?: unknown, policy: HttpPolicyName = "http-notify"): Promise<OutboundResult> =>
     callHttp(
       {
         method,
@@ -135,7 +163,7 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
         idempotent: true,
         peer: "github",
       },
-      "http-notify",
+      policy,
       deps,
     );
 
@@ -169,6 +197,13 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
 
   // リポジトリの項目 1 つを読む。権限の不足と、App から見えないリポジトリは "unreadable"。項目だけが無ければ null
   async function repositoryField(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>, field: "issues" | "issue" | "pullRequest"): Promise<unknown> {
+    const found = await repositoryFields(installationId, repository, query, variables);
+    if (found === "unreadable") return found;
+    return found.missing ? null : (found.repository[field] ?? null);
+  }
+
+  // リポジトリの下の項目を読む。権限の不足と、App から見えないリポジトリは "unreadable"。項目が無いだけ（NOT_FOUND）なら、その項目は null で missing が真
+  async function repositoryFields(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>): Promise<{ readonly repository: Readonly<Record<string, unknown>>; readonly missing: boolean } | Unreadable> {
     const token = await installationToken(installationId);
     if (token === null) return "unreadable";
     const [owner, name] = repository.split("/");
@@ -178,17 +213,66 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       return "unreadable";
     }
     const { data, errors } = okBody(result);
-    const found = fieldsOf(fieldsOf(data)["repository"])[field];
-    if (!Array.isArray(errors) || errors.length === 0) return found ?? null;
+    const found = fieldsOf(fieldsOf(data)["repository"]);
+    if (!Array.isArray(errors) || errors.length === 0) return { repository: found, missing: false };
     const kinds = errors.map(fieldsOf);
     if (kinds.some((e) => e["type"] === "FORBIDDEN" || (e["type"] === "NOT_FOUND" && Array.isArray(e["path"]) && e["path"].length === 1))) return "unreadable";
-    if (kinds.every((e) => e["type"] === "NOT_FOUND")) return null;
+    if (kinds.every((e) => e["type"] === "NOT_FOUND")) return { repository: found, missing: true };
     throw new Error("GitHub の課題か Pull Request を読めない");
+  }
+
+  // 読めた本文。上限に当たった 403・429 は、権限の不足と応答のヘッダーで見分ける
+  function contentsBody(result: OutboundResult, refused: () => void): Readonly<Record<string, unknown>> {
+    const { status, headers } = result;
+    if (status === 429 || (status === 403 && (headers["x-ratelimit-remaining"] === "0" || headers["retry-after"] !== undefined))) throw new GithubContentsError("rate");
+    if (status === 401 || status === 403 || status === 404 || status === 422) {
+      refused();
+      throw new GithubContentsError("access");
+    }
+    return okBody(result);
+  }
+
+  const contentsTokens = new Map<string, { readonly token: string; readonly until: number }>();
+
+  async function contentsToken(key: string, installationId: number, repository: string, permissions: object): Promise<string> {
+    const hit = contentsTokens.get(key);
+    if (hit !== undefined && deps.clock.epochMs() < hit.until) return hit.token;
+    const jwt = appJwt(config.appId, await secretOf(config.privateKeyId), deps.clock.epochMs());
+    const narrowed = { repositories: [repository.split("/")[1]], permissions };
+    // 導入の範囲に無いリポジトリと、App に無い権限を、GitHub は 422 で拒む
+    const { token } = contentsBody(await call("post", `/app/installations/${installationId}/access_tokens`, jwt, narrowed, "http-github-read"), () => contentsTokens.delete(key));
+    if (typeof token !== "string") throw new Error("GitHub の導入の token の形が違う");
+    contentsTokens.set(key, { token, until: deps.clock.epochMs() + INSTALLATION_TOKEN_CACHE_MS });
+    return token;
   }
 
   return {
     clientId: config.clientId,
     slug: config.slug,
+
+    async contents(installationId, repository, scope) {
+      const key = `${installationId}/${repository}/${scope}`;
+      const token = await contentsToken(key, installationId, repository, CONTENTS_PERMISSIONS[scope]);
+      const forget = () => void contentsTokens.delete(key);
+      const [owner, name] = repository.split("/");
+      return {
+        async query(selection, params = "", variables = {}) {
+          const query = `query($owner: String!, $name: String!${params}) { repository(owner: $owner, name: $name) { ${selection} } }`;
+          const { data, errors } = contentsBody(await call("post", "/graphql", token, { query, variables: { ...variables, owner, name } }, "http-github-read"), forget);
+          const kinds = Array.isArray(errors) ? errors.map(fieldsOf) : [];
+          if (kinds.some((e) => e["type"] === "RATE_LIMITED")) throw new GithubContentsError("rate");
+          const found = fieldsOf(data)["repository"];
+          if (found === null || kinds.some((e) => e["type"] === "FORBIDDEN")) {
+            forget();
+            throw new GithubContentsError("access");
+          }
+          // 版に無いパスは NOT_FOUND の誤りが付き、値は null になる
+          if (found === undefined || kinds.some((e) => e["type"] !== "NOT_FOUND")) throw new Error("GitHub のリポジトリの中身を読めない");
+          return fieldsOf(found);
+        },
+        get: async (path) => contentsBody(await call("get", `/repos/${repository}${path}`, token, undefined, "http-github-read"), forget),
+      };
+    },
 
     async exchangeCode(code) {
       const form = new URLSearchParams({ client_id: config.clientId, client_secret: await secretOf(config.clientSecretId), code });
@@ -240,7 +324,8 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       if (suspendedAt != null) return { account: login, state: "suspended", repositories: [] };
       const { token } = okBody(await call("post", `/app/installations/${installationId}/access_tokens`, jwt));
       if (typeof token !== "string") throw new Error("GitHub の導入の token の形が違う");
-      return { account: login, state: "active", repositories: repositoriesOf((await listAll("/installation/repositories", "repositories", token)) as readonly unknown[]) };
+      const entries = (await listAll("/installation/repositories", "repositories", token)) as readonly unknown[];
+      return { account: login, state: "active", repositories: repositoriesOf(entries).map((r, k) => ({ ...r, private: fieldsOf(entries[k])["visibility"] === "private" })) };
     },
 
     async openIssues(installationId, repository, after) {
@@ -261,6 +346,19 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     async pullRequest(installationId, repository, number) {
       const found = await repositoryField(installationId, repository, PULL_REQUEST_QUERY, { number }, "pullRequest");
       return found === "unreadable" || found === null ? found : pullRequestOf(found);
+    },
+
+    async pullTitles(installationId, repository, numbers) {
+      const wanted = [...new Set(numbers)].filter(isGithubId);
+      if (wanted.length === 0) return new Map();
+      // 番号ごとに別名を付けて、1 回の問い合わせで読む
+      const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${wanted.map((n) => `p${n}: pullRequest(number: ${n}) { title }`).join(" ")} } }`;
+      const found = await repositoryFields(installationId, repository, query, {});
+      if (found === "unreadable") return found;
+      return new Map(wanted.flatMap((n) => {
+        const title = fieldsOf(found.repository[`p${n}`])["title"];
+        return typeof title === "string" ? [[n, title] as const] : [];
+      }));
     },
   };
 }

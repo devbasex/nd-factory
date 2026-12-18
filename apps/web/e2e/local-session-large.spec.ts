@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { longTaskCpuMs, TASK_CATEGORIES } from "./support/long-tasks.ts";
 import { humanLine, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
 
 // 大きな会話での R17 の表示の時間の上限（#399 の設計書のテスト設計「3・4（大きな会話の表示の時間）」）。
 // 作り物の値で作った 30 MB の会話ログ（見本の行を繰り返して作る。画像の行を 1 割含む）のチャンクを返す作り物のサーバーで、
-// 応答を受けてから最新の単位が出るまでが 2 秒以内、その間の画面の側のロングタスク（50 ms 以上）の合計が 500 ms 以下。
+// 応答を受けてから最新の単位が出るまでが 2 秒以内、その間の画面の側のロングタスク（CPU を 50 ms 以上使うもの）の合計が、CPU の時間で 500 ms 以下。
 // 開いた後に 1 チャンクを足すと 500 ms 以内に末尾に出る。「古い分を読む」を押した後、見えていた単位の位置が変わらない
 
 const IMAGE = Buffer.alloc(90 * 1024, 7).toString("base64");
@@ -29,33 +30,31 @@ function bigLines(): string[] {
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
-  await page.addInitScript(() => {
-    const w = window as unknown as { __longTasks: number };
-    w.__longTasks = 0;
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) w.__longTasks += entry.duration;
-    }).observe({ type: "longtask", buffered: true });
-  });
 });
 
-test("30 MB の会話を、応答を受けてから 2 秒以内に末尾から出し、1 チャンクを足すと 500 ms 以内に末尾に出て、古い分を読んでも位置が変わらない", async ({ page }) => {
+test("30 MB の会話を、応答を受けてから 2 秒以内に末尾から出し、1 チャンクを足すと 500 ms 以内に末尾に出て、古い分を読んでも位置が変わらない", async ({ browser, page }) => {
   test.setTimeout(120_000);
   const world = newWorld();
   const lines = bigLines();
   const last = lines.length - 1;
   pushLines(world, lines);
   await serveLocal(page, world);
+  await browser.startTracing(page, { categories: TASK_CATEGORIES });
   const started = Date.now();
   await signIn(page, urlOf());
   const flow = page.locator("main .nd-chat-flow").first();
-  await expect.poll(() => world.repliedAt.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  // 出た時刻は、画面の中で描画ごとに見て取る。テストの側から見に行くと、見に行く間隔（最大 1 秒）が測った時間に混ざる
+  const seen = await page.waitForFunction(
+    (text) => (document.querySelector("main .nd-chat-flow")?.textContent?.includes(text) ? Date.now() : null),
+    last % 10 === 9 ? `画像の行 ${last}` : `発言 ${last}`,
+    { timeout: 30_000 },
+  );
+  const shown = (await seen.jsonValue())!;
   const replied = world.repliedAt[0]!;
-  await expect(flow).toContainText(last % 10 === 9 ? `画像の行 ${last}` : `発言 ${last}`, { timeout: 10_000 });
-  const shown = Date.now();
   expect(shown - replied).toBeLessThan(2000);
   expect(shown - started).toBeGreaterThan(0);
-  const tasks = await page.evaluate(() => (window as unknown as { __longTasks: number }).__longTasks);
-  expect(tasks).toBeLessThanOrEqual(500);
+  const trace = await browser.stopTracing();
+  expect(longTaskCpuMs(trace.toString())).toBeLessThanOrEqual(500);
 
   // 1 チャンクを足す。次の読み出しの応答から 500 ms 以内に末尾に出る
   const before = world.repliedAt.length;
@@ -67,7 +66,7 @@ test("30 MB の会話を、応答を受けてから 2 秒以内に末尾から�
 
   // 古い分を読んでも、見えていた最初の単位の位置が変わらない（画面に見えている最初の単位の、画面の上端からの位置を比べる）。
   // 押す前に、ボタンを画面に入れておく（押すときのスクロールで、測る前の位置が動かないように）
-  const older = page.getByRole("button", { name: "古い分を読む" });
+  const older = page.getByRole("button", { name: "以前のメッセージを読み込む" });
   await older.scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);
   const marker = await flow.locator("article").evaluateAll((all) => {

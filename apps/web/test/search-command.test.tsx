@@ -3,7 +3,7 @@ import { act } from "react";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "../src/i18n/context.ts";
-import { candidatesOf, findCandidates, MAX_PER_KIND } from "../src/screens/frame/search-candidates.ts";
+import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "../src/screens/frame/search-candidates.ts";
 import { SearchCommand } from "../src/screens/frame/search-command.tsx";
 import { NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts";
@@ -19,18 +19,18 @@ const TEAMS = [{ team_id: "team_a", name: "acme-lab" }, { team_id: "team_b", nam
 const PROJECTS = [
   { project_id: "prj_a", team_id: "team_a", name: "acme-app" },
   { project_id: "prj_b", team_id: "team_b", name: "acme-site" },
-  { project_id: "prj_x", team_id: "team_x", name: "secret-app" },
+  { project_id: "prj_x", team_id: "team_x", name: "hidden-app" },
 ];
 const REPOSITORIES = [
   { project_id: "prj_a", github_repo: "acme/app" },
   { project_id: "prj_b", github_repo: "acme/site" },
-  { project_id: "prj_x", github_repo: "other/secret" },
+  { project_id: "prj_x", github_repo: "other/hidden" },
 ];
 const session = (id: string, repository: string | null) => ({
   machine_id: "mch_1",
-  container_id: "host",
-  place: { kind: "host", name: null },
-  place_state: "online",
+  container_id: "dev-0",
+  place: { name: "dev-0" },
+  place_state: "running",
   session_id: id,
   agent_id: null,
   name: id,
@@ -40,7 +40,6 @@ const session = (id: string, repository: string | null) => ({
   status: repository === null ? null : { workspace: { repository, branch: "main" } },
   state: null,
 });
-const run = (repo: string, issue: number) => ({ machine_id: "mch_1", repo, issue, step: "build", pr: null, state: "running", reason: null, usd: 0, updated_at: "2026-01-02T00:00:00.000Z" });
 
 const teamOf = teamFinder(TEAMS, PROJECTS, REPOSITORIES);
 const FEED: SessionFeed = {
@@ -48,65 +47,64 @@ const FEED: SessionFeed = {
   kind: "ready",
   machines: [MACHINE] as never,
   rows: listSessions({ machines: [MACHINE] as never, sessions: [session("app-1", "acme/app"), session("site-1", "site"), session("lost-1", null)] as never, teamOf, now: NOW }),
-  runs: [run("app", 7), run("site", 8), run("tool", 9)].map((row) => ({ ...row, teamId: teamOf(row.repo) })) as never,
   teams: TEAMS,
   projects: PROJECTS,
 };
-const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidatesOf({ feed: FEED, teamId: null, owned: [TEAMS[0]!], search: "", ...over }, i18n);
+const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidatesOf({ feed: FEED, teamId: null, owned: [TEAMS[0]!], sideOpen: null, search: "", ...over }, i18n);
 const ids = (rows: readonly { id: string }[], prefix = "") => rows.map((row) => row.id).filter((id) => id.startsWith(prefix));
 const toOf = (id: string, rows = all()) => {
   const go = rows.find((row) => row.id === id)?.go;
   if (go === undefined) return undefined;
-  return "to" in go ? go.to : "open" in go ? go.open : `team:${go.teamList}`;
+  return "to" in go ? go.to : "open" in go ? go.open : "toggle" in go ? go.toggle : `team:${go.teamList}`;
 };
 
 afterEach(unmountAll);
 
 describe("候補", () => {
   it("席の無いチームのものを、プロジェクト・設定・チームの名前のどれにも出さない", () => {
-    const rows = all({ owned: [...TEAMS, { team_id: "team_x", name: "secret-team" }] });
+    const rows = all({ owned: [...TEAMS, { team_id: "team_x", name: "hidden-team" }] });
     expect(ids(rows, "project:")).toEqual(["project:prj_a", "project:prj_b"]);
-    expect(JSON.stringify(rows)).not.toMatch(/secret|team_x|prj_x/);
+    expect(JSON.stringify(rows)).not.toMatch(/hidden|team_x|prj_x/);
     // 席のあるチームを読めていなければ、どのチームのものも出さない
     const unread = all({ feed: { ...FEED, teams: null } });
     expect(ids(unread, "project:")).toEqual([]);
     expect(JSON.stringify(unread)).not.toContain("/t/");
   });
 
-  it("選んだチームのものだけにし、チームの分からない会話と Issue は「すべてのチーム」のときだけ出す", () => {
+  it("選んだチームのものだけにし、チームの分からない会話は「すべてのチーム」のときだけ出す", () => {
     expect(ids(all(), "session:")).toHaveLength(3);
-    expect(ids(all(), "issue:")).toHaveLength(3);
     const rows = all({ teamId: "team_b" });
-    expect([ids(rows, "session:"), ids(rows, "issue:"), ids(rows, "project:")]).toEqual([["session:mch_1/host/site-1"], ["issue:mch_1/site#8/0"], ["project:prj_b"]]);
+    expect([ids(rows, "session:"), ids(rows, "project:")]).toEqual([["session:mch_1/dev-0/site-1"], ["project:prj_b"]]);
     expect(ids(rows, "setting:/t/team_a")).toEqual([]);
-    // 自分の設定は、チームによらず出す
+    // アカウントの設定は、チームによらず出す。サーバーの側の無い項目（委任・利用量と上限）は出さない（#958）
     expect(ids(rows, "setting:/me")).toEqual([
       "setting:/me",
       "setting:/me?item=profile",
       "setting:/me?item=logins",
       "setting:/me?item=notifications",
-      "setting:/me?item=delegations",
+      "setting:/me?item=secrets",
       "setting:/me?item=teams",
+      "setting:/me?item=work",
       "setting:/me/machines",
+      "setting:/me/ndf-settings",
     ]);
   });
 
   it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {
-    const items = ["name", "members", "github", "projects", "usage", "audit"];
+    const items = ["name", "members", "github", "projects", "secrets", "audit"];
     expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);
     expect(ids(all(), "setting:/t/").filter((id) => id.includes("project="))).toEqual(["setting:/t/team_a?item=projects&project=prj_a"]);
-    expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals"]);
+    expect(ids(all(), "documents:")).toEqual(["documents:prj_a", "documents:prj_b"]);
+    expect(toOf("documents:prj_a")).toBe("/p/prj_a/docs");
+    expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals", "action:past-sessions"]);
     expect(toOf("action:create-project/team_a")).toBe("/t/team_a?item=projects&new=1");
     // やめたルート（R8・R10〜R13）と、URL の # の節へは移さない
     const targets = ids(all(), "setting:").map((id) => toOf(id));
     expect(targets.filter((to) => /\/settings$|\/execution$|\/usage$|\/audit$|\/projects\/new$|#/.test(to ?? ""))).toEqual([]);
   });
 
-  it("Issue は、同じマシンの同じリポジトリのセッションで実行の詳細を開き、無ければマシン別の一覧を出す", () => {
-    const rows = all({ search: "?role=owner" });
-    expect(toOf("issue:mch_1/app#7/0", rows)).toBe("/m/mch_1/c/host/sessions/app-1?role=owner&panel=run&repo=app&issue=7");
-    expect(toOf("issue:mch_1/tool#9/2", rows)).toBe("machineList");
-    expect(toOf("session:mch_1/host/app-1", rows)).toBe("/m/mch_1/c/host/sessions/app-1?role=owner");
+  it("会話は、URL の後ろの値を残して開く", () => {
+    expect(toOf("session:mch_1/dev-0/app-1", all({ search: "?role=owner" }))).toBe("/m/mch_1/c/dev-0/sessions/app-1?role=owner");
   });
 
   it("名前の無い古い写しのプロジェクトは出さない", () => {
@@ -118,9 +116,39 @@ describe("絞り込み", () => {
   const found = (query: string) => findCandidates(all(), query).groups.flatMap((group) => ids(group.items));
 
   it("空白で区切った語をすべて含むものを、全角と半角・大文字と小文字を分けずに探す", () => {
-    expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/host/site-1", "project:prj_b", "issue:mch_1/site#8/1"]);
+    expect(found("ＳＩＴＥ　acme")).toEqual(["session:mch_1/dev-0/site-1", "project:prj_b", "documents:prj_b", "shared-documents:prj_b"]);
     expect(found("通知")).toEqual(["setting:/me?item=notifications"]);
     expect(found("無い名前")).toEqual([]);
+  });
+
+  describe("短いセッション ID（#989）", () => {
+    const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const started = { ...session("work-1", "acme/app"), container_id: SES };
+    const container = (short_id: number | null) => ({ machine_id: "mch_1", session_id: SES, project_id: "prj_a", state: "running", short_id, name: "ログインの改善" });
+    const feedWith = (short_id: number | null): SessionFeed => ({
+      ...FEED,
+      rows: listSessions({ machines: [MACHINE] as never, sessions: [started, session("app-1", "acme/app")] as never, containers: [container(short_id)] as never, teamOf, now: NOW }),
+    });
+    const foundIn = (feed: SessionFeed, query: string) => findCandidates(all({ feed }), query).groups.flatMap((group) => ids(group.items));
+    const path = `/m/mch_1/c/${SES}/sessions/work-1`;
+
+    it("S12 と入れると、そのセッションを先頭に出して移れる。小文字と全角でも当たる", () => {
+      const feed = feedWith(12);
+      for (const query of ["S12", "s12", "Ｓ１２"]) expect(foundIn(feed, query)[0]).toBe(`session:mch_1/${SES}/work-1`);
+      expect(toOf(`session:mch_1/${SES}/work-1`, all({ feed }))).toBe(path);
+      // S120 のように頭が同じものより、番号が同じものを先に出す
+      const many: Candidate[] = [
+        { id: "a", kind: "session", label: "a", detail: "S120", shortId: 120, go: { to: "/" } },
+        { id: "b", kind: "session", label: "b", detail: "S12", shortId: 12, go: { to: "/" } },
+      ];
+      expect(findCandidates(many, "S12").groups[0]!.items.map((item) => item.id)).toEqual(["b", "a"]);
+    });
+
+    it("見られるセッションに無い番号は、無い番号と同じに何も出さない", () => {
+      // 見る権限の無いセッションは一覧に届かないので、候補の元に無い
+      expect(foundIn(feedWith(12), "S13")).toEqual([]);
+      expect(foundIn(feedWith(null), "S12")).toEqual([]);
+    });
   });
 
   it("名前に当たるものを先に出し、種類ごとに上限で切って、切ったことを知らせる", () => {
@@ -134,16 +162,16 @@ describe("絞り込み", () => {
 
 describe("開いた面", () => {
   const Where = () => <p data-at="">{`${useLocation().pathname}${useLocation().search}`}</p>;
-  const show = (onMachineList = vi.fn(), onTeamList = vi.fn()) => {
+  const show = (onTeamList = vi.fn(), side: Parameters<typeof SearchCommand>[0]["side"] = null) => {
     const { host } = render(
       <>
         <NewSessionWriterContext value={{ client: { call: vi.fn() }, io: { online: () => true } } as never}>
-          <SearchCommand feed={FEED} teamId={null} owned={[]} onMachineList={onMachineList} onTeamList={onTeamList} />
+          <SearchCommand feed={FEED} teamId={null} owned={[]} onTeamList={onTeamList} side={side} />
         </NewSessionWriterContext>
         <Where />
       </>,
     );
-    return { host, onMachineList, onTeamList, at: () => host.querySelector("[data-at]")!.textContent, input: () => host.querySelector<HTMLInputElement>('[role="combobox"]') };
+    return { host, onTeamList, at: () => host.querySelector("[data-at]")!.textContent, input: () => host.querySelector<HTMLInputElement>('[role="combobox"]') };
   };
   const press = (target: EventTarget, key: string, init: KeyboardEventInit = {}) => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
@@ -194,18 +222,22 @@ describe("開いた面", () => {
     expect(input()).toBeNull();
   });
 
-  it("新しいセッションはプロジェクトとマシンを選ぶダイアログを開き、セッションの無い Issue は、すべてのチームのマシン別の一覧にする", () => {
-    const { host, input, onMachineList } = show();
+  it("新しいセッションはプロジェクトとマシンを選ぶダイアログを開く", () => {
+    const { host } = show();
     click(host.querySelector('[data-nav="search"]'));
     click(host.querySelector('[data-candidate="action:new-session"]'));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("新しいセッション");
     expect(host.querySelector('[data-part="new-session"]')).not.toBeNull();
-    unmountAll();
-    const again = show(onMachineList);
-    click(again.host.querySelector('[data-nav="search"]'));
-    typeInto(again.input(), "tool #9");
-    press(again.input()!, "Enter");
-    expect(onMachineList).toHaveBeenCalledOnce();
+  });
+  it("左ペインの開閉は、今と逆の操作だけを出して切り替える。横に並べない幅（null）では出さない", () => {
+    const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => row.id === "action:toggle-side").map((row) => row.label);
+    expect([labels(true), labels(false), labels(null)]).toEqual([["左ペインを閉じる"], ["左ペインを開く"], []]);
+    const toggle = vi.fn();
+    const { host, input } = show(vi.fn(), { open: true, toggle });
+    click(host.querySelector('[data-nav="search"]'));
+    typeInto(input(), "左ペイン");
+    press(input()!, "Enter");
+    expect(toggle).toHaveBeenCalledOnce();
     expect(input()).toBeNull();
   });
   it("プロジェクトを選ぶと、そのチームのセッションの一覧にする（#632）", () => {

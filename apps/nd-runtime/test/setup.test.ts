@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { registrationClaimRequest } from "@nd-factory/contracts/machine-endpoint";
 import { verifyBoundProof } from "@nd-factory/core/dpop";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Io } from "../src/io.ts";
 import { initCommand } from "../src/keys.ts";
 import { setupCommand } from "../src/setup.ts";
 import { readState, writeState } from "../src/state.ts";
@@ -37,7 +38,7 @@ afterEach(async () => {
 type Server = { confirmed: (string | null)[]; claims: unknown[]; proofsOk: boolean[] };
 
 /** 確認コードが CONFIRM なら confirmResult を返す偽のサーバー */
-async function registrationServer(over: { claim?: (index: number) => { status: number; body: unknown } | undefined; update?: boolean } = {}): Promise<Server> {
+async function registrationServer(over: { account?: string; claim?: (index: number) => { status: number; body: unknown } | undefined; confirm?: { status: number; body: unknown }; update?: boolean } = {}): Promise<Server> {
   const seen: Server = { confirmed: [], claims: [], proofsOk: [] };
   let claims = 0;
   server = await startServer(async (req: Recorded, res) => {
@@ -58,12 +59,13 @@ async function registrationServer(over: { claim?: (index: number) => { status: n
       seen.claims.push(registrationClaimRequest.parse(body));
       const forced = over.claim?.(claims++);
       if (forced !== undefined) return reply(res, forced.status, forced.body);
-      return reply(res, 200, { account: "acme-owner", update: over.update === true });
+      return reply(res, 200, { account: over.account ?? "acme-owner", update: over.update === true });
     }
     if (req.path === "/v1/machine/registration_confirmations/create") {
       const code = body["confirm_code"] as string | null;
       seen.confirmed.push(code);
       if (code === null) return reply(res, 200, { result: "declined" });
+      if (over.confirm !== undefined) return reply(res, over.confirm.status, over.confirm.body);
       if (code !== CONFIRM) return reply(res, 409, { type: "about:blank", status: 409, reason: "confirm_code_mismatch", attempts_left: 2 });
       return reply(res, 200, over.update === true ? { result: "updated" } : { result: "registered", token: TOKEN });
     }
@@ -72,20 +74,27 @@ async function registrationServer(over: { claim?: (index: number) => { status: n
   return seen;
 }
 
-async function run(opts: { answers: string[]; interactive?: boolean; nodeVersion?: string }) {
+async function run(opts: {
+  answers: string[];
+  interactive?: boolean;
+  nodeVersion?: string;
+  setup?: { api?: string; code?: string; distributionKey?: string; keyStorage?: "file" };
+  probe?: typeof PROBE;
+  install?: (io: Io) => Promise<number>;
+}) {
   const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true });
   fake.io.scriptPath = script;
   const installs: number[] = [];
-  const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux" }, fake.io, {
+  const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux", ...opts.setup }, fake.io, {
     version: "0.1.0",
     sleep: async () => undefined,
-    probe: PROBE,
+    probe: opts.probe ?? PROBE,
     helperSource: "// swift",
     nodeVersion: opts.nodeVersion ?? "24.1.0",
     procVersion: join(root, "no-proc-version"),
-    install: async () => {
+    install: async (target) => {
       installs.push(1);
-      return 0;
+      return opts.install === undefined ? 0 : await opts.install(target);
     },
   });
   const shown = [...fake.out, ...fake.err, ...fake.asked].join("\n");
@@ -99,7 +108,7 @@ const exists = (path: string) =>
   );
 
 describe("setupCommand", () => {
-  it("新しいマシンで、端末キー・登録・最初のハートビート・常駐サービスと hook までを 1 回で終える", async () => {
+  it("新しいマシンで、端末キー・登録・最初のハートビート・常駐サービスまでを 1 回で終える", async () => {
     const seen = await registrationServer();
     const result = await run({ answers: ["999999", CONFIRM] });
     expect(result.code).toBe(0);
@@ -112,11 +121,22 @@ describe("setupCommand", () => {
     expect(result.installs).toHaveLength(1);
     expect(result.shown).toContain("acme-owner さんのアカウントに登録します");
     expect(result.shown).toContain("画面に出ている 6 桁の確認コード");
-    expect(result.shown).toContain("hook");
+    expect(result.shown).toContain("Claude Code の設定には何も追加しません");
     // 登録コード・確認コード・token の値は端末に出さない
     expect(result.shown).not.toContain(CODE_SECRET);
     expect(result.shown).not.toContain(CONFIRM);
     expect(result.shown).not.toContain(TOKEN.slice(TOKEN.lastIndexOf(".") + 1));
+  });
+
+  it.each([
+    [false, "このPCを、表示名が未設定のアカウントに登録します。接続先"],
+    [true, "このPCを、表示名が未設定のアカウントに登録し直します（更新）。接続先"],
+  ])("表示名の無いアカウントでも、登録先の文が崩れない（更新: %s）", async (update, text) => {
+    await registrationServer({ account: "", update });
+    const result = await run({ answers: [CONFIRM] });
+    expect(result.code).toBe(0);
+    expect(result.shown).toContain(text);
+    expect(result.shown).not.toContain("さんのアカウント");
   });
 
   it("端末で断ると、登録せず、作った端末キーと打った配布物を消す", async () => {
@@ -136,6 +156,41 @@ describe("setupCommand", () => {
     expect(result.err.join("\n")).toContain("期限切れか使用済み");
     expect(result.asked).toHaveLength(0);
     expect(await exists(dir)).toBe(false);
+  });
+
+  // 現状固定: 引数の形の違いは、何も作らず何も送らずに終了コード 2
+  it.each([
+    ["接続先", { api: "http://example.test" }, "接続先は https の URL で指定してください（--api）。画面のコマンドをそのままコピーしてください"],
+    ["登録コード", { code: "ndfr_x" }, "登録コードの形が違います（--code）。画面のコマンドをそのままコピーしてください"],
+    ["配布キー", { distributionKey: "short" }, "配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください"],
+  ])("%s の形が違えば、理由を出して止まる", async (_name, setup, text) => {
+    const result = await run({ answers: [CONFIRM], setup });
+    expect(result.code).toBe(2);
+    expect(result.err).toEqual([text]);
+    expect(await exists(dir)).toBe(false);
+  });
+
+  it("6 桁の数字でない確認コードは、送らずに聞き直す", async () => {
+    const seen = await registrationServer();
+    const result = await run({ answers: ["12ab", CONFIRM] });
+    expect(result.code).toBe(0);
+    expect(result.err).toEqual(["確認コードは 6 桁の数字です"]);
+    expect(seen.confirmed).toEqual([CONFIRM]);
+  });
+
+  // 現状固定: 確認コードを送った後に進めなければ、理由を出し、作ったものを消す
+  it.each([
+    ["期限切れの登録", { status: 410, body: { type: "about:blank", status: 410, reason: "registration_closed" } }, "この登録コードは使えません（期限切れか使用済み）。画面で「再発行」を押し、新しいコマンドを実行してください"],
+    ["形の違う応答", { status: 200, body: { result: "unknown" } }, "接続先の応答の形が違います。画面で登録をやり直してください"],
+    ["断られた応答", { status: 200, body: { result: "declined" } }, "接続先の応答の形が違います。画面で登録をやり直してください"],
+  ])("確認の後の %s で止まる", async (_name, confirm, text) => {
+    await registrationServer({ confirm });
+    const result = await run({ answers: [CONFIRM] });
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([text]);
+    expect(result.installs).toHaveLength(0);
+    expect(await exists(dir)).toBe(false);
+    expect(await exists(script)).toBe(false);
   });
 
   it("標準入力が端末でなければ、何も作らず何も送らない", async () => {
@@ -169,7 +224,7 @@ describe("setupCommand", () => {
     expect(await readdir(dir)).toEqual(before);
   });
 
-  it("同じアカウントに登録済みのマシンでは、キーを作り直さず、更新として常駐サービスと hook を入れ直す", async () => {
+  it("同じアカウントに登録済みのマシンでは、キーを作り直さず、更新として常駐サービスを入れ直す", async () => {
     const seen = await registrationServer({ update: true });
     await initCommand(dir, { newKey: false, force: false }, fakeIo({ home: root }).io, { probe: PROBE, helperSource: "// swift" });
     const registered = { ...(await readState(dir))!, token: TOKEN, machine_id: MACHINE_ID, machine_state: "online" as const };
@@ -180,5 +235,42 @@ describe("setupCommand", () => {
     expect(server!.requests.map((r) => r.path)).not.toContain("/v1/machine/heartbeats/create");
     expect((await readState(dir))!).toMatchObject({ token: TOKEN, key_jwk: registered.key_jwk });
     expect(result.installs).toHaveLength(1);
+  });
+
+  it("常駐からの要求が届かなければ、終わったと言わずに理由を出し、0 以外で終わる（#1129）", async () => {
+    await registrationServer();
+    const result = await run({
+      answers: [CONFIRM],
+      install: async (target) => {
+        // 本物の install は、常駐から届かないとき、署名できないことと直し方を出して 1 を返す
+        target.err("署名: 端末キー（secure_enclave）で署名できないので、要求を送れません（最後に失敗 2026-12-10T01:00:03.000Z。理由: 終了コード 1: CryptoTokenKit Code=-3）");
+        return 1;
+      },
+    });
+    expect(result.code).toBe(1);
+    expect(result.shown).toContain("署名: 端末キー（secure_enclave）で署名できないので");
+    expect(result.shown).toContain("上の表示に従って直し");
+    expect(result.shown).not.toContain("終わりました");
+  });
+
+  it("--key-storage file では、保管庫を調べずに端末キーをファイルに置いて登録する（#1129）", async () => {
+    const seen = await registrationServer();
+    let probed = false;
+    const tpm = { ...PROBE, tpmDeviceUsable: async () => ((probed = true), true), tpmProviderLoads: async () => true };
+    const result = await run({ answers: [CONFIRM], setup: { keyStorage: "file" }, probe: tpm });
+    expect(result.code).toBe(0);
+    expect(probed).toBe(false);
+    expect(seen.claims[0]).toMatchObject({ key_storage: "file" });
+    expect((await readState(dir))!.key_storage).toBe("file");
+  });
+
+  it("--key-storage file でも、別の保管庫のキーがあれば何も変えずに止まる（#1129）", async () => {
+    await registrationServer();
+    await writeState(dir, { key_storage: "secure_enclave", key_jwk: { kty: "EC" } });
+    const result = await run({ answers: [CONFIRM], setup: { keyStorage: "file" } });
+    expect(result.code).toBe(1);
+    expect(result.shown).toContain("このPCの端末キーは secure_enclave にあります");
+    expect(result.shown).toContain("uninstall --purge");
+    expect(server!.requests).toEqual([]);
   });
 });

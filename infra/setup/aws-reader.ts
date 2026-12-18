@@ -4,6 +4,7 @@ import { DescribeOrganizationCommand, OrganizationsClient } from "@aws-sdk/clien
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { fromIni } from "@aws-sdk/credential-providers";
+import { errorName } from "../lib/error-name.ts";
 
 // 設置のコマンドが AWS から読むものだけを置く。ここから AWS へ書き込まない。
 // 資格情報は渡された profile だけから受け、環境変数の資格情報を混ぜない
@@ -25,10 +26,6 @@ export class BootstrapReadError extends Error {
     super(message);
     this.name = "BootstrapReadError";
   }
-}
-
-function errorName(e: unknown): string {
-  return e instanceof Error ? e.name : "unknown";
 }
 
 export async function resolveProfile(profile: string): Promise<Target> {

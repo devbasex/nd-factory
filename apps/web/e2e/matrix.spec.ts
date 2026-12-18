@@ -23,7 +23,7 @@ type Expectation = {
 };
 
 // 設計の「オンラインの空と見つからないの出し方」の表のルートの種類
-// feed は、枠のセッションの一覧を使う R2 と R18。一覧に「見つからない」は無いので、読めなかったときの表示になる
+// feed は、枠のセッションの一覧を使う R2・R18・R23・R25。一覧に「見つからない」は無いので、読めなかったときの表示になる
 type ReadKind = "none" | "list" | "target" | "setting" | "feed";
 
 const READ_KIND: Record<RouteId, ReadKind> = {
@@ -36,9 +36,15 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R17: "target",
   R6: "target",
   R9: "target",
+  R22: "target",
+  R24: "target",
   R14: "setting",
   // セットアップは枠の一覧から決める。何も済んでいなければ空、一覧を読めなければ読めなかったときの表示になる
   R18: "feed",
+  // 見る場所を、枠の一覧の PC とセッションから決める
+  R23: "feed",
+  // 枠の一覧の停止中のセッションを並べる
+  R25: "feed",
 };
 
 const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset" };
@@ -68,8 +74,11 @@ const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R14: ["self"],
   R19: ["own-machines"],
   // オフラインでは、場所の一覧の写しのプロジェクトごとの写しを出す
-  R16: ["places", "approvals-list", "organizers", "notices"],
+  R16: ["places", "approvals-list", "notices"],
   R17: ["local-sessions", "local-messages"],
+  R23: ["local-sessions", "ndf-settings"],
+  R24: ["theme"],
+  R25: ["local-sessions"],
 };
 
 // 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空
@@ -155,7 +164,7 @@ async function expectCombo(page: Page, url: string, expected: Expectation): Prom
   await expect(target, `${expected.view} ${url}`).toBeVisible();
   if (expected.view === "error") await expect(target.getByRole("button", { name: "もう一度" }), url).toBeVisible();
   if (expected.view === "notFound") await expect(target, url).toContainText("見つからないか、見る権限がありません");
-  if (expected.view === "offlineNotCached") await expect(target, url).toContainText("つながると読めます");
+  if (expected.view === "offlineNotCached") await expect(target, url).toContainText("オンラインになると表示できます");
 
   if (!expected.framed) return;
   const banner = page.locator(".nd-banner");
@@ -163,7 +172,7 @@ async function expectCombo(page: Page, url: string, expected: Expectation): Prom
     await expect(banner, `帯 ${url}`).toHaveCount(0);
     return;
   }
-  if (expected.offline) await expect(banner, `帯 ${url}`).toContainText("つながっていません");
+  if (expected.offline) await expect(banner, `帯 ${url}`).toContainText("オフライン");
   if (expected.pending > 0) await expect(banner, `帯 ${url}`).toContainText(`確定待ち ${expected.pending} 件`);
 }
 

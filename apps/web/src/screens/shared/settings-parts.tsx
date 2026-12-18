@@ -1,14 +1,17 @@
 import type { ReactNode } from "react";
+import { useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
-import type { MessageKey } from "../../i18n/translate.ts";
+import { formatRelative } from "../../i18n/format.ts";
+import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import type { ScreenReadView } from "./read.ts";
 import type { SettingsAction } from "./settings-action.ts";
+import type { PressAsk } from "./write.ts";
 
-// 設定の画面（R9・R11〜R13）が共有する部品。書き込みの結果の文言・照合できない間の確認・入力欄の検査・別の組で読む一覧の状態
+// 設定の画面（R9・R11〜R13）が共有する部品。書き込みの結果の文言・照合できない間に聞くダイアログ・入力欄の検査・別の組で読む一覧の状態
 
 // 選んでいない欄と空の欄は値を渡さず、必須の欄の空として文言を出す
 const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""));
@@ -36,15 +39,35 @@ export function ListState({ rows, emptyKey, unreadKey, children }: ListStateProp
   return <ul className="nd-queue">{children}</ul>;
 }
 
-export function ActionNotes({ action, online }: { action: SettingsAction; online: boolean }) {
+// 書き込みの結果の文言。拒まれた理由と失敗は、補足でなく誤りの見た目で出す。part は、文言の行を指す名前
+export function ActionNote({ action: { note }, part = "note" }: { action: SettingsAction; part?: string }) {
+  const { t } = useI18n();
+  return note === null ? null : (
+    <p className={note.alert ? "nd-error" : "nd-note"} role={note.alert ? "alert" : "status"} data-part={part}>
+      {t(note.key)}
+    </p>
+  );
+}
+
+// 設定の項目の中で読む一覧。読めた行が 1 件以上あるときだけ children で並べ、ほかは状態の文を出す
+export function ReadList<T>({ read, emptyKey, children }: { read: ScreenReadView<T[]>; emptyKey: MessageKey; children: (rows: T[]) => ReactNode }) {
+  const { t } = useI18n();
+  if (read.kind === "loading") return <p className="nd-note">{t("common.loading")}</p>;
+  if (read.kind === "offline") return <p className="nd-note">{t("state.offlineNotCached")}</p>;
+  if (read.kind === "rows" || read.kind === "empty") return read.value.length === 0 ? <p className="nd-note">{t(emptyKey)}</p> : children(read.value);
+  return (
+    <div role="alert">
+      <p>{t(reasonKey("unavailable"))}</p>
+      <Button onClick={read.reload}>{t("common.retry")}</Button>
+    </div>
+  );
+}
+
+export function ActionNotes({ action, online, part }: { action: SettingsAction; online: boolean; part?: string }) {
   const { t } = useI18n();
   return (
     <>
-      {action.note === null ? null : (
-        <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
-          {t(action.note.key)}
-        </p>
-      )}
+      <ActionNote action={action} part={part} />
       {action.left === null ? null : (
         <p>
           <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
@@ -56,16 +79,59 @@ export function ActionNotes({ action, online }: { action: SettingsAction; online
   );
 }
 
-export function BlindDialog({ action }: { action: SettingsAction }) {
-  const { t } = useI18n();
+// 照合できない間に、画面が確かめても送ってよいと決められなかった押下を聞く。見つけたものがあれば、名前と作られた時刻と
+// 「開く」「やめる」「もう 1 つ作る」を出す。内側の言葉（端末のデータ・二重に届く）を使わない
+export function AskDialog({ action }: { action: SettingsAction }) {
+  return action.asked === null ? null : <AskConfirm ask={action.asked.ask} onSend={action.sendAsked} onClose={action.dropAsked} />;
+}
+
+// 聞く中身（write.ts の PressAsk）を出すダイアログ。onSend は新しいキーで送る
+export function AskConfirm({ ask, onSend, onClose }: { ask: PressAsk; onSend: () => void; onClose: () => void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const navigate = useNavigate();
+  let title: string;
+  let body: string;
+  let confirm: string;
+  // 見つけたものを開く選択肢。開く画面が無ければ出さない
+  let open: { path: string; label: string } | null = null;
+  if (ask.why === "found") {
+    const { name, createdAt, open: path } = ask.found;
+    const words = `write.check.list.${ask.words}` as const;
+    title = createdAt === null ? t(`${words}.foundNoTime`, { name }) : t(`${words}.found`, { name, when: formatRelative(createdAt, i18n.now(), i18n) });
+    body = t(`${words}.body`);
+    confirm = t(`${words}.another`);
+    open = path === null ? null : { path, label: t(`${words}.open`) };
+  } else if (ask.why === "unreadable") {
+    const words = `write.check.list.${ask.words}` as const;
+    title = t(`${words}.unreadableTitle`);
+    body = t(`${words}.unreadableBody`);
+    confirm = t(`${words}.send`);
+  } else {
+    title = t("write.check.twice.title");
+    body = t(ask.twice);
+    confirm = t("write.check.twice.send");
+  }
   return (
     <ConfirmDialog
-      open={action.blind}
-      title={t("write.blind.title")}
-      body={t("write.blind.body")}
-      confirmLabel={t("write.blind.action")}
-      onConfirm={action.sendBlind}
-      onClose={action.dropBlind}
+      open
+      title={title}
+      body={body}
+      confirmLabel={confirm}
+      onConfirm={onSend}
+      onClose={onClose}
+      actions={
+        open === null ? null : (
+          <Button
+            onClick={() => {
+              onClose();
+              void navigate(open.path);
+            }}
+          >
+            {open.label}
+          </Button>
+        )
+      }
     />
   );
 }
@@ -87,12 +153,12 @@ export function WriteNotes({ action, online, onAnew }: { action: SettingsAction;
   );
 }
 
-// 新しいキーで送る前の確認。照合できない間の印で止めた押下と、残った件があるときの「新しく送る」
+// 新しいキーで送る前の確認。照合できない間に聞く押下と、残った件があるときの「新しく送る」
 export function WriteDialogs({ action, anew, onAnew, onClose }: { action: SettingsAction; anew: boolean; onAnew: () => void; onClose: () => void }) {
   const { t } = useI18n();
   return (
     <>
-      <BlindDialog action={action} />
+      <AskDialog action={action} />
       <ConfirmDialog
         open={anew}
         title={t("write.resume.title")}

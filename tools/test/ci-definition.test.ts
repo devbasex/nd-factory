@@ -153,6 +153,27 @@ export function credentialWords(yaml: string): string[] {
 
 const READ_ONLY = { contents: "read" };
 
+/**
+ * GitHub Pages へ公開するジョブ（#728）。`actions/deploy-pages` は OIDC の token（`id-token: write`）を求めるので、
+ * このジョブだけに、公開に要る権限を許す。広げないよう、環境・権限・手順の形をこの値に固定する
+ */
+const PAGES_WORKFLOW_PATH = join(".github", "workflows", "docs-pages.yml");
+const PAGES_DEPLOY_JOB = "docs-deploy";
+const PAGES_PERMISSIONS = { pages: "write", "id-token": "write" };
+const PAGES_ALLOWED = [`${PAGES_WORKFLOW_PATH}#jobs.${PAGES_DEPLOY_JOB}`, `${PAGES_WORKFLOW_PATH}#id-token: write`];
+
+/** 公開のジョブが、環境 `github-pages` で `actions/deploy-pages` だけを動かす形を外れた所を返す */
+export function pagesDeployViolations(workflow: LoadedWorkflow): string[] {
+  const job = workflow.doc.jobs?.[PAGES_DEPLOY_JOB];
+  const found: string[] = [];
+  if (JSON.stringify(job?.permissions) !== JSON.stringify(PAGES_PERMISSIONS)) found.push("permissions");
+  if ((job?.environment as { name?: unknown } | undefined)?.name !== "github-pages") found.push("environment");
+  const [step, ...rest] = job?.steps ?? [];
+  if (rest.length > 0 || !/^actions\/deploy-pages@[0-9a-f]{40}$/.test(String(step?.uses))) found.push("steps");
+  if (workflow.text.split("id-token: write").length !== 2) found.push("id-token");
+  return found;
+}
+
 /** `permissions` が `{ contents: read }` だけでない場所。最上位は持たないことも当たる */
 function permissionViolations(doc: Workflow): string[] {
   const blocks = permissionBlocks(doc);
@@ -225,7 +246,7 @@ export function shardGroupViolations(workflow: LoadedWorkflow): string[] {
 }
 
 /**
- * `ci.yml` の `e2e` の組に固有の形（シャードの総数を `strategy.job-total` から読むこと・件数の突き合わせ・手数の記録を `--all` で集めること）を
+ * `ci.yml` の `e2e` の組に固有の形（シャードの総数を `strategy.job-total` から読むこと・件数の突き合わせ・手数の記録を `--all` で集めること・表示の速さの e2e をシャードで打つこと）を
  * 確認し、外れた所を返す。`e2e` をまとめのジョブとする組が無ければ `jobs.e2e#needs` だけを返す
  */
 export function e2eGateViolations(ci: LoadedWorkflow): string[] {
@@ -242,6 +263,10 @@ export function e2eGateViolations(ci: LoadedWorkflow): string[] {
     !/^npm run e2e -w apps\/web -- --shard=/.test((shardRun.run as string).trim())
   ) {
     found.push(`jobs.${group.shard}#total`);
+  }
+  // 表示の速さの上限は別の設定で流すので、手順が落ちても件数の突き合わせには出ない
+  if (!shardSteps.some((step) => step.run === 'npm run e2e:speed -w apps/web -- --shard="$SHARD_INDEX/$SHARD_TOTAL"' && step.if === undefined && step.env?.SHARD_TOTAL === "${{ strategy.job-total }}" && step.env.SHARD_INDEX === "${{ matrix.shard }}")) {
+    found.push(`jobs.${group.shard}#speed`);
   }
   const lines = runsOf(ci.doc.jobs?.e2e).flatMap((run) => run.split("\n"));
   if (!lines.some((line) => line.includes("executed-tests-cli.ts --list ") && line.includes("--report "))) found.push("jobs.e2e#executed");
@@ -953,7 +978,7 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
 
 describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   const ci = () => loadWorkflowFile(ROOT, CI_PATH);
-  const MATRIX = "      matrix:\n        shard: [1, 2, 3]\n";
+  const MATRIX = "      matrix:\n        shard: [1, 2, 3, 4]\n";
   const SHARD_MATRIX_WORKFLOW = [
     "on: pull_request",
     "jobs:",
@@ -992,7 +1017,7 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   it.each([
     ["今のまま", []],
     ["shard を 2 つにする", [[MATRIX, "      matrix:\n        shard: [1, 2]\n"]]],
-    ["shard を 4 つにする", [[MATRIX, "      matrix:\n        shard: [1, 2, 3, 4]\n"]]],
+    ["shard を 5 つにする", [[MATRIX, "      matrix:\n        shard: [1, 2, 3, 4, 5]\n"]]],
   ] as [string, [string, string][]][])("%s でも、まとめのジョブの組の違反も e2e の組の違反も無い", (_label, replacements) => {
     const changed = replacements.length === 0 ? ci() : ciWith(...replacements);
     expect(shardGroupViolations(changed)).toEqual([]);
@@ -1030,6 +1055,8 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
 
   it.each<[string, [string | RegExp, string][], string[]]>([
     ["総数を 3 と書く", [["SHARD_TOTAL: ${{ strategy.job-total }}", "SHARD_TOTAL: 3"]], ["jobs.e2e-shard#total"]],
+    ["表示の速さの e2e を外す", [["npm run e2e:speed", "npm run other"]], ["jobs.e2e-shard#speed"]],
+    ["表示の速さの e2e に条件を付ける", [["      - name: 表示の速さの e2e", "      - if: ${{ matrix.shard == 4 }}\n        name: 表示の速さの e2e"]], ["jobs.e2e-shard#speed"]],
     ["突き合わせの手順を外す", [["executed-tests-cli.ts", "other-cli.ts"]], ["jobs.e2e#executed"]],
     ["集める手順の --all を外す", [["merge-timings-cli.ts --all --ci-run", "merge-timings-cli.ts --ci-run"]], ["jobs.e2e#timings"]],
     ["集める手順を外す", [["merge-timings-cli.ts", "other-timings-cli.ts"]], ["jobs.e2e#timings"]],
@@ -1198,13 +1225,20 @@ describe("CI の定義", () => {
     expect(integrationJobViolations(ci, files)).toEqual([]);
   });
 
+  it("PostgreSQL のイメージは、匿名の取得を断られる Docker Hub でなく public.ecr.aws から、1 つの要約値で取る", () => {
+    const images = workflows.flatMap((workflow) => workflow.text.match(/\S*postgres:\S*@sha256:\S+/g) ?? []);
+    expect(images.length).toBeGreaterThan(0);
+    expect(new Set(images).size).toBe(1);
+    expect(images[0]).toMatch(/^public\.ecr\.aws\/docker\/library\/postgres:/);
+  });
+
   it("ジョブの名前がワークフローの間で重ならない", () => {
     expect(duplicatedJobs(workflows)).toEqual([]);
   });
 
-  it("どのワークフローにも AWS の資格情報の語が無い", () => {
-    const found = workflows.filter((workflow) => credentialWords(workflow.text).length > 0);
-    expect(found.map((workflow) => workflow.path)).toEqual([]);
+  it("どのワークフローにも、Pages の公開のジョブの id-token のほかに、資格情報の語が無い", () => {
+    const found = workflows.flatMap((workflow) => credentialWords(workflow.text).map((word) => `${workflow.path}#${word}`));
+    expect(found.filter((hit) => !PAGES_ALLOWED.includes(hit))).toEqual([]);
   });
 
   it("leak-check は Pull Request だけで秘密を受けずに探し、leak-check-push は main への push で環境 leak-scan の秘密を受けて探す", () => {
@@ -1212,13 +1246,14 @@ describe("CI の定義", () => {
     expect(leakJobViolations(ci)).toEqual([]);
   });
 
-  it("push で起動するワークフローは、検証環境の起点の develop と本番の main の両方で起動する", () => {
+  it("push で起動するワークフローは develop と main の両方で起動し、文書の公開だけは既定のブランチの develop で起動する", () => {
     const pushBranches = workflows.flatMap((workflow) => {
       const push = (workflow.doc.on as { push?: { branches?: string[] } } | undefined)?.push;
       return push ? [[workflow.path, push.branches]] : [];
     });
     expect(pushBranches.sort()).toEqual([
       [join(".github", "workflows", "ci.yml"), ["main", "develop"]],
+      [PAGES_WORKFLOW_PATH, ["develop"]],
       [join(".github", "workflows", "ndf-contract.yml"), ["main", "develop"]],
     ]);
   });
@@ -1256,10 +1291,36 @@ describe("CI の定義", () => {
     expect(credentialWords(caller.text)).toEqual([]);
   });
 
-  it("最上位の permissions が { contents: read } だけで、ジョブの permissions は持たないか同じ", () => {
+  it("最上位の permissions が { contents: read } だけで、ジョブの permissions は、Pages の公開のジョブのほかは持たないか同じ", () => {
     const found = workflows.flatMap((workflow) =>
       permissionViolations(workflow.doc).map((scope) => `${workflow.path}#${scope}`),
     );
-    expect(found).toEqual([]);
+    expect(found.filter((hit) => !PAGES_ALLOWED.includes(hit))).toEqual([]);
+  });
+
+  describe("文書を GitHub Pages へ出す docs-pages.yml", () => {
+    const pages = loadWorkflowFile(ROOT, PAGES_WORKFLOW_PATH);
+
+    it("公開のジョブは、環境 github-pages で deploy-pages だけを動かし、公開に要る権限だけを持つ", () => {
+      expect(pagesDeployViolations(pages)).toEqual([]);
+    });
+
+    it.each<[string, [string, string], string[]]>([
+      ["公開のジョブに contents: write を足す", ["      pages: write\n", "      contents: write\n      pages: write\n"], ["permissions"]],
+      ["公開のジョブの環境を替える", ["name: github-pages", "name: other"], ["environment"]],
+      ["公開のジョブに手順を足す", ["      - id: deployment\n", "      - run: echo x\n      - id: deployment\n"], ["steps"]],
+      ["HTML を作るジョブにも id-token を渡す", ["  docs-build:\n", "  docs-build:\n    permissions:\n      id-token: write\n"], ["id-token"]],
+    ])("%sと当たる", (_label, replacement, expected) => {
+      expect(pagesDeployViolations(replacedWorkflow(pages, replacement))).toEqual(expected);
+    });
+
+    it("docs/nd-factory を図つきの HTML にし、その成果物を作れたときだけ公開する", () => {
+      const build = pages.doc.jobs?.["docs-build"];
+      const runs = runsOf(build).join("\n");
+      expect(runs).toMatch(/ndf records docs html docs\/nd-factory /);
+      expect(runs).toContain("--mermaid ");
+      expect(String(build?.steps?.at(-1)?.uses)).toMatch(/^actions\/upload-pages-artifact@/);
+      expect(needsOf(pages.doc.jobs?.[PAGES_DEPLOY_JOB])).toEqual(["docs-build"]);
+    });
   });
 });

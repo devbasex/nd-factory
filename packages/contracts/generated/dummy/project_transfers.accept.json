@@ -36,6 +36,16 @@
       "ok": false,
       "status": 409,
       "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "primary_repository_taken"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_solo"
     }
   ],
   "byRole": null,

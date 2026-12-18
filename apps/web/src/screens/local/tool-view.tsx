@@ -1,13 +1,15 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { shownUnits } from "../../transcript/shown.ts";
 import type { AgentCall } from "../../transcript/subagent.ts";
-import type { AssistantBlock, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
+import type { AssistantBlock, AssistantUnit, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
 import { ImageView, type ImageLoader } from "./image-view.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { DiffText } from "../shared/diff-text.tsx";
 import { foldText, looksLikeDiff } from "./text-fold.ts";
+import { TranscriptDetailContext } from "./transcript-detail.ts";
 import { UnitView } from "./unit-view.tsx";
 
 // ツールの呼び出しと結果の描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。すべて React の要素で描き、文は文字としてだけ出す
@@ -180,13 +182,41 @@ export function ToolCallCard({ block, images, subagents }: { block: ToolUse; ima
   );
 }
 
+const toolCalls = (unit: AssistantUnit): readonly ToolUse[] => unit.blocks.filter((block) => block.type === "tool_use");
+
+/** 続いたツールの実行の 1 行。件数・種類ごとの数（多い順）・実行中と失敗を出し、開くと 1 回ごとの行（children）を出す */
+export function ToolGroupCard({ units, children }: { units: readonly AssistantUnit[]; children: ReactNode }) {
+  const { t } = useI18n();
+  const calls = units.flatMap(toolCalls);
+  const counts = new Map<string, number>();
+  for (const { name } of calls) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const tools = [...counts].sort(([, a], [, b]) => b - a).map(([name, count]) => `${name} ${count}`).join(t("local.render.toolGroupSeparator"));
+  const label = t("local.render.toolGroup", { count: calls.length, tools });
+  const failed = calls.filter((call) => call.result?.isError === true).length;
+  return (
+    <div className="nd-tool-card" data-tool="group">
+      <Disclosure
+        label={<span title={label}>{label}</span>}
+        badge={
+          <>
+            {calls.some((call) => call.result === null) ? <StatusBadge tone="running" labelKey="local.render.toolGroupRunning" /> : null}
+            {failed > 0 ? <StatusBadge tone="failed" text={t("local.render.toolGroupFailed", { count: failed })} /> : null}
+          </>
+        }
+      >
+        {children}
+      </Disclosure>
+    </div>
+  );
+}
+
 // 本体の発言と、ツールの呼び出しの数。読んだ後の見出しに添える
 function countUnits(units: readonly DisplayUnit[]): { messages: number; tools: number } {
   let messages = 0;
   let tools = 0;
   for (const unit of units) {
     if (unit.kind === "human" || unit.kind === "assistant") messages += 1;
-    if (unit.kind === "assistant") tools += unit.blocks.filter((b) => b.type === "tool_use").length;
+    if (unit.kind === "assistant") tools += toolCalls(unit).length;
   }
   return { messages, tools };
 }
@@ -196,6 +226,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
   const [open, setOpen] = useState(false);
   const [units, setUnits] = useState<readonly DisplayUnit[] | null>(null);
   const row = subagents.find({ id: block.id, resultAgentId: block.resultAgentId });
+  const detail = useContext(TranscriptDetailContext);
 
   // 開いたときだけ読み出しを始め、閉じるか外れたら止める。行は一覧を読み直すたびに別のオブジェクトになるので、
   // 同じ会話を指す間は購読を作り直さないよう、会話を決める ID だけを依存値にする
@@ -218,7 +249,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
       {row === null ? (
         <p className="nd-note">{t("local.render.subagentMissing")}</p>
       ) : (
-        units?.map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
+        (units === null ? [] : shownUnits(units, detail)).map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
       )}
     </Disclosure>
   );

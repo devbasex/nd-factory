@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { VerifyWord } from "./rows/decisions.ts";
 
 // nd-factory が使う `ndf run` の形。打つコマンドの引数と、結果 JSON のうち読む項目（docs/nd-factory/detail/runner.md）。
 // nd ランタイムがこれで打って読み、照合（`npm run ndf-contract`）が同じものを NDF の契約のスキーマと照らす
@@ -40,18 +41,57 @@ export const ndfStatusItem = z.looseObject({
 });
 
 /** 読む側が扱いを決めた `--status` の `result`（runner.md の「結果の訳し方」） */
-export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial"] as const;
+export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial", "skipped_closed", "queued"] as const;
+/** 途中で止まり、同じ番号の `ndf run` で続きから流せる `result` */
+export const NDF_UNFINISHED_RESULTS: ReadonlySet<string> = new Set(["stopped", "stopped_by_user", "lost"]);
+/** キューの実行の `repo`（ディレクトリの名前。分からなければ `-`）が、セッションのリポジトリ（owner/name）のものか */
+export const isSessionRun = (repo: string, repository: string): boolean => repo === "-" || repo === repository.slice(repository.indexOf("/") + 1);
 /** `--stop` だけが返す `result`。止まったかは `--status` を読み直して決めるので、訳さない */
 export const NDF_STOP_RESULTS = ["requested", "not_running", "refused"] as const;
 
-/** リリースの確認（`ndf queue` がバージョンを出すかを人に聞いているもの）を読む引数。答えは、人の要望として次の判断へ渡す */
-export const NDF_QUEUE_STATUS_ARGS = ["queue", "--status"] as const;
-export const ndfQueueAskArgs = (text: string): string[] => ["--output-format=json", "queue", `--ask=${text}`];
-/** `ndf queue --status` のうち、リリースの確認の項目 */
-export const ndfQueueRelease = z.looseObject({ kind: z.literal("release"), result: z.literal("asking"), repo: z.string().nullish() });
+/** `ndf supervisor` の名前。新しい順。12.4.0 より前の版は `queue` だけを知り、知らない名前には何もせずに終了コード 2 を返す */
+export const NDF_SUPERVISOR_NAMES = ["supervisor", "queue"] as const;
+export type NdfSupervisorName = (typeof NDF_SUPERVISOR_NAMES)[number];
+/**
+ * `ndf run --status` が、まだ始めていない Issue を `queued` で返す版か。返すようになったのは、名前が `supervisor` になったのと同じ 12.4.0 で、
+ * `status_version` は上がっていないので、受ける名前で見分ける。名前が分からなければ、返すと言い切れないので偽
+ */
+export const ndfListsQueuedRuns = (command: NdfSupervisorName | undefined): boolean => command === "supervisor";
+
+/** リリースの確認（`ndf supervisor` がバージョンを出すかを人に聞いているもの）を読む引数。答えは、人の要望として次の判断へ渡す */
+export const NDF_SUPERVISOR_STATUS_ARGS = ["supervisor", "--status"] as const;
+export const ndfSupervisorAskArgs = (text: string): string[] => ["--output-format=json", "supervisor", `--ask=${text}`];
+/**
+ * 承認を待つ Issue か版上げの PR（`release`）への答えを、判断の AI を通さずに渡す引数（devbasex/ai-plugins#6399）。`head` は人が読んだ資料の先頭のコミットで、
+ * NDF は今の待ちの先頭と違えば受けない。理由は人が書く文なので、`--reason=` と 1 つの要素にする。この口を持たない前の版は、知らない引数として終了コード 2 を返す
+ */
+export type NdfSupervisorAnswer = { target: number | "release"; head: string } & ({ word: "approved" } | { word: "request_changes"; reason: string });
+export const ndfSupervisorAnswerArgs = (answer: NdfSupervisorAnswer): string[] => [
+  "--output-format=json",
+  "supervisor",
+  ...(answer.word === "approved" ? [`--approve=${answer.target}`, `--head=${answer.head}`] : [`--reject=${answer.target}`, `--head=${answer.head}`, `--reason=${answer.reason}`]),
+];
+/** `ndf supervisor --status` のうち、人の承認か回答を待つ項目（リリースの確認・リリースの PR の承認・Issue の承認と質問）。形の残りは読む側が見る */
+export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "issue"]), name: z.string().min(1), result: z.literal("asking"), repo: z.string().nullish() });
 
 // `ndf ask`（NDF の判断の材料を持つ質問）。回答を待つ質問を読み、回答を渡す。形は NDF の contracts/schemas/ask.schema.json の question
 export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list"] as const;
-export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonly option: string | null; readonly note: string | null; readonly by: string }): string[] {
-  return ["--output-format=json", "ask", "answer", answer.question_id, ...(answer.option === null ? [] : [`--option=${answer.option}`]), ...(answer.note === null ? [] : [`--note=${answer.note}`]), `--by=${answer.by}`];
+/** 回答を渡す引数。step は検証依頼の「期待と違う」で違った手順の番号で、ほかの回答には付けない（NDF 12.4.6 から受ける） */
+export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonly option: string | null; readonly note: string | null; readonly by: string; readonly step?: number | undefined }): string[] {
+  return [
+    "--output-format=json",
+    "ask",
+    "answer",
+    answer.question_id,
+    ...(answer.option === null ? [] : [`--option=${answer.option}`]),
+    ...(answer.note === null ? [] : [`--note=${answer.note}`]),
+    `--by=${answer.by}`,
+    ...(answer.step === undefined ? [] : [`--step=${answer.step}`]),
+  ];
 }
+
+/**
+ * 検証依頼（`ndf ask` の kind が verification。NDF 12.4.6 から）の答えの語を、NDF の回答の名前（`--option`）へ当てる。
+ * 名前は NDF の Skill `development-workflow` の `references/verification-request.md` の「回答」が決める
+ */
+export const NDF_VERIFY_OPTIONS = { as_expected: "期待どおり", different: "期待と違う", cannot: "できない" } as const satisfies Record<VerifyWord, string>;

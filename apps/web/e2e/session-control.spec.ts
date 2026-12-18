@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { type LocalWorld, listOf, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // セッションの停止・再開・削除（#667）。画面は指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す
@@ -23,9 +24,10 @@ const container = (over: Record<string, unknown>) => ({
   problem: null,
   unsaved: null,
   name: null,
-  repository_facts: null,
+  short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [],
+  consultation: null,
   created_at: "2026-01-02T23:00:00.000Z",
-  updated_at: new Date(Date.parse("2026-01-02T23:59:00.000Z") + (rewritten += 1)).toISOString(),
+  updated_at: new Date(Date.now() + (rewritten += 1)).toISOString(),
   ...over,
 });
 
@@ -38,9 +40,9 @@ const accept = (world: LocalWorld, name: "stop" | "resume" | "delete", state: st
 const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
 
 async function openTalk(page: Page): Promise<LocalWorld> {
-  const world = newWorld({ session: sessionRow({ container_id: SES, place: { kind: "container", name: "web" }, place_state: "running", session_id: "claude-1" }) });
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
-  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["session_queues.list"] = listOf([]);
   world.replies["issue_candidates.list"] = listOf([]);
   become(world, {});
@@ -70,9 +72,18 @@ test("動いているセッションを停止し、停止中の会話から再�
 
   accept(world, "resume", "resuming");
   become(world, { state: "resuming", step: "claude" });
+  // 当たるシークレットがあれば、再開の前に選ぶ
+  const secret = (secret_id: string, name: string, delivery: "always" | "ask") => ({ secret_id, holder: "team", name, kind: "env", delivery, has_value: true });
+  world.replies["session_secrets.list"] = listOf([secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "ACME_REGISTRY_TOKEN", "always"), secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f402", "ACME_API_KEY", "ask")]);
   await head.getByRole("button", { name: "再開" }).click();
+  const resume = page.getByRole("dialog", { name: "セッションを再開しますか" });
+  await expect(resume.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
+  await resume.getByLabel("ACME_API_KEY").check();
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await oddChoices(page)).toEqual([]);
+  await resume.getByRole("button", { name: "再開" }).click();
   await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
-  expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "sec_01935b4e-7c2a-7d10-8f3e-00000000f402"] }]);
   become(world, {});
   await expect(page).toHaveURL(new RegExp(`${TALK}$`), { timeout: 10_000 });
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
@@ -100,7 +111,7 @@ test("未保存の変更があるセッションは、数を確かめるまで�
   const confirm = page.getByRole("dialog", { name: "未保存の変更も削除しますか" });
   await askDelete();
   await expect(confirm).toContainText("保存していない変更 2 件");
-  await confirm.getByRole("button", { name: "やめる" }).click();
+  await confirm.getByRole("button", { name: "キャンセル" }).click();
   expect(sent(world, "delete")).toHaveLength(1);
 
   // 見せた数を添えて送る。その間に数が変わっていれば、新しい数で聞き直す
@@ -146,4 +157,73 @@ test("一覧の行からも、停止・再開・削除ができる", async ({ pa
   await row.getByRole("button", { name: "再開" }).click();
   await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/${SES}$`));
   expect(["stop", "delete", "resume"].map((name) => sent(world, name).length)).toEqual([1, 1, 1]);
+});
+
+test("見出しの「名前」から名前を変えると見出しと一覧に出て、「自動に戻す」で戻せる。短いセッション ID は見出しと一覧に出て、検索・コマンドで S12 と入れると移れる（#989）", async ({ page }) => {
+  const world = await openTalk(page);
+  become(world, { short_id: 12 });
+  const head = page.locator(".nd-local-head");
+  await expect(head.getByRole("button", { name: "短いセッション ID S12 をコピー" })).toHaveText("S12", { timeout: 10_000 });
+
+  // 止めたセッションも、マシンへの指示なしに変えられる
+  become(world, { short_id: 12, state: "stopped" });
+  await head.getByRole("button", { name: "名前", exact: true }).click();
+  await head.getByLabel("セッションの名前").fill("ログインの改善");
+  world.replies["session_containers.rename"] = { ok: true, item: { session_id: SES, state: "stopped" } };
+  become(world, { short_id: 12, state: "stopped", name: "ログインの改善" });
+  await head.getByRole("button", { name: "名前を保存" }).click();
+  await expect(head.locator('[data-part="note"]')).toHaveText("名前を変更しました");
+  await expect.poll(() => sent(world, "rename")).toEqual([{ machine_id: MACHINE, session_id: SES, name: "ログインの改善" }]);
+  await expect(head.locator("h1")).toHaveText("ログインの改善");
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
+    await expect(row.locator(".nd-session-name")).toHaveText("ログインの改善", { timeout: 10_000 });
+    // 止めたセッションは畳んだ停止中の中にある。一覧の行では、補足の行に文字だけで出す（#1083）
+    await expect(row.locator('.nd-session-meta > [data-part="short-id"]')).toHaveText("S12");
+  }
+
+  // 自動に戻す
+  become(world, { short_id: 12, state: "stopped" });
+  await head.getByRole("button", { name: "自動に戻す" }).click();
+  await expect.poll(() => sent(world, "rename").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, name: null });
+  await expect(head.locator("h1")).not.toHaveText("ログインの改善", { timeout: 10_000 });
+
+  // 検索・コマンドで短いセッション ID を入れると、そのセッションへ移る
+  await page.goto("/me");
+  await page.getByRole("button", { name: "検索・コマンド" }).click();
+  await page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" }).fill("S12");
+  await expect(page.getByRole("listbox", { name: "候補" }).getByRole("option", { selected: true })).toContainText("S12");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`${TALK}$`));
+});
+
+test("一覧の行は、短いセッション ID が付いても高さと名前の幅が変わらず、コピーは行の「⋯」から行う（#1083）", async ({ page }) => {
+  // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅では左ペイン、狭い幅では一覧の画面にある
+  if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 390, height: 844 });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
+  world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["session_queues.list"] = listOf([]);
+  // 名前の欄が行の幅いっぱいまで使う、長い名前
+  const name = "検索の速度の調査と、その後の見直しと、ログイン画面の改善";
+  become(world, { name });
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
+  await expect(row.locator(".nd-session-name")).toHaveText(name, { timeout: 10_000 });
+  // 短いセッション ID の無い行は、#989 の前の行と同じ形になる
+  const size = () => row.evaluate((li) => [li.getBoundingClientRect().height, li.querySelector(".nd-session-name")!.getBoundingClientRect().width]);
+  const before = await size();
+
+  become(world, { name, short_id: 12 });
+  await page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+  await expect(row.locator('.nd-session-meta > [data-part="short-id"]')).toHaveText("S12", { timeout: 10_000 });
+  expect(await row.locator(".nd-short-id").count()).toBe(0);
+  expect(await size()).toEqual(before);
+
+  await row.getByRole("button", { name: `${name} の操作` }).click();
+  await row.getByRole("button", { name: "短いセッション ID S12 をコピー" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("S12");
 });

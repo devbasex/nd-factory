@@ -51,7 +51,8 @@ export function newApp(): App {
 }
 
 // 束ねた nd ランタイムの代わり。中身を持つ一時のファイル（名前の SHA-256 の先頭 12 字が中身で決まる）
-const ND_RUNTIME_BUNDLE_CONTENT = "export const main = () => 0;\n";
+export const ND_RUNTIME_BUNDLE_VERSION = "2026.1216.2230";
+const ND_RUNTIME_BUNDLE_CONTENT = `// nd-runtime ${ND_RUNTIME_BUNDLE_VERSION}\nexport const main = () => 0;\n`;
 
 export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-runtime-bundle-"));
@@ -163,6 +164,14 @@ function refsIn(value: unknown, out: Set<string>): void {
   for (const v of Array.isArray(value) ? value : Object.values(value)) refsIn(v, out);
 }
 
+// 置き場の CORS の許すオリジン（画面のディストリビューションの名前）は値の写しで、参照先が消えても残した置き場は読める。
+// 残す資源から辿る参照に数えない
+function withoutCors(r: Resource): unknown {
+  if (r.Type !== "AWS::S3::Bucket" || r.Properties === undefined) return r.Properties;
+  const { CorsConfiguration: _cors, ...rest } = r.Properties;
+  return rest;
+}
+
 // 残す資源と、それらが参照で辿れる資源
 function retainedIds(all: Resources): Set<string> {
   const ids = new Set<string>();
@@ -172,7 +181,7 @@ function retainedIds(all: Resources): Set<string> {
     if (ids.has(id) || !all[id]) continue;
     ids.add(id);
     const refs = new Set<string>();
-    refsIn(all[id]!.Properties, refs);
+    refsIn(withoutCors(all[id]!), refs);
     queue.push(...refs);
   }
   return ids;
