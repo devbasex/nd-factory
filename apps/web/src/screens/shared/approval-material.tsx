@@ -10,6 +10,7 @@ import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { AskMaterial } from "./ask-material.tsx";
 import { DiffText } from "./diff-text.tsx";
+import { groupRisks } from "./risk-groups.ts";
 
 // 承認資料の中身（docs/nd-factory/detail/decisions.md の「承認資料」）。承認の詳細（R6）と、会話の横のパネル（R17）が同じものを出す。
 // 並びは、マージ先と先頭のコミットの 1 行・判断に要る項目・変わる動作・影響する範囲・未確認のこと・元に戻す方法・関連する資料。差分と確認結果は別の見出しに分ける
@@ -65,6 +66,49 @@ function Lines({ lines }: { lines: readonly string[] }) {
     <ul>
       {lines.map((line, index) => (
         <li key={index}>{lineOf(line)}</li>
+      ))}
+    </ul>
+  );
+}
+
+// ---- Pull Request のタイトル ----
+
+const PULL_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/;
+
+/** Pull Request の URL を、番号とタイトルのリンクにする。タイトルは API が GitHub から読んだ、依頼と同じリポジトリのものだけ。読めなければ URL のまま */
+function PullLink({ approval, url }: { approval: Approval; url: string }) {
+  const [, repository, number] = PULL_URL.exec(url) ?? [];
+  const title = repository?.toLowerCase() === repositoryOf(approval)?.toLowerCase() ? approval.pull_titles.find((p) => String(p.number) === number)?.title : undefined;
+  return <External href={url}>{title === undefined ? url : `#${number} ${title}`}</External>;
+}
+
+// 含む Pull Request の並び。NDF が「見つからなかった」と書いた行は文字のまま出す
+function PullLines({ approval, lines }: { approval: Approval; lines: readonly string[] }) {
+  return (
+    <ul>
+      {lines.map((line, index) => (
+        <li key={index}>{PULL_URL.test(line) ? <PullLink approval={approval} url={line} /> : line}</li>
+      ))}
+    </ul>
+  );
+}
+
+// 同じ文の危険は 1 行と件数にまとめ、開けばすべての行を読める
+function Risks({ lines }: { lines: readonly string[] }) {
+  const { t } = useI18n();
+  return (
+    <ul>
+      {groupRisks(lines).map((group) => (
+        <li key={group.text} data-risk-count={group.lines.length}>
+          {group.lines.length === 1 ? (
+            lineOf(group.lines[0] ?? "")
+          ) : (
+            <details>
+              <summary>{t("screens.approvalDetail.items.sameRisks", { text: group.text, count: String(group.lines.length) })}</summary>
+              <Lines lines={group.lines} />
+            </details>
+          )}
+        </li>
       ))}
     </ul>
   );
@@ -132,7 +176,7 @@ function Unverified({ material }: { material: RunMaterial | null }) {
       {risks.length === 0 ? null : (
         <>
           <h4>{t("screens.approvalDetail.items.risks")}</h4>
-          <Lines lines={risks} />
+          <Risks lines={risks} />
         </>
       )}
     </section>
@@ -234,7 +278,7 @@ function Related({ approval }: { approval: Approval }) {
             ? []
             : [{ name: "Pull Request", value: pr === null ? t("screens.approvalDetail.items.noPullRequest") : <External href={pr.url}>{pr.url}</External> }]),
           // リリースの PR の承認では、含まれる PR を別の見出しに出す
-          ...(pulls.length === 0 || approval.gate === "release_pull" ? [] : [{ name: t("screens.approvalDetail.items.pulls"), value: <Lines lines={pulls} /> }]),
+          ...(pulls.length === 0 || approval.gate === "release_pull" ? [] : [{ name: t("screens.approvalDetail.items.pulls"), value: <PullLines approval={approval} lines={pulls} /> }]),
         ]}
       />
     </section>
@@ -279,6 +323,17 @@ function MergeLine({ approval }: { approval: Approval }) {
   );
 }
 
+// リリースの PR の承認の先頭に、その PR のタイトルとリンクを出す
+function ReleasePullLine({ approval }: { approval: Approval }) {
+  const { pull_request: pr, gate } = approval;
+  if (gate !== "release_pull" || pr === null) return null;
+  return (
+    <p data-part="release-pull">
+      <PullLink approval={approval} url={pr.url} />
+    </p>
+  );
+}
+
 function Overview({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const documents = pullDocumentsPath(approval);
@@ -292,11 +347,18 @@ function Overview({ approval }: { approval: Approval }) {
   ];
   return (
     <>
+      <ReleasePullLine approval={approval} />
       <MergeLine approval={approval} />
       {target.length === 0 ? null : (
         <section className="nd-decide">
           <h3>{t("screens.approvalDetail.items.decide")}</h3>
           <DetailList items={target} />
+        </section>
+      )}
+      {material?.recommendation === undefined ? null : (
+        <section data-part="recommendation">
+          <h3>{t("screens.approvalDetail.items.recommendation")}</h3>
+          <p>{material.recommendation}</p>
         </section>
       )}
       {documents === null ? null : (
@@ -363,10 +425,11 @@ function Diff({ approval }: { approval: Approval }) {
   );
 }
 
-function IncludedPulls({ material }: { material: RunMaterial | null }) {
+function IncludedPulls({ approval }: { approval: Approval }) {
+  const { material } = approval;
   const pulls = material?.merge?.pulls ?? [];
   // リリースの PR の承認は、含まれる PR を URL の並びで知らせる
-  if (material?.included_pulls === undefined && pulls.length > 0) return <Lines lines={pulls} />;
+  if (material?.included_pulls === undefined && pulls.length > 0) return <PullLines approval={approval} lines={pulls} />;
   return (
     <ToldItem name="included_pulls" told={material?.included_pulls}>
       {(pulls) => (
@@ -526,7 +589,7 @@ function RunApprovalMaterial({ approval }: { approval: Approval }) {
       <Tabs
         tabs={
           isRelease(gate)
-            ? [overview, { id: "pulls", label: counted(t("screens.approvalDetail.tabs.pulls"), included?.state === "known" ? included.items.length : pulls), body: <IncludedPulls material={material} /> }]
+            ? [overview, { id: "pulls", label: counted(t("screens.approvalDetail.tabs.pulls"), included?.state === "known" ? included.items.length : pulls), body: <IncludedPulls approval={approval} /> }]
             : [
                 overview,
                 { id: "diff", label: counted(t("screens.approvalDetail.tabs.diff"), files), body: <Diff approval={approval} /> },

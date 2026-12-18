@@ -500,6 +500,23 @@ describe("課題の読み取り（GraphQL）", () => {
     expect(await app(() => Response.json({ data: { repository: { pullRequest: null } }, errors: [{ type: "FORBIDDEN", path: ["repository", "pullRequest"] }] })).github.pullRequest(1001, "acme/Web", 5)).toBe("unreadable");
   });
 
+  it("Pull Request のタイトルを 1 回の問い合わせで読み、無い番号は入れない", async () => {
+    const queries: string[] = [];
+    const answer = ({ query }: { query: string }) => {
+      queries.push(query);
+      return Response.json({ data: { repository: { p40: { title: "Release: 2.4.0" }, p36: { title: "請求の一覧" }, p99: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "p99"] }] });
+    };
+    const found = await app(answer).github.pullTitles(1001, "acme/Web", [40, 36, 99, 40]);
+    expect(found === "unreadable" ? found : [...found]).toEqual([
+      [40, "Release: 2.4.0"],
+      [36, "請求の一覧"],
+    ]);
+    expect(queries).toHaveLength(1);
+    expect(await app(() => Response.json({ data: { repository: null }, errors: [{ type: "FORBIDDEN", path: ["repository", "p40"] }] })).github.pullTitles(1001, "acme/Web", [40])).toBe("unreadable");
+    // 番号が無ければ GitHub へ聞かない
+    expect(await app(() => Response.error()).github.pullTitles(1001, "acme/Web", [])).toEqual(new Map());
+  });
+
   it("権限の不足・見えないリポジトリ・無い導入は unreadable、無い番号と閉じた課題は null", async () => {
     const error = (type: string, path: string[], data: object) => () => Response.json({ data, errors: [{ type, path }] });
     expect(await app(error("FORBIDDEN", ["repository", "issues"], { repository: null })).github.openIssues(1001, "acme/Web", null)).toBe("unreadable");
