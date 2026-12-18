@@ -14,33 +14,46 @@ const CLOCK_SKEW_MS = 300_000;
 
 const textOf = (input: SentInput): string => input.answers.join("\n");
 
+// 照らすときの文の形。改行の形と、行の終わりと文の前後の空白の違いでは外さない
+const matchKey = (text: string): string =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .trim();
+
 // 会話に載った文と、後ろに添えた画像の枚数
 const sentOf = (content: string): { text: string; images: number } => {
   const { text, paths } = splitImageLines(content);
-  return { text: text.trim(), images: paths.length };
+  return { text: matchKey(text), images: paths.length };
 };
+
+// PC が受け取った文（claimed）は、渡したことを確かめる前に会話ログに載り、画面に届くことがある（#1198）。渡したとした文（delivered）と同じく照らす
+const HANDED: ReadonlySet<SentInput["state"]> = new Set(["claimed", "delivered"]);
 
 /** 画面から送った文か（問いへの答えと、応答の停止を除く） */
 export const isMessage = (input: SentInput): boolean => input.question_id === null && input.interrupt !== true;
 
 /**
- * 渡した文（送った順）を、読み込んだ会話の発言と 1 対 1 で照らす。同じ中身の文は、先に送ったものから順に当てる。
+ * PC が受け取った文と渡した文（送った順）を、読み込んだ会話の発言と 1 対 1 で照らす。同じ中身の文は、先に送ったものから順に当てる。
  * shown は会話に見つかった文。landed は、それに、読み込んだ会話より前に載ったとみなす文を足したもの。byUnit は、見つかった発言の単位の鍵から、当てた文を引く表。hasOlder は、まだ読み込んでいない前の会話があるか
  */
 export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[], inputs: readonly T[], hasOlder: boolean): { shown: ReadonlySet<T>; landed: ReadonlySet<T>; byUnit: ReadonlyMap<string, T> } {
   // 人の文は人の印の発言に、エージェントの文はエージェントの印の発言にだけ当てる
   const lines = units.flatMap((unit) => (unit.kind === "human" && (unit.fromScreen || unit.agent !== undefined) ? [{ key: unit.key, ...sentOf(unit.text), at: unit.at, agent: unit.agent !== undefined }] : []));
   const first = hasOlder ? units.map((unit) => ("at" in unit ? unit.at : null)).find((at) => at !== null) : undefined;
-  const isBefore = (input: T): boolean => first !== undefined && Date.parse(input.created_at) < Date.parse(first);
-  const delivered = inputs.filter((input) => isMessage(input) && input.state === "delivered");
-  const before = delivered.filter(isBefore);
+  // 載ったとみなすのは、渡したとした文だけ。受け取っただけの文は、まだ載っていないことがある
+  const isBefore = (input: T): boolean => input.state === "delivered" && first !== undefined && Date.parse(input.created_at) < Date.parse(first);
+  const handed = inputs.filter((input) => isMessage(input) && HANDED.has(input.state));
+  const before = handed.filter(isBefore);
   const byUnit = new Map<string, T>();
   // 読み込んだ会話より前に送った文は後に回す。前に載った文が、後で送った同じ文の行を取らないようにする
-  for (const input of [...delivered.filter((input) => !isBefore(input)), ...before]) {
+  for (const input of [...handed.filter((input) => !isBefore(input)), ...before]) {
     const at = lines.findIndex(
       (line) =>
         line.agent === (input.origin !== undefined) &&
-        line.text === textOf(input).trim() &&
+        line.text === matchKey(textOf(input)) &&
         line.images === (input.images?.length ?? 0) &&
         (line.at === null || Date.parse(line.at) >= Date.parse(input.created_at) - CLOCK_SKEW_MS),
     );

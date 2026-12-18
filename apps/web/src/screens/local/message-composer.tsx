@@ -253,7 +253,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [escStop]);
   const progress: MessageKey | null = busy && withdrawing ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
-  const sent = messages.filter((input, i): input is LocalInput & { state: keyof typeof STATES } => input.state !== "withdrawn" && !(input.state === "delivered" && (i < messages.length - 1 || landed.has(input))));
+  const sent = messages.filter((input, i): input is LocalInput & { state: keyof typeof STATES } => input.state !== "withdrawn" && !landed.has(input) && !(input.state === "delivered" && i < messages.length - 1));
   const failed = sent.find((input) => input.state === "failed");
   const reasonOf = (input: LocalInput): { part: string; key: MessageKey } | null => {
     if (stopped) return input.state === "pending" && resumable && runningPath === null ? { part: "resume-first", key: "local.message.resumeFirst" } : null;
