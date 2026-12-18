@@ -519,6 +519,20 @@ describe("人が今答えればそのまま進むものだけを出す（#1107�
   });
 });
 
+describe("ほかの人の PC の止まった実行（#805）", () => {
+  const containers = [container("ses_1", { repository: "acme/web", state: "running", problem: null }), container("ses_1", { machine_id: OTHER_PC, repository: "acme/web", state: "running", problem: null } as never)];
+  const run = { repo: "web", issue: 3, title: null, result: "stopped", step: "build", reason: "止まった", pr: null, usd: 0, started_at: AT, updated_at: AT, steps: null };
+  const queueRow = (machineId: string) =>
+    ({ machine_id: machineId, session_id: "ses_1", queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [], runs: [run] }, received_at: AT }) as unknown as QueueRow;
+  // 同じチームの人の PC の会話が届いても、自分のマシンの一覧に無い PC のものは数えない
+  const sessions = [session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never), session("other", "waiting", { machine_id: OTHER_PC, container_id: "ses_1", place: { name: "web" } } as never)];
+
+  it("自分のマシンの失敗だけを異常に出し、ほかの人の PC の失敗には続きから実行などの対策を出さない", () => {
+    const items = bellItems(sourceOf(sessions, { containers, failures: [...failuresOf(queueRow(PC)), ...failuresOf(queueRow(OTHER_PC))] }))!;
+    expect(items.map((item) => [item.kind, item.place?.machine_id])).toEqual([["failure", PC]]);
+  });
+});
+
 describe("会話へ自動で対処を頼んだ失敗（#1084）", () => {
   const ASKED = "2026-01-02T12:01:00.000Z";
   const own = (placeState = "running") => session("web", "waiting", { container_id: "ses_1", place: { name: "web" }, place_state: placeState } as never);

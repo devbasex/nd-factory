@@ -7,9 +7,14 @@
         "reach": "playwright。環境変数 VERIFY_BROWSER_LOGIN が指す JSON のファイルの url・username・password・totp_secret でログインする（値は出力・Issue・コミットに書かない）",
         "parallel": 1
       },
-      "CI": {
+      "ci": {
         "about": "このリポジトリの GitHub Actions の CI（ワークフロー ci の check のジョブ。ubuntu の使い捨ての実行環境で npm ci のあと npm run check・deps-check・knip を流す）。NDF の作業を動かす機械の外なので、/opt/nd-session/project.json などその機械にしか無いファイルは無い。手元で npm run check を流しても、この環境で確かめたことにはならない",
         "reach": "gh コマンドで読むだけ。確かめる変更を含むコミット（マージ後なら develop か main への push の実行、マージ前なら PR の実行）の ci の実行を gh run list --workflow ci.yml --branch <ブランチ> --json databaseId,headSha,conclusion,status で探し、headSha が確かめるコミットかその後のコミットであることを確かめてから、gh run view <id> --json jobs で check のジョブの conclusion を、落ちていれば gh run view <id> --log-failed で落ちたテストを読む。実行の再実行・取り消し・ワークフローの起動はしない",
+        "parallel": 1
+      },
+      "github-actions": {
+        "about": "このリポジトリの GitHub Actions のすべてのワークフローの実行（ci の check・synth・e2e-shard (1)〜(4)・まとめの e2e などのジョブと、実行の取り消しの有無）。main・develop への push と Pull Request で動く。NDF の作業を動かす機械の外の使い捨ての実行環境なので、手元でテストを流しても、この環境で確かめたことにはならない",
+        "reach": "gh コマンドで読むだけ。gh run list --workflow <ワークフローのファイル> --branch <ブランチ> --event <push か pull_request> --limit 20 --json databaseId,headSha,event,status,conclusion,createdAt で、確かめる変更を含むコミットとその後のコミットの実行を探す（conclusion が cancelled なら取り消された実行）。gh run view <id> --json jobs でジョブごとの name・status・conclusion を、落ちていれば gh run view <id> --log-failed で落ちた所を読む。終わっていない実行は status が completed になるまで待って読み直す。実行の再実行・取り消し・ワークフローの起動・ブランチへの push はしない",
         "parallel": 1
       }
     }
