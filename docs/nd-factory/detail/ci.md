@@ -77,9 +77,11 @@ e2e は、幅を変えるだけの 3 つの枠（`phone` 360 px・`tablet`・`de
 
 `e2e-screens` は、主な画面をスマートフォンの機種の枠で、ライトとダークの両方で撮り、`apps/web/e2e/mobile-screens.spec.ts-snapshots/` の前のスクリーンショットと比べる（`toHaveScreenshot`）。差が出たら落ち、前と今のスクリーンショットと差の画像を成果物 `e2e-screens-diff` に 7 日残す。
 
+コミットごとに変わる表示（設定の画面のサービスのバージョンとコミットの番号）は、場所を残したまま見えなくして撮る（spec の `VARYING`）。そうした表示を画面に足したら、`VARYING` に足す。
+
 文字の描き方は OS とフォントで変わるので、スクリーンショットの比べは、`ci.yml` の `e2e-screens` の `container` にある Playwright のイメージ（要約値で固定）の中でだけ打つ。`npm run e2e` には入らない。イメージの版は `apps/web/package.json` の `@playwright/test` と同じにし、ずれると CI の定義のテストが落ちる。イメージの中の利用者は checkout した置き場の持ち主と違い、git が履歴を読むのを断る（組み立てはバージョンを git の履歴から決める）ので、打つ前に置き場を `safe.directory` に登録する。
 
-画面の見た目を意図して変えたときと、`@playwright/test` の版を上げたときは、スクリーンショットを撮り直して同じ Pull Request に入れる。
+画面の見た目を意図して変えたときと、`@playwright/test` の版を上げたときと、`develop` を取り込んで画面が変わったときは、スクリーンショットを撮り直して同じ Pull Request に入れる。
 
 1. Linux（x64）の手元で、`npm ci` を済ませた作業ディレクトリの根から、同じイメージで打つ。`<イメージ>` には `ci.yml` の `e2e-screens` の `container.image` をそのまま入れる。git の worktree で打つときは、`git rev-parse --git-common-dir` の置き場も同じパスで `-v` に足す
 
@@ -92,6 +94,8 @@ e2e は、幅を変えるだけの 3 つの枠（`phone` 360 px・`tablet`・`de
 
 2. 同じコマンドを `--update-snapshots` なしでもう一度打ち、通ることを確かめる
 3. 変わったスクリーンショットを開いて、意図した変化だけかを見てからコミットする
+
+arm64 の手元では、CI と同じ x64 で撮るよう、`docker run` に `--platform linux/amd64` を足して x64 を真似て打つ。このとき手元の `node_modules` は使えないので、作業ディレクトリの写しを docker の volume に置き、イメージの中で `npm ci` から打つ。
 
 macOS のように、手元の `node_modules` が Linux 向けでないときは、Pull Request の `e2e-screens` の成果物 `e2e-screens-diff` から `*-actual.png` を取り、`-actual` を除いた名前でスクリーンショットの置き場へ置く（`<画面>-<light|dark>-mobile-linux.png`）。
 
