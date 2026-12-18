@@ -2804,7 +2804,7 @@
       "delay": {
         "offline": "Your machine is offline. The message is delivered when it is back online",
         "paused": "Your machine is paused. The message is delivered when you resume it",
-        "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer and the response ends",
+        "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer",
         "terminal": "Claude Code is stopped at a confirmation screen, so the message has not reached it yet. Answer in the terminal and the message is delivered",
         "working": "Claude reads it at the next break between tools or when the response ends",
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",

@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { readHookNotice } from "@nd-factory/contracts/hook-notice";
+import { readHookContext, readHookNotice } from "@nd-factory/contracts/hook-notice";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { TitleScan, TitleSource } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
@@ -50,6 +50,11 @@ function textsOf(content: unknown): string {
 
 /** 人が打った文。機械が人の発言の形で書いた行と、ツールの結果は null */
 function humanText(row: Json): string | null {
+  if (row["type"] === "attachment") {
+    const sent = readHookContext(row["attachment"]);
+    // nd-factory の仕組み（エージェント）が組んだ文は、人の発言でないので材料にしない
+    return sent === null || sent.agent !== undefined ? null : textOrNull(splitImageLines(sent.text).text);
+  }
   if (row["isMeta"] === true || row["isCompactSummary"] === true || !isObject(row["message"])) return null;
   const text = textsOf(row["message"]["content"]);
   const notice = readHookNotice(text);
@@ -81,6 +86,7 @@ function foldTitleLine(source: TitleSource, line: string, containerId: string): 
       const away = row["subtype"] === "away_summary" ? textOrNull(row["content"]) : null;
       return away === null ? source : { ...source, away: cut(away, TEXT_MAX) };
     }
+    case "attachment":
     case "user": {
       const text = humanText(row);
       if (text === null) return source;
