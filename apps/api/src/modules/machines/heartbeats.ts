@@ -9,6 +9,7 @@ import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/ses
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
+import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
@@ -129,6 +130,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   let hasSessionInstructions = false;
   try {
     hasSessionInstructions = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs);
+    // まだ nd ランタイムのチケットを渡していないエディターがあれば、指示を読ませる
+    if (!hasSessionInstructions && supportsFeature(auth.row, "editor")) hasSessionInstructions = await local.hasPendingEditors(deps.db, auth.machineId, nowMs);
   } catch (error) {
     context.log.error("セッションのコンテナの状態を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }

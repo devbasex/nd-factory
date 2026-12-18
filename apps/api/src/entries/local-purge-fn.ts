@@ -9,7 +9,8 @@ import { settleTransfers } from "../modules/projects/index.ts";
 import { purgeMovedProjectSecrets } from "../modules/secrets/purge.ts";
 import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import { createScheduledHandler, type ScheduledDeps } from "./scheduled-fn.ts";
-import { tableNamesOf } from "./api-fn.ts";
+import { editorAccessOf, tableNamesOf } from "./api-fn.ts";
+import { closeEditors } from "../modules/local/editors.ts";
 
 // 定期ジョブの Lambda の起点（EventBridge Scheduler が 10 分ごとに呼ぶ）。仕事の中身は scheduled-fn.ts にあり、ここは実際の依存（表・時計・ログ・
 // WebSocket の接続を切る管理 API）を環境変数から組んで渡すだけである。管理 API の端点の環境変数が無ければ、接続を切らない
@@ -32,6 +33,9 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
     log,
     buildRetire,
     closeApprovals: (machineId) => closeMachineApprovals(db, machineId, log),
+    closeEditors: async (machineId) => {
+      await closeEditors(editorAccessOf(env, client).editors, db, machineId, () => true, log);
+    },
     settleTransfers: (outOfTime) => settleTransfers({ db, clock, log }, outOfTime),
     purgeMovedSecrets: (outOfTime) => purgeMovedProjectSecrets({ db, log }, outOfTime),
     closeConnection: async (connectionId) => {

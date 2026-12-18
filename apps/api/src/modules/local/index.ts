@@ -1,4 +1,5 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
+import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import type { LocalInputRow, MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -26,6 +27,7 @@ import { buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows
 import { retentionOf } from "./consultations.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import type { ConnectionApi } from "./wake.ts";
+import { type EditorAccess, editorInstructions, hasPendingEditors, sessionEditorsHandlers } from "./editors.ts";
 
 // 手元の会話のモジュール（#399・#400・#402・#617・#625・#626）。この入口は、会話の読み出しと、手元の入力とセッションのコンテナの操作のハンドラーの表と、
 // エンドポイント machine が照合の後に呼ぶ部品（チャンクの受け取り・ハートビートの行の書き込み・手元の入力の受け渡し）を組む
@@ -45,6 +47,8 @@ export type LocalDeps = {
   readonly github?: Pick<GithubApp, "contents"> | null;
   // 会話の文に添える画像の一時置き場。無ければ、画像を受けない
   readonly images?: ImageStore;
+  // セッションのエディターの中継（チケットの表と接続の管理）。無ければ、エディターを開けない
+  readonly editors?: EditorAccess;
 };
 
 // 手元のマシンのモジュール（エンドポイント machine）が、照合の後に呼ぶ手元の会話の部品。書き込みは返すだけで、自分では書かない
@@ -91,12 +95,15 @@ export type LocalMachineRoutes = {
   readonly hasNdfSettingChanges: typeof hasNdfSettingChanges;
   readonly ndfSettingsForMachine: typeof ndfSettingsForMachine;
   readonly ndfSettingResultsCreate: typeof ndfSettingResultsCreate;
+  // セッションのエディター（editors.ts）。nd ランタイム用のチケットを作って 1 回だけ渡す。行ごとに自分で書く
+  readonly editorInstructions: (db: Db, machine: Pick<MachineRow, "machine_id">, nowMs: number) => Promise<SessionEditorInstruction[]>;
+  readonly hasPendingEditors: typeof hasPendingEditors;
   // 応答の request_interval_seconds。画面を見ている間は 2、そうでなければ 60
   readonly intervalFor: (db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 | 60>;
 };
 
 export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), handoffsConsistent, sessionHandoffsCreate, sessionHandoffGet, hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors), queuesHeartbeat, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionReportsCreate: (db, machineId, reports, nowMs) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), handoffsConsistent, sessionHandoffsCreate, sessionHandoffGet, hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
@@ -109,9 +116,10 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     "local_inputs.withdraw": localInputsWithdrawHandler(deps),
     "local_inputs.interrupt": localInputsInterruptHandler(),
     ...sessionContainersHandlers(deps),
+    ...sessionEditorsHandlers(deps),
     "session_handoffs.list": sessionHandoffsListHandler,
     ...ndfAuthHandlers(deps),
-    "machine_teams.update": machineTeamsUpdateHandler,
+    "machine_teams.update": machineTeamsUpdateHandler(deps),
     "machine_concurrency.update": machineConcurrencyUpdateHandler,
     "dev_containers.list": devContainersListHandler(deps),
     "dev_containers.update": devContainersUpdateHandler,
@@ -120,7 +128,7 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

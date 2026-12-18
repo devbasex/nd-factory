@@ -21,6 +21,8 @@ const { human: humanRun } = ownedBy("#865");
 const { human: humanItem } = ownedBy("#974");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
+// F30: セッションのエディター（#681。machines.md の「セッションのエディター」）。開く・閉じるのは、マシンの持ち主本人のログインだけ
+const { human: humanEditor } = ownedBy("#681");
 // F30: 前のセッションから続ける（#1162。machines.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
 const { read: readHandoffs } = ownedBy("#1162");
 
@@ -212,6 +214,24 @@ const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" 
 
 const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
+// セッションのエディター。開くと、ブラウザー用の接続チケットを 1 回だけ返す（サーバーは SHA-256 の要約値だけを持つ）。
+// ticket は 60 秒で切れ、エディターのページが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない
+const editorOpened = z.strictObject({
+  editor_id: idOf("edt"),
+  session_id: idOf("ses"),
+  relay_url: z.url({ protocol: /^wss$/ }),
+  editor_origin: z.url({ protocol: /^https$/ }),
+  ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  ticket_expires_at: at,
+});
+const EDITOR = `edt_${uuid(0xed01)}`;
+const RELAY_URL = "wss://relay.example.com/acme-dev-ws";
+const EDITOR_ORIGIN = "https://editor.example.com";
+// 見本のチケット（作り物の値）
+const EXAMPLE_TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
+// 中継の無い設置か、マシンがつながっていない・一時停止中か、nd ランタイムがエディターを受けない版
+const EDITOR_REASONS = [{ code: "editors_unavailable", status: 409, when: "always" }, UNAVAILABLE, TEAM_NOT_ENABLED, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD] as const;
+
 const target = (n: number, state: SessionContainer["state"]) => one({ session_id: container(n, {}).session_id, state });
 
 export const SESSION_CONTAINER_OPERATIONS = [
@@ -317,5 +337,24 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result,
     reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
     examples: { normal: [target(5, "running")], edge: [] },
+  }),
+  // 動いているセッションのエディターを開く。持ち主本人だけで、委任は 403、ほかの人とほかの人のマシンは 404。持ち主がセッションのチームに今も席を持ち、
+  // そのチームをこのマシンで使用することも確かめる。動いていないセッションは state_mismatch。冪等キーを持たない（応答のチケットを残さない）
+  humanEditor("session_editors.open", ["F30"], "session_containers.list", {}, {
+    item: z.strictObject(TARGET),
+    sameTarget: ["session_id"],
+    result: okItem(editorOpened),
+    reasons: EDITOR_REASONS,
+    examples: {
+      normal: [one({ editor_id: EDITOR, session_id: container(1, {}).session_id, relay_url: RELAY_URL, editor_origin: EDITOR_ORIGIN, ticket: EXAMPLE_TICKET, ticket_expires_at: "2026-01-02T23:59:00.000Z" })],
+      edge: [],
+    },
+  }),
+  // エディターを閉じ、中継の両方の接続を切る。もう閉じたエディターも、同じ結果を返す
+  humanEditor("session_editors.close", ["F30"], "session_containers.list", {}, {
+    item: z.strictObject({ ...TARGET, editor_id: idOf("edt") }),
+    sameTarget: ["editor_id"],
+    result: okItem(z.strictObject({ editor_id: idOf("edt") })),
+    examples: { normal: [one({ editor_id: EDITOR })], edge: [] },
   }),
 ] as const;

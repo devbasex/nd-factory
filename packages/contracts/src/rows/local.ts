@@ -792,6 +792,22 @@ export type SessionHandoffRow = z.infer<typeof sessionHandoffRow>;
 export const sessionHandoffPrefix = (sessionId: string): string => `HANDOFF#${sessionId}#`;
 export const sessionHandoffKey = (row: Pick<SessionHandoffRow, "machine_id" | "session_id" | "name">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${sessionHandoffPrefix(row.session_id)}${row.name}` });
 
+// セッションのエディター（docs/nd-factory/detail/machines.md の「セッションのエディター」）を開いた印（MACHINE#<マシン> / EDITOR#<エディターの ID>）。
+// 接続チケットと結んだ接続は、別のチケットの表が持つ。この行は、nd ランタイムへチケットを渡す前か後か（runtime_ticket）と、
+// 切るときにマシン・セッション・チームから開いているエディターを引くためだけに持つ。チケットも接続の ID も置かない。結んだ接続の期限の後に TTL で消える
+export const sessionEditorRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  editor_id: idOf("edt"),
+  session_id: idOf("ses"),
+  team_id: idOf("team"),
+  runtime_ticket: z.enum(["pending", "issued"]),
+  created_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SessionEditorRow = z.infer<typeof sessionEditorRow>;
+export const SESSION_EDITOR_PREFIX = "EDITOR#";
+export const sessionEditorKey = (row: Pick<SessionEditorRow, "machine_id" | "editor_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${SESSION_EDITOR_PREFIX}${row.editor_id}` });
+
 // ---- ndf設定（#752。detail/ndf-settings.md） ----
 
 // 見る場所。セッションと開発コンテナは会話のコンテナの ID で、PC だけのときは pc
@@ -1145,6 +1161,7 @@ export const localInputWithImagesCodec = rowCodec({ latest: { version: 2, schema
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
 export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
+export const sessionEditorCodec = rowCodec({ latest: { version: 1, schema: sessionEditorRow }, writeVersion: 1, keyOf: sessionEditorKey });
 export const sessionHandoffCodec = rowCodec({ latest: { version: 1, schema: sessionHandoffRow }, writeVersion: 1, keyOf: sessionHandoffKey });
 export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });

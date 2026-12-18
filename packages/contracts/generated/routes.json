@@ -701,6 +701,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_editors/open",
+    "operation": "session_editors.open",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_editors/close",
+    "operation": "session_editors.close",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/ndf_auths/get",
     "operation": "ndf_auths.get",
     "endpoint": "user"
