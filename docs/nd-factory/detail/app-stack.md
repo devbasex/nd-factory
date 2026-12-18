@@ -11,7 +11,6 @@ covers:
   - "infra/lib/network.ts"
   - "infra/lib/node-function.ts"
   - "infra/**/web-rewrite*.ts"
-  - "infra/test/support.ts"
 ---
 # AWS のスタック
 
