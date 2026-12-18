@@ -12,6 +12,7 @@ import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./share
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
 import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
+import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
@@ -119,6 +120,8 @@ export type SessionManagerDeps = {
   receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
   /** 始める途中のセッションに渡すクラウドの 1 時間の証明を受け取って置き、以後は期限の前に入れ替える。置けたら真、渡されなければ偽。受け取れなければ投げる */
   receiveCloudTokens: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<boolean>;
+  /** 「前のセッションから続ける」で始めるセッションに置く引継ぎ文書を受け取る。渡されないか受け取れなければ null */
+  receiveHandoff: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<HandedHandoff | null>;
   /** クラウドの証明の入れ替えをやめる */
   forgetCloudTokens: (sessionId: string) => void;
   /** 始めるか再開するコンテナの NDF に、ユーザーと所有PC の設定を渡す。渡せなくても、セッションは始める */
@@ -933,6 +936,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return { running, keepsValues: running && found.secrets };
   };
 
+  /**
+   * 「前のセッションから続ける」で選ばれた引継ぎ文書を受け取り、同じリポジトリの clone の .ndf/handoff/ に会話の利用者の権限で置く（machines.md の「置く決まり」）。
+   * 同じ名前のファイルがあれば上書きしない。置けなくてもセッションは始め、記録に残す。本文は引数に載せず、標準入力で渡す
+   */
+  const placeHandoff = async (i: SessionInstruction, container: string, step: Step): Promise<void> => {
+    if (i.handoff !== true) return;
+    step("handoff");
+    const handed = await deps.receiveHandoff({ session_id: i.session_id, generation: i.generation }).catch(() => null);
+    if (signal?.aborted === true) throw new Superseded();
+    const placed = handed === null ? null : await docker(["exec", "--interactive", container, ...SCRIPT, "handoff", handed.repository, handed.name], { input: handed.body, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    if (placed?.code !== 0) deps.onProblem("session_handoff_not_placed");
+  };
+
   /** シークレットとクラウドの証明を置く。止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない */
   const placeValues = async (i: SessionInstruction, container: string, running: boolean, keepsValues: boolean, step: Step): Promise<void> => {
     if (i.secrets === true || i.cloud_tokens === true) step("secrets");
@@ -968,6 +984,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await ensureSidecar(names, i.session_id);
     }
 
+    await placeHandoff(i, names.container, step);
     await placeValues(i, names.container, running, keepsValues, step);
 
     step("claude");

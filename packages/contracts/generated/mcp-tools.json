@@ -12024,6 +12024,9 @@
                     "cloud_tokens": {
                       "type": "boolean"
                     },
+                    "handoff": {
+                      "type": "boolean"
+                    },
                     "quota_state": {
                       "type": "string",
                       "enum": [
@@ -12297,6 +12300,7 @@
                     "runtime_outdated",
                     "min_runtime_version",
                     "cloud_tokens",
+                    "handoff",
                     "quota_state",
                     "stored_bytes_30d",
                     "max_stored_bytes",

@@ -30,6 +30,8 @@ function view(over: Partial<SendView> = {}): SendView {
     sessionReportsDue: false,
     sessionSecretsDue: false,
     cloudTokensDue: false,
+    sessionHandoffDue: false,
+    sessionHandoffsDue: false,
     authLoginsDue: false,
     authReportsDue: false,
     approvalDue: false,
@@ -90,6 +92,18 @@ describe("nextSend", () => {
     const all = { paused: true, sessionSecretsDue: true, cloudTokensDue: true, sessionInstructionsDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_secrets");
     expect(nextSend(view({ ...all, sessionSecretsDue: false }), T0 + sec(2)).kind).toBe("cloud_tokens");
+  });
+
+  it("引継ぎ文書の受け取りは、クラウドの証明の後、次の指示より先にする", () => {
+    const all = { paused: true, cloudTokensDue: true, sessionHandoffDue: true, sessionInstructionsDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("cloud_tokens");
+    expect(nextSend(view({ ...all, cloudTokensDue: false }), T0 + sec(2)).kind).toBe("session_handoff");
+  });
+
+  it("引継ぎ文書の写しは、人の待つものの後に送り、会話のチャンクより先に送る", () => {
+    const all = { hasPending: true, settingsDue: true, sessionHandoffsDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("settings");
+    expect(nextSend(view({ ...all, settingsDue: false }), T0 + sec(2)).kind).toBe("session_handoffs");
   });
 
   it("NDF の認証の知らせ・ログインは、セッションのコンテナの後、承認資料の前に、会話より先に送る", () => {

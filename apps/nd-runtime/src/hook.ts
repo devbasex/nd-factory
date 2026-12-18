@@ -14,6 +14,7 @@ import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./q
 import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain, isRelayPrompt } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
+import { noteHandoffs } from "./session-handoffs.ts";
 import { changedProjectContext, projectContext, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
 import { backgroundPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
@@ -21,7 +22,8 @@ import { sha256Hex } from "./tail.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
 // 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、会話に画面の文を渡す部分（裏で待つ `hook wait` と
-// UserPromptSubmit と、応答の途中の PostToolBatch。messages.ts）と、会話に短いセッション ID とプロジェクトの設定の写しを伝える部分（session-numbers.ts・session-project.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
+// UserPromptSubmit と、応答の途中の PostToolBatch。messages.ts）と、会話に短いセッション ID とプロジェクトの設定の写しを伝える部分（session-numbers.ts・session-project.ts）と、
+// 引継ぎ文書を共有ディレクトリへ写す部分（session-handoffs.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
 // 働くのはコンテナの中だけで、PC のシェルで始めた会話からは、何も書かず待たずに終わる
 
 /** この環境変数が空でなければ、その Claude Code の会話を送らない（セッションファイルに `relay: false` を書く） */
@@ -67,8 +69,8 @@ type QuestionInput = Extract<HookInput, { tool_name: string }>;
 type BatchInput = Extract<HookInput, { hook_event_name: "PostToolBatch" }>;
 type ConversationInput = Exclude<HookInput, QuestionInput | BatchInput>;
 type TurnInput = Extract<HookInput, { background_tasks?: unknown }>;
-/** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）の置き場 */
-type ContextFiles = { readonly numbers: string; readonly project: string };
+/** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）の置き場と、リポジトリを取得した場所（`work`） */
+type ContextFiles = { readonly numbers: string; readonly project: string; readonly work?: string };
 /** hook が呼ばれた会話の置き場と、起動のしかた。`startedMs` は、この hook のプロセスが始まった時刻 */
 type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRelay: boolean; readonly interactive: boolean; readonly startedMs: number; readonly files: ContextFiles };
 
@@ -77,7 +79,7 @@ type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRela
  * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、応答の途中に画面の文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
  * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string } = {}): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; workDir?: string } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
@@ -91,7 +93,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       await onQuestion(place.dir, input, io, noRelay, signal);
       return 0;
     }
-    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE };
+    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, ...(opts.workDir === undefined ? {} : { work: opts.workDir }) };
     // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない。圧縮で消えた短いセッション ID と設定の写しは伝え直す
     if ("source" in input && input.source === "compact") {
       if (opts.wait !== true) await giveStartContext(place, input.session_id, files, io);
@@ -128,15 +130,19 @@ async function passContext(relay: string, input: BatchInput, io: Io, interactive
 /** 会話と作業の、始まりと終わりの出来事。終了コードを返す */
 async function onConversation(input: ConversationInput, at: HookContext, wait: boolean, signal: AbortSignal | undefined): Promise<number> {
   if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") await endTurn(input, at);
+  // 応答の終わりの hook は、待つ hook（hook-settings.ts の WAIT）だけなので、待つ前に写す
+  if (input.hook_event_name === "Stop") await copyHandoffs(at);
   // 前の版の設定は `hook wait` で呼ぶ。この hook が受け取った文は会話に届かないので、待たない（hook-settings.ts の WAIT）
   if (input.hook_event_name === "Interrupt") return 0;
   if (wait) return at.interactive ? await passMessage(input, at, signal) : 0;
   switch (input.hook_event_name) {
     case "SessionStart":
       await startSession(input, at);
+      await copyHandoffs(at);
       break;
     case "SessionEnd":
       await closeSession(at.place.dir, input.session_id);
+      await copyHandoffs(at);
       break;
     case "UserPromptSubmit":
       await startTurn(input, at);
@@ -145,6 +151,15 @@ async function onConversation(input: ConversationInput, at: HookContext, wait: b
       break;
   }
   return 0;
+}
+
+/**
+ * 会話の始まりと終わりと応答の終わりに、clone の引継ぎ文書を共有ディレクトリへ写す（machines.md の「写しの決まり」）。nd ランタイムが変わったものだけを送る。
+ * セッションのコンテナだけで、開発コンテナでは写さない。写せなくても、会話は止めない
+ */
+async function copyHandoffs({ place, files }: HookContext): Promise<void> {
+  if (place.dev === true) return;
+  await noteHandoffs(place.dir, await readSessionProject(files.project), files.work).catch(() => undefined);
 }
 
 async function endTurn(input: TurnInput, { place, noRelay, interactive, startedMs }: HookContext): Promise<void> {

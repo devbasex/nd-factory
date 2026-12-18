@@ -104,6 +104,47 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   expect(world.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
 });
 
+test("前のセッションの引継ぎ文書を選んで始めると、前のセッションの停止を知らせ、準備で文書を置き、開始の画面で続きから始める文を入力欄へ入れるだけで送らない（#1162）", async ({ page }) => {
+  const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e409";
+  const world = projectWorld();
+  world.replies["session_containers.create"] = { ok: true, item: { session_id: SES, state: "preparing" } };
+  world.replies["session_handoffs.list"] = listOf([
+    { machine_id: MACHINE, session_id: BEFORE, short_id: 12, session_name: "ログインの改善", session_state: "running", repository: "acme/web", name: "organizer-acme", purpose: "ログインの改善を続ける", written_at: "2026-01-02T23:50:00.000Z", received_at: "2026-01-02T23:51:00.000Z" },
+  ]);
+  world.replies["issue_candidates.list"] = listOf([101].map(issue));
+  world.replies["local_inputs.list"] = listOf([]);
+  await serveLocal(page, world);
+  await signIn(page, "/");
+
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
+  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+  await expect(dialog.getByLabel("PC", { exact: true })).toHaveValue(MACHINE);
+  const choices = dialog.locator('[data-part="handoffs"]');
+  await expect(choices.getByLabel("続けない（新しく始める）")).toBeChecked();
+  await choices.locator('[data-handoff="organizer-acme"] input').check();
+  await expect(dialog.locator('[data-part="handoff-stops"]')).toHaveText("始めると、前のセッション S12 を停止します");
+  const continued = { continue_from: { session_id: BEFORE, name: "organizer-acme" } };
+  world.replies["session_containers.list"] = listOf([container({ step: "handoff", ...continued }), container({ session_id: BEFORE, short_id: 12, state: "stopping", step: "stop" })]);
+  await dialog.getByRole("button", { name: "開始" }).click();
+  await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/${SES}`));
+  expect(world.calls.find((c) => c.name === "session_containers.create")?.item).toMatchObject({ machine_id: MACHINE, repository: "acme/web", project_id: PROJECT, ...continued });
+
+  // 準備の段階に、引継ぎ文書を置く段が出る
+  await expect(steps(page).filter({ hasText: "リポジトリをクローン" })).toHaveAttribute("data-step-state", "done");
+  await expect(steps(page).filter({ hasText: "引継ぎ文書を置く" })).toHaveAttribute("data-step-state", "running");
+
+  world.replies["session_containers.list"] = listOf([container({ state: "running", step: null, ...continued }), container({ session_id: BEFORE, short_id: 12, state: "stopped", step: null })]);
+  world.session = sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
+  await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/claude-1`), { timeout: 10_000 });
+
+  // 前のセッションを再開する勧めでなく、続きから始める文を勧める
+  const start = page.locator('[data-part="start"]');
+  await expect(start).toHaveAttribute("data-situation", "continued");
+  await start.locator("[data-suggestion]").click();
+  await expect(page.locator(".nd-composer textarea")).toHaveValue("前のセッション（S12）の引継ぎ文書 .ndf/handoff/organizer-acme.md を読み、「次に実行するコマンド」から続けてください。");
+  expect(world.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
+});
+
 test("説明は、それぞれの欄のすぐ下に並び、幅からはみ出さない。非公開リポジトリでは公開リポジトリの説明を出さない（#940）", async ({ page }, testInfo) => {
   const world = projectWorld();
   const secret = (n: number, name: string, over: Record<string, unknown> = {}) => ({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${n}`, holder: "team", name, kind: "env", delivery: "always", has_value: true, ...over });
