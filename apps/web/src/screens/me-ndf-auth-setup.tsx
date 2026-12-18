@@ -14,6 +14,7 @@ import { accountToAdd, type AuthTarget, connected, type MachineAuths, matchesTar
 import { canStopUsing, KIND_KEYS, LoginResult, type NdfAuths, OPEN_STATES, OpenLogin, POLL_MS, saveUnused, titleOf } from "./me-ndf-auths.tsx";
 import { readNdfAuths } from "./setup/setup-feed.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
+import { usePollTargets } from "./shared/poll.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
@@ -62,16 +63,12 @@ export function useAuthSetup(client: RouteClient<"R14">, io: ScreenIo, pollMs = 
     if (online) reload();
   }, [online, reload]);
   useVisibleReload(reload, io);
-  // ログインか削除の途中の PC だけを、間隔ごとに読み直す
+  // ログインか削除の途中の PC だけを、間隔ごとに読み直す。終わった PC は、もう 1 回読んでから止める
   const polled = machines
     .map((m) => m.machine_id)
-    .filter((id) => id === followed || auths.get(id)?.value.logins.some((login) => OPEN_STATES.has(login.state)) === true)
-    .join(",");
-  useEffect(() => {
-    if (!online || polled === "") return;
-    const timer = setInterval(() => read(polled), pollMs);
-    return () => clearInterval(timer);
-  }, [online, polled, read, pollMs]);
+    .filter((id) => id === followed || auths.get(id)?.value.logins.some((login) => OPEN_STATES.has(login.state)) === true);
+  const readPolled = useCallback((ids: readonly string[]) => read(ids.join(",")), [read]);
+  usePollTargets(readPolled, polled, pollMs, io);
   return useMemo(() => {
     const valueOf = (machine: Machine) => auths.get(machine.machine_id)?.value ?? null;
     return {

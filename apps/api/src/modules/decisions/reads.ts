@@ -6,7 +6,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { load, parsed, projectPk, projectTargetOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
-import { answerableNow, pullRequestOf, repositoryOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial } from "./material.ts";
 import { sessionWaits } from "./session.ts";
@@ -38,6 +38,7 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
   organizer_title: null,
   issues: row.issue === undefined ? [] : [row.issue],
   title: row.title,
+  estimate: row.estimate ?? null,
   state: stateOf(row),
   waiting_since: row.waiting_since ?? null,
   version: row.version,
@@ -95,8 +96,8 @@ export const approvalsListHandler =
 async function answerOf(db: Db, row: ApprovalRow) {
   const answer = row.answer_id === undefined ? null : await load<AnswerRow>(db, answerCodec, answerKey({ project_id: row.project_id, parent_id: row.approval_id, answer_id: row.answer_id }), "decisions");
   if (answer === null) return null;
-  const { word, reason, option, answered_by: by, answered_at } = answer.row;
-  return { word, reason: reason ?? null, option: option ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at };
+  const { word, reason, option, step, answered_by: by, answered_at } = answer.row;
+  return { word, reason: reason ?? null, option: option ?? null, step: step ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at };
 }
 
 export const approvalsGetHandler =
@@ -114,6 +115,7 @@ export const approvalsGetHandler =
       repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
       sessionWaits(ctx.db, row),
     ]);
+    const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
     return {
       result: {
         ok: true,
@@ -128,6 +130,7 @@ export const approvalsGetHandler =
           material_digest: row.material_digest,
           material,
           pull_request: pullRequest,
+          pull_titles: pullTitles,
           issue_request: null,
           answer,
         },

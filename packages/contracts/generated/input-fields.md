@@ -143,6 +143,13 @@
 | `answer` = `"reply"` | `answer` | 定数 `"reply"` | 必須 | — |
 | `answer` = `"reply"` | `option` | 文字列 | 任意 | 1〜200 字 |
 | `answer` = `"reply"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
+| `answer` = `"as_expected"` | `answer` | 定数 `"as_expected"` | 必須 | — |
+| `answer` = `"as_expected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
+| `answer` = `"different"` | `answer` | 定数 `"different"` | 必須 | — |
+| `answer` = `"different"` | `step` | 整数 | 必須 | 1〜50 |
+| `answer` = `"different"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
+| `answer` = `"cannot"` | `answer` | 定数 `"cannot"` | 必須 | — |
+| `answer` = `"cannot"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
 
 ## `notification_targets.create`
 
@@ -251,8 +258,15 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | — | `question_id` | 文字列（形の決まり） か null | 必須 | — |
-| — | `answers` | 配列（文字列） | 必須 | 1〜4 件 |
+| — | `answers` | 配列（文字列） | 必須 | 4 件まで |
+| — | `images` | 配列（文字列（形の決まり）） | 任意 | 5 件まで |
 | — | `origin` | 列挙（`"ask_conversation"`） | 任意 | — |
+
+## `local_input_images.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `images` | 配列（オブジェクト） | 必須 | 1〜5 件 |
 
 ## `local_inputs.withdraw`
 

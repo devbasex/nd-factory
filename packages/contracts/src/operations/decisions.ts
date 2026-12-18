@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -25,6 +25,8 @@ const waitingRow = {
   organizer_title: title.nullable(),
   issues: z.array(githubIssueRef).max(20),
   title,
+  // 検証依頼のかかる時間と影響。ほかの区分は null
+  estimate: z.string().min(1).max(200).nullable(),
   state: decisionState,
   waiting_since: at.nullable(),
   version,
@@ -43,13 +45,18 @@ const listItem = z.strictObject({ state: decisionState.optional(), ...projectsIt
 const text = z.string().min(1).max(ANSWER_REASON_MAX);
 
 // 承認の答えの入力欄。差し戻しは理由が必須で、承認は理由を持たない。起票しない答えは任意。
-// `ndf ask` の質問への回答は、選択肢の名前か文（reason）の少なくともどちらかを持つ（無ければ 400 item_invalid）
+// `ndf ask` の質問への回答は、選択肢の名前か文（reason）の少なくともどちらかを持つ（無ければ 400 item_invalid）。
+// 検証依頼の答えは、期待どおり（任意のメモ）・期待と違う（違った手順の番号と起きたことが必須）・できない（理由が必須。後でも理由に書く）
 const option = z.string().min(1).max(ASK_LABEL_MAX);
+const verifyStepNumber = z.int().min(1).max(VERIFY_STEPS_MAX);
 const APPROVAL_FIELDS = z.discriminatedUnion("answer", [
   z.strictObject({ answer: z.literal("approved") }),
   z.strictObject({ answer: z.literal("request_changes"), reason: text }),
   z.strictObject({ answer: z.literal("rejected"), reason: text.optional() }),
   z.strictObject({ answer: z.literal("reply"), option: option.optional(), reason: text.optional() }),
+  z.strictObject({ answer: z.literal("as_expected"), reason: text.optional() }),
+  z.strictObject({ answer: z.literal("different"), step: verifyStepNumber, reason: text }),
+  z.strictObject({ answer: z.literal("cannot"), reason: text }),
 ]);
 
 const body = z.string().min(1).max(20_000);
@@ -83,6 +90,8 @@ const approvalDetail = z.strictObject({
         .nullable(),
     })
     .nullable(),
+  // 依頼の Pull Request と、資料の含む Pull Request（同じリポジトリのもの）の、GitHub から読んだ今のタイトル。読めなかったものは入らない。要約値には入らない
+  pull_titles: z.array(z.strictObject({ number: z.int().min(1), title: z.string().max(PULL_TITLE_MAX) })).max(PULL_TITLES_MAX),
   // 起票の依頼の送信先と中身。outcome は承認の後の起票の結果（docs/nd-factory/detail/decisions.md の「起票の依頼」の I21）
   issue_request: z
     .strictObject({
@@ -95,8 +104,10 @@ const approvalDetail = z.strictObject({
       outcome: z.strictObject({ created: z.boolean(), reason: z.enum(["destination_unregistered", "visibility_widened"]).nullable() }).nullable(),
     })
     .nullable(),
-  // option は `ndf ask` の質問の回答で選んだ選択肢の名前
-  answer: z.strictObject({ word: approvalWord, reason: text.nullable(), option: option.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at }).nullable(),
+  // option は `ndf ask` の質問の回答で選んだ選択肢の名前、step は検証依頼の「期待と違う」で違った手順の番号
+  answer: z
+    .strictObject({ word: approvalWord, reason: text.nullable(), option: option.nullable(), step: verifyStepNumber.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at })
+    .nullable(),
 });
 type ApprovalDetail = z.infer<typeof approvalDetail>;
 
@@ -108,6 +119,7 @@ const waiting = (over: Partial<ApprovalListRow>) => ({
   organizer_title: null,
   issues: ["acme/web#12"],
   title: "作り物の題",
+  estimate: null,
   state: "waiting" as const,
   waiting_since: "2026-01-02T02:00:00.000Z",
   version: 1,
@@ -117,6 +129,9 @@ const waiting = (over: Partial<ApprovalListRow>) => ({
 });
 // 待っている実行の置き場。手元の会話の見本（local.ts）の、開発コンテナの会話と同じ所
 const PLACE = { machine_id: MACHINE, container_id: "dev-1-a1b2c3", repository: "acme/api" };
+// 検証依頼の置き場。手元の会話の見本の、もう 1 つの開発コンテナ（dev-2）。PLACE の会話に 4 枚目のカードを足すと、幅 360 px の会話の見本が画面の高さを超え、
+// 開いた直後に末尾へ送られて、会話の上の操作のボタンが上の帯に半分隠れる（アクセシビリティの検査の target-size に当たる）
+const VERIFY_PLACE = { ...PLACE, container_id: "dev-2-d4e5f6" };
 const RELEASE_ID = `apr_${uuid(0xd062)}`;
 const approval = (id: string, gate: ApprovalListRow["gate"], over: Partial<ApprovalListRow>): ApprovalListRow => ({ approval_id: id, gate, ...waiting(over) });
 
@@ -143,6 +158,7 @@ const APPROVALS: ApprovalListRow[] = [
   }),
   approval(RELEASE_ID, "release", { project_id: PROJECT_B, issues: [], title: "2.4.0 を出す確認", waiting_since: "2026-01-02T02:40:00.000Z", place: PLACE }),
   approval(`apr_${uuid(0xd072)}`, "ask", { project_id: PROJECT_B, issues: [], title: "有料の検証環境を足すか", waiting_since: "2026-01-02T02:50:00.000Z", place: PLACE }),
+  approval(`apr_${uuid(0xd092)}`, "verify", { project_id: PROJECT_B, issues: ["acme/api#123"], title: "本物の SSO の設定で、セッションから AWS にログインできること", estimate: "約 5 分。動いているセッションには影響しない", waiting_since: "2026-01-02T02:55:00.000Z", place: VERIFY_PLACE }),
   approval(APPROVAL_CLOSED, "design", { title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
 ];
@@ -188,6 +204,7 @@ const DESIGN: ApprovalDetail = {
   material_digest: DIGEST,
   material: MATERIAL,
   pull_request: null,
+  pull_titles: [],
   issue_request: null,
   answer: null,
 };
@@ -236,6 +253,7 @@ const MERGE: ApprovalDetail = {
   },
   place: PLACE,
   pull_request: { url: "https://github.com/acme/api/pull/36", github: { head_sha: HEAD, changed_files: 6, changed_lines: 240, ci: "success" } },
+  pull_titles: [{ number: 36, title: "請求の一覧を月で絞り込めるようにする" }],
 };
 
 const ISSUE_REQUEST: ApprovalDetail = {
@@ -291,16 +309,23 @@ const RELEASE_PULL: ApprovalDetail = {
     design_review: null,
     diff: null,
     version: "2.4.0",
+    recommendation: "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている",
     merge: {
-      pulls: ["https://github.com/acme/api/pull/36"],
+      pulls: ["https://github.com/acme/api/pull/36", "https://github.com/acme/api/pull/37", "https://github.com/acme/api/pull/38"],
       head: HEAD,
       into: "承認すると main へマージし、本番へ反映され得る",
       deploys_checked: ["検証環境で確かめた結果は無い（理由は risks）"],
-      risks: ["#36: 検証環境のデプロイの記録が無い"],
+      // 同じ文の危険は、画面で 1 行と件数にまとめる
+      risks: ["#36: 検証環境のデプロイの記録が無い", "#37: 検証環境のデプロイの記録が無い", "#38: 検証環境のデプロイの記録が無い"],
       reask: null,
     },
   },
   pull_request: { url: "https://github.com/acme/api/pull/40", github: { head_sha: HEAD, changed_files: 3, changed_lines: 12, ci: "success" } },
+  pull_titles: [
+    { number: 40, title: "Release: 2.4.0" },
+    { number: 36, title: "請求の一覧を月で絞り込めるようにする" },
+    { number: 37, title: "請求の CSV に月の列を足す" },
+  ],
 };
 
 // `ndf ask` の質問。判断資料（material.ask）だけを持つ
@@ -340,12 +365,48 @@ const ASK: ApprovalDetail = {
   },
 };
 
+// `ndf ask` の検証依頼。書式の欄と手順（material.verify）だけを持つ
+const VERIFY: ApprovalDetail = {
+  ...RELEASE,
+  approval_id: `apr_${uuid(0xd092)}`,
+  gate: "verify",
+  issues: ["acme/api#123"],
+  title: "本物の SSO の設定で、セッションから AWS にログインできること",
+  estimate: "約 5 分。動いているセッションには影響しない",
+  waiting_since: "2026-01-02T02:55:00.000Z",
+  place: VERIFY_PLACE,
+  material: {
+    summary: null,
+    design_review: null,
+    diff: null,
+    merge: null,
+    verify: {
+      question_id: "fedcba9876543210fedcba9876543210",
+      title: "本物の SSO の設定で、セッションから AWS にログインできること",
+      target: { ref: "#123", title: "セッションのコンテナで AWS を使えるようにする", version: "nd ランタイム 0.14.0" },
+      purpose: "済むと #123 を閉じられる",
+      why_you: "あなたの AWS のアカウントでのログインが要る",
+      cost: "約 5 分。動いているセッションには影響しない",
+      preparation: "PC に AWS の SSO の設定があること",
+      steps: [
+        { open: "設定 → シークレット", do: "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する", expect: "一覧に 1 行増える" },
+        { open: "新しいセッション", do: "1 のシークレットを選んで始める", expect: "会話が始まる" },
+      ],
+      rollback: "設定 → シークレットで、1 の行を削除する",
+      asked_at: "2026-01-02T02:55:00.000Z",
+    },
+    unknown_fields: [],
+    truncated: [],
+  },
+};
+
 // 一覧の見本のほかの依頼。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
-const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, OTHER];
+const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, VERIFY, OTHER];
 
 type AnswerWord = z.infer<typeof APPROVAL_FIELDS>["answer"];
-const ANSWER_WORDS: readonly AnswerWord[] = ["approved", "request_changes", "rejected", "reply"];
+const ANSWER_WORDS: readonly AnswerWord[] = ["approved", "request_changes", "rejected", "reply", "as_expected", "different", "cannot"];
+const ANSWER_REASONS: Partial<Record<AnswerWord, string>> = { request_changes: "作り物の指摘", different: "一覧に行が増えない", cannot: "後で" };
 const answered = (d: ApprovalDetail, word: AnswerWord): ApprovalDetail => ({
   ...d,
   state: "answered",
@@ -355,7 +416,7 @@ const answered = (d: ApprovalDetail, word: AnswerWord): ApprovalDetail => ({
   // 起票の依頼の答えは、NDF へ渡さない
   delivery: d.gate === "issue_request" ? null : "pending",
   issue_request: d.issue_request === null ? null : { ...d.issue_request, outcome: { created: word === "approved", reason: null } },
-  answer: { word, reason: word === "request_changes" ? "作り物の指摘" : null, option: word === "reply" ? "足さない" : null, answered_by_name: "acme", answered_at: ANSWERED_AT },
+  answer: { word, reason: ANSWER_REASONS[word] ?? null, option: word === "reply" ? "足さない" : null, step: word === "different" ? 1 : null, answered_by_name: "acme", answered_at: ANSWERED_AT },
 });
 
 // 長い本文の見本。英数字を長く続けると、生成の秘密の形の照らしが遅くなるので、日本語の文字にする。
@@ -392,7 +453,7 @@ export const DECISION_OPERATIONS = [
     result: okItem(approvalDetail),
     targetId: "approval_id",
     examples: {
-      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL)],
+      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL), one(VERIFY)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },

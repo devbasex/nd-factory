@@ -69,6 +69,8 @@ export type GithubApp = {
   openIssue(installationId: number, repository: string, number: number): Promise<GithubIssue | null | Unreadable>;
   // Pull Request の変更の量と検査の結果。無い番号なら null
   pullRequest(installationId: number, repository: string, number: number): Promise<GithubPullRequest | null | Unreadable>;
+  // Pull Request のタイトル。1 回の問い合わせで読み、無い番号は入らない
+  pullTitles(installationId: number, repository: string, numbers: readonly number[]): Promise<ReadonlyMap<number, string> | Unreadable>;
   // リポジトリの中身の読み手。呼ぶたびに、App が今そのリポジトリを読めるかを token の発行で確かめる（発行した token は控える）
   contents(installationId: number, repository: string, scope: ContentsScope): Promise<GithubContents>;
 };
@@ -195,6 +197,13 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
 
   // リポジトリの項目 1 つを読む。権限の不足と、App から見えないリポジトリは "unreadable"。項目だけが無ければ null
   async function repositoryField(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>, field: "issues" | "issue" | "pullRequest"): Promise<unknown> {
+    const found = await repositoryFields(installationId, repository, query, variables);
+    if (found === "unreadable") return found;
+    return found.missing ? null : (found.repository[field] ?? null);
+  }
+
+  // リポジトリの下の項目を読む。権限の不足と、App から見えないリポジトリは "unreadable"。項目が無いだけ（NOT_FOUND）なら、その項目は null で missing が真
+  async function repositoryFields(installationId: number, repository: string, query: string, variables: Readonly<Record<string, unknown>>): Promise<{ readonly repository: Readonly<Record<string, unknown>>; readonly missing: boolean } | Unreadable> {
     const token = await installationToken(installationId);
     if (token === null) return "unreadable";
     const [owner, name] = repository.split("/");
@@ -204,11 +213,11 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       return "unreadable";
     }
     const { data, errors } = okBody(result);
-    const found = fieldsOf(fieldsOf(data)["repository"])[field];
-    if (!Array.isArray(errors) || errors.length === 0) return found ?? null;
+    const found = fieldsOf(fieldsOf(data)["repository"]);
+    if (!Array.isArray(errors) || errors.length === 0) return { repository: found, missing: false };
     const kinds = errors.map(fieldsOf);
     if (kinds.some((e) => e["type"] === "FORBIDDEN" || (e["type"] === "NOT_FOUND" && Array.isArray(e["path"]) && e["path"].length === 1))) return "unreadable";
-    if (kinds.every((e) => e["type"] === "NOT_FOUND")) return null;
+    if (kinds.every((e) => e["type"] === "NOT_FOUND")) return { repository: found, missing: true };
     throw new Error("GitHub の課題か Pull Request を読めない");
   }
 
@@ -337,6 +346,19 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     async pullRequest(installationId, repository, number) {
       const found = await repositoryField(installationId, repository, PULL_REQUEST_QUERY, { number }, "pullRequest");
       return found === "unreadable" || found === null ? found : pullRequestOf(found);
+    },
+
+    async pullTitles(installationId, repository, numbers) {
+      const wanted = [...new Set(numbers)].filter(isGithubId);
+      if (wanted.length === 0) return new Map();
+      // 番号ごとに別名を付けて、1 回の問い合わせで読む
+      const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${wanted.map((n) => `p${n}: pullRequest(number: ${n}) { title }`).join(" ")} } }`;
+      const found = await repositoryFields(installationId, repository, query, {});
+      if (found === "unreadable") return found;
+      return new Map(wanted.flatMap((n) => {
+        const title = fieldsOf(found.repository[`p${n}`])["title"];
+        return typeof title === "string" ? [[n, title] as const] : [];
+      }));
     },
   };
 }

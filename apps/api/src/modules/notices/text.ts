@@ -23,7 +23,7 @@ const ISSUES: Record<Language, (first: number, others: number) => string> = {
   en: (first, others) => ` (#${first}${others === 0 ? "" : ` and ${others} more`})`,
 };
 
-// 何を承認するか。版はリリースの区分だけが使う。ask は質問の通知になるので、ここに来ない
+// 何を承認するか。版はリリースの区分だけが使う。ask と verify は質問と検証依頼の通知になるので、ここに来ない
 const GATE: Record<Language, Record<Approval["gate"], (version: string) => string>> = {
   ja: {
     design: () => "設計の承認",
@@ -33,6 +33,7 @@ const GATE: Record<Language, Record<Approval["gate"], (version: string) => strin
     issue_request: () => "Issue の作成の承認",
     other: () => "承認",
     ask: () => "質問",
+    verify: () => "検証依頼",
   },
   en: {
     design: () => "Design approval",
@@ -42,6 +43,7 @@ const GATE: Record<Language, Record<Approval["gate"], (version: string) => strin
     issue_request: () => "Approval to open an issue",
     other: () => "Approval",
     ask: () => "Question",
+    verify: () => "Verification request",
   },
 };
 
@@ -61,6 +63,7 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: M
   ja: {
     approval: (issues, m, plain) => approvalLine.ja(issues, m.approval, plain),
     question: (issues) => `質問への回答を待っています${issues}`,
+    verification: (issues) => `あなたにしかできない確認を頼まれています${issues}。手順を見て結果を回答してください`,
     sprint_finished: (issues) => `スプリントが終わりました${issues}`,
     sprint_stopped: (issues) => `Issue が停止しました${issues}。続きから再開するには確認が必要です`,
     cap_reached: () => "月の上限額に達しました",
@@ -69,6 +72,7 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: M
   en: {
     approval: (issues, m, plain) => approvalLine.en(issues, m.approval, plain),
     question: (issues) => `A question is waiting for your reply${issues}`,
+    verification: (issues) => `You have been asked to check something only you can do${issues}. Follow the steps and report the result`,
     sprint_finished: (issues) => `The sprint has finished${issues}`,
     sprint_stopped: (issues) => `Work has stopped${issues}. Check it before you resume`,
     cap_reached: () => "The monthly spend cap has been reached",

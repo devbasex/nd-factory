@@ -9,7 +9,7 @@ import { DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR, PROJECTS_LINKS, RELAY_ROOT } from
 import { anyRuntimeHook, currentSettingsPath, hookCalling, prepareHook, QUESTION_TOOL, removeHook, runtimeCall } from "./hook-settings.ts";
 import { RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
-import { closeSessionMessages, endWork, startWork, waitForInterrupt, waitForMessage } from "./messages.ts";
+import { closeSessionMessages, endWork, startWork, takeMessage, waitForInterrupt, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain, isRelayPrompt } from "./relay-chain.ts";
@@ -20,8 +20,8 @@ import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
-// 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、止まっている会話に画面の文を渡す部分（裏で待つ `hook wait` と
-// UserPromptSubmit。messages.ts）と、会話に短いセッション ID とプロジェクトの設定の写しを伝える部分（session-numbers.ts・session-project.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
+// 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、会話に画面の文を渡す部分（裏で待つ `hook wait` と
+// UserPromptSubmit と、応答の途中の PostToolBatch。messages.ts）と、会話に短いセッション ID とプロジェクトの設定の写しを伝える部分（session-numbers.ts・session-project.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
 // 働くのはコンテナの中だけで、PC のシェルで始めた会話からは、何も書かず待たずに終わる
 
 /** この環境変数が空でなければ、その Claude Code の会話を送らない（セッションファイルに `relay: false` を書く） */
@@ -48,6 +48,8 @@ const hookInputSchema = z.union([
     tool_input: z.record(z.string(), z.unknown()),
     tool_response: z.unknown().optional(),
   }),
+  // ツールの呼び出しのひとまとまりが終わり、次にモデルを呼ぶ前。agent_id は、サブエージェントの中で起きたときだけ付く
+  z.object({ session_id: sessionId, hook_event_name: z.literal("PostToolBatch"), agent_id: z.string().optional() }),
   z.object({
     session_id: sessionId,
     hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt"]),
@@ -62,7 +64,8 @@ const hookInputSchema = z.union([
 
 type HookInput = z.infer<typeof hookInputSchema>;
 type QuestionInput = Extract<HookInput, { tool_name: string }>;
-type ConversationInput = Exclude<HookInput, QuestionInput>;
+type BatchInput = Extract<HookInput, { hook_event_name: "PostToolBatch" }>;
+type ConversationInput = Exclude<HookInput, QuestionInput | BatchInput>;
 type TurnInput = Extract<HookInput, { background_tasks?: unknown }>;
 /** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）の置き場 */
 type ContextFiles = { readonly numbers: string; readonly project: string };
@@ -71,7 +74,7 @@ type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRela
 
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
- * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
+ * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、応答の途中に画面の文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
  * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
 export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string } = {}): Promise<number> {
@@ -96,6 +99,10 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     }
     // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
     const interactive = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
+    if (input.hook_event_name === "PostToolBatch") {
+      await passContext(place.dir, input, io, interactive);
+      return 0;
+    }
     return await onConversation(input, { place, io, noRelay, interactive, startedMs: opts.startedMs ?? createClock().epochMs(), files }, opts.wait === true, signal);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
@@ -110,6 +117,12 @@ async function onQuestion(relay: string, input: QuestionInput, io: Io, noRelay: 
   if (noRelay) return;
   const answered = await waitForAnswer(relay, input.session_id, input.tool_input, createClock().epochMs(), signal);
   if (answered !== null) io.out(answered);
+}
+
+/** ツールの実行の切れ目に、応答の途中に画面から送った文を、会話の文脈として渡す。サブエージェントも同じ会話の ID で呼ぶので、人の文は、人と話している会話にだけ渡す */
+async function passContext(relay: string, input: BatchInput, io: Io, interactive: boolean): Promise<void> {
+  const text = interactive && input.agent_id === undefined ? await takeMessage(relay, input.session_id) : null;
+  if (text !== null) io.out(contextOutput(input.hook_event_name, text));
 }
 
 /** 会話と作業の、始まりと終わりの出来事。終了コードを返す */
@@ -175,7 +188,7 @@ async function startSession(input: Exclude<ConversationInput, TurnInput>, { plac
 }
 
 /** 会話の文脈として渡す hook の出力。Claude Code は additionalContext を Claude に渡す */
-const contextOutput = (event: "SessionStart" | "UserPromptSubmit", text: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+const contextOutput = (event: "SessionStart" | "UserPromptSubmit" | "PostToolBatch", text: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
 /** セッションのコンテナの会話の始まりに、自分の短いセッション ID と一覧、プロジェクトの設定の写しの要約を伝える。一覧をまだ受け取っていなければ偽を返す（次の発言で伝える） */
 async function giveStartContext(place: HookPlace, sessionId: string, files: ContextFiles, io: Io): Promise<boolean> {

@@ -375,10 +375,9 @@ describe("hook: 画面から会話へ送る文", () => {
       await hookAt("UserPromptSubmit", startedMs, false);
       const waiting = hookAt("UserPromptSubmit", startedMs, true);
       last = await standby(last);
-      expect(await put()).toMatchObject({ phase: "busy", message: null });
+      // 応答の途中に置いた文も、止めた後に渡る
+      expect(await put()).toMatchObject({ phase: "busy", message: MESSAGE.input_id });
       expect(await hookAt("Interrupt", startedMs + 1_000, wait)).toEqual({ code: 0, err: [] });
-      await idle();
-      await put();
       expect(await waiting).toEqual({ code: 2, err: [MESSAGE.text] });
       await put(null);
     }
@@ -438,31 +437,49 @@ describe("hook: 画面から会話へ送る文", () => {
     expect([(await next).code, (await next).err]).toEqual([0, []]);
   });
 
-  it("裏の作業の終わりの知らせが、置いた文を hook が受け取る前に来ると、文を引き取り、次の終わりに 1 回だけ渡す（#764）", async () => {
+  it("裏の作業の終わりの知らせが、置いた文を hook が受け取る前に来ると、文は残り、次の終わりに 1 回だけ渡す（#764）", async () => {
     const first = waitHook(background());
     await idle();
     await writeFile(idleFile(), "gone");
     expect((await first).code).toBe(0);
     expect(await put()).toMatchObject({ message: MESSAGE.input_id });
     await notice();
-    expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+    expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: MESSAGE.input_id, handed: null }]);
     const next = waitHook(background());
-    await idle();
-    await put();
     expect([(await next).code, (await next).err]).toEqual([2, [MESSAGE.text]]);
   });
 
-  it("端末で作業が始まると待つのをやめ、作業中は文を置けない。まだ渡っていない文は引き取る", async () => {
+  it("端末で作業が始まると待つのをやめる。作業中に置いた文は、ツールを使わなければ作業の終わりに渡る（#1023）", async () => {
     const waiting = waitHook();
     await idle();
     await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
     expect([(await waiting).code, (await waiting).err]).toEqual([0, []]);
-    expect(await put()).toEqual({ session_id: SESSION, phase: "busy", message: null, handed: null });
-    // hook が受け取る前に作業が始まった
-    await writeFile(idleFile(), "gone");
-    expect(await put()).toMatchObject({ message: MESSAGE.input_id });
+    expect(await put()).toEqual({ session_id: SESSION, phase: "busy", message: MESSAGE.input_id, handed: null });
+    const stopped = await waitHook();
+    expect([stopped.code, stopped.out, stopped.err]).toEqual([2, [], [MESSAGE.text]]);
+  });
+
+  it("作業中に置いた文は、次のツールの実行の切れ目で 1 回だけ会話へ渡る。サブエージェントの切れ目・対話でない起動・送らない会話では渡さない（#1023）", async () => {
+    const boundary = async (over: Record<string, unknown> = {}, env: NodeJS.ProcessEnv = CLI) => {
+      const { code, out, err } = await run("hook", { stdin: event("PostToolBatch", { tool_calls: [], ...over }), env });
+      return { code, out, err };
+    };
+    const nothing = { code: 0, out: [], err: [] };
     await run("hook", { stdin: event("UserPromptSubmit"), env: CLI });
-    expect(await listMessages(relayDir)).toEqual([{ session_id: SESSION, phase: "busy", message: null, handed: null }]);
+    expect(await boundary()).toEqual(nothing);
+    await put();
+    expect(await boundary({ agent_id: "a8c5683288bb68567" })).toEqual(nothing);
+    expect(await boundary({}, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" })).toEqual(nothing);
+    expect(await boundary({}, { ...CLI, ND_RUNTIME_NO_RELAY: "1" })).toEqual(nothing);
+    const { code, out, err } = await boundary();
+    expect([code, err]).toEqual([0, []]);
+    expect(out.map((line) => JSON.parse(line) as unknown)).toEqual([{ hookSpecificOutput: { hookEventName: "PostToolBatch", additionalContext: MESSAGE.text } }]);
+    expect(await put()).toEqual({ session_id: SESSION, phase: "busy", message: null, handed: MESSAGE.input_id });
+    expect(await boundary()).toEqual(nothing);
+    // 同じ応答の中で、次の文も渡る
+    await put(null);
+    await put();
+    expect((await boundary()).out).toHaveLength(1);
   });
 
   it("次の hook が待ち始めると前の hook は終わり、文は 1 回だけ渡る", async () => {
@@ -658,7 +675,7 @@ describe("hook-install・hook-uninstall", () => {
       expect(JSON.parse(once)).toEqual({
         ...original,
         hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own, wait], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question],
-          UserPromptSubmit: [own, wait], Stop: [wait], Interrupt: [own] },
+          PostToolBatch: [own], UserPromptSubmit: [own, wait], Stop: [wait], Interrupt: [own] },
         statusLine: { type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} statusline` },
       });
       expect((await run("hook-uninstall", { script })).code).toBe(0);
@@ -712,6 +729,7 @@ describe("hook-install・hook-uninstall", () => {
         SessionEnd: own,
         PermissionRequest: [{ matcher, hooks: [{ ...hook, timeout: 86_400 }] }],
         PostToolUse: [{ matcher, hooks: [hook] }],
+        PostToolBatch: own,
         UserPromptSubmit: [...own, ...wait],
         Stop: wait,
         Interrupt: own,

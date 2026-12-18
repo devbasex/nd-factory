@@ -67,6 +67,8 @@ const machineRow = z.strictObject({
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
   // 最後のハートビートの値。開発コンテナの会話への画面からの送信と回答を、PC で許しているか（#794）
   dev_container_input: z.boolean(),
+  // 会話の文に添えた画像を受け取れる版の nd ランタイムか
+  input_images: z.boolean(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
   // nd ランタイムの更新（#700）。available_version は、この PC の版より新しい配っている版。無ければ null。
@@ -113,6 +115,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   container_concurrency: null,
   machine_concurrency: null,
   dev_container_input: false,
+  input_images: true,
   response_unverified_at: null,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   ...over,

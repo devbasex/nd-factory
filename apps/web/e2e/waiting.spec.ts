@@ -58,7 +58,7 @@ function worldOf(waiting: readonly string[], sessions: { first?: Row; second?: R
     enumerable: true,
     get: () => {
       const detail = latest() === ASK_ID ? ASK : MERGE;
-      const done = { state: "answered", delivery: "pending", answer: { word: "approved", reason: null, option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" } };
+      const done = { state: "answered", delivery: "pending", answer: { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" } };
       return { ok: true, item: settled().includes(latest()) ? { ...detail, ...done } : detail };
     },
   });

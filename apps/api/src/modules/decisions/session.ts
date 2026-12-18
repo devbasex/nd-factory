@@ -1,5 +1,6 @@
 import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
-import { answerCodec, answerKey, type AnswerRow, approvalCodec, type ApprovalMaterial, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { NDF_VERIFY_OPTIONS } from "@nd-factory/contracts/ndf-run";
+import { answerCodec, answerKey, type AnswerRow, approvalCodec, type ApprovalGate, type ApprovalMaterial, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow, VERIFY_WORDS, type VerifyWord } from "@nd-factory/contracts/rows/decisions";
 import { NOTICE_BEHAVIOR_MAX, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
@@ -61,20 +62,25 @@ function noticeApproval(row: Pick<ApprovalRow, "gate" | "pr">, material: Pick<Ap
   };
 }
 
-/** 依頼の通知の行。`ndf ask` の質問は質問の通知、ほかは承認の通知 */
-const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue" | "pr">, material: ApprovalMaterial, ownerId: string, now: string): Promise<TransactItem[]> =>
-  noticeWrites(
+/** 依頼の区分の通知の種類。`ndf ask` の質問は質問の、検証依頼は検証依頼の通知で、どちらも承認の 1 行（何を承認するかと CI）を持たない */
+const NOTICE_KINDS: Partial<Record<ApprovalGate, NoticeRow["kind"]>> = { ask: "question", verify: "verification" };
+
+/** 依頼の通知の行。`ndf ask` の質問は質問の通知、検証依頼は検証依頼の通知、ほかは承認の通知 */
+const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue" | "pr">, material: ApprovalMaterial, ownerId: string, now: string): Promise<TransactItem[]> => {
+  const kind = NOTICE_KINDS[row.gate];
+  return noticeWrites(
     db,
     {
       project_id: row.project_id,
-      kind: row.gate === "ask" ? "question" : "approval",
+      kind: kind ?? "approval",
       target_id: row.approval_id,
       started_by: ownerId,
       issues: row.issue === undefined ? [] : [{ issue: row.issue }],
-      ...(row.gate === "ask" ? {} : { approval: noticeApproval(row, material) }),
+      ...(kind === undefined ? { approval: noticeApproval(row, material) } : {}),
     },
     now,
   );
+};
 
 /** 作ったときに答えられなかった依頼が、答えられるようになったら 1 回だけ知らせる。印を消す書き込みと同じトランザクションで通知の行を作る */
 async function noticeWhenAnswerable(db: Db, github: Github, approval: Loaded<ApprovalRow>, now: string, log: Logger): Promise<void> {
@@ -159,26 +165,32 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
 
 type Answered =
   | { readonly answer: Loaded<AnswerRow>; readonly word: "approved" | "request_changes"; readonly questionId: null }
-  | { readonly answer: Loaded<AnswerRow>; readonly word: "reply"; readonly questionId: string };
+  | { readonly answer: Loaded<AnswerRow>; readonly word: "reply" | VerifyWord; readonly questionId: string };
 
-/** 依頼に確定した答えと、回答なら判断資料から引いた質問の ID。マシンへ渡せる答えでなければ null */
+const isVerifyWord = (word: string): word is VerifyWord => (VERIFY_WORDS as readonly string[]).includes(word);
+
+/** 依頼に確定した答えと、回答なら判断資料か検証依頼の材料から引いた質問の ID。マシンへ渡せる答えでなければ null */
 async function answeredOf(db: Db, row: ApprovalRow): Promise<Answered | null> {
   const { project_id, approval_id, answer_id = "" } = row;
   const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
   if (answer === null) return null;
   const { word } = answer.row;
   if (word === "approved" || word === "request_changes") return { answer, word, questionId: null };
-  if (word !== "reply") return null;
-  const question = (await readMaterial(db, approval_id)).ask;
+  if (word !== "reply" && !isVerifyWord(word)) return null;
+  const material = await readMaterial(db, approval_id);
+  const question = word === "reply" ? material.ask : material.verify;
   return question === undefined ? null : { answer, word, questionId: question.question_id };
 }
 
 /** 答えを、マシンへ渡す指示にする。利用者のテーブルは読まない（マシンの API の関数に権限が無い）。呼び名の無い行は、利用者の ID で渡す */
-function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, { answer, word, questionId }: Answered): ApprovalAnswer {
+function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, answered: Answered): ApprovalAnswer {
   const { answer_id = "", issue, material_digest: digest } = row;
   const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest };
-  if (word !== "reply") return { ...place, kind: "approval", word, reason: answer.row.reason ?? null };
-  const { answered_by, answered_by_name: by = answered_by.user_id } = answer.row;
+  if (answered.questionId === null) return { ...place, kind: "approval", word: answered.word, reason: answered.answer.row.reason ?? null };
+  const { answer, word, questionId } = answered;
+  const { answered_by, answered_by_name: by = answered_by.user_id, step } = answer.row;
+  // 検証依頼の答えは、NDF の回答の名前で渡し、「期待と違う」には違った手順の番号を添える
+  if (word !== "reply") return { ...place, kind: "ask", question_id: questionId, option: NDF_VERIFY_OPTIONS[word], note: answer.row.reason ?? null, by, ...(word === "different" && step !== undefined ? { step } : {}) };
   return { ...place, kind: "ask", question_id: questionId, option: answer.row.option ?? null, note: answer.row.reason ?? null, by };
 }
 

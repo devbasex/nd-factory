@@ -1,5 +1,5 @@
 import { displayVersion } from "@nd-factory/contracts/version";
-import { type ReactNode, useEffect } from "react";
+import type { ReactNode } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -9,6 +9,7 @@ import { WorkingNote } from "../../ui/working-note.tsx";
 import { type MachineNotice, machineNotices } from "../local/machine-notices.ts";
 import { MachineNotices } from "../local/machine-status.tsx";
 import { useSettingsAction } from "./settings-action.ts";
+import { usePollWhile } from "./poll.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
 
 // 所有PC の nd ランタイムの更新（#700。machines.md の「画面からの更新」）。R19 の動作環境と、更新を求める帯（枠のセッションの一覧と R17）が使う
@@ -63,17 +64,11 @@ const offered = (machine: Machine, band: boolean): string | null => (band && !ma
 /** 更新のボタンと、進んでいる段階と、終わった結果。更新も結果も無ければ何も描かない */
 function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reload, steps, band = false }: Props<R>) {
   const { t, now } = useI18n();
-  const online = io.online();
   // runtime_update は、この項目ができる前に端末へ置いた写しには無い
   const update = machine.runtime_update ?? null;
   const state = update?.state ?? null;
   const stage = stageOf(state);
-  const polling = stage !== null && online && !band;
-  useEffect(() => {
-    if (!polling) return;
-    const timer = setInterval(reload, POLL_MS);
-    return () => clearInterval(timer);
-  }, [polling, reload]);
+  usePollWhile(reload, stage !== null && !band, POLL_MS, io);
   if (update === null) return null;
   if (stage !== null && state !== null) {
     return (

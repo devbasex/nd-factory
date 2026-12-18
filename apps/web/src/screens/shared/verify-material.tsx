@@ -1,0 +1,166 @@
+import { type ReactNode, useId, useState } from "react";
+import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+import { Button } from "../../ui/button.tsx";
+import { DetailList } from "../../ui/detail-list.tsx";
+import { FieldError } from "../../ui/text-field.tsx";
+import type { Approval } from "./approval-material.tsx";
+import { type Decision, ReasonField } from "./decision.tsx";
+import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
+import { useStepMarks } from "./verify-marks.ts";
+
+// `ndf ask` の検証依頼の材料と答えの欄（docs/nd-factory/detail/decisions.md の「検証依頼」）。
+// 書式の欄（対象・目的・理由・時間と影響・準備）・手順・戻し方を、NDF の書式の順に出す。手順は、開く所・すること・こうなれば正しい、を分けて出し、
+// 印を付けながら進められる。答えは期待どおり・期待と違う・できない（後でを含む）の 3 つで、添える文の欄には秘密の値を書かないよう案内する
+
+export type Verify = NonNullable<NonNullable<Approval["material"]>["verify"]>;
+type VerifyWord = "as_expected" | "different" | "cannot";
+
+const ANSWER = "approvals.answer";
+
+/** 答えの語の文言。答えた後の表示と、送る前の確認に使う */
+export const VERIFY_WORD_KEYS = {
+  as_expected: "screens.approvalDetail.words.as_expected",
+  different: "screens.approvalDetail.words.different",
+  cannot: "screens.approvalDetail.words.cannot",
+} as const satisfies Record<VerifyWord, MessageKey>;
+
+/** 答えに添えた文の名前。期待どおりはメモ、期待と違うは起きたこと、できないは理由 */
+export const VERIFY_NOTE_KEYS = { as_expected: "local.verify.memo", different: "local.verify.happened", cannot: "local.verify.reason" } as const satisfies Record<VerifyWord, MessageKey>;
+
+/** 検証依頼の材料。approvalId は手順の印を置く鍵 */
+export function VerifyMaterial({ approvalId, verify }: { approvalId: string; verify: Verify }) {
+  const { t } = useI18n();
+  const { marks, toggle } = useStepMarks(approvalId);
+  const { target } = verify;
+  return (
+    <div data-part="verify">
+      <DetailList
+        items={[
+          { name: t("local.verify.target"), value: t("local.verify.targetValue", { ref: target.ref, title: target.title, version: target.version }) },
+          { name: t("local.verify.purpose"), value: verify.purpose },
+          { name: t("local.verify.whyYou"), value: verify.why_you },
+          { name: t("local.verify.cost"), value: verify.cost },
+          { name: t("local.verify.preparation"), value: verify.preparation },
+        ]}
+      />
+      <section data-part="verify-steps" aria-labelledby={`${approvalId}-steps`}>
+        <h3 id={`${approvalId}-steps`}>{t("local.verify.steps")}</h3>
+        <p className="nd-note" data-part="verify-progress">
+          {t("local.verify.progress", { done: verify.steps.filter((_, i) => marks.has(i + 1)).length, total: verify.steps.length })}
+        </p>
+        <ol className="nd-verify-steps">
+          {verify.steps.map((step, i) => {
+            const n = i + 1;
+            const done = marks.has(n);
+            return (
+              <li key={n} data-step={n} data-done={done}>
+                <label className="nd-verify-mark">
+                  <input type="checkbox" checked={done} onChange={() => toggle(n)} />
+                  <span aria-hidden="true">{n}</span>
+                  <span className="nd-visually-hidden">{t("local.verify.mark", { n })}</span>
+                </label>
+                <dl className="nd-verify-step">
+                  <div data-line="open">
+                    <dt>{t("local.verify.open")}</dt>
+                    <dd>{step.open}</dd>
+                  </div>
+                  <div data-line="do">
+                    <dt>{t("local.verify.do")}</dt>
+                    <dd>{step.do}</dd>
+                  </div>
+                  <div data-line="expect">
+                    <dt>{t("local.verify.expect")}</dt>
+                    <dd>{step.expect}</dd>
+                  </div>
+                </dl>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+      <DetailList items={[{ name: t("local.verify.rollback"), value: verify.rollback }]} />
+    </div>
+  );
+}
+
+/**
+ * 検証依頼の答えの欄。期待どおりは 1 手で送る。期待と違うは違った手順と起きたことを、できないは理由を書くまで送らない。
+ * extra は「質問する」などの、答えでないボタン
+ */
+export function VerifyAnswers({ approval, verify, decision, extra }: { approval: Approval; verify: Verify; decision: Decision; extra?: ReactNode }) {
+  const { t } = useI18n();
+  const id = useId();
+  // 開いた答え。期待どおりは欄を開かずに送る
+  const [open, setOpen] = useState<"different" | "cannot" | null>(null);
+  const [step, setStep] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const check = { version: approval.version, material_digest: approval.material_digest };
+
+  const send = (word: VerifyWord): void => {
+    const text = note.trim() === "" ? {} : { reason: note };
+    const values = word === "different" ? { answer: word, ...(step === null ? {} : { step }), ...text } : { answer: word, ...text };
+    // 空の欄は、どの答えのどの欄が足りないかを、その答えの言葉で出す
+    const missing: Record<string, MessageKey> = {
+      ...(word === "different" && step === null ? { step: "local.verify.stepRequired" } : {}),
+      ...(word !== "as_expected" && note.trim() === "" ? { reason: word === "different" ? "local.verify.happenedRequired" : "local.verify.reasonRequired" } : {}),
+    };
+    const invalid = Object.keys(missing).length > 0 ? missing : fieldErrorsOf(checkFields(ANSWER, values));
+    setErrors(invalid ?? {});
+    if (invalid !== null) return;
+    decision.submit(values, check, [
+      { name: t("screens.decision.items.answer"), value: t(VERIFY_WORD_KEYS[word]) },
+      ...(word === "different" ? [{ name: t("local.verify.answeredStep"), value: String(step) }] : []),
+      ...(word === "as_expected" ? [] : [{ name: t(VERIFY_NOTE_KEYS[word]), value: note }]),
+    ]);
+  };
+  const choose = (word: "different" | "cannot"): void => {
+    setOpen(word);
+    setErrors({});
+  };
+
+  return (
+    <div className="nd-answers" data-answers="" data-verify-answer={open ?? ""}>
+      {open === "different" ? (
+        <fieldset className="nd-choices" aria-describedby={errors["step"] === undefined ? undefined : `${id}-step-error`}>
+          <legend>{t("local.verify.differentStep")}</legend>
+          {verify.steps.map((s, i) => (
+            <label key={i}>
+              <input type="radio" name={`${id}-step`} value={i + 1} checked={step === i + 1} onChange={() => setStep(i + 1)} />
+              {t("local.verify.stepChoice", { n: i + 1, open: s.open })}
+            </label>
+          ))}
+          <FieldError id={`${id}-step-error`} errorKey={errors["step"]} />
+        </fieldset>
+      ) : null}
+      {open === null ? null : (
+        <>
+          <ReasonField id={id} label={t(VERIFY_NOTE_KEYS[open])} value={note} onChange={setNote} errorKey={errors["reason"]} hint={t("local.verify.noSecrets")} />
+          {open === "cannot" ? (
+            <p>
+              <Button onClick={() => setNote(t("local.verify.laterText"))}>{t("local.verify.later")}</Button>
+            </p>
+          ) : null}
+          <p>
+            <Button variant="primary" disabled={decision.locked} onClick={() => send(open)}>
+              {t(open === "different" ? "local.verify.sendDifferent" : "local.verify.sendCannot")}
+            </Button>
+          </p>
+        </>
+      )}
+      <div className="nd-answer-bar">
+        {extra}
+        <Button variant="approve" disabled={decision.locked} onClick={() => send("as_expected")}>
+          {t(VERIFY_WORD_KEYS.as_expected)}
+        </Button>
+        <Button disabled={decision.locked} aria-pressed={open === "different"} onClick={() => choose("different")}>
+          {t(VERIFY_WORD_KEYS.different)}
+        </Button>
+        <Button disabled={decision.locked} aria-pressed={open === "cannot"} onClick={() => choose("cannot")}>
+          {t(VERIFY_WORD_KEYS.cannot)}
+        </Button>
+      </div>
+    </div>
+  );
+}

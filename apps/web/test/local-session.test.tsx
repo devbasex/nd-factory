@@ -125,9 +125,12 @@ function clientOf(world: World) {
           if (world.createRejected !== undefined) return reply({ ok: false, status: 409, reason: world.createRejected });
           if (item["question_id"] !== null && !((world.session?.["open_questions"] ?? []) as unknown[]).includes(item["question_id"])) return reply({ ok: false, status: 409, reason: "question_closed" });
           const input_id = `inp_01935b4e-7c2a-7d10-8f3e-${String(world.inputs.length + 1).padStart(12, "0")}`;
-          world.inputs.push({ input_id, question_id: item["question_id"], answers: item["answers"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" });
+          const images = item["images"] as string[] | undefined;
+          world.inputs.push({ input_id, question_id: item["question_id"], answers: item["answers"], ...(images === undefined ? {} : { images: images.map((image_id) => ({ image_id, type: "image/png", bytes: 1 })) }), state: "pending", created_at: "2026-01-02T00:00:00.000Z" });
           return reply({ ok: true, item: { input_id } });
         }
+        case "local_input_images.create":
+          return reply({ ok: true, item: { images: (item["images"] as Row[]).map((_, i) => ({ image_id: `img_01935b4e-7c2a-7d10-8f3e-00000000000${i}`, url: "https://amzn-s3-demo-bucket.example.com/", fields: [{ name: "key", value: `k-${i}` }], expires_at: "2026-01-02T00:05:00.000Z" })) } });
         case "local_inputs.withdraw":
           world.inputs = world.inputs.map((input) => (input["input_id"] === item["input_id"] ? { ...input, state: "withdrawn" } : input));
           return reply({ ok: true, item: { input_id: item["input_id"] } });
@@ -949,6 +952,50 @@ describe("会話の文", () => {
     expect(host.querySelector('.nd-dock-line[data-part="note"][role="alert"]')?.textContent).not.toBe("");
   });
 
+  describe("画像を添えて送る（#1045）", () => {
+    const openWithImage = async (received: boolean) => {
+      vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => {} }));
+      Object.assign(URL, { createObjectURL: () => "blob:example", revokeObjectURL: () => {} });
+      const world = worldOf({ main: chunks([human(1)], 1000), machine: machineRow({ input_images: true }) });
+      const posted: { url: string; form: [string, unknown][] }[] = [];
+      const postForm = async (url: string, form: FormData) => {
+        posted.push({ url, form: [...form.entries()] });
+        return received;
+      };
+      const view = render(<LocalSession client={clientOf(world)} io={{ ...io(true, { ...deviceOf().device, records } as unknown as ScreenDevice), postForm }} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" self={null} />);
+      await advance(0);
+      await advance(0);
+      const file = new File([new Uint8Array([1, 2, 3])], "shot.png", { type: "image/png" });
+      act(() => void textarea(view.host)!.dispatchEvent(Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [file], getData: () => "" } })));
+      await press(view.host, "画像を添える");
+      typeInto(textarea(view.host), "これを見て");
+      await press(view.host, "送る");
+      return { world, posted, file, host: view.host };
+    };
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it("画像を送り先へ直に送り終えてから、画像の ID を付けて文を作る", async () => {
+      const { world, posted, file, host } = await openWithImage(true);
+      const ids = { machine_id: MACHINE, container_id: "dev-0", session_id: "organizer-1" };
+      expect(world.calls.filter((c) => c.name === "local_input_images.create").map((c) => c.item)).toMatchObject([
+        { ...ids, images: [{ type: "image/png", bytes: 3, sha256: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81" }] },
+      ]);
+      // S3 は file より後の欄を読まないので、file を最後に入れる
+      expect(posted).toEqual([{ url: "https://amzn-s3-demo-bucket.example.com/", form: [["key", "k-0"], ["file", file]] }]);
+      expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ ...ids, question_id: null, answers: ["これを見て"], images: ["img_01935b4e-7c2a-7d10-8f3e-000000000000"] }]);
+      expect(rows(host)).toEqual([["これを見て画像 1", "送信中"]]);
+    });
+
+    it("画像を送れなければ文を作らず、理由を出して、文と画像を欄へ戻す", async () => {
+      const { world, host } = await openWithImage(false);
+      expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+      expect(textarea(host)?.value).toBe("これを見て");
+      expect(host.querySelectorAll(".nd-attached-images li")).toHaveLength(1);
+      expect(host.querySelector('.nd-composer [role="alert"]')?.textContent).toContain("画像を送れませんでした");
+      expect(rows(host)).toEqual([]);
+    });
+  });
+
   it("別のマシンに同じ置き場と ID の会話があっても、読む・送る・端末に残すのどれも、開いているマシンだけに行う（#403）", async () => {
     const other = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
     const { device, stored } = deviceOf();
@@ -1203,6 +1250,47 @@ describe("会話の文", () => {
     expect(rows(host)).toEqual([]);
   });
 
+  const keydown = (host: HTMLElement, init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+    act(() => void textarea(host)!.dispatchEvent(event));
+    return event;
+  };
+
+  it("PC では Enter で送り、Shift+Enter では送らずに改行を入れさせる（#1164）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000) });
+    const { host } = await openWith(world);
+    typeInto(textarea(host), "1 行目");
+    expect(keydown(host, { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(textarea(host)?.value).toBe("1 行目");
+    expect(keydown(host, {}).defaultPrevented).toBe(true);
+    expect(textarea(host)?.value).toBe("");
+    await press(host, "送る");
+    expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ answers: ["1 行目"] }]);
+  });
+
+  it("タッチの端末では、Enter で送らずに改行を入れさせ、キーボードの Enter を「改行」と出す。送るのはボタンだけ（#1164）", async () => {
+    // jsdom は matchMedia を持たないので、タッチの端末の条件に当たるものを置く
+    const matchMedia = (query: string) => ({ matches: query === "(pointer: coarse) and (hover: none)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    try {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const { host } = await openWith(world);
+      expect(textarea(host)?.getAttribute("enterkeyhint")).toBe("enter");
+      typeInto(textarea(host), "1 行目");
+      expect(keydown(host, {}).defaultPrevented).toBe(false);
+      expect(textarea(host)?.value).toBe("1 行目");
+      // 空の欄で Enter を押しても、送るときの案内を出さない
+      typeInto(textarea(host), "");
+      keydown(host, {});
+      expect(host.querySelector('.nd-composer [role="alert"]')).toBeNull();
+      typeInto(textarea(host), "1 行目\n2 行目");
+      await press(host, "送る");
+      expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ answers: ["1 行目\n2 行目"] }]);
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
   it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {
     const { host } = await openWith(worldOf({ main: chunks([human(1)], 1000) }));
     const alerts = () => [...host.querySelectorAll('.nd-composer [role="alert"]')].map((p) => p.textContent);
@@ -1440,7 +1528,7 @@ describe("R17: セッションのキュー（#625）", () => {
     const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-panel="queue"]');
     expect(panel(first.host)).not.toBeNull();
     expect(document.activeElement).not.toBe(panel(first.host));
-    await act(async () => panel(first.host)!.querySelector("button")!.click());
+    await act(async () => buttonNamed(panel(first.host)!, "閉じる")!.click());
     expect(panel(first.host)).toBeNull();
 
     const second = await openSession(rows);

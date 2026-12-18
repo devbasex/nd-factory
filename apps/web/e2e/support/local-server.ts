@@ -78,6 +78,7 @@ export function machineRow(over: Row = {}): Row {
     container_concurrency: null,
     machine_concurrency: null,
     dev_container_input: true,
+    input_images: true,
     runtime_update: { available_version: null, supported: true, auto: true, state: null },
     ...over,
   };
