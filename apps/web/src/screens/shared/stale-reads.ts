@@ -31,6 +31,8 @@ export const STALE_READS = {
   "invitations.accept": ["teams.list", "teams.get", "invitations.list", "seats.list", "projects.list"],
   "invitations.create": ["invitations.list"],
   "invitations.delete": ["invitations.list"],
+  // 画像の置き場の受け口を出すだけで、入力の行は続く local_inputs.create が作る。読み直すものは無い
+  "local_input_images.create": [],
   "local_inputs.create": ["local_inputs.list", "local_messages.list"],
   "local_inputs.interrupt": ["local_inputs.list", "local_messages.list"],
   "local_inputs.withdraw": ["local_inputs.list", "local_messages.list"],

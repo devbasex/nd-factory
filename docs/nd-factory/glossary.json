@@ -778,7 +778,7 @@
     {
       "term": "画像の一時置き場",
       "context": "local",
-      "meaning": "画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える。状態用 S3 バケットとは別のもの（設計のみで、まだ作っていない）",
+      "meaning": "画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える。状態用 S3 バケットとは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -1269,6 +1269,12 @@
       "context": "identity",
       "meaning": "開発役が検証環境の画面を確認するためだけに使う、専用の GitHub アカウントと、それでサインインする利用者。実際のチームの席と組織のリポジトリの権限を持たない。利用者の「アカウント」とは別に、nd-factory 自体の開発で使う",
       "source": "docs/nd-factory/verification-browser.md"
+    },
+    {
+      "term": "タッチの端末",
+      "context": "platform",
+      "meaning": "指で触って操作し、ポインターを浮かせられない端末（media query の (pointer: coarse) and (hover: none) に当たる）。スマートフォンとタブレットの多く。会話の入力欄では Enter を改行にし、送るのは送信のボタンだけにする",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     }
   ]
 }

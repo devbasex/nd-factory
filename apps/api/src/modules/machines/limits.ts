@@ -109,6 +109,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     container_concurrency: row.container_concurrency ?? null,
     machine_concurrency: row.machine_concurrency ?? null,
     dev_container_input: row.dev_container_input ?? false,
+    input_images: supportsFeature(row, "images"),
     response_unverified_at: row.response_unverified_at !== undefined && nowMs - Date.parse(row.response_unverified_at) <= REPORT_WINDOW_MS ? row.response_unverified_at : null,
     runtime_update: runtimeUpdateView(row, release, nowMs),
   };

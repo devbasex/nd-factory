@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, inputAnswers, inputFailure, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionAnswers, questionId, sessionTitle, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, sessionTitle, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
@@ -126,12 +126,14 @@ const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, sessio
 
 // 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた。
 // failure は渡せなかった会話の文にだけ付く。届いていないと確かか、届いたか確かめられないか。無ければ、確かめられないとみなす。
-// interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
+// images は画像を添えた会話の文にだけ付く（中身は、渡した後に会話ログから読む）。interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
 // origin は、人でなく nd-factory の仕組み（エージェント）が組んだ会話の文にだけ付く（#1085）
+const sentImage = z.strictObject({ image_id: idOf("img"), type: inputImageFacts.type, bytes: inputImageFacts.bytes });
 const localInput = z.strictObject({
   input_id: idOf("inp"),
   question_id: inputQuestionId,
   answers: inputAnswers,
+  images: z.array(sentImage).max(INPUT_IMAGES_MAX).optional(),
   interrupt: z.literal(true).optional(),
   origin: inputOrigin.optional(),
   state: localInputState,
@@ -149,8 +151,18 @@ const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
   ...over,
 });
 
+// answers が空でよいのは、画像だけの会話の文。images は会話の文にだけ付ける。どちらも外れたらハンドラーが 400 item_invalid で断る
 // origin は、画面の仕組みが組んだ会話の文（「会話に対処を頼む」など）に付ける。人が打った文と答えには付けない
-const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: questionAnswers, origin: inputOrigin.optional() });
+const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: inputAnswers, images: z.array(idOf("img")).max(INPUT_IMAGES_MAX).optional(), origin: inputOrigin.optional() });
+// 送り先を求める画像。合計の上限は refinement が JSON Schema に出ないので、ハンドラーが見る
+const IMAGE_FIELDS = z.strictObject({ images: z.array(z.strictObject(inputImageFacts)).min(1).max(INPUT_IMAGES_MAX) });
+// 画像の送り先。url へ、fields を先に、画像を最後の file の欄に入れて、multipart/form-data の POST で送る
+const imageTarget = z.strictObject({ image_id: idOf("img"), url: z.string().min(1), fields: z.array(z.strictObject({ name: z.string().min(1), value: z.string() })), expires_at: at });
+// 開発コンテナの会話で持ち主が PC で許していないことと、相談のセッションで仕事のリポジトリを GitHub で private と確かめられないこと（I38）と、画像を受け取れない版の nd ランタイム
+const READONLY = { code: "local_readonly", status: 403, when: "always", keepsAccess: true } as const;
+const MACHINE_READ_ONLY = { code: "local_machine_read_only", status: 409, when: "always" } as const;
+const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always" } as const;
+const IMAGES_UNSUPPORTED = { code: "images_unsupported", status: 409, when: "always" } as const;
 const NO_FIELDS = z.strictObject({});
 
 // 配布物の 1 件（nd ランタイムの配布物と、その SHA-256 と、API の端点）
@@ -208,14 +220,24 @@ export const LOCAL_OPERATIONS = [
     sameTarget: "item",
     result: okItem(z.strictObject({ input_id: idOf("inp") })),
     reasons: [
-      { code: "local_readonly", status: 403, when: "always", keepsAccess: true },
-      // 開発コンテナの会話で、持ち主が PC で送信と回答を許していない
-      { code: "local_machine_read_only", status: 409, when: "always" },
+      READONLY,
+      MACHINE_READ_ONLY,
       { code: "question_closed", status: 409, when: "always" },
-      // 相談のセッションで、仕事のリポジトリを GitHub で private と確かめられない（I38）
-      { code: "repository_not_private", status: 409, when: "always" },
+      NOT_PRIVATE,
+      IMAGES_UNSUPPORTED,
+      // 画像が置き場に無いか、求めたときと違うか、ほかの入力が使った
+      { code: "image_mismatch", status: 409, when: "always" },
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x10 + k, {}).input_id })), edge: [] },
+  }),
+  // 会話の文に添える画像の、期限付きの送り先を求める。期限を過ぎたら、新しい冪等キーで求め直す
+  human("local_input_images.create", ["F28"], "local_inputs.list", IDEMPOTENT, {
+    fields: IMAGE_FIELDS,
+    item: itemWith(IMAGE_FIELDS, { ...SESSION_IDS, idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result: okItem(z.strictObject({ images: z.array(imageTarget).min(1).max(INPUT_IMAGES_MAX) })),
+    reasons: [READONLY, MACHINE_READ_ONLY, NOT_PRIVATE, IMAGES_UNSUPPORTED],
+    examples: { normal: [one({ images: [{ image_id: `img_${uuid(0xe400)}`, url: "https://example.com/input-images", fields: [{ name: "key", value: "example" }], expires_at: "2026-01-03T00:05:00.000Z" }] })], edge: [] },
   }),
   // 渡す前の答えと文を取り下げる。渡せなかった会話の文は、画面から消す
   human("local_inputs.withdraw", ["F28"], "local_inputs.list", {}, {
@@ -235,7 +257,7 @@ export const LOCAL_OPERATIONS = [
     item: itemWith(NO_FIELDS, { ...SESSION_IDS, container_id: idOf("ses"), idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ input_id: idOf("inp") })),
-    reasons: [{ code: "local_readonly", status: 403, when: "always", keepsAccess: true }],
+    reasons: [READONLY],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x20 + k, {}).input_id })), edge: [] },
   }),
 ] as const;

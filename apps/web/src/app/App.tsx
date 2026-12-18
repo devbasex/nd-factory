@@ -116,6 +116,8 @@ export type AppDeps = {
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
   // アカウントの設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
   saveLocale?: (locale: Locale) => void;
+  // API が出した期限付きの送り先へ、ファイルを直に送る。無ければ（ダミー）送れない
+  postForm?: ScreenIo["postForm"];
   // 新しい版への切り替え。本番の配信でだけ渡す
   appUpdate?: AppUpdate;
 };
@@ -428,11 +430,12 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
         online: () => deps.connectivity.online(),
         device,
         deviceWaiting: () => opening,
+        postForm: deps.postForm,
         auth,
         clock: deps.clock ?? createClock(),
         perfNow: () => performance.now(),
       }),
-    [send, auth, device, opening, deps.connectivity, deps.clock],
+    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm],
   );
 }
 

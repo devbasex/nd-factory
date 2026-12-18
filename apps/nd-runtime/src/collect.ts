@@ -4,9 +4,11 @@ import { join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { collectRequest, collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, containerId } from "@nd-factory/contracts/rows/local";
+import { createClock } from "@nd-factory/core/clock";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "./command.ts";
 import { endOfLog, hasLanded } from "./message-landing.ts";
-import { handedMessage, listMessages, putMessage } from "./messages.ts";
+import { type ImageFile, pruneImages, putImage } from "./message-images.ts";
+import { handedMessage, listMessages, messagesDir, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { parseProcStat } from "./processes.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
@@ -20,7 +22,7 @@ import type { TitleRequest } from "./titles.ts";
 // ホストの `run` は、名前つきボリューム nd-relay をマウントした収集コンテナへ、送る回ごとに `docker exec` を 1 回だけ打つ（collectOnce）。
 // 収集コンテナの中では、同じ配布物が `collect` として動き、/nd-relay の下のコンテナごとのセッションファイルと会話ログの増えた分を返す
 // （collectCommand）。`docker` のコマンドは引数の実行器（DockerRunner）で呼び、テストは偽の実行器に差し替える。
-// 会話ログには書かない。共有ディレクトリに書くのは、問いへの答え（answer）と、会話へ渡す文（message）と、消したコンテナのディレクトリの後片付け（sweep）だけ
+// 会話ログには書かない。共有ディレクトリに書くのは、問いへの答え（answer）と、会話へ渡す文（message）と添えた画像（image。7 日で消す）と、消したコンテナのディレクトリの後片付け（sweep）だけ
 
 /** 収集コンテナの既定の名前（環境変数 `ND_RUNTIME_COLLECTOR` で変える） */
 const COLLECTOR_DEFAULT_NAME = "nd-relay-collector";
@@ -249,6 +251,16 @@ export async function messageOnce(ctx: CollectorContext, session: { container_id
   }
 }
 
+/** 会話の文に添える画像を書き、コンテナの中の絶対パスを返す。会話が無いか、収集コンテナを使えなければ null */
+export async function imageOnce(ctx: CollectorContext, { container_id, session_id, input_id }: { container_id: string; session_id: string; input_id: string }, image: ImageFile): Promise<string | null> {
+  try {
+    const response = await execCollector(ctx, { op: "image", container_id, session_id, input_id, ...image });
+    return response.op === "image" ? response.path : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 開発コンテナの会話ログの続きを読み、タイトルの元になる値をパスごとに返す。収集コンテナを使えなければ空 */
 export async function titlesOnce(ctx: CollectorContext, requests: readonly TitleRequest[]): Promise<ReadonlyMap<string, TitleScan>> {
   try {
@@ -452,6 +464,13 @@ async function placeMessage(root: string, { container_id, session_id, message }:
   return await putMessage(dir, session_id, message, log);
 }
 
+/** 会話の文に添える画像を書く。文を受けたことのある会話でなければ null（同じコンテナの、ほかの利用者の置き場に書かない） */
+async function placeImage(root: string, { container_id, session_id, input_id, number, extension, body }: Extract<CollectRequest, { op: "image" }>): Promise<string | null> {
+  const dir = join(root, container_id);
+  if (!(await containerDirs(root)).includes(container_id) || !(await listMessages(dir)).some((state) => state.session_id === session_id)) return null;
+  return await putImage(dir, messagesDir(dir), input_id, { number, extension, body });
+}
+
 /** 会話ログの続きを順に読む。開けない・置き場の外のものは返さない */
 async function collectTitles(root: string, logs: Extract<CollectRequest, { op: "titles" }>["logs"], rootsOf: ProjectsRoots): Promise<Extract<CollectResponse, { op: "titles" }>["scans"]> {
   const scans: { path: string; scan: TitleScan }[] = [];
@@ -484,7 +503,7 @@ async function readCursor(cursor: Cursor, roots: readonly string[]): Promise<Col
 
 /**
  * 収集コンテナの中でだけ動く。標準入力の `collectRequest` を読み、`op: "collect"` なら `root`（/nd-relay）の下のコンテナごとの
- * セッションファイル・status・問いと文の状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "message"` なら会話へ文を置き、`op: "titles"` ならタイトルの元になる値を返し、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
+ * セッションファイル・status・問いと文の状態と `cursors` の会話ログの増えた分を、`op: "answer"` なら問いへ答えを置き、`op: "message"` なら会話へ文を置き、`op: "image"` なら文に添える画像を書き、`op: "titles"` ならタイトルの元になる値を返し、`op: "sweep"` なら消したコンテナの ID を、標準出力へ書く。
  * 1 つのコンテナのディレクトリを読めなくても、そのコンテナのセッションに `unreadable` を付けて、ほかのコンテナは続ける。
  * `rootsOf` は、読んでよい会話ログの置き場の決め方。
  * 終了コード: 0 正常・2 入力の形の誤り
@@ -502,11 +521,15 @@ export async function collectCommand(root: string, stdin: Readable, stdout: Writ
   } else if (request.op === "message") {
     const known = (await containerDirs(root)).includes(request.container_id);
     response = { op: "message", state: known ? await placeMessage(root, request, rootsOf) : null };
+  } else if (request.op === "image") {
+    response = { op: "image", path: await placeImage(root, request) };
   } else if (request.op === "titles") {
     response = { op: "titles", scans: await collectTitles(root, request.logs, rootsOf) };
   } else {
     const body: CollectBody = { containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
     for (const id of await containerDirs(root)) {
+      // 消せなくても、会話は読む。次の回にまた消す
+      await pruneImages(join(root, id), createClock().epochMs()).catch(() => undefined);
       const meta = await readContainerJson(join(root, id));
       const info = await lstat(join(root, id)).catch(() => null);
       body.containers.push({
@@ -584,6 +607,7 @@ export async function collectDevCommand(base: string, stdin: Readable, stdout: W
 function joinResponses(request: Exclude<CollectRequest, { op: "sweep" }>, responses: readonly CollectResponse[]): CollectResponse {
   if (request.op === "answer") return { op: "answer" };
   if (request.op === "titles") return { op: "titles", scans: responses.flatMap((r) => (r.op === "titles" ? r.scans : [])) };
+  if (request.op === "image") return { op: "image", path: responses.flatMap((r) => (r.op === "image" && r.path !== null ? [r.path] : []))[0] ?? null };
   if (request.op === "message") {
     // 会話は 1 人の利用者のもの。ほかの利用者のディレクトリは、会話を知らないと答える
     const states = responses.flatMap((r) => (r.op === "message" && r.state !== null ? [r.state] : []));
