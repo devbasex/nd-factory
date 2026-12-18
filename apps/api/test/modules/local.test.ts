@@ -68,9 +68,8 @@ describe("localReadAllowed", () => {
     expect(localReadAllowed(delegation(OTHER, { projectIds: [], localMachines: true }), OWNER)).toBe(false);
   });
 
-  it("ランナー・マシン・GitHub・見回り・DB の用意・まだ結んでいない人は読めない", () => {
+  it("マシン・GitHub・見回り・DB の用意・まだ結んでいない人は読めない", () => {
     const others: Principal[] = [
-      { kind: "runner", laneId: id("lane", 1), projectId: PRJ, generation: 1 },
       { kind: "machine", userId: OWNER, machineId: id("mch", 1) },
       { kind: "github" },
       { kind: "patrol" },
@@ -207,7 +206,7 @@ function env(): Env {
       transferTargetOf: async () => null,
       isHumanOnlyItem: async () => false,
     },
-    auth: { cognito: null, signingKey: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, lane: async () => null } },
+    auth: { cognito: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null } },
     db,
     clock: createClock(() => NOW),
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),

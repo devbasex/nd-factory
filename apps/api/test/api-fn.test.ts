@@ -54,7 +54,6 @@ function setup(handler: Handler = echo) {
   // Db は振り分けが自分の db を渡す
   const auth: AuthSetup = {
     cognito: async () => ({ ok: true, value: { sub: "acme-sub-1", username: "acme-user", authTime: Date.parse(BOUND_AT) / 1000, originJti: "acme-jti-1" } }),
-    signingKey: null,
     webhookSecret: null,
     clock,
     readers: {
@@ -63,7 +62,6 @@ function setup(handler: Handler = echo) {
       cognitoIdentity: async () => null,
       delegation: async () => null,
       machine: async () => null,
-      lane: async () => null,
     },
   };
   const deps: ApiDeps = {

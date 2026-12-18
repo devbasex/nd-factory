@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { place, uuid as uuidValue } from "../rows/common.ts";
+import { uuid as uuidValue } from "../rows/common.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
 import { APPROVAL_A, byProject, list, ORG_ACTIVE, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
-// F24・F25: オーガナイザーと会話、オーガナイザーのランナー・手元のマシン向けの HTTP のルート（受け持つ子 #10）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
+// F24・F25: オーガナイザーと会話、手元のマシン向けの HTTP のルート（受け持つ子 #10）。専用の委任だけが呼べる issue_requests.create の制限（I24）の印は、
 // #10 が操作を中身ごと作るときに足す（docs/nd-factory/detail/contracts.md の「これから作るもの」）。
 // 画面 R2・R15 が読み書きする操作の最初の形は #28 が書く
 const { read, write, human, self } = ownedBy("#10");
@@ -36,9 +36,6 @@ const organizerRow = z.strictObject({
   stop_reason: stopReason.nullable(),
   // 立てた人の利用者の ID。送る・取り下げる・終える・再開するを出すかを画面が照らす
   created_by: idOf("usr"),
-  // 実行の場所。立てた時（再開した時）のチームの既定を写した記録で、チームの設定を変えても書き換えない（docs/nd-factory/detail/users-and-teams.md の「チームの設定」）。
-  // 会話の見出しが出す（画面の「オーガナイザー（一覧と会話）」）
-  place,
   // 処理中の項目。値があれば「応答中」、active で空なら「入力待ち」
   inflight_message_id: idOf("msg").nullable(),
   waiting_count: z.int().min(0),
@@ -133,7 +130,6 @@ const organizer = (n: number, over: Partial<OrganizerRow>): OrganizerRow => ({
   state: "active",
   stop_reason: null,
   created_by: SAMPLE_SELF_ID,
-  place: "hosted",
   inflight_message_id: null,
   waiting_count: 0,
   last_message: { summary: "作り物の項目の要約", at: "2026-01-02T02:00:00.000Z" },
@@ -147,7 +143,7 @@ const organizer = (n: number, over: Partial<OrganizerRow>): OrganizerRow => ({
 // 並びは API の返す順のままにせず、画面が区画ごとに並べ直すことを確かめられるよう混ぜる
 const ORGANIZERS: OrganizerRow[] = [
   organizer(1, { title: "ログイン画面の課題を進める", inflight_message_id: `msg_${uuid(0xe008)}`, waiting_count: 1, last_message: { summary: "設計の承認を待っています", at: "2026-01-02T02:50:00.000Z" } }),
-  organizer(2, { title: "請求の画面を直す", project_id: PROJECT_B, state: "paused", place: "machine", last_message: { summary: "入力を待つ間に休止しました", at: "2026-01-02T01:00:00.000Z" } }),
+  organizer(2, { title: "請求の画面を直す", project_id: PROJECT_B, state: "paused", last_message: { summary: "入力を待つ間に休止しました", at: "2026-01-02T01:00:00.000Z" } }),
   organizer(3, { title: "検索の速さを上げる", state: "stopped", stop_reason: "usage_limit", stopped_at: "2026-01-01T22:00:00.000Z", last_message: { summary: "使える量の上限で止まりました", at: "2026-01-01T22:00:00.000Z" } }),
   organizer(4, { title: "通知の文言をそろえる", state: "ended", ended_at: "2025-12-31T03:04:05.000Z", last_message: null }),
   organizer(5, { title: "古い作業場所を片づける", state: "ended", ended_at: "2025-12-20T03:04:05.000Z", last_message: null }),
@@ -338,14 +334,6 @@ export const ORGANIZER_OPERATIONS = [
     },
   }),
   write("issue_requests.create", ["F25"], "run", IDEMPOTENT),
-] as const;
-
-// オーガナイザーの実行のランナー向けのルート。どれも書き込み（渡した世代・受け取り・キャッシュの確定を記す）
-export const ORGANIZER_RUNNER_OPERATIONS = [
-  self("runner", "runner.organizer_inputs.list", "write"),
-  self("runner", "runner.organizer_replies.create", "write"),
-  self("runner", "runner.organizer_receipts.create", "write"),
-  self("runner", "runner.organizer_transcripts.create", "write"),
 ] as const;
 
 // 手元のマシンが作業の場所を消し終えたことを通知するルート

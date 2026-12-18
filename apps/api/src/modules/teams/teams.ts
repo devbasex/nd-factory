@@ -10,8 +10,8 @@ import type { TeamModuleDeps } from "./index.ts";
 
 // チームの 4 操作: teams.list・teams.get・teams.create・teams.update
 
-// 新しいチームの初期値。料金プランは上限なしの 1 行、置き場と推論の手段は既定（ホステッドとサービスの鍵）
-const NEW_TEAM_DEFAULTS = { plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed" } as const;
+// 新しいチームの初期値。料金プランは上限なしの 1 行、推論の手段は既定（サービスの鍵）。廃した実行の場所の列は前の版へ戻せるよう machine を書く（rows/teams.ts）
+const NEW_TEAM_DEFAULTS = { plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed" } as const;
 
 const teamKeyOf = (teamId: string) => ({ pk: `TEAM#${teamId}`, sk: "TEAM" });
 

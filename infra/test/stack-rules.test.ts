@@ -1,9 +1,8 @@
 import { type CfnElement, CfnResource, RemovalPolicy } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { AttributeType, TableV2 } from "aws-cdk-lib/aws-dynamodb";
-import { CfnNatGateway, CfnSecurityGroupIngress, Peer, Port } from "aws-cdk-lib/aws-ec2";
+import { CfnNatGateway } from "aws-cdk-lib/aws-ec2";
 import { CfnService, CfnTaskSet } from "aws-cdk-lib/aws-ecs";
-import { ManagedPolicy, Policy, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { CfnFunction } from "aws-cdk-lib/aws-lambda";
 import { CfnDBInstance } from "aws-cdk-lib/aws-rds";
 import { describe, expect, it } from "vitest";
@@ -36,10 +35,6 @@ function cfnOf(scope: Construct, type: string): CfnResource {
 // 違反を 1 つ足し、当たるべき論理 ID を返す
 const BREAKS: Record<StackRule, (stack: AppStack) => string> = {
   nat: (stack) => idOf(stack, new CfnNatGateway(stack, "BadNat", { subnetId: "subnet-0example" })),
-  task_ingress: (stack) => {
-    stack.network.taskSecurityGroup.addIngressRule(Peer.anyIpv4(), Port.tcp(22));
-    return idOf(stack, stack.network.taskSecurityGroup.node.defaultChild as CfnElement);
-  },
   lambda_in_vpc: (stack) =>
     idOf(
       stack,
@@ -51,11 +46,7 @@ const BREAKS: Record<StackRule, (stack: AppStack) => string> = {
         vpcConfig: { subnetIds: ["subnet-0example"], securityGroupIds: ["sg-0example"] },
       }),
     ),
-  ecs_service: (stack) => idOf(stack, new CfnService(stack, "BadService", { cluster: stack.tasks.cluster.clusterName })),
-  task_role_statement: (stack) => {
-    stack.tasks.taskRole.addManagedPolicy(ManagedPolicy.fromAwsManagedPolicyName("ReadOnlyAccess"));
-    return idOf(stack, stack.tasks.taskRole.node.defaultChild as CfnElement);
-  },
+  ecs_service: (stack) => idOf(stack, new CfnService(stack, "BadService", { cluster: "example-cluster" })),
   aurora_min: (stack) => {
     clusterOf(stack).addPropertyOverride("ServerlessV2ScalingConfiguration.MinCapacity", 0.5);
     return idOf(stack, clusterOf(stack));
@@ -153,18 +144,6 @@ describe("stackRuleViolations", () => {
     expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule: "deletable", id }]);
   });
 
-  it("タスクの SG を指す別の受け入れの資源も task_ingress に当たる", () => {
-    const stack = newStack();
-    const ingress = new CfnSecurityGroupIngress(stack, "BadIngress", {
-      groupId: stack.network.taskSecurityGroup.securityGroupId,
-      ipProtocol: "tcp",
-      fromPort: 22,
-      toPort: 22,
-      cidrIp: "0.0.0.0/0",
-    });
-    expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule: "task_ingress", id: idOf(stack, ingress) }]);
-  });
-
   it("タスクセットを 1 つ足しても ecs_service に当たる", () => {
     const stack = newStack();
     const taskSet = new CfnTaskSet(stack, "BadTaskSet", {
@@ -173,16 +152,6 @@ describe("stackRuleViolations", () => {
       taskDefinition: "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/example:1",
     });
     expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule: "ecs_service", id: idOf(stack, taskSet) }]);
-  });
-
-  it("タスクの役割へ付く別の方針の資源も task_role_statement に当たる", () => {
-    const stack = newStack();
-    const policy = new Policy(stack, "BadPolicy", {
-      statements: [new PolicyStatement({ actions: ["s3:GetObject"], resources: ["*"] })],
-      roles: [stack.tasks.taskRole],
-    });
-    const id = idOf(stack, policy.node.defaultChild as CfnElement);
-    expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule: "task_role_statement", id }]);
   });
 });
 

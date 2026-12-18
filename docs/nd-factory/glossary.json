@@ -133,7 +133,7 @@
     {
       "term": "実行の場所",
       "context": "execution",
-      "meaning": "Issue の実行を動かす所。ホステッド（サービスが起動するコンテナ）か手元のマシン。画面では「実行環境」と出す",
+      "meaning": "Issue の実行を動かす所。手元のマシンだけで、サービスが実行の場所を立てる形は 2026-12-18 に廃した。画面では「実行環境」と出す",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -211,19 +211,13 @@
     {
       "term": "進行テーブルの DB",
       "context": "execution",
-      "meaning": "NDF 11 の進行テーブルを置く前提で用意した PostgreSQL。プロジェクトごとに分ける。ndf run は使わず、ホステッドの設計で使い方を決め直す",
+      "meaning": "NDF 11 の進行テーブルを置く前提で用意した PostgreSQL。プロジェクトごとに分ける。ndf run は使わず、使い方は NDF が記録を DB に置く形が決まった後に決める",
       "source": "docs/nd-factory/design.md"
     },
     {
       "term": "サービスのテーブル",
       "context": "platform",
       "meaning": "サービスの状態を置く DynamoDB の表。持ち主のモジュールごとに分け、パーティションキーのプレフィックスにプロジェクトかチームの ID を置く",
-      "source": "docs/nd-factory/design.md"
-    },
-    {
-      "term": "状態用 S3 バケット",
-      "context": "platform",
-      "meaning": "承認資料の本文と、休止した実行の NDF のファイルを置く S3 のバケット",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -469,7 +463,7 @@
     {
       "term": "実行の設定",
       "context": "execution",
-      "meaning": "チームが決める、既定の実行の場所・推論の手段・使う持ち込みのキーの組。チームの行に置く。ホステッドの実行とオーガナイザーは、始める時に実行の場所と推論の手段だけを写す。使う持ち込みのキーは写さず、ホステッドの `byok` の実行について、ランナーがそのときのチームの行から読む",
+      "meaning": "チームが決める、既定の推論の手段と使う持ち込みのキーの組。チームの行に置く。オーガナイザーは、始める時に推論の手段だけを写す。使う持ち込みのキーは写さない",
       "source": "docs/nd-factory/detail/users-and-teams.md"
     },
     {
@@ -481,7 +475,7 @@
     {
       "term": "推論の中継",
       "context": "execution",
-      "meaning": "claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。ホステッドのオーガナイザーの実行と、隔離した実行で使う",
+      "meaning": "claude からの推論の要求に、claude に見せない資格情報を付けて推論の提供元へ送る部品。オーガナイザーの実行と、隔離した実行で使う",
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
@@ -802,7 +796,7 @@
     {
       "term": "画像の一時置き場",
       "context": "local",
-      "meaning": "画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える。状態用 S3 バケットとは別のもの",
+      "meaning": "画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {

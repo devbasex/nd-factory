@@ -180,11 +180,9 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
     },
     delegation: async () => null,
     machine: async () => null,
-    lane: async () => null,
   };
   const auth: AuthSetup = {
     cognito,
-    signingKey: null,
     webhookSecret: null,
     readers,
     clock,

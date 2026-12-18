@@ -1,6 +1,6 @@
 ---
 covers:
-  - "packages/contracts/src/operations/runner.ts"
+  - "packages/contracts/src/ndf-run.ts"
 ---
 # ランナー: 答えを `ndf run` へ渡し、進みを読む
 
@@ -16,7 +16,6 @@ covers:
 | 打つ引数と読む項目 | `packages/contracts/src/ndf-run.ts` | `ndf run`・`ndf supervisor`・`ndf ask` の引数の配列と、読む項目の形。[NDF の契約の照合](ndf-contract.md) が同じものを NDF のスキーマと照らす |
 | コマンドの起動と、進みの読み取り | `apps/nd-runtime/src/ndf-runs.ts`（[手元のマシン](machines.md)） | 引数の配列で起動し、終了コードと出力を読む。待っている承認を読む |
 | 答えの受け渡し | `modules/decisions/session.ts`（[承認と通知](decisions.md#答えの送達)） | 確定した答えを渡し、渡せなかった答えを待ちへ戻す |
-| ランナーの操作 | `operations/runner.ts` | 交換・ハートビート・進捗・答えの受け取りと、保存先の URL の形。ホステッドのコンテナから呼ぶ前提で、手元のマシンは使わない |
 
 ## 打つコマンド
 

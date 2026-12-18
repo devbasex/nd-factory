@@ -35,7 +35,7 @@ const call = (name: (typeof TEAM_OPERATION_NAMES)[number], table: FakeTable, use
 type Seat = readonly [n: number, role: "owner" | "member"];
 function seeded(seats: readonly Seat[]): FakeTable {
   const table = fakeTable();
-  table.seed("teams", writeRow(teamCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed", created_at: AT }));
+  table.seed("teams", writeRow(teamCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }));
   for (const [n, role] of seats) table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: usr(n), role, added_at: AT }));
   return table;
 }

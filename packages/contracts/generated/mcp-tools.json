@@ -11542,13 +11542,6 @@
                     "type": "string",
                     "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
-                  "place": {
-                    "type": "string",
-                    "enum": [
-                      "hosted",
-                      "machine"
-                    ]
-                  },
                   "inference": {
                     "type": "string",
                     "enum": [
@@ -11564,7 +11557,6 @@
                 },
                 "required": [
                   "team_id",
-                  "place",
                   "inference",
                   "version"
                 ],
@@ -19475,13 +19467,6 @@
                       "type": "string",
                       "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     },
-                    "place": {
-                      "type": "string",
-                      "enum": [
-                        "hosted",
-                        "machine"
-                      ]
-                    },
                     "inflight_message_id": {
                       "anyOf": [
                         {
@@ -19561,7 +19546,6 @@
                     "state",
                     "stop_reason",
                     "created_by",
-                    "place",
                     "inflight_message_id",
                     "waiting_count",
                     "last_message",
@@ -19775,13 +19759,6 @@
                     "type": "string",
                     "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
-                  "place": {
-                    "type": "string",
-                    "enum": [
-                      "hosted",
-                      "machine"
-                    ]
-                  },
                   "inflight_message_id": {
                     "anyOf": [
                       {
@@ -19861,7 +19838,6 @@
                   "state",
                   "stop_reason",
                   "created_by",
-                  "place",
                   "inflight_message_id",
                   "waiting_count",
                   "last_message",

@@ -54,8 +54,9 @@ describe("readHttpCall", () => {
     expect(read({ headers: { Authorization: "Bearer ndfd_x" } })).toMatchObject({ channel: "api", token: "ndfd_x" });
   });
 
-  it("ランナーの経路は受け口 runner で、入口も runner", () => {
-    expect(read({ path: "/v1/runner/events/create" })).toMatchObject({ endpoint: "runner", channel: "runner", operation: "runner.events.create" });
+  it("手元のマシンの経路は受け口 machine で、入口も machine。廃した /v1/runner/… は利用者向けの知らない経路", () => {
+    expect(read({ path: "/v1/machine/heartbeats/create" })).toMatchObject({ endpoint: "machine", channel: "machine", operation: "machine.heartbeats.create" });
+    expect(read({ path: "/v1/runner/events/create" })).toMatchObject({ endpoint: "user", operation: "", fault: { status: 404, reason: null } });
   });
 
   it("base64 の本文を解いて読む", () => {
@@ -121,7 +122,7 @@ describe("readHttpCall", () => {
 
   it("操作の表に無い経路は操作の名前を空にして 404 を fault に持つ（dispatch が記録の行とともに返す）", () => {
     expect(read({ path: "/v1/projects" })).toMatchObject({ operation: "", items: [], fault: { status: 404, reason: null } });
-    expect(read({ path: "/v1/runner/projects/get" })).toMatchObject({ endpoint: "runner", operation: "", fault: { status: 404, reason: null } });
+    expect(read({ path: "/v1/machine/projects/get" })).toMatchObject({ endpoint: "machine", operation: "", fault: { status: 404, reason: null } });
   });
 
   it("深く入れ子の本文でも投げずに読む", () => {
