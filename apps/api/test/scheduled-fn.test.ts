@@ -103,6 +103,7 @@ function harness(extra: Partial<ScheduledDeps> = {}, nowMs: number = NOW): Harne
     remainingMs: () => 60_000,
     buildRetire: fakeBuildRetire(),
     closeApprovals: async () => {},
+    closeEditors: async () => {},
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
     closeConnection: async (connectionId) => {

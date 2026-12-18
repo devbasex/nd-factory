@@ -26,6 +26,14 @@ export type NewEditorTickets = EditorTicketRows & {
   readonly tickets: Readonly<Record<EditorSide, string>>;
 };
 
+/** 片側のチケット 1 つ。ticket は相手へ渡すときだけ使い、表とログには hash だけを置く */
+export type NewEditorTicket = { readonly ticket: string; readonly hash: string; readonly expiresAtMs: number };
+
+export function newEditorTicket(nowMs: number): NewEditorTicket {
+  const ticket = newTokenSecret();
+  return { ticket, hash: hashTicket(ticket), expiresAtMs: nowMs + EDITOR_TICKET_TTL_MS };
+}
+
 /** 新しいエディターの 2 つのチケットを作る */
 export function newEditorTickets(clock: Clock): NewEditorTickets {
   const now = clock.epochMs();

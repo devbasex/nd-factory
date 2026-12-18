@@ -1,0 +1,185 @@
+import { SESSION_EDITORS_MAX, type SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
+import { readRow } from "@nd-factory/contracts/row-codec";
+import { type MachineRow, SESSION_EDITOR_PREFIX, sessionContainerKey, sessionEditorCodec, sessionEditorKey, type SessionEditorRow } from "@nd-factory/contracts/rows/local";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS, type EditorStore } from "@nd-factory/core/editor-tickets";
+import { type Id, newId, parseId } from "@nd-factory/core/ids";
+import type { Logger } from "@nd-factory/core/log";
+import { newEditorTicket } from "../editors/tickets.ts";
+import { supportsFeature } from "../machines/features.ts";
+import { stateOf } from "../machines/limits.ts";
+import { allowedRepository, readContainer } from "./containers.ts";
+import { hiddenContainers, readContainers } from "./consultations.ts";
+import type { LocalDeps } from "./index.ts";
+import { ownMachine } from "./inputs.ts";
+import { type ConnectionApi, wakeMachines } from "./wake.ts";
+
+// セッションのエディター（docs/nd-factory/detail/machines.md の「セッションのエディター」）の、API の側。
+// 開く操作はブラウザー用の接続チケットだけを作って返し、nd ランタイム用のチケットは、nd ランタイムが指示を受け取るときに作って渡す。
+// どちらのチケットも、チケットの表に SHA-256 の要約値だけを置く。表 local の行（MACHINE#<マシン> / EDITOR#<エディター>）は、
+// まだ nd ランタイムへ渡していないかと、切るときにマシン・セッション・チームから開いているエディターを引くためだけに持つ
+
+/** 中継の設置。環境変数がそろわない設置（中継を作る前のスタック）と、テストで渡さないときは無く、開く操作は editors_unavailable で断る */
+export type EditorAccess = {
+  readonly store: EditorStore;
+  /** 中継の API の接続の管理（DeleteConnection） */
+  readonly relay: ConnectionApi;
+  /** 中継の WebSocket の URL（wss://…/<ステージ>） */
+  readonly relayUrl: string;
+  /** エディターのオリジン（https://<CloudFront の既定のドメイン>） */
+  readonly editorOrigin: string;
+};
+
+// 表 local の行は、結んだ接続の期限の後に消える。期限を延ばす操作は画面（#682）と一緒に足す
+const ROW_GRACE_SECONDS = 3_600;
+
+const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
+const NOT_FOUND = refuse(404, "not_found");
+
+/** マシンの、開いたエディターの行 */
+export async function readEditors(db: Db, machineId: string): Promise<SessionEditorRow[]> {
+  const rows: SessionEditorRow[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `MACHINE#${machineId}` }, sort: { column: "sk", op: "begins_with", value: SESSION_EDITOR_PREFIX } }, { consistent: true, startKey });
+    for (const raw of page.items) {
+      const read = readRow(sessionEditorCodec, raw);
+      if (read.ok) rows.push(read.row);
+    }
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return rows;
+}
+
+/**
+ * マシンの、条件に合うエディターを閉じる。チケットの表の行を閉じ、中継の両方の接続を切り（DeleteConnection）、表 local の行を消す。
+ * 確定の後か、確定と関わらずに呼ぶ。障害は投げずにログへ残す（切れなかった接続も、結んだ接続の 15 分の期限で中継が止める）
+ */
+export async function closeEditors(access: EditorAccess | undefined, db: Db, machineId: string, match: (row: SessionEditorRow) => boolean, log?: Logger): Promise<number> {
+  if (access === undefined) return 0;
+  let closed = 0;
+  try {
+    for (const row of (await readEditors(db, machineId)).filter(match)) {
+      const link = await access.store.close(row.editor_id as Id<"edt">);
+      for (const connectionId of Object.values(link?.connections ?? {})) await access.relay.delete(connectionId);
+      await writeAtomically(db, [{ table: "local", op: "delete", key: sessionEditorKey(row), condition: cond.exists("pk"), onConflict: "fail" }]);
+      closed += 1;
+    }
+  } catch (error) {
+    log?.warn("エディターを閉じられない", { error: error instanceof Error ? error.name : "unknown" });
+  }
+  return closed;
+}
+
+/** セッションのエディターを閉じる（セッションの停止と削除） */
+export const closeSessionEditors = (deps: LocalDeps, db: Db, machineId: string, sessionId: string): Promise<number> => closeEditors(deps.editors, db, machineId, (row) => row.session_id === sessionId, deps.log);
+
+type Target = { readonly machine_id: string; readonly session_id: string };
+
+/** 動いているセッションのエディターを開き、ブラウザー用のチケットを 1 回だけ返す */
+function openHandler(deps: LocalDeps): Handler {
+  return async (raw, ctx) => {
+    const item = raw as Target;
+    const machine = await ownMachine(ctx, item.machine_id);
+    const sessionId = parseId("ses", item.session_id);
+    const row = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
+    if (machine === null || row === null || (await hiddenContainers(ctx, [machine.machine_id])).has(row.session_id)) return NOT_FOUND;
+    const access = deps.editors;
+    if (access === undefined) return refuse(409, "editors_unavailable");
+    // 始めるときと同じに、持ち主がセッションのチームに今も席を持ち、そのチームをこのマシンで使用することを確かめる
+    const allowed = await allowedRepository(ctx.db, machine, row.project_id, row.repository);
+    if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
+    if (allowed.teamId !== row.team_id) return NOT_FOUND;
+    if (row.state !== "running") return refuse(409, "state_mismatch");
+    if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true) return refuse(409, "containers_unavailable");
+    if (!supportsFeature(machine, "editor")) return refuse(409, "runtime_outdated");
+    const nowMs = ctx.clock.epochMs();
+    const editorId = newId("edt", ctx.clock);
+    const browser = newEditorTicket(nowMs);
+    // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
+    await access.store.create({ editorId, hashes: { browser: browser.hash }, ticketExpiresAtMs: browser.expiresAtMs, linkExpiresAtMs: nowMs + EDITOR_LINK_TTL_MS });
+    const editor: Omit<SessionEditorRow, "incarnation" | "schema_version"> = {
+      version: 1,
+      machine_id: machine.machine_id,
+      editor_id: editorId,
+      session_id: row.session_id,
+      team_id: row.team_id,
+      runtime_ticket: "pending",
+      created_at: ctx.clock.iso(),
+      expire_at: Math.ceil((nowMs + EDITOR_LINK_TTL_MS) / 1000) + ROW_GRACE_SECONDS,
+    };
+    const writes: TransactItem[] = [
+      putIfAbsent({ table: "local", item: rowToCreate(sessionEditorCodec, editor), onConflict: "fail" }),
+      // 停止・削除の指示と並んで開かない
+      { table: "local", op: "check", key: sessionContainerKey(row), condition: cond.and(cond.eq("version", row.version), cond.eq("state", "running")), onConflict: "state_mismatch" },
+    ];
+    const owner = machine.user_id as Id<"usr">;
+    return {
+      result: { ok: true, item: { editor_id: editorId, session_id: row.session_id, relay_url: access.relayUrl, editor_origin: access.editorOrigin, ticket: browser.ticket, ticket_expires_at: new Date(browser.expiresAtMs).toISOString() } },
+      writes,
+      // nd ランタイムを起こし、指示を読ませる（受け取りのときに nd ランタイムのチケットを作る）
+      afterCommit: async () => {
+        await wakeMachines(deps, ctx.db, owner, { type: "session", machineId: machine.machine_id });
+      },
+    };
+  };
+}
+
+/** エディターを閉じ、中継の両方の接続を切る。もう閉じたエディターも同じ結果を返す */
+function closeHandler(deps: LocalDeps): Handler {
+  return async (raw, ctx) => {
+    const item = raw as Target & { readonly editor_id: string };
+    const machine = await ownMachine(ctx, item.machine_id);
+    const editorId = parseId("edt", item.editor_id);
+    if (machine === null || editorId === null) return NOT_FOUND;
+    const stored = await ctx.db.get("local", sessionEditorKey({ machine_id: machine.machine_id, editor_id: editorId }), true);
+    const read = stored === null ? null : readRow(sessionEditorCodec, stored);
+    if (read?.ok === true && read.row.session_id !== item.session_id) return NOT_FOUND;
+    await closeEditors(deps.editors, ctx.db, machine.machine_id, (row) => row.editor_id === editorId, deps.log);
+    return { result: { ok: true, item: { editor_id: editorId } }, writes: [] };
+  };
+}
+
+export const sessionEditorsHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
+  "session_editors.open": openHandler(deps),
+  "session_editors.close": closeHandler(deps),
+});
+
+// ---- エンドポイント machine が照合の後に呼ぶ部品 ----
+
+/** まだ nd ランタイムへチケットを渡していないエディターがあるか（ハートビートの応答で、指示を読ませる） */
+export async function hasPendingEditors(db: Db, machineId: string, nowMs: number): Promise<boolean> {
+  return (await readEditors(db, machineId)).some((row) => row.runtime_ticket === "pending" && fresh(row, nowMs));
+}
+
+// ブラウザーのチケットが切れた後は、nd ランタイムだけがつないでも結べない
+const fresh = (row: SessionEditorRow, nowMs: number): boolean => nowMs - Date.parse(row.created_at) < EDITOR_TICKET_TTL_MS;
+
+/**
+ * まだ渡していないエディターへ、nd ランタイム用のチケットを作って 1 回だけ渡す。行を渡した印へ書き換えてから（並んだ受け取りの片方だけが通る）、
+ * チケットの表へ要約値を置く。動いていないセッションと、ブラウザーのチケットが切れたエディターは閉じる
+ */
+export async function editorInstructions(access: EditorAccess | undefined, db: Db, machine: Pick<MachineRow, "machine_id">, nowMs: number, log?: Logger): Promise<SessionEditorInstruction[]> {
+  if (access === undefined) return [];
+  const pending = (await readEditors(db, machine.machine_id)).filter((row) => row.runtime_ticket === "pending");
+  if (pending.length === 0) return [];
+  const sessions = new Map((await readContainers(db, machine.machine_id)).map((row) => [row.session_id, row]));
+  const usable = (row: SessionEditorRow): boolean => fresh(row, nowMs) && sessions.get(row.session_id)?.state === "running";
+  const stale = new Set(pending.filter((row) => !usable(row)).map((row) => row.editor_id));
+  if (stale.size > 0) await closeEditors(access, db, machine.machine_id, (row) => stale.has(row.editor_id), log);
+  const out: SessionEditorInstruction[] = [];
+  for (const row of pending.filter(usable).slice(0, SESSION_EDITORS_MAX)) {
+    const claimed = await writeAtomically(db, [
+      { table: "local", op: "update", key: sessionEditorKey(row), update: [{ kind: "set", path: "runtime_ticket", value: "issued" }, { kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("version", row.version), cond.eq("runtime_ticket", "pending")), onConflict: "fail" },
+    ]);
+    if (!claimed.ok) continue;
+    const runtime = newEditorTicket(nowMs);
+    if (!(await access.store.issue({ editorId: row.editor_id as Id<"edt">, side: "runtime", hash: runtime.hash, expiresAtMs: runtime.expiresAtMs, nowMs }))) continue;
+    const session = sessions.get(row.session_id);
+    if (session === undefined) continue;
+    out.push({ session_id: row.session_id as Id<"ses">, editor_id: row.editor_id as Id<"edt">, repository: session.repository, relay_url: access.relayUrl, ticket: runtime.ticket });
+  }
+  return out;
+}

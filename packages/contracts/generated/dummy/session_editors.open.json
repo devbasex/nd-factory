@@ -1,0 +1,74 @@
+{
+  "operation": "session_editors.open",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "editor_id": "edt_01935b4e-7c2a-7d10-8f3e-00000000ed01",
+        "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+        "relay_url": "wss://relay.example.com/acme-dev-ws",
+        "editor_origin": "https://editor.example.com",
+        "ticket": "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke",
+        "ticket_expires_at": "2026-01-02T23:59:00.000Z"
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "editors_unavailable"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "containers_unavailable"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_not_enabled"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repo_not_in_project"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "runtime_outdated"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}
