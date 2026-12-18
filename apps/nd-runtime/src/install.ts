@@ -103,74 +103,94 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
   if (!current.stateDirReady) {
     steps.push({ id: "mkdir-state", kind: "mkdir", description: `状態ディレクトリを 0700 で作成する: ${paths.stateDir}`, path: paths.stateDir, mode: 0o700 });
   }
-  const copyDiffers = current.copySha256 !== paths.bundleSha256;
   // 初めて入れる（写しが無い）回は「置き換え」ではない
-  const copyReplaced = copyDiffers && current.copySha256 !== null;
-  if (copyDiffers) {
-    steps.push({
-      id: "copy-runtime",
-      kind: "copy",
-      description: `${copyReplaced ? "nd-runtime.mjs のコピーを新しい配布物に置き換える" : "nd-runtime.mjs をコピーする"}: ${runtimeCopy}`,
-      from: paths.bundlePath,
-      to: runtimeCopy,
-    });
-    if (current.outdatedPresent) {
-      steps.push({
-        id: "remove-outdated",
-        kind: "remove",
-        description: "更新が必要なことを示すファイル（outdated.json）を消す",
-        path: join(paths.stateDir, "outdated.json"),
-      });
-    }
-  }
+  const copyReplaced = current.copySha256 !== paths.bundleSha256 && current.copySha256 !== null;
+  steps.push(...copySteps(paths, runtimeCopy, copyReplaced));
 
   const service = platform === "linux" ? linuxService(paths, runtimeCopy) : darwinService(paths, runtimeCopy);
   const serviceChanged = current.serviceFile !== service.content;
   if (serviceChanged) {
     steps.push({ id: "write-service", kind: "write", description: `常駐サービスの設定を書く: ${service.path}`, path: service.path, content: service.content });
   }
-  const restartNeeded = copyReplaced || paths.configChanged || current.applyPending;
-  const exec = (id: string, description: string, command: string, args: readonly string[]): void => {
-    steps.push({ id, kind: "exec", description, command, args });
-  };
-
-  const restart = restartCommand(platform, paths.uid);
-  if (platform === "linux") {
-    if (serviceChanged || current.applyPending) exec("daemon-reload", "systemd に設定を読み直させる", "systemctl", ["--user", "daemon-reload"]);
-    if (!current.serviceLoaded) {
-      exec("enable-service", "サービスを有効にして起動する", "systemctl", ["--user", "enable", "--now", SERVICE_NAME]);
-      // 自動起動だけを無効にして動かし続けているサービスは、enable --now では起こし直されない
-      if (current.serviceRunning && (restartNeeded || serviceChanged)) {
-        exec("restart-service", "サービスを再起動する", ...restart);
-      }
-    } else if (restartNeeded || serviceChanged) {
-      exec("restart-service", "サービスを再起動する", ...restart);
-    } else if (!current.serviceRunning) {
-      exec("start-service", "止まっているサービスを起動する", "systemctl", ["--user", "start", SERVICE_NAME]);
-    }
-  } else {
-    const domain = `gui/${paths.uid}`;
-    const target = `${domain}/${LAUNCHD_LABEL}`;
-    if (!current.serviceLoaded) {
-      exec("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, service.path]);
-    } else if (serviceChanged || current.applyPending) {
-      // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
-      exec("bootout-service", "読み込み済みの LaunchAgent をアンロードする", "launchctl", ["bootout", target]);
-      // bootout はサービスが終わり切る前に戻ることがあり、その間の bootstrap は失敗する（Input/output error）
-      steps.push({ id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" });
-      exec("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, service.path]);
-    } else if (restartNeeded) {
-      exec("kickstart-service", "サービスを再起動する", ...restart);
-    } else if (!current.serviceRunning) {
-      exec("start-service", "止まっているサービスを起動する", "launchctl", ["kickstart", target]);
-    }
-  }
+  const state: ServiceState = { serviceChanged, restartNeeded: copyReplaced || paths.configChanged || current.applyPending };
+  steps.push(...(platform === "linux" ? linuxServiceSteps(paths, state) : darwinServiceSteps(paths, service.path, state)));
   // 前の版のサービスが読んでいる間は消さない。待っている hook は、待つ印のファイルが消えると自分で終わる
   if (current.relayDirPresent) {
     const path = join(paths.stateDir, HOST_RELAY_DIR);
     steps.push({ id: "remove-relay", kind: "remove", description: `使わなくなった、PC の会話の共有ディレクトリを削除する: ${path}`, path, recursive: true });
   }
   return steps;
+}
+
+/** 常駐サービスへの反映で見る、この回の変化 */
+type ServiceState = {
+  /** 常駐サービスの設定のファイルを書き換える */
+  serviceChanged: boolean;
+  /** 写しの置き換え・設定の変更・前の回の反映のやり残しがあり、起こし直す */
+  restartNeeded: boolean;
+};
+
+/** 写しが配布物と違えば、写しを置き換え、更新の印（outdated.json）があれば消す */
+function copySteps(paths: InstallPaths, runtimeCopy: string, copyReplaced: boolean): InstallStep[] {
+  if (paths.current.copySha256 === paths.bundleSha256) return [];
+  const copy: InstallStep = {
+    id: "copy-runtime",
+    kind: "copy",
+    description: `${copyReplaced ? "nd-runtime.mjs のコピーを新しい配布物に置き換える" : "nd-runtime.mjs をコピーする"}: ${runtimeCopy}`,
+    from: paths.bundlePath,
+    to: runtimeCopy,
+  };
+  if (!paths.current.outdatedPresent) return [copy];
+  return [
+    copy,
+    {
+      id: "remove-outdated",
+      kind: "remove",
+      description: "更新が必要なことを示すファイル（outdated.json）を消す",
+      path: join(paths.stateDir, "outdated.json"),
+    },
+  ];
+}
+
+const execStep = (id: string, description: string, command: string, args: readonly string[]): InstallStep => ({ id, kind: "exec", description, command, args });
+
+/** Linux（systemd の --user）で、サービスを有効にする・読み直させる・起こし直す */
+function linuxServiceSteps(paths: InstallPaths, { serviceChanged, restartNeeded }: ServiceState): InstallStep[] {
+  const { current } = paths;
+  const steps: InstallStep[] = [];
+  const restart = execStep("restart-service", "サービスを再起動する", ...restartCommand("linux", paths.uid));
+  if (serviceChanged || current.applyPending) steps.push(execStep("daemon-reload", "systemd に設定を読み直させる", "systemctl", ["--user", "daemon-reload"]));
+  if (!current.serviceLoaded) {
+    steps.push(execStep("enable-service", "サービスを有効にして起動する", "systemctl", ["--user", "enable", "--now", SERVICE_NAME]));
+    // 自動起動だけを無効にして動かし続けているサービスは、enable --now では起こし直されない
+    if (current.serviceRunning && (restartNeeded || serviceChanged)) steps.push(restart);
+  } else if (restartNeeded || serviceChanged) {
+    steps.push(restart);
+  } else if (!current.serviceRunning) {
+    steps.push(execStep("start-service", "止まっているサービスを起動する", "systemctl", ["--user", "start", SERVICE_NAME]));
+  }
+  return steps;
+}
+
+/** macOS（launchd の LaunchAgent）で、読み込む・読み込み直す・起こし直す */
+function darwinServiceSteps(paths: InstallPaths, servicePath: string, { serviceChanged, restartNeeded }: ServiceState): InstallStep[] {
+  const { current } = paths;
+  const domain = `gui/${paths.uid}`;
+  const target = `${domain}/${LAUNCHD_LABEL}`;
+  const bootstrap = execStep("bootstrap-service", "LaunchAgent を読み込んで起動する", "launchctl", ["bootstrap", domain, servicePath]);
+  if (!current.serviceLoaded) return [bootstrap];
+  if (serviceChanged || current.applyPending) {
+    // 前の回で plist を書いた後に止まっていれば、ファイルは揃っていても読み込まれた設定が古い。読み込み直す
+    return [
+      execStep("bootout-service", "読み込み済みの LaunchAgent をアンロードする", "launchctl", ["bootout", target]),
+      // bootout はサービスが終わり切る前に戻ることがあり、その間の bootstrap は失敗する（Input/output error）
+      { id: "wait-unloaded", kind: "wait-unloaded", description: "LaunchAgent がアンロードされるまで待つ" },
+      bootstrap,
+    ];
+  }
+  if (restartNeeded) return [execStep("kickstart-service", "サービスを再起動する", ...restartCommand("darwin", paths.uid))];
+  if (!current.serviceRunning) return [execStep("start-service", "止まっているサービスを起動する", "launchctl", ["kickstart", target])];
+  return [];
 }
 
 const unhookSteps = (settings: readonly string[], runtime: string): InstallStep[] =>
