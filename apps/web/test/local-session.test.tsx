@@ -1418,7 +1418,7 @@ describe("R17: セッションのキュー（#625）", () => {
   it("画面から始めたセッションの見出しの名前は、押すとその場で欄になる。削除の途中は押せる所にならない（#1197）", async () => {
     const { host } = await openSession([], "/", { container: "running", kind: "waiting" });
     click(host.querySelector('h1 [data-part="head-name"]'));
-    expect(host.querySelector<HTMLInputElement>('.nd-local-head [data-part="rename"] input')?.value).toBe("acme-organizer");
+    expect(host.querySelector<HTMLInputElement>('.nd-local-head h1 input[data-part="rename"]')?.value).toBe("acme-organizer");
     unmountAll();
     const deleting = await openSession([], "/", { container: "deleting", kind: "waiting" });
     expect(deleting.host.querySelector("h1 button")).toBeNull();

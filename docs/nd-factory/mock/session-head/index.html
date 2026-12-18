@@ -45,7 +45,7 @@ h1, h2, h3, p, ul { margin: 0; padding: 0 }
 .name button:hover { text-decoration: underline dotted }
 .short { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--text) }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto }
-.actions button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font: inherit }
+.actions button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text); font: inherit }
 .actions .resume { background: var(--pri); color: var(--onpri); font-weight: 600 }
 .note { color: var(--muted); font-size: 12px }
 .menu { position: absolute; top: 100%; right: 0; z-index: 1; display: grid; gap: 12px; width: min(20rem, 90vw); padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
@@ -53,10 +53,8 @@ h1, h2, h3, p, ul { margin: 0; padding: 0 }
 .menu summary { min-height: 44px; align-content: center; cursor: pointer }
 .menu .buttons { display: flex; gap: 8px }
 .menu .buttons button { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit }
-.edit { display: flex; flex: 1 1 16rem; flex-wrap: wrap; align-items: center; gap: 4px }
-.edit input { flex: 1 1 10rem; min-height: 44px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; font: inherit; background: var(--surface); color: var(--text) }
-.edit button { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit }
-.edit .save { background: var(--pri); color: var(--onpri); border-color: var(--pri) }
+.name input { width: 100%; min-height: 44px; padding: 0; border: 0; border-radius: 0; box-shadow: inset 0 -1px var(--border); background: none; color: inherit; font: inherit }
+h3.name:has(input) { flex: 1 1 12rem }
 .old .actions button { border-color: var(--border) }
 </style>
 </head>
@@ -96,8 +94,8 @@ const PLANS = [
   },
   {
     title: "新しい形: 名前を直しているとき",
-    note: "Enter か「名前を保存」で確定し、Escape か「取り消す」で元の名前に戻す。名前を変えられないセッションでは押せる所にならない",
-    html: `<div class="head"><div class="row"><span class="badge">停止中</span><form class="edit" onsubmit="return false"><input aria-label="セッションの名前" value="${NAME}"><button class="save" type="submit">名前を保存</button><button type="button">取り消す</button><button type="button">自動に戻す</button></form><button class="short" type="button">S12</button>${actions(false)}</div>${PLACE}</div>`,
+    note: "同じ位置・同じ大きさの文字のまま欄になり、ボタンは出さない。Enter か欄の外を押すと確定し、Escape で元の名前に戻す。空で確定すると自動の名前に戻す。名前を変えられないセッションでは押せる所にならない",
+    html: `<div class="head"><div class="row"><span class="badge">停止中</span><h3 class="name"><input aria-label="セッションの名前" value="${NAME}"></h3><button class="short" type="button">S12</button>${actions(false)}</div>${PLACE}</div>`,
   },
 ];
 
