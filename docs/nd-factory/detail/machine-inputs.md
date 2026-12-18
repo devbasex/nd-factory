@@ -9,8 +9,6 @@ covers:
   - "apps/nd-runtime/src/approval-answers.ts"
   - "apps/nd-runtime/src/ndf-runs.ts"
   - "apps/nd-runtime/src/session-asks.ts"
-  - "apps/nd-runtime/test/approval-answers.test.ts"
-  - "apps/nd-runtime/test/session-asks.test.ts"
   - "apps/api/src/modules/local/inputs.ts"
   - "apps/api/src/modules/local/input-images.ts"
 ---
