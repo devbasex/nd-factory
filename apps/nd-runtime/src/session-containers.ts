@@ -12,7 +12,7 @@ import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./share
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
 import { SESSION_LANGUAGE_FILE, sessionLanguageText } from "./session-language.ts";
-import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
+import { buildArgs, CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, contentTag, parsePublishedImage, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -111,6 +111,8 @@ export type SessionManagerDeps = {
   /** 配布物（コンテナの中の hook が使う） */
   bundlePath: string;
   files?: SessionFiles;
+  /** 反映のパイプラインが置いたセッションのイメージ（`<置き場>:<タグ>@sha256:<64 桁>`）。省くと束ねたときに入れた値、null なら取らずに組み立てる */
+  published?: string | null;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
   /** 今の時刻（ミリ秒）。省くと横断の部品の時計。裏での用意を試し直す間隔に使う */
@@ -438,24 +440,60 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
   const present = async (tag: string): Promise<boolean> => (await run(["image", "inspect", tag])).code === 0;
-  const buildArgs = (values: Readonly<Record<string, string>>): string[] => Object.entries(values).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]);
+  /**
+   * 反映のパイプラインが置いたイメージを、ダイジェストで固定して取り、層のタグを付ける（machines.md の「置き場から取る」）。
+   * 置き場が無い・中身の要約値が今の層と違う・取れない・取ったもののダイジェストが違うときは偽を返し、呼ぶ側が組み立てに戻る
+   */
+  const pullPublished = async (session: string): Promise<boolean> => {
+    const published = deps.published === undefined ? PUBLISHED_SESSION_IMAGE : deps.published;
+    if (published === null) return false;
+    const found = parsePublishedImage(published);
+    if (found === null || found.tag !== contentTag(session)) {
+      deps.onProblem("session_image_not_published");
+      return false;
+    }
+    const ref = `${found.repository}@${found.digest}`;
+    progress({ step: null, total: null });
+    try {
+      if ((await run(["pull", ref], LONG_MS)).code !== 0) {
+        deps.onProblem("session_image_pull_failed");
+        return false;
+      }
+      const digests = await run(["image", "inspect", "--format", "{{json .RepoDigests}}", ref]);
+      const listed = digests.code === 0 ? (JSON.parse(digests.stdout || "[]") as unknown) : [];
+      if (!Array.isArray(listed) || !listed.includes(ref)) {
+        deps.onProblem("session_image_digest_mismatch");
+        await run(["rmi", ref]);
+        return false;
+      }
+      if ((await run(["tag", ref, session])).code !== 0) {
+        deps.onProblem("session_image_pull_failed");
+        return false;
+      }
+      // ダイジェストの名前だけを外す。イメージは層のタグで残る
+      await run(["rmi", ref]);
+      return true;
+    } catch (error) {
+      if (error instanceof Superseded) throw error;
+      deps.onProblem("session_image_pull_failed");
+      return false;
+    }
+  };
   const buildImage = async (): Promise<string> => {
     const files = deps.files ?? (await readSessionFiles());
-    const runtime = await readFile(deps.bundlePath);
-    const tags = sessionImageTags(files, runtime);
+    const tags = sessionImageTags(files);
     if (await present(tags.session)) return tags.session;
+    if (await pullPublished(tags.session)) return tags.session;
     const context = join(deps.dir, IMAGE_DIR);
-    await rm(context, { recursive: true, force: true });
-    await mkdir(context, { recursive: true, mode: 0o700 });
-    for (const [name, text] of Object.entries(files)) await writeFile(join(context, name), text, { mode: 0o644 });
-    await writeFile(join(context, "nd-runtime.mjs"), runtime, { mode: 0o644 });
+    await writeImageContext(context, files);
     try {
       const base = !(await present(tags.base));
       const offset = base ? buildSteps(files["base.Dockerfile"]) : 0;
       const total = offset + buildSteps(files.Dockerfile);
       progress({ step: 0, total });
-      if (base) await build(["--tag", tags.base, "--file", join(context, "base.Dockerfile"), context], { offset: 0, total });
-      await build(["--tag", tags.session, ...buildArgs({ BASE: tags.base, ...SESSION_VERSIONS }), "--file", join(context, "Dockerfile"), context], { offset, total });
+      const args = sessionBuildArgs(context, tags);
+      if (base) await build(args.base, { offset: 0, total });
+      await build(args.session, { offset, total });
     } finally {
       await rm(context, { recursive: true, force: true });
     }
@@ -481,20 +519,20 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   /** セッションのイメージ `session` に、要るクラウドの CLI を重ねる。どちらの Dockerfile も文脈のファイルを使わないので、組み合わせごとに別の置き場で組み立てる */
   const buildCliImage = async (session: string, clis: readonly SessionCli[]): Promise<string> => {
     const files = deps.files ?? (await readSessionFiles());
-    const { base } = sessionImageTags(files, await readFile(deps.bundlePath));
+    const { base } = sessionImageTags(files);
     const { tag, target } = cliImage(files, session, clis);
     if (await present(tag)) return tag;
     const context = join(deps.dir, `${IMAGE_DIR}-${target}`);
-    const dockerfile = async (name: "base.Dockerfile" | "cli.Dockerfile"): Promise<string[]> => {
+    const dockerfile = async (name: "cli.Dockerfile"): Promise<string[]> => {
       await writeFile(join(context, name), files[name], { mode: 0o644 });
       return ["--file", join(context, name), context];
     };
     await rm(context, { recursive: true, force: true });
     await mkdir(context, { recursive: true, mode: 0o700 });
     try {
-      // 層を重ねた後に、土台のタグだけが片付けられていることがある
-      if (!(await present(base))) await build(["--tag", base, ...(await dockerfile("base.Dockerfile"))]);
-      await build(["--tag", tag, "--target", target, ...buildArgs({ TOOLS: base, BASE: session, ...CLI_VERSIONS }), ...(await dockerfile("cli.Dockerfile"))]);
+      // 置き場から取った層には、土台が無い。取り出す段は、curl と展開の道具を持つ層から作り、土台を組み立てない
+      const tools = (await present(base)) ? base : session;
+      await build(["--tag", tag, "--target", target, ...buildArgs({ TOOLS: tools, BASE: session, ...CLI_VERSIONS }), ...(await dockerfile("cli.Dockerfile"))]);
     } finally {
       await rm(context, { recursive: true, force: true });
     }
@@ -512,7 +550,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
    * 今の版のタグ（クラウドの CLI を重ねたものを含む）と、停止中を含むどれかのコンテナが使っているイメージのタグは残す。タグで消すので、ほかの名前の付いた同じイメージには触れない
    */
   const pruneImages = async (): Promise<void> => {
-    const current = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
+    const current = sessionImageTags(deps.files ?? (await readSessionFiles()));
     const listed = await must("image_failed", ["image", "ls", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}", ...OWN_IMAGES.flatMap((name) => ["--filter", `reference=${name}`])]);
     const ids = (await must("image_failed", ["ps", "--all", "--no-trunc", "--quiet"])).stdout.split("\n").filter((id) => id !== "");
     const used = new Set(ids.length === 0 ? [] : (await must("image_failed", ["container", "inspect", "--format", "{{.Image}}", ...ids])).stdout.split("\n"));
@@ -603,7 +641,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   /** Claude Code の起動の前に、tmux の設定と、hook の元になる nd ランタイムを今の版にする。前のイメージから作ったコンテナにも、再開で届く */
   const refreshFiles = async (container: string): Promise<void> => {
     await refreshFile(container, TMUX_CONF, (deps.files ?? (await readSessionFiles()))["tmux.conf"], "session_tmux_conf_not_refreshed");
-    // 前の版のままだと、会話の始まりを前の版の hook が受け、その版の知らないこと（続きの会話のつなぎなど）が抜ける
+    // 前の版のままだと、会話の始まりを前の版の hook が受け、その版の知らないこと（続きの会話のつなぎなど）が抜ける。
+    // イメージは配布物を持たない（版をまたいで同じイメージを使う）ので、ここで置いたものを session.sh の start が使う
     await refreshFile(container, IMAGE_RUNTIME, await readFile(deps.bundlePath, "utf8"), "session_hook_not_refreshed");
   };
 
@@ -646,7 +685,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   /** 用意のできているイメージのタグ。まだ無ければ null（組み立てない） */
   const presentImage = async (): Promise<string | null> => {
-    const { session } = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
+    const { session } = sessionImageTags(deps.files ?? (await readSessionFiles()));
     return (await run(["image", "inspect", session])).code === 0 ? session : null;
   };
 

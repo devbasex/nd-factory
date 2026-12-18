@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import base, { PROD_SERVER, SPEED_SPECS } from "./playwright.config.ts";
+import base, { PROD_SERVER, SPEED_SPECS, widthProjects } from "./playwright.config.ts";
 
 // 表示の速さの上限を見る e2e。ほかのテストと並べると、その負荷が測った時間に混ざるので、playwright.config.ts から分けて 1 件ずつ流す。
 // project の dependencies で後ろに並べる形は、--shard がシャードごとに依存の側を全件打つので使わない
@@ -14,6 +14,7 @@ export default defineConfig({
   globalSetup: "../../tools/test/support/temp-root.ts",
   reporter: "list",
   use: base.use ?? {},
-  projects: base.projects ?? [],
+  // スマートフォンの機種の枠では打たない
+  projects: widthProjects([]),
   webServer: PROD_SERVER,
 });

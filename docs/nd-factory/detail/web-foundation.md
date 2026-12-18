@@ -4,6 +4,7 @@ covers:
   - "apps/web/package.json"
   - "apps/web/playwright.config.ts"
   - "apps/web/playwright.speed.config.ts"
+  - "apps/web/playwright.screens.config.ts"
   - "apps/web/tsconfig.json"
   - "apps/web/vite.config.ts"
   - "apps/web/public/**"
@@ -184,7 +185,7 @@ flowchart TB
 
 機能の画面は、見本のデータで全部のルートを操作できるところまで作り、その後に API をつなぐ（決定 39）。差し替えるのは起動の組み立ての 1 か所だけで、画面のコードは変えない。
 
-見本の URL の `scenario`（正常・空・エラー・遅い・見つからない）・`connection`（つながる・つながらない・確定待ち）・`role`・`failure` で状態を選ぶ。状態を URL で再現できれば、e2e と人が同じ画面を見られる。e2e は、すべてのルートを 3 つの幅（360・768・1280 px）とすべての組で開く。書いた後の見本も変わり、暗号化して `sessionStorage` に置くので、始めから終わりまでを続けて試せる。
+見本の URL の `scenario`（正常・空・エラー・遅い・見つからない）・`connection`（つながる・つながらない・確定待ち）・`role`・`failure` で状態を選ぶ。状態を URL で再現できれば、e2e と人が同じ画面を見られる。e2e は、すべてのルートを 3 つの幅（360・768・1280 px）とすべての組で開く。主な画面は、スマートフォンの機種の枠でも崩れを調べ、スクリーンショットを比べる（[CI のスマートフォンの枠と崩れの検査](ci.md#スマートフォンの枠と崩れの検査)）。書いた後の見本も変わり、暗号化して `sessionStorage` に置くので、始めから終わりまでを続けて試せる。
 
 本番の mode の配信物を試す e2e は、利用者プールの認可と token・API・`config.json` を、ブラウザーのネットワークの手前で偽物に差し替える（`e2e/support/network.ts`）。製品のコードは本物の URL を `config.json` から読むだけで、試験のための分岐を持たない。[検証環境の画面の確かめ](verify-browser.md#テスト)の部品の試験も、同じ偽物を使う。
 

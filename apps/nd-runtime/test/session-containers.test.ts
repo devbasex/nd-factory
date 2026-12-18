@@ -15,7 +15,7 @@ import { makeInstallation } from "../../../packages/core/test/fakes/response-key
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
-import { CLI_VERSIONS } from "../src/session-image.ts";
+import { CLI_VERSIONS, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
@@ -651,12 +651,134 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
   });
 });
 
+describe("反映のパイプラインが置いたイメージを取る（#1263）", () => {
+  const REPOSITORY = "public.ecr.aws/example/nd-session";
+  const DIGEST = `sha256:${"a".repeat(64)}`;
+  const OTHER_DIGEST = `sha256:${"b".repeat(64)}`;
+  const builds = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "build");
+  const pulls = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "pull");
+  /** 今の層のタグ（`nd-session:<要約値>`）と、それと同じ中身で置いたイメージの名前 */
+  const current = async () => {
+    const { session } = sessionImageTags(await readSessionFiles());
+    return { session, published: `${REPOSITORY}:${session.slice(session.indexOf(":") + 1)}@${DIGEST}` };
+  };
+  /**
+   * 置き場を持つ偽の Docker。`pull` は置き場の結果 `pulled` を返し、取れたらダイジェストの名前でイメージを足す。
+   * `image inspect --format` は、取ったイメージのダイジェスト `digests` を返す。組み立ての出力は、土台と層の段を 1 つずつ流す
+   */
+  const withRegistry = (docker: FakeDocker, pulled: CommandResult, digests: readonly string[] = [`${REPOSITORY}@${DIGEST}`]): CommandRunner => async (args, opts) => {
+    const [first, second, third] = args as [string, string, string];
+    docker.calls.push([...args]);
+    if (first === "pull") {
+      if (pulled.code === 0) docker.images.add(second);
+      return pulled;
+    }
+    if (first === "image" && second === "inspect" && third === "--format") return docker.images.has(String(args.at(-1))) ? ok(JSON.stringify(digests)) : bad(1, "No such image");
+    if (first === "tag") {
+      docker.images.add(third);
+      return ok();
+    }
+    docker.calls.pop();
+    if (first === "build") opts?.onOutput?.(args.some((a) => a.endsWith("base.Dockerfile")) ? "#5 [2/6] RUN apt-get update\n" : "#9 [3/7] RUN npm install -g\n");
+    return await docker.runner(args, opts);
+  };
+
+  it("nd ランタイムに書いたイメージを、ダイジェストで固定して取り、組み立てずにそのイメージからセッションを始める", async () => {
+    const docker = fakeDocker();
+    const { session, published } = await current();
+    const problems: string[] = [];
+    const m = manager(docker, { docker: withRegistry(docker, ok()), published, onProblem: (reason: string) => problems.push(reason) });
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(pulls(docker)).toEqual([["pull", `${REPOSITORY}@${DIGEST}`]]);
+    expect(builds(docker)).toEqual([]);
+    expect(sessionCreates(docker)[0]?.at(-1)).toBe(session);
+    // ダイジェストの名前は外し、層のタグだけで残す（前の版の片付けが、同じ名前で見分ける）
+    expect([...docker.images]).toEqual([session]);
+    expect(problems).toEqual([]);
+  });
+
+  it("取ったイメージがあれば、次のセッションでは取り直さない", async () => {
+    const docker = fakeDocker();
+    const { published } = await current();
+    const m = manager(docker, { docker: withRegistry(docker, ok()), published });
+    await process(m, instruction(), instruction({ session_id: SES2 }));
+    expect(pulls(docker)).toHaveLength(1);
+    expect(builds(docker)).toEqual([]);
+  });
+
+  it("置き場から取れなければ、今までどおり組み立てて始め、組み立ての段の進み具合を知らせる", async () => {
+    const docker = fakeDocker();
+    const { session, published } = await current();
+    const problems: string[] = [];
+    const m = manager(docker, { docker: withRegistry(docker, bad(1, "toomanyrequests")), published, onProblem: (reason: string) => problems.push(reason) });
+    const seen: ImageProgress[] = [];
+    expect(await m.authArgs(["status"], true, undefined, (p) => seen.push(p))).not.toBeNull();
+    // 取る間は段の数が分からない。組み立てに戻ってからは、取らないときと同じく土台の 6 段と層の 8 段を数える
+    expect(seen).toEqual([
+      { step: null, total: null },
+      { step: 0, total: 14 },
+      { step: 1, total: 14 },
+      { step: 8, total: 14 },
+    ]);
+    expect(builds(docker).map((c) => c[c.indexOf("--tag") + 1])).toEqual([expect.stringMatching(/^nd-session-base:/), session]);
+    expect(problems).toEqual(["session_image_pull_failed"]);
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+  });
+
+  it("取ったイメージのダイジェストが書いたものと違えば使わず、取ったものを外して組み立てる", async () => {
+    const docker = fakeDocker();
+    const { session, published } = await current();
+    const problems: string[] = [];
+    const m = manager(docker, { docker: withRegistry(docker, ok(), [`${REPOSITORY}@${OTHER_DIGEST}`]), published, onProblem: (reason: string) => problems.push(reason) });
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(docker.calls.some((c) => c[0] === "tag")).toBe(false);
+    expect(docker.images.has(`${REPOSITORY}@${DIGEST}`)).toBe(false);
+    expect(builds(docker)).toHaveLength(2);
+    expect(sessionCreates(docker)[0]?.at(-1)).toBe(session);
+    expect(problems).toEqual(["session_image_digest_mismatch"]);
+  });
+
+  it.each([
+    ["中身の要約値が今の層と違う", `${REPOSITORY}:0123456789ab@${DIGEST}`],
+    ["ダイジェストで固定していない", `${REPOSITORY}:latest`],
+  ])("%s名前は取らずに組み立てる", async (_name, published) => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const m = manager(docker, { docker: withRegistry(docker, ok()), published, onProblem: (reason: string) => problems.push(reason) });
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(pulls(docker)).toEqual([]);
+    expect(builds(docker)).toHaveLength(2);
+    expect(problems).toEqual(["session_image_not_published"]);
+  });
+
+  it("置き場を持たない設置では、取らずに組み立てる", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    expect(await process(manager(docker, { docker: withRegistry(docker, ok()), published: null, onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(pulls(docker)).toEqual([]);
+    expect(builds(docker)).toHaveLength(2);
+    expect(problems).toEqual([]);
+  });
+
+  it("置き場から取った層に CLI を重ねるときは、土台を組み立てず、取り出す段も層から作る", async () => {
+    const docker = fakeDocker();
+    const { session, published } = await current();
+    const m = manager(docker, { docker: withRegistry(docker, ok()), published });
+    expect(await process(m, instruction({ secrets: true, clis: ["aws"] }))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(builds(docker)).toHaveLength(1);
+    expect(builds(docker)[0]).toEqual(expect.arrayContaining([`TOOLS=${session}`, `BASE=${session}`]));
+  });
+});
+
 describe("使われなくなったイメージの片付け（#963）", () => {
   const OLD = ["nd-session-base:0123456789ab", "nd-session:0123456789ab", "nd-session:0123456789ab-aws-0123456789ab"];
   const OTHERS = ["acme/web:latest", "nd-session-extra:1", "acme/nd-session:1", "node:24-alpine"];
   const rmis = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "rmi").flatMap((c) => c.slice(1));
-  /** nd ランタイムを更新したように、配布物を替える。セッションのイメージのタグが替わる */
-  const update = async (): Promise<void> => writeFile(join(root, "nd-runtime.mjs"), "// runtime 2");
+  /** nd ランタイムを更新したように、層の中身（コンテナの中の手順）を替える。セッションのイメージのタグが替わる */
+  const update = async (): Promise<SessionFiles> => {
+    const files = await readSessionFiles();
+    return { ...files, "session.sh": `${files["session.sh"]}\n# 次の版` };
+  };
 
   it("用意が済んだら、前の版の nd-session と nd-session-base（CLI を重ねたものを含む）を消し、今の版は残す", async () => {
     const docker = fakeDocker();
@@ -672,8 +794,7 @@ describe("使われなくなったイメージの片付け（#963）", () => {
     await process(before, instruction({ clis: ["aws"], secrets: true }));
     await process(before, instruction({ generation: 2, kind: "stop" }));
     const used = String(docker.containers.get(NAMES.container)?.args.at(-1));
-    await update();
-    const after = manager(docker);
+    const after = manager(docker, { files: await update() });
     await after.prepareImage();
     expect(docker.images.has(used)).toBe(true);
     // CLI を重ねたイメージだけを使っているので、前の版の重ねる前のイメージは消える。土台は今の版と同じなので残る
@@ -2131,7 +2252,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       await new Promise((resolve, reject) =>
         execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_LANGUAGE: join(root, "language.json") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
       );
-    /** 本物の代わりに引数を返す claude を、npm と同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
+    /** 本物の代わりに引数を返す claude を、イメージと同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
     const launched = async (args: string[]): Promise<string[]> => {
       await mkdir(join(root, "package"), { recursive: true });
       await mkdir(join(root, "bin"), { recursive: true });

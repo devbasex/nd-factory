@@ -1,6 +1,6 @@
 # セッションのイメージに、クラウドの CLI（aws・gcloud）を重ねる層（docs/nd-factory/detail/machines.md の「クラウドの CLI の層」）。
 # 要るセッションにだけ使い、入れる CLI は --target で選ぶ（名前は session-image.ts の cliImage が決める）。
-# 取り出す段は、めったに変わらない土台（TOOLS）から作り、nd ランタイムの版が替わっても取り直さない。配布物は、CPU ごとに決めた SHA-256 と照合する。
+# 取り出す段は TOOLS（PC に土台があれば土台、置き場から取った層なら層）から作る。配布物は、CPU ごとに決めた SHA-256 と照合する。
 # curl の進み具合は消さない。出力が 120 秒無いと、nd ランタイムが組み立てを止めるため
 ARG TOOLS
 ARG BASE
