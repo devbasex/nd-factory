@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { runtimeVersion } from "../scripts/bundle.ts";
+import { gitConfigEnv } from "./support.ts";
 
 // nd ランタイムのバージョンは、束ねた中身が最後に変わったマージの時刻で決まる。今のソースの写しに、変更を 1 つずつ重ねて確かめる
 
@@ -12,7 +13,7 @@ let repo: string;
 let hour = 0;
 
 const git = (...args: string[]): void => {
-  execFileSync("git", ["-c", "user.name=acme", "-c", "user.email=ops@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: `2026-12-16T${String(hour).padStart(2, "0")}:00:00+09:00` } });
+  execFileSync("git", ["-c", "user.name=acme", "-c", "user.email=ops@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: repo, env: { ...process.env, ...gitConfigEnv(), GIT_COMMITTER_DATE: `2026-12-16T${String(hour).padStart(2, "0")}:00:00+09:00` } });
 };
 /** 次の時刻に、ファイルを書き換えてコミットする */
 async function change(file: string, edit: (text: string) => string): Promise<void> {
