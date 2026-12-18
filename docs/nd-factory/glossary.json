@@ -1448,6 +1448,12 @@
       "context": "platform",
       "meaning": "HTTP API が経路ごとに受ける毎秒の要求の数とバーストの上限。超えた要求は API Gateway が 429 で断り、関数を起こさない",
       "source": "docs/nd-factory/detail/cost.md"
+    },
+    {
+      "term": "秘密を回す",
+      "context": "platform",
+      "meaning": "サービス自身が使う秘密の値を新しい値へ替え、古い値を無効にすること。漏れたとき・読めた人が役を外れたとき・周期で行う。プロジェクトの DB の役割のパスワードを替える「資格情報の差し替え」と、利用者が登録するシークレットは含まない",
+      "source": "docs/operations/rotate-secrets.md"
     }
   ]
 }
