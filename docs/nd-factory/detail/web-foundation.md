@@ -2,10 +2,6 @@
 covers:
   - "apps/web/index.html"
   - "apps/web/package.json"
-  - "apps/web/e2e/mobile-layout.spec.ts"
-  - "apps/web/e2e/mobile-screens.spec.ts-snapshots/**"
-  - "apps/web/e2e/support/measure.ts"
-  - "apps/web/e2e/support/mobile-screens.ts"
   - "apps/web/playwright.config.ts"
   - "apps/web/playwright.speed.config.ts"
   - "apps/web/playwright.screens.config.ts"
