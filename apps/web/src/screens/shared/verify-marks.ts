@@ -5,7 +5,10 @@ import { useCallback, useState } from "react";
 // 保存できない端末では、ページを開いている間だけ保つ
 
 const KEY = "nd-verify-marks";
-/** 覚える依頼の数。古いものから捨てる */
+/**
+ * 覚える依頼の数。古いものから捨てる
+ * @internal
+ */
 export const MARKS_KEPT = 20;
 
 type Kept = [approvalId: string, steps: number[]][];
@@ -35,13 +38,19 @@ function readKept(store: Store | null): Kept {
   }
 }
 
-/** その依頼の手順のうち、印を付けた番号（1 から） */
+/**
+ * その依頼の手順のうち、印を付けた番号（1 から）
+ * @internal
+ */
 export function readMarks(approvalId: string, store: Store | null = storageOf()): ReadonlySet<number> {
   const kept = readKept(store).find(([id]) => id === approvalId)?.[1] ?? memory.get(approvalId) ?? [];
   return new Set(kept);
 }
 
-/** その依頼の印を置き換える。印の無くなった依頼は消し、新しく触った依頼を後ろに置いて、MARKS_KEPT を超えたら古いものを捨てる */
+/**
+ * その依頼の印を置き換える。印の無くなった依頼は消し、新しく触った依頼を後ろに置いて、MARKS_KEPT を超えたら古いものを捨てる
+ * @internal
+ */
 export function writeMarks(approvalId: string, steps: ReadonlySet<number>, store: Store | null = storageOf()): void {
   const sorted = [...steps].sort((a, b) => a - b);
   if (sorted.length === 0) memory.delete(approvalId);

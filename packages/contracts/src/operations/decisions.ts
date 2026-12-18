@@ -129,6 +129,9 @@ const waiting = (over: Partial<ApprovalListRow>) => ({
 });
 // 待っている実行の置き場。手元の会話の見本（local.ts）の、開発コンテナの会話と同じ所
 const PLACE = { machine_id: MACHINE, container_id: "dev-1-a1b2c3", repository: "acme/api" };
+// 検証依頼の置き場。手元の会話の見本の、もう 1 つの開発コンテナ（dev-2）。PLACE の会話に 4 枚目のカードを足すと、幅 360 px の会話の見本が画面の高さを超え、
+// 開いた直後に末尾へ送られて、会話の上の操作のボタンが上の帯に半分隠れる（アクセシビリティの検査の target-size に当たる）
+const VERIFY_PLACE = { ...PLACE, container_id: "dev-2-d4e5f6" };
 const RELEASE_ID = `apr_${uuid(0xd062)}`;
 const approval = (id: string, gate: ApprovalListRow["gate"], over: Partial<ApprovalListRow>): ApprovalListRow => ({ approval_id: id, gate, ...waiting(over) });
 
@@ -155,7 +158,7 @@ const APPROVALS: ApprovalListRow[] = [
   }),
   approval(RELEASE_ID, "release", { project_id: PROJECT_B, issues: [], title: "2.4.0 を出す確認", waiting_since: "2026-01-02T02:40:00.000Z", place: PLACE }),
   approval(`apr_${uuid(0xd072)}`, "ask", { project_id: PROJECT_B, issues: [], title: "有料の検証環境を足すか", waiting_since: "2026-01-02T02:50:00.000Z", place: PLACE }),
-  approval(`apr_${uuid(0xd092)}`, "verify", { project_id: PROJECT_B, issues: ["acme/api#123"], title: "本物の SSO の設定で、セッションから AWS にログインできること", estimate: "約 5 分。動いているセッションには影響しない", waiting_since: "2026-01-02T02:55:00.000Z", place: PLACE }),
+  approval(`apr_${uuid(0xd092)}`, "verify", { project_id: PROJECT_B, issues: ["acme/api#123"], title: "本物の SSO の設定で、セッションから AWS にログインできること", estimate: "約 5 分。動いているセッションには影響しない", waiting_since: "2026-01-02T02:55:00.000Z", place: VERIFY_PLACE }),
   approval(APPROVAL_CLOSED, "design", { title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
 ];
@@ -371,6 +374,7 @@ const VERIFY: ApprovalDetail = {
   title: "本物の SSO の設定で、セッションから AWS にログインできること",
   estimate: "約 5 分。動いているセッションには影響しない",
   waiting_since: "2026-01-02T02:55:00.000Z",
+  place: VERIFY_PLACE,
   material: {
     summary: null,
     design_review: null,

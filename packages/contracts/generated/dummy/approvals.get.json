@@ -523,7 +523,7 @@
         "version": 1,
         "place": {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-          "container_id": "dev-1-a1b2c3",
+          "container_id": "dev-2-d4e5f6",
           "repository": "acme/api"
         },
         "answerable": true,
@@ -1243,7 +1243,7 @@
           "version": 2,
           "place": {
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-            "container_id": "dev-1-a1b2c3",
+            "container_id": "dev-2-d4e5f6",
             "repository": "acme/api"
           },
           "answerable": true,
@@ -1926,7 +1926,7 @@
           "version": 2,
           "place": {
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-            "container_id": "dev-1-a1b2c3",
+            "container_id": "dev-2-d4e5f6",
             "repository": "acme/api"
           },
           "answerable": true,
@@ -2609,7 +2609,7 @@
           "version": 2,
           "place": {
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-            "container_id": "dev-1-a1b2c3",
+            "container_id": "dev-2-d4e5f6",
             "repository": "acme/api"
           },
           "answerable": true,
@@ -3292,7 +3292,7 @@
           "version": 2,
           "place": {
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-            "container_id": "dev-1-a1b2c3",
+            "container_id": "dev-2-d4e5f6",
             "repository": "acme/api"
           },
           "answerable": true,
@@ -3975,7 +3975,7 @@
           "version": 2,
           "place": {
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-            "container_id": "dev-1-a1b2c3",
+            "container_id": "dev-2-d4e5f6",
             "repository": "acme/api"
           },
           "answerable": true,
@@ -4658,7 +4658,7 @@
           "version": 2,
           "place": {
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-            "container_id": "dev-1-a1b2c3",
+            "container_id": "dev-2-d4e5f6",
             "repository": "acme/api"
           },
           "answerable": true,
@@ -5341,7 +5341,7 @@
           "version": 2,
           "place": {
             "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-            "container_id": "dev-1-a1b2c3",
+            "container_id": "dev-2-d4e5f6",
             "repository": "acme/api"
           },
           "answerable": true,
