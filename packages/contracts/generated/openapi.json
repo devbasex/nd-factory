@@ -24756,6 +24756,11 @@
                             "maxLength": 2000
                           },
 
+                          "recommendation": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+
                           "behavior_change": {
                             "oneOf": [
                               {
@@ -26046,6 +26051,30 @@
                     ]
                   },
 
+                  "pull_titles": {
+                    "maxItems": 101,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "number": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "title": {
+                          "type": "string",
+                          "maxLength": 256
+                        }
+                      },
+                      "required": [
+                        "number",
+                        "title"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+
                   "issue_request": {
                     "anyOf": [
                       {
@@ -26228,6 +26257,7 @@
                   "material_digest",
                   "material",
                   "pull_request",
+                  "pull_titles",
                   "issue_request",
                   "answer"
                 ],

@@ -1,5 +1,5 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
-import type { ApprovalMaterial, ApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, type ApprovalRow, PULL_TITLE_MAX } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import type { GithubApp } from "../projects/github-app.ts";
 import { repositoriesOf } from "../projects/rows.ts";
@@ -15,16 +15,35 @@ type PullRequestNow = Exclude<Awaited<ReturnType<GithubApp["pullRequest"]>>, nul
 /** 依頼の Pull Request があるリポジトリ。廃止したスプリントの依頼は置き場を持たないので、Issue のリポジトリを使う */
 export const repositoryOf = (row: Pick<ApprovalRow, "origin" | "issue">): string | undefined => row.origin?.repository ?? row.issue?.split("#")[0];
 
+/** プロジェクトに登録したリポジトリのうち、名前（owner/name）が同じもの。大文字と小文字は見分けない */
+const registeredOf = async (db: Db, projectId: string, name: string) => (await repositoriesOf(db, projectId)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase()) ?? null;
+
 /** Issue の Pull Request の今の値。要約値に入れないので、読むたびに GitHub へ聞く。読めなければ github は null */
 export async function pullRequestOf(github: Github, db: Db, projectId: string, name: string, number: number) {
   const url = `https://github.com/${name}/pull/${number}`;
-  const repository = (await repositoriesOf(db, projectId)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase()) ?? null;
+  const repository = await registeredOf(db, projectId, name);
   if (repository === null || github === null) return { url, github: null };
   try {
     const found = await github.pullRequest(repository.row.installation_id, repository.row.github_repo, number);
     return { url, github: found === "unreadable" ? null : found };
   } catch {
     return { url, github: null };
+  }
+}
+
+/** 依頼の Pull Request と、資料の含む Pull Request のうち同じリポジトリのものの、今のタイトル（番号の順は依頼の PR が先）。読めなければ空 */
+export async function pullTitlesOf(github: Github, db: Db, projectId: string, name: string, pr: number | undefined, material: Pick<ApprovalMaterial, "merge"> | null) {
+  const prefix = `https://github.com/${name.toLowerCase()}/pull/`;
+  const included = (material?.merge?.pulls ?? []).flatMap((line) => (line.toLowerCase().startsWith(prefix) && /^[1-9]\d*$/.test(line.slice(prefix.length)) ? [Number(line.slice(prefix.length))] : []));
+  const numbers = [...new Set([...(pr === undefined ? [] : [pr]), ...included])];
+  const repository = numbers.length === 0 || github === null ? null : await registeredOf(db, projectId, name);
+  if (repository === null || github === null) return [];
+  try {
+    const found = await github.pullTitles(repository.row.installation_id, repository.row.github_repo, numbers);
+    return found === "unreadable" ? [] : numbers.flatMap((number) => (found.has(number) ? [{ number, title: (found.get(number) ?? "").slice(0, PULL_TITLE_MAX) }] : []));
+  } catch {
+    // タイトルが読めなくても、資料は番号のリンクで読める
+    return [];
   }
 }
 

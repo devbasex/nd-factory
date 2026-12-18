@@ -161,6 +161,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "決まった形の答え",
+      "context": "judgment",
+      "meaning": "スーパーバイザーが待つ Issue とリリースの PR の承認への答えを、文でなく、承認の対象と画面が見せた承認資料の先頭のコミットを持つコマンド（`ndf supervisor --approve`・`--reject`）で渡すもの。NDF は判断の AI を通さずに今の待ちと突き合わせる",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "通知",
       "context": "notice",
       "meaning": "人を待つものができた・終わった・止まったことを、利用者へ届けるもの。通知先へ送り、画面に並ぶ",
