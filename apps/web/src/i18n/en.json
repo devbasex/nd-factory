@@ -518,7 +518,7 @@
         "noReason": "No reason was received. Check the run details",
         "openRun": "Open the run details",
         "openQueue": "Open the progress",
-        "queue": "This approval has not arrived as an approval request yet, so you cannot confirm it here. Open the conversation and answer as NDF's question says (for example with ndf supervisor --ask)",
+        "queue": "This approval has not arrived as an approval request, so you cannot confirm it here (the nd runtime on the PC cannot read approvals for this repository, or is an older version). Ask the conversation to fix it, or open the conversation and answer as NDF's question says (for example with ndf supervisor --ask). You can mark it as handled if you have already answered",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
         "openLogin": "Open the preparation screen",
         "interrupted": {
@@ -536,9 +536,11 @@
         "dismissed": "Removed from the list",
         "stoppedAt": "Stopped at:",
         "askText": "\"{{title}}\" has stopped.\nReason: {{reason}}\nFind the cause and fix it.",
+        "askQueueText": "\"{{title}}\" is waiting for a person's answer, but it has not arrived at nd-factory as an approval request.\nNDF's question: {{reason}}\nApprovals and answers are made by people, so do not answer it yourself. Find out why it does not arrive as a request and fix it, or tell me how to answer it.",
         "asked": "Asked the conversation to fix it",
         "markedDone": "Marked as handled",
         "markDoneNote": "Marking it as handled does not change the issue, the pull request or the NDF record. It comes back if it fails again for a different reason",
+        "markDoneQueueNote": "Marking it as handled does not change the issue, the pull request or the NDF record, and does not approve or answer it. It comes back if NDF's question changes",
         "markDoneChanged": "Not marked as handled: the reason for this failure changed after it was shown, or it is no longer in the queue on the machine. The list was reloaded. Check what it shows now and press again",
         "again": {
           "stopped": "You continued the run, but it stopped again. Stopped at:",

@@ -443,8 +443,8 @@ describe("キューが承認を待つもの（#983）", () => {
     const source = sourceOf([own], { containers, asking: [asking(), release] });
     const items = bellItems(source)!;
     expect(items.map((item) => [item.kind, item.title, item.session, item.about])).toEqual([
-      ["approval", "web#7 絞り込み", "web", { type: "queue", reason: "本番へのマージを承認するか", release: false }],
-      ["approval", "web minor", "web", { type: "queue", reason: "minor で出すか", release: true }],
+      ["approval", "web#7 絞り込み", "web", { type: "queue", reason: "本番へのマージを承認するか", release: false, item: null }],
+      ["approval", "web minor", "web", { type: "queue", reason: "minor で出すか", release: true, item: null }],
     ]);
     expect(items.map((item) => new URLSearchParams(item.to.split("?")[1]).get("panel"))).toEqual(["run", "queue"]);
     expect(withAttention(source.rows, items).map((row) => row.state)).toEqual(["attention"]);
@@ -467,6 +467,14 @@ describe("キューが承認を待つもの（#983）", () => {
   it("答えたか取り下げられた依頼は、キューの行が変わる前でも出さず、キューの承認待ちが無くなれば消える", () => {
     expect(itemsOf({ asking: [asking()], settled: [merge("apr_merge")] })).toEqual([]);
     expect(itemsOf({ asking: [] })).toEqual([]);
+  });
+
+  it("対処済みにしたキューの項目は出さず、NDF の質問の文が変われば、また出す（#1229）", () => {
+    const planned = asking({ item: { repo: "web", name: "#7", reason: "本番へのマージを承認するか" } });
+    const dismissed = [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: [{ repo: "web", name: "#7", reason: "本番へのマージを承認するか" }] } as never)];
+    expect(bellItems(sourceOf([own], { containers: dismissed, asking: [planned] }))).toEqual([]);
+    const changed = asking({ reason: "もう一度承認するか", item: { repo: "web", name: "#7", reason: "もう一度承認するか" } });
+    expect(bellItems(sourceOf([own], { containers: dismissed, asking: [changed] }))!.map((item) => item.about)).toEqual([{ type: "queue", reason: "もう一度承認するか", release: false, item: changed.item }]);
   });
 
   it("会話の無いコンテナと、ほかの人のマシンのものは出さない", () => {

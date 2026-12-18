@@ -11,7 +11,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
-import { answerableNow, pullRequestOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, pullRequestOf, registeredOf, requestAnswerable } from "./answerable.ts";
 import { approvalItems, gateOf, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { cleanText } from "./urls.ts";
@@ -126,6 +126,12 @@ async function approvalsHeartbeat(
   return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_approval_answers: true as const } : {}) };
 }
 
+/** セッションのリポジトリか、セッションのプロジェクトに登録したリポジトリか。大文字と小文字は見分けない */
+async function isProjectRepository(db: Db, container: { readonly project_id: string; readonly repository: string }, repository: string): Promise<boolean> {
+  if (container.repository.toLowerCase() === repository.toLowerCase()) return true;
+  return (await registeredOf(db, container.project_id, repository)) !== null;
+}
+
 /**
  * 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、書かずに recorded を返す。
  * 人が今答えられる依頼だけをすぐ知らせ、ほかは印を付けて、答えられるようになったときにハートビートが知らせる
@@ -135,7 +141,8 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const { machine_id, user_id: owner_id } = machine;
   const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id, session_id: container_id }), "local");
   const openKey = { machine_id, container_id, digest };
-  if (container === null || container.row.repository.toLowerCase() !== repository.toLowerCase()) return "closed";
+  // 依頼のリポジトリは、セッションのリポジトリか、プロジェクトに登録したサブリポジトリ（同じコンテナの別のクローン。#1229）
+  if (container === null || !(await isProjectRepository(db, container.row, repository))) return "closed";
   if ((await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions")) !== null) return "recorded";
   const { project_id } = container.row;
   const now = clock.iso();
