@@ -166,18 +166,6 @@ export class AppStack extends Stack {
     const github = s.login.github;
     const infra = infraValues(s);
 
-    // 骨組みの古い利用者の表（accounts）。関数の環境変数と権限からは外してある。#1207 が反映のパイプラインだけで 2 回に分けて消す。
-    // 1 回目（この定義）は消す設定へ変えるだけで、表は消えない。2 回目でこの定義を外すと表が消える。
-    // 2 回目は 1 回目の反映が済んでから行う。消す手順と戻す手順は docs/operations/retire-accounts-table.md にある
-    new TableV2(this, "UsersTable", {
-      tableName: names.accountsTable,
-      partitionKey: { name: "pk", type: AttributeType.STRING },
-      sortKey: { name: "sk", type: AttributeType.STRING },
-      billing: Billing.onDemand(),
-      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      removalPolicy: RemovalPolicy.DESTROY,
-    });
-
     // サービスの利用者の表。GitHub の仲介が使った認可コードの印を書き、#4 の利用者の行もこの表に置く。
     // 構成の ID を変えると表が作り直されるので、GitHub の設定の有無によらず同じ ID で作る（#86 が作った定義のまま）
     const users = new ServiceTable(this, USERS_TABLE_CONSTRUCT_ID, { purpose: "users", names: s });
