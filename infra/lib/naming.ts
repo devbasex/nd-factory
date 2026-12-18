@@ -97,6 +97,13 @@ export function appResourceNames(s: Naming) {
     // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の
     // 権限の境界は、このステージの名前で接続の管理の ARN を限る。設置ごとに名前を分け、別の設置の接続を境界の外に置く
     machineSocketStage: resourceName(s, "ws"),
+    // セッションのエディター（#681）。中継の WebSocket の API と関数・チケットの表・エディターのオリジンの配信。
+    // 中継のステージの名前は machineSocketStage と同じにし、権限の境界の接続の管理の許可に収める
+    editorRelayApi: resourceName(s, "editor-relay"),
+    editorRelayFunction: resourceName(s, "editor-relay"),
+    editorTable: resourceName(s, "editor-tickets"),
+    editorOriginAccess: resourceName(s, "editor"),
+    editorDistributionComment: resourceName(s, "editor"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
     vpc: resourceName(s, "vpc"),
