@@ -4,7 +4,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { GithubApp } from "../projects/github-app.ts";
 import { repositoriesOf } from "../projects/rows.ts";
 import { readMaterial } from "./material.ts";
-import { stateOf } from "./waiting.ts";
+import { sessionWaits, stateOf } from "./waiting.ts";
 
 // 依頼を人が今答えられるか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。
 // 一覧（approvals.list）・待つ数・詳細・通知が、どれもここを通って同じ判定（contracts の isAnswerable）を使う
@@ -47,15 +47,35 @@ export async function pullTitlesOf(github: Github, db: Db, projectId: string, na
   }
 }
 
-/** 資料と PR の今の値から決める。PR を持たない依頼は資料を読まずに決まる */
-export const requestAnswerable = (pr: number | undefined | null, material: Pick<ApprovalMaterial, "merge"> | null, now: PullRequestNow | null): boolean =>
-  isAnswerable({ kind: "request", pull: pr === undefined || pr === null ? null : { asked_head: material?.merge?.head ?? null, now } });
+/** 資料と PR の今の値と、依頼を出した実行が待っているかから決める。PR を持たない依頼は資料を読まずに決まる */
+export const requestAnswerable = (waited: boolean, pr: number | undefined | null, material: Pick<ApprovalMaterial, "merge"> | null, now: PullRequestNow | null): boolean =>
+  isAnswerable({ kind: "request", waited, pull: pr === undefined || pr === null ? null : { asked_head: material?.merge?.head ?? null, now } });
 
-/** 待っている依頼を、人が今答えられるか。待っていなければ偽。PR を持つ依頼だけ、資料と GitHub を読む */
-export async function answerableNow(github: Github, db: Db, row: ApprovalRow): Promise<boolean> {
+/** 同じ承認か。PR を持つ依頼は同じリポジトリの同じ PR の同じ区分、PR を持たない依頼は同じ区分の同じ資料（要約値） */
+const sameRequest = (a: ApprovalRow, b: ApprovalRow): boolean =>
+  a.project_id === b.project_id &&
+  a.gate === b.gate &&
+  (a.pr === undefined ? b.pr === undefined && a.material_digest === b.material_digest : a.pr === b.pr && repositoryOf(a)?.toLowerCase() === repositoryOf(b)?.toLowerCase());
+
+/**
+ * 依頼を出した実行がもう待っていない理由。待っていれば null（#1181）。not_waiting は待ちの行が無い（コンテナが止まった・計画を移したなど）、
+ * replaced は同じ承認を後から別の依頼が出し直し、そちらを待っている（前の依頼へ答えても、待つ実行へは届かない）。
+ * waiting は同じプロジェクトの待っている依頼で、後から出し直した依頼を探す
+ */
+export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[]): Promise<"not_waiting" | "replaced" | null> {
+  if ((await sessionWaits(db, row)) === null) return "not_waiting";
+  const newer = waiting.filter((other) => other.approval_id > row.approval_id && sameRequest(other, row));
+  const waits = await Promise.all(newer.map((other) => sessionWaits(db, other)));
+  return waits.some((open) => open !== null) ? "replaced" : null;
+}
+
+/** 待っている依頼を、人が今答えられるか。待っていなければ偽。PR を持つ依頼だけ、資料と GitHub を読む。waiting は notWaitedOf と同じ */
+export async function answerableNow(github: Github, db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[] = []): Promise<boolean> {
   if (stateOf(row) !== "waiting") return false;
-  if (row.pr === undefined) return requestAnswerable(undefined, null, null);
+  // 待っていない依頼は、GitHub を読まずに決まる
+  if ((await notWaitedOf(db, row, waiting)) !== null) return requestAnswerable(false, row.pr, null, null);
+  if (row.pr === undefined) return requestAnswerable(true, undefined, null, null);
   const repository = repositoryOf(row);
   const [material, pull] = await Promise.all([readMaterial(db, row.approval_id), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr)]);
-  return requestAnswerable(row.pr, material, pull?.github ?? null);
+  return requestAnswerable(true, row.pr, material, pull?.github ?? null);
 }

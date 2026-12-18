@@ -6,8 +6,8 @@ import { personOf } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { readMaterial } from "./material.ts";
-import { sessionWaits } from "./session.ts";
-import { loadApproval } from "./waiting.ts";
+import { notWaitedOf } from "./answerable.ts";
+import { loadApproval, sessionWaits, waitingApprovals } from "./waiting.ts";
 
 // approvals.answer。答えと依頼を 1 つのトランザクションで確定し、待っている印が残っていることを条件にする。委任は認可が先に拒む（I4）
 
@@ -69,6 +69,8 @@ export const approvalsAnswerHandler =
     if (isVerifyWord(item.answer) && !(await validVerify(ctx, approval.row.approval_id, item))) return refuse(400, "item_invalid");
     const open = await sessionWaits(ctx.db, approval.row);
     if (approval.row.state !== "waiting" || open === null) return refuse(409, "state_mismatch");
+    // 同じ承認を後から別の依頼が出し直したら、前の依頼への答えは待つ実行へ届かない（#1181）
+    if ((await notWaitedOf(ctx.db, approval.row, await waitingApprovals(ctx.db, approval.row.project_id))) !== null) return refuse(409, "state_mismatch");
     // 見ていない中身を承認させない（I5）
     if (approval.row.version !== item.version || approval.row.material_digest !== item.material_digest) return refuse(409, "version_mismatch");
 

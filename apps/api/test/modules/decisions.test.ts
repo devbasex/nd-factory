@@ -8,7 +8,7 @@ import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { bodyOf, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
 
 // 承認の依頼を作るところから答えの確定まで。振り分けと本物のハンドラーとマシン側の部品を、偽の表の上で動かす
 
@@ -317,7 +317,7 @@ describe("セッションの承認", () => {
     expect(item["material"]).not.toHaveProperty("impact");
     const shape = OPERATIONS.find((op) => op.name === "approvals.get")?.result as z.ZodType;
     expect(shape.safeParse({ ok: true, item }).error).toBeUndefined();
-    expect(await detail(w, id, human(MEMBER))).toMatchObject({ place: null, can_answer: false });
+    expect(await detail(w, id, human(MEMBER))).toMatchObject({ place: null, can_answer: false, cannot_answer_reason: "not_owner" });
     expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 1, stopped: 0 });
   });
 
@@ -376,6 +376,46 @@ describe("セッションの承認", () => {
     await release(w);
     expect(await detail(w, id)).toMatchObject({ state: "canceled", can_answer: false });
     expect(await answerTo(w, id, { answer: "approved", version: 2 })).toMatchObject(refusal(409, "state_mismatch"));
+  });
+
+  describe("依頼を出した実行が待たなくなった依頼（#1181）", () => {
+    const counted = async (w: World) => (await w.read(human(OWNER), "waiting_counts.get", {})).item;
+    // 計画を移した先のコンテナ（別のマシン MCH2 の上）
+    const MOVED = `ses_${uuid(0x53)}`;
+
+    it("待ちの行が無い依頼は、一覧で答えられないとし、件数に入れず、開くと理由を出す", async () => {
+      const { w, id } = await made();
+      // 依頼を出したコンテナの待ちの行だけが無くなった（計画を止めて別の場所へ移したなど）
+      await w.db.transactWrite([{ op: "delete", table: "decisions", key: { pk: `MACHINE#${MCH}`, sk: `OPEN#${SES}#${DIGEST}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" } as never]);
+      expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, state: "waiting", answerable: false })]);
+      expect(await counted(w)).toEqual({ waiting: 0, stopped: 0 });
+      expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: false, can_answer: false, cannot_answer_reason: "not_waiting" });
+      expect(await detail(w, id, human(MEMBER))).toMatchObject({ can_answer: false, cannot_answer_reason: "not_waiting" });
+      expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));
+    });
+
+    it("計画を別のコンテナへ移した後は、同じ承認は移った先の依頼だけを答えられるとして出し、前の依頼は理由を出して答えを受けない", async () => {
+      const { w, id } = await made();
+      // 前のマシンはハートビートを送らなくなり、待ちの行が残ったまま
+      w.session({ machine_id: MCH2, session_id: MOVED as never });
+      w.now.ms += 60_000;
+      expect(await w.requestApproval(merging({ container_id: MOVED }), MCH2)).toBe("recorded");
+      const moved = (await listed(w)).find((row) => row["approval_id"] !== id)?.["approval_id"];
+      expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: false }), expect.objectContaining({ approval_id: moved, answerable: true })]);
+      expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
+      expect(await detail(w, id)).toMatchObject({ answerable: false, can_answer: false, cannot_answer_reason: "replaced" });
+      expect(await detail(w, moved)).toMatchObject({ answerable: true, can_answer: true, cannot_answer_reason: null });
+      expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));
+      expect(await answerTo(w, moved, { answer: "approved" })).toMatchObject({ ok: true });
+    });
+
+    it("別の PR の承認は、出し直しとみなさない", async () => {
+      const { w, id } = await made();
+      w.session({ machine_id: MCH2, session_id: MOVED as never });
+      w.now.ms += 60_000;
+      expect(await w.requestApproval(merging({ container_id: MOVED, pr: 81, issue: 13 }), MCH2)).toBe("recorded");
+      expect(await detail(w, id)).toMatchObject({ answerable: true, can_answer: true, cannot_answer_reason: null });
+    });
   });
 
   it("止まっているか読めなかったコンテナの依頼は、待ったままにする", async () => {

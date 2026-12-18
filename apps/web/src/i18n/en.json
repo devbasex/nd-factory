@@ -596,6 +596,8 @@
         "unknownFields": "Fields this screen does not know: {{names}}",
         "truncated": "Fields cut because they are long: {{names}}",
         "ownerOnly": "Only the person who registered the machine running this can answer.",
+        "notWaiting": "The run that made this request is no longer waiting. Its container stopped or the plan moved elsewhere, so an answer from here would not reach it.",
+        "replaced": "Another run asked for the same approval again. Open the newer request to answer.",
         "decide": "What to decide",
         "behaviorChange": "Behavior change",
         "before": "Before",

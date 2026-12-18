@@ -143,7 +143,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
   const pull = request.pr === null ? null : await pullRequestOf(github, db, project_id, repository, request.pr);
   const material = cleanMaterial(request.material);
-  const answerable = requestAnswerable(request.pr, material, pull?.github ?? null);
+  const answerable = requestAnswerable(true, request.pr, material, pull?.github ?? null);
   const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }) };
   const written = await writeAtomically(
     db,
@@ -236,13 +236,6 @@ async function answerFailed(db: Db, machineId: MachineRow["machine_id"], result:
 /** 登録を解除したマシンの、待っている依頼を取り消す */
 export async function closeMachineApprovals(db: Db, machineId: string, log: Logger): Promise<void> {
   for (const found of await openApprovals(db, machineId)) await close(db, found, false, log);
-}
-
-/** まだその承認を待っているか。印の行が今も同じ依頼を指している */
-export async function sessionWaits(db: Db, row: ApprovalRow): Promise<Loaded<OpenApprovalRow> | null> {
-  if (row.origin === undefined) return null;
-  const open = await load(db, openApprovalCodec, openApprovalKey({ ...row.origin, digest: row.material_digest }), "decisions");
-  return open?.row.approval_id === row.approval_id ? open : null;
 }
 
 /** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組。github は、依頼の PR の今の先頭と CI を読む */

@@ -15328,6 +15328,22 @@
                   "type": "boolean"
                 },
 
+                "cannot_answer_reason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "not_waiting",
+                        "replaced",
+                        "not_owner"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+
                 "material_digest": {
                   "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
@@ -17168,6 +17184,7 @@
                 "delivery_reason",
                 "delivery_text",
                 "can_answer",
+                "cannot_answer_reason",
                 "material_digest",
                 "material",
                 "pull_request",
