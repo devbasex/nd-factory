@@ -3,6 +3,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
+import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -59,7 +60,8 @@ describe("始める・停止・再開・削除", () => {
 
   it("対話の言語を渡せる nd ランタイムには、始めるときと再開するときの start に持ち主の対話の言語を載せる（#1208）", async () => {
     const at = setup();
-    const withLanguages = async () => (await sessionInstructions(at.db, at.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withLanguages: true, nowMs: at.now.ms })).instructions;
+    // マシンの API の関数の権限の中で読む（#1265。表 users の権限が抜けると、始める指示の取得が 503 になった）
+    const withLanguages = async () => (await sessionInstructions(grantedDb(at.db), at.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withLanguages: true, nowMs: at.now.ms })).instructions;
     const session = await at.created();
     // 選んでいなければ画面の表示の言語（既定の ja）。前の版の nd ランタイムには載せない
     expect(await withLanguages()).toMatchObject([{ kind: "start", language: "ja" }]);

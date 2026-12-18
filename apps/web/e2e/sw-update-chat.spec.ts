@@ -132,9 +132,12 @@ test("切り替えの後も、同じ会話・同じパネル・同じ位置が�
   const panel = page.locator('.nd-panel[data-panel="queue"]');
   await expect(panel).toBeVisible();
   const flow = page.locator("main .nd-chat-flow");
-  // 古い分まで戻って読む
-  await page.locator(".nd-chat-older button").click();
-  await expect(flow).toContainText("発言 20 ");
+  // 古い分まで戻って読む。1 回に 20 チャンクずつ読み足すので、出るまで読み足す
+  await expect(async () => {
+    const older = page.locator(".nd-chat-older button");
+    if (await older.isVisible()) await older.click({ timeout: 500 });
+    await expect(flow).toContainText("発言 20 ", { timeout: 500 });
+  }).toPass();
   const reading = flow.locator("article", { hasText: "発言 20 " });
   const top = () => reading.evaluate((el) => Math.round(el.getBoundingClientRect().top));
   await expect
