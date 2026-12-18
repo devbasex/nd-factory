@@ -757,12 +757,12 @@ describe("localSessionsListHandler", () => {
 });
 
 describe("localTargetOf", () => {
-  it("手元の会話・手元の入力・セッションのコンテナとキュー・使用するチーム・同時実行の上限の操作の対象を none にし、ほかの操作は null", () => {
+  it("手元の会話・手元の入力・セッションのコンテナとキューとエディター・使用するチーム・同時実行の上限の操作の対象を none にし、ほかの操作は null", () => {
     const targets = OPERATIONS.flatMap((op) => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
   });
 });
 
@@ -1720,7 +1720,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     await beat();
     const inputs = (await s.step(INPUTS_PATH, { messages: true, origins: true })).body["inputs"] as Record<string, unknown>[];
     expect(inputs.map(({ container_id, session_id, answers, origin }) => ({ container_id, session_id, answers, origin }))).toEqual([
-      { container_id: container, session_id: "organizer-1", answers: ["「web#7」が止まっています。\n理由: 検査が落ちた\n原因を調べて対処してください。"], origin: "ask_conversation" },
+      { container_id: container, session_id: "organizer-1", answers: ["「web#7」が止まっています。\n理由: 検査が落ちた\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。"], origin: "ask_conversation" },
     ]);
     expect(s.e.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create")).toMatchObject([{ channel: "machine" }]);
   });

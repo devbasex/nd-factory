@@ -895,6 +895,63 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(panel(host)!.textContent).toContain("使用率 42%");
   });
 
+  it("Claude アカウントは ndf relay account list と同じ順で、名前・種類・メール・状態・5 時間と 7 日の割合と戻る時刻・固定を出す（#1238）", async () => {
+    const account = (over: Row): Row => ({
+      kind: "oauth",
+      email: "ops@example.com",
+      org_name: "Acme",
+      state: "usable",
+      percent: 42,
+      five_hour: 42,
+      seven_day: 18,
+      five_hour_resets_at: "2026-01-03T05:00:00.000Z",
+      seven_day_resets_at: "2026-01-08T00:00:00.000Z",
+      pinned: true,
+      fetched_at: "2026-01-03T00:00:00.000Z",
+      error: null,
+      ...over,
+    });
+    const statuses = [
+      READY[0],
+      { kind: "claude", name: "g2", state: "ready", usage_percent: 42, resets_at: "2026-01-03T05:00:00.000Z", account: account({}) },
+      { kind: "claude", name: "g1", state: "ready", usage_percent: null, resets_at: null, account: account({ state: "limited", pinned: false }) },
+      { kind: "claude", name: "key", state: "ready", usage_percent: null, resets_at: null, account: account({ kind: "api_key", email: null, org_name: null, percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, pinned: false, fetched_at: null }) },
+    ];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }) }), at: "/me/machines?item=auth" });
+    const rows = () => [...panel(host)!.querySelectorAll<HTMLElement>('[data-part="ndf-auth-account"]')];
+    await until(() => expect(rows()).toHaveLength(3));
+    expect(rows().map((r) => r.getAttribute("data-name"))).toEqual(["g2", "g1", "key"]);
+    const detail = (row: HTMLElement) => [...row.querySelectorAll('[data-part="ndf-auth-relay-account"] dl > div')].map((d) => `${d.querySelector("dt")!.textContent}=${d.querySelector("dd")!.textContent}`);
+    expect(detail(rows()[0]!)).toEqual([
+      "種類=OAuth",
+      "メール=ops@example.com",
+      "組織=Acme",
+      "状態=使える",
+      "使った割合=42%",
+      "5 時間=42% · 2026/01/03 05:00 UTC に戻る",
+      "7 日=18% · 2026/01/08 00:00 UTC に戻る",
+      "固定=固定している",
+      "読んだ時刻=2026/01/03 00:00 UTC",
+    ]);
+    expect(detail(rows()[1]!)).toContain("状態=上限");
+    expect(detail(rows()[1]!)).toContain("固定=固定していない");
+    expect(detail(rows()[2]!).slice(0, 5)).toEqual(["種類=API キー", "メール=—", "組織=—", "状態=使える", "使った割合=—"]);
+    // API キーは画面からログインし直さず、外さない
+    expect(buttonNamed(rows()[2]!, "ログインし直す")).toBeUndefined();
+    expect(buttonNamed(rows()[2]!, "削除")).toBeUndefined();
+  });
+
+  it("使用率を読めなかった Claude アカウントは、理由を出す（#1238）", async () => {
+    const unreadable = { kind: "oauth", email: "ops@example.com", org_name: null, state: "unreadable", percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, pinned: false, fetched_at: null, error: "timeout" };
+    const statuses = [READY[0], { kind: "claude", name: "main", state: "ready", usage_percent: null, resets_at: null, account: unreadable }];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }) }), at: "/me/machines?item=auth" });
+    const detail = () => panel(host)?.querySelector<HTMLElement>('[data-part="ndf-auth-relay-account"]');
+    await until(() => expect(detail()).not.toBeNull());
+    expect(detail()!.getAttribute("data-state")).toBe("unreadable");
+    expect(detail()!.textContent).toContain("使用率を取れなかった");
+    expect(detail()!.textContent).toContain("読めなかった理由timeout");
+  });
+
   it("ほかの PC だけにある認証を「使わない」にでき、「使う」に戻せる。GitHub には出さない（#896）", async () => {
     const HOME = MACHINE.replace(/.$/, (last) => (last === "9" ? "8" : "9"));
     const readyOf = (kind: string, name: string | null = null) => ({ kind, name, state: "ready", usage_percent: null, resets_at: null });

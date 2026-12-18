@@ -1,5 +1,5 @@
 import type { AuthReport, MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
-import { AUTH_LOGIN_TTL_SECONDS, type AuthLoginProblem, authUrl, authUserCode, NDF_AUTHS_MAX, type NdfAuthKind, type NdfAuthStatus, ndfAuthStatus } from "@nd-factory/contracts/rows/local";
+import { AUTH_LOGIN_TTL_SECONDS, type AuthLoginProblem, authUrl, authUserCode, NDF_AUTHS_MAX, type NdfAuthKind, type NdfAuthStatus, ndfAuthStatus, type NdfRelayAccount, type NdfRelayAccountState } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey, type OpeningKey } from "@nd-factory/core/sealed-code";
 import type { CommandResult, CommandRunner, StreamRunner } from "./command.ts";
 import { type ImageProgress, isImageFailure, type SessionManager } from "./session-containers.ts";
@@ -112,8 +112,17 @@ type StatusOutput = {
   github_workflow_missing?: unknown;
   codex?: string;
   kiro?: string;
-  accounts?: { name?: unknown; error?: unknown; five_hour?: unknown; seven_day?: unknown; five_hour_resets_at?: unknown; seven_day_resets_at?: unknown }[];
+  accounts?: Partial<Record<"name" | "kind" | "email" | "org_name" | "state" | "percent" | "five_hour" | "seven_day" | "five_hour_resets_at" | "seven_day_resets_at" | "pinned" | "fetched_at" | "error", unknown>>[];
 };
+
+// ndf relay account list の state の文言と、送る符号。「使用率を取れなかった（<符号>）」だけは後ろに理由が付くので、頭で見分ける
+const RELAY_STATES: Readonly<Record<string, NdfRelayAccountState>> = { 使える: "usable", 上限: "limited", 残量不明: "unknown", 再登録が要る: "relogin", broken: "broken" };
+const UNREADABLE_PREFIX = "使用率を取れなかった";
+const relayStateOf = (value: unknown): NdfRelayAccountState => {
+  if (typeof value !== "string") return "unknown";
+  return RELAY_STATES[value] ?? (value.startsWith(UNREADABLE_PREFIX) ? "unreadable" : "unknown");
+};
+const textOf = (value: unknown, max: number): string | null => (typeof value === "string" && value !== "" ? value.slice(0, max) : null);
 
 const stateOf = (value: unknown): NdfAuthStatus["state"] => (value === "ready" || value === "relogin" ? value : "unset");
 const percentOf = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : null);
@@ -123,7 +132,7 @@ const isoOf = (value: unknown): string | null => {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 };
 
-/** session.sh の status の出力を、サーバーへ送る状態にする。名前と使用率と、GitHub の workflow の権限が無いことだけを残す */
+/** session.sh の status の出力を、サーバーへ送る状態にする。Claude アカウントは ndf relay account list の行の項目を、並びを保って残す（#1238） */
 export function statusesOf(stdout: string): NdfAuthStatus[] {
   let parsed: StatusOutput;
   try {
@@ -137,7 +146,22 @@ export function statusesOf(stdout: string): NdfAuthStatus[] {
     const seven = percentOf(a.seven_day);
     // 使用率は高い方の窓と、その戻る時刻
     const useFive = five !== null && (seven === null || five >= seven);
-    return { kind: "claude", name: a.name, state: a.error === true ? "relogin" : "ready", usage_percent: useFive ? five : seven, resets_at: isoOf(useFive ? a.five_hour_resets_at : a.seven_day_resets_at) };
+    const state = relayStateOf(a.state);
+    const account: NdfRelayAccount = {
+      kind: a.kind === "api_key" ? "api_key" : "oauth",
+      email: textOf(a.email, 320),
+      org_name: textOf(a.org_name, 200),
+      state,
+      percent: percentOf(a.percent),
+      five_hour: five,
+      seven_day: seven,
+      five_hour_resets_at: isoOf(a.five_hour_resets_at),
+      seven_day_resets_at: isoOf(a.seven_day_resets_at),
+      pinned: a.pinned === true,
+      fetched_at: isoOf(a.fetched_at),
+      error: textOf(a.error, 200),
+    };
+    return { kind: "claude", name: a.name, state: state === "relogin" || state === "broken" ? "relogin" : "ready", usage_percent: useFive ? five : seven, resets_at: isoOf(useFive ? a.five_hour_resets_at : a.seven_day_resets_at), account };
   });
   return [...device, ...accounts.flatMap((a) => (ndfAuthStatus.safeParse(a).success ? [a as NdfAuthStatus] : []))].slice(0, NDF_AUTHS_MAX);
 }

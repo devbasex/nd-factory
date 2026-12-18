@@ -48,6 +48,7 @@ import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
+import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
 
 // セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）と、名前の変更（#989）。持ち主の 12 の操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
 // 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）
@@ -60,7 +61,7 @@ const NOT_FOUND = refuse(404, "not_found");
 const STATE_MISMATCH = refuse(409, "state_mismatch");
 const accepted = (row: Pick<SessionContainerRow, "session_id" | "state">, writes: readonly TransactItem[] = []): HandlerOutput => ({ result: { ok: true, item: { session_id: row.session_id, state: row.state } }, writes });
 
-const readContainer = async (db: Db, machineId: string, sessionId: string): Promise<SessionContainerRow | null> => (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
+export const readContainer = async (db: Db, machineId: string, sessionId: string): Promise<SessionContainerRow | null> => (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
 
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
@@ -416,14 +417,25 @@ const remove: Change = (row, ctx, _machine, item) => {
   return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed }, ctx.clock.iso());
 };
 
+// 停止と削除を確定したら、そのセッションのエディターを閉じ、つながっている画面も切る（machines.md の「切るとき」）
+const closingEditors = (deps: LocalDeps, out: HandlerOutput, row: SessionContainerRow, ctx: HandlerContext): HandlerOutput =>
+  out.result.ok && out.writes.length > 0
+    ? {
+        ...out,
+        afterCommit: async () => {
+          await closeSessionEditors(deps, ctx.db, row.machine_id, row.session_id);
+        },
+      }
+    : out;
+
 export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "session_containers.list": listHandler(deps),
   "session_queues.list": queuesListHandler,
   "session_containers.create": createHandler(deps),
-  "session_containers.stop": changeHandler((row, ctx) => stop(row, ctx.clock.iso())),
+  "session_containers.stop": changeHandler((row, ctx) => closingEditors(deps, stop(row, ctx.clock.iso()), row, ctx)),
   "session_containers.resume": changeHandler(resume(deps)),
   "session_containers.rename": changeHandler(rename),
-  "session_containers.delete": changeHandler(remove),
+  "session_containers.delete": changeHandler((row, ctx, machine, item) => closingEditors(deps, remove(row, ctx, machine, item) as HandlerOutput, row, ctx)),
   "session_runs.continue": changeHandler(continueRun),
   "session_runs.dismiss": changeHandler(dismissRun),
   "session_queue_items.dismiss": changeHandler(dismissItem),
@@ -447,7 +459,7 @@ async function seatlessSessions(db: Db, userId: Id<"usr">, rows: readonly Sessio
 // 持ち主が席を失ったチームのセッションを止め、マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。
 // 短いセッション ID の無い行（付ける前に作ったもの）には番号を付ける。並んだ採番に外れたら、次の回に付ける。
 // sessions が無ければ（Docker に聞けなかった回）状態を合わせない。返す値は、マシンがまだ終えていない指示があるか
-export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number): Promise<boolean> {
+export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number, editors?: EditorAccess): Promise<boolean> {
   const unnumbered = await readContainers(db, machineId);
   const backfill = unnumbered.some((row) => row.short_id === undefined) ? backfillWrites(userId, await readSessionNumber(db, userId), unnumbered) : [];
   if (backfill.length > 0) await writeAtomically(db, backfill);
@@ -455,6 +467,8 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
   const now = new Date(nowMs).toISOString();
   const seatless = await seatlessSessions(db, userId, rows);
   for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
+  // 席を失ったチームのエディターも閉じる
+  if (seatless.size > 0) await closeEditors(editors, db, machineId, (row) => seatless.has(row.session_id));
   for (const row of sessions === undefined ? [] : rows) {
     if (seatless.has(row.session_id) || row.instruction !== null || (row.state !== "running" && row.state !== "stopped")) continue;
     const actual = sessions?.find((s) => s.session_id === row.session_id)?.state;
@@ -639,7 +653,7 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
 }
 
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
-export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number): Promise<("recorded" | "closed")[]> {
+export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess): Promise<("recorded" | "closed")[]> {
   const results: ("recorded" | "closed")[] = [];
   const now = new Date(nowMs).toISOString();
   for (const report of reports) {
@@ -662,6 +676,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
           ]
         : [patched(row, after, now)];
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
+    // 止まった・消えた・動かなくなったセッションのエディターを閉じる（停止の経路によらない）
+    if (after === "deleted" || (after.state !== undefined && after.state !== "running")) await closeEditors(editors, db, machineId, (row) => row.session_id === report.session_id);
     results.push("recorded");
   }
   return results;

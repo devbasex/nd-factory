@@ -25,6 +25,8 @@ import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers }
 import { createImageStore } from "../modules/local/input-images.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
+import type { EditorAccess } from "../modules/local/editors.ts";
+import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
 import { kmsResponseKey } from "../modules/machines/response-key.ts";
@@ -346,6 +348,14 @@ export type ApiClients = {
   readonly secrets?: SecretsManagerClient;
 };
 
+// セッションのエディターの中継（チケットの表と接続の管理）。4 つの環境変数がそろわない設置（中継を作る前のスタックなど）では持たず、開く操作が断る
+export function editorAccessOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): { editors?: EditorAccess } {
+  const value = (name: string): string => env[name] ?? "";
+  const [table, origin, relayUrl, endpoint] = [value(API_ENV.editorTable), value(API_ENV.editorOrigin), value(API_ENV.editorRelayUrl), value(API_ENV.editorRelayEndpoint)];
+  if (table === "" || origin === "" || relayUrl === "" || endpoint === "") return {};
+  return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl, editorOrigin: origin } };
+}
+
 // エンドポイント machine の依存（HTTP の関数と WebSocket の関数が同じ形で使う）。管理 API の端点の環境変数が無ければ、接続を切らず・起こさない
 export function machineEndpointDepsOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): MachineEndpointDeps {
   const management = env["MACHINE_SOCKET_ENDPOINT"];
@@ -358,6 +368,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
     ...machineDeps,
     ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null ? {} : { signResponse: createResponseSigner({ chain: responseChain, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
     ...(management === undefined || management.length === 0 ? {} : { connections: createConnectionApi(management) }),
+    ...editorAccessOf(env, client),
     db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)),
     clock,
     logFor: (context) => createLogger(context),
@@ -418,7 +429,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const cloudIssuer = readCloudIssuer(env);
   const imagesBucket = env[API_ENV.inputImagesBucket];
   const images = imagesBucket === undefined || imagesBucket === "" ? {} : { images: createImageStore(awsClient(S3Client, "aws-control"), imagesBucket) };
-  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
+  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
   const notices = {
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),

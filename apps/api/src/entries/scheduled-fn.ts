@@ -41,6 +41,8 @@ export type ScheduledDeps = {
   readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
   // 承認のモジュールの closeMachineApprovals。登録を解除したマシンの、待っている承認の依頼を取り消す
   readonly closeApprovals: (machineId: string) => Promise<void>;
+  // 手元の会話のモジュールの closeEditors。登録を解除したマシンのセッションのエディターを閉じ、中継の接続を切る
+  readonly closeEditors: (machineId: string) => Promise<void>;
   // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
   readonly settleTransfers: (outOfTime: () => boolean) => Promise<void>;
   // シークレットのモジュールの purgeMovedProjectSecrets。移したかアーカイブしたプロジェクトのシークレットの行を消す
@@ -233,6 +235,8 @@ async function purgeMachineStep(deps: ScheduledDeps, machineId: string, remainin
     const pk = `MACHINE#${machineId}`;
     // 会話より先に承認の依頼を閉じる。途中で投げたらフラグが残り、次の回が続ける
     await deps.closeApprovals(machineId);
+    // 表 local の行を消す前に、エディターを閉じる（行が消えると、チケットの表のエディターを引けない）
+    await deps.closeEditors(machineId);
     const outcome = await purgePartition(deps, pk, "PURGE", remainingMs);
     if (outcome === "partial") return "partial";
     // 残りが無いときだけフラグを消す
