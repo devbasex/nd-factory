@@ -33,6 +33,8 @@ covers:
   - "packages/contracts/src/data.ts"
   - "packages/contracts/src/ids.ts"
   - "packages/contracts/src/operation.ts"
+  - "packages/contracts/src/settings.ts"
+  - "packages/contracts/test/settings.test.ts"
 ---
 # スキーマの正本（contracts）
 

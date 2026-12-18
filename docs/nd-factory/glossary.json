@@ -1166,7 +1166,13 @@
     {
       "term": "初回の準備",
       "context": "execution",
-      "meaning": "マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを組み立てること。数分かかり、2 回目からは要らない",
+      "meaning": "マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを用意すること。セッションのイメージの置き場から取り、取れなければ組み立てる（数分かかる）。2 回目からは要らない",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "セッションのイメージの置き場",
+      "context": "execution",
+      "meaning": "反映のパイプラインが版ごとに組み立てたセッションのイメージ（arm64 と x86_64）を置く ECR Public のリポジトリ。設定のファイルで決め、nd ランタイムは版に書いたダイジェストで取る",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
