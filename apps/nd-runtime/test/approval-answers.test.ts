@@ -320,20 +320,54 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
       command === "git" ? async () => ({ code: 0, stdout: "git@github.com:acme/web.git\n", stderr: "" }) : command === "sh" ? async () => ({ code: 0, stdout: "web", stderr: "" }) : ndf.runner,
   });
 
+  /** 決まった形の答え（`--approve`・`--reject`。devbasex/ai-plugins#6399）を持たない前の版。知らない引数を終了コード 2 で断る */
+  const withoutAnswerCommand = (ndf: ReturnType<typeof fakeNdf>) => {
+    ndf.run = async (args) => (args.some((arg) => /^--(approve|reject)=/.test(arg)) ? json(2, { cause: { kind: "invalid" } }) : json(0, { status: "ok", items: [], metrics: {} }));
+  };
+  const answered = (ndf: ReturnType<typeof fakeNdf>) => ndf.calls.filter((args) => args.some((arg) => /^--(approve|reject)=/.test(arg)));
+
   it.each([
-    ["#7", APPROVAL, 7, "approved", null, "#7 を承認する"],
-    ["#7", APPROVAL, 7, "request_changes", "テストが足りない", "#7 を却下する。理由: テストが足りない"],
-    ["#8", QUESTION, 8, "request_changes", "まだ使う", "#8 を却下する。理由: まだ使う"],
-    ["release", PULL, null, "approved", null, "#31 を承認する"],
-    ["release", PULL, null, "request_changes", "来週にする", "#31 はまだ出さない。理由: 来週にする"],
-  ] as const)("%s の承認・却下を、NDF の質問が挙げる例の形でスーパーバイザーへ 1 回だけ渡す（%s・%s）", async (name, item, issue, word, reason, text) => {
+    ["#7", APPROVAL, 7, "approved", null, ["--approve=7", `--head=${MERGE.head}`]],
+    ["#7", APPROVAL, 7, "request_changes", "テストが足りない", ["--reject=7", `--head=${MERGE.head}`, "--reason=テストが足りない"]],
+    ["release", PULL, null, "approved", null, ["--approve=release", `--head=${MERGE.head}`]],
+    ["release", PULL, null, "request_changes", "--approve", ["--reject=release", `--head=${MERGE.head}`, "--reason=--approve"]],
+  ] as const)("新しい NDF では、%s の承認・却下を文でなく、対象と画面が見せた資料の先頭のコミットを持つ決まった形で 1 回だけ渡す（%s・%s）", async (name, item, issue, word, reason, args) => {
     const ndf = fakeNdf([item]);
     const { process, clock } = await setup(ndf.runner);
     const answer = answerOf(await digestOf(ndf, name), issue, { word, reason });
     expect(await process()(answer)).toEqual([]);
     clock.ms += 60_000;
     expect(await process()(answer)).toEqual([]);
+    expect(ndf.calls).toEqual([["--output-format=json", "supervisor", ...args]]);
+    expect(asked(ndf)).toEqual([]);
+  });
+
+  it("NDF が先頭の違いで答えを断ったら、文で送り直さず、NDF の理由を添えて答えの前の待ちへ戻す", async () => {
+    const ndf = fakeNdf([APPROVAL]);
+    const why = "#7 への回答を記録しない: 回答した先頭 0123456789ab は今の先頭 fedcba987654 と違う";
+    ndf.run = async () => json(3, { status: "stopped", cause: { kind: "precondition", detail: why } });
+    const { process } = await setup(ndf.runner);
+    expect(await process()(answerOf(await digestOf(ndf, "#7"), 7))).toEqual([{ answer_id: ANSWER, container_id: SESSION, repository: "acme/web", issue: 7, digest: await digestOf(ndf, "#7"), state: "failed", reason: "approval_changed", text: why }]);
+    expect(ndf.calls).toEqual([["--output-format=json", "supervisor", "--approve=7", `--head=${MERGE.head}`]]);
+  });
+
+  it.each([
+    ["#7", APPROVAL, 7, "approved", null, "#7 を承認する"],
+    ["#7", APPROVAL, 7, "request_changes", "テストが足りない", "#7 を却下する。理由: テストが足りない"],
+    ["#8", QUESTION, 8, "request_changes", "まだ使う", "#8 を却下する。理由: まだ使う"],
+    ["release", PULL, null, "approved", null, "#31 を承認する"],
+    ["release", PULL, null, "request_changes", "来週にする", "#31 はまだ出さない。理由: 来週にする"],
+  ] as const)("決まった形の答えを持たない前の NDF と、質問には、%s の承認・却下を NDF の質問が挙げる例の形でスーパーバイザーへ 1 回だけ渡す（%s・%s）", async (name, item, issue, word, reason, text) => {
+    const ndf = fakeNdf([item]);
+    withoutAnswerCommand(ndf);
+    const { process, clock } = await setup(ndf.runner);
+    const answer = answerOf(await digestOf(ndf, name), issue, { word, reason });
+    expect(await process()(answer)).toEqual([]);
+    clock.ms += 60_000;
+    expect(await process()(answer)).toEqual([]);
     expect(asked(ndf)).toEqual([["--output-format=json", "supervisor", `--ask=${text}`]]);
+    // 決まった形は、承認の対象（Issue の承認・版上げの PR）にだけ試す。前の版は新しい名前と前の名前のどちらでも断る。質問には試さない
+    expect(answered(ndf)).toHaveLength(name === "#8" ? 0 : 2);
   });
 
   it("承認の依頼にし、答えた後にキューが待たなくなれば、待っている承認からも消える", async () => {

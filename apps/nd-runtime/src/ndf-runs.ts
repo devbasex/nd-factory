@@ -1,4 +1,4 @@
-import { NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAskArgs, ndfSupervisorAsking } from "@nd-factory/contracts/ndf-run";
+import { NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
@@ -22,13 +22,21 @@ const USAGE_ERROR_CODE = 2;
 /** 答えを渡して戻るのを待つ上限（ミリ秒） */
 const ANSWER_TIMEOUT_MS = 60_000;
 
-/** 打った結果。`ok` は終了コード 0、`unusable` は引数の誤り（何も始めていない）、`unknown` は時間切れ（始まったかが分からない） */
-export type NdfCommandResult = { state: "ok" | "unusable" | "failed" | "unknown"; text: string | null };
+/**
+ * 打った結果。`ok` は終了コード 0、`unusable` は引数の誤り（何も始めていない）、`unknown` は時間切れ（始まったかが分からない）、
+ * `refused` は決まった形の答えを NDF が今の待ちと照らして受けなかった（先頭が違うなど。`text` が NDF の理由）
+ */
+export type NdfCommandResult = { state: "ok" | "unusable" | "failed" | "unknown" | "refused"; text: string | null };
+/** NDF が前提の違い（今の待ちと合わないなど）で断ったときの、原因の種類 */
+const PRECONDITION = "precondition";
 
 const failureSchema = z.looseObject({ cause: z.looseObject({ kind: z.string(), detail: z.string().nullish() }).nullish(), summary: z.string().nullish() });
 
 /** 答えのコマンドを打つ。終了コードと NDF の理由の文だけを返す。止める合図のほかでは投げない */
-export const runNdfCommand = (ndf: CommandRunner, path: string, command: NdfRunCommand, signal?: AbortSignal): Promise<NdfCommandResult> => runNdf(ndf, path, ndfRunArgs(command), signal);
+export const runNdfCommand = async (ndf: CommandRunner, path: string, command: NdfRunCommand, signal?: AbortSignal): Promise<NdfCommandResult> => {
+  const { state, text } = await runNdf(ndf, path, ndfRunArgs(command), signal);
+  return { state, text };
+};
 
 /** `ndf supervisor` を打つ。改名の前の版は、知らない名前を引数の誤りとして何もせずに断るので、前の名前で打ち直す */
 const supervisorOf =
@@ -39,21 +47,39 @@ const supervisorOf =
     return result.code === USAGE_ERROR_CODE ? await ndf(args.map((arg) => (arg === name ? before : arg)), opts) : result;
   };
 
-/** スーパーバイザーが待つものへの答えを、人の要望として次の判断へ渡す。止める合図のほかでは投げない */
-export const answerSupervisor = (ndf: CommandRunner, path: string, reply: SupervisorApproval["reply"], answer: { word: "approved" | "request_changes"; reason: string | null }, signal?: AbortSignal): Promise<NdfCommandResult> =>
-  runNdf(supervisorOf(ndf), path, ndfSupervisorAskArgs(answer.word === "approved" ? reply.approved : `${reply.rejected}${answer.reason ?? ""}`), signal);
+/**
+ * スーパーバイザーが待つものへ答える。承認を待つ Issue と版上げの PR は、対象と人が読んだ資料の先頭のコミットを持つ決まった形（`ndf supervisor --approve`・`--reject`）で、
+ * 判断の AI を通さずに渡す。その口を持たない前の版（引数の誤りで何もせずに断る）と、その形で答えられないものだけ、人の要望の文として次の判断へ渡す。
+ * 止める合図のほかでは投げない
+ */
+export async function answerSupervisor(ndf: CommandRunner, path: string, waiting: SupervisorApproval, answer: { word: "approved" | "request_changes"; reason: string | null }, signal?: AbortSignal): Promise<NdfCommandResult> {
+  const supervisor = supervisorOf(ndf);
+  const head = waiting.material.merge?.head ?? null;
+  if (waiting.target !== null && head !== null) {
+    const shape = answer.word === "approved" ? { word: answer.word } : { word: answer.word, reason: answer.reason ?? "" };
+    const ran = await runNdf(supervisor, path, ndfSupervisorAnswerArgs({ target: waiting.target, head, ...shape }), signal);
+    if (ran.state !== "unusable") return { state: ran.kind === PRECONDITION && ran.state === "failed" ? "refused" : ran.state, text: ran.text };
+  }
+  const { reply } = waiting;
+  const { state, text } = await runNdf(supervisor, path, ndfSupervisorAskArgs(answer.word === "approved" ? reply.approved : `${reply.rejected}${answer.reason ?? ""}`), signal);
+  return { state, text };
+}
 
-async function runNdf(ndf: CommandRunner, path: string, args: readonly string[], signal?: AbortSignal): Promise<NdfCommandResult> {
+/** 打った結果と、0 でない終了コードで終わったときの NDF の原因の種類（読めなければ null） */
+type RanNdf = { state: Exclude<NdfCommandResult["state"], "refused">; text: string | null; kind: string | null };
+
+async function runNdf(ndf: CommandRunner, path: string, args: readonly string[], signal?: AbortSignal): Promise<RanNdf> {
   let result: CommandResult;
   try {
     result = await ndf(args, { cwd: path, timeoutMs: ANSWER_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
   } catch (error) {
     signal?.throwIfAborted();
-    if (isErrno(error, "ETIMEDOUT")) return { state: "unknown", text: "ndf が時間内に戻らなかった" };
-    return { state: "failed", text: isErrno(error, "ENOENT") ? "ndf が見つからない" : "ndf を起動できなかった" };
+    if (isErrno(error, "ETIMEDOUT")) return { state: "unknown", text: "ndf が時間内に戻らなかった", kind: null };
+    return { state: "failed", text: isErrno(error, "ENOENT") ? "ndf が見つからない" : "ndf を起動できなかった", kind: null };
   }
-  if (result.code === 0) return { state: "ok", text: null };
-  return { state: result.code === USAGE_ERROR_CODE ? "unusable" : "failed", text: failureOf(result).text };
+  if (result.code === 0) return { state: "ok", text: null, kind: null };
+  const { kind, text } = failureOf(result);
+  return { state: result.code === USAGE_ERROR_CODE ? "unusable" : "failed", text, kind };
 }
 
 /** 0 でない終了コードで終わった `ndf` の、原因の種類（読めなければ null）と、人へ見せる理由の文 */

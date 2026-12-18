@@ -15,6 +15,7 @@ covers:
   - "apps/web/src/screens/shared/form.ts"
   - "apps/web/src/screens/shared/settings-action.ts"
   - "apps/web/src/screens/shared/decision.tsx"
+  - "apps/web/test/decision-screens.test.tsx"
   - "apps/web/src/screens/shared/approval-*.tsx"
   - "apps/web/src/screens/shared/ask-material.tsx"
   - "apps/web/src/screens/shared/diff-text.tsx"

@@ -434,6 +434,17 @@ describe("承認の詳細（R6）", () => {
     expect(failed.host.querySelector('[data-delivery="failed"]')!.textContent).toContain("tmux が無い");
   });
 
+  it("NDF が先頭の違いで答えを断ったら、読んだ後に中身が変わったことと NDF の理由を出し、もう一度答えられる（#1111）", async () => {
+    const why = "#7 への回答を記録しない: 回答した先頭 0123456789ab は今の先頭 fedcba987654 と違う";
+    const { host } = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "approval_changed", delivery_text: why }] });
+    await ready(host);
+    const note = host.querySelector('[data-delivery="failed"]')!;
+    expect(note.textContent).toContain("読んだ後に承認の中身が変わったため");
+    expect(note.textContent).toContain(why);
+    expect(note.querySelector("code")).toBeNull();
+    expect(host.querySelector("[data-answers]")).not.toBeNull();
+  });
+
   it("取り消した依頼は、もう答えを待っていないことと今の状態を出す", async () => {
     const { host } = screen({ rows: [{ ...DESIGN, state: "canceled" }] });
     await ready(host);
