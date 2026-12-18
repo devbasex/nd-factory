@@ -1,10 +1,11 @@
 import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { GithubRef, RefText } from "../../ui/github-ref.tsx";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
@@ -17,6 +18,7 @@ import {
   type ApprovalRow,
   cardOf,
   findEntry,
+  githubOfEntry,
   GROUPS,
   hasQueue,
   minutesOf,
@@ -40,6 +42,19 @@ import { panelOfGate, withPanel } from "./side-panel.tsx";
 
 const NONE: readonly ApprovalRow[] = [];
 
+/**
+ * 行のリポジトリの GitHub の owner/name を引くのに使う、知っているリポジトリ（#1153）。session はセッションのリポジトリ、repositories はプロジェクトに
+ * 登録したリポジトリ（サブリポジトリを含む）。会話の画面が渡し、無ければ nd ランタイムが送った値だけで引く
+ */
+export type KnownRepos = { session: string | null; repositories: readonly string[] };
+export const KnownReposContext = createContext<KnownRepos>({ session: null, repositories: [] });
+
+/** 行のリポジトリの GitHub の owner/name。引けなければ null */
+function useGithubOf(): (entry: QueueEntry) => string | null {
+  const known = useContext(KnownReposContext);
+  return (entry) => githubOfEntry(entry, known);
+}
+
 function Label({ label }: { label: StateLabel }) {
   const { t } = useI18n();
   return <>{"key" in label ? t(label.key) : label.text}</>;
@@ -55,9 +70,10 @@ function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
 }
 
-function Wait({ wait }: { wait: WaitLabel }) {
+/** 待つ理由。待つ相手の `#番号` は、行のリポジトリ（github）の Issue へのリンクにする */
+function Wait({ wait, github }: { wait: WaitLabel; github: string | null }) {
   const { t } = useI18n();
-  return <>{"key" in wait ? t(wait.key, { issues: wait.issues }) : wait.text}</>;
+  return <RefText text={"key" in wait ? t(wait.key, { issues: wait.issues }) : wait.text} repo={github} />;
 }
 
 type QueueBandProps = {
@@ -170,18 +186,39 @@ function useStatus(): (entry: QueueEntry, approval: ApprovalRow | null) => strin
   };
 }
 
-type RowProps = { id: string; group: QueueGroup; name: string | null; title: string | null; repo: string | null; status: string; to: string; action: ReactNode; fold: ReactNode };
+type RowProps = {
+  id: string;
+  group: QueueGroup;
+  name: string | null;
+  title: string | null;
+  repo: string | null;
+  status: string;
+  to: string;
+  action: ReactNode;
+  fold: ReactNode;
+  /** 行の Issue の GitHub へのリンク。リポジトリが分からない行と Issue でない行は null で、番号を行の文字として出す */
+  issue?: { github: string; number: number } | null;
+};
 
 /**
  * 一覧の 1 件。番号・題・今の状態を 1 行に収め、題を省略する。fold があれば行を押すと下に開き（実行中の工程の一覧）、無ければ実行の詳細を開く。
  * action は行の右の、次にすること（回答する・対処する）
  */
-function Row({ id, group, name, title, repo, status, to, action, fold }: RowProps) {
+function Row({ id, group, name, title, repo, status, to, action, fold, issue = null }: RowProps) {
   const head = [name, title].filter((part) => part !== null).join(" ");
+  // 番号のリンクは行の押し先（実行の詳細）の外に置き、当たり判定を分ける（a の中に a を置けない）
+  const ref =
+    issue === null ? null : (
+      <strong data-part="row-ref">
+        <GithubRef repo={issue.github} number={issue.number}>
+          {name}
+        </GithubRef>
+      </strong>
+    );
   const line = (
     <>
       <span data-line="title" title={head}>
-        {name === null ? null : <strong>{name}</strong>} {title}
+        {name === null || ref !== null ? null : <strong>{name}</strong>} {title}
       </span>
       {repo === null ? null : <span className="nd-note" data-line="repo">{repo}</span>}
       {status === "" ? null : (
@@ -193,6 +230,7 @@ function Row({ id, group, name, title, repo, status, to, action, fold }: RowProp
   );
   return (
     <li className="nd-local-row nd-run-row" data-entry={id} data-group={group}>
+      {ref}
       {fold === null ? (
         <Link className="nd-run-line" to={{ search: to }}>
           {line}
@@ -266,7 +304,9 @@ export type QueuePlace = { machine_id: string; session_id: string };
 function EntryRow({ entry, approval = null, mixed, search, now, place }: { entry: QueueEntry; approval?: ApprovalRow | null; mixed: boolean; search: string; now: number; place: QueuePlace | null }) {
   const status = useStatus();
   const nameOf = useEntryName();
+  const githubOf = useGithubOf();
   const { group, issue } = entry;
+  const github = githubOf(entry);
   const release = issue === null && approval !== null;
   const name = release ? null : nameOf(entry);
   const title = entry.title ?? approval?.title ?? null;
@@ -285,6 +325,7 @@ function EntryRow({ entry, approval = null, mixed, search, now, place }: { entry
       to={release ? approvalSearch(search, approval) : withPanel(search, { panel: "run", repo: entry.repo, ...(issue === null ? { name: entry.name } : { issue: String(issue) }) })}
       action={action}
       fold={group === "running" && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
+      issue={issue === null || github === null ? null : { github, number: issue }}
     />
   );
 }
@@ -458,19 +499,23 @@ export function QueuePanelBody({
 }
 
 /** 理由の全文。人がすることは 1 件ずつの箇条書きにする */
-function Reason({ entry }: { entry: QueueEntry }) {
+function Reason({ entry, github }: { entry: QueueEntry; github: string | null }) {
   const { t } = useI18n();
   const { text, conditions } = reasonOf(entry);
   return (
     <>
-      {text === null ? null : <p className="nd-run-reason">{t("local.queue.reason", { reason: text })}</p>}
+      {text === null ? null : (
+        <p className="nd-run-reason">
+          <RefText text={t("local.queue.reason", { reason: text })} repo={github} />
+        </p>
+      )}
       {conditions.length === 0 ? null : (
         <section data-part="run-conditions" aria-label={t("local.queue.run.conditions")}>
           <h4>{t("local.queue.run.conditions")}</h4>
           <ul>
             {conditions.map((condition, i) => (
               <li key={i} className="nd-run-reason">
-                {condition}
+                <RefText text={condition} repo={github} />
               </li>
             ))}
           </ul>
@@ -485,6 +530,7 @@ function Reason({ entry }: { entry: QueueEntry }) {
 export function RunDetailBody({ queue, halted, repo, name, search }: { queue: SessionQueue | null; halted: boolean; repo: string | null; name: string | null; search: string }) {
   const { t } = useI18n();
   const nameOf = useEntryName();
+  const githubOf = useGithubOf();
   const entry = findEntry(queue, repo, name, halted);
   const back = (
     <p>
@@ -501,11 +547,12 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
   }
   const { run } = entry;
   const repoName = repoLabel(entry);
+  const github = githubOf(entry);
   return (
     <div data-part="run-detail">
       {back}
       <h3>
-        {nameOf(entry)} {entry.title ?? ""}
+        {entry.issue === null ? nameOf(entry) : <GithubRef repo={github} number={entry.issue}>{nameOf(entry)}</GithubRef>} {entry.title ?? ""}
       </h3>
       <p className="nd-local-meta">
         {repoName === null ? null : <span className="nd-note">{repoName}</span>}
@@ -513,12 +560,18 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
         {entry.position === null ? null : <span>{t("local.queue.position", { n: entry.position })}</span>}
         {entry.waits.map((wait, i) => (
           <span key={i} data-wait="">
-            <Wait wait={wait} />
+            <Wait wait={wait} github={github} />
           </span>
         ))}
         {run === null ? null : (
           <>
-            {run.pr === null ? null : <span>{t("local.queue.run.pr", { pr: run.pr })}</span>}
+            {run.pr === null ? null : (
+              <span data-part="run-pr">
+                <GithubRef repo={github} number={run.pr}>
+                  {t("local.queue.run.pr", { pr: run.pr })}
+                </GithubRef>
+              </span>
+            )}
             {run.tokens === undefined ? null : (
               <span data-part="run-tokens">{t("local.queue.run.tokens", { used: tokensText(run.tokens.used), cached: tokensText(run.tokens.cache_read) })}</span>
             )}
@@ -538,7 +591,7 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
           </>
         )}
       </p>
-      <Reason entry={entry} />
+      <Reason entry={entry} github={github} />
       {run?.steps == null ? (
         <>
           {run?.step == null ? null : <p>{t("local.queue.run.step", { step: run.step })}</p>}
