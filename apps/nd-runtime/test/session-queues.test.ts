@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { newIssueFacts, readSessionQueue } from "../src/session-queues.ts";
+import { githubOfOrigin, newIssueFacts, readSessionQueue } from "../src/session-queues.ts";
 import { maskOf } from "../src/session-secrets.ts";
 
 // セッションのコンテナの中のキューと実行の読み方（machines.md の「セッションのキュー」）
@@ -389,6 +389,35 @@ describe("readSessionQueue", () => {
     const b = await readSessionQueue(docker, "nd-ses_b", NOW, newIssueFacts(), AS_IS, ignore);
     expect(a?.items.map((i) => i.name)).toEqual(["#11"]);
     expect(b?.items.map((i) => i.name)).toEqual(["#21"]);
+  });
+
+  it("行と実行に、clone の origin から読んだ GitHub の owner/name を付ける。サブリポジトリは、そのリポジトリの origin を読み、1 度読めたら読み直さない（#1153）", async () => {
+    const queueBody = { ...NEW_QUEUE, items: [...NEW_QUEUE.items, { kind: "issue", name: "#7", repo: "/work/acme-app/plugins", result: "queued", reason: null, title: "サブ", position: 2 }] };
+    const origins: Readonly<Record<string, string>> = { "/work/acme-app": "https://github.com/acme/app.git", "/work/acme-app/plugins": "git@github.com:acme/plugins.git" };
+    const isOrigins = (command: readonly string[]): boolean => command.some((part) => part.includes("remote get-url"));
+    const { docker, calls } = fakeDocker((_c, command) => {
+      if (isOrigins(command)) return { code: 0, stdout: command.slice(4).map((path) => origins[path] ?? "").join("\n") + "\n", stderr: "" };
+      return isQueue(command) ? ok(queueBody) : detailOf(command) === null ? ok(RUNS) : ok(progressOf(detailOf(command) ?? 0));
+    });
+    const facts = newIssueFacts();
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, facts, AS_IS, ignore);
+    expect(queue?.items.map((i) => [i.name, i.repo, i.github])).toEqual([
+      ["#11", "acme-app", "acme/app"],
+      ["#12", "acme-app", "acme/app"],
+      ["#13", "acme-app", "acme/app"],
+      ["#7", "plugins", "acme/plugins"],
+    ]);
+    expect(queue?.runs.every((r) => r.github === "acme/app")).toBe(true);
+    await readSessionQueue(docker, "nd-ses_a", NOW, facts, AS_IS, ignore);
+    expect(calls.filter(isOrigins)).toHaveLength(1);
+  });
+
+  it("origin の URL から owner/name だけを取り、資格情報を捨てる。GitHub でなければ null", () => {
+    expect(githubOfOrigin("https://github.com/acme/app.git")).toBe("acme/app");
+    expect(githubOfOrigin("https://x-access-token:secret@github.com/acme/app\n")).toBe("acme/app");
+    expect(githubOfOrigin("ssh://git@github.com/acme/my.repo.git")).toBe("acme/my.repo");
+    expect(githubOfOrigin("https://gitlab.com/acme/app.git")).toBeNull();
+    expect(githubOfOrigin("")).toBeNull();
   });
 
   describe("同じセッションの supervisor が流すサブリポジトリ（#1147）", () => {

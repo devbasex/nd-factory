@@ -180,10 +180,13 @@ const QUESTION_STEP = "supervisor_ask";
 /** GitHub の上の承認かマージを待つ材料の印。済めば回答なしで進むので、回答を求めない */
 const ON_GITHUB = "on_github";
 
-/** スーパーバイザーへ `ndf supervisor --ask` で渡す回答の文。却下の文の後には理由を続ける */
+/** スーパーバイザーへ `ndf supervisor --ask` で渡す回答の文。決まった形の答えを持たない前の版の NDF と、その形で答えられないものに使う。却下の文の後には理由を続ける */
 type SupervisorReply = { approved: string; rejected: string };
-/** スーパーバイザーが人の承認か回答を待つもの 1 件の資料と、回答の渡し方 */
-export type SupervisorApproval = Approval & { pr: number | null; reply: SupervisorReply };
+/**
+ * スーパーバイザーが人の承認か回答を待つもの 1 件の資料と、回答の渡し方。`target` は決まった形の答え（`ndf supervisor --approve`・`--reject`）の対象で、
+ * 承認を待つ Issue の番号か版上げの PR（`release`）。その形で答えられないもの（リリースの確認・Issue の質問）は null
+ */
+export type SupervisorApproval = Approval & { pr: number | null; reply: SupervisorReply; target: number | "release" | null };
 
 /** NDF の文の語を、画面の語にそろえる。NDF の「版上げ」は、画面では「リリース」と呼ぶ */
 export const inScreenWords = (value: string): string => value.replaceAll("版上げ", "リリース");
@@ -200,7 +203,7 @@ function releaseOf(item: unknown): SupervisorApproval | null {
   const told = Object.fromEntries(Object.entries({ user_impact, level_reason, included_pulls, rollback }).filter(([, value]) => value !== undefined));
   const approval = approvalOf(null, RELEASE_STEP, { what: inScreenWords(reason), ...told });
   if (approval === null) return null;
-  return { ...approval, pr: null, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), reply: { approved: `${name.toUpperCase()} で出す`, rejected: "まだ出さない。理由: " } };
+  return { ...approval, pr: null, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), reply: { approved: `${name.toUpperCase()} で出す`, rejected: "まだ出さない。理由: " }, target: null };
 }
 
 const askingSchema = z.looseObject({ kind: z.enum(["release", "issue"]), name: text.min(1), reason: z.string().nullish(), approval: z.unknown().optional() });
@@ -233,14 +236,14 @@ function releasePullOf(held: z.infer<typeof heldSchema>): SupervisorApproval | n
   if (pull === undefined || number === undefined) return null;
   const what = pull.version == null ? held.what : `リリースの PR #${number}（バージョン ${pull.version}）を本番へマージするか`;
   const approval = approvalOf(null, RELEASE_PULL_STEP, { ...held, what });
-  return approval === null ? null : { ...approval, pr: Number(number), reply: { approved: `#${number} を承認する`, rejected: `#${number} はまだ出さない。理由: ` } };
+  return approval === null ? null : { ...approval, pr: Number(number), reply: { approved: `#${number} を承認する`, rejected: `#${number} はまだ出さない。理由: ` }, target: "release" };
 }
 
 /** `ndf run` が承認で止まった Issue を、スーパーバイザーが材料を添えて問うもの */
 function issueApprovalOf(name: string, held: z.infer<typeof heldSchema>): SupervisorApproval | null {
   const issue = issueNumberOf(name);
   const approval = issue === null ? null : approvalOf(issue, MERGE_STEP, held);
-  return approval === null ? null : { ...approval, pr: null, reply: issueReply(name) };
+  return approval === null ? null : { ...approval, pr: null, reply: issueReply(name), target: issue };
 }
 
 /** スーパーバイザーが Issue について問う質問（閉じてよいかなど）。題に収まらない質問の全文は、概要に出す */
@@ -249,7 +252,7 @@ function issueQuestionOf(name: string, question: string | null): SupervisorAppro
   if (issue === null || question === null || question.trim() === "") return null;
   const said = inScreenWords(question);
   const approval = approvalOf(issue, QUESTION_STEP, { what: said, summary: said });
-  return approval === null ? null : { ...approval, pr: null, reply: issueReply(name) };
+  return approval === null ? null : { ...approval, pr: null, reply: issueReply(name), target: null };
 }
 
 const issueReply = (name: string): SupervisorReply => ({ approved: `${name} を承認する`, rejected: `${name} を却下する。理由: ` });

@@ -17,8 +17,7 @@ export type MyWorkProps = { client: Client; io: ScreenIo; frame: FrameState; pro
 function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId">) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
-  const places = () => frame.reloadPlaces?.();
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.failed", reload: places });
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.failed" });
   const start = () => action.run("teams.create", { name: t("screens.work.teamName"), solo: true }, { ids: {} }, "screens.work.started");
   const teamId = frame.teams?.find((team) => team.solo === true)?.team_id;
   const register = (team_id: string, picked: string) => action.run("work_repositories.create", { github_repo: picked }, { ids: { team_id } }, "screens.work.registered", reload);

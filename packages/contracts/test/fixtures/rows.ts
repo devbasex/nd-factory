@@ -370,7 +370,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: localInputKey,
     overwrite: true,
     sample: {
-      schema_version: 1,
+      schema_version: 2,
       version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),

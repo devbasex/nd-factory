@@ -121,7 +121,7 @@ describe("createDummyApp", () => {
       createAuth: dummy.createAuth,
       loginStore: dummy.loginStore,
       signoutFlag: dummy.signoutFlag,
-      location: { href: "https://app.example.com/", reload: () => {} },
+      location: { href: "https://app.example.com/", reload: () => {}, assign: () => {} },
       history: { replaceState: () => {} },
       sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     });

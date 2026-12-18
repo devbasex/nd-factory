@@ -654,9 +654,12 @@ describe("repairIdentity（旧形式の補い）", () => {
 });
 
 describe("表の行の種類の RowCodec", () => {
-  it("どの行の種類も版 1 だけを読み書きする（今の行はどれも版 1）", () => {
+  // 版を上げる途中の行の種類（読み手だけが次の版を読み、書き手は前の版で書く 1 回目の反映）
+  const RAISING = ["local_input"];
+
+  it("版を上げる途中の行のほかは、どの行の種類も版 1 だけを読み書きする", () => {
     for (const spec of Object.values(TABLES)) {
-      for (const row of spec.rows) {
+      for (const row of spec.rows.filter((r) => !RAISING.includes(r.name))) {
         expect(row.codec.latest.version).toBe(1);
         expect(row.codec.previous).toBeNull();
         expect(row.codec.writeVersion).toBe(1);
@@ -664,6 +667,39 @@ describe("表の行の種類の RowCodec", () => {
         expect(ROW_CODECS[row.name]).toBe(row.codec);
       }
     }
+  });
+
+  it("local_input: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く（画像を添える #1045 の 1 回目の反映）", () => {
+    const codec = ROW_CODECS["local_input"]!;
+    expect([codec.latest.version, codec.previous?.version, codec.writeVersion, codec.downgradable]).toEqual([2, 1, 1, true]);
+  });
+
+  it("local_input: 版 2 の書き手が書いた画像つきの行を読み、画像を持たない版 1 の書き手は画像つきの行を書かない", () => {
+    const codec = ROW_CODECS["local_input"]!;
+    const sample = ROW_CASES["local_input"]!.sample as Record<string, unknown>;
+    const images = [{ image_id: id("img", 1), type: "image/png", bytes: 2_000_000, sha256: "a".repeat(64) }];
+    const stored = { ...writeRow(codec, codec.latest.schema.parse(sample)), schema_version: 2, question_id: null, images };
+    const read = readRow(codec, stored);
+    expect(read.ok && read.row["images"]).toEqual(images);
+    if (!read.ok) throw new Error("読めない");
+    expect(() => writeRow(codec, read.row)).toThrow(expect.objectContaining({ code: "value_lost" }));
+  });
+
+  it("local_input: 画像は 5 枚・1 枚 5 MB・合計 20 MB・PNG と JPEG と GIF と WebP までを受ける", () => {
+    const schema = ROW_CODECS["local_input"]!.latest.schema;
+    const sample = { ...(ROW_CASES["local_input"]!.sample as Record<string, unknown>), question_id: null };
+    const MB = 1024 * 1024;
+    const image = (n: number, over: Record<string, unknown> = {}) => ({ image_id: id("img", n), type: "image/webp", bytes: 4 * MB, sha256: "b".repeat(64), ...over });
+    const accepts = (images: unknown[]) => schema.safeParse({ ...sample, images }).success;
+    expect(accepts([1, 2, 3, 4, 5].map((n) => image(n)))).toBe(true);
+    expect(accepts([1, 2, 3, 4].map((n) => image(n, { bytes: 5 * MB })))).toBe(true);
+    expect(accepts(["image/png", "image/jpeg", "image/gif"].map((type, n) => image(n, { type })))).toBe(true);
+    expect(accepts([1, 2, 3, 4, 5, 6].map((n) => image(n, { bytes: MB })))).toBe(false);
+    expect(accepts([image(1, { bytes: 5 * MB + 1 })])).toBe(false);
+    expect(accepts([1, 2, 3, 4, 5].map((n) => image(n, { bytes: 4 * MB + 1 })))).toBe(false);
+    expect(accepts([image(1, { type: "image/heic" })])).toBe(false);
+    expect(accepts([image(1, { type: "image/svg+xml" })])).toBe(false);
+    expect(accepts([])).toBe(false);
   });
 
   const storedOfWritten = (written: Record<string, unknown>) => ({

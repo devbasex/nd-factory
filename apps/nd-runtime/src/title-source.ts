@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { readHookContext, readHookNotice } from "@nd-factory/contracts/hook-notice";
+import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { TitleScan, TitleSource } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { cut } from "./approvals.ts";
@@ -52,13 +53,13 @@ function humanText(row: Json): string | null {
   if (row["type"] === "attachment") {
     const sent = readHookContext(row["attachment"]);
     // nd-factory の仕組み（エージェント）が組んだ文は、人の発言でないので材料にしない
-    return sent === null || sent.agent !== undefined ? null : textOrNull(sent.text);
+    return sent === null || sent.agent !== undefined ? null : textOrNull(splitImageLines(sent.text).text);
   }
   if (row["isMeta"] === true || row["isCompactSummary"] === true || !isObject(row["message"])) return null;
   const text = textsOf(row["message"]["content"]);
   const notice = readHookNotice(text);
   // nd-factory の仕組み（エージェント）が組んだ文は、人の発言でないので材料にしない
-  if (notice !== null) return notice.agent === undefined ? textOrNull(notice.text) : null;
+  if (notice !== null) return notice.agent === undefined ? textOrNull(notice.text === null ? null : splitImageLines(notice.text).text) : null;
   // スラッシュコマンドは、人が添えた文だけを使う
   const command = COMMAND_ARGS.exec(text);
   if (command !== null) return textOrNull(command[1]);

@@ -5,7 +5,8 @@ import type { RouteId } from "../../routes/route-table.ts";
 import { useWriter } from "./use-writer.ts";
 import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
 
-// 設定の画面（R8〜R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は読み直し、
+// 設定の画面（R8〜R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は、書いた後の読み直しの表（stale-reads.ts）が開いている読み出しを読み直す。
+// reload は、表で決まらない画面の値（読み出しの外で持つ値）を読み直すときだけ渡す。
 // 確定待ちに置いた件は画面の確定待ちのバッジ（usePendingEntry）が出す
 
 type ActionNote = { key: MessageKey; alert: boolean };
@@ -38,7 +39,8 @@ export type SettingsActionOptions = {
   returnTo: string;
   routeProjectId?: string | null;
   failed: MessageKey;
-  reload: () => void;
+  // 表で決まらない、画面の値の読み直し。無ければ表に任せる
+  reload?: () => void;
   // 枠の操作で読み直す書き込み（招待の受け入れ）の、枠のクライアント
   frame?: RouteClient<"frame">;
   // 拒まれた理由の文言。無ければ理由のコードの文言
@@ -48,7 +50,7 @@ export type SettingsActionOptions = {
 };
 
 export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: SettingsActionOptions): SettingsAction {
-  const { returnTo, routeProjectId = null, failed, reload, frame, rejectedKey = (_status, reason) => reasonKey(reason), changedIsDone = false } = options;
+  const { returnTo, routeProjectId = null, failed, reload = () => {}, frame, rejectedKey = (_status, reason) => reasonKey(reason), changedIsDone = false } = options;
   const writer = useWriter(client, io, { returnTo, routeProjectId, ...(frame === undefined ? {} : { frame }) });
   // 送っている数。確定の後の処理が次を続けて送っても、前の送信の終わりで空いたことにしない
   const [sending, setSending] = useState(0);

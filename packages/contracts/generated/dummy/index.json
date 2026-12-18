@@ -83,6 +83,7 @@
   "local_messages.list": "local_messages.list.json",
   "local_inputs.list": "local_inputs.list.json",
   "local_inputs.create": "local_inputs.create.json",
+  "local_input_images.create": "local_input_images.create.json",
   "local_inputs.withdraw": "local_inputs.withdraw.json",
   "local_inputs.interrupt": "local_inputs.interrupt.json",
   "session_containers.list": "session_containers.list.json",

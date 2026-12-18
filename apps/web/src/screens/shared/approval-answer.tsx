@@ -17,6 +17,7 @@ import { type Decision, DecisionStatus, projectNameOf, ReasonField, useDecision,
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
+import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers } from "./verify-material.tsx";
 import { useVisibleReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
@@ -32,7 +33,11 @@ const WORD_KEYS: Record<Word, MessageKey> = {
   drop: "screens.approvalDetail.words.drop",
   rejected: "screens.approvalDetail.words.rejected",
   reply: "screens.approvalDetail.words.reply",
+  ...VERIFY_WORD_KEYS,
 };
+
+/** 答えに添えた文の名前。回答は回答の文、検証依頼は答えごとの名前、ほかは理由 */
+const noteKeyOf = (word: Word): MessageKey => (word === "reply" ? "local.ask.note" : word === "as_expected" || word === "different" || word === "cannot" ? VERIFY_NOTE_KEYS[word] : "fields.approvals_answer.reason.label");
 
 // 起票の依頼の 2 つの答えの語
 const ISSUE_WORD_KEYS: Partial<Record<Word, MessageKey>> = {
@@ -152,7 +157,9 @@ function Answered({ approval }: { approval: Approval }) {
           { name: t("screens.decision.items.answeredBy"), value: answer.answered_by_name },
           { name: t("screens.decision.items.answeredAt"), value: <TimeText iso={answer.answered_at} mode="absolute" /> },
           ...(answer.option === null ? [] : [{ name: t("local.ask.answeredOption"), value: answer.option }]),
-          ...(answer.reason === null ? [] : [{ name: t(answer.word === "reply" ? "local.ask.note" : "fields.approvals_answer.reason.label"), value: answer.reason }]),
+          // 前の版が端末に残した写しには step が無い
+          ...(answer.step == null ? [] : [{ name: t("local.verify.answeredStep"), value: String(answer.step) }]),
+          ...(answer.reason === null ? [] : [{ name: t(noteKeyOf(answer.word)), value: answer.reason }]),
         ]}
       />
       {outcome !== undefined && outcome !== null && outcome.reason !== null ? <p role="status">{t(OUTCOME_KEYS[outcome.reason])}</p> : null}
@@ -194,6 +201,9 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
   const reasonField = (
     <ReasonField id={reasonId} label={t("fields.approvals_answer.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
   );
+  const verify = approval.material?.verify;
+  // 検証依頼は、その 3 つの答えだけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
+  if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} />;
   const ask = approval.material?.ask;
   if (approval.gate === "ask" && ask !== undefined) {
     // 回答は、選択肢の名前か文の少なくともどちらか。マージとリリースの承認は、承認カードでだけ受ける

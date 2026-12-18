@@ -8,7 +8,7 @@ import { cleanText } from "./urls.ts";
 // 承認の依頼の行の組み立て
 
 // 区分は止まった工程の名前で決める。本文を読んで推し量らない
-const GATES: Readonly<Record<string, ApprovalGate>> = { approve_design: "design", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask" };
+const GATES: Readonly<Record<string, ApprovalGate>> = { approve_design: "design", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask", ask_verification: "verify" };
 const TITLE_MAX = 200;
 
 /** 止まった工程の名前の区分 */
@@ -29,6 +29,7 @@ export function approvalItems(
         version: 1,
         gate: gateOf(request.step),
         title: fitted(redact(request.what) as string, TITLE_MAX, cleanText).text,
+        ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX, cleanText).text }),
         material_digest: request.digest,
         state: "waiting",
         waiting_since: now,

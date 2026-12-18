@@ -15,7 +15,7 @@ type Row = Record<string, unknown>;
 const samplesOf = (doc: unknown) => (doc as { normal: { item: Row }[] }).normal.map((r) => r.item);
 const [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, , RELEASE_PULL] = samplesOf(approvalsGetDoc) as [Row, Row, Row, Row, Row, Row];
 const materialOf = (row: Row, over: Row): Row => ({ ...(row["material"] as Row), ...over });
-const ANSWERED_BY = { option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+const ANSWERED_BY = { option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const reply = (results: unknown): ApiReply => ({
@@ -470,6 +470,17 @@ describe("承認の詳細（R6）", () => {
     const failed = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "launch_failed", delivery_text: "tmux が無い" }] });
     await ready(failed.host);
     expect(failed.host.querySelector('[data-delivery="failed"]')!.textContent).toContain("tmux が無い");
+  });
+
+  it("NDF が先頭の違いで答えを断ったら、読んだ後に中身が変わったことと NDF の理由を出し、もう一度答えられる（#1111）", async () => {
+    const why = "#7 への回答を記録しない: 回答した先頭 0123456789ab は今の先頭 fedcba987654 と違う";
+    const { host } = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "approval_changed", delivery_text: why }] });
+    await ready(host);
+    const note = host.querySelector('[data-delivery="failed"]')!;
+    expect(note.textContent).toContain("読んだ後に承認の中身が変わったため");
+    expect(note.textContent).toContain(why);
+    expect(note.querySelector("code")).toBeNull();
+    expect(host.querySelector("[data-answers]")).not.toBeNull();
   });
 
   it("取り消した依頼は、もう答えを待っていないことと今の状態を出す", async () => {

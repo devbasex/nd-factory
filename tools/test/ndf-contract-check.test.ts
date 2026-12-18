@@ -175,12 +175,15 @@ describe("mainNdfContractCheck", () => {
     expect(result.summary).toContain("食い違いの行は無い");
   });
 
-  it("固定の点で食い違えば 1、先端だけなら要約に並べて 0", async () => {
+  // 上流の作成と照合は本物の git を 1 回ずつ打つ。2 つを 1 件にまとめると、混んだ CI で時間の上限を超えたので分ける
+  it("固定の点で食い違えば 1", async () => {
     const fixed = makeUpstream(contract(addResult), contract());
     const failed = await run(fixed.url, fixed.fixed);
     expect(failed.code).toBe(1);
     expect(failed.out).toContain(`mismatch: fixed 3 ${CONTRACT_DIR}/${RESULT_PATH} paused:`);
-    vi.restoreAllMocks();
+  });
+
+  it("先端だけで食い違えば、要約に並べて 0", async () => {
     const tip = makeUpstream(contract(), contract(addResult));
     const passed = await run(tip.url, tip.fixed);
     expect(passed.code).toBe(0);

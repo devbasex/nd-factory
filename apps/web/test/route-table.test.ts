@@ -20,6 +20,10 @@ describe("matchReturn", () => {
     expect(matchReturn(url("/?state=b"))).toBeNull();
     expect(matchReturn(url("/me?code=a&state=b"))).toBeNull();
   });
+  it("IdP か Cognito が断った error 付きの / もサインインの戻り。state の無いものは戻り先でない（#1157）", () => {
+    expect(matchReturn(url("/?error=access_denied&state=b"))).toBe("return:signin");
+    expect(matchReturn(url("/?error=access_denied"))).toBeNull();
+  });
   it("code 付きの /signed-out はサインアウトの戻り", () => {
     expect(matchReturn(url("/signed-out?code=a&state=b"))).toBe("return:signout");
   });
@@ -42,6 +46,7 @@ describe("画面マップの表", () => {
       "local_messages.list",
       "local_inputs.list",
       "local_inputs.create",
+      "local_input_images.create",
       "local_inputs.withdraw",
       "local_inputs.interrupt",
       "session_containers.list",

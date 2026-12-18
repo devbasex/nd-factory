@@ -1,10 +1,11 @@
 import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { GithubRef, RefText } from "../../ui/github-ref.tsx";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
@@ -13,9 +14,11 @@ import { GATE_KEYS } from "../shared/approval-material.tsx";
 import {
   approvalEntries,
   type ApprovalEntry,
+  type AskedFailure,
   type ApprovalRow,
   cardOf,
   findEntry,
+  githubOfEntry,
   GROUPS,
   hasQueue,
   minutesOf,
@@ -32,12 +35,26 @@ import {
   stepNow,
   type WaitLabel,
 } from "./queue-view.ts";
+import { isAboutIssue } from "./session-place.ts";
 import { panelOfGate, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
 // 読むだけで、キューと実行を操作する手段は置かない。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
 const NONE: readonly ApprovalRow[] = [];
+
+/**
+ * 行のリポジトリの GitHub の owner/name を引くのに使う、知っているリポジトリ（#1153）。session はセッションのリポジトリ、repositories はプロジェクトに
+ * 登録したリポジトリ（サブリポジトリを含む）。会話の画面が渡し、無ければ nd ランタイムが送った値だけで引く
+ */
+export type KnownRepos = { session: string | null; repositories: readonly string[] };
+export const KnownReposContext = createContext<KnownRepos>({ session: null, repositories: [] });
+
+/** 行のリポジトリの GitHub の owner/name。引けなければ null */
+function useGithubOf(): (entry: QueueEntry) => string | null {
+  const known = useContext(KnownReposContext);
+  return (entry) => githubOfEntry(entry, known);
+}
 
 function Label({ label }: { label: StateLabel }) {
   const { t } = useI18n();
@@ -54,9 +71,10 @@ function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
 }
 
-function Wait({ wait }: { wait: WaitLabel }) {
+/** 待つ理由。待つ相手の `#番号` は、行のリポジトリ（github）の Issue へのリンクにする */
+function Wait({ wait, github }: { wait: WaitLabel; github: string | null }) {
   const { t } = useI18n();
-  return <>{"key" in wait ? t(wait.key, { issues: wait.issues }) : wait.text}</>;
+  return <RefText text={"key" in wait ? t(wait.key, { issues: wait.issues }) : wait.text} repo={github} />;
 }
 
 type QueueBandProps = {
@@ -169,18 +187,39 @@ function useStatus(): (entry: QueueEntry, approval: ApprovalRow | null) => strin
   };
 }
 
-type RowProps = { id: string; group: QueueGroup; name: string | null; title: string | null; repo: string | null; status: string; to: string; action: ReactNode; fold: ReactNode };
+type RowProps = {
+  id: string;
+  group: QueueGroup;
+  name: string | null;
+  title: string | null;
+  repo: string | null;
+  status: string;
+  to: string;
+  action: ReactNode;
+  fold: ReactNode;
+  /** 行の Issue の GitHub へのリンク。リポジトリが分からない行と Issue でない行は null で、番号を行の文字として出す */
+  issue?: { github: string; number: number } | null;
+};
 
 /**
  * 一覧の 1 件。番号・題・今の状態を 1 行に収め、題を省略する。fold があれば行を押すと下に開き（実行中の工程の一覧）、無ければ実行の詳細を開く。
  * action は行の右の、次にすること（回答する・対処する）
  */
-function Row({ id, group, name, title, repo, status, to, action, fold }: RowProps) {
+function Row({ id, group, name, title, repo, status, to, action, fold, issue = null }: RowProps) {
   const head = [name, title].filter((part) => part !== null).join(" ");
+  // 番号のリンクは行の押し先（実行の詳細）の外に置き、当たり判定を分ける（a の中に a を置けない）
+  const ref =
+    issue === null ? null : (
+      <strong data-part="row-ref">
+        <GithubRef repo={issue.github} number={issue.number}>
+          {name}
+        </GithubRef>
+      </strong>
+    );
   const line = (
     <>
       <span data-line="title" title={head}>
-        {name === null ? null : <strong>{name}</strong>} {title}
+        {name === null || ref !== null ? null : <strong>{name}</strong>} {title}
       </span>
       {repo === null ? null : <span className="nd-note" data-line="repo">{repo}</span>}
       {status === "" ? null : (
@@ -192,6 +231,7 @@ function Row({ id, group, name, title, repo, status, to, action, fold }: RowProp
   );
   return (
     <li className="nd-local-row nd-run-row" data-entry={id} data-group={group}>
+      {ref}
       {fold === null ? (
         <Link className="nd-run-line" to={{ search: to }}>
           {line}
@@ -262,16 +302,42 @@ function AnswerLink({ to, head }: { to: string; head: string }) {
 /** 進捗を出す会話のコンテナ。「対処する」が「承認待ち・問い合わせ」の行を指すのに使う */
 export type QueuePlace = { machine_id: string; session_id: string };
 
-function EntryRow({ entry, approval = null, mixed, search, now, place }: { entry: QueueEntry; approval?: ApprovalRow | null; mixed: boolean; search: string; now: number; place: QueuePlace | null }) {
+/** マージ後の確認待ちの行が指す Issue の、答えを待つ検証依頼。無ければ null */
+function verifyOf({ group, issue, repo }: QueueEntry, waiting: readonly ApprovalRow[]): ApprovalRow | null {
+  if (group !== "human_work" || issue === null) return null;
+  return waiting.find((row) => row.gate === "verify" && isAboutIssue(row, repo, issue)) ?? null;
+}
+
+/** 1 件の行。approval は行に結んだ承認の依頼、verify はマージ後の確認待ちの行が開く検証依頼 */
+function EntryRow({
+  entry,
+  approval = null,
+  verify = null,
+  mixed,
+  search,
+  now,
+  place,
+}: {
+  entry: QueueEntry;
+  approval?: ApprovalRow | null;
+  verify?: ApprovalRow | null;
+  mixed: boolean;
+  search: string;
+  now: number;
+  place: QueuePlace | null;
+}) {
   const status = useStatus();
   const nameOf = useEntryName();
+  const githubOf = useGithubOf();
   const { group, issue } = entry;
+  const github = githubOf(entry);
   const release = issue === null && approval !== null;
   const name = release ? null : nameOf(entry);
   const title = entry.title ?? approval?.title ?? null;
   const head = [name, title].filter((part) => part !== null).join(" ");
   let action: ReactNode = null;
   if (group === "approval") action = <AnswerLink to={waitingPath(approval === null ? undefined : approvalKey(approval.approval_id))} head={head} />;
+  else if (verify !== null) action = <AnswerLink to={waitingPath(approvalKey(verify.approval_id))} head={head} />;
   else if (entry.actionable) action = <HandleLink entry={entry} place={place} head={head} />;
   return (
     <Row
@@ -284,6 +350,7 @@ function EntryRow({ entry, approval = null, mixed, search, now, place }: { entry
       to={release ? approvalSearch(search, approval) : withPanel(search, { panel: "run", repo: entry.repo, ...(issue === null ? { name: entry.name } : { issue: String(issue) }) })}
       action={action}
       fold={group === "running" && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
+      issue={issue === null || github === null ? null : { github, number: issue }}
     />
   );
 }
@@ -337,7 +404,7 @@ function Card({ card, count, kinds, children }: { card: QueueCard; count: number
   );
   const rows =
     count === 0 && card !== "later" ? (
-      <p className="nd-note" data-part="card-empty">{t(card === "yours" ? "local.queue.cardEmpty.yours" : "local.queue.cardEmpty.moving")}</p>
+      <p className="nd-note" data-part="card-empty">{t(`local.queue.cardEmpty.${card}`)}</p>
     ) : (
       <>
         {notes.map((note) => (
@@ -367,7 +434,8 @@ function Card({ card, count, kinds, children }: { card: QueueCard; count: number
 
 /**
  * 進捗のパネルの中身。waiting はこの会話で答えを待つ承認、halted はセッションのコンテナが止まっているか、beforeResume は再開した後の値がまだ届いていないか（どちらも止まったときの状態を出す）、
- * now は経過時間を数える今の時刻、place は会話のコンテナ（「対処する」が「承認待ち・問い合わせ」の行を指す。無ければ一覧を開く）
+ * now は経過時間を数える今の時刻、place は会話のコンテナ（「対処する」が「承認待ち・問い合わせ」の行を指す。無ければ一覧を開く）、
+ * asked は API が会話へ対処を頼んだ失敗（会話が受け持つ失敗は「承認待ち・問い合わせ」のカードに出さない。#1084）
  */
 export function QueuePanelBody({
   queue,
@@ -378,6 +446,7 @@ export function QueuePanelBody({
   search,
   now,
   place = null,
+  asked = [],
 }: {
   queue: SessionQueue | null;
   waiting?: readonly ApprovalRow[];
@@ -387,6 +456,7 @@ export function QueuePanelBody({
   search: string;
   now: number;
   place?: QueuePlace | null;
+  asked?: readonly AskedFailure[];
 }) {
   const { t } = useI18n();
   // そのコンテナの NDF が受ける名前で案内する
@@ -403,20 +473,25 @@ export function QueuePanelBody({
       </>
     );
   }
-  const view = queueView(queue, halted || beforeResume);
+  const view = queueView(queue, halted || beforeResume, asked);
   const { slots } = view;
-  const approvals = approvalEntries(view.groups.approval, waiting);
+  // マージ後の確認待ちの行が開く検証依頼は、その行に添え、承認待ちの行には重ねない
+  const linked = new Set(view.groups.human_work.flatMap((entry) => verifyOf(entry, waiting)?.approval_id ?? []));
+  const approvals = approvalEntries(view.groups.approval, waiting.filter((row) => !linked.has(row.approval_id)));
   // 組の並び（GROUPS）のまま、カードごとに分ける
-  const inCard = (card: QueueCard): QueueEntry[] => GROUPS.filter((group) => group !== "approval").flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
+  // 検証依頼を待つマージ後の確認待ちは、人がすぐに手順を進めるものなので「承認待ち・問い合わせ」のカードに置く
+  const cardFor = (entry: QueueEntry): QueueCard => (verifyOf(entry, waiting) === null ? cardOf(entry) : "yours");
+  const inCard = (card: QueueCard): QueueEntry[] => GROUPS.filter((group) => group !== "approval").flatMap((group) => view.groups[group].filter((entry) => cardFor(entry) === card));
   const kindsOf = (entries: readonly QueueEntry[]): [QueueGroup, number][] => GROUPS.flatMap((group): [QueueGroup, number][] => {
     const n = entries.filter((entry) => entry.group === group).length;
     return n === 0 ? [] : [[group, n]];
   });
   // リポジトリの名前は、2 つ以上が混ざるときだけ出す
   const mixed = new Set(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => repoLabel(entry) ?? [])).size > 1;
-  const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => <EntryRow key={entry.key} entry={entry} mixed={mixed} search={search} now={now} place={place} />);
+  const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} mixed={mixed} search={search} now={now} place={place} />);
   const stops = inCard("yours");
   const moving = inCard("moving");
+  const queued = inCard("waiting");
   const later = inCard("later");
   let note: string | null = null;
   if (halted && (view.paused || queue.state !== null)) note = t("local.queue.pausedStopped");
@@ -442,6 +517,9 @@ export function QueuePanelBody({
       <Card card="moving" count={moving.length} kinds={kindsOf(moving)}>
         {rowsOf(moving)}
       </Card>
+      <Card card="waiting" count={queued.length} kinds={kindsOf(queued)}>
+        {rowsOf(queued)}
+      </Card>
       <Card card="later" count={later.length} kinds={kindsOf(later)}>
         {rowsOf(later)}
       </Card>
@@ -450,19 +528,23 @@ export function QueuePanelBody({
 }
 
 /** 理由の全文。人がすることは 1 件ずつの箇条書きにする */
-function Reason({ entry }: { entry: QueueEntry }) {
+function Reason({ entry, github }: { entry: QueueEntry; github: string | null }) {
   const { t } = useI18n();
   const { text, conditions } = reasonOf(entry);
   return (
     <>
-      {text === null ? null : <p className="nd-run-reason">{t("local.queue.reason", { reason: text })}</p>}
+      {text === null ? null : (
+        <p className="nd-run-reason">
+          <RefText text={t("local.queue.reason", { reason: text })} repo={github} />
+        </p>
+      )}
       {conditions.length === 0 ? null : (
         <section data-part="run-conditions" aria-label={t("local.queue.run.conditions")}>
           <h4>{t("local.queue.run.conditions")}</h4>
           <ul>
             {conditions.map((condition, i) => (
               <li key={i} className="nd-run-reason">
-                {condition}
+                <RefText text={condition} repo={github} />
               </li>
             ))}
           </ul>
@@ -477,6 +559,7 @@ function Reason({ entry }: { entry: QueueEntry }) {
 export function RunDetailBody({ queue, halted, repo, name, search }: { queue: SessionQueue | null; halted: boolean; repo: string | null; name: string | null; search: string }) {
   const { t } = useI18n();
   const nameOf = useEntryName();
+  const githubOf = useGithubOf();
   const entry = findEntry(queue, repo, name, halted);
   const back = (
     <p>
@@ -493,11 +576,12 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
   }
   const { run } = entry;
   const repoName = repoLabel(entry);
+  const github = githubOf(entry);
   return (
     <div data-part="run-detail">
       {back}
       <h3>
-        {nameOf(entry)} {entry.title ?? ""}
+        {entry.issue === null ? nameOf(entry) : <GithubRef repo={github} number={entry.issue}>{nameOf(entry)}</GithubRef>} {entry.title ?? ""}
       </h3>
       <p className="nd-local-meta">
         {repoName === null ? null : <span className="nd-note">{repoName}</span>}
@@ -505,12 +589,18 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
         {entry.position === null ? null : <span>{t("local.queue.position", { n: entry.position })}</span>}
         {entry.waits.map((wait, i) => (
           <span key={i} data-wait="">
-            <Wait wait={wait} />
+            <Wait wait={wait} github={github} />
           </span>
         ))}
         {run === null ? null : (
           <>
-            {run.pr === null ? null : <span>{t("local.queue.run.pr", { pr: run.pr })}</span>}
+            {run.pr === null ? null : (
+              <span data-part="run-pr">
+                <GithubRef repo={github} number={run.pr}>
+                  {t("local.queue.run.pr", { pr: run.pr })}
+                </GithubRef>
+              </span>
+            )}
             {run.tokens === undefined ? null : (
               <span data-part="run-tokens">{t("local.queue.run.tokens", { used: tokensText(run.tokens.used), cached: tokensText(run.tokens.cache_read) })}</span>
             )}
@@ -530,7 +620,7 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
           </>
         )}
       </p>
-      <Reason entry={entry} />
+      <Reason entry={entry} github={github} />
       {run?.steps == null ? (
         <>
           {run?.step == null ? null : <p>{t("local.queue.run.step", { step: run.step })}</p>}

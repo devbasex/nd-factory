@@ -35,7 +35,8 @@ const WEB_TYPES = [
 // 配信の資源の論理 ID を、テンプレートに並ぶ順のまま型と組にする
 function webIds(b: Built): [string, string][] {
   return Object.entries(b.resources)
-    .filter(([, r]) => WEB_TYPES.includes(r.Type))
+    // 画像の一時置き場（InputImages…）は画面の配信の資源でないので外す
+    .filter(([id, r]) => WEB_TYPES.includes(r.Type) && id.startsWith("Web"))
     .map(([id, r]) => [id, r.Type]);
 }
 
