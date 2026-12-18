@@ -1070,6 +1070,33 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "承認の区分",
+      "context": "judgment",
+      "meaning": "人が承認する依頼の分け方。設計の承認とリリースの承認の 2 つだけで、ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない。依頼の区分（止まった工程の名前）から決まる",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "設計の承認",
+      "identifier": "design",
+      "context": "judgment",
+      "meaning": "承認の区分の 1 つ。この設計で実装を始めてよいかを、設計の要約・設計の文書の差分・確認結果を見て承認する",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "リリースの承認",
+      "identifier": "release",
+      "context": "judgment",
+      "meaning": "承認の区分の 1 つ。本番へ出してよいか（本番へのマージ・リリースの確認・リリースの PR のマージ）を承認する",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "その他の質問",
+      "identifier": "other",
+      "context": "judgment",
+      "meaning": "承認の区分に当たらない、NDF の質問（スーパーバイザーの資料の無い質問と、nd-factory の知らない工程の承認）。承認と呼ばずに出す",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "承認カード",
       "context": "judgment",
       "meaning": "会話の中に残す承認の依頼の行。区分と題、承認資料を開くリンク、「承認待ち・問い合わせ」で答えるリンクを持つ",

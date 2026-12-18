@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect as baseExpect, type Page, test } from "@playwright/test";
+import { snapshotKinds } from "./support/device-db.ts";
 import { listOf, type LocalWorld, machineRow, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { goOffline, signIn, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
 
@@ -22,7 +23,8 @@ const USER = sampleOf("users.get").normal[0]!.item!;
 const SEEN_TEAM = TEAMS.find((team) => team["name"] === "acme-lab")!;
 const SEEN = PROJECTS.find((project) => project["team_id"] === SEEN_TEAM["team_id"])!;
 const LOST = PROJECTS.find((project) => project["team_id"] !== SEEN_TEAM["team_id"])!;
-const WORK_PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+// 仕事のリポジトリは、見えるプロジェクトにする。見えないプロジェクトのテーマは、見られる範囲を読み終えた後に端末の写しから消える
+const WORK_PROJECT = SEEN["project_id"] as string;
 
 const { machine_id: MACHINE } = SAMPLE["place"] as { machine_id: string };
 // 画面から始めたセッションのコンテナ。キューを持つのはこれだけ
@@ -107,7 +109,7 @@ function worldOf({
       ),
     "notices.list": listOf([]),
     "users.get": { ok: true, item: { ...USER, user_id: USER_ID, ...(work ? { work_project_id: WORK_PROJECT } : {}) } },
-    "themes.list": THEMES,
+    "themes.list": { ...THEMES, items: THEMES.items!.map((set) => ({ ...set, project_id: WORK_PROJECT })) },
   };
   return world;
 }
@@ -278,6 +280,8 @@ test.describe("つながらないとき", () => {
     await signInSaved(page, "/");
     await expect(page.locator('main [data-part="continue"]')).toBeVisible();
     await expect(moving(page).locator('[data-part="state"]')).toHaveText(/今は任せて大丈夫です/);
+    // 端末のデータベースに写しを書き終える前に切ると、開き直した画面に読む写しが無い。書き終えるのを待ってから切る
+    await expect.poll(() => snapshotKinds(page)).toEqual(baseExpect.arrayContaining(["self", "themes"]));
 
     await goOffline(page);
     await page.reload();

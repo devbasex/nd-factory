@@ -1,3 +1,4 @@
+import { APPROVAL_CATEGORIES } from "@nd-factory/contracts/rows/decisions";
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -12,7 +13,7 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { SessionFeedContext } from "../local/session-feed.ts";
-import { type Approval, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
+import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, projectNameOf, ReasonField, useDecision, Waiting } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
@@ -104,6 +105,8 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
 function Heading({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
   const { t } = useI18n();
   const repositories = approval.gate === "issue_request" ? [] : [...new Set([...approval.issues.map((ref) => issueOf(ref).repository), ...(approval.place === null ? [] : [approval.place.repository])])];
+  // 承認の区分（設計の承認・リリースの承認）。区分に当たらない依頼（質問・検証依頼など）は承認と呼ばず、区分の行を出さない
+  const category = APPROVAL_CATEGORIES[approval.gate];
   return (
     <section>
       <p>
@@ -111,6 +114,7 @@ function Heading({ approval, frame, now }: { approval: Approval; frame: FrameSta
       </p>
       <DetailList
         items={[
+          ...(category === null ? [] : [{ name: t("screens.approvalDetail.items.category"), value: <span data-category={category}>{t(CATEGORY_KEYS[category])}</span> }]),
           { name: t("screens.decision.items.project"), value: projectNameOf(frame, approval.project_id) },
           ...(repositories.length === 0 ? [] : [{ name: t("screens.approvalDetail.items.repository"), value: repositories.join(" ") }]),
           ...(approval.waiting_since === null ? [] : [{ name: t("screens.decision.items.waitingSince"), value: <Waiting since={approval.waiting_since} now={now} /> }]),

@@ -16,6 +16,19 @@ export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", 
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
 export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "release_pull", "ask", "verify"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
+// 承認の区分。人が承認するのは、設計の承認（実装を始めてよいか）とリリースの承認（本番へのマージ・リリース）の 2 つだけで、
+// ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
+export type ApprovalCategory = "design" | "release";
+export const APPROVAL_CATEGORIES: Readonly<Record<ApprovalGate, ApprovalCategory | null>> = {
+  design: "design",
+  merge: "release",
+  release: "release",
+  release_pull: "release",
+  other: null,
+  issue_request: null,
+  ask: null,
+  verify: null,
+};
 // 答えの語。rejected は起票の依頼だけが、reply は `ndf ask` の質問だけが、VERIFY_WORDS の 3 つは検証依頼だけが使う。
 // drop（この課題を外す）は、廃止したスプリントの課題だけが使った（#632）。前の答えを読むためだけに残し、新しい答えには使わない
 export const approvalWord = z.enum(["approved", "request_changes", "drop", "rejected", "reply", "as_expected", "different", "cannot"]);

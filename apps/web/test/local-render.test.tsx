@@ -365,6 +365,24 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view({ ...base, kind: "system", level: "warning", text: "注意の文" }).host.querySelector('[data-tone="stopped"]')).not.toBeNull();
   });
 
+  // 現状固定: 中継の切り替わりは要約と同じく区切りと 1 行で、引継ぎの内容は畳む。中身が無ければ畳む操作を出さない（#1264 の構造の直しの前に置く）
+  it("中継の切り替わりは区切りと 1 行で、引継ぎの内容は畳む。要約・引継ぎ・出力が無ければ畳む操作を出さない", () => {
+    const relay = view({ ...base, kind: "relay_switch", handover: "引継ぎの **文**" }).host;
+    expect(relay.querySelector("hr")).not.toBeNull();
+    expect(relay.textContent).toContain("文脈を整理して続けています");
+    expect(relay.querySelector("strong")).toBeNull();
+    click(buttonNamed(relay, "引継ぎの内容"));
+    expect(relay.querySelector("strong")).not.toBeNull();
+    const bare = view({ ...base, kind: "relay_switch", handover: null }).host;
+    expect(bare.querySelector("hr")).not.toBeNull();
+    expect(buttonNamed(bare, "引継ぎの内容")).toBeUndefined();
+    const compact = view({ ...base, kind: "compact", summary: null }).host;
+    expect(compact.querySelector("hr")).not.toBeNull();
+    expect(buttonNamed(compact, "要約")).toBeUndefined();
+    const command = view({ ...base, kind: "command", name: "/clear", args: "", output: null }).host;
+    expect(buttonNamed(command, "出力")).toBeUndefined();
+  });
+
   it("内部の行・読めない行・知らない形の行・区切りを出す", () => {
     const internal = view({ ...base, kind: "internal", count: 3, types: ["queue-operation", "summary"] }).host;
     expect(internal.textContent).toContain("内部の行 3 件");

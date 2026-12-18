@@ -74,6 +74,16 @@ export function createEditorStore(client: DynamoDBDocumentClient, tableName: str
   });
   const get = async (pk: string): Promise<Record<string, unknown> | undefined> => (await client.send(new GetCommand({ TableName: tableName, Key: { pk }, ConsistentRead: true }))).Item;
   const conditionFailed = (error: unknown): boolean => error instanceof Error && (error.name === "TransactionCanceledException" || error.name === "ConditionalCheckFailedException");
+  // 条件つきの書き込み。条件が外れたら偽を返し、ほかの失敗は投げる
+  const written = async (write: Promise<unknown>): Promise<boolean> => {
+    try {
+      await write;
+      return true;
+    } catch (error) {
+      if (conditionFailed(error)) return false;
+      throw error;
+    }
+  };
   return {
     async create(t) {
       await client.send(
@@ -89,28 +99,24 @@ export function createEditorStore(client: DynamoDBDocumentClient, tableName: str
       );
     },
     async issue({ editorId, side, hash, expiresAtMs, nowMs }) {
-      try {
-        await client.send(
+      return written(
+        client.send(
           new TransactWriteCommand({
             TransactItems: [
               { ConditionCheck: { TableName: tableName, Key: { pk: `EDITOR#${editorId}` }, ConditionExpression: "attribute_exists(pk) AND link_expires_at_ms > :now", ExpressionAttributeValues: { ":now": nowMs } } },
               { Put: ticketPut(hash, editorId, side, expiresAtMs) },
             ],
           }),
-        );
-        return true;
-      } catch (error) {
-        if (conditionFailed(error)) return false;
-        throw error;
-      }
+        ),
+      );
     },
     async consume({ hash, side, connectionId, nowMs }) {
       const ticket = await get(`TICKET#${hash}`);
       const editorId = editorIdOf(ticket?.["editor_id"]);
       if (ticket === undefined || editorId === null || ticket["side"] !== side || ticket["used"] !== false) return null;
-      try {
-        // 使っていない・期限の内・同じ側・相手と同じエディター、を条件にした 1 回の書き込みで使い終える
-        await client.send(
+      // 使っていない・期限の内・同じ側・相手と同じエディター、を条件にした 1 回の書き込みで使い終える
+      const used = await written(
+        client.send(
           new TransactWriteCommand({
             TransactItems: [
               {
@@ -135,12 +141,9 @@ export function createEditorStore(client: DynamoDBDocumentClient, tableName: str
               { Put: { TableName: tableName, Item: { pk: `CONNECTION#${connectionId}`, editor_id: editorId, side, expire_at: ttl(nowMs) + 86_400 } } },
             ],
           }),
-        );
-      } catch (error) {
-        if (conditionFailed(error)) return null;
-        throw error;
-      }
-      return { editorId };
+        ),
+      );
+      return used ? { editorId } : null;
     },
     async connection(connectionId) {
       const item = await get(`CONNECTION#${connectionId}`);
@@ -152,9 +155,9 @@ export function createEditorStore(client: DynamoDBDocumentClient, tableName: str
       return linkOf(await get(`EDITOR#${editorId}`));
     },
     async extend(editorId, nowMs) {
-      try {
-        const until = nowMs + EDITOR_LINK_TTL_MS;
-        await client.send(
+      const until = nowMs + EDITOR_LINK_TTL_MS;
+      return written(
+        client.send(
           new UpdateCommand({
             TableName: tableName,
             Key: { pk: `EDITOR#${editorId}` },
@@ -162,12 +165,8 @@ export function createEditorStore(client: DynamoDBDocumentClient, tableName: str
             ConditionExpression: "attribute_exists(pk) AND link_expires_at_ms > :now",
             ExpressionAttributeValues: { ":until": until, ":ttl": ttl(until), ":now": nowMs },
           }),
-        );
-        return true;
-      } catch (error) {
-        if (conditionFailed(error)) return false;
-        throw error;
-      }
+        ),
+      );
     },
     async close(editorId) {
       const removed = await client.send(new DeleteCommand({ TableName: tableName, Key: { pk: `EDITOR#${editorId}` }, ReturnValues: "ALL_OLD" }));

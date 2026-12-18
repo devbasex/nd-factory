@@ -1,6 +1,7 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
+import { createLogger } from "@nd-factory/core/log";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
@@ -44,7 +45,7 @@ import { imageFactsOf, uploadImages } from "./attached-images.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
-import { placeSent, type Sending, type SentMark } from "./sent-rows.ts";
+import { arrangeFlow, placeSent, type Sending, type SentMark } from "./sent-rows.ts";
 import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
@@ -92,6 +93,9 @@ function pageOf<T>(reply: Awaited<ReturnType<LocalClient["call"]>>, index = 0): 
 const newestOf = (rows: readonly MessageRow[]): number | null => (rows.length === 0 ? null : Math.max(...rows.map((r) => r.seq)));
 
 /** 送った文の行の送り手。出所のある文は nd-factory の仕組み（エージェント）が組んだ文で、人の印を付けない。押した人の呼び名は会話に載るまで分からない */
+// 送った文の行の並びの異常を出す、画面のログ
+const sentLog = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
+
 const senderOf = (origin: InputOrigin | undefined): { fromScreen: true } | { agent: AgentSender } => (origin === undefined ? { fromScreen: true } : { agent: { origin, by: null } });
 
 function unitLabelKey(unit: DisplayUnit): "human" | "agent" | "assistant" | "tool" | "system" | "other" {
@@ -793,6 +797,19 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     reload: feed.reload,
   });
 
+  // 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない
+  const placed = placeSent(transcript.units, s.inputs, hasOlder, sending, { now: io.clock.epochMs(), working: session?.state?.kind === "working" || session?.state?.kind === "asking", stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
+  const flow = arrangeFlow(shown, placed.tail);
+  const misplacedIds = flow.misplaced.flatMap((row) => (row.inputId === null ? [] : [row.inputId])).join(" ");
+  // Claude が読んだのに会話ログの発言に当てられない文は、1 つにつき 1 回だけ、ID と画像の枚数をログに残す。文の中身は出さない
+  const reportedMisplaced = useRef(new Set<string>());
+  useEffect(() => {
+    const fresh = misplacedIds.split(" ").filter((id) => id !== "" && !reportedMisplaced.current.has(id));
+    if (fresh.length === 0) return;
+    for (const id of fresh) reportedMisplaced.current.add(id);
+    sentLog.warn("画面から送った文を会話ログの発言に当てられず、送った時刻の位置に並べた", { input_ids: fresh });
+  }, [misplacedIds]);
+
   const head = <TopBar title={t("routes.localSession.title")} />;
   if (s.status === "notFound") {
     return (
@@ -912,8 +929,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     />
   );
   const notices = machine === null ? [] : machineNotices(machine);
-  // 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない
-  const placed = placeSent(transcript.units, s.inputs, hasOlder, sending, { now: io.clock.epochMs(), working: session.state?.kind === "working" || session.state?.kind === "asking", stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
   const rowOf = (unit: DisplayUnit, sent: SentMark | null, listed: boolean) => (
     <UnitRow
       unit={unit}
@@ -923,17 +938,19 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       sent={sent}
     />
   );
-  const items = [
-    ...shown.map((unit) => {
+  const items = flow.items.map((item) => {
+    if ("unit" in item) {
+      const { unit } = item;
       const sent = placed.byUnit.get(unit.key);
       return { key: sent?.key ?? unit.key, mark: () => markOf(unit), node: rowOf(unit, sent?.mark ?? null, true) };
-    }),
-    ...placed.tail.map((row) => ({
+    }
+    const { row } = item;
+    return {
       key: row.key,
       mark: () => row.key,
       node: rowOf({ kind: "human", key: row.key, at: row.at, text: row.text, images: [], ...senderOf(row.origin), attached: row.images, source: { lines: [] } }, row.mark, false),
-    })),
-  ];
+    };
+  });
   const tailKeys = placed.tail.map((row) => row.key).join(" ");
   const expiredNote = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   // 人がまだ何も頼んでいない会話には、開始の画面を出す

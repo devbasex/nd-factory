@@ -853,6 +853,11 @@ function Signin({ state, online }: { state: Extract<BootState, { kind: "signin" 
   );
 }
 
+// サインアウトを進める部品。サインアウトの途中か、使える状態のときだけある
+function signoutPortOf(state: BootState) {
+  return state.kind === "signing_out" ? state.port : state.kind === "ready" ? state.signout : undefined;
+}
+
 function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   const online = useOnline(deps.connectivity);
   const { t } = useI18n();
@@ -860,7 +865,7 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   const [ended, setEnded] = useState(false);
   const started = useRef(false);
   const ui = useMemo(() => signoutUiOf(setView, deps.reload), [deps.reload]);
-  const port = state.kind === "signing_out" ? state.port : state.kind === "ready" ? state.signout : undefined;
+  const port = signoutPortOf(state);
   const begin = useCallback(
     (discards: string[]) => {
       if (port === undefined || started.current) return;
@@ -903,6 +908,12 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   if (view.leaving || state.kind === "signing_out") return <SignoutStatus view={view} reload={deps.reload} />;
   // ほかのタブがサインアウトを始めた。利用者のデータを画面から外す
   if (ended && state.kind === "ready") return <p data-state="signed_out_elsewhere">{t("signout.ended")}</p>;
+  return <BootScreen deps={deps} state={state} online={online} entry={entry} message={view.message} />;
+}
+
+// 起動の状態ごとの画面。サインアウトの途中と後の画面は、呼ぶ側（Content）が先に出す
+function BootScreen({ deps, state, online, entry, message }: { deps: AppDeps; state: Exclude<BootState, { kind: "signing_out" }>; online: boolean; entry: SignoutEntry | null; message: SignoutView["message"] }) {
+  const { t } = useI18n();
   switch (state.kind) {
     case "config_unavailable":
       return <ErrorNotice code="config_unavailable" onRetry={deps.reload} />;
@@ -922,9 +933,9 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
     case "ready":
       return (
         <SignoutContext value={entry}>
-          {view.message === null ? null : (
+          {message === null ? null : (
             <p className="nd-note" role="status">
-              {t(view.message)}
+              {t(message)}
             </p>
           )}
           <Ready deps={deps} state={state} />
