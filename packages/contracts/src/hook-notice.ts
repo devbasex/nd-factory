@@ -12,7 +12,8 @@ const SCREEN_MARK = "（nd-factory の画面から(?: [^\\n]* が)?送った）\
 const AGENT_MARK = "（nd-factory が送った依頼。人が書いた文ではない。出所: 「([^」\\n]+)」(?:を ([^\\n]*) が押した)?）\\n";
 const NOTICE_MARKS = { screen: new RegExp(NOTICE_HEAD + SCREEN_MARK), agent: new RegExp(NOTICE_HEAD + AGENT_MARK) };
 const CONTEXT_MARKS = { screen: new RegExp(`^${SCREEN_MARK}`), agent: new RegExp(`^${AGENT_MARK}`) };
-const HOOK_NOTICE_END = /\n<\/system-reminder>\s*$/;
+// Claude Code は hook の出力の後ろに空の行を挟んで閉じる。空の行を残すと、文の後ろに添えた画像の行を読み分けられない（#1272）
+const HOOK_NOTICE_END = /\n+<\/system-reminder>\s*$/;
 
 // 出所ごとの、頭の 1 行に書く名前。画面のボタンの名前と同じにする
 const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む" };

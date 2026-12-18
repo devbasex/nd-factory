@@ -15,8 +15,11 @@ export type Sending = { key: string; text: string; images: number; at: string; i
 /** 行に添える状態と、小さな注記（無ければ null） */
 export type SentMark = { badge: StatusBadgeProps; note: MessageKey | null };
 
-/** まだ会話に載っていない文の行。会話の末尾に並べる。images は添えた画像の枚数。origin は、nd-factory の仕組み（エージェント）が組んだ文の出所 */
-type SentRow = { key: string; text: string; images: number; at: string; origin?: InputOrigin; mark: SentMark };
+/**
+ * まだ会話に載っていない文の行。会話の末尾に並べる。images は添えた画像の枚数。origin は、nd-factory の仕組み（エージェント）が組んだ文の出所。
+ * inputId は一覧に出た文の ID（押した直後で一覧に出ていなければ null）。read は、Claude が読んだ（会話ログに載った）のに、読み込んだ会話の発言に当てられない文
+ */
+export type SentRow = { key: string; text: string; images: number; at: string; origin?: InputOrigin; inputId: string | null; read: boolean; mark: SentMark };
 
 export type SentPlacement = {
   /** 会話に載った発言の単位の鍵から、その発言に添える鍵と状態を引く表 */
@@ -69,7 +72,32 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
       images,
       at,
       ...(input?.origin === undefined ? {} : { origin: input.origin }),
+      inputId: input?.input_id ?? null,
+      read: input?.state === "delivered",
       mark: { badge: input === null ? SENDING : badgeOf(input), note: i === all.length - 1 ? noteOf(input) : null },
     })),
   };
+}
+
+const atOf = (unit: DisplayUnit): number | null => ("at" in unit && unit.at !== null ? Date.parse(unit.at) : null);
+
+/** 会話の流れの 1 項目。会話の単位か、送った文の行 */
+export type FlowItem = { unit: DisplayUnit } | { row: SentRow };
+
+/**
+ * 会話の単位と送った文の行を、会話の流れの順に並べる。送った文の行は末尾に並べる。
+ * ただし、Claude が読んだのに発言に当てられない文（read）は、送った時刻より後の最初の単位の前に置き、その後の答えより下に出さない（#1272）。
+ * misplaced は、そうして末尾より前に置いた行。会話ログとの照合が外れたことを、呼ぶ側がログに残すために返す
+ */
+export function arrangeFlow(units: readonly DisplayUnit[], rows: readonly SentRow[]): { items: readonly FlowItem[]; misplaced: readonly SentRow[] } {
+  const before = new Map<number, SentRow[]>();
+  const tail: SentRow[] = [];
+  for (const row of rows) {
+    const sentAt = Date.parse(row.at);
+    const at = row.read ? units.findIndex((unit) => (atOf(unit) ?? -Infinity) > sentAt) : -1;
+    if (at === -1) tail.push(row);
+    else before.set(at, [...(before.get(at) ?? []), row]);
+  }
+  const items = units.flatMap((unit, i): FlowItem[] => [...(before.get(i) ?? []).map((row) => ({ row })), { unit }]);
+  return { items: [...items, ...tail.map((row) => ({ row }))], misplaced: [...before.values()].flat() };
 }
