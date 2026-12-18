@@ -1,4 +1,4 @@
-import type { NdfHostScope, NdfSettingRule } from "@nd-factory/contracts/rows/local";
+import type { NdfPcFileScope, NdfSettingRule } from "@nd-factory/contracts/rows/local";
 import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -56,21 +56,18 @@ const PULL_PROBLEMS: Readonly<Record<NonNullable<Pull["problem"]>, MessageKey>> 
 export const BLOCKED_KEYS: Readonly<Record<Blocked, MessageKey>> = {
   unknown: "settings.ndf.edit.blocked.unknown",
   notAllowed: "settings.ndf.edit.blocked.notAllowed",
-  noContainer: "settings.ndf.edit.blocked.noContainer",
   noRepository: "settings.ndf.edit.blocked.noRepository",
   managed: "settings.ndf.edit.blocked.managed",
   pending: "settings.ndf.edit.blocked.pending",
   runtime: "settings.ndf.edit.blocked.runtime",
-  runtimeContainer: "settings.ndf.edit.blocked.runtimeContainer",
   runtimeRepository: "settings.ndf.edit.blocked.runtimeRepository",
   class: "settings.ndf.edit.blocked.class",
   form: "settings.ndf.edit.blocked.form",
 };
 // そのスコープの値が、どこまで効くか
-const REACH_KEYS: Readonly<Record<NdfHostScope, MessageKey>> = {
+const REACH_KEYS: Readonly<Record<NdfPcFileScope, MessageKey>> = {
   user: "settings.ndf.edit.wide",
   pc: "settings.ndf.edit.pc",
-  container: "settings.ndf.edit.container",
 };
 
 // 反映を待つ間の、読み直しの間隔と長さ。過ぎたら、ほかの値と同じ間隔に戻す
@@ -155,9 +152,9 @@ export function ScopeEditor({ row, scope, editing }: { row: SettingRow; scope: S
   return <Editor row={row} scope={scope} rule={rule} editing={editing} changes={editing.changes} />;
 }
 
-function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope: NdfHostScope; rule: NdfSettingRule; editing: Editing; changes: Changes }) {
+function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope: NdfPcFileScope; rule: NdfSettingRule; editing: Editing; changes: Changes }) {
   const { t } = useI18n();
-  const { client, io, place: { machineId, container }, receivedAt, reload } = editing;
+  const { client, io, place: { machineId }, receivedAt, reload } = editing;
   const action = useSettingsAction(client, io, { returnTo: routePath("R23"), failed: "screens.me.failed", reload });
   const [removing, setRemoving] = useState(false);
   const online = io.online();
@@ -166,7 +163,7 @@ function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope
   const status = latest === undefined ? null : statusOf(latest, receivedAt);
   const show = (value: string): string => valueText(t, { value }, row.unit);
   const send = (value: string | null, expected: string | null) =>
-    action.run("ndf_setting_changes.create", { value }, { ids: { machine_id: machineId, ...(scope === "container" ? { place: container } : {}), scope, key: row.key }, check: { expected } }, value === null ? "settings.ndf.edit.removed" : "settings.ndf.edit.saved");
+    action.run("ndf_setting_changes.create", { value }, { ids: { machine_id: machineId, scope, key: row.key }, check: { expected } }, value === null ? "settings.ndf.edit.removed" : "settings.ndf.edit.saved");
   const inFile = valueOfScope(row, scope)?.value ?? null;
   return (
     <section className="nd-ndf-edit" data-part="ndf-edit">

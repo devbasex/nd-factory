@@ -177,7 +177,7 @@ DB の用意の関数は、プロジェクトの役割のパスワードを SCRA
 - 既にあるクラスタ（この値を持たない版のスタックで作ったもの・群をスタックの外で書き換えたもの）は、この値を持つ版を反映した後（設置のコマンドの `deploy` か反映のパイプライン）に、次の順で書き込みのインスタンスを再起動して実効値を確かめる。スタックは再起動しない。各コマンドの末尾には、反映した先の `--profile <profile> --region <region>` を付ける（例では「…」と略す）
 
 1. 書き込みのインスタンスと群の反映の状態を読む: `aws rds describe-db-clusters --db-cluster-identifier <prefix>-<environment>-progress-db --query 'DBClusters[0].DBClusterMembers[?IsClusterWriter].[DBInstanceIdentifier,DBClusterParameterGroupStatus]' …`。状態が `pending-reboot` なら 2 へ進む。`in-sync` でも 3 で実効値を確かめる
-2. 書き込みのインスタンスを再起動し、使えるまで待つ: `aws rds reboot-db-instance --db-instance-identifier <1 の名前> …` の後に `aws rds wait db-instance-available --db-instance-identifier <1 の名前> …`。再起動の間は進行表の DB へ接続できないため、ホステッドの実行が動いていない時間に打つ
+2. 書き込みのインスタンスを再起動し、使えるまで待つ: `aws rds reboot-db-instance --db-instance-identifier <1 の名前> …` の後に `aws rds wait db-instance-available --db-instance-identifier <1 の名前> …`。再起動の間は進行表の DB へ接続できないため、用意の関数と差し替えが動いていない時間に打つ
 3. 1 を打ち直して状態が `in-sync` であることを読み、実効値を読む: `aws rds-data execute-statement --resource-arn <クラスタの ARN> --secret-arn <管理の役割の秘密の器の ARN> --database postgres --sql "SHOW rds.restrict_password_commands" …` が `on` を返すことを確かめる。一時停止の後は `DatabaseResumingException` が返るため、間を置いて打ち直す。`off` なら群の値がスタックの値と合っているかを確かめて 2 から打ち直す
 
 実効値が `on` になるまで、プロジェクトの役割のパスワードの差し替えを始めない（始めても関数が止まり、保留が残る）。
@@ -255,7 +255,7 @@ Google のクライアントは、戻り先が利用者プールのドメイン�
 | --- | --- | --- |
 | 進行表の DB のクラスタと書き手 | `<prefix>-<environment>-progress-db`（書き手の名前は CloudFormation が付ける） | クラスタの名前が衝突する |
 | 進行表の DB の管理の役割の秘密の器 | `<prefix>/<environment>/progress-db-admin` | 名前が衝突する |
-| 利用者の表 | `<prefix>-<environment>-accounts` | 名前が衝突する |
+| 骨組みの古い利用者の表（消す設定へ変えた版より前に消したスタックだけ。[消す手順](retire-accounts-table.md)） | `<prefix>-<environment>-accounts` | 名前が衝突する |
 | DB のパラメーターのグループとサブネットのグループ・出口の無い 2 つのサブネット・DB の SG・VPC | 名前は CloudFormation が付ける（SG と VPC の名前は VPC ごとに別） | 衝突しない。残ったクラスタが使う間は消せないため、クラスタと一緒に残す |
 | 応答の署名の配布キーと応答キー（KMS。反映のパイプラインがある設置だけ） | 名前は付けない | 衝突しない。作り直すと新しい鍵ができ、前の配布キーを固定したマシンは登録し直しになる |
 | 画面の置き場・利用者プール | 名前は CloudFormation が付ける（利用者プールの名前は重なってよい） | 衝突しない |
@@ -281,7 +281,7 @@ Google のクライアントは、戻り先が利用者プールのドメイン�
 3. 書き手を消す: `aws rds delete-db-instance --db-instance-identifier <1 の名前> …`。消え終わるまで待つ（`aws rds wait db-instance-deleted --db-instance-identifier <1 の名前> …`）
 4. クラスタを消す: `aws rds delete-db-cluster --db-cluster-identifier <prefix>-<environment>-progress-db --final-db-snapshot-identifier <スナップショットの名前> …`。退避が要らなければ `--final-db-snapshot-identifier` の代わりに `--skip-final-snapshot` を渡す。削除は非同期のため、消え終わるまで待つ（`aws rds wait db-cluster-deleted --db-cluster-identifier <prefix>-<environment>-progress-db …`）。待ちが時間切れで止まったときは、同じ待ちを打ち直す
 5. 管理の役割の秘密の器を消す: `aws secretsmanager delete-secret --secret-id <prefix>/<environment>/progress-db-admin --force-delete-without-recovery …`。回復の期間を置くと、その間は同じ名前で作れない。回復の期間を置かなくても削除は非同期で、名前がすぐには空かない。`aws secretsmanager describe-secret --secret-id <prefix>/<environment>/progress-db-admin …` が `ResourceNotFoundException` を返すまで、間を置いて打ち直す
-6. 利用者の表を消す: 退避が要れば `aws dynamodb create-backup --table-name <prefix>-<environment>-accounts --backup-name <名前> …` を先に打ち、`aws dynamodb delete-table --table-name <prefix>-<environment>-accounts …`。消え終わるまで待つ（`aws dynamodb wait table-not-exists --table-name <prefix>-<environment>-accounts …`）
+6. 骨組みの古い利用者の表が残っていれば消す: 退避が要れば `aws dynamodb create-backup --table-name <prefix>-<environment>-accounts --backup-name <名前> …` を先に打ち、`aws dynamodb delete-table --table-name <prefix>-<environment>-accounts …`。消え終わるまで待つ（`aws dynamodb wait table-not-exists --table-name <prefix>-<environment>-accounts …`）
 7. 残った DB のグループ・サブネット・SG・VPC は、クラスタが消えた後に消せる。消さなくても作り直しは衝突しないが、VPC はリージョンごとの数の上限（既定 5）に数えられる
 8. 4〜6 の待ちと確かめがすべて終わってから、`diff` と `deploy` を打つ。終わる前に打つと、名前がまだ空いておらず作成が失敗する（終了コード 8）
 

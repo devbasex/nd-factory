@@ -39,6 +39,7 @@ function linkAnswers(exchange: Item, baseURL: string) {
               user_id: "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
               display_name: "acme",
               locale: "ja",
+              conversation_language: "ja",
               time_zone: "Asia/Tokyo",
               created_at: CREATED_AT,
               logins: [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }, GITHUB],

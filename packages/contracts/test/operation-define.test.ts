@@ -182,8 +182,8 @@ describe("defineOperation の既定の値を検査が読む", () => {
   it.each<[string, Input, string | null]>([
     [
       "endpoint を省くと受け口 user の名前の形で照らす",
-      read({ name: "runner.events.create" }),
-      "操作の名前の形が受け口 user に合わない: runner.events.create",
+      read({ name: "machine.events.create" }),
+      "操作の名前の形が受け口 user に合わない: machine.events.create",
     ],
     [
       "endpoint に undefined を渡すと省いたのと同じ",
@@ -364,8 +364,8 @@ describe("defineOperation が返す定義", () => {
     );
     const examples = { normal: [] };
     const def: Input = {
-      name: "runner.reports.create",
-      endpoint: "runner",
+      name: "machine.reports.create",
+      endpoint: "machine",
       features: [],
       access: "write",
       humanOnly: "never",
@@ -395,11 +395,11 @@ describe("defineOperation が返す定義", () => {
     };
     const op = defineOperation(def);
     expect(op).toEqual({
-      name: "runner.reports.create",
+      name: "machine.reports.create",
       entity: "reports",
       verb: "create",
-      endpoint: "runner",
-      route: "/v1/runner/reports/create",
+      endpoint: "machine",
+      route: "/v1/machine/reports/create",
       features: [],
       access: "write",
       humanOnly: "never",

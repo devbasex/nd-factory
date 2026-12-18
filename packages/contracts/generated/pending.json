@@ -4,46 +4,6 @@
     "owner": "#10"
   },
   {
-    "operation": "runner.exchanges.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.events.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.heartbeats.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.state_urls.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.answers.list",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.answer_deliveries.create",
-    "owner": "#6"
-  },
-  {
-    "operation": "runner.organizer_inputs.list",
-    "owner": "#10"
-  },
-  {
-    "operation": "runner.organizer_replies.create",
-    "owner": "#10"
-  },
-  {
-    "operation": "runner.organizer_receipts.create",
-    "owner": "#10"
-  },
-  {
-    "operation": "runner.organizer_transcripts.create",
-    "owner": "#10"
-  },
-  {
     "operation": "machine.heartbeats.create",
     "owner": "#7"
   },
@@ -118,6 +78,14 @@
   {
     "operation": "machine.cloud_tokens.list",
     "owner": "#1019"
+  },
+  {
+    "operation": "machine.session_handoffs.create",
+    "owner": "#1162"
+  },
+  {
+    "operation": "machine.session_handoffs.get",
+    "owner": "#1162"
   },
   {
     "operation": "machine.organizer_wipes.create",

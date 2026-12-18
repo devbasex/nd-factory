@@ -5,6 +5,7 @@ import routesData from "@nd-factory/contracts/generated/routes.json" with { type
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
+import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
 import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
@@ -69,9 +70,8 @@ import { nodeFunction } from "./node-function.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
-import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, type SecretStore } from "./secret-store.ts";
+import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
-import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・画面の配信・API・サービスの表・画面の設定の値と、GitHub のサインインの仲介と、
@@ -83,14 +83,18 @@ const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", 
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
+const EDITOR_RELAY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/editor-relay-fn.ts", import.meta.url));
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
+const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-digest-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
 // 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
 const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
+// まとめて受け取る通知先の、待たせた通知を確かめる間隔。急ぎへ変わった通知は、遅くともこの間隔で届く
+const NOTIFY_DIGEST_INTERVAL = Duration.minutes(5);
 
 // 利用者プールに登録する GitHub の IdP の名前。ログインの行の idp の値（github）に当たる
 const GITHUB_IDP_NAME = IDP_PROVIDER_NAMES.github;
@@ -119,6 +123,8 @@ const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUse
 
 // 表を読み書きする関数が使う操作。core の createDb が要求の処理で送る読みと、トランザクションと更新の書きに当たる。
 // CDK の grantReadWriteData は、使わない操作とストリームの読みを表ごとに足し、api-fn の方針をあふれさせるので使わない（#590）
+// チケットの表（セッションのエディター）の読み書き。索引を持たず、行を鍵で読み書きするだけ
+const EDITOR_TABLE_ACTIONS = ["GetItem", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
 const TABLE_ACTIONS = ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
 // 表 local を読み書きする関数に要る鍵の操作（DynamoDB が関数の権限で鍵を使う）
 const LOCAL_KEY_ACTIONS = ["Decrypt", "DescribeKey", "Encrypt", "ReEncrypt*", "GenerateDataKey*"].map((a) => `kms:${a}`);
@@ -148,8 +154,6 @@ export class AppStack extends Stack {
   // 配信の置き場の config.json に書く値。反映のときに値が決まる部分はトークンのまま持つ
   readonly webConfig: WebConfig;
   readonly network: Network;
-  // #6 のランナーのタスクの定義と RunTask の値が使う
-  readonly tasks: TaskPlatform;
   readonly progressDb: ProgressDb;
   // #6 が呼ぶ権限と、終わりの記録の口の DynamoDB の権限（grantCompletionAccess）を足す
   readonly dbPrep: DbPrepFunction;
@@ -162,15 +166,16 @@ export class AppStack extends Stack {
     const github = s.login.github;
     const infra = infraValues(s);
 
-    // 骨組みの古い利用者の表（accounts）。反映で消えないよう、論理 ID・名前・残す設定を変えずに定義だけを残す。
-    // 関数の環境変数と権限からは外した。消すのは #15（既存の反映の経路だけで 2 回に分けて行う）
+    // 骨組みの古い利用者の表（accounts）。関数の環境変数と権限からは外してある。#1207 が反映のパイプラインだけで 2 回に分けて消す。
+    // 1 回目（この定義）は消す設定へ変えるだけで、表は消えない。2 回目でこの定義を外すと表が消える。
+    // 2 回目は 1 回目の反映が済んでから行う。手順と戻しの予行は docs/operations/retire-accounts-table.md にある
     new TableV2(this, "UsersTable", {
       tableName: names.accountsTable,
       partitionKey: { name: "pk", type: AttributeType.STRING },
       sortKey: { name: "sk", type: AttributeType.STRING },
       billing: Billing.onDemand(),
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      removalPolicy: RemovalPolicy.RETAIN,
+      removalPolicy: RemovalPolicy.DESTROY,
     });
 
     // サービスの利用者の表。GitHub の仲介が使った認可コードの印を書き、#4 の利用者の行もこの表に置く。
@@ -214,9 +219,9 @@ export class AppStack extends Stack {
     fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
     grantSecretEncrypt(fn, secrets.key);
     this.addGithubApp(names, s.github_app, fn);
-    const notify = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users } });
-    this.addNotificationTargets(names, fn, notify);
-    this.addWebPush(names, s.web_push, [fn, notify]);
+    const senders = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users, decisions } });
+    this.addNotificationTargets(names, fn, senders);
+    this.addWebPush(names, s.web_push, [fn, ...senders]);
 
     // API。認証は api-fn の中の 1 か所で行い、HTTP API の JWT の認可を持たない（API の決定 48）
     const api = new HttpApi(this, "Api", {
@@ -244,7 +249,7 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, serviceVersion: props.serviceVersion });
+    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
@@ -271,7 +276,6 @@ export class AppStack extends Stack {
     });
 
     this.network = new Network(this, "Network", { cidr: infra.vpcCidr, names });
-    this.tasks = new TaskPlatform(this, "Tasks", { network: this.network, names });
     this.progressDb = new ProgressDb(this, "ProgressDb", { network: this.network, maxAcu: infra.maxAcu, names });
     this.dbPrep = new DbPrepFunction(this, "DbPrep", {
       db: this.progressDb,
@@ -350,21 +354,39 @@ export class AppStack extends Stack {
     grantSecrets(fn, [clientSecret, privateKey]);
   }
 
-  // 通知を送る関数（#286）。通知の行ができるたびに、通知の表のストリームが呼ぶ。読み手は通知・プロジェクト・席・利用者の表だけ
-  private addNotifyFunction(props: { names: AppResourceNames; webOrigin: string; tables: Readonly<Record<"notices" | "projects" | "teams" | "users", ServiceTable>> }): NodejsFunction {
+  // 通知を送る関数（#286）。通知の行ができるたびに、通知の表のストリームが呼ぶ。読み手は通知・プロジェクト・席・利用者・承認の依頼の表と、急ぎかを決めるセッションのキュー（表 local。addLocalMachines が許す）だけ。
+  // まとめて受け取る通知先へ待たせた通知を送る関数も同じ表を読み、スケジュールが呼ぶ。返すのは [ストリームの関数, スケジュールの関数]
+  private addNotifyFunction(props: { names: AppResourceNames; webOrigin: string; tables: Readonly<Record<"notices" | "projects" | "teams" | "users" | "decisions", ServiceTable>> }): NodejsFunction[] {
     const { names, tables } = props;
+    const environment = {
+      ...Object.fromEntries(Object.values(tables).map((t) => [t.envName, t.table.tableName])),
+      [API_ENV_NAMES.webOrigin]: props.webOrigin,
+    };
     const fn = nodeFunction(this, "NotifyFunction", {
       functionName: names.notifyFunction,
       entry: NOTIFY_ENTRY,
       // 通知先へは並べて送る。1 件の期限（方針 http-notify の 15 秒）と表の読み書きを収める
       timeout: Duration.seconds(60),
-      environment: {
-        ...Object.fromEntries(Object.values(tables).map((t) => [t.envName, t.table.tableName])),
-        [API_ENV_NAMES.webOrigin]: props.webOrigin,
-      },
+      environment,
     });
-    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
-    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [tables.projects, tables.teams, tables.users].map((t) => t.table.tableArn) }));
+    const digest = nodeFunction(this, "NotifyDigestFunction", {
+      functionName: names.notifyDigestFunction,
+      entry: NOTIFY_DIGEST_ENTRY,
+      // 利用者ごとに並べて送る。間隔より短くし、回が重ならないようにする
+      timeout: Duration.minutes(4),
+      environment,
+    });
+    for (const sender of [fn, digest]) {
+      sender.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
+      sender.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [tables.projects, tables.teams, tables.users, tables.decisions].map((t) => t.table.tableArn) }));
+    }
+    // 待たせた通知を索引 digest-pending で引く
+    digest.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${tables.notices.table.tableArn}/index/digest-pending`] }));
+    new Schedule(this, "NotifyDigestSchedule", {
+      scheduleName: names.notifyDigestSchedule,
+      schedule: ScheduleExpression.rate(NOTIFY_DIGEST_INTERVAL),
+      target: new LambdaInvoke(digest),
+    });
     fn.addEventSource(
       new DynamoEventSource(tables.notices.table, {
         startingPosition: StartingPosition.TRIM_HORIZON,
@@ -375,15 +397,15 @@ export class AppStack extends Stack {
         filters: [FilterCriteria.filter({ eventName: FilterRule.isEqual("INSERT"), dynamodb: { Keys: { sk: { S: FilterRule.beginsWith("NOTICE#") } } } })],
       }),
     );
-    return fn;
+    return [fn, digest];
   }
 
   // 通知先の値の秘密の器。器は利用者が通知先を足すたびに api-fn が作り、外すと消す。送る関数は読むだけ
-  private addNotificationTargets(names: AppResourceNames, fn: NodejsFunction, notify: NodejsFunction): void {
+  private addNotificationTargets(names: AppResourceNames, fn: NodejsFunction, senders: readonly NodejsFunction[]): void {
     const resources = [this.formatArn({ service: "secretsmanager", resource: "secret", resourceName: `${names.notifySecretPrefix}/*`, arnFormat: ArnFormat.COLON_RESOURCE_NAME })];
     fn.addEnvironment(API_ENV_NAMES.notifySecretPrefix, names.notifySecretPrefix);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["CreateSecret", "PutSecretValue", "GetSecretValue", "DeleteSecret"].map((a) => `secretsmanager:${a}`), resources }));
-    notify.addToRolePolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources }));
+    for (const sender of senders) sender.addToRolePolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources }));
   }
 
   // Web Push の VAPID の秘密鍵の器を作る。public_key は、人が対になる秘密鍵を器へ入れた後に書く。
@@ -430,6 +452,8 @@ export class AppStack extends Stack {
     secrets: SecretStore;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
+    // 通知が急ぎかを決めるために、セッションのキューの行を読むだけの関数（通知を送る関数）
+    queueReaders: readonly NodejsFunction[];
     serviceVersion: string | undefined;
   }): NodejsFunction {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
@@ -474,6 +498,11 @@ export class AppStack extends Stack {
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
     grantTables(userFunction, [local]);
     key.grant(userFunction, ...LOCAL_KEY_ACTIONS);
+    for (const reader of props.queueReaders) {
+      reader.addEnvironment(local.envName, local.table.tableName);
+      reader.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [local.table.tableArn] }));
+      key.grant(reader, "kms:Decrypt");
+    }
     for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.inputImagesBucket, inputImages.bucketName);
     // 画像の一時置き場: api-fn は送り先の署名（PutObject）・大きさと種類を見る（GetObject）・取り下げで消す（DeleteObject）。
     // マシンの API の関数は取り出し先の署名（GetObject）と、渡した結果を記すときに消す（DeleteObject）。どちらもバケットの一覧は読めない
@@ -482,6 +511,7 @@ export class AppStack extends Stack {
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
+    this.addEditorRelay(names);
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
     if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
@@ -492,6 +522,8 @@ export class AppStack extends Stack {
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
+    // 移したかアーカイブしたプロジェクトのシークレットの行を消す（apps/api/src/modules/secrets の purgeMovedProjectSecrets）
+    grantSecretPurge(purgeFunction, props.secrets);
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
     return apiFunction;
   }
@@ -563,6 +595,58 @@ export class AppStack extends Stack {
     const stage = new WebSocketStage(this, "MachineSocketStage", { webSocketApi: socket, stageName: props.names.machineSocketStage, autoDeploy: true });
     stage.grantManagementApiAccess(props.apiFunction);
     return { url: stage.url, managementEndpoint: stage.callbackUrl, stage };
+  }
+
+  // セッションのエディターの中継（docs/nd-factory/detail/machines.md の「要る権限と月額」）。エディターのオリジンの配信（既定のドメイン）・
+  // チケットの表（オンデマンド・TTL）・中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理と
+  // チケットの表の読み書きだけを持つ。エディターのページは画面の置き場と別の置き場に置く（画面の配信から読めると、エディターのページが
+  // 画面のオリジンで開けてしまう）
+  // チケットを出す・切る API の関数と定期ジョブの関数への許可は、それらが表を読み書きするコードと一緒に足す
+  private addEditorRelay(names: AppResourceNames): void {
+    // 中身は 60 秒のチケットと 15 分の接続だけだが、表の決まり（スタックを消しても残す・PITR）はほかの表と同じにする
+    const table = new TableV2(this, "EditorTickets", {
+      tableName: names.editorTable,
+      partitionKey: { name: "pk", type: AttributeType.STRING },
+      billing: Billing.onDemand(),
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      timeToLiveAttribute: TTL_ATTRIBUTE,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const bucket = new Bucket(this, "EditorBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const oac = new S3OriginAccessControl(this, "EditorOriginAccess", { originAccessControlName: names.editorOriginAccess });
+    const distribution = new Distribution(this, "EditorDistribution", {
+      comment: names.editorDistributionComment,
+      defaultRootObject: "index.html",
+      priceClass: PriceClass.PRICE_CLASS_100,
+      defaultBehavior: {
+        origin: S3BucketOrigin.withOriginAccessControl(bucket, { originAccessControl: oac }),
+        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      },
+    });
+    const editorOrigin = `https://${distribution.distributionDomainName}`;
+    const fn = nodeFunction(this, "EditorRelayFunction", {
+      functionName: names.editorRelayFunction,
+      entry: EDITOR_RELAY_ENTRY,
+      timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      environment: { EDITOR_TABLE: table.tableName, EDITOR_ORIGIN: editorOrigin },
+    });
+    fn.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
+    const integration = new WebSocketLambdaIntegration("EditorRelayIntegration", fn);
+    const api = new WebSocketApi(this, "EditorRelayApi", {
+      apiName: names.editorRelayApi,
+      // 認可は関数が行う（チケットの照合と Origin）。API Gateway の認可は付けない
+      connectRouteOptions: { integration },
+      disconnectRouteOptions: { integration },
+      defaultRouteOptions: { integration },
+    });
+    const stage = new WebSocketStage(this, "EditorRelayStage", { webSocketApi: api, stageName: names.machineSocketStage, autoDeploy: true });
+    stage.grantManagementApiAccess(fn);
+    new CfnOutput(this, "EditorOrigin", { value: editorOrigin });
   }
 
   // 定期ジョブの関数と、10 分ごとのスケジュール。利用者を消したときに接続を切るため、関数に接続を管理する権限と MACHINE_SOCKET_ENDPOINT を与える

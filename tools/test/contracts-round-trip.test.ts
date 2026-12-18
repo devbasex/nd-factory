@@ -112,7 +112,7 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
 
 /**
  * 照らすこと 8 の期限付きの除外（承認で足したこと 2）。表が空になったとき、照らすこと 8 は合成の経路と、登録の経路と操作でない受け口の経路を合わせた集まりの完全一致になる。
- * #2 の登録にある受け口のうち、machine は #399 がスタックへ入れた。user・runner はここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
+ * #2 の登録にある受け口のうち、machine は #399 がスタックへ入れた。user はここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
  */
 /**
  * #4 が api-fn へつなぐ受け口 user の 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）。
@@ -162,6 +162,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.interrupt",
   "session_containers.list",
   "session_queues.list",
+  "session_handoffs.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
@@ -228,7 +229,6 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
     until: "残りの操作の課題",
     why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補と実行の場所の 3 の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#754 はシークレットの 4 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
-  { kind: "endpoint", endpoint: "runner", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
   { kind: "receiver", receiver: "github", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
 ];

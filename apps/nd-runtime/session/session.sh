@@ -117,6 +117,8 @@ project_repos() {
   [ -s "$project" ] || return 0
   jq -r --arg only "${1-}" 'select(.consultation == false) | .repositories[] | select($only != "sub" or (.primary | not)) | .github_repo' "$project" 2> /dev/null || true
 }
+# 対話の言語（docs/nd-factory/detail/machines.md の「対話の言語」）。nd ランタイムが始めるたびに root で置く。`claude` の手順が、人と話す会話の language 設定にする
+language=${ND_LANGUAGE:-/opt/nd-session/language.json}
 # 入口を置き換える前の claude へのリンク
 claude_real=${ND_CLAUDE_REAL:-/opt/nd-session/claude}
 
@@ -257,6 +259,44 @@ join_plan() {
 }
 kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
 accounts_dir="${HOME-}/.claude/ndf/accounts"
+
+# セッションのエディター（docs/nd-factory/detail/machines.md の「コンテナの中」）。code-server は UNIX ソケット（モード 600）だけで待ち、
+# TCP のポートを開かない。入れた拡張機能・設定・開いていたタブは、セッションのボリュームの $editor_dir に置く
+editor_dir=$work/.nd/editor
+editor_socket=${ND_EDITOR_SOCKET:-$work/.nd/run/editor.sock}
+code_server=${ND_CODE_SERVER:-/opt/code-server/bin/code-server}
+# ソケットに code-server が応えるか
+editor_alive() {
+  [ -S "$editor_socket" ] && node -e 'require("node:net").connect(process.argv[1]).on("connect", () => process.exit(0)).on("error", () => process.exit(1))' "$editor_socket" 2> /dev/null
+}
+# 利用状況の送信と自動の更新を切る設定の既定。人が変えた設定は上書きしない
+editor_defaults() {
+  local user=$editor_dir/data/User/settings.json
+  mkdir -p "$editor_dir/data/User" "$editor_dir/data/Machine" "$editor_dir/extensions"
+  [ -s "$user" ] || printf '%s\n' '{"telemetry.telemetryLevel": "off", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false, "update.mode": "none"}' > "$user"
+}
+# 動いていなければ起動し、ソケットに応えるまで待つ。同じセッションの 2 つの接続が同時に起動しないよう、錠を取って確かめ直す。
+# ブラウザーの接続が無くなってから 5 分（--idle-timeout-seconds）で code-server が自分で止まる
+editor_start() {
+  local folder=$1 waited=0
+  editor_alive && return 0
+  mkdir -p "$editor_dir" "$(dirname "$editor_socket")"
+  exec 9> "$editor_dir/start.lock"
+  flock 9
+  if ! editor_alive; then
+    editor_defaults
+    rm -f "$editor_socket"
+    nohup "$code_server" --socket "$editor_socket" --socket-mode 600 --auth none --disable-telemetry --disable-update-check --disable-proxy \
+      --disable-getting-started-override --idle-timeout-seconds 300 --user-data-dir "$editor_dir/data" --extensions-dir "$editor_dir/extensions" \
+      "$folder" > "$editor_dir/code-server.log" 2>&1 < /dev/null 9>&- &
+    until editor_alive; do
+      waited=$((waited + 1))
+      [ "$waited" -le 300 ] || { exec 9>&-; fail 23 "code-server が起動しません: $(tail -c 800 "$editor_dir/code-server.log")"; }
+      sleep 0.1
+    done
+  fi
+  exec 9>&-
+}
 
 case "${1-}" in
 # root の一時のコンテナで、ボリュームの中の置き場を作る。置き場ごとに別々にマウントするので、先に要る
@@ -563,7 +603,8 @@ EOF
 
 # `claude` の入口（$2）から呼ばれる。引数にセッションの案内があれば今の版に差し替えて、本物の claude に置き換わる。
 # 許可のモードは、会話と、ndf run の Bash を使う担当だけ、確かめを外したものにする（#1126）。受け入れの設定が無い会話は、
-# 確認の画面で止まるので auto にする。NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
+# 確認の画面で止まるので auto にする。人と話す会話には、対話の言語を Claude Code の language 設定として渡す（--settings は利用者の settings.json より強い）。
+# NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
 claude)
   entry=$2
   shift 2
@@ -593,6 +634,7 @@ claude)
     fi
     args[i + 1]=$(session_guide "$theme" "$web")
   done
+  if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
   exec -a "$entry" "$claude_real" "${args[@]}"
   ;;
 
@@ -720,6 +762,16 @@ project)
   join_plan
   ;;
 
+# 前のセッションの引継ぎ文書（標準入力）を、リポジトリ $2 の clone の .ndf/handoff/$3.md に置く（machines.md の「置く決まり」）。
+# 会話の利用者の権限で打つ。同じ名前のファイルがあれば上書きしない。始める段階はやり直すことがあり、新しい会話が書き直した文書を消さないため
+handoff)
+  case $3 in '' | .* | */*) fail 1 "引継ぎ文書の名前が違います" ;; esac
+  dir="$(clone_dir "$2")/.ndf/handoff"
+  mkdir -p "$dir" || fail 1 "引継ぎ文書の置き場を作れません"
+  if [ -e "$dir/$3.md" ]; then cat > /dev/null; exit 0; fi
+  (set -o noclobber; cat > "$dir/$3.md") || fail 1 "引継ぎ文書を置けません"
+  ;;
+
 # 止まった実行 $3（Issue の番号）の続きを、止まった工程から流す
 run)
   cd "$(clone_dir "$2")"
@@ -776,6 +828,32 @@ unsaved)
   # リポジトリの外に置いたファイル
   n=$(find "$work" -mindepth 1 -maxdepth 1 ! -name .nd ! -exec test -e '{}/.git' \; -print | wc -l)
   jq -cn --argjson changes "$((changes + n))" --argjson commits "$commits" --argjson stashes "$stashes" --argjson unknown "$unknown" '$ARGS.named'
+  ;;
+# エディターの接続 1 本。nd ランタイムが接続ごとに docker exec -i で打ち、標準入出力と code-server のソケットの間を運ぶ。
+# 動いていなければ、リポジトリ $2 の作業場所を開く形で起動する。環境変数は EXTENSIONS_GALLERY（Open VSX）だけを受ける
+editor)
+  editor_start "$(clone_dir "${2:?}")"
+  exec node -e '
+    const socket = require("node:net").connect(process.argv[1]);
+    process.stdin.pipe(socket);
+    socket.pipe(process.stdout);
+    socket.on("error", () => process.exit(1));
+    socket.on("close", () => process.exit(0));
+  ' "$editor_socket"
+  ;;
+
+# 会話が作業中（working）の間は、エディターを読むだけにする（on）。待機中と要対応に戻ると、編集できるようにする（off）。
+# 読むだけの決まりはマシンの設定に置き、人の設定（User）には触らない
+editor-readonly)
+  editor_defaults
+  machine=$editor_dir/data/Machine/settings.json
+  [ -s "$machine" ] || echo '{}' > "$machine"
+  case "${2-}" in
+  on) jq '. + {"files.readonlyInclude": {"**": true}}' "$machine" > "$machine.new" ;;
+  off) jq 'del(."files.readonlyInclude")' "$machine" > "$machine.new" ;;
+  *) fail 2 "on か off: ${2-}" ;;
+  esac
+  mv "$machine.new" "$machine"
   ;;
 *) fail 2 "知らない手順: ${1-}" ;;
 esac

@@ -295,7 +295,6 @@
       "project_transfer_in_progress": "The project is being transferred",
       "credential_rotation_in_progress": "Credentials are being rotated",
       "monthly_cap_reached": "The monthly spending cap is reached",
-      "place_not_allowed": "This place to run is not allowed on the current plan",
       "inference_not_allowed": "This inference option is not available",
       "currency_mismatch": "The spend and the cap are in different currencies",
       "local_readonly": "Issue run conversations are read-only",
@@ -519,7 +518,7 @@
         "noReason": "No reason was received. Check the run details",
         "openRun": "Open the run details",
         "openQueue": "Open the progress",
-        "queue": "This approval has not arrived as an approval request yet, so you cannot confirm it here. Open the conversation and answer as NDF's question says (for example with ndf supervisor --ask)",
+        "queue": "This approval has not arrived as an approval request, so you cannot confirm it here (the nd runtime on the PC cannot read approvals for this repository, or is an older version). Ask the conversation to fix it, or open the conversation and answer as NDF's question says (for example with ndf supervisor --ask). You can mark it as handled if you have already answered",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
         "openLogin": "Open the preparation screen",
         "interrupted": {
@@ -537,9 +536,11 @@
         "dismissed": "Removed from the list",
         "stoppedAt": "Stopped at:",
         "askText": "\"{{title}}\" has stopped.\nReason: {{reason}}\nFind the cause and fix it.",
+        "askQueueText": "\"{{title}}\" is waiting for a person's answer, but it has not arrived at nd-factory as an approval request.\nNDF's question: {{reason}}\nApprovals and answers are made by people, so do not answer it yourself. Find out why it does not arrive as a request and fix it, or tell me how to answer it.",
         "asked": "Asked the conversation to fix it",
         "markedDone": "Marked as handled",
         "markDoneNote": "Marking it as handled does not change the issue, the pull request or the NDF record. It comes back if it fails again for a different reason",
+        "markDoneQueueNote": "Marking it as handled does not change the issue, the pull request or the NDF record, and does not approve or answer it. It comes back if NDF's question changes",
         "markDoneChanged": "Not marked as handled: the reason for this failure changed after it was shown, or it is no longer in the queue on the machine. The list was reloaded. Check what it shows now and press again",
         "again": {
           "stopped": "You continued the run, but it stopped again. Stopped at:",
@@ -821,7 +822,18 @@
         "denied": "Notifications are not allowed. Allow notifications for this site in your browser settings",
         "unsupported": "This browser's notifications are not supported",
         "subscribeFailed": "This device could not be added. Try again",
-        "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there"
+        "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there",
+        "digestOn": "Batched ({{hours}})",
+        "digestOff": "Sent right away",
+        "digest": "Batch notifications",
+        "noDigest": "Send right away",
+        "digestTitle": "Batch notifications?",
+        "digestBody": "Only urgent decisions (nothing else in the queue can move until you reply) are sent right away. Everything else arrives as one message with the count at the times you choose. Nothing is sent when the count is 0. Times follow the time zone in your account",
+        "digestHours": "Times to send (hours, separated by commas)",
+        "digestHoursInvalid": "Enter hours from 0 to 23 separated by commas, such as 9, 13, 17",
+        "hour": "{{hour}}:00",
+        "digestShown": "Notifications will be batched",
+        "digestHidden": "Notifications will be sent right away from the next one"
       },
       "domains": {
         "help": "https links to these domains open in a new tab without asking",
@@ -1197,8 +1209,7 @@
       "items": {
         "addedAt": "Added",
         "lastUsed": "Last used",
-        "neverUsed": "Not used yet",
-        "machineOnly": "Development runs only on your own machines for now. The hosted environment is not available yet"
+        "neverUsed": "Not used yet"
       },
       "addKey": {
         "title": "Add your own key",
@@ -2131,6 +2142,10 @@
         "required": "Choose a language",
         "invalid": "Choose the language again"
       },
+      "conversation_language": {
+        "label": "Conversation language",
+        "invalid": "Choose the conversation language again"
+      },
       "time_zone": {
         "label": "Time zone",
         "required": "Choose a time zone",
@@ -2470,11 +2485,7 @@
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "State as of",
       "toEnd": "Go to the latest message",
-      "view": "View",
       "showDetail": "Show internal lines and thinking",
-      "past": "Past conversations",
-      "pastEmpty": "There are no ended conversations in the same place",
-      "pastFailed": "Could not load past conversations",
       "terminal": "Terminal",
       "terminalAttach": "Run this command in a terminal on the machine to attach to this session",
       "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
@@ -2563,6 +2574,13 @@
       "title": "New session",
       "project": "Project",
       "repository": "Repository",
+      "handoff": {
+        "title": "Continue from a previous session",
+        "none": "Do not continue (start fresh)",
+        "outdated": "The selected PC's nd runtime cannot handle handoff documents. Update the nd runtime to choose one",
+        "stops": "Starting will stop the previous session {{label}}",
+        "stopsLater": "The previous session's PC is offline, so the session will stop when it comes back online. Its queue may keep running until then"
+      },
       "branch": "Branch",
       "branchNote": "Leave empty to start on the repository's default branch",
       "machine": "Machine",
@@ -2607,6 +2625,7 @@
           "access": "Check access to the repository",
           "container": "Create the container",
           "repository": "Clone the repository",
+          "handoff": "Place the handoff document",
           "secrets": "Receive secrets",
           "claude": "Start Claude",
           "stop": "Stop",
@@ -2641,6 +2660,12 @@
       "others": "Start other work",
       "filled": "The instruction was put in the input box. Edit it, then send it",
       "suggest": {
+        "continued": {
+          "heading": "Continuing from the previous session ({{label}})",
+          "title": "Continue where the previous session ({{label}}) left off",
+          "note": "Reads the handoff document and continues from its \"next command\"",
+          "prompt": "Read the handoff document .ndf/handoff/{{name}}.md from the previous session ({{label}}) and continue from its \"next command\"."
+        },
         "ndfMissing": {
           "heading": "This repository has no NDF settings yet",
           "title": "Set up NDF",
@@ -3024,7 +3049,6 @@
       "answeredStep": "Step that differed"
     },
     "control": {
-      "menu": "Actions",
       "menuOf": "Actions for {{name}}",
       "stop": "Stop",
       "resume": "Resume",
@@ -3109,9 +3133,9 @@
       }
     },
     "rename": {
-      "menu": "Name",
       "label": "Session name",
       "save": "Save name",
+      "editOf": "{{name}} (select to rename)",
       "auto": "Use automatic title",
       "hint": "A name you set is never replaced by the automatic title. Choose \"Use automatic title\" to go back to the title made from the conversation.",
       "saved": "Name changed",
@@ -3451,6 +3475,11 @@
         "lead": "These keys are in the settings files, but NDF at this place ignores them.",
         "row": "{{scope}} ・ {{path}}"
       },
+      "retired": {
+        "title": "Values left in the retired Container scope",
+        "lead": "The Container scope has been retired, so these values are not used. Set the values you need again in the Machine or Repository scope.",
+        "row": "{{path}}"
+      },
       "version": "NDF {{version}}",
       "readAt": "Read",
       "reloading": "Reading again from your machine",
@@ -3487,7 +3516,6 @@
         },
         "wide": "Applies to all of your machines.",
         "pc": "Applies to every container on this machine.",
-        "container": "Applies only to the container shown here. If it is stopped, the change is applied the next time it runs. Deleting the container also deletes the value.",
         "other": "The {{scope}} value is in effect now. Saving may not change the value in effect at this place.",
         "fileOnly": "The settings file on this machine has {{value}}. Once you save a User setting, the file keeps only the values saved in nd-factory.",
         "save": "Save",
@@ -3508,12 +3536,10 @@
         "blocked": {
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
-          "noContainer": "Machine only has no container. Choose the container to change under Place.",
           "noRepository": "To change {{scope}} values, choose a session that is not a consultation under Place.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",
-          "runtimeContainer": "To change Container values, update the nd runtime on the machine to the latest version.",
           "runtimeRepository": "To change Repository values, update the nd runtime on the machine to the latest version.",
           "class": "This setting affects commands or safeguards, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository.",
           "form": "This setting does not fit in a single field, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository."

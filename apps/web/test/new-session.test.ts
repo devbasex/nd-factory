@@ -31,6 +31,7 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   paused: false,
   runtime_outdated: false,
   cloud_tokens: true,
+  handoff: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,
@@ -156,6 +157,15 @@ describe("リポジトリの状態と勧める作業", () => {
     ]);
     // 文を入れるのは 3 つ。残りはほかのセッションへ移る
     expect(found.map((f) => Object.keys(f?.suggestion.action ?? {})[0])).toEqual(["prompt", "prompt", "prompt", "resume", "resume", "open"]);
+  });
+
+  it("前のセッションから続けたセッションは、ほかのセッションの様子より先に続きを勧める。前のセッションの短いセッション ID が無ければ文書の名前で呼ぶ（#1162）", () => {
+    const from = { session_id: container(1).session_id, name: "organizer-acme" };
+    const containers = [self, container(1, { state: "stopped", short_id: 12 })];
+    expect(repoSituation({ ...facts, self: { ...self, continue_from: from }, containers })).toEqual({ kind: "continued", label: "S12", name: "organizer-acme" });
+    expect(repoSituation({ ...facts, self: { ...self, continue_from: from }, containers: null })).toEqual({ kind: "continued", label: "organizer-acme", name: "organizer-acme" });
+    const found = suggestionFor({ kind: "continued", label: "S12", name: "organizer-acme" });
+    expect([found?.suggestion.action, found?.params]).toEqual([{ prompt: "local.start.suggest.continued.prompt" }, { label: "S12", name: "organizer-acme" }]);
   });
 
   it("中断したキューがあると出すのは、勧めるセッションのものだけにする", () => {

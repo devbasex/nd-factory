@@ -16,6 +16,7 @@ import { untilCleanup } from "../shared/until-cleanup.ts";
 import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
+import { useHandoffChoice } from "./session-handoffs.tsx";
 import { useSecretChoice } from "./session-secrets.tsx";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
@@ -110,6 +111,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
 
   const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
   const secrets = useSecretChoice(client, project?.project_id, repo, online, machine?.machine.cloud_tokens ?? true);
+  const handoff = useHandoffChoice(client, project?.project_id, repo, online, machine?.machine, feed.machines);
 
   const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
     onClose();
@@ -119,7 +121,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
 
   const start = () => {
     if (project === undefined || repo === "" || machine === undefined || !online || action.busy || secrets.reading) return;
-    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }), ...(name.trim() === "" ? {} : { name: name.trim() }), ...secrets.values };
+    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }), ...(name.trim() === "" ? {} : { name: name.trim() }), ...secrets.values, ...handoff.values };
     action.run("session_containers.create", values, { ids: { project_id: project.project_id } }, "local.start.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId !== "string") return;
@@ -153,6 +155,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
                 {t("local.start.repository")}: {repo}
               </p>
             )}
+            {handoff.part}
             {repo !== "" && publicRepository === true ? (
               <p className="nd-note" data-part="public-note">
                 {t("local.start.publicNote")}

@@ -5,7 +5,7 @@ import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, appr
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
-import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, githubTokenKey, githubTokenRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
+import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
 import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
@@ -40,6 +40,8 @@ import {
   ndfUserSettingsRow,
   sessionQueueKey,
   sessionQueueRow,
+  sessionHandoffKey,
+  sessionHandoffRow,
   localSessionKey,
   localSessionRow,
   machineCountKey,
@@ -218,7 +220,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: teamRow,
     keyOf: teamKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed", created_at: AT },
+    sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT },
   },
   seat: { schema: seatRow, keyOf: seatKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: USR, role: "owner", added_at: AT } },
   invitation: {
@@ -425,6 +427,26 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       expire_at: 1_900_000_000,
     },
   },
+  session_handoff: {
+    schema: sessionHandoffRow,
+    keyOf: sessionHandoffKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      session_id: id("ses", 1),
+      repository: "acme/web",
+      name: "organizer-acme",
+      purpose: "ログインの改善を続ける",
+      written_at: AT,
+      body: "# 引継ぎ\n",
+      sha256: "0".repeat(64),
+      received_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
   auth_login: {
     schema: authLoginRow,
     keyOf: authLoginKey,
@@ -570,7 +592,6 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 10), project_id: PRJ, github_repo: "acme/app", installation_id: 1, primary: true, added_at: AT },
   },
-  github_token: { schema: githubTokenRow, keyOf: githubTokenKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, project_id: PRJ, lane_id: LANE, generation: 1, expires_at: AT, expire_at: 1795000000 } },
   github_flow: {
     schema: githubFlowRow,
     keyOf: githubFlowKey,
@@ -614,7 +635,6 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       team_id: TEAM,
       title: "acme の課題",
       issues: ["acme/app#1"],
-      place: "machine",
       inference: null,
       state: "running",
       started_by: USR,
@@ -639,7 +659,6 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       repo_id: id("repo", 10),
       repository: "acme/app",
       after: [],
-      place: "machine",
       machine_id: id("mch", 21),
       owner_id: USR,
       generation: 0,

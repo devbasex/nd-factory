@@ -178,7 +178,8 @@ export async function hiddenFocus(page: Page): Promise<string[]> {
     const found = await page.evaluate(() => {
       const el = document.activeElement;
       if (el === null || el.closest("main") === null) return "end";
-      const bars = ".nd-header, .nd-bar, .nd-answer-bar, .nd-chat-dock, .nd-local-head";
+      // スマートフォンの幅では、見出しの 1 行目（.nd-chat-head）だけが上に留まる（#1213）
+      const bars = ".nd-header, .nd-bar, .nd-answer-bar, .nd-chat-dock, .nd-local-head, .nd-chat-head";
       if (el.closest(bars) !== null) return null;
       const box = el.getBoundingClientRect();
       const covered = [...document.querySelectorAll(bars)].some((bar) => {

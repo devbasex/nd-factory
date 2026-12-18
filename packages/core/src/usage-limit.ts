@@ -5,11 +5,10 @@ import { putIfAbsent, replaceIfVersion, rowToCreate, type TransactItem } from ".
 import type { Row, StoredRow } from "./db.ts";
 import type { Id } from "./ids.ts";
 
-// 使える量の判定（docs/nd-factory/detail/cost.md の「使える量の判定」、I8・I15）。呼ぶ側はまだ無く、#29 と #372 が使う。プランの名前で分けず、プランの行の値だけで決める。
+// 使える量の判定（docs/nd-factory/detail/cost.md の「使える量の判定」、I8・I15）。呼ぶ側はまだ無く、#29 が使う。プランの名前で分けず、プランの行の値だけで決める。
 // 金額は通貨つきの最小単位の整数で、違う通貨の値どうしを比べない（換算しない）
 
 export type Money = NonNullable<PlanRow["monthly_cap"]>;
-export type Place = PlanRow["places"][number];
 export type Inference = PlanRow["inference"][number];
 
 // 判定の時点。始める（実行を始める）・割り当てる（実行を動かす場所へ割り当てる）・区間の境（次の区間を起こす）
@@ -17,7 +16,6 @@ export type UsageMoment = "start" | "assign" | "segment_boundary";
 
 export type UsageInput = {
   readonly moment: UsageMoment;
-  readonly place: Place;
   // サービスが推論の手段を持たない手元のマシンでは null（照らさない）
   readonly inference: Inference | null;
   // チームの今月の使った額
@@ -28,7 +26,7 @@ export type UsageInput = {
   readonly running: number;
 };
 
-export type UsageReason = "monthly_cap_reached" | "place_not_allowed" | "inference_not_allowed" | "concurrency_full" | "currency_mismatch";
+export type UsageReason = "monthly_cap_reached" | "inference_not_allowed" | "concurrency_full" | "currency_mismatch";
 
 // waitable は待てば解けるか（上限額を変えるか月が替わる・動いている実行が終わる）
 export type UsageVerdict = { readonly allowed: true } | { readonly allowed: false; readonly reason: UsageReason; readonly waitable: boolean };
@@ -50,7 +48,6 @@ function capVerdict(input: UsageInput, plan: PlanRow, waitable: boolean): UsageV
 export function judgeUsage(input: UsageInput, plan: PlanRow): UsageVerdict {
   switch (input.moment) {
     case "start":
-      if (!plan.places.includes(input.place)) return deny("place_not_allowed", false);
       if (input.inference !== null && !plan.inference.includes(input.inference)) return deny("inference_not_allowed", false);
       // 始める時点では、待っても解けない（持ち主が上限額を変えるまで始めない）
       return capVerdict(input, plan, false);

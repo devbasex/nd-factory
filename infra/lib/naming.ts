@@ -68,9 +68,9 @@ export function appResourceNames(s: Naming) {
     webOriginAccess: resourceName(s, "web"),
     distributionComment: resourceName(s, "web"),
     webRewriteFunction: resourceName(s, "web-rewrite"),
-    // 骨組みの古い利用者の表。#4 は定義を残し、関数から参照を外した。消すのは #15
+    // 骨組みの古い利用者の表。#4 は定義を残し、関数から参照を外した。#1207 の 2 回目の反映で定義とともに消す
     accountsTable: resourceName(s, "accounts"),
-    // 骨組みの関数の名前。関数は #4 が api-fn へ置き換えた。名前は #15 が古い表を消すまで残す
+    // 骨組みの関数の名前。関数は #4 が api-fn へ置き換えた。名前は #1207 の 2 回目の反映で古い表とともに消す
     usersApiFunction: resourceName(s, "users-api"),
     // API の起点の関数（apps/api/src/entries/api-fn.ts）
     apiFunction: resourceName(s, "api-fn"),
@@ -85,6 +85,9 @@ export function appResourceNames(s: Naming) {
     cloudOidcFunction: resourceName(s, "cloud-oidc"),
     // 通知を送る関数・Web Push の VAPID の秘密鍵の器・通知先の値を置く器の名前の頭（器は api-fn が通知先ごとに作る）
     notifyFunction: resourceName(s, "notify-fn"),
+    // まとめて受け取る通知先へ、待たせた通知を送る関数とスケジュール
+    notifyDigestFunction: resourceName(s, "notify-digest"),
+    notifyDigestSchedule: resourceName(s, "notify-digest"),
     webPushPrivateKey: secretName(s, "web-push-private-key"),
     notifySecretPrefix: secretName(s, "notify"),
     // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール
@@ -94,15 +97,17 @@ export function appResourceNames(s: Naming) {
     // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の
     // 権限の境界は、このステージの名前で接続の管理の ARN を限る。設置ごとに名前を分け、別の設置の接続を境界の外に置く
     machineSocketStage: resourceName(s, "ws"),
+    // セッションのエディター（#681）。中継の WebSocket の API と関数・チケットの表・エディターのオリジンの配信。
+    // 中継のステージの名前は machineSocketStage と同じにし、権限の境界の接続の管理の許可に収める
+    editorRelayApi: resourceName(s, "editor-relay"),
+    editorRelayFunction: resourceName(s, "editor-relay"),
+    editorTable: resourceName(s, "editor-tickets"),
+    editorOriginAccess: resourceName(s, "editor"),
+    editorDistributionComment: resourceName(s, "editor"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
     vpc: resourceName(s, "vpc"),
-    taskSecurityGroup: resourceName(s, "task-sg"),
     dbSecurityGroup: resourceName(s, "db-sg"),
-    runnerCluster: resourceName(s, "runner"),
-    runnerLogGroup: resourceName(s, "runner"),
-    // #6 が作るランナーのイメージのリポジトリの名前の形。タスクの実行の役割はこの形のリポジトリだけを引ける
-    imageRepositories: `${s.prefix}-${s.environment}-*`,
     progressDb: resourceName(s, "progress-db"),
     progressDbAdminSecret: secretName(s, "progress-db-admin"),
     dbPrepFunction: resourceName(s, "db-prep"),

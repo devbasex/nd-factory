@@ -710,7 +710,7 @@ describe("1 件 1 行の一覧と、詳細の理由（#950・#1103）", () => {
 describe("キューが承認を待つもの（#983）", () => {
   const rowOf = (queue: SessionQueue) => ({ machine_id: "mch_1", session_id: "ses_1", queue, received_at: "2026-01-02T23:00:00.000Z" }) as unknown as Parameters<typeof askingOf>[0];
 
-  it("Issue とリリースの承認待ちを返し、ほかの組は返さない", () => {
+  it("Issue とリリースの承認待ちを、対処済みにするときに指すキューの項目と返し、ほかの組は返さない", () => {
     const queue = queueOf({
       items: [
         item("#1", "running"),
@@ -720,8 +720,8 @@ describe("キューが承認を待つもの（#983）", () => {
       runs: [run(6, "waiting")],
     });
     expect(askingOf(rowOf(queue))).toEqual([
-      { machine_id: "mch_1", session_id: "ses_1", repo: "acme-app", name: "#6", title: "絞り込み", issue: 6, reason: "本番へのマージを承認するか", since: "2026-01-02T23:00:00.000Z" },
-      { machine_id: "mch_1", session_id: "ses_1", repo: "acme-app", name: "minor", title: null, issue: null, reason: "minor で出すか", since: null },
+      { machine_id: "mch_1", session_id: "ses_1", repo: "acme-app", name: "#6", title: "絞り込み", issue: 6, reason: "本番へのマージを承認するか", since: "2026-01-02T23:00:00.000Z", item: { repo: "acme-app", name: "#6", reason: "本番へのマージを承認するか" } },
+      { machine_id: "mch_1", session_id: "ses_1", repo: "acme-app", name: "minor", title: null, issue: null, reason: "minor で出すか", since: null, item: { repo: "acme-app", name: "minor", reason: "minor で出すか" } },
     ]);
   });
 

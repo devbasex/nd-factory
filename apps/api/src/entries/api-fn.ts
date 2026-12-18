@@ -98,7 +98,7 @@ export function tableNamesOf(env: Readonly<Record<string, string | undefined>>):
   return Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, env[tableEnvOf(purpose)] ?? ""])) as TableNames;
 }
 
-// 認証の行の読み手のうち、委任・マシン・ホステッドの実行（lane）は、行の持ち主の子（#7・#11・#13・#372）が書くまで「無い」を返す（その token を通さない）。
+// 認証の行の読み手のうち、委任・マシンは、行の持ち主の子（#7・#11）が書くまで「無い」を返す（その token を通さない）。
 // 利用者の 3 つ（userOfSubject・sessionRevocation・cognitoIdentity）は、設定がそろえば利用者のモジュールの読み手で置き換える
 const closedReaders: AuthReaders = {
   userOfSubject: async () => null,
@@ -107,7 +107,6 @@ const closedReaders: AuthReaders = {
   delegation: async () => null,
   touchDelegation: async () => {},
   machine: async () => null,
-  lane: async () => null,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -131,7 +130,7 @@ async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target
   return { kind: "none" };
 }
 
-// 認可の読み手。ホステッドの実行は、持ち主の子（#372）が書くまで何も見せない。
+// 認可の読み手。手元のマシンに割り当てた実行（laneOf）は何も見せない。
 // 移す先の持ち主が受け入れの前に読むのは、チームを指す project_transfers.list だけで、プロジェクトを指す要素は無い
 export function createApiScope(db: Db): ScopeReader {
   return {
@@ -370,7 +369,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
 // 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 19 の操作・プロジェクトの 21 の操作・通知と通知先の 7 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
 // 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
-// 署名の鍵・Webhook の秘密は持たず（ランナー・DB の用意の token を断つ）、委任・マシン・ホステッドの実行の読み手は「無い」を返す
+// Webhook の秘密は持たず、委任・マシンの読み手は「無い」を返す
 export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient, clients: ApiClients = {}): ApiDeps {
   const clock: Clock = createClock();
   const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
@@ -392,7 +391,6 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
             userPoolId: settings.userPoolId,
             clientId: settings.config.appClientId,
           }),
-    signingKey: null,
     webhookSecret: null,
     readers:
       settings === null

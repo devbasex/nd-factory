@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>会話の見出しのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624); --stopped: light-dark(#fef3c7, #45332b);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, h3, p, ul { margin: 0; padding: 0 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+
+/* モックの操作。実際の画面には出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: #2b2a27; color: #f9fafb }
+.tools h1 { font-size: 14px }
+.tools label { display: flex; align-items: center; gap: 6px }
+.tools select { min-height: 32px; font: inherit }
+#plans { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px; align-items: flex-start }
+.plan { width: 390px; max-width: 100% }
+[data-view=pc] .plan { width: 1024px }
+.plan > h2 { font-size: 16px }
+.plan > p { margin: 2px 0 8px; color: var(--muted) }
+.screen { border: 1px solid var(--border); background: var(--ground); padding: 8px 16px 160px }
+@media (max-width: 639px) {
+  #plans { padding: 16px 0 }
+  .plan > h2, .plan > p { padding-inline: 16px }
+  .screen { border-inline: 0 }
+}
+
+/* 見出し。apps/web/src/ui/ui.css の .nd-local-head と同じ並べ方 */
+.head { display: grid; gap: 4px }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative }
+.badge { padding: 2px 8px; border-radius: 6px; background: var(--stopped); font-size: 12px }
+.name { font-size: 20px; font-weight: 700; overflow-wrap: anywhere }
+.name button { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: text }
+.name button:hover { text-decoration: underline dotted }
+.short { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--text) }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto }
+.actions button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text); font: inherit }
+.actions .resume { background: var(--pri); color: var(--onpri); font-weight: 600 }
+.note { color: var(--muted); font-size: 12px }
+.menu { position: absolute; top: 100%; right: 0; z-index: 1; display: grid; gap: 12px; width: min(20rem, 90vw); padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.menu label { display: flex; align-items: center; gap: 8px; min-height: 44px }
+.menu summary { min-height: 44px; align-content: center; cursor: pointer }
+.menu .buttons { display: flex; gap: 8px }
+.menu .buttons button { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit }
+.name input { width: 100%; min-height: 44px; padding: 0; border: 0; border-radius: 0; box-shadow: inset 0 -1px var(--border); background: none; color: inherit; font: inherit }
+h3.name:has(input) { flex: 1 1 12rem }
+.old .actions button { border-color: var(--border) }
+</style>
+</head>
+<body>
+<header class="tools">
+  <h1>モックの操作</h1>
+  <label>幅 <select name="view"><option value="phone">390 px</option><option value="pc">PC</option></select></label>
+  <label>配色 <select name="color"><option value="auto">端末に合わせる</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label>
+</header>
+<main id="plans"></main>
+<script>
+// 見本のデータ。どれも作り物
+const NAME = "ログイン画面の改善とセッションの期限切れの扱いの見直し";
+const PLACE = `<p class="note">acme-pc › acme-web ・ run/7 ・ 最終受信 3 分前</p>`;
+const actions = (menu) => `<div class="actions"><button class="resume" type="button">再開</button><button type="button" aria-label="${NAME} の操作" aria-expanded="${menu}">⋯</button><button type="button" aria-label="補助パネル">▯</button></div>`;
+const MENU = `<div class="menu">
+  <label><input type="checkbox"> 内部の行と思考を表示</label>
+  <details><summary>ターミナル</summary><p>この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます</p><pre>claude --resume claude-1</pre></details>
+  <div class="buttons"><button type="button">削除</button></div>
+</div>`;
+const PLANS = [
+  {
+    title: "今の形",
+    note: "名前・過去の会話・ターミナル・操作・表示がボタンで横に並ぶ。どれが何かが分かりにくい",
+    html: `<div class="head old"><div class="row"><span class="badge">停止中</span><h3 class="name">${NAME}</h3><button class="short" type="button">S12</button>
+      <div class="actions"><button type="button">名前</button><button type="button">過去の会話</button><button type="button">ターミナル</button><button type="button">操作</button><button class="resume" type="button">再開</button><button type="button">表示</button><button type="button" aria-label="補助パネル">▯</button></div></div>${PLACE}</div>`,
+  },
+  {
+    title: "新しい形: 閉じているとき",
+    note: "右には「再開」（停止中だけ）・「⋯」・補助パネルの開閉だけを置く。名前は押すとその場で直せる",
+    html: `<div class="head"><div class="row"><span class="badge">停止中</span><h3 class="name"><button type="button" aria-label="${NAME}（押すと名前を変更）">${NAME}</button></h3><button class="short" type="button">S12</button>${actions(false)}</div>${PLACE}</div>`,
+  },
+  {
+    title: "新しい形: 「⋯」を開いたとき",
+    note: "よく使う順に、表示の切り替え・ターミナル（押すと開く）・停止と削除（停止中は削除だけ）を縦に並べる",
+    html: `<div class="head"><div class="row"><span class="badge">停止中</span><h3 class="name"><button type="button" aria-label="${NAME}（押すと名前を変更）">${NAME}</button></h3><button class="short" type="button">S12</button>${actions(true)}${MENU}</div>${PLACE}</div>`,
+  },
+  {
+    title: "新しい形: 名前を直しているとき",
+    note: "同じ位置・同じ大きさの文字のまま欄になり、ボタンは出さない。Enter か欄の外を押すと確定し、Escape で元の名前に戻す。空で確定すると自動の名前に戻す。名前を変えられないセッションでは押せる所にならない",
+    html: `<div class="head"><div class="row"><span class="badge">停止中</span><h3 class="name"><input aria-label="セッションの名前" value="${NAME}"></h3><button class="short" type="button">S12</button>${actions(false)}</div>${PLACE}</div>`,
+  },
+];
+
+const params = new URLSearchParams(location.search);
+const view = params.get("view") ?? "phone";
+const color = params.get("color") ?? "auto";
+document.documentElement.dataset.view = view;
+if (color !== "auto") document.documentElement.dataset.color = color;
+for (const select of document.querySelectorAll(".tools select")) {
+  select.value = { view, color }[select.name];
+  select.addEventListener("change", () => {
+    params.set(select.name, select.value);
+    location.search = params.toString();
+  });
+}
+document.getElementById("plans").innerHTML = PLANS.map(({ title, note, html }) => `<section class="plan"><h2>${title}</h2><p>${note}</p><div class="screen">${html}</div></section>`).join("");
+</script>
+</body>
+</html>

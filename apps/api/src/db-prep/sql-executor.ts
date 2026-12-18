@@ -63,7 +63,7 @@ export async function readFlag(
 export const ADMIN_DATABASE = "postgres";
 
 // 再開の待ちとして繰り返す例外の名前。ほかの例外は 1 回で投げる
-// 繰り返してよい前提（推測。#372 で確かめる）: DatabaseResumingException の時は、文が DB で打たれていない。
+// 繰り返してよい前提（推測。反映した環境で確かめる。docs/nd-factory/detail/database.md の「未確認のまま残ること」）: DatabaseResumingException の時は、文が DB で打たれていない。
 // 文書は「A request was cancelled because the Aurora Serverless v2 DB instance was paused」と、一時停止のため要求が
 // 取り消されたことだけを言い、文が DB へ届いていないことまでは書いていない。止まった DB が文を受けられないことからの推測である。
 // 推測が外れて打たれた文を打ち直すと、CREATE DATABASE・CREATE ROLE のような繰り返せない文は「既にある」で落ちる。

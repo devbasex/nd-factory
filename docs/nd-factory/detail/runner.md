@@ -1,6 +1,6 @@
 ---
 covers:
-  - "packages/contracts/src/operations/runner.ts"
+  - "packages/contracts/src/ndf-run.ts"
 ---
 # ランナー: 答えを `ndf run` へ渡し、進みを読む
 
@@ -16,7 +16,6 @@ covers:
 | 打つ引数と読む項目 | `packages/contracts/src/ndf-run.ts` | `ndf run`・`ndf supervisor`・`ndf ask` の引数の配列と、読む項目の形。[NDF の契約の照合](ndf-contract.md) が同じものを NDF のスキーマと照らす |
 | コマンドの起動と、進みの読み取り | `apps/nd-runtime/src/ndf-runs.ts`（[手元のマシン](machines.md)） | 引数の配列で起動し、終了コードと出力を読む。待っている承認を読む |
 | 答えの受け渡し | `modules/decisions/session.ts`（[承認と通知](decisions.md#答えの送達)） | 確定した答えを渡し、渡せなかった答えを待ちへ戻す |
-| ランナーの操作 | `operations/runner.ts` | 交換・ハートビート・進捗・答えの受け取りと、保存先の URL の形。ホステッドのコンテナから呼ぶ前提で、手元のマシンは使わない |
 
 ## 打つコマンド
 
@@ -72,7 +71,7 @@ NDF は、コンテナの認証ボリュームの `gh` のログインを使う�
 | `ndf supervisor --approve`・`--reject` を、NDF が今の待ちと合わない（先頭が違うなど。原因の種類 `precondition`）と断った | 文で打ち直さず、NDF の理由を添えて `approval_changed` を返す |
 | 打った後に待たなくなったか、別の承認を待っている | 渡っている。届いたことは、待っている承認の知らせを受けた API が決める |
 | 打ったのに、同じ承認をまだ待っている | 1 分空けて、3 回まで打つ。それでも待っていれば `launch_failed` を返す |
-| コンテナが動いていない・クローンの `origin` が答えのリポジトリと違う | 打たずに `launch_failed` を返す |
+| コンテナが動いていない・コンテナに `origin` が答えのリポジトリのクローン（主リポジトリか `/work/<名前>`）が無い | 打たずに `launch_failed` を返す |
 
 記録は新しい順に 200 件まで残す。起き直した後も、打つ回数の上限を守るためである。リリースの確認とキューだけにある承認待ちの答え（`ndf supervisor`）は、打ち直すと同じ要望が重なるので 1 回だけ打つ。
 
@@ -84,7 +83,7 @@ NDF は、コンテナの認証ボリュームの `gh` のログインを使う�
 | --- | --- |
 | 答える人が、マシンの持ち主本人のログインである。委任と、チームのほかの人は 403 `human_only`・`not_machine_owner` | API |
 | プロジェクトのチームが、そのマシンの [使用するチーム](machine-security.md#開発してよいリポジトリの許可) に当たり、持ち主が今も席を持つ | API。セッションを始めるとき・再開するとき |
-| クローンの `origin` が、答えのリポジトリと同じである | ランナー |
+| 答えを打つクローンの `origin` が、答えのリポジトリと同じである | ランナー |
 
 ## 結果の訳し方
 

@@ -5,7 +5,7 @@ covers:
   - "packages/contracts/generated/**"
   - "packages/contracts/schema/**"
   - "packages/contracts/scripts/**"
-  - "packages/contracts/*/*.ts"
+  - "packages/contracts/*/!(ndf-run).ts"
   - "packages/contracts/src/operations/delegations.ts"
   - "packages/contracts/src/operations/dev-containers.ts"
   - "packages/contracts/src/operations/fields.ts"
@@ -200,5 +200,5 @@ API の操作は画面に合わせて切らず、エンティティと動詞か�
 ## これから作るもの
 
 - 見えるプロジェクトをまたぐ一覧では、カーソルを主体と条件に結んで暗号化し、ほかで使えば 400 にする。キーから、見えないプロジェクトの ID が読めるためである
-- まだ形の決まっていない操作（起票・ランナーなど）の形。`generated/pending.json` の一覧には、操作の表の外に要求と応答の形を持つマシンの経路も載る
+- まだ形の決まっていない操作（起票など）の形。`generated/pending.json` の一覧には、操作の表の外に要求と応答の形を持つマシンの経路も載る
 - 生成した MCP のツール定義を公開する MCP サーバー

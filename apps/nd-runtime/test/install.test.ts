@@ -694,6 +694,40 @@ describe("installCommand", () => {
     }
   });
 
+  // 現状固定（#1192 のリファクタリングの前に、打った時の環境の値からサービスへ渡す値を固定する）
+  it.each<[string, Record<string, string>, string[], string[]]>([
+    ["XDG_CONFIG_HOME が絶対パスなら渡す", { XDG_CONFIG_HOME: "/example/xdg-config" }, ['Environment="XDG_CONFIG_HOME=/example/xdg-config"'], []],
+    ["XDG_CONFIG_HOME が絶対パスでなければ渡さない", { XDG_CONFIG_HOME: "cfg" }, [], ["XDG_CONFIG_HOME"]],
+    ["XDG_STATE_HOME が相対なら渡さない", { XDG_STATE_HOME: "state" }, [], ["XDG_STATE_HOME"]],
+  ])("Linux のサービスの環境: %s", async (_name, env, contains, lacks) => {
+    await writeState(stateDirOf(), registered);
+    const f = fakeIo({ env: { PATH: toolBin, ...env } });
+    expect(await installCommand({ yes: true }, f.io)).toBe(0);
+    const unit = await readFile(join(home, ".config/systemd/user/nd-runtime.service"), "utf8");
+    for (const text of contains) expect(unit).toContain(text);
+    for (const text of lacks) expect(unit).not.toContain(text);
+  });
+
+  it("Linux: XDG_STATE_HOME が絶対パスなら、そこへ状態を置き、サービスにも渡す", async () => {
+    const xdgState = join(home, "xdg-state");
+    await writeState(join(xdgState, "nd-runtime"), registered);
+    const f = fakeIo({ env: { PATH: toolBin, XDG_STATE_HOME: xdgState } });
+    expect(await installCommand({ yes: true }, f.io)).toBe(0);
+    const unit = await readFile(join(home, ".config/systemd/user/nd-runtime.service"), "utf8");
+    expect(unit).toContain(`Environment="XDG_STATE_HOME=${xdgState}"`);
+    expect(await readFile(join(xdgState, "nd-runtime", "nd-runtime.mjs"), "utf8")).toBe(BUNDLE_V1);
+  });
+
+  it.each([
+    ["linux", true],
+    ["darwin", false],
+  ] as const)("%s: 終わりに loginctl enable-linger の案内を出すか: %s", async (platform, shown) => {
+    await writeState(platform === "linux" ? stateDirOf() : join(home, "Library/Application Support/nd-runtime"), registered);
+    const f = fakeIo({ platform });
+    expect(await installCommand({ yes: true }, f.io)).toBe(0);
+    expect(f.out.join("\n").includes("loginctl enable-linger")).toBe(shown);
+  });
+
   it("対応しない OS は終了コード 1 で、何も作らない", async () => {
     const f = fakeIo({ platform: "win32" });
     expect(await installCommand({ yes: true }, f.io)).toBe(1);

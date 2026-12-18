@@ -213,6 +213,20 @@ describe("App", () => {
     expect(rejected.host.querySelector('[role="alert"]')?.textContent).toBe("サインインを完了できませんでした。もう一度サインインしてください");
     rejected.done();
 
+    // 現状固定: IdP の側の誤り・移ってきた知らせ・やり直しの操作は、起動の状態にあるときだけ出す
+    const restart = vi.fn(noop);
+    const full = await draw({ kind: "signin", idps: ["google"], signin: noop, idpError: "denied", moved: true, restart });
+    expect(full.host.querySelector('[data-part="idp-error"]')?.textContent).toContain("Google か GitHub の側でサインインが断られました");
+    expect(full.host.querySelector('[data-part="moved-notice"]')).not.toBeNull();
+    click(full.host.querySelector('[data-part="signin-restart"]'));
+    expect(restart).toHaveBeenCalledOnce();
+    full.done();
+    const bare = await draw({ kind: "signin", idps: ["google"], signin: noop });
+    expect(bare.host.querySelector('[data-part="idp-error"]')).toBeNull();
+    expect(bare.host.querySelector('[data-part="moved-notice"]')).toBeNull();
+    expect(bare.host.querySelector('[data-part="signin-restart"]')).toBeNull();
+    bare.done();
+
     // 初めて見るログインの案内（#720）。「新しく始める」を押したときだけ start を呼び、起動が返した次の状態を出す
     const start = vi.fn(async (): Promise<BootState> => ({ kind: "signin", idps: ["google"], signin: noop }));
     const back = vi.fn(async (): Promise<BootState> => ({ kind: "signin", idps: ["google"], signin: noop }));
@@ -760,7 +774,7 @@ describe("承認待ちの一覧（R16）", () => {
   });
 
   it("承認の依頼の無いキューの承認待ちも承認として並べ、開くと NDF の質問の文・実行の詳細と会話へのリンクを出す（#983）", async () => {
-    const queued = waitingItem({ kind: "approval", key: "queue:s/web#7", title: "web#7 絞り込み", to: "/m/x/c/dev-0/sessions/organizer-1?panel=run&issue=7", about: { type: "queue", reason: "本番へのマージを承認するか", release: false } });
+    const queued = waitingItem({ kind: "approval", key: "queue:s/web#7", title: "web#7 絞り込み", to: "/m/x/c/dev-0/sessions/organizer-1?panel=run&issue=7", about: { type: "queue", reason: "本番へのマージを承認するか", release: false, item: { repo: "web", name: "#7", reason: "本番へのマージを承認するか" } } });
     const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [queued] });
     await until(() => expect(rowIdsIn(host, "waiting")).toEqual([queued.key]));
     click(host.querySelector(`[data-row="${queued.key}"] a`));
@@ -768,6 +782,8 @@ describe("承認待ちの一覧（R16）", () => {
     expect(detail.textContent).toContain("本番へのマージを承認するか");
     expect(detail.querySelector(`a[href="${queued.to}"]`)).not.toBeNull();
     expect(detail.querySelector('[data-part="conversation"]')).not.toBeNull();
+    // 確定はできないが、利用者ができる操作を置く（#1229）
+    expect([...detail.querySelectorAll('[data-part="run-actions"] button')].map((b) => b.textContent)).toEqual(["会話に対処を頼む", "対処済みにする"]);
   });
 
   it("会話に結び付かない止まった項目は、行に PC の名前だけを出し、開くと題と止まることを出す。対処済みにすると一覧から外して知らせを出す（現状固定。#1101）", async () => {

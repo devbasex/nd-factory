@@ -13,8 +13,8 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | nd ランタイムの会話の機能 | — | 手元のマシンの nd ランタイムが持つ役目のうち、Claude Code の会話ログを読んでそのままサービスへ送り、画面からの答えと会話を共有ディレクトリへ置くもの。インストールした利用者の OS ユーザーとして常駐し（systemd の `--user`・launchd の LaunchAgent）、コンテナを起こさない。セッションのコンテナを動かす機能とは別のプロセスで動く | — | — | `docs/nd-factory/detail/machines.md` |
 | 手元の会話 | — | 手元のマシンのコンテナの中で動く、Claude Code の 1 本の会話。PC のシェルで直に起動した会話は含まない。読めるのはマシンの持ち主本人と、本人が範囲を選んだ委任だけ。画面では「セッション」と出す | — | — | `docs/nd-factory/detail/machines.md` |
 | 続きの会話 | — | NDF の中継（`ndf relay`）が、同じセッションの中で前の会話から切り替えて始めた手元の会話。会話の ID は替わるが、画面では前の会話と 1 本にして見せる。つなぎは、続きの会話の行が持つ前の会話の ID（`continues`）だけである。利用者が `/clear` などで始め直した会話は含まない | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| 引継ぎ文書 | — | NDF の会話が、新しい会話で続けるために、利用者の指示と決定の経緯・次にやること・再開の文を書く Markdown の文書。clone の `.ndf/handoff/` に置き、Git に入れない。nd-factory は、別のコンテナの新しいセッションへ渡すため、持ち主だけが読める写しを API に持つ。設計だけがあり、作っていない | — | — | `docs/nd-factory/detail/machines.md` |
-| 前のセッションから続ける | — | 新しいセッションのダイアログで前のセッションの引継ぎ文書を選び、新しいコンテナの clone へ置いて、その続きから始める操作。前のセッションが動いていれば停止する。同じコンテナを起こし直す「再開」とは別のもの。設計だけがあり、作っていない | — | — | `docs/nd-factory/detail/machines.md` |
+| 引継ぎ文書 | — | NDF の会話が、新しい会話で続けるために、利用者の指示と決定の経緯・次にやること・再開の文を書く Markdown の文書。clone の `.ndf/handoff/` に置き、Git に入れない。nd-factory は、別のコンテナの新しいセッションへ渡すため、持ち主だけが読める写しを API に持つ。nd ランタイムの hook が写して送り、始める段階 `handoff` で新しいコンテナへ置く | — | — | `docs/nd-factory/detail/machines.md` |
+| 前のセッションから続ける | — | 新しいセッションのダイアログで前のセッションの引継ぎ文書を選び、新しいコンテナの clone へ置いて、その続きから始める操作。前のセッションが動いていれば停止する。同じコンテナを起こし直す「再開」とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 中継の指示 | — | NDF の中継（`ndf relay`）が、同じ会話を起動し直したときに最初に送る文。引継ぎ文書を書かせる文や、アカウントを替えた後に続けさせる文が当たる。人の発言ではないので、画面では 1 行に畳む。利用者が中継の起動に添えた文は含まない | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 判断開始の値 | — | NDF が、会話の文脈の量（トークン）がここまで来たら切り替えの切りどころを考え始める値。運用上限を超えない。`ndf relay context resolve` が運用上限と一緒に返す | — | — | `docs/nd-factory/detail/machines.md` |
 | 運用上限 | — | NDF の中継（`ndf relay`）が、引継ぎ文書を書かせて新しい会話へ切り替える文脈の量（トークン）。セッションのコンテナでは、Claude Code の通常の自動要約が動く量より小さくする | — | — | `docs/nd-factory/detail/machines.md` |
@@ -31,7 +31,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 応答の停止 | — | 画面から、手元の会話の今の応答だけを止める操作。端末の Esc と同じで、会話と裏の作業は続く。Claude セッションのコンテナを止める「停止」とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | ツールの実行の切れ目 | — | Claude Code の応答の途中で、一度に呼んだツールがすべて終わり、次にモデルを呼ぶ前の時点。画面から応答の途中に送った文を、応答を止めずに会話へ渡す | — | — | `docs/nd-factory/detail/machines.md` |
 | 共有ディレクトリ | — | 名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く。開発コンテナでは、そのコンテナの中の `/opt/nd-runtime/relay/` の下に作り、会話ログは移さない | — | — | `docs/nd-factory/detail/machines.md` |
-| 画像の一時置き場 | — | 画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える。状態用 S3 バケットとは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
+| 画像の一時置き場 | — | 画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える | — | — | `docs/nd-factory/detail/machines.md` |
 | セッションファイル | — | nd ランタイムが入れた Claude Code の hook が共有ディレクトリの `sessions/<会話の ID>.json` に書き、会話が終わると消すファイル。会話の ID・名前・役割・起動の時刻・会話ログの絶対パス・送るかの印などを持ち、会話の中身は持たない | — | — | `docs/nd-factory/detail/machines.md` |
 | 会話ログ | — | Claude Code が `~/.claude/projects/` の下に書く会話の記録（JSONL）。nd ランタイムは利用者の権限で読むだけで、書かない | — | — | `docs/nd-factory/detail/machines.md` |
 | チャンク | — | nd ランタイムが 1 回に送る、会話ログの続いたバイト列。256 KB まで。送っていないバイト列のうち最後の改行までを 256 KB ごとに切り、1 行が 256 KB を超えるときはその行をバイトで切って複数のチャンクにする。中身は読まない。本文はテーブル `local` の項目に置く | — | — | `docs/nd-factory/detail/machines.md` |
@@ -48,7 +48,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 過去のセッション | — | 停止中で、コンテナが残っている Claude セッションを 1 コンテナ 1 行で並べ、選んでまとめて削除する画面。会話の記録と同じコンテナの前の会話は並べず、つながっていない PC のコンテナは PC ごとの件数にまとめる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | ndf設定 | — | NDF の設定を、設定のスコープごとに読み、追加・編集・削除する画面。リポジトリの値だけは Pull Request で変える。設定の 4 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・チーム）とは別のもの | — | — | `docs/nd-factory/detail/ndf-settings.md` |
-| 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/ndf-settings.md` |
+| 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・リポジトリの 3 つ。コンテナのスコープは NDF が廃止し、ndf設定でも選べない。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/ndf-settings.md` |
 | 見る場所 | — | ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッション・開発コンテナ・PC だけのどれかを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ | — | — | `docs/nd-factory/detail/ndf-settings.md` |
 | 裏の作業の行 | — | Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 相談 | — | テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない | — | — | `docs/nd-factory/mission-work.md` |

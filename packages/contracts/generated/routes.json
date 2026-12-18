@@ -624,6 +624,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_handoffs/list",
+    "operation": "session_handoffs.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_containers/create",
     "operation": "session_containers.create",
     "endpoint": "user"
@@ -925,76 +932,6 @@
 
   {
     "method": "POST",
-    "path": "/v1/runner/exchanges/create",
-    "operation": "runner.exchanges.create",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/events/create",
-    "operation": "runner.events.create",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/heartbeats/create",
-    "operation": "runner.heartbeats.create",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/state_urls/create",
-    "operation": "runner.state_urls.create",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/answers/list",
-    "operation": "runner.answers.list",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/answer_deliveries/create",
-    "operation": "runner.answer_deliveries.create",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/organizer_inputs/list",
-    "operation": "runner.organizer_inputs.list",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/organizer_replies/create",
-    "operation": "runner.organizer_replies.create",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/organizer_receipts/create",
-    "operation": "runner.organizer_receipts.create",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/runner/organizer_transcripts/create",
-    "operation": "runner.organizer_transcripts.create",
-    "endpoint": "runner"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/machine/heartbeats/create",
     "operation": "machine.heartbeats.create",
     "endpoint": "machine"
@@ -1123,6 +1060,20 @@
     "method": "POST",
     "path": "/v1/machine/cloud_tokens/list",
     "operation": "machine.cloud_tokens.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_handoffs/create",
+    "operation": "machine.session_handoffs.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_handoffs/get",
+    "operation": "machine.session_handoffs.get",
     "endpoint": "machine"
   },
 

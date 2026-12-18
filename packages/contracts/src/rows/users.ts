@@ -2,7 +2,7 @@ import { z } from "zod";
 import { allowedDomain } from "../allowed-domain.ts";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { languageTag, timeZone, utcDateTime } from "../values.ts";
+import { conversationLanguage, languageTag, timeZone, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 
 // db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻）
@@ -21,6 +21,8 @@ export const userRow = overwriteRow(1, {
   login_count: z.int().min(1),
   display_name: z.string().max(32),
   language: languageTag.optional(),
+  // 対話の言語（セッションの AI が応答する言語）。選んでいなければ持たず、画面の表示の言語（language）に従う
+  conversation_language: conversationLanguage.optional(),
   time_zone: timeZone.optional(),
   // 仕事のリポジトリのプロジェクト。1 人に 1 つで、プロジェクトの行には印を付けない。アーカイブした後も残る
   work_project_id: idOf("prj").optional(),

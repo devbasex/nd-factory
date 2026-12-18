@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hookCommand } from "../src/hook.ts";
+import { sessionLanguageText } from "../src/session-language.ts";
 import { listMessages, putMessage } from "../src/messages.ts";
 import { main } from "../src/main.ts";
 import { listQuestions, putAnswer } from "../src/questions.ts";
@@ -647,6 +648,54 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     expect(await contextOf(prompt("続けて"))).toBeNull();
     await writeFile(projectFile, JSON.stringify(PROJECT));
     expect((await contextOf(prompt("続けて")))?.text).toMatch(/^nd-factory: このセッションのプロジェクト「acme-web」の設定/);
+  });
+});
+
+describe("hook: 対話の言語（#1208）", () => {
+  const NUMBERS = { short_id: 12, sessions: [] };
+  let languageFile: string;
+  beforeEach(async () => {
+    languageFile = join(home, "language.json");
+    await writeFile(languageFile, sessionLanguageText("ja"));
+    await writeFile(join(home, "session-numbers.json"), JSON.stringify(NUMBERS));
+  });
+  /** hook を 1 回打ち、標準出力の JSON の文脈を返す。何も出さなければ null。プロジェクトの設定の写しは置かない */
+  const contextOf = async (stdin: string): Promise<{ event: string; text: string } | null> => {
+    const fake = fakeIo({ home, env: {}, stdin });
+    fake.io.scriptPath = join(state, "nd-runtime.mjs");
+    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "session-numbers.json"), projectFile: join(home, "none.json"), languageFile })).toBe(0);
+    expect(fake.err).toEqual([]);
+    if (fake.out.length === 0) return null;
+    const { hookSpecificOutput } = JSON.parse(fake.out.join("\n")) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
+    return { event: hookSpecificOutput.hookEventName, text: hookSpecificOutput.additionalContext };
+  };
+  const prompt = (text: string): string => input({ hook_event_name: "UserPromptSubmit", source: undefined, prompt: text });
+  const ASK = "日本語で応答してください。";
+
+  it("セッションの開始・再開（restart）・圧縮の後の最初に、「（言語）で応答してください」を会話へ送る", async () => {
+    for (const source of ["startup", "resume", "compact"]) {
+      const given = await contextOf(input({ source }));
+      expect(given?.event).toBe("SessionStart");
+      expect(given?.text).toMatch(/^nd-factory: 利用者が nd-factory の画面で選んだ対話の言語は日本語である。日本語で応答してください。/);
+    }
+  });
+
+  it("選んだ言語の名前で送る", async () => {
+    await writeFile(languageFile, sessionLanguageText("en"));
+    expect((await contextOf(input()))?.text).toContain("英語で応答してください。");
+  });
+
+  it("中継が切り替えた会話では、次の発言（中継が送る文）で 1 回だけ送る。ふつうの発言では送らない", async () => {
+    expect((await contextOf(prompt("続けて")))?.text ?? "").not.toContain(ASK);
+    await mkdir(join(relayDir, "sessions"), { recursive: true });
+    await writeFile(join(relayDir, "sessions", `${SESSION}.numbers`), "");
+    expect((await contextOf(prompt("続けて")))?.text).toContain(ASK);
+    expect((await contextOf(prompt("続けて")))?.text ?? "").not.toContain(ASK);
+  });
+
+  it("言語が置かれていなければ（前の版の API）、送らない", async () => {
+    await rm(languageFile);
+    expect((await contextOf(input()))?.text ?? "").not.toContain("で応答してください");
   });
 });
 

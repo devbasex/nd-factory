@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { timeZone } from "../values.ts";
+import { conversationLanguage, timeZone } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
@@ -31,6 +31,8 @@ const selfRow = z.strictObject({
   user_id: idOf("usr"),
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),
+  // 対話の言語。選んでいなければ画面の表示の言語（locale）を返す
+  conversation_language: conversationLanguage,
   time_zone: z.string().min(1).max(64),
   created_at: at,
   logins: z.array(loginRow).min(1).max(2),
@@ -43,10 +45,12 @@ type SelfRow = z.infer<typeof selfRow>;
 // ログインをつなぐ流れの ID（認可の URL の state。rows/users.ts の LINK#<流れの ID>）
 const LINK_ID = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
 
-// アカウントの設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）
+// アカウントの設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）。
+// 対話の言語は、渡さなければ今の値のまま変えない（この欄を知らない呼び手の更新で、選んだ言語を消さない）
 const UPDATE_FIELDS = z.strictObject({
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),
+  conversation_language: conversationLanguage.optional(),
   time_zone: timeZone,
 });
 
@@ -81,6 +85,7 @@ const self = (over: Partial<SelfRow>): { ok: true; item: SelfRow } => ({
     user_id: SAMPLE_SELF_ID,
     display_name: "acme",
     locale: "ja",
+    conversation_language: "ja",
     time_zone: "Asia/Tokyo",
     created_at: "2026-01-02T03:04:05.000Z",
     logins: [GOOGLE, GITHUB],
@@ -127,7 +132,7 @@ export const USER_OPERATIONS = [
       empty: self({ display_name: "", logins: [GOOGLE] }),
     },
   }),
-  // 呼び名・言語・時刻帯を、読んだ版を条件に置き換える。古い版は 409 version_mismatch
+  // 呼び名・言語・対話の言語・時刻帯を、読んだ版を条件に置き換える。古い版は 409 version_mismatch
   write("users.update", ["F2"], "manage", {}, {
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { version }),

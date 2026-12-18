@@ -515,9 +515,8 @@ describe("認証との組み合わせ（条件 4）", () => {
     const admin: CognitoAdmin = { ...noCognito, getUser: async () => user };
     return {
       cognito: async () => ({ ok: true, value: claims }),
-      signingKey: null,
       webhookSecret: null,
-      readers: { ...createAuthReaders(table.db, admin, IDPS), delegation: async () => null, machine: async () => null, lane: async () => null },
+      readers: { ...createAuthReaders(table.db, admin, IDPS), delegation: async () => null, machine: async () => null },
       db: table.db,
       seatsOf: async () => [],
       clock,
@@ -624,6 +623,15 @@ describe("usersGetHandler", () => {
     const item = outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)));
     expect(item).toMatchObject({ locale: "ja", time_zone: "UTC" });
   });
+
+  it("対話の言語を選んでいない利用者には、画面の表示の言語を対話の言語として返す（#1208）", async () => {
+    const { table, userId } = await signedIn();
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ conversation_language: "ja" });
+    const out = await usersUpdateHandler(deps)({ display_name: "", locale: "en", time_zone: "UTC", version: 1 }, humanCtx(table, userId));
+    expect((await commit(table, out.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ locale: "en", conversation_language: "en" });
+    expect(rowOf(table, `USER#${userId}`, "USER")).not.toHaveProperty("conversation_language");
+  });
 });
 
 describe("usersUpdateHandler", () => {
@@ -636,6 +644,16 @@ describe("usersUpdateHandler", () => {
     expect((await commit(table, out.writes)).ok).toBe(true);
     const item = outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)));
     expect(item).toMatchObject({ display_name: "ops", locale: "en", time_zone: "Asia/Tokyo", version: 2 });
+  });
+
+  it("対話の言語を、画面の表示の言語とは別に保存し、渡さない更新では変えない（#1208）", async () => {
+    const { table, userId } = await signedIn();
+    const chosen = await usersUpdateHandler(deps)(update({ locale: "ja", conversation_language: "ko" }), humanCtx(table, userId));
+    expect((await commit(table, chosen.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ locale: "ja", conversation_language: "ko", version: 2 });
+    const kept = await usersUpdateHandler(deps)(update({ version: 2 }), humanCtx(table, userId));
+    expect((await commit(table, kept.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ locale: "en", conversation_language: "ko", version: 3 });
   });
 
   it("0 字の呼び名は未設定として保存できる（条件 23）", async () => {
@@ -1526,7 +1544,6 @@ describe("連携の解除の組み立てと判定", () => {
       cognito: async () => {
         throw new Error("呼ばれない");
       },
-      signingKey: null,
       webhookSecret: null,
       clock,
       readers: {
@@ -1535,7 +1552,6 @@ describe("連携の解除の組み立てと判定", () => {
         cognitoIdentity: async () => null,
         delegation: async () => null,
         machine: async () => null,
-        lane: async () => null,
       },
     };
 
@@ -1602,7 +1618,7 @@ describe("連携の解除の組み立てと判定", () => {
       const authDeps: AuthDeps = {
         ...authSetup,
         cognito: async () => ({ ok: true, value: { sub: GOOGLE.sub, username: GOOGLE.username, authTime: AUTH_SEC, originJti: "acme-jti-a" } }),
-        readers: { ...createAuthReaders(w.table.db, { ...noCognito, getUser: async () => null }, IDPS), delegation: async () => null, machine: async () => null, lane: async () => null },
+        readers: { ...createAuthReaders(w.table.db, { ...noCognito, getUser: async () => null }, IDPS), delegation: async () => null, machine: async () => null },
         db: w.table.db,
         seatsOf: async () => [],
       };

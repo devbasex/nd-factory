@@ -6,6 +6,7 @@ import { createConnectionApi } from "../modules/local/wake.ts";
 import { buildRetire } from "../modules/machines/index.ts";
 import { closeMachineApprovals } from "../modules/decisions/index.ts";
 import { settleTransfers } from "../modules/projects/index.ts";
+import { purgeMovedProjectSecrets } from "../modules/secrets/purge.ts";
 import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import { createScheduledHandler, type ScheduledDeps } from "./scheduled-fn.ts";
 import { tableNamesOf } from "./api-fn.ts";
@@ -32,6 +33,7 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
     buildRetire,
     closeApprovals: (machineId) => closeMachineApprovals(db, machineId, log),
     settleTransfers: (outOfTime) => settleTransfers({ db, clock, log }, outOfTime),
+    purgeMovedSecrets: (outOfTime) => purgeMovedProjectSecrets({ db, log }, outOfTime),
     closeConnection: async (connectionId) => {
       await connections?.delete(connectionId);
     },

@@ -1,3 +1,4 @@
+import { digestHoursOf } from "@nd-factory/contracts/rows/notices";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -12,7 +13,7 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 
-// R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかを選ぶ
+// R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかと、まとめて受け取るかを選ぶ
 
 type Target = ListRow<"notification_targets.list">;
 
@@ -25,6 +26,13 @@ const STATES: Record<Target["state"], { tone: StatusBadgeProps["tone"]; key: Mes
 
 const CREATE = "notification_targets.create";
 const UPDATE = "notification_targets.update";
+
+/** 入力した時刻（9, 13, 17 の形）を、早い順で重なりの無い 0〜23 時にする。読めなければ null */
+function parseHours(text: string): number[] | null {
+  const parts = text.split(/[,、\s]+/).filter((part) => part !== "");
+  if (parts.length === 0 || parts.some((part) => !/^\d{1,2}$/.test(part) || Number(part) > 23)) return null;
+  return digestHoursOf(parts.map(Number));
+}
 
 // iOS はホーム画面に加えた Web アプリの中でだけ PushManager を持つ
 const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -77,6 +85,10 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const [removing, setRemoving] = useState<Target | null>(null);
   // 詳しい内容を出すかを確かめている通知先
   const [revealing, setRevealing] = useState<Target | null>(null);
+  // まとめて受け取る時刻を入れている通知先と、入れている時刻
+  const [batching, setBatching] = useState<Target | null>(null);
+  const [hours, setHours] = useState("");
+  const [hoursError, setHoursError] = useState<MessageKey | undefined>(undefined);
   const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   const count = targets === null ? null : targets.length;
   useEffect(() => onCount?.(count), [count, onCount]);
@@ -112,6 +124,21 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
     setRevealing(null);
     action.run(UPDATE, { show_details }, { ids: { destination_id } }, show_details ? "screens.me.targets.detailsShown" : "screens.me.targets.detailsHidden");
   };
+  const openBatching = (target: Target) => {
+    setHours(target.digest_hours.join(", "));
+    setHoursError(undefined);
+    setBatching(target);
+  };
+  const setBatched = ({ destination_id }: Target, digest: boolean) => {
+    const digest_hours = digest ? parseHours(hours) : null;
+    if (digest && digest_hours === null) {
+      setHoursError("screens.me.targets.digestHoursInvalid");
+      return;
+    }
+    setBatching(null);
+    action.run(UPDATE, digest_hours === null ? { digest } : { digest, digest_hours }, { ids: { destination_id } }, digest ? "screens.me.targets.digestShown" : "screens.me.targets.digestHidden");
+  };
+  const hoursText = (target: Target) => target.digest_hours.map((hour) => t("screens.me.targets.hour", { hour: String(hour) })).join("・");
   const test = (target: Target) =>
     action.run("notification_targets.test", undefined, { ids: { destination_id: target.destination_id } }, "screens.me.targets.tested", (item) => {
       if (item["sent"] === false) action.setNote({ key: "screens.me.targets.testFailed", alert: true });
@@ -168,6 +195,10 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
                 <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.show_details ? setShown(target, false) : setRevealing(target))}>
                   {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
                 </Button>
+                <span className="nd-note">{target.digest ? t("screens.me.targets.digestOn", { hours: hoursText(target) }) : t("screens.me.targets.digestOff")}</span>
+                <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.digest ? setBatched(target, false) : openBatching(target))}>
+                  {t(target.digest ? "screens.me.targets.noDigest" : "screens.me.targets.digest")}
+                </Button>
                 <Button needsConnection={!online} disabled={action.busy} onClick={() => test(target)}>
                   {t("screens.me.targets.test")}
                 </Button>
@@ -208,6 +239,16 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         onConfirm={() => revealing !== null && setShown(revealing, true)}
         onClose={() => setRevealing(null)}
       />
+      <ConfirmDialog
+        open={batching !== null}
+        title={t("screens.me.targets.digestTitle")}
+        body={t("screens.me.targets.digestBody")}
+        confirmLabel={t("screens.me.targets.digest")}
+        onConfirm={() => batching !== null && setBatched(batching, true)}
+        onClose={() => setBatching(null)}
+      >
+        <TextField label={t("screens.me.targets.digestHours")} value={hours} onChange={setHours} errorKey={hoursError} />
+      </ConfirmDialog>
       <ConfirmDialog
         open={removing !== null}
         title={t("screens.me.targets.removeTitle")}

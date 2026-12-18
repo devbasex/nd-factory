@@ -131,9 +131,9 @@ test.describe("会話の横に並べる幅", () => {
 test("1024 px 未満では境界線を出さず、パネルの「閉じる」で閉じる。見出しのボタンの位置は動かない", async ({ page }) => {
   if (page.viewportSize()!.width >= 1024) await page.setViewportSize({ width: 1023, height: 800 });
   await openConversation(page, null);
-  // 見出しは会話と一緒に送られることがあるので、見出しの中の位置で見る
+  // 見出しは会話と一緒に送られることがあるので、見出しの 1 行目の中の位置で見る。スマートフォンの幅では、留める 1 行目だけが箱を持つ（#1213）
   const place = async () => {
-    const [head, toggle] = [(await page.locator(".nd-local-head").boundingBox())!, (await panelToggle(page).boundingBox())!];
+    const [head, toggle] = [(await page.locator(".nd-local-head .nd-chat-head").boundingBox())!, (await panelToggle(page).boundingBox())!];
     return [head.x + head.width - toggle.x - toggle.width, toggle.y - head.y].map(Math.round);
   };
   const at = await place();

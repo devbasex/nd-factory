@@ -104,6 +104,16 @@
       "ok": false,
       "status": 409,
       "reason": "session_containers_full"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "handoff_not_found"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "runtime_outdated"
     }
   ],
   "byRole": null,

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ID_KINDS, idOf } from "../src/ids.ts";
 import { ITEM_REASONS, REASON_CODE, REQUEST_REASONS } from "../src/reasons.ts";
-import { delegationToken, machineToken, runnerTokenClaims } from "../src/tokens.ts";
+import { delegationToken, machineToken } from "../src/tokens.ts";
 import {
   calendarMonth,
   currencyCode,
@@ -228,7 +228,7 @@ describe("idOf", () => {
 
   it("どの頭も同じ形で作れる", () => {
     for (const kind of ID_KINDS) expect(passes(idOf(kind), `${kind}_${UUID_V7}`)).toBe(true);
-    expect(ID_KINDS).toHaveLength(26);
+    expect(ID_KINDS).toHaveLength(27);
   });
 
   it.each([
@@ -268,25 +268,6 @@ describe("delegationToken・machineToken", () => {
   });
 });
 
-describe("runnerTokenClaims", () => {
-  const lane = "lane_01890a5d-ac96-774b-bcce-000000000001";
-  const prj = "prj_01890a5d-ac96-774b-bcce-000000000002";
-  const runner = { aud: "lane", exp: 1_800_000_000, token_use: "lane", sub: lane, project_id: prj, generation: 2 };
-
-  it("ランナーの主張は宛先 lane・用途 exchange か lane・実行の ID・プロジェクトの ID・整数の世代を持つ", () => {
-    expect(runnerTokenClaims.safeParse(runner).success).toBe(true);
-    expect(runnerTokenClaims.safeParse({ ...runner, token_use: "exchange", iat: 1 }).success).toBe(true);
-    for (const over of [{ aud: "acme-other" }, { token_use: "completion" }, { sub: prj }, { project_id: lane }, { generation: 1.5 }, { generation: "2" }, { exp: "1" }]) {
-      expect(runnerTokenClaims.safeParse({ ...runner, ...over }).success).toBe(false);
-    }
-    const { generation: _generation, ...withoutGeneration } = runner;
-    expect(runnerTokenClaims.safeParse(withoutGeneration).success).toBe(false);
-  });
-
-  it("形は JSON Schema で表せる", () => {
-    expect(() => z.toJSONSchema(runnerTokenClaims)).not.toThrow();
-  });
-});
 
 describe("理由のコード", () => {
   it("どのコードも英小文字・数字・_ で、集まりの中で重ならない", () => {

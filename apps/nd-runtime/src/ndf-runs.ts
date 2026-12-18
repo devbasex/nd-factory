@@ -107,6 +107,16 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
  * `ndf supervisor` の無い版と、計画の無いリポジトリは空にする。止める合図のほかでは投げない
  */
 export async function readSupervisorApprovals(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<SupervisorApproval[] | null> {
+  const askings = await readSupervisorAskings(ndf, path, signal);
+  // 計画はマシンに 1 つで、ほかのリポジトリの項目も入る
+  return askings === null ? null : askings.flatMap(({ repo, approval }) => (repo === null || repo === path ? [approval] : []));
+}
+
+/**
+ * `ndf supervisor` が人の承認か回答を待つものを、計画の項目の作業場所（`repo`。持たない前の版は null）ごとに読む。計画はマシンに 1 つなので、
+ * ほかのリポジトリの項目も返す。無ければ空、読めなければ null。止める合図のほかでは投げない
+ */
+export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<{ repo: string | null; approval: SupervisorApproval }[] | null> {
   try {
     const result = await supervisorOf(ndf)(NDF_SUPERVISOR_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
@@ -114,8 +124,8 @@ export async function readSupervisorApprovals(ndf: CommandRunner, path: string, 
     if (!output.success || output.data.metrics.status_version !== NDF_STATUS_VERSION) return [];
     return output.data.items.flatMap((item) => {
       const asking = ndfSupervisorAsking.safeParse(item).data;
-      // 計画はマシンに 1 つで、ほかのリポジトリの項目も入る
-      return asking === undefined || (asking.repo != null && asking.repo !== path) ? [] : (supervisorApprovalOf(asking) ?? []);
+      const approval = asking === undefined ? null : supervisorApprovalOf(asking);
+      return asking === undefined || approval === null ? [] : [{ repo: asking.repo ?? null, approval }];
     });
   } catch (error) {
     signal?.throwIfAborted();

@@ -8,6 +8,7 @@
 | --- | --- | --- | --- | --- |
 | — | `display_name` | 文字列 | 必須 | 32 字まで |
 | — | `locale` | 列挙（`"ja"`・`"en"`） | 必須 | — |
+| — | `conversation_language` | 列挙（`"ja"`・`"en"`・`"zh-Hans"`・`"zh-Hant"`・`"ko"`・`"es"`・`"fr"`・`"de"`） | 任意 | — |
 | — | `time_zone` | 文字列（形の決まり） | 必須 | — |
 
 ## `allowed_domains.create`
@@ -189,7 +190,6 @@
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
-| — | `place` | 列挙（`"hosted"`・`"machine"`） | 必須 | — |
 | — | `inference` | 列挙（`"managed"`・`"byok"`） | 必須 | — |
 
 ## `model_keys.create`
@@ -288,6 +288,7 @@
 | — | `name` | 文字列 | 任意 | 1〜64 字 |
 | — | `secret_ids` | 配列（文字列（形の決まり）） | 任意 | 64 件まで |
 | — | `clouds` | 配列（列挙（`"aws"`・`"gcp"`）） | 任意 | 2 件まで |
+| — | `continue_from` | オブジェクト | 任意 | — |
 
 ## `session_containers.stop`
 

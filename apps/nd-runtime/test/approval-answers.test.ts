@@ -1,12 +1,12 @@
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ApprovalAnswer, approvalAnswerResult } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, approvalAnswerResult, approvalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APPROVAL_ANSWERS_FILE, createAnswerRunner } from "../src/approval-answers.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { readSupervisorApprovals, readRunApprovals } from "../src/ndf-runs.ts";
-import { readSessionApprovals, waitingPlaces } from "../src/session-approvals.ts";
+import { approvalKey, keepWaiting, readSessionApprovals, sessionApprovalDue, waitingPlaces } from "../src/session-approvals.ts";
 
 const T0 = Date.parse("2026-12-13T15:00:00Z");
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
@@ -151,13 +151,13 @@ describe("セッションの承認へ答えを渡す", () => {
     expect(await take(answer)).toMatchObject([{ ...failure, reason: "launch_failed", text: "別のセッションがある" }]);
   });
 
-  it("コンテナが動いていないか、クローンの origin が違えば、打たずに理由を返す", async () => {
+  it("コンテナが動いていないか、答えのリポジトリのクローンがコンテナに無ければ、打たずに理由を返す", async () => {
     const ndf = fakeNdf([waits("設計の方針")]);
     const { process } = await setup(ndf.runner);
     const results = await process()(await answerTo(ndf, { container_id: OTHER_SESSION }), await answerTo(ndf, { repository: "acme/other", answer_id: "01890a5d-ac96-774b-bcce-0000000000a2" }));
     expect(results).toMatchObject([
       { state: "failed", reason: "launch_failed", text: "セッションのコンテナが動いていない" },
-      { state: "failed", reason: "launch_failed", text: "コンテナのクローンの origin が acme/other でない" },
+      { state: "failed", reason: "launch_failed", text: "コンテナに origin が acme/other のクローンが無い" },
     ]);
     expect(ndf.calls).toEqual([]);
   });
@@ -385,6 +385,37 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
     expect(waitingPlaces(await readSessionApprovals([place(ndf)]))[0]?.digests).toEqual(before[0]?.approvals.filter(({ issue }) => issue !== 8).map(({ digest }) => digest));
   });
 
+  describe("計画の承認と `ndf ask` の質問が同じコンテナで待つとき（#1205）", () => {
+    // `ndf ask list` の回答を待つ質問（中身は作り物）
+    const ASK = { version: 1, id: "0123456789abcdef0123456789abcdef", source: "ndf-ask:environment", question: "有料の検証環境を足すか", blocked: "e2e の場所が決まらない", findings: ["環境は 1 つ（src/env.ts:10）"], evidence: [{ kind: "file", ref: "src/env.ts:10", excerpt: "const ENVIRONMENTS = 1;", clipped: false, redacted: false }], options: [{ label: "足す", changes: "費用が増える", compare: { 費用: "増える" } }, { label: "足さない", changes: "待つ", compare: { 費用: "変わらない" } }], recommendation: { option: "足さない", reason: "待ちは 1 日" }, reversible: "後から足せる", repo: CLONE, session: "0c1d2e3f-0000-4000-8000-000000000001", asked_at: "2026-12-13T23:00:00+09:00", state: "waiting", answer: null, retracted: null, delivered_at: null };
+    const waitingAll = async () => {
+      const ndf = fakeNdf([APPROVAL, PULL]);
+      ndf.run = async (args) => (args.includes("ask") ? json(0, { status: "ok", items: [ASK], metrics: { ask_version: 1 } }) : json(0, { status: "ok", items: [], metrics: {} }));
+      return await readSessionApprovals([place(ndf)]);
+    };
+
+    it("送る依頼は、計画の承認（リリースの PR を含む）も質問も、どれも API の形（approvalRequest）に通る", async () => {
+      const places = await waitingAll();
+      const approvals = places[0]?.approvals ?? [];
+      expect(approvals.map(({ step }) => step)).toEqual(["approve_merge", "release_pull", "ask"]);
+      const sent = approvals.map(({ digest }) => sessionApprovalDue([{ container_id: SESSION, digest }], places));
+      for (const request of sent) expect(approvalRequest.safeParse(request).error?.issues).toBeUndefined();
+      expect(sent.map((request) => request?.pr)).toEqual([null, 31, null]);
+    });
+
+    it("先頭の依頼が拒まれても、資料が変わるまで飛ばして後ろの質問を送る。待たなくなった印は捨てる", async () => {
+      const places = await waitingAll();
+      const wanted = (places[0]?.approvals ?? []).map(({ digest }) => ({ container_id: SESSION, digest }));
+      const rejected = new Set<string>();
+      expect(sessionApprovalDue(wanted, places, rejected)?.step).toBe("approve_merge");
+      rejected.add(approvalKey(wanted[0]!));
+      rejected.add(approvalKey(wanted[1]!));
+      expect(sessionApprovalDue(wanted, places, rejected)?.step).toBe("ask");
+      keepWaiting(rejected, [{ ...places[0]!, approvals: places[0]!.approvals.slice(1) }]);
+      expect([...rejected]).toEqual([approvalKey(wanted[1]!)]);
+    });
+  });
+
   it("`ndf run` が同じ Issue の承認を待つときは、`ndf run` の依頼 1 つにし、答えも `ndf run` へ渡す", async () => {
     const run = item(7, "waiting", { step: "approve_merge", pr: 5, approval: MERGE });
     const ndf = fakeNdf([run, APPROVAL]);
@@ -394,5 +425,88 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
     expect(await process()(answerOf(approvals[0]!.digest, 7))).toEqual([]);
     expect(ndf.calls.filter((args) => args.includes("run"))).toEqual([["--output-format=json", "run", "7", "--approve", "--detach"]]);
     expect(asked(ndf)).toEqual([]);
+  });
+});
+
+describe("サブリポジトリ（同じコンテナの別のクローン）の承認（#1229）", () => {
+  const MAIN = "/work/factory";
+  const SUB = "/work/plugins";
+  const ORIGINS: Record<string, string> = { [MAIN]: "git@github.com:acme/factory.git", [SUB]: "https://github.com/acme/plugins.git" };
+  const MERGE = { what: "本番へのマージ", pulls: ["https://github.com/acme/plugins/pull/5"], head: "0123456789abcdef0123456789abcdef01234567", into: "main へマージする", deploys_checked: [], risks: [] };
+  // 計画はマシンに 1 つで、主リポジトリとサブリポジトリの項目が並ぶ（形は NDF 12.4.4 の `ndf supervisor --status`。中身は作り物）
+  const SUB_APPROVAL = { kind: "issue", name: "#7", repo: SUB, result: "asking", reason: "本番へのマージを承認するか", title: "絞り込み", approval: MERGE };
+  const MAIN_QUESTION = { kind: "issue", name: "#8", repo: MAIN, result: "asking", reason: "閉じてよいか", title: "古い" };
+  const ELSEWHERE = { ...SUB_APPROVAL, name: "#9", repo: "/home/someone/plugins" };
+
+  /** 主リポジトリが `main`（`/work/<main>`）のコンテナ。`clones` はコンテナの中のクローン。どの場所で打っても同じ計画を返す。打った場所と引数を残す */
+  function container(containerId: string, main: string, clones: readonly string[], items: unknown[]) {
+    const calls: { cwd: string | undefined; args: string[] }[] = [];
+    const ndf: CommandRunner = async (args, opts) => {
+      if (args[0] === "--version") return { code: 0, stdout: "ndf 12.4.4\n", stderr: "" };
+      if (args.includes("--status")) return json(0, { items, metrics: { status_version: 1 } });
+      calls.push({ cwd: opts?.cwd, args: [...args] });
+      return json(0, { status: "ok", items: [], metrics: {} });
+    };
+    const git: CommandRunner = async (_args, opts) => {
+      const origin = clones.includes(opts?.cwd ?? "") ? ORIGINS[opts?.cwd ?? ""] : undefined;
+      return origin === undefined ? { code: 128, stdout: "", stderr: "not a git repository" } : { code: 0, stdout: `${origin}\n`, stderr: "" };
+    };
+    const sh: CommandRunner = async () => ({ code: 0, stdout: main, stderr: "" });
+    return { calls, place: { container_id: containerId, run: (command: string): CommandRunner => (command === "git" ? git : command === "sh" ? sh : ndf) } };
+  }
+
+  it("主リポジトリのコンテナで、計画の asking の repo がサブリポジトリのクローンなら、そのリポジトリの名前で承認の依頼にし、画面の承認をそのクローンで渡す", async () => {
+    const factory = container(SESSION, "factory", [MAIN, SUB], [SUB_APPROVAL, MAIN_QUESTION, ELSEWHERE]);
+    const places = await readSessionApprovals([factory.place]);
+    expect(places.map(({ repository, approvals }) => ({ repository, approvals: approvals.map(({ repository: r, issue }) => [r, issue]) }))).toEqual([
+      {
+        repository: "acme/factory",
+        approvals: [
+          ["acme/factory", 8],
+          ["acme/plugins", 7],
+        ],
+      },
+    ]);
+    const digest = places[0]!.approvals.find(({ issue }) => issue === 7)!.digest;
+    const request = sessionApprovalDue([{ container_id: SESSION, digest }], places);
+    expect(approvalRequest.safeParse(request).error?.issues).toBeUndefined();
+    expect(request).toMatchObject({ container_id: SESSION, repository: "acme/plugins", issue: 7 });
+
+    // 画面で承認・却下した答えは、サブリポジトリのクローンの中のスーパーバイザーへ渡る
+    for (const [word, reason, args] of [
+      ["approved", null, ["--approve=7", `--head=${MERGE.head}`]],
+      ["request_changes", "テストが足りない", ["--reject=7", `--head=${MERGE.head}`, "--reason=テストが足りない"]],
+    ] as const) {
+      factory.calls.length = 0;
+      const runner = createAnswerRunner({ dir, nowMs: () => T0, sessionPlace: async (id) => (id === SESSION ? factory.place : null), onDone: () => undefined, onProblem: () => undefined });
+      runner.accept([{ kind: "approval", container_id: SESSION, repository: "acme/plugins", issue: 7, answer_id: ANSWER, digest, word, reason }]);
+      await runner.idle();
+      expect(runner.results()).toEqual([]);
+      expect(factory.calls).toEqual([{ cwd: SUB, args: ["--output-format=json", "supervisor", ...args] }]);
+      await rm(join(dir, APPROVAL_ANSWERS_FILE));
+    }
+  });
+
+  it("同じマシンで同じ計画を読むコンテナが 2 つあっても、サブリポジトリの承認の依頼は 1 つだけ", async () => {
+    // そのリポジトリを主リポジトリに持つコンテナがあれば、そちらが登録する（読む順によらない）
+    const factory = container(SESSION, "factory", [MAIN, SUB], [SUB_APPROVAL, MAIN_QUESTION]);
+    const plugins = container(OTHER_SESSION, "plugins", [SUB, MAIN], [SUB_APPROVAL, MAIN_QUESTION]);
+    for (const order of [
+      [factory.place, plugins.place],
+      [plugins.place, factory.place],
+    ]) {
+      const places = await readSessionApprovals(order);
+      const all = places.flatMap(({ container_id, approvals }) => approvals.map(({ repository, issue }) => [container_id, repository, issue]));
+      expect(all).toHaveLength(2);
+      expect(all).toEqual(expect.arrayContaining([[SESSION, "acme/factory", 8], [OTHER_SESSION, "acme/plugins", 7]]));
+    }
+    // どちらも主リポジトリに持たなければ、先に読んだコンテナだけが登録する
+    const first = container(SESSION, "factory", [MAIN, SUB], [SUB_APPROVAL]);
+    const second = container(OTHER_SESSION, "factory", [MAIN, SUB], [SUB_APPROVAL]);
+    const places = await readSessionApprovals([first.place, second.place]);
+    expect(waitingPlaces(places).map(({ container_id, digests }) => [container_id, digests.length])).toEqual([
+      [SESSION, 1],
+      [OTHER_SESSION, 0],
+    ]);
   });
 });

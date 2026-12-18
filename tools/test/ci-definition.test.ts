@@ -544,8 +544,11 @@ export function secretWorkflowViolations(workflow: LoadedWorkflow, _ci: LoadedWo
   return [...marks].map((mark) => `${workflow.path}#${mark}`);
 }
 
-/** 呼び出しのワークフローの見本が呼ぶ、公開のリポジトリの再利用できるワークフロー */
-const CALLER_USES = "devbasex/nd-factory/.github/workflows/leak-check-secret.yml@main";
+/**
+ * 呼び出しのワークフローの見本が呼ぶ、公開のリポジトリの再利用できるワークフロー。`@` の後は 40 桁のコミットの SHA だけを許す。
+ * `@main` のような名前は、同じ名前のタグを作れる人に、秘密を受けるワークフローを差し替えさせる（#159）
+ */
+const CALLER_USES = /^devbasex\/nd-factory\/\.github\/workflows\/leak-check-secret\.yml@([0-9a-f]{40})$/;
 
 /** 呼び出しのワークフローの見本が設計の決定 4 の形を外れた所を、印（`<パス>#<印>`）で返す */
 export function callerViolations(caller: LoadedWorkflow): string[] {
@@ -554,7 +557,8 @@ export function callerViolations(caller: LoadedWorkflow): string[] {
   const scan = doc.jobs?.scan;
   const generation = doc.jobs?.generation;
   if (JSON.stringify(triggerNames(doc)) !== JSON.stringify(ALLOWED_TRIGGERS.caller)) marks.push("on");
-  if (scan?.uses !== CALLER_USES) marks.push("uses");
+  const pinned = typeof scan?.uses === "string" ? CALLER_USES.exec(scan.uses)?.[1] : undefined;
+  if (!pinned) marks.push("uses");
   if (Object.values(doc.jobs ?? {}).some((job) => job?.secrets === "inherit")) marks.push("secrets-inherit");
   else if (JSON.stringify(scan?.secrets) !== JSON.stringify({ LEAK_CHECK_PATTERN: "${{ secrets.LEAK_CHECK_PATTERN }}" })) {
     marks.push("secrets");
@@ -563,6 +567,10 @@ export function callerViolations(caller: LoadedWorkflow): string[] {
   const generationText = JSON.stringify(generation ?? {});
   if (!generationText.includes("vars.LEAK_CHECK_GENERATION") || !generationText.includes("inputs.generation")) {
     marks.push("generation");
+  }
+  // 再利用できるワークフローは入力の code_sha のスクリプトを動かすので、秘密を渡す前に code_sha を呼ぶ先と同じ SHA に限る
+  if (!pinned || !generationText.includes("inputs.code_sha") || !generationText.includes(`"PINNED_CODE_SHA":"${pinned}"`)) {
+    marks.push("code-sha");
   }
   if (!isReadOnly(doc.permissions)) marks.push("permissions");
   return marks.map((mark) => `${caller.path}#${mark}`);
@@ -875,7 +883,11 @@ describe("secretWorkflowViolations・callerViolations", () => {
   const caller = () => loadWorkflowFile(ROOT, CALLER_PATH);
   it.each<[string, string | RegExp, string, string]>([
     ["secrets: inherit を使う", / {4}secrets:\n {6}LEAK_CHECK_PATTERN: .*\n/, "    secrets: inherit\n", "secrets-inherit"],
-    ["@ の後を SHA にする", "leak-check-secret.yml@main", `leak-check-secret.yml@${"a".repeat(40)}`, "uses"],
+    ["@main で呼ぶ", /leak-check-secret\.yml@[0-9a-f]{40}/, "leak-check-secret.yml@main", "uses"],
+    ["タグの名前で呼ぶ", /leak-check-secret\.yml@[0-9a-f]{40}/, "leak-check-secret.yml@v1.0.0", "uses"],
+    ["短い SHA で呼ぶ", /(leak-check-secret\.yml@[0-9a-f]{7})[0-9a-f]{33}/, "$1", "uses"],
+    ["呼ぶ先と世代の確かめで SHA が違う", /(leak-check-secret\.yml@)[0-9a-f]{40}/, `$1${"a".repeat(40)}`, "code-sha"],
+    ["code_sha を固定の SHA と照らさない", "          INPUT_CODE_SHA: ${{ inputs.code_sha }}\n", "", "code-sha"],
     ["世代の確かめを外す", "    needs: generation\n", "", "needs"],
     ["世代の変数を読まない", "${{ vars.LEAK_CHECK_GENERATION }}", "1", "generation"],
   ])("見本で %s と当たる", (_label, from, to, mark) => {

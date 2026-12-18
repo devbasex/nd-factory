@@ -68,9 +68,8 @@ describe("localReadAllowed", () => {
     expect(localReadAllowed(delegation(OTHER, { projectIds: [], localMachines: true }), OWNER)).toBe(false);
   });
 
-  it("ランナー・マシン・GitHub・見回り・DB の用意・まだ結んでいない人は読めない", () => {
+  it("マシン・GitHub・見回り・DB の用意・まだ結んでいない人は読めない", () => {
     const others: Principal[] = [
-      { kind: "runner", laneId: id("lane", 1), projectId: PRJ, generation: 1 },
       { kind: "machine", userId: OWNER, machineId: id("mch", 1) },
       { kind: "github" },
       { kind: "patrol" },
@@ -207,7 +206,7 @@ function env(): Env {
       transferTargetOf: async () => null,
       isHumanOnlyItem: async () => false,
     },
-    auth: { cognito: null, signingKey: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, lane: async () => null } },
+    auth: { cognito: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null } },
     db,
     clock: createClock(() => NOW),
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),
@@ -763,7 +762,7 @@ describe("localTargetOf", () => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
   });
 });
 

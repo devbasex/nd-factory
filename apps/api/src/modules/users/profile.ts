@@ -5,14 +5,28 @@ import { replaceIfVersion } from "@nd-factory/core/conditional-write";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { workProjectOf } from "../projects/rows.ts";
+import { CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
+import { load, workProjectOf } from "../projects/rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 
 // users.get・users.update（詳細設計「利用者のモジュール」）。
 // 言語と時刻帯の列を持たない利用者（初回のサインインで作った行）には、読み出しの既定の ja と UTC を返す。行へは書かない
 
 const DEFAULT_LOCALE = "ja";
-const DEFAULT_TIME_ZONE = "UTC";
+export const DEFAULT_TIME_ZONE = "UTC";
+
+// 対話の言語。選んでいなければ画面の表示の言語に従い、それも無ければ読み出しの既定の ja（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
+function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "language">): ConversationLanguage {
+  if (user.conversation_language !== undefined) return user.conversation_language;
+  const locale = user.language ?? DEFAULT_LOCALE;
+  return (CONVERSATION_LANGUAGES as readonly string[]).includes(locale) ? (locale as ConversationLanguage) : DEFAULT_LOCALE;
+}
+
+// 利用者の対話の言語を読む。利用者の行が無ければ null（セッションの始める指示に載せる。machines.md の「対話の言語」）
+export async function conversationLanguageOfUser(db: Db, userId: string): Promise<ConversationLanguage | null> {
+  const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users");
+  return user === null ? null : conversationLanguageOf(user.row);
+}
 
 const failure = (status: number, reason: string) => ({ ok: false, status, reason }) as const;
 
@@ -67,6 +81,7 @@ export const usersGetHandler =
           user_id: user.user_id,
           display_name: user.display_name,
           locale: user.language ?? DEFAULT_LOCALE,
+          conversation_language: conversationLanguageOf(user),
           time_zone: user.time_zone ?? DEFAULT_TIME_ZONE,
           created_at: user.created_at,
           logins: logins.map((l) => ({
@@ -87,7 +102,7 @@ export const usersGetHandler =
   };
 
 // IANA の時刻帯の名前が実在するか（形は contracts の timeZone が照らし済み）
-function isKnownTimeZone(name: string): boolean {
+export function isKnownTimeZone(name: string): boolean {
   try {
     new Intl.DateTimeFormat("en", { timeZone: name });
     return true;
@@ -96,7 +111,7 @@ function isKnownTimeZone(name: string): boolean {
   }
 }
 
-type UpdateItem = { readonly display_name: string; readonly locale: "ja" | "en"; readonly time_zone: string; readonly version: number };
+type UpdateItem = { readonly display_name: string; readonly locale: "ja" | "en"; readonly conversation_language?: ConversationLanguage; readonly time_zone: string; readonly version: number };
 
 export const usersUpdateHandler =
   (deps: UserModuleDeps): Handler =>
@@ -113,7 +128,8 @@ export const usersUpdateHandler =
       deps.log?.info("設定の更新を断った", { result: "rejected", reason: "version_mismatch" });
       return { result: failure(409, "version_mismatch"), writes: [] };
     }
-    const next: UserRow = { ...user, display_name: input.display_name, language: input.locale, time_zone: input.time_zone };
+    // 対話の言語を渡さない呼び手（この欄を知らない前の版の画面など）は、選んだ言語を変えない
+    const next: UserRow = { ...user, display_name: input.display_name, language: input.locale, time_zone: input.time_zone, ...(input.conversation_language === undefined ? {} : { conversation_language: input.conversation_language }) };
     const write = replaceIfVersion({
       table: "users",
       item: rowReplaceOf(userCodec, raw, next) as Row,

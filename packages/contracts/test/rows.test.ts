@@ -21,7 +21,6 @@ const DETAIL_ROWS = [
   "machine",
   "usage_month",
   "repository",
-  "github_token",
   "sprint",
   "progress_event",
   "answer",
@@ -44,7 +43,7 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_handoff", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
@@ -349,7 +348,7 @@ describe("行の形（受け入れ条件 8）", () => {
     }
   });
 
-  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code", "github_flow", "secret_deleted"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
+  it.each(["idempotency", "audit", "session_revocation", "login_link", "github_code", "github_flow", "secret_deleted"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
     const c = ROW_CASES[name];
     if (c === undefined) throw new Error(`${name} が無い`);
     const validate = ajv.compile(jsonSchemaOf(c.schema));
@@ -419,7 +418,7 @@ describe("TABLES", () => {
     expect(ttl.sort()).toEqual(["audit", "idempotency", "local", "projects", "secrets", "users"]);
   });
 
-  it("7 つの索引の鍵と写す列が詳細設計と一致する", () => {
+  it("8 つの索引の鍵と写す列が詳細設計と一致する", () => {
     const indexes = Object.values(TABLES).flatMap((t) => t.indexes.map((i) => ({ table: t.purpose, ...i })));
     expect(indexes).toEqual([
       { table: "teams", name: "user-seats", partitionKey: "user_id", sortKey: "team_id", projection: ["role"] },
@@ -428,6 +427,7 @@ describe("TABLES", () => {
       { table: "sprints", name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },
       { table: "sprints", name: "team-lanes", partitionKey: "open_team_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id", "waiting_issues"] },
       { table: "decisions", name: "waiting", partitionKey: "project_id", sortKey: "waiting_since", projection: ["approval_id"] },
+      { table: "notices", name: "digest-pending", partitionKey: "digest_pending", sortKey: "sk", projection: ["user_id"] },
       { table: "local", name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
     ]);
   });
@@ -449,7 +449,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "github_code", "github_flow", "github_token", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "read_mark", "registration", "runs", "secret_deleted", "session_queue", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "read_mark", "registration", "runs", "secret_deleted", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);

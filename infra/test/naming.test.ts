@@ -97,11 +97,7 @@ describe("appResourceNames", () => {
   it("インフラの資源の名前は <prefix>-<environment>-<用途>、秘密の器は <prefix>/<environment>/<用途>", () => {
     expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
       vpc: "acme-test-vpc",
-      taskSecurityGroup: "acme-test-task-sg",
       dbSecurityGroup: "acme-test-db-sg",
-      runnerCluster: "acme-test-runner",
-      runnerLogGroup: "acme-test-runner",
-      imageRepositories: "acme-test-*",
       progressDb: "acme-test-progress-db",
       progressDbAdminSecret: "acme/test/progress-db-admin",
       dbPrepFunction: "acme-test-db-prep",
@@ -119,7 +115,7 @@ describe("appResourceNames", () => {
     expect(name.length).toBeLessThanOrEqual(64);
   });
 
-  it("API の関数は api-fn。古い表 accounts と骨組みの関数 users-api の名前は #15 が消すまで残す", () => {
+  it("API の関数は api-fn。古い表 accounts と骨組みの関数 users-api の名前は #1207 の 2 回目の反映まで残す", () => {
     expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
       apiFunction: "acme-test-api-fn",
       accountsTable: "acme-test-accounts",

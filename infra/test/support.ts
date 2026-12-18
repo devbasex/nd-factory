@@ -5,7 +5,6 @@ import type { Settings } from "@nd-factory/contracts/settings";
 import { App, CfnResource, type Stack, TagManager } from "aws-cdk-lib";
 import type { Template } from "aws-cdk-lib/assertions";
 import { TAG_KEYS } from "../lib/naming.ts";
-import { TASK_ROLE_DESCRIPTION } from "../lib/tasks.ts";
 
 // スタックのテストが共有する作り物の値と、テンプレートを読む小さな道具
 
@@ -135,13 +134,11 @@ export function hourlyCostResources(template: Template): string[] {
   return found;
 }
 
-// 全体の設計の「スタックのテストに足す行」の 11 の決まり
+// 全体の設計の「スタックのテストに足す行」の 9 の決まり
 export type StackRule =
   | "nat"
-  | "task_ingress"
   | "lambda_in_vpc"
   | "ecs_service"
-  | "task_role_statement"
   | "aurora_min"
   | "deletable"
   | "pitr"
@@ -155,6 +152,9 @@ const TABLE_TYPES = ["AWS::DynamoDB::Table", "AWS::DynamoDB::GlobalTable"];
 // サブネット・SG・VPC・管理の役割の秘密の器など）のすべてに当てる。参照先を消そうとすると使用中として拒まれるか、
 // 残した資源が読めなくなるため
 const RETAINED_ROOT_TYPES = [...TABLE_TYPES, "AWS::S3::Bucket", "AWS::RDS::DBCluster", "AWS::RDS::DBInstance"];
+// 消すために、消す設定へ変えた資源。骨組みの古い利用者の表（accounts）は #1207 が 2 回の反映で消す。
+// 2 回目の反映で定義を外すときに、ここからも外す
+const RETIRING_IDS: readonly string[] = ["UsersTable9725E9C8"];
 
 // 値の中の参照（Ref か Fn::GetAtt）が指す論理 ID をすべて集める
 function refsIn(value: unknown, out: Set<string>): void {
@@ -175,7 +175,7 @@ function withoutCors(r: Resource): unknown {
 // 残す資源と、それらが参照で辿れる資源
 function retainedIds(all: Resources): Set<string> {
   const ids = new Set<string>();
-  const queue = Object.keys(all).filter((id) => RETAINED_ROOT_TYPES.includes(all[id]!.Type));
+  const queue = Object.keys(all).filter((id) => RETAINED_ROOT_TYPES.includes(all[id]!.Type) && !RETIRING_IDS.includes(id));
   while (queue.length > 0) {
     const id = queue.pop()!;
     if (ids.has(id) || !all[id]) continue;
@@ -199,28 +199,6 @@ function pitrEnabled(r: Resource): boolean {
   return replicas.length > 0 && replicas.every((rep) => on(rep.PointInTimeRecoverySpecification));
 }
 
-// タスクの役割: TaskPlatform が印の説明で作る役割と、タスクの定義の TaskRoleArn が指す役割
-function taskRoleIds(all: Resources): Set<string> {
-  const ids = new Set<string>();
-  for (const [id, r] of Object.entries(all)) {
-    if (r.Type === "AWS::IAM::Role" && r.Properties?.Description === TASK_ROLE_DESCRIPTION) ids.add(id);
-    if (r.Type === "AWS::ECS::TaskDefinition") {
-      const target = refTarget(r.Properties?.TaskRoleArn);
-      if (target) ids.add(target);
-    }
-  }
-  return ids;
-}
-
-function taskSecurityGroupIds(all: Resources): Set<string> {
-  const ids = new Set<string>();
-  for (const [id, r] of Object.entries(all)) {
-    const name = r.Properties?.GroupName;
-    if (r.Type === "AWS::EC2::SecurityGroup" && typeof name === "string" && name.endsWith("-task-sg")) ids.add(id);
-  }
-  return ids;
-}
-
 // 画面の配信: 既定の振る舞いは画面のルートを書き換える関数を持ち、/assets/* は関数を持たず、
 // 403・404 を差し替えるエラーレスポンスを置かない（決定 141・#177）
 function distributionViolations(id: string, p: Record<string, unknown>): StackRuleViolation[] {
@@ -242,31 +220,22 @@ function distributionViolations(id: string, p: Record<string, unknown>): StackRu
   return out;
 }
 
-// 合成の出力を 11 の決まりに照らし、破れた資源を返す
+// 画面の配信か（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）は画面のルートを持たないので、配信の決まりを当てない
+function isWebDistribution(p: Record<string, unknown>): boolean {
+  const comment = (p.DistributionConfig as { Comment?: unknown } | undefined)?.Comment;
+  return typeof comment === "string" && comment.endsWith("-web");
+}
+
+// 合成の出力を 9 の決まりに照らし、破れた資源を返す
 export function stackRuleViolations(template: Template): StackRuleViolation[] {
   const all = resources(template);
-  const taskRoles = taskRoleIds(all);
-  const taskSgs = taskSecurityGroupIds(all);
   const retained = retainedIds(all);
   const out: StackRuleViolation[] = [];
   for (const [id, r] of Object.entries(all)) {
     const p = r.Properties ?? {};
     if (r.Type === "AWS::EC2::NatGateway") out.push({ rule: "nat", id });
-    if (taskSgs.has(id) && nonEmpty(p.SecurityGroupIngress)) out.push({ rule: "task_ingress", id });
-    if (r.Type === "AWS::EC2::SecurityGroupIngress" && taskSgs.has(refTarget(p.GroupId) ?? "")) {
-      out.push({ rule: "task_ingress", id });
-    }
     if (r.Type === "AWS::Lambda::Function" && p.VpcConfig !== undefined) out.push({ rule: "lambda_in_vpc", id });
     if (r.Type === "AWS::ECS::Service" || r.Type === "AWS::ECS::TaskSet") out.push({ rule: "ecs_service", id });
-    if (taskRoles.has(id) && (nonEmpty(p.Policies) || nonEmpty(p.ManagedPolicyArns))) {
-      out.push({ rule: "task_role_statement", id });
-    }
-    if (
-      (r.Type === "AWS::IAM::Policy" || r.Type === "AWS::IAM::ManagedPolicy") &&
-      ((p.Roles ?? []) as unknown[]).some((role) => taskRoles.has(refTarget(role) ?? ""))
-    ) {
-      out.push({ rule: "task_role_statement", id });
-    }
     if (r.Type === "AWS::RDS::DBCluster") {
       const scaling = p.ServerlessV2ScalingConfiguration as { MinCapacity?: unknown } | undefined;
       if (scaling?.MinCapacity !== 0) out.push({ rule: "aurora_min", id });
@@ -275,7 +244,7 @@ export function stackRuleViolations(template: Template): StackRuleViolation[] {
       out.push({ rule: "deletable", id });
     }
     if (TABLE_TYPES.includes(r.Type) && !pitrEnabled(r)) out.push({ rule: "pitr", id });
-    if (r.Type === "AWS::CloudFront::Distribution") out.push(...distributionViolations(id, p));
+    if (r.Type === "AWS::CloudFront::Distribution" && isWebDistribution(p)) out.push(...distributionViolations(id, p));
   }
   return out;
 }
@@ -302,7 +271,6 @@ const NAME_KEYS: Record<string, string> = {
   "AWS::Events::Rule": "Name",
   "AWS::Logs::LogGroup": "LogGroupName",
   "AWS::EC2::SecurityGroup": "GroupName",
-  "AWS::ECS::Cluster": "ClusterName",
   "AWS::RDS::DBCluster": "DBClusterIdentifier",
   "AWS::Budgets::Budget": "Budget.BudgetName",
 };

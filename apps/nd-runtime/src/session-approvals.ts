@@ -1,7 +1,7 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { Approval } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
-import { githubRepoOf, readRunApprovals, readSupervisorApprovals } from "./ndf-runs.ts";
+import { githubRepoOf, readRunApprovals, readSupervisorAskings } from "./ndf-runs.ts";
 import { readAsks } from "./session-asks.ts";
 
 // セッションのコンテナの中で流した `ndf run` と `ndf supervisor` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
@@ -9,11 +9,16 @@ import { readAsks } from "./session-asks.ts";
 
 /** 動いているセッションのコンテナ 1 つ。`run` は、コンテナの中でコマンドを打つ実行器を返す */
 export type SessionPlace = { container_id: WaitingPlace["container_id"]; run: (command: string) => CommandRunner };
-/** コンテナ 1 つの、今待っている承認 */
-export type PlaceApprovals = { container_id: WaitingPlace["container_id"]; repository: string; approvals: readonly (Approval & { pr: number | null; asker?: string | null })[] };
+/** 待っている承認 1 件と、それを登録するリポジトリ（主リポジトリかサブリポジトリの GitHub の owner/name） */
+type PlaceApproval = Approval & { pr: number | null; repository: string; asker?: string | null };
+/** コンテナ 1 つの、今待っている承認。repository は主リポジトリ */
+export type PlaceApprovals = { container_id: WaitingPlace["container_id"]; repository: string; approvals: readonly PlaceApproval[] };
+
+/** コンテナの中のクローンの場所の形（`/work/<名前>`）。主リポジトリとサブリポジトリのクローンはここに置く（session-project.ts） */
+const CLONE_PATH = /^\/work\/[A-Za-z0-9._-]+$/;
 
 /** コンテナの中のリポジトリのクローンの場所と、`origin` の指すリポジトリ。読めなければ null */
-export async function cloneOf(place: SessionPlace, signal?: AbortSignal): Promise<{ path: string; repository: string } | null> {
+async function cloneOf(place: SessionPlace, signal?: AbortSignal): Promise<{ path: string; repository: string } | null> {
   const result = await place.run("sh")(["-c", 'printf %s "$ND_RELAY_CONTAINER_NAME"'], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
   const name = result?.code === 0 ? result.stdout.trim() : "";
@@ -23,21 +28,67 @@ export async function cloneOf(place: SessionPlace, signal?: AbortSignal): Promis
   return repository === null ? null : { path, repository };
 }
 
-/** 動いているコンテナの承認。読めなかったコンテナは載せない（サーバーは前の依頼を保つ） */
+/**
+ * コンテナの中で、`repository`（GitHub の owner/name）を指すクローンの場所。主リポジトリのクローンか、サブリポジトリのクローン（`/work/<名前>`）を見る。
+ * 無ければ null
+ */
+export async function cloneFor(place: SessionPlace, repository: string, signal?: AbortSignal): Promise<{ path: string; repository: string } | null> {
+  const main = await cloneOf(place, signal);
+  if (main === null) return null;
+  if (main.repository.toLowerCase() === repository.toLowerCase()) return main;
+  const path = `/work/${repository.slice(repository.indexOf("/") + 1)}`;
+  if (!CLONE_PATH.test(path)) return null;
+  const found = await githubRepoOf(place.run("git"), path, signal);
+  return found !== null && found.toLowerCase() === repository.toLowerCase() ? { path, repository: found } : null;
+}
+
+/**
+ * 動いているコンテナの承認。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。
+ * 計画はマシンに 1 つで、同じマシンのコンテナは同じ計画を読む。サブリポジトリ（コンテナの中の、主リポジトリでないクローン）の項目は、
+ * そのリポジトリを主リポジトリに持つコンテナがあればそちらに任せ、無ければ最初に読んだコンテナだけが登録する。同じ承認の依頼を 2 つにしない
+ */
 export async function readSessionApprovals(places: readonly SessionPlace[], signal?: AbortSignal): Promise<PlaceApprovals[]> {
-  const out: PlaceApprovals[] = [];
+  const clones: { place: SessionPlace; clone: { path: string; repository: string } }[] = [];
   for (const place of places) {
     const clone = await cloneOf(place, signal);
-    if (clone === null) continue;
+    if (clone !== null) clones.push({ place, clone });
+  }
+  const mains = new Set(clones.map(({ clone }) => clone.repository.toLowerCase()));
+  const taken = new Set<string>();
+  const out: PlaceApprovals[] = [];
+  for (const { place, clone } of clones) {
     const runs = await readRunApprovals(place.run("ndf"), clone.path, signal);
-    const supervised = runs === null ? null : await readSupervisorApprovals(place.run("ndf"), clone.path, signal);
-    const asks = supervised === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
-    if (runs === null || supervised === null || asks === null) continue;
+    const askings = runs === null ? null : await readSupervisorAskings(place.run("ndf"), clone.path, signal);
+    const asks = askings === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
+    if (runs === null || askings === null || asks === null) continue;
+    // 回答の渡し方（reply・target）は答えるときに読み直すので、サーバーへ送る形（approvalRequest）には入れない
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
     const waiting = new Set(runs.map(({ issue }) => issue));
-    const others = supervised.filter(({ issue }) => issue === null || !waiting.has(issue)).map(({ reply: _reply, ...approval }) => approval);
+    const supervised = askings.flatMap(({ repo, approval: { reply: _reply, target: _target, ...approval } }) => (repo === null || repo === clone.path ? [approval] : []));
+    const others = supervised.filter(({ issue }) => issue === null || !waiting.has(issue));
+    const subs = await subApprovals(place, clone.path, askings, signal);
+    const mine = subs.filter(({ repository, digest }) => !mains.has(repository.toLowerCase()) && !taken.has(`${repository.toLowerCase()} ${digest}`));
+    for (const { repository, digest } of mine) taken.add(`${repository.toLowerCase()} ${digest}`);
+    const { repository } = clone;
     // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
-    out.push({ container_id: place.container_id, repository: clone.repository, approvals: [...runs, ...others, ...asks.map((ask) => ({ ...ask, pr: null }))] });
+    const main = [...runs, ...others, ...asks.map((ask) => ({ ...ask, pr: null }))].map((approval) => ({ ...approval, repository }));
+    out.push({ container_id: place.container_id, repository, approvals: [...main, ...mine] });
+  }
+  return out;
+}
+
+/** 計画の項目のうち、コンテナの中のサブリポジトリのクローンのもの。クローンの `origin` のリポジトリで登録する。クローンでない場所の項目は載せない */
+async function subApprovals(place: SessionPlace, mainPath: string, askings: NonNullable<Awaited<ReturnType<typeof readSupervisorAskings>>>, signal?: AbortSignal): Promise<PlaceApproval[]> {
+  const paths = [...new Set(askings.flatMap(({ repo }) => (repo !== null && repo !== mainPath && CLONE_PATH.test(repo) ? [repo] : [])))];
+  const out: PlaceApproval[] = [];
+  for (const path of paths) {
+    const repository = await githubRepoOf(place.run("git"), path, signal);
+    if (repository === null) continue;
+    for (const { repo, approval } of askings) {
+      if (repo !== path) continue;
+      const { reply: _reply, target: _target, ...rest } = approval;
+      out.push({ ...rest, repository });
+    }
   }
   return out;
 }
@@ -46,15 +97,26 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
 export const waitingPlaces = (places: readonly PlaceApprovals[]): WaitingPlace[] =>
   places.map(({ container_id, repository, approvals }) => ({ container_id, repository, digests: approvals.slice(0, WAITING_APPROVALS_MAX).map(({ digest }) => digest) }));
 
-/** サーバーが求めるセッションの承認のうち、今も待っているものの最初の 1 件 */
-export function sessionApprovalDue(wanted: readonly WantedApproval[], places: readonly PlaceApprovals[]): ApprovalRequest | null {
+/** 承認 1 件を手元で見分ける値（コンテナと要約値） */
+export const approvalKey = ({ container_id, digest }: { container_id: string; digest: string }): string => `${container_id} ${digest}`;
+
+/** 拒まれた承認の印のうち、今も待っているものだけを残す（資料が変われば要約値も変わり、また送る） */
+export function keepWaiting(rejected: Set<string>, places: readonly PlaceApprovals[]): void {
+  const waiting = new Set(places.flatMap(({ container_id, approvals }) => approvals.map(({ digest }) => approvalKey({ container_id, digest }))));
+  for (const key of rejected) if (!waiting.has(key)) rejected.delete(key);
+}
+
+/** サーバーが求めるセッションの承認のうち、今も待っていて、サーバーに拒まれていないものの最初の 1 件 */
+export function sessionApprovalDue(wanted: readonly WantedApproval[], places: readonly PlaceApprovals[], rejected: ReadonlySet<string> = new Set()): ApprovalRequest | null {
   for (const { container_id, digest } of wanted) {
+    // 拒まれた依頼は、資料が変わるまで飛ばし、後ろの依頼を止めない
+    if (rejected.has(approvalKey({ container_id, digest }))) continue;
     const place = places.find((p) => p.container_id === container_id);
     const found = place?.approvals.find((a) => a.digest === digest);
     if (place === undefined || found === undefined) continue;
     // 質問を出した会話は手元だけで使い、サーバーへは送らない
     const { asker: _asker, ...approval } = found;
-    return { container_id, repository: place.repository, ...approval };
+    return { container_id, ...approval };
   }
   return null;
 }

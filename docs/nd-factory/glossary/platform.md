@@ -7,7 +7,6 @@
 | 語 | 識別子 | 意味 | 廃止した語 | 廃止した識別子 | SSOT |
 | --- | --- | --- | --- | --- | --- |
 | サービスのテーブル | — | サービスの状態を置く DynamoDB の表。持ち主のモジュールごとに分け、パーティションキーのプレフィックスにプロジェクトかチームの ID を置く | — | — | `docs/nd-factory/design.md` |
-| 状態用 S3 バケット | — | 承認資料の本文と、休止した実行の NDF のファイルを置く S3 のバケット | — | — | `docs/nd-factory/design.md` |
 | スキーマの正本 | — | API の HTTP のルートと形・型・JSON Schema・MCP のツール・環境変数・終了コードを定義し、ほかの表現を生成する元（`packages/contracts/`） | — | — | `docs/nd-factory/design.md` |
 | ホーム（いま） | — | 人を待つものと動いている開発を 1 枚に並べる、ログインの後に最初に開く画面 | — | — | `docs/nd-factory/design.md` |
 | 端末のキャッシュ | — | 画面が受け取った API のレスポンスを、端末の IndexedDB に暗号化して置いた写し。つながらない間に読む | — | — | `docs/nd-factory/design.md` |
@@ -49,3 +48,5 @@
 | ミッションモード | — | 利用者の自分の仕事の続きを主役にし、動いているプロジェクトは人の答えが要るときと異常のときだけ割り込ませる画面の並べ方。プロジェクト MVV の Mission とは別のもの | — | — | `docs/nd-factory/mission-mode.md` |
 | チャットモード | — | Claude セッションの会話を中心にした画面の並べ方。セッションの一覧・会話・補助パネルからなる | — | — | `docs/nd-factory/mission-mode.md` |
 | タッチの端末 | — | 指で触って操作し、ポインターを浮かせられない端末（media query の (pointer: coarse) and (hover: none) に当たる）。スマートフォンとタブレットの多く。会話の入力欄では Enter を改行にし、送るのは送信のボタンだけにする | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 固定の SHA | — | 漏れの検査の非公開の検査で、呼び出しのワークフローが leak-check-secret.yml を呼ぶときに使う 40 桁のコミットの SHA。持ち主が検査のコードを読んで承認した main の上のコミットで、起動の入力の検査のコードのコミット（code_sha）と同じでなければ秘密を渡さない。検査のコードを main で変えたら、世代を切り替えて更新する | — | — | `docs/nd-factory/detail/leak-check.md` |
+| 戻しの予行 | — | データを持つ資源を消す反映の前に、時点を指した復元（PITR）か控えから別の名前の資源へ戻せることを実際に試し、日時・件数・かかった時間を記録に残すこと。戻した資源は試した後に消す | — | — | `docs/operations/retire-accounts-table.md` |

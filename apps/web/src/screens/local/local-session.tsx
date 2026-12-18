@@ -36,6 +36,7 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
+import { ControlButtons, useSessionControl } from "./session-control.tsx";
 import { panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { keptDrafts } from "./kept-draft.ts";
@@ -162,14 +163,20 @@ const bySession = (agents: readonly SessionRow[]): ReadonlyMap<string, readonly 
 
 type ReadStatus = "loading" | "ready" | "notFound";
 
-type UnitRowProps = { unit: DisplayUnit; label: string; images: ImageLoader; sources: SourceLoader | null; subagents: SubagentSource; sent: SentMark | null };
+type UnitRowProps = { unit: DisplayUnit; images: ImageLoader; sources: SourceLoader | null; subagents: SubagentSource; sent: SentMark | null };
 
 const sameMark = (a: SentMark | null, b: SentMark | null): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 // 会話の 1 単位の行。届くたびや読み直すたびに一覧を作り直しても、中身の変わらない単位は描き直さない。
-// 数百の単位を毎回描き直すと、スクロールの間にフレームが落ちる（#1144）
+// 数百の単位を毎回描き直すと、スクロールの間にフレームが落ちる（#1144）。
+// 読み上げの名前（日時の書式）もここで作る。画面を描くたびに全部の単位で作ると、読み出しのたびに数百の書式を作り直し、遅い機械でフレームを落とす
 const UnitRow = memo(
-  function UnitRow({ unit, label, images, sources, subagents, sent }: UnitRowProps) {
+  function UnitRow({ unit, images, sources, subagents, sent }: UnitRowProps) {
+    const { t, locale, timeZone } = useI18n();
+    const label = t("local.session.unitAria", {
+      kind: t(`local.session.unit.${unitLabelKey(unit)}`),
+      at: "at" in unit && unit.at !== null ? formatDateTime(unit.at, { locale, timeZone }) : "",
+    });
     return (
       <li>
         <article aria-label={label}>
@@ -179,7 +186,7 @@ const UnitRow = memo(
       </li>
     );
   },
-  (a, b) => a.unit === b.unit && a.label === b.label && a.images === b.images && a.sources === b.sources && a.subagents === b.subagents && sameMark(a.sent, b.sent),
+  (a, b) => a.unit === b.unit && a.images === b.images && a.sources === b.sources && a.subagents === b.subagents && sameMark(a.sent, b.sent),
 );
 
 // rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
@@ -561,7 +568,7 @@ type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState;
 
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
 export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null }: LocalSessionProps) {
-  const { t, locale, timeZone } = useI18n();
+  const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const requested = panelOf(location.search);
@@ -758,6 +765,16 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     if (narrow) closePanel();
   };
   const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} />;
+  // 停止・再開・削除の口。見出しと入力欄の場所の「再開」で 1 つを使い、押した後の確かめと準備を同じにする
+  const control = useSessionControl({
+    client,
+    io,
+    container,
+    machine,
+    teamId: feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null,
+    returnTo: session === null ? location.pathname : sessionPath(session),
+    reload: feed.reload,
+  });
 
   const head = <TopBar title={t("routes.localSession.title")} />;
   if (s.status === "notFound") {
@@ -871,6 +888,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       stopState={stopRequested ? "stopping" : responseStopOf(s.inputs, io.clock.epochMs())}
       covered={panel !== null && narrow}
       statusLine={statusLine}
+      resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />}
       alert={alert}
       activity={activityLine}
       kept={kept}
@@ -882,10 +900,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const rowOf = (unit: DisplayUnit, sent: SentMark | null, listed: boolean) => (
     <UnitRow
       unit={unit}
-      label={t("local.session.unitAria", {
-        kind: t(`local.session.unit.${unitLabelKey(unit)}`),
-        at: "at" in unit && unit.at !== null ? formatDateTime(unit.at, { locale, timeZone }) : "",
-      })}
       images={transcript.images}
       sources={listed ? transcript.sources : null}
       subagents={subagents}
@@ -921,7 +935,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             state={state}
             ended={running !== null}
             container={container}
-            teamId={feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null}
+            control={control}
             reload={feed.reload}
             panelToggle={<PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} />}
             detailToggle={<TranscriptDetailToggle detail={detail} onChange={setDetail} />}

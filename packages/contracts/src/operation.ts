@@ -13,7 +13,7 @@ export const IDEMPOTENCY_TTL_SECONDS = 86400;
 // 行を作る書き込みの、成功の結果と読み出しの側の書いた後の行の見本の件数（生成とダミーの両方が読む）
 export const AFTER_ROWS = 5;
 
-export type Endpoint = "user" | "runner" | "machine";
+export type Endpoint = "user" | "machine";
 export type Access = "read" | "write";
 export type HumanOnly = "always" | "per_item" | "never";
 export type DelegationKind = "read" | "run" | "manage";
@@ -193,7 +193,7 @@ const FAILURE_KEYS = ["status", "reason", "fields"] as const;
 
 // 成功の結果が ok: true の strict な封筒かを照らす。型の制約を as で外した定義も、ここで落とす。
 // 封筒のキーは docs/nd-factory/detail/contracts.md の「本文は配列」に合わせる。list の操作は ok・items・next_cursor、ほかは ok・item。
-// 受け口 user は封筒をこのキーだけにする。受け口 user でない経路は応答に足す値を文書が持つ（runner の answers.list の delivered_seqs など）ため、
+// 受け口 user は封筒をこのキーだけにする。受け口 user でない経路は応答に足す値を文書が持つため、
 // 決まったキーを必ず持ち、失敗の要素のキーを持たないことだけを照らす
 function checkResult({ name, verb, endpoint, result }: Pick<OperationDef, "name" | "verb" | "endpoint" | "result">): void {
   if (isPending(result)) return;

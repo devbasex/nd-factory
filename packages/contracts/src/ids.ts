@@ -2,12 +2,13 @@ import { z } from "zod";
 
 // ID は <種類の頭>_<UUIDv7>（RFC 9562 の文字の形、小文字）。頭の集まりは docs/nd-factory/detail/contracts.md の「値の形」
 
-// spr は、廃止したスプリントの ID（#632）。保存済みの承認・通知・操作の記録を読むために残す。lane は、その行と、ホステッドの 1 回の実行の ID（tokens.ts）が使う
+// spr は、廃止したスプリントの ID（#632）。保存済みの承認・通知・操作の記録を読むために残す。lane は、その行が使う
 // nsc は ndf設定の変更の ID（#752）。thm はテーマの ID で、行を持たず、仕事のリポジトリの theme.md に書く（docs/nd-factory/detail/work-repository.md）
 // doc は共有文書の ID で、行を持たず、共有文書の置き場のフォルダの名前になる（docs/nd-factory/shared-documents.md の「置き場」）
 // clt は、クラウドへ渡す 1 時間の証明の ID（jti）。行を持たず、操作の記録だけが持つ
+// edt は、セッションのエディター 1 つ（2 つの接続チケットと、中継で結んだ 2 つの接続）の ID。チケットの表の行が持つ（docs/nd-factory/detail/machines.md の「接続チケット」）
 // img は、会話の文に添える画像の ID。手元の入力の行が持ち、画像の一時置き場のオブジェクトのキーになる（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img"] as const;
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "key", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 
