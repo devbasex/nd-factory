@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
@@ -53,6 +53,23 @@ function cleanAsk(raw: AskMaterial): AskMaterial {
   };
 }
 
+/** 検証依頼の材料の掃除。どの欄も平文として、もう一度伏せ字を通し、URL を条件で替える */
+function cleanVerify(raw: VerifyMaterial): VerifyMaterial {
+  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const v = redact(raw) as VerifyMaterial;
+  return {
+    ...v,
+    title: line(v.title),
+    target: { ref: v.target.ref, title: line(v.target.title), version: line(v.target.version) },
+    purpose: line(v.purpose),
+    why_you: line(v.why_you),
+    cost: line(v.cost),
+    preparation: line(v.preparation),
+    steps: v.steps.map((s) => ({ open: line(s.open), do: line(s.do), expect: line(s.expect) })),
+    rollback: line(v.rollback),
+  };
+}
+
 /** 伏せ字をもう一度通し、条件を外れた URL を替える。要約と指摘は Markdown、ほかは平文として扱う */
 export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   const material = redact(raw) as ApprovalMaterial;
@@ -95,6 +112,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
           },
     ...(material.version === undefined ? {} : { version: plain(material.version, 64) }),
     ...(material.on_github === undefined ? {} : { on_github: line(material.on_github) }),
+    ...(material.recommendation === undefined ? {} : { recommendation: line(material.recommendation) }),
     ...told("behavior_change", behavior_change, (v) => ({ ...v, before: line(v.before), after: line(v.after) })),
     ...told("impact", impact, (v) => ({ ...v, changed: v.changed.map(line), api: area(v.api), data: area(v.data), config: area(v.config) })),
     ...told("criteria", criteria, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, criterion: line(i.criterion), test: line(i.test) })) })),
@@ -108,6 +126,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
     ...told("included_pulls", included_pulls, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, title: line(i.title) })) })),
     ...told("level_reason", level_reason, (v) => ({ ...v, text: line(v.text) })),
     ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask) }),
+    ...(raw.verify === undefined ? {} : { verify: cleanVerify(raw.verify) }),
     unknown_fields: material.unknown_fields.map((name) => plain(name, 100)),
     truncated: summary?.cut && !material.truncated.includes("summary") ? [...material.truncated, "summary"] : material.truncated,
   };

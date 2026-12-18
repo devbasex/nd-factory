@@ -1,5 +1,5 @@
 import { isAgentCall } from "./fold.ts";
-import type { AssistantBlock, AssistantUnit, DisplayUnit } from "./types.ts";
+import type { AssistantBlock, AssistantUnit, DisplayUnit, ImageRef } from "./types.ts";
 
 // 会話の流れに描く単位を選ぶ（docs/nd-factory/detail/local-conversation.md の「内部の行と思考」）。Claude Code の対話の画面に合わせ、
 // 既定では内部の行と思考を出さない。本文が空の思考は、切り替えを入れても出さない。描くときだけに使い、元の単位の並びは変えない
@@ -40,6 +40,18 @@ function shownUnit(unit: DisplayUnit, detail: boolean): DisplayUnit | null {
   const blocks = unit.blocks.filter((block) => block.type !== "thinking" || (detail && block.text !== ""));
   if (blocks.length === unit.blocks.length) return unit;
   return blocks.length === 0 ? null : { ...unit, blocks };
+}
+
+/** Claude が Read で開いた画像を、パスから引く表。同じパスを開き直したら、後のものにする */
+export function readImagesOf(units: readonly DisplayUnit[]): ReadonlyMap<string, ImageRef> {
+  const images = new Map<string, ImageRef>();
+  for (const block of units.flatMap((unit) => (unit.kind === "assistant" ? unit.blocks : []))) {
+    if (block.type !== "tool_use" || block.name !== "Read") continue;
+    const path = (block.input as { file_path?: unknown } | null)?.file_path;
+    const image = block.result?.parts.find((part) => part.type === "image");
+    if (typeof path === "string" && image !== undefined) images.set(path, image.ref);
+  }
+  return images;
 }
 
 /** 問い（AskUserQuestion）の呼び出しか */

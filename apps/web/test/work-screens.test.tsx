@@ -4,6 +4,7 @@ import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.jso
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
 import { MyWork } from "../src/screens/work/my-work.tsx";
 import { ThemeScreen } from "../src/screens/work/theme.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -39,11 +40,10 @@ const io = {
   clock: { epochMs: () => NOW },
 } as unknown as ScreenIo;
 
-const frameOf = (solo: boolean, reloadPlaces = () => {}): FrameState => ({
+const frameOf = (solo: boolean): FrameState => ({
   projectNames: new Map(),
   projectTeams: new Map(),
   teams: [{ team_id: TEAM, name: "acme", my_role: "owner", ...(solo ? { solo } : {}) }],
-  reloadPlaces,
   role: () => "owner",
 });
 
@@ -84,14 +84,16 @@ beforeEach(() => installLocks());
 afterEach(unmountAll);
 
 describe("仕事のリポジトリの登録", () => {
-  it("1 人だけのチームが無ければ、ほかのチームがあっても、まずそれを作る", async () => {
+  it("1 人だけのチームが無ければ、ほかのチームがあっても、まずそれを作り、枠の一覧を読み直させる", async () => {
     const reloadPlaces = vi.fn();
-    const { host, calls } = await openWork({ "teams.create": () => ({ ok: true, item: { team_id: TEAM } }) }, frameOf(false, reloadPlaces));
+    const stop = onStaleReads(["teams.list", "projects.list"], reloadPlaces);
+    const { host, calls } = await openWork({ "teams.create": () => ({ ok: true, item: { team_id: TEAM } }) }, frameOf(false));
     expect(calls).toEqual([]);
     click(buttonNamed(host, "登録を始める"));
     await settle();
     expect(calls[0]).toMatchObject({ name: "teams.create", item: { name: "自分の仕事", solo: true } });
     expect(reloadPlaces).toHaveBeenCalled();
+    stop();
   });
 
   it("private でないリポジトリは選べず理由を出し、private なら読める人の数を見せてから登録する", async () => {

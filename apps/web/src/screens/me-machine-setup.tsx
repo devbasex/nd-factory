@@ -15,6 +15,7 @@ import { WorkingNote } from "../ui/working-note.tsx";
 import { Command, LegacyRegister, type LegacyStep } from "./me-machine-legacy.tsx";
 import { SetupContext } from "./setup/setup-feed.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
@@ -124,7 +125,7 @@ type CommandRegisterProps = {
 
 function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, ready, pollMs }: CommandRegisterProps) {
   const { t } = useI18n();
-  const action = useSettingsAction(client, io, { returnTo: routePath("R20"), failed: "screens.me.failed", reload: () => {} });
+  const action = useSettingsAction(client, io, { returnTo: routePath("R20"), failed: "screens.me.failed" });
   const online = io.online();
   const [os, setOs] = useState<Os>(() => (/Mac/i.test(globalThis.navigator?.userAgent ?? "") ? "macos" : "linux"));
   const known = codes !== null && codes.machineId === machineId ? codes : null;
@@ -334,13 +335,8 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
   // 登録の行は、期限の後しばらくして消える。見つからなければ期限切れと同じに扱う
   const step = read.kind === "notFound" ? "expired" : (value?.step ?? (codes === null ? null : "waiting"));
   const finished = value !== null && value.step === "ready" && value.containers === "ready" && !value.runtime_outdated;
-  const polling = online && !finished && (step === null || CLOSED_STEPS[step] === undefined);
   const { reload } = read;
-  useEffect(() => {
-    if (!polling) return;
-    const timer = setInterval(reload, pollMs);
-    return () => clearInterval(timer);
-  }, [polling, reload, pollMs]);
+  usePollWhile(reload, !finished && (step === null || CLOSED_STEPS[step] === undefined), pollMs, io);
   const machineOs: Os = value?.os ?? os;
 
   if (step === null) {

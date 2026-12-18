@@ -26,6 +26,7 @@ import { createTranslator } from "../src/i18n/translate.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import type { HeaderTeam } from "../src/screens/settings/attention.ts";
 import { SettingsPlaceContext } from "../src/screens/settings/attention.ts";
+import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
 import { TeamScreen } from "../src/screens/team.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -103,14 +104,17 @@ const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
   clock: { epochMs: () => NOW } as ScreenIo["clock"],
 });
 
-const frameOf = (role: Role, reloadPlaces: () => void, teams: FrameState["teams"] = [{ team_id: TEAM_ID, name: "acme", my_role: role }]): FrameState => ({
+const frameOf = (role: Role, teams: FrameState["teams"] = [{ team_id: TEAM_ID, name: "acme", my_role: role }]): FrameState => ({
   projectNames: new Map(),
   projectTeams: new Map(),
   teams,
   // R9 はルートの teamId で役割を決める
   role: () => role,
-  reloadPlaces,
 });
+
+// 枠の一覧（teams.list・projects.list）を読み直させた知らせを受ける。書いた後の読み直しの表から届く
+const placeStops: (() => void)[] = [];
+afterEach(() => placeStops.splice(0).forEach((stop) => stop()));
 
 type Handler = (name: string, item: Row) => unknown;
 const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
@@ -156,13 +160,14 @@ function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice 
     },
   };
   const reloadPlaces = vi.fn();
+  placeStops.push(onStaleReads(["teams.list", "projects.list"], reloadPlaces));
   const view = render(
     <>
       <TeamScreen
         client={client as unknown as RouteClient<"R9">}
         io={ioOf(options.device === undefined ? deviceOf().device : options.device)}
         role="unknown"
-        frame={frameOf(options.role ?? "owner", reloadPlaces, options.teams)}
+        frame={frameOf(options.role ?? "owner", options.teams)}
         self={options.self ?? null}
         params={{ teamId: TEAM_ID }}
       />
@@ -600,7 +605,7 @@ describe("チーム（R9）のチームの切り替え", () => {
   function placed(options: { teams?: FrameState["teams"]; selected?: string | null; picked?: HeaderTeam["picked"] } = {}) {
     const client = { call: async (name: string, items: readonly Row[]) => reply([handlerOf()(name, items[0]!)]) } as unknown as RouteClient<"R9">;
     const io = ioOf(deviceOf().device);
-    const frame = { ...frameOf("owner", vi.fn()), teams: options.teams ?? TWO };
+    const frame = { ...frameOf("owner"), teams: options.teams ?? TWO };
     const select = vi.fn();
     const draw = (picked: HeaderTeam["picked"], selected: string | null) => (
       <SettingsPlaceContext value={{ attention: [], teamId: null, header: { selected, picked, select } }}>

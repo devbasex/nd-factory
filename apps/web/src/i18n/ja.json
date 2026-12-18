@@ -46,6 +46,7 @@
       "kinds": {
         "approval": "承認",
         "question": "質問",
+        "verification": "検証依頼",
         "failure": "失敗",
         "login": "再ログイン",
         "permission": "ツールの許可",
@@ -294,6 +295,8 @@
       "local_readonly": "Issue の実行の会話は閲覧のみできます",
       "local_machine_read_only": "このコンテナの会話は表示のみです。送信と回答をするには、PC で `nd-runtime dev-containers input on` を実行してください",
       "question_closed": "この質問は、PC のターミナルで先に回答したか、閉じられています",
+      "images_unsupported": "このPC の nd ランタイムは画像を受け取れません。新しいバージョンに更新してください",
+      "image_mismatch": "添えた画像を確認できませんでした。もう一度添えて送ってください",
       "input_closed": "この回答は、渡せなかったか、すでに取り下げられています",
       "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
       "primary_repository_exists": "メインリポジトリは既にあります",
@@ -433,7 +436,8 @@
         "issueRequest": "起票の依頼",
         "release": "リリースの確認",
         "releasePull": "リリースの Pull Request のマージの承認",
-        "ask": "質問"
+        "ask": "質問",
+        "verify": "検証依頼"
       },
       "actions": {
         "filter": "プロジェクトで絞る",
@@ -448,6 +452,7 @@
         "allProjects": "すべて",
         "unread": "未読",
         "waitingFor": "待機 {{time}}",
+        "estimate": "目安 {{text}}",
         "organizer": "始めたオーガナイザー: {{title}}",
         "others": "ほかの人の回答を待っているもの",
         "sent": "回答を送信しました"
@@ -462,6 +467,7 @@
       "titles": {
         "approval": "承認の依頼",
         "question": "Claude からの質問",
+        "verification": "検証依頼",
         "permission": "PC のターミナルが選択を待っています",
         "browser": "コマンドがブラウザーでの承認を待っています",
         "failure": "失敗した Issue",
@@ -476,6 +482,7 @@
         "other": "回答するまで、この依頼の作業が進みません",
         "issueRequest": "回答するまで、Issue は作成されません",
         "ask": "この質問に関わる作業だけが止まっています。会話は続けられます",
+        "verify": "回答するまで、対象の Issue を閉じられません。会話は続けられます",
         "question": "回答するまで、会話が止まります",
         "permission": "ターミナルで選択するまで、会話が止まります",
         "browser": "承認するか期限が切れるまで、コマンドと会話が止まります",
@@ -581,6 +588,8 @@
         "onGithub": "GitHub ですること",
         "deploysChecked": "検証環境の結果",
         "risks": "未検証のリスク",
+        "sameRisks": "{{text}}（{{count}} 件）",
+        "recommendation": "推奨",
         "reask": "もう一度承認を求めた理由",
         "noPullRequest": "なし",
         "githubUnread": "変更量と CI の結果は、GitHub から取得できませんでした。",
@@ -623,7 +632,10 @@
         "request_changes": "却下",
         "drop": "この Issue を除外する",
         "rejected": "承認しない",
-        "reply": "回答"
+        "reply": "回答",
+        "as_expected": "期待どおり",
+        "different": "期待と違う",
+        "cannot": "できない・後で"
       },
       "actions": {
         "confirmRequestChanges": "却下を確定する",
@@ -2146,6 +2158,22 @@
         "tooMany": "回答の数が多すぎます",
         "tooFew": "どの質問にも回答してください",
         "invalid": "回答を入力し直してください"
+      },
+      "images": {
+        "label": "画像",
+        "required": "画像を選んでください",
+        "tooFew": "画像を選んでください",
+        "tooMany": "画像の数が多すぎます",
+        "invalid": "この画像は送れません"
+      }
+    },
+    "local_input_images_create": {
+      "images": {
+        "label": "画像",
+        "required": "画像を選んでください",
+        "tooFew": "画像を選んでください",
+        "tooMany": "画像の数が多すぎます",
+        "invalid": "この画像は送れません"
       }
     },
     "allowed_domains_create": {
@@ -2748,6 +2776,22 @@
       "placeholderQueued": "返信（区切りで読まれます）",
       "keys": "Enter で送信・Shift+Enter で改行",
       "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
+      "image": {
+        "attach": "画像を添える",
+        "list": "添えた画像",
+        "name": "画像 {{number}}",
+        "count": "画像 {{count}} 枚",
+        "remove": "画像 {{number}} を削除",
+        "problem": "{{name}}: {{reason}}",
+        "type": "送れるのは PNG・JPEG・GIF・WebP の画像です",
+        "tooLarge": "1 枚 {{size}} MB までです",
+        "tooWide": "縦横 {{edge}} px までです",
+        "tooMany": "1 回に送れるのは {{count}} 枚までです",
+        "totalTooLarge": "画像の合計は {{total}} MB までです",
+        "unreadable": "画像として読めません",
+        "notSent": "画像を送れませんでした。接続を確認して、もう一度送ってください",
+        "notReturned": "メッセージを入力欄へ戻しました。画像は戻らないので、もう一度添えてください"
+      },
       "stopped": "停止中のセッションです。再開すると会話を続けられます",
       "movedOn": "この会話は終わりました。同じセッションで別の会話が動いています。",
       "openRunning": "動いている会話を開く",
@@ -2766,7 +2810,8 @@
       "queue": "進捗",
       "run": "実行の詳細",
       "approval": "承認資料",
-      "question": "判断資料"
+      "question": "判断資料",
+      "verification": "検証依頼"
     },
     "sidePanel": {
       "name": "補助パネル",
@@ -2890,13 +2935,15 @@
         "skipped": "スキップ"
       },
       "card": {
-        "yours": "あなたの番",
+        "yours": "承認待ち・問い合わせ",
         "moving": "進行中",
+        "waiting": "待機中",
         "later": "待ち・済み"
       },
       "cardEmpty": {
         "yours": "回答を待つものはありません",
-        "moving": "動いている実行はありません"
+        "moving": "動いている実行はありません",
+        "waiting": "順番を待つ Issue はありません"
       }
     },
     "ask": {
@@ -2935,6 +2982,37 @@
       "note": "回答の文（任意）",
       "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認の依頼で回答してください",
       "answeredOption": "選んだ選択肢"
+    },
+    "verify": {
+      "card": "検証依頼: {{title}}",
+      "read": "手順を読む",
+      "target": "対象",
+      "targetValue": "{{ref}} {{title}}（{{version}}）",
+      "purpose": "目的",
+      "whyYou": "理由",
+      "cost": "時間と影響",
+      "preparation": "準備",
+      "steps": "手順",
+      "progress": "{{total}} 手順のうち {{done}} 手順に印を付けました",
+      "mark": "手順 {{n}} を済みにする",
+      "open": "開く所",
+      "do": "すること",
+      "expect": "こうなれば正しい",
+      "rollback": "戻し方",
+      "differentStep": "違った手順",
+      "stepChoice": "{{n}} {{open}}",
+      "memo": "メモ",
+      "happened": "起きたこと",
+      "reason": "できない理由",
+      "noSecrets": "パスワード・トークン・鍵などの秘密の値は書かないでください。書いた文は Issue に残ります",
+      "later": "「後で」と入力する",
+      "laterText": "後で",
+      "sendDifferent": "期待と違うと回答する",
+      "sendCannot": "できないと回答する",
+      "stepRequired": "違った手順を選んでください",
+      "happenedRequired": "起きたことを入力してください",
+      "reasonRequired": "できない理由を入力してください。後でなら「後で」と入力してください",
+      "answeredStep": "違った手順"
     },
     "control": {
       "menu": "操作",

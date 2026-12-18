@@ -46,6 +46,7 @@
       "kinds": {
         "approval": "Approval",
         "question": "Question",
+        "verification": "Verification",
         "failure": "Failed",
         "login": "Log in again",
         "permission": "Permission",
@@ -294,6 +295,8 @@
       "local_readonly": "Issue run conversations are read-only",
       "local_machine_read_only": "Conversations in this container are view only. Run `nd-runtime dev-containers input on` on the machine to send and answer",
       "question_closed": "This question was already answered in the terminal or has closed",
+      "images_unsupported": "The nd runtime on this machine cannot receive images. Update it to the latest version",
+      "image_mismatch": "The attached images could not be confirmed. Attach them again and send",
       "input_closed": "This answer could not be delivered or was already withdrawn",
       "primary_repository_missing": "Choose one primary repository",
       "primary_repository_exists": "The project already has a primary repository",
@@ -433,7 +436,8 @@
         "issueRequest": "Issue request",
         "release": "Release confirmation",
         "releasePull": "Release pull request merge approval",
-        "ask": "Question"
+        "ask": "Question",
+        "verify": "Verification request"
       },
       "actions": {
         "filter": "Filter by project",
@@ -448,6 +452,7 @@
         "allProjects": "All",
         "unread": "Unread",
         "waitingFor": "Waiting for {{time}}",
+        "estimate": "Estimate: {{text}}",
         "organizer": "Started by organizer: {{title}}",
         "others": "Waiting for someone else",
         "sent": "Answer sent"
@@ -462,6 +467,7 @@
       "titles": {
         "approval": "Approval request",
         "question": "A question from Claude",
+        "verification": "Verification request",
         "permission": "The terminal on your machine is waiting for a choice",
         "browser": "A command is waiting for approval in a browser",
         "failure": "Failed issue",
@@ -476,6 +482,7 @@
         "other": "The work behind this request does not continue until you answer",
         "issueRequest": "The issue is not created until you answer",
         "ask": "Only the work behind this question is stopped. The conversation can continue",
+        "verify": "The target issue can't be closed until you answer. The conversation can continue",
         "question": "The conversation is stopped until you answer",
         "permission": "The conversation is stopped until you choose in the terminal",
         "browser": "The command and the conversation are stopped until you approve or the code expires",
@@ -581,6 +588,8 @@
         "onGithub": "What to do on GitHub",
         "deploysChecked": "Staging results",
         "risks": "Unverified risks",
+        "sameRisks": "{{text}} ({{count}} items)",
+        "recommendation": "Recommendation",
         "reask": "Why approval was requested again",
         "noPullRequest": "None",
         "githubUnread": "The size of the change and the CI result could not be read from GitHub.",
@@ -623,7 +632,10 @@
         "request_changes": "Reject",
         "drop": "Drop this issue",
         "rejected": "Reject",
-        "reply": "Reply"
+        "reply": "Reply",
+        "as_expected": "As expected",
+        "different": "Not as expected",
+        "cannot": "Can't do / later"
       },
       "actions": {
         "confirmRequestChanges": "Confirm rejection",
@@ -2146,6 +2158,22 @@
         "tooMany": "There are too many answers",
         "tooFew": "Answer every question",
         "invalid": "Rewrite the answer"
+      },
+      "images": {
+        "label": "Images",
+        "required": "Choose an image",
+        "tooFew": "Choose an image",
+        "tooMany": "There are too many images",
+        "invalid": "These images cannot be sent"
+      }
+    },
+    "local_input_images_create": {
+      "images": {
+        "label": "Images",
+        "required": "Choose an image",
+        "tooFew": "Choose an image",
+        "tooMany": "There are too many images",
+        "invalid": "These images cannot be sent"
       }
     },
     "allowed_domains_create": {
@@ -2748,6 +2776,22 @@
       "placeholderQueued": "Reply (read at a break)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
+      "image": {
+        "attach": "Attach images",
+        "list": "Attached images",
+        "name": "Image {{number}}",
+        "count": "Images: {{count}}",
+        "remove": "Remove image {{number}}",
+        "problem": "{{name}}: {{reason}}",
+        "type": "Only PNG, JPEG, GIF, and WebP images can be sent",
+        "tooLarge": "Each image can be up to {{size}} MB",
+        "tooWide": "Images can be up to {{edge}} px on each side",
+        "tooMany": "You can send up to {{count}} images at once",
+        "totalTooLarge": "Images can be up to {{total}} MB in total",
+        "unreadable": "This cannot be read as an image",
+        "notSent": "The images could not be sent. Check your connection and send again",
+        "notReturned": "The message is back in the box. Images do not come back, so attach them again"
+      },
       "stopped": "This session is stopped. Resume it to continue the conversation",
       "movedOn": "This conversation has ended. Another conversation is running in the same session.",
       "openRunning": "Open the running conversation",
@@ -2766,7 +2810,8 @@
       "queue": "Progress",
       "run": "Run details",
       "approval": "Approval material",
-      "question": "Decision material"
+      "question": "Decision material",
+      "verification": "Verification request"
     },
     "sidePanel": {
       "name": "Side panel",
@@ -2890,13 +2935,15 @@
         "skipped": "Skipped"
       },
       "card": {
-        "yours": "Your turn",
+        "yours": "Waiting for you",
         "moving": "In progress",
+        "waiting": "Queued",
         "later": "Waiting and done"
       },
       "cardEmpty": {
         "yours": "Nothing is waiting for you",
-        "moving": "Nothing is running"
+        "moving": "Nothing is running",
+        "waiting": "No Issues are waiting their turn"
       }
     },
     "ask": {
@@ -2935,6 +2982,37 @@
       "note": "Reply text (optional)",
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
       "answeredOption": "Chosen option"
+    },
+    "verify": {
+      "card": "Verification request: {{title}}",
+      "read": "Read the steps",
+      "target": "Target",
+      "targetValue": "{{ref}} {{title}} ({{version}})",
+      "purpose": "Purpose",
+      "whyYou": "Why you",
+      "cost": "Time and impact",
+      "preparation": "Preparation",
+      "steps": "Steps",
+      "progress": "{{done}} of {{total}} steps checked",
+      "mark": "Mark step {{n}} as done",
+      "open": "Where",
+      "do": "What to do",
+      "expect": "Expected result",
+      "rollback": "How to undo",
+      "differentStep": "Step that differed",
+      "stepChoice": "{{n}} {{open}}",
+      "memo": "Note",
+      "happened": "What happened",
+      "reason": "Why you can't",
+      "noSecrets": "Do not write secret values such as passwords, tokens, or keys. What you write is kept in the issue",
+      "later": "Write “later”",
+      "laterText": "Later",
+      "sendDifferent": "Answer not as expected",
+      "sendCannot": "Answer can't do",
+      "stepRequired": "Choose the step that differed",
+      "happenedRequired": "Enter what happened",
+      "reasonRequired": "Enter why you can't. If later, write “later”",
+      "answeredStep": "Step that differed"
     },
     "control": {
       "menu": "Actions",

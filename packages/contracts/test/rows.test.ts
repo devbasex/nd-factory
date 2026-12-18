@@ -385,7 +385,7 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(idp.options).toEqual(["google", "github"]);
     expect(destinationKind.options).toEqual(["web_push", "slack"]);
     expect(usageKind.options).toEqual(["compute", "inference", "byok_inference", "machine_time"]);
-    expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question"]);
+    expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification"]);
     const lane = ROW_CASES["lane"];
     expect(lane?.schema.safeParse({ ...lane.sample, state: "動いている" }).success).toBe(false);
   });

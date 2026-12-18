@@ -16,6 +16,7 @@ const required: readonly string[] = [
   "ND_RUNTIME_DOWNLOAD_URL",
   "ND_RUNTIME_MIN_VERSION",
   "ND_RUNTIME_SHA256",
+  API_ENV_NAMES.inputImagesBucket,
   API_ENV_NAMES.secretsKeyId,
   API_ENV_NAMES.webOrigin,
 ];

@@ -619,3 +619,27 @@ describe("置き場と拡張子（*.ts・*.tsx）ごとに掛かる no-restricte
     }
   });
 });
+
+describe("#1134: 画面のファイルの間隔ごとの読み直しは共通の部品だけが持つ", () => {
+  const SCREEN_PATHS = ["apps/web/src/screens/sample.tsx", "apps/web/src/screens/local/sample.ts"];
+  const codes = ["export const t = setInterval(() => {}, 1000);\n", "export const t = window.setInterval(() => {}, 1000);\n", "export const t = globalThis.setInterval(() => {}, 1000);\n"];
+
+  it("画面のファイルで setInterval を落とす", async () => {
+    for (const path of SCREEN_PATHS) {
+      for (const code of codes) expect(await ruleHits(code, path, "no-restricted-globals"), `${path}: ${code}`).toBe(1);
+    }
+  });
+
+  it("画面のファイルでも、横断の部品の外での console と fetch は落とし続ける", async () => {
+    for (const path of SCREEN_PATHS) {
+      expect(await ruleHits('console.log("x");\n', path, "no-restricted-globals"), path).toBe(1);
+      expect(await ruleHits('export const p = fetch("https://example.com");\n', path, "no-restricted-globals"), path).toBe(1);
+    }
+  });
+
+  it("共通の部品と、画面の外（ui・offline）では setInterval を落とさない", async () => {
+    for (const path of ["apps/web/src/screens/shared/poll.ts", "apps/web/src/screens/shared/foreground-polling.ts", "apps/web/src/screens/shared/read.ts", "apps/web/src/ui/sample.tsx", "apps/web/src/offline/sample.ts"]) {
+      expect(await ruleHits(codes[1]!, path, "no-restricted-globals"), path).toBe(0);
+    }
+  });
+});

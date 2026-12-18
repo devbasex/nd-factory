@@ -19,14 +19,14 @@ const SESSION_FILES = {
 } as const;
 export type SessionFiles = Readonly<Record<keyof typeof SESSION_FILES, string>>;
 
-/** 重ねる CLI の版（Kiro は、配布元の CPU ごとの SHA-256 も）と、NDF のコミット（devbasex/ai-plugins の 12.3.19。`ndf settings schema` と `list` を持つ版） */
+/** 重ねる CLI の版（Kiro は、配布元の CPU ごとの SHA-256 も）と、NDF のコミット（devbasex/ai-plugins の 12.4.6。`ndf ask` で検証依頼を出し、`--step`・`--later` で答えを受ける版） */
 export const SESSION_VERSIONS = {
   CODEX_VERSION: "0.177.4",
   KIRO_CLI_VERSION: "3.10.2",
   KIRO_CLI_SHA256_AARCH64: "a99ef298b52e80cb8f2288577d3642f110da8e6784e8cffea361a3639567c415",
   KIRO_CLI_SHA256_X86_64: "8fb3e47487a28f3ce75dfeca3e60ecac1c877ed8cc75363b91dab6acd83bdf38",
   CLAUDE_CODE_VERSION: "2.1.346",
-  NDF_COMMIT: "514462a7636ce8c504773023f78486a69c690b01",
+  NDF_COMMIT: "b1d85c764ee2d91c991cfa67698a252c5a02c490",
 } as const;
 /** クラウドの CLI の版と、配布元の CPU ごとの SHA-256。版を上げるときは、AWS は署名、Google Cloud は配布元の置き場の MD5 と照らしてから書く */
 export const CLI_VERSIONS = {

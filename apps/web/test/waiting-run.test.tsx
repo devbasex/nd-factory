@@ -171,3 +171,62 @@ describe("続きから実行した後にまた止まった実行", () => {
     expect(screen(failedRun("テストが落ちた"), { continued_run: pressed }).host.querySelector('[data-part="stopped-again"]')).toBeNull();
   });
 });
+
+// 続きの指示の様子の現状固定（RunWaiting の判定を関数へ取り出す前に置く）
+describe("続きから実行の指示の様子（現状固定）", () => {
+  type Continued = NonNullable<ContainerRow["continued_run"]>;
+  const pressedAt = (state: Continued["state"], agoMs: number, problem: Continued["problem"] = null): Continued => ({
+    issue: 12,
+    run_updated_at: STOPPED_AT,
+    run_step: "check",
+    run_reason: "テストが落ちた",
+    state,
+    problem,
+    at: new Date(NOW - agoMs).toISOString(),
+  });
+  const continueButton = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent === "続きから実行");
+
+  it("PC で始めている間は、そのことを出し、続きから実行を出さない", () => {
+    const { host } = screen(failedRun("テストが落ちた"), { continued_run: pressedAt("starting", 10 * 60_000) });
+    expect(host.textContent).toContain(ja.screens.approvals.detail.continued.starting);
+    expect(continueButton(host)).toBeUndefined();
+  });
+
+  it("始めてから 3 分の間は、始めたことを出して続きから実行を出さず、3 分を過ぎたら続きから実行を出す", () => {
+    const recent = screen(failedRun("テストが落ちた"), { continued_run: pressedAt("started", 2 * 60_000) }).host;
+    expect(recent.textContent).toContain(ja.screens.approvals.detail.continued.started);
+    expect(continueButton(recent)).toBeUndefined();
+    const old = screen(failedRun("テストが落ちた"), { continued_run: pressedAt("started", 4 * 60_000) }).host;
+    expect(old.textContent).not.toContain(ja.screens.approvals.detail.continued.started);
+    expect(continueButton(old)?.disabled).toBe(false);
+  });
+
+  it("始められなかった指示は、理由と本文を知らせ、続きから実行を出す", () => {
+    const { host } = screen(failedRun("テストが落ちた"), { continued_run: pressedAt("failed", 60_000, { code: "run_not_started", text: "fatal: acme" }) });
+    const alert = host.querySelector('[data-part="continue-problem"]');
+    expect(alert?.querySelector("pre")?.textContent).toBe("fatal: acme");
+    expect(continueButton(host)?.disabled).toBe(false);
+  });
+
+  it("指示したときの工程を残さない前の版の指示では、また止まったと出しても、原因が残っているとは出さない", () => {
+    const legacy = { issue: 12, run_updated_at: CONTINUED_AT, run_reason: "テストが落ちた", state: "started", problem: null, at: CONTINUED_AT } as const;
+    const { host } = screen(failedRun("テストが落ちた"), { continued_run: legacy });
+    expect(host.querySelector('[data-part="stopped-again"]')?.textContent).not.toContain("原因が残っています");
+    expect(variantOf(buttonNamed(host, "続きから実行"))).toBe("primary");
+  });
+
+  it("別の実行の指示は、この実行の様子に使わない", () => {
+    const other = { ...pressedAt("starting", 0), issue: 13 };
+    const { host } = screen(failedRun("テストが落ちた"), { continued_run: other });
+    expect(host.textContent).not.toContain(ja.screens.approvals.detail.continued.starting);
+    expect(host.querySelector('[data-part="stopped-again"]')).toBeNull();
+    expect(continueButton(host)?.disabled).toBe(false);
+  });
+
+  it("セッションが止まっていれば、先に再開するよう出し、続きから実行の代わりに再開を出す", () => {
+    const { host } = screen(failedRun("テストが落ちた"), { state: "stopped" });
+    expect(host.textContent).toContain(ja.screens.approvals.detail.resumeFirst);
+    expect(variantOf(buttonNamed(host, "再開"))).toBe("primary");
+    expect(continueButton(host)).toBeUndefined();
+  });
+});

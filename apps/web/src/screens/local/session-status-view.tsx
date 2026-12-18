@@ -1,11 +1,12 @@
 import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { Clock } from "@nd-factory/core/clock";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { formatRelative } from "../../i18n/format.ts";
 import type { Translator } from "../../i18n/translate.ts";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { type StatusCell, statusCells } from "./session-status.ts";
+import { useTicker } from "../shared/poll.ts";
 
 // status の描き方（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。注意と警告は、色のほかに印と言葉でも出す
 
@@ -19,14 +20,7 @@ export function useStatusNow(clock: Clock): number {
 
 /** 上の描き直しの回数。描くたびに変わる今の時刻の代わりに、計算し直すきっかけに使う */
 export function useStatusTick(): number {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") setTick((n) => n + 1);
-    }, REDRAW_MS);
-    return () => clearInterval(timer);
-  }, []);
-  return tick;
+  return useTicker(REDRAW_MS);
 }
 
 function usageText(t: Translator, id: StatusCell["id"], used: string): ReactNode {

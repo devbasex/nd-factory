@@ -38,6 +38,7 @@ import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
+import { onStaleReads } from "../screens/shared/stale-reads.ts";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import { FirstSigninScreen, SigninScreen } from "../screens/signin.tsx";
 import { CreateTeamEntry } from "../screens/team-create.tsx";
@@ -115,6 +116,8 @@ export type AppDeps = {
   signedOut?: { watch: (onSignedOut: () => void) => () => void };
   // アカウントの設定の言語を端末に残す口（条件 81）。無ければ（ダミー）残さない
   saveLocale?: (locale: Locale) => void;
+  // API が出した期限付きの送り先へ、ファイルを直に送る。無ければ（ダミー）送れない
+  postForm?: ScreenIo["postForm"];
   // 新しい版への切り替え。本番の配信でだけ渡す
   appUpdate?: AppUpdate;
 };
@@ -205,20 +208,19 @@ function Banner({ online }: { online: boolean }) {
 const StaleContext = createContext<AppUpdate | null>(null);
 
 type TeamRows = ListRow<"teams.list">[];
+const FRAME_READS = ["teams.list", "projects.list"] as const;
 type ProjectRows = ListRow<"projects.list">[];
 
 // 場所の一覧の元になる teams.list と projects.list の全ページ。読み終わるまでと読めないときは null。
 // 読む契機は枠の件数と同じ（サインイン画面の外を初めて表示したときと、つながりが戻ったとき）と、画面が読み直しを求めたとき（reload）。
 // 読み直しに失敗したら前に読めた行を残す
-function useFrameLists(
-  client: RouteClient<"frame">,
-  skip: boolean,
-  online: boolean,
-): { teams: TeamRows | null; projects: ProjectRows | null; reload: () => void } {
+function useFrameLists(client: RouteClient<"frame">, skip: boolean, online: boolean): { teams: TeamRows | null; projects: ProjectRows | null } {
   const [teams, setTeams] = useState<TeamRows | null>(null);
   const [projects, setProjects] = useState<ProjectRows | null>(null);
   const [asked, setAsked] = useState(0);
   const reload = useCallback(() => setAsked((n) => n + 1), []);
+  // 書く操作が済み、書いた後の読み直しの表（stale-reads.ts）で枠の一覧が当たったら読み直す
+  useEffect(() => onStaleReads(FRAME_READS, reload), [reload]);
   useEffect(() => {
     if (skip || !online) return;
     let live = true;
@@ -239,11 +241,11 @@ function useFrameLists(
       live = false;
     };
   }, [client, skip, online, asked]);
-  return { teams, projects, reload };
+  return { teams, projects };
 }
 
 /** @internal */
-export type FrameSource = { teams: TeamRows | null; projects: ProjectRows | null; reloadPlaces?: () => void };
+export type FrameSource = { teams: TeamRows | null; projects: ProjectRows | null };
 
 const NO_FRAME_SOURCE: FrameSource = { teams: null, projects: null };
 
@@ -251,19 +253,18 @@ const NO_FRAME_SOURCE: FrameSource = { teams: null, projects: null };
 // skip はサインイン画面を開いているあいだ真にする
 /** @internal */
 export function useFrameData(client: RouteClient<"frame">, skip: boolean, online: boolean): FrameSource {
-  const { teams, projects, reload } = useFrameLists(client, skip, online);
-  return useMemo(() => ({ teams, projects, reloadPlaces: reload }), [teams, projects, reload]);
+  const { teams, projects } = useFrameLists(client, skip, online);
+  return useMemo(() => ({ teams, projects }), [teams, projects]);
 }
 
 // 枠の操作の読み出しと今のルートから、プロジェクトとチームの対応と、対象のチームの役割を作る
 /** @internal */
 export function frameStateOf(source: FrameSource, route: RouteId, params: RouteParams): FrameState {
-  const { teams, projects, reloadPlaces } = source;
+  const { teams, projects } = source;
   return {
     projectNames: new Map((projects ?? []).map((p) => [p.project_id, p.name])),
     projectTeams: projects === null ? null : new Map(projects.map((p) => [p.project_id, p.team_id])),
     teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role, ...(t.solo === true ? { solo: t.solo } : {}) })),
-    ...(reloadPlaces === undefined ? {} : { reloadPlaces }),
     role: (project) => roleFor(route, params, teams, project),
   };
 }
@@ -411,9 +412,9 @@ function MovedRoute() {
 }
 
 // チームの切り替えの「チームを作る」。teams.create は枠の操作の表に無いので、R9 のクライアントで送る（R2 と同じ）
-function FrameCreateTeam({ deps, state, frame, online, io }: Pick<ScreenProps, "deps" | "state" | "frame" | "online" | "io">) {
+function FrameCreateTeam({ deps, state, online, io }: Pick<ScreenProps, "deps" | "state" | "online" | "io">) {
   const [client] = useState(() => routeClientOf("R9", deps.sender(state.api)));
-  return <CreateTeamEntry client={client} io={io} frame={frame} online={online} />;
+  return <CreateTeamEntry client={client} io={io} online={online} />;
 }
 
 // 画面の読み書きが使う口。端末のデータを開いたら作り直す
@@ -429,11 +430,12 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
         online: () => deps.connectivity.online(),
         device,
         deviceWaiting: () => opening,
+        postForm: deps.postForm,
         auth,
         clock: deps.clock ?? createClock(),
         perfNow: () => performance.now(),
       }),
-    [send, auth, device, opening, deps.connectivity, deps.clock],
+    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm],
   );
 }
 
@@ -555,7 +557,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           selected={teamId}
           onSelect={pickTeam}
           owned={owned}
-          createTeam={<FrameCreateTeam deps={deps} state={state} frame={frame} online={online} io={io} />}
+          createTeam={<FrameCreateTeam deps={deps} state={state} online={online} io={io} />}
         />
       }
       search={

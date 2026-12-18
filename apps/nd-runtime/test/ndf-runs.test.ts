@@ -221,6 +221,7 @@ describe("承認資料", () => {
       what: "リリースの PR #19（バージョン 2.4.0）を本番へマージするか",
       pr: 19,
       reply: { approved: "#19 を承認する", rejected: "#19 はまだ出さない。理由: " },
+      target: "release",
       digest: release?.digest,
       material: { summary: null, design_review: null, diff: null, version, merge: { ...merge, reask: null }, unknown_fields: [], truncated: [] },
     });
@@ -240,6 +241,12 @@ describe("承認資料", () => {
   it("GitHub の上で待つ Issue の承認は、GitHub ですることを資料に入れる", async () => {
     const how = "GitHub で人が PR をマージするのを待っている（NDF はマージしない）";
     expect((await approvalsOf({ approval: { ...MERGE, on_github: { wait: "merge", how } } })).approval?.material).toMatchObject({ on_github: how, unknown_fields: [] });
+  });
+
+  it("NDF が推奨を知らせたリリースの PR の承認は、推奨を資料に入れる", async () => {
+    const recommendation = "直してから承認する。#36 の検証環境のデプロイを確かめる";
+    const [release] = await releasePull({ ...RELEASE_PULL, recommendation });
+    expect(release?.material).toMatchObject({ recommendation, unknown_fields: [] });
   });
 
   it("承認を待っていない課題と、読めない形の承認には付けない", async () => {

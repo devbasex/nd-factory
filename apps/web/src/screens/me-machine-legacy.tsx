@@ -78,7 +78,7 @@ export type LegacyRegisterProps = {
 // 前の手順の登録。token はこの部品の状態だけが持つ。読み直して消えたら、登録を解除してやり直す案内を出す
 export function LegacyRegister({ client, io, download, step, onStep }: LegacyRegisterProps) {
   const { t } = useI18n();
-  const action = useSettingsAction(client, io, { returnTo: routePath("R20"), failed: "screens.me.failed", reload: () => {} });
+  const action = useSettingsAction(client, io, { returnTo: routePath("R20"), failed: "screens.me.failed" });
   const online = io.online();
   const [fingerprint, setFingerprint] = useState("");
   const [name, setName] = useState("");

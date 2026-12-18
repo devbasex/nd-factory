@@ -117,6 +117,30 @@ const boundaryRules = {
 };
 
 /**
+ * 画面のファイル（`apps/web/src/screens`）のうち、間隔ごとの読み直しと描き直しを持つ共通の部品。ほかの画面のファイルは `setInterval` を使わず、
+ * これらを使う。docs/nd-factory/detail/web-data.md の「間隔ごとの読み直し」の表と同じ一覧にする
+ */
+const SCREEN_INTERVAL_FILES = [
+  "apps/web/src/screens/shared/poll.ts",
+  "apps/web/src/screens/shared/foreground-polling.ts",
+  "apps/web/src/screens/shared/read.ts",
+];
+const SCREEN_SRC = ["apps/web/src/screens/**/*.ts", "apps/web/src/screens/**/*.tsx"];
+
+/** 画面のファイルで `setInterval` を落とす `no-restricted-globals`。同じ規則の横断の部品の選び方に足す（後の塊が上書きするため） */
+const [, boundaryGlobals] = boundaryRules["no-restricted-globals"];
+const screenIntervalGlobals = [
+  "error",
+  {
+    ...boundaryGlobals,
+    globals: [
+      ...boundaryGlobals.globals,
+      { name: "setInterval", message: "画面の間隔ごとの読み直しと描き直しは、共通の部品（screens/shared/poll.ts の usePollWhile・usePollTargets・useTicker）だけが持つ（#1134）" },
+    ],
+  },
+];
+
+/**
  * 動的な import（`import("…")`）で丸ごと落とす指定子。静的な import は `no-restricted-imports` が落とすが、
  * 動的な import には掛からないので `no-restricted-syntax` で同じ対象を落とす
  */
@@ -254,6 +278,8 @@ export function buildConfig({ planNames }) {
     { files: [...WEB_SRC, ...API_SRC, ...OTHER_APP_SRC], rules: boundaryRules },
     // 画面の大域のオブジェクトを知らせ、`window.fetch` と `self.fetch` も `checkGlobalObject` で落とす
     { files: WEB_SRC, languageOptions: { globals: { window: "readonly", self: "readonly" } } },
+    // 画面のファイル: 間隔ごとの読み直しは共通の部品だけが持つ。`window.setInterval` も `checkGlobalObject` で落とす
+    { files: SCREEN_SRC, ignores: SCREEN_INTERVAL_FILES, rules: { "no-restricted-globals": screenIntervalGlobals } },
     // Node.js の大域のオブジェクトを知らせ、`global.console` と `global.fetch` も `checkGlobalObject` で落とす
     { files: [...API_SRC, ...OTHER_APP_SRC], languageOptions: { globals: { global: "readonly" } } },
     // 画面: 横断の部品・料金プランの名前・経路。`fetch` という名前のプロパティは許す 4 ファイルの外で落とす
