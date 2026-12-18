@@ -64,6 +64,11 @@ function onlyResource(template: Template, type: string): FoundResource {
   return soleResource(template, type, (r) => r.Type === type);
 }
 
+// 画面の配信（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）と分ける
+function webDistribution(template: Template): FoundResource {
+  return soleResource(template, "画面の配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown } | undefined)?.Comment === "acme-test-web");
+}
+
 type CacheBehavior = {
   PathPattern?: string;
   TargetOriginId: string;
@@ -132,7 +137,7 @@ function apiStatements(template: Template): PolicyStatementJson[] {
 }
 
 function distributionConfig(template: Template): DistributionConfig {
-  return onlyResource(template, "AWS::CloudFront::Distribution").props.DistributionConfig as DistributionConfig;
+  return webDistribution(template).props.DistributionConfig as DistributionConfig;
 }
 
 describe("AppStack（client_id なし）", () => {
@@ -237,7 +242,7 @@ describe("AppStack（client_id なし）", () => {
     expect(vars.COGNITO_APP_CLIENT_ID).toEqual({ Ref: onlyResource(built.template, "AWS::Cognito::UserPoolClient").id });
     expect(vars.COGNITO_AUTHORIZE_URL).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/authorize`);
     expect(vars.COGNITO_TOKEN_URL).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/token`);
-    expect(vars.WEB_ORIGIN).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [onlyResource(built.template, "AWS::CloudFront::Distribution").id, "DomainName"] }]] });
+    expect(vars.WEB_ORIGIN).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] });
     expect(JSON.parse(String(vars.IDP_NAMES))).toEqual({ google: "Google", github: "github" });
     // GitHub の client ID の無い設置は Google だけ。画面の設定の idps と同じ値から作る
     expect(vars.ENABLED_IDPS).toBe("google");
@@ -287,6 +292,7 @@ describe("AppStack（client_id なし）", () => {
       "acme-test-db-sprints",
       "acme-test-db-teams",
       "acme-test-db-users",
+      "acme-test-editor-tickets",
     ]);
     for (const [name, construct] of [
       ["acme-test-db-teams", "DbTeams"],
@@ -760,7 +766,7 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
   });
 
   it("マシンの API の関数に渡す WEB_ORIGIN は、画面の URL と同じ（#943）", () => {
-    const webUrl = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [onlyResource(built.template, "AWS::CloudFront::Distribution").id, "DomainName"] }]] };
+    const webUrl = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] };
     expect(variablesOf(functionNamed(built.template, "acme-test-machine-api"))["WEB_ORIGIN"]).toEqual(webUrl);
   });
 
@@ -872,8 +878,8 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     }
   });
 
-  it("本文の S3 の保存先を作らない（置き場は画面の配信と、画像の一時置き場だけ）", () => {
-    built.template.resourceCountIs("AWS::S3::Bucket", 2);
+  it("本文の S3 の保存先を作らない（置き場は画面の配信と、画像の一時置き場と、エディターのページだけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 3);
   });
 
   // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machines.md の「画像で守ること」
@@ -888,7 +894,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
   });
 
   it("画像の一時置き場の CORS は、画面のオリジンからの POST だけを許す", () => {
-    const webOrigin = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [onlyResource(built.template, "AWS::CloudFront::Distribution").id, "DomainName"] }]] };
+    const webOrigin = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] };
     expect(imagesBucket().props["CorsConfiguration"]).toEqual({ CorsRules: [{ AllowedOrigins: [webOrigin], AllowedMethods: ["POST"], MaxAge: 3600 }] });
   });
 
@@ -908,12 +914,12 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
   });
 
   it("WebSocket API は $connect と $default を machine-socket-fn の関数へつなぎ、認可を付けない", () => {
-    const api = soleResource(built.template, "WebSocket API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.ProtocolType === "WEBSOCKET");
-    expect(api.props["Name"]).toBe("acme-test-machine-socket");
-    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route" && String(r.Properties?.["RouteKey"]).startsWith("$"));
+    const api = soleResource(built.template, "WebSocket API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.ProtocolType === "WEBSOCKET" && r.Properties?.["Name"] === "acme-test-machine-socket");
+    const ofApi = (r: TemplateResource) => JSON.stringify(r.Properties?.["ApiId"]) === JSON.stringify({ Ref: api.id });
+    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route" && ofApi(r) && String(r.Properties?.["RouteKey"]).startsWith("$"));
     expect(routes.map((r) => r.Properties?.["RouteKey"]).sort()).toEqual(["$connect", "$default"]);
     for (const route of routes) expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
-    const stage = Object.values(resources(built.template)).find((r) => r.Type === "AWS::ApiGatewayV2::Stage" && r.Properties?.["StageName"] === "acme-test-ws");
+    const stage = Object.values(resources(built.template)).find((r) => r.Type === "AWS::ApiGatewayV2::Stage" && ofApi(r) && r.Properties?.["StageName"] === "acme-test-ws");
     expect(stage?.Properties?.["AutoDeploy"]).toBe(true);
   });
 
@@ -985,6 +991,79 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
   it("名前・タグ・費用・スタックの決まりを守る", () => {
     expect(nameViolations(built.template, BASE_SETTINGS)).toEqual([]);
     expect(untaggedResources(built.stack, BASE_SETTINGS)).toEqual([]);
+    expect(hourlyCostResources(built.template)).toEqual([]);
+    expect(stackRuleViolations(built.template)).toEqual([]);
+  });
+});
+
+// セッションのエディター（#681。docs/nd-factory/detail/machines.md の「要る権限と月額」）
+describe("AppStack のセッションのエディターの中継", () => {
+  const built = buildLocal();
+  const relay = () => functionNamed(built.template, "acme-test-editor-relay");
+  const relayApi = () => soleResource(built.template, "中継の API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.["Name"] === "acme-test-editor-relay");
+
+  it("足したロールの許可は、中継の API の接続の管理とチケットの表の読み書きだけである", () => {
+    const fn = relay();
+    const role = (fn.props["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const roleResource = resources(built.template)[role]!;
+    // 管理の方針はログを書く基本の方針だけ
+    expect(JSON.stringify(roleResource.Properties?.["ManagedPolicyArns"])).toContain("AWSLambdaBasicExecutionRole");
+    expect((roleResource.Properties?.["ManagedPolicyArns"] as unknown[]).length).toBe(1);
+    expect(roleResource.Properties?.["Policies"]).toBeUndefined();
+    const statements = Object.values(resources(built.template))
+      .filter((r) => r.Type === "AWS::IAM::Policy" && ((r.Properties?.["Roles"] ?? []) as { Ref?: string }[]).some((x) => x.Ref === role))
+      .flatMap((r) => (r.Properties?.["PolicyDocument"] as { Statement: { Action: string | string[]; Resource: unknown; Effect: string }[] }).Statement);
+    const { id: tableId } = tableNamed(built.template, "acme-test-editor-tickets");
+    const actions = statements.flatMap((st) => [st.Action].flat()).sort();
+    expect(actions).toEqual(["dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "execute-api:ManageConnections"]);
+    for (const st of statements) {
+      expect(st.Effect).toBe("Allow");
+      const resource = JSON.stringify(st.Resource);
+      if ([st.Action].flat().includes("execute-api:ManageConnections")) {
+        expect(resource).toContain(relayApi().id);
+        expect(resource).not.toContain("MachineSocketApi");
+      } else {
+        expect(st.Resource).toEqual({ "Fn::GetAtt": [tableId, "Arn"] });
+      }
+    }
+  });
+
+  it("中継の API は $connect・$disconnect・$default を中継の関数へつなぎ、ステージの名前は起こす合図の API と同じ形にする", () => {
+    const api = relayApi();
+    expect(api.props["ProtocolType"]).toBe("WEBSOCKET");
+    const ofApi = (r: TemplateResource) => JSON.stringify(r.Properties?.["ApiId"]) === JSON.stringify({ Ref: api.id });
+    const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route" && ofApi(r));
+    expect(routes.map((r) => r.Properties?.["RouteKey"]).sort()).toEqual(["$connect", "$default", "$disconnect"]);
+    for (const route of routes) {
+      expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
+      const integrationId = JSON.stringify(route.Properties?.["Target"]).match(/"Ref":"([^"]+)"/)?.[1] ?? "";
+      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.["IntegrationUri"])).toContain("EditorRelayFunction");
+    }
+    const stage = Object.values(resources(built.template)).find((r) => r.Type === "AWS::ApiGatewayV2::Stage" && ofApi(r));
+    expect(stage?.Properties?.["StageName"]).toBe("acme-test-ws");
+  });
+
+  it("チケットの表はオンデマンドで TTL を持ち、索引を持たない", () => {
+    const { resource } = tableNamed(built.template, "acme-test-editor-tickets");
+    const props = resource.Properties as Record<string, unknown>;
+    expect(props["BillingMode"]).toBe("PAY_PER_REQUEST");
+    expect(props["TimeToLiveSpecification"]).toEqual({ AttributeName: "expire_at", Enabled: true });
+    expect(props["GlobalSecondaryIndexes"]).toBeUndefined();
+    expect(props["KeySchema"]).toEqual([{ AttributeName: "pk", KeyType: "HASH" }]);
+  });
+
+  it("エディターのオリジンは既定のドメインの別の配信で、画面の置き場と別の置き場を読み、中継の関数がそのオリジンを受ける", () => {
+    const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
+    const config = editor.props["DistributionConfig"] as { Aliases?: unknown; Origins: { DomainName: unknown }[]; DefaultCacheBehavior: { ViewerProtocolPolicy: string } };
+    expect(config.Aliases).toBeUndefined();
+    expect(config.DefaultCacheBehavior.ViewerProtocolPolicy).toBe("redirect-to-https");
+    const web = webDistribution(built.template).props["DistributionConfig"] as { Origins: { DomainName: unknown }[] };
+    expect(JSON.stringify(config.Origins[0]?.DomainName)).not.toBe(JSON.stringify(web.Origins[0]?.DomainName));
+    expect(variablesOf(relay())["EDITOR_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [editor.id, "DomainName"] }]] });
+  });
+
+  it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {
+    expect(relay().props["VpcConfig"]).toBeUndefined();
     expect(hourlyCostResources(built.template)).toEqual([]);
     expect(stackRuleViolations(built.template)).toEqual([]);
   });

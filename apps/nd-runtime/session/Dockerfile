@@ -1,6 +1,18 @@
-# 土台のイメージに、版を決めた Codex・Kiro・Claude Code の CLI と NDF を重ねる層。セッションの間で共有する。
+# 土台のイメージに、版を決めた Codex・Kiro・Claude Code の CLI と NDF と code-server を重ねる層。セッションの間で共有する。
 # /work の中身は、セッションのボリュームを最初にマウントしたときに Docker が写す
 ARG BASE
+# セッションのエディターの code-server（docs/nd-factory/detail/machines.md の「配り方とメモリ」）。配布元のファイルを、CPU ごとに決めた
+# SHA-256 と照合して入れ、合わなければ組み立てを止める。別の段で入れて最後に写すので、code-server を上げてもほかの CLI の層を組み直さず、
+# ほかの CLI を上げても code-server を取り直さない
+FROM ${BASE} AS code-server
+ARG CODE_SERVER_VERSION
+ARG CODE_SERVER_SHA256_AARCH64
+ARG CODE_SERVER_SHA256_X86_64
+RUN case "$(uname -m)" in aarch64) arch=arm64 sha256=$CODE_SERVER_SHA256_AARCH64 ;; x86_64) arch=amd64 sha256=$CODE_SERVER_SHA256_X86_64 ;; *) echo "code-server の無い CPU: $(uname -m)" >&2 && exit 1 ;; esac \
+  && curl -fsSLo /tmp/code-server.tar.gz "https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server-${CODE_SERVER_VERSION}-linux-${arch}.tar.gz" \
+  && echo "$sha256  /tmp/code-server.tar.gz" | sha256sum -c - \
+  && mkdir -p /opt/code-server && tar -xzf /tmp/code-server.tar.gz -C /opt/code-server --strip-components 1 && rm -f /tmp/code-server.tar.gz \
+  && /opt/code-server/bin/code-server --version
 FROM ${BASE}
 # 全画面の表示を使わない。使うかを聞く選択画面が会話の入力を塞ぐため（#764）
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
@@ -29,6 +41,7 @@ RUN claude plugin marketplace add /opt/ai-plugins && claude plugin install ndf@a
   && git config --global credential.https://github.com.helper '!gh auth git-credential'
 COPY tmux.conf /etc/tmux.conf
 COPY session.sh nd-relay-container-setup.sh nd-runtime.mjs /opt/nd-session/
+COPY --from=code-server /opt/code-server /opt/code-server
 WORKDIR /work
 ENTRYPOINT []
 CMD ["sleep", "infinity"]

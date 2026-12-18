@@ -25,7 +25,7 @@ const LABEL = "dev.nd-factory";
 const RELAY_VOLUME = "nd-relay";
 const WORK = "/work";
 const HOME = `${WORK}/.nd/home`;
-const SCRIPT = ["bash", "/opt/nd-session/session.sh"] as const;
+export const SCRIPT = ["bash", "/opt/nd-session/session.sh"] as const;
 /** Claude アカウントのログインの待ちを残すコンテナのラベルの役目。nd ランタイムを起こし直した後に、これで探して消す */
 const AUTH_HOLD_ROLE = "auth-hold";
 /** ボリュームの一部だけをマウントできる最初の Docker */
