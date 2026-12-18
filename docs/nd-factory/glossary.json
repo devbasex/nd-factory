@@ -1402,6 +1402,18 @@
       "source": "docs/operations/retire-accounts-table.md"
     },
     {
+      "term": "保持の期間",
+      "context": "platform",
+      "meaning": "テーブルと置き場ごとに決めた、データを残す長さ。消す書き手（TTL・定期ジョブ・ライフサイクルの規則・人）と組で決め、書き手の無いデータを残し続けない",
+      "source": "docs/nd-factory/detail/database.md"
+    },
+    {
+      "term": "プロジェクトの片付け",
+      "context": "project",
+      "meaning": "永久にアーカイブしたプロジェクトの、進行テーブルの DB のデータベース・役割・パスワードの秘密と、1 年の後の承認の依頼と承認資料を消す定期ジョブの仕事。アーカイブのときに置く削除待ちの行から始まる",
+      "source": "docs/nd-factory/detail/database.md"
+    },
+    {
       "term": "異常",
       "context": "judgment",
       "meaning": "ミッションモードで、人が手を打てば直るのに、放っておくと進まないもの。人が手を打てる止まった実行（失敗・中断）・再ログインが要るコンテナ・動いているものがあるのにつながらない PC の 3 つだけ。待機と前工程待ちは、進まなくても異常にしない。今の値から毎回決めるので、直れば自分で消える",
