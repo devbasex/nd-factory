@@ -19,7 +19,6 @@ covers:
   - "apps/web/src/screens/me-ndf-auths.tsx"
   - "apps/web/src/screens/shared/runtime-update.tsx"
   - "apps/web/src/screens/shared/dev-container-input.tsx"
-  - "apps/nd-runtime/test/session-queues.test.ts"
 ---
 # 手元のマシンと nd ランタイム
 
