@@ -154,7 +154,7 @@ const TABLE_TYPES = ["AWS::DynamoDB::Table", "AWS::DynamoDB::GlobalTable"];
 const RETAINED_ROOT_TYPES = [...TABLE_TYPES, "AWS::S3::Bucket", "AWS::RDS::DBCluster", "AWS::RDS::DBInstance"];
 // 消すために、消す設定へ変えた資源。骨組みの古い利用者の表（accounts）は #1207 が 2 回の反映で消す。
 // 2 回目の反映で定義を外すときに、ここからも外す
-export const RETIRING_IDS: readonly string[] = ["UsersTable9725E9C8"];
+const RETIRING_IDS: readonly string[] = ["UsersTable9725E9C8"];
 
 // 値の中の参照（Ref か Fn::GetAtt）が指す論理 ID をすべて集める
 function refsIn(value: unknown, out: Set<string>): void {
