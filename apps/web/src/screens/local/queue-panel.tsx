@@ -462,22 +462,23 @@ export function QueuePanelBody({
   // そのコンテナの NDF が受ける名前で案内する
   const command = queue?.command ?? "supervisor";
   if (!hasQueue(queue)) {
+    const answerable = waiting.filter((row) => row.answerable !== false);
     return (
       <>
-        {waiting.length === 0 ? null : (
-          <Card card="yours" count={waiting.length} kinds={[["approval", waiting.length]]}>
-            <ApprovalRows rows={approvalEntries([], waiting)} mixed={false} search={search} now={now} place={place} />
+        {answerable.length === 0 ? null : (
+          <Card card="yours" count={answerable.length} kinds={[["approval", answerable.length]]}>
+            <ApprovalRows rows={approvalEntries([], answerable)} mixed={false} search={search} now={now} place={place} />
           </Card>
         )}
         <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>
       </>
     );
   }
-  const view = queueView(queue, halted || beforeResume, asked);
+  const view = queueView(queue, halted || beforeResume, asked, waiting);
   const { slots } = view;
-  // マージ後の確認待ちの行が開く検証依頼は、その行に添え、承認待ちの行には重ねない
+  // マージ後の確認待ちの行が開く検証依頼は、その行に添え、承認待ちの行には重ねない。人が今答えても進まない依頼（API の answerable が偽）は「承認待ち・問い合わせ」に出さない（#1182）
   const linked = new Set(view.groups.human_work.flatMap((entry) => verifyOf(entry, waiting)?.approval_id ?? []));
-  const approvals = approvalEntries(view.groups.approval, waiting.filter((row) => !linked.has(row.approval_id)));
+  const approvals = approvalEntries(view.groups.approval, waiting.filter((row) => !linked.has(row.approval_id) && row.answerable !== false));
   // 組の並び（GROUPS）のまま、カードごとに分ける
   // 検証依頼を待つマージ後の確認待ちは、人がすぐに手順を進めるものなので「承認待ち・問い合わせ」のカードに置く
   const cardFor = (entry: QueueEntry): QueueCard => (verifyOf(entry, waiting) === null ? cardOf(entry) : "yours");
