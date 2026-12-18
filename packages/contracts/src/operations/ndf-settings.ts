@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { containerId, NDF_CHANGES_SHOWN_MAX, NDF_PC_PLACE, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfChangeState, ndfDefinitions, ndfHostScope, NDF_PULL_CHANGES_MAX, ndfPullOutcome, ndfPullState, ndfRepositoryChange, type NdfSettingDefinition, ndfSettingKey, ndfSettingReading, type NdfSettingValue, ndfWrittenSetting, ndfWrittenValue } from "../rows/local.ts";
+import { containerId, NDF_CHANGES_SHOWN_MAX, NDF_PC_PLACE, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfChangeState, ndfDefinitions, NDF_PULL_CHANGES_MAX, ndfPullOutcome, ndfPullState, ndfRepositoryChange, type NdfSettingDefinition, ndfPcFileScope, ndfSettingKey, ndfSettingReading, type NdfSettingValue, ndfWrittenSetting, ndfWrittenValue } from "../rows/local.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F39: ndf設定（#752。detail/ndf-settings.md）。持ち主が、自分の所有PC の見る場所 1 つで、NDF の今効いている値と決めたスコープを読み、
-// ユーザー・所有PC・コンテナのスコープの値を追加・編集・削除し、リポジトリの値の変更を Pull Request にする。
+// ユーザー・所有PC のスコープの値を追加・編集・削除し、リポジトリの値の変更を Pull Request にする。
 // 値・スコープ・重ね方は NDF の答えのままで、ここでは計算しない
 const { read, human } = ownedBy("#752");
 
@@ -17,7 +17,7 @@ const ndfSettings = ndfSettingReading.omit({ definitions_digest: true }).extend(
 
 const MACHINE = `mch_${uuid(0xe201)}` as const;
 const SESSION = `ses_${uuid(0xe401)}` as const;
-const definition = (key: string, over: Partial<NdfSettingDefinition>): NdfSettingDefinition => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, ...over });
+const definition = (key: string, over: Partial<NdfSettingDefinition>): NdfSettingDefinition => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc", "repo"], pending: false, ...over });
 const DEFINITIONS: NdfSettingDefinition[] = [
   definition("queue.concurrency", { description: "同時に進める Issue の数", description_en: "Number of issues to run at the same time", unit: "件", settable: true, managed: "concurrency", rule: { type: "integer", minimum: 1 } }),
   definition("relay.context_limit", { settable: true, rule: { type: "integer", minimum: 1 }, description: "会話を切り替える文脈の大きさ", description_en: "Context size at which the conversation is switched", unit: "token" }),
@@ -50,9 +50,7 @@ const reading = { machine_id: MACHINE, ndf_version: "12.3.19", definitions: DEFI
 // 見ている PC が反映した時刻（まだなら null）
 const change = z.strictObject({
   change_id: idOf("nsc"),
-  scope: ndfHostScope,
-  // コンテナの変更の、見る場所。ほかのスコープでは null
-  place: containerId.nullable(),
+  scope: ndfPcFileScope,
   key: ndfSettingKey,
   value: ndfWrittenValue.nullable(),
   state: z.enum([...ndfChangeState.options, "expired"]),
@@ -74,8 +72,7 @@ const pull = z.strictObject({
 });
 const changes = z.strictObject({
   machine_id: idOf("mch"),
-  // この PC の nd ランタイムが、コンテナの変更とリポジトリの変更を受け取れる版か
-  container_writable: z.boolean(),
+  // この PC の nd ランタイムが、リポジトリの変更を受け取れる版か
   repository_writable: z.boolean(),
   // ユーザーの設定の正本。変更は、この値を見ていたものとして送る
   user_values: z.array(ndfWrittenSetting).max(NDF_SETTINGS_MAX),
@@ -89,7 +86,6 @@ const CHANGE = (n: number) => `nsc_${uuid(0xe600 + n)}` as const;
 const changeOf = (n: number, over: Partial<z.infer<typeof change>>): z.infer<typeof change> => ({
   change_id: CHANGE(n),
   scope: "pc",
-  place: null,
   key: "relay.context_limit",
   value: "250000",
   state: "applied",
@@ -138,19 +134,19 @@ export const NDF_SETTING_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch") }),
     result: okItem(changes),
     examples: {
-      normal: [one({ machine_id: MACHINE, container_writable: true, repository_writable: true, user_values: [{ key: "relay.context_limit", value: "300000" }], user_problems: [], changes: [changeOf(2, { scope: "user", value: "300000", delivered: { done: 1, total: 2, here_at: "2026-01-02T23:58:30.000Z" } }), changeOf(5, { scope: "container", place: SESSION, value: "200000", state: "pending" }), changeOf(1, {})], pulls: [pullOf(6, {})] })],
+      normal: [one({ machine_id: MACHINE, repository_writable: true, user_values: [{ key: "relay.context_limit", value: "300000" }], user_problems: [], changes: [changeOf(2, { scope: "user", value: "300000", delivered: { done: 1, total: 2, here_at: "2026-01-02T23:58:30.000Z" } }), changeOf(5, { value: "200000", state: "pending" }), changeOf(1, {})], pulls: [pullOf(6, {})] })],
       edge: [
-        one({ machine_id: MACHINE, container_writable: false, repository_writable: false, user_values: [], user_problems: [], changes: [], pulls: [] }),
-        one({ machine_id: MACHINE, container_writable: true, repository_writable: true, user_values: [], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "relay.context_limit" }], changes: [changeOf(4, { state: "conflict", current: "200000" }), changeOf(3, { value: null, state: "pending" })], pulls: [pullOf(7, { state: "conflict", number: null, conflicts: [{ key: "relay.context_limit", current: "300000" }] }), pullOf(8, { state: "failed", number: null, problem: "push_refused", text: "remote rejected" })] }),
+        one({ machine_id: MACHINE, repository_writable: false, user_values: [], user_problems: [], changes: [], pulls: [] }),
+        one({ machine_id: MACHINE, repository_writable: true, user_values: [], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "relay.context_limit" }], changes: [changeOf(4, { state: "conflict", current: "200000" }), changeOf(3, { value: null, state: "pending" })], pulls: [pullOf(7, { state: "conflict", number: null, conflicts: [{ key: "relay.context_limit", current: "300000" }] }), pullOf(8, { state: "failed", number: null, problem: "push_refused", text: "remote rejected" })] }),
       ],
     },
   }),
-  // 1 つのキーを、1 つのスコープで追加・変更・削除する。ユーザーはすぐ保存し、所有PC とコンテナは PC が受け取ってから反映する。
-  // コンテナでは、変えるコンテナの見る場所を place で渡す（ほかのスコープでは使わない）。1 つの要求では、同じキーを 1 つのコンテナでだけ変えられる。
+  // 1 つのキーを、1 つのスコープで追加・変更・削除する。ユーザーはすぐ保存し、所有PC は PC が受け取ってから反映する。
+  // 廃止したコンテナのスコープ（#1196）は、形で断る。
   // expected は、画面で見ていたそのスコープの値（無ければ null）。今の値と違えば変えない
-  human("ndf_setting_changes.create", ["F39"], "ndf_setting_changes.get", { ...IDEMPOTENT, auditKeys: ["machine_id", "place", "change_id"] }, {
+  human("ndf_setting_changes.create", ["F39"], "ndf_setting_changes.get", { ...IDEMPOTENT, auditKeys: ["machine_id", "change_id"] }, {
     fields: VALUE_FIELDS,
-    item: itemWith(VALUE_FIELDS, { machine_id: idOf("mch"), place: containerId.optional(), scope: ndfHostScope, key: ndfSettingKey, expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(), idempotency_key: uuidValue }),
+    item: itemWith(VALUE_FIELDS, { machine_id: idOf("mch"), scope: ndfPcFileScope, key: ndfSettingKey, expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(), idempotency_key: uuidValue }),
     sameTarget: ["machine_id", "scope", "key"],
     result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfChangeState })),
     reasons: WRITE_REASONS,

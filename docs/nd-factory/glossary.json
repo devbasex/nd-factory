@@ -1214,7 +1214,7 @@
     {
       "term": "設定のスコープ",
       "context": "local",
-      "meaning": "NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める",
+      "meaning": "NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・リポジトリの 3 つ。コンテナのスコープは NDF が廃止し、ndf設定でも選べない。優先順位は NDF が決める",
       "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {

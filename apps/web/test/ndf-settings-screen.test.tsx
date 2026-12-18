@@ -10,7 +10,7 @@ import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support
 
 type Row = Record<string, unknown>;
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000c001";
-const ALL_SCOPES = ["user", "pc", "container", "repo"];
+const ALL_SCOPES = ["user", "pc", "repo"];
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 
 const definition = (key: string, over: Row = {}): Row => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ALL_SCOPES, pending: false, settable: true, rule: { type: "integer" }, ...over });
@@ -37,11 +37,11 @@ const reading = (definitions: Row[] | null = DEFINITIONS): Row => ({
 
 afterEach(unmountAll);
 
-async function open(at: string, { state = "online", row = reading(), containerWritable = true, repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, sessions = [SES] } = {}) {
+async function open(at: string, { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, sessions = [SES] } = {}) {
   const client = {
     call: async (name: string, items: readonly Row[]): Promise<ApiReply> => {
       const item = items[0]!;
-      const result = name === "ndf_settings.list" ? { ok: true, items: [{ ...row, machine_id: "mch_a", place: item["place"] }], next_cursor: null } : { ok: true, item: { machine_id: "mch_a", container_writable: containerWritable, repository_writable: repositoryWritable, user_values: [], user_problems: [], changes: [], pulls: [] } };
+      const result = name === "ndf_settings.list" ? { ok: true, items: [{ ...row, machine_id: "mch_a", place: item["place"] }], next_cursor: null } : { ok: true, item: { machine_id: "mch_a", repository_writable: repositoryWritable, user_values: [], user_problems: [], changes: [], pulls: [] } };
       return { kind: "response", status: 200, result: { ok: true, results: [result] as never }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R23">;
@@ -84,7 +84,6 @@ describe("設定可能な項目だけの絞り込み", () => {
   it.each([
     ["user", "ユーザー", ["everywhere", "host_only"]],
     ["pc", "所有PC", ["everywhere", "host_only"]],
-    ["container", "コンテナ", ["everywhere"]],
     ["repo", "リポジトリ", ["everywhere", "repo_only"]],
   ])("初めから ON で、値が 1 つも無くても、%s で設定可能なキーだけを並べて隠した件数を出す", async (scope, name, expected) => {
     const host = await open(`/me/ndf-settings?scope=${scope}`);
@@ -103,7 +102,6 @@ describe("設定可能な項目だけの絞り込み", () => {
   it("nd ランタイムが古くて今だけ変えられないキーは残し、コマンドと守りのキーは外す", async () => {
     const old = DEFINITIONS.map(({ settable: _settable, rule: _rule, ...rest }) => rest);
     expect(keys(await open("/me/ndf-settings", { row: reading(old) }))).toEqual(["everywhere", "host_only", "list"]);
-    expect(keys(await open("/me/ndf-settings?scope=container", { containerWritable: false }))).toEqual(["everywhere"]);
     expect(keys(await open("/me/ndf-settings?scope=repo", { repositoryWritable: false }))).toEqual(["everywhere", "repo_only"]);
   });
 
@@ -141,14 +139,36 @@ describe("設定可能な項目だけの絞り込み", () => {
   });
 
   it("設定可能な項目が 1 つも無ければ、理由を 1 行で出す", async () => {
-    const pcOnly = await open("/me/ndf-settings?scope=container&place=mch_a/pc");
-    expect(keys(pcOnly)).toEqual([]);
-    expect(pcOnly.querySelector('[data-part="ndf-none-settable"]')!.textContent).toContain("「PC だけ」にはコンテナがありません");
     const noRepository = await open("/me/ndf-settings?scope=repo&place=mch_a/pc");
     expect(keys(noRepository)).toEqual([]);
     expect(noRepository.querySelector('[data-part="ndf-none-settable"]')!.textContent).toContain("相談でないセッションを選択してください");
     const none = await open("/me/ndf-settings", { row: reading(DEFINITIONS.map((d) => ({ ...d, scopes: ["repo"] }))) });
     expect(none.querySelector('[data-part="ndf-none-settable"]')!.textContent).toBe("ユーザーで設定可能な項目はありません。");
+  });
+});
+
+describe("廃止したコンテナのスコープ（#1196）", () => {
+  const scopeButtons = (host: HTMLElement) => [...host.querySelectorAll('[aria-labelledby="ndf-scope-label"] button')].map((b) => b.textContent);
+
+  it("スコープの選択にコンテナが無く、URL で選んでもユーザーの値を出す", async () => {
+    const host = await open("/me/ndf-settings?scope=container");
+    expect(scopeButtons(host)).toEqual(["ユーザー", "所有PC", "リポジトリ"]);
+    expect(only(host).closest("label")!.textContent).toContain("ユーザーで設定可能な項目だけ");
+    expect(keys(host)).toEqual(["everywhere", "host_only"]);
+  });
+
+  it("コンテナのスコープに残っている値は、使われないと案内して読むだけで出す。知らないキーとは分ける", async () => {
+    const unknown = [
+      { key: "flow.left", scope: "container", path: "~/.config/ndf/settings/container.json" },
+      { key: "future.key", scope: "user", path: "~/.config/ndf/settings/user.json" },
+    ];
+    const host = await open("/me/ndf-settings", { row: { ...reading(), unknown } });
+    const retired = host.querySelector('[data-part="ndf-retired"]')!;
+    expect(retired.textContent).toContain("flow.left");
+    expect(retired.textContent).toContain("所有PC かリポジトリのスコープに書き直してください");
+    expect(retired.querySelector("input, button")).toBeNull();
+    const other = host.querySelector('[data-part="ndf-unknown"]')!;
+    expect([other.textContent?.includes("future.key"), other.textContent?.includes("flow.left")]).toEqual([true, false]);
   });
 });
 

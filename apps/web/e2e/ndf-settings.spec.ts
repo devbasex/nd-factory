@@ -16,11 +16,11 @@ const CHANGE = "nsc_01935b4e-7c2a-7d10-8f3e-00000000f001";
 
 type Row = Record<string, unknown>;
 
-const changesOf = (changes: Row[] = [], over: Row = {}): Row => ({ ok: true, item: { machine_id: MACHINE, container_writable: true, repository_writable: true, user_values: [{ key: TURNS, value: "3" }], user_problems: [], changes, pulls: [], ...over } });
+const changesOf = (changes: Row[] = [], over: Row = {}): Row => ({ ok: true, item: { machine_id: MACHINE, repository_writable: true, user_values: [{ key: TURNS, value: "3" }], user_problems: [], changes, pulls: [], ...over } });
 const pull = (over: Row = {}): Row => ({ change_id: CHANGE, repository: "acme/web", changes: [{ key: TURNS, value: "8" }], state: "open", number: 42, conflicts: [], problem: null, text: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over });
-const change = (over: Row = {}): Row => ({ change_id: CHANGE, scope: "pc", place: null, key: TURNS, value: "8", state: "pending", current: null, text: "", delivered: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over });
+const change = (over: Row = {}): Row => ({ change_id: CHANGE, scope: "pc", key: TURNS, value: "8", state: "pending", current: null, text: "", delivered: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over });
 
-const definition = (key: string, over: Row = {}): Row => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, ...over });
+const definition = (key: string, over: Row = {}): Row => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc", "repo"], pending: false, ...over });
 const value = (key: string, over: Row = {}): Row => ({ key, scope: "default", value: "null", path: null, merged: [], unused: [], ...over });
 
 const reading = (over: Row = {}): Row => ({
@@ -100,7 +100,9 @@ test("各行に今効いている値と決めたスコープを出し、開く�
   const table = setting(page, TURNS).getByRole("table", { name: "スコープごとの値" });
   await expect(table.getByRole("row", { name: /リポジトリ/ })).toContainText("今効いている値");
   await expect(table.getByRole("row", { name: /ユーザー/ })).toContainText("ほかのスコープの値を優先");
-  await expect(table.getByRole("row", { name: /コンテナ/ })).toContainText("値なし");
+  await expect(table.getByRole("row", { name: /所有PC/ })).toContainText("値なし");
+  // 廃止したコンテナのスコープの行は無い（#1196）
+  await expect(table.getByRole("row", { name: /コンテナ/ })).toHaveCount(0);
 
   // スコープの絞り込みと検索
   await page.getByRole("button", { name: "リポジトリ", exact: true }).click();
@@ -122,9 +124,9 @@ test("画面を使わず PC の ndf settings で変えた値も、画面を開�
   await expect(effective(page, TURNS)).toHaveText("5 回");
   await expect(page.locator('[data-part="ndf-read"]')).toContainText("PC から読み直しています");
   // PC が読み直して送った後の値
-  world.replies["ndf_settings.list"] = listOf([reading({ read_at: new Date().toISOString(), values: [value(TURNS, { scope: "container", value: "8", path: ".ndf/local.toml" })] })]);
+  world.replies["ndf_settings.list"] = listOf([reading({ read_at: new Date().toISOString(), values: [value(TURNS, { scope: "local", value: "8", path: ".ndf/local.toml" })] })]);
   await expect(effective(page, TURNS)).toHaveText("8 回", { timeout: 15_000 });
-  await expect(setting(page, TURNS)).toContainText("コンテナで決定");
+  await expect(setting(page, TURNS)).toContainText("個人設定で決定");
   await expect(page.locator('[data-part="ndf-read"]')).not.toContainText("PC から読み直しています");
 });
 
@@ -236,52 +238,17 @@ test("値の削除は、次に効く値とスコープを見せてから送る�
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.create")?.item).toMatchObject({ scope: "user", key: TURNS, value: null, expected: "3" });
 });
 
-test("コンテナの値を追加・編集・削除でき、そのコンテナで反映するまで「反映前」と出す。ほかのコンテナの変更は出さない（#752）", async ({ page }) => {
+test("コンテナのスコープは選べず、そこに残っている値は使われないと読むだけで出す（#1196）", async ({ page }) => {
   const world = await serve(page);
-  const inContainer = (over: Row = {}): Row => change({ scope: "container", place: SES, ...over });
-  const other = inContainer({ change_id: CHANGE.replace("f001", "f002"), place: "dev-0", value: "2" });
-  const sent = () => world.calls.filter((call) => call.name === "ndf_setting_changes.create").map((call) => call.item);
-  world.replies["ndf_setting_changes.get"] = changesOf([other]);
+  world.replies["ndf_settings.list"] = listOf([reading({ unknown: [{ key: TURNS, scope: "container", path: "~/.config/ndf/settings/container.json" }] })]);
   await signIn(page, `/me/ndf-settings?scope=container&key=${TURNS}`);
-  const edit = page.locator('[data-part="ndf-edit"]');
-  await expect(edit).toContainText("表示中のコンテナだけに反映します");
-  await expect(page.locator('[data-part="ndf-changes"]')).toContainText("まだ変更はありません");
-  // 追加
-  world.replies["ndf_setting_changes.get"] = changesOf([inContainer(), other]);
-  await edit.getByLabel("値（回）").fill("8");
-  await edit.getByRole("button", { name: "保存" }).click();
-  await expect(edit.locator('[data-part="ndf-change"]')).toContainText("反映前");
-  // コンテナの NDF が書き、読み直した値が届いた後
-  const set = value(TURNS, { scope: "container", value: "8", path: "~/.config/ndf/settings/container.json", after_removal: [{ removed: "container", scope: "user", value: "3", path: "~/.config/ndf/settings/user.json" }] });
-  world.replies["ndf_setting_changes.get"] = changesOf([inContainer({ state: "applied", updated_at: new Date(Date.now() - 1_000).toISOString() }), other]);
-  world.replies["ndf_settings.list"] = listOf([reading({ values: [set] })]);
-  await expect(effective(page, TURNS)).toHaveText("8 回", { timeout: 15_000 });
-  await expect(setting(page, TURNS)).toContainText("コンテナで決定");
-  await expect(edit.locator('[data-part="ndf-change"]')).toHaveCount(0);
-  // 編集と削除
-  await edit.getByLabel("値（回）").fill("9");
-  await edit.getByRole("button", { name: "保存" }).click();
-  await expect.poll(() => sent().length).toBe(2);
-  await edit.getByRole("button", { name: "値を削除" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("ユーザーの値（3 回）が効きます");
-  await dialog.getByRole("button", { name: "値を削除" }).click();
-  await expect.poll(sent).toMatchObject([
-    { machine_id: MACHINE, place: SES, scope: "container", key: TURNS, value: "8", expected: null },
-    { place: SES, scope: "container", value: "9", expected: "8" },
-    { place: SES, scope: "container", value: null, expected: "8" },
-  ]);
-});
-
-test("コンテナの値は、「PC だけ」を見ているときと nd ランタイムが古いときは、入力欄の代わりに理由を出す（#752）", async ({ page }) => {
-  const world = await serve(page);
-  world.replies["ndf_setting_changes.get"] = changesOf([], { container_writable: false });
-  await signIn(page, `/me/ndf-settings?scope=container&key=${TURNS}`);
-  await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "runtimeContainer");
-  await page.getByLabel("表示する場所").selectOption(`${MACHINE}/pc`);
-  await expect(page.locator('[data-part="ndf-none-settable"]')).toContainText("「PC だけ」にはコンテナがありません");
-  await page.getByLabel("コンテナで設定可能な項目だけ").uncheck();
-  await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "noContainer");
+  const scopes = page.getByRole("group", { name: "スコープ" });
+  await expect(scopes.getByRole("button")).toHaveText(["ユーザー", "所有PC", "リポジトリ"]);
+  await expect(page.getByLabel("ユーザーで設定可能な項目だけ")).toBeChecked();
+  const retired = page.locator('[data-part="ndf-retired"]');
+  await expect(retired).toContainText(TURNS);
+  await expect(retired).toContainText("所有PC かリポジトリのスコープに書き直してください");
+  await expect(retired.locator("input, button")).toHaveCount(0);
 });
 
 test("行き違いは 2 つの値を見せて選び直せ、待っている変更は取り下げられ、変えられないキーは理由を出す（#752）", async ({ page }) => {

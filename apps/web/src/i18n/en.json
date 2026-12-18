@@ -3458,6 +3458,11 @@
         "lead": "These keys are in the settings files, but NDF at this place ignores them.",
         "row": "{{scope}} ・ {{path}}"
       },
+      "retired": {
+        "title": "Values left in the retired Container scope",
+        "lead": "The Container scope has been retired, so these values are not used. Set the values you need again in the Machine or Repository scope.",
+        "row": "{{path}}"
+      },
       "version": "NDF {{version}}",
       "readAt": "Read",
       "reloading": "Reading again from your machine",
@@ -3494,7 +3499,6 @@
         },
         "wide": "Applies to all of your machines.",
         "pc": "Applies to every container on this machine.",
-        "container": "Applies only to the container shown here. If it is stopped, the change is applied the next time it runs. Deleting the container also deletes the value.",
         "other": "The {{scope}} value is in effect now. Saving may not change the value in effect at this place.",
         "fileOnly": "The settings file on this machine has {{value}}. Once you save a User setting, the file keeps only the values saved in nd-factory.",
         "save": "Save",
@@ -3515,12 +3519,10 @@
         "blocked": {
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
-          "noContainer": "Machine only has no container. Choose the container to change under Place.",
           "noRepository": "To change {{scope}} values, choose a session that is not a consultation under Place.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",
-          "runtimeContainer": "To change Container values, update the nd runtime on the machine to the latest version.",
           "runtimeRepository": "To change Repository values, update the nd runtime on the machine to the latest version.",
           "class": "This setting affects commands or safeguards, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository.",
           "form": "This setting does not fit in a single field, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository."
