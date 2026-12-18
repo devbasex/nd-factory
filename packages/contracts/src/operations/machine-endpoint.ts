@@ -164,11 +164,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
 // cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始める画面が更新を案内する）。
 // images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
-// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。
-// handoff は引継ぎ文書の写しと、始める段階 handoff（#1162）。API が先に扱い、nd ランタイムはまだ知らせない。扱えるようにする変更で RUNTIME_FEATURES へ移す
+// handoff は引継ぎ文書の写しと、始める段階 handoff（#1162。知らせない版のマシンでは、「前のセッションから続ける」を選べない）。
+// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings", "cloud_tokens", "images"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "handoff";
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings", "cloud_tokens", "images", "handoff"] as const;
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;

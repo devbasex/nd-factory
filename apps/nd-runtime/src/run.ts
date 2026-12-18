@@ -20,6 +20,8 @@ import {
   sessionInstructionsResponse,
   authLoginsResponse,
   authReportsResponse,
+  sessionHandoffGetResponse,
+  sessionHandoffsResponse,
   sessionReportsResponse,
   sessionSecretsResponse,
   STATUS_BATCH_MAX,
@@ -121,6 +123,7 @@ import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-settin
 import { createNdfSettingsReader, devOwnSettings, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionOwnSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
 import { createCloudTokenKeeper } from "./session-cloud-tokens.ts";
+import { createHandoffReceiver, createHandoffSender, readHandoffNote } from "./session-handoffs.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -441,7 +444,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const changed = JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       placeApprovals = waiting;
       const queuesChanged = paused ? false : await readQueues(at);
-      if (changed || queuesChanged) waker.wake();
+      const handoffsChanged = paused ? false : await readHandoffs();
+      if (changed || queuesChanged || handoffsChanged) waker.wake();
     })()
       .catch(() => {
         if (signal?.aborted !== true) log("session_ndf_not_read", { reason: "error" });
@@ -525,6 +529,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       });
   };
   const secretReceiver = createSecretReceiver(() => waker.wake());
+  /** 「前のセッションから続ける」で始めるセッションの引継ぎ文書の受け取りと、変わった写しの送り（session-handoffs.ts） */
+  const handoffReceiver = createHandoffReceiver(() => waker.wake());
+  const handoffSender = createHandoffSender();
   // 入れ替える相手だけを状態ディレクトリへ残し、起こし直しても入れ替えを続ける。証明は残さない
   const cloudTokenKeeper = createCloudTokenKeeper(
     {
@@ -549,6 +556,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     now,
     receiveSecrets: secretReceiver.receive,
     receiveCloudTokens: cloudTokenKeeper.receive,
+    receiveHandoff: handoffReceiver.receive,
     forgetCloudTokens: cloudTokenKeeper.forget,
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
@@ -990,6 +998,21 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
+  /** 動いているセッションのコンテナの hook が写した引継ぎ文書を、1 つずつ読む。読めなかったセッションは前の値のまま。変わったものがあれば真 */
+  const readHandoffs = async (): Promise<boolean> => {
+    const sessions = (await sessionContainers.state()).sessions ?? [];
+    handoffSender.keep(new Set(sessions.map((s) => s.session_id)));
+    let changed = false;
+    for (const { session_id } of sessions.filter((s) => s.state === "running")) {
+      const read = await readHandoffNote(collector.docker, collector.name, session_id, signal);
+      if (read === null || !handoffSender.update(session_id, read.handoffs)) continue;
+      changed = true;
+      // 本文と名前は残さない。上限を超えた文書の数だけを残す
+      if (read.tooLarge > 0) log("session_handoff_too_large", { session_id, count: read.tooLarge });
+    }
+    return changed;
+  };
+
   /** 受け取った応答の停止を、すぐに行う。行えなかったものは手元で捨てる（持ち続けると後の応答を止める。渡せる間は、サーバーがまた渡す） */
   const interruptResponses = async (): Promise<void> => {
     for (const input of inputs.filter((i) => i.interrupt === true && !interrupted.has(i.input_id))) {
@@ -1037,6 +1060,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       sessionSecretsDue: !paused && secretReceiver.due(),
       cloudTokensDue: !paused && cloudTokenKeeper.due(),
+      sessionHandoffDue: !paused && handoffReceiver.due(),
+      sessionHandoffsDue: !paused && handoffSender.next() !== null,
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
@@ -1549,7 +1574,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
-    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true }, sessionInstructionsResponse);
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, handoffs: true }, sessionInstructionsResponse);
     if (failed !== null) {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -1606,6 +1631,33 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (failed !== null) return handleFailure(failed);
     if (sent) await afterOk();
     return {};
+  };
+
+  /** 始める途中のセッション 1 つに置く引継ぎ文書を受け取る。応答の本文はログに出さない */
+  const doSessionHandoff = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "session_handoff";
+    let failed: SendFailure | null = null;
+    await handoffReceiver.exchange(async (request) => {
+      const result = await sendSigned("session_handoffs/get", request, ctx);
+      const response = result.kind === "ok" ? sessionHandoffGetResponse.safeParse(result.body) : null;
+      if (response?.success === true) return response.data;
+      failed = result.kind === "ok" ? UNREADABLE : result;
+      // 拒まれた要求は、送り直しても変わらない
+      return result.kind === "rejected" ? { handoff: null } : null;
+    });
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
+  /** 変わった引継ぎ文書の写しを、セッション 1 つ分送る。閉じたと返った写し（相談・もう無いセッション）も、送り終えたものにする */
+  const doSessionHandoffs = async (): Promise<Step> => {
+    const request = handoffSender.next();
+    if (request === null) return {};
+    const { failed } = await exchange("session_handoffs", "session_handoffs/create", request, sessionHandoffsResponse);
+    if (isSettled(failed)) handoffSender.sent(request);
+    return await finish(failed);
   };
 
   /** NDF の認証のログイン・取り消し・認証を外す指示を受け取り、裏で進める */
@@ -1695,6 +1747,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,
     cloud_tokens: doCloudTokens,
+    session_handoff: doSessionHandoff,
+    session_handoffs: doSessionHandoffs,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,

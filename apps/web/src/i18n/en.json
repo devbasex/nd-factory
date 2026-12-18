@@ -2570,6 +2570,13 @@
       "title": "New session",
       "project": "Project",
       "repository": "Repository",
+      "handoff": {
+        "title": "Continue from a previous session",
+        "none": "Do not continue (start fresh)",
+        "outdated": "The selected PC's nd runtime cannot handle handoff documents. Update the nd runtime to choose one",
+        "stops": "Starting will stop the previous session {{label}}",
+        "stopsLater": "The previous session's PC is offline, so the session will stop when it comes back online. Its queue may keep running until then"
+      },
       "branch": "Branch",
       "branchNote": "Leave empty to start on the repository's default branch",
       "machine": "Machine",
@@ -2614,6 +2621,7 @@
           "access": "Check access to the repository",
           "container": "Create the container",
           "repository": "Clone the repository",
+          "handoff": "Place the handoff document",
           "secrets": "Receive secrets",
           "claude": "Start Claude",
           "stop": "Stop",
@@ -2648,6 +2656,12 @@
       "others": "Start other work",
       "filled": "The instruction was put in the input box. Edit it, then send it",
       "suggest": {
+        "continued": {
+          "heading": "Continuing from the previous session ({{label}})",
+          "title": "Continue where the previous session ({{label}}) left off",
+          "note": "Reads the handoff document and continues from its \"next command\"",
+          "prompt": "Read the handoff document .ndf/handoff/{{name}}.md from the previous session ({{label}}) and continue from its \"next command\"."
+        },
         "ndfMissing": {
           "heading": "This repository has no NDF settings yet",
           "title": "Set up NDF",
