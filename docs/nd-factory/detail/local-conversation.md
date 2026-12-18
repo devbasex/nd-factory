@@ -2,12 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/e2e/local-offline.spec.ts"
-  - "apps/web/e2e/local-session-large.spec.ts"
-  - "apps/web/e2e/relay-switch.spec.ts"
-  - "apps/web/e2e/sw-update-chat.spec.ts"
-  - "apps/web/e2e/support/local-server.ts"
-  - "apps/web/test/local-session.test.tsx"
 ---
 # 手元の会話の画面
 
