@@ -50,3 +50,44 @@ describe("placeSent", () => {
     expect(labels(placeSent([], [input(1, "pending")], false, null, { ...late, stopped: true }))).toEqual([["文 1", "local.message.pending", null]]);
   });
 });
+
+// 会話に 1 回だけ載った文の吹き出しは 1 つ（#1198）。末尾の行の数と、発言に添える印で確かめる
+describe("placeSent: 会話に載った文を二重に出さない（#1198）", () => {
+  const sent = (text: string, state: string, second: number): LocalInput =>
+    ({ input_id: `inp_${second}`, question_id: null, answers: [text], state, created_at: `2026-01-02T00:00:${String(second).padStart(2, "0")}.000Z` }) as unknown as LocalInput;
+  const spoken = (text: string, at: string, key = `u-${at}`): DisplayUnit => ({ kind: "human", key, at, text, images: [], fromScreen: true, source: { lines: [0] } });
+  const bubbles = (placed: ReturnType<typeof placeSent>) => ({ marked: [...placed.byUnit.keys()], tail: placed.tail.map((row) => [row.text, row.mark.badge.labelKey]) });
+
+  it("PC が受け取ったまま（渡したと確かめる前）に会話の発言が届いても、末尾に残さず、発言に印を添える", () => {
+    const placed = placeSent([spoken(">該当は 2 件です。\n", "2026-01-02T00:00:04.000Z")], [sent(">該当は 2 件です。", "claimed", 1)], false, null, context());
+    expect(bubbles(placed)).toEqual({ marked: ["u-2026-01-02T00:00:04.000Z"], tail: [] });
+  });
+
+  it("場合 1: 同じ文の入力が 2 行あり、会話に 1 回だけ載ったとき、発言は先の行に当て、先の行は末尾に出さない。後の行は載るまで末尾に出す", () => {
+    const placed = placeSent([spoken("続けて", "2026-01-02T00:00:03.000Z")], [sent("続けて", "delivered", 1), sent("続けて", "claimed", 2)], false, null, context());
+    expect(bubbles(placed)).toEqual({ marked: ["u-2026-01-02T00:00:03.000Z"], tail: [["続けて", "local.message.claimed"]] });
+  });
+
+  it("場合 2: 改行の形・行の終わりと前後の空白が会話ログと違っても、同じ文として照らす", () => {
+    const placed = placeSent([spoken("1 行目  \n2 行目\n", "2026-01-02T00:00:03.000Z")], [sent("1 行目\r\n2 行目 ", "delivered", 1)], false, null, context());
+    expect(bubbles(placed)).toEqual({ marked: ["u-2026-01-02T00:00:03.000Z"], tail: [] });
+  });
+
+  it("場合 3: PC の時計が 5 分まで遅れていても照らし、読み込んでいない前の会話がある間は、読み込んだ会話より前に送った文を末尾に出さない", () => {
+    const behind = placeSent([spoken("続けて", "2026-01-01T23:56:00.000Z")], [sent("続けて", "delivered", 1)], false, null, context());
+    expect(bubbles(behind)).toEqual({ marked: ["u-2026-01-01T23:56:00.000Z"], tail: [] });
+    const older = placeSent([spoken("後の文", "2026-01-02T00:00:30.000Z")], [sent("前の文", "delivered", 1)], true, null, context());
+    expect(bubbles(older).tail).toEqual([]);
+  });
+
+  it("同じ文を本当に 2 回送り、会話に 2 回載ったときは、2 つの発言にそれぞれ印を添え、末尾には出さない", () => {
+    const units = [spoken("続けて", "2026-01-02T00:00:03.000Z"), spoken("続けて", "2026-01-02T00:00:05.000Z")];
+    const placed = placeSent(units, [sent("続けて", "delivered", 1), sent("続けて", "claimed", 4)], false, null, context());
+    expect(bubbles(placed)).toEqual({ marked: ["u-2026-01-02T00:00:03.000Z", "u-2026-01-02T00:00:05.000Z"], tail: [] });
+  });
+
+  it("PC へ渡す前の文は、同じ文の前の発言があっても当てず、末尾に出す", () => {
+    const placed = placeSent([spoken("続けて", "2026-01-02T00:00:03.000Z")], [sent("続けて", "pending", 4)], false, null, context());
+    expect(bubbles(placed)).toEqual({ marked: [], tail: [["続けて", "local.message.pending"]] });
+  });
+});

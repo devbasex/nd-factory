@@ -332,6 +332,28 @@ test("押した直後に欄が空になり、末尾に送った文の行が出�
   await expect(flow(page).getByText("テストも足して", { exact: true })).toHaveCount(1);
 });
 
+test("「送りました」の間に会話の発言が届くと、同じ行のまま発言の位置で印だけ変わり、二重に出ない（#1198）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  const text = ">該当は 2 件です。どこかで修正してる？";
+  const createdAt = new Date().toISOString();
+  Object.defineProperty(world.replies, "local_inputs.list", {
+    enumerable: true,
+    get: () => listOf(sent(world).length === 0 ? [] : [{ input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: [text], state: "claimed", created_at: createdAt }]),
+  });
+  await field(page).fill(text);
+  await page.keyboard.press("Enter");
+  await expect(sentRows(page)).toContainText("送りました");
+  await sentRows(page).evaluate((el) => el.setAttribute("data-probe", "1"));
+  // PC が載ったと確かめる前に、画面が会話ログの行を読む
+  pushLines(world, [screenLine("1", `${text}\n`, new Date().toISOString())]);
+  // 会話ログの行が画面に届いた（元の行を開ける）のを待ってから数える。末尾の行が残っていると、同じ文の吹き出しが 2 つになる
+  const rows = flow(page).locator("li").filter({ hasText: text });
+  await expect(rows.getByRole("button", { name: "元の行を表示" })).toHaveCount(1);
+  await expect(rows).toHaveCount(1);
+  await expect(flow(page).locator("li").last()).toHaveAttribute("data-probe", "1");
+  await expect(sentRows(page)).toContainText("Claude が読みました");
+});
+
 test("送れなかったときは、欄に文が戻り、理由が出る（#1044）", async ({ page }) => {
   const world = await openChat(page, 1);
   world.replies["local_inputs.create"] = { ok: false, status: 409, reason: "question_closed" };
