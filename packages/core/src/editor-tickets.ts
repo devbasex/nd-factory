@@ -17,10 +17,10 @@ export type EditorLink = {
   readonly connections: Readonly<Partial<Record<EditorSide, string>>>;
 };
 
-/** 表へ置く新しいエディター（チケットは要約値だけ） */
+/** 表へ置く新しいエディター（チケットは要約値だけ）。nd ランタイムのチケットは、指示を渡すときに issue で足せる */
 export type EditorTicketRows = {
   readonly editorId: Id<"edt">;
-  readonly hashes: Readonly<Record<EditorSide, string>>;
+  readonly hashes: Readonly<Partial<Record<EditorSide, string>>>;
   readonly ticketExpiresAtMs: number;
   readonly linkExpiresAtMs: number;
 };
@@ -29,6 +29,8 @@ export type EditorTicketRows = {
 export type EditorStore = {
   /** エディターと 2 つのチケット（要約値）を置く */
   create(rows: EditorTicketRows): Promise<void>;
+  /** 開いているエディターの片側に、チケット（要約値）を 1 つ足す。エディターがもう無いか期限を過ぎていれば false */
+  issue(input: { readonly editorId: Id<"edt">; readonly side: EditorSide; readonly hash: string; readonly expiresAtMs: number; readonly nowMs: number }): Promise<boolean>;
   /** 使っていない・期限の内・同じ側のチケットを使い終え、接続を結ぶ。どれかに外れれば null */
   consume(input: { readonly hash: string; readonly side: EditorSide; readonly connectionId: string; readonly nowMs: number }): Promise<{ readonly editorId: Id<"edt"> } | null>;
   /** 接続の ID から、そのエディターと側を引く */
@@ -65,6 +67,11 @@ function linkOf(item: Record<string, unknown> | undefined): EditorLink | null {
 }
 
 export function createEditorStore(client: DynamoDBDocumentClient, tableName: string): EditorStore {
+  const ticketPut = (hash: string, editorId: Id<"edt">, side: EditorSide, expiresAtMs: number) => ({
+    TableName: tableName,
+    Item: { pk: `TICKET#${hash}`, editor_id: editorId, side, used: false, expires_at_ms: expiresAtMs, expire_at: ttl(expiresAtMs) },
+    ConditionExpression: "attribute_not_exists(pk)",
+  });
   const get = async (pk: string): Promise<Record<string, unknown> | undefined> => (await client.send(new GetCommand({ TableName: tableName, Key: { pk }, ConsistentRead: true }))).Item;
   const conditionFailed = (error: unknown): boolean => error instanceof Error && (error.name === "TransactionCanceledException" || error.name === "ConditionalCheckFailedException");
   return {
@@ -73,16 +80,29 @@ export function createEditorStore(client: DynamoDBDocumentClient, tableName: str
         new TransactWriteCommand({
           TransactItems: [
             { Put: { TableName: tableName, Item: { pk: `EDITOR#${t.editorId}`, editor_id: t.editorId, link_expires_at_ms: t.linkExpiresAtMs, expire_at: ttl(t.linkExpiresAtMs) }, ConditionExpression: "attribute_not_exists(pk)" } },
-            ...EDITOR_SIDES.map((side) => ({
-              Put: {
-                TableName: tableName,
-                Item: { pk: `TICKET#${t.hashes[side]}`, editor_id: t.editorId, side, used: false, expires_at_ms: t.ticketExpiresAtMs, expire_at: ttl(t.ticketExpiresAtMs) },
-                ConditionExpression: "attribute_not_exists(pk)",
-              },
-            })),
+            ...EDITOR_SIDES.flatMap((side) => {
+              const hash = t.hashes[side];
+              return hash === undefined ? [] : [{ Put: ticketPut(hash, t.editorId, side, t.ticketExpiresAtMs) }];
+            }),
           ],
         }),
       );
+    },
+    async issue({ editorId, side, hash, expiresAtMs, nowMs }) {
+      try {
+        await client.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              { ConditionCheck: { TableName: tableName, Key: { pk: `EDITOR#${editorId}` }, ConditionExpression: "attribute_exists(pk) AND link_expires_at_ms > :now", ExpressionAttributeValues: { ":now": nowMs } } },
+              { Put: ticketPut(hash, editorId, side, expiresAtMs) },
+            ],
+          }),
+        );
+        return true;
+      } catch (error) {
+        if (conditionFailed(error)) return false;
+        throw error;
+      }
     },
     async consume({ hash, side, connectionId, nowMs }) {
       const ticket = await get(`TICKET#${hash}`);

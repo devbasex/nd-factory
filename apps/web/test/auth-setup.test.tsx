@@ -173,6 +173,13 @@ describe("足りない認証", () => {
       ["Kiro"],
     ],
     ["Claude アカウントをすべて「使わない」にしても、必須の 1 件は求める", { [HOME]: { statuses: ALL } }, { [WORK]: { statuses: [status("github")], unused: [unused("claude", "main"), unused("claude", "sub"), unused("codex"), unused("kiro")] } }, "あと 1 件", ["Claude アカウント"]],
+    [
+      "ほかの PC の API キーは、画面からログインしないので求めない（#1238）",
+      { [HOME]: { statuses: [status("github"), status("claude", "main"), { ...status("claude", "key"), account: { kind: "api_key", email: null, org_name: null, state: "usable", percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, pinned: false, fetched_at: null, error: null } }] } },
+      { [WORK]: { statuses: [status("github"), status("claude", "main")] } },
+      "設定済み",
+      [],
+    ],
     ["ほかの PC で設定済みでない任意の認証は求めない", { [HOME]: { statuses: [status("github"), status("claude", "main"), status("codex", null, "relogin")] } }, { [WORK]: { statuses: [status("github"), status("claude", "main")] } }, "設定済み", []],
   ])("%s", async (_title, others, own, count, names) => {
     const machines = { ...others, ...own };

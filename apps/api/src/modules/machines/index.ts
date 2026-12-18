@@ -2,6 +2,7 @@ import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
+import type { EditorAccess } from "../local/editors.ts";
 import type { ConnectionApi } from "../local/wake.ts";
 import { type LocalLimits, localLimitsOf } from "./limits.ts";
 import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler } from "./registrations.ts";
@@ -22,6 +23,8 @@ export type MachineDeps = {
   readonly responseChain: string | null;
   // WebSocket の接続を切る要求の送り手と、そのログ。無ければ切らない
   readonly connections?: ConnectionApi;
+  // セッションのエディターの中継。登録を解除したマシンのエディターを閉じる。無ければ閉じない
+  readonly editors?: EditorAccess;
   readonly log?: Logger;
 };
 

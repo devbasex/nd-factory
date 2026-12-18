@@ -91,36 +91,8 @@ function tableNamed(template: Template, name: string) {
   return { id, resource };
 }
 
-// 古い利用者の表（骨組みの accounts）。#1207 の 1 回目の反映は、残す設定を消す設定へ変えるだけで、ほかは前の反映と同じ。
-// 論理 ID か定義が変わると、この反映で表が置き換わるか消える
+// 骨組みの古い利用者の表（accounts）の論理 ID。#1207 の 2 回目の反映で定義を外し、反映のパイプラインが表を消す
 const OLD_TABLE_ID = "UsersTable9725E9C8";
-const OLD_TABLE = {
-  Type: "AWS::DynamoDB::GlobalTable",
-  Properties: {
-    AttributeDefinitions: [
-      { AttributeName: "pk", AttributeType: "S" },
-      { AttributeName: "sk", AttributeType: "S" },
-    ],
-    BillingMode: "PAY_PER_REQUEST",
-    KeySchema: [
-      { AttributeName: "pk", KeyType: "HASH" },
-      { AttributeName: "sk", KeyType: "RANGE" },
-    ],
-    Replicas: [
-      {
-        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
-        Region: "us-west-2",
-        Tags: [
-          { Key: "app-env", Value: "test" },
-          { Key: "app-prefix", Value: "acme" },
-        ],
-      },
-    ],
-    TableName: "acme-test-accounts",
-  },
-  UpdateReplacePolicy: "Delete",
-  DeletionPolicy: "Delete",
-};
 
 function apiFunction(template: Template): FoundResource {
   return soleResource(template, "acme-test-api-fn", (r) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-api-fn");
@@ -149,7 +121,6 @@ describe("AppStack（client_id なし）", () => {
   it("名前を持つ資源はすべて <prefix>-<environment>- で始まり、スタックの名前も同じ頭を持つ", () => {
     expect(built.stack.stackName).toBe("acme-test-app");
     expect(nameViolations(built.template, BASE_SETTINGS)).toEqual([]);
-    built.template.hasResourceProperties("AWS::DynamoDB::GlobalTable", { TableName: "acme-test-accounts" });
     built.template.hasResourceProperties("AWS::DynamoDB::GlobalTable", { TableName: "acme-test-db-users" });
     built.template.hasResourceProperties("AWS::Cognito::UserPoolDomain", { Domain: LOGIN_DOMAIN });
     built.template.hasResourceProperties("AWS::SecretsManager::Secret", { Name: "acme/test/google-oauth" });
@@ -198,6 +169,10 @@ describe("AppStack（client_id なし）", () => {
         "COGNITO_AUTHORIZE_URL",
         "COGNITO_TOKEN_URL",
         "COGNITO_USER_POOL_ID",
+        "EDITOR_ORIGIN",
+        "EDITOR_RELAY_ENDPOINT",
+        "EDITOR_RELAY_URL",
+        "EDITOR_TABLE",
         "ENABLED_IDPS",
         "IDEMPOTENCY_TABLE",
         "IDP_NAMES",
@@ -277,10 +252,9 @@ describe("AppStack（client_id なし）", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は古い accounts と db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local・db-secrets の 12 で、db-teams などは残る", () => {
+  it("DynamoDB の表は db-users・db-teams・db-projects・db-sprints・db-events・db-decisions・db-notices・db-audit・db-idempotency・db-local・db-secrets・editor-tickets の 12 で、db-teams などは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual([
-      "acme-test-accounts",
       "acme-test-db-audit",
       "acme-test-db-decisions",
       "acme-test-db-events",
@@ -310,16 +284,10 @@ describe("AppStack（client_id なし）", () => {
     }
   });
 
-  it("古い accounts の表は、論理 ID・名前・鍵が前の反映と同じで、消す設定だけが変わる（#1207 の 1 回目の反映。表はまだ消えない）", () => {
-    expect(resources(built.template)[OLD_TABLE_ID]).toEqual(OLD_TABLE);
-  });
-
-  it("古い表を指すのは表の定義だけで、関数の環境変数と権限のどこからも参照しない（#4 の受け入れ条件 42）", () => {
-    const referring = Object.entries(resources(built.template))
-      .filter(([id]) => id !== OLD_TABLE_ID)
-      .filter(([, r]) => JSON.stringify(r).includes(OLD_TABLE_ID))
-      .map(([id]) => id);
-    expect(referring).toEqual([]);
+  it("古い accounts の表は定義ごと外れ、論理 ID も名前もどこからも指されない（#1207 の 2 回目の反映で表が消える）", () => {
+    const template = JSON.stringify(built.template.toJSON());
+    expect(template).not.toContain(OLD_TABLE_ID);
+    expect(template).not.toContain("acme-test-accounts");
   });
 
   it("Node の Lambda はどれも nodejs24.x で動く（束ねる依存の engines の下限を満たす。p-retry 9 は node>=22）", () => {
@@ -386,13 +354,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧の 44 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターの 46 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(19 + 44 + 28 + 2 + 4 + 7 + 3 + 7);
+    expect(expected).toHaveLength(19 + 46 + 28 + 2 + 4 + 7 + 3 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -951,8 +919,10 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     );
     expect(variables["LOCAL_TABLE"]).toBe("acme-test-db-local");
     const manage = statementsFor(built.template, fn, "execute-api:ManageConnections");
-    expect(manage).toHaveLength(1);
-    expect(JSON.stringify(manage[0]!["Resource"])).toContain("MachineSocketApi");
+    // 起こす合図の API と、セッションのエディターの中継の API（チケットを渡し、切る）
+    expect(manage).toHaveLength(2);
+    expect(JSON.stringify(manage.map((st) => st["Resource"]))).toContain("MachineSocketApi");
+    expect(JSON.stringify(manage.map((st) => st["Resource"]))).toContain("EditorRelayApi");
   });
 
   it("WebSocket の関数は表 local を読み書きでき、表の名前の環境変数を持つ（URL は循環を避けて持たない）", () => {
@@ -1025,6 +995,20 @@ describe("AppStack のセッションのエディターの中継", () => {
       } else {
         expect(st.Resource).toEqual({ "Fn::GetAtt": [tableId, "Arn"] });
       }
+    }
+  });
+
+  it("チケットを出し切る api-fn・マシンの API の関数・定期ジョブの関数に、チケットの表の読み書きと中継の API の接続の管理と、中継の値の環境変数を足す", () => {
+    const { id: tableId } = tableNamed(built.template, "acme-test-editor-tickets");
+    for (const name of ["acme-test-api-fn", "acme-test-machine-api", "acme-test-local-purge"]) {
+      const fn = functionNamed(built.template, name);
+      const table = statementsFor(built.template, fn, "dynamodb:ConditionCheckItem").filter((st) => JSON.stringify(st["Resource"]) === JSON.stringify({ "Fn::GetAtt": [tableId, "Arn"] }));
+      expect([name, [table[0]?.["Action"]].flat().sort()]).toEqual([name, ["dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]]);
+      const manage = statementsFor(built.template, fn, "execute-api:ManageConnections").filter((st) => JSON.stringify(st["Resource"]).includes(relayApi().id));
+      expect([name, manage.length]).toEqual([name, 1]);
+      const variables = variablesOf(fn);
+      expect([name, Object.keys(variables).filter((key) => key.startsWith("EDITOR_")).sort()]).toEqual([name, ["EDITOR_ORIGIN", "EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE"]]);
+      expect(variables["EDITOR_TABLE"]).toEqual({ Ref: tableId });
     }
   });
 

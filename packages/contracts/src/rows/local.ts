@@ -792,6 +792,22 @@ export type SessionHandoffRow = z.infer<typeof sessionHandoffRow>;
 export const sessionHandoffPrefix = (sessionId: string): string => `HANDOFF#${sessionId}#`;
 export const sessionHandoffKey = (row: Pick<SessionHandoffRow, "machine_id" | "session_id" | "name">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${sessionHandoffPrefix(row.session_id)}${row.name}` });
 
+// セッションのエディター（docs/nd-factory/detail/machines.md の「セッションのエディター」）を開いた印（MACHINE#<マシン> / EDITOR#<エディターの ID>）。
+// 接続チケットと結んだ接続は、別のチケットの表が持つ。この行は、nd ランタイムへチケットを渡す前か後か（runtime_ticket）と、
+// 切るときにマシン・セッション・チームから開いているエディターを引くためだけに持つ。チケットも接続の ID も置かない。結んだ接続の期限の後に TTL で消える
+export const sessionEditorRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  editor_id: idOf("edt"),
+  session_id: idOf("ses"),
+  team_id: idOf("team"),
+  runtime_ticket: z.enum(["pending", "issued"]),
+  created_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SessionEditorRow = z.infer<typeof sessionEditorRow>;
+export const SESSION_EDITOR_PREFIX = "EDITOR#";
+export const sessionEditorKey = (row: Pick<SessionEditorRow, "machine_id" | "editor_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${SESSION_EDITOR_PREFIX}${row.editor_id}` });
+
 // ---- ndf設定（#752。detail/ndf-settings.md） ----
 
 // 見る場所。セッションと開発コンテナは会話のコンテナの ID で、PC だけのときは pc
@@ -990,16 +1006,43 @@ export const SEALED_AUTH_KINDS: readonly NdfAuthKind[] = ["claude"];
 // 状態: 未設定 unset・設定済み ready・再ログインが必要 relogin
 export const ndfAuthState = z.enum(["unset", "ready", "relogin"]);
 export type NdfAuthState = z.infer<typeof ndfAuthState>;
-// マシンが知らせる認証 1 つの状態。名前は Claude アカウントだけが持つ。メールアドレス・組織の名前・token は持たない（runner.md の決定 226）
+// ndf relay account list の行の種類。oauth ログインしたアカウント・api_key API キー（#1238）
+export const ndfRelayAccountKind = z.enum(["oauth", "api_key"]);
+// ndf relay account list の行の状態（NDF の文言を符号にしたもの）。usable 使える・limited 上限・unknown 残量不明・unreadable 使用率を取れなかった・
+// relogin 再登録が要る・broken 登録を読めない
+export const ndfRelayAccountState = z.enum(["usable", "limited", "unknown", "unreadable", "relogin", "broken"]);
+export type NdfRelayAccountState = z.infer<typeof ndfRelayAccountState>;
+const ndfUsagePercent = z.int().min(0).max(100).nullable();
+// ndf relay account list の 1 行の写し（#1238）。並びは NDF の項目の順。token は持たない。メールアドレスと組織の名前は、持ち主本人だけが読める（runner.md の決定 226）
+export const ndfRelayAccount = z.strictObject({
+  kind: ndfRelayAccountKind,
+  email: z.string().max(320).nullable(),
+  org_name: z.string().max(200).nullable(),
+  state: ndfRelayAccountState,
+  // 使った割合（%）。percent は NDF が使えるかを決める値、five_hour と seven_day は 5 時間と 7 日の枠。取れなければ null
+  percent: ndfUsagePercent,
+  five_hour: ndfUsagePercent,
+  seven_day: ndfUsagePercent,
+  five_hour_resets_at: utcDateTime.nullable(),
+  seven_day_resets_at: utcDateTime.nullable(),
+  pinned: z.boolean(),
+  // 値を読んだ時刻と、読めなかった理由の符号（NDF の error）
+  fetched_at: utcDateTime.nullable(),
+  error: z.string().min(1).max(200).nullable(),
+});
+export type NdfRelayAccount = z.infer<typeof ndfRelayAccount>;
+// マシンが知らせる認証 1 つの状態。名前は Claude アカウントだけが持つ。token は持たない（runner.md の決定 226）
 export const ndfAuthStatus = z.strictObject({
   kind: ndfAuthKind,
   name: ndfAccountName.nullable(),
   state: ndfAuthState,
   // 使用率（%）と戻る時刻。分からなければ null
-  usage_percent: z.int().min(0).max(100).nullable(),
+  usage_percent: ndfUsagePercent,
   resets_at: utcDateTime.nullable(),
   // GitHub のログインに、CI の定義を変える権限（workflow）が無い。有るときと、権限の一覧を読めないときは付けない（#781）
   workflow_missing: z.literal(true).optional(),
+  // Claude アカウントの ndf relay account list の行（#1238）。この項目を送らない前の版の nd ランタイムでは無い
+  account: ndfRelayAccount.optional(),
 });
 export type NdfAuthStatus = z.infer<typeof ndfAuthStatus>;
 
@@ -1145,6 +1188,7 @@ export const localInputWithImagesCodec = rowCodec({ latest: { version: 2, schema
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
 export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
+export const sessionEditorCodec = rowCodec({ latest: { version: 1, schema: sessionEditorRow }, writeVersion: 1, keyOf: sessionEditorKey });
 export const sessionHandoffCodec = rowCodec({ latest: { version: 1, schema: sessionHandoffRow }, writeVersion: 1, keyOf: sessionHandoffKey });
 export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });

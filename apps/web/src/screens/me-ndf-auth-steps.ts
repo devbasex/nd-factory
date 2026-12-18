@@ -17,6 +17,9 @@ export const connected = ({ machine }: Pick<MachineAuths, "machine">): boolean =
 const has = (value: NdfAuths, state: "ready" | "relogin", { kind, name }: AuthTarget): boolean => value.statuses.some((s) => s.kind === kind && s.name === name && s.state === state);
 const claudeNames = (value: NdfAuths, state: "ready" | "relogin"): string[] => value.statuses.flatMap((s) => (s.kind === "claude" && s.state === state && s.name !== null ? [s.name] : []));
 
+/** ログインで登録する Claude アカウントの名前。API キーは画面からログインしないので、ほかの PC にあっても求めない（#1238） */
+const loginNames = (value: NdfAuths): string[] => value.statuses.flatMap((s) => (s.kind === "claude" && s.state === "ready" && s.name !== null && s.account?.kind !== "api_key" ? [s.name] : []));
+
 /** 進んでいる Claude アカウントのログインの名前 */
 const openClaudeNames = (value: NdfAuths): string[] => value.logins.flatMap((login) => (login.kind === "claude" && !login.removal && login.name !== null && OPEN_STATES.has(login.state) ? [login.name] : []));
 
@@ -48,7 +51,7 @@ export function missingAuths(own: NdfAuths, others: readonly NdfAuths[]): Missin
   const ready = claudeNames(own, "ready");
   const expired = claudeNames(own, "relogin");
   // 進んでいるログインも求める。追加の 1 台目の途中で読み直しても、続きへ戻れるようにする（#927）
-  const names = [...new Set([...expired, ...openClaudeNames(own), ...others.flatMap((other) => claudeNames(other, "ready"))])].filter((name) => !ready.includes(name) && !isUnused(own, { kind: "claude", name }));
+  const names = [...new Set([...expired, ...openClaudeNames(own), ...others.flatMap(loginNames)])].filter((name) => !ready.includes(name) && !isUnused(own, { kind: "claude", name }));
   const claude: MissingAuth[] = names.map((name) => ({ kind: "claude", name, relogin: expired.includes(name) }));
   // Claude アカウントは 1 件以上が必須。比べる PC にも無ければ、名前を入力してもらう
   if (claude.length === 0 && ready.length === 0) claude.push({ kind: "claude", name: null, relogin: false });

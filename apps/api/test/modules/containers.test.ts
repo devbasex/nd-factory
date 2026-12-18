@@ -3,6 +3,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
+import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -59,7 +60,8 @@ describe("始める・停止・再開・削除", () => {
 
   it("対話の言語を渡せる nd ランタイムには、始めるときと再開するときの start に持ち主の対話の言語を載せる（#1208）", async () => {
     const at = setup();
-    const withLanguages = async () => (await sessionInstructions(at.db, at.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withLanguages: true, nowMs: at.now.ms })).instructions;
+    // マシンの API の関数の権限の中で読む（#1265。表 users の権限が抜けると、始める指示の取得が 503 になった）
+    const withLanguages = async () => (await sessionInstructions(grantedDb(at.db), at.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withLanguages: true, nowMs: at.now.ms })).instructions;
     const session = await at.created();
     // 選んでいなければ画面の表示の言語（既定の ja）。前の版の nd ランタイムには載せない
     expect(await withLanguages()).toMatchObject([{ kind: "start", language: "ja" }]);
@@ -763,7 +765,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
     const listed = async () => (await w.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0]!["asked"];
     return { ...w, send, asks, audits, listed };
   };
-  const text = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n原因を調べて対処してください。`;
+  const text = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
 
   it("失敗が届くと、人の操作なしで、そのセッションの会話へ「会話に対処を頼む」と同じ文を 1 回だけ作り、操作の記録に 1 行残す。届き続けても頼み直さない", async () => {
     const at = await asking();

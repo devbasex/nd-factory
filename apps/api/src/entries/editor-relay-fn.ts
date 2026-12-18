@@ -1,3 +1,4 @@
+import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { createClock } from "@nd-factory/core/clock";
 import { dynamoDocumentClient } from "@nd-factory/core/db";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
@@ -9,7 +10,7 @@ import { createConnectionApi, type ConnectionApi } from "../modules/local/wake.t
 // ロールは、中継の API の接続の管理と、チケットの表の読み書きだけを持つ。操作の記録は書かない（チケットと接続の ID を残さない）
 
 /** 中継の関数の環境変数の名前 */
-export const EDITOR_RELAY_ENV = { table: "EDITOR_TABLE", origin: "EDITOR_ORIGIN" } as const;
+export const EDITOR_RELAY_ENV = { table: API_ENV_NAMES.editorTable, origin: API_ENV_NAMES.editorOrigin } as const;
 
 export type EditorRelayEvent = {
   readonly headers?: Readonly<Record<string, string | undefined>>;

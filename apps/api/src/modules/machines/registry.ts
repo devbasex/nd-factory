@@ -10,6 +10,7 @@ import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
 import { wakeRequested } from "./runtime-updates.ts";
+import { closeEditors } from "../local/editors.ts";
 
 // マシンを持ち主（利用者）に登録し、一覧を読み、登録を解除し、配布物を受け取る 4 つの操作のハンドラー。
 // マシンは持ち主のパーティションに置き、チームの席も役割も見ない（machines.md の決定 218）。ほかの人のマシンは無いものと同じ 404 にする
@@ -92,9 +93,9 @@ export function machinesListHandler(deps: MachineDeps): Handler {
 }
 
 // 呼んだ人のマシンだけを、登録を解除した状態にする。無いマシン・ほかの人のマシン・すでに解除したマシンは 404。
-// WebSocket の接続は、確定の前に切る要求を出す（dispatch に確定の後の hook が無いため）。切れなくても、確定が外れても、nd ランタイムはつなぎ直せる。
+// WebSocket の接続とエディターは、確定の前に切る要求を出す（dispatch に確定の後の hook が無いため）。切れなくても、確定が外れても、nd ランタイムはつなぎ直せる。
 // 接続の行は同じトランザクションで消え、登録を解除した後の $connect は拒まれる。切る要求の失敗はログに残して続ける
-export function machinesDeleteHandler(deps: Pick<MachineDeps, "connections" | "log"> = {}): Handler {
+export function machinesDeleteHandler(deps: Pick<MachineDeps, "connections" | "editors" | "log"> = {}): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const owner = humanOwner(ctx.principal);
     const body = record(item);
@@ -102,6 +103,8 @@ export function machinesDeleteHandler(deps: Pick<MachineDeps, "connections" | "l
     const row = machineId === null ? null : await readMachine(ctx.db, owner, machineId);
     if (row === null || row.state === "deleted") return { result: NOT_FOUND, writes: [] };
     await cutConnection(deps, ctx.db, owner, row.machine_id as Id<"mch">);
+    // そのマシンのエディターをすべて閉じ、つながっている画面も切る（machines.md の「切るとき」）
+    await closeEditors(deps.editors, ctx.db, row.machine_id, () => true, deps.log);
     return { result: { ok: true, item: { machine_id: row.machine_id } }, writes: buildRetire(row, body["removal_kind"] as RemovalKind, ctx.clock.epochMs()) };
   };
 }

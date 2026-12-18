@@ -221,7 +221,7 @@ describe("runDiff", () => {
     const diff = cdkCalls(f, "diff")[0]!;
     expect(diff.args).toEqual(expect.arrayContaining(["--app", out, "--method=template", "acme-test-app", "acme-test-pipeline"]));
     const text = f.out.join("\n");
-    expect(text).toContain("acme-test-accounts");
+    expect(text).toContain("acme-test-api-fn");
     expect(text).toContain(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/idpresponse`);
     const stacks = JSON.parse(readFileSync(join(out, STACKS_FILE), "utf8")) as { stacks: string[] };
     expect(stacks.stacks).toEqual(["app", "pipeline"]);

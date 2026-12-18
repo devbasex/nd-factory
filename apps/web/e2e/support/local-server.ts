@@ -122,17 +122,18 @@ export function pushGap(world: LocalWorld, reason: "missing" | "paused", length 
   pushChunk(world, fileId, { length, gap: true, gap_reason: reason, body: null });
 }
 
-// 向きとカーソルに従い、50 チャンクか本文の合計 4 MB の早い方で切って返す
+// 向きとカーソルに従い、limit（無ければ 50）チャンクか本文の合計 4 MB の早い方で切って返す
 function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]; next_cursor: string | null } {
   const older = item["direction"] === "older";
   const cursor = typeof item["cursor"] === "string" ? Number(item["cursor"]) : null;
+  const limit = Math.min(typeof item["limit"] === "number" ? item["limit"] : 50, 50);
   const pool = older ? (cursor === null ? [...source] : source.filter((c) => c.seq < cursor)) : cursor === null ? [...source] : source.filter((c) => c.seq > cursor);
   const ordered = older ? [...pool].reverse() : pool;
   const items: Chunk[] = [];
   let bytes = 0;
   for (const chunk of ordered) {
     const size = chunk.body === null ? 0 : Math.floor((chunk.body.length * 3) / 4);
-    if (items.length >= 50 || (items.length > 0 && bytes + size > PAGE_BYTES)) break;
+    if (items.length >= limit || (items.length > 0 && bytes + size > PAGE_BYTES)) break;
     items.push(chunk);
     bytes += size;
   }

@@ -100,10 +100,9 @@ test("前の ID の URL でも、切り替わった後の ID の URL でも、�
   for (const id of ["organizer-1", "next-3"]) {
     if (id !== "organizer-1") await page.goto(urlOf().replace("organizer-1", id));
     await expect(flow(page)).toContainText("3 回目の続き", READ);
-    const older = page.getByRole("button", { name: "以前のメッセージを読み込む" });
-    // 上の端へ送ると古い分を読む。読み終えるまで繰り返す
+    // 上の端へ送ると、押さなくても古い分を読み足す。前の会話まで読み終えるまで送り直す
     await expect(async () => {
-      if (await older.isVisible()) await older.click();
+      await page.evaluate(() => window.scrollTo(0, 0));
       await expect(flow(page)).toContainText("発言 1", { timeout: 500 });
     }).toPass(READ);
     await expect(divider(page)).toHaveCount(3);

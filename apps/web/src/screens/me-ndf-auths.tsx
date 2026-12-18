@@ -4,10 +4,12 @@ import { sealCode } from "@nd-factory/core/sealed-code";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
+import { formatDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { DetailList } from "../ui/detail-list.tsx";
 import { useExternalLink } from "../ui/external-link.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
@@ -27,6 +29,7 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 export type NdfAuths = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "ndf_auths.get" }>>, { ok: true }>["item"];
 export type Login = NdfAuths["logins"][number];
 type Status = NdfAuths["statuses"][number];
+type RelayAccount = NonNullable<Status["account"]>;
 export type Kind = Status["kind"];
 
 // 読み直す間隔（ミリ秒）
@@ -56,6 +59,17 @@ const PROBLEM_KEYS: Record<NonNullable<Login["problem"]>, MessageKey> = {
   cli_failed: "settings.machines.auth.problems.cli_failed",
   image_failed: "settings.machines.auth.problems.image_failed",
   ndf_mismatch: "settings.machines.auth.problems.ndf_mismatch",
+};
+
+// ndf relay account list の種類と状態の文言（#1238）
+const RELAY_KIND_KEYS: Record<RelayAccount["kind"], MessageKey> = { oauth: "settings.machines.auth.account.kinds.oauth", api_key: "settings.machines.auth.account.kinds.api_key" };
+const RELAY_STATE_KEYS: Record<RelayAccount["state"], MessageKey> = {
+  usable: "settings.machines.auth.account.states.usable",
+  limited: "settings.machines.auth.account.states.limited",
+  unknown: "settings.machines.auth.account.states.unknown",
+  unreadable: "settings.machines.auth.account.states.unreadable",
+  relogin: "settings.machines.auth.account.states.relogin",
+  broken: "settings.machines.auth.account.states.broken",
 };
 
 const REMOVAL_PROBLEM_KEYS: Partial<typeof PROBLEM_KEYS> = { expired: "settings.machines.auth.removalProblems.expired", account_in_use: "settings.machines.auth.removalProblems.account_in_use" };
@@ -262,7 +276,11 @@ function AuthRow({ kind, name, status, logins, unused, missing, busy, online, on
           {kind === "claude" ? null : <p className="nd-note">{t(KIND_KEYS[kind].lead)}</p>}
           {kind === "github" ? <p className="nd-note">{t("settings.machines.auth.workflowLead")}</p> : null}
           {workflowMissing ? <p data-part="ndf-auth-workflow-missing">{t("settings.machines.auth.workflowMissing")}</p> : null}
-          {status?.usage_percent == null ? null : <p className="nd-note">{t("settings.machines.auth.usage", { percent: status.usage_percent })}</p>}
+          {status?.account !== undefined ? (
+            <RelayAccountDetail account={status.account} />
+          ) : status?.usage_percent == null ? null : (
+            <p className="nd-note">{t("settings.machines.auth.usage", { percent: status.usage_percent })}</p>
+          )}
           {off ? <p className="nd-note">{t("settings.machines.auth.unusedNote")}</p> : null}
           {working === null && !off && last !== null ? <LoginResult login={last} /> : null}
         </div>
@@ -275,7 +293,7 @@ function AuthRow({ kind, name, status, logins, unused, missing, busy, online, on
             <Button needsConnection={!online} disabled={busy} onClick={onStart}>
               {t("settings.machines.auth.set")}
             </Button>
-          ) : (
+          ) : status?.account?.kind === "api_key" ? null : (
             <>
               <Button variant={state === "relogin" || workflowMissing ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={onStart}>
                 {t(workflowMissing ? "settings.machines.auth.addWorkflow" : "settings.machines.auth.relogin")}
@@ -298,6 +316,33 @@ function AuthRow({ kind, name, status, logins, unused, missing, busy, online, on
         <OpenLogin login={working} {...open} onRetry={onStart} />
       )}
     </li>
+  );
+}
+
+// Claude アカウント 1 件の ndf relay account list の行。項目は NDF と同じ順に並べ、読めなかったときは理由を出す（#1238）
+function RelayAccountDetail({ account }: { account: RelayAccount }) {
+  const { t, locale, timeZone } = useI18n();
+  const none = t("settings.machines.auth.account.none");
+  const percent = (value: number | null) => (value === null ? none : t("settings.machines.auth.account.used", { percent: value }));
+  const time = (iso: string | null) => (iso === null ? none : formatDateTime(iso, { locale, timeZone }));
+  const windowOf = (value: number | null, resetsAt: string | null) =>
+    resetsAt === null ? percent(value) : `${percent(value)} · ${t("settings.machines.auth.account.resets", { at: time(resetsAt) })}`;
+  const items = [
+    { name: t("settings.machines.auth.account.kind"), value: t(RELAY_KIND_KEYS[account.kind]) },
+    { name: t("settings.machines.auth.account.email"), value: account.email ?? none },
+    { name: t("settings.machines.auth.account.org"), value: account.org_name ?? none },
+    { name: t("settings.machines.auth.account.state"), value: t(RELAY_STATE_KEYS[account.state]) },
+    { name: t("settings.machines.auth.account.percent"), value: percent(account.percent) },
+    { name: t("settings.machines.auth.account.fiveHour"), value: windowOf(account.five_hour, account.five_hour_resets_at) },
+    { name: t("settings.machines.auth.account.sevenDay"), value: windowOf(account.seven_day, account.seven_day_resets_at) },
+    { name: t("settings.machines.auth.account.pinned"), value: t(account.pinned ? "settings.machines.auth.account.pinnedYes" : "settings.machines.auth.account.pinnedNo") },
+    { name: t("settings.machines.auth.account.fetchedAt"), value: time(account.fetched_at) },
+    ...(account.error === null ? [] : [{ name: t("settings.machines.auth.account.error"), value: account.error }]),
+  ];
+  return (
+    <div role="group" data-part="ndf-auth-relay-account" data-state={account.state} aria-label={t("settings.machines.auth.account.title")}>
+      <DetailList items={items} />
+    </div>
   );
 }
 

@@ -3,6 +3,8 @@ import type { Id } from "@nd-factory/core/ids";
 import { machineWrite, teamEnabled } from "../machines/rows.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { stopTeamContainers } from "./containers.ts";
+import { closeEditors } from "./editors.ts";
+import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 
 // 使用するチーム（#620）を 1 つずつ変える操作。マシンの持ち主本人のログインだけ（委任は操作の印 human_only で認可が断つ）。
@@ -10,7 +12,7 @@ import { ownMachine } from "./inputs.ts";
 
 type Item = { readonly machine_id: string; readonly team_id: string; readonly use: "on" | "off_keep" | "off_stop" };
 
-export const machineTeamsUpdateHandler: Handler = async (raw, ctx) => {
+export const machineTeamsUpdateHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as Item;
   const machine = await ownMachine(ctx, item.machine_id);
   // 初めて選ぶときは、所属するすべてのチームから始める。席を失ったチームは、ここで一覧からも落とす
@@ -23,5 +25,13 @@ export const machineTeamsUpdateHandler: Handler = async (raw, ctx) => {
       ...machineWrite(machine, [{ kind: "set", path: "enabled_team_ids", value: enabled }]),
       ...(item.use === "off_stop" ? await stopTeamContainers(ctx, machine.machine_id, item.team_id) : []),
     ],
+    // 使用するチームから外したら、そのチームのセッションのエディターを閉じる（machines.md の「切るとき」）
+    ...(item.use === "on"
+      ? {}
+      : {
+          afterCommit: async () => {
+            await closeEditors(deps.editors, ctx.db, machine.machine_id, (row) => row.team_id === item.team_id, deps.log);
+          },
+        }),
   };
 };
