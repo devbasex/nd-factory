@@ -231,7 +231,7 @@ export async function signedHeaders(
  * サービスへ知らせる、この版が扱える機能。editor（セッションのエディターの中継への接続）は、nd ランタイムの側がまだ無いので知らせない。
  * 中継へつなぐ部品を足す変更で、この除外を外す
  */
-export const ADVERTISED_FEATURES: readonly string[] = RUNTIME_FEATURES.filter((feature) => feature !== "editor");
+const ADVERTISED_FEATURES: readonly string[] = RUNTIME_FEATURES.filter((feature) => feature !== "editor");
 
 /** 応答の nonce・token・間隔・WebSocket の URL を状態へ書く。2xx の後だけ呼ぶ */
 async function commitSuccess(dir: string, before: RuntimeState, { headers, json }: Received): Promise<void> {
