@@ -8,8 +8,6 @@ covers:
   - "packages/core/src/authorize.ts"
   - "packages/core/src/auth/authenticate.ts"
   - "packages/core/src/auth/tokens.ts"
-  - "apps/api/test/api-fn.test.ts"
-  - "packages/core/test/authorize.test.ts"
 ---
 # API の起点と認可
 

@@ -25,7 +25,6 @@ covers:
   - "apps/web/src/screens/me.tsx"
   - "apps/web/src/screens/me-allowed-domains.tsx"
   - "packages/contracts/src/operations/allowed-domains.ts"
-  - "apps/api/test/modules/teams.test.ts"
 ---
 # 利用者とチーム
 
