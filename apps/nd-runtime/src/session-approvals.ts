@@ -10,7 +10,7 @@ import { readAsks } from "./session-asks.ts";
 /** 動いているセッションのコンテナ 1 つ。`run` は、コンテナの中でコマンドを打つ実行器を返す */
 export type SessionPlace = { container_id: WaitingPlace["container_id"]; run: (command: string) => CommandRunner };
 /** 待っている承認 1 件と、それを登録するリポジトリ（主リポジトリかサブリポジトリの GitHub の owner/name） */
-export type PlaceApproval = Approval & { pr: number | null; repository: string; asker?: string | null };
+type PlaceApproval = Approval & { pr: number | null; repository: string; asker?: string | null };
 /** コンテナ 1 つの、今待っている承認。repository は主リポジトリ */
 export type PlaceApprovals = { container_id: WaitingPlace["container_id"]; repository: string; approvals: readonly PlaceApproval[] };
 
@@ -18,7 +18,7 @@ export type PlaceApprovals = { container_id: WaitingPlace["container_id"]; repos
 const CLONE_PATH = /^\/work\/[A-Za-z0-9._-]+$/;
 
 /** コンテナの中のリポジトリのクローンの場所と、`origin` の指すリポジトリ。読めなければ null */
-export async function cloneOf(place: SessionPlace, signal?: AbortSignal): Promise<{ path: string; repository: string } | null> {
+async function cloneOf(place: SessionPlace, signal?: AbortSignal): Promise<{ path: string; repository: string } | null> {
   const result = await place.run("sh")(["-c", 'printf %s "$ND_RELAY_CONTAINER_NAME"'], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
   const name = result?.code === 0 ? result.stdout.trim() : "";
