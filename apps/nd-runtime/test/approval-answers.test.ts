@@ -416,6 +416,43 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
     });
   });
 
+  describe("計画の行と `ndf ask` の質問が同じ判断を指すとき（#1309）", () => {
+    // 形は NDF 12.4.13 の `decide:` の質問と、それを待つ計画の行（中身は作り物）
+    const ID = "c6c498f20123456789abcdef01234567";
+    const ASK = { version: 1, id: ID, source: "ndf-ask:decision", question: "成功を付ける時点をどちらで作るか", blocked: "#9 の作り方が決まらない", findings: ["Webhook と定期の読みがある"], evidence: [{ kind: "issue", ref: "#9", excerpt: "decide: どちらで作るか", clipped: false, redacted: false }], options: [{ label: "承認", changes: "Webhook で作る" }, { label: "取り下げ", changes: "作らない" }], recommendation: { option: "承認", reason: "早い" }, asked_at: "2026-12-18T09:00:00+09:00", state: "waiting", answer: null };
+    const PLAN = { kind: "issue", name: "#9", repo: CLONE, result: "asking", reason: `決めることを待つ: decide: どちらで作るか（\`ndf ask show ${ID}\` で根拠を読み、\`ndf ask answer ${ID} --option 承認\` で回答する）`, title: "成功を付ける" };
+    const read = async (asks: unknown[], items: unknown[] = [PLAN, APPROVAL]) => {
+      const ndf = fakeNdf(items);
+      ndf.run = async (args) => (args.includes("ask") ? json(0, { status: "ok", items: asks, metrics: { ask_version: 1 } }) : json(0, { status: "ok", items: [], metrics: {} }));
+      return ((await readSessionApprovals([place(ndf)]))[0]?.approvals ?? []).map(({ issue, step }) => [issue, step]);
+    };
+
+    it("画面に出すのは `ndf ask` の質問の 1 行だけで、承認ゲート（材料を持つ行）は今のとおり承認の行に出る", async () => {
+      expect(await read([ASK])).toEqual([
+        [7, "approve_merge"],
+        [null, "ask"],
+      ]);
+    });
+
+    it("質問に答えた後、計画の行が理由を書き換える前も、計画の行の側から出さない", async () => {
+      expect(await read([{ ...ASK, state: "answered", answer: { option: "承認", note: null, by: "acme", at: "2026-12-18T10:00:00+09:00" } }])).toEqual([[7, "approve_merge"]]);
+    });
+
+    it("理由が指す質問が `ndf ask list` に無ければ、計画の行を質問の行として出す（問いを落とさない）", async () => {
+      expect(await read([])).toEqual([
+        [9, "supervisor_ask"],
+        [7, "approve_merge"],
+      ]);
+    });
+
+    it("承認の材料を持つ行は、理由が質問の ID を書いていても承認の行に出す", async () => {
+      expect(await read([ASK], [{ ...APPROVAL, reason: PLAN.reason }])).toEqual([
+        [7, "approve_merge"],
+        [null, "ask"],
+      ]);
+    });
+  });
+
   it("`ndf run` が同じ Issue の承認を待つときは、`ndf run` の依頼 1 つにし、答えも `ndf run` へ渡す", async () => {
     const run = item(7, "waiting", { step: "approve_merge", pr: 5, approval: MERGE });
     const ndf = fakeNdf([run, APPROVAL]);

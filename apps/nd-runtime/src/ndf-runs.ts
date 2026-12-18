@@ -1,4 +1,4 @@
-import { NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking } from "@nd-factory/contracts/ndf-run";
+import { askIdOf, NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
@@ -114,9 +114,10 @@ export async function readSupervisorApprovals(ndf: CommandRunner, path: string, 
 
 /**
  * `ndf supervisor` が人の承認か回答を待つものを、計画の項目の作業場所（`repo`。持たない前の版は null）ごとに読む。計画はマシンに 1 つなので、
- * ほかのリポジトリの項目も返す。無ければ空、読めなければ null。止める合図のほかでは投げない
+ * ほかのリポジトリの項目も返す。`ask` は、承認の材料を持たない行の理由が指す `ndf ask` の質問の ID（無ければ null）。
+ * 無ければ空、読めなければ null。止める合図のほかでは投げない
  */
-export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<{ repo: string | null; approval: SupervisorApproval }[] | null> {
+export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<{ repo: string | null; ask: string | null; approval: SupervisorApproval }[] | null> {
   try {
     const result = await supervisorOf(ndf)(NDF_SUPERVISOR_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
@@ -125,7 +126,9 @@ export async function readSupervisorAskings(ndf: CommandRunner, path: string, si
     return output.data.items.flatMap((item) => {
       const asking = ndfSupervisorAsking.safeParse(item).data;
       const approval = asking === undefined ? null : supervisorApprovalOf(asking);
-      return asking === undefined || approval === null ? [] : [{ repo: asking.repo ?? null, approval }];
+      if (asking === undefined || approval === null) return [];
+      const ask = asking["approval"] == null && typeof asking["reason"] === "string" ? askIdOf(asking["reason"]) : null;
+      return [{ repo: asking.repo ?? null, ask, approval }];
     });
   } catch (error) {
     signal?.throwIfAborted();
