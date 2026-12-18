@@ -529,6 +529,24 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "セッションのエディター",
+      "context": "execution",
+      "meaning": "セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人が画面の補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。画面と別のオリジンに置く",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "エディターの中継",
+      "context": "execution",
+      "meaning": "セッションのエディターのブラウザーと nd ランタイムをつなぐ、API Gateway の WebSocket と Lambda。暗号文を分けて運び、中身を読まない",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "接続チケット",
+      "context": "execution",
+      "meaning": "セッションのエディターを開くたびに API が発行する、ブラウザー用と nd ランタイム用の 2 つの値。60 秒で切れ、エディターの中継へ 1 回だけつなげる。URL に入れない",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "認証ボリューム",
       "context": "execution",
       "meaning": "Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする",
