@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commitVersions } from "@nd-factory/contracts/git-version";
 import { build } from "esbuild";
-import { readSessionFiles } from "../src/session-image.ts";
+import { contentTag, parsePublishedImage, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
 
 // `src/main.ts` を Node.js 24 の ESM の 1 ファイル（`dist/nd-runtime.mjs`）に束ねる。
 // バージョンは、束ねた中身が最後に変わったコミットの時刻から決め、定数と、ファイルの 1 行目のコメントに入れる
@@ -17,7 +17,21 @@ const PACKAGE = "apps/nd-runtime";
 /** 束ねた中身を変えうる置き場。この外の変更では、バージョンは変わらない */
 const SOURCES = [PACKAGE, "packages/contracts", "packages/core", "package-lock.json", "tsconfig.base.json"];
 
-async function render(repo: string, version: string): Promise<{ text: string; inputs: string[] }> {
+/**
+ * 反映のパイプラインが置いたセッションのイメージ（環境変数 ND_SESSION_IMAGE。`<置き場>:<タグ>@sha256:<64 桁>`）。無ければ空の文字列。
+ * 形が違うか、タグが束ねるファイルの層の要約値と違えば、PC が取らないイメージを入れないよう止める
+ */
+export function publishedImage(value: string | undefined, files: SessionFiles): string {
+  if (value === undefined || value === "") return "";
+  const found = parsePublishedImage(value);
+  if (found === null) throw new Error(`ND_SESSION_IMAGE の形が違う: ${value}`);
+  const expected = contentTag(sessionImageTags(files).session);
+  if (found.tag !== expected) throw new Error(`ND_SESSION_IMAGE のタグ ${found.tag} が、束ねるファイルの層の要約値 ${expected} と違う`);
+  return value;
+}
+
+/** `image` は、反映のパイプラインが置いたセッションのイメージ（空なら PC で組み立てる） */
+async function render(repo: string, version: string, image = ""): Promise<{ text: string; inputs: string[] }> {
   const root = join(repo, PACKAGE);
   const result = await build({
     // 入口は main を呼ぶだけの短い文にする（main.ts を読み込むだけでは何も動かさず、テストで安全に読める）
@@ -40,6 +54,8 @@ async function render(repo: string, version: string): Promise<{ text: string; in
       __ND_SE_HELPER_SOURCE__: JSON.stringify(await readFile(join(root, "helpers", "se-helper.swift"), "utf8")),
       // セッションのコンテナのイメージを、利用者の Docker が組み立てるためのファイル
       __ND_SESSION_FILES__: JSON.stringify(await readSessionFiles(root)),
+      // 反映のパイプラインが置いたセッションのイメージ。PC はこれを取り、組み立てない
+      __ND_SESSION_IMAGE__: JSON.stringify(image),
     },
     // CommonJS の部品（`ws`）が Node.js の組み込みを `require` で読むため、ESM の出力に `require` を用意する
     banner: { js: `// nd-runtime ${version}\nimport { createRequire as __ndCreateRequire } from "node:module";\nconst require = __ndCreateRequire(import.meta.url);` },
@@ -94,7 +110,8 @@ export async function runtimeVersion(repo: string): Promise<string> {
 export async function bundle(opts: { outfile?: string } = {}): Promise<string> {
   const outfile = opts.outfile ?? join(REPO, PACKAGE, "dist", "nd-runtime.mjs");
   const version = await runtimeVersion(REPO);
-  const { text } = await render(REPO, version);
+  const image = publishedImage(process.env["ND_SESSION_IMAGE"], await readSessionFiles(join(REPO, PACKAGE)));
+  const { text } = await render(REPO, version, image);
   await mkdir(dirname(outfile), { recursive: true });
   await writeFile(outfile, text);
   return version;

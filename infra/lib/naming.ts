@@ -135,6 +135,8 @@ export function pipelineResourceNames(s: Naming) {
     pipeline: resourceName(s, "pipeline"),
     prepareProject: resourceName(s, "prepare"),
     deployProject: resourceName(s, "deploy"),
+    // セッションのイメージの段のプロジェクト（CPU ごとの組み立てと、まとめて置く Publish）
+    imageProjects: { arm64: resourceName(s, "image-arm64"), amd64: resourceName(s, "image-amd64"), publish: resourceName(s, "image-publish") },
     notifyTopic: resourceName(s, "notify"),
     failedRule: resourceName(s, "pipeline-failed"),
     settingsParameter: settingsParameterName(s),

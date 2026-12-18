@@ -137,6 +137,14 @@ const webDomain = z.strictObject({
 const ISSUER_URL_SHAPE = /^https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9._~-]+)*$/;
 const FEDERATION_SUBJECT_SHAPE = new RegExp(`^team_${UUID_V7_PATTERN}:prj_${UUID_V7_PATTERN}$`);
 
+// 反映のパイプラインが組み立てたセッションのイメージを置く ECR Public の置き場（docs/nd-factory/detail/pipeline.md の「セッションのイメージ」）。
+// public.ecr.aws/<登録の別名>/<名前> の形で、PC はここから匿名で取る
+const ECR_PUBLIC_REPOSITORY_SHAPE = /^public\.ecr\.aws\/[a-z0-9][a-z0-9_-]{1,49}\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)*$/;
+
+const sessionImage = z.strictObject({
+  repository: z.string().regex(ECR_PUBLIC_REPOSITORY_SHAPE, "public.ecr.aws/<登録の別名>/<名前> の形にする"),
+});
+
 const checkRole = z.strictObject({
   issuer_url: z.string().regex(ISSUER_URL_SHAPE, "https:// で始まり、末尾の / とクエリの無い URL にする"),
   subject: z.string().regex(FEDERATION_SUBJECT_SHAPE, "<チームの ID>:<プロジェクトの ID> にする"),
@@ -171,6 +179,8 @@ export const settingsSchema = z.strictObject({
       notify_emails: z.array(email).optional(),
       // 無ければ確認のロールを作らない。本番の環境には書かない
       check_role: checkRole.optional(),
+      // 無ければセッションのイメージを置かず、PC が組み立てる
+      session_image: sessionImage.optional(),
     })
     .optional(),
   // ここから下はインフラの資源が読むキー。どれも任意で、無ければ INFRA_DEFAULTS を使う（infraValues）
