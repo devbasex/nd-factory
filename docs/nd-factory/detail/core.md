@@ -13,6 +13,7 @@ covers:
   - "packages/core/src/redact.ts"
   - "packages/core/src/retry.ts"
   - "packages/core/src/usage-limit.ts"
+  - "packages/core/test/usage-limit.test.ts"
 ---
 # 横断の部品（core）
 
@@ -90,7 +91,7 @@ covers:
 | 7 | 冪等キーの確定と取り直しも、読んだ `version` を条件にする | 移行と並んでも誤らない |
 | 8 | 行を作るときに世代（`incarnation`）を入れ、書き換え・消し・移行の条件にする | `version` は、消して作り直すと 1 に戻る。世代が無いと、作り直した行を古い内容で上書きできる |
 | 9 | 移行は、操作の記録の行を書き直さない | 追記だけの約束（I9）を崩さない |
-| 10 | 委任とキーの「最後に使った時刻」は別の行に置く | 使うたびに元の行の `version` が上がると、取り消しが外れ続ける |
+| 10 | 委任の「最後に使った時刻」は別の行に置く | 使うたびに元の行の `version` が上がると、取り消しが外れ続ける |
 
 ## 異常系
 

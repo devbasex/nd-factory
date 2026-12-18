@@ -20,8 +20,6 @@ import auditRecordsList from "@nd-factory/contracts/generated/dummy/audit_record
 import delegationsCreate from "@nd-factory/contracts/generated/dummy/delegations.create.json";
 import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
-import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
-import executionSettingsUpdate from "@nd-factory/contracts/generated/dummy/execution_settings.update.json";
 import githubInstallationsLink from "@nd-factory/contracts/generated/dummy/github_installations.link.json";
 import githubInstallationsList from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
 import githubInstallationsStart from "@nd-factory/contracts/generated/dummy/github_installations.start.json";
@@ -63,9 +61,6 @@ import machineRuntimeUpdate from "@nd-factory/contracts/generated/dummy/machine_
 import machineConcurrencyUpdate from "@nd-factory/contracts/generated/dummy/machine_concurrency.update.json";
 import machineTeamsUpdate from "@nd-factory/contracts/generated/dummy/machine_teams.update.json";
 import machinesList from "@nd-factory/contracts/generated/dummy/machines.list.json";
-import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.create.json";
-import modelKeysDelete from "@nd-factory/contracts/generated/dummy/model_keys.delete.json";
-import modelKeysList from "@nd-factory/contracts/generated/dummy/model_keys.list.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import allowedDomainsCreate from "@nd-factory/contracts/generated/dummy/allowed_domains.create.json";
 import allowedDomainsDelete from "@nd-factory/contracts/generated/dummy/allowed_domains.delete.json";
@@ -242,11 +237,6 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "delegations.create": delegationsCreate as DummyDoc,
   "delegations.revoke": delegationsRevoke as DummyDoc,
   "usage.get": usageGet as DummyDoc,
-  "execution_settings.get": executionSettingsGet as DummyDoc,
-  "execution_settings.update": executionSettingsUpdate as DummyDoc,
-  "model_keys.list": modelKeysList as DummyDoc,
-  "model_keys.create": modelKeysCreate as DummyDoc,
-  "model_keys.delete": modelKeysDelete as DummyDoc,
   "machines.list": machinesList as DummyDoc,
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,

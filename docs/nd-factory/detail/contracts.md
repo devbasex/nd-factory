@@ -12,8 +12,6 @@ covers:
   - "packages/contracts/src/operations/index.ts"
   - "packages/contracts/src/operations/local.ts"
   - "packages/contracts/src/operations/machine-endpoint.ts"
-  - "packages/contracts/src/operations/machine-registrations.ts"
-  - "packages/contracts/src/operations/machines.ts"
   - "packages/contracts/src/operations/marks.ts"
   - "packages/contracts/src/operations/ndf-auths.ts"
   - "packages/contracts/src/operations/paging.ts"
@@ -30,6 +28,18 @@ covers:
   - "packages/contracts/src/rows/projects.ts"
   - "packages/contracts/src/rows/teams.ts"
   - "packages/contracts/src/rows/users.ts"
+  - "packages/contracts/src/data.ts"
+  - "packages/contracts/src/ids.ts"
+  - "packages/contracts/src/operation.ts"
+  - "packages/contracts/test/client.test.ts"
+  - "packages/contracts/test/data.test.ts"
+  - "packages/contracts/test/generate.test.ts"
+  - "packages/contracts/test/operation.test.ts"
+  - "packages/contracts/test/operations.test.ts"
+  - "packages/contracts/test/rows.test.ts"
+  - "packages/contracts/test/screen-operations.test.ts"
+  - "packages/contracts/test/values.test.ts"
+  - "tools/test/contracts-round-trip.test.ts"
 ---
 # スキーマの正本（contracts）
 

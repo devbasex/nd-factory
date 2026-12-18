@@ -67,10 +67,10 @@ const OPS: OperationDef[] = [
     item: z.strictObject({ label: z.string(), idempotency_key: z.string() }),
     result: okItem(z.object({ id: z.string(), token: z.string().nullable() })),
   }),
-  op("model_keys.create", {
+  op("notification_targets.create", {
     idempotencyKey: true,
     secretInput: true,
-    item: z.strictObject({ team_id: z.string(), key: z.string(), idempotency_key: z.string() }),
+    item: z.strictObject({ value: z.string(), idempotency_key: z.string() }),
   }),
 ];
 
@@ -861,19 +861,19 @@ describe("Writer.recheck と startAnew", () => {
     expect(records.rows.size).toBe(0);
   });
 
-  it("秘密の項目を持つ件は本文を残さず、確かめ直すで送り直さずに確かめる場所を返す", async () => {
+  it("秘密の項目を持つ件は本文を残さず、確かめ直すで送り直さない", async () => {
     const { io } = ioOf();
     const records = recordsOf();
     const { client, calls } = clientOf(() => NETWORK);
     const { writer } = writerOf(client, io, { store: storeOf({ records }) });
-    const outcome = await writer.submit("model_keys.create", { key: "sk-example" }, { ids: { team_id: "t-1" } });
-    expect(outcome).toMatchObject({ kind: "unconfirmed", checkAt: "R9" });
+    const outcome = await writer.submit("notification_targets.create", { value: "sk-example" }, { ids: {} });
+    expect(outcome).toMatchObject({ kind: "unconfirmed" });
     const [row] = [...records.rows.values()];
     expect(row).toMatchObject({ item: null, resend: "state_only" });
     expect(JSON.stringify(row)).not.toContain("sk-example");
     const before = calls.length;
-    expect(await writer.recheck(row!)).toMatchObject({ kind: "unconfirmed", checkAt: "R9" });
-    expect(calls.slice(before).filter((c) => c.name === "model_keys.create")).toEqual([]);
+    expect(await writer.recheck(row!)).toMatchObject({ kind: "unconfirmed" });
+    expect(calls.slice(before).filter((c) => c.name === "notification_targets.create")).toEqual([]);
   });
 
   it("別のスプリントとして始めるは新しいキーで送り、残った件は残す", async () => {

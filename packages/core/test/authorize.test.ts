@@ -368,10 +368,10 @@ describe("authorize: チームと本人の対象", () => {
     expect(items(await authorize(human(MEMBER), teamsRename, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "deny", status: 403, reason: "role_insufficient" }]);
   });
 
-  it("使える量と実行の場所の読み出しはチームの ID で指し、席で判定する（席の無いチームと席を持たない人は 404）", async () => {
+  it("使える量の読み出しはチームの ID で指し、席で判定する（席の無いチームと席を持たない人は 404）", async () => {
     const table = world();
     const scope = fakeScope(table);
-    for (const name of ["usage.get", "execution_settings.get"]) {
+    for (const name of ["usage.get"]) {
       const op = operationByName(name)!;
       expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
       expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_B }], scope))).toEqual([NOT_FOUND]);
@@ -394,7 +394,7 @@ describe("authorize: チームと本人の対象", () => {
       ],
     });
     const scope = fakeScope(table);
-    for (const name of ["usage.get", "execution_settings.get"]) {
+    for (const name of ["usage.get"]) {
       const op = operationByName(name)!;
       // 1 つのプロジェクトに絞った委任は、範囲の外のプロジェクトも割り当てたチームを読めない
       expect(items(await authorize(delegation(MEMBER, [P_A], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
@@ -416,7 +416,7 @@ describe("authorize: チームと本人の対象", () => {
       projects: [{ projectId: P_B, teamId: TEAM_B }],
     });
     const scope = fakeScope(table);
-    for (const name of ["usage.get", "execution_settings.get"]) {
+    for (const name of ["usage.get"]) {
       const op = operationByName(name)!;
       // チーム B のプロジェクトだけに絞った委任は、プロジェクトが 0 件のチーム A を読めない
       expect(items(await authorize(delegation(MEMBER, [P_B], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);

@@ -131,7 +131,7 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   // 一覧の行自身の ID の項目の名前（一覧の操作だけ）。null なら、行の形に名前が _id で終わる項目が 1 つだけのときにそれを使う。
   // 行が所属先の ID（thread_id など）も持つ一覧は、これを書いて行自身の ID を示す。生成の照らし・ダミーの書き込みと読み直しが同じ項目を使う
   readonly rowId: string | null;
-  // アイテムに秘密の値か認可の情報（持ち込みのキー・送信先の値・認可コードなど）を含む操作か。
+  // アイテムに秘密の値か認可の情報（送信先の値・認可コード・ログインの資格情報など）を含む操作か。
   // ダミーの再送の記録（dummyReplayOf）は、この印によらず、どの操作の記録も呼び手が端末の暗号化（apps/web の offline/crypto.ts の seal）を通してだけ残す
   readonly secretInput: boolean;
   // 要求の処理の中で、このサービスの表の外にあるサービス（Cognito など）を呼び、取り消せない変化を起こす操作か（logins.delete・notification_targets.test）。

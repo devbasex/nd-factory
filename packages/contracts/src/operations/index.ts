@@ -4,7 +4,6 @@ import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
 import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
 import { DOCUMENT_OPERATIONS } from "./documents.ts";
-import { EXECUTION_OPERATIONS } from "./execution.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
 import { MACHINE_REGISTRATION_OPERATIONS } from "./machine-registrations.ts";
@@ -39,7 +38,6 @@ export const OPERATIONS = [
   ...DECISION_OPERATIONS,
   ...NOTICE_OPERATIONS,
   ...DELEGATION_OPERATIONS,
-  ...EXECUTION_OPERATIONS,
   ...MACHINE_OPERATIONS,
   ...MACHINE_REGISTRATION_OPERATIONS,
   ...LOCAL_OPERATIONS,
@@ -64,9 +62,6 @@ export const UNSERVED_OPERATIONS = [
   "delegations.list",
   "delegations.create",
   "delegations.revoke",
-  "model_keys.list",
-  "model_keys.create",
-  "model_keys.delete",
   "usage.get",
   "usage_records.list",
   "spend_caps.update",
