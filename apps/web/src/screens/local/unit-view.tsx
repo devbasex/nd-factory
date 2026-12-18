@@ -145,7 +145,16 @@ function sentPartsOf(unit: Extract<DisplayUnit, { kind: "human" }>): { text: str
   return splitImageLines(unit.text);
 }
 
-function Body({ unit, images, subagents, sources }: Required<Omit<Props, "sources">> & { sources?: SourceLoader }): ReactNode {
+type BodyProps = Required<Omit<Props, "sources">> & { sources?: SourceLoader };
+
+// まとまり（ツールの実行・サブエージェントの会話）の中の単位。外と同じ読み手で描く
+function InnerUnits({ units, images, subagents, sources }: Omit<BodyProps, "unit" | "sources"> & { units: readonly DisplayUnit[]; sources: SourceLoader | undefined }) {
+  return units.map((inner) => (
+    <UnitView key={inner.key} unit={inner} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
+  ));
+}
+
+function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
   const { t } = useI18n();
   switch (unit.kind) {
     case "human":
@@ -157,9 +166,7 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
     case "tool_group":
       return (
         <ToolGroupCard units={unit.units}>
-          {unit.units.map((inner) => (
-            <UnitView key={inner.key} unit={inner} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
-          ))}
+          <InnerUnits units={unit.units} images={images} subagents={subagents} sources={sources} />
         </ToolGroupCard>
       );
     case "tool_result":
@@ -205,9 +212,7 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
     case "sidechain":
       return (
         <Disclosure label={t("local.render.sidechain", { agentId: unit.agentId })}>
-          {unit.units.map((inner) => (
-            <UnitView key={inner.key} unit={inner} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
-          ))}
+          <InnerUnits units={unit.units} images={images} subagents={subagents} sources={sources} />
         </Disclosure>
       );
     case "raw":
