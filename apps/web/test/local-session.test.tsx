@@ -1331,12 +1331,19 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(menu).toMatch(/VS Code では Shift.*macOS では Option/);
   });
 
-  async function openSession(rows: readonly Row[], at = "/", state: { container: string; kind: string; at?: string; resumed_at?: string } | null = null) {
-    const world = worldOf({ session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, ...(state === null ? {} : { state: { kind: state.kind, at: state.at ?? "2026-01-02T00:00:00.000Z" } }) }) });
+  async function openSession(rows: readonly Row[], at = "/", state: { container: string; kind: string; at?: string; resumed_at?: string } | null = null, machine: Row = {}) {
+    const world = worldOf({ machine: machineRow(machine), session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, ...(state === null ? {} : { state: { kind: state.kind, at: state.at ?? "2026-01-02T00:00:00.000Z" } }) }) });
     const containers = state === null ? [] : [{ machine_id: MACHINE, session_id: SES, project_id: "prj_1", repository: "acme/acme-app", branch: null, name: null, state: state.container, step: null, problem: null, unsaved: null, consultation: null, updated_at: "2026-01-02T00:00:00.000Z", ...(state.resumed_at === undefined ? {} : { resumed_at: state.resumed_at }) }];
     const base = clientOf(world);
     const client = {
       call: async (name: string, items: readonly Row[]) => {
+        // 再開で渡すものの読み出しと、再開の指示（#1135）
+        const resumeItems: Record<string, Row[]> = { session_secrets: [], session_clouds: [{ cloud: "aws", delivery: "always" }] };
+        if (name === "session_secrets.list" || name === "session_clouds.list") return reply({ ok: true, items: resumeItems[name.split(".")[0]!]!, next_cursor: null });
+        if (name === "session_containers.resume") {
+          world.calls.push({ name, item: items[0]! });
+          return reply({ ok: true, item: {} });
+        }
         if (name !== "session_queues.list") return base.call(name as never, items as never);
         world.calls.push({ name, item: items[0]! });
         return reply({ ok: true, items: rows, next_cursor: null });
@@ -1353,6 +1360,38 @@ describe("R17: セッションのキュー（#625）", () => {
     await advance(0);
     return { ...view, world };
   }
+
+  // 停止中の案内の横の「再開」（#1135）。開いた直後に画面へ入ることは e2e（local-session-resume.spec.ts）で確かめる
+  const composerResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-composer [data-part="composer-resume"] [data-control="resume"]');
+  const headResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-local-head [data-control="resume"]');
+  const blockOf = (scope: Element | null) => scope?.querySelector('[data-part="control-block"]')?.textContent ?? null;
+
+  it.each([
+    ["入力欄の場所", composerResume],
+    ["見出し", headResume],
+  ])("停止中の会話では、%sの「再開」から、渡すものの確かめを経て再開を指示する（#1135）", async (_name, pick) => {
+    const { host, world } = await openSession([], "/", { container: "stopped", kind: "waiting" }, { containers: "ready" });
+    expect(host.querySelector('.nd-composer [data-part="composer-resume"]')?.textContent).toContain("停止中のセッションです");
+    expect([pick(host)?.disabled, blockOf(host)]).toEqual([false, null]);
+    await act(async () => click(pick(host)));
+    await advance(0);
+    expect(document.querySelector('[data-part="clouds-given"]')?.textContent).toBe("AWS");
+    await act(async () => click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === "再開")));
+    await advance(0);
+    expect(world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: SES, clouds: ["aws"] }]);
+  });
+
+  it("再開できないときは、入力欄の場所の「再開」も押せず、見出しと同じ理由を出す（#1135）", async () => {
+    const { host } = await openSession([], "/", { container: "stopped", kind: "waiting" }, { state: "offline", containers: "ready" });
+    expect([composerResume(host)?.disabled, headResume(host)?.disabled]).toEqual([true, true]);
+    expect(blockOf(host.querySelector('[data-part="composer-resume"]'))).toBe("オフライン");
+    expect(blockOf(host.querySelector('[data-part="composer-resume"]'))).toBe(blockOf(host.querySelector(".nd-local-head")));
+  });
+
+  it("動いている会話には、入力欄の場所に「再開」を出さない（#1135）", async () => {
+    const { host } = await openSession([], "/", { container: "running", kind: "waiting", at: new Date().toISOString() });
+    expect(host.querySelector('[data-part="composer-resume"]')).toBeNull();
+  });
 
   it("自分のセッションのキューだけを読み、ほかのセッションのキューを混ぜずに帯へ出す", async () => {
     const { host, world } = await openSession([queueRow(OTHER, "#2", "stuck"), queueRow(SES, "#1", "running")]);

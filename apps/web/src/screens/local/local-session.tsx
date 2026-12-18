@@ -36,6 +36,7 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
+import { ControlButtons, useSessionControl } from "./session-control.tsx";
 import { panelOf, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { keptDrafts } from "./kept-draft.ts";
@@ -689,6 +690,16 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     if (narrow) closePanel();
   };
   const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} />;
+  // 停止・再開・削除の口。見出しと入力欄の場所の「再開」で 1 つを使い、押した後の確かめと準備を同じにする
+  const control = useSessionControl({
+    client,
+    io,
+    container,
+    machine,
+    teamId: feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null,
+    returnTo: session === null ? location.pathname : sessionPath(session),
+    reload: feed.reload,
+  });
 
   const head = <TopBar title={t("routes.localSession.title")} />;
   if (s.status === "notFound") {
@@ -801,6 +812,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       stopState={stopRequested ? "stopping" : responseStopOf(s.inputs, io.clock.epochMs())}
       covered={panel !== null && narrow}
       statusLine={statusLine}
+      resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />}
       alert={alert}
       activity={activityLine}
       kept={kept}
@@ -851,7 +863,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             state={state}
             ended={running !== null}
             container={container}
-            teamId={feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null}
+            control={control}
             reload={feed.reload}
             panelToggle={<PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} />}
             detailToggle={<TranscriptDetailToggle detail={detail} onChange={setDetail} />}

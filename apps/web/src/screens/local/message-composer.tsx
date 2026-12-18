@@ -82,6 +82,8 @@ export type MessageComposerProps = {
   covered?: boolean;
   // 欄のすぐ下に出す、セッションの状態の 1 行
   statusLine?: ReactNode;
+  // 停止中の案内の横に置く「再開」のボタン。見出しが流れて見えない狭い画面でも、探さずに押せるようにする（#1135）
+  resume?: ReactNode;
   // 欄の上の 1 行に、何よりも先に出すもの（操作のエラーなど）。無ければ null
   alert?: ReactNode;
   // 欄の上の 1 行に、ほかに出すものが無いときだけ出すもの（動いていることなど）
@@ -93,7 +95,7 @@ export type MessageComposerProps = {
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
-export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState(() => {
@@ -300,7 +302,10 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
       {stopped ? (
         <>
           {runningPath === null ? (
-            <p className="nd-note">{t("local.message.stopped")}</p>
+            <div className="nd-composer-resume" data-part="composer-resume">
+              <p className="nd-note">{t("local.message.stopped")}</p>
+              {resume}
+            </div>
           ) : (
             <p className="nd-note">
               {t("local.message.movedOn")} <Link to={runningPath}>{t("local.message.openRunning")}</Link>
