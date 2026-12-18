@@ -25,6 +25,7 @@
 | エディターの中継 | — | セッションのエディターのブラウザーと nd ランタイムをつなぐ、API Gateway の WebSocket と Lambda。暗号文を分けて運び、中身を読まない | — | — | `docs/nd-factory/detail/session-editor.md` |
 | 接続チケット | — | セッションのエディターを開くたびに API が発行する、ブラウザー用と nd ランタイム用の 2 つの値。60 秒で切れ、エディターの中継へ 1 回だけつなげる。URL に入れない | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターのオリジン | — | セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。画面のオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ | — | — | `docs/nd-factory/detail/session-editor.md` |
+| エディターのページ | — | エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。画面から接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない | — | — | `docs/nd-factory/detail/session-editor.md` |
 | 認証ボリューム | — | Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする | — | — | `docs/nd-factory/detail/machine-auth.md` |
 | シークレットの中継 | — | セッションのコンテナに偽の値だけを渡し、登録した宛先への要求にだけ本物のシークレットを差し込む、セッションごとの別のコンテナ。設計だけがあり、作っていない。NDF の会話の中継（`ndf relay`）とは別のもの | — | — | `docs/nd-factory/detail/secrets.md` |
 | ログインの待ちのコンテナ | — | 画面からの Claude アカウントの追加で、NDF が 1 段目で残す認証コードの待ちを 2 段目まで生かしておく、認証ボリュームだけをマウントしたコンテナ。ログイン 1 回に 1 つで、2 段とも `docker exec` で打つ。2 段目が済むか・取り消すか・10 分の期限で消え、nd ランタイムを起こし直した後の残りも消す | — | — | `docs/nd-factory/detail/machine-auth.md` |

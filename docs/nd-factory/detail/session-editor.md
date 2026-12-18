@@ -6,6 +6,9 @@ covers:
   - "apps/api/src/entries/editor-relay-fn.ts"
   - "packages/core/src/editor-relay.ts"
   - "packages/core/src/editor-tickets.ts"
+  - "apps/web/src/editor-page/**"
+  - "apps/web/scripts/build-editor.ts"
+  - "infra/lib/editor-headers.ts"
 ---
 # セッションのエディター
 
@@ -21,7 +24,8 @@ covers:
 | イメージの code-server と、コンテナの中の起動・橋渡し・読むだけの切り替え | ある。[コンテナの中](#コンテナの中) |
 | エディターを開く・閉じる操作（`session_editors.open`・`close`）とチケットの発行・nd ランタイムへのチケットの受け渡し・切るときの `DeleteConnection`・それに要る API の関数と定期ジョブの関数への許可 | ある。[開くまでの流れ](#開くまでの流れ)・[切るとき](#切るとき)。画面が開いている間に期限を延ばす操作はまだ無い |
 | nd ランタイムが中継へつなぐこと・エディターを受けられる版の知らせ（機能 `editor`）・会話の状態の変わり目での読むだけの切り替え | ある。[開くまでの流れ](#開くまでの流れ)・[コンテナの中](#コンテナの中)・[AI が編集しているファイル](#ai-が編集しているファイル)。ハートビートの空きのメモリは、セッションのコンテナの知らせとしてある |
-| エディターのページと画面のパネル | まだ無い（[エディターのパネル](web-screens.md#エディターのパネル)） |
+| エディターのページ（読み込むページ・Service Worker・WebSocket の置き換え）と、エディターのオリジンへの反映・応答のヘッダー | ある。[エディターのページ](#エディターのページ) |
+| 画面のパネル | まだ無い（[エディターのパネル](web-screens.md#エディターのパネル)） |
 
 ```mermaid
 flowchart LR
@@ -225,6 +229,27 @@ sequenceDiagram
 | セッションの停止・削除 | そのセッションのもの |
 | 画面でパネルを閉じた・タブを閉じた | そのエディター。閉じる合図が届かなければ、15 分の期限で止まる |
 
+### エディターのページ
+
+[エディターのオリジン](#要る権限と月額) が配るのは、版によらない小さなページの 1 揃いだけである。VS Code の画面のファイルは、エディターの中継を通してコンテナの code-server から読む（[配り方とメモリ](#配り方とメモリ)）。
+
+| 部品 | 置き場 | 受け持つこと |
+| --- | --- | --- |
+| 読み込むページ | `/index.html` と `/loader.js` | 画面の枠の中で開く。画面へ `nd-editor.ready` を送り、`postMessage` で接続チケット（`nd-editor.ticket`）を受ける。受けるのは、送り元のオリジンが画面のオリジンで、送り元の窓が親の窓のときだけである。チケットを `Sec-WebSocket-Protocol` に載せてエディターの中継へ 1 本つなぎ、鍵を交わしてから、VS Code の画面を同じオリジンの枠（`/w/<リンク>/`）に開く |
+| WebSocket の置き換え | `/frame.js` | VS Code の画面の頭で、VS Code より先に動く。`WebSocket` を、親の読み込むページの中継の 1 本に載せるものへ置き換える。VS Code が向けるホストは見ず、path と query だけを code-server へ渡す |
+| Service Worker | `/sw.js`（範囲は `/`） | `/w/<リンク>/` の下の HTTP（VS Code の画面の HTML・静的なファイル・`vscode-remote-resource`）を受け、リンクごとの `BroadcastChannel` で読み込むページへ渡し、中継に載せる。ほかの path は受けず、CloudFront から読ませる |
+| 設定の値 | `/config.json` | 画面のオリジンとエディターの中継の URL。反映のときにスタックが書く（形は `packages/contracts/src/web-config.ts` の `editorPageConfigSchema`） |
+
+- **リンクは、読み込むページが開くたびに作る 32 バイトの乱数である**。同じエディターのオリジンで 2 つのセッションのエディターを開いても、Service Worker が要求を正しい読み込むページへ渡す。Service Worker は状態を持たず、止められても次の要求で同じに動く
+- **Service Worker は、code-server の HTML の `<head>` の先頭に `/frame.js` を差し込む**。code-server の CSP は `script-src 'self'` を含むので、差し込んだスクリプトも動く。応答の `Set-Cookie` は返さず、code-server の移し先（`./?folder=...` など）はリンクの下へ直し、ほかのホストへの移しは捨てる。要求の `Cookie`・`Origin`・`Referer` は中継へ渡さない
+- **静的なファイル（`stable-<コミット>/static/` の下）は、Service Worker が版ごとの器に保存し、次からは中継を通さずに返す**。版の違う器は、新しい版を保存したときに消す
+- **CSP は 2 段で付ける**。読み込むページ・スクリプト・Service Worker の応答には、CloudFront の関数（viewer response）が `connect-src 'self' <中継> https://open-vsx.org`・`frame-ancestors <画面のオリジン>`・`Referrer-Policy: no-referrer` を付ける。中継から返す VS Code の画面の応答には、Service Worker が `connect-src 'self' blob: data: https://open-vsx.org`・`frame-ancestors 'self' <画面のオリジン>` を code-server の CSP に重ねる。VS Code の画面は中継へ直にはつながず、読み込むページを通す
+- **中継が切れたら、読み込むページは画面へ `nd-editor.closed` を送る**。開いていた VS Code の接続は閉じ、待っていた HTTP は 502 で返す。画面が新しいチケットを渡せば、同じ枠のまま中継へつなぎ直し、VS Code が自分でつなぎ直す
+- **枠に入れずに開いた読み込むページは何もしない**。チケットを渡す親がいない
+- 束ねるのは `apps/web/scripts/build-editor.ts` で、画面のビルド（`npm run build -w apps/web`）が `apps/web/dist/editor/` に出す。スタックはこの置き場を画面の置き場から外し、エディターの置き場だけへ載せ、名前が版で変わらないので `Cache-Control: no-cache` を付ける
+
+code-server が自分で入れようとする Service Worker（`_static/out/browser/serviceWorker.js`）と、Webview の Service Worker は、スクリプトの取得が Service Worker を通らずに CloudFront へ行くので、入らない。ツリー・ファイルを開く・保存・検索・ターミナル・定義へ移動・読むだけの切り替えは、これが入らなくても通った（`apps/nd-runtime/test/editor-page.integration.test.ts`。Chromium だけ）。Webview（Markdown のプレビューや、拡張機能の Webview）は確かめていない。
+
 ### コンテナの中
 
 - **code-server は、コンテナの中の UNIX ソケット（`/work/.nd/run/editor.sock`、モード 600）だけで待つ**。TCP のポートは開かず、`docker run` の引数も変えない。ポートの公開なし・`--cap-drop ALL`・`no-new-privileges` の決まり（[I29](machine-security.md)）はそのまま守る
@@ -277,13 +302,14 @@ Devin は、AI を止めてから触ることを勧めている。ここでも�
 | --- | --- |
 | 実物の API Gateway と Lambda の片道の遅れ | 検証環境に反映した中継で、1 通 1 KB と 32 KB を 1,000 通ずつ送り、片道の中央値と 99 パーセンタイルを測る。中央値が 150 ミリ秒を超えたら、C（WebRTC）を比べ直す |
 | Lambda の同時実行の上限が小さいアカウント | 新しいアカウントは同時実行が 10 のことがある。開くときに同時に運ぶのは最大 31 通だったので、上限に当たったときに遅れるだけで落ちないことを確かめる |
-| 暗号化と、静的なファイルを中継で読むこと | 試作は平文で、静的なファイルは中継を通さずに読んだ。nd ランタイムとエディターのページがつながった後、開く時間が上の表の A から 1 秒以上延びないこと |
-| `files.readonlyInclude` を動いている間に書き換えて効くか | 開いたままのファイルが読むだけになり、戻ること |
-| Safari と、iPad のブラウザー | 別のサイトの iframe の Service Worker と保存の扱いが Chromium と違いうる。エディターのページを作った後、開いて編集して保存できること |
+| 暗号化と、静的なファイルを中継で読むこと | 開く時間が上の表の A（3.6 秒）から 1 秒以上延びないこと。通しの結合テスト（`apps/nd-runtime/test/editor-page.integration.test.ts`）に `ND_EDITOR_RELAY_DELAY_MS` で 1 通ごとの遅れを与えて測ると、ツリーが出るまでは片道 80 ミリ秒で 6.6〜8.2 秒、1 ミリ秒でも 5.7〜8.1 秒で、目安を満たしていない（作業場所は 4 ファイル、静的なファイルの保存は空、code-server の起動を含む。ほかの作業と共有の機械で測った）。遅れで差がほとんど出ないので、要求ごとの `docker exec`（橋渡しが node を 2 つ起こす）と code-server の起動が大半と見られるが、分けて測っていない。2 回目から（静的なファイルを保存した後）の時間と、試作と同じ測り方の値はまだ無い |
+| `files.readonlyInclude` を動いている間に書き換えて効くか | 開いたままのファイルが読むだけになり、戻ること。code-server 4.150.0・Chromium・arm64 の Linux では、nd ランタイムの切り替えだけで、開き直さずに読むだけになり、戻ると編集して保存できた（通しの結合テスト）。Safari・iPad と、x86_64 のマシンでは見ていない |
+| 開いてもツリーが出ないことがある | 通しの結合テストで、約 35 回のうち 2 回、VS Code の画面の枠は開いたのに、120 秒たってもツリーが出なかった。ブラウザーの誤りの出力は無く、原因は分かっていない。テストは、落ちたときに枠・画面が受けた知らせ・中継の通の数・ブラウザーの出力を書き出す。原因を見つけ、開き直さずに出るようにすること |
+| Safari と、iPad のブラウザー | 別のサイトの iframe の Service Worker と保存の扱いが Chromium と違いうる。開いて編集して保存できること |
 | x86_64 のマシン・macOS の Docker Desktop・WSL2 での code-server | 試作は arm64 の Linux だけ。配布元の SHA-256 での導入と、起動から停止まで |
 
 ## モジュールの構成
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`src/editor.ts`・`session/session.sh` | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる操作と nd ランタイムへのチケットの受け渡しと切ること、コンテナの中の code-server の起動と橋渡し |
+| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`src/editor.ts`・`session/session.sh`・`apps/web/src/editor-page/`・`apps/web/scripts/build-editor.ts`・`infra/lib/editor-headers.ts` | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる操作と nd ランタイムへのチケットの受け渡しと切ること、コンテナの中の code-server の起動と橋渡し、エディターのページ（読み込むページ・WebSocket の置き換え・Service Worker）とその応答のヘッダー |
