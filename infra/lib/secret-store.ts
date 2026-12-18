@@ -8,7 +8,8 @@ import { cdkRoleArn } from "./naming.ts";
 import { ServiceTable } from "./service-table.ts";
 
 // シークレットの保管: 値を暗号化する専用の KMS の鍵と、暗号文を置く表 secrets（docs/nd-factory/detail/secrets.md の「保管」）。
-// 暗号化は登録を受ける api-fn だけ、復号はセッションへ値を渡すマシンの API の関数だけに許し、両方を持つ関数を作らない
+// 暗号化は登録を受ける api-fn だけ、復号はセッションへ値を渡すマシンの API の関数だけに許し、両方を持つ関数を作らない。
+// 定期の処理は表の行を消せるが、鍵を使えない
 
 export type SecretStore = { readonly key: Key; readonly table: ServiceTable };
 
@@ -45,6 +46,11 @@ export function grantSecretEncrypt(fn: IFunction, key: Key): void {
 export function grantSecretDelivery(fn: IFunction, { key, table }: SecretStore): void {
   grantSecretKey(fn, key, "kms:Decrypt");
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [table.table.tableArn] }));
+}
+
+// 定期の処理には、移したかアーカイブしたプロジェクトの行を探して消すための、表 secrets の読み出しと行の削除だけを許す。鍵は使わせない
+export function grantSecretPurge(fn: IFunction, { table }: SecretStore): void {
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Scan", "dynamodb:DeleteItem"], resources: [table.table.tableArn] }));
 }
 
 const grantSecretKey = (fn: IFunction, key: Key, action: "kms:Encrypt" | "kms:Decrypt"): void =>

@@ -104,6 +104,7 @@ function harness(extra: Partial<ScheduledDeps> = {}, nowMs: number = NOW): Harne
     buildRetire: fakeBuildRetire(),
     closeApprovals: async () => {},
     settleTransfers: async () => {},
+    purgeMovedSecrets: async () => {},
     closeConnection: async (connectionId) => {
       closed.push(connectionId);
     },
@@ -520,6 +521,16 @@ describe("createScheduledHandler", () => {
     expect(h.records().some((r) => r["level"] === "error")).toBe(true);
     // 利用者の分が投げても、マシンの分は動く
     expect(rowsOf(h.table, `MACHINE#${M1}`)).toEqual([]);
+  });
+
+  it("移したかアーカイブしたプロジェクトのシークレットを消す仕事を、残り時間の見方を添えて呼ぶ", async () => {
+    const seen: boolean[] = [];
+    const h = harness({ purgeMovedSecrets: async (outOfTime) => void seen.push(outOfTime()) });
+    const { remainingMs: _unused, ...deps } = h.deps;
+    await createScheduledHandler(deps)({}, context);
+    await createScheduledHandler(deps)({}, { getRemainingTimeInMillis: () => 10_000 } as unknown as Context);
+    // 残り時間が 30 秒を切れば、止めて次の回へ回すよう伝える
+    expect(seen).toEqual([false, true]);
   });
 
   it("起こしの本文の形に依らず投げない", async () => {
