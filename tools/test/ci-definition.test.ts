@@ -279,13 +279,16 @@ export function judgeStatus(run: string, result: string): number | null {
   return spawnSync("bash", ["-e", "-c", run], { env: { PATH: process.env.PATH ?? "", SHARD_RESULT: result }, encoding: "utf8" }).status;
 }
 
-/** 新しい push で古い実行を取り消す形かを確認し、外れた所を `concurrency#<印>` で返す */
+/** Pull Request は ref ごと、push は ref とコミットごとのグループ */
+const CONCURRENCY_GROUP = "ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}";
+
+/** Pull Request は新しい push で古い実行を取り消し、main・develop への push はコミットごとに分けて取り消さない形かを確認し、外れた所を `concurrency#<印>` で返す */
 export function concurrencyViolations(workflow: LoadedWorkflow): string[] {
   const concurrency = workflow.doc.concurrency;
   const { group, "cancel-in-progress": cancel } =
     concurrency !== null && typeof concurrency === "object" ? (concurrency as Record<string, unknown>) : {};
   const found: string[] = [];
-  if (group !== "ci-${{ github.ref }}") found.push("concurrency#group");
+  if (group !== CONCURRENCY_GROUP) found.push("concurrency#group");
   if (cancel !== true) found.push("concurrency#cancel");
   return found;
 }
@@ -1128,7 +1131,8 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
 
   it.each<[string, [string | RegExp, string][], string[]]>([
     ["cancel-in-progress を消す", [["  cancel-in-progress: true\n", ""]], ["concurrency#cancel"]],
-    ["グループに github.run_id を足す", [["group: ci-${{ github.ref }}", "group: ci-${{ github.ref }}-${{ github.run_id }}"]], ["concurrency#group"]],
+    ["グループを実行ごとにする（Pull Request でも取り消さない）", [[/group: .*\n/, "group: ci-${{ github.ref }}-${{ github.run_id }}\n"]], ["concurrency#group"]],
+    ["グループを ref だけにする（develop への push も取り消す）", [[/group: .*\n/, "group: ci-${{ github.ref }}\n"]], ["concurrency#group"]],
     ["concurrency を消す", [[/concurrency:\n {2}group: .*\n {2}cancel-in-progress: true\n\n/, ""]], ["concurrency#group", "concurrency#cancel"]],
   ])("%s と当たる", (_label, replacements, expected) => {
     expect(concurrencyViolations(ciWith(...replacements))).toEqual(expected);
@@ -1223,7 +1227,7 @@ describe("CI の定義", () => {
     expect(checks).toHaveLength(declared.ci.required_checks.length);
   });
 
-  it("まとめのジョブの組と e2e の組が、失敗・取り消し・スキップを成功にしない形で、concurrency は新しい push で古い実行を取り消す", () => {
+  it("まとめのジョブの組と e2e の組が、失敗・取り消し・スキップを成功にしない形で、concurrency は Pull Request の古い実行だけを取り消す", () => {
     if (!ci) throw new Error("ci.yml を読めない");
     expect(workflows.flatMap((workflow) => shardGroupViolations(workflow).map((mark) => `${workflow.path}#${mark}`))).toEqual([]);
     expect(e2eGateViolations(ci)).toEqual([]);
