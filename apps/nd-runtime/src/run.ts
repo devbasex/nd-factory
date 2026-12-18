@@ -112,7 +112,7 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
-import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
+import { approvalKey, keepWaiting, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
@@ -425,6 +425,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let placeApprovals: PlaceApprovals[] | null = null;
   let wantedApprovals: readonly WantedApproval[] = [];
   let sentWaiting: string | null = null;
+  /** サーバーが拒んだ承認（approvalKey）。資料が変わるか待たなくなるまで送らない（メモリ） */
+  const rejectedApprovals = new Set<string>();
   const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
   let ndfPollAtMs = 0;
   let ndfPolling = false;
@@ -440,6 +442,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted === true) return;
       const changed = JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       placeApprovals = waiting;
+      keepWaiting(rejectedApprovals, waiting);
       const queuesChanged = paused ? false : await readQueues(at);
       if (changed || queuesChanged) waker.wake();
     })()
@@ -1004,7 +1007,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** 次に送る承認資料。サーバーが求めたもののうち、今も待っているもの */
-  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? []);
+  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals);
   const buildView = (at: number, quiet: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
@@ -1516,11 +1519,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
-  /** 求められた承認資料を 1 件送る。受けたか拒まれたら、次のハートビートの応答が求めるまで送らない */
+  /** 求められた承認資料を 1 件送る。受けたら次のハートビートの応答が求めるまで、拒まれたら資料が変わるまで送らない */
   const doApproval = async (): Promise<Step> => {
     const request = nextApproval();
     if (request === null) return {};
     const { failed } = await exchange("approval", "approvals/create", request, approvalResponse);
+    if (failed?.kind === "rejected") {
+      rejectedApprovals.add(approvalKey(request));
+      log("approval_rejected", { step: request.step, status: failed.status, reason: failed.reason });
+    }
     if (isSettled(failed)) wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
     return await finish(failed);
   };
