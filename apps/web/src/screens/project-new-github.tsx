@@ -63,7 +63,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
   // 外すと使えなくなるものを確かめている導入。確かめていなければ null
   const [losing, setLosing] = useState<Candidate | null>(null);
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.github.failed", reload: () => undefined });
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.github.failed" });
   // 戻りの認可コードは 1 度しか使えないので、確かめた結果も失わない
   useUnsaved(verified !== null);
   const ids = { ids: { team_id: teamId } };

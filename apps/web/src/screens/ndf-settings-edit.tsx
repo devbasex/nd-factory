@@ -1,6 +1,6 @@
 import type { NdfHostScope, NdfSettingRule } from "@nd-factory/contracts/rows/local";
 import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -15,6 +15,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { scopeName } from "./ndf-settings-scope.ts";
 import { type Blocked, blockedOf, type Change, changesAt, type Changes, type ChangeStatus, choicesOf, currentOf, draftOf, type Drafts, jsonOfDraft, latestChange, latestPull, type NdfPlace, type Pull, pullStatusOf, type PullStatus, rangeText, repositoryValueOf, type Scope, type SettingRow, statusOf, valueOfScope, valueText, withDraft } from "./ndf-settings-view.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
@@ -110,15 +111,11 @@ export function useChanges(client: RouteClient<"R23">, io: ScreenIo, place: NdfP
   const changes = useMemo(() => (all === null ? null : changesAt(all, place)), [all, place]);
   const isNew = (c: Change | Pull): boolean => io.clock.epochMs() - Date.parse(c.created_at) < WAIT_MAX_MS;
   const waiting = live && io.online() && receivedAt !== null && changes !== null && (changes.changes.some((c) => statusOf(c, receivedAt) === "waiting" && isNew(c)) || changes.pulls.some((p) => pullStatusOf(p) === "waiting" && isNew(p)));
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      reload();
-      reloadValues();
-    }, WAIT_RELOAD_MS);
-    return () => window.clearInterval(timer);
-  }, [waiting, reload, reloadValues]);
+  const reloadBoth = useCallback(() => {
+    reload();
+    reloadValues();
+  }, [reload, reloadValues]);
+  usePollWhile(reloadBoth, waiting, WAIT_RELOAD_MS, io);
   return { changes, reload };
 }
 

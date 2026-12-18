@@ -43,7 +43,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
   const { t } = useI18n();
   const navigate = useNavigate();
   const [row, setRow] = useState<ContainerRow | null | "loading">("loading");
-  const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, sessionId), failed: "local.answer.actionFailed", reload: () => {} });
+  const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, sessionId), failed: "local.answer.actionFailed" });
   const online = io.online();
 
   useForegroundPolling(async () => {

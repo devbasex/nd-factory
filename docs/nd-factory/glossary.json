@@ -329,6 +329,12 @@
       "source": "docs/nd-factory/detail/web-data.md"
     },
     {
+      "term": "書いた後の読み直しの表",
+      "context": "platform",
+      "meaning": "書く操作ごとに、済んだ後に古くなる読み出しの操作を決めた画面の表。開いている画面と枠の一覧は、この表に従って読み直す",
+      "source": "docs/nd-factory/detail/web-data.md"
+    },
+    {
       "term": "保留の件",
       "context": "platform",
       "meaning": "送らないと決まり、サーバーから結果を受けていない操作。利用者が破棄を確認するまで端末に暗号化して残す",

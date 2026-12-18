@@ -12,8 +12,8 @@ import { ITEM_OPERATIONS, itemServed } from "../src/screens/settings/served-item
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 // 受けるコードの無い操作を呼ぶ画面のファイルと、それを丸ごと隠す設定の項目。新しく呼ぶなら、隠す項目を作ってからここへ足す
 const HIDDEN_BY: Readonly<Record<string, string>> = { "screens/me.tsx": "delegations", "screens/usage.tsx": "usage" };
-// 名前を並べるだけで、呼ばないファイル。見本の応答・生成した一覧・隠す項目の定義
-const NOT_CALLING = /^(dummy\/|routes\/route-operations\.generated\.ts$|screens\/settings\/served-items\.ts$)/;
+// 名前を並べるだけで、呼ばないファイル。見本の応答・生成した一覧・隠す項目の定義・書いた後の読み直しの表
+const NOT_CALLING = /^(dummy\/|routes\/route-operations\.generated\.ts$|screens\/settings\/served-items\.ts$|screens\/shared\/stale-reads\.ts$)/;
 
 // 画面が呼べる（画面一覧の表にある）もの。表に無い操作は、ルートごとのクライアントが送らない（route-client.test.ts）
 const ROUTED: ReadonlySet<string> = new Set(Object.values(ROUTE_OPERATIONS).flat());
