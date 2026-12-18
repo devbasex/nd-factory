@@ -19,6 +19,8 @@
     "./response-signature": "./src/auth/response-signature.ts",
     "./runtime-manifest": "./src/auth/runtime-manifest.ts",
     "./sealed-code": "./src/sealed-code.ts",
+    "./editor-relay": "./src/editor-relay.ts",
+    "./editor-tickets": "./src/editor-tickets.ts",
     "./audit": "./src/audit.ts",
     "./ndf-setting": "./src/ndf-setting.ts",
     "./authorize": "./src/authorize.ts",

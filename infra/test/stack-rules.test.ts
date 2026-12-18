@@ -28,7 +28,9 @@ function clusterOf(stack: AppStack): CfnResource {
 
 // 構成の下にある、その種類の L1 の資源（ただ 1 つ）
 function cfnOf(scope: Construct, type: string): CfnResource {
-  const found = scope.node.findAll().filter((c): c is CfnResource => CfnResource.isCfnResource(c) && c.cfnResourceType === type);
+  // 配信は画面のもの（エディターのオリジンの配信は配信の決まりの外）
+  const root = type === "AWS::CloudFront::Distribution" ? scope.node.findChild("WebDistribution") : scope;
+  const found = root.node.findAll().filter((c): c is CfnResource => CfnResource.isCfnResource(c) && c.cfnResourceType === type);
   expect(found).toHaveLength(1);
   return found[0]!;
 }

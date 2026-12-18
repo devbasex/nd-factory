@@ -19,8 +19,19 @@ const SESSION_FILES = {
 } as const;
 export type SessionFiles = Readonly<Record<keyof typeof SESSION_FILES, string>>;
 
+/**
+ * セッションのエディターの code-server の版と、配布元（GitHub の coder/code-server のリリース）の CPU ごとの SHA-256。版と SHA-256 はここの 1 か所で決める。
+ * 版を上げるときは、配布元の linux-arm64 と linux-amd64 の tar.gz を落として sha256sum の値と、リリースの資産の digest の両方と照らしてから書く
+ */
+export const CODE_SERVER_VERSIONS = {
+  CODE_SERVER_VERSION: "4.150.0",
+  CODE_SERVER_SHA256_AARCH64: "be3c30e6e4269081324c52347035f1cb50a9f2f7ff22ede7fe5a20a9a8894b59",
+  CODE_SERVER_SHA256_X86_64: "d3f85e164e984c41c763fe15583a3c12644849fa353f10a04c48e96a5a4ff210",
+} as const;
+
 /** 重ねる CLI の版（Kiro は、配布元の CPU ごとの SHA-256 も）と、NDF のコミット（devbasex/ai-plugins の 12.4.6。`ndf ask` で検証依頼を出し、`--step`・`--later` で答えを受ける版） */
 export const SESSION_VERSIONS = {
+  ...CODE_SERVER_VERSIONS,
   CODEX_VERSION: "0.177.4",
   KIRO_CLI_VERSION: "3.10.2",
   KIRO_CLI_SHA256_AARCH64: "a99ef298b52e80cb8f2288577d3642f110da8e6784e8cffea361a3639567c415",

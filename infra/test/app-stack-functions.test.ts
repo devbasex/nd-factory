@@ -87,6 +87,8 @@ const EXPECTED: Record<string, FunctionShape> = {
   CloudOidcFunction14EE2B46: expected("acme-test-cloud-oidc", 10, ["CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS"]),
   MachineApiFunctionB4726929: expected("acme-test-machine-api", 10, [...TABLES, ...LIMITS, ...DOWNLOAD, "SECRETS_TABLE", "USAGE_TABLE", "API_URL", "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", "INPUT_IMAGES_BUCKET", "MACHINE_SOCKET_ENDPOINT", "MACHINE_SOCKET_URL", "SECRETS_KEY_ID", "WEB_ORIGIN"]),
   MachineSocketFunction115FE0ED: expected("acme-test-machine-socket", 10, [...TABLES, ...LIMITS, "SECRETS_TABLE", "USAGE_TABLE"]),
+  // セッションのエディターの中継（#681）。チケットの表とエディターのオリジンだけを受ける
+  EditorRelayFunction4FA7E35B: expected("acme-test-editor-relay", 10, ["EDITOR_ORIGIN", "EDITOR_TABLE"]),
   LocalPurgeFunction959F0E6D: expected("acme-test-local-purge", 300, [...TABLES, ...LIMITS, "SECRETS_TABLE", "USAGE_TABLE", "MACHINE_SOCKET_ENDPOINT"]),
   DbPrepFunctionB84944D3: expected("acme-test-db-prep", 300, ["DB_PREP_ADMIN_SECRET_ARN", "DB_PREP_CLUSTER_ARN", "DB_PREP_SECRET_PREFIX"]),
 };

@@ -617,14 +617,14 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     release();
     expect(await started).toContain("github");
     expect(await joined).toContain("codex");
-    // 土台の 6 段と層の 7 段。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 6 段と層の 2 段が済んでいる
+    // 土台の 6 段と層の 8 段（code-server を入れる名前の付いた段は数えない）。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 6 段と層の 2 段が済んでいる
     expect(first).toEqual([
-      { step: 0, total: 13 },
-      { step: 1, total: 13 },
-      { step: 8, total: 13 },
+      { step: 0, total: 14 },
+      { step: 1, total: 14 },
+      { step: 8, total: 14 },
     ]);
     // 途中から待ったログインにも、今の段をすぐ渡す
-    expect(later).toEqual([{ step: 8, total: 13 }]);
+    expect(later).toEqual([{ step: 8, total: 14 }]);
     expect(docker.calls.filter((c) => c[0] === "build")).toHaveLength(2);
   });
 
@@ -893,7 +893,7 @@ describe("コンテナに渡すもの（I29）", () => {
 
   it("組み立てるイメージの Dockerfile に、秘密を受け取る所が無い", async () => {
     const text = await readFile(new URL("../session/Dockerfile", import.meta.url), "utf8");
-    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CODEX_VERSION", "KIRO_CLI_VERSION", "KIRO_CLI_SHA256_AARCH64", "KIRO_CLI_SHA256_X86_64", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
+    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CODE_SERVER_VERSION", "CODE_SERVER_SHA256_AARCH64", "CODE_SERVER_SHA256_X86_64", "CODEX_VERSION", "KIRO_CLI_VERSION", "KIRO_CLI_SHA256_AARCH64", "KIRO_CLI_SHA256_X86_64", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
   });
 });
 

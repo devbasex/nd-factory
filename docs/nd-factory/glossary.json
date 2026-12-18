@@ -547,6 +547,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "エディターのオリジン",
+      "context": "execution",
+      "meaning": "セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。画面のオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "認証ボリューム",
       "context": "execution",
       "meaning": "Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする",

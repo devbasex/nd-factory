@@ -5,6 +5,7 @@ import routesData from "@nd-factory/contracts/generated/routes.json" with { type
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
+import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
 import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
@@ -83,6 +84,7 @@ const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", 
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
+const EDITOR_RELAY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/editor-relay-fn.ts", import.meta.url));
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
@@ -122,6 +124,8 @@ const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUse
 
 // 表を読み書きする関数が使う操作。core の createDb が要求の処理で送る読みと、トランザクションと更新の書きに当たる。
 // CDK の grantReadWriteData は、使わない操作とストリームの読みを表ごとに足し、api-fn の方針をあふれさせるので使わない（#590）
+// チケットの表（セッションのエディター）の読み書き。索引を持たず、行を鍵で読み書きするだけ
+const EDITOR_TABLE_ACTIONS = ["GetItem", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
 const TABLE_ACTIONS = ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].map((a) => `dynamodb:${a}`);
 // 表 local を読み書きする関数に要る鍵の操作（DynamoDB が関数の権限で鍵を使う）
 const LOCAL_KEY_ACTIONS = ["Decrypt", "DescribeKey", "Encrypt", "ReEncrypt*", "GenerateDataKey*"].map((a) => `kms:${a}`);
@@ -510,6 +514,7 @@ export class AppStack extends Stack {
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
+    this.addEditorRelay(names);
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
     if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
@@ -591,6 +596,58 @@ export class AppStack extends Stack {
     const stage = new WebSocketStage(this, "MachineSocketStage", { webSocketApi: socket, stageName: props.names.machineSocketStage, autoDeploy: true });
     stage.grantManagementApiAccess(props.apiFunction);
     return { url: stage.url, managementEndpoint: stage.callbackUrl, stage };
+  }
+
+  // セッションのエディターの中継（docs/nd-factory/detail/machines.md の「要る権限と月額」）。エディターのオリジンの配信（既定のドメイン）・
+  // チケットの表（オンデマンド・TTL）・中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理と
+  // チケットの表の読み書きだけを持つ。エディターのページは画面の置き場と別の置き場に置く（画面の配信から読めると、エディターのページが
+  // 画面のオリジンで開けてしまう）
+  // チケットを出す・切る API の関数と定期ジョブの関数への許可は、それらが表を読み書きするコードと一緒に足す
+  private addEditorRelay(names: AppResourceNames): void {
+    // 中身は 60 秒のチケットと 15 分の接続だけだが、表の決まり（スタックを消しても残す・PITR）はほかの表と同じにする
+    const table = new TableV2(this, "EditorTickets", {
+      tableName: names.editorTable,
+      partitionKey: { name: "pk", type: AttributeType.STRING },
+      billing: Billing.onDemand(),
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      timeToLiveAttribute: TTL_ATTRIBUTE,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const bucket = new Bucket(this, "EditorBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const oac = new S3OriginAccessControl(this, "EditorOriginAccess", { originAccessControlName: names.editorOriginAccess });
+    const distribution = new Distribution(this, "EditorDistribution", {
+      comment: names.editorDistributionComment,
+      defaultRootObject: "index.html",
+      priceClass: PriceClass.PRICE_CLASS_100,
+      defaultBehavior: {
+        origin: S3BucketOrigin.withOriginAccessControl(bucket, { originAccessControl: oac }),
+        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      },
+    });
+    const editorOrigin = `https://${distribution.distributionDomainName}`;
+    const fn = nodeFunction(this, "EditorRelayFunction", {
+      functionName: names.editorRelayFunction,
+      entry: EDITOR_RELAY_ENTRY,
+      timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      environment: { EDITOR_TABLE: table.tableName, EDITOR_ORIGIN: editorOrigin },
+    });
+    fn.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
+    const integration = new WebSocketLambdaIntegration("EditorRelayIntegration", fn);
+    const api = new WebSocketApi(this, "EditorRelayApi", {
+      apiName: names.editorRelayApi,
+      // 認可は関数が行う（チケットの照合と Origin）。API Gateway の認可は付けない
+      connectRouteOptions: { integration },
+      disconnectRouteOptions: { integration },
+      defaultRouteOptions: { integration },
+    });
+    const stage = new WebSocketStage(this, "EditorRelayStage", { webSocketApi: api, stageName: names.machineSocketStage, autoDeploy: true });
+    stage.grantManagementApiAccess(fn);
+    new CfnOutput(this, "EditorOrigin", { value: editorOrigin });
   }
 
   // 定期ジョブの関数と、10 分ごとのスケジュール。利用者を消したときに接続を切るため、関数に接続を管理する権限と MACHINE_SOCKET_ENDPOINT を与える
