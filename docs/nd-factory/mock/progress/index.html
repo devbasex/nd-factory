@@ -73,7 +73,7 @@ details[open] > summary::after { content: "⌄" }
 
 /* 案 A: 余白と濃さ。枠をやめ、回答が要る組だけに線を置く */
 [data-plan=a] .ask { padding: 4px 0 4px 12px; border-left: 3px solid var(--pri) }
-[data-plan=a] :is(.failed, .run), [data-plan=a] .quiet { padding-left: 15px }
+[data-plan=a] :is(.failed, .run, .wait), [data-plan=a] .quiet { padding-left: 15px }
 [data-plan=a] .run > h3 { font-weight: 400; color: var(--muted); font-size: 12px }
 [data-plan=a] .run b { font-weight: 400 }
 [data-plan=a] .quiet { padding-top: 8px; border-top: 1px solid var(--border) }
@@ -120,9 +120,14 @@ const RUN = [
   { mark: "▶", name: "#406", title: "見積の合計を明細ごとに丸めてから足す", step: "コードを書く", at: 2, time: "12 分" },
   { mark: "▶", name: "#407", title: "通知の設定を端末ごとに分ける", step: "検査する", at: 3, time: "48 分" },
 ];
+// 順番を待つ Issue は、進行中に混ぜず待機中のカードに並び順で並べる
+const WAIT = [
+  { mark: "◌", name: "#409", title: "請求書の宛名を複数行にする", sub: "1 番目" },
+  { mark: "◌", name: "#410", title: "一覧の検索を前方一致にする", sub: "2 番目" },
+  { mark: "◌", name: "#411", title: "設定の画面の説明を短くする", sub: "3 番目" },
+];
 const QUIET = [
   { mark: "◌", label: "マージ後の確認待ち", count: 16, sub: "確認すること 2 件" },
-  { mark: "◌", label: "待機中", count: 3, sub: "スロットが空けば開始" },
   { mark: "◌", label: "前工程待ち", count: 1, sub: "#406 の完了を待っています" },
   { mark: "✓", label: "完了", count: 22, sub: "" },
 ];
@@ -156,9 +161,9 @@ const fold = ({ mark, label, count, sub }, plan) =>
 function panel(plan) {
   const folds = QUIET.map((q) => fold(q, plan)).join("");
   const total = QUIET.reduce((sum, { count }) => sum + count, 0);
-  const waiting = now.state === "asking" ? group("ask", "承認待ち", ASK, plan) + group("failed", "失敗", FAILED, plan) : "";
+  const waiting = now.state === "asking" ? group("ask", "承認待ち・問い合わせ", ASK, plan) + group("failed", "失敗", FAILED, plan) : "";
   const quiet = plan === "c" ? `<details><summary><span>済みと急がないもの <span class="count">${total}</span></span></summary>${folds}</details>` : folds;
-  return `<div class="panel"><p class="slots">実行中 ${RUN.length} / 3</p>${waiting}${group("run", "実行中", RUN, plan)}<div class="quiet">${quiet}</div></div>`;
+  return `<div class="panel"><p class="slots">実行中 ${RUN.length} / 3</p>${waiting}${group("run", "進行中", RUN, plan)}${group("wait", "待機中", WAIT, plan)}<div class="quiet">${quiet}</div></div>`;
 }
 
 const narrow = matchMedia("(max-width: 639px)");

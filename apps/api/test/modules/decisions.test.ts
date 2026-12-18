@@ -114,6 +114,34 @@ describe("承認の依頼を作る（F11）", () => {
     }
   });
 
+  it("依頼の PR と、資料の含む PR のうち同じリポジトリのもののタイトルを GitHub から読んで返す", async () => {
+    const asked: number[][] = [];
+    const pullTitles: GithubApp["pullTitles"] = async (_installation, _repository, numbers) => {
+      asked.push([...numbers]);
+      return new Map([
+        [80, "Release: 2026.12.18"],
+        [36, "請求の一覧を月で絞り込む"],
+      ]);
+    };
+    const merge = { pulls: ["https://github.com/acme/web/pull/36", "https://github.com/acme/web/pull/37", "https://github.com/acme/other/pull/5", "含む PR は見つからなかった"], head: HEAD, into: "main", deploys_checked: [], risks: [], reask: null };
+    const { w, id } = await requested(sessionWorld({ pullTitles }), { step: "approve_merge", material: { ...MATERIAL, merge } });
+    const item = await detail(w, id);
+    // 読めなかった #37 は入らず、ほかのリポジトリの PR は聞かない
+    expect(asked).toEqual([[80, 36, 37]]);
+    expect(item["pull_titles"]).toEqual([
+      { number: 80, title: "Release: 2026.12.18" },
+      { number: 36, title: "請求の一覧を月で絞り込む" },
+    ]);
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
+  it("PR のタイトルが読めなくても、資料は読める", async () => {
+    for (const pullTitles of [async () => "unreadable" as const, async () => Promise.reject(new Error("届かない"))]) {
+      const { w, id } = await requested(sessionWorld({ pullTitles }));
+      expect(await detail(w, id)).toMatchObject({ material: MATERIAL, pull_titles: [] });
+    }
+  });
+
   it("見えない人には、無い依頼と同じ答えを返す（I2）", async () => {
     const { w, id, answer } = await requested();
     expect(await w.read(human(OUTSIDER), "approvals.get", { approval_id: id })).toMatchObject(refusal(404, "not_found"));

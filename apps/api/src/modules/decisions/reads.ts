@@ -6,7 +6,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { load, parsed, projectPk, projectTargetOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
-import { answerableNow, pullRequestOf, repositoryOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial } from "./material.ts";
 import { sessionWaits } from "./session.ts";
@@ -115,6 +115,7 @@ export const approvalsGetHandler =
       repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
       sessionWaits(ctx.db, row),
     ]);
+    const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
     return {
       result: {
         ok: true,
@@ -129,6 +130,7 @@ export const approvalsGetHandler =
           material_digest: row.material_digest,
           material,
           pull_request: pullRequest,
+          pull_titles: pullTitles,
           issue_request: null,
           answer,
         },

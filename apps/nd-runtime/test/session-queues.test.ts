@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { newIssueFacts, readSessionQueue } from "../src/session-queues.ts";
+import { githubOfOrigin, newIssueFacts, readSessionQueue } from "../src/session-queues.ts";
 import { maskOf } from "../src/session-secrets.ts";
 
 // セッションのコンテナの中のキューと実行の読み方（machines.md の「セッションのキュー」）
@@ -389,5 +389,119 @@ describe("readSessionQueue", () => {
     const b = await readSessionQueue(docker, "nd-ses_b", NOW, newIssueFacts(), AS_IS, ignore);
     expect(a?.items.map((i) => i.name)).toEqual(["#11"]);
     expect(b?.items.map((i) => i.name)).toEqual(["#21"]);
+  });
+
+  it("行と実行に、clone の origin から読んだ GitHub の owner/name を付ける。サブリポジトリは、そのリポジトリの origin を読み、1 度読めたら読み直さない（#1153）", async () => {
+    const queueBody = { ...NEW_QUEUE, items: [...NEW_QUEUE.items, { kind: "issue", name: "#7", repo: "/work/acme-app/plugins", result: "queued", reason: null, title: "サブ", position: 2 }] };
+    const origins: Readonly<Record<string, string>> = { "/work/acme-app": "https://github.com/acme/app.git", "/work/acme-app/plugins": "git@github.com:acme/plugins.git" };
+    const isOrigins = (command: readonly string[]): boolean => command.some((part) => part.includes("remote get-url"));
+    const { docker, calls } = fakeDocker((_c, command) => {
+      if (isOrigins(command)) return { code: 0, stdout: command.slice(4).map((path) => origins[path] ?? "").join("\n") + "\n", stderr: "" };
+      return isQueue(command) ? ok(queueBody) : detailOf(command) === null ? ok(RUNS) : ok(progressOf(detailOf(command) ?? 0));
+    });
+    const facts = newIssueFacts();
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, facts, AS_IS, ignore);
+    expect(queue?.items.map((i) => [i.name, i.repo, i.github])).toEqual([
+      ["#11", "acme-app", "acme/app"],
+      ["#12", "acme-app", "acme/app"],
+      ["#13", "acme-app", "acme/app"],
+      ["#7", "plugins", "acme/plugins"],
+    ]);
+    expect(queue?.runs.every((r) => r.github === "acme/app")).toBe(true);
+    await readSessionQueue(docker, "nd-ses_a", NOW, facts, AS_IS, ignore);
+    expect(calls.filter(isOrigins)).toHaveLength(1);
+  });
+
+  it("origin の URL から owner/name だけを取り、資格情報を捨てる。GitHub でなければ null", () => {
+    expect(githubOfOrigin("https://github.com/acme/app.git")).toBe("acme/app");
+    expect(githubOfOrigin("https://x-access-token:secret@github.com/acme/app\n")).toBe("acme/app");
+    expect(githubOfOrigin("ssh://git@github.com/acme/my.repo.git")).toBe("acme/my.repo");
+    expect(githubOfOrigin("https://gitlab.com/acme/app.git")).toBeNull();
+    expect(githubOfOrigin("")).toBeNull();
+  });
+
+  describe("同じセッションの supervisor が流すサブリポジトリ（#1147）", () => {
+    // 主リポジトリは acme-app、サブリポジトリは acme-tools。同じ番号の Issue が両方にある
+    const SUB_QUEUE = {
+      metrics: { status_version: 1, state: "running", concurrency: 2, running: 2, repos: [{ repo: "/work/acme-app", priority: 1 }, { repo: "/work/acme-tools", priority: 2 }] },
+      items: [
+        { kind: "issue", name: "#11", repo: "/work/acme-app", result: "running", reason: null, title: "ログインを直す" },
+        { kind: "issue", name: "#11", repo: "/work/acme-tools", result: "queued", reason: null, title: "ツールを足す", position: 1, waits: [{ kind: "slot" }] },
+      ],
+    };
+    const runAt = (issue: number, result: string, minute: number) => ({ kind: "issue", name: `#${issue}`, result, step: "build", reason: null, pr: null, usd: 0, updated_at: `2026-12-14T09:${String(minute).padStart(2, "0")}:00+00:00` });
+    const MAIN_RUNS = [runAt(11, "running", 50), runAt(12, "stopped", 40)];
+    const SUB_RUNS = [runAt(11, "queued", 55), runAt(12, "stopped", 45), runAt(13, "stopped_by_user", 30)];
+    /** サブリポジトリの作業場所で打ったときの、その場所。主リポジトリで打ったときは null */
+    const placeOf = (command: readonly string[]): string | null => (command[2]?.startsWith('cd "$1"') === true ? (command[4] ?? null) : null);
+    const TITLES: Record<string, string> = { "main#12": "主リポジトリの 12", "/work/acme-tools#12": "サブリポジトリの 12", "/work/acme-tools#13": "サブリポジトリの 13" };
+    const STATES: Record<string, string> = { "main#12": "OPEN\n", "/work/acme-tools#12": "CLOSED\n", "/work/acme-tools#13": "OPEN\n" };
+    /** 中の sh を真似る。主リポジトリの作業場所をサブリポジトリとして指すと、主リポジトリだという印を返す */
+    function subDocker(over: (place: string | null, command: readonly string[]) => CommandResult | null = () => null) {
+      return fakeDocker((_c, command) => {
+        const place = placeOf(command);
+        const answer = over(place, command);
+        if (answer !== null) return answer;
+        if (isQueue(command)) return ok(SUB_QUEUE);
+        if (place === "/work/acme-app") return ok({ items: [], main: true });
+        const key = `${place ?? "main"}#${String(command.at(-1))}`;
+        if (titleOf(command) !== null) return ok({ title: TITLES[key] });
+        if (command.some((part) => part.includes("--json state"))) return { code: 0, stdout: STATES[`${place ?? "main"}#${String(command.at(-2))}`] ?? "", stderr: "" };
+        // 止めた印は主リポジトリの #13 のもの。サブリポジトリの #13 には付けない
+        if (command.some((part) => part.includes("runs-interrupted"))) return { code: 0, stdout: '{"name":"#13"}\n', stderr: "" };
+        return ok({ items: place === null ? MAIN_RUNS : SUB_RUNS });
+      });
+    }
+
+    it("サブリポジトリの実行（実行中・待機中・止まったもの）を、その作業場所で読み、リポジトリの名前を付けて送る", async () => {
+      const { docker } = subDocker();
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(queue?.runs.map((r) => [r.repo, r.issue, r.result])).toEqual([
+        ["acme-tools", 11, "queued"],
+        ["acme-app", 11, "running"],
+        ["acme-tools", 12, "stopped"],
+        ["acme-app", 12, "stopped"],
+        ["acme-tools", 13, "stopped_by_user"],
+      ]);
+      // 停止の記録は主リポジトリの実行だけのものなので、サブリポジトリの同じ番号には中断の印を付けない
+      expect(queue?.runs.find((r) => r.repo === "acme-tools" && r.issue === 13)?.interrupted).toBeUndefined();
+    });
+
+    it("サブリポジトリの Issue の題と状態は、そのリポジトリの中の gh で読み、主リポジトリの同じ番号と取り違えない", async () => {
+      const { docker, calls } = subDocker();
+      const facts = newIssueFacts();
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, facts, AS_IS, ignore);
+      const byKey = new Map(queue?.runs.map((r) => [`${r.repo}#${r.issue}`, r]));
+      expect(["acme-app#12", "acme-tools#12", "acme-tools#13"].map((key) => [byKey.get(key)?.title, byKey.get(key)?.settled])).toEqual([
+        ["主リポジトリの 12", undefined],
+        ["サブリポジトリの 12", true],
+        ["サブリポジトリの 13", undefined],
+      ]);
+      // キューに題がある Issue は gh で読まない
+      expect(calls.filter((c) => titleOf(c) !== null).map((c) => `${placeOf(c.slice(2)) ?? "main"}#${String(c.at(-1))}`).sort()).toEqual(["/work/acme-tools#12", "/work/acme-tools#13", "main#12"]);
+      // 読めた題は、リポジトリごとに覚えて次から読まない
+      const again = subDocker();
+      await readSessionQueue(again.docker, "nd-ses_a", NOW, facts, AS_IS, ignore);
+      expect(again.calls.filter((c) => titleOf(c) !== null)).toEqual([]);
+    });
+
+    it("サブリポジトリを読めなくても、主リポジトリの分は印を付けずに送り、読めなかったことをログに残す", async () => {
+      const { docker } = subDocker((place) => (place === "/work/acme-tools" ? { code: 1, stdout: "", stderr: "" } : null));
+      const reasons: string[] = [];
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, (reason) => reasons.push(reason));
+      expect(queue?.unread).toBeUndefined();
+      expect(queue?.runs.map((r) => [r.repo, r.issue])).toEqual([
+        ["acme-app", 11],
+        ["acme-app", 12],
+      ]);
+      expect(reasons).toEqual(["run:acme-tools:exit_1"]);
+    });
+
+    it("1 つのリポジトリだけを流すセッションでは、サブリポジトリとして打たない", async () => {
+      const { docker, calls } = subDocker((_place, command) => (isQueue(command) ? ok({ ...SUB_QUEUE, metrics: { ...SUB_QUEUE.metrics, repos: [{ repo: "/work/acme-app", priority: 1 }] }, items: SUB_QUEUE.items.slice(0, 1) }) : null));
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(calls.some((c) => placeOf(c.slice(2)) !== null)).toBe(false);
+      expect(new Set(queue?.runs.map((r) => r.repo))).toEqual(new Set(["acme-app"]));
+    });
   });
 });

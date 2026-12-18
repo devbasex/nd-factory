@@ -1,9 +1,10 @@
 import type { Clock } from "@nd-factory/core/clock";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDuration, formatRelative } from "../../i18n/format.ts";
 import { type Activity, activityOf, type ActivitySource, shortTokens } from "./session-activity.ts";
+import { useTicker } from "../shared/poll.ts";
 
 // 会話の末尾の、動いていることを示す 1 行の描き方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）
 
@@ -18,13 +19,7 @@ export const MovingMark = () => (
 
 /** 1 秒ごとに進む今の時刻。通信はしない */
 function useNow(clock: Clock): number {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") setTick((n) => n + 1);
-    }, TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
+  useTicker(TICK_MS);
   return clock.epochMs();
 }
 

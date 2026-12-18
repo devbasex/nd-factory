@@ -112,6 +112,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
           },
     ...(material.version === undefined ? {} : { version: plain(material.version, 64) }),
     ...(material.on_github === undefined ? {} : { on_github: line(material.on_github) }),
+    ...(material.recommendation === undefined ? {} : { recommendation: line(material.recommendation) }),
     ...told("behavior_change", behavior_change, (v) => ({ ...v, before: line(v.before), after: line(v.after) })),
     ...told("impact", impact, (v) => ({ ...v, changed: v.changed.map(line), api: area(v.api), data: area(v.data), config: area(v.config) })),
     ...told("criteria", criteria, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, criterion: line(i.criterion), test: line(i.test) })) })),

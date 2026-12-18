@@ -14,7 +14,9 @@ const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../..
 // 承認が待つのは、画面から始めたセッションのコンテナの中
 const CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
 const inSession = (row: Row): Row => (row["place"] === null ? row : { ...row, place: { ...(row["place"] as Row), container_id: CONTAINER } });
-const [MERGE, RELEASE] = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.slice(2, 4).map((sample) => inSession(sample.item)) as [Row, Row];
+const GETS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map((sample) => inSession(sample.item));
+const [MERGE, RELEASE] = GETS.slice(2, 4) as [Row, Row];
+const RELEASE_PULL = GETS.find((row) => row["gate"] === "release_pull")!;
 const ROWS = (sampleOf("approvals.list") as { normal: { items: Row[] }[] }).normal[0]!.items.map(inSession);
 const PROJECTS = (sampleOf("projects.list") as { normal: unknown[] }).normal[0];
 const { machine_id: MACHINE } = MERGE["place"] as { machine_id: string };
@@ -182,6 +184,43 @@ test("リリースの確認は、利用者への影響・バージョンの理�
   await expect(panel(page)).toContainText("機能の追加に当たる");
   await panel(page).getByRole("button", { name: "含まれる Pull Request 1" }).click();
   await expect(panel(page)).toContainText("#36 請求の一覧を月で絞り込めるようにする");
+  // 含む PR は、番号と題の全体が、承認のリポジトリの GitHub へのリンクになる（#1148・#1153）
+  await expect(panel(page).getByRole("link", { name: "#36 請求の一覧を月で絞り込めるようにする" })).toHaveAttribute("href", "https://github.com/acme/api/issues/36");
+  expect(await overflowingLabels(page)).toEqual([]);
+});
+
+test("承認資料の自由な文の `#番号`・`owner/name#番号` が、GitHub へのリンクになり、新しいタブで開く（#1153）", async ({ page, context }) => {
+  const material = { ...(MERGE["material"] as Row), behavior_change: { state: "known", before: "#1004 のとおり", after: "acme/plugins#6 に合わせる" } };
+  const world = worldOf({ ...MERGE, material });
+  await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
+  const before = panel(page).getByRole("link", { name: "#1004", exact: true });
+  await expect(before).toHaveAttribute("href", "https://github.com/acme/api/issues/1004");
+  await expect(panel(page).getByRole("link", { name: "acme/plugins#6", exact: true })).toHaveAttribute("href", "https://github.com/acme/plugins/issues/6");
+  await context.route("https://github.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>GitHub</title>" }));
+  const opened = context.waitForEvent("page");
+  await before.click();
+  const tab = await opened;
+  expect(tab.url()).toBe("https://github.com/acme/api/issues/1004");
+  await tab.close();
+  await expect(page).toHaveURL(PANEL_URL);
+});
+
+test("リリースの PR の承認は、先頭に PR のタイトルとリンク、判断することのすぐ下に推奨を出し、含む PR をタイトルとリンクで出し、同じ文のリスクをまとめる", async ({ page }) => {
+  await open(page, worldOf(RELEASE_PULL), `${SESSION}?panel=approval&id=${String(RELEASE_PULL["approval_id"])}`);
+  const material = panel(page).locator("[data-material]");
+  const head = material.locator('[data-part="release-pull"] a');
+  await expect(head).toHaveText("#40 Release: 2.4.0");
+  await expect(head).toHaveAttribute("href", "https://github.com/acme/api/pull/40");
+  await expect(material.locator('.nd-decide + [data-part="recommendation"]')).toContainText("承認してよい");
+  // 同じ文の未検証のリスクは 1 行と件数にまとまり、開くとすべて読める
+  const grouped = material.locator('[data-risk-count="3"]');
+  await expect(grouped.locator("summary")).toHaveText("検証環境のデプロイの記録が無い（3 件）");
+  await expect(grouped.locator("details li").first()).toBeHidden();
+  await grouped.locator("summary").click();
+  await expect(grouped.locator("details li")).toHaveText(["#36: 検証環境のデプロイの記録が無い", "#37: 検証環境のデプロイの記録が無い", "#38: 検証環境のデプロイの記録が無い"]);
+  await button(page, "含まれる Pull Request 3").click();
+  await expect(material.locator('[data-tab="pulls"] a[href="https://github.com/acme/api/pull/36"]')).toHaveText("#36 請求の一覧を月で絞り込めるようにする");
+  expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);
 });
 

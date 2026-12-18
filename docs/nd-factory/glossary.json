@@ -161,6 +161,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "決まった形の答え",
+      "context": "judgment",
+      "meaning": "スーパーバイザーが待つ Issue とリリースの PR の承認への答えを、文でなく、承認の対象と画面が見せた承認資料の先頭のコミットを持つコマンド（`ndf supervisor --approve`・`--reject`）で渡すもの。NDF は判断の AI を通さずに今の待ちと突き合わせる",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "通知",
       "context": "notice",
       "meaning": "人を待つものができた・終わった・止まったことを、利用者へ届けるもの。通知先へ送り、画面に並ぶ",
@@ -326,6 +332,12 @@
       "term": "写し",
       "context": "platform",
       "meaning": "端末のキャッシュに置いた API のレスポンス（または画面の状態）1 件分",
+      "source": "docs/nd-factory/detail/web-data.md"
+    },
+    {
+      "term": "書いた後の読み直しの表",
+      "context": "platform",
+      "meaning": "書く操作ごとに、済んだ後に古くなる読み出しの操作を決めた画面の表。開いている画面と枠の一覧は、この表に従って読み直す",
       "source": "docs/nd-factory/detail/web-data.md"
     },
     {
@@ -1072,7 +1084,7 @@
     {
       "term": "進捗のカード",
       "context": "platform",
-      "meaning": "進捗のパネルの 3 つの区切り。「あなたの番」は答えられる承認待ちと止まった実行、「進行中」は実行中と待機中、「待ち・済み」はほかのすべて（閉じて始まり、見出しに種類ごとの件数を出す）。どれに入れるかは、答えられるかの判定だけで決める",
+      "meaning": "進捗のパネルの 4 つの区切り。「承認待ち・問い合わせ」は答えられる承認待ちと止まった実行（会話が受け持つ失敗は除く）、「進行中」は実行中だけ、「待機中」は順番を待つ Issue（並び順に並べる）、「待ち・済み」はほかのすべて（前工程待ちを含む。閉じて始まり、見出しに種類ごとの件数を出す）。どれに入れるかは、答えられるかの判定だけで決める",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1252,6 +1264,12 @@
       "context": "identity",
       "meaning": "開発役が検証環境の画面を確認するためだけに使う、専用の GitHub アカウントと、それでサインインする利用者。実際のチームの席と組織のリポジトリの権限を持たない。利用者の「アカウント」とは別に、nd-factory 自体の開発で使う",
       "source": "docs/nd-factory/verification-browser.md"
+    },
+    {
+      "term": "タッチの端末",
+      "context": "platform",
+      "meaning": "指で触って操作し、ポインターを浮かせられない端末（media query の (pointer: coarse) and (hover: none) に当たる）。スマートフォンとタブレットの多く。会話の入力欄では Enter を改行にし、送るのは送信のボタンだけにする",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     }
   ]
 }

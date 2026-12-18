@@ -14,6 +14,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import type { ItemState } from "./settings/settings-frame.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { usePollWhile, useTicker } from "./shared/poll.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
@@ -89,13 +90,8 @@ export function useNdfAuths(client: RouteClient<"R19">, io: ScreenIo, machineId:
   const read = useScreenRead(spec, client, io);
   const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   const { reload } = read;
-  const online = io.online();
-  const polling = online && value?.logins.some((login) => OPEN_STATES.has(login.state)) === true;
-  useEffect(() => {
-    if (!polling) return;
-    const timer = setInterval(reload, pollMs);
-    return () => clearInterval(timer);
-  }, [polling, reload, pollMs]);
+  // 進めているログインがある間は読み直し、終わったらもう 1 回読んで、完了と同時に届かなかった新しい状態を拾う
+  usePollWhile(reload, value?.logins.some((login) => OPEN_STATES.has(login.state)) === true, pollMs, io);
   return { value, reload };
 }
 
@@ -401,13 +397,8 @@ type OpenLoginProps<R extends "R14" | "R19"> = {
 // 進めているログイン 1 つ。その認証の行の下に出す。マシンの用意を待ち、URL とコードを出し、Claude アカウントは認証コードを暗号化して送る
 export function OpenLogin<R extends "R14" | "R19">({ login, client, io, machineId, returnTo, reload, onRetry }: OpenLoginProps<R>) {
   const { t, now } = useI18n();
-  const [, setTick] = useState(0);
   // 読み直しで値が変わらなくても、応答の無さを見直す
-  useEffect(() => {
-    if (login.state !== "requested") return;
-    const timer = setInterval(() => setTick((n) => n + 1), STAGE_TICK_MS);
-    return () => clearInterval(timer);
-  }, [login.state]);
+  useTicker(STAGE_TICK_MS, login.state === "requested");
   const stage = loginStage(login, now());
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
   const online = io.online();

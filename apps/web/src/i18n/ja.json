@@ -586,6 +586,8 @@
         "onGithub": "GitHub ですること",
         "deploysChecked": "検証環境の結果",
         "risks": "未検証のリスク",
+        "sameRisks": "{{text}}（{{count}} 件）",
+        "recommendation": "推奨",
         "reask": "もう一度承認を求めた理由",
         "noPullRequest": "なし",
         "githubUnread": "変更量と CI の結果は、GitHub から取得できませんでした。",
@@ -2899,13 +2901,15 @@
         "skipped": "スキップ"
       },
       "card": {
-        "yours": "あなたの番",
+        "yours": "承認待ち・問い合わせ",
         "moving": "進行中",
+        "waiting": "待機中",
         "later": "待ち・済み"
       },
       "cardEmpty": {
         "yours": "回答を待つものはありません",
-        "moving": "動いている実行はありません"
+        "moving": "動いている実行はありません",
+        "waiting": "順番を待つ Issue はありません"
       }
     },
     "ask": {

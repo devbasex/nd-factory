@@ -1,5 +1,5 @@
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey, Translator } from "../i18n/translate.ts";
@@ -13,6 +13,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { type PlacementData, placementLabel } from "./local/group-sessions.ts";
 import { DevContainerInputCommands } from "./shared/dev-container-input.tsx";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
+import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
@@ -113,13 +114,7 @@ export function useDevContainers(client: RouteClient<"R19">, io: ScreenIo, machi
   const ready = read.kind === "rows" || read.kind === "empty";
   const value = ready ? read.value : undefined;
   const pending = value?.items.some((c) => Boolean(c.requested)) === true;
-  useEffect(() => {
-    if (!pending) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && io.online()) reload();
-    }, PENDING_RELOAD_MS);
-    return () => window.clearInterval(timer);
-  }, [pending, reload, io]);
+  usePollWhile(reload, pending, PENDING_RELOAD_MS, io);
   return { value, kind: ready ? "ready" : read.kind === "loading" || read.kind === "offline" ? read.kind : "error", reload };
 }
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -90,6 +90,8 @@ const approvalDetail = z.strictObject({
         .nullable(),
     })
     .nullable(),
+  // 依頼の Pull Request と、資料の含む Pull Request（同じリポジトリのもの）の、GitHub から読んだ今のタイトル。読めなかったものは入らない。要約値には入らない
+  pull_titles: z.array(z.strictObject({ number: z.int().min(1), title: z.string().max(PULL_TITLE_MAX) })).max(PULL_TITLES_MAX),
   // 起票の依頼の送信先と中身。outcome は承認の後の起票の結果（docs/nd-factory/detail/decisions.md の「起票の依頼」の I21）
   issue_request: z
     .strictObject({
@@ -199,6 +201,7 @@ const DESIGN: ApprovalDetail = {
   material_digest: DIGEST,
   material: MATERIAL,
   pull_request: null,
+  pull_titles: [],
   issue_request: null,
   answer: null,
 };
@@ -247,6 +250,7 @@ const MERGE: ApprovalDetail = {
   },
   place: PLACE,
   pull_request: { url: "https://github.com/acme/api/pull/36", github: { head_sha: HEAD, changed_files: 6, changed_lines: 240, ci: "success" } },
+  pull_titles: [{ number: 36, title: "請求の一覧を月で絞り込めるようにする" }],
 };
 
 const ISSUE_REQUEST: ApprovalDetail = {
@@ -302,16 +306,23 @@ const RELEASE_PULL: ApprovalDetail = {
     design_review: null,
     diff: null,
     version: "2.4.0",
+    recommendation: "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている",
     merge: {
-      pulls: ["https://github.com/acme/api/pull/36"],
+      pulls: ["https://github.com/acme/api/pull/36", "https://github.com/acme/api/pull/37", "https://github.com/acme/api/pull/38"],
       head: HEAD,
       into: "承認すると main へマージし、本番へ反映され得る",
       deploys_checked: ["検証環境で確かめた結果は無い（理由は risks）"],
-      risks: ["#36: 検証環境のデプロイの記録が無い"],
+      // 同じ文の危険は、画面で 1 行と件数にまとめる
+      risks: ["#36: 検証環境のデプロイの記録が無い", "#37: 検証環境のデプロイの記録が無い", "#38: 検証環境のデプロイの記録が無い"],
       reask: null,
     },
   },
   pull_request: { url: "https://github.com/acme/api/pull/40", github: { head_sha: HEAD, changed_files: 3, changed_lines: 12, ci: "success" } },
+  pull_titles: [
+    { number: 40, title: "Release: 2.4.0" },
+    { number: 36, title: "請求の一覧を月で絞り込めるようにする" },
+    { number: 37, title: "請求の CSV に月の列を足す" },
+  ],
 };
 
 // `ndf ask` の質問。判断資料（material.ask）だけを持つ

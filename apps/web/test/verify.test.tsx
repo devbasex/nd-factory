@@ -56,6 +56,7 @@ const APPROVAL = {
   material_digest: "3f9a1c7e".repeat(8),
   material: { summary: null, design_review: null, diff: null, merge: null, verify: VERIFY, unknown_fields: [], truncated: [] },
   pull_request: null,
+  pull_titles: [],
   issue_request: null,
   answer: null,
 } satisfies Approval;
