@@ -43,7 +43,9 @@ export const questionId = z.string().regex(QUESTION_ID_PATTERN);
 // 1 つの会話で同時に開いている問いの数の上限
 export const OPEN_QUESTIONS_MAX = 16;
 // 問いごとの答えの文。問いの並びの順（AskUserQuestion の問いは 1 回に 4 つまで）。複数選択の答えは、画面がコンマでつなぐ
-export const inputAnswers = z.array(z.string().min(1).max(4_000)).max(4);
+// 答えの文 1 つの長さの上限（字）。画面の文の欄も、この値で切る
+export const INPUT_ANSWER_MAX = 4_000;
+export const inputAnswers = z.array(z.string().min(1).max(INPUT_ANSWER_MAX)).max(4);
 export const questionAnswers = inputAnswers.min(1);
 
 // 1 つの要求で送るチャンクの数と、復号した本文の合計の上限

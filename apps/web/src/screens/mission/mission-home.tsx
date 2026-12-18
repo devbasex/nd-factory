@@ -17,6 +17,7 @@ import { withPanel } from "../local/side-panel.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import type { ThemeSet } from "../work/theme-list.tsx";
 import { Unread } from "../work/work-notes.tsx";
+import { Anomalies } from "./anomalies.tsx";
 import { type MissionStatus, missionStatus, visibleQueues } from "./summary.ts";
 
 // ミッションモードの最初の画面（R2。docs/nd-factory/mission-mode.md の「最初の画面」）。主は自分の仕事の続き、従は動いているもの。
@@ -44,7 +45,7 @@ export function MissionHome({ client, io, frame }: MissionHomeProps) {
           <NewThinking feed={feed} frame={frame} online={io.online()} />
         </section>
         <aside className="nd-mission-side" aria-label={t("screens.mission.side")} data-section="moving">
-          <Moving status={status} feed={feed} />
+          <Moving status={status} feed={feed} client={client} io={io} />
         </aside>
       </div>
     </>
@@ -162,7 +163,7 @@ function NewThinking({ feed, frame, online }: { feed: SessionFeed; frame: FrameS
 }
 
 // 動いているもの。異常・急ぎ・まとめて答えればよいもの・任せているもの・最後に通信した時刻の順
-function Moving({ status, feed }: { status: MissionStatus; feed: SessionFeed }) {
+function Moving({ status, feed, client, io }: { status: MissionStatus; feed: SessionFeed; client: RouteClient<"R2">; io: ScreenIo }) {
   const { t, locale, timeZone } = useI18n();
   const urgent = new Set(status.urgent.map((item) => item.key));
   const later = status.waiting.filter((item) => !urgent.has(item.key));
@@ -173,7 +174,7 @@ function Moving({ status, feed }: { status: MissionStatus; feed: SessionFeed }) 
         {status.state === "calm" ? t("screens.mission.calm") : status.state === "unknown" ? t("screens.mission.unknown") : null}
         {status.state === "calm" && !status.moving ? <span className="nd-note">{t("screens.mission.nothing")}</span> : null}
       </p>
-      <ItemGroup part="abnormal" title={t("screens.mission.abnormal")} items={status.abnormal} />
+      <Anomalies status={status} client={client} io={io} />
       <ItemGroup part="urgent" title={t("screens.mission.urgent")} items={urgentWaiting} />
       <ItemGroup part="later" title={t("screens.mission.later")} items={later} />
       <Runs feed={feed} status={status} />

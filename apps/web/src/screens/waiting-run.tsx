@@ -1,9 +1,11 @@
-import { useContext, useId } from "react";
+import { INPUT_ANSWER_MAX } from "@nd-factory/contracts/rows/local";
+import { useContext, useId, useState } from "react";
 import { useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
+import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import type { BellItem, WaitingItem, WaitingRun } from "./frame/bell-items.ts";
@@ -22,20 +24,35 @@ const STARTED_WAIT_MS = 3 * 60_000;
 
 type Place = NonNullable<BellItem["place"]>;
 type Stopped = Extract<BellItem["about"], { type: "failure" | "interrupted" }>;
-type StoppedProps = { client: RouteClient<"R16">; io: ScreenIo; item: BellItem & { about: Stopped; place: Place }; onDismissed: () => void };
+/** 止まった実行の操作を置ける画面。「承認待ち・問い合わせ」と、ミッションモードの最初の画面の異常の行 */
+export type StoppedRoute = "R16" | "R2";
+type StoppedProps<R extends StoppedRoute> = {
+  client: RouteClient<R>;
+  io: ScreenIo;
+  item: BellItem & { about: Stopped; place: Place };
+  onDismissed: () => void;
+  // 送れなかったときに、サインインの後に戻る所
+  returnTo?: string;
+  // 会話に対処を頼む文を、送る前に人が読んで直せる欄で出すか。直した文は人の文として送る
+  draft?: boolean;
+};
 
 /** 止まった行の操作。続きを流せる実行には続きから実行（RunWaiting）、実行の無い項目には対処済みにするを出し、どちらにも会話に対処を頼むを置く */
-export function StoppedWaiting({ client, io, item, onDismissed }: StoppedProps) {
+export function StoppedWaiting<R extends StoppedRoute>({ client, io, item, onDismissed, returnTo = "/approvals", draft = false }: StoppedProps<R>) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
-  const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: feed.reload });
+  const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload: feed.reload });
+  const [writing, setWriting] = useState<string | null>(null);
   const { about, place } = item;
   // 会話へ送る依頼。何が止まり、なぜかを添える
   const why = about.type === "interrupted" ? [t(`screens.approvals.detail.interrupted.${about.cause}`), about.continueProblem ?? ""].filter((text) => text !== "").join("\n") : (about.reason ?? "");
   const ids = { machine_id: place.machine_id, container_id: place.container_id, session_id: place.session_id };
-  // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）
-  const ask = () =>
-    action.run("local_inputs.create", { question_id: null, answers: [t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why })], origin: "ask_conversation" }, { ids }, "screens.approvals.detail.asked");
+  const proposed = t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why });
+  // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）。人が直した文は、人の文として出所を付けない
+  const send = (text: string) =>
+    action.run("local_inputs.create", { question_id: null, answers: [text], ...(text === proposed ? { origin: "ask_conversation" } : {}) }, { ids }, "screens.approvals.detail.asked", () => setWriting(null));
+  const ask = () => (draft ? setWriting(proposed) : send(proposed));
+  const parts = { client, io, action, place, ask, onDismissed, returnTo };
   return (
     <>
       {item.since === null ? null : (
@@ -43,13 +60,30 @@ export function StoppedWaiting({ client, io, item, onDismissed }: StoppedProps) 
           {t("screens.approvals.detail.stoppedAt")} <TimeText iso={item.since} mode="absolute" />
         </p>
       )}
-      {about.run === null ? (
-        <ItemWaiting client={client} action={action} io={io} place={place} item={about.item} ask={ask} onDismissed={onDismissed} />
-      ) : (
-        <RunWaiting client={client} io={io} action={action} place={place} run={about.run} ask={ask} onDismissed={onDismissed} />
-      )}
+      {about.run === null ? <ItemWaiting {...parts} item={about.item} /> : <RunWaiting {...parts} run={about.run} />}
+      {writing === null ? null : <AskDraft text={writing} onChange={setWriting} onSend={() => send(writing)} onCancel={() => setWriting(null)} busy={action.busy} online={io.online()} />}
       <AskDialog action={action} />
     </>
+  );
+}
+
+type AskDraftProps = { text: string; onChange: (text: string) => void; onSend: () => void; onCancel: () => void; busy: boolean; online: boolean };
+
+/** 会話に対処を頼む文の案。人が読んで直してから送る */
+function AskDraft({ text, onChange, onSend, onCancel, busy, online }: AskDraftProps) {
+  const { t } = useI18n();
+  return (
+    <div data-part="ask-draft">
+      <TextField label={t("screens.approvals.detail.askDraft")} value={text} onChange={onChange} multiline maxLength={INPUT_ANSWER_MAX} />
+      <div className="nd-control-buttons">
+        <Button variant="primary" needsConnection={!online} disabled={busy || text.trim() === ""} onClick={onSend}>
+          {t("screens.approvals.actions.sendAsk")}
+        </Button>
+        <Button disabled={busy} onClick={onCancel}>
+          {t("screens.approvals.actions.cancelAsk")}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -81,8 +115,8 @@ export function QueueWaiting({ client, io, item, onDismissed }: { client: RouteC
   );
 }
 
-type ItemWaitingProps = {
-  client: RouteClient<"R16">;
+type ItemWaitingProps<R extends StoppedRoute> = {
+  client: RouteClient<R>;
   action: SettingsAction;
   io: ScreenIo;
   place: Place;
@@ -91,17 +125,18 @@ type ItemWaitingProps = {
   onDismissed: () => void;
   /** 対処済みにするの添え書き */
   noteKey?: "screens.approvals.detail.markDoneNote" | "screens.approvals.detail.markDoneQueueNote";
+  returnTo?: string;
 };
 
 /** 対処済みにするが断られた理由の文言。見せた後に理由が変わったか項目が消えたら（state_mismatch）、そう言い、押し直し方を添える */
 const markDoneRefusal = (_status: number, reason: string) => (reason === "state_mismatch" ? "screens.approvals.detail.markDoneChanged" : reasonKey(reason));
 
 /** 実行の無い項目（リリースの失敗・セッションのリポジトリでない実行・依頼の無いキューの承認待ち）。続きは流せないので、会話に頼むか、対処済みにする */
-function ItemWaiting({ client, action, io, place, item, ask, onDismissed, noteKey = "screens.approvals.detail.markDoneNote" }: ItemWaitingProps) {
+function ItemWaiting<R extends StoppedRoute>({ client, action, io, place, item, ask, onDismissed, noteKey = "screens.approvals.detail.markDoneNote", returnTo = "/approvals" }: ItemWaitingProps<R>) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
   // 会話に頼むと別に持ち、断られた理由を対処済みにするの文言で出す
-  const done = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: feed.reload, rejectedKey: markDoneRefusal });
+  const done = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload: feed.reload, rejectedKey: markDoneRefusal });
   const online = io.online();
   const ids = { machine_id: place.machine_id, session_id: place.container_id };
   const busy = action.busy || done.busy;
@@ -144,10 +179,10 @@ function isMoving(continued: ContinuedRun | null, nowMs: number): boolean {
   return continued?.state === "starting" || (continued?.state === "started" && nowMs - Date.parse(continued.at) < STARTED_WAIT_MS);
 }
 
-type RunWaitingProps = { client: RouteClient<"R16">; io: ScreenIo; action: SettingsAction; place: Place; run: WaitingRun; ask: () => void; onDismissed: () => void };
+type RunWaitingProps<R extends StoppedRoute> = { client: RouteClient<R>; io: ScreenIo; action: SettingsAction; place: Place; run: WaitingRun; ask: () => void; onDismissed: () => void };
 
 /** 続きから実行・会話に対処を頼む・一覧から削除。セッションが動いていなければ、続きから実行の代わりに再開を出す */
-function RunWaiting({ client, io, action, place, run, ask, onDismissed }: RunWaitingProps) {
+function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, ask, onDismissed }: RunWaitingProps<R>) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const note = useId();

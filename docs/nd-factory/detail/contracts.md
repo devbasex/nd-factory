@@ -7,6 +7,7 @@ covers:
   - "packages/contracts/scripts/**"
   - "packages/contracts/*/!(ndf-run).ts"
   - "packages/contracts/src/api-env.ts"
+  - "packages/contracts/src/hook-notice.ts"
   - "packages/contracts/src/tables.ts"
   - "packages/contracts/src/operations/delegations.ts"
   - "packages/contracts/src/operations/dev-containers.ts"

@@ -447,12 +447,16 @@
       "kinds": {
         "design": "設計の承認",
         "merge": "本番へのマージの承認",
-        "other": "承認",
+        "other": "その他の質問",
         "issueRequest": "起票の依頼",
         "release": "リリースの確認",
         "releasePull": "リリースの Pull Request のマージの承認",
         "ask": "質問",
         "verify": "検証依頼"
+      },
+      "categories": {
+        "design": "設計の承認",
+        "release": "リリースの承認"
       },
       "actions": {
         "filter": "プロジェクトで絞る",
@@ -460,7 +464,9 @@
         "continueRun": "続きから実行",
         "dismissRun": "一覧から削除",
         "askConversation": "会話に対処を頼む",
-        "markDone": "対処済みにする"
+        "markDone": "対処済みにする",
+        "sendAsk": "この文で頼む",
+        "cancelAsk": "頼むのをキャンセル"
       },
       "items": {
         "waiting": "あなたの回答や対処を待っているもの",
@@ -555,7 +561,8 @@
         "again": {
           "stopped": "続きから実行しましたが、また止まりました。止まった時刻:",
           "same": "前と同じ工程で、同じ理由で止まりました。原因が残っています。会話に対処を頼んでください"
-        }
+        },
+        "askDraft": "会話に送る文（直してから送れます）"
       }
     },
     "decision": {
@@ -644,7 +651,8 @@
         "githubNow": "今の GitHub:",
         "review": "レビューの指摘",
         "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
-        "readDocuments": "この Pull Request の文書を読む"
+        "readDocuments": "この Pull Request の文書を読む",
+        "category": "承認の区分"
       },
       "words": {
         "approved": "承認",
@@ -1774,7 +1782,25 @@
       "noRuns": "任せているものはありません",
       "band": "急ぎの判断: {{title}}",
       "bandMore": "ほか {{count}} 件",
-      "unknownBlocks": "何が止まるかは分かりません"
+      "unknownBlocks": "何が止まるかは分かりません",
+      "anomaly": {
+        "happened": "起きたこと",
+        "ifLeft": "放っておくと",
+        "recommend": "推奨する対策",
+        "openDetail": "詳しく開く",
+        "recommends": {
+          "failure": "理由を読み、原因が直っていれば続きから実行してください。原因が分からなければ、会話に調べて直すよう頼んでください",
+          "interrupted": "続きから実行してください。セッションが止まっていれば、先に再開してください",
+          "login": "準備の画面の手順で、PC で Claude か GitHub にログインし直してください",
+          "unreachable": "PC の電源が入っているか、nd ランタイムが動いているかを確認してください。接続すると、この知らせは自動で消えます"
+        },
+        "unreachable": {
+          "title": "{{machine}} と接続できません",
+          "happened": "動いているものがあるのに、{{machine}} から 3 分を超えて届いていません",
+          "blocks": "このPCの実行が進んでいるかが分かりません。止まっていれば、どれも進みません",
+          "open": "所有PC を開く"
+        }
+      }
     }
   },
   "fields": {
