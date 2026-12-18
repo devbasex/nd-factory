@@ -201,6 +201,17 @@ for (const path of FOCUS_PATHS) {
   });
 }
 
+test("承認の詳細で却下の理由の欄を開いて順にフォーカスを送っても、答えの帯が欄とボタンを隠さない（#273。WCAG 2.4.11）", async ({ page }) => {
+  // 理由の欄が帯の上に並ぶと、スマートフォンの幅で帯が下端に留まる。送る量が多くなるよう、低い画面で確かめる
+  await page.setViewportSize({ width: widthOf(page), height: 600 });
+  await page.goto(`${DUMMY}/p/${PROJECT_A}/approvals/apr_01935b4e-7c2a-7d10-8f3e-00000000d002`);
+  await expect(page.locator("main h1")).toBeVisible();
+  await page.locator(".nd-answer-bar").getByRole("button", { name: "却下", exact: true }).click();
+  await expect(page.locator("main textarea")).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 0));
+  expect(await hiddenFocus(page)).toEqual([]);
+});
+
 test("高さが 500px 未満のスマートフォンは、ヘッダーだけを固定して本文の高さを残す", async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 });
   for (const path of [`/p/${PROJECT_A}`, "/"]) {
