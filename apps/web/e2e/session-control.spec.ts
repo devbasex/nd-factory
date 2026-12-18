@@ -50,6 +50,10 @@ async function openTalk(page: Page, prepare: (world: LocalWorld) => void = () =>
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, TALK);
+  // サインインの押下の後は、利用者プール → 認可コードの戻り（/?code=）と頁が移る。会話の見出しが出て URL が会話へ戻るまで待ち、
+  // 呼んだ側の page.evaluate が移動と競り合わないようにする（#1262）
+  await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(new RegExp(`${TALK}$`));
   return world;
 }
 
