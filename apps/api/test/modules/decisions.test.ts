@@ -321,10 +321,31 @@ describe("セッションの承認", () => {
     expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 1, stopped: 0 });
   });
 
-  it("知らないコンテナと、別のリポジトリの資料では作らない", async () => {
+  it("知らないコンテナと、プロジェクトに登録していないリポジトリの資料では作らない", async () => {
     const w = sessionWorld();
     expect(await w.requestApproval(merging({ container_id: `ses_${uuid(0x52)}` }))).toBe("closed");
-    expect(await w.requestApproval(merging({ repository: "acme/api" }))).toBe("closed");
+    expect(await w.requestApproval(merging({ repository: "acme/other" }))).toBe("closed");
+    expect(w.table.rows("decisions")).toEqual([]);
+  });
+
+  it("サブリポジトリ（同じコンテナの別のクローン）の資料は、そのリポジトリの依頼にし、持ち主が画面で承認・却下できる（#1229）", async () => {
+    for (const word of ["approved", "request_changes"] as const) {
+      const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
+      expect(await w.requestApproval(merging({ repository: "acme/api" }))).toBe("recorded");
+      const at = { machine_id: MCH, container_id: SES, repository: "acme/api" };
+      const [row] = await listed(w);
+      expect(row).toEqual(expect.objectContaining({ gate: "merge", issues: ["acme/api#12"], place: at }));
+      const id = row?.["approval_id"];
+      expect(await detail(w, id)).toMatchObject({ can_answer: true, place: at, pull_request: { url: "https://github.com/acme/api/pull/80" } });
+      expect(await answerTo(w, id, { answer: word, ...(word === "approved" ? {} : { reason: "テストが足りない" }) })).toMatchObject({ ok: true });
+      // 答えは、サブリポジトリの名前のままマシンへ渡す
+      expect(await w.waits([place([DIGEST])])).toEqual({ has_approval_answers: true });
+      expect(await w.answers()).toEqual([expect.objectContaining({ kind: "approval", container_id: SES, repository: "acme/api", issue: 12, word })]);
+    }
+  });
+
+  it("別のマシンの資料では作らない", async () => {
+    const w = sessionWorld();
     expect(await w.requestApproval(merging(), MEMBER_MCH, MEMBER)).toBe("closed");
     expect(w.table.rows("decisions")).toEqual([]);
   });

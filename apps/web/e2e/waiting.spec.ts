@@ -286,6 +286,27 @@ test("リリースの失敗は、止まった時刻と、会話に対処を頼�
   await expect(bell).toHaveText("1");
 });
 
+test("承認の依頼として届いていないキューの承認待ちにも、会話に対処を頼む・対処済みにするを出す。対処済みにすると一覧と入口の件数から消える（#1229）", async ({ page }) => {
+  const reason = "本番へのマージを承認するか";
+  const asking: Row = { kind: "issue", repo: "web", name: "#7", result: "asking", reason, title: "絞り込み", position: null, waits: null };
+  const { world } = haltedWorld([], {}, [asking]);
+  await open(page, world, "/approvals");
+  const bell = entry(page).locator("[data-count]");
+  await expect(bell).toHaveText("1");
+  await row(page, "web#7").getByRole("link").click();
+  await expect(detail(page)).toContainText("ここでは確定できません");
+  await fits(page);
+  await detail(page).getByRole("button", { name: "会話に対処を頼む" }).click();
+  // 会話へは、人の代わりに答えないよう頼む決まった文を、出所を付けて送る
+  await expect
+    .poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item))
+    .toEqual([expect.objectContaining({ machine_id: MACHINE, question_id: null, origin: "ask_conversation", answers: [expect.stringContaining("自分では回答しないでください")] })]);
+  await detail(page).getByRole("button", { name: "対処済みにする" }).click();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(bell).toHaveCount(0, { timeout: 15_000 });
+  expect(world.calls.filter((c) => c.name === "session_queue_items.dismiss").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: STARTED, repo: "web", name: "#7", reason }]);
+});
+
 test("セッションが停止中の実行には、続きから実行の代わりに再開を出す（#865）", async ({ page }) => {
   // 停止の前に、最後に実行中と届いた実行
   const { world } = haltedWorld([halted(12, { result: "running" })], { state: "stopped" });

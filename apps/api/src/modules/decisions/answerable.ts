@@ -16,7 +16,7 @@ type PullRequestNow = Exclude<Awaited<ReturnType<GithubApp["pullRequest"]>>, nul
 export const repositoryOf = (row: Pick<ApprovalRow, "origin" | "issue">): string | undefined => row.origin?.repository ?? row.issue?.split("#")[0];
 
 /** プロジェクトに登録したリポジトリのうち、名前（owner/name）が同じもの。大文字と小文字は見分けない */
-const registeredOf = async (db: Db, projectId: string, name: string) => (await repositoriesOf(db, projectId)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase()) ?? null;
+export const registeredOf = async (db: Db, projectId: string, name: string) => (await repositoriesOf(db, projectId)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase()) ?? null;
 
 /** Issue の Pull Request の今の値。要約値に入れないので、読むたびに GitHub へ聞く。読めなければ github は null */
 export async function pullRequestOf(github: Github, db: Db, projectId: string, name: string, number: number) {

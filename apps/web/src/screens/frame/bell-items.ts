@@ -39,8 +39,9 @@ export type WaitingItem = { repo: string; name: string; reason: string | null };
 type BellAbout =
   // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null
   | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null }
-  // キューが承認か回答を待つのに、承認の依頼として登録されていないもの。reason は NDF の質問の文（答え方を含む）。release はリリースの確認か
-  | { type: "queue"; reason: string | null; release: boolean }
+  // キューが承認か回答を待つのに、承認の依頼として登録されていないもの。reason は NDF の質問の文（答え方を含む）。release はリリースの確認か。
+  // item は対処済みにできるキューの項目で、キューに無い実行は null
+  | { type: "queue"; reason: string | null; release: boolean; item: WaitingItem | null }
   // 標準の質問（AskUserQuestion）。openQuestions は、画面から答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
   | { type: "permission" }
@@ -239,10 +240,13 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
 }
 
 // キューが承認か回答を待つもののうち、承認の依頼に無いもの。依頼があるもの（待っているか、答えた直後）は依頼の行 1 つにする
-function queueAskingItems(asking: readonly QueueAsking[], known: readonly ApprovalRow[], { own }: BellContext): BellItem[] {
-  return asking.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, since }): BellItem[] => {
+// 対処済みにした項目は、理由が変わるまで出さない（止まった項目と同じ印。dismissed_items は、前の版が端末に残した写しには無い）
+function queueAskingItems(asking: readonly QueueAsking[], known: readonly ApprovalRow[], containers: readonly ContainerRow[], { own }: BellContext): BellItem[] {
+  return asking.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, since, item = null }): BellItem[] => {
     const entry = { issue, repo: repo ?? "-" };
     if (known.some((row) => row.place?.machine_id === machine_id && row.place.container_id === session_id && isSameApproval(entry, row))) return [];
+    const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
+    if (item !== null && container?.dismissed_items?.some((d) => d.repo === item.repo && d.name === item.name && d.reason === item.reason) === true) return [];
     const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
     if (conversation === null) return [];
     return [
@@ -253,7 +257,7 @@ function queueAskingItems(asking: readonly QueueAsking[], known: readonly Approv
         title: issue === null ? `${repo ?? ""} ${name}`.trim() : `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
         ...conversation,
         since,
-        about: { type: "queue", reason, release: issue === null },
+        about: { type: "queue", reason, release: issue === null, item },
       },
     ];
   });
@@ -313,7 +317,7 @@ export function bellItems({ rows, machines, containers, failures, asking, settle
     ...approvalItems(approvalsOpen, context),
     ...sessionItems(asked, context),
     ...failureItems(failures, containers, context),
-    ...queueAskingItems(asking, [...approvals.filter((approval) => approval.state === "waiting"), ...settled], context),
+    ...queueAskingItems(asking, [...approvals.filter((approval) => approval.state === "waiting"), ...settled], containers, context),
     ...loginItems(containers, context),
   ];
   return items.sort(bySince);
