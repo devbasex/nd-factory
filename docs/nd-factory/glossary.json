@@ -1339,6 +1339,18 @@
       "source": "docs/nd-factory/detail/users-and-teams.md"
     },
     {
+      "term": "退会",
+      "context": "identity",
+      "meaning": "利用者が設定の「アカウント」から自分を消す操作（`users.delete`）。利用者の行・連携ログイン・席・Cognito の利用者をすぐ消し、PC・手元の会話・通知・シークレットなどの残りは定期ジョブが消す。監査ログは残るが、主体を ID だけで持つので名前を引けなくなる。ほかにオーナーのいないチームがあれば 409 `last_owner` で拒む",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
+      "term": "チームの削除",
+      "context": "identity",
+      "meaning": "チームのオーナーが、設定の「チーム」からチームを消す操作（`teams.delete`）。チームの行と席をすぐ消し、招待・GitHub App の導入・チームのシークレットなどの残りは定期ジョブが消す。プロジェクトが割り当てられていれば 409 `team_has_projects` で拒む",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
       "term": "戻しの予行",
       "context": "platform",
       "meaning": "データを持つ資源を消す反映の前に、時点を指した復元（PITR）か控えから別の名前の資源へ戻せることを実際に試すこと。戻した資源は試した後に消す。骨組みの古い利用者の表（accounts）は、どの関数も読み書きしないので行わない",

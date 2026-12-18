@@ -436,7 +436,7 @@ export class AppStack extends Stack {
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
     shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
-    // 始める指示に載せる持ち主の対話の言語を読む利用者の表（#1265）
+    // 始める指示に載せる持ち主の対話の言語を読む利用者の表（#1265）。退会の後に定期ジョブが利用者の区切りを消す表でもある（#131）
     users: ServiceTable;
     // セッションへ渡すシークレット（#754）
     secrets: SecretStore;
@@ -517,6 +517,10 @@ export class AppStack extends Stack {
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
     // 移したかアーカイブしたプロジェクトのシークレットの行を消す（apps/api/src/modules/secrets の purgeMovedProjectSecrets）
     grantSecretPurge(purgeFunction, props.secrets);
+    // 退会とチームの削除の残りの行を消す（scheduled-fn の purgeUser・purgeTeam。#131）。表 users と notices の利用者の区切り、表 teams のチームの区切り、
+    // 表 secrets の利用者とチームの置き場の区切りを読んで消すだけ（値は復号しない）
+    const purged = [props.users, props.shared.notices, props.shared.teams, props.secrets.table].map((t) => t.table.tableArn);
+    purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:DeleteItem"], resources: purged }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
     return apiFunction;
   }

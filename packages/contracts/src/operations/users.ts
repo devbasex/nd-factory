@@ -194,4 +194,19 @@ export const USER_OPERATIONS = [
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),
     examples: { normal: [{ ok: true, item: { idp: GITHUB.idp, subject: GITHUB.subject } }], edge: [] },
   }),
+  // 退会（#131。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。利用者の行・ログイン・席を消し、削除待ちの行を書く。
+  // 残りの行は定期ジョブが消す。要求の中で Cognito の利用者を消す（外へ働きかける）。users.get で読んだ版で照らす
+  human("users.delete", ["F2"], "users.get", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
+    item: z.strictObject({ version, idempotency_key: uuidValue }),
+    sameTarget: ["version"],
+    // last_owner: ほかに持ち主のいないチームがある（先に持ち主を譲るか、チームを消す）。too_many_teams: 1 回の書き込みで外せない数の席がある（先に抜ける）。
+    // login_delete_in_progress: ログインの連携の解除が途中で止まっている
+    reasons: [
+      { code: "last_owner", status: 409, when: "always" },
+      { code: "too_many_teams", status: 409, when: "always" },
+      { code: "login_delete_in_progress", status: 409, when: "always" },
+    ],
+    result: okItem(z.strictObject({ user_id: idOf("usr") })),
+    examples: { normal: [{ ok: true, item: { user_id: SAMPLE_SELF_ID } }], edge: [] },
+  }),
 ] as const;
