@@ -5,8 +5,9 @@ import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notic
 
 export type Language = "ja" | "en";
 
+// digest は、まとめて受け取る通知先へ決めた時刻に送る 1 通で、待っている通知の件数だけを持つ
 export type Message = {
-  readonly kind: NoticeRow["kind"] | "test";
+  readonly kind: NoticeRow["kind"] | "test" | "digest";
   readonly url: string;
   readonly tag: string;
   // 知らせる課題の番号。前の版の書き手が作った通知と試しは持たない
@@ -14,6 +15,8 @@ export type Message = {
   // 承認の通知の、何を承認するかと CI。前の版の書き手が作った通知には無い
   readonly approval?: NoticeRow["approval"];
   readonly details?: { readonly project: string | undefined; readonly title: string | undefined };
+  // まとめた通知の件数（digest だけが持つ）
+  readonly count?: number;
 };
 
 type Approval = NonNullable<NoticeRow["approval"]>;
@@ -68,6 +71,7 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: M
     sprint_stopped: (issues) => `Issue が停止しました${issues}。続きから再開するには確認が必要です`,
     cap_reached: () => "月の上限額に達しました",
     test: () => "テスト通知です",
+    digest: (_issues, m) => `まとめて答えればよいものが ${String(m.count ?? 0)} 件あります`,
   },
   en: {
     approval: (issues, m, plain) => approvalLine.en(issues, m.approval, plain),
@@ -77,6 +81,7 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: M
     sprint_stopped: (issues) => `Work has stopped${issues}. Check it before you resume`,
     cap_reached: () => "The monthly spend cap has been reached",
     test: () => "This is a test notification",
+    digest: (_issues, m) => `${String(m.count ?? 0)} ${m.count === 1 ? "item is" : "items are"} waiting for your reply`,
   },
 };
 

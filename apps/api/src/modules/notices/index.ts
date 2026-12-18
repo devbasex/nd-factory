@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { DIGEST_HOURS_DEFAULT, digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -69,7 +69,17 @@ const markReadHandler =
     return done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
   };
 
-const targetView = ({ destination_id, kind, last4, fingerprint, state, show_details, created_at }: DestinationRow) => ({ destination_id, kind, last4, fingerprint, state, show_details: show_details ?? false, created_at });
+const targetView = ({ destination_id, kind, last4, fingerprint, state, show_details, digest, digest_hours, created_at }: DestinationRow) => ({
+  destination_id,
+  kind,
+  last4,
+  fingerprint,
+  state,
+  show_details: show_details ?? false,
+  digest: digest ?? false,
+  digest_hours: digest_hours ?? [...DIGEST_HOURS_DEFAULT],
+  created_at,
+});
 
 const targetsListHandler: Handler = async (raw, ctx) => {
   const page = pageOf((await destinationsOf(ctx.db, personOf(ctx))).map((d) => d.row), (r) => r.destination_id, raw as Page);
@@ -81,8 +91,11 @@ type CreateItem = { readonly idempotency_key: string; readonly show_details?: bo
   | { readonly kind: "slack"; readonly webhook_url: string }
 );
 
-const withDetails = (read: Loaded<DestinationRow>, show_details: boolean): HandlerOutput => {
-  const next = { ...read.row, show_details };
+type Settings = Partial<Pick<DestinationRow, "show_details" | "digest" | "digest_hours">>;
+
+// 渡した設定だけを書き換える。省いた設定は今のまま
+const withSettings = (read: Loaded<DestinationRow>, settings: Settings): HandlerOutput => {
+  const next = { ...read.row, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) };
   return done(targetView(next), [replaceRead({ table: "notices", codec: destinationCodec, read, next, onConflict: "rebuild" })]);
 };
 
@@ -97,7 +110,7 @@ const createHandler =
     const destination_id = newId("dst", ctx.clock);
     // 同じ宛先を 2 度足しても 1 つにする。詳しい内容を出すかは、後から選んだ方に従う
     const known = (await destinationsOf(ctx.db, user_id)).find((d) => d.row.fingerprint === fingerprint);
-    if (known !== undefined) return show_details === undefined ? done(targetView(known.row)) : withDetails(known, show_details);
+    if (known !== undefined) return show_details === undefined ? done(targetView(known.row)) : withSettings(known, { show_details });
     const secret_name = `${deps.secretPrefix}/${user_id}/${idempotency_key}`;
     await deps.secrets.put(secret_name, JSON.stringify(value));
     const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), state: "active", show_details: show_details ?? false, created_at: ctx.clock.iso() } as const;
@@ -108,9 +121,9 @@ const loadDestination = (db: Db, userId: string, destinationId: string): Promise
   load(db, destinationCodec, { pk: userPk(userId), sk: `DEST#${destinationId}` }, "notices");
 
 const updateHandler: Handler = async (raw, ctx) => {
-  const { destination_id, show_details } = raw as { readonly destination_id: string; readonly show_details: boolean };
+  const { destination_id, digest_hours, ...settings } = raw as Settings & { readonly destination_id: string };
   const read = await loadDestination(ctx.db, personOf(ctx), destination_id);
-  return read === null ? NOT_FOUND : withDetails(read, show_details);
+  return read === null ? NOT_FOUND : withSettings(read, { ...settings, ...(digest_hours === undefined ? {} : { digest_hours: digestHoursOf(digest_hours) }) });
 };
 
 // 止まった通知先にも送る。届けば送れる状態へ戻す

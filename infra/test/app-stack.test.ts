@@ -650,7 +650,29 @@ describe("AppStack の通知（#286）", () => {
     expect(policies.filter(ofNotify).map((s) => [s.Action].flat().sort()).sort((a, b) => b.length - a.length)).toEqual([
       ["secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
       ["secretsmanager:GetSecretValue"],
+      ["secretsmanager:GetSecretValue"],
     ]);
+  });
+
+  it("まとめて受け取る通知先へ送る関数を 5 分ごとに呼び、送る 2 つの関数は承認の依頼とセッションのキューを 1 行ずつ読める（#814）", () => {
+    const all = resources(built.template);
+    const [digestId] = Object.entries(all).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.["FunctionName"] === "acme-test-notify-digest") ?? [];
+    expect(digestId).toBeDefined();
+    const schedule = Object.values(all).find((r) => r.Type === "AWS::Scheduler::Schedule" && r.Properties?.["Name"] === "acme-test-notify-digest")?.Properties ?? {};
+    expect(schedule["ScheduleExpression"]).toBe("rate(5 minutes)");
+    expect((schedule["Target"] as { Arn: { "Fn::GetAtt": [string, string] } }).Arn["Fn::GetAtt"][0]).toBe(digestId);
+    const roleOf = (id: string) => ((all[id]?.Properties?.["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0]);
+    const statementsOf = (role: string) =>
+      Object.values(all)
+        .filter((r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.["Roles"]).includes(role))
+        .flatMap((r) => (r.Properties?.PolicyDocument as { Statement: PolicyStatementJson[] }).Statement);
+    for (const id of [notifyFunction(built).id, digestId!]) {
+      const text = JSON.stringify(statementsOf(roleOf(id)));
+      for (const table of ["DbDecisions", "DbLocal"]) expect(text).toContain(table);
+      expect(text).toContain("kms:Decrypt");
+      expect(text).not.toMatch(/dynamodb:(UpdateItem|DeleteItem|BatchWriteItem)/);
+    }
+    expect(JSON.stringify(statementsOf(roleOf(digestId!)))).toContain("/index/digest-pending");
   });
 
   it("web_push: {} では秘密鍵の器だけを作り、公開鍵を書くと送る 2 つの関数と画面の設定へ渡す", () => {
