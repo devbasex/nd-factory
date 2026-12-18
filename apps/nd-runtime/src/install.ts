@@ -294,22 +294,12 @@ async function proceeds(opts: { yes: boolean }, io: Io): Promise<boolean> {
   return false;
 }
 
-export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
-  const dir = stateDirOrTell(io);
-  if (dir === null) return 1;
-  const state = await readState(dir);
-  if (!isRegistered(state)) {
-    io.err("登録がまだ終わっていません。先に register を実行してください（手順は docs/operations/nd-runtime-setup.md）");
-    return 1;
-  }
-
-  const sessionTitles = opts.sessionTitles ?? null;
-  const configChanged = sessionTitles !== null && sessionTitles !== (state.session_titles ?? true);
-
+/** 常駐サービスと hook に書く値を、打った時の環境と状態ディレクトリから集める */
+async function installPaths(io: Io, dir: string, state: RuntimeState, configChanged: boolean): Promise<InstallPaths> {
   const nodePath = await stableNodePath(io, "install");
   // NDF の中継の端末では CLAUDE_CONFIG_DIR がアカウントのディレクトリを指す。写すと、NDF がどのアカウントも選べない
   const sharedConfigDir = io.env.NDF_SHARED_CONFIG_DIR ?? io.env.CLAUDE_CONFIG_DIR;
-  const paths: InstallPaths = {
+  return {
     home: io.home,
     uid: io.uid,
     nodePath,
@@ -325,7 +315,51 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     configChanged,
     current: await currentStatus(io, dir),
   };
-  const steps = installPlan(io.platform, paths);
+}
+
+/**
+ * 確認を受けた手順を行う。`sessionTitles` が null でなければ（今の値から変えるときだけ渡す）state.json へ残す。
+ * 手順が失敗したか、常駐からの要求が届いたと確かめられなければ false（理由はもう出してある）
+ */
+async function applyInstall(dir: string, steps: readonly InstallStep[], sessionTitles: boolean | null, io: Io, deps: InstallDeps): Promise<boolean> {
+  // 反映のステップを行う回は、先に印を置く。途中で失敗したら印が残り、次の回で読み直しと起こし直しをやり直す
+  const pendingPath = join(dir, APPLY_PENDING_FILE);
+  const applies = steps.some((step) => step.kind === "exec");
+  if (applies) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFileAtomic(pendingPath, "", 0o600);
+  }
+  // 変えた設定は、サービスの手順が途中で失敗しても残す（反映は上の印でやり直す）。
+  // 確認を待つ間にも動いているサービスが token を差し替えるので、読み直した値を変える。古い token を書き戻すと、盗用とみなされて止まる
+  if (sessionTitles !== null) {
+    await updateState(dir, (latest) => ({ ...latest, session_titles: sessionTitles }));
+  }
+  const appliedFrom = (deps.nowMs ?? systemClock.epochMs)();
+  const result = await runSteps(steps, io, deps);
+  if (!result.ok) return false;
+  if (!applies) return true;
+  await rm(pendingPath, { force: true });
+  // 起こし直した常駐から要求が届かなければ、インストールできたと言わない（画面ログインの無い常駐で署名できないときなど）
+  if (deps.confirmReached !== undefined && !(await deps.confirmReached(dir, appliedFrom))) {
+    io.err("常駐サービスはインストールしましたが、常駐からの要求がサービスに届いていません。上の理由を直してから、status で状態を確認してください");
+    return false;
+  }
+  return true;
+}
+
+export async function installCommand(opts: InstallOptions, io: Io, deps: InstallDeps = {}): Promise<number> {
+  const dir = stateDirOrTell(io);
+  if (dir === null) return 1;
+  const state = await readState(dir);
+  if (!isRegistered(state)) {
+    io.err("登録がまだ終わっていません。先に register を実行してください（手順は docs/operations/nd-runtime-setup.md）");
+    return 1;
+  }
+
+  const sessionTitles = opts.sessionTitles ?? null;
+  const configChanged = sessionTitles !== null && sessionTitles !== (state.session_titles ?? true);
+
+  const steps = installPlan(io.platform, await installPaths(io, dir, state, configChanged));
 
   if (steps.length === 0 && !configChanged) {
     io.out("nd ランタイムはすでにインストールされています。やることはありません");
@@ -336,28 +370,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
   showSteps(io, steps);
   if (configChanged) io.out(`  - 会話の状況を表すタイトルの自動作成を${sessionTitles ? "開始する" : "停止する"}`);
   if (!(await proceeds(opts, io))) return 1;
-
-  // 反映のステップを行う回は、先に印を置く。途中で失敗したら印が残り、次の回で読み直しと起こし直しをやり直す
-  const pendingPath = join(dir, APPLY_PENDING_FILE);
-  const applies = steps.some((step) => step.kind === "exec");
-  if (applies) {
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    await writeFileAtomic(pendingPath, "", 0o600);
-  }
-  // 変えた設定は、サービスの手順が途中で失敗しても残す（反映は上の印でやり直す）。
-  // 確認を待つ間にも動いているサービスが token を差し替えるので、読み直した値を変える。古い token を書き戻すと、盗用とみなされて止まる
-  if (configChanged) {
-    await updateState(dir, (latest) => ({ ...latest, session_titles: sessionTitles }));
-  }
-  const appliedFrom = (deps.nowMs ?? systemClock.epochMs)();
-  const result = await runSteps(steps, io, deps);
-  if (!result.ok) return 1;
-  if (applies) await rm(pendingPath, { force: true });
-  // 起こし直した常駐から要求が届かなければ、インストールできたと言わない（画面ログインの無い常駐で署名できないときなど）
-  if (applies && deps.confirmReached !== undefined && !(await deps.confirmReached(dir, appliedFrom))) {
-    io.err("常駐サービスはインストールしましたが、常駐からの要求がサービスに届いていません。上の理由を直してから、status で状態を確認してください");
-    return 1;
-  }
+  if (!(await applyInstall(dir, steps, configChanged ? sessionTitles : null, io, deps))) return 1;
 
   io.out("nd ランタイムをインストールしました");
   if (io.platform === "linux") {
