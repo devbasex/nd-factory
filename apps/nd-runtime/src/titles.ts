@@ -6,7 +6,7 @@ import type { CommandRunner } from "./command.ts";
 import type { TitleRecord } from "./state.ts";
 import type { SkipRange } from "./title-source.ts";
 
-// 会話のタイトルを決める（docs/nd-factory/detail/machines.md の「会話のタイトル」）。会話ログに書かれた名前と要約のほかに、
+// 会話のタイトルを決める（docs/nd-factory/detail/machine-conversations.md の「会話のタイトル」）。会話ログに書かれた名前と要約のほかに、
 // 今の状況を表すタイトルを、マシンの持ち主の Claude アカウントで一番軽いモデルを 1 回呼んで作る。
 // タイトルは会話の中身を含むので、ログには失敗の種類だけを出す
 

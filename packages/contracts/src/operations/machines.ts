@@ -50,7 +50,7 @@ const machineRow = z.strictObject({
   min_runtime_version: z.string().min(1).max(64),
   // 最後のハートビートの nd ランタイムが、クラウドの 1 時間の証明を受け取れるか（docs/nd-factory/detail/secrets.md の「渡し方」）。偽のマシンで始めると、連携の無いまま始まる
   cloud_tokens: z.boolean(),
-  // 最後のハートビートの nd ランタイムが、引継ぎ文書を写して置けるか（machines.md の「前のセッションから続ける」）。偽のマシンでは、前のセッションから続けられない
+  // 最後のハートビートの nd ランタイムが、引継ぎ文書を写して置けるか（session-handoffs.md の「前のセッションから続ける」）。偽のマシンでは、前のセッションから続けられない
   handoff: z.boolean(),
   quota_state: z.enum(["storage_full", "requests_limited", "none"]),
   // 30 日の窓の中に保存した量と、その上限（決定 28）

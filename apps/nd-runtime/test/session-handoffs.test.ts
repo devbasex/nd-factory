@@ -10,7 +10,7 @@ import { collectHandoffs, createHandoffReceiver, createHandoffSender, HANDOFFS_F
 import { sha256Hex } from "../src/tail.ts";
 import { fakeIo } from "./support.ts";
 
-// 前のセッションから続ける（#1162。machines.md の「写しの決まり」「置く決まり」）の nd ランタイムの側
+// 前のセッションから続ける（#1162。session-handoffs.md の「写しの決まり」「置く決まり」）の nd ランタイムの側
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
 const PROJECT: SessionProject = {

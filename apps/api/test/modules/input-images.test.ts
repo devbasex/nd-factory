@@ -12,7 +12,7 @@ import { createLocalHandlers, localTargetOf } from "../../src/modules/local/inde
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import * as mh from "./machine-harness.ts";
 
-// 会話の文に添える画像（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。一時置き場は、手元の Map で代える
+// 会話の文に添える画像（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。一時置き場は、手元の Map で代える
 
 const id = <K extends string>(kind: K, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}` as `${K}_${string}`;
 const OWNER = id("usr", 1);

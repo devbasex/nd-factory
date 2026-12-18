@@ -2,7 +2,7 @@ import type { localSessionStateKind } from "@nd-factory/contracts/rows/local";
 import type { z } from "zod";
 import { SCRIPT } from "./session-containers.ts";
 
-// セッションのエディター（docs/nd-factory/detail/machines.md の「コンテナの中」「AI が編集しているファイル」）の、コンテナへの打ち方。
+// セッションのエディター（docs/nd-factory/detail/session-editor.md の「コンテナの中」「AI が編集しているファイル」）の、コンテナへの打ち方。
 // code-server の起動の引数と、標準入出力とソケットの橋渡しは session.sh の editor にあり、ここは docker の引数を組むだけである
 
 /** 拡張機能を入れる先（Open VSX）。Microsoft の Marketplace は、利用規約で VS Code 以外から使えない */

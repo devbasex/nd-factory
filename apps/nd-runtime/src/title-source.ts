@@ -6,7 +6,7 @@ import type { TitleScan, TitleSource } from "@nd-factory/contracts/machine-endpo
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { cut } from "./approvals.ts";
 
-// 会話ログから、会話のタイトルの元になる値を読む（docs/nd-factory/detail/machines.md の「会話のタイトル」）。
+// 会話ログから、会話のタイトルの元になる値を読む（docs/nd-factory/detail/machine-conversations.md の「会話のタイトル」）。
 // 会話ログは収集コンテナの中で読む。会話ログには書かない
 
 const READ_BYTES = 1_048_576;

@@ -7,7 +7,7 @@ import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
 
-// F34: NDF の認証を、画面からマシンに設定する（#626。machines.md の「画面からの認証」）。始めるのも読むのも、マシンの持ち主本人のログインだけ。
+// F34: NDF の認証を、画面からマシンに設定する（#626。machine-auth.md の「画面からの認証」）。始めるのも読むのも、マシンの持ち主本人のログインだけ。
 // どれも指示を残すだけで、ログインはマシンの nd ランタイムが CLI で行う。認証コードはブラウザーで暗号化した暗号文だけを受け、平文を受けない
 const { read, human } = ownedBy("#626");
 
@@ -139,7 +139,7 @@ const START_REASONS = [
   { code: "auth_name_required", status: 400, when: "always" },
 ] as const;
 
-// 「この PC では使わない」の印を読み書きする操作。委任には、403 でなく 404 を返す（machines.md の「この PC では使わない」）
+// 「この PC では使わない」の印を読み書きする操作。委任には、403 でなく 404 を返す（machine-auth.md の「この PC では使わない」）
 export const HIDDEN_FROM_DELEGATION = ["ndf_auths.get", "ndf_auths.update"] as const;
 
 export const NDF_AUTH_OPERATIONS = [

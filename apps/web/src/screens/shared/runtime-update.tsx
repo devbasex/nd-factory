@@ -12,7 +12,7 @@ import { useSettingsAction } from "./settings-action.ts";
 import { usePollWhile } from "./poll.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
 
-// 所有PC の nd ランタイムの更新（#700。machines.md の「画面からの更新」）。R19 の動作環境と、更新を求める帯（枠のセッションの一覧と R17）が使う
+// 所有PC の nd ランタイムの更新（#700。runtime-update.md の「画面からの更新」）。R19 の動作環境と、更新を求める帯（枠のセッションの一覧と R17）が使う
 
 type Machine = ListRow<"machines.list">;
 type Update = NonNullable<Machine["runtime_update"]>;

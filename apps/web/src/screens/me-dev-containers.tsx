@@ -18,7 +18,7 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 の「ndfコンテナ」と「その他のコンテナ」の項目（#792・#931・#956。machines.md の「開発コンテナの一覧」）。
+// R19 の「ndfコンテナ」と「その他のコンテナ」の項目（#792・#931・#956。dev-containers.md）。
 // 開発コンテナは、会話の表示を選び、PC で送信と回答を許したら「ndfコンテナ」に出す。ほかは「その他のコンテナ」に出し、表示だけのものには次にすることを添える。
 // PC が自分のものと確かめたコンテナだけが届く。
 // 外したコンテナがあることは分からないので、件数を出さず、PC で打つコマンドを案内する。

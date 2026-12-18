@@ -51,7 +51,7 @@ import { wakeMachines } from "./wake.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
 
 // セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）と、名前の変更（#989）。持ち主の 12 の操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
-// 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）
+// 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）
 
 // 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
 const WAKE_WINDOW_MS = 10_000;
@@ -417,7 +417,7 @@ const remove: Change = (row, ctx, _machine, item) => {
   return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed }, ctx.clock.iso());
 };
 
-// 停止と削除を確定したら、そのセッションのエディターを閉じ、つながっている画面も切る（machines.md の「切るとき」）
+// 停止と削除を確定したら、そのセッションのエディターを閉じ、つながっている画面も切る（session-editor.md の「切るとき」）
 const closingEditors = (deps: LocalDeps, out: HandlerOutput, row: SessionContainerRow, ctx: HandlerContext): HandlerOutput =>
   out.result.ok && out.writes.length > 0
     ? {
@@ -494,7 +494,7 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
   });
 }
 
-// 始めるか動いているセッションごとの、プロジェクトの設定の写し（machines.md の「プロジェクトの設定の写し」）。秘密の値は読まない。
+// 始めるか動いているセッションごとの、プロジェクトの設定の写し（session-containers.md の「プロジェクトの設定の写し」）。秘密の値は読まない。
 // シークレットとクラウドは、そのセッションに渡すと決めたものだけを載せる。持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
 export async function sessionProjects(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionProjectOf[]> {
   const rows = (await readContainers(db, machineId)).filter(isActive);
@@ -529,7 +529,7 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
 // 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない
 const numberGroupOf = (row: SessionContainerRow): string => (row.consultation === undefined ? `team:${row.team_id}` : "consultation");
 
-// 始めるか動いているセッションごとの、自分の短いセッション ID と、同じ組の持ち主のセッション（ほかのマシンの分も含む）の一覧（machines.md の「短いセッション ID」）。
+// 始めるか動いているセッションごとの、自分の短いセッション ID と、同じ組の持ち主のセッション（ほかのマシンの分も含む）の一覧（session-containers.md の「短いセッション ID」）。
 // 持ち主の席が無いチームのセッションと、番号の無いセッションは返さず、一覧にも載せない
 export async function sessionNumberLists(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionNumbersOf[]> {
   const machines = (await readOwnerMachines(db, userId)).filter((m) => m.state !== "deleted");
@@ -599,7 +599,7 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withClis なら、渡すシークレットと、証明を渡すクラウドが要る CLI を start に添える。
 // withCloudTokens なら、クラウドの 1 時間の証明を渡すと決めた start に印を付ける。受け取れない前の版には付けず、連携を渡さない
 // withHandoffs なら、「前のセッションから続ける」で始めた最初の start に印を付ける。再開では付けない（置いた文書は、新しい会話が書き直していることがある）
-// withLanguages なら、start に持ち主の対話の言語を載せる（machines.md の「対話の言語」）
+// withLanguages なら、start に持ち主の対話の言語を載せる（session-containers.md の「対話の言語」）
 type Supports = { readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly nowMs: number };
 export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);

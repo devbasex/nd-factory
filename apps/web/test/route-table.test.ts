@@ -91,7 +91,7 @@ describe("画面マップの表", () => {
     // 相談の 2 つは、画面を #819 が作る。外の接続（MCP）を止めたことを実機で確かめるまで、利用者に出さない（mission-work.md の「相談のコンテナ」）。
     const CONSULTATIONS = ["consultations.create", "consultations.push"];
     expect(missing).toEqual(expect.arrayContaining(CONSULTATIONS));
-    // セッションのエディターを開く・閉じる 2 つは、画面を #682 が作る（machines.md の「セッションのエディター」）。
+    // セッションのエディターを開く・閉じる 2 つは、画面を #682 が作る（session-editor.md の「セッションのエディター」）。
     const EDITORS = ["session_editors.open", "session_editors.close"];
     expect(missing).toEqual(expect.arrayContaining(EDITORS));
     const later = [...CONSULTATIONS, ...EDITORS];

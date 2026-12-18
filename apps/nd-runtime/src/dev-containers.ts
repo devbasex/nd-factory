@@ -8,7 +8,7 @@ import type { CommandResult, CommandRunner } from "./command.ts";
 import type { Io } from "./io.ts";
 import { readState, readTextOrNull, writeFileAtomic } from "./state.ts";
 
-// 利用者の開発コンテナの一覧（docs/nd-factory/detail/machines.md の「開発コンテナの一覧」）。
+// 利用者の開発コンテナの一覧（docs/nd-factory/detail/dev-containers.md）。
 // Docker は、だれがコンテナを作ったかを記録しない。自分のものと確かめられないコンテナは、名前も数も送らず、中でコマンドも動かさない。
 // 会話を表示するための設置と読み出しは dev-container-relay.ts が行う。ここではコンテナの中に何も置かない。打つのは、Claude Code と Node.js の有無を見る `docker exec` だけである
 

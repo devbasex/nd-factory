@@ -11,7 +11,7 @@ import { TEAM_NOT_ENABLED } from "./machines.ts";
 import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F30: セッションのコンテナ（#617）。始める・停止する・再開する・削除するのは、マシンの持ち主本人のログインだけ。
-// どれも指示を残すだけで、コンテナはマシンの nd ランタイムが作る（machines.md の「セッションのコンテナ」）
+// どれも指示を残すだけで、コンテナはマシンの nd ランタイムが作る（session-containers.md の「セッションのコンテナ」）
 const { read, human } = ownedBy("#617");
 // F31: セッションのキューと実行の詳細を読む（#625）。nd ランタイムが送った値を読む
 const { read: readQueue } = ownedBy("#625");
@@ -21,9 +21,9 @@ const { human: humanRun } = ownedBy("#865");
 const { human: humanItem } = ownedBy("#974");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
-// F30: セッションのエディター（#681。machines.md の「セッションのエディター」）。開く・閉じるのは、マシンの持ち主本人のログインだけ
+// F30: セッションのエディター（#681。session-editor.md の「セッションのエディター」）。開く・閉じるのは、マシンの持ち主本人のログインだけ
 const { human: humanEditor } = ownedBy("#681");
-// F30: 前のセッションから続ける（#1162。machines.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
+// F30: 前のセッションから続ける（#1162。session-handoffs.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
 const { read: readHandoffs } = ownedBy("#1162");
 
 const sessionContainer = z.strictObject({
