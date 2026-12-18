@@ -2,8 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/test/sent-rows.test.ts"
-  - "apps/web/e2e/local-chat.spec.ts"
 ---
 # 手元の会話の画面
 
