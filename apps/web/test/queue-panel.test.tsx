@@ -316,6 +316,18 @@ describe("行と帯の進み（#761）", () => {
     expect(fold.open).toBe(false);
   });
 
+  it("同じセッションで流すサブリポジトリの実行中・待機中の実行も、進行中にリポジトリの名前つきで出し、同じ番号の主リポジトリの実行と分ける（#1147）", () => {
+    const queue = queueOf({
+      items: [item("#11", "running", { title: "ログインを直す" })],
+      runs: [run(11, "running"), run(11, "running", { repo: "acme-tools", title: "ツールを足す" }), run(12, "queued", { repo: "acme-tools", title: "検査を足す", step: null, started_at: null, position: 1 })],
+    });
+    const host = panel(queue);
+    expect(keysIn(host, "moving")).toEqual(["acme-app/#11", "acme-tools/#11", "acme-tools/#12"]);
+    const repoOf = (key: string): string | undefined => host.querySelector(`[data-entry="${key}"] [data-line="repo"]`)?.textContent ?? undefined;
+    expect(["acme-app/#11", "acme-tools/#11", "acme-tools/#12"].map(repoOf)).toEqual(["acme-app", "acme-tools", "acme-tools"]);
+    expect([textOf(host, "acme-app/#11"), textOf(host, "acme-tools/#11")]).toEqual([expect.stringContaining("ログインを直す"), expect.stringContaining("ツールを足す")]);
+  });
+
   it("同時実行の空きを待つ実行は、待機中に置き、理由を実行の詳細に出す（#854）", () => {
     const queue = runOnly(run(9, "queued", { step: null, started_at: null, reason: "同時に流す数のスロットが空くのを待っている（1 番目）" }));
     expect(groupOf(panel(queue), "-/#9")).toBe("waiting");
