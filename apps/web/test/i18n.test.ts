@@ -4,7 +4,7 @@ import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/en.json";
-import { formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo } from "../src/i18n/format.ts";
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo } from "../src/i18n/format.ts";
 import ja from "../src/i18n/ja.json";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
@@ -128,6 +128,19 @@ describe("日時・数・金額", () => {
   it("時刻帯で日付が替わる", () => {
     expect(formatDateTime(iso, { locale: "ja", timeZone: "UTC" })).toContain("2026/01/02");
     expect(formatDateTime(iso, { locale: "ja", timeZone: "Asia/Tokyo" })).toContain("2026/01/03");
+  });
+  it("同じ言語と時刻帯で、日時と日付だけは別の書式で出す", () => {
+    const o = { locale: "ja", timeZone: "UTC" } as const;
+    expect(formatDateTime(iso, o)).toContain("23:30");
+    expect(formatDate(iso, o)).toBe("2026/01/02");
+  });
+
+  it("書式を作り置いても、言語と時刻帯ごとに分け、正しくない時刻帯は毎回投げる（#273）", () => {
+    const iso = "2026-01-02T20:00:00.000Z";
+    expect(formatDateTime(iso, { locale: "en", timeZone: "UTC" })).not.toBe(formatDateTime(iso, { locale: "ja", timeZone: "UTC" }));
+    expect(formatDateTime(iso, { locale: "ja", timeZone: "UTC" })).toContain("2026/01/02");
+    expect(() => formatDateTime(iso, { locale: "ja", timeZone: "Not/AZone" })).toThrow(RangeError);
+    expect(() => formatDateTime(iso, { locale: "ja", timeZone: "Not/AZone" })).toThrow(RangeError);
   });
   it("24 時間以内は相対、ちょうど 24 時間までは相対で、それより前は日時", () => {
     const at = Date.parse(iso);

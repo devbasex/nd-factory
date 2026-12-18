@@ -8,7 +8,8 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-// Intl の書式は作るのが重い（1 つで約 0.1〜0.5 ms）。会話の画面は描くたびに数百の単位の時刻を書くので、言語・時刻帯・形ごとに 1 つ作って使い回す
+// Intl の書式は作るのが重い（1 つで約 0.1〜0.5 ms）。会話の画面は描くたびに数百の単位の時刻を書くので、言語・時刻帯・形ごとに 1 つ作って使い回す（#273）。
+// 時刻帯が正しくなければ、作るときに投げ、作り置かない
 const formatters = new Map<string, Intl.DateTimeFormat | Intl.RelativeTimeFormat | Intl.NumberFormat>();
 
 function cached<F extends Intl.DateTimeFormat | Intl.RelativeTimeFormat | Intl.NumberFormat>(kind: string, locale: Locale, options: object, make: () => F): F {
@@ -40,6 +41,7 @@ export function formatDateTime(iso: string, o: FormatOpts): string {
 export function formatDate(iso: string, o: FormatOpts): string {
   return dateTimeFormat(o.locale, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: o.timeZone }).format(new Date(iso));
 }
+
 
 // 24 時間より前でなければ「3 分前」の形、それより前は日付と時刻
 export function formatRelative(iso: string, nowMs: number, o: FormatOpts): string {
