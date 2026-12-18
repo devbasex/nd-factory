@@ -1,28 +1,28 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { inference, place, uuid as uuidValue } from "../rows/common.ts";
+import { inference, uuid as uuidValue } from "../rows/common.ts";
 import { at, REASON_FIELDS, version } from "./fields.ts";
 import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
 import { TEAM_A, teamScopeItem } from "./team-scope.ts";
 
-// F17: 実行の場所と推論の手段・持ち込みのキー（受け持つ子 #6）。
+// F17: 推論の手段・持ち込みのキー（受け持つ子 #6）。
 // 画面 R11 が読み書きする操作の最初の形は #28 が書く
 const { read, human } = ownedBy("#6");
 
 const one = <T>(item: T) => ({ ok: true, item });
 
-// チームの既定の実行の場所と推論の手段（rows/teams.ts のチームの default_place・default_inference）。
-// ホステッドを作るまで選べるのは手元のマシンだけで、画面は出さない（docs/nd-factory/detail/web-routes.md の「やめるルート」）
-const executionSettings = z.strictObject({ team_id: idOf("team"), place, inference, version });
+// チームの既定の推論の手段（rows/teams.ts のチームの default_inference）。
+// 実行するのは手元のマシンだけで、実行の場所は選ばない。画面は出さない（docs/nd-factory/detail/web-routes.md の「やめるルート」）
+const executionSettings = z.strictObject({ team_id: idOf("team"), inference, version });
 type ExecutionSettings = z.infer<typeof executionSettings>;
 
-const SETTINGS: ExecutionSettings = { team_id: TEAM_A, place: "hosted", inference: "managed", version: 1 };
+const SETTINGS: ExecutionSettings = { team_id: TEAM_A, inference: "managed", version: 1 };
 
-// 実行の場所と推論の手段の入力欄（R11 の「変える」）
-const SETTINGS_FIELDS = z.strictObject({ place, inference });
+// 推論の手段の入力欄
+const SETTINGS_FIELDS = z.strictObject({ inference });
 
 // 持ち込みのキーの 1 行（rows/teams.ts の持ち込みのキーの行とキーの最後に使った時刻の行）。キーの値と値の一部
 // （末尾の数文字・ハッシュなど、値から導ける列）は持たない（I9・設計文書の「非機能の実現方式」のセキュリティの行）
@@ -61,10 +61,10 @@ export const EXECUTION_OPERATIONS = [
     result: okItem(executionSettings),
     examples: {
       normal: [one(SETTINGS)],
-      edge: [one({ ...SETTINGS, place: "machine", inference: "byok" })],
-      // 実行の場所の画面（R11）の未設定の状態。チームを作ったときの既定のまま変えていない設定（#28 の設計の「いつもある設定を読む」）
+      edge: [one({ ...SETTINGS, inference: "byok" })],
+      // 未設定の状態。チームを作ったときの既定のまま変えていない設定（#28 の設計の「いつもある設定を読む」）
       empty: one(SETTINGS),
-      after: { "execution_settings.update": [one({ ...SETTINGS, place: "machine", inference: "byok", version: 2 })] },
+      after: { "execution_settings.update": [one({ ...SETTINGS, inference: "byok", version: 2 })] },
     },
   }),
   human("execution_settings.update", ["F17"], "execution_settings.get", OWNER_ONLY, {
@@ -73,8 +73,6 @@ export const EXECUTION_OPERATIONS = [
     sameTarget: ["team_id"],
     result: okItem(z.strictObject({ team_id: idOf("team"), version })),
     after: [{ read: "execution_settings.get", target: "item.team_id" }],
-    // 選べるのは手元のマシンだけ。ホステッドは #372 が足す
-    reasons: [{ code: "place_not_allowed", status: 403, when: "always", keepsAccess: true }],
     examples: { normal: [one({ team_id: TEAM_A, version: 2 })], edge: [] },
   }),
   read("model_keys.list", ["F17"], {

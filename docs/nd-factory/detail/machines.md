@@ -660,7 +660,6 @@ sequenceDiagram
 | 案 | 採らない理由 |
 | --- | --- |
 | 手元の入力の行に、縮めた画像を持つ | スクリーンショットの文字が潰れる。[承認資料](decisions.md#決めたことと理由) のように分けて持っても、関数が受ける 6 MB で止まる |
-| [状態用 S3 バケット](database.md#これから作るもの) に相乗りする | 残す長さ・CORS・権限の範囲が違う。バケットは数で費用がかからない |
 | hook の文脈に画像を入れる | hook が Claude Code へ返せるのは文だけと読んでいる。返せるとしても、渡したことの見分けを作り直すことになる |
 | tmux でコンテナの端末に貼る | [答えの渡し方](#採らなかった渡し方) で採らなかった理由に加え、コンテナの中にクリップボードが無い |
 | 画像を作業ツリーに書く | コミットに紛れて公開されうる |
@@ -1976,7 +1975,7 @@ flowchart LR
 | 案 | 使い心地（片道の遅れを置いた試作。中央値） | 月額（1 人・10 人） | 要る権限 | 判断 |
 | --- | --- | --- | --- | --- |
 | A. 今と同じ API Gateway の WebSocket と Lambda で、分けて運ぶ | 片道 80 ミリ秒の置き方で、ターミナルの 1 文字が 230 ミリ秒、定義へ移動が 236 ミリ秒、保存が 834 ミリ秒、開くのが 3.6 秒。すべての操作が通った | 約 2.1 ドル・約 21 ドル（上限の使い方で 7 ドル・70 ドル）。使わない月は 0 | 中継の Lambda のロール 1 つと、既存の 3 つの関数への許可の追加。専用の bootstrap とパイプラインは変えない | **推す** |
-| B. 常時動く中継サーバー（Fargate と ALB） | 片道 15 ミリ秒の置き方で、ターミナルの 1 文字が 81 ミリ秒、保存が 207 ミリ秒 | 1 人でも 10 人でも約 40 ドル（ALB を使わず自前で TLS を持てば約 11 ドル）。使わない月もかかる | ECS のサービス（[決定 86](app-stack.md#決めたことと理由) で作らないことにしている）・ALB・証明書。専用の bootstrap の変更 | 採らない。常時の費用と、公開の入口の運用が増える |
+| B. 常時動く中継サーバー（ECS のコンテナと ALB） | 片道 15 ミリ秒の置き方で、ターミナルの 1 文字が 81 ミリ秒、保存が 207 ミリ秒 | 1 人でも 10 人でも約 40 ドル（ALB を使わず自前で TLS を持てば約 11 ドル）。使わない月もかかる | ECS のサービス（[決定 86](app-stack.md#決めたことと理由) で作らないことにしている）・ALB・証明書。専用の bootstrap の変更 | 採らない。常時の費用と、公開の入口の運用が増える |
 | C. ブラウザーと nd ランタイムを直につなぐ WebRTC（ほかの案として足した） | 片道 8 ミリ秒の置き方で、直結とほぼ同じ（ターミナルの 1 文字 64 ミリ秒） | つながらない回線だけ TURN を使い、すべて TURN でも 0.4 ドル・4 ドル未満 | TURN の資格情報を出す Kinesis Video Streams の権限（専用の bootstrap の変更）。nd ランタイムに WebRTC の部品 | 今は採らない。会社の回線で UDP が止まると TURN が要り、nd ランタイムが 1 ファイルで配れなくなる。A が遅いと分かったときの次の手にする |
 | D. AWS IoT Core の MQTT（ほかの案として足した） | 片道 30 ミリ秒の置き方で、ターミナルの 1 文字 147 ミリ秒。ただし 1 接続あたり毎秒 100 通・512 KB の上限で、5 MB のファイルが 1.4 秒 | 約 3.3 ドル・約 33 ドル | IoT の認可の Lambda とポリシー。専用の bootstrap の変更 | 採らない。1 接続の上限が大きいファイルで効き、A より高い |
 
@@ -1998,7 +1997,7 @@ A で足すもの。どれも時間ではかからず、使った分だけかか
 
 専用の bootstrap とパイプラインのスタックは変えない。CloudFront のディストリビューション・関数・WebSocket API・Lambda・DynamoDB の表は、今の実行の方針で作れ、新しいロールも今の権限の境界の中で作れる。
 
-月額は us-east-1 の公開の単価で、2026-12-14 に AWS の Price List API（`https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<サービス>/current/us-east-1/index.json`）から引いた。人の読む料金表は [API Gateway](https://aws.amazon.com/api-gateway/pricing/)・[Lambda](https://aws.amazon.com/lambda/pricing/)・[IoT Core](https://aws.amazon.com/iot-core/pricing/)・[Fargate](https://aws.amazon.com/fargate/pricing/)・[Elastic Load Balancing](https://aws.amazon.com/elasticloadbalancing/pricing/)・[パブリック IPv4](https://aws.amazon.com/vpc/pricing/)・[Kinesis Video Streams](https://aws.amazon.com/kinesis/video-streams/pricing/) にある。無料の枠は引いていない。
+月額は us-east-1 の公開の単価で、2026-12-14 に AWS の Price List API（`https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<サービス>/current/us-east-1/index.json`）から引いた。人の読む料金表は [API Gateway](https://aws.amazon.com/api-gateway/pricing/)・[Lambda](https://aws.amazon.com/lambda/pricing/)・[IoT Core](https://aws.amazon.com/iot-core/pricing/)・[ECS](https://aws.amazon.com/ecs/pricing/)・[Elastic Load Balancing](https://aws.amazon.com/elasticloadbalancing/pricing/)・[パブリック IPv4](https://aws.amazon.com/vpc/pricing/)・[Kinesis Video Streams](https://aws.amazon.com/kinesis/video-streams/pricing/) にある。無料の枠は引いていない。
 
 | 単価（us-east-1） | 値 | Price List の公開日 |
 | --- | --- | --- |
@@ -2006,7 +2005,7 @@ A で足すもの。どれも時間ではかからず、使った分だけかか
 | API Gateway の WebSocket の接続 | 100 万分で 0.25 ドル | 2026-12-10 |
 | Lambda の要求・計算（ARM） | 100 万回で 0.20 ドル・1 GB 秒で 0.0000133334 ドル | 2026-12-10 |
 | IoT Core のメッセージ（5 KB ごと） | 100 万通で 1.00 ドル | 2026-10-03 |
-| Fargate（ARM）の vCPU・メモリ | 1 時間で 0.03238 ドル・0.00356 ドル（1 GB） | 2026-12-10 |
+| ECS のサーバーを持たないコンテナ（ARM）の vCPU・メモリ | 1 時間で 0.03238 ドル・0.00356 ドル（1 GB） | 2026-12-10 |
 | ALB の時間・LCU | 1 時間で 0.0225 ドル・0.008 ドル | 2026-12-10 |
 | パブリック IPv4 | 1 時間で 0.005 ドル | 2026-12-14 |
 | Kinesis Video Streams の TURN・シグナリングのチャネル | 1,000 分で 0.12 ドル・月 0.03 ドル | 2026-09-30 |
@@ -2016,7 +2015,7 @@ A で足すもの。どれも時間ではかからず、使った分だけかか
 | 案 | 1 人の月の量 | 1 人 | 10 人 |
 | --- | --- | --- | --- |
 | A | API Gateway 181 万通・Lambda 90 万回（1 回 25 ミリ秒・256 MB と置く）・接続 5,280 分 | 約 2.1 ドル（上限の使い方で約 7.0 ドル） | 約 21 ドル（約 70 ドル） |
-| B | 使う量によらず、Fargate 0.25 vCPU・0.5 GB が 7.2 ドル、タスクの IPv4 が 3.7 ドル、ALB が時間・LCU・IPv4 で約 29 ドル | 約 40 ドル | 約 40 ドル |
+| B | 使う量によらず、ECS のコンテナ 0.25 vCPU・0.5 GB が 7.2 ドル、タスクの IPv4 が 3.7 ドル、ALB が時間・LCU・IPv4 で約 29 ドル | 約 40 ドル | 約 40 ドル |
 | C | すべて TURN を通したとして 2,640 分 | 約 0.4 ドル | 約 4 ドル |
 | D | IoT Core 326 万通（5 KB ごと） | 約 3.3 ドル（約 12 ドル） | 約 33 ドル（約 118 ドル） |
 

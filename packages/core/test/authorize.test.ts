@@ -9,7 +9,6 @@ import {
   projectsGet,
   projectsRename,
   questionsAnswer,
-  runnerEventsAppend,
   sessionsCreate,
   reportsCreate,
   teamsRename,
@@ -252,10 +251,10 @@ describe("authorize: 範囲の並びが 1 件以上ある委任の判定（リ�
     }
   });
 
-  it("利用者向けでない経路（ランナー・手元のマシン向け）は、委任の種類によらず要求全体の 403 scope_insufficient", async () => {
+  it("利用者向けでない経路（手元のマシン向け）は、委任の種類によらず要求全体の 403 scope_insufficient", async () => {
     const table = world();
     for (const held of KINDS) {
-      for (const op of [runnerEventsAppend, machineRunsPull]) {
+      for (const op of [machineRunsPull]) {
         const scope = fakeScope(table);
         expect(await authorize(delegation(OWNER, [P_A], held), op, [{ project_id: P_A }], scope), `${held} の委任で ${op.name}`).toEqual({ reject: "scope_insufficient" });
         expect(scope.calls).toEqual([]);
@@ -434,30 +433,22 @@ describe("authorize: チームと本人の対象", () => {
   });
 });
 
-describe("authorize: ランナー・手元のマシン・DB セットアップ関数・GitHub・見回り", () => {
-  const runner: Principal = { kind: "runner", laneId: LANE, projectId: P_A, generation: 1 };
-
-  it("ランナーは自分向けの経路の、自分の実行のプロジェクトの要素だけ", async () => {
-    const table = world();
-    const scope = fakeScope(table, { lanes: [{ laneId: LANE, projectId: P_A }] });
-    expect(items(await authorize(runner, runnerEventsAppend, [{ project_id: P_A }], scope))).toEqual([{ decision: "allow", projectId: P_A, role: null }]);
-    expect(items(await authorize(runner, runnerEventsAppend, [{ project_id: P_B }], scope))).toEqual([NOT_FOUND]);
-    expect(await authorize(runner, projectsGet, [{ project_id: P_A }], scope)).toEqual({ reject: "scope_insufficient" });
-  });
-
+describe("authorize: 手元のマシン・DB セットアップ関数・GitHub・見回り", () => {
   it("手元のマシンは自分に割り当てた実行のプロジェクトだけ", async () => {
     const table = world();
     const machine: Principal = { kind: "machine", userId: OWNER, machineId: MACHINE };
     const scope = fakeScope(table, { lanes: [{ laneId: LANE, projectId: P_A, machineId: MACHINE }] });
     expect(await visibleProjectIds(machine, scope)).toEqual([P_A]);
+    expect(items(await authorize(machine, machineRunsPull, [{ project_id: P_A }], scope))).toEqual([{ decision: "allow", projectId: P_A, role: null }]);
     expect(items(await authorize(machine, machineRunsPull, [{ project_id: P_B }], scope))).toEqual([NOT_FOUND]);
+    expect(await authorize(machine, projectsGet, [{ project_id: P_A }], scope)).toEqual({ reject: "scope_insufficient" });
   });
 
   it("DB セットアップ関数は呼び出しで渡されたプロジェクトだけが見え、操作の表の操作を呼べない", async () => {
     const table = world();
     const prep: Principal = { kind: "db_prep", projectId: P_A, prepId: "prep-1" };
     expect(await visibleProjectIds(prep, fakeScope(table))).toEqual([P_A]);
-    expect(await authorize(prep, runnerEventsAppend, [{ project_id: P_A }], fakeScope(table))).toEqual({ reject: "scope_insufficient" });
+    expect(await authorize(prep, machineRunsPull, [{ project_id: P_A }], fakeScope(table))).toEqual({ reject: "scope_insufficient" });
     expect(await authorize(prep, projectsGet, [{ project_id: P_A }], fakeScope(table))).toEqual({ reject: "scope_insufficient" });
   });
 
@@ -502,13 +493,6 @@ describe("visibleProjectIds", () => {
     expect([...(await visibleProjectIds(human(OWNER), scope))].sort()).toEqual([P_A].sort());
     expect(await visibleProjectIds(human(OUTSIDER), scope)).toEqual([]);
     expect(await visibleProjectIds(delegation(OWNER, [P_A, P_B, P_A]), scope)).toEqual([P_A]);
-  });
-
-  it("ランナーは自分の実行のプロジェクトだけ（ほかの実行を返しても入れない）", async () => {
-    const table = world();
-    const runner: Principal = { kind: "runner", laneId: LANE, projectId: P_A, generation: 1 };
-    expect(await visibleProjectIds(runner, fakeScope(table, { lanes: [{ laneId: LANE, projectId: P_A }] }))).toEqual([P_A]);
-    expect(await visibleProjectIds(runner, fakeScope(table, { lanes: [] }))).toEqual([]);
   });
 
   it("読み手の失敗を投げる", async () => {

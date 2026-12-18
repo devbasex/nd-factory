@@ -28,7 +28,7 @@ type ListItem = {
 const ROWS_PER_READ = 500;
 const MAX_READS = 10;
 
-const ENTRY_OF: Record<AuditChannel, string> = { screen: "screen", api: "api", mcp: "mcp", runner: "runner", machine: "machine", github: "github", patrol: "scheduled", db_prep: "db_setup" };
+const ENTRY_OF: Record<AuditChannel, string> = { screen: "screen", api: "api", mcp: "mcp", machine: "machine", github: "github", patrol: "scheduled", db_prep: "db_setup" };
 
 // 並びの鍵の頭（<時刻>#<記録の ID>）。同じ要求の要約の行と要素の行がそろって持つ。カーソルにもこの値を使い、プロジェクトの ID を載せない
 const requestKey = (row: AuditRow): string => `${row.at}#${row.audit_id}`;

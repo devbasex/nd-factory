@@ -141,9 +141,8 @@ describe("ログインの移し（#720）", () => {
     expect((await commit(table, exchanged.writes)).ok).toBe(true);
     const authDeps = (authTime: number): AuthDeps => ({
       cognito: async () => ({ ok: true, value: { sub: GITHUB.cognitoSub, username: GITHUB.username, authTime, originJti: "acme-jti-next" } }),
-      signingKey: null,
       webhookSecret: null,
-      readers: { ...createAuthReaders(table.db, cognito, IDPS), delegation: async () => null, machine: async () => null, lane: async () => null },
+      readers: { ...createAuthReaders(table.db, cognito, IDPS), delegation: async () => null, machine: async () => null },
       db: table.db,
       seatsOf: async () => [],
       clock,

@@ -472,10 +472,10 @@ describe("AppStack（client_id なし）", () => {
     expect(JSON.stringify(built.template.toJSON())).not.toContain('"SecretString"');
   });
 
-  it("ネットワーク・進行表の DB・ECS のクラスタ・予算が app のスタックにある（受け入れ条件 4）", () => {
+  it("ネットワーク・進行表の DB・予算が app のスタックにあり、ECS のクラスタは無い（受け入れ条件 4、#1204）", () => {
     built.template.resourceCountIs("AWS::EC2::VPC", 1);
     built.template.resourceCountIs("AWS::RDS::DBCluster", 1);
-    built.template.resourceCountIs("AWS::ECS::Cluster", 1);
+    built.template.resourceCountIs("AWS::ECS::Cluster", 0);
     built.template.resourceCountIs("AWS::Budgets::Budget", 1);
     built.template.resourceCountIs("AWS::SNS::Topic", 1);
     built.template.hasResourceProperties("AWS::EC2::VPC", { CidrBlock: "10.80.0.0/16" });
@@ -504,23 +504,12 @@ describe("AppStack（client_id なし）", () => {
     const subnets = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::EC2::Subnet");
     const azs = subnets.map((r) => JSON.stringify(r.Properties?.AvailabilityZone)).sort();
     const select = (i: number) => JSON.stringify({ "Fn::Select": [i, { "Fn::GetAZs": "" }] });
-    expect(azs).toEqual([select(0), select(0), select(1), select(1)]);
+    expect(azs).toEqual([select(0), select(1)]);
     expect(built.missing).toEqual([]);
   });
 
-  it("スタックの決まりの 11 をどれも破らない", () => {
+  it("スタックの決まりの 9 をどれも破らない", () => {
     expect(stackRuleViolations(built.template)).toEqual([]);
-  });
-
-  it("タスクの役割にインラインとマネージドのどちらの許可の文も無い（I11）", () => {
-    const roleId = built.stack.getLogicalId(built.stack.tasks.taskRole.node.defaultChild as CfnElement);
-    const role = resources(built.template)[roleId]!;
-    expect(role.Properties?.Policies).toBeUndefined();
-    expect(role.Properties?.ManagedPolicyArns).toBeUndefined();
-    const attached = Object.values(resources(built.template)).filter(
-      (r) => (r.Type === "AWS::IAM::Policy" || r.Type === "AWS::IAM::ManagedPolicy") && JSON.stringify(r.Properties?.Roles ?? []).includes(roleId),
-    );
-    expect(attached).toEqual([]);
   });
 
   it("サービスの表は PITR を持ち、表と画面の置き場はスタックを消しても残る", () => {

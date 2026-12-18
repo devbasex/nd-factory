@@ -295,7 +295,6 @@
       "project_transfer_in_progress": "プロジェクトを別のチームへ移管している途中です",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です",
       "monthly_cap_reached": "今月の上限額に達しています",
-      "place_not_allowed": "この実行環境は今の料金プランで使えません",
       "inference_not_allowed": "このモデルの利用方法は使えません",
       "currency_mismatch": "利用額と上限額の通貨が違います",
       "local_readonly": "Issue の実行の会話は閲覧のみできます",
@@ -1208,8 +1207,7 @@
       "items": {
         "addedAt": "追加日時",
         "lastUsed": "最終使用",
-        "neverUsed": "まだ使っていません",
-        "machineOnly": "今実行できるのは所有PC だけです。サービスの実行環境はまだ選べません"
+        "neverUsed": "まだ使っていません"
       },
       "addKey": {
         "title": "自分の API キーを追加",

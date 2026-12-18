@@ -105,7 +105,7 @@ export const DELEGATION_OPERATIONS = [
   }),
 ] as const;
 
-// 操作の記録の入口（画面 R13 の入口の値）
+// 操作の記録の入口（画面 R13 の入口の値）。runner は廃した受け口（#1204）で、その前の記録を読むために残す
 const entry = z.enum(["screen", "api", "mcp", "runner", "machine", "github", "scheduled", "db_setup"]);
 
 // 操作の記録の 1 行（画面 R13 の項目と rows/audit.ts の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。

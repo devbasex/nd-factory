@@ -16,7 +16,7 @@ import { classifyFailure } from "./retry.ts";
 // 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する
 
 // 入口
-export type AuditChannel = "screen" | "api" | "mcp" | "runner" | "machine" | "github" | "patrol" | "db_prep";
+export type AuditChannel = "screen" | "api" | "mcp" | "machine" | "github" | "patrol" | "db_prep";
 
 export type AuditResult = {
   // ok（すべての要素が成功）・partial（一部の要素が失敗）・rejected（要求全体を断った）
@@ -88,8 +88,6 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
       return { kind: p.kind, user_id: p.userId, ...mcp };
     case "delegation":
       return { kind: p.kind, user_id: p.userId, delegation_id: p.delegationId, client_name: p.clientName, ...mcp };
-    case "runner":
-      return { kind: p.kind, lane_id: p.laneId, project_id: p.projectId, generation: p.generation, ...mcp };
     case "machine":
       return { kind: p.kind, user_id: p.userId, machine_id: p.machineId, ...mcp };
     case "db_prep":

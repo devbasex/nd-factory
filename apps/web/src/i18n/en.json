@@ -295,7 +295,6 @@
       "project_transfer_in_progress": "The project is being transferred",
       "credential_rotation_in_progress": "Credentials are being rotated",
       "monthly_cap_reached": "The monthly spending cap is reached",
-      "place_not_allowed": "This place to run is not allowed on the current plan",
       "inference_not_allowed": "This inference option is not available",
       "currency_mismatch": "The spend and the cap are in different currencies",
       "local_readonly": "Issue run conversations are read-only",
@@ -1208,8 +1207,7 @@
       "items": {
         "addedAt": "Added",
         "lastUsed": "Last used",
-        "neverUsed": "Not used yet",
-        "machineOnly": "Development runs only on your own machines for now. The hosted environment is not available yet"
+        "neverUsed": "Not used yet"
       },
       "addKey": {
         "title": "Add your own key",

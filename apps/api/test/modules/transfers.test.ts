@@ -122,13 +122,13 @@ describe("割り当てを移す・プロジェクトを永久にアーカイブ�
     expect(w.container()).toEqual({ state: "running", instruction: null });
   });
 
-  it("I3: 委任とランナーの主体では、移す・受け入れる・取り下げる・永久にアーカイブするが 403 になる", async () => {
+  it("I3: 委任と手元のマシンの主体では、移す・受け入れる・取り下げる・永久にアーカイブするが 403 になる", async () => {
     const w = transferWorld();
     const transferId = await w.moved();
     const before = w.table.rows("projects");
     const scoped = (userId: Id<"usr">): Principal => ({ ...delegation(userId), scope: { projectIds: [PRJ, OTHER_PRJ], operations: "manage" } }) as Principal;
-    const runner: Principal = { kind: "runner", laneId: `lane_${uuid(8)}` as Id<"lane">, projectId: PRJ, generation: 1 };
-    for (const [principal, reason] of [[scoped(OWNER), "human_only"], [scoped(OUTSIDER), "human_only"], [runner, "scope_insufficient"]] as const) {
+    const machine: Principal = { kind: "machine", userId: OWNER, machineId: `mch_${uuid(8)}` as Id<"mch"> };
+    for (const [principal, reason] of [[scoped(OWNER), "human_only"], [scoped(OUTSIDER), "human_only"], [machine, "scope_insufficient"]] as const) {
       for (const act of [() => w.move(principal), () => w.accept(transferId, principal), () => w.withdraw(transferId, principal), () => w.archive(principal)]) {
         expect(await act()).toMatchObject({ status: 403, reason });
       }

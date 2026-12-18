@@ -26,15 +26,15 @@ export type Target =
   // 今ある対象を指さない要素（作る操作・見える集まりで引く一覧）
   | { readonly kind: "none" };
 
-// ランナーに今割り当てた実行。lane の名前と読み手は、ホステッドを作る #372 が決め直すまで残す（今はどれも返さない）
+// 手元のマシンに今割り当てた実行。廃止したスプリント（#632）の lane の名前のまま残す（今はどれも返さない）
 export type LaneAssignment = { readonly laneId: Id<"lane">; readonly projectId: ProjectId };
 
 // 割り当てを移す途中のプロジェクトの、移す先のチーム
 export type TransferTarget = { readonly projectId: ProjectId; readonly toTeamId: TeamId };
 
-export type RunnerOrMachine = Extract<Principal, { kind: "runner" } | { kind: "machine" }>;
+export type MachinePrincipal = Extract<Principal, { kind: "machine" }>;
 
-// 読み手（ポート）。中身は表の持ち主の子が apps/api/src/modules/ に書く（seatsOf は #4、laneOf は #372、isHumanOnlyItem は projects.update を #5、
+// 読み手（ポート）。中身は表の持ち主の子が apps/api/src/modules/ に書く（seatsOf は #4、isHumanOnlyItem は projects.update を #5、
 // projectsOfTeams・projectOfTarget は #5、transferTargetOf は #285）。どれも、見えるべきでないものを返さない
 // （索引の候補は表の本体を強い整合で読み直し、今も成り立つものだけを返す。迷うときは見せない）
 export type ScopeReader = {
@@ -44,8 +44,8 @@ export type ScopeReader = {
   projectsOfTeams(teamIds: readonly TeamId[]): Promise<readonly TeamProject[]>;
   // 要素の対象。ID の形が操作と合わない・対象が無いときは null
   projectOfTarget(op: OperationDef, item: unknown): Promise<Target | null>;
-  // ランナーか手元のマシンに今割り当てた実行（実行の行を強い整合で読む）
-  laneOf(principal: RunnerOrMachine): Promise<readonly LaneAssignment[]>;
+  // 手元のマシンに今割り当てた実行（実行の行を強い整合で読む）
+  laneOf(principal: MachinePrincipal): Promise<readonly LaneAssignment[]>;
   // 要素が、割り当てを移す途中のプロジェクトの名前だけを読む要素なら、その移す先。ほかは null
   transferTargetOf(op: OperationDef, item: unknown): Promise<TransferTarget | null>;
   // 要素だけ人だけか（レッドラインに当たる問いなど）
@@ -80,11 +80,9 @@ async function humanView(userId: Id<"usr">, scope: ScopeReader): Promise<{ seats
   return { seats, visible };
 }
 
-async function laneProjects(principal: RunnerOrMachine, scope: ScopeReader): Promise<Set<ProjectId>> {
+async function laneProjects(principal: MachinePrincipal, scope: ScopeReader): Promise<Set<ProjectId>> {
   const lanes = await scope.laneOf(principal);
-  // ランナーは自分の実行の、token に結んだプロジェクトだけ
-  const mine = principal.kind === "runner" ? lanes.filter((l) => l.laneId === principal.laneId && l.projectId === principal.projectId) : lanes;
-  return new Set(mine.map((l) => l.projectId));
+  return new Set(lanes.map((l) => l.projectId));
 }
 
 export async function visibleProjectIds(principal: Principal, scope: ScopeReader): Promise<readonly ProjectId[]> {
@@ -96,7 +94,6 @@ export async function visibleProjectIds(principal: Principal, scope: ScopeReader
       const { visible } = await humanView(principal.userId, scope);
       return principal.scope.projectIds.filter((id, i, all) => visible.has(id) && all.indexOf(id) === i);
     }
-    case "runner":
     case "machine":
       return [...(await laneProjects(principal, scope))];
     case "db_prep":
@@ -121,7 +118,6 @@ function requestReject(principal: Principal, op: OperationDef): "human_only" | "
       if (op.humanOnly === "always") return "human_only";
       if (op.delegationKind === null) return "human_only";
       return DELEGATION_RANK[principal.scope.operations] >= DELEGATION_RANK[op.delegationKind] ? null : "scope_insufficient";
-    case "runner":
     case "machine":
       return op.endpoint === principal.kind ? null : "scope_insufficient";
     case "db_prep":

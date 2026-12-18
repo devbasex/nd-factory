@@ -20354,13 +20354,6 @@
                   "type": "string",
                   "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 },
-                "place": {
-                  "type": "string",
-                  "enum": [
-                    "hosted",
-                    "machine"
-                  ]
-                },
                 "inference": {
                   "type": "string",
                   "enum": [
@@ -20376,7 +20369,6 @@
               },
               "required": [
                 "team_id",
-                "place",
                 "inference",
                 "version"
               ],
@@ -20486,13 +20478,6 @@
     "execution_settings.update.item": {
       "type": "object",
       "properties": {
-        "place": {
-          "type": "string",
-          "enum": [
-            "hosted",
-            "machine"
-          ]
-        },
         "inference": {
           "type": "string",
           "enum": [
@@ -20511,7 +20496,6 @@
         }
       },
       "required": [
-        "place",
         "inference",
         "team_id",
         "version"
@@ -20686,35 +20670,6 @@
                 "reason": {
                   "type": "string",
                   "const": "state_mismatch"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "ok",
-                "status",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "ok": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "status": {
-                  "type": "number",
-                  "const": 403
-                },
-                "reason": {
-                  "type": "string",
-                  "const": "place_not_allowed"
                 },
                 "fields": {
                   "type": "array",
@@ -40147,13 +40102,6 @@
                     "type": "string",
                     "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
-                  "place": {
-                    "type": "string",
-                    "enum": [
-                      "hosted",
-                      "machine"
-                    ]
-                  },
                   "inflight_message_id": {
                     "anyOf": [
                       {
@@ -40233,7 +40181,6 @@
                   "state",
                   "stop_reason",
                   "created_by",
-                  "place",
                   "inflight_message_id",
                   "waiting_count",
                   "last_message",
@@ -40423,13 +40370,6 @@
                   "type": "string",
                   "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 },
-                "place": {
-                  "type": "string",
-                  "enum": [
-                    "hosted",
-                    "machine"
-                  ]
-                },
                 "inflight_message_id": {
                   "anyOf": [
                     {
@@ -40509,7 +40449,6 @@
                 "state",
                 "stop_reason",
                 "created_by",
-                "place",
                 "inflight_message_id",
                 "waiting_count",
                 "last_message",
@@ -42641,86 +42580,6 @@
     },
 
     "issue_requests.create.result": {
-      "not": {}
-    },
-
-    "runner.exchanges.create.item": {
-      "not": {}
-    },
-
-    "runner.exchanges.create.result": {
-      "not": {}
-    },
-
-    "runner.events.create.item": {
-      "not": {}
-    },
-
-    "runner.events.create.result": {
-      "not": {}
-    },
-
-    "runner.heartbeats.create.item": {
-      "not": {}
-    },
-
-    "runner.heartbeats.create.result": {
-      "not": {}
-    },
-
-    "runner.state_urls.create.item": {
-      "not": {}
-    },
-
-    "runner.state_urls.create.result": {
-      "not": {}
-    },
-
-    "runner.answers.list.item": {
-      "not": {}
-    },
-
-    "runner.answers.list.result": {
-      "not": {}
-    },
-
-    "runner.answer_deliveries.create.item": {
-      "not": {}
-    },
-
-    "runner.answer_deliveries.create.result": {
-      "not": {}
-    },
-
-    "runner.organizer_inputs.list.item": {
-      "not": {}
-    },
-
-    "runner.organizer_inputs.list.result": {
-      "not": {}
-    },
-
-    "runner.organizer_replies.create.item": {
-      "not": {}
-    },
-
-    "runner.organizer_replies.create.result": {
-      "not": {}
-    },
-
-    "runner.organizer_receipts.create.item": {
-      "not": {}
-    },
-
-    "runner.organizer_receipts.create.result": {
-      "not": {}
-    },
-
-    "runner.organizer_transcripts.create.item": {
-      "not": {}
-    },
-
-    "runner.organizer_transcripts.create.result": {
       "not": {}
     },
 

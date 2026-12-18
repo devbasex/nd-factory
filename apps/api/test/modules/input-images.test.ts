@@ -58,7 +58,7 @@ function world(machine: Partial<MachineRow> = {}, session: Partial<LocalSessionR
     operations: OPERATIONS,
     handlers: createLocalHandlers({ images: images.store }),
     scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false },
-    auth: { cognito: null, signingKey: null, webhookSecret: null, clock, readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, lane: async () => null } },
+    auth: { cognito: null, webhookSecret: null, clock, readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null } },
     db: table.db,
     clock,
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),
