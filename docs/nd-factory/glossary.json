@@ -1248,6 +1248,12 @@
       "source": "docs/nd-factory/mission-work.md"
     },
     {
+      "term": "まとめて受け取る",
+      "context": "notice",
+      "meaning": "通知先ごとの設定。入れた通知先へは急ぎの判断だけをすぐ送り、ほかは決めた時刻（既定は利用者の時刻帯で 9 時・13 時・17 時）に件数をまとめた 1 通で送る。0 件なら送らない。既定は切で、すぐ送る",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
       "term": "急ぎの判断",
       "context": "judgment",
       "meaning": "人の答えを待つもののうち、期限があるか、そのキューにほかに進められる Issue が 1 つも無いもの。ほかは、まとめて答えればよいものとして扱う",

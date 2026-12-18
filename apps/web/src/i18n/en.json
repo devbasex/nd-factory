@@ -821,7 +821,18 @@
         "denied": "Notifications are not allowed. Allow notifications for this site in your browser settings",
         "unsupported": "This browser's notifications are not supported",
         "subscribeFailed": "This device could not be added. Try again",
-        "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there"
+        "noPush": "This browser cannot receive notifications. On iPhone and iPad, choose \"Add to Home Screen\" from the share menu, then open the app from the Home Screen and add it there",
+        "digestOn": "Batched ({{hours}})",
+        "digestOff": "Sent right away",
+        "digest": "Batch notifications",
+        "noDigest": "Send right away",
+        "digestTitle": "Batch notifications?",
+        "digestBody": "Only urgent decisions (nothing else in the queue can move until you reply) are sent right away. Everything else arrives as one message with the count at the times you choose. Nothing is sent when the count is 0. Times follow the time zone in your account",
+        "digestHours": "Times to send (hours, separated by commas)",
+        "digestHoursInvalid": "Enter hours from 0 to 23 separated by commas, such as 9, 13, 17",
+        "hour": "{{hour}}:00",
+        "digestShown": "Notifications will be batched",
+        "digestHidden": "Notifications will be sent right away from the next one"
       },
       "domains": {
         "help": "https links to these domains open in a new tab without asking",

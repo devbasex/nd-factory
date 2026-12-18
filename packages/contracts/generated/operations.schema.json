@@ -18329,6 +18329,19 @@
                   "show_details": {
                     "type": "boolean"
                   },
+                  "digest": {
+                    "type": "boolean"
+                  },
+                  "digest_hours": {
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 23
+                    }
+                  },
                   "created_at": {
                     "type": "string",
                     "format": "date-time",
@@ -18342,6 +18355,8 @@
                   "fingerprint",
                   "state",
                   "show_details",
+                  "digest",
+                  "digest_hours",
                   "created_at"
                 ],
                 "additionalProperties": false
@@ -18565,6 +18580,19 @@
                 "show_details": {
                   "type": "boolean"
                 },
+                "digest": {
+                  "type": "boolean"
+                },
+                "digest_hours": {
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  }
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -18578,6 +18606,8 @@
                 "fingerprint",
                 "state",
                 "show_details",
+                "digest",
+                "digest_hours",
                 "created_at"
               ],
               "additionalProperties": false
@@ -18808,11 +18838,23 @@
         },
         "show_details": {
           "type": "boolean"
+        },
+        "digest": {
+          "type": "boolean"
+        },
+        "digest_hours": {
+          "minItems": 1,
+          "maxItems": 24,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23
+          }
         }
       },
       "required": [
-        "destination_id",
-        "show_details"
+        "destination_id"
       ],
       "additionalProperties": false
     },
@@ -18860,6 +18902,19 @@
                 "show_details": {
                   "type": "boolean"
                 },
+                "digest": {
+                  "type": "boolean"
+                },
+                "digest_hours": {
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  }
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -18873,6 +18928,8 @@
                 "fingerprint",
                 "state",
                 "show_details",
+                "digest",
+                "digest_hours",
                 "created_at"
               ],
               "additionalProperties": false

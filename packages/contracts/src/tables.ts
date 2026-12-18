@@ -174,6 +174,8 @@ export const TABLES = defineTables([
     ],
   }),
   table("notices", {
+    // digest-pending は、まとめて受け取る通知先へ送るのを待つ通知の行だけが載るスパースインデックス（定期の関数が待つ通知を表を走査せずに引く）
+    indexes: [{ name: "digest-pending", partitionKey: "digest_pending", sortKey: "sk", projection: ["user_id"] }],
     rows: [
       { name: "notice", skPattern: new RegExp(`^NOTICE#${ID}#${ID}$`), codec: noticeCodec, writes: "overwrite" },
       { name: "destination", skPattern: new RegExp(`^DEST#${ID}$`), codec: destinationCodec, writes: "overwrite" },
