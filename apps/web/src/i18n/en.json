@@ -446,12 +446,16 @@
       "kinds": {
         "design": "Design approval",
         "merge": "Production merge approval",
-        "other": "Approval",
+        "other": "Other question",
         "issueRequest": "Issue request",
         "release": "Release confirmation",
         "releasePull": "Release pull request merge approval",
         "ask": "Question",
         "verify": "Verification request"
+      },
+      "categories": {
+        "design": "Design approval",
+        "release": "Release approval"
       },
       "actions": {
         "filter": "Filter by project",
@@ -643,7 +647,8 @@
         "githubNow": "GitHub now:",
         "review": "Review findings",
         "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
-        "readDocuments": "Read the documents in this pull request"
+        "readDocuments": "Read the documents in this pull request",
+        "category": "Approval category"
       },
       "words": {
         "approved": "Approve",

@@ -446,12 +446,16 @@
       "kinds": {
         "design": "設計の承認",
         "merge": "本番へのマージの承認",
-        "other": "承認",
+        "other": "その他の質問",
         "issueRequest": "起票の依頼",
         "release": "リリースの確認",
         "releasePull": "リリースの Pull Request のマージの承認",
         "ask": "質問",
         "verify": "検証依頼"
+      },
+      "categories": {
+        "design": "設計の承認",
+        "release": "リリースの承認"
       },
       "actions": {
         "filter": "プロジェクトで絞る",
@@ -643,7 +647,8 @@
         "githubNow": "今の GitHub:",
         "review": "レビューの指摘",
         "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
-        "readDocuments": "この Pull Request の文書を読む"
+        "readDocuments": "この Pull Request の文書を読む",
+        "category": "承認の区分"
       },
       "words": {
         "approved": "承認",
