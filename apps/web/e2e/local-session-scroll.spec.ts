@@ -40,7 +40,8 @@ test("600 の単位の会話を上下にスクロールしても位置が跳ね�
   await page.waitForTimeout(1000);
 
   await browser.startTracing(page, { categories: TASK_CATEGORIES });
-  await page.waitForTimeout(10_000);
+  // page.waitForTimeout で待たない。Playwright の記録（trace）が操作の前後に DOM の写しを取り、その画面の側のタスクが測った時間に混ざる
+  await new Promise((resolve) => setTimeout(resolve, 10_000));
   const idleLongMs = longTaskCpuMs((await browser.stopTracing()).toString());
 
   const moved = await page.evaluate(async () => {

@@ -8,21 +8,28 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
+// Intl.DateTimeFormat は作るのが重い（1 つで数十マイクロ秒）。会話の数百の単位の時刻を描き直すたびに作ると、
+// 1 回の描画がロングタスクになる（#1144 の表示の速さの e2e）。言語・時刻帯・書式の組ごとに 1 つ作って使い回す
+const dateTimeFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dateTimeFormatOf(kind: "dateTime" | "date", o: FormatOpts): Intl.DateTimeFormat {
+  const key = `${kind}\u0000${o.locale}\u0000${o.timeZone}`;
+  let format = dateTimeFormats.get(key);
+  if (format === undefined) {
+    const parts: Intl.DateTimeFormatOptions = kind === "dateTime" ? { hour: "2-digit", minute: "2-digit", timeZoneName: "short" } : {};
+    format = new Intl.DateTimeFormat(o.locale, { year: "numeric", month: "2-digit", day: "2-digit", ...parts, timeZone: o.timeZone });
+    dateTimeFormats.set(key, format);
+  }
+  return format;
+}
+
 export function formatDateTime(iso: string, o: FormatOpts): string {
-  return new Intl.DateTimeFormat(o.locale, {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZoneName: "short",
-    timeZone: o.timeZone,
-  }).format(new Date(iso));
+  return dateTimeFormatOf("dateTime", o).format(new Date(iso));
 }
 
 // 日付だけ（手元の会話を読める最後の日）
 export function formatDate(iso: string, o: FormatOpts): string {
-  return new Intl.DateTimeFormat(o.locale, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: o.timeZone }).format(new Date(iso));
+  return dateTimeFormatOf("date", o).format(new Date(iso));
 }
 
 // 24 時間より前でなければ「3 分前」の形、それより前は日付と時刻
