@@ -31,7 +31,7 @@ export function StoppedWaiting({ client, io, item, onDismissed }: StoppedProps) 
   const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: feed.reload });
   const { about, place } = item;
   // 会話へ送る依頼。何が止まり、なぜかを添える
-  const why = about.type === "interrupted" ? [t(`screens.approvals.detail.interrupted.${about.cause}`), about.continueProblem ?? ""].filter((text) => text !== "").join("\n") : (about.reason ?? t("screens.approvals.detail.noReason"));
+  const why = about.type === "interrupted" ? [t(`screens.approvals.detail.interrupted.${about.cause}`), about.continueProblem ?? ""].filter((text) => text !== "").join("\n") : (about.reason ?? "");
   const ids = { machine_id: place.machine_id, container_id: place.container_id, session_id: place.session_id };
   // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）
   const ask = () =>
@@ -53,13 +53,51 @@ export function StoppedWaiting({ client, io, item, onDismissed }: StoppedProps) 
   );
 }
 
-type ItemWaitingProps = { client: RouteClient<"R16">; action: SettingsAction; io: ScreenIo; place: Place; item: WaitingItem | null; ask: () => void; onDismissed: () => void };
+type Queued = Extract<BellItem["about"], { type: "queue" }>;
+
+/**
+ * 承認の依頼として届いていない、キューの承認待ちの行の操作（#1229）。承認と回答は人だけが確定するので、ここでは確定させず、
+ * 会話に届かない原因の対処を頼むか、キューの項目なら対処済みにする
+ */
+export function QueueWaiting({ client, io, item, onDismissed }: { client: RouteClient<"R16">; io: ScreenIo; item: BellItem & { about: Queued; place: Place }; onDismissed: () => void }) {
+  const { t } = useI18n();
+  const feed = useContext(SessionFeedContext);
+  const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: feed.reload });
+  const { about, place } = item;
+  const ids = { machine_id: place.machine_id, container_id: place.container_id, session_id: place.session_id };
+  // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）
+  const ask = () =>
+    action.run(
+      "local_inputs.create",
+      { question_id: null, answers: [t("screens.approvals.detail.askQueueText", { title: item.title ?? "", reason: about.reason ?? "" })], origin: "ask_conversation" },
+      { ids },
+      "screens.approvals.detail.asked",
+    );
+  return (
+    <>
+      <ItemWaiting client={client} action={action} io={io} place={place} item={about.item} ask={ask} onDismissed={onDismissed} noteKey="screens.approvals.detail.markDoneQueueNote" />
+      <AskDialog action={action} />
+    </>
+  );
+}
+
+type ItemWaitingProps = {
+  client: RouteClient<"R16">;
+  action: SettingsAction;
+  io: ScreenIo;
+  place: Place;
+  item: WaitingItem | null;
+  ask: () => void;
+  onDismissed: () => void;
+  /** 対処済みにするの添え書き */
+  noteKey?: "screens.approvals.detail.markDoneNote" | "screens.approvals.detail.markDoneQueueNote";
+};
 
 /** 対処済みにするが断られた理由の文言。見せた後に理由が変わったか項目が消えたら（state_mismatch）、そう言い、押し直し方を添える */
 const markDoneRefusal = (_status: number, reason: string) => (reason === "state_mismatch" ? "screens.approvals.detail.markDoneChanged" : reasonKey(reason));
 
-/** 実行の無い項目（リリースの失敗・セッションのリポジトリでない実行）。続きは流せないので、会話に頼むか、対処済みにする */
-function ItemWaiting({ client, action, io, place, item, ask, onDismissed }: ItemWaitingProps) {
+/** 実行の無い項目（リリースの失敗・セッションのリポジトリでない実行・依頼の無いキューの承認待ち）。続きは流せないので、会話に頼むか、対処済みにする */
+function ItemWaiting({ client, action, io, place, item, ask, onDismissed, noteKey = "screens.approvals.detail.markDoneNote" }: ItemWaitingProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
   // 会話に頼むと別に持ち、断られた理由を対処済みにするの文言で出す
@@ -79,7 +117,7 @@ function ItemWaiting({ client, action, io, place, item, ask, onDismissed }: Item
           </Button>
         )}
       </div>
-      {item === null ? null : <p className="nd-note">{t("screens.approvals.detail.markDoneNote")}</p>}
+      {item === null ? null : <p className="nd-note">{t(noteKey)}</p>}
       <ActionNotes action={action} online={online} />
       <ActionNotes action={done} online={online} />
       <AskDialog action={done} />

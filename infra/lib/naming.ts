@@ -68,9 +68,9 @@ export function appResourceNames(s: Naming) {
     webOriginAccess: resourceName(s, "web"),
     distributionComment: resourceName(s, "web"),
     webRewriteFunction: resourceName(s, "web-rewrite"),
-    // 骨組みの古い利用者の表。#4 は定義を残し、関数から参照を外した。消すのは #15
+    // 骨組みの古い利用者の表。#4 は定義を残し、関数から参照を外した。#1207 の 2 回目の反映で定義とともに消す
     accountsTable: resourceName(s, "accounts"),
-    // 骨組みの関数の名前。関数は #4 が api-fn へ置き換えた。名前は #15 が古い表を消すまで残す
+    // 骨組みの関数の名前。関数は #4 が api-fn へ置き換えた。名前は #1207 の 2 回目の反映で古い表とともに消す
     usersApiFunction: resourceName(s, "users-api"),
     // API の起点の関数（apps/api/src/entries/api-fn.ts）
     apiFunction: resourceName(s, "api-fn"),

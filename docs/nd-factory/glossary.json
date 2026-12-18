@@ -1343,6 +1343,12 @@
       "context": "identity",
       "meaning": "チームのオーナーが、設定の「チーム」からチームを消す操作（`teams.delete`）。チームの行と席をすぐ消し、招待・GitHub App の導入・チームのシークレットなどの残りは定期ジョブが消す。プロジェクトが割り当てられていれば 409 `team_has_projects` で拒む",
       "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
+      "term": "戻しの予行",
+      "context": "platform",
+      "meaning": "データを持つ資源を消す反映の前に、時点を指した復元（PITR）か控えから別の名前の資源へ戻せることを実際に試し、日時・件数・かかった時間を記録に残すこと。戻した資源は試した後に消す",
+      "source": "docs/operations/retire-accounts-table.md"
     }
   ]
 }

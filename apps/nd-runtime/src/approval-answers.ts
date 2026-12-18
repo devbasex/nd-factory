@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 import type { Approval, SupervisorApproval } from "./approvals.ts";
 import { answerSupervisor, type NdfCommandResult, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "./ndf-runs.ts";
-import { cloneOf, type SessionPlace } from "./session-approvals.ts";
+import { cloneFor, type SessionPlace } from "./session-approvals.ts";
 import { answerAsk } from "./session-asks.ts";
 import { isErrno, writeFileAtomic } from "./state.ts";
 
@@ -84,12 +84,12 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     await writeFileAtomic(join(dir, APPROVAL_ANSWERS_FILE), `${JSON.stringify({ records: [...rest, record].slice(-RECORDS_MAX) })}\n`, 0o600);
   };
 
-  /** 答えを打つ場所。セッションのコンテナの中のクローンが、答えのリポジトリと違えばその理由 */
+  /** 答えを打つ場所（答えのリポジトリの、主リポジトリかサブリポジトリのクローン）。コンテナの中にそのクローンが無ければその理由 */
   const placeOf = async (i: ApprovalAnswer): Promise<{ path: string; ndf: CommandRunner } | string> => {
     const session = await deps.sessionPlace(i.container_id);
-    const clone = session === null ? null : await cloneOf(session, signal);
-    if (session === null || clone === null) return "セッションのコンテナが動いていない";
-    return clone.repository.toLowerCase() === i.repository.toLowerCase() ? { path: clone.path, ndf: session.run("ndf") } : `コンテナのクローンの origin が ${i.repository} でない`;
+    if (session === null) return "セッションのコンテナが動いていない";
+    const clone = await cloneFor(session, i.repository, signal);
+    return clone === null ? `コンテナに origin が ${i.repository} のクローンが無い` : { path: clone.path, ndf: session.run("ndf") };
   };
 
   /** 前に打った記録から、まだ打ち直さない（wait）か、回数が尽きた（spent）か、打つ（go）かを決める */

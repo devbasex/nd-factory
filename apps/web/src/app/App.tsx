@@ -809,6 +809,27 @@ function FirstSignin({ deps, state, online }: { deps: AppDeps; state: Extract<Bo
   return <FirstSigninScreen offline={!online} busy={busy} onStart={() => choose(state.start)} onBack={() => choose(state.back)} />;
 }
 
+// サインインの画面。起動の状態にある告知（確定できなかった・IdP の側の誤り・移ってきた）とやり直しだけを出す
+function Signin({ state, online }: { state: Extract<BootState, { kind: "signin" }>; online: boolean }) {
+  const { t } = useI18n();
+  return (
+    <SigninScreen
+      idps={state.idps}
+      offline={!online}
+      moved={state.moved === true}
+      onSignin={(idp) => void state.signin(idp)}
+      {...(state.restart === undefined ? {} : { onRestart: () => void state.restart?.() })}
+    >
+      {state.failed ? <p role="alert">{t("signin.failed")}</p> : null}
+      {state.idpError === undefined ? null : (
+        <p role="alert" data-part="idp-error">
+          {t(IDP_ERROR_KEYS[state.idpError])}
+        </p>
+      )}
+    </SigninScreen>
+  );
+}
+
 function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
   const online = useOnline(deps.connectivity);
   const { t } = useI18n();
@@ -865,22 +886,7 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
     case "login_waiting":
       return <p data-state="login_waiting">{t("boot.loginWaiting")}</p>;
     case "signin":
-      return (
-        <SigninScreen
-          idps={state.idps}
-          offline={!online}
-          moved={state.moved === true}
-          onSignin={(idp) => void state.signin(idp)}
-          {...(state.restart === undefined ? {} : { onRestart: () => void state.restart?.() })}
-        >
-          {state.failed ? <p role="alert">{t("signin.failed")}</p> : null}
-          {state.idpError === undefined ? null : (
-            <p role="alert" data-part="idp-error">
-              {t(IDP_ERROR_KEYS[state.idpError])}
-            </p>
-          )}
-        </SigninScreen>
-      );
+      return <Signin state={state} online={online} />;
     case "first_signin":
       return <FirstSignin deps={deps} state={state} online={online} />;
     case "restore_unavailable":

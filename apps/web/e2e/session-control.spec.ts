@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, type LocalWorld, listOf, machineRow, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
@@ -76,7 +76,8 @@ test("動いているセッションを停止し、停止中の会話から再�
   // 当たるシークレットがあれば、再開の前に選ぶ
   const secret = (secret_id: string, name: string, delivery: "always" | "ask") => ({ secret_id, holder: "team", name, kind: "env", delivery, has_value: true });
   world.replies["session_secrets.list"] = listOf([secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "ACME_REGISTRY_TOKEN", "always"), secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f402", "ACME_API_KEY", "ask")]);
-  await head.getByRole("button", { name: "再開" }).click();
+  // スマートフォンの幅では、停止中の「再開」は入力欄の場所にだけ出す（#1213）
+  await page.locator('[data-control="resume"]:visible').click();
   const resume = page.getByRole("dialog", { name: "セッションを再開しますか" });
   await expect(resume.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
   await resume.getByLabel("ACME_API_KEY").check();
@@ -202,7 +203,7 @@ test("一覧の行からも、停止・再開・削除ができる", async ({ pa
   expect(["stop", "delete", "resume"].map((name) => sent(world, name).length)).toEqual([1, 1, 1]);
 });
 
-test("見出しの名前を押すとその場で直せ、確定すると見出しと一覧に出て、取り消すと元に戻り、「自動に戻す」で戻せる。短いセッション ID は見出しと一覧に出て、検索・コマンドで S12 と入れると移れる（#989・#1197）", async ({ page }) => {
+test("見出しの名前を押すとボタンの無い欄になり、Enter・欄の外で確定すると見出しと一覧に出て、Escape で元に戻り、空で確定すると自動に戻る。編集の間も見出しの高さと文字の大きさは変わらない。短いセッション ID は見出しと一覧に出て、検索・コマンドで S12 と入れると移れる（#989・#1197・#1212）", async ({ page }) => {
   const world = await openTalk(page);
   become(world, { short_id: 12 });
   const head = page.locator(".nd-local-head");
@@ -215,15 +216,25 @@ test("見出しの名前を押すとその場で直せ、確定すると見出�
   become(world, { short_id: 12, state: "stopped" });
   const name = head.locator('h1 [data-part="head-name"]');
   const before = (await name.textContent()) ?? "";
-  // 取り消すと送らずに元に戻る
+  const field = head.getByLabel("セッションの名前");
+  // 見出しの行の高さと、名前の文字の大きさ
+  const measure = (part: string) => head.evaluate((el, at) => [el.querySelector(".nd-chat-head")!.getBoundingClientRect().height, getComputedStyle(el.querySelector(at)!).fontSize], part);
+  const shown = await measure('h1 [data-part="head-name"]');
+  // 押すと、ボタンの無い欄になる。見出しの高さと文字の大きさは変わらない
   await name.click();
-  await head.getByLabel("セッションの名前").fill("書きかけ");
+  await expect(field).toBeFocused();
+  await expect(head.locator("h1 button")).toHaveCount(0);
+  await expect(head.getByRole("button", { name: "名前を保存" })).toHaveCount(0);
+  await expect(head.getByRole("button", { name: "自動に戻す" })).toHaveCount(0);
+  expect(await measure('h1 input[data-part="rename"]')).toEqual(shown);
+  // Escape で送らずに元に戻る
+  await field.fill("書きかけ");
   await page.keyboard.press("Escape");
   await expect(head.locator("h1")).toHaveText(before);
   expect(sent(world, "rename")).toEqual([]);
 
   await name.click();
-  await head.getByLabel("セッションの名前").fill("ログインの改善");
+  await field.fill("ログインの改善");
   world.replies["session_containers.rename"] = { ok: true, item: { session_id: SES, state: "stopped" } };
   become(world, { short_id: 12, state: "stopped", name: "ログインの改善" });
   await page.keyboard.press("Enter");
@@ -237,12 +248,21 @@ test("見出しの名前を押すとその場で直せ、確定すると見出�
     await expect(row.locator('.nd-session-meta > [data-part="short-id"]')).toHaveText("S12");
   }
 
-  // 自動に戻す
+  // 欄の外を押すと、Enter と同じに確定する
+  become(world, { short_id: 12, state: "stopped", name: "請求の一覧" });
+  await name.click();
+  await field.fill("請求の一覧");
+  await page.locator(".nd-local-head > p.nd-note").last().click();
+  await expect.poll(() => sent(world, "rename").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, name: "請求の一覧" });
+  await expect(head.locator("h1")).toHaveText("請求の一覧", { timeout: 10_000 });
+
+  // 空で確定すると、自動の名前に戻る
   become(world, { short_id: 12, state: "stopped" });
   await name.click();
-  await head.getByRole("button", { name: "自動に戻す" }).click();
+  await field.fill("");
+  await page.keyboard.press("Enter");
   await expect.poll(() => sent(world, "rename").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, name: null });
-  await expect(head.locator("h1")).not.toHaveText("ログインの改善", { timeout: 10_000 });
+  await expect(head.locator("h1")).not.toHaveText("請求の一覧", { timeout: 10_000 });
 
   // 検索・コマンドで短いセッション ID を入れると、そのセッションへ移る
   await page.goto("/me");
@@ -284,7 +304,7 @@ test("一覧の行は、短いセッション ID が付いても高さと名前�
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("S12");
 });
 
-test("見出しは、PC の幅とスマートフォンの幅（390 px）のどちらでも、名前・短いセッション ID・「再開」「⋯」・補助パネルの開閉が重ならず、はみ出さずに並ぶ（#1197）", async ({ page }) => {
+test("見出しは、PC の幅とスマートフォンの幅（390 px）のどちらでも、名前・短いセッション ID・「再開」「⋯」・補助パネルの開閉が重ならず、はみ出さずに並ぶ（#1197・#1213）", async ({ page }) => {
   test.skip(test.info().project.name !== "desktop", "幅は中で切り替える");
   const world = await openTalk(page);
   // ボタンが一番多い停止中で、折り返すほど長い名前にする
@@ -298,7 +318,7 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
         const r = el!.getBoundingClientRect();
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
       };
-      const buttons = [...row.querySelectorAll(".nd-local-actions > * button, .nd-local-actions > button")].map(box);
+      const buttons = [...row.querySelectorAll(".nd-local-actions > * button, .nd-local-actions > button")].filter((el) => el.getClientRects().length > 0).map(box);
       return { name: box(row.querySelector("h1")), actions: box(row.querySelector(".nd-local-actions")), buttons, view: document.documentElement.clientWidth };
     });
     const overlaps = (a: typeof boxes.name, b: typeof boxes.name) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -306,10 +326,80 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
     expect(overlaps(boxes.name, boxes.actions)).toBe(false);
     expect(boxes.name.right).toBeLessThanOrEqual(boxes.view);
     expect(boxes.actions.right).toBeLessThanOrEqual(boxes.view);
-    // ボタンは「再開」「⋯」・補助パネルの開閉の 3 つで、折り返さずに 1 行に並ぶ
-    expect(boxes.buttons).toHaveLength(3);
+    // ボタンは「再開」「⋯」・補助パネルの開閉の 3 つで、折り返さずに 1 行に並ぶ。スマートフォンの幅では、「再開」は入力欄の場所にだけ出す
+    expect(boxes.buttons).toHaveLength(width < 640 ? 2 : 3);
     expect(new Set(boxes.buttons.map((b) => Math.round(b.top))).size).toBe(1);
     expect(await smallTargets(page)).toEqual([]);
-    await head.screenshot({ path: test.info().outputPath(`head-${width}.png`) });
+    // スマートフォンの幅では見出しの箱を作らず、上に留める 1 行だけを撮る
+    await head.locator(".nd-chat-head").screenshot({ path: test.info().outputPath(`head-${width}.png`) });
   }
+});
+
+// スマートフォンの幅では、見出しの 1 行（名前・「⋯」）を上に留める（#1213）
+test.describe("スマートフォンの幅（390 px）の会話の見出し（#1213）", () => {
+  test.skip(({ viewport }) => (viewport?.width ?? 0) >= 640, "スマートフォンの幅だけ");
+  const LONG = "検索の速度の調査と、その後の見直しと、ログイン画面の改善とセッションの期限切れの扱い";
+
+  async function openLong(page: Page): Promise<LocalWorld> {
+    await page.setViewportSize({ width: 390, height: 844 });
+    return openTalk(page, (at) => {
+      become(at, { short_id: 12, name: LONG });
+      pushLines(at, Array.from({ length: 60 }, (_, i) => humanLine(i + 1, " 長い会話の行".repeat(8))));
+    });
+  }
+  // 要素の中ほどを押すと、その要素に当たる（ほかの要素に覆われていない）
+  const onTop = (locator: Locator) =>
+    locator.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit !== null && (hit === el || el.contains(hit));
+    });
+
+  test("会話を開くと名前と「⋯」が画面の中に見え、途中と末尾まで送っても見え続ける。留めた行は 1 行の高さを超えない", async ({ page }) => {
+    await openLong(page);
+    const name = page.locator('.nd-local-head h1 [data-part="head-name"]');
+    const menu = page.getByRole("button", { name: `${LONG} の操作` });
+    await expect(name).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".nd-chat-flow li").first()).toBeAttached({ timeout: 10_000 });
+    for (const at of ["open", "middle", "end"] as const) {
+      if (at === "middle") await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight / 2));
+      if (at === "end") await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await expect(name).toBeInViewport({ ratio: 1 });
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      expect(await onTop(name)).toBe(true);
+      expect(await onTop(menu)).toBe(true);
+    }
+    // 留めた行は 1 行（押せる大きさの最小）の高さで、名前は 1 行で省略する
+    const [row, min] = await page.locator(".nd-chat-head").evaluate((el) => [el.getBoundingClientRect().height, Number.parseFloat(getComputedStyle(el).getPropertyValue("--size-target-min"))]);
+    expect(row).toBeLessThanOrEqual(min + 0.5);
+    await expect(name).toHaveCSS("white-space", "nowrap");
+  });
+
+  test("「⋯」の中身と名前の欄は、画面の外にはみ出さずに使える", async ({ page }) => {
+    const world = await openLong(page);
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const view = 390;
+    const inside = (locator: Locator) => locator.evaluate((el, width) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= width && r.width > 0; }, view);
+
+    const menu = page.getByRole("button", { name: `${LONG} の操作` });
+    await menu.click();
+    const panel = page.locator(".nd-local-head .nd-menu-panel");
+    await expect(panel.getByText("ターミナル", { exact: true })).toBeVisible();
+    expect(await inside(panel)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+
+    await page.locator('.nd-local-head h1 [data-part="head-name"]').click();
+    const field = page.getByLabel("セッションの名前");
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    expect(await inside(field)).toBe(true);
+    world.replies["session_containers.rename"] = { ok: true, item: { session_id: SES, state: "running" } };
+    become(world, { short_id: 12, name: "請求の一覧" });
+    await field.fill("請求の一覧");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => sent(world, "rename")).toEqual([{ machine_id: MACHINE, session_id: SES, name: "請求の一覧" }]);
+    await expect(page.locator(".nd-local-head h1")).toHaveText("請求の一覧", { timeout: 10_000 });
+    expect(await smallTargets(page)).toEqual([]);
+  });
 });

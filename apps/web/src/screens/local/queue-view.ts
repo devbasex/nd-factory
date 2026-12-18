@@ -405,7 +405,14 @@ export function approvalEntries(entries: readonly QueueEntry[], waiting: readonl
 }
 
 /** キューが人の承認か回答を待つ Issue かリリース 1 つと、そのセッションのコンテナ。since は実行の最終更新で、実行が無ければ null */
-export type QueueAsking = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & { machine_id: string; session_id: string; repo: string | null; since: string | null };
+export type QueueAsking = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & {
+  machine_id: string;
+  session_id: string;
+  repo: string | null;
+  since: string | null;
+  /** キューの項目（リポジトリのディレクトリの名前・名前・理由）。対処済みにするときに指す。キューに無い実行は null。前の版が端末に残した写しには無い */
+  item?: { repo: string; name: string; reason: string | null } | null;
+};
 
 /**
  * そのキューの、承認待ちの組の行（`ndf supervisor --status` の asking と、`ndf run --status` の waiting）。承認の依頼として登録されていなくても、
@@ -415,7 +422,17 @@ export function askingOf({ machine_id, session_id, queue }: QueueRow, halted = f
   const { groups } = queueView(queue, halted);
   return groups.approval
     .filter((entry) => entry.run?.result !== "running" && entry.run?.result !== "queued")
-    .map((entry) => ({ machine_id, session_id, repo: repoLabel(entry), name: entry.name, title: entry.title, issue: entry.issue, reason: entry.reason, since: entry.run?.updated_at ?? null }));
+    .map((entry) => ({
+      machine_id,
+      session_id,
+      repo: repoLabel(entry),
+      name: entry.name,
+      title: entry.title,
+      issue: entry.issue,
+      reason: entry.reason,
+      since: entry.run?.updated_at ?? null,
+      item: entry.planned ? { repo: entry.repo, name: entry.name, reason: entry.reason } : null,
+    }));
 }
 
 /** 中身の無い差し込みの跡（`{{null}}` など）と、NDF が添える、条件の行に印を付ける案内の 1 文。画面で読む人には要らない */

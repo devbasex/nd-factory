@@ -49,3 +49,4 @@
 | チャットモード | — | Claude セッションの会話を中心にした画面の並べ方。セッションの一覧・会話・補助パネルからなる | — | — | `docs/nd-factory/mission-mode.md` |
 | タッチの端末 | — | 指で触って操作し、ポインターを浮かせられない端末（media query の (pointer: coarse) and (hover: none) に当たる）。スマートフォンとタブレットの多く。会話の入力欄では Enter を改行にし、送るのは送信のボタンだけにする | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 固定の SHA | — | 漏れの検査の非公開の検査で、呼び出しのワークフローが leak-check-secret.yml を呼ぶときに使う 40 桁のコミットの SHA。持ち主が検査のコードを読んで承認した main の上のコミットで、起動の入力の検査のコードのコミット（code_sha）と同じでなければ秘密を渡さない。検査のコードを main で変えたら、世代を切り替えて更新する | — | — | `docs/nd-factory/detail/leak-check.md` |
+| 戻しの予行 | — | データを持つ資源を消す反映の前に、時点を指した復元（PITR）か控えから別の名前の資源へ戻せることを実際に試し、日時・件数・かかった時間を記録に残すこと。戻した資源は試した後に消す | — | — | `docs/operations/retire-accounts-table.md` |
