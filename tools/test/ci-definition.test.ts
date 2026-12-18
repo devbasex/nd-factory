@@ -34,6 +34,7 @@ export type Job = {
   steps?: Step[] | null;
   env?: Record<string, unknown> | null;
   "continue-on-error"?: unknown;
+  container?: { image?: unknown } | null;
 };
 
 /** ワークフローの解いた値のうち、このテストが読む鍵 */
@@ -1242,6 +1243,17 @@ describe("CI の定義", () => {
     expect(images.length).toBeGreaterThan(0);
     expect(new Set(images).size).toBe(1);
     expect(images[0]).toMatch(/^public\.ecr\.aws\/docker\/library\/postgres:/);
+  });
+
+  it("スクリーンショットの比べ（e2e-screens）は、要約値で固定した Playwright のイメージの中で、@playwright/test と同じ版で打ち、差が出たら差を上げる", () => {
+    if (!ci) throw new Error("ci.yml を読めない");
+    const job = ci.doc.jobs?.["e2e-screens"];
+    const pkg = JSON.parse(readFileSync(join(ROOT, "apps", "web", "package.json"), "utf8")) as { devDependencies: Record<string, string> };
+    const version = pkg.devDependencies["@playwright/test"];
+    expect(job?.container?.image).toMatch(new RegExp(`^mcr\\.microsoft\\.com/playwright:v${String(version).replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`));
+    expect((job?.steps ?? []).some((step) => step.run === "npm run e2e:screens -w apps/web" && step.if === undefined)).toBe(true);
+    const upload = (job?.steps ?? []).find((step) => typeof step.uses === "string" && step.uses.startsWith("actions/upload-artifact@"));
+    expect([upload?.if, upload?.with?.["path"]]).toEqual(["${{ failure() }}", "apps/web/test-results/screens/"]);
   });
 
   it("ジョブの名前がワークフローの間で重ならない", () => {

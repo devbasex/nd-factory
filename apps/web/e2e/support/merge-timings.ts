@@ -96,9 +96,14 @@ export async function teardownIn(config: Pick<FullConfig, "shard" | "projects">,
     dirs: [o.dir],
     runIds: "current",
     required: run.scope === "full" ? "all" : "scheduled",
-    projects: config.projects.map((project) => project.name),
+    projects: budgetProjects(config.projects),
     out: o.out,
   });
+}
+
+/** 手数の目標の場面を打つ幅の名前。metadata.budgetScenes が false の枠（スマートフォンの機種の枠）は、場面を打たないので数えない */
+export function budgetProjects(projects: readonly { name?: string; metadata?: Record<string, unknown> }[]): string[] {
+  return projects.flatMap((project) => (project.name === undefined || project.metadata?.["budgetScenes"] === false ? [] : [project.name]));
 }
 
 // globalTeardown の既定の書き出し。Playwright は FullConfig を渡して呼ぶ
