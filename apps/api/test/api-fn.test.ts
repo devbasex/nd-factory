@@ -309,6 +309,16 @@ describe("defaultApiDeps", () => {
     expect([...read].sort()).toEqual([...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional, ...MACHINE_API_ENV.userOnly].sort());
   });
 
+  // 人の確定の段階は環境変数 ND_CONFIRMATION_STAGE だけから決め、無いか値が違えば human
+  it.each([
+    [{ ND_CONFIRMATION_STAGE: "ai" }, "ai"],
+    [{ ND_CONFIRMATION_STAGE: "human" }, "human"],
+    [{}, "human"],
+    [{ ND_CONFIRMATION_STAGE: "development" }, "human"],
+  ] as const)("環境変数 %j から段階 %s を認可へ渡す", (over, stage) => {
+    expect(defaultApiDeps({ ...env, ND_CONFIRMATION_STAGE: undefined, ...over }, new FakeStore().asClient()).confirmationStage).toBe(stage);
+  });
+
   it("環境変数の量の上限が読めなければ起動で投げる", () => {
     expect(() => defaultApiDeps({ ...env, LOCAL_MAX_MACHINES_PER_USER: "abc" }, new FakeStore().asClient())).toThrow();
   });
@@ -415,9 +425,11 @@ describe("委任の token と 21 の操作（条件 36）", () => {
     clientName: "acme-agent",
   };
 
-  function wired() {
+  // stage は環境変数 ND_CONFIRMATION_STAGE の値。undefined は渡さない
+  function wired(stage?: string) {
     const store = new FakeStore();
-    const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+    const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
+    const env = stage === undefined ? tables : { ...tables, ND_CONFIRMATION_STAGE: stage };
     const base = defaultApiDeps(env, store.asClient());
     const called: string[] = [];
     const handlers = Object.fromEntries(
@@ -456,8 +468,9 @@ describe("委任の token と 21 の操作（条件 36）", () => {
     expect([...humanOnly].sort()).toEqual([...HUMAN_ONLY].sort());
   });
 
-  it.each(HUMAN_ONLY.map((name) => [name]))("%s は委任の token で 403 human_only になり、ハンドラーを呼ばない", async (name) => {
-    const { called, call } = wired();
+  // 委任の確定は、どの段階でも開かない（要求定義書の R3 の決定。docs/nd-factory/detail/api.md の「委任に確定を開かない扱い」）
+  it.each(HUMAN_ONLY.flatMap((name) => [undefined, "human", "ai"].map((stage): [string, string | undefined] => [name, stage])))("%s は段階 %s でも委任の token で 403 human_only になり、ハンドラーを呼ばない", async (name, stage) => {
+    const { called, call } = wired(stage);
     expect(await call(name)).toEqual({
       kind: "problem",
       status: 403,

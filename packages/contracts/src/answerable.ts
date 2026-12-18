@@ -21,7 +21,7 @@ const NOT_OURS_STEPS: ReadonlySet<string> = new Set(["claim"]);
 const SHA = /^[0-9a-f]{7,40}$/;
 
 /** 資料の先頭が、PR の今の先頭と同じか。短い SHA は先頭の一致で見る */
-const sameHead = (asked: string, now: string): boolean => {
+export const sameHead = (asked: string, now: string): boolean => {
   const head = asked.trim().toLowerCase();
   return SHA.test(head) && now.toLowerCase().startsWith(head);
 };

@@ -44,6 +44,9 @@ const TABLES = ["AUDIT_TABLE", "DECISIONS_TABLE", "EVENTS_TABLE", "IDEMPOTENCY_T
 const LIMITS = ["LOCAL_MAX_MACHINES_PER_USER", "LOCAL_MAX_REQUESTS_PER_MINUTE", "LOCAL_MAX_STORED_BYTES", "ND_RUNTIME_MIN_VERSION"];
 const DOWNLOAD = ["ND_RUNTIME_DOWNLOAD_URL", "ND_RUNTIME_SHA256"];
 
+// どの関数も人の確定の段階を受ける（app-stack.ts の setConfirmationStage）
+const STAGE = "ND_CONFIRMATION_STAGE";
+
 const expected = (name: string, timeout: number, env: string[]): FunctionShape => ({
   name,
   handler: "index.handler",
@@ -51,7 +54,7 @@ const expected = (name: string, timeout: number, env: string[]): FunctionShape =
   architectures: ["arm64"],
   memory: 256,
   timeout,
-  env: [...new Set(env)].sort(),
+  env: [...new Set([...env, STAGE])].sort(),
 });
 
 const EXPECTED: Record<string, FunctionShape> = {

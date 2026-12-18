@@ -2,6 +2,8 @@ import { useLocation, useSearchParams } from "react-router";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
+import { useRememberedFlag } from "../local/remembered-flag.ts";
+import { MATERIAL_OFF_KEY } from "../mission/material.ts";
 import { PrivateRepositoryChoice } from "../shared/private-repository.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
@@ -50,9 +52,27 @@ function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId">)
   );
 }
 
+// ミッションモードの最初の画面に考える材料を出すか（docs/nd-factory/mission-work.md の「考える材料」）。端末ごとに覚え、既定は出す
+function MaterialSetting() {
+  const { t } = useI18n();
+  const [off, setOff] = useRememberedFlag(MATERIAL_OFF_KEY);
+  return (
+    <p data-part="material-setting">
+      <label>
+        <input type="checkbox" checked={!off} onChange={(event) => setOff(!event.target.checked)} /> {t("screens.work.material")}
+      </label>
+    </p>
+  );
+}
+
 // 設定の項目は閉じていても描かれるので、開くまで GitHub を読まない
 export function MyWork({ projectId, ...props }: MyWorkProps) {
   const [search] = useSearchParams();
   if (search.get("item") !== "work") return null;
-  return projectId === null ? <Register {...props} /> : <ThemeList client={props.client} io={props.io} projectId={projectId} />;
+  return (
+    <>
+      {projectId === null ? <Register {...props} /> : <ThemeList client={props.client} io={props.io} projectId={projectId} />}
+      <MaterialSetting />
+    </>
+  );
 }

@@ -237,6 +237,7 @@ App には、使う機能ができたものだけを付ける。権限を足す�
 | Contents の読み取り | 要る（人が GitHub の設定で足す） | [文書ビューア](documents.md)が、文書の中身を読む。token はリポジトリ 1 つに絞って発行する。Pull Request の版を読むときは、下の Pull requests の読み取りも使う |
 | Contents の書き込み | 付けない | push は、手元のマシンの持ち主の `gh` のログインで行う |
 | Pull requests・Checks・Commit statuses の読み取り | 付ける | 承認資料に、Pull Request のタイトル・変更の量・CI の結果を出す。権限が無い間は「GitHub から取得できませんでした」と出し、答えは止めない |
+| Commit statuses の書き込み | 要る（持ち主が承認して GitHub の設定で足す） | Pull Request の先頭に [承認のチェック](decisions.md#承認のないマージを-github-で止める) を付ける。token はリポジトリ 1 つと、この権限だけに絞って発行する。権限が無い間はチェックが付かず、承認の流れは止めない |
 | Pull requests の書き込み | 付けない | Pull Request は、手元のマシンの持ち主の `gh` のログインで出す |
 | Issues の読み取り | 付ける | 開始の画面が勧める Issue の候補を読む。番号・題・マイルストーン・起票した人だけで、本文は受け取らない |
 | Issues の書き込み | 起票を作るときに足す | 依頼を起票する |

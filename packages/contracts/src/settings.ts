@@ -156,6 +156,10 @@ export const settingsSchema = z.strictObject({
     .regex(PREFIX_SHAPE, "小文字の英数字とハイフンで 3〜20 文字にし、ハイフンで始めも終えもしない")
     .regex(PREFIX_NOT_AWS, "aws で始められない"),
   environment: z.string().regex(ENVIRONMENT_SHAPE, "小文字の英数字で 2〜10 文字にする"),
+  // 人の確定の段階を決める 2 つのキー（docs/nd-factory/detail/api.md の「人の確定の段階」、決定 156）。
+  // どちらかが無ければ段階は human。変えられるのは設置を運用する人が設置のコマンドを打つときだけ
+  launch_declared: z.boolean("true か false にする").optional(),
+  environment_kind: z.enum(["development", "production"], "development か production にする").optional(),
   login: z.strictObject({
     // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間は画面が設定の待ちを示す
     google: z.strictObject({

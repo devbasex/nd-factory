@@ -79,28 +79,47 @@ function backgroundOf(background: { count: number; since: string } | undefined, 
   };
 }
 
+type SessionState = NonNullable<SessionRow["state"]>;
+
+/** ブラウザーでの承認を待つコマンドがあるか。期限が切れたら、人を待っているものに数えない */
+const isBrowserWaiting = (state: SessionState, now: number): boolean => state.browser_approval !== undefined && Date.parse(state.browser_approval.expires_at) > now;
+
+/** 会話が人の答え（問い・端末の選択画面・ブラウザーでの承認）を待っているか */
+const isAsking = (state: SessionState, browser: boolean): boolean => state.kind === "asking" || state.terminal_waiting === true || browser;
+
+/** 画面かマシンがつながっていないか、最後に届いた時刻から STATE_FRESH_MS を過ぎたか */
+const isDisconnected = (online: boolean, machine: MachineRow | null, at: number, now: number): boolean => !online || (machine !== null && machine.state !== "online") || now - at > STATE_FRESH_MS;
+
+/** 最後に届いた時刻。終わった会話の時刻は進まないので、裏の実行だけが残るときはハートビートの時刻を見る */
+const lastSeenAt = (ended: boolean, machine: MachineRow | null, state: SessionState, session: SessionRow): number | null =>
+  ended ? timeOf(machine?.last_heartbeat_at) : latest([timeOf(state.at), timeOf(session.last_chunk_at)]);
+
+/** 作業も問いもしていない会話。待っている承認があっても、ほかの実行が動いていれば、動いていることを出す */
+const idleOf = (background: Background | null, approvalsWaiting: boolean): Activity | null => background ?? (approvalsWaiting ? { kind: "asking", background: null } : null);
+
+/** 動きを出す会話の状態。コンテナが止まっているか、マシンが一時停止しているか、状態が届いていなければ null */
+const shownStateOf = (stopped: boolean, machine: MachineRow | null, session: SessionRow): SessionState | null => (stopped || machine?.paused === true ? null : (session.state ?? null));
+
 /** 会話の末尾に出すもの。次の指示を待っているだけなら null */
 export function activityOf({ online, machine, session, stopped, queue, approvalsWaiting, units }: ActivitySource, now: number): Activity | null {
-  const { state } = session;
   // 状態を送らない版の会話は、動いているとも切れているとも言えない。一時停止は、マシンの知らせが出す
-  if (stopped || state === null || state === undefined || machine?.paused === true) return null;
+  const state = shownStateOf(stopped, machine, session);
+  if (state === null) return null;
   const ended = state.kind === "ended";
-  // ブラウザーでの承認を待つコマンドは、裏の作業にも数えられる。期限が切れたら、人を待っているものに数えない
-  const browser = state.browser_approval !== undefined && Date.parse(state.browser_approval.expires_at) > now;
+  // ブラウザーでの承認を待つコマンドは、裏の作業にも数えられる
+  const browser = isBrowserWaiting(state, now);
   const refused = isInputRefused(machine, session.container_id);
   const background = backgroundOf(ended || (browser && !refused) ? undefined : state.background, queue);
   if (ended && background === null) return null;
-  // 終わった会話の時刻は進まないので、裏の実行だけが残るときはハートビートの時刻を見る
-  const at = ended ? timeOf(machine?.last_heartbeat_at) : latest([timeOf(state.at), timeOf(session.last_chunk_at)]);
+  const at = lastSeenAt(ended, machine, state, session);
   if (at === null) return null;
-  if (!online || (machine !== null && machine.state !== "online") || now - at > STATE_FRESH_MS) return { kind: "disconnected", at };
-  if (state.kind === "asking" || state.terminal_waiting === true || browser) {
+  if (isDisconnected(online, machine, at, now)) return { kind: "disconnected", at };
+  if (isAsking(state, browser)) {
     // 画面から答えられない開発コンテナの会話は、回答待ちと言わない
     return refused ? background : { kind: "asking", background };
   }
   if (state.kind === "working") return { ...workOf(session, units), background: background?.count ?? 0 };
-  // 待っている承認があっても、ほかの実行が動いていれば、動いていることを出す
-  return background ?? (approvalsWaiting ? { kind: "asking", background: null } : null);
+  return idleOf(background, approvalsWaiting);
 }
 
 /** token の数の短い形（1.0k） */

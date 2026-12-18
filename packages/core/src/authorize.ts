@@ -70,6 +70,19 @@ const LOCAL_READ_SET: ReadonlySet<string> = new Set(LOCAL_READ_OPERATIONS);
 // 委任には在ることも見せない操作。要求全体の 403 でなく、要素ごとの 404 で断る
 const HIDDEN_SET: ReadonlySet<string> = new Set(HIDDEN_FROM_DELEGATION);
 
+// 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」、決定 156）。API は環境変数 ND_CONFIRMATION_STAGE だけから決める
+export type ConfirmationStage = "ai" | "human";
+
+// 環境変数の値から段階を決める。ai のときだけ ai で、無いか値が違えば human
+export function confirmationStageOf(value: string | undefined): ConfirmationStage {
+  return value === "ai" ? "ai" : "human";
+}
+
+// 委任に確定（人だけの操作・人だけの要素）を開くか。どの段階でも開かない（要求定義書の R3 の決定。api.md の「委任に確定を開かない扱い」）
+function delegationMayConfirm(_stage: ConfirmationStage): boolean {
+  return false;
+}
+
 const DELEGATION_RANK: Record<DelegationKind, number> = { read: 0, run: 1, manage: 2 };
 
 async function humanView(userId: Id<"usr">, scope: ScopeReader): Promise<{ seats: Map<TeamId, SeatRole>; visible: Set<ProjectId> }> {
@@ -106,7 +119,7 @@ export async function visibleProjectIds(principal: Principal, scope: ScopeReader
 }
 
 // 要求全体の拒み。主体ごとに呼べる受け口と、委任の人だけ・種類の照らし
-function requestReject(principal: Principal, op: OperationDef): "human_only" | "scope_insufficient" | null {
+function requestReject(principal: Principal, op: OperationDef, stage: ConfirmationStage): "human_only" | "scope_insufficient" | null {
   switch (principal.kind) {
     case "human":
       return op.endpoint === "user" ? null : "scope_insufficient";
@@ -115,7 +128,7 @@ function requestReject(principal: Principal, op: OperationDef): "human_only" | "
       // 範囲の並びが空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む操作の外を、種類によらず断る（決定 6）。
       // 空なのにフラグの無い委任は作れない形で、来たら全操作を断る
       if (principal.scope.projectIds.length === 0 && !(principal.scope.localMachines === true && LOCAL_READ_SET.has(op.name))) return "scope_insufficient";
-      if (op.humanOnly === "always") return "human_only";
+      if (op.humanOnly === "always" && !delegationMayConfirm(stage)) return "human_only";
       if (op.delegationKind === null) return "human_only";
       return DELEGATION_RANK[principal.scope.operations] >= DELEGATION_RANK[op.delegationKind] ? null : "scope_insufficient";
     case "machine":
@@ -189,29 +202,30 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
 }
 
 // 要素ごと: 見えない → 人だけの要素 → 役割 の順。見えない要素は役割を照らさない
-async function itemAuthz(principal: Principal, view: View, op: OperationDef, item: unknown, scope: ScopeReader): Promise<ItemAuthz> {
+async function itemAuthz(principal: Principal, view: View, op: OperationDef, item: unknown, scope: ScopeReader, stage: ConfirmationStage): Promise<ItemAuthz> {
   const target = await scope.projectOfTarget(op, item);
   if (target === null) return NOT_FOUND;
   const seen = await visibility(view, op, item, target, scope);
   if (seen === null) return NOT_FOUND;
-  if (op.humanOnly === "per_item" && principal.kind === "delegation" && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
+  if (op.humanOnly === "per_item" && principal.kind === "delegation" && !delegationMayConfirm(stage) && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
   if (op.ownerOnly && seen.role !== "owner") return ROLE_INSUFFICIENT;
   return { decision: "allow", projectId: seen.projectId, role: seen.role };
 }
 
-export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger): Promise<AuthzDecision> {
+// stage は人の確定の段階で、無ければ human とみなす
+export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger, stage: ConfirmationStage = "human"): Promise<AuthzDecision> {
   if (principal.kind === "delegation" && HIDDEN_SET.has(op.name)) {
     log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: items.length, reasons: ["not_found"] });
     return { items: items.map(() => NOT_FOUND) };
   }
-  const reject = requestReject(principal, op);
+  const reject = requestReject(principal, op, stage);
   if (reject !== null) {
     log?.info("認可で要求全体を断った", { operation: op.name, principal: principal.kind, items: items.length, reason: reject });
     return { reject };
   }
   // 見える集まりは要求ごとに 1 回だけ求め、要素ごとに求め直さない
   const view = await viewOf(principal, scope);
-  const results = await Promise.all(items.map((item) => itemAuthz(principal, view, op, item, scope)));
+  const results = await Promise.all(items.map((item) => itemAuthz(principal, view, op, item, scope, stage)));
   const denied = results.filter((r): r is Extract<ItemAuthz, { decision: "deny" }> => r.decision === "deny");
   // 見えないプロジェクトの ID と絞る前の数は出さない（I2 の件数の出口）
   log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: denied.length, reasons: [...new Set(denied.map((d) => d.reason))] });

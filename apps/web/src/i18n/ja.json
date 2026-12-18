@@ -1516,7 +1516,8 @@
       "noHeading": "メモ",
       "documents": "文書",
       "noDocuments": "このテーマの文書はまだありません",
-      "documentsOmitted": "ほかに {{omitted}} 件の文書があります"
+      "documentsOmitted": "ほかに {{omitted}} 件の文書があります",
+      "material": "ミッションモードの最初の画面に、考える材料を 1 日 1 行だけ出す（この端末）"
     },
     "secrets": {
       "nextStart": "値は、次にセッションを開始するか再開したときから渡ります。動いているセッションの値は変わりません。",
@@ -1800,6 +1801,14 @@
           "blocks": "このPCの実行が進んでいるかが分かりません。止まっていれば、どれも進みません",
           "open": "所有PC を開く"
         }
+      },
+      "material": {
+        "title": "考える材料",
+        "projectIdle": "「{{name}}」に開いた Issue がありますが、7 日以上動いていません。",
+        "themeIdle": "「{{name}}」の次に考えることが、14 日以上そのままです: {{next}}",
+        "openProject": "進み具合を開く",
+        "openTheme": "テーマを開く",
+        "dismiss": "今は出さない"
       }
     }
   },

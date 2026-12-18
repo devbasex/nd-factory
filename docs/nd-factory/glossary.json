@@ -167,6 +167,12 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "承認のチェック",
+      "context": "judgment",
+      "meaning": "nd-factory の GitHub App が Pull Request の先頭のコミットに付けるステータスチェック（`nd-factory/approval`）。本番へ出す承認の依頼が無い PR と、人が画面で今の先頭を承認した PR だけを成功にする。利用者がブランチの必須のチェックにすると、人の承認の無いマージを GitHub が止める",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "通知",
       "context": "notice",
       "meaning": "人を待つものができた・終わった・止まったことを、利用者へ届けるもの。通知先へ送り、画面に並ぶ",
@@ -1312,6 +1318,12 @@
       "source": "docs/nd-factory/mission-work.md"
     },
     {
+      "term": "考える材料",
+      "context": "project",
+      "meaning": "ミッションモードの最初の画面に 1 日 1 つまで出す 1 行。AI を使わず決まった規則で選ぶ（開いた Issue があるのに 7 日動いていないプロジェクト、次に考えることがあるのに 14 日変わっていない active のテーマの順）。「今は出さない」で、同じ対象の同じ理由を状態が変わるまで消せる。通知・Slack・チャットモードには出さない",
+      "source": "docs/nd-factory/mission-work.md"
+    },
+    {
       "term": "まとめて受け取る",
       "context": "notice",
       "meaning": "通知先ごとの設定。入れた通知先へは急ぎの判断だけをすぐ送り、ほかは決めた時刻（既定は利用者の時刻帯で 9 時・13 時・17 時）に件数をまとめた 1 通で送る。0 件なら送らない。既定は切で、すぐ送る",
@@ -1454,6 +1466,12 @@
       "context": "platform",
       "meaning": "HTTP API が経路ごとに受ける毎秒の要求の数とバーストの上限。超えた要求は API Gateway が 429 で断り、関数を起こさない",
       "source": "docs/nd-factory/detail/cost.md"
+    },
+    {
+      "term": "秘密を回す",
+      "context": "platform",
+      "meaning": "サービス自身が使う秘密の値を新しい値へ替え、古い値を無効にすること。漏れたとき・読めた人が役を外れたとき・周期で行う。プロジェクトの DB の役割のパスワードを替える「資格情報の差し替え」と、利用者が登録するシークレットは含まない",
+      "source": "docs/operations/rotate-secrets.md"
     }
   ]
 }
