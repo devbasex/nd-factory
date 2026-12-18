@@ -37,7 +37,7 @@ import {
   containerId,
   fileId,
   gapReason,
-  inputAnswers, inputFailure, inputOrigin, inputQuestionId,
+  INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -155,9 +155,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // container_settings は ndf設定のコンテナの変更の受け取り（知らせない版は place を知らず、応答の全体を読めない）。
 // repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
 // cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始める画面が更新を案内する）。
+// images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings", "cloud_tokens"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings", "cloud_tokens", "images"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -691,6 +692,8 @@ export const machineInput = z.strictObject({
   session_id: wrapperId,
   question_id: inputQuestionId,
   answers: inputAnswers,
+  // 画像を添えた会話の文にだけ付く、並びの順の画像。url は期限付きの取り出し先で、ログに出さない
+  images: z.array(z.strictObject({ image_id: idOf("img"), ...inputImageFacts, url: z.string().min(1) })).min(1).max(INPUT_IMAGES_MAX).optional(),
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く。nd ランタイムは、人の印でなくエージェントの印を頭に付ける
@@ -773,6 +776,16 @@ export const collectRequest = z.discriminatedUnion("op", [
   }),
   // 開発コンテナの会話へ文を置く。message が null なら、確定した文の後片付けをする
   z.strictObject({ op: z.literal("message"), container_id: containerId, session_id: wrapperId, message: sessionMessage.nullable() }),
+  // 会話の文に添える画像 1 枚を、共有ディレクトリの images/<入力の ID>/ に書かせる。body は base64
+  z.strictObject({
+    op: z.literal("image"),
+    container_id: containerId,
+    session_id: wrapperId,
+    input_id: idOf("inp"),
+    number: z.int().min(1).max(INPUT_IMAGES_MAX),
+    extension: z.enum(["png", "jpg", "gif", "webp"]),
+    body: z.string().min(1),
+  }),
   // 会話ログの続きを読み、タイトルの元になる値を返させる。skip は読み飛ばす範囲（一時停止で送らない範囲）
   z.strictObject({
     op: z.literal("titles"),
@@ -871,6 +884,8 @@ export const collectResponse = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("answer") }),
   // 文を置いた後の状態。コンテナが無ければ null
   z.strictObject({ op: z.literal("message"), state: messageState.nullable() }),
+  // 書いた画像の、コンテナの中の絶対パス。その会話が無いか、書けなければ null
+  z.strictObject({ op: z.literal("image"), path: z.string().min(1).nullable() }),
   // 読めなかった会話ログは載せない
   z.strictObject({ op: z.literal("titles"), scans: z.array(z.strictObject({ path: z.string().min(1), scan: titleScan })) }),
   // 消したコンテナの ID の並び

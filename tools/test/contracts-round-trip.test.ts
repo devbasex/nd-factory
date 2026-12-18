@@ -157,6 +157,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_messages.list",
   "local_inputs.list",
   "local_inputs.create",
+  "local_input_images.create",
   "local_inputs.withdraw",
   "local_inputs.interrupt",
   "session_containers.list",

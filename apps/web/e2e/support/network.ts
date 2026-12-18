@@ -4,8 +4,8 @@ import { expect, type Page, type Request, type Route } from "@playwright/test";
 // 利用者プールの認可と token、API、画面の設定の値をブラウザーのネットワークの手前で差し替える。
 // 製品のコードは本物の URL を /config.json から読むだけで、試験のための分岐を持たない
 
-const AUTH = "https://acme-test.auth.example.com";
-const API = "https://api.example.com";
+export const AUTH = "https://acme-test.auth.example.com";
+export const API = "https://api.example.com";
 export const CLIENT_ID = "example-app-client";
 const SUB = "example-user-sub";
 export const USER_ID = "usr_01935b4e-7c2a-7d10-8f3e-00000000b001";

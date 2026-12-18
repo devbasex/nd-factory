@@ -16,6 +16,7 @@ const props = (over: Partial<MessageComposerProps> = {}): MessageComposerProps =
   history: () => [],
   online: true,
   busy: false,
+  takesImages: false,
   working: true,
   stopped: false,
   resumable: true,

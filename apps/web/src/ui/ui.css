@@ -1892,6 +1892,33 @@ main > [data-part="signout"] {
   border: 1px solid var(--color-border);
   border-radius: var(--space-4);
 }
+.nd-attached-images,
+.nd-image-problems {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  list-style: none;
+}
+.nd-image-problems {
+  font-size: var(--font-size-note);
+  overflow-wrap: anywhere;
+}
+/* 5 枚まで並ぶ。狭い幅では横に送り、会話の見える高さを減らさない */
+.nd-attached-images {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+.nd-attached-images > li {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+}
+.nd-attached-images img {
+  inline-size: calc(var(--space-6) * 2);
+  block-size: calc(var(--space-6) * 2);
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+}
 .nd-composer-box:focus-within {
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;
@@ -1958,6 +1985,8 @@ main > [data-part="signout"] {
 @media (max-width: 639px) {
   .nd-composer-box {
     --nd-box-space: var(--space-1);
+    /* 添えるボタンが入っても、薄い文を 1 行に収める。間は入力欄の余白で空く */
+    gap: 0;
   }
   /* 下は欄の枠の余白と線へはみ出す */
   .nd-activity {
@@ -2265,6 +2294,13 @@ summary.nd-run-line::after {
 .nd-run-row > .nd-link-block {
   flex: none;
 }
+/* 番号の GitHub へのリンク。行の押し先（実行の詳細）の外に置き、別の当たり判定にする（#1153） */
+.nd-run-row > [data-part="row-ref"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
 [data-part="row-steps"] {
   padding-inline-start: var(--space-3);
 }
@@ -2282,9 +2318,9 @@ summary.nd-run-line::after {
   padding-inline-start: var(--space-3);
 }
 /*
- * 進捗のカード（#1103 でオーナーが選んだ案 A の 3 枚のカード。#992 の案 A「余白と濃さ」の範囲に収める）。
+ * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で待機中を分けて 4 枚。#992 の案 A「余白と濃さ」の範囲に収める）。
  * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。
- * 「あなたの番」だけに左の太い主の色の線と、主の色で塗った「回答する」「対処する」を置く。強い色は、利用者が動く所だけに使う。
+ * 「承認待ち・問い合わせ」だけに左の太い主の色の線と、主の色で塗った「回答する」「対処する」を置く。強い色は、利用者が動く所だけに使う。
  * 「待ち・済み」は閉じて始まり、見出しを薄い普通の文字にする
  */
 .nd-queue-card {
@@ -2334,7 +2370,8 @@ summary.nd-run-line::after {
   font-weight: 600;
   text-decoration: none;
 }
-.nd-queue-card[data-card="moving"] .nd-run-line strong {
+.nd-queue-card[data-card="moving"] .nd-run-line strong,
+.nd-queue-card[data-card="moving"] [data-part="row-ref"] {
   font-weight: 400;
 }
 .nd-queue-card > details > summary {

@@ -20,10 +20,11 @@ export const GROUPS = ["approval", "failed", "running", "human_work", "paused", 
 export type QueueGroup = (typeof GROUPS)[number];
 
 /**
- * パネルのカード（#1103）。yours は人が今答えれば進むもの（承認待ちと、人が手を打てる止まり）、moving は実行中と待機中、later はほかのすべて。
+ * パネルのカード（#1103・#1165）。yours は人が今答えれば進むもの（承認待ちと、人が手を打てる止まり）、moving は実行中だけ、waiting は順番を待つもの（待機中）、
+ * later はほかのすべて。前工程待ちは、スロットが空いても始まらないので later に置く。
  * 人が手を打てるかは「承認待ち・問い合わせ」と同じ isAnswerable だけで決め、カードごとの例外を足さない
  */
-export type QueueCard = "yours" | "moving" | "later";
+export type QueueCard = "yours" | "moving" | "waiting" | "later";
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };
@@ -34,6 +35,8 @@ export type QueueEntry = {
   /** 行の鍵と、実行の詳細を開く値。Issue でない行（リリースの判断・認証）は issue が null */
   key: string;
   repo: string;
+  /** リポジトリの GitHub の owner/name（nd ランタイムが origin から読んだもの）。前の nd ランタイムの行には無く null。画面は githubOfEntry で引く */
+  github: string | null;
   issue: number | null;
   name: string;
   /** リリースの判断を問う行か。name は出すバージョンの種類（patch など）だけなので、画面では何の行かを添える */
@@ -126,6 +129,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
   return {
     key: `${item.repo}/${item.name}`,
     repo: item.repo,
+    github: item.github ?? run?.github ?? null,
     issue: item.kind === "issue" ? issueOf(item.name) : null,
     name: item.name,
     release: item.kind === "release",
@@ -150,6 +154,7 @@ function runEntry(run: QueueRun): QueueEntry {
   return {
     key: `${run.repo}/#${run.issue}`,
     repo: run.repo,
+    github: run.github ?? null,
     issue: run.issue,
     name: `#${run.issue}`,
     release: false,
@@ -184,26 +189,46 @@ function haltedEntry(entry: QueueEntry, planned: boolean): QueueEntry {
 /** 失敗したか、途中で中断して人の対処を待つ行か */
 const isStop = (entry: QueueEntry): boolean => entry.group === "failed" || (entry.group === "paused" && entry.interrupted !== null);
 
+/** API が会話へ自動で対処を頼んだ失敗（#1084）。項目と理由で指し、理由が変われば別の失敗 */
+export type AskedFailure = NonNullable<QueueRow["asked"]>[number];
+
+/**
+ * 会話が受け持っている失敗か（#1084）。API が会話へ自動で対処を頼み、その会話のコンテナが動いていて、頼んだ後に実行がまた止まっていないもの。
+ * 頼める会話が無かった失敗（API は頼まない）と、頼んだ後も同じ理由で止まった失敗は、人に出す。stoppedAt は実行の最終更新で、実行が無ければ null
+ */
+export const isHanded = (askedAt: string | null, stoppedAt: string | null, live: boolean): boolean => askedAt !== null && live && !(stoppedAt !== null && stoppedAt > askedAt);
+
+/** 会話へ頼んだ時刻。中断は頼まないので null */
+const askedAtOf = (entry: QueueEntry, asked: readonly AskedFailure[]): string | null =>
+  entry.interrupted !== null ? null : (asked.find((a) => a.repo === entry.repo && a.name === entry.name && a.reason === entry.reason)?.at ?? null);
+
 /**
  * 止まった行に、人が手を打てるかを付ける。手を打てない失敗（Issue が閉じた・他のマシンの受け持ち・待てば進む）は失敗の組から外し、
- * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）
+ * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）。会話が受け持つ失敗（handed）は、失敗の組に残したまま、手を打てないものにする
  */
-function judgedEntry(entry: QueueEntry): QueueEntry {
+function judgedEntry(entry: QueueEntry, asked: readonly AskedFailure[], live: boolean): QueueEntry {
   if (!isStop(entry)) return entry;
   const settled = entry.run?.settled === true;
+  const handed = isHanded(askedAtOf(entry, asked), entry.run?.updated_at ?? null, live);
+  if (handed) return { ...entry, actionable: false };
   const actionable = isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled });
   if (actionable || entry.group !== "failed") return { ...entry, actionable };
   return settled ? { ...entry, actionable, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable, group: "other" };
 }
 
-/** 行のカード。承認待ちと人が手を打てる止まりは yours、実行中と待機中は moving、ほかは later */
-export const cardOf = (entry: Pick<QueueEntry, "group" | "actionable">): QueueCard => (entry.group === "approval" || entry.actionable ? "yours" : entry.group === "running" || entry.group === "waiting" ? "moving" : "later");
+/** 行のカード。承認待ちと人が手を打てる止まりは yours、実行中は moving、待機中は waiting、ほかは later */
+export function cardOf(entry: Pick<QueueEntry, "group" | "actionable">): QueueCard {
+  if (entry.group === "approval" || entry.actionable) return "yours";
+  if (entry.group === "running") return "moving";
+  return entry.group === "waiting" ? "waiting" : "later";
+}
 
 /**
  * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、待機中と前工程待ちは並び順に並べる。halted は、セッションのコンテナが
- * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の一覧は、どれもここで決めた組と状態を使う
+ * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の一覧は、どれもここで決めた組と状態を使う。
+ * asked は API が会話へ頼んだ失敗で、渡すと、会話が受け持つ失敗を人が手を打てるものにしない（ベルと同じ isHanded。コンテナが動いている間だけ受け持つ）
  */
-export function queueView(queue: SessionQueue, halted = false): QueueView {
+export function queueView(queue: SessionQueue, halted = false, asked: readonly AskedFailure[] = []): QueueView {
   const paused = queue.state !== null && PAUSED_STATES.has(queue.state);
   const runOf = (item: QueueItem): QueueRun | null => {
     const issue = item.kind === "issue" ? issueOf(item.name) : null;
@@ -213,7 +238,7 @@ export function queueView(queue: SessionQueue, halted = false): QueueView {
   const listed = new Set(fromItems.map((e) => e.key));
   const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map(runEntry);
   const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
-  const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map(judgedEntry);
+  const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map((entry) => judgedEntry(entry, asked, !halted));
   for (const entry of entries) groups[entry.group].push(entry);
   for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
   // 同時実行に数えるのは実行中の組だけ。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
@@ -258,8 +283,6 @@ export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason
  */
 export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueRow, halted = false): QueueFailure[] {
   const { groups } = queueView(queue, halted);
-  // API が会話へ頼んだ失敗は、項目と理由で指す。理由が変われば別の失敗
-  const askedAt = (entry: QueueEntry): string | null => asked.find((a) => a.repo === entry.repo && a.name === entry.name && a.reason === entry.reason)?.at ?? null;
   const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)];
   return waiting.map((entry) => ({
     machine_id,
@@ -277,7 +300,7 @@ export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueR
     continueProblem: entry.run?.continue_problem ?? null,
     waits: entry.waitKinds,
     settled: entry.run?.settled === true,
-    askedAt: entry.interrupted === null ? askedAt(entry) : null,
+    askedAt: askedAtOf(entry, asked),
   }));
 }
 
@@ -314,6 +337,19 @@ export function stepNow(run: QueueRun): { label: string; place: { at: number; to
 
 /** リポジトリの名前。キューに無い実行では分からない（nd ランタイムが `-` を送る）ので null */
 export const repoLabel = (entry: QueueEntry): string | null => (entry.repo === "-" ? null : entry.repo);
+
+/**
+ * 行のリポジトリの GitHub の owner/name。nd ランタイムが送っていればそれを、無ければ（前の nd ランタイムの行）、短い名前と同じ名前の
+ * 知っているリポジトリ（セッションのリポジトリと、プロジェクトに登録したリポジトリ）から引く。キューに無い実行（`-`）はセッションのリポジトリ。
+ * 引けなければ null で、画面は文字だけで出す
+ */
+export function githubOfEntry(entry: Pick<QueueEntry, "repo" | "github">, known: Readonly<{ session: string | null; repositories: readonly string[] }>): string | null {
+  if (entry.github !== null) return entry.github;
+  if (entry.repo === "-") return known.session;
+  const found = [known.session, ...known.repositories].filter((repo): repo is string => repo !== null && repo.includes("/") && sameRepository(repo, entry.repo));
+  // 同じ短い名前が持ち主違いで 2 つあれば、どちらか決まらない
+  return new Set(found.map((repo) => repo.toLowerCase())).size === 1 ? found[0]! : null;
+}
 
 /** 実行の詳細に出す 1 件。name は Issue なら `#番号`。キューにも実行にも無ければ null */
 export function findEntry(queue: SessionQueue | null, repo: string | null, name: string | null, halted = false): QueueEntry | null {

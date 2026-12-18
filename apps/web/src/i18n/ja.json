@@ -294,6 +294,8 @@
       "local_readonly": "Issue の実行の会話は閲覧のみできます",
       "local_machine_read_only": "このコンテナの会話は表示のみです。送信と回答をするには、PC で `nd-runtime dev-containers input on` を実行してください",
       "question_closed": "この質問は、PC のターミナルで先に回答したか、閉じられています",
+      "images_unsupported": "このPC の nd ランタイムは画像を受け取れません。新しいバージョンに更新してください",
+      "image_mismatch": "添えた画像を確認できませんでした。もう一度添えて送ってください",
       "input_closed": "この回答は、渡せなかったか、すでに取り下げられています",
       "primary_repository_missing": "メインリポジトリを 1 つ選んでください",
       "primary_repository_exists": "メインリポジトリは既にあります",
@@ -2148,6 +2150,22 @@
         "tooMany": "回答の数が多すぎます",
         "tooFew": "どの質問にも回答してください",
         "invalid": "回答を入力し直してください"
+      },
+      "images": {
+        "label": "画像",
+        "required": "画像を選んでください",
+        "tooFew": "画像を選んでください",
+        "tooMany": "画像の数が多すぎます",
+        "invalid": "この画像は送れません"
+      }
+    },
+    "local_input_images_create": {
+      "images": {
+        "label": "画像",
+        "required": "画像を選んでください",
+        "tooFew": "画像を選んでください",
+        "tooMany": "画像の数が多すぎます",
+        "invalid": "この画像は送れません"
       }
     },
     "allowed_domains_create": {
@@ -2750,6 +2768,22 @@
       "placeholderQueued": "返信（区切りで読まれます）",
       "keys": "Enter で送信・Shift+Enter で改行",
       "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
+      "image": {
+        "attach": "画像を添える",
+        "list": "添えた画像",
+        "name": "画像 {{number}}",
+        "count": "画像 {{count}} 枚",
+        "remove": "画像 {{number}} を削除",
+        "problem": "{{name}}: {{reason}}",
+        "type": "送れるのは PNG・JPEG・GIF・WebP の画像です",
+        "tooLarge": "1 枚 {{size}} MB までです",
+        "tooWide": "縦横 {{edge}} px までです",
+        "tooMany": "1 回に送れるのは {{count}} 枚までです",
+        "totalTooLarge": "画像の合計は {{total}} MB までです",
+        "unreadable": "画像として読めません",
+        "notSent": "画像を送れませんでした。接続を確認して、もう一度送ってください",
+        "notReturned": "メッセージを入力欄へ戻しました。画像は戻らないので、もう一度添えてください"
+      },
       "stopped": "停止中のセッションです。再開すると会話を続けられます",
       "movedOn": "この会話は終わりました。同じセッションで別の会話が動いています。",
       "openRunning": "動いている会話を開く",
@@ -2892,13 +2926,15 @@
         "skipped": "スキップ"
       },
       "card": {
-        "yours": "あなたの番",
+        "yours": "承認待ち・問い合わせ",
         "moving": "進行中",
+        "waiting": "待機中",
         "later": "待ち・済み"
       },
       "cardEmpty": {
         "yours": "回答を待つものはありません",
-        "moving": "動いている実行はありません"
+        "moving": "動いている実行はありません",
+        "waiting": "順番を待つ Issue はありません"
       }
     },
     "ask": {

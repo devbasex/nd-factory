@@ -4,6 +4,7 @@ import { BATCH_BODY_LIMIT, type DevContainer, type DevContainerRequest } from "@
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { COLLECT_TIMEOUT_MS, type CollectResult, type Cursor, DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR } from "./collect.ts";
 import { confirmMine, type DevContainerDeps, type DevContainerScan } from "./dev-containers.ts";
+import type { ImageFile } from "./message-images.ts";
 import { hookSettingsText, shellQuote } from "./hook-settings.ts";
 import { RUNTIME_FILE } from "./install.ts";
 import type { QuestionAnswer } from "./questions.ts";
@@ -220,7 +221,7 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
   const confirmed = async (added: ReadonlySet<string>, targets: readonly Shown[]) => await confirmMine(deps, added, targets.map(({ dockerId }) => dockerId));
 
   /** 表示しているコンテナ 1 つへ、今も自分のものかを確かめてから頼む。渡せなければ null */
-  const tell = async (added: ReadonlySet<string>, request: Extract<CollectRequest, { op: "answer" } | { op: "message" }>): Promise<ResponseOf<"answer" | "message"> | null> => {
+  const tell = async (added: ReadonlySet<string>, request: Extract<CollectRequest, { op: "answer" } | { op: "message" } | { op: "image" }>): Promise<ResponseOf<"answer" | "message" | "image"> | null> => {
     const target = shownNow().find(({ container_id }) => container_id === request.container_id);
     if (target === undefined || (await confirmed(added, [target]))?.get(target.dockerId)?.running !== true) return null;
     return await ask(target.dockerId, request);
@@ -311,6 +312,11 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
     message: async (added: ReadonlySet<string>, { container_id, session_id }: { container_id: string; session_id: string }, message: SessionMessage | null): Promise<MessageState | null> => {
       const response = await tell(added, { op: "message", container_id, session_id, message });
       return response?.op === "message" ? response.state : null;
+    },
+    /** 会話の文に添える画像を書き、コンテナの中の絶対パスを返す。書けなければ null */
+    image: async (added: ReadonlySet<string>, { container_id, session_id, input_id }: { container_id: string; session_id: string; input_id: string }, image: ImageFile): Promise<string | null> => {
+      const response = await tell(added, { op: "image", container_id, session_id, input_id, ...image });
+      return response?.op === "image" ? response.path : null;
     },
   };
 }

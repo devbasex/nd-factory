@@ -22,6 +22,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_sessions.list",
   "local_messages.list",
   "local_inputs.list",
+  "local_input_images.create",
   "local_inputs.create",
   "local_inputs.withdraw",
   "local_inputs.interrupt",
