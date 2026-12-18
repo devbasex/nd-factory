@@ -130,7 +130,7 @@ test.describe("PC の幅", () => {
   });
 });
 
-// ロゴがヘッダーの先頭にあり、ロゴの左にも、右のすぐ隣にも、開閉と一覧のボタンが無い。
+// ロゴがヘッダーの先頭にあり、ロゴの左にも、右のすぐ隣にも、開閉と一覧のボタンが無い（すぐ右はモードの切り替え）。
 // チームの切り替えは、会話の本文より後にチームの一覧を読み終えてから出るので、並びはそれが出るまで見直す
 async function expectLogoFirst(page: Page): Promise<void> {
   await expect(async () => {
@@ -142,7 +142,9 @@ async function expectLogoFirst(page: Page): Promise<void> {
         .map(({ name }) => name),
     );
     expect(items[0]).toBe("home");
-    expect(items[1]).toContain("nd-teams");
+    // ロゴの右はモードの切り替えで、その次がチームの切り替え（mission-mode.md の「切り替え」）
+    expect(items[1]).toBe("mode-mission");
+    expect(items.slice(1).filter((name) => !name.startsWith("mode-"))[0]).toContain("nd-teams");
   }).toPass({ timeout: 5_000 });
   await expect(page.locator("header").getByRole("button", { name: /左ペインを/ })).toHaveCount(0);
 }

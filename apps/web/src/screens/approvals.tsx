@@ -117,6 +117,9 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
 
 const isRun = (about: BellItem["about"]) => about.type === "failure" || about.type === "interrupted";
 
+/** 一覧の 1 行の印と、答えないと何が止まるかの文。ミッションモードの最初の画面も、同じ行の作りで並べる */
+export const bellLabelOf = (item: BellItem): Pick<Entry, "badge" | "blocks"> => entryOfItem(item, () => null);
+
 function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };

@@ -63,9 +63,11 @@ import {
   tailRow,
   userPurgeMarkKey,
   userPurgeMarkRow,
+  teamPurgeMarkKey,
+  teamPurgeMarkRow,
 } from "../src/rows/local.ts";
 import { machineToken } from "../src/tokens.ts";
-import { ROW_CASES } from "./fixtures/rows.ts";
+import { id, ROW_CASES } from "./fixtures/rows.ts";
 
 // 手元のマシンと手元の会話の操作・エンドポイント machine の要求と応答・db-local の行のキー・登録の token（#399 のスキーマの正本）。
 // 値は作り物だけ
@@ -406,6 +408,7 @@ describe("db-local のキーの関数", () => {
     expect(statusKey(statusRow.parse(sample("status"))).sk).toBe("STATUS#dev-0#wrapper-1");
     expect(machineCountKey(machineCountRow.parse(sample("machine_count"))).sk).toBe("MACHINE_COUNT");
     expect(userPurgeMarkKey(userPurgeMarkRow.parse(sample("user_purge_mark"))).sk).toBe("PURGE_USER");
+    expect(teamPurgeMarkKey(teamPurgeMarkRow.parse(sample("team_purge_mark")))).toEqual({ pk: `TEAM#${id("team", 9)}`, sk: "PURGE_TEAM" });
   });
 
   it("コンテナの ID だけが違う手元の会話のキーが違う", () => {

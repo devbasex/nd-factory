@@ -105,6 +105,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "project_transfers.create": REPEATABLE,
   "approvals.answer": REPEATABLE,
   "machines.delete": REPEATABLE,
+  // 版を持ち、利用者の行が消えていれば 2 回目は通らない（退会。#131）
+  "users.delete": REPEATABLE,
   // 見ていた値と違えば断るので、2 回目は何も変えない
   "ndf_setting_changes.create": REPEATABLE,
   // 開いている Pull Request の値と同じなら、2 回目は何も足さない
