@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import config from "../../playwright.config.ts";
-import { mergeTimings } from "./merge-timings.ts";
+import { budgetProjects, mergeTimings } from "./merge-timings.ts";
 
 // 全 shard を集めるジョブの入口。各 shard の成果物（test-results/timings/）を取り込んだディレクトリを受け、
 // 同じ CI 全体の値の記録をまとめ、BUDGET_SCENES × 3 つの幅と、すべての shard がそろうことを確かめる。
@@ -37,7 +37,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     console.error(`${args}。${USAGE}`);
     return 2;
   }
-  const projects = (config.projects ?? []).flatMap((project) => (project.name === undefined ? [] : [project.name]));
+  const projects = budgetProjects(config.projects ?? []);
   try {
     await mergeTimings({ dirs: args.dirs, runIds: { ciRun: args.ciRun }, required: "all", projects, ...(args.out === undefined ? {} : { out: args.out }) });
     return 0;

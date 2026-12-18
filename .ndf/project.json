@@ -94,6 +94,7 @@
       "check",
       "synth",
       "e2e",
+      "e2e-screens",
       "ref-check",
       "leak-check",
       "workflow-audit",
