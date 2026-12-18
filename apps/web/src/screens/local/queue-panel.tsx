@@ -13,6 +13,7 @@ import { GATE_KEYS } from "../shared/approval-material.tsx";
 import {
   approvalEntries,
   type ApprovalEntry,
+  type AskedFailure,
   type ApprovalRow,
   cardOf,
   findEntry,
@@ -337,7 +338,7 @@ function Card({ card, count, kinds, children }: { card: QueueCard; count: number
   );
   const rows =
     count === 0 && card !== "later" ? (
-      <p className="nd-note" data-part="card-empty">{t(card === "yours" ? "local.queue.cardEmpty.yours" : "local.queue.cardEmpty.moving")}</p>
+      <p className="nd-note" data-part="card-empty">{t(`local.queue.cardEmpty.${card}`)}</p>
     ) : (
       <>
         {notes.map((note) => (
@@ -367,7 +368,8 @@ function Card({ card, count, kinds, children }: { card: QueueCard; count: number
 
 /**
  * 進捗のパネルの中身。waiting はこの会話で答えを待つ承認、halted はセッションのコンテナが止まっているか、beforeResume は再開した後の値がまだ届いていないか（どちらも止まったときの状態を出す）、
- * now は経過時間を数える今の時刻、place は会話のコンテナ（「対処する」が「承認待ち・問い合わせ」の行を指す。無ければ一覧を開く）
+ * now は経過時間を数える今の時刻、place は会話のコンテナ（「対処する」が「承認待ち・問い合わせ」の行を指す。無ければ一覧を開く）、
+ * asked は API が会話へ対処を頼んだ失敗（会話が受け持つ失敗は「承認待ち・問い合わせ」のカードに出さない。#1084）
  */
 export function QueuePanelBody({
   queue,
@@ -378,6 +380,7 @@ export function QueuePanelBody({
   search,
   now,
   place = null,
+  asked = [],
 }: {
   queue: SessionQueue | null;
   waiting?: readonly ApprovalRow[];
@@ -387,6 +390,7 @@ export function QueuePanelBody({
   search: string;
   now: number;
   place?: QueuePlace | null;
+  asked?: readonly AskedFailure[];
 }) {
   const { t } = useI18n();
   // そのコンテナの NDF が受ける名前で案内する
@@ -403,7 +407,7 @@ export function QueuePanelBody({
       </>
     );
   }
-  const view = queueView(queue, halted || beforeResume);
+  const view = queueView(queue, halted || beforeResume, asked);
   const { slots } = view;
   const approvals = approvalEntries(view.groups.approval, waiting);
   // 組の並び（GROUPS）のまま、カードごとに分ける
@@ -417,6 +421,7 @@ export function QueuePanelBody({
   const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => <EntryRow key={entry.key} entry={entry} mixed={mixed} search={search} now={now} place={place} />);
   const stops = inCard("yours");
   const moving = inCard("moving");
+  const queued = inCard("waiting");
   const later = inCard("later");
   let note: string | null = null;
   if (halted && (view.paused || queue.state !== null)) note = t("local.queue.pausedStopped");
@@ -441,6 +446,9 @@ export function QueuePanelBody({
       </Card>
       <Card card="moving" count={moving.length} kinds={kindsOf(moving)}>
         {rowsOf(moving)}
+      </Card>
+      <Card card="waiting" count={queued.length} kinds={kindsOf(queued)}>
+        {rowsOf(queued)}
       </Card>
       <Card card="later" count={later.length} kinds={kindsOf(later)}>
         {rowsOf(later)}

@@ -2892,13 +2892,15 @@
         "skipped": "スキップ"
       },
       "card": {
-        "yours": "あなたの番",
+        "yours": "承認待ち・問い合わせ",
         "moving": "進行中",
+        "waiting": "待機中",
         "later": "待ち・済み"
       },
       "cardEmpty": {
         "yours": "回答を待つものはありません",
-        "moving": "動いている実行はありません"
+        "moving": "動いている実行はありません",
+        "waiting": "順番を待つ Issue はありません"
       }
     },
     "ask": {
