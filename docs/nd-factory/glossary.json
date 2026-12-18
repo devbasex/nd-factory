@@ -687,13 +687,13 @@
     {
       "term": "引継ぎ文書",
       "context": "local",
-      "meaning": "NDF の会話が、新しい会話で続けるために、利用者の指示と決定の経緯・次にやること・再開の文を書く Markdown の文書。clone の `.ndf/handoff/` に置き、Git に入れない。nd-factory は、別のコンテナの新しいセッションへ渡すため、持ち主だけが読める写しを API に持つ。API だけを作り、nd ランタイムが写す・置く部分と画面はまだ作っていない",
+      "meaning": "NDF の会話が、新しい会話で続けるために、利用者の指示と決定の経緯・次にやること・再開の文を書く Markdown の文書。clone の `.ndf/handoff/` に置き、Git に入れない。nd-factory は、別のコンテナの新しいセッションへ渡すため、持ち主だけが読める写しを API に持つ。nd ランタイムの hook が写して送り、始める段階 `handoff` で新しいコンテナへ置く",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "前のセッションから続ける",
       "context": "local",
-      "meaning": "新しいセッションのダイアログで前のセッションの引継ぎ文書を選び、新しいコンテナの clone へ置いて、その続きから始める操作。前のセッションが動いていれば停止する。同じコンテナを起こし直す「再開」とは別のもの。API だけを作り、nd ランタイムと画面はまだ作っていない",
+      "meaning": "新しいセッションのダイアログで前のセッションの引継ぎ文書を選び、新しいコンテナの clone へ置いて、その続きから始める操作。前のセッションが動いていれば停止する。同じコンテナを起こし直す「再開」とは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -1208,7 +1208,7 @@
     {
       "term": "設定のスコープ",
       "context": "local",
-      "meaning": "NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・コンテナ・リポジトリの 4 つ。優先順位は NDF が決める",
+      "meaning": "NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・リポジトリの 3 つ。コンテナのスコープは NDF が廃止し、ndf設定でも選べない。優先順位は NDF が決める",
       "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
@@ -1319,6 +1319,12 @@
       "context": "platform",
       "meaning": "漏れの検査の非公開の検査で、呼び出しのワークフローが leak-check-secret.yml を呼ぶときに使う 40 桁のコミットの SHA。持ち主が検査のコードを読んで承認した main の上のコミットで、起動の入力の検査のコードのコミット（code_sha）と同じでなければ秘密を渡さない。検査のコードを main で変えたら、世代を切り替えて更新する",
       "source": "docs/nd-factory/detail/leak-check.md"
+    },
+    {
+      "term": "対話の言語",
+      "context": "identity",
+      "meaning": "セッションの AI が応答する言語。利用者が設定の「アカウント」で、画面の表示の言語とは別に選ぶ。選んでいなければ画面の表示の言語に従う。nd-factory の値を正として、セッションを始めるたびに Claude Code の language 設定へ渡し、会話の始まりに「（言語）で応答してください」と伝える",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
     }
   ]
 }

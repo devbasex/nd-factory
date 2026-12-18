@@ -892,14 +892,12 @@ export const ndfViewRow = overwriteRow(1, { machine_id: idOf("mch"), place: cont
 export type NdfViewRow = z.infer<typeof ndfViewRow>;
 export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_VIEW" });
 
-// PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ
+// PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ。画面から 1 つのキーずつ変える先でもある。
+// コンテナのスコープは NDF が廃止したので（#1196）、ここに無い
 export const ndfPcFileScope = z.enum(["user", "pc"]);
 export type NdfPcFileScope = z.infer<typeof ndfPcFileScope>;
-// 1 つのキーずつ、PC かコンテナに書くスコープ
-export const ndfHostScope = z.enum([...ndfPcFileScope.options, "container"]);
-export type NdfHostScope = z.infer<typeof ndfHostScope>;
 // 画面から変えられるスコープ。リポジトリの変更は、まとめて Pull Request にする
-export const ndfWritableScope = z.enum([...ndfHostScope.options, "repo"]);
+export const ndfWritableScope = z.enum([...ndfPcFileScope.options, "repo"]);
 export type NdfWritableScope = z.infer<typeof ndfWritableScope>;
 // 画面から書く値（値の JSON の文字列）の上限
 export const NDF_WRITTEN_VALUE_MAX = 1_000;
@@ -921,7 +919,8 @@ export type NdfUserReceiptRow = z.infer<typeof ndfUserReceiptRow>;
 export const ndfUserReceiptKey = (row: Pick<NdfUserReceiptRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_USER" });
 
 // 変更 1 つの行。所有PC の変更は MACHINE#<マシン>、ユーザーの変更は USER#<利用者> の下の NDF_CHANGE#<変更の ID>。value が null なら削除。
-// コンテナの変更は place（見る場所）を持ち、MACHINE#<マシン> の下の NDF_CHANGE_IN#<変更の ID> に置く。place を知らない前の API が、所有PC の変更として読まないためである。
+// place（見る場所）を持つ行は、廃止したコンテナのスコープの変更で、MACHINE#<マシン> の下の NDF_CHANGE_IN#<変更の ID> にある。新しくは作らず、
+// 残っている行は PC へ渡さずに取り消し、画面にも返さない（#1196）。期限で消えたら place を消す。
 // pending 渡す前・handed PC に渡した（結果待ち）・applied 反映した（ユーザーの変更は保存した）・conflict 待つ間に PC かコンテナの値が変わった・
 // failed PC かコンテナの NDF が断った・withdrawn 取り下げたか、後の変更に置き換えたか、コンテナが無くなった。expected は画面で見ていた値、current は断ったときの値。
 // settings_version は、ユーザーの変更を保存した版

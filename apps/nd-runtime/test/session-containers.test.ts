@@ -7,6 +7,7 @@ import { env } from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { type CloudTokens, sessionReport, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import type { ConversationLanguage } from "@nd-factory/contracts/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { sealCode } from "@nd-factory/core/sealed-code";
@@ -15,6 +16,7 @@ import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
 import { CLI_VERSIONS } from "../src/session-image.ts";
+import { sessionLanguageText } from "../src/session-language.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
 import { createHarness, type Harness, readRunState, START_MS } from "./fixtures/run-harness.ts";
@@ -131,7 +133,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -296,17 +298,17 @@ describe("始める・停止・再開・削除", () => {
     const inputs: string[] = [];
     const m = manager(docker, {
       docker: (async (args, opts) => {
-        if (args.includes("--user") && args[0] === "exec") inputs.push(opts?.input ?? "");
+        if (args.includes("--user") && args[0] === "exec" && !args.includes("/opt/nd-session/language.json")) inputs.push(opts?.input ?? "");
         return await docker.runner(args, opts);
       }) satisfies CommandRunner,
     });
-    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("/opt/nd-session/language.json") ? ["language"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
     await process(m, instruction());
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "language", "start"]);
     await process(m, instruction({ kind: "stop", generation: 2 }));
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "language", "start"]);
     const [tmuxConf, script] = await Promise.all(["tmux.conf", "session.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
     // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）
     expect(inputs).toEqual([tmuxConf, "// runtime", script, script, tmuxConf, "// runtime", script]);
@@ -892,6 +894,46 @@ describe("コンテナに渡すもの（I29）", () => {
   it("組み立てるイメージの Dockerfile に、秘密を受け取る所が無い", async () => {
     const text = await readFile(new URL("../session/Dockerfile", import.meta.url), "utf8");
     expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CODEX_VERSION", "KIRO_CLI_VERSION", "KIRO_CLI_SHA256_AARCH64", "KIRO_CLI_SHA256_X86_64", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
+  });
+});
+
+describe("前のセッションから続ける（#1162）", () => {
+  const BODY = "---\nstatus: active\n---\n# 引継ぎ\n";
+  const HANDED = { repository: "acme/web", name: "organizer-acme", body: BODY };
+  const placed = (docker: FakeDocker) => docker.inputs.filter((c) => c.args.includes("handoff")).map((c) => ({ args: c.args.slice(c.args.indexOf("handoff")), input: c.input, user: c.args.includes("--user") }));
+
+  it("リポジトリの後、シークレットの前に受け取り、同じリポジトリの clone へ会話の利用者の権限で、本文を標準入力だけで渡して置く", async () => {
+    const docker = fakeDocker();
+    const steps: string[] = [];
+    const asked: unknown[] = [];
+    const receiveHandoff = async (session: unknown) => {
+      asked.push(session);
+      return HANDED;
+    };
+    const m: SessionManager = manager(docker, { receiveHandoff, receiveSecrets: async () => [], onReport: () => steps.push(...m.reports().flatMap((r) => (r.kind === "step" ? [r.step] : []))) });
+    expect(await process(m, instruction({ handoff: true, secrets: true }))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(steps).toEqual(["image", "access", "container", "repository", "handoff", "secrets", "claude"]);
+    expect(asked).toEqual([{ session_id: SES, generation: 1 }]);
+    expect(placed(docker)).toEqual([{ args: ["handoff", "acme/web", "organizer-acme"], input: BODY, user: false }]);
+    expect(docker.calls.flat().join(" ")).not.toContain("# 引継ぎ");
+  });
+
+  it("続きから始めないセッションは、受け取らずに段階を飛ばす", async () => {
+    const docker = fakeDocker();
+    const asked = vi.fn(async () => HANDED);
+    expect(await process(manager(docker, { receiveHandoff: asked }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect([asked.mock.calls.length, placed(docker)]).toEqual([0, []]);
+  });
+
+  it("渡されないか、置けなくても、セッションは始め、記録に残す", async () => {
+    for (const over of [{ receiveHandoff: async () => null }, { receiveHandoff: async () => Promise.reject(new Error("x")) }, { receiveHandoff: async () => HANDED, broken: true }]) {
+      const docker = fakeDocker();
+      if ("broken" in over) docker.scripts["handoff"] = bad(1, "引継ぎ文書を置けません");
+      const problems: string[] = [];
+      expect(await process(manager(docker, { ...over, onProblem: (code: string) => problems.push(code) }), instruction({ handoff: true }))).toEqual([{ ...DONE, kind: "running" }]);
+      expect(problems).toContain("session_handoff_not_placed");
+      expect(docker.calls.some((c) => c.includes("start") && c.includes(SES))).toBe(true);
+    }
   });
 });
 
@@ -1662,6 +1704,39 @@ describe("プロジェクトの設定の写し（#1143）", () => {
   });
 });
 
+describe("対話の言語（#1208）", () => {
+  const LANGUAGE_FILE = "/opt/nd-session/language.json";
+  const placed = (docker: FakeDocker) => docker.calls.filter((c) => c.includes(LANGUAGE_FILE));
+  const claudeStarted = (docker: FakeDocker) => docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start"));
+
+  it("始めるときと再開するときは、指示の言語を Claude Code の起動の前に root で置く。相談のセッションにも置く", async () => {
+    for (const consultation of [undefined, { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false }]) {
+      const docker = fakeDocker();
+      const m = manager(docker);
+      expect((await process(m, instruction({ language: "en", ...(consultation === undefined ? {} : { consultation }) })))[0]?.kind).toBe("running");
+      const at = docker.calls.findIndex((c) => c.includes(LANGUAGE_FILE));
+      expect(docker.calls[at]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+      expect(JSON.parse(docker.inputs.find((c) => c.args.includes(LANGUAGE_FILE))?.input ?? "")).toEqual({ language: "en", claude: "English", label: "英語" });
+      expect([at > 0, at < claudeStarted(docker)]).toEqual([true, true]);
+    }
+  });
+
+  it("指示に言語が無ければ（前の版の API）、前に置いた言語を消す", async () => {
+    const docker = fakeDocker();
+    expect((await process(manager(docker), instruction()))[0]?.kind).toBe("running");
+    expect(placed(docker)).toEqual([["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", LANGUAGE_FILE]]);
+  });
+
+  it("置けなければ記録に残し、会話は始める", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.includes(LANGUAGE_FILE) ? bad(1, "") : await docker.runner(args, opts));
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    expect((await process(m, instruction({ language: "ja" })))[0]?.kind).toBe("running");
+    expect(problems).toContain("session_language_not_placed");
+  });
+});
+
 /** 手元の tmux。無いマシンでは、設定を読ませるテストを飛ばす */
 const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
 /** 端末（pty）から attach して F8 を押し、出たシェルの場所と、tmux の外かを書く。tmux の中のままなら、sleep が動いているので何も返らず 1 で終わる */
@@ -2053,7 +2128,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const oldConsult = `${old}\nこれは、仕事のリポジトリのテーマ thm_old の相談である。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
-        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_LANGUAGE: join(root, "language.json") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
       );
     /** 本物の代わりに引数を返す claude を、npm と同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
     const launched = async (args: string[]): Promise<string[]> => {
@@ -2113,6 +2188,27 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
         const got = await launched(["-p", ...args]);
         expect(modeOf(got)).toBe(expected);
         expect(got.filter((arg) => arg !== expected)).toEqual(["-p", ...args].filter((arg) => arg !== modeOf(args)));
+      });
+    });
+
+    describe("対話の言語（#1208）", () => {
+      const placeLanguage = async (language: ConversationLanguage): Promise<void> => await writeFile(join(root, "language.json"), sessionLanguageText(language));
+
+      it("人と話す会話は、選んだ言語を Claude Code の language 設定として渡し、ほかの引数は変えない", async () => {
+        await placeLanguage("ja");
+        const args = await launched(["--permission-mode", "auto", "--append-system-prompt", old, "--resume", "x"]);
+        expect(args.slice(0, 2)).toEqual(["--settings", JSON.stringify({ language: "Japanese" })]);
+        expect([...args.slice(2, 5), ...args.slice(6)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--resume", "x"]);
+      });
+
+      it("言語を置いていなければ、設定を渡さない", async () => {
+        expect(await launched(["--append-system-prompt", old, "--resume", "x"])).not.toContain("--settings");
+      });
+
+      it("ndf run など裏の起動には、言語を渡さない", async () => {
+        await placeLanguage("en");
+        const args = ["-p", "--append-system-prompt", "あなたは開発者です。"];
+        expect(await launched(args)).toEqual(args);
       });
     });
 

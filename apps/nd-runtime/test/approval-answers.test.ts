@@ -1,12 +1,12 @@
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ApprovalAnswer, approvalAnswerResult } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, approvalAnswerResult, approvalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APPROVAL_ANSWERS_FILE, createAnswerRunner } from "../src/approval-answers.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { readSupervisorApprovals, readRunApprovals } from "../src/ndf-runs.ts";
-import { readSessionApprovals, waitingPlaces } from "../src/session-approvals.ts";
+import { approvalKey, keepWaiting, readSessionApprovals, sessionApprovalDue, waitingPlaces } from "../src/session-approvals.ts";
 
 const T0 = Date.parse("2026-12-13T15:00:00Z");
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
@@ -383,6 +383,37 @@ describe("キューだけにある承認待ちへの答え（#1016）", () => {
     ndf.items = [APPROVAL, PULL];
     expect(await process()(answerOf(await digestOf(ndf, "#8"), 8))).toEqual([]);
     expect(waitingPlaces(await readSessionApprovals([place(ndf)]))[0]?.digests).toEqual(before[0]?.approvals.filter(({ issue }) => issue !== 8).map(({ digest }) => digest));
+  });
+
+  describe("計画の承認と `ndf ask` の質問が同じコンテナで待つとき（#1205）", () => {
+    // `ndf ask list` の回答を待つ質問（中身は作り物）
+    const ASK = { version: 1, id: "0123456789abcdef0123456789abcdef", source: "ndf-ask:environment", question: "有料の検証環境を足すか", blocked: "e2e の場所が決まらない", findings: ["環境は 1 つ（src/env.ts:10）"], evidence: [{ kind: "file", ref: "src/env.ts:10", excerpt: "const ENVIRONMENTS = 1;", clipped: false, redacted: false }], options: [{ label: "足す", changes: "費用が増える", compare: { 費用: "増える" } }, { label: "足さない", changes: "待つ", compare: { 費用: "変わらない" } }], recommendation: { option: "足さない", reason: "待ちは 1 日" }, reversible: "後から足せる", repo: CLONE, session: "0c1d2e3f-0000-4000-8000-000000000001", asked_at: "2026-12-13T23:00:00+09:00", state: "waiting", answer: null, retracted: null, delivered_at: null };
+    const waitingAll = async () => {
+      const ndf = fakeNdf([APPROVAL, PULL]);
+      ndf.run = async (args) => (args.includes("ask") ? json(0, { status: "ok", items: [ASK], metrics: { ask_version: 1 } }) : json(0, { status: "ok", items: [], metrics: {} }));
+      return await readSessionApprovals([place(ndf)]);
+    };
+
+    it("送る依頼は、計画の承認（リリースの PR を含む）も質問も、どれも API の形（approvalRequest）に通る", async () => {
+      const places = await waitingAll();
+      const approvals = places[0]?.approvals ?? [];
+      expect(approvals.map(({ step }) => step)).toEqual(["approve_merge", "release_pull", "ask"]);
+      const sent = approvals.map(({ digest }) => sessionApprovalDue([{ container_id: SESSION, digest }], places));
+      for (const request of sent) expect(approvalRequest.safeParse(request).error?.issues).toBeUndefined();
+      expect(sent.map((request) => request?.pr)).toEqual([null, 31, null]);
+    });
+
+    it("先頭の依頼が拒まれても、資料が変わるまで飛ばして後ろの質問を送る。待たなくなった印は捨てる", async () => {
+      const places = await waitingAll();
+      const wanted = (places[0]?.approvals ?? []).map(({ digest }) => ({ container_id: SESSION, digest }));
+      const rejected = new Set<string>();
+      expect(sessionApprovalDue(wanted, places, rejected)?.step).toBe("approve_merge");
+      rejected.add(approvalKey(wanted[0]!));
+      rejected.add(approvalKey(wanted[1]!));
+      expect(sessionApprovalDue(wanted, places, rejected)?.step).toBe("ask");
+      keepWaiting(rejected, [{ ...places[0]!, approvals: places[0]!.approvals.slice(1) }]);
+      expect([...rejected]).toEqual([approvalKey(wanted[1]!)]);
+    });
   });
 
   it("`ndf run` が同じ Issue の承認を待つときは、`ndf run` の依頼 1 つにし、答えも `ndf run` へ渡す", async () => {

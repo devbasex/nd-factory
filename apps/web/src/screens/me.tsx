@@ -1,3 +1,4 @@
+import { CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
@@ -94,6 +95,8 @@ type SelfRow = {
   user_id: string;
   display_name: string;
   locale: Locale;
+  // 対話の言語（セッションの AI が応答する言語）。選んでいなければ画面の表示の言語が返る
+  conversation_language: ConversationLanguage;
   time_zone: string;
   created_at: string;
   logins: Login[];
@@ -415,7 +418,10 @@ type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPush
   reload: () => void;
 };
 
-// ---- 呼び名・言語・時刻帯 ----
+// ---- 呼び名・言語・対話の言語・時刻帯 ----
+
+// 対話の言語の表示の名前は、画面の表示の言語で Intl から引く（言語を足すときに翻訳のファイルを書き換えない）
+const conversationLanguageLabel = (locale: Locale, language: ConversationLanguage): string => new Intl.DisplayNames([locale], { type: "language", fallback: "code" }).of(language) ?? language;
 
 // 時刻帯の一覧はブラウザーの IANA の名前。UTC と保存済みの名前は、一覧に無くても選べるようにする
 const timeZonesWith = (current: string): string[] => [...new Set(["UTC", current, ...Intl.supportedValuesOf("timeZone")])];
@@ -423,24 +429,26 @@ const timeZonesWith = (current: string): string[] => [...new Set(["UTC", current
 type ProfileProps = Pick<SettingsProps, "row" | "client" | "io" | "returnTo" | "onSettings" | "reload">;
 
 function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps) {
-  const { t } = useI18n();
+  const { t, locale: shown } = useI18n();
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
   const online = io.online();
   const [name, setName] = useState(row.display_name);
   const [locale, setLocale] = useState(row.locale);
+  const [conversationLanguage, setConversationLanguage] = useState(row.conversation_language);
   const [timeZone, setTimeZone] = useState(row.time_zone);
   const [errors, setErrors] = useState<FieldErrors>({});
   // 読み直して版が変わったら、欄をサーバーの値へ戻す
   useEffect(() => {
     setName(row.display_name);
     setLocale(row.locale);
+    setConversationLanguage(row.conversation_language);
     setTimeZone(row.time_zone);
-  }, [row.version, row.display_name, row.locale, row.time_zone]);
-  useUnsaved(locale !== row.locale || timeZone !== row.time_zone);
+  }, [row.version, row.display_name, row.locale, row.conversation_language, row.time_zone]);
+  useUnsaved(locale !== row.locale || conversationLanguage !== row.conversation_language || timeZone !== row.time_zone);
   const zones = useMemo(() => timeZonesWith(row.time_zone), [row.time_zone]);
 
   const save = () => {
-    const values = { display_name: name, locale, time_zone: timeZone };
+    const values = { display_name: name, locale, conversation_language: conversationLanguage, time_zone: timeZone };
     const invalid = fieldErrorsOf(checkFields("users.update", values));
     setErrors(invalid ?? {});
     if (invalid !== null) return;
@@ -458,6 +466,12 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
         value={locale}
         options={LOCALES.map((l) => ({ value: l.value, label: t(l.key) }))}
         onChange={(v) => setLocale(v as Locale)}
+      />
+      <SelectField
+        label={t("fields.users_update.conversation_language.label")}
+        value={conversationLanguage}
+        options={CONVERSATION_LANGUAGES.map((language) => ({ value: language, label: conversationLanguageLabel(shown, language) }))}
+        onChange={(v) => setConversationLanguage(v as ConversationLanguage)}
       />
       <SelectField
         label={t("fields.users_update.time_zone.label")}

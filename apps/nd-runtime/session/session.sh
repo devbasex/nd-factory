@@ -117,6 +117,8 @@ project_repos() {
   [ -s "$project" ] || return 0
   jq -r --arg only "${1-}" 'select(.consultation == false) | .repositories[] | select($only != "sub" or (.primary | not)) | .github_repo' "$project" 2> /dev/null || true
 }
+# 対話の言語（docs/nd-factory/detail/machines.md の「対話の言語」）。nd ランタイムが始めるたびに root で置く。`claude` の手順が、人と話す会話の language 設定にする
+language=${ND_LANGUAGE:-/opt/nd-session/language.json}
 # 入口を置き換える前の claude へのリンク
 claude_real=${ND_CLAUDE_REAL:-/opt/nd-session/claude}
 
@@ -563,7 +565,8 @@ EOF
 
 # `claude` の入口（$2）から呼ばれる。引数にセッションの案内があれば今の版に差し替えて、本物の claude に置き換わる。
 # 許可のモードは、会話と、ndf run の Bash を使う担当だけ、確かめを外したものにする（#1126）。受け入れの設定が無い会話は、
-# 確認の画面で止まるので auto にする。NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
+# 確認の画面で止まるので auto にする。人と話す会話には、対話の言語を Claude Code の language 設定として渡す（--settings は利用者の settings.json より強い）。
+# NDF の裏の実行などが渡す別のシステムプロンプトと、ほかの引数は変えない
 claude)
   entry=$2
   shift 2
@@ -593,6 +596,7 @@ claude)
     fi
     args[i + 1]=$(session_guide "$theme" "$web")
   done
+  if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
   exec -a "$entry" "$claude_real" "${args[@]}"
   ;;
 
@@ -718,6 +722,16 @@ start)
 project)
   clone_subs
   join_plan
+  ;;
+
+# 前のセッションの引継ぎ文書（標準入力）を、リポジトリ $2 の clone の .ndf/handoff/$3.md に置く（machines.md の「置く決まり」）。
+# 会話の利用者の権限で打つ。同じ名前のファイルがあれば上書きしない。始める段階はやり直すことがあり、新しい会話が書き直した文書を消さないため
+handoff)
+  case $3 in '' | .* | */*) fail 1 "引継ぎ文書の名前が違います" ;; esac
+  dir="$(clone_dir "$2")/.ndf/handoff"
+  mkdir -p "$dir" || fail 1 "引継ぎ文書の置き場を作れません"
+  if [ -e "$dir/$3.md" ]; then cat > /dev/null; exit 0; fi
+  (set -o noclobber; cat > "$dir/$3.md") || fail 1 "引継ぎ文書を置けません"
   ;;
 
 # 止まった実行 $3（Issue の番号）の続きを、止まった工程から流す

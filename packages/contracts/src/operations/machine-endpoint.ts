@@ -72,7 +72,7 @@ import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryRe
 import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
-import { commitSha, githubRepo, utcDateTime } from "../values.ts";
+import { commitSha, conversationLanguage, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
@@ -160,15 +160,14 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
 // 同じヘッダの並びで、nd ランタイムが使える機能の名前を , でつないで知らせる。サービスは、機能の有無をこれで決める（machines.md の「使える機能の知らせ」）。
 // runtime_update は画面の操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き、
-// container_settings は ndf設定のコンテナの変更の受け取り（知らせない版は place を知らず、応答の全体を読めない）。
 // repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
 // cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始める画面が更新を案内する）。
 // images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
-// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。
-// handoff は引継ぎ文書の写しと、始める段階 handoff（#1162）。API が先に扱い、nd ランタイムはまだ知らせない。扱えるようにする変更で RUNTIME_FEATURES へ移す
+// handoff は引継ぎ文書の写しと、始める段階 handoff（#1162。知らせない版のマシンでは、「前のセッションから続ける」を選べない）。
+// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings", "cloud_tokens", "images"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "handoff";
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff"] as const;
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -414,14 +413,16 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // clis は、クラウドの CLI を入れられる nd ランタイムだけが付ける。付けない前の版には clis を載せず、CLI の無いまま始めさせる
 // cloud_tokens は、クラウドの 1 時間の証明を受け取って入れ替えられる nd ランタイムだけが付ける。付けない前の版には cloud_tokens を載せず、連携を渡さない
 // handoffs は、引継ぎ文書を受け取って置ける nd ランタイムだけが付ける。付けない前の版には handoff を載せない
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional() });
+// languages は、対話の言語を Claude Code へ渡せる nd ランタイムだけが付ける。付けない前の版には language を載せない
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
 // clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
 // cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
-// handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（machines.md の「置く決まり」）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional() });
+// handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（machines.md の「置く決まり」）。
+// language は、持ち主の対話の言語（選んでいなければ画面の表示の言語）で、start にだけ付く（machines.md の「対話の言語」）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
@@ -639,8 +640,8 @@ export type NdfSettingReportResponse = z.infer<typeof ndfSettingReportResponse>;
 // 1 回に渡す変更の数の上限。残りは次の回に渡す
 export const NDF_CHANGE_BATCH_MAX = 50;
 export const ndfSettingsRequest = z.strictObject({});
-// 変更 1 つ。place があれば、そのコンテナのスコープ、無ければ所有PC のスコープの変更。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
-export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), place: containerId.optional(), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
+// 所有PC のスコープの変更 1 つ。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
+export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
 // リポジトリの変更。number が null なら、changes をまとめて Pull Request にする。番号があれば、その Pull Request がまだ開いているかだけを確かめる
 export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX) });

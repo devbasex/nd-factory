@@ -12,7 +12,7 @@ import { createNdfSettingsReader, devSettingsRunner, readNdfSettings, pcSettings
 const SECRET = `ghp_${"A1b2".repeat(9)}`;
 const ok = (body: unknown): CommandResult => ({ code: 0, stdout: `${JSON.stringify(body)}\n`, stderr: "" });
 const metrics = { format: 1, ndf_version: "12.3.19", revisions: {} };
-const define = (key: string, over: object = {}) => ({ kind: "setting-definition", key, type: "integer", description: `${key} の説明`, default: 5, scopes: ["user", "pc", "container", "repo"], merge: "override", applies: "now", class: "normal", settable: true, pending: false, ...over });
+const define = (key: string, over: object = {}) => ({ kind: "setting-definition", key, type: "integer", description: `${key} の説明`, default: 5, scopes: ["user", "pc", "repo"], merge: "override", applies: "now", class: "normal", settable: true, pending: false, ...over });
 const SCHEMA = ok({ status: "ok", items: [define("sample.limit", { unit: "件", description_en: "Sample limit" }), define("sample.hook", { class: "command" }), define("sample.mode", { class: "guard" }), define("sample.next", { class: "brand_new" }), define("sample.channel")], metrics });
 const value = (key: string, over: object = {}) => ({ kind: "setting", key, value: 5, scope: "default", applies: "now", pending: false, unused: [], ...over });
 const LIST = ok({
@@ -41,7 +41,7 @@ describe("readNdfSettings", () => {
     expect(read?.reading).toMatchObject({ ndf_version: "12.3.19", problem: null, unknown: [{ key: "future.key", scope: "user", path: "~/.config/ndf/settings/user.json" }] });
     expect(read?.reading.values[0]).toEqual({ key: "sample.limit", scope: "pc", path: "~/.config/ndf/settings/pc.json", value: "3", merged: [], unused: [{ scope: "default", path: null, value: "5", reason: "overridden" }] });
     expect(read?.reading.values[2]).toMatchObject({ scope: "local", path: ".ndf/settings.local.json", value: '"ask"' });
-    expect(read?.definitions?.items[0]).toEqual({ key: "sample.limit", description: "sample.limit の説明", description_en: "Sample limit", unit: "件", class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, settable: true, rule: { type: "integer" } });
+    expect(read?.definitions?.items[0]).toEqual({ key: "sample.limit", description: "sample.limit の説明", description_en: "Sample limit", unit: "件", class: "normal", scopes: ["user", "pc", "repo"], pending: false, settable: true, rule: { type: "integer" } });
     expect(JSON.stringify(read)).not.toMatch(/ops|acme/);
     // 同じ版の定義は読み直さない
     calls.length = 0;
@@ -60,6 +60,24 @@ describe("readNdfSettings", () => {
     const plain = runner({ list: ok({ status: "ok", items: [value("sample.limit")], metrics }), schema: SCHEMA });
     await readNdfSettings(plain.run, null);
     expect(plain.calls.filter((c) => c.startsWith("without"))).toEqual([]);
+  });
+
+  it("廃止したコンテナのスコープに残る値は、NDF の答えのまま使わないキーとして送り、消した後の値を読まない", async () => {
+    const list = ok({
+      status: "ok",
+      items: [
+        // 前の NDF はコンテナの値を効かせる。新しい NDF は、使わないキー（scope_retired）として返す
+        value("sample.limit", { value: 4, scope: "container", path: "/home/ops/.config/ndf/settings/container.json" }),
+        { kind: "unknown-setting", key: "sample.mode", scope: "container", path: "/home/ops/.config/ndf/settings/container.json", reason: "scope_retired" },
+      ],
+      metrics,
+    });
+    const { run, calls } = runner({ list, schema: SCHEMA });
+    const read = await readNdfSettings(run, null);
+    expect(read?.reading.unknown).toEqual([{ key: "sample.mode", scope: "container", path: "~/.config/ndf/settings/container.json" }]);
+    expect(read?.reading.values[0]).toMatchObject({ key: "sample.limit", scope: "container", value: "4" });
+    expect(read?.reading.values[0]).not.toHaveProperty("after_removal");
+    expect(calls.filter((c) => c.startsWith("without"))).toEqual([]);
   });
 
   it("画面の 1 つの欄で確かめられる形だけを、値の形として送る。同時実行の上限は、ほかの仕組みが決めると付ける", async () => {

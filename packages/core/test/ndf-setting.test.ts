@@ -35,8 +35,8 @@ describe("ndfSettingRefusal", () => {
   });
 });
 
-it("コンテナの値は、コンテナに置けるキーだけを変えられる", () => {
-  expect([ndfSettingRefusal(definition(), "container", "3"), ndfSettingRefusal(definition({ scopes: ["container"] }), "container", "3")]).toEqual(["ndf_setting_not_allowed", null]);
+it("そのスコープに置けるキーだけを変えられる", () => {
+  expect([ndfSettingRefusal(definition({ scopes: ["user"] }), "pc", "3"), ndfSettingRefusal(definition({ scopes: ["pc"] }), "pc", "3")]).toEqual(["ndf_setting_not_allowed", null]);
 });
 
 it("同じ値は、書き方が違っても同じとみなす。値が無いことは、null の値と分ける", () => {
