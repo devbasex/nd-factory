@@ -1796,28 +1796,35 @@ describe("session.sh", () => {
       expect(await readdir(root)).not.toContain("plugins");
     });
 
-    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` を打った場所を joined に残す ndf で、project の手順を打ち、計画へ加えたリポジトリの場所を返す */
+    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` を打った場所と引数を joined に残す ndf で、project の手順を打ち、計画へ加えたリポジトリの場所と引数を返す */
     const joined = async (status: object, more: { consultation?: boolean; gh?: string } = {}): Promise<string[]> => {
       await written(["acme/plugins", "acme/docs"], more.consultation);
       for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".git"), { recursive: true });
       for (const dir of [join(root, "web", ".git"), join(root, ".nd"), join(root, "bin")]) await mkdir(dir, { recursive: true });
-      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach") echo "$PWD" >> "${root}/joined" ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\nesac\n`, { mode: 0o755 });
       await writeFile(join(root, "bin", "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
       expect(await run(["project"], more.gh ?? "echo true", undefined, { ND_SECRETS: join(root, "none") })).toBe(0);
       return (await readFile(join(root, "joined"), "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
     };
     const RUNNING = { state: "running", runner: { pid: 7 } };
+    /** 計画にあるリポジトリ（ndf supervisor --status の metrics.repos の要素の形） */
+    const planned = (name: string) => ({ repo: `<root>/${name}`, priority: 1, scope: null });
+    const WEB = [planned("web")];
 
-    it("project: 回っている計画に無い、取得してある主リポジトリとサブリポジトリを、計画へ加える", async () => {
-      expect(await joined({ metrics: { ...RUNNING, repos: ["<root>/web"] } })).toEqual([join(root, "plugins"), join(root, "docs")]);
+    it("project: 回っている計画に無い、取得してあるサブリポジトリを、流してよい範囲を付けて計画へ加え、計画にある主リポジトリは加え直さない（#1161）", async () => {
+      expect(await joined({ metrics: { ...RUNNING, repos: WEB } })).toEqual([`${join(root, "plugins")} supervisor --detach --scope label:nd-factory-needs`, `${join(root, "docs")} supervisor --detach --scope label:nd-factory-needs`]);
+    });
+
+    it("project: 計画に無い主リポジトリは、範囲を付けずに計画へ加える", async () => {
+      expect(await joined({ metrics: { ...RUNNING, repos: [planned("plugins"), planned("docs")] } })).toEqual([`${join(root, "web")} supervisor --detach`]);
     });
 
     it.each([
-      ["相談", { metrics: { ...RUNNING, repos: ["<root>/web"] } }, { consultation: true }],
+      ["相談", { metrics: { ...RUNNING, repos: WEB } }, { consultation: true }],
       ["計画が無い", { metrics: { state: "running", repos: [], runner: null } }, {}],
-      ["計画を中断している", { metrics: { state: "paused", repos: ["<root>/web"], runner: { pid: 7 } } }, {}],
-      ["スーパーバイザーが立ち上がらない", { metrics: { state: "running", repos: ["<root>/web"], runner: null } }, {}],
-      ["公開で、だれの Issue でも流す設定", { metrics: { ...RUNNING, repos: ["<root>/web"] } }, { gh: "echo false", public: true }],
+      ["計画を中断している", { metrics: { state: "paused", repos: WEB, runner: { pid: 7 } } }, {}],
+      ["スーパーバイザーが立ち上がらない", { metrics: { state: "running", repos: WEB, runner: null } }, {}],
+      ["公開で、だれの Issue でも流す設定", { metrics: { ...RUNNING, repos: WEB } }, { gh: "echo false", public: true }],
     ])("project: %sなら、計画へ加えない", async (_name, status, more) => {
       if ("public" in more) for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".ndf"), { recursive: true }).then(() => writeFile(join(root, name, ".ndf", "release.json"), JSON.stringify(ALL)));
       expect(await joined(status, more)).toEqual([]);
