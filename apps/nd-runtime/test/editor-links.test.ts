@@ -4,11 +4,11 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
-import { createRelayEndpoint, decodeHttp, EDITOR_TICKET_HEADER, encodeHttp, RELAY_KINDS, RELAY_MAX_FRAME_BYTES, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
+import { createRelayEndpoint, decodeHttp, EDITOR_TICKET_HEADER, encodeHttp, RELAY_KINDS, RELAY_LIMITS, RELAY_MAX_FRAME_BYTES, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import type { CommandRunner } from "../src/command.ts";
-import { createEditorLinks, editorExecArgs, type EditorLinks, organizerStates } from "../src/editor.ts";
+import { createEditorLinks, editorExecArgs, type EditorLinks, organizerStates, responseFits } from "../src/editor.ts";
 
 // nd ランタイムが中継へつなぎ、VS Code の接続と HTTP の要求を code-server へ運ぶこと（session-editor.md の「開くまでの流れ」「中継の運び方」「切るとき」「AI が編集しているファイル」）。
 // 偽の code-server は UNIX ソケットで HTTP と WebSocket を受け、docker exec -i の代わりにそのソケットへつなぐ。
@@ -18,6 +18,18 @@ const TICKET = "T".repeat(43);
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000051";
 const EDITOR = "edt_01890a5d-ac96-774b-bcce-000000000001";
 const FIVE_MB = 5 * 1024 * 1024;
+/** 分けて運ぶのを確かめるファイル。縮めても小さくならない中身（xorshift32）で、32 KB の 6 通ぶん（base64 にすると 32,000 字の通 9 通ほどに分かれる） */
+const BIG_FILE = (() => {
+  const data = Buffer.alloc(6 * RELAY_MAX_FRAME_BYTES);
+  let state = 7;
+  for (let i = 0; i < data.length; i += 1) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    data[i] = state & 0xff;
+  }
+  return data;
+})();
 
 let root: string;
 let codeServer: Server;
@@ -30,14 +42,14 @@ const execs: { args: readonly string[]; socket: Socket }[] = [];
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "nd-editor-links-"));
   socketPath = join(root, "editor.sock");
-  // 偽の code-server: /big は 5 MB、ほかの HTTP は要求の method・path・本文を返す。WebSocket は受けた通をそのまま返す
+  // 偽の code-server: /big は BIG_FILE、ほかの HTTP は要求の method・path・本文を返す。WebSocket は受けた通をそのまま返す
   codeServer = createServer((req, res) => {
     const parts: Buffer[] = [];
     req.on("data", (chunk: Buffer) => parts.push(chunk));
     req.on("end", () => {
       if (req.url === "/big") {
         res.writeHead(200, { "content-type": "text/plain" });
-        res.end(Buffer.alloc(FIVE_MB, "a"));
+        res.end(BIG_FILE);
         return;
       }
       res.writeHead(200, { "content-type": "application/json", "x-origin": String(req.headers.origin ?? "") });
@@ -140,13 +152,21 @@ describe("中継へのつなぎ", () => {
     expect(browser.frames.join("\n")).not.toContain("stable-1");
   });
 
-  it("5 MB のファイルは 32 KB 以下の通に分けて運ばれ、届く順が入れ替わっても元のとおりに並べ直される", async () => {
+  it("32 KB を超えるファイルは 32 KB 以下の通に分けて運ばれ、届く順が入れ替わっても元のとおりに並べ直される", async () => {
     const browser = await linked();
     const { head, body } = await http(browser, 7, { method: "GET", path: "/big" });
     expect(head).toMatchObject({ status: 200 });
-    expect(body.length).toBe(FIVE_MB);
-    expect(body.every((byte) => byte === 0x61)).toBe(true);
+    expect(Buffer.from(body).equals(BIG_FILE)).toBe(true);
+    // 縮めても小さくならないので、元の大きさを 32,000 字で割った数より多くの通に分かれる
+    const dataFrames = browser.frames.filter((frame) => frame.startsWith("d"));
+    expect(dataFrames.length).toBeGreaterThanOrEqual(Math.ceil(BIG_FILE.length / RELAY_LIMITS.chunkChars));
     for (const frame of browser.frames) expect(Buffer.byteLength(frame)).toBeLessThanOrEqual(RELAY_MAX_FRAME_BYTES);
+  });
+
+  it("code-server の応答は 5 MB のファイルも運び、包みの上限を超える大きさは運ばない", () => {
+    expect(responseFits(FIVE_MB)).toBe(true);
+    expect(responseFits(RELAY_LIMITS.maxPacketBytes)).toBe(true);
+    expect(responseFits(RELAY_LIMITS.maxPacketBytes + 1)).toBe(false);
   });
 
   it("VS Code の WebSocket を接続ごとの docker exec の上で開き、32 KB を超える通も文字と バイナリーのまま運ぶ", async () => {
