@@ -243,7 +243,7 @@ for (const [locale, label] of [
     test.skip(testInfo.project.name !== "desktop", "幅は試験の中で 1440・1280・360 px に変える");
     const w = world();
     const logins = [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }];
-    w.replies["users.get"] = { ok: true, item: { user_id: USER_ID, display_name: "acme", locale, time_zone: "Asia/Tokyo", created_at: CREATED_AT, logins, version: 1 } };
+    w.replies["users.get"] = { ok: true, item: { user_id: USER_ID, display_name: "acme", locale, conversation_language: locale, time_zone: "Asia/Tokyo", created_at: CREATED_AT, logins, version: 1 } };
     const statuses = [
       { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
       { kind: "claude", name: "main", state: "ready", usage_percent: null, resets_at: null },
@@ -393,7 +393,7 @@ for (const locale of ["ja", "en"] as const) {
     const words = { ja: ["Claude アカウントを追加", "追加を始める"], en: ["Add Claude account", "Start adding"] }[locale] as [string, string];
     const w = world();
     const logins = [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }];
-    w.replies["users.get"] = { ok: true, item: { user_id: USER_ID, display_name: "acme", locale, time_zone: "Asia/Tokyo", created_at: CREATED_AT, logins, version: 1 } };
+    w.replies["users.get"] = { ok: true, item: { user_id: USER_ID, display_name: "acme", locale, conversation_language: locale, time_zone: "Asia/Tokyo", created_at: CREATED_AT, logins, version: 1 } };
     w.machine = { ...w.machine, name: "acme-very-long-machine-name-for-the-office-laptop" };
     const NAME = "account-with-a-very-long-name-01";
     const ready = (kind: string, name: string | null = null) => ({ kind, name, state: "ready", usage_percent: null, resets_at: null });
