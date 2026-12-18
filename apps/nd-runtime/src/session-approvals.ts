@@ -33,9 +33,10 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
     const supervised = runs === null ? null : await readSupervisorApprovals(place.run("ndf"), clone.path, signal);
     const asks = supervised === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
     if (runs === null || supervised === null || asks === null) continue;
+    // 回答の渡し方（reply・target）は答えるときに読み直すので、サーバーへ送る形（approvalRequest）には入れない
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
     const waiting = new Set(runs.map(({ issue }) => issue));
-    const others = supervised.filter(({ issue }) => issue === null || !waiting.has(issue)).map(({ reply: _reply, ...approval }) => approval);
+    const others = supervised.filter(({ issue }) => issue === null || !waiting.has(issue)).map(({ reply: _reply, target: _target, ...approval }) => approval);
     // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
     out.push({ container_id: place.container_id, repository: clone.repository, approvals: [...runs, ...others, ...asks.map((ask) => ({ ...ask, pr: null }))] });
   }
@@ -46,9 +47,20 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
 export const waitingPlaces = (places: readonly PlaceApprovals[]): WaitingPlace[] =>
   places.map(({ container_id, repository, approvals }) => ({ container_id, repository, digests: approvals.slice(0, WAITING_APPROVALS_MAX).map(({ digest }) => digest) }));
 
-/** サーバーが求めるセッションの承認のうち、今も待っているものの最初の 1 件 */
-export function sessionApprovalDue(wanted: readonly WantedApproval[], places: readonly PlaceApprovals[]): ApprovalRequest | null {
+/** 承認 1 件を手元で見分ける値（コンテナと要約値） */
+export const approvalKey = ({ container_id, digest }: { container_id: string; digest: string }): string => `${container_id} ${digest}`;
+
+/** 拒まれた承認の印のうち、今も待っているものだけを残す（資料が変われば要約値も変わり、また送る） */
+export function keepWaiting(rejected: Set<string>, places: readonly PlaceApprovals[]): void {
+  const waiting = new Set(places.flatMap(({ container_id, approvals }) => approvals.map(({ digest }) => approvalKey({ container_id, digest }))));
+  for (const key of rejected) if (!waiting.has(key)) rejected.delete(key);
+}
+
+/** サーバーが求めるセッションの承認のうち、今も待っていて、サーバーに拒まれていないものの最初の 1 件 */
+export function sessionApprovalDue(wanted: readonly WantedApproval[], places: readonly PlaceApprovals[], rejected: ReadonlySet<string> = new Set()): ApprovalRequest | null {
   for (const { container_id, digest } of wanted) {
+    // 拒まれた依頼は、資料が変わるまで飛ばし、後ろの依頼を止めない
+    if (rejected.has(approvalKey({ container_id, digest }))) continue;
     const place = places.find((p) => p.container_id === container_id);
     const found = place?.approvals.find((a) => a.digest === digest);
     if (place === undefined || found === undefined) continue;

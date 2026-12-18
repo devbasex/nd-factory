@@ -54,12 +54,13 @@ const giveChange = (server: Server) => void (server.settingChanges = { user: nul
 
 /**
  * 経路・送信の種類・送るものを置く手・200 秒の間に送った数（応答を読めない・拒まれた）。
- * 7 は間隔を延ばしながらの送り直し、4 は 60 秒ごとのハートビートで知らされるたびの送り直し、2 は読み取り 2 つを 1 回ずつ
+ * 7 は間隔を延ばしながらの送り直し、4 は 60 秒ごとのハートビートで知らされるたびの送り直し、2 は読み取り 2 つを 1 回ずつ。
+ * 拒まれた承認の依頼は、資料が変わるまで送り直さない（1。後ろの依頼を止めない。#1205）
  */
 const ROUTES: readonly [string, string, (server: Server) => void, number, number][] = [
   ["local_inputs/list", "inputs", giveInput, 7, 4],
   ["local_input_results/create", "results", giveInput, 7, 4],
-  ["approvals/create", "approval", () => undefined, 7, 4],
+  ["approvals/create", "approval", () => undefined, 7, 1],
   ["approval_answers/list", "answers", giveAnswer, 4, 4],
   ["approval_answer_results/create", "answer_results", giveAnswer, 7, 4],
   ["session_instructions/list", "session_instructions", giveInstruction, 4, 4],
@@ -100,5 +101,10 @@ describe("runCommand: 読めない応答と拒まれた要求（現状固定）"
   });
   it.each(ROUTES)("%s を拒まれた", async (route, kind, arrange, _unread, refused) => {
     expect(await sentWhile(route, kind, arrange, { status: 400, body: { type: "about:blank", status: 400, reason: "invalid" } })).toEqual({ sent: refused, reasons: ["400"] });
+  });
+  it("拒まれた承認の依頼は、工程と理由をログに残す", async () => {
+    await sentWhile("approvals/create", "approval", () => undefined, { status: 400, body: { type: "about:blank", status: 400, reason: "invalid" } });
+    const logged = h!.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "approval_rejected");
+    expect(logged).toEqual([expect.objectContaining({ step: "approve_merge", status: 400, reason: "invalid" })]);
   });
 });
