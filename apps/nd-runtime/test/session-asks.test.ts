@@ -77,15 +77,17 @@ describe("askOf", () => {
 });
 
 describe("readAsks", () => {
-  it("ndf ask list の、回答を待つ質問だけを読む", async () => {
+  it("ndf ask list を終わったものも含めて読み、依頼にするのは回答を待つ質問だけで、ID は終わったものも残す", async () => {
     const calls: string[][] = [];
     const ndf: CommandRunner = async (args) => (calls.push([...args]), json(0, { status: "ok", items: [question(), question({ id: "f".repeat(32), state: "retracted" })], metrics: { ask_version: 1 } }));
-    expect((await readAsks(ndf, "/work/web"))?.map((ask) => ask.material.ask?.question_id)).toEqual(["0123456789abcdef0123456789abcdef"]);
-    expect(calls).toEqual([["--output-format=json", "ask", "list"]]);
+    const asks = await readAsks(ndf, "/work/web");
+    expect(asks?.waiting.map((ask) => ask.material.ask?.question_id)).toEqual(["0123456789abcdef0123456789abcdef"]);
+    expect([...(asks?.ids ?? [])]).toEqual(["0123456789abcdef0123456789abcdef", "f".repeat(32)]);
+    expect(calls).toEqual([["--output-format=json", "ask", "list", "--all"]]);
   });
 
   it("ndf ask の無い古い NDF は空（会話は標準の質問で聞く）、読めなければ null", async () => {
-    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual([]);
+    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual({ waiting: [], ids: new Set() });
     expect(await readAsks(async () => json(1, {}), "/work/web")).toBeNull();
     expect(await readAsks(async () => ({ code: 0, stdout: "壊れた出力", stderr: "" }), "/work/web")).toBeNull();
   });
@@ -201,7 +203,7 @@ describe("askOf（検証依頼）", () => {
 
   it("ndf ask list に質問と検証依頼が混ざっても、どちらも読む", async () => {
     const ndf: CommandRunner = async () => json(0, { status: "ok", items: [question(), verification()], metrics: { ask_version: 1 } });
-    expect((await readAsks(ndf, "/work/web"))?.map((ask) => ask.step)).toEqual(["ask", "ask_verification"]);
+    expect((await readAsks(ndf, "/work/web"))?.waiting.map((ask) => ask.step)).toEqual(["ask", "ask_verification"]);
   });
 
   it("検証依頼の「期待と違う」は、違った手順の番号を --step で渡す。ほかの回答には付けない", async () => {

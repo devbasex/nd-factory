@@ -9,6 +9,8 @@ covers:
   - "apps/nd-runtime/src/approval-answers.ts"
   - "apps/nd-runtime/src/ndf-runs.ts"
   - "apps/nd-runtime/src/session-asks.ts"
+  - "apps/nd-runtime/test/approval-answers.test.ts"
+  - "apps/nd-runtime/test/session-asks.test.ts"
   - "apps/api/src/modules/local/inputs.ts"
   - "apps/api/src/modules/local/input-images.ts"
 ---
@@ -21,7 +23,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 問いへの答え | `src/questions.ts`・`modules/local/inputs.ts` | 開いている問いと答えの受け渡し。渡せたかの確かめ |
-| 承認資料 | `src/approvals.ts`・`src/session-approvals.ts` | セッションのコンテナの中で待っている承認の、資料と要約値を作る。決まりは [承認と通知](decisions.md#承認資料) にある |
+| 承認資料 | `src/approvals.ts`・`src/session-approvals.ts` | セッションのコンテナの中で待っている承認の、資料と要約値を作る。計画の行が `ndf ask` の質問を指すときは質問だけを依頼にする（[人に問うもののただ 1 つの元](decisions.md#人に問うもののただ-1-つの元)）。決まりは [承認と通知](decisions.md#承認資料) にある |
 | `ndf` の起動 | `src/ndf-runs.ts` | セッションのコンテナの中の `ndf` を打ち、待っている承認と、答えを渡せる版かを読む。引数と出力の形は contracts の `ndf-run.ts` が持つ |
 | 答えの受け渡し | `src/approval-answers.ts` | 画面からの承認と質問の答えを、コンテナの中の NDF へ渡す。決まりは [ランナー](runner.md) にある |
 | 会話へ送る文 | `src/messages.ts`・`src/message-landing.ts`・`modules/local/inputs.ts` | 会話が文を受け取れるかの見分けと、文の受け渡し。会話ログに載ったかの確かめ |

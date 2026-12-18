@@ -1,5 +1,5 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
-import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
+import { askIdOf, ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { isAboutIssue, sameRepository } from "./session-place.ts";
@@ -420,8 +420,9 @@ export type QueueAsking = Pick<QueueEntry, "name" | "title" | "issue" | "reason"
  */
 export function askingOf({ machine_id, session_id, queue }: QueueRow, halted = false): QueueAsking[] {
   const { groups } = queueView(queue, halted);
+  // 理由が `ndf ask` の質問を指す行は、質問の行に任せて出さない（decisions.md の「人に問うもののただ 1 つの元」）
   return groups.approval
-    .filter((entry) => entry.run?.result !== "running" && entry.run?.result !== "queued")
+    .filter((entry) => entry.run?.result !== "running" && entry.run?.result !== "queued" && askIdOf(entry.reason) === null)
     .map((entry) => ({
       machine_id,
       session_id,
