@@ -2,8 +2,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
 import { type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
-import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
+import { branchName, CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
+import { commitSha } from "@nd-factory/contracts/values";
+import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
 import { readDockerMemory } from "./concurrency.ts";
@@ -139,6 +141,10 @@ export type SessionManagerDeps = {
 export type SessionManager = {
   /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
   state(): Promise<HeartbeatContainers>;
+  /**
+   * 相談のセッションの、push していない差分（work-repository.md の「書く前の差分」）。無ければ null。相談でないか、ラベルの無い前のコンテナか、読めなければ undefined
+   */
+  consultationDiff(sessionId: string): Promise<ConsultationDiff | null | undefined>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
   runnerOf(sessionId: string, command: string): CommandRunner;
   /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
@@ -308,8 +314,42 @@ const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== nu
 
 // secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない。clis は、イメージに入れたクラウドの CLI
 // memory は、メモリの上限（バイト）
-type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly clis: readonly string[] };
+// consult は、相談のリポジトリとブランチのラベルを持つか。差分を読むときに使う。この機能より前に作った相談のコンテナは持たない
+type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly clis: readonly string[]; readonly consult: boolean };
 const CLIS_LABEL = `${LABEL}.clis`;
+const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
+const CONSULT_BRANCH_LABEL = `${LABEL}.consult-branch`;
+
+// consult-diff の出力。上限で切るのは diffOf
+const rawDiff = z
+  .strictObject({
+    commit: commitSha,
+    base: commitSha.nullable(),
+    behind: z.boolean(),
+    files: z.array(z.strictObject({ path: z.string().min(1).max(1024), change: z.enum(["added", "modified", "deleted"]), patch: z.string().nullable(), cut: z.boolean() })),
+  })
+  .nullable();
+
+/** consult-diff の出力を、送る形にする。ファイルの数か本文の合計が上限を超えたら、そこで切って complete を偽にする。読めなければ undefined */
+export function diffOf(stdout: string): ConsultationDiff | null | undefined {
+  let parsed: z.infer<typeof rawDiff>;
+  try {
+    const read = rawDiff.safeParse(JSON.parse(stdout));
+    if (!read.success) return undefined;
+    parsed = read.data;
+  } catch {
+    return undefined;
+  }
+  if (parsed === null) return null;
+  const files: ConsultationDiff["files"] = [];
+  let complete = parsed.files.length <= CONSULTATION_DIFF_FILES_MAX;
+  for (const { path, change, patch, cut } of parsed.files.slice(0, CONSULTATION_DIFF_FILES_MAX)) {
+    const fits = complete && !cut && diffBytes([...files, { patch }]) <= CONSULTATION_DIFF_BYTES_MAX;
+    if (!fits) complete = false;
+    files.push({ path, change, patch: fits ? patch : null });
+  }
+  return { commit: parsed.commit, base: parsed.base, behind: parsed.behind, complete, files };
+}
 
 export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const { docker, machineId, signal } = deps;
@@ -402,7 +442,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
-    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), clis: (labels?.[CLIS_LABEL] ?? "").split(","), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]) };
+    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), clis: (labels?.[CLIS_LABEL] ?? "").split(","), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -845,6 +885,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  /** GitHub の今の先端を、相談の作業場所の origin へ取り込む。手元のコミットと書きかけは変えない */
+  const refreshUpstream = async (github: (command: readonly string[], otherwise: SessionProblemCode) => Promise<string>, workplace: (command: readonly string[], otherwise: SessionProblemCode) => Promise<string>, i: SessionInstruction): Promise<void> => {
+    await github(["consult-fetch", i.repository, i.branch ?? ""], "clone_failed");
+    await workplace(["consult-import", i.repository], "clone_failed");
+  };
+
   /** 人が確かめたコミットだけを、新しい clone から push する */
   const push = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("push");
@@ -855,7 +901,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await withExchange(i, tag, async ({ github, workplace }) => {
       await workplace(["consult-export", i.repository, commit], "push_failed");
       step("push");
-      const pushed = await github(["consult-push", i.repository, commit, i.branch ?? ""], "push_failed");
+      // 人が読んだ差分の元。GitHub の先端がこれと違えば、consult-push が止める
+      const base = i.base === undefined ? "" : (i.base ?? "none");
+      const pushed = await github(["consult-push", i.repository, commit, i.branch ?? "", base], "push_failed").catch(async (error: unknown) => {
+        // ほかの所で書かれていたら、自動では選ばない。GitHub の今の先端を作業場所へ取り込み、次の差分で取り込みを求める（作業場所の先頭は変えない）
+        if (error instanceof SessionFailure && error.code === "push_conflict") await refreshUpstream(github, workplace, i).catch(() => deps.onProblem("consultation_upstream_not_read"));
+        throw error;
+      });
       const branch = /^branch: (.+)$/m.exec(pushed)?.[1] ?? "";
       await workplace(["consult-pushed", i.repository, branch, commit], "push_failed").catch(() => deps.onProblem("consultation_push_not_marked"));
     });
@@ -901,7 +953,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const found = await inspectContainer(names.container, i.session_id);
     if (found === null) return null;
     const lacksSecrets = (i.secrets === true || i.cloud_tokens === true) && !found.secrets;
-    if (!lacksSecrets && clis.every((cli) => found.clis.includes(cli))) return found;
+    // 相談のラベルの無い前のコンテナでは、差分を読めない
+    const lacksConsult = i.consultation !== undefined && !found.consult;
+    if (!lacksSecrets && !lacksConsult && clis.every((cli) => found.clis.includes(cli))) return found;
     // 置き場とイメージは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
     await halt(i);
     if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
@@ -919,6 +973,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       names.host,
       ...labels(i.session_id, "session"),
       ...(clis.length === 0 ? [] : ["--label", `${CLIS_LABEL}=${clis.join(",")}`]),
+      ...(i.consultation === undefined ? [] : ["--label", `${CONSULT_REPO_LABEL}=${i.repository}`, "--label", `${CONSULT_BRANCH_LABEL}=${i.branch ?? ""}`]),
       "--init",
       "--cap-drop",
       "ALL",
@@ -953,16 +1008,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /** 相談のセッション。作業場所へ持ち込むのは GitHub から取った中身だけで、サイドカーもシークレットも付けない */
-  const startConsultation = async (i: SessionInstruction, { theme_id, web }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, step: Step): Promise<SessionReport> => {
-    await withExchange(i, tag, async ({ github, workplace }) => {
-      await github(["consult-fetch", i.repository, i.branch ?? ""], "clone_failed");
-      await workplace(["consult-import", i.repository], "clone_failed");
-    });
+  const startConsultation = async (i: SessionInstruction, { theme_id, web, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, step: Step): Promise<SessionReport> => {
+    await withExchange(i, tag, async ({ github, workplace }) => await refreshUpstream(github, workplace, i));
     step("claude");
     await refreshContainer(i, names.container);
     // Claude Code の起動の前に置く。置けなければ始めない
     await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
-    await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no"], START_MS), "claude_failed");
+    await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...(folder === undefined ? [] : [folder])], START_MS), "claude_failed");
     await refreshHook(i.session_id);
     return { session_id: i.session_id, generation: i.generation, kind: "running" };
   };
@@ -1152,7 +1204,20 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  /** 相談の作業場所を、ログインもネットワークも無い一時のコンテナで読み、差分を作る */
+  const consultationDiff = async (sessionId: string): Promise<ConsultationDiff | null | undefined> => {
+    const names = sessionNames(sessionId, machineId);
+    const found = await inspect("container", names.container, sessionId).catch(() => null);
+    const own = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels ?? {};
+    const repository = own[CONSULT_REPO_LABEL];
+    const tag = repository === undefined ? null : await presentImage().catch(() => null);
+    if (repository === undefined || tag === null) return undefined;
+    const result = await run(oneOff(tag, ["--cap-drop", "ALL", "--network", "none", ...volume(names.work, WORK)], ["consult-diff", repository, own[CONSULT_BRANCH_LABEL] ?? ""]), SHORT_MS).catch(() => null);
+    return result?.code === 0 ? diffOf(result.stdout) : undefined;
+  };
+
   return {
+    consultationDiff,
     runnerOf: (sessionId, command) => (args, opts = {}) => {
       const { cwd, ...rest } = opts;
       return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);

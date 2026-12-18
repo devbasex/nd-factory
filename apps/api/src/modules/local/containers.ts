@@ -46,6 +46,7 @@ import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrit
 import { chooseClouds } from "./session-clouds.ts";
 import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
+import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
@@ -278,9 +279,10 @@ export async function stopTeamContainers(ctx: HandlerContext, machineId: string,
   return rows.flatMap((row) => stopWrites(row, ctx.clock.iso()));
 }
 
-// 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう
+// 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう。
+// 差分を送らない版では、人が差分を読めず、読んだ差分の元と GitHub の先端を照らさずに push してしまう
 async function consultationRefused(deps: LocalDeps, ctx: HandlerContext, machine: MachineRow, projectId: string): Promise<HandlerOutput | null> {
-  if (!supportsFeature(machine, "consultation")) return refuse(409, "runtime_outdated");
+  if (!supportsFeature(machine, "consultation") || !supportsFeature(machine, "consultation_diff")) return refuse(409, "runtime_outdated");
   return (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, projectId)) ? null : refuse(409, "repository_not_private");
 }
 
@@ -303,7 +305,7 @@ const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
-type ConsultItem = { readonly project_id: string; readonly theme_id: string; readonly machine_id: string; readonly web: boolean };
+type ConsultItem = { readonly project_id: string; readonly theme_id: string; readonly machine_id: string; readonly web: boolean; readonly folder?: string };
 
 // テーマの相談を始める。どのマシンかにあれば、それを再開して返す。仕事のリポジトリでないプロジェクトは、無いときと同じに断る
 const consultHandler =
@@ -325,19 +327,23 @@ const consultHandler =
     if (!branch.success) return refuse(409, "version_not_found");
     const can = await startable(ctx, machine, item.project_id, primary.row.github_repo, work.row.version);
     if ("result" in can) return can;
-    return (await consultationRefused(deps, ctx, machine, item.project_id)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, consultation: { theme_id: item.theme_id, web: item.web } });
+    return (await consultationRefused(deps, ctx, machine, item.project_id)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, consultation: { theme_id: item.theme_id, web: item.web, ...(item.folder === undefined ? {} : { folder: item.folder }) } });
   };
 
-// 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける
+// 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける。人が読んだのは最後に届いた差分なので、そのコミットと違えば読み直しを求め、
+// GitHub のブランチが先へ進んでいれば、取り込んで作り直すまで書かない。nd ランタイムは、GitHub の先端が差分の元と同じときだけ push する
 const push = (deps: LocalDeps): Change => async (row, ctx, machine, { commit }) => {
   if (row.consultation === undefined || commit === undefined) return NOT_FOUND;
   if (row.instruction === "push" && row.push?.commit === commit) return accepted(row);
   if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
+  const diff = await readDiff(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
+  const changed = diffRefusal(diff, commit);
+  if (changed !== null || diff === null) return refuse(409, changed ?? "diff_changed");
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
   const refused = await consultationRefused(deps, ctx, machine, row.project_id);
   if (refused !== null) return refused;
-  const out = instruct(row, { state: "running", step: "push", instruction: "push", push: { commit, state: "pushing", problem: null } }, ctx.clock.iso());
+  const out = instruct(row, { state: "running", step: "push", instruction: "push", push: { commit, base: diff.diff.base, state: "pushing", problem: null } }, ctx.clock.iso());
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
@@ -614,7 +620,7 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
     ),
   );
   const language = withLanguages && handed.some((row) => row.instruction === "start") ? await conversationLanguageOfUser(db, machine.user_id) : null;
-  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: row.consultation, ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit } : {}) } : {}) }]));
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: row.consultation, ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);
@@ -673,6 +679,7 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
             { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
             { table: "local", op: "delete", key: ndfValuesKey({ machine_id: row.machine_id, place: row.session_id }), condition: ANY, onConflict: "fail" },
             ...(await handoffDeletes(db, row.machine_id, row.session_id)),
+            ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
           ]
         : [patched(row, after, now)];
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");

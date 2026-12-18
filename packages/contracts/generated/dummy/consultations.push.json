@@ -71,6 +71,21 @@
       "ok": false,
       "status": 409,
       "reason": "runtime_outdated"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "diff_changed"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "diff_behind"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "diff_incomplete"
     }
   ],
   "byRole": null,

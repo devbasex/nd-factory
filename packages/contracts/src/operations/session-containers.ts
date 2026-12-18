@@ -3,8 +3,8 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
-import { commitSha, githubRepo } from "../values.ts";
+import { branchName, consultation, consultationDiff, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { TEAM_NOT_ENABLED } from "./machines.ts";
@@ -21,6 +21,8 @@ const { human: humanRun } = ownedBy("#865");
 const { human: humanItem } = ownedBy("#974");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
+// F43: テーマの画面での相談と「文書に書く」（#819）。push していない差分を読む
+const { read: readDiff } = ownedBy("#819");
 // F30: セッションのエディター（#681。session-editor.md の「セッションのエディター」）。開く・閉じるのは、マシンの持ち主本人のログインだけ
 const { human: humanEditor } = ownedBy("#681");
 // F30: 前のセッションから続ける（#1162。session-handoffs.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
@@ -93,6 +95,22 @@ const CONTAINERS: SessionContainer[] = [
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
   container(4, { state: "stopped", short_id: null, unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
 ];
+// push していない差分。received_at は nd ランタイムから受けた時刻
+const consultationDiffView = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), theme_id: idOf("thm"), ...consultationDiff.shape, received_at: at });
+const DIFF: z.infer<typeof consultationDiffView> = {
+  machine_id: MACHINE,
+  session_id: `ses_${uuid(0xe405)}`,
+  theme_id: `thm_${uuid(0xc001)}`,
+  commit: "0123456789abcdef0123456789abcdef01234567",
+  base: "89abcdef0123456789abcdef0123456789abcdef",
+  behind: false,
+  complete: true,
+  files: [
+    { path: "support/theme.md", change: "modified", patch: "@@ -8,2 +8,4 @@\n ## 決めたことと理由\n \n+- 2026-01-03 まず請求の問い合わせから始める\n+  - 理由: 件数が最も多く、答えの型が決まっている\n" },
+    { path: "support/figure.png", change: "added", patch: null },
+  ],
+  received_at: "2026-01-03T00:00:00.000Z",
+};
 const CONSULTING = container(5, { repository: "acme/notes", consultation: { theme_id: THEME, web: false, push: { commit: COMMIT, state: "failed", problem: { code: "push_conflict", text: "" } } } });
 
 // 始めたばかりのコンテナ。成功の結果の k 件目と、一覧の書いた後の見本の k 件目が同じ ID を持つ
@@ -322,21 +340,31 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result,
     examples: { normal: [target(1, "running")], edge: [] },
   }),
-  // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id と web は、新しく作るときだけ使う）
+  // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id・web・folder は、新しく作るときだけ使う）。
+  // folder は、theme.md がまだ無いテーマで、AI が theme.md の案を置くフォルダ（「テーマにする」「新しく考えはじめる」）
   humanConsult("consultations.create", ["F43"], "session_containers.list", IDEMPOTENT, {
-    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm"), machine_id: idOf("mch"), web: z.boolean(), idempotency_key: uuidValue }),
+    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm"), machine_id: idOf("mch"), web: z.boolean(), folder: repoDirectory.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
     reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }],
     examples: { normal: [target(5, "preparing")], edge: [] },
   }),
-  // 人が差分を見て確かめたコミットだけを push する。結果は list の consultation.push で知らせる
+  // 人が差分を見て確かめたコミットだけを push する。結果は list の consultation.push で知らせる。
+  // diff_changed は、最後に届いた差分のコミットが commit と違う（読み直しを求める）。diff_behind は、GitHub のブランチが差分の元より先へ進んだ（取り込んで作り直す）。
+  // diff_incomplete は、差分が大きすぎて画面に全部を出せていない
   humanConsult("consultations.push", ["F43"], "session_containers.list", {}, {
     item: z.strictObject({ ...TARGET, commit: commitSha }),
     sameTarget: ["session_id"],
     result,
-    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
+    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "diff_changed", status: 409, when: "always" }, { code: "diff_behind", status: 409, when: "always" }, { code: "diff_incomplete", status: 409, when: "always" }],
     examples: { normal: [target(5, "running")], edge: [] },
+  }),
+  // 相談 1 つの、push していない差分。無ければ空の一覧。本人だけが読め、仕事のリポジトリを名指しで選んでいない委任には空を返す（I36）
+  readDiff("consultation_diffs.list", ["F43"], {
+    item: z.strictObject(TARGET),
+    result: okList(consultationDiffView),
+    rowId: "session_id",
+    examples: { normal: [list([DIFF])], edge: [list([]), list([{ ...DIFF, behind: true }]), list([{ ...DIFF, complete: false, files: [] }])] },
   }),
   // 動いているセッションのエディターを開く。持ち主本人だけで、委任は 403、ほかの人とほかの人のマシンは 404。持ち主がセッションのチームに今も席を持ち、
   // そのチームをこのマシンで使用することも確かめる。動いていないセッションは state_mismatch。冪等キーを持たない（応答のチケットを残さない）

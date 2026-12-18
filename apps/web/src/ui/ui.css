@@ -3641,3 +3641,41 @@ li[data-step-state="done"] .nd-setup-no {
     grid-template-columns: minmax(0, 1fr) 320px;
   }
 }
+
+/* テーマの画面（R24）の、左の文書と右の相談。狭い画面では、文書と相談のどちらかを切り替えて出す */
+.nd-theme-split {
+  display: grid;
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+.nd-theme-doc,
+.nd-theme-talk {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-consult-diff {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-3);
+  margin-block-end: var(--space-4);
+}
+.nd-consult-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (max-width: 1023px) {
+  .nd-theme-split[data-side="doc"] > .nd-theme-talk,
+  .nd-theme-split[data-side="talk"] > .nd-theme-doc {
+    display: none;
+  }
+}
+@media (min-width: 1024px) {
+  .nd-theme-sides {
+    display: none;
+  }
+  .nd-theme-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}

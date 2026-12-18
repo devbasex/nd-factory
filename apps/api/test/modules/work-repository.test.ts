@@ -12,6 +12,7 @@ import { deliverNotice } from "../../src/modules/notices/deliver.ts";
 import { messageText, type Message } from "../../src/modules/notices/text.ts";
 import { type GithubApp, GithubContentsError } from "../../src/modules/projects/github-app.ts";
 import { usersGetHandler } from "../../src/modules/users/profile.ts";
+import { consultationDiffsCreate } from "../../src/modules/local/consultation-diffs.ts";
 import { delegation, human, INC, MCH, MEMBER, OUTSIDER, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
 
 // 仕事のリポジトリの登録とテーマの読み出し（docs/nd-factory/detail/work-repository.md）。振り分け・認可・本物のハンドラーを、偽の表と偽の GitHub の上で動かす
@@ -207,6 +208,12 @@ describe("本人のほかに見せない（I36）", () => {
       const at = { machine_id: MCH, container_id: session_id, session_id: "organizer-1" };
       for (const operation of ["local_messages.list", "local_inputs.list"]) expect([operation, await w.read(who, operation, at)]).toEqual([operation, refusal(404, "not_found")]);
       expect((await w.read(who, "session_queues.list", { machine_id: MCH, session_id })).items).toEqual([]);
+      // 書く前の差分（#819）。本人には見える差分があっても、ほかには空を返す
+      if (session_id === consulting) {
+        await consultationDiffsCreate(w.db, MCH, { session_id, diff: { commit: COMMIT, base: null, behind: false, complete: true, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n" }] } }, w.now.ms);
+        expect((await w.read(me, "consultation_diffs.list", { machine_id: MCH, session_id })).items).toHaveLength(1);
+      }
+      expect((await w.read(who, "consultation_diffs.list", { machine_id: MCH, session_id })).items).toEqual([]);
       expect((await w.read(who, "consultations.push", { machine_id: MCH, session_id, commit: COMMIT })).ok).not.toBe(true);
     }
     for (const operation of ["session_containers.list", "local_sessions.list"]) {

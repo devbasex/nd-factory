@@ -88,6 +88,10 @@
     "owner": "#1162"
   },
   {
+    "operation": "machine.consultation_diffs.create",
+    "owner": "#819"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

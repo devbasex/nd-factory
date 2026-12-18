@@ -32,6 +32,7 @@ function view(over: Partial<SendView> = {}): SendView {
     cloudTokensDue: false,
     sessionHandoffDue: false,
     sessionHandoffsDue: false,
+    consultationDiffsDue: false,
     authLoginsDue: false,
     authReportsDue: false,
     approvalDue: false,
@@ -104,6 +105,13 @@ describe("nextSend", () => {
     const all = { hasPending: true, settingsDue: true, sessionHandoffsDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("settings");
     expect(nextSend(view({ ...all, settingsDue: false }), T0 + sec(2)).kind).toBe("session_handoffs");
+  });
+
+  it("相談の差分は、ndf設定の読み取りの後、引継ぎ文書の写しと会話のチャンクより先に送る", () => {
+    const all = { hasPending: true, settingsDue: true, consultationDiffsDue: true, sessionHandoffsDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("settings");
+    expect(nextSend(view({ ...all, settingsDue: false }), T0 + sec(2)).kind).toBe("consultation_diffs");
+    expect(nextSend(view({ ...all, settingsDue: false, consultationDiffsDue: false }), T0 + sec(2)).kind).toBe("session_handoffs");
   });
 
   it("NDF の認証の知らせ・ログインは、セッションのコンテナの後、承認資料の前に、会話より先に送る", () => {

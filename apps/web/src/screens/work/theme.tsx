@@ -1,21 +1,23 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { OpNamed, RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { documentsPath, myWorkPath } from "../../routes/route-table.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { Button } from "../../ui/button.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import type { OpenDocument } from "../documents/links.ts";
 import { markdownTree } from "../documents/markdown.ts";
 import { MarkdownView } from "../documents/markdown-view.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
+import { ConsultPane } from "./consult.tsx";
 import { STATUS_TONES } from "./theme-list.tsx";
 import { Exposed, Unread } from "./work-notes.tsx";
 
 // R24 仕事のリポジトリのテーマ（docs/nd-factory/detail/work-repository.md）。つながらない間は、最後に受け取った theme.md を出す。
-// 文書は、文書ビューア（R22）で読む
+// 文書は、文書ビューア（R22）で読む。右に AI との相談を置く（consult.tsx）。狭い画面では、文書と相談を切り替える
 
 type Theme = Extract<ResultOf<OpNamed<"themes.get">>, { ok: true }>["item"];
 type Section = Theme["sections"][number];
@@ -34,7 +36,7 @@ function shownSections(sections: readonly Section[]): Section[] {
   return [...known, ...sections.filter((s) => s.kind === null)];
 }
 
-export function ThemeScreen({ client, io, params }: RouteScreenProps<"R24">) {
+export function ThemeScreen({ client, io, frame, self, params }: RouteScreenProps<"R24">) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
   const [projectId, themeId] = [params["projectId"] ?? "", params["themeId"] ?? ""];
@@ -52,12 +54,26 @@ export function ThemeScreen({ client, io, params }: RouteScreenProps<"R24">) {
   const read = useScreenRead(spec, client, io);
   const theme = valueOf(read);
   const open = useMemo(() => (theme === null ? null : { repository: theme.repository, commit: theme.commit, path: theme.path, paths: new Set([theme.path, ...theme.documents.map((d) => d.path)]) }), [theme]);
+  // 狭い画面で出す側。広い画面では両方を出す
+  const [side, setSide] = useState<"doc" | "talk">("doc");
+  const reload = read.reload;
+  const onPushed = useCallback(() => reload(), [reload]);
   return (
     <>
       <p>
         <Link to={myWorkPath}>{t("screens.work.back")}</Link>
       </p>
       <TopBar title={theme?.name ?? t("routes.theme.title")} />
+      <p className="nd-theme-sides" role="group" aria-label={t("screens.work.consult.sides")}>
+        <Button aria-pressed={side === "doc"} onClick={() => setSide("doc")}>
+          {t("screens.work.consult.sideDoc")}
+        </Button>
+        <Button aria-pressed={side === "talk"} onClick={() => setSide("talk")}>
+          {t("screens.work.consult.sideTalk")}
+        </Button>
+      </p>
+      <div className="nd-theme-split" data-side={side}>
+        <div className="nd-theme-doc">
       {theme === null || open === null ? (
         <Unread read={read} />
       ) : (
@@ -103,6 +119,12 @@ export function ThemeScreen({ client, io, params }: RouteScreenProps<"R24">) {
           </section>
         </div>
       )}
+        </div>
+        <aside className="nd-theme-talk" aria-label={t("screens.work.consult.title")}>
+          <h2>{t("screens.work.consult.title")}</h2>
+          {read.kind === "loading" || read.kind === "error" ? null : <ConsultPane client={client} io={io} frame={frame} self={self} projectId={projectId} themeId={themeId} onPushed={onPushed} />}
+        </aside>
+      </div>
     </>
   );
 }

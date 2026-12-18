@@ -53,3 +53,4 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 裏の作業の行 | — | Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、画面の文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 相談 | — | テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない | — | — | `docs/nd-factory/mission-work.md` |
 | 検証用の PC | — | 検証用の利用者だけに登録し、ほかの仕事と Docker を共有しない、確認専用の PC（Linux と macOS） | — | — | `docs/nd-factory/verification-machines.md` |
+| 書く前の差分 | — | 相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者は画面でこれを読み、「文書に書く」を押したときだけ、読んだコミットが仕事のリポジトリに書かれる | — | — | `docs/nd-factory/detail/work-repository.md` |

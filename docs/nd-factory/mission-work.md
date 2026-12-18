@@ -349,7 +349,7 @@ nd-factory は、場（一覧・文書・相談の画面）と受け渡し（登
 | --- | --- | --- | --- |
 | 1 | 専用のチーム・登録・公開の範囲の判定（I36〜I38）、テーマとフォルダの一覧、`theme.md` と文書を読む画面 | [#813](https://github.com/devbasex/nd-factory/issues/813)（[できた](detail/work-repository.md)） | 無し |
 | 2 | 相談のコンテナ。GitHub のログインを渡さない起動、別のコンテナでの clone と push、会話の 7 日の期限 | [#818](https://github.com/devbasex/nd-factory/issues/818)（[できた](detail/work-repository.md#相談のコンテナ)。本物の Claude のログインでの確かめが残る） | 1 |
-| 3 | テーマの画面での相談と「文書に書く」、「テーマにする」「新しく考えはじめる」 | [#819](https://github.com/devbasex/nd-factory/issues/819) | 2・[#804](https://github.com/devbasex/nd-factory/issues/804) |
+| 3 | テーマの画面での相談と「文書に書く」、「テーマにする」「新しく考えはじめる」 | [#819](https://github.com/devbasex/nd-factory/issues/819)（[できた](detail/work-repository.md#テーマの画面での相談)。本物の Claude のログインでの確かめが残る） | 2・[#804](https://github.com/devbasex/nd-factory/issues/804) |
 | 4 | 材料を足す | [#820](https://github.com/devbasex/nd-factory/issues/820) | 3 |
 | 5 | 既存のプロジェクトへ伝える（渡す前の検査と I39 を含む） | [#821](https://github.com/devbasex/nd-factory/issues/821) | 3 |
 | 6 | 新しいプロジェクトにする | [#822](https://github.com/devbasex/nd-factory/issues/822) | 5 |
