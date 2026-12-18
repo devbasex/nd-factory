@@ -42,8 +42,5 @@ export const delegationsCreate = defineOperation({ ...pending, name: "delegation
 // チームの持ち主だけの操作
 export const teamsRename = defineOperation({ ...pending, name: "teams.rename", features: ["F2"], access: "write", delegationKind: "manage", ownerOnly: true, auditKeys: ["team_id"] });
 
-// ランナー向けの経路
-export const runnerEventsAppend = defineOperation({ ...pending, name: "runner.events.append", endpoint: "runner", access: "write", auditKeys: ["lane_id"] });
-
 // 手元のマシン向けの経路
 export const machineRunsPull = defineOperation({ ...pending, name: "machine.runs.pull", endpoint: "machine", access: "read" });

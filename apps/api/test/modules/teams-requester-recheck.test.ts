@@ -27,7 +27,7 @@ const IDEMPOTENCY_KEY = "0193a1b2-0000-7000-8000-000000000001";
 function world() {
   const table = fakeTable();
   const common = { schema_version: 1, version: 1, incarnation: INC } as const;
-  table.seed("teams", writeRow(teamCodec, { ...common, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed", created_at: AT }));
+  table.seed("teams", writeRow(teamCodec, { ...common, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }));
   table.seed("teams", writeRow(invitationCodec, { ...common, invitation_id: INVITATION, team_id: TEAM, email: "guest@example.com", role: "member", created_by: B, created_at: AT, expires_at: "2026-12-20T00:00:00.000Z" }));
   const users = [A, B, C, D];
   for (const userId of users) {

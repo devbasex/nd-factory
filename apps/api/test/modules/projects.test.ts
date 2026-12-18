@@ -33,7 +33,7 @@ const [TEAM, OTHER_TEAM] = [team(1), team(2)];
 
 const human = (userId: Id<"usr">, sessionId = "session-1"): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId, boundAuthTime: AT, authTime: 1 });
 const delegation = (userId: Id<"usr">, projectIds: Id<"prj">[]): Principal => ({ kind: "delegation", userId, delegationId: `dlg_${uuid(9)}` as Id<"dlg">, scope: { projectIds, operations: "manage" }, clientName: "acme-agent" });
-const runner = (projectId: Id<"prj">): Principal => ({ kind: "runner", laneId: `lane_${uuid(8)}` as Id<"lane">, projectId, generation: 1 });
+const machine = (userId: Id<"usr">): Principal => ({ kind: "machine", userId, machineId: `mch_${uuid(8)}` as Id<"mch"> });
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
 
@@ -440,13 +440,13 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     expect(await w.one(human(OWNER), "projects.get", { project_id: projectId })).toMatchObject({ item: { name: "renamed" } });
   });
 
-  it("I3: 割り当ての操作は、委任とランナーの token では 403 になる", async () => {
+  it("I3: 割り当ての操作は、委任と手元のマシンの token では 403 になる", async () => {
     const w = world();
     const projectId = await w.created();
     const item = { team_id: TEAM, name: "acme", primary_repository: "acme/Web", idempotency_key: w.key() };
     const count = w.table.rows("projects").length;
     expect(await w.one(delegation(OWNER, [projectId]), "projects.create", item)).toMatchObject({ status: 403, reason: "human_only" });
-    expect(await w.one(runner(projectId), "projects.create", item)).toMatchObject({ status: 403, reason: "scope_insufficient" });
+    expect(await w.one(machine(OWNER), "projects.create", item)).toMatchObject({ status: 403, reason: "scope_insufficient" });
     expect(w.table.rows("projects")).toHaveLength(count);
   });
 

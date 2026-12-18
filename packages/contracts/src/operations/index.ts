@@ -12,7 +12,7 @@ import { MACHINE_OPERATIONS } from "./machines.ts";
 import { NDF_AUTH_OPERATIONS } from "./ndf-auths.ts";
 import { NDF_SETTING_OPERATIONS } from "./ndf-settings.ts";
 import { NOTICE_OPERATIONS } from "./notices.ts";
-import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS, ORGANIZER_RUNNER_OPERATIONS } from "./organizers.ts";
+import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS } from "./organizers.ts";
 
 export { SHARED_DOCUMENTS } from "./documents.ts";
 export { READERS_MAX } from "./projects.ts";
@@ -21,7 +21,6 @@ export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
 export { HIDDEN_FROM_DELEGATION } from "./ndf-auths.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
-import { RUNNER_OPERATIONS } from "./runner.ts";
 import { SECRET_OPERATIONS } from "./secrets.ts";
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
@@ -29,7 +28,7 @@ import { THEME_OPERATIONS } from "./themes.ts";
 import { USAGE_OPERATIONS } from "./usage.ts";
 import { USER_OPERATIONS } from "./users.ts";
 
-// 操作の表。全体の設計の操作の一覧の表の順（F1〜F20・F24・F25 の表の上から、続けてランナー・手元のマシン）に並べる
+// 操作の表。全体の設計の操作の一覧の表の順（F1〜F20・F24・F25 の表の上から、続けて手元のマシン）に並べる
 export const OPERATIONS = [
   ...USER_OPERATIONS,
   ...ALLOWED_DOMAIN_OPERATIONS,
@@ -52,8 +51,6 @@ export const OPERATIONS = [
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...ORGANIZER_OPERATIONS,
-  ...RUNNER_OPERATIONS,
-  ...ORGANIZER_RUNNER_OPERATIONS,
   ...MACHINE_ENDPOINT_OPERATIONS,
   ...ORGANIZER_MACHINE_OPERATIONS,
 ] as const;

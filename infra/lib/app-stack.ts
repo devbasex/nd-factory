@@ -70,9 +70,8 @@ import { nodeFunction } from "./node-function.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
-import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, type SecretStore } from "./secret-store.ts";
+import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
-import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・画面の配信・API・サービスの表・画面の設定の値と、GitHub のサインインの仲介と、
@@ -155,8 +154,6 @@ export class AppStack extends Stack {
   // 配信の置き場の config.json に書く値。反映のときに値が決まる部分はトークンのまま持つ
   readonly webConfig: WebConfig;
   readonly network: Network;
-  // #6 のランナーのタスクの定義と RunTask の値が使う
-  readonly tasks: TaskPlatform;
   readonly progressDb: ProgressDb;
   // #6 が呼ぶ権限と、終わりの記録の口の DynamoDB の権限（grantCompletionAccess）を足す
   readonly dbPrep: DbPrepFunction;
@@ -278,7 +275,6 @@ export class AppStack extends Stack {
     });
 
     this.network = new Network(this, "Network", { cidr: infra.vpcCidr, names });
-    this.tasks = new TaskPlatform(this, "Tasks", { network: this.network, names });
     this.progressDb = new ProgressDb(this, "ProgressDb", { network: this.network, maxAcu: infra.maxAcu, names });
     this.dbPrep = new DbPrepFunction(this, "DbPrep", {
       db: this.progressDb,
@@ -525,6 +521,8 @@ export class AppStack extends Stack {
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
+    // 移したかアーカイブしたプロジェクトのシークレットの行を消す（apps/api/src/modules/secrets の purgeMovedProjectSecrets）
+    grantSecretPurge(purgeFunction, props.secrets);
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
     return apiFunction;
   }

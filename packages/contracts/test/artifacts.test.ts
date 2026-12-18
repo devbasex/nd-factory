@@ -499,7 +499,7 @@ describe("buildMcpTools", () => {
     const expected = ALL.filter((op) => op.endpoint === "user" && op.humanOnly !== "always").map((op) => op.name);
     expect(tools.map((t) => t.name)).toEqual(expected);
     expect(tools.some((t) => t.name === "projects.create")).toBe(false);
-    expect(tools.some((t) => t.name.startsWith("runner."))).toBe(false);
+    expect(tools.some((t) => t.name.startsWith("machine."))).toBe(false);
   });
 
   it("全部か無かの操作の maxItems と注記", () => {
@@ -639,8 +639,8 @@ describe("buildDummy", () => {
 
   it("封筒が items・next_cursor のほかに必須の項目を持つ list は、examples.empty を書かなければ問題になり、書けばそれを使う", () => {
     const answers = defineOperation({
-      name: "runner.fixture_answers.list",
-      endpoint: "runner",
+      name: "machine.fixture_answers.list",
+      endpoint: "machine",
       access: "write",
       item: z.strictObject({ part_id: z.string() }),
       sameTarget: "item",
@@ -658,8 +658,8 @@ describe("buildDummy", () => {
 
   it("examples.empty を求める診断は、足した必須の項目の名前を含めない", () => {
     const op = defineOperation({
-      name: "runner.fixture_contacts.list",
-      endpoint: "runner",
+      name: "machine.fixture_contacts.list",
+      endpoint: "machine",
       access: "write",
       item: z.strictObject({ part_id: z.string() }),
       sameTarget: "item",
@@ -673,8 +673,8 @@ describe("buildDummy", () => {
 
   it("省ける項目だけを足した list の封筒は、examples.empty なしで空の一覧が形を通る", () => {
     const list = defineOperation({
-      name: "runner.fixture_pages.list",
-      endpoint: "runner",
+      name: "machine.fixture_pages.list",
+      endpoint: "machine",
       access: "write",
       item: z.strictObject({ part_id: z.string() }),
       sameTarget: "item",

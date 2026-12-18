@@ -20,7 +20,7 @@ import { sessionLanguageText } from "../src/session-language.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
 import { createHarness, type Harness, readRunState, START_MS } from "./fixtures/run-harness.ts";
-import { MACHINE_ID, TOKEN } from "./support.ts";
+import { gitConfigEnv, MACHINE_ID, TOKEN } from "./support.ts";
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1" as const;
 const SES2 = "ses_01890a5d-ac96-774b-bcce-0000000000a2" as const;
@@ -2537,7 +2537,7 @@ echo "{\\"status\\":\\"$2\\"}"
 
   it("clone: 本物の git のリポジトリから、NDF の設定の有無とリモートのブランチを答える", async () => {
     const sh = async (command: string): Promise<string> =>
-      await new Promise((resolve, reject) => execFile("bash", ["-c", command], { cwd: root, env: { ...env, ND_WORK: root, ND_PROJECT: join(root, "project.json"), PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
+      await new Promise((resolve, reject) => execFile("bash", ["-c", command], { cwd: root, env: { ...env, ...gitConfigEnv(), ND_WORK: root, ND_PROJECT: join(root, "project.json"), PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
     await mkdir(join(root, "bin"));
     await writeFile(join(root, "bin", "gh"), "#!/bin/sh\necho true\n", { mode: 0o755 });
     const commit = "git -c user.name=acme -c user.email=ops@example.com commit -q --allow-empty";

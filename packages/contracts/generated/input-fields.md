@@ -190,7 +190,6 @@
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
-| — | `place` | 列挙（`"hosted"`・`"machine"`） | 必須 | — |
 | — | `inference` | 列挙（`"managed"`・`"byok"`） | 必須 | — |
 
 ## `model_keys.create`

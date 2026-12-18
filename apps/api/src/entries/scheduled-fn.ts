@@ -10,7 +10,8 @@ import type { Context } from "aws-lambda";
 // 定期ジョブ（docs/nd-factory/detail/machines.md）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
 // #131（退会と削除）が削除待ちの行を書いた利用者のマシンの会話・持ち主のパーティションの行（USER#<利用者>）を消す。
 // マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
-// 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/users-and-teams.md）も同じ回に行う。
+// 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/users-and-teams.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
+// （docs/nd-factory/detail/secrets.md）も同じ回に行う。
 // 消す処理は何度行っても同じ結果になり、フラグは残りが無いときだけ消すので、途中で止まっても次の回が続きを消す
 
 const TABLE = "local";
@@ -42,6 +43,8 @@ export type ScheduledDeps = {
   readonly closeApprovals: (machineId: string) => Promise<void>;
   // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
   readonly settleTransfers: (outOfTime: () => boolean) => Promise<void>;
+  // シークレットのモジュールの purgeMovedProjectSecrets。移したかアーカイブしたプロジェクトのシークレットの行を消す
+  readonly purgeMovedSecrets: (outOfTime: () => boolean) => Promise<void>;
   // 接続の行を消した後に、その WebSocket の接続を切る
   readonly closeConnection: (connectionId: string) => Promise<void>;
 };
@@ -372,6 +375,7 @@ const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps
   { name: "settle_transfers", run: (deps) => deps.settleTransfers(() => outOfTime(deps.remainingMs)) },
   { name: "purge_deleted_users", run: purgeDeletedUsers },
   { name: "purge_retired_machines", run: purgeRetiredMachines },
+  { name: "purge_moved_secrets", run: (deps) => deps.purgeMovedSecrets(() => outOfTime(deps.remainingMs)) },
 ];
 
 // 1 つの仕事の失敗でほかの仕事を止めず、関数は正常に終わる（次の回が続ける）

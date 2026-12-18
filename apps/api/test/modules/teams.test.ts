@@ -38,7 +38,7 @@ const ctxOf = (table: FakeTable, userId: Id<"usr">): HandlerContext =>
 const call = (name: (typeof TEAM_OPERATION_NAMES)[number], table: FakeTable, userId: Id<"usr">, item: unknown) => (handlers[name] as Handler)(item, ctxOf(table, userId));
 
 function seedTeam(table: FakeTable, version = 1): void {
-  table.seed("teams", writeRow(teamCodec, { schema_version: 1, version, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "hosted", default_inference: "managed", created_at: AT }));
+  table.seed("teams", writeRow(teamCodec, { schema_version: 1, version, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }));
 }
 function seedSeat(table: FakeTable, userId: Id<"usr">, role: "owner" | "member", version = 1): void {
   table.seed("teams", writeRow(seatCodec, { schema_version: 1, version, incarnation: INC, team_id: TEAM, user_id: userId, role, added_at: AT }));

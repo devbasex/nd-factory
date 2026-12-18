@@ -107,12 +107,7 @@ export function appResourceNames(s: Naming) {
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
     vpc: resourceName(s, "vpc"),
-    taskSecurityGroup: resourceName(s, "task-sg"),
     dbSecurityGroup: resourceName(s, "db-sg"),
-    runnerCluster: resourceName(s, "runner"),
-    runnerLogGroup: resourceName(s, "runner"),
-    // #6 が作るランナーのイメージのリポジトリの名前の形。タスクの実行の役割はこの形のリポジトリだけを引ける
-    imageRepositories: `${s.prefix}-${s.environment}-*`,
     progressDb: resourceName(s, "progress-db"),
     progressDbAdminSecret: secretName(s, "progress-db-admin"),
     dbPrepFunction: resourceName(s, "db-prep"),

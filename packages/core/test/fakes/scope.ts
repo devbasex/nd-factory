@@ -87,7 +87,7 @@ export function fakeScope(table: FakeTable, options: FakeScopeOptions = {}): Sco
     async laneOf(principal): Promise<readonly LaneAssignment[]> {
       guard("laneOf");
       const lanes = options.lanes ?? [];
-      const mine = principal.kind === "runner" ? lanes.filter((l) => l.laneId === principal.laneId) : lanes.filter((l) => l.machineId === principal.machineId);
+      const mine = lanes.filter((l) => l.machineId === principal.machineId);
       return mine.map((l) => ({ laneId: l.laneId, projectId: l.projectId }));
     },
     async transferTargetOf(op, item) {

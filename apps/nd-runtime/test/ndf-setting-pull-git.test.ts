@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { gitConfigEnv } from "./support.ts";
 
 // ndf設定のリポジトリの変更（session.sh の settings-pull）を、本物の git で打つ。GitHub の代わりに手元の bare のリポジトリと、
 // Pull Request を prs.json に持つ偽の gh を使う。偽の ndf は、値を .ndf/settings.json の 1 段のキーに読み書きする
@@ -55,7 +56,7 @@ else {
 let root: string;
 const run = async (file: string, args: readonly string[], more: Record<string, string> = {}, input = ""): Promise<{ code: number; out: string; err: string }> =>
   await new Promise((resolve) => {
-    const child = execFile(file, args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), TMPDIR: join(root, "tmp"), GIT_CONFIG_NOSYSTEM: "1", ROOT: root, ...more } }, (error, out, err) => resolve({ code: error === null ? 0 : Number(error.code), out, err }));
+    const child = execFile(file, args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), TMPDIR: join(root, "tmp"), GIT_CONFIG_NOSYSTEM: "1", ...gitConfigEnv(), ROOT: root, ...more } }, (error, out, err) => resolve({ code: error === null ? 0 : Number(error.code), out, err }));
     // 標準入力を読まずに終わるコマンドでは、書き込みが EPIPE になる。成否は終了コードで見る
     child.stdin?.on("error", () => {});
     child.stdin?.end(input);
@@ -74,7 +75,7 @@ const setPrs = async (list: readonly object[]) => await writeFile(join(root, "pr
 
 type Change = { key: string; value: string | null; expected: string | null };
 const pull = async (changes: readonly Change[], more: Record<string, string> = {}, own = OWN) => {
-  const origin = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${root}/origin.git.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${REPO}.git` };
+  const origin = gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` });
   const { code, out, err } = await run("bash", [SCRIPT, "settings-pull", REPO, own], { ...origin, ...more }, JSON.stringify(changes));
   return { code, err, answer: code === 0 ? (JSON.parse(out.trim().split("\n").at(-1) ?? "") as unknown) : null };
 };

@@ -6,7 +6,7 @@ import type { ProjectDocumentPlace, SharedDocumentPlace } from "@nd-factory/cont
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CommandResult, type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { ndDocCommand } from "../src/shared-documents.ts";
-import { fakeIo } from "./support.ts";
+import { fakeIo, gitConfigEnv } from "./support.ts";
 
 // `nd-doc`（docs/nd-factory/shared-documents.md の「出す・直す」）を、本物の git で打つ。GitHub の代わりに手元の bare のリポジトリを使う
 
@@ -24,7 +24,7 @@ let beforePush: () => Promise<unknown>;
 let pushes: number;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "nd-doc-test-"));
-  git = createCommandRunner("git", { PATH: env["PATH"], HOME: root, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", ...IDENT, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.file://${root}/origin.git.insteadOf`, GIT_CONFIG_VALUE_0: "https://github.com/acme/shared.git" });
+  git = createCommandRunner("git", { PATH: env["PATH"], HOME: root, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", ...IDENT, ...gitConfigEnv({ [`url.file://${root}/origin.git.insteadOf`]: "https://github.com/acme/shared.git" }) });
   visibility = PRIVATE;
   beforePush = async () => undefined;
   pushes = 0;

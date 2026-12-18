@@ -64,7 +64,7 @@ function setup(over: Partial<MachineDeps> = {}): Setup {
       transferTargetOf: async () => null,
       isHumanOnlyItem: async () => false,
     },
-    auth: { cognito: null, signingKey: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, lane: async () => null } },
+    auth: { cognito: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null } },
     db: table.db,
     clock: createClock(() => NOW),
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),

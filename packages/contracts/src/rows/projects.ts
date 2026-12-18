@@ -4,7 +4,7 @@ import { docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
 import { awsRoleArn, gcpProvider, gcpServiceAccount } from "../cloud-federation.ts";
 import { gitBranch, githubRepo, utcDateTime } from "../values.ts";
-import { expireAt, identifier, overwriteRow, type RowKey, seqKey, uuid, versionlessRow } from "./common.ts";
+import { expireAt, identifier, overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
 import { secretDelivery } from "./secrets.ts";
 
 // db-projects の行（プロジェクト・割り当て・リポジトリ・メインの控え・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
@@ -42,6 +42,7 @@ export const projectRow = overwriteRow(1, {
   progress_db_secret_version: z.string().min(1).optional(),
   // 廃止したスプリントの、終わっていない数（#632）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
   running_sprints: z.int().min(0),
+  // 廃した GitHub の token の記録の列（#1204）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
   gh_token_max_expiry: utcDateTime.optional(),
   gh_token_generation: z.int().min(0),
   // 共有文書の置き場（#860）。プロジェクトのリポジトリの行には足さない。別のチームへ移すと消す
@@ -98,22 +99,6 @@ export const primaryRepositoryRow = overwriteRow(1, {
 export type PrimaryRepositoryRow = z.infer<typeof primaryRepositoryRow>;
 export const primaryRepositoryKey = (row: Pick<PrimaryRepositoryRow, "team_id" | "github_repo">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `PRIMARY#${row.github_repo.toLowerCase()}` });
 
-// 渡した GitHub の token の記録（PROJECT#<プロジェクト> / GHTOKEN#<期限>#<実行>#<連番>）。追記だけで、token の期限で TTL。
-// lane_id はホステッドの 1 回の実行の ID（tokens.ts の runnerTokenClaims と同じ）
-// 連番は記録を足したときのプロジェクトの行の gh_token_generation の値。token の値と識別は #33 の答えで足す
-export const githubTokenRow = versionlessRow(1, {
-  project_id: idOf("prj"),
-  lane_id: idOf("lane"),
-  generation: z.int().min(1),
-  expires_at: utcDateTime,
-  expire_at: expireAt,
-});
-export type GithubTokenRow = z.infer<typeof githubTokenRow>;
-export const githubTokenKey = (row: GithubTokenRow): RowKey => ({
-  pk: `PROJECT#${row.project_id}`,
-  sk: `GHTOKEN#${row.expires_at}#${row.lane_id}#${seqKey(row.generation)}`,
-});
-
 const githubId = z.int().min(1);
 
 // GitHub App の導入を結ぶ流れの取引（TEAM#<チーム> / GHFLOW#<取引>）。上書き。結ぶと消え、残りは TTL で消える。
@@ -151,7 +136,6 @@ export const githubInstallationKey = (row: Pick<GithubInstallationRow, "team_id"
 export const projectCodec = rowCodec({ latest: { version: 1, schema: projectRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: projectKey });
 export const assignmentCodec = rowCodec({ latest: { version: 1, schema: assignmentRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: assignmentKey });
 export const repositoryCodec = rowCodec({ latest: { version: 1, schema: repositoryRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: repositoryKey });
-export const githubTokenCodec = rowCodec({ latest: { version: 1, schema: githubTokenRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: githubTokenKey });
 // #5 と #775 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const githubFlowCodec = rowCodec({ latest: { version: 1, schema: githubFlowRow }, writeVersion: 1, keyOf: githubFlowKey });
 export const githubInstallationCodec = rowCodec({ latest: { version: 1, schema: githubInstallationRow }, writeVersion: 1, keyOf: githubInstallationKey });

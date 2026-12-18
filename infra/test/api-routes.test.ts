@@ -76,23 +76,13 @@ describe("ApiRoutes", () => {
   it("同じ API と関数へ 2 つの部品で経路を登録しても、呼び出しの許可は 1 件を共有する", () => {
     const { stack, api, fn } = scaffold();
     new ApiRoutes(stack, "UserRoutes", { api, fn, endpoints: ["user"] });
-    new ApiRoutes(stack, "RunnerRoutes", { api, fn, endpoints: ["runner"] });
+    new ApiRoutes(stack, "MachineRoutes", { api, fn, endpoints: ["machine"] });
     Template.fromStack(stack).resourceCountIs("AWS::Lambda::Permission", 1);
-  });
-
-  it("受け口 runner だけを渡すと、runner の経路だけを作る", () => {
-    const { stack, api, fn } = scaffold();
-    const built = new ApiRoutes(stack, "Routes", { api, fn, endpoints: ["runner"] });
-    const template = Template.fromStack(stack);
-    const runner = expectedKeys(["runner"]);
-    expect(runner.length).toBeGreaterThan(0);
-    expect(routeKeys(template)).toEqual(runner);
-    expect(built.routes).toHaveLength(runner.length);
   });
 
   it("経路はどれも渡した関数へつなぐ 1 つの統合を通す", () => {
     const { stack, api, fn } = scaffold();
-    new ApiRoutes(stack, "Routes", { api, fn, endpoints: ["machine", "runner"] });
+    new ApiRoutes(stack, "Routes", { api, fn, endpoints: ["machine", "user"] });
     const template = Template.fromStack(stack);
     template.resourceCountIs("AWS::ApiGatewayV2::Integration", 1);
     template.hasResourceProperties("AWS::ApiGatewayV2::Integration", { IntegrationType: "AWS_PROXY", PayloadFormatVersion: "2.0" });
@@ -114,13 +104,13 @@ describe("ApiRoutes", () => {
 
   it("同じ受け口を 2 回渡すと合成の前に投げる", () => {
     const { stack, api, fn } = scaffold();
-    expect(() => new ApiRoutes(stack, "Routes", { api, fn, endpoints: ["runner", "runner"] })).toThrow(/受け口が重なる/);
+    expect(() => new ApiRoutes(stack, "Routes", { api, fn, endpoints: ["machine", "machine"] })).toThrow(/受け口が重なる/);
   });
 
   it("同じ API へ同じ経路を 2 つの部品で登録すると投げる", () => {
     const { stack, api, fn } = scaffold();
     new ApiRoutes(stack, "UserRoutes", { api, fn, endpoints: ["user"] });
-    expect(() => new ApiRoutes(stack, "MoreRoutes", { api, fn, endpoints: ["runner", "user"] })).toThrow();
+    expect(() => new ApiRoutes(stack, "MoreRoutes", { api, fn, endpoints: ["machine", "user"] })).toThrow();
   });
 
   it("知らない受け口を型の外から渡すと投げる", () => {

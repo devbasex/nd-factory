@@ -193,7 +193,6 @@ const SELF_ROUTES: string[] = section("自分向けのルート").map((l) => bac
 const OWNER_ROWS = section("受け持つ課題").map((l) => {
     const [ops, owner] = cells(l);
     const endpoints = [
-      ...(ops?.includes("ランナー向け") ? ["runner"] : []),
       ...(ops?.includes("手元のマシン向け") ? ["machine"] : []),
     ];
     return { refs: backticks(ops ?? ""), endpoints, owner: owner ?? "" };
@@ -214,12 +213,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 133 と自分向けの 32 を登録する", () => {
+  it("利用者向けの 133 と自分向けの 22 を登録する", () => {
     expect(USER_ROWS).toHaveLength(133);
-    expect(SELF_ROUTES).toHaveLength(32);
+    expect(SELF_ROUTES).toHaveLength(22);
     expect(userOps).toHaveLength(133);
-    expect(selfOps).toHaveLength(32);
-    expect(OPERATIONS).toHaveLength(165);
+    expect(selfOps).toHaveLength(22);
+    expect(OPERATIONS).toHaveLength(155);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -251,8 +250,7 @@ describe("OPERATIONS", () => {
     }
     // 自分向けの経路の読み書きは動詞で決めない。答えの受け取りは送達の状態を記す書き込み
     expect(selfOps.filter((op) => op.access !== "write").map((op) => op.name)).toEqual([]);
-    expect(operationByName("runner.answers.list")?.access).toBe("write");
-    expect(new Set(selfOps.map((op) => op.endpoint))).toEqual(new Set(["runner", "machine"]));
+    expect(new Set(selfOps.map((op) => op.endpoint))).toEqual(new Set(["machine"]));
   });
 
   it("名前と経路が重ならない", () => {
@@ -503,7 +501,7 @@ describe("operationByName・operationByRoute", () => {
       expect(operationByName(op.name)).toBe(op);
       expect(operationByRoute(op.route)).toBe(op);
     }
-    expect(operationByRoute("/v1/runner/events/create")?.name).toBe("runner.events.create");
+    expect(operationByRoute("/v1/machine/heartbeats/create")?.name).toBe("machine.heartbeats.create");
   });
 
   it("表に無い名前と経路は undefined", () => {

@@ -21,7 +21,6 @@ const DETAIL_ROWS = [
   "machine",
   "usage_month",
   "repository",
-  "github_token",
   "sprint",
   "progress_event",
   "answer",
@@ -349,7 +348,7 @@ describe("行の形（受け入れ条件 8）", () => {
     }
   });
 
-  it.each(["idempotency", "github_token", "audit", "session_revocation", "login_link", "github_code", "github_flow", "secret_deleted"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
+  it.each(["idempotency", "audit", "session_revocation", "login_link", "github_code", "github_flow", "secret_deleted"])("%s: TTL の列は 10 桁の秒の整数だけを通す", (name) => {
     const c = ROW_CASES[name];
     if (c === undefined) throw new Error(`${name} が無い`);
     const validate = ajv.compile(jsonSchemaOf(c.schema));
@@ -450,7 +449,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "github_code", "github_flow", "github_token", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "read_mark", "registration", "runs", "secret_deleted", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "read_mark", "registration", "runs", "secret_deleted", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);

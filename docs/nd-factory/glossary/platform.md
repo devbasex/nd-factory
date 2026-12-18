@@ -7,7 +7,6 @@
 | 語 | 識別子 | 意味 | 廃止した語 | 廃止した識別子 | SSOT |
 | --- | --- | --- | --- | --- | --- |
 | サービスのテーブル | — | サービスの状態を置く DynamoDB の表。持ち主のモジュールごとに分け、パーティションキーのプレフィックスにプロジェクトかチームの ID を置く | — | — | `docs/nd-factory/design.md` |
-| 状態用 S3 バケット | — | 承認資料の本文と、休止した実行の NDF のファイルを置く S3 のバケット | — | — | `docs/nd-factory/design.md` |
 | スキーマの正本 | — | API の HTTP のルートと形・型・JSON Schema・MCP のツール・環境変数・終了コードを定義し、ほかの表現を生成する元（`packages/contracts/`） | — | — | `docs/nd-factory/design.md` |
 | ホーム（いま） | — | 人を待つものと動いている開発を 1 枚に並べる、ログインの後に最初に開く画面 | — | — | `docs/nd-factory/design.md` |
 | 端末のキャッシュ | — | 画面が受け取った API のレスポンスを、端末の IndexedDB に暗号化して置いた写し。つながらない間に読む | — | — | `docs/nd-factory/design.md` |

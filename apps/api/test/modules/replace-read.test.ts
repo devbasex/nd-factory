@@ -513,7 +513,7 @@ describe("席と招待の置き換え（旧形式の行）", () => {
       name: "acme",
       plan: "unlimited",
       currency: "JPY",
-      default_place: "hosted",
+      default_place: "machine",
       default_inference: "managed",
       created_at: AT,
     });

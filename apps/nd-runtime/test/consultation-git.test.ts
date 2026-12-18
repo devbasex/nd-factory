@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { gitConfigEnv } from "./support.ts";
 
 // 相談のリポジトリの受け渡し（session.sh の consult-*）を、本物の git で打つ。GitHub の代わりに手元の bare のリポジトリを使う。
 // 一時のコンテナの違いは、環境変数で表す。ログインのある側（github）は作業場所を見ず、作業場所の側（workplace）はログインを持たない
@@ -27,7 +28,7 @@ afterEach(async () => {
 
 const run = async (file: string, args: readonly string[], more: Record<string, string>): Promise<Ran> =>
   await new Promise((resolve) =>
-    execFile(file, args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, TMPDIR: join(root, "tmp"), GIT_CONFIG_NOSYSTEM: "1", ...more } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), out: `${stdout}${stderr}` })),
+    execFile(file, args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, TMPDIR: join(root, "tmp"), GIT_CONFIG_NOSYSTEM: "1", ...gitConfigEnv(), ...more } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), out: `${stdout}${stderr}` })),
   );
 const IDENT = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };
 async function sh(command: string): Promise<string> {
@@ -36,7 +37,7 @@ async function sh(command: string): Promise<string> {
   if (code !== 0) throw new Error(out);
   return out.trim();
 }
-const ORIGIN = () => ({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${root}/origin.git.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${REPO}.git` });
+const ORIGIN = () => gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` });
 const github = async (step: string, ...args: string[]) => await run("bash", [SCRIPT, step, REPO, ...args], { HOME: join(root, "github-home"), ND_WORK: join(root, "no-work"), ND_EXCHANGE: join(root, "exchange"), LOGIN: "github", ...ORIGIN() });
 const workplace = async (step: string, ...args: string[]) => await run("bash", [SCRIPT, step, REPO, ...args], { HOME: join(root, "work/.nd/home"), ND_WORK: join(root, "work"), ND_EXCHANGE: join(root, "exchange"), LOGIN: "none" });
 
@@ -63,6 +64,12 @@ const write = async (file: string) => await sh(`cd work/notes && echo x > ${file
 const tip = async (branch = "main") => await sh(`git -C origin.git rev-parse ${branch}`);
 
 describe("相談のリポジトリの受け渡し", () => {
+  it("テストの git は、後片付けと競合する自動の maintenance（gc）を走らせない。GitHub へ向けた側でも同じ", async () => {
+    const config = "git config maintenance.auto; git config gc.auto";
+    expect(await sh(config)).toBe("false\n0");
+    expect((await run("bash", ["--norc", "-euc", config], ORIGIN())).out.trim()).toBe("false\n0");
+  });
+
   it("取得して相談し、確かめたコミットを push する。push した分は未保存と数えない", async () => {
     await upstream("theme.md");
     expect(await start()).toEqual({ code: 0, out: "" });

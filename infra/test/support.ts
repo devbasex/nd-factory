@@ -5,7 +5,6 @@ import type { Settings } from "@nd-factory/contracts/settings";
 import { App, CfnResource, type Stack, TagManager } from "aws-cdk-lib";
 import type { Template } from "aws-cdk-lib/assertions";
 import { TAG_KEYS } from "../lib/naming.ts";
-import { TASK_ROLE_DESCRIPTION } from "../lib/tasks.ts";
 
 // スタックのテストが共有する作り物の値と、テンプレートを読む小さな道具
 
@@ -135,13 +134,11 @@ export function hourlyCostResources(template: Template): string[] {
   return found;
 }
 
-// 全体の設計の「スタックのテストに足す行」の 11 の決まり
+// 全体の設計の「スタックのテストに足す行」の 9 の決まり
 export type StackRule =
   | "nat"
-  | "task_ingress"
   | "lambda_in_vpc"
   | "ecs_service"
-  | "task_role_statement"
   | "aurora_min"
   | "deletable"
   | "pitr"
@@ -199,28 +196,6 @@ function pitrEnabled(r: Resource): boolean {
   return replicas.length > 0 && replicas.every((rep) => on(rep.PointInTimeRecoverySpecification));
 }
 
-// タスクの役割: TaskPlatform が印の説明で作る役割と、タスクの定義の TaskRoleArn が指す役割
-function taskRoleIds(all: Resources): Set<string> {
-  const ids = new Set<string>();
-  for (const [id, r] of Object.entries(all)) {
-    if (r.Type === "AWS::IAM::Role" && r.Properties?.Description === TASK_ROLE_DESCRIPTION) ids.add(id);
-    if (r.Type === "AWS::ECS::TaskDefinition") {
-      const target = refTarget(r.Properties?.TaskRoleArn);
-      if (target) ids.add(target);
-    }
-  }
-  return ids;
-}
-
-function taskSecurityGroupIds(all: Resources): Set<string> {
-  const ids = new Set<string>();
-  for (const [id, r] of Object.entries(all)) {
-    const name = r.Properties?.GroupName;
-    if (r.Type === "AWS::EC2::SecurityGroup" && typeof name === "string" && name.endsWith("-task-sg")) ids.add(id);
-  }
-  return ids;
-}
-
 // 画面の配信: 既定の振る舞いは画面のルートを書き換える関数を持ち、/assets/* は関数を持たず、
 // 403・404 を差し替えるエラーレスポンスを置かない（決定 141・#177）
 function distributionViolations(id: string, p: Record<string, unknown>): StackRuleViolation[] {
@@ -248,31 +223,16 @@ function isWebDistribution(p: Record<string, unknown>): boolean {
   return typeof comment === "string" && comment.endsWith("-web");
 }
 
-// 合成の出力を 11 の決まりに照らし、破れた資源を返す
+// 合成の出力を 9 の決まりに照らし、破れた資源を返す
 export function stackRuleViolations(template: Template): StackRuleViolation[] {
   const all = resources(template);
-  const taskRoles = taskRoleIds(all);
-  const taskSgs = taskSecurityGroupIds(all);
   const retained = retainedIds(all);
   const out: StackRuleViolation[] = [];
   for (const [id, r] of Object.entries(all)) {
     const p = r.Properties ?? {};
     if (r.Type === "AWS::EC2::NatGateway") out.push({ rule: "nat", id });
-    if (taskSgs.has(id) && nonEmpty(p.SecurityGroupIngress)) out.push({ rule: "task_ingress", id });
-    if (r.Type === "AWS::EC2::SecurityGroupIngress" && taskSgs.has(refTarget(p.GroupId) ?? "")) {
-      out.push({ rule: "task_ingress", id });
-    }
     if (r.Type === "AWS::Lambda::Function" && p.VpcConfig !== undefined) out.push({ rule: "lambda_in_vpc", id });
     if (r.Type === "AWS::ECS::Service" || r.Type === "AWS::ECS::TaskSet") out.push({ rule: "ecs_service", id });
-    if (taskRoles.has(id) && (nonEmpty(p.Policies) || nonEmpty(p.ManagedPolicyArns))) {
-      out.push({ rule: "task_role_statement", id });
-    }
-    if (
-      (r.Type === "AWS::IAM::Policy" || r.Type === "AWS::IAM::ManagedPolicy") &&
-      ((p.Roles ?? []) as unknown[]).some((role) => taskRoles.has(refTarget(role) ?? ""))
-    ) {
-      out.push({ rule: "task_role_statement", id });
-    }
     if (r.Type === "AWS::RDS::DBCluster") {
       const scaling = p.ServerlessV2ScalingConfiguration as { MinCapacity?: unknown } | undefined;
       if (scaling?.MinCapacity !== 0) out.push({ rule: "aurora_min", id });
@@ -308,7 +268,6 @@ const NAME_KEYS: Record<string, string> = {
   "AWS::Events::Rule": "Name",
   "AWS::Logs::LogGroup": "LogGroupName",
   "AWS::EC2::SecurityGroup": "GroupName",
-  "AWS::ECS::Cluster": "ClusterName",
   "AWS::RDS::DBCluster": "DBClusterIdentifier",
   "AWS::Budgets::Budget": "Budget.BudgetName",
 };
