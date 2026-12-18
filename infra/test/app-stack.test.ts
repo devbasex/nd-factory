@@ -347,7 +347,7 @@ describe("AppStack（client_id なし）", () => {
     expect(JSON.stringify(cfg.api_url)).toContain("ApiEndpoint");
     expect(JSON.stringify(cfg.client_id)).toContain("Ref");
     // 画面の配信の置き換え（SourceMarkers に config.json を持つもの）。nd ランタイムの配布物の置き換えは別に 1 つある
-    const deploy = soleResource(built.template, "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined);
+    const deploy = soleResource(built.template, "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined && JSON.stringify(r.Properties?.DestinationBucketName).includes("WebBucket"));
     expect(deploy.props.SourceMarkers).toBeDefined();
     expect(deploy.props.DistributionPaths).toEqual(["/*"]);
     // 開いたままのページが前の版のチャンクを取れるように、旧いファイルを消さない（#12 の決定 2）
@@ -410,8 +410,7 @@ describe("AppStack（client_id なし）", () => {
   });
 
   it("既定の振る舞いに、書き換えの関数が viewer request でちょうど 1 つ結ばれる（#177 の受け入れ条件 8）", () => {
-    const fn = onlyResource(built.template, "AWS::CloudFront::Function");
-    expect(fn.props.Name).toBe("acme-test-web-rewrite");
+    const fn = soleResource(built.template, "書き換えの関数", (r) => r.Type === "AWS::CloudFront::Function" && r.Properties?.Name === "acme-test-web-rewrite");
     expect(fn.props.AutoPublish).toBe(true);
     expect(fn.props.FunctionCode).toBe(WEB_REWRITE_CODE);
     expect((fn.props.FunctionConfig as { Runtime: string }).Runtime).toBe("cloudfront-js-2.0");
@@ -955,8 +954,9 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     const out = app.synth().directory;
     const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads")))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
     expect(readFileSync(file, "utf8")).toBe(content);
+    // 画面・nd ランタイムの配布物・エディターのページの 3 つ
     const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
-    expect(deployments).toHaveLength(2);
+    expect(deployments).toHaveLength(3);
     // 古い版のファイルを消さない
     expect(deployments.every((d) => d.Properties?.["Prune"] === false)).toBe(true);
   });
@@ -1051,6 +1051,43 @@ describe("AppStack のセッションのエディターの中継", () => {
     const web = webDistribution(built.template).props["DistributionConfig"] as { Origins: { DomainName: unknown }[] };
     expect(JSON.stringify(config.Origins[0]?.DomainName)).not.toBe(JSON.stringify(web.Origins[0]?.DomainName));
     expect(variablesOf(relay())["EDITOR_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [editor.id, "DomainName"] }]] });
+  });
+
+  it("エディターのオリジンの応答には、viewer response の関数が画面のオリジンと中継の URL を入れた CSP を付ける", () => {
+    const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
+    const associations = (editor.props["DistributionConfig"] as { DefaultCacheBehavior: { FunctionAssociations?: { EventType: string; FunctionARN: unknown }[] } }).DefaultCacheBehavior.FunctionAssociations ?? [];
+    const fn = soleResource(built.template, "ヘッダーの関数", (r) => r.Type === "AWS::CloudFront::Function" && r.Properties?.["Name"] === "acme-test-editor-headers");
+    expect(associations).toEqual([{ EventType: "viewer-response", FunctionARN: { "Fn::GetAtt": [fn.id, "FunctionARN"] } }]);
+    const code = JSON.stringify(fn.props["FunctionCode"]);
+    expect(code).toContain("frame-ancestors https://");
+    expect(code).toContain(webDistribution(built.template).id);
+    expect(code).toContain(relayApi().id);
+    expect(code).toContain("https://open-vsx.org");
+  });
+
+  it("エディターのページは画面の置き場に載せず、エディターの置き場へ設定の値（画面のオリジンと中継の URL）とともに載せる", () => {
+    const deployments = Object.values(resources(built.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
+    const editor = deployments.filter((r) => JSON.stringify(r.Properties?.["DestinationBucketName"]).includes("EditorBucket"));
+    expect(editor).toHaveLength(1);
+    const props = editor[0]!.Properties!;
+    expect(JSON.stringify(props["DistributionId"])).toContain("EditorDistribution");
+    const markers = JSON.stringify(props["SourceMarkers"]);
+    expect(markers).toContain(webDistribution(built.template).id);
+    expect(markers).toContain(relayApi().id);
+    expect(props["SystemMetadata"]).toEqual({ "cache-control": "no-cache" });
+  });
+
+  it("画面のアセットには editor/ を入れず、エディターのアセットはそのページだけを持つ", () => {
+    // アセットの写しを見るので、写しを飛ばす newApp は使わない
+    const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
+    new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
+    const out = app.synth().directory;
+    const assets = readdirSync(out).filter((d) => d.startsWith("asset.")).map((d) => join(out, d));
+    const web = assets.filter((dir) => existsSync(join(dir, "index.html")) && readFileSync(join(dir, "index.html"), "utf8").includes("<title>test</title>"));
+    expect(web).toHaveLength(1);
+    expect(existsSync(join(web[0]!, "editor"))).toBe(false);
+    const editor = assets.filter((dir) => existsSync(join(dir, "index.html")) && readFileSync(join(dir, "index.html"), "utf8").includes("<title>editor</title>"));
+    expect(editor).toHaveLength(1);
   });
 
   it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {

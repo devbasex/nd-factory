@@ -100,6 +100,8 @@ export function appResourceNames(s: Naming) {
     editorTable: resourceName(s, "editor-tickets"),
     editorOriginAccess: resourceName(s, "editor"),
     editorDistributionComment: resourceName(s, "editor"),
+    // エディターのオリジンの応答に CSP などのヘッダーを付ける CloudFront の関数
+    editorHeadersFunction: resourceName(s, "editor-headers"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
     vpc: resourceName(s, "vpc"),

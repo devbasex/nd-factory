@@ -547,6 +547,12 @@
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
+      "term": "エディターのページ",
+      "context": "execution",
+      "meaning": "エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。画面から接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない",
+      "source": "docs/nd-factory/detail/session-editor.md"
+    },
+    {
       "term": "認証ボリューム",
       "context": "execution",
       "meaning": "Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする",

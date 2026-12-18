@@ -185,6 +185,9 @@ const WEB_FETCH_FILES = [
   "apps/web/src/sw/service-worker.ts",
   "apps/web/src/offline/api-transport.ts",
   "apps/web/src/app/boot.ts",
+  // エディターのページは、設定の値（同じオリジンの /config.json）だけを読む
+  "apps/web/src/editor-page/loader.ts",
+  "apps/web/src/editor-page/service-worker.ts",
 ];
 
 /**

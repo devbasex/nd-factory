@@ -110,9 +110,10 @@ describe("appResourceNames", () => {
   it("書き換えの関数の名前は <prefix>-<environment>- で始まり、最長でも 64 文字に収まる（#177 の受け入れ条件 13）", () => {
     expect(appResourceNames(BASE_SETTINGS).webRewriteFunction).toBe("acme-test-web-rewrite");
     const longest = { prefix: "a".repeat(20), environment: "b".repeat(10) };
-    const name = appResourceNames(longest).webRewriteFunction;
-    expect(name.startsWith(`${longest.prefix}-${longest.environment}-`)).toBe(true);
-    expect(name.length).toBeLessThanOrEqual(64);
+    for (const name of [appResourceNames(longest).webRewriteFunction, appResourceNames(longest).editorHeadersFunction]) {
+      expect(name.startsWith(`${longest.prefix}-${longest.environment}-`)).toBe(true);
+      expect(name.length).toBeLessThanOrEqual(64);
+    }
   });
 
   it("API の関数は api-fn。古い表 accounts と骨組みの関数 users-api の名前は #1207 の 2 回目の反映で外れている", () => {
