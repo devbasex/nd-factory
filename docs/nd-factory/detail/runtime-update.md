@@ -63,7 +63,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `repository_settings` | [ndf設定](ndf-settings.md#リポジトリの変更) の、リポジトリの変更の受け取り | なし |
 | `cloud_tokens` | [クラウドの 1 時間の証明](secrets.md#渡し方) の受け取りと入れ替え。知らせないマシンには、始める画面が更新を案内する | なし |
 | `images` | [会話の文に添えた画像](machine-inputs.md#会話の文に画像を添える) の受け取り | なし |
-| `editor` | [セッションのエディター](session-editor.md) の、nd ランタイム用の接続チケットの受け取りと中継への接続。知らせないマシンでは、開く操作が `runtime_outdated` で断る。中継へつなぐ部品を作るまで、nd ランタイムは知らせない | なし |
+| `editor` | [セッションのエディター](session-editor.md) の、nd ランタイム用の接続チケットの受け取りと中継への接続。知らせないマシンでは、開く操作が `runtime_outdated` で断る | なし |
 | `handoff` | [前のセッションから続ける](session-handoffs.md) の、引継ぎ文書の写しと、始める段階 `handoff`。知らせないマシンでは、ダイアログが更新を案内する | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す

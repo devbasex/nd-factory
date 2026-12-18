@@ -447,6 +447,8 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       editor_id: id("edt", 1),
       session_id: id("ses", 1),
       team_id: id("team", 1),
+      cognito_sub: "11111111-2222-3333-4444-555555555555",
+      login_session_id: "origin-jti-1",
       runtime_ticket: "pending",
       created_at: AT,
       expire_at: 1_900_000_000,

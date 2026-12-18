@@ -25,7 +25,7 @@ import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers }
 import { createImageStore } from "../modules/local/input-images.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
-import type { EditorAccess } from "../modules/local/editors.ts";
+import { closeLoginEditors, type EditorAccess } from "../modules/local/editors.ts";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
@@ -465,6 +465,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
           config: settings?.config ?? CLOSED_CONFIG,
           link,
           log,
+          closeEditors: (db, userId, opener) => closeLoginEditors(endpoint.editors, db, userId, opener, log),
         },
         { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...(cloudIssuer === null ? {} : { cloudIssuer }) },
         notices,
