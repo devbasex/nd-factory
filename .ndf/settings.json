@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "verify": {
+    "environments": {
+      "staging-screen": {
+        "about": "nd-factory の検証環境の画面（develop の反映先）。検証用の利用者でログインできる。検証用の利用者は、検証用の PC（Linux と macOS）を登録したチームと非公開のリポジトリを持ち、画面からその PC でセッションを始め・止め・再開できる。オーナーの本物のアカウントとセッションには触れない。URL はリポジトリと Issue に書かない",
+        "reach": "playwright。環境変数 VERIFY_BROWSER_LOGIN が指す JSON のファイルの url・username・password・totp_secret でログインする（値は出力・Issue・コミットに書かない）",
+        "parallel": 1
+      }
+    }
+  }
+}
