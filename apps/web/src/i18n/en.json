@@ -1516,7 +1516,8 @@
       "noHeading": "Notes",
       "documents": "Documents",
       "noDocuments": "This theme has no documents yet",
-      "documentsOmitted": "There are {{omitted}} more documents"
+      "documentsOmitted": "There are {{omitted}} more documents",
+      "material": "Show one thing to think about a day on the Mission mode home screen (this device)"
     },
     "secrets": {
       "nextStart": "Values are passed the next time a session starts or resumes. Values in running sessions do not change.",
@@ -1800,6 +1801,14 @@
           "blocks": "It is not known whether the runs on this PC are progressing. If it has stopped, none of them progress",
           "open": "Open your machines"
         }
+      },
+      "material": {
+        "title": "Something to think about",
+        "projectIdle": "\"{{name}}\" has open issues, but nothing has moved for 7 days or more.",
+        "themeIdle": "The next question in \"{{name}}\" has not changed for 14 days or more: {{next}}",
+        "openProject": "Open progress",
+        "openTheme": "Open theme",
+        "dismiss": "Not now"
       }
     }
   },

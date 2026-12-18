@@ -36,16 +36,22 @@ describe("キューの進み", () => {
     const progress = progressOf(rowOf([item("#1", "running"), item("#2", "queued"), item("#3", "asking"), item("#4", "stuck")]), false);
     expect(progress).toMatchObject({ key: "mch_1/ses_1", steady: 2, movable: 2 });
   });
+
+  it("終わっていない Issue の数と、項目と実行が最後に動いた時刻を返す。時刻の分からない Issue があれば時刻は null", () => {
+    const dated = rowOf([item("#1", "queued", { since: OLD }), item("#2", "blocked", { since: RECENT }), item("#3", "done", { since: "2026-01-02T23:29:30.000Z" })]);
+    expect(progressOf(dated, false)).toMatchObject({ open: 2, movedAt: RECENT });
+    expect(progressOf(rowOf([item("#1", "queued", { since: OLD }), item("#2", "queued")]), false)).toMatchObject({ open: 2, movedAt: null });
+  });
 });
 
 describe("急ぎの判断", () => {
-  const queues: QueueProgress[] = [{ key: "mch_1/ses_1", steady: 0, movable: 0 }];
+  const queues: QueueProgress[] = [{ key: "mch_1/ses_1", steady: 0, movable: 0, open: 0, movedAt: null }];
 
   it("そのキューにほかに進められる Issue が無ければ急ぎ", () => {
     expect(isUrgent(bell(), queues)).toBe(true);
   });
   it("ほかに進められる Issue があれば、まとめて答えればよいもの", () => {
-    expect(isUrgent(bell(), [{ key: "mch_1/ses_1", steady: 1, movable: 1 }])).toBe(false);
+    expect(isUrgent(bell(), [{ key: "mch_1/ses_1", steady: 1, movable: 1, open: 0, movedAt: null }])).toBe(false);
   });
   it("キューの値が無く決められなければ、まとめて答えればよいもの", () => {
     expect(isUrgent(bell(), null)).toBe(false);
@@ -61,7 +67,7 @@ describe("任せて大丈夫と言えるか", () => {
   const running = { state: "running" as const, containerStopped: false, machine: {} as never, row: { machine_id: "mch_1" } as never };
 
   it("待つものも異常も無く、動いている PC から 3 分以内に届いていれば、任せて大丈夫", () => {
-    const status = missionStatus(source({ queues: [{ key: "mch_1/ses_1", steady: 3, movable: 1 }], rows: [running] }));
+    const status = missionStatus(source({ queues: [{ key: "mch_1/ses_1", steady: 3, movable: 1, open: 0, movedAt: null }], rows: [running] }));
     expect(status).toMatchObject({ state: "calm", steady: 3, moving: true, lastAt: RECENT });
   });
   it("動いている PC から 3 分を超えて届いていなければ言い切らず、最後に届いた時刻を出す", () => {
@@ -77,7 +83,7 @@ describe("任せて大丈夫と言えるか", () => {
   });
   it("答えを待つものと異常を分け、急ぎを選ぶ", () => {
     const failure = bell({ kind: "failure", key: "failure:1", about: { type: "failure", reason: null, run: null, item: null } });
-    const status = missionStatus(source({ bell: [bell(), failure], queues: [{ key: "mch_1/ses_1", steady: 0, movable: 0 }] }));
+    const status = missionStatus(source({ bell: [bell(), failure], queues: [{ key: "mch_1/ses_1", steady: 0, movable: 0, open: 0, movedAt: null }] }));
     expect(status.state).toBe("attention");
     expect(status.waiting.map((i) => i.key)).toEqual(["approval:1"]);
     expect(status.abnormal.map((i) => i.key)).toEqual(["failure:1"]);
@@ -119,7 +125,7 @@ describe("つながらない PC（#805）", () => {
     expect(missionStatus(source({ machines: [machine(OLD, "offline")] })).unreachable).toEqual([]);
   });
   it("つながらない PC は、キューの値が届かず決められないので急ぎにしない", () => {
-    const status = missionStatus(source({ machines: [machine(OLD)], rows: [running], queues: [{ key: "mch_1/ses_1", steady: 1, movable: 0 }] }));
+    const status = missionStatus(source({ machines: [machine(OLD)], rows: [running], queues: [{ key: "mch_1/ses_1", steady: 1, movable: 0, open: 0, movedAt: null }] }));
     expect(status.urgent).toEqual([]);
   });
 });
@@ -127,8 +133,8 @@ describe("つながらない PC（#805）", () => {
 describe("急ぎの条件は判断と異常で同じ（#805）", () => {
   it("答えを待つものと異常の全部に同じ isUrgent を当てて、急ぎを選ぶ", () => {
     const queues: QueueProgress[] = [
-      { key: "mch_1/ses_1", steady: 0, movable: 0 },
-      { key: "mch_1/ses_2", steady: 2, movable: 1 },
+      { key: "mch_1/ses_1", steady: 0, movable: 0, open: 0, movedAt: null },
+      { key: "mch_1/ses_2", steady: 2, movable: 1, open: 0, movedAt: null },
     ];
     const at = (container: string) => ({ machine_id: "mch_1", container_id: container, session_id: "s" });
     const items = [
@@ -147,8 +153,8 @@ describe("急ぎの条件は判断と異常で同じ（#805）", () => {
 
 describe("見えてはいけないチームとプロジェクト", () => {
   const queues: QueueProgress[] = [
-    { key: "mch_1/ses_seen", steady: 2, movable: 2 },
-    { key: "mch_1/ses_lost", steady: 5, movable: 5 },
+    { key: "mch_1/ses_seen", steady: 2, movable: 2, open: 0, movedAt: null },
+    { key: "mch_1/ses_lost", steady: 5, movable: 5, open: 0, movedAt: null },
   ];
   const containers = [
     { machine_id: "mch_1", session_id: "ses_seen", project_id: "prj_seen" },
