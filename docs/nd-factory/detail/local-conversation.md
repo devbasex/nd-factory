@@ -32,7 +32,7 @@ covers:
 | 空のセッションの片付け | `screens/local/session-cleanup.tsx` | 開始の画面で元のセッションを選んだ後に、失う作業の無い空のセッションを削除し、残したら知らせる。決まりは [空のセッションの片付け](web-screens.md#空のセッションの片付け) にある |
 | 応答の停止の様子 | `screens/local/response-stop.ts` | 止めている途中か、止めた結果か。決まりは [送信の取り下げと応答の停止](#送信の取り下げと応答の停止) にある |
 | 停止・再開・削除 | `screens/local/session-control.tsx`・`session-secrets.tsx` | 一覧の行と会話の見出しの操作・押せない理由・確かめるダイアログ。決まりは [停止・再開・削除](#停止再開削除) にある |
-| 補助パネル | `screens/local/side-panel.tsx`・`queue-panel.tsx`・`queue-view.ts`・`progress-pane.ts`・`panel-width.ts` | 会話の横の欄の開閉と幅と、[進捗と実行の詳細](#進捗と実行の詳細)。`queue-view.ts` が、NDF の語を組に分け、キューの行と承認の依頼を結び、理由から人が読む文を取り出す。`panel-width.ts` は、[「承認待ち・問い合わせ」の右のパネル](web-routes.md#承認待ち問い合わせ)の幅も別の値として覚える |
+| 補助パネル | `screens/local/side-panel.tsx`・`queue-panel.tsx`・`queue-view.ts`・`progress-pane.ts`・`panel-width.ts` | 会話の横の欄の開閉と幅と、[見出しのタブ](web-screens.md#補助パネル)と、[進捗と実行の詳細](#進捗と実行の詳細)。`queue-view.ts` が、NDF の語を組に分け、キューの行と承認の依頼を結び、理由から人が読む文を取り出す。`panel-width.ts` は、[「承認待ち・問い合わせ」の右のパネル](web-routes.md#承認待ち問い合わせ)の幅も別の値として覚える |
 | 承認・質問・検証依頼の行・回答待ちの並びと、資料のパネル | `screens/local/approval-panel.tsx`・`session-place.ts` | この会話で待っている承認と `ndf ask` の質問・検証依頼を選び、会話の行・実行の詳細・資料に出す。進捗の承認待ちの行は `queue-panel.tsx` が並べ、開発コンテナの会話の分だけをここで出す。質問は判断資料のパネル（`question`）、検証依頼は検証依頼のパネル（`verification`）、ほかは承認資料のパネルで開く。決まりは [承認を会話の中で受ける](decisions.md#承認を会話の中で受ける)・[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)・[検証依頼](decisions.md#検証依頼) にある |
 
 ## 表示の流れ

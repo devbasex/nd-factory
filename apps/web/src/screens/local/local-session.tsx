@@ -36,7 +36,7 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
-import { panelOf, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
+import { panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { keptDrafts } from "./kept-draft.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
@@ -704,6 +704,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (panel !== null) seenPanel.current = requested === null ? "" : location.search;
   }, [panel, requested, location.search]);
+  // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料）の、URL の後ろの値。見出しのタブで、進捗から戻る
+  const contentPanel = useRef("");
+  const content = requested !== null && requested !== "queue" ? location.search : contentPanel.current;
+  useEffect(() => {
+    contentPanel.current = content;
+  }, [content]);
   const now = useStatusNow(io.clock);
   // 閉じたことを覚えるのは、会話の横に並ぶ幅だけ。狭い幅では、会話へ戻るのに必ず閉じる
   const rememberClosed = (closed: boolean) => {
@@ -719,6 +725,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) }, { state: { stay: !narrow } });
   };
   const stay = requested === null || (location.state as { stay?: unknown } | null)?.stay === true;
+  // 見出しのタブは URL の値だけを変える。ブラウザーの「戻る」で前のタブへ戻れるよう、履歴に積む
+  const tabFocus = (location.state as { tab?: unknown } | null)?.tab === true;
+  const openTab = (search: string) => {
+    void navigate({ pathname: location.pathname, search }, { state: { stay: true, tab: true } });
+  };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
     setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
@@ -990,7 +1001,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         </section>
       </div>
       {panel === null ? null : (
-        <SidePanel key={panel} kind={panel} stay={stay} width={panelWidth(panel)} onClose={closePanel}>
+        <SidePanel key={panel} kind={panel} stay={stay} tabFocus={tabFocus} width={panelWidth(panel)} tabs={panelTabs(location.search, content)} onTab={openTab} onClose={closePanel}>
           <KnownReposContext value={knownRepos}>
           {panel === "approval" || panel === "question" || panel === "verification" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />

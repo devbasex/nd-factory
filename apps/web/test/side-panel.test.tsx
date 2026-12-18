@@ -2,8 +2,8 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PANEL_WIDTH_KEY, usePanelWidth } from "../src/screens/local/panel-width.ts";
-import { type PanelKind, SidePanel, withSeenPanel } from "../src/screens/local/side-panel.tsx";
-import { render, unmountAll } from "./support/render.tsx";
+import { type PanelKind, panelTabs, SidePanel, withSeenPanel } from "../src/screens/local/side-panel.tsx";
+import { click, render, unmountAll } from "./support/render.tsx";
 
 // 補助パネルの幅（docs/nd-factory/detail/web-screens.md の「補助パネル」）。並べ方と、会話の欄の下限は e2e/side-panel.spec.ts が見る
 
@@ -24,10 +24,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Panel({ kind }: { kind: PanelKind }) {
+function Panel({ kind, onTab = () => {} }: { kind: PanelKind; onTab?: (search: string) => void }) {
   const width = usePanelWidth();
+  const search = `?panel=${kind}`;
   return (
-    <SidePanel key={kind} kind={kind} stay width={width(kind)} onClose={() => {}}>
+    <SidePanel key={kind} kind={kind} stay width={width(kind)} tabs={panelTabs(search, search)} onTab={onTab} onClose={() => {}}>
       中身
     </SidePanel>
   );
@@ -76,4 +77,45 @@ describe("補助パネルの幅", () => {
 it("前に見ていた資料を、ほかの値を残して開く。見ていたものが無ければ進捗を開く", () => {
   expect(withSeenPanel("?a=1", "?panel=question&id=x&tab=evidence&ev=0&b=2")).toBe("?a=1&panel=question&id=x&tab=evidence&ev=0");
   expect(withSeenPanel("", "")).toBe("?panel=queue");
+});
+
+describe("見出しのタブ（#1149）", () => {
+  it("中身を開いていなければ、進捗のタブだけを出す", () => {
+    expect(panelTabs("?a=1&panel=queue", "")).toEqual([{ kind: "queue", search: "?a=1&panel=queue" }]);
+  });
+
+  it("開いていた資料の値を保ち、進捗のタブと資料のタブで行き来できる", () => {
+    const approval = "?a=1&panel=approval&id=apr_1";
+    const tabs = panelTabs(approval, approval);
+    expect(tabs).toEqual([
+      { kind: "queue", search: "?a=1&panel=queue" },
+      { kind: "approval", search: approval },
+    ]);
+    // 進捗へ移った後も、資料のタブは同じ資料を指す
+    expect(panelTabs(tabs[0]!.search, approval)[1]).toEqual({ kind: "approval", search: approval });
+  });
+
+  it.each([
+    ["question", "?panel=question&id=ask_1&tab=evidence&ev=2"],
+    ["run", "?panel=run&repo=api&issue=34"],
+  ] as const)("%s の資料も、値を保って戻れる", (kind, content) => {
+    expect(panelTabs("?panel=queue", content)).toEqual([
+      { kind: "queue", search: "?panel=queue" },
+      { kind, search: content },
+    ]);
+  });
+
+  it("選んでいるタブを読み上げに伝え、ほかのタブを押すとその値へ移る", () => {
+    const moved: string[] = [];
+    const { host } = render(<Panel kind="approval" onTab={(search) => moved.push(search)} />);
+    const list = host.querySelector('[role="tablist"]')!;
+    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    expect(tabs.map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([
+      ["進捗", "false"],
+      ["承認資料", "true"],
+    ]);
+    click(tabs[1]);
+    click(tabs[0]);
+    expect(moved).toEqual(["?panel=queue"]);
+  });
 });

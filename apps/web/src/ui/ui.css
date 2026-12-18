@@ -2671,9 +2671,6 @@ summary.nd-run-line::after {
   background: var(--color-ground);
   border-block-end: 1px solid var(--color-border);
 }
-.nd-panel-head h2 {
-  margin: 0;
-}
 .nd-panel-body {
   padding: var(--space-3) var(--space-4);
 }
@@ -3303,4 +3300,17 @@ li[data-step-state="done"] .nd-setup-no {
     max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
     overflow-y: auto;
   }
+}
+/* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
+.nd-panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.nd-panel-tabs > [role="tab"] {
+  background: none;
+}
+.nd-panel-tabs > [role="tab"][aria-selected="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
 }
