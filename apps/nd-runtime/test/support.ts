@@ -141,3 +141,14 @@ export function fakeIo(over: {
   };
   return { io, out, err, asked };
 }
+
+/**
+ * 本物の git を打つテストの環境に足す、git の設定（GIT_CONFIG_COUNT）。`config` の設定に、git の自動の後片付けを切る設定を加える。
+ * commit・fetch・merge・push の後に git は自動の maintenance（gc）を裏で（detach して）走らせることがあり、
+ * テストの後片付けがそれの書いている最中の .git を消すと ENOTEMPTY で落ちるため、どのテストでも切る。
+ * GIT_CONFIG_COUNT は 1 組しか持てないので、ほかの設定もここから渡す
+ */
+export function gitConfigEnv(config: Readonly<Record<string, string>> = {}): Record<string, string> {
+  const entries = Object.entries({ "maintenance.auto": "false", "gc.auto": "0", ...config });
+  return Object.fromEntries([["GIT_CONFIG_COUNT", String(entries.length)], ...entries.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${i}`, key], [`GIT_CONFIG_VALUE_${i}`, value]])]);
+}
