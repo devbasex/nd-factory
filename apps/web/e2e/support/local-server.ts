@@ -18,7 +18,7 @@ export type LocalWorld = {
   machine: Row;
   // session のほかに local_sessions.list が返す行
   others: Row[];
-  // ほかの操作の名前ごとの結果（R2・R14 の画面が読む分）
+  // ほかの操作の名前ごとの結果（R2・R14 の画面が読む分）。関数なら、入力の要素ごとに呼んで結果を作る
   replies: Record<string, unknown>;
   // 呼ばれた操作の記録（名前と入力）
   calls: { name: string; item: Row }[];
@@ -158,7 +158,11 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
     const item = items[0] ?? {};
     world.calls.push({ name, item });
     const resultOf = (one: Row): unknown => {
-      if (name in world.replies) return world.replies[name];
+      // 関数の結果は、入力の要素ごとに作る（session_queues.list のように、要素ごとに違う行を返す操作）
+      if (name in world.replies) {
+        const reply = world.replies[name];
+        return typeof reply === "function" ? (reply as (item: Row) => unknown)(one) : reply;
+      }
       if (name === "machines.list") return listOf([world.machine]);
       if (name === "local_sessions.list") {
         if (world.session === null) return { ok: false, status: 404, reason: "not_found" };

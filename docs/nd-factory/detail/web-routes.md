@@ -5,7 +5,7 @@ covers:
 ---
 # 画面のルートと操作
 
-画面の URL と、画面ごとに呼べる操作と、場面ごとの手数の上限を受け持つ。画面の一覧の表はこの文書が正本で、ルートごとに呼べる操作の型をここから生成する。今動いているのは、Claude セッションを中心にしたチャットモードである。もう 1 つの [ミッションモード](../mission-mode.md) の画面はまだ作っていない設計で、この文書には切り替えとルートへの影響だけを書く。チャットモードは作り直す途中で、枠（ヘッダー・セッションの一覧・下端の帯）と最初の画面はできている。残りは [画面の作り直し](#画面の作り直し) にある。
+画面の URL と、画面ごとに呼べる操作と、場面ごとの手数の上限を受け持つ。画面の一覧の表はこの文書が正本で、ルートごとに呼べる操作の型をここから生成する。ここに書くのは、Claude セッションを中心にしたチャットモードである。もう 1 つの [ミッションモード](../mission-mode.md) は、切り替えと最初の画面ができていて、その作りは [ミッションモードの最初の画面と切り替え](mission-mode.md) にある。この文書には、ミッションモードのルートへの影響だけを書く。チャットモードは作り直す途中で、枠（ヘッダー・セッションの一覧・下端の帯）と最初の画面はできている。残りは [画面の作り直し](#画面の作り直し) にある。
 
 ## モジュールの構成
 
@@ -42,13 +42,13 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 
 | 場所 | 置くもの |
 | --- | --- |
-| ヘッダー | ロゴ・チームの切り替え・検索。640 px 未満では「承認待ち・問い合わせ」の入口と、アカウント欄を開く人のマークも置く |
+| ヘッダー | ロゴ・[モードの切り替え](mission-mode.md#モジュールの構成)・チームの切り替え・検索。640 px 未満では「承認待ち・問い合わせ」の入口と、アカウント欄を開く人のマークも置く |
 | 左の列 | 「承認待ち・問い合わせ」の入口と件数・左ペインを開閉するボタン・「新しいセッション」・[セッションの一覧](local-conversation.md#セッションの一覧)と、その下の [過去のセッション](local-conversation.md#過去のセッション) の入口・左下のアカウント欄（640 px 以上だけ） |
 | アカウント欄 | 設定・マシン・ndf設定・所属チーム・サインアウト。設定の要対応の件数を添える。640 px 以上では左下に名前の欄として、640 px 未満ではヘッダーの人のマークとして、どちらか 1 か所だけに出す |
 | スマートフォンの下端 | 一覧へ戻るボタン。一覧を出している間は置かない |
 | 下端の帯 | つながり・マシンごとの起動中の数・Claude アカウントの使用率 |
 
-- **ロゴをヘッダーの先頭（左端）に置き、すぐ隣に開閉や一覧のボタンを置かない**。どのサービスの画面かが、どのルートでも同じ位置で分かる。押すと R2 を開く
+- **ロゴをヘッダーの先頭（左端）に置き、すぐ隣に開閉や一覧のボタンを置かない**。どのサービスの画面かが、どのルートでも同じ位置で分かる。押すと R2 を開く。ロゴのすぐ右は、モードの切り替えにする
 - **スマートフォンの一覧へ戻るボタンは、画面の下端に幅いっぱいで留める**。会話では「一覧」と短くして左に寄せ、モデルとコンテキストの行と 1 行にする。よく使う移動なので、片手の親指で届く所に置く。入力欄などの帯は、その上に置く。補助パネルが画面を覆っている間は、資料を読む高さを残すために隠し、パネルを閉じると戻す。[会話の入力欄に触れている間](local-conversation.md#画面の置き方)も隠す。横にしたスマートフォン（高さ 500 px 未満）では本文の高さを残すため、ヘッダーの右端に置く
 - **設定は、アカウント欄から開く**。毎日は使わないので、一覧と会話に並べない。Claude のチャットと同じ位置なので、探さずに見つかる
 - **640 px 未満では、アカウント欄をヘッダーの右に人のマークとして置く**。この幅では一覧と画面を 1 つずつ出すので、左下の名前の欄は会話などの画面から見えず、一覧の末尾で「停止中」を開くとさらに離れる。名前の欄には設定のマークも文字も無く、設定の入口と分かりにくい。ヘッダーならどの画面にも出て、マークを押して「設定」を選ぶ 2 回で開ける。マークは要対応の件数を右上に重ね、名前は読み上げにだけ渡す。同じメニューの入口を 2 か所に出さないよう、この幅では一覧の末尾の名前の欄を出さない
@@ -59,7 +59,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 - **チームの分からない会話は、「すべてのチーム」のときだけ出す**。特定のチームの一覧に混ぜると、誤って結び付ける。絞っている間は、出していない件数を添える。結び付け方は [セッションの一覧](local-conversation.md#セッションの一覧) にある
 - 席の無いチームは、切り替え・一覧・件数のどこにも名前も数も出さない（I2）
 - **帯には、今の値が分かるものだけを出す**。読めていない値と、つながらない間の値を 0 と見せない。つながらない間は、つながりだけを出す。起動中は、要対応・実行中・アイドルのセッションを数え、会話のまだ無い準備の途中のものも含める。つながらないマシンと一時停止中のマシンの起動中の数と、5 分より古い使用率は、欄ごと出さない
-- **人の答えを待つものの入口は、どの幅でも [承認待ち・問い合わせ](#承認待ち問い合わせ) の 1 つだけにする**。640 px 以上では左ペインの上（閉じても細い列に残す）、640 px 未満ではヘッダーに置く。印はベルにし、名前は「承認待ち・問い合わせ」のまま読み上げる。件数は 0 と、読めていない間は出さない。名前は数で変えず、数は説明として読み上げる。ヘッダーに、同じものの短い一覧は持たない。短い一覧では材料を読めず答えられないので、もう 1 回押して R16 へ移ることになり、同じ件数の入口が 2 つあると、どちらを押せばよいかが分からないためである。受信箱の印は封筒と読まれ、承認待ちの入口と伝わらなかったので、印はベルにする。並べるものの決め方は [待つものの決め方](#待つものの決め方) にある
+- **人の答えを待つものの入口は、どの幅でも [承認待ち・問い合わせ](#承認待ち問い合わせ) の 1 つだけにする**。640 px 以上では左ペインの上（閉じても細い列に残す）、640 px 未満ではヘッダーに置く。印はベルにし、名前は「承認待ち・問い合わせ」のまま読み上げる。件数は 0 と、読めていない間は出さない。ただしミッションモードのヘッダーでは、読めていない間を「?」にし、0 件と見分ける。名前は数で変えず、数は説明として読み上げる。ヘッダーに、同じものの短い一覧は持たない。短い一覧では材料を読めず答えられないので、もう 1 回押して R16 へ移ることになり、同じ件数の入口が 2 つあると、どちらを押せばよいかが分からないためである。受信箱の印は封筒と読まれ、承認待ちの入口と伝わらなかったので、印はベルにする。並べるものの決め方は [待つものの決め方](#待つものの決め方) にある
 - 検索は、[検索・コマンド](web-foundation.md#検索コマンド) を開く
 - 「新しいセッション」は、始めるプロジェクトとマシンなどを選ぶダイアログを開く。決まりは [セッションを始めてから指示するまで](web-screens.md#セッションを始めてから指示するまで) にある
 - 設定は、上に「アカウント」（R14）「自分のマシン」（R19）「チーム」（R9）「[ndf設定](ndf-settings.md)」（R23）のタブを並べ、区分ごとの要対応の件数を添える。チームのタブは、ヘッダーで選んだチームか、席のある最初のチームを開く。プロジェクトの設定は、チームの「プロジェクト」の項目で開く
@@ -182,7 +182,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | HTTP のルート | 画面 | 機能 | 読む・書く API の操作 | オフライン |
 | --- | --- | --- | --- | --- |
 | R1 `/signin` | サインイン | F1 | `sessions.create` | 読めない |
-| R2 `/` | 最初の画面。セットアップの途中なら R18 へ、そうでなければ最後に開いたセッション（R17）へ移す。枠の一覧・チームの切り替え・下端の帯・「承認待ち・問い合わせ」の入口の件数の読み出しも、この行の操作で行う | F27・F5・F3・F30・F31・F11・F44 | `teams.list`・`projects.list`・`repositories.list`・`repositories.get`・`machines.list`・`machine_runtime.update`・`local_sessions.list`・`session_containers.list`・`session_containers.create`・`session_containers.stop`・`session_containers.resume`・`session_containers.rename`・`session_containers.delete`・`session_secrets.list`・`session_clouds.list`・`session_handoffs.list`・`session_queues.list`・`ndf_auths.get`・`approvals.list`・`allowed_domains.list`・`allowed_domains.create` | 読める |
+| R2 `/` | 最初の画面。セットアップの途中なら R18 へ、そうでなければ最後に開いたセッション（R17）へ移す。ミッションモードでは、自分の仕事の続き・答えを待つもの・任せているものの要約を出す（[ミッションモード](mission-mode.md)）。枠の一覧・チームの切り替え・下端の帯・「承認待ち・問い合わせ」の入口の件数の読み出しも、この行の操作で行う | F27・F5・F3・F30・F31・F11・F44・F41 | `users.get`・`themes.list`・`teams.list`・`projects.list`・`repositories.list`・`repositories.get`・`machines.list`・`machine_runtime.update`・`local_sessions.list`・`session_containers.list`・`session_containers.create`・`session_containers.stop`・`session_containers.resume`・`session_containers.rename`・`session_containers.delete`・`session_secrets.list`・`session_clouds.list`・`session_handoffs.list`・`session_queues.list`・`ndf_auths.get`・`approvals.list`・`allowed_domains.list`・`allowed_domains.create` | 読める |
 | R6 `/p/:projectId/approvals/:approvalId` | 承認の詳細 | F11・F12・F14 | `approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R9 `/t/:teamId` | 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・移す）・[シークレット](secrets.md#画面)・利用量と上限（まだ出さない）・監査ログを項目に並べる。実行の場所の操作は、選べる場所が自分のマシンだけの間は項目を出さずに残す | F3・F4・F5・F6・F17・F19・F20・F44 | `teams.get`・`teams.update`・`teams.create`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete`・`invitations.accept`・`projects.list`・`project_transfers.list`・`project_transfers.accept`・`projects.get`・`projects.update`・`shared_document_places.update`・`cloud_federations.update`・`repositories.list`・`repositories.add`・`repositories.update`・`repositories.remove`・`github_installations.list`・`project_transfers.create`・`project_transfers.delete`・`projects.archive`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`projects.create`・`execution_settings.get`・`execution_settings.update`・`model_keys.list`・`model_keys.create`・`model_keys.delete`・`usage.get`・`usage_records.list`・`spend_caps.update`・`audit_records.list`・`secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`given_secrets.list` | 読めない |
 | R14 `/me` | 設定の「アカウント」。一般・サインイン方法・[NDF の認証](machines.md#続けて許可)・通知・許可されたドメイン・[シークレット](secrets.md#画面)・委任（まだ出さない）・所属チーム（作る・抜ける）と、[自分の仕事](work-repository.md)（仕事のリポジトリの登録とテーマの一覧）を項目に並べる | F1・F2・F3・F5・F15・F16・F34・F43・F44 | `users.get`・`users.update`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`allowed_domains.list`・`allowed_domains.create`・`allowed_domains.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`teams.create`・`seats.leave`・`github_installations.list`・`work_repositories.create`・`themes.list`・`secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読める |

@@ -3420,3 +3420,111 @@ li[data-step-state="done"] .nd-setup-no {
   background: var(--color-selected);
   font-weight: 700;
 }
+
+/* ミッションモード（docs/nd-factory/mission-mode.md）。切り替えはヘッダーのロゴの右に置き、今の枠の側を塗る */
+.nd-mode-switch {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+}
+.nd-mode-switch > button {
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-header-muted);
+  cursor: pointer;
+}
+.nd-mode-switch > button[aria-pressed="true"] {
+  background: var(--color-header-text);
+  color: var(--color-header-bg);
+}
+/* スマートフォンのチャットモードは幅が足りないので、移る先の「ミッション」だけを出す */
+@media (max-width: 639px) {
+  .nd-mode-switch {
+    gap: 0;
+  }
+  .nd-mode-switch > button {
+    padding-inline: var(--space-1);
+  }
+  .nd-mode-switch[data-mode="chat"] > [data-nav="mode-chat"] {
+    display: none;
+  }
+}
+/* 急ぎの判断の帯。ヘッダーの下に 1 行だけ。360 px でも 60 px を超えない */
+.nd-urgent-band {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-block-size: 60px;
+  padding: var(--space-2) var(--space-4);
+  overflow: hidden;
+  background: var(--color-tone-waiting-bg);
+  color: var(--color-tone-waiting-text);
+}
+.nd-urgent-band > a {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: inherit;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-urgent-band > .nd-note {
+  flex: none;
+  color: inherit;
+}
+/* 最初の画面。主（自分の仕事）と従（動いているもの）。スマートフォンでは従の状態の 1 行を上に置く */
+.nd-mission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.nd-mission-side {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.nd-mission-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-inline-size: 860px;
+}
+.nd-mission-continue {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+}
+.nd-mission-state:empty {
+  display: none;
+}
+.nd-mission-runs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-mission-side h2 {
+  font-size: var(--font-size-body);
+}
+@media (min-width: 640px) {
+  /* 左ペインと下端の帯を置かないので、本文だけの 1 列にする */
+  :root:has(.nd-frame[data-mode="mission"]) {
+    --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  }
+  .nd-frame[data-mode="mission"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nd-mission {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+  .nd-mission-side {
+    order: 0;
+  }
+}
+@media (min-width: 1024px) {
+  .nd-mission {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}

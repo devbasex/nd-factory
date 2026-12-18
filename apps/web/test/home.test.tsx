@@ -44,7 +44,7 @@ function show({ feed = FEED, last = null, at = "/", teams = [{ team_id: "team_a"
   const frame: FrameState = { projectNames: new Map(), projectTeams: null, teams, role: () => "unknown", deviceOpening: opening };
   const { host } = render(
     <SessionFeedContext value={feed}>
-      <HomeScreen teamClient={{ call } as unknown as RouteClient<"R9">} io={io} frame={frame} online />
+      <HomeScreen client={{ call } as unknown as RouteClient<"R2">} teamClient={{ call } as unknown as RouteClient<"R9">} io={io} frame={frame} online />
       <Where />
     </SessionFeedContext>,
     createI18n(locale, "UTC", () => NOW),

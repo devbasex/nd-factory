@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import type { BellItem } from "../src/screens/frame/bell-items.ts";
+import type { QueueItem, QueueRow, SessionQueue } from "../src/screens/local/queue-view.ts";
+import { frameModeOf, MODE_KEY, savedMode } from "../src/screens/mission/mode.ts";
+import { isUrgent, missionStatus, type MissionSource, progressOf, type QueueProgress, visibleQueues } from "../src/screens/mission/summary.ts";
+
+// ミッションモードの「動いているもの」の値と、端末に覚えるモード（docs/nd-factory/mission-mode.md）。画面での見え方は e2e/mission.spec.ts が見る
+
+const NOW = Date.parse("2026-01-02T23:30:00.000Z");
+const RECENT = "2026-01-02T23:29:00.000Z";
+const OLD = "2026-01-02T23:00:00.000Z";
+
+const item = (name: string, result: string): QueueItem => ({ kind: "issue", repo: "acme-app", name, result, reason: null, title: null, position: null, waits: null });
+const queueOf = (items: QueueItem[]): SessionQueue => ({ status_version: "1", state: "running", concurrency: 2, running: null, items, runs: [] });
+const rowOf = (items: QueueItem[], session = "ses_1"): QueueRow => ({ machine_id: "mch_1", session_id: session, queue: queueOf(items), received_at: RECENT }) as unknown as QueueRow;
+
+const bell = (over: Partial<BellItem> = {}): BellItem => ({
+  kind: "approval",
+  key: "approval:1",
+  title: "設計の承認",
+  session: "acme",
+  machine: "pc",
+  since: OLD,
+  to: "/m/mch_1/c/ses_1/sessions/s1?panel=approval",
+  sessionKey: "k",
+  place: { machine_id: "mch_1", container_id: "ses_1", session_id: "s1" },
+  about: { type: "approval", approvalId: "apr_1", projectId: "prj_1", gate: "design", issues: [], version: 1, estimate: null },
+  ...over,
+});
+
+const machine = (heartbeat: string | null, state: "online" | "offline" = "online") => ({ machine_id: "mch_1", state, last_heartbeat_at: heartbeat });
+const source = (over: Partial<MissionSource> = {}): MissionSource => ({ bell: [], queues: [], machines: [machine(RECENT)], rows: [], now: NOW, ...over });
+
+describe("キューの進み", () => {
+  it("実行中・待機・前工程待ちを順調に数え、承認待ちと失敗は数えない", () => {
+    const progress = progressOf(rowOf([item("#1", "running"), item("#2", "queued"), item("#3", "asking"), item("#4", "stuck")]), false);
+    expect(progress).toMatchObject({ key: "mch_1/ses_1", steady: 2, movable: 2 });
+  });
+});
+
+describe("急ぎの判断", () => {
+  const queues: QueueProgress[] = [{ key: "mch_1/ses_1", steady: 0, movable: 0 }];
+
+  it("そのキューにほかに進められる Issue が無ければ急ぎ", () => {
+    expect(isUrgent(bell(), queues)).toBe(true);
+  });
+  it("ほかに進められる Issue があれば、まとめて答えればよいもの", () => {
+    expect(isUrgent(bell(), [{ key: "mch_1/ses_1", steady: 1, movable: 1 }])).toBe(false);
+  });
+  it("キューの値が無く決められなければ、まとめて答えればよいもの", () => {
+    expect(isUrgent(bell(), null)).toBe(false);
+    expect(isUrgent(bell(), [])).toBe(false);
+  });
+  it("期限のあるブラウザーでの認証は、キューによらず急ぎ", () => {
+    const about = { type: "browser", approval: { code: "ABCD", url: "https://example.com", command: "login", expires_at: "2026-01-03T00:00:00.000Z" } } as unknown as BellItem["about"];
+    expect(isUrgent(bell({ kind: "browser", about, place: null }), null)).toBe(true);
+  });
+});
+
+describe("任せて大丈夫と言えるか", () => {
+  const running = { state: "running" as const, containerStopped: false, machine: {} as never, row: { machine_id: "mch_1" } as never };
+
+  it("待つものも異常も無く、動いている PC から 3 分以内に届いていれば、任せて大丈夫", () => {
+    const status = missionStatus(source({ queues: [{ key: "mch_1/ses_1", steady: 3, movable: 1 }], rows: [running] }));
+    expect(status).toMatchObject({ state: "calm", steady: 3, moving: true, lastAt: RECENT });
+  });
+  it("動いている PC から 3 分を超えて届いていなければ言い切らず、最後に届いた時刻を出す", () => {
+    const status = missionStatus(source({ machines: [machine(OLD)], rows: [running] }));
+    expect(status).toMatchObject({ state: "unknown", lastAt: OLD });
+  });
+  it("動いているものが無ければ、PC が止まっていても任せて大丈夫", () => {
+    expect(missionStatus(source({ machines: [machine(OLD, "offline")] }))).toMatchObject({ state: "calm", moving: false });
+  });
+  it("待つものかキューを読めていなければ言い切らない", () => {
+    expect(missionStatus(source({ bell: null })).state).toBe("unknown");
+    expect(missionStatus(source({ queues: null })).state).toBe("unknown");
+  });
+  it("答えを待つものと異常を分け、急ぎを選ぶ", () => {
+    const failure = bell({ kind: "failure", key: "failure:1", about: { type: "failure", reason: null, run: null, item: null } });
+    const status = missionStatus(source({ bell: [bell(), failure], queues: [{ key: "mch_1/ses_1", steady: 0, movable: 0 }] }));
+    expect(status.state).toBe("attention");
+    expect(status.waiting.map((i) => i.key)).toEqual(["approval:1"]);
+    expect(status.abnormal.map((i) => i.key)).toEqual(["failure:1"]);
+    expect(status.urgent.map((i) => i.key).sort()).toEqual(["approval:1", "failure:1"]);
+  });
+});
+
+describe("見えてはいけないチームとプロジェクト", () => {
+  const queues: QueueProgress[] = [
+    { key: "mch_1/ses_seen", steady: 2, movable: 2 },
+    { key: "mch_1/ses_lost", steady: 5, movable: 5 },
+  ];
+  const containers = [
+    { machine_id: "mch_1", session_id: "ses_seen", project_id: "prj_seen" },
+    { machine_id: "mch_1", session_id: "ses_lost", project_id: "prj_lost" },
+  ];
+  const projects = [
+    { project_id: "prj_seen", team_id: "team_seen" },
+    { project_id: "prj_lost", team_id: "team_lost" },
+  ];
+
+  it("席の無いチームのプロジェクトのキューは、件数に数えない", () => {
+    const visible = visibleQueues(queues, containers, [{ team_id: "team_seen" }], projects);
+    expect(visible?.map((q) => q.key)).toEqual(["mch_1/ses_seen"]);
+    expect(missionStatus(source({ queues: visible })).steady).toBe(2);
+  });
+  it("見えるプロジェクトの一覧に無いプロジェクトのキューも数えない", () => {
+    expect(visibleQueues(queues, containers, [{ team_id: "team_seen" }, { team_id: "team_lost" }], projects.slice(0, 1))?.map((q) => q.key)).toEqual(["mch_1/ses_seen"]);
+  });
+  it("チームを読めていなければ 0 件と見せない", () => {
+    expect(visibleQueues(queues, containers, null, projects)).toBeNull();
+  });
+});
+
+describe("端末に覚えるモード", () => {
+  const read = (value: string | null) => savedMode(() => ({ getItem: (key) => (key === MODE_KEY ? value : null), setItem: () => {} }));
+
+  it("切り替えたことの無い端末はチャットモード", () => {
+    expect(read(null)).toBe("chat");
+  });
+  it("覚えた値がミッションならミッションモード", () => {
+    expect(read("mission")).toBe("mission");
+  });
+  it("知らない値と読めない端末はチャットモード", () => {
+    expect(read("focus")).toBe("chat");
+    expect(
+      savedMode(() => {
+        throw new Error("denied");
+      }),
+    ).toBe("chat");
+  });
+  it("会話はミッションモードでもチャットモードの枠で開く", () => {
+    expect(frameModeOf("mission", "R17")).toBe("chat");
+    expect(frameModeOf("mission", "R2")).toBe("mission");
+  });
+});

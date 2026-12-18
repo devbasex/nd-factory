@@ -19,7 +19,12 @@
     "list": "セッションの一覧",
     "listShort": "一覧",
     "waitingList": "承認待ち・問い合わせ",
-    "team": "チーム {{name}} の管理"
+    "team": "チーム {{name}} の管理",
+    "mode": {
+      "label": "画面のモード",
+      "mission": "ミッション",
+      "chat": "チャット"
+    }
   },
   "frame": {
     "side": {
@@ -1770,6 +1775,37 @@
       "removed": "クラウドの連携の設定を削除しました",
       "removeNote": "設定を削除しても、クラウド側のロールと信頼の設定は残ります。不要なら、クラウド側でも削除してください",
       "transferNote": "クラウドの連携の設定は引き継がれません。クラウド側のロールと信頼の設定は残ります"
+    },
+    "mission": {
+      "title": "自分の仕事",
+      "continue": "前回の続き",
+      "open": "続きを開く",
+      "others": "ほかのテーマ",
+      "allThemes": "すべてのテーマ",
+      "noRepository": "仕事のリポジトリを選ぶか作成すると、ここに自分の仕事の続きが出ます",
+      "chooseRepository": "仕事のリポジトリを選ぶ",
+      "newTitle": "新しく考えはじめる",
+      "newLead": "テーマの相談ができるまでは、新しいセッションで始めます",
+      "newAction": "新しいセッションを始める",
+      "side": "動いているもの",
+      "calm": "今は任せて大丈夫です",
+      "nothing": "動いているものはありません",
+      "unknown": "今の状態が分かりません",
+      "lastReceived": "最後に届いた時刻: {{time}}",
+      "neverReceived": "まだ何も届いていません",
+      "lastContact": "最後に通信した時刻: {{time}}",
+      "abnormal": "異常",
+      "urgent": "急ぎ",
+      "later": "まとめて回答すればよいもの",
+      "steady_one": "順調 {{count}} 件",
+      "steady_other": "順調 {{count}} 件",
+      "runs": "任せているもの",
+      "openRuns": "開く",
+      "closeRuns": "閉じる",
+      "noRuns": "任せているものはありません",
+      "band": "急ぎの判断: {{title}}",
+      "bandMore": "ほか {{count}} 件",
+      "unknownBlocks": "何が止まるかは分かりません"
     }
   },
   "fields": {
