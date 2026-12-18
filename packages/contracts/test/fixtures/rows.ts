@@ -66,6 +66,8 @@ import {
   tailRow,
   userPurgeMarkKey,
   userPurgeMarkRow,
+  teamPurgeMarkKey,
+  teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
@@ -301,6 +303,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: userPurgeMarkKey,
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, user_id: USR, requested_at: AT, purge_pending: "1" },
+  },
+  team_purge_mark: {
+    schema: teamPurgeMarkRow,
+    keyOf: teamPurgeMarkKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, team_id: id("team", 9), requested_at: AT, purge_pending: "1" },
   },
   purge_mark: {
     schema: purgeMarkRow,

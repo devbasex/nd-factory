@@ -92,7 +92,10 @@ export const STALE_READS = {
   "spend_caps.update": ["usage.get"],
   "teams.create": ["teams.list", "teams.get"],
   "teams.update": ["teams.list", "teams.get"],
+  "teams.delete": ["teams.list", "teams.get", "seats.list"],
   "users.update": ["users.get"],
+  // 退会。この後にサインアウトの手順へ移るので、読み直す画面は残らない
+  "users.delete": [],
   "work_repositories.create": ["teams.list", "projects.list"],
 } as const satisfies Record<WriteName, readonly ReadName[]>;
 

@@ -15,6 +15,7 @@
 | `login_links.create` | `/v1/login_links/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.create` | `/v1/logins/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.delete` | `/v1/logins/delete` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `users.delete` | `/v1/users/delete` | F2 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `allowed_domains.list` | `/v1/allowed_domains/list` | F2 | ツール | — | 読む（read） |
 | `allowed_domains.create` | `/v1/allowed_domains/create` | F2 | 依頼と材料の読み出しだけ（`allowed_domains.list`） | `human_only` | 書く |
 | `allowed_domains.delete` | `/v1/allowed_domains/delete` | F2 | ツール | — | 書く（manage） |
@@ -26,6 +27,7 @@
 | `seats.update` | `/v1/seats/update` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
 | `seats.delete` | `/v1/seats/delete` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
 | `seats.leave` | `/v1/seats/leave` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
+| `teams.delete` | `/v1/teams/delete` | F3 | 依頼と材料の読み出しだけ（`teams.get`） | `human_only` | 書く |
 | `invitations.list` | `/v1/invitations/list` | F3 | ツール | — | 読む（read） |
 | `invitations.create` | `/v1/invitations/create` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
 | `invitations.accept` | `/v1/invitations/accept` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
@@ -218,3 +220,4 @@
 | `delegations.create` |
 | `machines.create` |
 | `logins.delete` |
+| `users.delete` |

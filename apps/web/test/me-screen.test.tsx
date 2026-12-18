@@ -132,6 +132,7 @@ type Options = {
   isCurrent?: ScreenIo["auth"]["isCurrent"];
   locale?: "ja" | "en";
   teams?: FrameState["teams"];
+  onDeleted?: () => void;
 };
 
 function meScreen(o: Options = {}) {
@@ -150,6 +151,7 @@ function meScreen(o: Options = {}) {
       webPushPublicKey={o.webPushPublicKey}
       onSettings={o.onSettings}
       ownStorage={o.ownStorage}
+      {...(o.onDeleted === undefined ? {} : { onDeleted: o.onDeleted })}
     />,
     createI18n(o.locale ?? "ja", "UTC", () => NOW),
   );
@@ -889,6 +891,58 @@ describe("R14 の所属チーム（#621）", () => {
     const { host } = meScreen({ teams: TEAMS, handler: handlerOf(NORMAL, { "seats.leave": () => ({ ok: false, status: 409, reason: "last_owner" }) }) });
     await leave(host, 0);
     await until(() => expect(host.textContent).toContain("チームのオーナーが 0 人になるため、操作できません"));
+  });
+});
+
+describe("R14 の退会（#131）", () => {
+  const TEAMS = [
+    { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" },
+    { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a002", name: "acme-lab", my_role: "member" },
+  ];
+  const section = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-section="delete-account"]');
+  const press = async (host: HTMLElement) => {
+    await until(() => expect(section(host)).not.toBeNull());
+    click(buttonNamed(section(host)!, "退会する"));
+  };
+
+  it("消すものの一覧と、オーナーが自分だけになり得るチームを出し、確認のダイアログにも同じ一覧を出す。確認するまで送らない", async () => {
+    const { host, calls } = meScreen({ teams: TEAMS });
+    await press(host);
+    const list = section(host)!.querySelector('[data-part="delete-list"]')!.textContent;
+    expect(list).toContain("所属チームのメンバーの登録（acme ・ acme-lab）");
+    expect(list).toContain("登録した PC と、PC の会話の記録");
+    expect(section(host)!.querySelector('[data-part="owned-teams"]')!.textContent).toContain("acme は、先に別の人をオーナーにするか、チームを消してください");
+    expect(dialog()!.textContent).toContain("元に戻せません");
+    expect(dialog()!.querySelector('[data-part="delete-list"]')!.textContent).toBe(list);
+    expect(calls.filter((c) => c.name === "users.delete")).toEqual([]);
+  });
+
+  it("確認の後に、読んだ版で users.delete を送り、確定したら退会の後の手順（onDeleted）を呼ぶ", async () => {
+    const onDeleted = vi.fn();
+    const { host, calls } = meScreen({ teams: [], onDeleted });
+    await press(host);
+    click(dialogButton("退会する"));
+    await until(() => expect(calls.filter((c) => c.name === "users.delete")).toHaveLength(1));
+    expect(calls.find((c) => c.name === "users.delete")!.item).toMatchObject({ version: NORMAL.version });
+    await until(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    expect(host.textContent).toContain("退会しました");
+  });
+
+  it("オーナーが自分だけのチームがあれば断られ、先に別の人をオーナーにするよう出し、退会の後の手順を呼ばない", async () => {
+    const onDeleted = vi.fn();
+    const { host } = meScreen({ teams: TEAMS, onDeleted, handler: handlerOf(NORMAL, { "users.delete": () => ({ ok: false, status: 409, reason: "last_owner" }) }) });
+    await press(host);
+    click(dialogButton("退会する"));
+    await until(() => expect(host.textContent).toContain("チームのオーナーが 0 人になるため、操作できません"));
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it("つながっていないときは押せない（取り消せない操作を確定待ちに置かない）", async () => {
+    const { host } = meScreen({ teams: [], online: false });
+    await until(() => expect(section(host)).not.toBeNull());
+    const button = buttonNamed(section(host)!, "退会する");
+    if (button === undefined) throw new Error("退会するボタンが無い");
+    expect(button.disabled || button.getAttribute("aria-disabled") === "true").toBe(true);
   });
 });
 

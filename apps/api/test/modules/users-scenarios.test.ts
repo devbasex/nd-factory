@@ -516,7 +516,7 @@ describe("チームの操作の認可の配線", () => {
   });
 });
 
-describe("19 の操作の記録とログ（条件 49）", () => {
+describe("21 の操作の記録とログ（条件 49）", () => {
   // Z は GitHub の 3 つ目のログイン。X の利用者がつなぐ
   const Z: LoginSpec = { idp: "github", subject: "acme-github-2", sub: "acme-sub-z", username: "github_acme-sub-z", email: "lab@example.com", authTime: T0_SEC };
 
@@ -575,6 +575,11 @@ describe("19 の操作の記録とログ（条件 49）", () => {
     const logins = (await w.first(X, "users.get", {})) as { item: { logins: { idp: string; subject: string; bound_auth_time: string }[] } };
     const zLogin = logins.item.logins.find((l) => l.subject === Z.subject);
     await send(X, "logins.delete", { idp: "github", subject: Z.subject, bound_auth_time: zLogin?.bound_auth_time, idempotency_key: key(9) });
+    // 持ち主がチームを消し、席の無くなった Y が退会する（#131）
+    const current = (await w.first(X, "teams.get", { team_id: teamId })) as { item: { version: number } };
+    expect(await send(X, "teams.delete", { team_id: teamId, version: current.item.version })).toEqual({ ok: true, item: { team_id: teamId } });
+    const ySelf = (await w.first(Y, "users.get", {})) as { item: { version: number } };
+    expect(await send(Y, "users.delete", { version: ySelf.item.version, idempotency_key: key(10) })).toEqual({ ok: true, item: { user_id: y.item["user_id"] } });
     await send(X, "sessions.delete", {});
 
     expect([...new Set(called)].sort()).toEqual(

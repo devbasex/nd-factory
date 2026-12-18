@@ -1331,6 +1331,18 @@
       "context": "identity",
       "meaning": "セッションの AI が応答する言語。利用者が設定の「アカウント」で、画面の表示の言語とは別に選ぶ。選んでいなければ画面の表示の言語に従う。nd-factory の値を正として、セッションを始めるたびに Claude Code の language 設定へ渡し、会話の始まりに「（言語）で応答してください」と伝える",
       "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
+      "term": "退会",
+      "context": "identity",
+      "meaning": "利用者が設定の「アカウント」から自分を消す操作（`users.delete`）。利用者の行・連携ログイン・席・Cognito の利用者をすぐ消し、PC・手元の会話・通知・シークレットなどの残りは定期ジョブが消す。監査ログは残るが、主体を ID だけで持つので名前を引けなくなる。ほかにオーナーのいないチームがあれば 409 `last_owner` で拒む",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
+      "term": "チームの削除",
+      "context": "identity",
+      "meaning": "チームのオーナーが、設定の「チーム」からチームを消す操作（`teams.delete`）。チームの行と席をすぐ消し、招待・GitHub App の導入・チームのシークレットなどの残りは定期ジョブが消す。プロジェクトが割り当てられていれば 409 `team_has_projects` で拒む",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
     }
   ]
 }

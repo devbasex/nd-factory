@@ -368,6 +368,8 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
         linkLogin={linkLogin}
         unlinkCurrent={entry?.unlinkCurrent ?? deps.unlinkCurrent}
         onSettings={onSettings}
+        // 退会した後は、サインアウトの手順で端末のデータを消してサインインの画面へ移る。送っていない操作は消えた利用者のものなので捨てる
+        {...(entry === null ? {} : { onDeleted: () => entry.begin([]) })}
         // 本番の 2 つの入口は、途中の状態の保存先を自分で持つ
         ownStorage={entry !== null}
       />

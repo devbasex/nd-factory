@@ -1,14 +1,16 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { idOf, type IdKind } from "@nd-factory/contracts/ids";
-import { connectionCodec, machineCodec, purgeMarkCodec, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, machineCodec, purgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
+import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import type { Context } from "aws-lambda";
 
 // 定期ジョブ（docs/nd-factory/detail/machines.md）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
-// #131（退会と削除）が削除待ちの行を書いた利用者のマシンの会話・持ち主のパーティションの行（USER#<利用者>）を消す。
+// 退会（users.delete）が削除待ちの行を書いた利用者のマシンの会話・利用者の区切りの行（表 local・users・notices の USER#<利用者>）と、
+// チームの削除（teams.delete）が削除待ちの行を書いたチームの区切りの残りの行（表 teams の TEAM#<チーム>）を消す
+// （docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。
 // マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
 // 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/users-and-teams.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
 // （docs/nd-factory/detail/secrets.md）も同じ回に行う。
@@ -81,17 +83,17 @@ const outOfTime = (remainingMs: () => number): boolean => remainingMs() < RESERV
 
 const isOverdue = (nowMs: number, sinceIso: string | null): boolean => sinceIso !== null && nowMs - Date.parse(sinceIso) > OVERDUE_MS;
 
-// パーティションの行を、keepSk の行を除いて 25 件ずつ消す。残りが無くなれば done、残り時間が足りなければ partial
-async function purgePartition(deps: ScheduledDeps, pk: string, keepSk: string, remainingMs: () => number): Promise<PurgeOutcome> {
+// 表 table のパーティションの行を、keepSk の行を除いて 25 件ずつ消す。残りが無くなれば done、残り時間が足りなければ partial
+async function purgePartition(deps: ScheduledDeps, pk: string, keepSk: string | null, remainingMs: () => number, table: TableName = TABLE): Promise<PurgeOutcome> {
   for (;;) {
     if (outOfTime(remainingMs)) return "partial";
     // keepSk の行が頁に混ざっても 25 件を消せるよう、1 件多く読む
-    const page = await deps.db.query(TABLE, { partition: { column: "pk", value: pk } }, { limit: PURGE_BATCH + 1, consistent: true });
+    const page = await deps.db.query(table, { partition: { column: "pk", value: pk } }, { limit: PURGE_BATCH + 1, consistent: true });
     const rows = page.items.filter((row) => row["sk"] !== keepSk).slice(0, PURGE_BATCH);
     if (rows.length === 0) return "done";
     const outcome = await writeAtomically(
       deps.db,
-      rows.map((row): TransactItem => ({ table: TABLE, op: "delete", key: keyOf(row), condition: ALWAYS, onConflict: "fail" })),
+      rows.map((row): TransactItem => ({ table, op: "delete", key: keyOf(row), condition: ALWAYS, onConflict: "fail" })),
     );
     if (!outcome.ok) return "partial";
   }
@@ -106,7 +108,7 @@ async function deleteRow(deps: ScheduledDeps, key: RowKey): Promise<void> {
 }
 
 // スパースインデックス purge-pending から、ソートキーが sk の削除待ちの行（射影の列だけ）を全部引く
-async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER"): Promise<StoredRow[]> {
+async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM"): Promise<StoredRow[]> {
   const out: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
@@ -143,6 +145,11 @@ const machineMarkTime = (raw: StoredRow): string | null => {
 
 const userMarkTime = (raw: StoredRow): string | null => {
   const read = readRow(userPurgeMarkCodec, raw);
+  return read.ok ? read.row.requested_at : null;
+};
+
+const teamMarkTime = (raw: StoredRow): string | null => {
+  const read = readRow(teamPurgeMarkCodec, raw);
   return read.ok ? read.row.requested_at : null;
 };
 
@@ -271,6 +278,30 @@ export async function purgeRetiredMachines(deps: ScheduledDeps): Promise<PurgeRe
 
 type UserStats = { retired: number; readonly errors: Set<string> };
 
+// 消した利用者かチームの区切りを持つ表と、区切りの鍵の接頭辞。シークレットは置き場（HOLDER#<利用者かチーム>）で区切る
+type OwnedPartition = { readonly table: TableName; readonly prefix: string };
+
+// 退会の後に、表 local のほかで利用者の区切りを消す表
+const USER_TABLES: readonly OwnedPartition[] = [
+  { table: "users", prefix: "USER#" },
+  { table: "notices", prefix: "USER#" },
+  { table: "secrets", prefix: "HOLDER#" },
+];
+
+// チームを消した後に、チームの区切りを消す表
+const TEAM_TABLES: readonly OwnedPartition[] = [
+  { table: "teams", prefix: "TEAM#" },
+  { table: "secrets", prefix: "HOLDER#" },
+];
+
+// 持ち主（利用者かチーム）の区切りを、表の並びの順に消す。残り時間が足りなければ partial
+async function purgeOwned(deps: ScheduledDeps, ownerId: string, partitions: readonly OwnedPartition[], remainingMs: () => number): Promise<PurgeOutcome> {
+  for (const { table, prefix } of partitions) {
+    if ((await purgePartition(deps, `${prefix}${ownerId}`, null, remainingMs, table)) === "partial") return "partial";
+  }
+  return "done";
+}
+
 // 持ち主のパーティションの行を全部読む。読み終える前に残り時間が足りなくなれば null
 async function readOwnerRows(deps: ScheduledDeps, userId: string, remainingMs: () => number): Promise<StoredRow[] | null> {
   const out: StoredRow[] = [];
@@ -333,6 +364,8 @@ async function purgeUserStep(deps: ScheduledDeps, userId: string, remainingMs: (
     }
     if (pending) return "partial";
     const pk = `USER#${userId}`;
+    // 表 users（委任・許可されたドメイン・つなぐ流れ）・notices（通知と通知先）・secrets（利用者のシークレット）の利用者の区切りを消してから、表 local の区切りを消す
+    if ((await purgeOwned(deps, userId, USER_TABLES, remainingMs)) === "partial") return "partial";
     if ((await purgePartition(deps, pk, "PURGE_USER", remainingMs)) === "partial") return "partial";
     // 最後に利用者の削除待ちの行を消す
     await deleteRow(deps, { pk, sk: "PURGE_USER" });
@@ -340,7 +373,7 @@ async function purgeUserStep(deps: ScheduledDeps, userId: string, remainingMs: (
   });
 }
 
-// 事後条件: "done" のとき、パーティション USER#<利用者> に行が無い
+// 事後条件: "done" のとき、表 local・users・notices のパーティション USER#<利用者> と表 secrets の HOLDER#<利用者> に行が無い
 export async function purgeUser(deps: ScheduledDeps, userId: `usr_${string}`, remainingMs: () => number): Promise<PurgeOutcome> {
   const stats: UserStats = { retired: 0, errors: new Set() };
   const step = await purgeUserStep(deps, userId, remainingMs, stats);
@@ -370,10 +403,56 @@ export async function purgeDeletedUsers(deps: ScheduledDeps): Promise<UserPurgeR
   return report;
 }
 
+async function purgeTeamStep(deps: ScheduledDeps, teamId: string, remainingMs: () => number): Promise<Step> {
+  return guarded(async () => {
+    const pk = `TEAM#${teamId}`;
+    if ((await purgeOwned(deps, teamId, TEAM_TABLES, remainingMs)) === "partial") return "partial";
+    // 残りが無いときだけ削除待ちの行を消す
+    await deleteRow(deps, { pk, sk: "PURGE_TEAM" });
+    return "done";
+  });
+}
+
+// 事後条件: "done" のとき、表 teams のパーティション TEAM#<チーム> と表 secrets の HOLDER#<チーム> に行が無く、削除待ちの行も無い
+export async function purgeTeam(deps: ScheduledDeps, teamId: `team_${string}`, remainingMs: () => number): Promise<PurgeOutcome> {
+  const step = await purgeTeamStep(deps, teamId, remainingMs);
+  if (step.error !== null) deps.log.warn("チームの削除が途中で止まった", { error: step.error });
+  return step.result;
+}
+
+// 索引の行の区切りの鍵（TEAM#<チーム>）からチームの ID を読む。形の違う値は null
+const teamIdIn = (row: StoredRow): `team_${string}` | null => {
+  const pk = row["pk"];
+  if (typeof pk !== "string" || !pk.startsWith("TEAM#")) return null;
+  return idIn({ team_id: pk.slice("TEAM#".length) }, "team_id", "team");
+};
+
+export async function purgeDeletedTeams(deps: ScheduledDeps): Promise<PurgeReport> {
+  const pending = await listPending(deps, "PURGE_TEAM");
+  const errors = new Set<string>();
+  const { done, left, overdue, unchecked } = await drainPending(
+    deps,
+    pending,
+    {
+      idOf: teamIdIn,
+      markKey: (teamId) => ({ pk: `TEAM#${teamId}`, sk: "PURGE_TEAM" }),
+      markTime: teamMarkTime,
+      purge: (teamId) => purgeTeamStep(deps, teamId, deps.remainingMs),
+    },
+    errors,
+  );
+  const report: PurgeReport = { pulled: pending.length, done, left, overdue };
+  deps.log.info("消したチームの残りの行を消した", { ...report, unchecked, failures: sampleOf(errors) });
+  if (unchecked > 0) deps.log.warn("残り時間が足りず、24 時間を超えたかを確かめられなかったチームがある", { unchecked });
+  if (overdue > 0) deps.log.error("依頼から 24 時間を超えても削除が終わらないチームがある", { ...report, failures: sampleOf(errors) });
+  return report;
+}
+
 // 仕事の並び。量の少ない割り当ての移しを先にする。利用者の分をマシンの分より先にするのは、同じ回のうちに登録解除したマシンの会話を消し始めるため。後の課題は 1 行を足す
 const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps) => Promise<unknown> }[] = [
   { name: "settle_transfers", run: (deps) => deps.settleTransfers(() => outOfTime(deps.remainingMs)) },
   { name: "purge_deleted_users", run: purgeDeletedUsers },
+  { name: "purge_deleted_teams", run: purgeDeletedTeams },
   { name: "purge_retired_machines", run: purgeRetiredMachines },
   { name: "purge_moved_secrets", run: (deps) => deps.purgeMovedSecrets(() => outOfTime(deps.remainingMs)) },
 ];

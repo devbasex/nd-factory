@@ -248,7 +248,7 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
@@ -447,6 +447,8 @@ export class AppStack extends Stack {
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
     shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
+    // 退会の後に定期ジョブが利用者の区切りを消す表（#131）
+    users: ServiceTable;
     // セッションへ渡すシークレット（#754）
     secrets: SecretStore;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
@@ -523,6 +525,10 @@ export class AppStack extends Stack {
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
     // 移したかアーカイブしたプロジェクトのシークレットの行を消す（apps/api/src/modules/secrets の purgeMovedProjectSecrets）
     grantSecretPurge(purgeFunction, props.secrets);
+    // 退会とチームの削除の残りの行を消す（scheduled-fn の purgeUser・purgeTeam。#131）。表 users と notices の利用者の区切り、表 teams のチームの区切り、
+    // 表 secrets の利用者とチームの置き場の区切りを読んで消すだけ（値は復号しない）
+    const purged = [props.users, props.shared.notices, props.shared.teams, props.secrets.table].map((t) => t.table.tableArn);
+    purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:DeleteItem"], resources: purged }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
     return apiFunction;
   }

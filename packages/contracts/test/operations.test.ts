@@ -57,6 +57,7 @@ const SHAPED: readonly string[] = [
   "seats.update",
   "seats.delete",
   "seats.leave",
+  "teams.delete",
   "invitations.list",
   "invitations.create",
   "invitations.accept",
@@ -79,6 +80,7 @@ const SHAPED: readonly string[] = [
   "notification_targets.delete",
   "users.get",
   "logins.delete",
+  "users.delete",
   "delegations.list",
   "delegations.create",
   "delegations.revoke",
@@ -213,12 +215,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 133 と自分向けの 22 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(133);
+  it("利用者向けの 135 と自分向けの 22 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(135);
     expect(SELF_ROUTES).toHaveLength(22);
-    expect(userOps).toHaveLength(133);
+    expect(userOps).toHaveLength(135);
     expect(selfOps).toHaveLength(22);
-    expect(OPERATIONS).toHaveLength(155);
+    expect(OPERATIONS).toHaveLength(157);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -328,6 +330,7 @@ describe("OPERATIONS", () => {
       "teams.update",
       "seats.update",
       "seats.delete",
+      "teams.delete",
       "invitations.create",
       "invitations.delete",
       "projects.create",
@@ -353,9 +356,9 @@ describe("OPERATIONS", () => {
     expect(OPERATIONS.filter((op) => op.ownerOnly).every((op) => op.access === "write")).toBe(true);
   });
 
-  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す・自分の席を外す 3 操作だけが返す（docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）
-  it("last_owner（409）は seats.update と seats.delete と seats.leave だけが持ち、既存の失敗も残る", () => {
-    const LAST_OWNER_OPS = ["seats.update", "seats.delete", "seats.leave"];
+  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す・自分の席を外す・退会する 4 操作だけが返す（docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）
+  it("last_owner（409）は seats.update と seats.delete と seats.leave と users.delete だけが持ち、既存の失敗も残る", () => {
+    const LAST_OWNER_OPS = ["users.delete", "seats.update", "seats.delete", "seats.leave"];
     const failuresOf = (op: OperationDef) => itemReasonsOf(op).map((r) => [r.code, r.status]);
     const hasLastOwner = OPERATIONS.filter((op) => failuresOf(op).some(([code]) => code === "last_owner")).map((op) => op.name);
     expect(hasLastOwner).toEqual(LAST_OWNER_OPS);
@@ -436,6 +439,8 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "seats.delete": ["team_id", "user_id"],
   "seats.update": ["team_id", "user_id"],
   "seats.leave": ["team_id"],
+  "teams.delete": ["team_id"],
+  "users.delete": ["version"],
   "delegations.create": "item",
   "sessions.create": "item",
   "sessions.delete": "item",
@@ -477,9 +482,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 82 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 84 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(82);
+    expect(shapedWrites).toHaveLength(84);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

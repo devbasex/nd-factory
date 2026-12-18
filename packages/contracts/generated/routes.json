@@ -50,6 +50,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/users/delete",
+    "operation": "users.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/allowed_domains/list",
     "operation": "allowed_domains.list",
     "endpoint": "user"
@@ -122,6 +129,13 @@
     "method": "POST",
     "path": "/v1/seats/leave",
     "operation": "seats.leave",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/teams/delete",
+    "operation": "teams.delete",
     "endpoint": "user"
   },
 

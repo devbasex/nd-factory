@@ -1093,7 +1093,7 @@ export const purgeMarkRow = versionlessRow(1, {
 export type PurgeMarkRow = z.infer<typeof purgeMarkRow>;
 export const purgeMarkKey = (row: PurgeMarkRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "PURGE" });
 
-// 利用者の削除待ち（USER#<利用者> / PURGE_USER）。利用者を消すトランザクションが作り、定期ジョブが消し終えたら消す（#131 が使う）
+// 利用者の削除待ち（USER#<利用者> / PURGE_USER）。利用者を消すトランザクション（users.delete）が作り、定期ジョブが消し終えたら消す
 export const userPurgeMarkRow = versionlessRow(1, {
   user_id: idOf("usr"),
   requested_at: utcDateTime,
@@ -1101,6 +1101,16 @@ export const userPurgeMarkRow = versionlessRow(1, {
 });
 export type UserPurgeMarkRow = z.infer<typeof userPurgeMarkRow>;
 export const userPurgeMarkKey = (row: UserPurgeMarkRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "PURGE_USER" });
+
+// チームの削除待ち（TEAM#<チーム> / PURGE_TEAM）。チームを消すトランザクション（teams.delete）が作り、定期ジョブが表 teams の
+// チームの区切りの残りの行（招待・月の使った量・GitHub の導入など）を消し終えたら消す（#131）。索引には鍵の列で載り、チームの ID は区切りの鍵から読む
+export const teamPurgeMarkRow = versionlessRow(1, {
+  team_id: idOf("team"),
+  requested_at: utcDateTime,
+  purge_pending: z.literal(PURGE_PENDING),
+});
+export type TeamPurgeMarkRow = z.infer<typeof teamPurgeMarkRow>;
+export const teamPurgeMarkKey = (row: TeamPurgeMarkRow): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: "PURGE_TEAM" });
 
 // 最終閲覧時刻（USER#<利用者> / LOCAL_READ）。マシンの行とは別の行にし、マシンの行の条件つきの書き込みと競合させない。1 日で TTL
 export const readMarkRow = overwriteRow(1, {
@@ -1158,4 +1168,5 @@ export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStat
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
+export const teamPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: teamPurgeMarkRow }, writeVersion: 1, keyOf: teamPurgeMarkKey });
 export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });

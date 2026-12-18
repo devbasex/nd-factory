@@ -386,13 +386,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧の 44 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧の 44 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(19 + 44 + 28 + 2 + 4 + 7 + 3 + 7);
+    expect(expected).toHaveLength(21 + 44 + 28 + 2 + 4 + 7 + 3 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -866,16 +866,23 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(purge.some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(false);
   });
 
-  it("API の関数と定期ジョブの関数は、承認の表（と、使わなくなった sprints・events の表）を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）", () => {
+  it("API の関数と定期ジョブの関数は、承認の表（と、使わなくなった sprints・events の表）を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）。退会とチームの削除の残りを消す定期ジョブだけが、チームの行を消せる（#131）", () => {
     for (const name of ["acme-test-machine-api", "acme-test-local-purge"]) {
       const can = (action: string, table: string) =>
         statementsFor(built.template, functionNamed(built.template, name), `dynamodb:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${tableNamed(built.template, `acme-test-db-${table}`).id}"`));
       for (const table of ["sprints", "events", "decisions"]) for (const action of ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem"]) expect(can(action, table), `${name} ${action} ${table}`).toBe(true);
-      expect(["GetItem", "PutItem", "UpdateItem", "DeleteItem"].map((a) => can(a, "teams"))).toEqual([true, false, false, false]);
+      expect(["GetItem", "PutItem", "UpdateItem", "DeleteItem"].map((a) => can(a, "teams"))).toEqual([true, false, false, name.endsWith("local-purge")]);
       expect(["GetItem", "UpdateItem", "ConditionCheckItem", "PutItem", "DeleteItem"].map((a) => can(a, "projects"))).toEqual([true, true, true, name.endsWith("local-purge"), false]);
       const queries = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:Query").some((st) => JSON.stringify(st["Resource"]).includes("/index/transfers"));
       expect(queries, name).toBe(name.endsWith("local-purge"));
     }
+  });
+
+  it("定期ジョブの関数は、退会とチームの削除の残りを消すために、表 users・notices・teams・secrets を引いて行を消せるが、行を書けない（#131）", () => {
+    const purge = functionNamed(built.template, "acme-test-local-purge");
+    const can = (action: string, table: string) => statementsFor(built.template, purge, `dynamodb:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${tableNamed(built.template, `acme-test-db-${table}`).id}"`));
+    for (const table of ["users", "notices", "teams", "secrets"]) expect(["Query", "DeleteItem", "UpdateItem"].map((a) => can(a, table)), table).toEqual([true, true, false]);
+    expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
   it("本文の S3 の保存先を作らない（置き場は画面の配信と、画像の一時置き場と、エディターのページだけ）", () => {
@@ -1104,7 +1111,7 @@ describe("AppStack の量の上限と最小の版", () => {
 
 // NOTE: 現状固定。#1092 で、利用者とチームの操作の一覧を手で書く形から、形の正本の操作の表（#4 が持つ操作）から引く形へ寄せる前の一覧を固定する
 describe("SIGNIN_TEAM_OPERATIONS", () => {
-  it("利用者とログインの 7 つと、チーム・席・招待の 12 の操作である", () => {
+  it("利用者とログインの 8 つと、チーム・席・招待の 13 の操作である", () => {
     expect([...SIGNIN_TEAM_OPERATIONS].sort()).toEqual(
       [
         "sessions.create",
@@ -1114,6 +1121,7 @@ describe("SIGNIN_TEAM_OPERATIONS", () => {
         "login_links.create",
         "logins.create",
         "logins.delete",
+        "users.delete",
         "teams.list",
         "teams.get",
         "teams.create",
@@ -1122,6 +1130,7 @@ describe("SIGNIN_TEAM_OPERATIONS", () => {
         "seats.update",
         "seats.delete",
         "seats.leave",
+        "teams.delete",
         "invitations.list",
         "invitations.create",
         "invitations.accept",
