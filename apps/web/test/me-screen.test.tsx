@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
+import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ type Self = Row & { user_id: string; logins: Row[] };
 const NORMAL = (usersGetDoc as { normal: { item: Self }[] }).normal[0]!.item;
 const EDGE = (usersGetDoc as { edge: { item: Self }[] }).edge[0]!.item;
 const DELEGATIONS = (delegationsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
+const SECRETS = (secretsListDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items;
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
@@ -228,6 +230,15 @@ describe("サインイン方法", () => {
     expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
   });
 
+  it("入口が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    const { host } = meScreen({ unlinkCurrent: vi.fn<UnlinkCurrent>().mockRejectedValue(new Error("切れた")) });
+    await until(() => expect(loginRow(host, "google")).not.toBeNull());
+    click(buttonNamed(loginRow(host, "google")!, "連携を解除"));
+    click(dialogButton("連携を解除"));
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(loginRow(host, "google")!, "連携を解除")?.disabled).toBe(false);
+  });
+
   it("今のログインの「外す」は、入口が無ければ出さず、端末のデータを使えないときとつながっていないときは押せない", async () => {
     const none = meScreen();
     await until(() => expect(loginRow(none.host, "google")).not.toBeNull());
@@ -349,6 +360,16 @@ describe("サインイン方法を連携する", () => {
     meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf({ ...READY, accountLabel: "" }) });
     await until(() => expect(document.body.textContent).toContain("メールアドレス"));
     expect(dialogButton("連携する")).toBeUndefined();
+  });
+
+  it("入口の start が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    const link = linkOf(null);
+    link.start.mockRejectedValue(new Error("切れた"));
+    const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(buttonNamed(host, "GitHub と連携する")).toBeDefined());
+    click(buttonNamed(host, "GitHub と連携する"));
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(host, "GitHub と連携する")?.disabled).toBe(false);
   });
 
   it("「つなぐ」は入口の start を呼び、一般の送信で送らない。入口が無ければ出さず、つながっていなければ押せない", async () => {
@@ -747,6 +768,33 @@ describe("委任（画面の名前は Personal Access Token）", () => {
     expect(calls.filter((c) => c.name === "delegations.create")).toHaveLength(1);
   });
 
+  it("セッションを照合できずに投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
+    let broken = false;
+    const { host } = delegations({
+      isCurrent: async () => {
+        if (broken) throw new Error("読めない");
+        return true;
+      },
+    });
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    broken = true;
+    await issue(host);
+    await until(() => expect(host.textContent).toContain("操作できませんでした"));
+    expect(buttonNamed(host, "Personal Access Token を発行")?.disabled).toBe(false);
+  });
+
+  it("プロジェクトを選ばなければ確定せず、選ぶ枠と結んだ文を出す（現状固定。#1101）", async () => {
+    const { host, calls } = delegations();
+    await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
+    click(buttonNamed(host, "Personal Access Token を発行"));
+    click(dialogButton("発行する"));
+    const group = dialog()!.querySelector("fieldset")!;
+    const error = group.querySelector("span.nd-error")!;
+    expect(error.textContent).not.toBe("");
+    expect(group.getAttribute("aria-describedby")).toBe(error.id);
+    expect(calls.some((c) => c.name === "delegations.create")).toBe(false);
+  });
+
   it("クライアントの名前が空なら確定せず、その項目の文言を出す", async () => {
     const { host, calls } = delegations();
     await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
@@ -829,6 +877,30 @@ describe("R14 の所属チーム（#621）", () => {
     const { host } = meScreen({ teams: TEAMS, handler: handlerOf(NORMAL, { "seats.leave": () => ({ ok: false, status: 409, reason: "last_owner" }) }) });
     await leave(host, 0);
     await until(() => expect(host.textContent).toContain("チームのオーナーが 0 人になるため、操作できません"));
+  });
+});
+
+describe("項目の行の状態と今の値（現状固定。#1067）", () => {
+  const IDS = ["notifications", "domains", "secrets", "teams"];
+  const rowsOf = (host: HTMLElement) => IDS.map((id) => host.querySelector(`[data-item="${id}"]`)).map((row) => [row?.getAttribute("data-item-state"), row?.querySelector(".nd-settings-name .nd-note")?.textContent ?? null]);
+  const unread = () => ({ ok: false, status: 503, reason: "unavailable" });
+  const every = (answer: () => unknown) => ({ "notification_targets.list": answer, "allowed_domains.list": answer, "secrets.list": answer });
+  it.each<[string, Partial<Record<string, () => unknown>>, FrameState["teams"], unknown[]]>([
+    ["0 件", every(() => list([])), [], [["unset", "画面を開いていないときも、承認の依頼などを受け取れます"], ["unset", "外部のリンクは、開く前に毎回行き先を確認します"], ["unset", "API キーや接続情報を登録できます"], ["unset", "チームの作成が必要です"]]],
+    ["読めない", every(unread), null, [["unknown", null], ["unknown", null], ["unknown", null], ["unknown", null]]],
+    [
+      "1 件以上",
+      {
+        "notification_targets.list": () => list([{ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", show_details: false, created_at: "2026-01-01T00:00:00.000Z" }]),
+        "allowed_domains.list": () => list([{ domain: "example.com" }, { domain: "example.org" }]),
+        "secrets.list": () => list(SECRETS),
+      },
+      [{ team_id: "team_a", name: "acme", my_role: "owner" }, { team_id: "team_b", name: "acme-web", my_role: "member" }],
+      [["done", "通知先 1 件"], ["done", "2 件のドメインを確認せずに開きます"], ["done", "2 件登録済み"], ["done", "acme ・ acme-web"]],
+    ],
+  ])("%s", async (_name, over, teams, expected) => {
+    const { host } = meScreen({ handler: handlerOf(NORMAL, over), teams });
+    await until(() => expect(rowsOf(host)).toEqual(expected));
   });
 });
 

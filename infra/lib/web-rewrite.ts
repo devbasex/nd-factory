@@ -1,16 +1,19 @@
 import { ORIGIN_MOVED_QUERY } from "@nd-factory/contracts/web-config";
 
+// 最後の / より後ろに . が無い path を、画面の入口に替えて返す文。2 つの関数のコードで同じにする
+const TO_INDEX = `  if (uri.lastIndexOf(".") < uri.lastIndexOf("/")) {
+    request.uri = "/index.html";
+  }
+  return request;
+`;
+
 // 画面の配信の既定の振る舞いに viewer request で結ぶ CloudFront Function のコード（決定 141・#177）。
 // path の最後の / より後ろに . が無いリクエストだけを /index.html に書き換え、ほかのフィールドは触らない。
 // ES5.1 の範囲で書く（var と function だけを使う）。単体テスト（infra/test/web-rewrite.test.ts）が同じ文字列を評価する
 export const WEB_REWRITE_CODE = `function handler(event) {
   var request = event.request;
   var uri = request.uri;
-  if (uri.lastIndexOf(".") < uri.lastIndexOf("/")) {
-    request.uri = "/index.html";
-  }
-  return request;
-}
+${TO_INDEX}}
 `;
 
 // nd ランタイムの配布物の置き場。登録済みの PC が古い URL の配布物を読めるよう、移しの対象から外す
@@ -42,10 +45,6 @@ function handler(event) {
   if (host !== ${host} && uri.indexOf(${JSON.stringify(DOWNLOADS_PATH)}) !== 0) {
     return { statusCode: 302, statusDescription: "Found", headers: { location: { value: "https://" + ${host} + uri + query(request.querystring) } } };
   }
-  if (uri.lastIndexOf(".") < uri.lastIndexOf("/")) {
-    request.uri = "/index.html";
-  }
-  return request;
-}
+${TO_INDEX}}
 `;
 }

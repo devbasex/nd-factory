@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
@@ -82,6 +83,13 @@ const VALUE_REASONS = [
   { code: "cloud_key_not_allowed", status: 400, when: "always" },
 ] as const;
 
+// 始めるセッションに証明を渡せるクラウドの行。渡し方の決め方はシークレットと同じ
+const sessionCloudItem = z.strictObject({
+  cloud: cloudName,
+  // このリポジトリでの渡し方。公開リポジトリか、公開かどうかが分からなければ ask にする
+  delivery: secretDelivery,
+});
+
 // 始めるセッションに渡せるシークレットの一覧の行。同じ名前は、勝つ 1 つだけを返す
 const sessionSecretItem = z.strictObject({
   secret_id: idOf("sec"),
@@ -144,6 +152,13 @@ export const SECRET_OPERATIONS = [
       normal: [list([sessionSecret(1, {}), sessionSecret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask" }), sessionSecret(3, { name: "ACME_DATABASE_URL", holder: "project", has_value: false })])],
       edge: [list([])],
     },
+  }),
+  // 始める・再開するセッションに 1 時間の証明を渡せるクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。プロジェクトに連携の設定があるものだけを返す
+  read("session_clouds.list", ["F44"], {
+    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo }),
+    result: okList(sessionCloudItem),
+    rowId: "cloud",
+    examples: { normal: [list([{ cloud: "aws", delivery: "always" }, { cloud: "gcp", delivery: "ask" }])], edge: [list([])] },
   }),
   // 席を外す前の確認が出す。チームの持ち主だけが読める
   read("given_secrets.list", ["F44"], {

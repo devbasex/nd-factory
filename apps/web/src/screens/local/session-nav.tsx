@@ -1,3 +1,4 @@
+import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import { memo, type ReactNode, useContext, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
@@ -11,6 +12,7 @@ import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { placementLabel } from "./group-sessions.ts";
+import { pastCount, pastListOf } from "./past-list.ts";
 import { MovingMark } from "./session-activity-view.tsx";
 import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
@@ -61,7 +63,7 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
   const { t, now } = useI18n();
   const { isListed } = useContext(SessionMarksContext);
   const everything = sortSessions([...feed.rows, ...feed.withoutSession]);
-  const stoppedCount = inTeam(everything, teamId).filter((row) => row.state === "stopped").length;
+  const pastTotal = pastCount(pastListOf(inTeam(everything, teamId)));
   const all = everything.filter((row) => isListed(row, now()));
   const rows = inTeam(all, teamId);
   const others = teamId === null ? [] : all.filter((row) => row.teamId !== teamId);
@@ -81,13 +83,13 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
         </div>
         {feed.failedAt === null ? null : <ReloadFailedNotice at={feed.failedAt} />}
         {feed.kind === "ready" ? null : <FeedNotice feed={feed} />}
-        {feed.kind === "ready" && rows.length === 0 && stoppedCount === 0 ? <p className="nd-note">{t(teamId === null ? "local.list.empty" : "local.list.emptyTeam")}</p> : null}
+        {feed.kind === "ready" && rows.length === 0 && pastTotal === 0 ? <p className="nd-note">{t(teamId === null ? "local.list.empty" : "local.list.emptyTeam")}</p> : null}
         {mode === "state"
           ? byState(rows).map(({ state, sessions }) => <StateGroup key={state} state={state} sessions={sessions} feed={feed} />)
           : byMachine(feed.machines, rows).map((group) => <MachineGroup key={group.machine.machine_id} group={group} feed={feed} />)}
-        {stoppedCount === 0 ? null : (
+        {pastTotal === 0 ? null : (
           <Link className="nd-link-block" data-part="past-sessions" to={routePath("R25")}>
-            {t("local.list.past", { title: t(titleKeyOf("R25")), count: stoppedCount })}
+            {t("local.list.past", { title: t(titleKeyOf("R25")), count: pastTotal })}
           </Link>
         )}
         {otherAttention === 0 && unassigned === 0 ? null : (
@@ -224,7 +226,6 @@ export function SessionRow({ session, feed, team, badge, lead }: { session: List
     <li data-local-session={row.session_id} data-state={state}>
       {lead}
       <SessionLink session={session} team={team} badge={badge} pinned={isPinned(session)} lastAgo={ago(row.last_chunk_at)} asOfAgo={ago(asOf)} />
-      <ShortIdCopy container={container} />
       <Menu className="nd-session-menu" label="⋯" name={i18n.t("local.control.menuOf", { name: nameOf(session, i18n) })}>
         {(close) => (
           <>
@@ -251,6 +252,8 @@ function MarkButtons({ session, close }: { session: ListedSession; close: () => 
     <div className="nd-control-buttons">
       <Button onClick={press(pinned ? marks.unpin : marks.pin)}>{t(pinned ? "local.list.unpin" : "local.list.pin")}</Button>
       {session.state === "stopped" && unsavedOf(session) === null && marks.isListed(session, now()) ? <Button onClick={press(marks.remove)}>{t("local.list.remove")}</Button> : null}
+      {/* 押した結果を見せるので、閉じない */}
+      <ShortIdCopy container={session.container} inMenu />
     </div>
   );
 }
@@ -276,6 +279,7 @@ const SessionLink = memo(function SessionLink({ session, team, badge, pinned, la
   const { pathname, search } = useLocation();
   const { row, earlier, state, machine, asOf, lastHuman, container } = session;
   const note = container === null ? undefined : CONTAINER_NOTES[container.state];
+  const shortId = container?.short_id ?? null;
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);
   const place = placementLabel(row.container_id, row.place?.name ?? null);
@@ -302,6 +306,8 @@ const SessionLink = memo(function SessionLink({ session, team, badge, pinned, la
             <StatusBadge {...STATE_BADGES[state]} />
           </span>
         ) : null}
+        {/* 短いセッション ID は文字だけを出し、名前の幅を削らない。コピーは行の「⋯」から */}
+        {shortId === null ? null : <span data-part="short-id">{shortSessionId(shortId)}</span>}
         {pinned ? <span data-part="pinned">{t("local.list.pinned")}</span> : null}
         <span>{place === null ? machine.name : `${machine.name} › ${place}`}</span>
         {session.folder === null ? null : <span data-part="folder">{session.folder}</span>}

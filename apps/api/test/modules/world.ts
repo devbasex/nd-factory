@@ -16,7 +16,7 @@ import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
-import { approvalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
@@ -61,7 +61,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -98,7 +98,11 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   machine(MEMBER_MCH, MEMBER);
 
   const scope = createApiScope(db);
-  const github = options.github ?? (options.issues === undefined && options.pullRequest === undefined ? null : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }) } as GithubApp));
+  const github =
+    options.github ??
+    (options.issues === undefined && options.pullRequest === undefined && options.pullTitles === undefined
+      ? null
+      : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }), ...(options.pullTitles === undefined ? {} : { pullTitles: options.pullTitles }) } as GithubApp));
   const isPrivateRepository = async () => options.isPrivate?.() ?? true;
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
   const deps: DispatchDeps = {
@@ -132,9 +136,10 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
 
   // マシン側の部品は、マシンの API の関数に許した表だけに触れる
   const machineDb = grantedDb(db);
+  const approvalMachineRoutes = createApprovalMachineRoutes({ github });
   // 待っている承認を載せたハートビート（要求の照合が済んだ後の部分）。sessions は、Docker にあるコンテナ
   const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id)) =>
-    approvalMachineRoutes.heartbeat(machineDb, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), log });
+    approvalMachineRoutes.heartbeat(machineDb, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log });
   const answers = () => approvalMachineRoutes.answers(machineDb, MCH, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回

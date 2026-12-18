@@ -10,6 +10,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged, repositoriesOf } from "../projects/rows.ts";
+import { cloudDeliveries } from "../local/session-clouds.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
@@ -227,6 +228,19 @@ const sessionSecretsHandler =
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 
+// 始めるセッションに 1 時間の証明を渡せるクラウドと渡し方。シークレットと同じく、そのプロジェクトの席のある人に見せる
+const sessionCloudsHandler =
+  (deps: SecretModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as SecretOp<"session_clouds.list">;
+    const place = await readablePlace(ctx, { holder: "project", project_id: item.project_id });
+    const project = place?.teamId === undefined ? null : await loadProject(ctx.db, item.project_id);
+    const repository = project === null ? undefined : (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.github_repo.toLowerCase() === item.repository.toLowerCase());
+    if (project === null || repository === undefined) return NOT_FOUND;
+    const items = await cloudDeliveries(project.row, () => deps.isPrivateRepository(repository.row));
+    return { result: { ok: true, items, next_cursor: null }, writes: [] };
+  };
+
 // その人のセッションへ渡したことのある、チームとプロジェクトのシークレットの名前。持ち主だけが読む
 const givenSecretsHandler: Handler = async (raw, ctx) => {
   const item = raw as SecretOp<"given_secrets.list">;
@@ -245,6 +259,7 @@ export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<st
     "secrets.update": updateHandler(deps),
     "secrets.delete": deleteHandler,
     "session_secrets.list": sessionSecretsHandler(deps),
+    "session_clouds.list": sessionCloudsHandler(deps),
     "given_secrets.list": givenSecretsHandler,
   };
 }

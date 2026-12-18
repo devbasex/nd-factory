@@ -4,7 +4,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from
 import { Link, useSearchParams } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import type { MessageKey } from "../i18n/translate.ts";
+import type { MessageKey, Translator } from "../i18n/translate.ts";
 import { authSetupPath, routePath, titleKeyOf } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
@@ -32,8 +32,8 @@ type Codes = { machineId: string; confirmCode: string | null; commands: { macos:
 // 進みを読み直す間隔（ミリ秒）
 const POLL_MS = 2_000;
 const OS_LIST: readonly Os[] = ["macos", "linux", "wsl"];
-// 登録が閉じて、読み直しを止める段
-const CLOSED_STEPS: ReadonlySet<Registration["step"]> = new Set(["expired", "declined", "failed"]);
+// 登録が閉じて、読み直しを止める段と、その理由の文
+const CLOSED_STEPS: Readonly<Partial<Record<Registration["step"], MessageKey>>> = { expired: "screens.me.setup.expired", declined: "screens.me.setup.declined", failed: "screens.me.setup.failed" };
 
 // 前の手順の段（?legacy=）。付いていなければ null
 const legacyStepOf = (value: string | null): LegacyStep | null => (value === null ? null : value === "3" ? 3 : value === "2" ? 2 : 1);
@@ -232,6 +232,90 @@ type ProgressProps = {
   pollMs: number;
 };
 
+// 段ごとの中身は、部品でなく描く関数にする。段が進んでも同じ要素の文が替わり、読み上げが変化を伝える
+// PC でコマンドが打たれるのを待つ段。コマンドは 1 回だけ出すので、読み直した後は出せないことを伝える
+function waitingStep(t: Translator, { commands, os, onOs, reissue }: Pick<ProgressProps, "os" | "onOs" | "reissue"> & { commands: Codes["commands"] }) {
+  return (
+    <Stages current={0}>
+      <div data-step="waiting">
+        {commands === null ? (
+          <p>{t("screens.me.setup.commandLost")}</p>
+        ) : (
+          <>
+            <div role="group" aria-label={t("screens.me.setup.osLabel")}>
+              {OS_LIST.map((key) => (
+                <Button key={key} aria-pressed={key === os} onClick={() => onOs(key)}>
+                  {t(OS_LABEL[key])}
+                </Button>
+              ))}
+            </div>
+            <p className="nd-note">{t(OS_HINT[os])}</p>
+            <p className="nd-note">{t(PREREQ[os])}</p>
+            <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
+            <Command label={t("screens.me.setup.command")} text={os === "macos" ? commands.macos : commands.linux} />
+            <p className="nd-note">{t("screens.me.setup.expires")}</p>
+          </>
+        )}
+        <WorkingNote label={t("screens.me.setup.waiting")} />
+        {reissue(false)}
+      </div>
+    </Stages>
+  );
+}
+
+type FoundProps = Pick<ProgressProps, "os" | "onRenew" | "busy"> & { name: string; confirmCode: string | null; online: boolean };
+
+// PC が見つかり、確認コードの入力を待つ段
+function foundStep(t: Translator, { name, os, confirmCode, busy, online, onRenew }: FoundProps) {
+  return (
+    <Stages current={1}>
+      <div data-step="found">
+        <p role="status">{t("screens.me.setup.found", { name, os: t(OS_LABEL[os]) })}</p>
+        {confirmCode === null ? (
+          <>
+            <p>{t("screens.me.setup.codeLost")}</p>
+            <Button variant="primary" needsConnection={!online} disabled={busy} onClick={onRenew}>
+              {t("screens.me.setup.renewCode")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <p>{t("screens.me.setup.typeCode")}</p>
+            <p>
+              <code data-part="confirm-code">{confirmCode}</code>
+            </p>
+          </>
+        )}
+        <p className="nd-note">{t("screens.me.setup.grants")}</p>
+        <p className="nd-note">{t("screens.me.setup.notYours")}</p>
+      </div>
+    </Stages>
+  );
+}
+
+// 動作環境の確認の段。足りないものの名前と直し方を出し、直ると次の読み直しで終わりへ進む
+function environmentStep(t: Translator, { containers, runtimeOutdated, os, reissue }: Pick<ProgressProps, "os" | "reissue"> & { containers: Registration["containers"]; runtimeOutdated: boolean }) {
+  return (
+    <Stages current={2}>
+      <div data-step="environment">
+        <WorkingNote label={t("screens.me.setup.environment")} />
+        <ul>
+          {containers === "ready" ? null : (
+            <li>
+              <strong>Docker</strong> {t(containers === "docker_too_old" ? "screens.me.setup.dockerTooOld" : "screens.me.setup.dockerMissing")} {t(DOCKER_FIX[os])}
+            </li>
+          )}
+          {runtimeOutdated ? (
+            <li>
+              <strong>{t("screens.me.setup.runtimeName")}</strong> {t("screens.me.setup.runtimeOutdated")} {reissue(false)}
+            </li>
+          ) : null}
+        </ul>
+      </div>
+    </Stages>
+  );
+}
+
 // 進みを間隔ごとに読み直して、段ごとの表示を出す
 function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRenew, busy, pollMs }: ProgressProps) {
   const { t } = useI18n();
@@ -250,7 +334,7 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
   // 登録の行は、期限の後しばらくして消える。見つからなければ期限切れと同じに扱う
   const step = read.kind === "notFound" ? "expired" : (value?.step ?? (codes === null ? null : "waiting"));
   const finished = value !== null && value.step === "ready" && value.containers === "ready" && !value.runtime_outdated;
-  const polling = online && !finished && (step === null || !CLOSED_STEPS.has(step));
+  const polling = online && !finished && (step === null || CLOSED_STEPS[step] === undefined);
   const { reload } = read;
   useEffect(() => {
     if (!polling) return;
@@ -263,66 +347,13 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
     if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={reload} />;
     return read.kind === "offline" ? <EmptyState kind="offlineNotCached" nextTo="/" /> : <Loading />;
   }
-  if (step === "waiting") {
-    const commands = codes?.commands ?? null;
-    return (
-      <Stages current={0}>
-        <div data-step="waiting">
-          {commands === null ? (
-            <p>{t("screens.me.setup.commandLost")}</p>
-          ) : (
-            <>
-              <div role="group" aria-label={t("screens.me.setup.osLabel")}>
-                {OS_LIST.map((key) => (
-                  <Button key={key} aria-pressed={key === os} onClick={() => onOs(key)}>
-                    {t(OS_LABEL[key])}
-                  </Button>
-                ))}
-              </div>
-              <p className="nd-note">{t(OS_HINT[os])}</p>
-              <p className="nd-note">{t(PREREQ[os])}</p>
-              <Command label={t("screens.me.setup.command")} text={os === "macos" ? commands.macos : commands.linux} />
-              <p className="nd-note">{t("screens.me.setup.expires")}</p>
-            </>
-          )}
-          <WorkingNote label={t("screens.me.setup.waiting")} />
-          {reissue(false)}
-        </div>
-      </Stages>
-    );
-  }
-  if (step === "found") {
-    const confirmCode = codes?.confirmCode ?? null;
-    return (
-      <Stages current={1}>
-        <div data-step="found">
-          <p role="status">{t("screens.me.setup.found", { name: value?.name ?? "", os: t(OS_LABEL[machineOs]) })}</p>
-          {confirmCode === null ? (
-            <>
-              <p>{t("screens.me.setup.codeLost")}</p>
-              <Button variant="primary" needsConnection={!online} disabled={busy} onClick={onRenew}>
-                {t("screens.me.setup.renewCode")}
-              </Button>
-            </>
-          ) : (
-            <>
-              <p>{t("screens.me.setup.typeCode")}</p>
-              <p>
-                <code data-part="confirm-code">{confirmCode}</code>
-              </p>
-            </>
-          )}
-          <p className="nd-note">{t("screens.me.setup.grants")}</p>
-          <p className="nd-note">{t("screens.me.setup.notYours")}</p>
-        </div>
-      </Stages>
-    );
-  }
-  if (CLOSED_STEPS.has(step)) {
-    const key: MessageKey = step === "expired" ? "screens.me.setup.expired" : step === "declined" ? "screens.me.setup.declined" : "screens.me.setup.failed";
+  if (step === "waiting") return waitingStep(t, { commands: codes?.commands ?? null, os, onOs, reissue });
+  if (step === "found") return foundStep(t, { name: value?.name ?? "", os: machineOs, confirmCode: codes?.confirmCode ?? null, busy, online, onRenew });
+  const closed = CLOSED_STEPS[step];
+  if (closed !== undefined) {
     return (
       <div data-step={step}>
-        <p role="alert">{t(key)}</p>
+        <p role="alert">{t(closed)}</p>
         {reissue(true)}
       </div>
     );
@@ -348,24 +379,5 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
       </div>
     );
   }
-  // 動作環境の確認。足りないものの名前と直し方を出し、直ると次の読み直しで終わりへ進む
-  return (
-    <Stages current={2}>
-      <div data-step="environment">
-        <WorkingNote label={t("screens.me.setup.environment")} />
-        <ul>
-          {value.containers === "ready" ? null : (
-            <li>
-              <strong>Docker</strong> {t(value.containers === "docker_too_old" ? "screens.me.setup.dockerTooOld" : "screens.me.setup.dockerMissing")} {t(DOCKER_FIX[machineOs])}
-            </li>
-          )}
-          {value.runtime_outdated ? (
-            <li>
-              <strong>{t("screens.me.setup.runtimeName")}</strong> {t("screens.me.setup.runtimeOutdated")} {reissue(false)}
-            </li>
-          ) : null}
-        </ul>
-      </div>
-    </Stages>
-  );
+  return environmentStep(t, { containers: value.containers, runtimeOutdated: value.runtime_outdated, os: machineOs, reissue });
 }

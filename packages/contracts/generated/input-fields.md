@@ -253,6 +253,7 @@
 | — | `question_id` | 文字列（形の決まり） か null | 必須 | — |
 | — | `answers` | 配列（文字列） | 必須 | 4 件まで |
 | — | `images` | 配列（文字列（形の決まり）） | 任意 | 5 件まで |
+| — | `origin` | 列挙（`"ask_conversation"`） | 任意 | — |
 
 ## `local_input_images.create`
 
@@ -279,6 +280,7 @@
 | — | `branch` | 文字列（形の決まり） | 任意 | 200 字まで |
 | — | `name` | 文字列 | 任意 | 1〜64 字 |
 | — | `secret_ids` | 配列（文字列（形の決まり）） | 任意 | 64 件まで |
+| — | `clouds` | 配列（列挙（`"aws"`・`"gcp"`）） | 任意 | 2 件まで |
 
 ## `session_containers.stop`
 
@@ -290,6 +292,7 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | — | `secret_ids` | 配列（文字列（形の決まり）） | 任意 | 64 件まで |
+| — | `clouds` | 配列（列挙（`"aws"`・`"gcp"`）） | 任意 | 2 件まで |
 
 ## `session_containers.rename`
 

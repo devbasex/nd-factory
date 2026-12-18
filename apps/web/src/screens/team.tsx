@@ -27,7 +27,7 @@ import { ProjectNewScreen } from "./project-new.tsx";
 import { ProjectSettingsScreen } from "./project-settings.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
 import { SecretList } from "./secrets.tsx";
-import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { FROM_LIST, usePaneFocus } from "./settings/settings-pane.tsx";
 import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
@@ -658,8 +658,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
       {
         id: "github",
         title: "settings.team.github",
-        state: active === null ? null : active.length === 0 ? "unset" : "done",
-        value: active === null ? null : active.length === 0 ? t("settings.team.githubNone") : active.map((i) => i.account).join(" ・ "),
+        ...countItem(active?.length ?? null, t("settings.team.githubNone"), () => (active ?? []).map((i) => i.account).join(" ・ ")),
         body: <GithubSection client={client} io={io} frame={frame} teamId={teamId} solo={team.solo === true} installations={installations} owner={owner} onLinked={githubRead.reload} />,
       },
       {
@@ -691,8 +690,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
       {
         id: "secrets",
         title: "settings.secrets.title",
-        state: secrets === null ? null : secrets === 0 ? "unset" : "done",
-        value: secrets === null ? null : secrets === 0 ? t("settings.secrets.none") : t("settings.secrets.count", { count: secrets }),
+        ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
         body: <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} editable={owner} onCount={setSecrets} />,
       },
       {

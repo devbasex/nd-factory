@@ -13,6 +13,7 @@ import {
 } from "../src/install.ts";
 import { main } from "../src/main.ts";
 import { readState, writeState } from "../src/state.ts";
+import { RUNTIME_STATUS_FILE } from "../src/status.ts";
 import { homebrewNode } from "./support.ts";
 
 const basePaths = (over: Partial<InstallPaths> = {}): InstallPaths => ({
@@ -381,6 +382,37 @@ describe("installCommand", () => {
     expect(await installCommand({ yes: false }, f.io)).toBe(1);
     expect(real(f.calls)).toEqual([]);
     await expect(stat(join(stateDirOf(), "nd-runtime.mjs"))).rejects.toThrow();
+  });
+
+  it("常駐から要求が届いたと確かめられなければ、インストールできたと言わずに終了コード 1（#1129）", async () => {
+    await writeState(stateDirOf(), registered);
+    const f = fakeIo();
+    const asked: number[] = [];
+    const confirmReached = async (dir: string, sinceMs: number): Promise<boolean> => {
+      expect(dir).toBe(stateDirOf());
+      asked.push(sinceMs);
+      f.io.err("署名: 端末キー（secure_enclave）で署名できないので、要求を送れません");
+      return false;
+    };
+    expect(await installCommand({ yes: true }, f.io, { confirmReached, nowMs: () => 1_000 })).toBe(1);
+    expect(asked).toEqual([1_000]);
+    expect(f.calls).toContain("systemctl --user enable --now nd-runtime.service");
+    expect(f.out.join("\n")).not.toContain("インストールしました");
+    expect(f.err.join("\n")).toContain("常駐からの要求がサービスに届いていません");
+  });
+
+  it("常駐から要求が届いたと確かめられれば、インストールしたと出す。反映が無い回は確かめない（#1129）", async () => {
+    await writeState(stateDirOf(), registered);
+    const f = fakeIo();
+    let asked = 0;
+    const confirmReached = async (): Promise<boolean> => (asked += 1) > 0;
+    expect(await installCommand({ yes: true }, f.io, { confirmReached })).toBe(0);
+    expect(f.out.join("\n")).toContain("nd ランタイムをインストールしました");
+    expect(asked).toBe(1);
+    const again = fakeIo();
+    again.enabled.value = true;
+    expect(await installCommand({ yes: true }, again.io, { confirmReached })).toBe(0);
+    expect(asked).toBe(1);
   });
 
   it("確認で y を受けると進む", async () => {
@@ -862,11 +894,14 @@ describe("main", () => {
     await expect(stat(stateDirOf())).rejects.toThrow();
   });
 
-  it("install を振り分け、--yes と --session-titles を受ける", async () => {
+  it("install を振り分け、--yes と --session-titles を受ける。反映の後は常駐から要求が届いたことを確かめる（#1129）", async () => {
     await writeState(stateDirOf(), registered);
+    // 反映の後に常駐が受けた形の状態の写し（受けた時刻は、確かめ始める時刻より後）
+    await writeFile(join(stateDirOf(), RUNTIME_STATUS_FILE), JSON.stringify({ started_at: "2999-01-01T00:00:00.000Z", last_ok_at: "2999-01-01T00:00:00.000Z" }));
     const f = fakeIo();
     expect(await main(["install", "--yes", "--session-titles", "off"], {}, { io: f.io, uid: 1000 })).toBe(0);
     expect((await readState(stateDirOf()))?.session_titles).toBe(false);
+    expect(f.out.join("\n")).toContain("常駐サービスからの要求がサービスに届きました");
   });
 
   it("uninstall を振り分け、--purge を受ける", async () => {

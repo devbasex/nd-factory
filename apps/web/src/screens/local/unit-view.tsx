@@ -1,10 +1,13 @@
+import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
+import type { InputOrigin } from "@nd-factory/contracts/rows/local";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
+import { TimeNote } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
 import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit, ImageRef } from "../../transcript/types.ts";
@@ -95,6 +98,15 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
   );
 }
 
+// 出所ごとの、見出しに出す操作の名前（画面のボタンの名前と同じ文言）
+const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation" } as const satisfies Record<InputOrigin, MessageKey>;
+
+/** nd-factory の仕組み（エージェント）が組んだ文の見出し。人の見出しと分け、出所と、押した人がいればその呼び名を添える */
+function agentHeading(t: ReturnType<typeof useI18n>["t"], { origin, by }: AgentSender): string {
+  const from = origin === null ? t("local.render.fromAgent.plain") : t("local.render.fromAgent.origin", { origin: t(ORIGIN_LABELS[origin]) });
+  return by === null ? from : t("local.render.fromAgent.by", { from, by });
+}
+
 /** Claude が Read で開いた画像を、パスから引く表。送った文の「画像 1」の印から開く */
 export const ReadImagesContext = createContext<ReadonlyMap<string, ImageRef>>(new Map());
 
@@ -106,6 +118,7 @@ function HumanMessage({ unit, images }: { unit: Extract<DisplayUnit, { kind: "hu
   return (
     <>
       {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
+      {unit.agent === undefined ? null : <p className="nd-note">{agentHeading(t, unit.agent)}</p>}
       {text === "" && paths.length > 0 ? null : <FoldedText text={text} limit={HUMAN_FOLD} variant="plain" />}
       {paths.map((path, i) => {
         const name = t("local.message.image.name", { number: i + 1 });
@@ -270,11 +283,7 @@ export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Pr
       </div>
       {at === null && copyText === null && !hasSource ? null : (
         <div className="nd-unit-foot">
-          {at === null ? null : (
-            <span className="nd-note">
-              <TimeText iso={at} mode="relative" />
-            </span>
-          )}
+          {at === null ? null : <TimeNote iso={at} />}
           {copyText === null ? null : <CopyButton text={copyText} labelKey="copy.message" />}
           {hasSource ? <SourceView source={source} sources={sources} /> : null}
         </div>

@@ -53,7 +53,8 @@ function humanText(row: Json): string | null {
   if (row["isMeta"] === true || row["isCompactSummary"] === true || !isObject(row["message"])) return null;
   const text = textsOf(row["message"]["content"]);
   const notice = readHookNotice(text);
-  if (notice !== null) return textOrNull(notice.text === null ? null : splitImageLines(notice.text).text);
+  // nd-factory の仕組み（エージェント）が組んだ文は、人の発言でないので材料にしない
+  if (notice !== null) return notice.agent === undefined ? textOrNull(notice.text === null ? null : splitImageLines(notice.text).text) : null;
   // スラッシュコマンドは、人が添えた文だけを使う
   const command = COMMAND_ARGS.exec(text);
   if (command !== null) return textOrNull(command[1]);

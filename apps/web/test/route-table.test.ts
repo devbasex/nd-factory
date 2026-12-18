@@ -51,6 +51,7 @@ describe("画面マップの表", () => {
       "session_containers.rename",
       "session_containers.delete",
       "session_secrets.list",
+      "session_clouds.list",
       "session_queues.list",
       "issue_candidates.list",
       "approvals.list",

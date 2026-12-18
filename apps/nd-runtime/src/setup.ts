@@ -23,6 +23,7 @@ import { initCommand, machineIdOf, type KeysDeps } from "./keys.ts";
 import { KEY_FILES, loadSigner } from "./keystore.ts";
 import { acceptsDistributionKey, parseApi, sendFirstHeartbeat, type RegisterDeps } from "./register.ts";
 import { readState, STATE_FILE, writeState, type RuntimeState } from "./state.ts";
+import { confirmServiceReached } from "./status.ts";
 
 // `setup`: 画面に出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える（machines.md の「コマンド 1 つの登録」）。
 // 登録先のアカウントを出し、画面にだけ出ている確認コードを打ってもらう。確認コードの値は端末に出さない。
@@ -35,6 +36,8 @@ export type SetupOptions = {
   distributionKey?: string;
   /** マシンの名前（既定はホスト名） */
   name: string;
+  /** 端末キーをファイルに置く（画面ログインの無い常駐で使うとき。#1129）。省くと OS の鍵の保管庫を選ぶ */
+  keyStorage?: "file";
 };
 
 export type SetupDeps = RegisterDeps &
@@ -73,11 +76,18 @@ function checkedApi(opts: SetupOptions, io: Io): string | null {
 type Created = { key: boolean; dir: boolean };
 
 /** 端末キーが無ければ作る。`created` はこの回に作ったもので、やめたときに消す。作れなければ終了コード */
-async function prepareKey(dir: string, before: RuntimeState | null, io: Io, deps: SetupDeps): Promise<{ state: RuntimeState; created: Created } | { code: number }> {
-  if (before?.key_jwk !== undefined && before.key_storage !== undefined) return { state: before, created: { key: false, dir: false } };
+async function prepareKey(dir: string, before: RuntimeState | null, keyStorage: SetupOptions["keyStorage"], io: Io, deps: SetupDeps): Promise<{ state: RuntimeState; created: Created } | { code: number }> {
+  if (before?.key_jwk !== undefined && before.key_storage !== undefined) {
+    if (keyStorage !== undefined && before.key_storage !== keyStorage) {
+      io.err(`このPCの端末キーは ${before.key_storage} にあります。何も変更していません`);
+      io.err("キーをファイルに置き直すには、画面で登録を解除し、uninstall --purge を実行してから、このコマンドをもう一度実行してください");
+      return { code: 1 };
+    }
+    return { state: before, created: { key: false, dir: false } };
+  }
   const created = { key: true, dir: !(await exists(dir)) };
   const quiet: Io = { ...io, out: () => {} };
-  const code = await initCommand(dir, { newKey: false, force: false }, quiet, deps);
+  const code = await initCommand(dir, { newKey: false, force: false, ...(keyStorage === undefined ? {} : { keyStorage }) }, quiet, deps);
   if (code !== 0) return { code };
   const state = await readState(dir);
   if (state?.key_jwk === undefined || state.key_storage === undefined) throw new Error("端末キーを作成できませんでした");
@@ -156,7 +166,7 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
   }
   const existingMachineId = registeredOwner === undefined ? undefined : machineIdOf(before ?? {});
 
-  const prepared = await prepareKey(dir, before, io, deps);
+  const prepared = await prepareKey(dir, before, opts.keyStorage, io, deps);
   if ("code" in prepared) return prepared.code;
   const { state, created } = prepared;
 
@@ -184,7 +194,9 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     io.out("登録済みの PC です。常駐サービスをインストールし直します");
   }
 
-  const installed = await (deps.install ?? ((target: Io) => installCommand({ yes: true }, target)))(io);
+  // 起こした常駐から要求が届くまで確かめる。届かなければ終わったと言わない（#1129）
+  const install = deps.install ?? ((target: Io) => installCommand({ yes: true }, target, { confirmReached: (stateDir, sinceMs) => confirmServiceReached(stateDir, sinceMs, target) }));
+  const installed = await install(io);
   if (installed !== 0) {
     io.err("登録は完了しています。上の表示に従って直し、install を実行してください");
     return installed;

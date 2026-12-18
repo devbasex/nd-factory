@@ -12,31 +12,24 @@ import { TopBar } from "../../ui/top-bar.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { includesWords } from "../frame/search-candidates.ts";
 import { useWriter } from "../shared/use-writer.ts";
-import { controlBlock, UnsavedCounts } from "./session-control.tsx";
+import { pastListOf, type UnreachableMachine } from "./past-list.ts";
+import { UnsavedCounts } from "./session-control.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
 import { containerKey, inTeam, type ListedSession, sortSessions } from "./session-list.ts";
 import { unsavedOf } from "./session-marks.ts";
 import { nameOf, SessionRow } from "./session-nav.tsx";
 
 // R25 過去のセッション（docs/nd-factory/detail/local-conversation.md の「過去のセッション」）。
-// 停止中のものをすべて並べ、探す・左ペインに固定する・まとめて削除する。値は枠の一覧と同じものを使う
+// 片付けられるコンテナ（停止中で残っているもの）を 1 つ 1 行で並べ、探す・左ペインに固定する・まとめて削除する。値は枠の一覧と同じものを使う
 
 type ContainerRow = ListRow<"session_containers.list">;
 
-// 内訳の分け方。どれか 1 つに当たる
-const KINDS = {
-  resumable: (session: ListedSession) => session.isCurrent,
-  // 削除したセッションの会話と、同じコンテナの前の会話・`ndf run` の会話
-  record: (session: ListedSession) => !session.isCurrent && session.row.container_id.startsWith("ses_"),
-  outside: (session: ListedSession) => !session.isCurrent && !session.row.container_id.startsWith("ses_"),
-};
 const FILTERS = {
   all: () => true,
-  ...KINDS,
   unsaved: (session: ListedSession) => unsavedOf(session) !== null,
 };
 type Filter = keyof typeof FILTERS;
-const FILTER_ORDER: readonly Filter[] = ["all", "resumable", "unsaved", "record", "outside"];
+const FILTER_ORDER: readonly Filter[] = ["all", "unsaved"];
 
 // 削除を確かめる 1 件。未保存の変更は、開いたときに見せた数を送る
 type Target = { key: string; name: string; container: ContainerRow };
@@ -47,13 +40,13 @@ export type PastSessionsProps = { client: RouteClient<"R25">; io: ScreenIo; team
 export function PastSessionsScreen(props: PastSessionsProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
-  const sessions = inTeam(sortSessions([...feed.rows, ...feed.withoutSession]), props.teamId).filter((session) => session.state === "stopped");
+  const { rows: sessions, unreachable } = pastListOf(inTeam(sortSessions([...feed.rows, ...feed.withoutSession]), props.teamId));
   let body;
   if (feed.kind === "error") body = <ErrorNotice code="unavailable" onRetry={feed.reload} />;
   else if (feed.kind === "uncached") body = <EmptyState kind="offlineNotCached" nextTo={routePath("R14")} />;
   else if (feed.kind === "loading") body = <Loading />;
-  else if (sessions.length === 0) body = <EmptyState kind="empty" nextTo={routePath("R2")} />;
-  else body = <PastList {...props} sessions={sessions} />;
+  else if (sessions.length === 0 && unreachable.length === 0) body = <EmptyState kind="empty" nextTo={routePath("R2")} />;
+  else body = <PastList {...props} sessions={sessions} unreachable={unreachable} />;
   return (
     <>
       <TopBar title={t("routes.pastSessions.title")} />
@@ -62,7 +55,7 @@ export function PastSessionsScreen(props: PastSessionsProps) {
   );
 }
 
-function PastList({ client, io, sessions }: PastSessionsProps & { sessions: readonly ListedSession[] }) {
+function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { sessions: readonly ListedSession[]; unreachable: readonly UnreachableMachine[] }) {
   const i18n = useI18n();
   const { t } = i18n;
   const feed = useContext(SessionFeedContext);
@@ -78,11 +71,8 @@ function PastList({ client, io, sessions }: PastSessionsProps & { sessions: read
     const { machine, row, folder, branch, lastHuman } = session;
     return includesWords([nameOf(session, i18n), machine.name, row.place?.name, folder, branch, lastHuman, teamName(session)].join("\n"), query);
   });
-  const deletable = shown.flatMap((session): Target[] => {
-    const { container, machine, isCurrent } = session;
-    if (!isCurrent || container === null || container.state === "deleting" || controlBlock("delete", { online: io.online(), machine, teamId: null }) !== null) return [];
-    return [{ key: containerKey(container), name: nameOf(session, i18n), container }];
-  });
+  // 並べた行はどれもコンテナを持つ（pastListOf）
+  const deletable = shown.flatMap((session): Target[] => (session.container === null ? [] : [{ key: containerKey(session.container), name: nameOf(session, i18n), container: session.container }]));
   // 絞り込みで隠れたものは、選んであっても削除しない
   const chosen = deletable.filter(({ key }) => checked.has(key));
   const check = (keys: readonly string[], on: boolean) => setChecked((before) => new Set(on ? [...before, ...keys] : [...before].filter((key) => !keys.includes(key))));
@@ -123,11 +113,11 @@ function PastList({ client, io, sessions }: PastSessionsProps & { sessions: read
           {removal.result.sent === 0 ? null : t("local.past.sent", { count: removal.result.sent })} {removal.result.failed === 0 ? null : t("local.past.notSent", { count: removal.result.failed })}
         </p>
       )}
-      {shown.length === 0 ? <p role="status">{t("local.past.noMatch")}</p> : null}
+      {shown.length === 0 && sessions.length > 0 ? <p role="status">{t("local.past.noMatch")}</p> : null}
       <div className="nd-sessions">
         <ul>
           {shown.map((session) => {
-            const target = deletable.find(({ container }) => container === session.container && session.isCurrent);
+            const target = deletable.find(({ container }) => container === session.container);
             return (
               <SessionRow
                 key={session.key}
@@ -137,7 +127,7 @@ function PastList({ client, io, sessions }: PastSessionsProps & { sessions: read
                 badge={false}
                 lead={
                   <label className="nd-past-check">
-                    <input type="checkbox" aria-label={t("local.past.select", { name: nameOf(session, i18n) })} disabled={target === undefined || removal.busy} checked={target !== undefined && checked.has(target.key)} onChange={(event) => check(target === undefined ? [] : [target.key], event.target.checked)} />
+                    <input type="checkbox" aria-label={t("local.past.select", { name: nameOf(session, i18n) })} disabled={removal.busy} checked={target !== undefined && checked.has(target.key)} onChange={(event) => check(target === undefined ? [] : [target.key], event.target.checked)} />
                   </label>
                 }
               />
@@ -145,6 +135,11 @@ function PastList({ client, io, sessions }: PastSessionsProps & { sessions: read
           })}
         </ul>
       </div>
+      {unreachable.map(({ machine, count }) => (
+        <p key={machine.machine_id} className="nd-note" data-part="past-unreachable">
+          {t("local.past.unreachable", { name: machine.name, count })}
+        </p>
+      ))}
       {targets === null ? null : <DeleteDialog targets={targets} onConfirm={() => void confirm(targets)} onClose={() => setTargets(null)} />}
     </section>
   );

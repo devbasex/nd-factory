@@ -21,7 +21,7 @@ import { awsClient, callHttp, type OutboundDeps } from "@nd-factory/core/outboun
 import { readCloudIssuer, readCloudSigningConfig } from "../modules/cloud-oidc/config.ts";
 import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 import { createAuditHandlers } from "../modules/audit/index.ts";
-import { approvalMachineRoutes, approvalTargetOf, createDecisionHandlers } from "../modules/decisions/index.ts";
+import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers } from "../modules/decisions/index.ts";
 import { createImageStore } from "../modules/local/input-images.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
@@ -460,7 +460,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),
     },
-    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), approvalMachineRoutes),
+    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,
     auth,
     db,

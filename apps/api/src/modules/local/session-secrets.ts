@@ -1,3 +1,4 @@
+import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, type MachineRow, type SealedSecrets, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
@@ -11,6 +12,7 @@ import type { z } from "zod";
 import { load } from "../projects/rows.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
+import { clisForClouds } from "./session-clouds.ts";
 import { sessionOfRequest, stillSeated } from "./session-givable.ts";
 
 // セッションに渡すシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」「コンテナへの展開」）。
@@ -35,9 +37,10 @@ export async function chooseSecrets(db: Db, owner: SessionOwner, repository: Rep
 // 渡すと、その設定を読む CLI が要るシークレットの名前
 const CLI_OF: Readonly<Record<string, SessionCli>> = { AWS_CONFIG_FILE: "aws", GOOGLE_APPLICATION_CREDENTIALS: "gcloud" };
 
-/** 渡すと決めたシークレットを使うのに要る、クラウドの CLI。要らなければ空 */
-export async function clisFor(db: Db, owner: SessionOwner, ids: readonly string[]): Promise<SessionCli[]> {
-  const needed = new Set((await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [CLI_OF[row.name]] : [])));
+/** 渡すと決めたシークレットと、証明を渡すクラウドを使うのに要る、クラウドの CLI。要らなければ空 */
+export async function clisFor(db: Db, owner: SessionOwner, ids: readonly string[], clouds: readonly CloudName[] = []): Promise<SessionCli[]> {
+  const ofSecrets = ids.length === 0 ? [] : (await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [CLI_OF[row.name]] : []));
+  const needed = new Set([...ofSecrets, ...clisForClouds(clouds)]);
   return sessionCli.options.filter((cli) => needed.has(cli));
 }
 

@@ -6,7 +6,7 @@ import { newTokenSecret } from "@nd-factory/core/ids";
 import { z } from "zod";
 import type { LogPosition } from "./message-landing.ts";
 import { exists, readJsonFile, waitPoll } from "./questions.ts";
-import { isErrno, writeFileAtomic } from "./state.ts";
+import { orMissing, writeFileAtomic } from "./state.ts";
 
 // 手元の会話へ、画面の文を渡す部分。作業の終わりに裏で待つ hook と nd ランタイムが、共有ディレクトリの `messages/` のファイルでやり取りする。
 // 名前は `<会話の ID>.<種類>` で、idle は文を待っている hook の印、busy は最後に作業を始めた時刻、message は渡す文、handed は渡した文。
@@ -209,13 +209,7 @@ export async function waitForMessage(
 
 /** 名前を変えられたら true。先に引き取られていれば false */
 async function take(from: string, to: string): Promise<boolean> {
-  try {
-    await rename(from, to);
-    return true;
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return false;
-    throw error;
-  }
+  return await orMissing(rename(from, to).then(() => true), false);
 }
 
 /** 終わった会話を、文を受け取れない状態にする。渡した印は、nd ランタイムが送るまで残す */

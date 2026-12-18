@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { listOf, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
@@ -19,7 +19,7 @@ const container = (n: number, days: number, over: Record<string, unknown> = {}) 
 const talk = (id: string, n: number, days: number) => sessionRow({ container_id: sesOf(n), place: { name: "web" }, place_state: "stopped", session_id: id, title: id, started_at: ago(days), last_chunk_at: ago(days) });
 
 test("古いものは過去のセッションにだけ並び、固定すると読み直しても左ペインに残り、まとめて削除できる", async ({ page }) => {
-  const world = newWorld({ session: talk("recent", 1, 1), others: [talk("old", 2, 20), talk("dirty", 3, 20)] });
+  const world = newWorld({ session: talk("recent", 1, 1), others: [talk("old", 2, 20), talk("dirty", 3, 20), talk("gone", 4, 1)] });
   world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["repositories.list"] = listOf([]);
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner", version: 1 }]);
@@ -32,12 +32,16 @@ test("古いものは過去のセッションにだけ並び、固定すると�
   const side = page.locator(".nd-side [data-local-session]");
   const main = page.locator("main");
   const row = (id: string) => main.locator(`[data-local-session="${id}"]`);
+  // コンテナの無い会話の記録（gone）は並べず、並べた行はどれも選べる（#1104）
   await expect(main.locator("[data-local-session]")).toHaveCount(3);
+  await expect(row("gone")).toHaveCount(0);
+  for (const id of ["recent", "old", "dirty"]) await expect(page.getByRole("checkbox", { name: `${id} を選ぶ` })).toBeEnabled();
   await expect(side).toHaveCount(2);
   expect(await smallTargets(page)).toEqual([]);
-  // 選ぶ欄・短いセッション ID・「⋯」は、同じ行に並ぶ
-  const topOf = async (name: string) => (await row("old").getByRole("button", { name }).boundingBox())?.y;
-  expect(await topOf("old の操作")).toBe(await topOf("短いセッション ID S2 をコピー"));
+  // 選ぶ欄と「⋯」は、同じ行に並ぶ。短いセッション ID は補足の行に文字で出す（#1083）
+  const topOf = async (target: Locator) => (await target.boundingBox())?.y;
+  expect(await topOf(row("old").getByRole("button", { name: "old の操作" }))).toBe(await topOf(row("old").locator(".nd-past-check")));
+  await expect(row("old").locator('.nd-session-meta > [data-part="short-id"]')).toHaveText("S2");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await row("old").getByRole("button", { name: "old の操作" }).click();

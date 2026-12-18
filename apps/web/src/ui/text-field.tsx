@@ -10,7 +10,6 @@ import { useDraft } from "./draft.ts";
 export type TextFieldProps = { label: string; value: string; onChange: (value: string) => void; errorKey?: MessageKey; saved?: string; secret?: boolean; maxLength?: number; multiline?: boolean; suggestions?: readonly string[] };
 
 export function TextField({ label, value, onChange, errorKey, saved, secret = false, maxLength, multiline = false, suggestions = [] }: TextFieldProps) {
-  const { t } = useI18n();
   useDraft(value, saved);
   const id = useId();
   const error = `${id}-error`;
@@ -32,11 +31,29 @@ export function TextField({ label, value, onChange, errorKey, saved, secret = fa
           ))}
         </datalist>
       )}
-      {errorKey === undefined ? null : (
-        <span className="nd-error" id={error}>
-          {t(errorKey)}
-        </span>
-      )}
+      <FieldError id={error} errorKey={errorKey} />
     </div>
+  );
+}
+
+type ErrorKey = { errorKey: MessageKey | undefined };
+
+/** 欄の誤りの文。欄の側が aria-describedby で id を指す。誤りが無ければ何も出さない */
+export function FieldError({ id, errorKey }: ErrorKey & { id: string }) {
+  const { t } = useI18n();
+  return errorKey === undefined ? null : (
+    <span className="nd-error" id={id}>
+      {t(errorKey)}
+    </span>
+  );
+}
+
+/** 欄と結べない誤りの文（選択の欄や、欄の組の下）。読み上げには role で知らせる。field は、どの欄の誤りかを指す名前 */
+export function FieldAlert({ field, errorKey }: ErrorKey & { field?: string }) {
+  const { t } = useI18n();
+  return errorKey === undefined ? null : (
+    <p className="nd-error" role="alert" data-field-error={field}>
+      {t(errorKey)}
+    </p>
   );
 }

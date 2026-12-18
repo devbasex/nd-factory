@@ -28,6 +28,17 @@ type SendDecision =
 
 type Answered = Exclude<ApiReply, { kind: "aborted" }>;
 
+type AbortReason = Extract<ApiReply, { kind: "aborted" }>["reason"];
+
+type Refused = Extract<SendDecision, { kind: "reject" | "unknown" }>;
+
+// 拒否か結果未確認の件を、保留へ移すか消すか
+function refusedOutcome(decision: Refused) {
+  if (decision.kind === "unknown") return { kind: "hold" as const, reason: "unknown-result" as const, result: decision.result };
+  if (decision.hold) return { kind: "hold" as const, reason: "rejected" as const, result: decision.result };
+  return { kind: "remove" as const };
+}
+
 /** @internal */
 export function classifyResult(input: {
   cls: OperationClass;
@@ -350,44 +361,36 @@ export function createSender(d: SendDeps): QueueSender {
     return result === "committed";
   }
 
-  async function apply(
-    round: Round,
-    item: OutboxItem,
-    decision: SendDecision,
-    reply: Answered,
-    waitSeen: Uint8Array | null,
-  ): Promise<Next> {
-    if (decision.kind === "auth" || decision.kind === "retry") {
-      // 処理の前の拒否は実行していないと分かるので、キーの無い操作は印を戻す
-      const refused = decision.kind === "auth" || decision.unsent;
-      if (refused && !idempotentOf(item.operation) && !item.sendStarted) {
-        const found = await d.outbox.find(item.answerTag);
-        if (found !== null && !found.held) await d.outbox.unmarkSendStarted(found.item);
-      }
-      if (decision.kind === "auth") round.onAuth(reply.owner);
-      else if (decision.rateLimited && reply.kind === "response") await rateLimit(round, reply.retryAfter, reply.date);
-      return "stop";
+  // 処理の前の拒否（401・429・一時の失敗）。件を残して回を止める
+  async function stopUnsettled(round: Round, item: OutboxItem, decision: Extract<SendDecision, { kind: "auth" | "retry" }>, reply: Answered): Promise<Next> {
+    // 処理の前の拒否は実行していないと分かるので、キーの無い操作は印を戻す
+    const refused = decision.kind === "auth" || decision.unsent;
+    if (refused && !idempotentOf(item.operation) && !item.sendStarted) {
+      const found = await d.outbox.find(item.answerTag);
+      if (found !== null && !found.held) await d.outbox.unmarkSendStarted(found.item);
     }
-    if (decision.kind === "done") {
-      const result = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
-      const itemId = (result as { item?: { message_id?: string } } | undefined)?.item?.message_id;
-      // 件の反映と待機の解除は、この応答を受けたセッションの照合と同じトランザクションで行う。
-      // 照合が外れたら、どちらも変えずに回を止める
-      const settled =
-        item.operation === CREATE && itemId !== undefined
-          ? await created(round, item, itemId, waitSeen)
-          : await removeSent(round, item, waitSeen);
-      if (!settled) return "stop";
-      if (item.kind === "confirm") report(round, item, "confirmed");
-      return "next";
-    }
+    if (decision.kind === "auth") round.onAuth(reply.owner);
+    else if (decision.rateLimited && reply.kind === "response") await rateLimit(round, reply.retryAfter, reply.date);
+    return "stop";
+  }
 
-    const outcome =
-      decision.kind === "unknown"
-        ? { kind: "hold" as const, reason: "unknown-result" as const, result: decision.result }
-        : decision.hold
-          ? { kind: "hold" as const, reason: "rejected" as const, result: decision.result }
-          : { kind: "remove" as const };
+  async function settleDone(round: Round, item: OutboxItem, reply: Answered, waitSeen: Uint8Array | null): Promise<Next> {
+    const result = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+    const itemId = (result as { item?: { message_id?: string } } | undefined)?.item?.message_id;
+    // 件の反映と待機の解除は、この応答を受けたセッションの照合と同じトランザクションで行う。
+    // 照合が外れたら、どちらも変えずに回を止める
+    const settled =
+      item.operation === CREATE && itemId !== undefined
+        ? await created(round, item, itemId, waitSeen)
+        : await removeSent(round, item, waitSeen);
+    if (!settled) return "stop";
+    if (item.kind === "confirm") report(round, item, "confirmed");
+    return "next";
+  }
+
+  // 拒否か結果未確認。件を保留へ移すか消し、対象の表示の保留と知らせを行う
+  async function settleRefused(round: Round, item: OutboxItem, decision: Refused): Promise<Next> {
+    const outcome = refusedOutcome(decision);
     const denied = item.transfer?.teamId ?? item.projectId;
     const deny = decision.deny && denied !== null && !OWN_SETTINGS.has(item.operation);
     if (deny) {
@@ -412,46 +415,105 @@ export function createSender(d: SendDeps): QueueSender {
     return decision.kind === "unknown" && decision.stop ? "stop" : "next";
   }
 
-  async function sendOne(round: Round, original: OutboxItem): Promise<Next> {
-    const cls = operationClassOf(original.operation);
-    const idempotent = idempotentOf(original.operation);
-    const resent = original.sendStarted;
-    if (original.operation === CREATE && original.sentItemId !== undefined) {
+  function apply(round: Round, item: OutboxItem, decision: SendDecision, reply: Answered, waitSeen: Uint8Array | null): Promise<Next> {
+    if (decision.kind === "auth" || decision.kind === "retry") return stopUnsettled(round, item, decision, reply);
+    if (decision.kind === "done") return settleDone(round, item, reply, waitSeen);
+    return settleRefused(round, item, decision);
+  }
+
+  // 入力を残した保留の件にし、自動で送らない。送り始めた件は結果の分からない件にする
+  async function holdUnsent(item: OutboxItem): Promise<void> {
+    await d.outbox.settle(item, { kind: "hold", reason: item.sendStarted ? "unknown-result" : "unmigrated" });
+    d.notify();
+  }
+
+  // 送る前に決まる件の扱い。送らないなら回の続け方を、送るなら送るアイテムを返す
+  async function prepareSend(round: Round, item: OutboxItem, cls: OperationClass, idempotent: boolean): Promise<Next | { body: Record<string, unknown> }> {
+    if (item.operation === CREATE && item.sentItemId !== undefined) {
       // 前の回で成功を受けた件。送り直さず、受けた項目の ID で写しへの反映だけをやり直す
-      return (await created(round, original, original.sentItemId, null)) ? "next" : "stop";
+      return (await created(round, item, item.sentItemId, null)) ? "next" : "stop";
     }
-    let item = original;
     // 照合の値がそろわない確定待ちは送らない。読んだときの値が無ければ、サーバーは古い判断を拒めない
     if (missingChecks(item.operation, item.check).length > 0) {
-      await d.outbox.settle(item, { kind: "hold", reason: resent ? "unknown-result" : "unmigrated" });
       d.log.warn("照合の値の無い確定待ちを送らなかった", { operation: item.operation });
-      d.notify();
+      await holdUnsent(item);
       return "next";
     }
-    if (resent && !idempotent && !(cls.class === "queued" && cls.resendableWithoutKey)) {
+    if (item.sendStarted && !idempotent && !(cls.class === "queued" && cls.resendableWithoutKey)) {
       await giveUp(round, item, "unknown");
       return "next";
     }
     const body = bodyOf(item);
-    if (body.kind === "hold") {
-      // 入力を残した保留の件にし、自動で送らない。送り始めた件は結果の分からない件にする
-      await d.outbox.settle(item, { kind: "hold", reason: resent ? "unknown-result" : "unmigrated" });
-      d.notify();
+    if (body.kind === "send") return { body: body.item };
+    await holdUnsent(item);
+    return "next";
+  }
+
+  // 時刻を確かめて送る件は、送る直前に API の時刻を読む。期限を過ぎていれば送らずに諦める
+  async function checkTime(round: Round, item: OutboxItem): Promise<Next | TimeRead> {
+    const time = await readTime(round);
+    if (time === null) return "stop";
+    const verdict = checkDeadline(item, time.apiNow, d.wallNow());
+    if (verdict === "send") return time;
+    await giveUp(round, item, verdict);
+    return "next";
+  }
+
+  // 送信の照合で送らずに中止した。回の続け方か、送り直す件を返す
+  async function settleAborted(round: Round, item: OutboxItem, reason: AbortReason, markedNow: boolean): Promise<Next | { retry: OutboxItem }> {
+    if (reason === "gone") {
+      // 照合は送信の開始の前に行うので、送っていない。この回で印を付けた件が取り下げで保留へ移っていれば消す
+      if (markedNow && (await d.outbox.dropWithdrawnUnsent(item))) d.notify();
       return "next";
     }
+    const restored = markedNow ? await d.outbox.unmarkSendStarted(item) : item;
+    if (restored === null) return "next";
+    if (reason === "session") return "stop";
+    if (reason === "deadline") {
+      await giveUp(round, restored, restored.sendStarted ? "unknown" : "expired");
+      return "next";
+    }
+    return { retry: restored };
+  }
+
+  // 受けた応答を件に反映する。resent は送る前の印で、印を戻す判断に使う
+  async function settleAnswered(round: Round, item: OutboxItem, resent: boolean, reply: Answered, waitSeen: Uint8Array | null): Promise<Next> {
+    // レスポンスを反映する前に持ち主を照合し直す
+    // 時刻の保存がセッションの変更で中止されたときも、旧い応答を反映しない
+    if ((await prepareGuard(d.db, round.owner)) === null) return "stop";
+    if (reply.kind === "response" && !(await note(round, reply.date))) return "stop";
+    const cls = operationClassOf(item.operation);
+    const decision = classifyResult({
+      cls,
+      resent,
+      idempotent: idempotentOf(item.operation),
+      hasInput: cls.class === "queued" && cls.keepsInput,
+      reply,
+      keepsAccess: (reason) => {
+        const def = defOf(item.operation);
+        return def !== undefined && keepsAccessReason(def, reason);
+      },
+    });
+    // 印を戻す判断は、送る前の印で行う
+    return apply(round, { ...item, sendStarted: resent }, decision, reply, waitSeen);
+  }
+
+  async function sendOne(round: Round, original: OutboxItem): Promise<Next> {
+    const cls = operationClassOf(original.operation);
+    const idempotent = idempotentOf(original.operation);
+    const resent = original.sendStarted;
+    const prepared = await prepareSend(round, original, cls, idempotent);
+    if (typeof prepared === "string") return prepared;
+    let item = original;
     const timedSend = item.kind === "confirm" || (resent && idempotent);
 
     // 時刻の読み直しは 1 件につき 1 回まで
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let time: TimeRead | null = null;
       if (timedSend) {
-        time = await readTime(round);
-        if (time === null) return "stop";
-        const verdict = checkDeadline(item, time.apiNow, d.wallNow());
-        if (verdict !== "send") {
-          await giveUp(round, item, verdict);
-          return "next";
-        }
+        const checked = await checkTime(round, item);
+        if (typeof checked === "string") return checked;
+        time = checked;
       }
       let markedNow = false;
       if (!resent) {
@@ -465,7 +527,7 @@ export function createSender(d: SendDeps): QueueSender {
       const waitSeen = await d.wait.seen();
       const reply = await d.send({
         name: item.operation,
-        items: [body.item],
+        items: [prepared.body],
         round: round.owner,
         answerTag: item.answerTag,
         timed: time === null ? undefined : { since: time.since },
@@ -473,38 +535,12 @@ export function createSender(d: SendDeps): QueueSender {
       });
 
       if (reply.kind === "aborted") {
-        if (reply.reason === "gone") {
-          // 照合は送信の開始の前に行うので、送っていない。この回で印を付けた件が取り下げで保留へ移っていれば消す
-          if (markedNow && (await d.outbox.dropWithdrawnUnsent(item))) d.notify();
-          return "next";
-        }
-        const restored = markedNow ? await d.outbox.unmarkSendStarted(item) : item;
-        if (restored === null) return "next";
-        item = restored;
-        if (reply.reason === "session") return "stop";
-        if (reply.reason === "deadline") {
-          await giveUp(round, item, item.sendStarted ? "unknown" : "expired");
-          return "next";
-        }
+        const settled = await settleAborted(round, item, reply.reason, markedNow);
+        if (typeof settled === "string") return settled;
+        item = settled.retry;
         continue;
       }
-      // レスポンスを反映する前に持ち主を照合し直す
-      // 時刻の保存がセッションの変更で中止されたときも、旧い応答を反映しない
-      if ((await prepareGuard(d.db, round.owner)) === null) return "stop";
-      if (reply.kind === "response" && !(await note(round, reply.date))) return "stop";
-      const decision = classifyResult({
-        cls,
-        resent,
-        idempotent,
-        hasInput: cls.class === "queued" && cls.keepsInput,
-        reply,
-        keepsAccess: (reason) => {
-          const def = defOf(item.operation);
-          return def !== undefined && keepsAccessReason(def, reason);
-        },
-      });
-      // 印を戻す判断は、送る前の印で行う
-      return apply(round, { ...item, sendStarted: resent }, decision, reply, waitSeen);
+      return settleAnswered(round, item, resent, reply, waitSeen);
     }
     return "stop";
   }

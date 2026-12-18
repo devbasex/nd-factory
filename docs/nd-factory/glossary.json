@@ -177,6 +177,19 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "会話が受け持つ失敗",
+      "identifier": "handed",
+      "context": "notice",
+      "meaning": "キューの失敗のうち、nd-factory が人に聞かずにそのセッションの会話へ対処を頼み、会話のコンテナが動いていて、頼んだ後に実行がまた止まっていないもの。「承認待ち・問い合わせ」とベルの件数に出さない。進捗のパネルには失敗として出す",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "答えられる",
+      "context": "notice",
+      "meaning": "人が今答えればそのまま進むこと。PR を持たない依頼か、PR の今の先頭が承認資料の先頭と同じで CI が success の依頼と、人が打てる手を持つ止まった実行。「承認待ち・問い合わせ」・その件数・通知には、答えられるものだけを出す",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "ブラウザーでの承認",
       "context": "local",
       "meaning": "会話のコマンド（`gh auth login`・`gh auth refresh`）が、コードと URL を出して待つ承認。nd ランタイムが見つけて会話の状態に添え、承認されるか期限が切れると消える",
@@ -186,7 +199,7 @@
       "term": "詳しい内容",
       "identifier": "show_details",
       "context": "notice",
-      "meaning": "通知の文に載せる、プロジェクトの名前と課題の題。通知先ごとに、本人が「詳しい内容を表示する」を入れたときだけ載せる。既定は載せない",
+      "meaning": "通知の文に載せる、プロジェクトの名前と課題の題と、承認の通知では承認資料の変わる動作の 1 文。通知先ごとに、本人が「詳しい内容を表示する」を入れたときだけ載せる。既定は載せない",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -450,7 +463,7 @@
     {
       "term": "端末キー",
       "context": "execution",
-      "meaning": "nd ランタイムが初期化（`nd-runtime init`）か、コマンド 1 つの登録（`nd-runtime setup`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないときは状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない",
+      "meaning": "nd ランタイムが初期化（`nd-runtime init`）か、コマンド 1 つの登録（`nd-runtime setup`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないとき（`--key-storage file` で選んだときを含む）は状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない",
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
@@ -469,6 +482,13 @@
       "term": "短いセッション ID",
       "context": "execution",
       "meaning": "画面から始めたセッションに、始めたときに 1 つ付ける持ち主ごとの連番。`S12` の形で書き、一覧と会話の見出しに出る。停止・再開・名前の変更・会話の切り替えで変わらず、削除したセッションの番号は使い回さない。コンテナの名前に使う長い ID（`ses_…`）とは別のもの",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "プロジェクトの設定の写し",
+      "identifier": "session_project",
+      "context": "execution",
+      "meaning": "nd-factory の画面で設定したプロジェクトの設定（名前・主リポジトリとサブリポジトリ・セッションに渡すシークレットの名前と種類と説明・クラウドの連携）を、値を含めずにセッションのコンテナへ置いたもの。nd ランタイムが開始と再開のたびと変わったときに置き、session.sh がサブリポジトリの取得と ndf supervisor の計画へ加えることに、hook が会話への案内に使う。端末のキャッシュの「写し」とは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -531,6 +551,12 @@
       "context": "project",
       "meaning": "1 時間の証明の `iss` になる、設置ごとの公開の URL。発見の文書と公開鍵だけを置き、署名のキーは GitHub のサインインの仲介と分ける。設定のファイルに `cloud_federation` を書いた設置だけが持つ",
       "source": "docs/nd-factory/detail/secrets.md"
+    },
+    {
+      "term": "確認のロール",
+      "context": "project",
+      "meaning": "開発役のセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ",
+      "source": "docs/nd-factory/detail/pipeline.md"
     },
     {
       "term": "シークレットの中継",
@@ -707,6 +733,13 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "入力の出所",
+      "identifier": "origin",
+      "context": "local",
+      "meaning": "画面から会話へ送る文のうち、人でなく nd-factory の仕組み（エージェント）が組んだ文に付ける、どの操作から送ったかの印。付いた文は、会話では人の見出しでなく「nd-factory からの依頼」と出し、Claude に届く頭の 1 行も人の印と分ける。付いていない文は人が書いた文",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "応答の停止",
       "context": "local",
       "meaning": "画面から、手元の会話の今の応答だけを止める操作。端末の Esc と同じで、会話と裏の作業は続く。Claude セッションのコンテナを止める「停止」とは別のもの",
@@ -811,7 +844,7 @@
     {
       "term": "過去のセッション",
       "context": "local",
-      "meaning": "停止中の Claude セッションと会話の記録をすべて並べる画面。左ペインに残さないものを、検索と絞り込みで探し、まとめて削除する",
+      "meaning": "停止中で、コンテナが残っている Claude セッションを 1 コンテナ 1 行で並べ、選んでまとめて削除する画面。会話の記録と同じコンテナの前の会話は並べず、つながっていない PC のコンテナは PC ごとの件数にまとめる",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -924,6 +957,12 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
+      "term": "画面ログインの無い常駐",
+      "context": "execution",
+      "meaning": "nd ランタイムを動かす OS ユーザーが画面にログインしていない間も動く常駐（利用者が自分で作った LaunchDaemon や、SSH だけで使うマシンの常駐）。macOS の Secure Enclave の端末キーはこの間は使えないので、端末キーをファイルに置いて（`--key-storage file`）登録する",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "動作環境",
       "context": "execution",
       "meaning": "手元のマシンでセッションを動かすために要るもの（Docker・Node.js・nd ランタイム・コンテナイメージ）と、その状態",
@@ -1021,6 +1060,12 @@
       "term": "進捗",
       "context": "platform",
       "meaning": "補助パネルの 1 つ。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "進捗のカード",
+      "context": "platform",
+      "meaning": "進捗のパネルの 3 つの区切り。「あなたの番」は答えられる承認待ちと止まった実行、「進行中」は実行中と待機中、「待ち・済み」はほかのすべて（閉じて始まり、見出しに種類ごとの件数を出す）。どれに入れるかは、答えられるかの判定だけで決める",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1182,6 +1227,18 @@
       "context": "project",
       "meaning": "プロジェクトの共有文書を置く、専用の非公開リポジトリの中のフォルダ。プロジェクトの持ち主が決める。文書ビューアの「文書の置き場」とは別のもの",
       "source": "docs/nd-factory/shared-documents.md"
+    },
+    {
+      "term": "検証用の利用者",
+      "context": "identity",
+      "meaning": "開発役が実機の PC での確認にだけ使う、検証環境の利用者。検証用の PC と検証用のリポジトリだけを持ち、ほかのチームに入らない。オーナーの利用者とは別のもの",
+      "source": "docs/nd-factory/verification-machines.md"
+    },
+    {
+      "term": "検証用の PC",
+      "context": "local",
+      "meaning": "検証用の利用者だけに登録し、ほかの仕事と Docker を共有しない、確認専用の PC（Linux と macOS）",
+      "source": "docs/nd-factory/verification-machines.md"
     },
     {
       "term": "試験用アカウント",

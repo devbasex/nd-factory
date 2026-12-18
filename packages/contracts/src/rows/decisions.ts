@@ -28,6 +28,12 @@ export const MATERIAL_SUMMARY_MAX = 20_000;
 export const MATERIAL_DIFF_MAX = 1_048_576;
 export const MATERIAL_ITEMS_MAX = 100;
 export const MATERIAL_PULLS_MAX = 500;
+// 本番へのマージの材料の含む Pull Request の上限
+export const MERGE_PULLS_MAX = 100;
+// GitHub の Pull Request のタイトルの上限（GitHub は 256 字で切る）
+export const PULL_TITLE_MAX = 256;
+// 承認の 1 件が返す Pull Request のタイトルの上限。依頼の Pull Request 1 つと、含む Pull Request
+export const PULL_TITLES_MAX = MERGE_PULLS_MAX + 1;
 const fieldNames = z.array(z.string().min(1).max(100)).max(50);
 const materialLine = z.string().max(2_000);
 export const designFinding = z.strictObject({
@@ -131,7 +137,7 @@ export const approvalMaterial = z.strictObject({
   // 本番へのマージの材料。NDF が「何が無いか」を書いた欄も、そのまま持つ
   merge: z
     .strictObject({
-      pulls: z.array(materialLine).max(100),
+      pulls: z.array(materialLine).max(MERGE_PULLS_MAX),
       head: z.string().max(64).nullable(),
       into: materialLine.nullable(),
       deploys_checked: z.array(materialLine).max(100),
@@ -143,6 +149,8 @@ export const approvalMaterial = z.strictObject({
   version: z.string().max(64).optional(),
   // GitHub の上の承認かマージを待つとき、人がすること（NDF の文）
   on_github: materialLine.optional(),
+  // 推奨（承認してよいか、直すか、直すならどう直すか。NDF の文）。知らせない NDF の資料には無い
+  recommendation: materialLine.optional(),
   ...z.object(toldMaterial).partial().shape,
   // `ndf ask` の質問だけが持つ判断資料
   ask: askMaterial.optional(),
@@ -179,6 +187,9 @@ export const approvalRow = overwriteRow(1, {
   delivery_reason: deliveryReason.optional(),
   delivery_text: z.string().max(STOP_TEXT_MAX).optional(),
   waiting_since: utcDateTime.optional(),
+  // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていない。答えられるようになったら 1 回だけ知らせて消す。
+  // この印の無い行（前の版が作った行を含む）は、もう知らせてある
+  notice_pending: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });

@@ -14966,6 +14966,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "answerable": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -14979,7 +14982,8 @@
                   "state",
                   "waiting_since",
                   "version",
-                  "place"
+                  "place",
+                  "answerable"
                 ],
                 "additionalProperties": false
               }
@@ -15243,6 +15247,10 @@
                   ]
                 },
 
+                "answerable": {
+                  "type": "boolean"
+                },
+
                 "delivery": {
                   "anyOf": [
                     {
@@ -15499,6 +15507,11 @@
                         },
 
                         "on_github": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+
+                        "recommendation": {
                           "type": "string",
                           "maxLength": 2000
                         },
@@ -16793,6 +16806,30 @@
                   ]
                 },
 
+                "pull_titles": {
+                  "maxItems": 101,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "number": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "number",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+
                 "issue_request": {
                   "anyOf": [
                     {
@@ -16967,6 +17004,7 @@
                 "waiting_since",
                 "version",
                 "place",
+                "answerable",
                 "delivery",
                 "delivery_reason",
                 "delivery_text",
@@ -16974,6 +17012,7 @@
                 "material_digest",
                 "material",
                 "pull_request",
+                "pull_titles",
                 "issue_request",
                 "answer"
               ],
@@ -21024,6 +21063,7 @@
               "type": "boolean",
               "const": true
             },
+
             "items": {
               "type": "array",
               "items": {
@@ -21138,6 +21178,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 64
+                  },
+                  "cloud_tokens": {
+                    "type": "boolean"
                   },
                   "quota_state": {
                     "type": "string",
@@ -21410,6 +21453,7 @@
                   "paused",
                   "runtime_outdated",
                   "min_runtime_version",
+                  "cloud_tokens",
                   "quota_state",
                   "stored_bytes_30d",
                   "max_stored_bytes",
@@ -21427,6 +21471,7 @@
                 "additionalProperties": false
               }
             },
+
             "next_cursor": {
               "type": [
                 "string",
@@ -24929,6 +24974,12 @@
                     "type": "boolean",
                     "const": true
                   },
+                  "origin": {
+                    "type": "string",
+                    "enum": [
+                      "ask_conversation"
+                    ]
+                  },
                   "state": {
                     "type": "string",
                     "enum": [
@@ -25100,6 +25151,12 @@
             "type": "string",
             "pattern": "^img_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
           }
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "ask_conversation"
+          ]
         },
         "machine_id": {
           "type": "string",
@@ -27721,6 +27778,50 @@
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+
+                  "asked": {
+                    "maxItems": 90,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "repo": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[^/]+$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "repo",
+                        "name",
+                        "reason",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
 
@@ -27873,6 +27974,17 @@
           "items": {
             "type": "string",
             "pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "clouds": {
+          "maxItems": 2,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "aws",
+              "gcp"
+            ]
           }
         },
         "project_id": {
@@ -28541,6 +28653,17 @@
           "items": {
             "type": "string",
             "pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "clouds": {
+          "maxItems": 2,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "aws",
+              "gcp"
+            ]
           }
         },
         "machine_id": {
@@ -37779,6 +37902,169 @@
                   "kind",
                   "delivery",
                   "has_value"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "ok",
+            "items",
+            "next_cursor"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 400
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "item_invalid"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "not_found"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 403
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "role_insufficient"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      ]
+    },
+
+    "session_clouds.list.item": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+        }
+      },
+      "required": [
+        "project_id",
+        "repository"
+      ],
+      "additionalProperties": false
+    },
+
+    "session_clouds.list.result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "cloud": {
+                    "type": "string",
+                    "enum": [
+                      "aws",
+                      "gcp"
+                    ]
+                  },
+                  "delivery": {
+                    "type": "string",
+                    "enum": [
+                      "always",
+                      "ask"
+                    ]
+                  }
+                },
+                "required": [
+                  "cloud",
+                  "delivery"
                 ],
                 "additionalProperties": false
               }

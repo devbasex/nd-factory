@@ -1,11 +1,12 @@
 import { execFile, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { inputMark } from "@nd-factory/contracts/hook-notice";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { env } from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { sessionReport, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type CloudTokens, sessionReport, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { sealCode } from "@nd-factory/core/sealed-code";
@@ -16,7 +17,7 @@ import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isIm
 import { CLI_VERSIONS } from "../src/session-image.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
-import { createHarness, type Harness, START_MS } from "./fixtures/run-harness.ts";
+import { createHarness, type Harness, readRunState, START_MS } from "./fixtures/run-harness.ts";
 import { MACHINE_ID, TOKEN } from "./support.ts";
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1" as const;
@@ -130,7 +131,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -239,7 +240,7 @@ describe("始める・停止・再開・削除", () => {
     let fail = true;
     const problems: string[] = [];
     const flaky: CommandRunner = async (args, opts) => {
-      if (!args.includes("--interactive")) return await docker.runner(args, opts);
+      if (!args.includes("--interactive") || args.includes("/opt/nd-session/session.sh")) return await docker.runner(args, opts);
       docker.calls.push([...args]);
       inputs.push(opts?.input);
       return fail ? bad(1, "") : ok();
@@ -257,6 +258,29 @@ describe("始める・停止・再開・削除", () => {
     // 前の版で始めたコンテナにも、足りない statusLine の設定が入る
     expect(refreshes(docker)[1]?.join(" ")).toContain("hook-install");
     expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
+  });
+
+  it("動いているコンテナの手順と claude の入口も、起動し直さずに今の版へ入れ替える。失敗したら次に試し直す（#1099）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let fail = true;
+    const replaced: string[][] = [];
+    const flaky: CommandRunner = async (args, opts) => {
+      if (!args.includes("/opt/nd-session/session.sh")) return await docker.runner(args, opts);
+      replaced.push([...args]);
+      return fail ? bad(1, "") : ok();
+    };
+    const m = manager(docker, { docker: flaky, onProblem: (reason: string) => problems.push(reason) });
+    const running = [{ session_id: SES, state: "running" as const }];
+    m.refreshHooks(running);
+    await vi.waitFor(() => expect(problems).toEqual(["session_guide_not_refreshed"]));
+    fail = false;
+    m.refreshHooks(running);
+    await vi.waitFor(() => expect(replaced).toHaveLength(2));
+    expect(replaced[1]).toEqual(expect.arrayContaining(["--user", "0", NAMES.container, expect.stringContaining("claude-entry")]));
+    m.refreshHooks(running);
+    await m.idle();
+    expect(replaced).toHaveLength(2);
   });
 
   it("再開では、前のイメージの hook に戻す手順の後で、今の版に入れ替える（#764）", async () => {
@@ -1045,6 +1069,66 @@ describe("シークレットの受け取り", () => {
   });
 });
 
+describe("クラウドの証明（#1020）", () => {
+  const cloudCalls = (docker: FakeDocker) => docker.calls.flatMap((c) => (c.includes("cloud") ? [c.at(-1)] : []));
+
+  it("渡すと決めたセッションは、リポジトリの後、Claude の前に受け取り、受け取れなければ Claude を起動せずに secrets_unavailable にする", async () => {
+    const docker = fakeDocker();
+    const order: string[] = [];
+    docker.scripts["start"] = () => {
+      order.push("start");
+      return ok();
+    };
+    const receiveCloudTokens = vi.fn(async (session: { session_id: string; generation: number }) => {
+      order.push(`receive ${session.session_id}#${session.generation}`);
+      return true;
+    });
+    expect(await process(manager(docker, { receiveCloudTokens }), instruction({ cloud_tokens: true }))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(order).toEqual([`receive ${SES}#1`, "start"]);
+
+    const failing = fakeDocker();
+    const [report] = await process(manager(failing, { receiveCloudTokens: async () => Promise.reject(new Error("x")) }), instruction({ cloud_tokens: true }));
+    expect(report).toMatchObject({ kind: "failed", step: "secrets", problem: { code: "secrets_unavailable" } });
+    expect(failing.calls.some((c) => c.includes("start") && c.includes(SES))).toBe(false);
+  });
+
+  it("渡さないセッションは受け取らない。止める・削除する・始め直すときは入れ替えをやめる", async () => {
+    const docker = fakeDocker();
+    const receiveCloudTokens = vi.fn(async () => true);
+    const forgotten: string[] = [];
+    const m = manager(docker, { receiveCloudTokens, forgetCloudTokens: (id: string) => forgotten.push(id) });
+    await process(m, instruction());
+    await process(m, instruction({ generation: 2, kind: "stop" }));
+    await process(m, instruction({ generation: 3, kind: "delete" }));
+    expect([receiveCloudTokens.mock.calls.length, forgotten]).toEqual([0, [SES, SES, SES]]);
+  });
+
+  it("動いているコンテナで始め直すときは、前に渡した証明を消す。渡さないなら、前の版の手順で消せなくても始める", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    await process(m, instruction({ generation: 2 }));
+    expect(cloudCalls(docker)).toEqual(["remove"]);
+    docker.scripts["cloud"] = bad(2, "知らない手順: cloud");
+    expect(await process(m, instruction({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+    const [report] = await process(m, instruction({ generation: 4, cloud_tokens: true }));
+    expect(report).toMatchObject({ kind: "failed", step: "secrets", problem: { code: "secrets_unavailable" } });
+  });
+
+  it("証明は標準入力だけで置き場へ書き、期限が過ぎたら空にする", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    const tokens: CloudTokens = { expires_at: "2026-12-17T01:00:00.000Z", aws: { token: "acme-cloud-token-1", role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } };
+    expect(await m.placeCloudTokens(SES, tokens)).toBe(true);
+    expect(await m.placeCloudTokens(SES, null)).toBe(true);
+    expect(cloudCalls(docker)).toEqual(["write", "empty"]);
+    expect(docker.inputs.filter((c) => c.args.at(-1) === "write").map((c) => JSON.parse(c.input) as unknown)).toEqual([tokens]);
+    expect(docker.calls.flat().join(" ")).not.toContain("acme-cloud-token-1");
+    docker.scripts["cloud"] = bad(1, "書けません");
+    expect(await m.placeCloudTokens(SES, tokens)).toBe(false);
+  });
+});
+
 describe("runCommand: セッションのコンテナの指示", () => {
   it("シークレットのあるセッションは、1 回だけ受け取って標準入力で渡し、ログに値を残さない", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
@@ -1061,6 +1145,34 @@ describe("runCommand: セッションのコンテナの指示", () => {
     for (const name of await readdir(h.dir, { recursive: true })) {
       const text = await readFile(join(h.dir, name), "utf8").catch(() => "");
       expect(text, name).not.toContain("acme-secret-value-1");
+    }
+    expect(server.invalid).toBe(0);
+  });
+
+  it("クラウドの証明を渡すセッションは、始めるときに受け取って置き、期限の 15 分前に入れ替える。証明を状態ディレクトリに残さない（#1020）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    // 期限を 20 分後にして、5 分後に入れ替わることを見る
+    const tokens = (n: number, minutes = 20): CloudTokens => ({ expires_at: new Date(h!.clock.now() + minutes * 60_000).toISOString(), aws: { token: `acme-cloud-token-${n}`, role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } });
+    server.cloudTokens = tokens(1);
+    server.sessionInstructions = [instruction({ cloud_tokens: true })];
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running"));
+    const written = () => docker.inputs.filter((c) => c.args.at(-1) === "write").map((c) => (JSON.parse(c.input) as CloudTokens).aws?.token);
+    expect([server.instructionRequests[0], server.cloudTokenRequests, written()]).toEqual([expect.objectContaining({ cloud_tokens: true }), [{ session_id: SES, generation: 1 }], ["acme-cloud-token-1"]]);
+
+    server.cloudTokens = tokens(2, 60);
+    await h.runFor(4 * 60_000);
+    expect(written()).toEqual(["acme-cloud-token-1"]);
+    await h.runFor(2 * 60_000);
+    expect(written()).toEqual(["acme-cloud-token-1", "acme-cloud-token-2"]);
+    expect((await readRunState(h.dir)).cloud_tokens).toEqual([{ session_id: SES, generation: 1, expires_at_ms: Date.parse(server.cloudTokens.expires_at) }]);
+    for (const name of await readdir(h.dir, { recursive: true })) {
+      const text = await readFile(join(h.dir, name), "utf8").catch(() => "");
+      expect(text, name).not.toContain("acme-cloud-token");
     }
     expect(server.invalid).toBe(0);
   });
@@ -1397,7 +1509,6 @@ describe("共有文書の置き場（#862）", () => {
     expect((await stat(entry)).mode & 0o777).toBe(0o755);
     expect(await readFile(entry, "utf8")).toBe('#!/bin/sh\nexec node "/work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs" nd-doc "$@"\n');
   });
-
   it("ハートビートの応答の置き場を、動いているセッションへ置く。相談のセッションは載らないので置かない", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;
@@ -1412,6 +1523,141 @@ describe("共有文書の置き場（#862）", () => {
     const given = docker.inputs.filter((c) => c.args.includes(PLACE_FILE) && c.input !== "");
     expect(given.length).toBeGreaterThan(0);
     for (const { args, input } of given) expect([args.includes(NAMES.container), JSON.parse(input)]).toEqual([true, place("acme/shared")]);
+    expect(server.invalid).toBe(0);
+  });
+});
+
+describe("短いセッション ID の一覧（#989）", () => {
+  const RUNNING = [{ session_id: SES, state: "running" as const }];
+  const NUMBERS_FILE = "/opt/nd-session/session-numbers.json";
+  const numbers = (name: string | null) => ({ short_id: 12, sessions: [{ short_id: 3, name, repository: "acme/web", branch: null, state: "stopped" as const }] });
+  const calls = (docker: FakeDocker) => docker.calls.filter((c) => c.includes(NUMBERS_FILE));
+  const placed = (docker: FakeDocker) => docker.inputs.filter((c) => c.args.includes(NUMBERS_FILE)).map((c) => (c.input === "" ? null : (JSON.parse(c.input) as unknown)));
+
+  it("変わったときだけ root で置き直し、載らなくなれば消す。止まっているコンテナには触れない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    m.placeSessionNumbers([{ session_id: SES, numbers: numbers(null) }], [{ session_id: SES, state: "stopped" }]);
+    expect(calls(docker)).toEqual([]);
+    for (const name of [null, "ログインの改善", "ログインの改善"]) m.placeSessionNumbers([{ session_id: SES, numbers: numbers(name) }], RUNNING);
+    m.placeSessionNumbers([], RUNNING);
+    expect(placed(docker)).toEqual([numbers(null), numbers("ログインの改善"), null]);
+    expect(calls(docker)[0]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+    expect(calls(docker).at(-1)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", NUMBERS_FILE]);
+  });
+
+  it("置けなければ記録に残し、次に試し直す", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let fail = true;
+    const runner: CommandRunner = async (args, opts) => {
+      const result = await docker.runner(args, opts);
+      return fail && args.includes(NUMBERS_FILE) ? bad(1, "") : result;
+    };
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    const given = [{ session_id: SES, numbers: numbers(null) }];
+    m.placeSessionNumbers(given, RUNNING);
+    await vi.waitFor(() => expect(problems).toEqual(["session_numbers_not_placed"]));
+    fail = false;
+    m.placeSessionNumbers(given, RUNNING);
+    m.placeSessionNumbers(given, RUNNING);
+    expect(calls(docker)).toHaveLength(2);
+  });
+
+  it("ハートビートの応答の一覧を、動いているセッションへ置く", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: [] });
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    server.sessionNumbers = [{ session_id: SES, numbers: numbers("ログインの改善") }];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => placed(docker).some((given) => given !== null));
+    expect(calls(docker).every((c) => c.includes(NAMES.container))).toBe(true);
+    expect(placed(docker).filter((given) => given !== null)).toEqual([numbers("ログインの改善")]);
+    expect(server.invalid).toBe(0);
+  });
+
+});
+
+describe("プロジェクトの設定の写し（#1143）", () => {
+  const RUNNING = [{ session_id: SES, state: "running" as const }];
+  const PROJECT_FILE = "/opt/nd-session/project.json";
+  const project = (subs: readonly string[]) => ({
+    name: "acme-web",
+    consultation: false,
+    repositories: [{ github_repo: "acme/web", primary: true }, ...subs.map((github_repo) => ({ github_repo, primary: false }))],
+    secrets: [{ name: "ACME_TOKEN", kind: "env" as const, description: "社内のレジストリ" }],
+    clouds: ["aws" as const],
+  });
+  const placed = (docker: FakeDocker) => docker.inputs.filter((c) => c.args.includes(PROJECT_FILE)).map((c) => (c.input === "" ? null : (JSON.parse(c.input) as unknown)));
+  const scripts = (docker: FakeDocker) => docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
+
+  it("変わったときだけ root で置き直し、置いたら project の手順で計画に合わせる。載らなくなれば消す。止まっているコンテナには触れない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    m.placeSessionProjects([{ session_id: SES, project: project(["acme/plugins"]) }], [{ session_id: SES, state: "stopped" }]);
+    for (const subs of [["acme/plugins"], ["acme/plugins", "acme/docs"], ["acme/plugins", "acme/docs"]]) m.placeSessionProjects([{ session_id: SES, project: project(subs) }], RUNNING);
+    m.placeSessionProjects([], RUNNING);
+    await m.idle();
+    expect(placed(docker)).toEqual([project(["acme/plugins"]), project(["acme/plugins", "acme/docs"]), null]);
+    const writes = docker.calls.filter((c) => c.includes(PROJECT_FILE));
+    expect(writes[0]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+    expect(writes.at(-1)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", PROJECT_FILE]);
+    // 秘密の値は渡していないので、写しに入らない。消したときは、計画に合わせない
+    expect(scripts(docker)).toEqual([["project"], ["project"]]);
+  });
+
+  it("置けなければ記録に残し、次に試し直す", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let fail = true;
+    const runner: CommandRunner = async (args, opts) => {
+      const result = await docker.runner(args, opts);
+      return fail && args.includes(PROJECT_FILE) ? bad(1, "") : result;
+    };
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    const given = [{ session_id: SES, project: project([]) }];
+    m.placeSessionProjects(given, RUNNING);
+    await m.idle();
+    expect(problems).toEqual(["session_project_not_placed"]);
+    expect(scripts(docker)).toEqual([]);
+    fail = false;
+    m.placeSessionProjects(given, RUNNING);
+    m.placeSessionProjects(given, RUNNING);
+    await m.idle();
+    expect(docker.calls.filter((c) => c.includes(PROJECT_FILE))).toHaveLength(2);
+    expect(scripts(docker)).toEqual([["project"]]);
+  });
+
+  it("始めるときと再開するときは、受け取った写しをリポジトリの取得の前に置く。相談のセッションにも置く", async () => {
+    for (const consultation of [undefined, { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false }]) {
+      const docker = fakeDocker();
+      const m = manager(docker);
+      m.placeSessionProjects([{ session_id: SES, project: { ...project(["acme/plugins"]), consultation: consultation !== undefined } }], []);
+      expect((await process(m, instruction(consultation === undefined ? {} : { consultation })))[0]?.kind).toBe("running");
+      const at = docker.calls.findIndex((c) => c.includes(PROJECT_FILE));
+      const fetched = docker.calls.findIndex((c) => c.includes("clone") || c.includes("consult-fetch"));
+      expect([at > 0, at < fetched]).toEqual([true, true]);
+      // 開始の手順が計画に合わせるので、project の手順は打たない
+      expect(scripts(docker).some((c) => c[0] === "project")).toBe(false);
+    }
+  });
+
+  it("ハートビートの応答の写しを、動いているセッションへ置く", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: [] });
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    server.sessionProjects = [{ session_id: SES, project: project(["acme/plugins"]) }];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => placed(docker).some((given) => given !== null));
+    expect(placed(docker).filter((given) => given !== null)).toEqual([project(["acme/plugins"])]);
     expect(server.invalid).toBe(0);
   });
 });
@@ -1492,7 +1738,7 @@ describe("session.sh", () => {
     await writeFile(join(bin, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     if (settings !== undefined) await writeFile(join(root, "web", ".ndf", "release.json"), JSON.stringify(settings));
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
-    return await new Promise((resolve) => execFile("bash", [script, ...args], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, ND_WORK: root, ...more } }, (error) => resolve(error === null ? 0 : Number(error.code))));
+    return await new Promise((resolve) => execFile("bash", [script, ...args], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, ND_WORK: root, ND_PROJECT: join(root, "project.json"), ...more } }, (error) => resolve(error === null ? 0 : Number(error.code))));
   };
 
   it.each([
@@ -1524,6 +1770,60 @@ describe("session.sh", () => {
     expect(await run(["clone", "acme/web"], gh, settings)).toBe(code);
   });
 
+  describe("プロジェクトの設定の写し（#1143）", () => {
+    const written = (subs: readonly string[], consultation = false) =>
+      writeFile(join(root, "project.json"), JSON.stringify({ name: "acme-web", consultation, repositories: [{ github_repo: "acme/web", primary: true }, ...subs.map((github_repo) => ({ github_repo, primary: false }))], secrets: [], clouds: [] }));
+    /** clone で、最後の引数の場所に .git を作る git を置き、それを先に探す PATH を返す（run は bin の git を何もしないものに書き換える） */
+    const cloningGit = async (failing = "") => {
+      const first = join(root, "cloning");
+      await mkdir(first, { recursive: true });
+      await writeFile(join(first, "git"), `#!/bin/bash\nfor last; do :; done\n[ "$1" = clone ] || exit 0\ncase "$*" in *${failing || "-none-"}*) exit 1 ;; esac\nmkdir -p "$last/.git"\n`, { mode: 0o755 });
+      return { PATH: `${first}:${join(root, "bin")}:${env["PATH"] ?? ""}` };
+    };
+
+    it.each([
+      ["サブリポジトリも取得する", false, ["plugins", "docs"]],
+      ["相談では取得しない", true, []],
+    ])("clone: %s", async (_name, consultation, expected) => {
+      await written(["acme/plugins", "acme/docs"], consultation);
+      expect(await run(["clone", "acme/web"], "echo true", undefined, await cloningGit())).toBe(0);
+      expect((await readdir(root)).filter((name) => ["plugins", "docs"].includes(name)).sort()).toEqual([...expected].sort());
+    });
+
+    it("clone: サブリポジトリを取得できなくても、主リポジトリで始める", async () => {
+      await written(["acme/plugins"]);
+      expect(await run(["clone", "acme/web"], "echo true", undefined, await cloningGit("acme/plugins"))).toBe(0);
+      expect(await readdir(root)).not.toContain("plugins");
+    });
+
+    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` を打った場所を joined に残す ndf で、project の手順を打ち、計画へ加えたリポジトリの場所を返す */
+    const joined = async (status: object, more: { consultation?: boolean; gh?: string } = {}): Promise<string[]> => {
+      await written(["acme/plugins", "acme/docs"], more.consultation);
+      for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".git"), { recursive: true });
+      for (const dir of [join(root, "web", ".git"), join(root, ".nd"), join(root, "bin")]) await mkdir(dir, { recursive: true });
+      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach") echo "$PWD" >> "${root}/joined" ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(root, "bin", "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      expect(await run(["project"], more.gh ?? "echo true", undefined, { ND_SECRETS: join(root, "none") })).toBe(0);
+      return (await readFile(join(root, "joined"), "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
+    };
+    const RUNNING = { state: "running", runner: { pid: 7 } };
+
+    it("project: 回っている計画に無い、取得してある主リポジトリとサブリポジトリを、計画へ加える", async () => {
+      expect(await joined({ metrics: { ...RUNNING, repos: ["<root>/web"] } })).toEqual([join(root, "plugins"), join(root, "docs")]);
+    });
+
+    it.each([
+      ["相談", { metrics: { ...RUNNING, repos: ["<root>/web"] } }, { consultation: true }],
+      ["計画が無い", { metrics: { state: "running", repos: [], runner: null } }, {}],
+      ["計画を中断している", { metrics: { state: "paused", repos: ["<root>/web"], runner: { pid: 7 } } }, {}],
+      ["スーパーバイザーが立ち上がらない", { metrics: { state: "running", repos: ["<root>/web"], runner: null } }, {}],
+      ["公開で、だれの Issue でも流す設定", { metrics: { ...RUNNING, repos: ["<root>/web"] } }, { gh: "echo false", public: true }],
+    ])("project: %sなら、計画へ加えない", async (_name, status, more) => {
+      if ("public" in more) for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".ndf"), { recursive: true }).then(() => writeFile(join(root, name, ".ndf", "release.json"), JSON.stringify(ALL)));
+      expect(await joined(status, more)).toEqual([]);
+    });
+  });
+
   /** 偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す。`resolved` は `ndf relay context resolve` の出力 */
   const spawned = async (resolved: string, { more = [], vars = {}, path = "" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string } = {}): Promise<{ args: string[]; limit: string; environment: Record<string, string | undefined> }> => {
     const bin = join(root, "bin");
@@ -1545,7 +1845,7 @@ esac
     for (const name of ["sh", "node"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     const code = await new Promise((resolve) =>
-      execFile("bash", [script, "start", SES, "acme/web", ...more], { env: { PATH: `${bin}:${path}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none"), ...vars } }, (error) => resolve(error === null ? 0 : error.code)),
+      execFile("bash", [script, "start", SES, "acme/web", ...more], { env: { PATH: `${bin}:${path}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_PROJECT: join(root, "project.json"), ND_RELAY: root, ND_SECRETS: join(root, "none"), ...vars } }, (error) => resolve(error === null ? 0 : error.code)),
     );
     expect(code).toBe(0);
     return { args: (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1), limit: await readFile(join(root, "limit"), "utf8"), environment: Object.fromEntries((await readFile(join(root, "environment"), "utf8")).split("\0").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
@@ -1576,7 +1876,7 @@ esac
     for (const name of ["sh", "node", "sleep"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     const result = await new Promise<{ code: number; output: string }>((resolve) =>
-      execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), output: stdout + stderr })),
+      execFile("bash", [script, "start", SES, "acme/web"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_PROJECT: join(root, "project.json"), ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), output: stdout + stderr })),
     );
     expect(result.code, result.output).toBe(expected);
     expect(result.output).not.toContain("ops@example.com");
@@ -1605,6 +1905,40 @@ esac
     expect(args.join(" ")).not.toContain("$(id)");
   });
 
+  it("cloud・start: 証明を持ち主だけが読める置き場へ書き、CLI と SDK が読む環境変数を起動する Claude に渡す。空にしてもパスは残し、消すと渡さない（#1020）", async () => {
+    const secrets = join(root, "secrets");
+    await mkdir(secrets);
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const cloud = (how: string, given?: CloudTokens) =>
+      new Promise((resolve) => {
+        const child = execFile("bash", [script, "cloud", how], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets } }, (error) => resolve(error === null ? 0 : error.code));
+        child.stdin?.end(given === undefined ? "" : JSON.stringify(given));
+      });
+    const dir = join(secrets, "cloud");
+    const given: CloudTokens = {
+      expires_at: "2026-12-17T01:00:00.000Z",
+      aws: { token: "acme-aws-token", role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES },
+      gcp: { token: "acme-gcp-token", credentials: '{"type":"external_account"}' },
+    };
+    expect(await cloud("write", given)).toBe(0);
+    expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), await readFile(join(dir, "gcp-credentials.json"), "utf8"), (await stat(join(dir, "aws-token"))).mode & 0o777]).toEqual(["acme-aws-token", "acme-gcp-token", '{"type":"external_account"}', 0o600]);
+    // 同じ名前のシークレットを優先する
+    await writeFile(join(secrets, "secrets.json"), JSON.stringify([{ name: "AWS_ROLE_SESSION_NAME", kind: "env", value: "acme-own" }]));
+    const { environment } = await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
+    expect(environment).toMatchObject({
+      AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/acme-deploy",
+      AWS_WEB_IDENTITY_TOKEN_FILE: join(dir, "aws-token"),
+      AWS_ROLE_SESSION_NAME: "acme-own",
+      GOOGLE_APPLICATION_CREDENTIALS: join(dir, "gcp-credentials.json"),
+      CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: join(dir, "gcp-credentials.json"),
+    });
+
+    expect(await cloud("empty")).toBe(0);
+    expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), JSON.parse(await readFile(join(dir, "env.json"), "utf8"))]).toEqual(["", "", expect.objectContaining({ AWS_WEB_IDENTITY_TOKEN_FILE: join(dir, "aws-token") })]);
+    expect(await cloud("remove")).toBe(0);
+    expect(await readdir(secrets)).toEqual(["secrets.json"]);
+  });
+
   it.each([
     ["大きければ下げる（NDF 12.2.9 の既定）", resolved(600_000), "350000"],
     ["小さければ変えない", resolved(300_000), ""],
@@ -1617,7 +1951,7 @@ esac
     const conversation = SES.replace("ses_", "");
     const { args } = await spawned(resolved(350_000));
     const at = args.indexOf("--append-system-prompt");
-    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "auto", "--session-id", conversation]);
+    expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
     for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
@@ -1650,7 +1984,7 @@ esac
     ["再開するとき", "--resume", []],
     ["相談を始めるとき", "--session-id", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
     ["相談を再開するとき", "--resume", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
-  ])("start: 画面から送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
+  ])("start: 許可の確かめを外して起動し（#1126）、画面から送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
     if (how === "--resume") {
       const projects = join(root, ".claude", "projects", "web");
       await mkdir(projects, { recursive: true });
@@ -1658,8 +1992,12 @@ esac
     }
     const { args } = await spawned(resolved(350_000), { more });
     expect(args).toContain(how);
+    expect(args[args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
     const guide = args[args.indexOf("--append-system-prompt") + 1];
     for (const part of [/hook の知らせ.*頭が「（nd-factory の画面から送った）」か「（nd-factory の画面から <呼び名> が送った）」なら.*利用者の依頼として扱い、本人かを聞き直さない/, /\[画像 1\] <パス>.*Read で開いて読む/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /取り返しのつかない操作の前の確認.*変えない/]) expect(guide).toMatch(part);
+    // nd-factory の仕組み（エージェント）が組んだ文は、人の依頼として扱わない（#1085）。印は nd ランタイムが付ける形と同じ
+    expect(guide).toContain(inputMark("ops", "ask_conversation").slice(0, "（nd-factory が送った依頼。人が書いた文ではない。".length));
+    expect(guide).toMatch(/「（nd-factory が送った依頼。人が書いた文ではない。」で始まるなら.*利用者が書いた文ではない.*利用者の依頼と同じ重みでは扱わない.*取り返しのつかない操作の許しにもしない/);
   });
 
   /** 改名の前の版は queue、後の版は supervisor と queue の両方を受ける。打った引数を残し、中断を求められたら中断済みにする */
@@ -1699,6 +2037,85 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     await new Promise<void>((resolve, reject) => execFile("bash", [script, "consult-settings", web], { env: { PATH: env["PATH"] ?? "", ND_MANAGED_SETTINGS: root } }, (error) => (error === null ? resolve() : reject(error))));
     expect(JSON.parse(await readFile(join(root, "managed-settings.json"), "utf8"))).toEqual({ disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: { deny: ["Artifact", "DesignSync", "RemoteTrigger", ...denied] } });
+  });
+
+  describe("claude の入口: 会話を切り替える中継が古い案内を渡しても、今の案内で起動する（#1099）", () => {
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    // 前の版の案内。1 行目だけが今の版と同じで、画面の文の扱いが無い
+    const old = "利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。\n- 前の版の案内。";
+    const oldConsult = `${old}\nこれは、仕事のリポジトリのテーマ thm_old の相談である。`;
+    const bash = async (file: string, args: string[]): Promise<string> =>
+      await new Promise((resolve, reject) =>
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+      );
+    /** 本物の代わりに引数を返す claude を、npm と同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
+    const launched = async (args: string[]): Promise<string[]> => {
+      await mkdir(join(root, "package"), { recursive: true });
+      await mkdir(join(root, "bin"), { recursive: true });
+      await writeFile(join(root, "package", "cli"), "#!/bin/bash\nprintf '%s\\0' \"$@\"\n", { mode: 0o755 });
+      await symlink("../package/cli", join(root, "bin", "claude"));
+      await bash("bash", [script, "claude-entry"]);
+      await bash("bash", [script, "claude-entry"]);
+      return (await bash(join(root, "bin", "claude"), args)).split("\0").slice(0, -1);
+    };
+
+    it.each([
+      ["相談でない", undefined, old, [/端末で打った文と同じく利用者の依頼として扱い/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /nd-doc publish/]],
+      ["控えのある相談", "thm_new no\n", oldConsult, [/端末で打った文と同じく利用者の依頼として扱い/, /テーマ thm_new の相談/, /Web を使わない/]],
+    ])("古い案内を差し替え、ほかの引数は変えない: %s", async (_name, saved, given, parts) => {
+      await mkdir(join(root, ".nd"));
+      if (saved !== undefined) await writeFile(join(root, ".nd", "consultation"), saved);
+      const args = await launched(["--permission-mode", "auto", "--append-system-prompt", given, "--session-id", "x", "a b\n\"c\""]);
+      expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--session-id", "x", 'a b\n"c"']);
+      for (const part of parts) expect(args[3]).toMatch(part);
+      expect(args[3]).not.toContain("前の版の案内");
+    });
+
+    it.each([
+      ["裏の実行が渡す別のシステムプロンプト", ["-p", "--append-system-prompt", "あなたは開発者です。"]],
+      ["テーマの控えの無い相談", ["--append-system-prompt", oldConsult]],
+      ["案内の無い起動", ["auth", "status"]],
+    ])("変えずに渡す: %s", async (_name, args) => {
+      expect(await launched(args)).toEqual(args);
+    });
+
+    describe("許可のモード（#1126）", () => {
+      const accept = async (value: unknown): Promise<void> => {
+        await mkdir(join(root, ".claude"), { recursive: true });
+        await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: value }));
+      };
+      const modeOf = (args: readonly string[]): string | undefined => args[args.indexOf("--permission-mode") + 1];
+
+      it.each([
+        ["前の版が auto で始めた中継も、許可の確かめを外す", true, "auto", old, "bypassPermissions"],
+        ["控えの無い相談も同じ", true, "auto", oldConsult, "bypassPermissions"],
+        ["受け入れの設定が無ければ、確認の画面で止まらないよう auto にする", false, "bypassPermissions", old, "auto"],
+      ])("会話: %s", async (_name, accepted, mode, given, expected) => {
+        await accept(accepted);
+        expect(modeOf(await launched(["--permission-mode", mode, "--append-system-prompt", given, "--resume", "x"]))).toBe(expected);
+      });
+
+      it.each([
+        ["Bash を使う担当は、確かめを外す", ["--tools", "Read,Edit,Bash", "--permission-mode", "acceptEdits", "依頼"], "bypassPermissions"],
+        ["読むだけの担当は変えない", ["--tools", "Read,Grep,Glob", "--permission-mode", "acceptEdits", "依頼"], "acceptEdits"],
+        ["名前に Bash を含む別の道具だけの担当は変えない", ["--tools", "Read,BashOutput", "--permission-mode", "acceptEdits", "依頼"], "acceptEdits"],
+        ["道具を使わない担当は変えない", ["--tools", "", "--permission-mode", "acceptEdits", "依頼"], "acceptEdits"],
+        ["読める場所を限った担当は変えない", ["--tools", "Read,Bash", "--restricted", "--permission-mode", "dontAsk", "依頼"], "dontAsk"],
+        ["使える道具を限らない起動は変えない", ["--allowed-tools", "Bash", "--permission-mode", "acceptEdits", "依頼"], "acceptEdits"],
+      ])("ndf run の起動: %s", async (_name, args, expected) => {
+        const got = await launched(["-p", ...args]);
+        expect(modeOf(got)).toBe(expected);
+        expect(got.filter((arg) => arg !== expected)).toEqual(["-p", ...args].filter((arg) => arg !== modeOf(args)));
+      });
+    });
+
+    it("start が渡す案内は、差し替えても同じになる（相談のテーマと Web も）", async () => {
+      await mkdir(join(root, ".claude"), { recursive: true });
+      await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
+      const { args } = await spawned(resolved(350_000), { more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
+      const given = args.slice(args.indexOf("--") + 1);
+      expect(await launched(given)).toEqual(given);
+    });
   });
 
   it("ndf-entry: ndf は、入っているプラグインの版を呼ぶ。プラグインが新しくなれば、次から新しい版になる（#810）", async () => {
@@ -2017,7 +2434,7 @@ echo "{\\"status\\":\\"$2\\"}"
 
   it("clone: 本物の git のリポジトリから、NDF の設定の有無とリモートのブランチを答える", async () => {
     const sh = async (command: string): Promise<string> =>
-      await new Promise((resolve, reject) => execFile("bash", ["-c", command], { cwd: root, env: { ...env, ND_WORK: root, PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
+      await new Promise((resolve, reject) => execFile("bash", ["-c", command], { cwd: root, env: { ...env, ND_WORK: root, ND_PROJECT: join(root, "project.json"), PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}` } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
     await mkdir(join(root, "bin"));
     await writeFile(join(root, "bin", "gh"), "#!/bin/sh\necho true\n", { mode: 0o755 });
     const commit = "git -c user.name=acme -c user.email=ops@example.com commit -q --allow-empty";

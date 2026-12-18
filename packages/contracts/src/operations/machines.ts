@@ -48,6 +48,8 @@ const machineRow = z.strictObject({
   // 最後のハートビートの runtime_version が最小の版より古いか（決定 30）
   runtime_outdated: z.boolean(),
   min_runtime_version: z.string().min(1).max(64),
+  // 最後のハートビートの nd ランタイムが、クラウドの 1 時間の証明を受け取れるか（docs/nd-factory/detail/secrets.md の「渡し方」）。偽のマシンで始めると、連携の無いまま始まる
+  cloud_tokens: z.boolean(),
   quota_state: z.enum(["storage_full", "requests_limited", "none"]),
   // 30 日の窓の中に保存した量と、その上限（決定 28）
   stored_bytes_30d: z.int().min(0),
@@ -102,6 +104,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   paused: false,
   runtime_outdated: false,
   min_runtime_version: ND_RUNTIME_MIN_VERSION,
+  cloud_tokens: true,
   quota_state: "none",
   stored_bytes_30d: 1_048_576,
   max_stored_bytes: 1_073_741_824,

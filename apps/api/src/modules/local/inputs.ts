@@ -19,7 +19,7 @@ import { wakeMachines } from "./wake.ts";
 // 作る・取り下げるのはマシンの持ち主本人のログインだけ（I31。委任は操作の印 human_only で認可が断つ）。答えと文はログに出さない
 
 // 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
-const INPUT_TTL_SECONDS = 86_400;
+export const INPUT_TTL_SECONDS = 86_400;
 
 // 作ってからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる
 export const WAKE_WINDOW_MS = 10_000;
@@ -42,7 +42,7 @@ export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<M
 }
 
 // マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除く
-async function readInputs(db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> {
+export async function readInputs(db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> {
   const rows: LocalInputRow[] = [];
   let startKey: StoredRow | null = null;
   do {
@@ -93,14 +93,14 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
     const items = rows.map((row) => {
-      const { input_id, question_id, answers, images, interrupt, state, failure, created_at } = row;
-      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
+      const { input_id, question_id, answers, images, interrupt, origin, state, failure, created_at } = row;
+      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), ...(origin === undefined ? {} : { origin }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
     });
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
 
-type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "images">;
+type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "images" | "origin">;
 type Refused = { readonly ok: false; readonly result: HandlerOutput["result"] };
 type OpenSession = { readonly ok: true; readonly machine: MachineRow; readonly session: LocalSessionRow };
 const refuse = (status: number, reason: string): Refused => ({ ok: false, result: { ok: false, status, reason } });
@@ -172,13 +172,16 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
     const imageIds = (body["images"] ?? []) as string[];
     // 画像は会話の文にだけ添えられる。答えが空でよいのは、画像だけの文
     if (questionId === null ? answers.length === 0 && imageIds.length === 0 : answers.length === 0 || imageIds.length > 0) return { result: { ok: false, status: 400, reason: "item_invalid" }, writes: [] };
+    // 出所は会話の文にだけ持たせる。問いへの答えは人の答えなので付けない
+    const origin = questionId === null ? (body["origin"] as LocalInputRow["origin"]) : undefined;
+    const withOrigin = origin === undefined ? {} : { origin };
     const open = await openSession(item, ctx);
     if (!open.ok) return { result: open.result, writes: [] };
     if (questionId !== null && open.session.open_questions?.includes(questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
     if (await refusesConsultation(deps, ctx, open)) return { result: { ok: false, status: 409, reason: "repository_not_private" }, writes: [] };
-    if (imageIds.length === 0) return await createInput(ctx, open, { question_id: questionId, answers });
+    if (imageIds.length === 0) return await createInput(ctx, open, { question_id: questionId, answers, ...withOrigin });
     const checked = await inputImagesOf(deps, ctx, open.machine, imageIds);
-    return checked.ok ? await createInput(ctx, open, { question_id: null, answers, images: checked.images }) : { result: checked.result, writes: [] };
+    return checked.ok ? await createInput(ctx, open, { question_id: null, answers, images: checked.images, ...withOrigin }) : { result: checked.result, writes: [] };
   };
 }
 
@@ -232,6 +235,8 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
     .filter((row) => {
       if (row.interrupt === true) return parsed.data.interrupts === true;
       if (row.question_id !== null) return true;
+      // 出所を読めない前の版は、エージェントの文に人の印を付けてしまうので渡さない（更新するまで渡す前のまま待つ）
+      if (row.origin !== undefined && parsed.data.origins !== true) return false;
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
       waiting.add(key);
@@ -241,8 +246,18 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
   const ownerName = rows.findLast((row) => row.owner_name !== undefined)?.owner_name;
   const inputs = await Promise.all(
     rows.map(async (row) => {
-      const { input_id, container_id, session_id, question_id, answers, interrupt, state } = row;
-      return { input_id, container_id, session_id, question_id, answers, ...(row.images === undefined || images === null ? {} : { images: await imagesForMachine(images, row) }), ...(interrupt === undefined ? {} : { interrupt }), state };
+      const { input_id, container_id, session_id, question_id, answers, interrupt, origin, state } = row;
+      return {
+        input_id,
+        container_id,
+        session_id,
+        question_id,
+        answers,
+        ...(row.images === undefined || images === null ? {} : { images: await imagesForMachine(images, row) }),
+        ...(interrupt === undefined ? {} : { interrupt }),
+        ...(origin === undefined ? {} : { origin }),
+        state,
+      };
     }),
   );
   return { inputs, ...(ownerName === undefined ? {} : { owner_name: ownerName }) };

@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, Icon } from "../../ui/button.tsx";
 import { useDraft, useUnsaved } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { useVisibleHeight } from "../../ui/visible-height.ts";
@@ -356,9 +356,9 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
                   }}
                 />
                 <Button title={t("local.message.image.attach")} onClick={() => picker.current?.click()}>
-                  <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <Icon>
                     <path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01" />
-                  </svg>
+                  </Icon>
                   <span className="nd-visually-hidden">{t("local.message.image.attach")}</span>
                 </Button>
               </>
@@ -380,9 +380,9 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
             />
             {halt === null ? (
               <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || attachments.checking || empty} title={t("local.message.keys")}>
-                <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <Icon>
                   <path d="M12 19V5M6 11l6-6 6 6" />
-                </svg>
+                </Icon>
                 <span className="nd-visually-hidden">{t("local.message.send")}</span>
               </Button>
             ) : (
@@ -399,9 +399,9 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
                   if (event.detail === 0) box.current?.focus({ preventScroll: true });
                 }}
               >
-                <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <Icon>
                   <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" />
-                </svg>
+                </Icon>
                 <span className="nd-visually-hidden">{t(halt.labelKey)}</span>
               </Button>
             )}

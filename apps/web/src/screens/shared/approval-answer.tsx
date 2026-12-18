@@ -9,6 +9,7 @@ import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { type Approval, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
@@ -216,11 +217,7 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
               {label === "" ? t("local.ask.noOption") : label === ask.recommendation.option ? `${label}（${t("local.ask.recommended")}）` : label}
             </label>
           ))}
-          {errors["option"] === undefined ? null : (
-            <span className="nd-error" id={`${reasonId}-option-error`}>
-              {t(errors["option"])}
-            </span>
-          )}
+          <FieldError id={`${reasonId}-option-error`} errorKey={errors["option"]} />
         </fieldset>
         <ReasonField id={reasonId} label={t("local.ask.note")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
         <p className="nd-note">{t("local.ask.approvalOnly")}</p>

@@ -18,6 +18,7 @@
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
         "place": null,
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -44,10 +45,12 @@
           "truncated": []
         },
         "pull_request": null,
+        "pull_titles": [],
         "issue_request": null,
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -62,6 +65,7 @@
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
         "place": null,
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -69,6 +73,7 @@
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": null,
         "pull_request": null,
+        "pull_titles": [],
         "issue_request": {
           "repository": "acme/ui",
           "visibility": "private",
@@ -83,6 +88,7 @@
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -103,6 +109,7 @@
           "container_id": "dev-1-a1b2c3",
           "repository": "acme/api"
         },
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -228,10 +235,17 @@
             "ci": "success"
           }
         },
+        "pull_titles": [
+          {
+            "number": 36,
+            "title": "請求の一覧を月で絞り込めるようにする"
+          }
+        ],
         "issue_request": null,
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -250,6 +264,7 @@
           "container_id": "dev-1-a1b2c3",
           "repository": "acme/api"
         },
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -289,10 +304,12 @@
           }
         },
         "pull_request": null,
+        "pull_titles": [],
         "issue_request": null,
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -311,6 +328,7 @@
           "container_id": "dev-1-a1b2c3",
           "repository": "acme/api"
         },
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -396,10 +414,12 @@
           "truncated": []
         },
         "pull_request": null,
+        "pull_titles": [],
         "issue_request": null,
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -418,6 +438,7 @@
           "container_id": "dev-1-a1b2c3",
           "repository": "acme/api"
         },
+        "answerable": true,
         "delivery": null,
         "delivery_reason": null,
         "delivery_text": null,
@@ -429,7 +450,9 @@
           "diff": null,
           "merge": {
             "pulls": [
-              "https://github.com/acme/api/pull/36"
+              "https://github.com/acme/api/pull/36",
+              "https://github.com/acme/api/pull/37",
+              "https://github.com/acme/api/pull/38"
             ],
             "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
             "into": "承認すると main へマージし、本番へ反映され得る",
@@ -437,13 +460,16 @@
               "検証環境で確かめた結果は無い（理由は risks）"
             ],
             "risks": [
-              "#36: 検証環境のデプロイの記録が無い"
+              "#36: 検証環境のデプロイの記録が無い",
+              "#37: 検証環境のデプロイの記録が無い",
+              "#38: 検証環境のデプロイの記録が無い"
             ],
             "reask": null
           },
           "unknown_fields": [],
           "truncated": [],
-          "version": "2.4.0"
+          "version": "2.4.0",
+          "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
         },
         "pull_request": {
           "url": "https://github.com/acme/api/pull/40",
@@ -454,6 +480,20 @@
             "ci": "success"
           }
         },
+        "pull_titles": [
+          {
+            "number": 40,
+            "title": "Release: 2.4.0"
+          },
+          {
+            "number": 36,
+            "title": "請求の一覧を月で絞り込めるようにする"
+          },
+          {
+            "number": 37,
+            "title": "請求の CSV に月の列を足す"
+          }
+        ],
         "issue_request": null,
         "answer": null
       }
@@ -495,6 +535,8 @@
 
         "place": null,
 
+        "answerable": true,
+
         "delivery": null,
 
         "delivery_reason": null,
@@ -526,6 +568,8 @@
         },
 
         "pull_request": null,
+
+        "pull_titles": [],
 
         "issue_request": null,
 
@@ -572,6 +616,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -598,6 +643,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "approved",
@@ -623,6 +669,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": null,
           "delivery_reason": null,
           "delivery_text": null,
@@ -630,6 +677,7 @@
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": {
             "repository": "acme/ui",
             "visibility": "private",
@@ -674,6 +722,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -799,6 +848,12 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "approved",
@@ -828,6 +883,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -867,6 +923,7 @@
             }
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "approved",
@@ -896,6 +953,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -981,6 +1039,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "approved",
@@ -1010,6 +1069,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1021,7 +1081,9 @@
             "diff": null,
             "merge": {
               "pulls": [
-                "https://github.com/acme/api/pull/36"
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
               ],
               "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
               "into": "承認すると main へマージし、本番へ反映され得る",
@@ -1029,13 +1091,16 @@
                 "検証環境で確かめた結果は無い（理由は risks）"
               ],
               "risks": [
-                "#36: 検証環境のデプロイの記録が無い"
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
               ],
               "reask": null
             },
             "unknown_fields": [],
             "truncated": [],
-            "version": "2.4.0"
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/40",
@@ -1046,6 +1111,20 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "approved",
@@ -1073,6 +1152,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1099,6 +1179,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "approved",
@@ -1128,6 +1209,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1154,6 +1236,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
@@ -1179,6 +1262,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": null,
           "delivery_reason": null,
           "delivery_text": null,
@@ -1186,6 +1270,7 @@
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": {
             "repository": "acme/ui",
             "visibility": "private",
@@ -1230,6 +1315,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1355,6 +1441,12 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
@@ -1384,6 +1476,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1423,6 +1516,7 @@
             }
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
@@ -1452,6 +1546,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1537,6 +1632,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
@@ -1566,6 +1662,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1577,7 +1674,9 @@
             "diff": null,
             "merge": {
               "pulls": [
-                "https://github.com/acme/api/pull/36"
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
               ],
               "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
               "into": "承認すると main へマージし、本番へ反映され得る",
@@ -1585,13 +1684,16 @@
                 "検証環境で確かめた結果は無い（理由は risks）"
               ],
               "risks": [
-                "#36: 検証環境のデプロイの記録が無い"
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
               ],
               "reask": null
             },
             "unknown_fields": [],
             "truncated": [],
-            "version": "2.4.0"
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/40",
@@ -1602,6 +1704,20 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
@@ -1629,6 +1745,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1655,6 +1772,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
@@ -1684,6 +1802,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1710,6 +1829,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "rejected",
@@ -1735,6 +1855,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": null,
           "delivery_reason": null,
           "delivery_text": null,
@@ -1742,6 +1863,7 @@
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": {
             "repository": "acme/ui",
             "visibility": "private",
@@ -1786,6 +1908,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1911,6 +2034,12 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "rejected",
@@ -1940,6 +2069,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -1979,6 +2109,7 @@
             }
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "rejected",
@@ -2008,6 +2139,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2093,6 +2225,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "rejected",
@@ -2122,6 +2255,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2133,7 +2267,9 @@
             "diff": null,
             "merge": {
               "pulls": [
-                "https://github.com/acme/api/pull/36"
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
               ],
               "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
               "into": "承認すると main へマージし、本番へ反映され得る",
@@ -2141,13 +2277,16 @@
                 "検証環境で確かめた結果は無い（理由は risks）"
               ],
               "risks": [
-                "#36: 検証環境のデプロイの記録が無い"
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
               ],
               "reask": null
             },
             "unknown_fields": [],
             "truncated": [],
-            "version": "2.4.0"
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/40",
@@ -2158,6 +2297,20 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "rejected",
@@ -2185,6 +2338,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2211,6 +2365,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "rejected",
@@ -2240,6 +2395,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2266,6 +2422,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "reply",
@@ -2291,6 +2448,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": null,
           "delivery_reason": null,
           "delivery_text": null,
@@ -2298,6 +2456,7 @@
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": {
             "repository": "acme/ui",
             "visibility": "private",
@@ -2342,6 +2501,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2467,6 +2627,12 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "reply",
@@ -2496,6 +2662,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2535,6 +2702,7 @@
             }
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "reply",
@@ -2564,6 +2732,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2649,6 +2818,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "reply",
@@ -2678,6 +2848,7 @@
             "container_id": "dev-1-a1b2c3",
             "repository": "acme/api"
           },
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2689,7 +2860,9 @@
             "diff": null,
             "merge": {
               "pulls": [
-                "https://github.com/acme/api/pull/36"
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
               ],
               "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
               "into": "承認すると main へマージし、本番へ反映され得る",
@@ -2697,13 +2870,16 @@
                 "検証環境で確かめた結果は無い（理由は risks）"
               ],
               "risks": [
-                "#36: 検証環境のデプロイの記録が無い"
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
               ],
               "reask": null
             },
             "unknown_fields": [],
             "truncated": [],
-            "version": "2.4.0"
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/40",
@@ -2714,6 +2890,20 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "reply",
@@ -2741,6 +2931,7 @@
           "waiting_since": null,
           "version": 2,
           "place": null,
+          "answerable": true,
           "delivery": "pending",
           "delivery_reason": null,
           "delivery_text": null,
@@ -2767,6 +2958,7 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "reply",

@@ -248,7 +248,10 @@ describe("LocalSession", () => {
     expect(host.querySelector('.nd-queue-band [data-group="answer"]')?.getAttribute("href")).toBe(toList);
     click([...lines[0]!.querySelectorAll("a")].find((a) => a.textContent === "承認資料を読む"));
     for (let i = 0; i < 4; i++) await advance(0);
-    expect(host.querySelector('[data-panel="approval"] [data-material]')?.textContent).toContain("判断すること");
+    // 資料の先頭は、固定の文の枠でなく、マージ先と先頭のコミットの 1 行（#1095）
+    const panel = host.querySelector('[data-panel="approval"] [data-material]');
+    expect(panel?.textContent).not.toContain("判断すること");
+    expect(panel?.querySelector('[data-part="merge-line"]')?.textContent).toMatch(/^\S+ へ · [0-9a-f]{7}$/);
     click(buttonNamed(host, "質問する"));
     await advance(0);
     expect(host.querySelector<HTMLTextAreaElement>(".nd-composer textarea")?.value).toContain("請求の一覧を絞り込む");

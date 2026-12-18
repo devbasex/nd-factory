@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "session_secrets" | "auth_logins" | "auth_reports" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "auth_logins" | "auth_reports" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -52,6 +52,8 @@ export type SendView = {
   sessionReportsDue: boolean;
   /** 始める途中のセッションが、シークレットの受け取りを待っている */
   sessionSecretsDue: boolean;
+  /** セッションに渡すクラウドの 1 時間の証明の、受け取りか入れ替えの時刻が来ている。シークレットと同じ扱いにする */
+  cloudTokensDue: boolean;
   /** NDF の認証のログインがあると知らされて、まだ受け取っていない。セッションのコンテナの指示と同じ扱いにする */
   authLoginsDue: boolean;
   /** まだ送っていない、NDF の認証の知らせか状態がある */
@@ -87,6 +89,7 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["answersDue", "answers"],
   ["sessionReportsDue", "session_reports"],
   ["sessionSecretsDue", "session_secrets"],
+  ["cloudTokensDue", "cloud_tokens"],
   ["sessionInstructionsDue", "session_instructions"],
   // 画面の人が待っているので、承認資料より先に送る
   ["authReportsDue", "auth_reports"],

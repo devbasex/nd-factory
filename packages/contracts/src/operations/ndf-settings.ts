@@ -116,6 +116,14 @@ const pullOf = (n: number, over: Partial<z.infer<typeof pull>>): z.infer<typeof 
 const PULL_FIELDS = z.strictObject({ changes: z.array(ndfRepositoryChange).min(1).max(NDF_PULL_CHANGES_MAX) });
 // value が null なら、そのスコープの値を消す
 const VALUE_FIELDS = z.strictObject({ value: ndfWrittenValue.nullable() });
+// 変更を受け付けないとき。1 つのキーの変更と、まとめた Pull Request の両方で確かめる
+const WRITE_REASONS = [
+  { code: "ndf_setting_not_allowed", when: "always", status: 409 },
+  { code: "ndf_setting_invalid", when: "always", status: 409 },
+  { code: "ndf_setting_changed", when: "always", status: 409 },
+  { code: "ndf_setting_not_read", when: "always", status: 409 },
+  { code: "runtime_outdated", when: "always", status: 409 },
+] as const;
 
 export const NDF_SETTING_OPERATIONS = [
   // 自分の 1 台の所有PC の、見る場所 1 つの値。まだ届いていなければ空の一覧
@@ -145,13 +153,7 @@ export const NDF_SETTING_OPERATIONS = [
     item: itemWith(VALUE_FIELDS, { machine_id: idOf("mch"), place: containerId.optional(), scope: ndfHostScope, key: ndfSettingKey, expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable(), idempotency_key: uuidValue }),
     sameTarget: ["machine_id", "scope", "key"],
     result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfChangeState })),
-    reasons: [
-      { code: "ndf_setting_not_allowed", when: "always", status: 409 },
-      { code: "ndf_setting_invalid", when: "always", status: 409 },
-      { code: "ndf_setting_changed", when: "always", status: 409 },
-      { code: "ndf_setting_not_read", when: "always", status: 409 },
-      { code: "runtime_outdated", when: "always", status: 409 },
-    ],
+    reasons: WRITE_REASONS,
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ change_id: CHANGE(0x10 + k), state: "pending" })), edge: [one({ change_id: CHANGE(0x20), state: "applied" })] },
   }),
   // PC に渡す前の変更（リポジトリの変更を含む）を取り下げる
@@ -169,11 +171,7 @@ export const NDF_SETTING_OPERATIONS = [
     sameTarget: ["machine_id", "place"],
     result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfPullState })),
     reasons: [
-      { code: "ndf_setting_not_allowed", when: "always", status: 409 },
-      { code: "ndf_setting_invalid", when: "always", status: 409 },
-      { code: "ndf_setting_changed", when: "always", status: 409 },
-      { code: "ndf_setting_not_read", when: "always", status: 409 },
-      { code: "runtime_outdated", when: "always", status: 409 },
+      ...WRITE_REASONS,
       { code: "team_not_enabled", when: "always", status: 409 },
       { code: "repo_not_in_project", when: "always", status: 409 },
       { code: "project_transfer_in_progress", when: "always", status: 409 },

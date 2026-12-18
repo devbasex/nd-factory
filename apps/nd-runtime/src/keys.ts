@@ -24,7 +24,12 @@ export type KeysDeps = KeyDeps & {
   helperSource?: string;
 };
 
-export type InitOptions = { newKey: boolean; force: boolean };
+export type InitOptions = {
+  newKey: boolean;
+  force: boolean;
+  /** 端末キーをファイルに置く（画面ログインの無い常駐で使うとき。#1129）。省くと OS の鍵の保管庫を選ぶ */
+  keyStorage?: "file";
+};
 
 const REKEY_LOG = "rekey.log";
 
@@ -90,10 +95,10 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
     }
   }
 
-  const probe =
-    deps.probe ?? createProbe({ env: io.env, dir, source: deps.helperSource ?? (await helperSource()), deps });
-  const detected = await detectKeyStore(io.platform, probe);
-  if (detected === "file" && io.platform === "darwin") {
+  const detected = opts.keyStorage ?? (await detectKeyStore(io.platform, deps.probe ?? createProbe({ env: io.env, dir, source: deps.helperSource ?? (await helperSource()), deps })));
+  if (opts.keyStorage === "file") {
+    io.out("指定により、端末キーをファイルに置きます（画面ログインの無い常駐でも署名できます）");
+  } else if (detected === "file" && io.platform === "darwin") {
     io.out("Secure Enclave を使えないので、端末キーをファイルに置きます（Xcode のコマンドラインツールと Apple Silicon が必要です）");
   } else if (detected === "file" && io.platform === "linux") {
     io.out("TPM を使えないので、端末キーをファイルに置きます");

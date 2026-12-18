@@ -9,7 +9,7 @@ import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import { createLocalMachineRoutes, type LocalDeps } from "../../src/modules/local/index.ts";
-import { approvalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
@@ -138,7 +138,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     webOrigin: WEB_ORIGIN,
   };
   const localDeps: LocalDeps = { connections, ...over.local };
-  const built: Env = { table, userDb: db, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), approvalMachineRoutes), key, secret, clock, afterMachineRead: null };
+  const built: Env = { table, userDb: db, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github: null })), key, secret, clock, afterMachineRead: null };
   env.current = built;
   return built;
 }

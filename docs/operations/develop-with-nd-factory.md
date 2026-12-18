@@ -16,7 +16,8 @@ nd-factory の画面から始めたセッションが、このリポジトリの
   - 開発役が今できる: 確かめて、結果を Issue に書き、閉じる
   - 手段が足りない: 何が要るかを書く。足りない手段は種類ごとに 1 つの Issue にし、その Issue を前工程に挙げる。手段が揃うまでは、監視役に代行を頼んでよい
   - オーナーにしかできない（本人のアカウントの操作など）: 何をすれば確かめられるかを添えて、`AskUserQuestion` でオーナーに聞く。答えを受けて、開発役が結果を書いて閉じる
-- 開発役のコンテナに今無い手段は、AWS の資格情報・PC への SSH・手元の Chrome（検証環境の画面へのログインを含む）・別の PC の操作である。これらが要る確かめは「手段が足りない」に分ける。画面へのログインは、[手段の設計](../nd-factory/verification-browser.md) がオーナーの承認を待っている
+- 開発役のコンテナに今無い手段は、AWS の資格情報・PC への SSH・手元の Chrome（検証環境の画面へのログインを含む）・別の PC の操作である。これらが要る確かめは「手段が足りない」に分ける。画面へのログインは、[手段の設計](../nd-factory/verification-browser.md) が決まり、オーナーの試験用アカウントの用意を待っている
+- AWS の資格情報だけは、[検証環境の AWS を確かめる](#検証環境の-aws-を確かめる) の用意が済めば、反映の結果と KMS の確かめに使える。用意が済むまでは「手段が足りない」に分ける
 - 監視役への代行の頼みは、Issue へのコメントに、何を・どこで・どうなれば済みかを書いて頼む。待つ間は、ほかの Issue を先に進める
 - 監視役からの頼みは、会話へのメッセージか、コンテナの中で打つ `ndf supervisor --ask` で届く。どちらも順番の変更・起票の知らせ・代行の結果だけで、設計・リリースの承認は含まない。承認はオーナーだけがする
 
@@ -61,7 +62,7 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 オーナーの決定のうち、進める中で毎回効くものである。
 
 - 承認と判断は `AskUserQuestion` で聞く。会話の途中の文は、オーナーの画面に届かないことがある。承認ゲートの外の判断は、推奨の案で決めて報告に書く
-- 設計の Issue には、流す前にラベル `ndf: approve-before-merge` を付ける。本文に「承認の前にマージしない」と書くだけでは止まらない
+- 承認はリリースの承認（develop から main へ）の 1 回だけにする。develop へのマージは承認を待たない（反映先は検証環境だけ）。Issue にラベル `ndf: approve-before-merge` を付けない（2026-12-17 のオーナーの決定）
 - 報告は日本語で、Issue と Pull Request の番号には題か URL を添える。使った量はトークンで書き、ドルでは書かない
 - 実機の確かめが要る受け入れ条件は、`human:` を先頭に付けて Issue に残す。確かめていないものを済んだと書かない
 - NDF の不具合と足りない機能は、回避して終わらせず、`devbasex/ai-plugins` に起票する
@@ -75,6 +76,62 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 `develop` へのマージで、検証環境への反映が自動で始まる。開発役は反映を待たずに次の Issue を流してよいが、マージした Issue の `human:` の確かめは、反映の後に開発役が戻って受け持つ。反映の確かめ・PC の nd ランタイムの更新の確かめ・`human:` の確かめは、上の「役割」の 3 つの分け方で進める。開発役に手段が無い操作だけを監視役に頼み、結果を受けて開発役が Issue を閉じる。
 
 反映が失敗したと分かったときは、開発役が Issue を起票し、最優先で流す。監視役が先に見つけたときは、監視役が起票し、開発役に最優先で流すように頼む。
+
+## 検証環境の AWS を確かめる
+
+[確認のロール](../nd-factory/detail/pipeline.md#確認のロール) で、反映の結果と KMS の効きを確かめる。できることと危険は、そちらに書いてある。
+
+### 用意（オーナーが 1 回だけ行う）
+
+[1 時間の証明](../nd-factory/detail/secrets.md#1-時間の証明oidc) の 4 段（[#1020](https://github.com/devbasex/nd-factory/issues/1020) まで）が検証環境と PC に届いてから行う。
+
+1. 設定のファイルに `cloud_federation` が無ければ先に足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でアプリのスタックまで反映する。発行者の URL（API の端点の下の `/oidc/cloud`）に `/.well-known/openid-configuration` を足した所が 200 を返せば、公開されている
+2. 設定のファイルの手元のコピーへ `pipeline.check_role` を足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でパイプラインのスタックを反映する。このキーを知らない版の準備は設定を読めずに止まるので、このキーを足した変更が `develop` に入った後に行う
+3. 画面のプロジェクトの設定の AWS の連携に、ロール `<prefix>-<environment>-check` の ARN を入れ、渡し方を `ask` にする
+4. プロジェクトのシークレットに、環境変数 `CHECK_INSTALLATION`（`<prefix>-<environment>`）と `AWS_REGION` を登録する。名前をリポジトリに書かずに渡すためである。`ND_` で始まる名前は[登録できない](../nd-factory/detail/secrets.md#登録する操作)
+
+### 反映の結果を見る
+
+連携を選んで始めたセッションで打つ。出力には資源の名前が出るので、Issue には結果だけを書く。
+
+```bash
+# 新しい順に 5 件の実行と、その状態
+aws codepipeline list-pipeline-executions --pipeline-name "$CHECK_INSTALLATION-pipeline" --max-items 5 \
+  --query 'pipelineExecutionSummaries[].[pipelineExecutionId,status,sourceRevisions[0].revisionId]'
+
+# 1 つの実行の段ごとの結果。externalExecutionId は <プロジェクトの名前>:<記録の名前>
+aws codepipeline list-action-executions --pipeline-name "$CHECK_INSTALLATION-pipeline" \
+  --filter pipelineExecutionId=<実行の ID> \
+  --query 'actionExecutionDetails[].[stageName,status,output.executionResult.externalExecutionId]'
+
+# 失敗した段の記録（反映なら deploy、準備なら prepare）
+aws logs filter-log-events --log-group-name "/aws/codebuild/$CHECK_INSTALLATION-deploy" \
+  --log-stream-names <記録の名前> --query 'events[].message' --output text
+```
+
+マージしたコミットの実行が `Succeeded` なら、反映は済んでいる。後のマージに追い越された実行は `Superseded` になるので、そのコミットを含む後の実行を見る。
+
+### 別の行の暗号文を復号できないと確かめる
+
+```bash
+key="$(aws cloudformation list-stack-resources --stack-name "$CHECK_INSTALLATION-app" --output text \
+  --query "StackResourceSummaries[?ResourceType=='AWS::KMS::Key' && starts_with(LogicalResourceId, 'SecretsKey')].PhysicalResourceId" | tr -d '[:space:]')"
+work="$(mktemp -d)"
+printf 'check' > "$work/plain"
+aws kms encrypt --key-id "$key" --plaintext "fileb://$work/plain" \
+  --encryption-context purpose=secret,holder_id=check,secret_id=row-a \
+  --query CiphertextBlob --output text | base64 -d > "$work/cipher"
+
+# 同じ行: 復号できる（check と出る）
+aws kms decrypt --key-id "$key" --ciphertext-blob "fileb://$work/cipher" \
+  --encryption-context purpose=secret,holder_id=check,secret_id=row-a --query Plaintext --output text | base64 -d
+
+# 別の行: 復号できない
+aws kms decrypt --key-id "$key" --ciphertext-blob "fileb://$work/cipher" \
+  --encryption-context purpose=secret,holder_id=check,secret_id=row-b
+```
+
+1 つ目が `check` を返し、2 つ目が `InvalidCiphertextException` で失敗すれば、確かめは済みである。`AccessDeniedException` は権限の設定の誤りで、KMS が断った証拠にならない。
 
 ## 会話を引き継ぐとき
 

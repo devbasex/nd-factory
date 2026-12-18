@@ -5,7 +5,8 @@ import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
 import type { Io } from "./io.ts";
-import { acquireLock, isErrno, lockOwnerAlive, readState, writeFileAtomic } from "./state.ts";
+import type { KeyStoreKind } from "./keystore.ts";
+import { acquireLock, readTextOrNull, lockOwnerAlive, readState, sleep, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
 // どれも `run` のロック（`lock`）を取らず、`run` と別のプロセスで打てる。`run` が回ごとに書く状態の写し（`runtime-status.json`）を読んで出すだけで、
@@ -41,14 +42,8 @@ export type PauseDeps = {
 
 /** `pause-log.json` を読む。無ければ空。形が違えば投げる（読めない記録を空とみなすと、止めていた間の会話を送ってしまう） */
 export async function readPauseLog(dir: string): Promise<PauseRecord[]> {
-  let text: string;
-  try {
-    text = await readFile(join(dir, PAUSE_LOG_FILE), "utf8");
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return [];
-    throw error;
-  }
-  return pauseLog.parse(JSON.parse(text));
+  const text = await readTextOrNull(join(dir, PAUSE_LOG_FILE));
+  return text === null ? [] : pauseLog.parse(JSON.parse(text));
 }
 
 /** 記録が壊れている（JSON でない・形が違う）ための失敗か。権限などで読めないものは含めない */
@@ -91,12 +86,7 @@ export async function isPaused(dir: string, records?: readonly PauseRecord[]): P
 
 /** `paused` の中身（止めた時刻の ISO 8601）。無ければ null。読めない中身は空の文字列 */
 async function readPausedAt(dir: string): Promise<string | null> {
-  try {
-    return (await readFile(join(dir, PAUSED_FILE), "utf8")).trim();
-  } catch (error) {
-    if (isErrno(error, "ENOENT")) return null;
-    throw error;
-  }
+  return (await readTextOrNull(join(dir, PAUSED_FILE)))?.trim() ?? null;
 }
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -186,6 +176,26 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
 
 // ---- 状態の写し ----
 
+/** 端末キーで署名できなかった失敗（#1129）。`detail` は保管庫の標準エラーの先頭か失敗の種類で、署名や鍵の材料を含まない */
+type SigningFailure = { at: string; key_storage: KeyStoreKind; detail: string };
+
+/** 署名できないときの直し方（保管庫ごと） */
+const SIGNING_HINTS: Readonly<Record<KeyStoreKind, string>> = {
+  secure_enclave:
+    "Secure Enclave のキーは、この OS ユーザーが画面にログインしていない間は使えません（LaunchDaemon や SSH だけで動かす常駐など）。" +
+    "この OS ユーザーで画面にログインして install を実行するか、画面ログインの無い常駐で使うなら、画面で登録を解除して uninstall --purge を実行し、" +
+    "画面のコマンドに --key-storage file を付けて登録し直してください（キーをファイルに置きます）",
+  tpm:
+    "TPM で署名できません。この OS ユーザーが /dev/tpmrm0 を読み書きできるか（tss グループ）と、openssl の tpm2 プロバイダを確認してください。" +
+    "直せないときは、画面で登録を解除して uninstall --purge を実行し、画面のコマンドに --key-storage file を付けて登録し直してください",
+  file: "端末キーのファイル（状態ディレクトリの device-key.jwk）を読めません。ファイルがあり、この OS ユーザーが読めるかを確認してください",
+};
+
+/** 署名できないことと直し方の 2 行（`status` と、登録の最後の確かめが出す） */
+function signingFailureLines(failure: SigningFailure): [string, string] {
+  return [`署名: 端末キー（${failure.key_storage}）で署名できないので、要求を送れません（最後に失敗 ${failure.at}。理由: ${failure.detail}）`, `  直し方: ${SIGNING_HINTS[failure.key_storage]}`];
+}
+
 export type SnapshotSession = {
   container_id: string;
   container_name?: string;
@@ -213,6 +223,8 @@ export type RuntimeSnapshot = {
   limited: { kind: "request_limit" | "storage_limit"; until: string } | null;
   last_request_at: string | null;
   last_ok_at: string | null;
+  /** 端末キーで署名できなかった最後の失敗。要求が通ったら null。この項目ができる前の版が書いた写しには無い */
+  signing_failed?: SigningFailure | null;
   sessions: SnapshotSession[];
   /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`） */
   collector: string;
@@ -239,6 +251,53 @@ async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
     return typeof parsed === "object" && parsed !== null ? (parsed as RuntimeSnapshot) : null;
   } catch {
     return null;
+  }
+}
+
+/** 登録の最後に、常駐から要求が届いたかを待つ長さ（ミリ秒）。常駐は起きてすぐハートビートを送る（間隔の上限は 70 秒） */
+const REACH_WAIT_MS = 90_000;
+const REACH_POLL_MS = 2_000;
+
+export type ReachDeps = {
+  nowMs?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  /** 待つ長さ（既定 90 秒。テスト用） */
+  waitMs?: number;
+};
+
+/**
+ * 登録の最後（`setup`・`install`）に、常駐の側から `sinceMs` の後の要求がサービスに届いたかを確かめる（#1129）。
+ * 状態の写しを読み、届けば true。署名できない・常駐が止まった・待っても届かないときは、理由と直し方を出して false
+ */
+export async function confirmServiceReached(dir: string, sinceMs: number, io: Io, deps: ReachDeps = {}): Promise<boolean> {
+  const now = deps.nowMs ?? systemClock.epochMs;
+  const wait = deps.sleep ?? sleep;
+  const deadline = now() + (deps.waitMs ?? REACH_WAIT_MS);
+  const after = (iso: string | null | undefined): boolean => iso !== null && iso !== undefined && Date.parse(iso) >= sinceMs;
+  io.out("常駐サービスからの最初の要求がサービスに届くのを待っています");
+  for (;;) {
+    const snapshot = await readRuntimeStatus(dir);
+    if (after(snapshot?.last_ok_at)) {
+      io.out("常駐サービスからの要求がサービスに届きました");
+      return true;
+    }
+    const signing = snapshot?.signing_failed;
+    if (signing !== null && signing !== undefined && after(signing.at)) {
+      for (const line of signingFailureLines(signing)) io.err(line);
+      return false;
+    }
+    if (snapshot?.stopped !== undefined && after(snapshot.started_at) && !(await lockOwnerAlive(dir))) {
+      io.err(`常駐サービスが止まりました: ${snapshot.stopped.reason}（終了コード ${snapshot.stopped.exit_code}）。常駐サービスを確認してください: ${serviceHint(io)}`);
+      return false;
+    }
+    if (now() >= deadline) {
+      io.err(
+        `${Math.round((deps.waitMs ?? REACH_WAIT_MS) / 1000)} 秒待っても、常駐サービスからの要求がサービスに届きません。` +
+          `status で理由を確認してください。常駐サービスの確認: ${serviceHint(io)}`,
+      );
+      return false;
+    }
+    await wait(REACH_POLL_MS);
   }
 }
 
@@ -287,6 +346,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     limited,
     last_request_at: lastSent,
     last_ok_at: live?.last_ok_at ?? null,
+    signing_failed: live?.signing_failed ?? null,
     sessions: live?.sessions ?? [],
     collector: { state: live?.collector ?? null, containers: live?.containers ?? [] },
     log_dir: join(dir, LOG_DIR),
@@ -311,6 +371,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
   if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要なバージョン ${displayVersion(report.outdated.min_version)}）`);
   if (limited !== null) io.out(`量の上限: 送る量の上限で待っています（${limited.kind}、再開 ${limited.until}）`);
   io.out(`最終送信: ${report.last_request_at ?? "（まだ無い）"}・サービスの最終受信: ${report.last_ok_at ?? "（まだ無い）"}`);
+  if (report.signing_failed !== null) for (const line of signingFailureLines(report.signing_failed)) io.out(line);
   if (running) {
     io.out("セッション:");
     const places = [...new Set(report.sessions.map((s) => s.container_id))];

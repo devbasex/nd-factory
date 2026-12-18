@@ -49,7 +49,15 @@ export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<voi
   // 仕事のリポジトリの通知には、詳しい内容を出す通知先でも名前と題を載せない（I36）
   const hidden = detailed && (await workProjectOf(db, notice.user_id))?.row.project_id === notice.project_id;
   const project = detailed && !hidden ? (await loadProject(db, notice.project_id))?.row.name : undefined;
-  const message = { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.notice_id, issues: hidden ? [] : notice.issue_numbers, details: { project, title: hidden ? undefined : notice.issue_title } };
+  const message = {
+    kind: notice.kind,
+    url: noticeUrl(deps.webOrigin, notice),
+    tag: notice.notice_id,
+    issues: hidden ? [] : notice.issue_numbers,
+    // 仕事のリポジトリでは、変わる動作の 1 文も載せない
+    approval: hidden && notice.approval !== undefined ? { ...notice.approval, behavior: undefined } : notice.approval,
+    details: { project, title: hidden ? undefined : notice.issue_title },
+  };
   const sent = await Promise.all(
     destinations.map(async (read): Promise<[string, NoticeRow["deliveries"][string]]> => {
       if (expired) return [read.row.destination_id, { state: "skipped", attempts: 0 }];
