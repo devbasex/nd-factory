@@ -28,7 +28,7 @@ type Refusal = { readonly status: number; readonly reason: string };
 // 消すログイン。username は Cognito の利用者の名前（対応の行が無ければ null で、Cognito を呼ばない）
 type DeletedLogin = { readonly cognitoSub: string; readonly username: string | null };
 
-export type UserDeletePlan = { readonly ok: true; readonly writes: TransactItem[]; readonly logins: readonly DeletedLogin[] } | ({ readonly ok: false } & Refusal);
+type UserDeletePlan = { readonly ok: true; readonly writes: TransactItem[]; readonly logins: readonly DeletedLogin[] } | ({ readonly ok: false } & Refusal);
 
 const refuse = (status: number, reason: string): UserDeletePlan => ({ ok: false, status, reason });
 
@@ -44,7 +44,7 @@ const deleteRead = <L>(loaded: Loaded<L>, onConflict: "version_mismatch" | "stat
  * 書く前の照合と、確定の書き込みの組み立て。上から順に、最初に当たった理由で断る。
  * 版の食い違い → ログインの連携の解除の途中 → ほかに持ち主のいないチーム → 書き込みの件の上限
  */
-export async function planUserDelete(db: Db, userId: Id<"usr">, version: number, nowIso: string, releaseSeats: ReleaseSeats): Promise<UserDeletePlan> {
+async function planUserDelete(db: Db, userId: Id<"usr">, version: number, nowIso: string, releaseSeats: ReleaseSeats): Promise<UserDeletePlan> {
   const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" });
   if (user === null) throw new Error("利用者の行が無い");
   if (user.row.version !== version) return refuse(409, "version_mismatch");
