@@ -242,6 +242,12 @@ describe("承認資料", () => {
     expect((await approvalsOf({ approval: { ...MERGE, on_github: { wait: "merge", how } } })).approval?.material).toMatchObject({ on_github: how, unknown_fields: [] });
   });
 
+  it("NDF が推奨を知らせたリリースの PR の承認は、推奨を資料に入れる", async () => {
+    const recommendation = "直してから承認する。#36 の検証環境のデプロイを確かめる";
+    const [release] = await releasePull({ ...RELEASE_PULL, recommendation });
+    expect(release?.material).toMatchObject({ recommendation, unknown_fields: [] });
+  });
+
   it("承認を待っていない課題と、読めない形の承認には付けない", async () => {
     expect(await approvalsOf({ result: "running" })).toEqual({ digest: undefined, approval: undefined });
     expect(await approvalsOf({ approval: "x" })).toEqual({ digest: undefined, approval: undefined });
