@@ -76,6 +76,8 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
   locked: { group: "waiting", key: "local.queue.result.locked" },
   answered: { group: "waiting", key: "local.queue.result.answered" },
   asking: { group: "approval", key: "local.queue.result.asking" },
+  // 承認をまだ問わない（PR がマージ先と衝突しているなど）。揃えば asking になるので、今は人が答えられず、承認待ちに入れない（#1182）
+  approval_held: { group: "other", key: "local.queue.result.approval_held" },
   human_work: { group: "human_work", key: "local.queue.result.human_work" },
   // スロットが空いても始まらず、先に終わるべき Issue を待つのでもないので、待機中にも前工程待ちにも入れない
   waiting_on: { group: "other", key: "local.queue.result.waiting_on" },
@@ -98,6 +100,9 @@ const RUN_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey 
   partial: { group: "done", key: "local.queue.result.verifying" },
   skipped_closed: { group: "done", key: "local.queue.result.skipped_closed" },
 };
+
+/** 実行が承認を待っていても、答えられる承認の依頼が無いとき（計画が承認を問うのを止めているなど）の出し方（#1182） */
+const HELD_RUN: { group: QueueGroup; key: MessageKey } = { group: "other", key: "local.queue.result.approval_held" };
 
 /** 待つ理由（`waits[].kind`） */
 const WAIT_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -149,8 +154,13 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
   };
 }
 
-function runEntry(run: QueueRun): QueueEntry {
-  const known = RUN_RESULTS[run.result];
+/**
+ * キューに無い実行の行。approvals はこの会話で待っている承認の依頼で、渡すと、実行の waiting は、同じ Issue の答えられる依頼があるときだけ
+ * 承認待ちにする（#1182）。渡さなければ（null）依頼を照らさず、waiting を承認待ちにする
+ */
+function runEntry(run: QueueRun, approvals: readonly ApprovalRow[] | null): QueueEntry {
+  const held = run.result === "waiting" && approvals !== null && !approvals.some((row) => row.answerable !== false && isSameApproval({ issue: run.issue, repo: run.repo }, row));
+  const known = held ? HELD_RUN : RUN_RESULTS[run.result];
   return {
     key: `${run.repo}/#${run.issue}`,
     repo: run.repo,
@@ -226,9 +236,10 @@ export function cardOf(entry: Pick<QueueEntry, "group" | "actionable">): QueueCa
 /**
  * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、待機中と前工程待ちは並び順に並べる。halted は、セッションのコンテナが
  * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の一覧は、どれもここで決めた組と状態を使う。
- * asked は API が会話へ頼んだ失敗で、渡すと、会話が受け持つ失敗を人が手を打てるものにしない（ベルと同じ isHanded。コンテナが動いている間だけ受け持つ）
+ * asked は API が会話へ頼んだ失敗で、渡すと、会話が受け持つ失敗を人が手を打てるものにしない（ベルと同じ isHanded。コンテナが動いている間だけ受け持つ）。
+ * approvals はこの会話で待っている承認の依頼で、渡すと、キューに無い実行の waiting を、答えられる依頼があるときだけ承認待ちにする（runEntry）
  */
-export function queueView(queue: SessionQueue, halted = false, asked: readonly AskedFailure[] = []): QueueView {
+export function queueView(queue: SessionQueue, halted = false, asked: readonly AskedFailure[] = [], approvals: readonly ApprovalRow[] | null = null): QueueView {
   const paused = queue.state !== null && PAUSED_STATES.has(queue.state);
   const runOf = (item: QueueItem): QueueRun | null => {
     const issue = item.kind === "issue" ? issueOf(item.name) : null;
@@ -236,7 +247,7 @@ export function queueView(queue: SessionQueue, halted = false, asked: readonly A
   };
   const fromItems = queue.items.map((item) => itemEntry(item, runOf(item), paused));
   const listed = new Set(fromItems.map((e) => e.key));
-  const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map(runEntry);
+  const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map((run) => runEntry(run, approvals));
   const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
   const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map((entry) => judgedEntry(entry, asked, !halted));
   for (const entry of entries) groups[entry.group].push(entry);
