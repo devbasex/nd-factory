@@ -15,7 +15,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { scopeName } from "./ndf-settings-scope.ts";
 import { BLOCKED_KEYS, ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
-import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
+import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, unusedKeysOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { useLastOpened } from "./shared/last-opened.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
@@ -202,6 +202,7 @@ function Settings({ value, filter: { only, setOnly }, editing }: { value: Readin
   const matched = all.filter((row) => matchesQuery(row, query));
   const rows = only ? matched.filter((row) => settable.includes(row)) : matched;
   const hidden = matched.length - rows.length;
+  const { unknown, retired } = unusedKeysOf(value.unknown);
   return (
     <>
       <p id="ndf-scope-label">{t("settings.ndf.scope")}</p>
@@ -237,16 +238,31 @@ function Settings({ value, filter: { only, setOnly }, editing }: { value: Readin
           </ul>
         </section>
       ))}
-      {value.unknown.length === 0 ? null : (
+      {unknown.length === 0 ? null : (
         <section aria-label={t("settings.ndf.unknown.title")} data-part="ndf-unknown">
           <h2>{t("settings.ndf.unknown.title")}</h2>
           <p className="nd-note">{t("settings.ndf.unknown.lead")}</p>
           <ul>
-            {value.unknown.map(({ key, scope: at, path }) => (
+            {unknown.map(({ key, scope: at, path }) => (
               <li key={`${at}/${key}`}>
                 <code>{key}</code>
                 <br />
                 <span className="nd-note">{t("settings.ndf.unknown.row", { scope: scopeName(t, at), path: path ?? "" })}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {retired.length === 0 ? null : (
+        <section aria-label={t("settings.ndf.retired.title")} data-part="ndf-retired">
+          <h2>{t("settings.ndf.retired.title")}</h2>
+          <p className="nd-note">{t("settings.ndf.retired.lead")}</p>
+          <ul>
+            {retired.map(({ key, path }) => (
+              <li key={key}>
+                <code>{key}</code>
+                <br />
+                <span className="nd-note">{t("settings.ndf.retired.row", { path: path ?? "" })}</span>
               </li>
             ))}
           </ul>

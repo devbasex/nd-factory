@@ -19,6 +19,9 @@ covers:
   - "apps/web/src/screens/me-ndf-auths.tsx"
   - "apps/web/src/screens/shared/runtime-update.tsx"
   - "apps/web/src/screens/shared/dev-container-input.tsx"
+  - "apps/api/test/modules/features.test.ts"
+  - "apps/nd-runtime/test/client.test.ts"
+  - "apps/nd-runtime/test/run.test.ts"
 ---
 # 手元のマシンと nd ランタイム
 
@@ -1892,7 +1895,6 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `runtime_update` | [画面からの更新](#画面からの更新) | 0.4.0 |
 | `consultation` | [相談のセッション](work-repository.md) | 0.8.0 |
 | `continue_run` | 止まった実行の続き | 0.12.0 |
-| `container_settings` | [ndf設定](ndf-settings.md) の、コンテナの変更の受け取り | なし |
 | `repository_settings` | [ndf設定](ndf-settings.md#リポジトリの変更) の、リポジトリの変更の受け取り | なし |
 | `cloud_tokens` | [クラウドの 1 時間の証明](secrets.md#渡し方) の受け取りと入れ替え。知らせないマシンには、始める画面が更新を案内する | なし |
 | `images` | [会話の文に添えた画像](#会話の文に画像を添える) の受け取り | なし |

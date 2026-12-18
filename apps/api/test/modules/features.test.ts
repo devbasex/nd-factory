@@ -13,7 +13,7 @@ describe("supportsFeature", () => {
     // 日付のバージョンは、知らせが無ければ機能も無い。番号からは決めない
     ["2026.1216.2230", []],
   ])("機能を知らせない %s は、0.x の番号からだけ決める", (version, expected) => {
-    expect((["runtime_update", "consultation", "continue_run", "container_settings"] as const).filter((feature) => supportsFeature({ runtime_version: version }, feature))).toEqual(expected);
+    expect((["runtime_update", "consultation", "continue_run", "repository_settings"] as const).filter((feature) => supportsFeature({ runtime_version: version }, feature))).toEqual(expected);
   });
 
   it("知らせがあれば、番号によらず知らせだけで決める", () => {

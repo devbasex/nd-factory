@@ -1,4 +1,4 @@
-import { NDF_PC_PLACE, type NdfSettingDefinition, type NdfSettingRule, type NdfHostScope } from "@nd-factory/contracts/rows/local";
+import { NDF_PC_PLACE, type NdfPcFileScope, type NdfSettingDefinition, type NdfSettingRule } from "@nd-factory/contracts/rows/local";
 import { isNdfSettingWritable, sameNdfValue } from "@nd-factory/core/ndf-setting";
 import type { ListRow, OneItem } from "../app/operations.ts";
 import type { Translator } from "../i18n/translate.ts";
@@ -13,8 +13,10 @@ export type Changes = OneItem<"ndf_setting_changes.get">;
 export type Change = Changes["changes"][number];
 export type Pull = Changes["pulls"][number];
 
-/** 画面で選べるスコープ。並べる順であって、優先順位ではない */
-export const SCOPES = ["user", "pc", "container", "repo"] as const;
+/** 画面で選べるスコープ。並べる順であって、優先順位ではない。コンテナのスコープは NDF が廃止したので選ばせない（#1196） */
+export const SCOPES = ["user", "pc", "repo"] as const;
+/** 廃止したコンテナのスコープ。NDF が答える語 */
+const RETIRED_SCOPE = "container";
 export type Scope = (typeof SCOPES)[number];
 
 export type NdfPlace = {
@@ -58,7 +60,7 @@ export type SettingRow = Value & {
   readonly pending: boolean;
   // その場所の NDF の定義。定義に無いキーは undefined
   readonly definition: NdfSettingDefinition | undefined;
-  // 4 つのスコープのうち、値の無いもの。allowed は、置けるスコープか
+  // 選べるスコープのうち、値の無いもの。allowed は、置けるスコープか
   readonly empty: readonly { readonly scope: Scope; readonly allowed: boolean }[];
 };
 
@@ -92,6 +94,15 @@ export function matchesQuery(row: SettingRow, query: string): boolean {
   return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }
 
+type Unknown = Reading["unknown"][number];
+/**
+ * この NDF が使わないキーを、知らないキーと、廃止したコンテナのスコープに残っている値に分ける。
+ * どちらも NDF は使わない。残っている値は移さず、所有PC かリポジトリに書き直すよう案内する（#1196）
+ */
+export function unusedKeysOf(unknown: readonly Unknown[]): { readonly unknown: readonly Unknown[]; readonly retired: readonly Unknown[] } {
+  return { unknown: unknown.filter((u) => u.scope !== RETIRED_SCOPE), retired: unknown.filter((u) => u.scope === RETIRED_SCOPE) };
+}
+
 /** 値の表示。文字はそのまま、数は桁を区切って単位を添え、配列とオブジェクトは JSON のまま出す */
 export function valueText(t: Translator, { value, omitted }: ScopeValue, unit: string | null): string {
   if (value === null) return t(omitted === "too_large" ? "settings.ndf.tooLarge" : "settings.ndf.hidden");
@@ -104,18 +115,17 @@ export function valueText(t: Translator, { value, omitted }: ScopeValue, unit: s
 
 // ---- 変更 ----
 
-/** 見ている場所に関わる変更だけにする。ほかのコンテナとほかのリポジトリの変更は、この場所の値に関わらない */
-export const changesAt = (all: Changes, { container, repository }: Pick<NdfPlace, "container" | "repository">): Changes => ({
+/** 見ている場所に関わる変更だけにする。ほかのリポジトリの変更は、この場所の値に関わらない */
+export const changesAt = (all: Changes, { repository }: Pick<NdfPlace, "repository">): Changes => ({
   ...all,
-  changes: all.changes.filter((c) => c.place === null || c.place === container),
   // 画面と入れ替わりの途中の、前の API の応答には無い
   pulls: ((all.pulls as Changes["pulls"] | undefined) ?? []).filter((p) => p.repository.toLowerCase() === repository?.name.toLowerCase()),
 });
 
 /** このスコープの値を画面から変えられない理由。変えられれば null */
-export type Blocked = "unknown" | "notAllowed" | "noContainer" | "noRepository" | "managed" | "pending" | "runtime" | "runtimeContainer" | "runtimeRepository" | "class" | "form";
-/** `writable` は、PC の nd ランタイムがコンテナとリポジトリの変更を受け取れる版か（まだ分からなければ null） */
-export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope: Scope, { container, repository }: Pick<NdfPlace, "container" | "repository">, writable: Pick<Changes, "container_writable" | "repository_writable"> | null): Blocked | null {
+export type Blocked = "unknown" | "notAllowed" | "noRepository" | "managed" | "pending" | "runtime" | "runtimeRepository" | "class" | "form";
+/** `writable` は、PC の nd ランタイムがリポジトリの変更を受け取れる版か（まだ分からなければ null） */
+export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope: Scope, { repository }: Pick<NdfPlace, "repository">, writable: Pick<Changes, "repository_writable"> | null): Blocked | null {
   if (definition === undefined) return "unknown";
   if (definition.managed !== undefined) return "managed";
   if (!definition.scopes.includes(scope)) return "notAllowed";
@@ -123,11 +133,9 @@ export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope:
   if (definition.pending) return "pending";
   if (definition.class !== "normal") return "class";
   if (definition.settable !== undefined && !isNdfSettingWritable(definition, scope)) return "form";
-  if (scope === "container" && container === NDF_PC_PLACE) return "noContainer";
   if (scope === "repo" && repository === null) return "noRepository";
   // 書けるかを送らない、前の nd ランタイムが読んだ定義
   if (definition.settable === undefined) return "runtime";
-  if (scope === "container" && writable?.container_writable === false) return "runtimeContainer";
   return scope === "repo" && writable?.repository_writable === false ? "runtimeRepository" : null;
 }
 
@@ -137,9 +145,7 @@ export function blockedOf({ definition }: Pick<SettingRow, "definition">, scope:
  */
 const BLOCKED_KINDS: Readonly<Record<Blocked, "now" | "place" | "key">> = {
   runtime: "now",
-  runtimeContainer: "now",
   runtimeRepository: "now",
-  noContainer: "place",
   noRepository: "place",
   unknown: "key",
   notAllowed: "key",
@@ -150,7 +156,7 @@ const BLOCKED_KINDS: Readonly<Record<Blocked, "now" | "place" | "key">> = {
 };
 
 /** 選んだスコープで設定可能な行と、設定可能な行が 1 つも無いときの、見る場所の理由。どのキーにも定義がまだ届いていなければ、見分けられないので全部残す */
-export function settableRows(rows: readonly SettingRow[], scope: Scope, place: Pick<NdfPlace, "container" | "repository">): { readonly settable: readonly SettingRow[]; readonly placeReason: Blocked | null } {
+export function settableRows(rows: readonly SettingRow[], scope: Scope, place: Pick<NdfPlace, "repository">): { readonly settable: readonly SettingRow[]; readonly placeReason: Blocked | null } {
   if (rows.every((row) => row.definition === undefined)) return { settable: rows, placeReason: null };
   const judged = rows.map((row) => ({ row, blocked: blockedOf(row, scope, place, null) }));
   return {
@@ -205,8 +211,8 @@ export function statusOf({ state, delivered, updated_at }: Change, receivedAt: s
 /** このスコープで、このキーの値を決めている変更。取り下げたものは除く（一覧は新しい順） */
 export const latestChange = ({ changes }: Changes, scope: Scope, key: string): Change | undefined => changes.find((c) => c.scope === scope && c.key === key && c.state !== "withdrawn");
 
-/** 変更を送るときに、見ていた値とする今の値。ユーザーは nd-factory、所有PC とコンテナは、それぞれのファイルが正本 */
-export function currentOf(row: SettingRow, scope: NdfHostScope, changes: Changes, receivedAt: string): string | null {
+/** 変更を送るときに、見ていた値とする今の値。ユーザーは nd-factory、所有PC は PC のファイルが正本 */
+export function currentOf(row: SettingRow, scope: NdfPcFileScope, changes: Changes, receivedAt: string): string | null {
   if (scope === "user") return changes.user_values.find((v) => v.key === row.key)?.value ?? null;
   const latest = latestChange(changes, scope, row.key);
   // ファイルへは書いたが、この場所の値をまだ読み直していない
