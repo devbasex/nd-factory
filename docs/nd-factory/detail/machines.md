@@ -10,7 +10,6 @@ covers:
   - "apps/api/src/entries/local-purge-fn.ts"
   - "apps/api/src/entries/machine-socket-fn.ts"
   - "apps/api/src/entries/scheduled-fn.ts"
-  - "apps/api/test/scheduled-fn.test.ts"
   - "apps/web/src/screens/me-dev-containers.tsx"
   - "apps/web/src/screens/me-machine-legacy.tsx"
   - "apps/web/src/screens/me-machine-setup.tsx"
