@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { defineConfig } from "vite";
 import { MODULE_LIST } from "./scripts/check-dummy-free.ts";
 import { moduleListPlugin } from "./scripts/module-list-plugin.ts";
+import { stripExamplesPlugin } from "./scripts/strip-examples-plugin.ts";
 
 // 画面を Vite で束ねる。出力は apps/web/dist で、配信の置き場へそのまま載せる。
 // mode dummy は画面の状態と手数を確かめるためのビルドで、出力を dist-dummy に分ける
@@ -11,7 +12,7 @@ export default defineConfig(({ mode }) => ({
   root: import.meta.dirname,
   // 画面に出す、サービスのバージョンとコミットの番号（src/app/service-version.ts）
   define: { __ND_SERVICE_VERSION__: JSON.stringify(serviceVersion(join(import.meta.dirname, "../.."))) },
-  plugins: mode === "dummy" ? [react()] : [react(), moduleListPlugin(MODULE_LIST)],
+  plugins: mode === "dummy" ? [react()] : [react(), stripExamplesPlugin(), moduleListPlugin(MODULE_LIST)],
   build: {
     outDir: mode === "dummy" ? "dist-dummy" : "dist",
     emptyOutDir: true,
