@@ -1429,6 +1429,9 @@ describe("R17: セッションのキュー（#625）", () => {
     const world = worldOf({ machine: machineRow(machine), session: sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, ...(state === null ? {} : { state: { kind: state.kind, at: state.at ?? "2026-01-02T00:00:00.000Z" } }) }) });
     const containers = state === null ? [] : [{ machine_id: MACHINE, session_id: SES, project_id: "prj_1", repository: "acme/acme-app", branch: null, name: null, state: state.container, step: null, problem: null, unsaved: null, consultation: null, updated_at: "2026-01-02T00:00:00.000Z", ...(state.resumed_at === undefined ? {} : { resumed_at: state.resumed_at }) }];
     const base = clientOf(world);
+    // 再開の指示が届いたら解ける。書き込みはロックの名前を crypto.subtle で作り、偽の時計の外で進むので、時計を進めずにこれを待つ
+    let resumeArrived!: () => void;
+    const resumed = new Promise<void>((resolve) => (resumeArrived = resolve));
     const client = {
       call: async (name: string, items: readonly Row[]) => {
         // 再開で渡すものの読み出しと、再開の指示（#1135）
@@ -1436,6 +1439,7 @@ describe("R17: セッションのキュー（#625）", () => {
         if (name === "session_secrets.list" || name === "session_clouds.list") return reply({ ok: true, items: resumeItems[name.split(".")[0]!]!, next_cursor: null });
         if (name === "session_containers.resume") {
           world.calls.push({ name, item: items[0]! });
+          resumeArrived();
           return reply({ ok: true, item: {} });
         }
         if (name !== "session_queues.list") return base.call(name as never, items as never);
@@ -1452,7 +1456,7 @@ describe("R17: セッションのキュー（#625）", () => {
     );
     await advance(0);
     await advance(0);
-    return { ...view, world };
+    return { ...view, world, resumed };
   }
 
   // 停止中の案内の横の「再開」（#1135）。開いた直後に画面へ入ることは e2e（session-control.spec.ts）で確かめる
@@ -1464,14 +1468,14 @@ describe("R17: セッションのキュー（#625）", () => {
     ["入力欄の場所", composerResume],
     ["見出し", headResume],
   ])("停止中の会話では、%sの「再開」から、渡すものの確かめを経て再開を指示する（#1135）", async (_name, pick) => {
-    const { host, world } = await openSession([], "/", { container: "stopped", kind: "waiting" }, { containers: "ready" });
+    const { host, world, resumed } = await openSession([], "/", { container: "stopped", kind: "waiting" }, { containers: "ready" });
     expect(host.querySelector('.nd-composer [data-part="composer-resume"]')?.textContent).toContain("停止中のセッションです");
     expect([pick(host)?.disabled, blockOf(host)]).toEqual([false, null]);
     await act(async () => click(pick(host)));
     await advance(0);
     expect(document.querySelector('[data-part="clouds-given"]')?.textContent).toBe("AWS");
     await act(async () => click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === "再開")));
-    await advance(0);
+    await act(async () => await resumed);
     expect(world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: SES, clouds: ["aws"] }]);
   });
 
