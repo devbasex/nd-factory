@@ -673,6 +673,18 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "引継ぎ文書",
+      "context": "local",
+      "meaning": "NDF の会話が、新しい会話で続けるために、利用者の指示と決定の経緯・次にやること・再開の文を書く Markdown の文書。clone の `.ndf/handoff/` に置き、Git に入れない。nd-factory は、別のコンテナの新しいセッションへ渡すため、持ち主だけが読める写しを API に持つ。設計だけがあり、作っていない",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "前のセッションから続ける",
+      "context": "local",
+      "meaning": "新しいセッションのダイアログで前のセッションの引継ぎ文書を選び、新しいコンテナの clone へ置いて、その続きから始める操作。前のセッションが動いていれば停止する。同じコンテナを起こし直す「再開」とは別のもの。設計だけがあり、作っていない",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "中継の指示",
       "context": "local",
       "meaning": "NDF の中継（`ndf relay`）が、同じ会話を起動し直したときに最初に送る文。引継ぎ文書を書かせる文や、アカウントを替えた後に続けさせる文が当たる。人の発言ではないので、画面では 1 行に畳む。利用者が中継の起動に添えた文は含まない",
