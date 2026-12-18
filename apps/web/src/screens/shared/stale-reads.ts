@@ -14,7 +14,7 @@ type WriteName = Exclude<CallableName, ReadName>;
 
 /**
  * 書く操作が済んだ（確定・拒否・結果が分からない）後に、読み直す読み出しの操作。読み直すものが無い操作は空の並びで書く。
- * 呼べる書く操作を 1 つでも書き漏らすと、型検査が落ちる
+ * 呼べる書く操作を 1 つでも書き漏らすと、型検査が落ちる。表が操作の表と合うことをテストが照らすので書き出す @internal
  */
 export const STALE_READS = {
   "allowed_domains.create": ["allowed_domains.list"],
