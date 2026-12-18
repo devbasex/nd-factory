@@ -120,6 +120,14 @@
     "owner": "#1019"
   },
   {
+    "operation": "machine.session_handoffs.create",
+    "owner": "#1162"
+  },
+  {
+    "operation": "machine.session_handoffs.get",
+    "owner": "#1162"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }
