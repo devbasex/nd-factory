@@ -8,7 +8,6 @@ covers:
   - "apps/nd-runtime/src/session-cloud-tokens.ts"
   - "apps/nd-runtime/src/shared-documents.ts"
   - "apps/api/src/modules/local/containers.ts"
-  - "apps/api/test/modules/containers.test.ts"
   - "apps/api/src/modules/local/project-sessions.ts"
   - "apps/api/src/modules/local/session-numbers.ts"
   - "apps/api/src/modules/local/session-secrets.ts"
