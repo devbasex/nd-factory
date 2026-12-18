@@ -382,6 +382,26 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view({ key: "f", kind: "file_switch", rewritten: false }).host.textContent).toContain("切り替わりました");
   });
 
+  // 現状固定: まとまり（ツールの実行・サブエージェントの会話）の中の単位は、外と同じ読み手で描き、元の行の読み手も渡す
+  it("ツールの実行のまとまりとサブエージェントの会話は、中の単位を同じ描き方で出し、元の行の読み手を渡す", () => {
+    const load = vi.fn().mockResolvedValue(null);
+    const inner = [{ ...human("中の発言"), key: "i0" }];
+    const side = view({ ...base, kind: "sidechain", agentId: "agent-1", units: inner }, { sources: { load } }).host;
+    expect(side.textContent).toContain("サブエージェントの会話（agent-1）");
+    expect(side.textContent).not.toContain("中の発言");
+    click(buttonNamed(side, "サブエージェントの会話"));
+    expect(side.querySelector(".nd-unit .nd-unit")?.textContent).toContain("中の発言");
+    expect(buttonNamed(side.querySelector<HTMLElement>(".nd-unit .nd-unit") ?? side, "元の行を表示")).toBeDefined();
+    const calls: DisplayUnit[] = [{ ...assistant(toolUse("Read", { file_path: "/見本/0" }, textResult("結果"))), key: "t0" }];
+    const grouped = view({ kind: "tool_group", key: "T", at: null, units: calls }, { sources: { load } }).host;
+    openAll(grouped);
+    expect(buttonNamed(grouped.querySelector<HTMLElement>(".nd-unit .nd-unit") ?? grouped, "元の行を表示")).toBeDefined();
+    const plain = view({ ...base, kind: "sidechain", agentId: "agent-1", units: inner }).host;
+    click(buttonNamed(plain, "サブエージェントの会話"));
+    expect(plain.querySelector(".nd-unit .nd-unit")?.textContent).toContain("中の発言");
+    expect(buttonNamed(plain, "元の行を表示")).toBeUndefined();
+  });
+
   it("知らない type の行は畳んで出し、開くと元の行が読める", () => {
     const text = '{"type":"future","x":1}';
     const { host } = view({ key: "r", kind: "raw", reason: "unknown_type", type: "future", text });
