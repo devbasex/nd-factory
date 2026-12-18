@@ -95,7 +95,8 @@ type HeadNameProps = RenameProps<"R17"> & {
 };
 
 /**
- * 会話（R17）の見出しの名前。押すとその場で欄になり、Enter か「保存」で確定し、Escape か「取り消す」で元の名前に戻す。
+ * 会話（R17）の見出しの名前。押すと同じ位置・同じ大きさの文字のままその場で欄になり、ボタンは出さない。
+ * Enter と欄から外れた時に確定し、Escape で元の名前に戻す。空で確定すると自動の名前に戻す。
  * 確定と取り消しの後は、名前のボタンへフォーカスを戻す。送った結果の文は、欄を閉じた後も見出しに残す
  */
 export function HeadName({ client, io, container, shown, returnTo, reload, label }: HeadNameProps) {
@@ -115,15 +116,15 @@ export function HeadName({ client, io, container, shown, returnTo, reload, label
   };
   return (
     <>
-      {editing ? (
-        <NameEditor rename={rename} online={io.online()} initial={container.name ?? shown} named={container.name !== null} onClose={close} />
-      ) : (
-        <h1>
+      <h1>
+        {editing ? (
+          <NameEditor rename={rename} initial={container.name ?? shown} named={container.name !== null} onClose={close} />
+        ) : (
           <button ref={button} type="button" className="nd-head-name" data-part="head-name" aria-label={t("local.rename.editOf", { name: label })} onClick={() => setEditing(true)}>
             {label}
           </button>
-        </h1>
-      )}
+        )}
+      </h1>
       <div className="nd-head-note">
         <ActionNotes action={rename.action} online={io.online()} />
       </div>
@@ -132,47 +133,50 @@ export function HeadName({ client, io, container, shown, returnTo, reload, label
   );
 }
 
-// 見出しの名前の欄。書き換えていなければ、確定しても送らずに閉じる
-function NameEditor({ rename, online, initial, named, onClose }: { rename: ReturnType<typeof useRename>; online: boolean; initial: string; named: boolean; onClose: () => void }) {
+// 見出しの名前の欄。書き換えていないか、名前の無いまま空で確定したら、送らずに閉じる。送って確定しなければ、欄を開いたまま文を出す
+function NameEditor({ rename, initial, named, onClose }: { rename: ReturnType<typeof useRename>; initial: string; named: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const [name, setName] = useState(initial);
   useDraft(name, initial);
-  const trimmed = name.trim();
+  // 閉じると決めた後に欄から外れても、もう送らない
+  const closed = useRef(false);
+  // 送った名前。確定しなかった後に欄から外れても、同じ名前を送り直さない（Enter では送り直す）
+  const tried = useRef<string | null>(null);
+  const finish = () => {
+    closed.current = true;
+    onClose();
+  };
+  const commit = (again: boolean) => {
+    // 送っている間と、照合できない間の押下を聞いている間は送らない
+    if (closed.current || rename.disabled || rename.action.asked !== null) return;
+    const trimmed = name.trim();
+    if (trimmed === initial || (trimmed === "" && !named)) return finish();
+    if (!again && trimmed === tried.current) return;
+    tried.current = trimmed;
+    if (trimmed === "") rename.automatic(finish);
+    else rename.save(trimmed, finish);
+  };
   return (
-    <form
-      className="nd-head-rename"
+    <input
+      className="nd-head-name"
       data-part="rename"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (trimmed === "") return;
-        if (trimmed === initial) onClose();
-        else rename.save(trimmed, onClose);
-      }}
-    >
-      <input
-        aria-label={t("local.rename.label")}
-        value={name}
-        maxLength={SESSION_NAME_MAX}
-        // 名前を押して開いたので、すぐ書けるよう欄に移る
-        autoFocus
-        onChange={(event) => setName(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
+      aria-label={t("local.rename.label")}
+      value={name}
+      maxLength={SESSION_NAME_MAX}
+      enterKeyHint="done"
+      // 名前を押して開いたので、すぐ書けるよう欄に移る
+      autoFocus
+      onChange={(event) => setName(event.target.value)}
+      onBlur={() => commit(false)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
           event.preventDefault();
-          onClose();
-        }}
-      />
-      <Button type="submit" variant="primary" needsConnection={!online} disabled={rename.disabled || trimmed === ""}>
-        {t("local.rename.save")}
-      </Button>
-      <Button type="button" data-part="rename-cancel" onClick={onClose}>
-        {t("local.rename.cancel")}
-      </Button>
-      {named ? (
-        <Button type="button" data-part="rename-auto" needsConnection={!online} disabled={rename.disabled} onClick={() => rename.automatic(onClose)}>
-          {t("local.rename.auto")}
-        </Button>
-      ) : null}
-    </form>
+          commit(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finish();
+        }
+      }}
+    />
   );
 }

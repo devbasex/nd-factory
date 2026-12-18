@@ -44,7 +44,7 @@ function open(container: Row = containerRow()) {
 }
 
 const nameButton = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('h1 [data-part="head-name"]');
-const field = (host: HTMLElement) => host.querySelector<HTMLInputElement>('[data-part="rename"] input');
+const field = (host: HTMLElement) => host.querySelector<HTMLInputElement>('h1 input[data-part="rename"]');
 // 送った結果が画面に出るまで、少しずつ進める
 async function until(check: () => void): Promise<void> {
   for (let i = 0; i < 50; i++) {
@@ -59,68 +59,83 @@ async function until(check: () => void): Promise<void> {
   }
   check();
 }
-const submit = async (host: HTMLElement) => {
+const press = (host: HTMLElement, key: string) => {
   act(() => {
-    host.querySelector('[data-part="rename"]')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    field(host)!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
-  await until(() => expect(nameButton(host)).not.toBeNull());
 };
+const closed = (host: HTMLElement) => until(() => expect(nameButton(host)).not.toBeNull());
 
 describe("見出しの名前", () => {
-  it("押すと、今の名前を入れた欄になり、欄にフォーカスが移る", () => {
+  it("押すと、見出しの中で今の名前を入れた欄になり、欄にフォーカスが移る。ボタンは出さない", () => {
     const { host } = open();
     expect(nameButton(host)?.textContent).toBe("ログインの改善");
     click(nameButton(host));
     expect(nameButton(host)).toBeNull();
     expect(field(host)?.value).toBe("ログインの改善");
     expect(document.activeElement).toBe(field(host));
+    expect(host.querySelectorAll("button")).toHaveLength(0);
   });
 
-  it("書き換えて確定すると、新しい名前を送り、欄を閉じて名前のボタンへフォーカスを戻す", async () => {
+  it("書き換えて Enter で確定すると、新しい名前を送り、欄を閉じて名前のボタンへフォーカスを戻す", async () => {
     const { host, sent } = open();
     click(nameButton(host));
     typeInto(field(host), "  請求の一覧  ");
-    await submit(host);
+    press(host, "Enter");
+    await closed(host);
     expect(sent).toEqual([{ machine_id: MACHINE, session_id: SES, name: "請求の一覧" }]);
     expect(host.textContent).toContain("名前を変更しました");
     expect(document.activeElement).toBe(nameButton(host));
   });
 
-  it("Escape で取り消すと、送らずに元の名前に戻す。「取り消す」も同じ", () => {
+  it("書き換えて欄から外れると、Enter と同じに確定する", async () => {
+    const { host, sent } = open();
+    click(nameButton(host));
+    typeInto(field(host), "請求の一覧");
+    act(() => field(host)!.blur());
+    await closed(host);
+    expect(sent).toEqual([{ machine_id: MACHINE, session_id: SES, name: "請求の一覧" }]);
+  });
+
+  it("Escape で取り消すと、送らずに元の名前に戻す", async () => {
     const { host, sent } = open();
     click(nameButton(host));
     typeInto(field(host), "書きかけ");
-    act(() => {
-      field(host)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
+    press(host, "Escape");
     expect(nameButton(host)?.textContent).toBe("ログインの改善");
     click(nameButton(host));
     expect(field(host)?.value).toBe("ログインの改善");
-    typeInto(field(host), "書きかけ");
-    click(host.querySelector('button[data-part="rename-cancel"]'));
-    expect(nameButton(host)?.textContent).toBe("ログインの改善");
+    await until(() => expect(document.activeElement).toBe(field(host)));
     expect(sent).toEqual([]);
   });
 
-  it("書き換えずに確定すると、送らずに閉じる。空にしたら確定できない", async () => {
+  it("書き換えずに確定すると、送らずに閉じる", async () => {
     const { host, sent } = open();
     click(nameButton(host));
-    await submit(host);
+    press(host, "Enter");
+    await closed(host);
+    click(nameButton(host));
+    act(() => field(host)!.blur());
+    await closed(host);
     expect(sent).toEqual([]);
+  });
+
+  it("人が付けた名前を空にして確定すると、名前を外して自動の名前に戻す", async () => {
+    const { host, sent } = open();
     click(nameButton(host));
     typeInto(field(host), "   ");
-    expect(host.querySelector<HTMLButtonElement>('[data-part="rename"] button[type="submit"]')!.disabled).toBe(true);
+    press(host, "Enter");
+    await closed(host);
+    expect(sent).toEqual([{ machine_id: MACHINE, session_id: SES, name: null }]);
+    expect(host.textContent).toContain("自動のタイトルに戻しました");
   });
 
-  it("人が付けた名前があるときだけ「自動に戻す」を出し、押すと名前を外す", async () => {
-    const unnamed = open(containerRow({ name: null }));
-    click(nameButton(unnamed.host));
-    expect(unnamed.host.querySelector('[data-part="rename-auto"]')).toBeNull();
-    unmountAll();
-    const { host, sent } = open();
+  it("名前の無いまま空にして確定すると、送らずに閉じる", async () => {
+    const { host, sent } = open(containerRow({ name: null }));
     click(nameButton(host));
-    click(host.querySelector('button[data-part="rename-auto"]'));
-    await until(() => expect(nameButton(host)).not.toBeNull());
-    expect(sent).toEqual([{ machine_id: MACHINE, session_id: SES, name: null }]);
+    typeInto(field(host), "");
+    press(host, "Enter");
+    await closed(host);
+    expect(sent).toEqual([]);
   });
 });
