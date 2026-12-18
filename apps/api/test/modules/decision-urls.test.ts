@@ -61,11 +61,21 @@ describe("Markdown の中の URL", () => {
     ["生の HTML", `<a href="${BAD}">x</a>\n\n文 <img src="${BAD}"> 文`],
     ["脚注", `a[^1]\n\n[^1]: ${BAD}`],
     ["スキームの無い形", "www.files.example.com/x?sig=1"],
+    // 設定値として書いた URL。直前の文字（=）によらず探す（#175）
+    ["インラインのコードの設定値", `\`KEY=${BAD}\``],
+    ["コードブロックの設定値", `\`\`\`sh\nexport KEY=${BAD}\n\`\`\``],
+    ["リンクの題の設定値", `[a](${WEB}/pull/1 "KEY=${BAD}")`],
   ])("%s も探す", (_name, markdown) => {
     const cleaned = cleanMarkdown(markdown);
     expect(cleaned).not.toMatch(/files\.example\.com|sig=1/);
     // もう一度掛けても変わらない
     expect(cleanMarkdown(cleaned)).toBe(cleaned);
+  });
+
+  it("コードに設定値として書いた署名つき URL は、「載せない URL」に替わる", () => {
+    const signed = "https://files.example.com/x?X-Amz-Signature=abc";
+    expect(cleanMarkdown(`\`KEY=${signed}\``)).toBe(`\`KEY=${HIDDEN_URL}\``);
+    expect(cleanMarkdown(`\`\`\`sh\nKEY=${signed}\n\`\`\``)).toBe(`\`\`\`sh\nKEY=${HIDDEN_URL}\n\`\`\``);
   });
 
   it("メールと相対のリンクと script のリンクは、リンクにしない", () => {

@@ -180,19 +180,18 @@ ref: refs/heads/main
 | `leak-check-push`（`ci.yml`） | main と develop への push だけ | 環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` と変数 `LEAK_CHECK_REQUIRE_PATTERN` | 誰でも（公開の記録）。実際の値の規則 `nd-real-value` の当たりは件数の行（`leak-scan-secret: nd-real-value: <件数> 件`）だけで、場所を出さない。必須のチェックではない |
 | 非公開の検査（`leak-check-secret.yml`） | NDF が Pull Request をマージする直前に、`<非公開リポジトリ>` の呼び出しのワークフローを起動したとき（持ち主が手で起動したときも）。NDF 11.0.43 は起動しないので、[#198](https://github.com/devbasex/nd-factory/issues/198) が入るまでは、持ち主が手で起動したときだけ動く | `<非公開リポジトリ>` の Actions の秘密 `LEAK_CHECK_PATTERN`（必須。空なら落ちる） | `<非公開リポジトリ>` に読み取りの権限を持つ人と NDF だけ。当たりは規則・`file-<番号>`・行・コミットで出し、ファイルの名前は出さない。公開の Pull Request のチェック・コメント・通知には何も出ない |
 
-- 非公開の検査は、Pull Request のマージコミットの木・分岐点から head までの各コミットのパッチ・その範囲のコミットに現れたすべてのパスの名前と中身を、既定の規則と、`.gitleaks.toml` に `nd-real-value` を重ねた設定で探す。動かすのは、公開のリポジトリの main の先頭（検査のコードのコミット）のスクリプトと設定だけで、Pull Request のコミットは読むだけである
+- 非公開の検査は、Pull Request のマージコミットの木・分岐点から head までの各コミットのパッチ・その範囲のコミットに現れたすべてのパスの名前と中身を、既定の規則と、`.gitleaks.toml` に `nd-real-value` を重ねた設定で探す。動かすのは、呼び出しのワークフローに固定したコミット（固定の SHA。検査のコードのコミットと同じでなければ探さない）のワークフロー・スクリプト・設定だけで、Pull Request のコミットは読むだけである
 - Pull Request を誰が作ったか（fork・同じリポジトリのブランチ・Dependabot）で、どの検査の振る舞いも変わらない。起動した人で分ける条件は置かない（CI の定義のテストが落とす）
 - 非公開の検査の機能が入った NDF は、非公開の検査の成功を確かめられなければマージしない。NDF 11.0.43 はこの確かめをしないので、#198 が入るまで、通常の Pull Request に入った実際の値は機械では止まらない。結果は公開のリポジトリのチェックにならないので、`.ndf/project.json` の必須のチェック（`required_checks`）には載せない
 - `develop` へのマージは、#198 が入るまで非公開の検査を条件にしない（持ち主の決定、2026-11-27。[決定 158](../nd-factory/detail/pipeline.md#決めたことと理由)）。そのため、起点を `develop` にした後は、公開の検査を含む必須の CI が通れば、非公開の検査をしていない変更も検証環境へ反映される。`main` へのマージは、非公開の検査の無いマージを認めるかを、リリースの承認のたびに持ち主へ問う
 
 ### 残る経路と持ち主が見張る点
 
-秘密を隔てても、次の経路は残る。
+秘密を隔てても、次の経路は残る。公開のリポジトリに `main` という名前のタグを作って呼ぶ先を差し替える経路は、呼び出しのワークフローが `leak-check-secret.yml` を 40 桁のコミットの SHA で呼ぶので、残らない（[#159](https://github.com/devbasex/nd-factory/issues/159)。写しが SHA で呼んでいることは、下の「見本の写し直しと固定の SHA の更新」で確かめる）。
 
 | 経路 | 届くもの | 持ち主がすること |
 | --- | --- | --- |
 | main のルールセットを外せる人（直の push はルールセットが拒むが、リポジトリの管理の権限を持つ人はルールセットを外せる） | main の上のワークフローを書き換えて、環境 `leak-scan` の秘密を読める。`leak-check-secret.yml` かそれが動かすスクリプトに秘密を外へ送る手順を足せば、次に NDF が起動したときに `<非公開リポジトリ>` の秘密つきで動く | ルールセットの変更の履歴と、main への直の push を見張る |
-| 公開のリポジトリに `main` という名前のタグを作れる人 | 呼び出しのワークフローの `@main` の解決をタグへ向けられる（同じ名前のタグはブランチより優先される）。NDF は実際に動いた版を確かめて結果を退けるが、秘密が渡ることは止められない | `main` という名前のタグの作成を見張る |
 | `<非公開リポジトリ>` に書き込みの権限を持つ人 | 呼び出しのワークフローを書き換えて秘密を読める | 書き込みの権限を持つ人を最小にする |
 | GitHub の画面からのマージ | 非公開の検査を通らずにマージできる（止めるのは NDF が行うマージだけ） | 画面からマージしない |
 
@@ -401,7 +400,7 @@ gitleaks は、Linux の x86_64（WSL2 を含む）と aarch64（arm64）では�
 
 NDF と同じく、起動した 1 回の実行の初回の試行だけを確かめる。
 
-1. 6 つの入力を取る。Pull Request の番号・head の SHA（`head.sha`）・base の先頭の SHA（`base.sha`）・マージコミットの SHA（`merge_commit_sha`）は、`gh api repos/devbasex/nd-factory/pulls/<番号>` で読む。`mergeable` が `null` なら読み直して待ち、真でなければ別の Pull Request を選ぶ。検査のコードのコミットは `gh api repos/devbasex/nd-factory/commits/main --jq .sha`、設定の世代は `<非公開リポジトリ>` の変数 `LEAK_CHECK_GENERATION` の値である
+1. 6 つの入力を取る。Pull Request の番号・head の SHA（`head.sha`）・base の先頭の SHA（`base.sha`）・マージコミットの SHA（`merge_commit_sha`）は、`gh api repos/devbasex/nd-factory/pulls/<番号>` で読む。`mergeable` が `null` なら読み直して待ち、真でなければ別の Pull Request を選ぶ。検査のコードのコミットは `<非公開リポジトリ>` の写しの固定の SHA（`uses:` の `@` の後）で、`gh api repos/devbasex/nd-factory/compare/<固定の SHA>...main` の `status` が `identical` か `ahead` で、`files` に [漏れの検査](../nd-factory/detail/leak-check.md) の「秘密を受けて動くコードと設定の一覧」のファイルが無いことを確かめる。外れれば、先に「見本の写し直しと固定の SHA の更新」で固定の SHA を更新する。設定の世代は `<非公開リポジトリ>` の変数 `LEAK_CHECK_GENERATION` の値である
 2. `<非公開リポジトリ>` の呼び出しのワークフローを、ワークフローの起動の API で起動し、応答の `workflow_run_id` を控える。送る本文には、`ref` に `<非公開リポジトリ>` の既定のブランチ（`gh api repos/<非公開リポジトリ> --jq .default_branch` で読む）を、`inputs` に手順 1 の 6 つの値を入れる。API のバージョン `2022-11-28` は、本文に `return_run_details: true` を入れたときだけ実行の ID を返すので、次の例のように入れる（バージョン `2026-03-10` は指定しなくても返す。[起動の API の仕様](https://docs.github.com/en/rest/actions/workflows?apiVersion=2022-11-28#create-a-workflow-dispatch-event)）。応答に `workflow_run_id` が無ければ、手順 3 へ進まない
 
    ```bash
@@ -420,7 +419,7 @@ NDF と同じく、起動した 1 回の実行の初回の試行だけを確か�
    ```
 3. 控えた実行の試行 1 が完了したら、次の 4 つを確かめる。1 つでも外れれば、承認していない版か、別の対象か設定で探した結果なので、手順 1 からやり直す
    - 試行 1（`gh api repos/<非公開リポジトリ>/actions/runs/<workflow_run_id>/attempts/1`）の `conclusion` が `success` である
-   - 同じ応答の `referenced_workflows` に、`path` が `devbasex/nd-factory/.github/workflows/leak-check-secret.yml@main` の項目がちょうど 1 つあり、その `sha` が手順 1 の検査のコードのコミットと同じである（ジョブの表示名は入力から組むだけで、実際に動いた版を示さない）
+   - 同じ応答の `referenced_workflows` に、`path` が `devbasex/nd-factory/.github/workflows/leak-check-secret.yml@<手順 1 の検査のコードのコミット>` の項目がちょうど 1 つあり、その `sha` が手順 1 の検査のコードのコミットと同じである（ジョブの表示名は入力から組むだけで、実際に動いた版を示さない）
    - 試行 1 のジョブの一覧（`gh api --paginate repos/<非公開リポジトリ>/actions/runs/<workflow_run_id>/attempts/1/jobs`）のすべてのジョブの `conclusion` が `success` である
    - 探しのジョブ `leak-check-secret` の表示名の番号・head・base・merge・code・gen の 6 つの値が、手順 1 の値と一致する
 
@@ -526,7 +525,7 @@ NDF と同じく、起動した 1 回の実行の初回の試行だけを確か�
 
 この節の手順は、NDF が通常の Pull Request に非公開の検査を起動するようになった後（「導入の順序」の手順 6 の後。#198）に使う。NDF 11.0.43 は起動しないので、それまでは通常の Pull Request で非公開の検査の当たりは出ない。
 
-正当な当たり（誤検知）を `[[rules.allowlists]]` で外すときは、許可の変更だけの Pull Request を先に main へマージし、その後に対象を含む Pull Request をマージさせる。非公開の検査は、探す Pull Request の中の設定ではなく、検査のコードのコミット（main の先頭）の `.gitleaks.toml` と `tools/checks/gitleaks-default.toml` で探すためである。対象と許可を同じ Pull Request に入れると、公開の `leak-check`（Pull Request のマージの参照の設定で探す）は通っても、非公開の検査は許可の無い main の規則で探して落ち、NDF はマージしない。
+正当な当たり（誤検知）を `[[rules.allowlists]]` で外すときは、許可の変更だけの Pull Request を先に main へマージし、その後に対象を含む Pull Request をマージさせる。非公開の検査は、探す Pull Request の中の設定ではなく、検査のコードのコミット（写しの固定の SHA。許可を main へ入れた後は、「見本の写し直しと固定の SHA の更新」で許可の入ったコミットへ更新する）の `.gitleaks.toml` と `tools/checks/gitleaks-default.toml` で探すためである。対象と許可を同じ Pull Request に入れると、公開の `leak-check`（Pull Request のマージの参照の設定で探す）は通っても、非公開の検査は許可の無い main の規則で探して落ち、NDF はマージしない。
 
 1. 当たりの場所を手元で引き（上の「当たりの場所を手元で引く」）、正当な当たりかを判断する
 2. 当てた規則の `[[rules.allowlists]]`（`.gitleaks.toml` か `tools/checks/gitleaks-default.toml`）に、理由を添えて許可を足す Pull Request を出す。この Pull Request には許可の変更だけを入れ、誤検知の対象を入れない。許可の条件に実際の値を書かない
@@ -614,7 +613,7 @@ NDF と同じく、起動した 1 回の実行の初回の試行だけを確か�
         ```
      4. 「検査の終了コード」の行が出なければ、検査は打たれていない。原因を直し、新しい空のディレクトリで M2 の 3 を打ち直す。当たりなら `--count-only` を `--details` に替えて打ち直し、「当たりの場所を手元で引く」のとおりに扱う。検査の失敗なら原因を直し、M2 の 3 を打ち直す
    - **M3.** 照合した Pull Request で、「手で起動して確かめる」の手順 1〜3 のとおりに非公開の検査を起動して確かめる。
-     - 「手で起動して確かめる」の手順 1 で読む値は、番号が照合した番号、`head.sha` が探した head、`base.sha` と検査のコードのコミットが探したマージコミットの最初の親（探した base。main を止めているので main の先頭と同じ）、`merge_commit_sha` が探したマージコミットと同じであることを確かめる。違えば起動せずに手順 4 に戻る
+     - 「手で起動して確かめる」の手順 1 で読む値は、番号が照合した番号、`head.sha` が探した head、`base.sha` が探したマージコミットの最初の親（探した base。main を止めているので main の先頭と同じ）、検査のコードのコミット（写しの固定の SHA）から探した base までに一覧のファイルの変更が無いこと、`merge_commit_sha` が探したマージコミットと同じであることを確かめる。違えば起動せずに手順 4 に戻る
      - 同じ手順 1 で読む設定の世代が、M2 で控えた検査した世代と同じことを確かめる。`0` か、検査した世代と違えば起動せず、M4 の「世代が変わっていたとき」のとおりにやり直す
      - 「手で起動して確かめる」の手順 3 にある、検査結果の 4 項目（試行 1 の成功・実際に使われた検査のコードのコミット・すべてのジョブの成功・表示名の 6 つの値）をすべて確かめる。1 つでも欠ければマージしない
      - 当たりなら「当たりの場所を手元で引く」で場所を引いて扱い、検査の失敗なら原因を直してから、M3 を打ち直す
@@ -975,9 +974,23 @@ M6-6 の「NDF のマージは世代の `0` で止める」は、切り替えの
 
 漏れていないときの通常の切り替え（「秘密を変える手順」の手順 1〜4）でも、同じ理由で、世代を `0` にして待つだけでは `ndf ci merge` を止められない。手で残した記録も、NDF の未解決の記録には載らない。そのため、秘密を変える人は、「秘密を変える手順」の準備 1〜4 で、世代を `0` にする前にマージを止め、止める前に送られた `main` への書き込みの結果と、手で残した記録を確かめる。マージの停止は、「秘密を変える手順」の手順 4 で世代を正の値に戻すまで保つ。
 
-## 見本の写し直し
+## 見本の写し直しと固定の SHA の更新
 
 [`leak-check-caller.yml`](leak-check-caller.yml) を変えたら、`<非公開リポジトリ>` の写しも直す。写しを変えるのは呼び出しのワークフローの変更なので、「秘密を変える手順」の手順 1〜4 で世代を切り替えて写し直す。写しが見本と違っても、公開のリポジトリのテストでは見つからない。
+
+写しは `leak-check-secret.yml` を 40 桁のコミットの SHA（固定の SHA）で呼ぶ。`@main` のような名前で呼ばない。同じ名前のタグはブランチより優先されるので、名前で呼ぶと、公開のリポジトリにタグを作れる人が秘密を受けるワークフローを差し替えられる。固定の SHA は、`uses:` の `@` の後と、`generation` のジョブの `PINNED_CODE_SHA` の 2 か所に同じ値で書く。起動の入力 `code_sha` が固定の SHA と違えば、写しは秘密を渡す前に失敗する。
+
+[漏れの検査](../nd-factory/detail/leak-check.md) の「秘密を受けて動くコードと設定の一覧」のファイル（検査のコード）が main で変わったら、次の順で固定の SHA を更新する。更新するまでは、固定の SHA から main の先頭までに一覧のファイルの変更があるので、NDF は非公開の検査の結果を受け入れずに人へ戻す。
+
+1. 変更の入った main の先頭の SHA（`gh api repos/devbasex/nd-factory/commits/main --jq .sha`）を、新しい固定の SHA として控える。そのコミットの一覧のファイルを、「1 本目を手元で探す」の手順 2 と同じく全体を読み、秘密を外へ送る処理が無いことを確かめる
+2. 「秘密を変える手順」の手順 1〜4 で世代を切り替える。手順 3 で、写しの `uses:` の `@` の後と `PINNED_CODE_SHA` を、手順 1 の SHA にする
+3. [`leak-check-caller.yml`](leak-check-caller.yml) の 2 か所を同じ SHA にする Pull Request を出す。この Pull Request は一覧のファイルを変えないので、新しい固定の SHA を `code_sha` にした非公開の検査で探せる。見本は写しの後を追うので、この Pull Request がマージされるまでは、見本と写しの SHA が違う
+
+NDF と「手で起動して確かめる」は、どちらも次の条件で結果を受け入れる。
+
+- 起動の入力 `code_sha` が写しの固定の SHA である
+- 試行 1 の `referenced_workflows` に、`path` が `devbasex/nd-factory/.github/workflows/leak-check-secret.yml@<code_sha>` の項目がちょうど 1 つあり、その `sha` が `code_sha` と同じである。`path` が `@main` のような名前で終わる項目は、写しが SHA で呼んでいないので、受け入れない
+- `code_sha` が main の先頭か祖先で、その間に一覧のファイルの変更が無い
 
 ## 振る舞いの変化
 

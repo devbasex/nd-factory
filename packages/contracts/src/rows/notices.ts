@@ -18,8 +18,16 @@ export const NOTICE_BEHAVIOR_MAX = 200;
 export const destinationKind = z.enum(["web_push", "slack"]);
 // 送れる・購読が切れた（Web Push）・相手が宛先の誤りを返した（Slack）
 export const destinationState = z.enum(["active", "invalid", "failed"]);
+// 印 digest_pending の値
+export const DIGEST_PENDING = "DIGEST";
+// まとめて送る時刻（利用者の時刻帯の時）の既定と、設定できる数の上限
+export const DIGEST_HOURS_DEFAULT: readonly number[] = [9, 13, 17];
+export const DIGEST_HOURS_MAX = 24;
+// まとめて送る時刻（0〜23 時）。受けた値は、書く前に早い順にそろえ、重なりを除く（digestHoursOf）
+export const digestHours = z.array(z.int().min(0).max(23)).min(1).max(DIGEST_HOURS_MAX);
+export const digestHoursOf = (hours: readonly number[]): number[] => [...new Set(hours)].sort((a, b) => a - b);
 
-// 通知先ごとの送達の状態
+// 通知先ごとの送達の状態。pending は、まとめて受け取る通知先へ、決めた時刻か急ぎへ変わるまで送るのを待っている
 export const noticeDelivery = z.strictObject({
   state: z.enum(["pending", "sent", "failed", "skipped"]),
   attempts: z.int().min(0),
@@ -45,6 +53,8 @@ export const noticeRow = overwriteRow(1, {
   read_at: utcDateTime.optional(),
   // 通知先の ID から送達の状態への地図
   deliveries: z.record(idOf("dst"), noticeDelivery),
+  // まとめて受け取る通知先へ送るのを待つ間だけ付ける印（スパースインデックス digest-pending のパーティションキー）。待ちが無くなれば消し、索引から外れる
+  digest_pending: z.literal(DIGEST_PENDING).optional(),
 });
 export type NoticeRow = z.infer<typeof noticeRow>;
 export const noticeKey = (row: NoticeRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `NOTICE#${row.occurred_at}#${row.notice_id}` });
@@ -61,6 +71,10 @@ export const destinationRow = overwriteRow(1, {
   state: destinationState,
   // 詳しい内容（プロジェクトの名前と Issue の題と、承認資料の変わる動作の 1 文）を文に出すか。無ければ出さない
   show_details: z.boolean().optional(),
+  // まとめて受け取るか。真なら、急ぎだけをすぐ送り、ほかは digest_hours の時刻に件数をまとめて 1 通で送る。無ければすぐ送る
+  digest: z.boolean().optional(),
+  // まとめて送る時刻。無ければ DIGEST_HOURS_DEFAULT
+  digest_hours: digestHours.optional(),
   created_at: utcDateTime,
 });
 export type DestinationRow = z.infer<typeof destinationRow>;

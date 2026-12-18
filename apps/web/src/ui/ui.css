@@ -1922,6 +1922,13 @@ main > [data-part="signout"] {
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* 停止中の案内と、その横の「再開」 */
+.nd-composer-resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
 .nd-dock-text {
   display: flex;
   align-items: center;
@@ -2714,6 +2721,10 @@ summary.nd-run-line::after {
 }
 /* 高さに余裕のある画面では、見出しも上に留める。古い版の知らせが留まる間は、本文の高さを残すため、実行のある帯だけを知らせの下に留める */
 @media (min-width: 640px) and (min-height: 600px) {
+  /* 見出しが上に留まる間は、見出しの「再開」がいつも見えるので、入力欄の場所には重ねて出さない */
+  :root:not(:has(.nd-update)) .nd-composer-resume .nd-control-buttons {
+    display: none;
+  }
   :root:not(:has(.nd-update)) .nd-local-top {
     display: block;
     position: sticky;

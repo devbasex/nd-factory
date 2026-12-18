@@ -85,6 +85,9 @@ export function appResourceNames(s: Naming) {
     cloudOidcFunction: resourceName(s, "cloud-oidc"),
     // 通知を送る関数・Web Push の VAPID の秘密鍵の器・通知先の値を置く器の名前の頭（器は api-fn が通知先ごとに作る）
     notifyFunction: resourceName(s, "notify-fn"),
+    // まとめて受け取る通知先へ、待たせた通知を送る関数とスケジュール
+    notifyDigestFunction: resourceName(s, "notify-digest"),
+    notifyDigestSchedule: resourceName(s, "notify-digest"),
     webPushPrivateKey: secretName(s, "web-push-private-key"),
     notifySecretPrefix: secretName(s, "notify"),
     // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール

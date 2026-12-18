@@ -10,6 +10,12 @@
         "fingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
         "state": "active",
         "show_details": false,
+        "digest": false,
+        "digest_hours": [
+          9,
+          13,
+          17
+        ],
         "created_at": "2026-01-01T00:00:00.000Z"
       }
     },
@@ -22,6 +28,12 @@
         "fingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
         "state": "active",
         "show_details": false,
+        "digest": false,
+        "digest_hours": [
+          9,
+          13,
+          17
+        ],
         "created_at": "2026-01-01T00:00:00.000Z"
       }
     },
@@ -34,6 +46,12 @@
         "fingerprint": "5555555555555555555555555555555555555555555555555555555555555555",
         "state": "active",
         "show_details": false,
+        "digest": false,
+        "digest_hours": [
+          9,
+          13,
+          17
+        ],
         "created_at": "2026-01-01T00:00:00.000Z"
       }
     },
@@ -46,6 +64,12 @@
         "fingerprint": "6666666666666666666666666666666666666666666666666666666666666666",
         "state": "active",
         "show_details": false,
+        "digest": false,
+        "digest_hours": [
+          9,
+          13,
+          17
+        ],
         "created_at": "2026-01-01T00:00:00.000Z"
       }
     },
@@ -58,6 +82,12 @@
         "fingerprint": "7777777777777777777777777777777777777777777777777777777777777777",
         "state": "active",
         "show_details": false,
+        "digest": false,
+        "digest_hours": [
+          9,
+          13,
+          17
+        ],
         "created_at": "2026-01-01T00:00:00.000Z"
       }
     }

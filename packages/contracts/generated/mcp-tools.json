@@ -10794,6 +10794,19 @@
                     "show_details": {
                       "type": "boolean"
                     },
+                    "digest": {
+                      "type": "boolean"
+                    },
+                    "digest_hours": {
+                      "minItems": 1,
+                      "maxItems": 24,
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 23
+                      }
+                    },
                     "created_at": {
                       "type": "string",
                       "format": "date-time",
@@ -10807,6 +10820,8 @@
                     "fingerprint",
                     "state",
                     "show_details",
+                    "digest",
+                    "digest_hours",
                     "created_at"
                   ],
                   "additionalProperties": false
