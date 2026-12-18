@@ -280,9 +280,9 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
-  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs } = asked.data;
+  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages } = asked.data;
   return commitAndReply(exchange, [auditOf()], () =>
-    local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, nowMs }),
+    local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, nowMs }),
   );
 }
 

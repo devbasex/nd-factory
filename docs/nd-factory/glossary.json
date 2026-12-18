@@ -1325,6 +1325,12 @@
       "context": "platform",
       "meaning": "漏れの検査の非公開の検査で、呼び出しのワークフローが leak-check-secret.yml を呼ぶときに使う 40 桁のコミットの SHA。持ち主が検査のコードを読んで承認した main の上のコミットで、起動の入力の検査のコードのコミット（code_sha）と同じでなければ秘密を渡さない。検査のコードを main で変えたら、世代を切り替えて更新する",
       "source": "docs/nd-factory/detail/leak-check.md"
+    },
+    {
+      "term": "対話の言語",
+      "context": "identity",
+      "meaning": "セッションの AI が応答する言語。利用者が設定の「アカウント」で、画面の表示の言語とは別に選ぶ。選んでいなければ画面の表示の言語に従う。nd-factory の値を正として、セッションを始めるたびに Claude Code の language 設定へ渡し、会話の始まりに「（言語）で応答してください」と伝える",
+      "source": "docs/nd-factory/detail/users-and-teams.md"
     }
   ]
 }

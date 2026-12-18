@@ -39,6 +39,7 @@ async function serve(page: Page): Promise<LocalWorld> {
         user_id: USER_ID,
         display_name: "acme",
         locale: "ja",
+        conversation_language: "ja",
         time_zone: "Asia/Tokyo",
         created_at: CREATED_AT,
         logins: [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }],

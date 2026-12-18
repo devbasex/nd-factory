@@ -7,6 +7,7 @@ import { env } from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { type CloudTokens, sessionReport, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import type { ConversationLanguage } from "@nd-factory/contracts/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { sealCode } from "@nd-factory/core/sealed-code";
@@ -15,6 +16,7 @@ import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
 import { CLI_VERSIONS } from "../src/session-image.ts";
+import { sessionLanguageText } from "../src/session-language.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
 import { createHarness, type Harness, readRunState, START_MS } from "./fixtures/run-harness.ts";
@@ -296,17 +298,17 @@ describe("始める・停止・再開・削除", () => {
     const inputs: string[] = [];
     const m = manager(docker, {
       docker: (async (args, opts) => {
-        if (args.includes("--user") && args[0] === "exec") inputs.push(opts?.input ?? "");
+        if (args.includes("--user") && args[0] === "exec" && !args.includes("/opt/nd-session/language.json")) inputs.push(opts?.input ?? "");
         return await docker.runner(args, opts);
       }) satisfies CommandRunner,
     });
-    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("/opt/nd-session/language.json") ? ["language"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
     await process(m, instruction());
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "language", "start"]);
     await process(m, instruction({ kind: "stop", generation: 2 }));
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "language", "start"]);
     const [tmuxConf, script] = await Promise.all(["tmux.conf", "session.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
     // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）
     expect(inputs).toEqual([tmuxConf, "// runtime", script, script, tmuxConf, "// runtime", script]);
@@ -1702,6 +1704,39 @@ describe("プロジェクトの設定の写し（#1143）", () => {
   });
 });
 
+describe("対話の言語（#1208）", () => {
+  const LANGUAGE_FILE = "/opt/nd-session/language.json";
+  const placed = (docker: FakeDocker) => docker.calls.filter((c) => c.includes(LANGUAGE_FILE));
+  const claudeStarted = (docker: FakeDocker) => docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start"));
+
+  it("始めるときと再開するときは、指示の言語を Claude Code の起動の前に root で置く。相談のセッションにも置く", async () => {
+    for (const consultation of [undefined, { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false }]) {
+      const docker = fakeDocker();
+      const m = manager(docker);
+      expect((await process(m, instruction({ language: "en", ...(consultation === undefined ? {} : { consultation }) })))[0]?.kind).toBe("running");
+      const at = docker.calls.findIndex((c) => c.includes(LANGUAGE_FILE));
+      expect(docker.calls[at]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+      expect(JSON.parse(docker.inputs.find((c) => c.args.includes(LANGUAGE_FILE))?.input ?? "")).toEqual({ language: "en", claude: "English", label: "英語" });
+      expect([at > 0, at < claudeStarted(docker)]).toEqual([true, true]);
+    }
+  });
+
+  it("指示に言語が無ければ（前の版の API）、前に置いた言語を消す", async () => {
+    const docker = fakeDocker();
+    expect((await process(manager(docker), instruction()))[0]?.kind).toBe("running");
+    expect(placed(docker)).toEqual([["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", LANGUAGE_FILE]]);
+  });
+
+  it("置けなければ記録に残し、会話は始める", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.includes(LANGUAGE_FILE) ? bad(1, "") : await docker.runner(args, opts));
+    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    expect((await process(m, instruction({ language: "ja" })))[0]?.kind).toBe("running");
+    expect(problems).toContain("session_language_not_placed");
+  });
+});
+
 /** 手元の tmux。無いマシンでは、設定を読ませるテストを飛ばす */
 const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
 /** 端末（pty）から attach して F8 を押し、出たシェルの場所と、tmux の外かを書く。tmux の中のままなら、sleep が動いているので何も返らず 1 で終わる */
@@ -2093,7 +2128,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const oldConsult = `${old}\nこれは、仕事のリポジトリのテーマ thm_old の相談である。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
-        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_LANGUAGE: join(root, "language.json") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
       );
     /** 本物の代わりに引数を返す claude を、npm と同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
     const launched = async (args: string[]): Promise<string[]> => {
@@ -2153,6 +2188,27 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
         const got = await launched(["-p", ...args]);
         expect(modeOf(got)).toBe(expected);
         expect(got.filter((arg) => arg !== expected)).toEqual(["-p", ...args].filter((arg) => arg !== modeOf(args)));
+      });
+    });
+
+    describe("対話の言語（#1208）", () => {
+      const placeLanguage = async (language: ConversationLanguage): Promise<void> => await writeFile(join(root, "language.json"), sessionLanguageText(language));
+
+      it("人と話す会話は、選んだ言語を Claude Code の language 設定として渡し、ほかの引数は変えない", async () => {
+        await placeLanguage("ja");
+        const args = await launched(["--permission-mode", "auto", "--append-system-prompt", old, "--resume", "x"]);
+        expect(args.slice(0, 2)).toEqual(["--settings", JSON.stringify({ language: "Japanese" })]);
+        expect([...args.slice(2, 5), ...args.slice(6)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--resume", "x"]);
+      });
+
+      it("言語を置いていなければ、設定を渡さない", async () => {
+        expect(await launched(["--append-system-prompt", old, "--resume", "x"])).not.toContain("--settings");
+      });
+
+      it("ndf run など裏の起動には、言語を渡さない", async () => {
+        await placeLanguage("en");
+        const args = ["-p", "--append-system-prompt", "あなたは開発者です。"];
+        expect(await launched(args)).toEqual(args);
       });
     });
 

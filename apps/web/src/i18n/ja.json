@@ -2142,6 +2142,10 @@
         "required": "言語を選んでください",
         "invalid": "言語を選び直してください"
       },
+      "conversation_language": {
+        "label": "対話の言語",
+        "invalid": "対話の言語を選び直してください"
+      },
       "time_zone": {
         "label": "タイムゾーン",
         "required": "タイムゾーンを選んでください",

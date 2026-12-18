@@ -11,6 +11,7 @@ import type { SettingsCommand } from "./ndf-settings.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
+import { SESSION_LANGUAGE_FILE, sessionLanguageText } from "./session-language.ts";
 import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
@@ -901,11 +902,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const execIn = async (names: Names, command: readonly string[], timeoutMs: number): Promise<CommandResult> => await run(["exec", names.container, ...SCRIPT, ...command], timeoutMs);
 
-  /** Claude Code を起動する前に、手順と NDF を今の版にし、設定を渡す */
+  /**
+   * Claude Code を起動する前に、手順と NDF を今の版にし、設定と対話の言語を渡す。対話の言語は、指示に無ければ前に置いたものを消す。
+   * 置けなくても始める（会話は Claude Code の言語の設定のまま始まる）
+   */
   const refreshContainer = async (i: SessionInstruction, container: string): Promise<void> => {
     await refreshFiles(container);
     await updateNdf(container);
     await deliverSettings(i, container);
+    if (!(await writeRootFile(container, SESSION_LANGUAGE_FILE, sessionLanguageText(i.language))) && signal?.aborted !== true) deps.onProblem("session_language_not_placed");
   };
 
   /** 相談のセッション。作業場所へ持ち込むのは GitHub から取った中身だけで、サイドカーもシークレットも付けない */

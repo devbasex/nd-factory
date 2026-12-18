@@ -584,10 +584,11 @@ function choose(select: HTMLSelectElement, value: string): void {
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
-function fillProfile(host: HTMLElement, v: { name: string; locale: string; timeZone: string }): void {
+function fillProfile(host: HTMLElement, v: { name: string; locale: string; timeZone: string; conversationLanguage?: string }): void {
   typeInto(profile(host).querySelector("input"), v.name);
-  const [locale, timeZone] = [...profile(host).querySelectorAll("select")];
+  const [locale, conversationLanguage, timeZone] = [...profile(host).querySelectorAll("select")];
   choose(locale!, v.locale);
+  if (v.conversationLanguage !== undefined) choose(conversationLanguage!, v.conversationLanguage);
   choose(timeZone!, v.timeZone);
   click(buttonNamed(profile(host), "設定を保存する") ?? buttonNamed(profile(host), "Save settings"));
 }
@@ -608,6 +609,17 @@ describe("呼び名・言語・時刻帯の変更", () => {
       version: NORMAL["version"],
     });
     await until(() => expect(calls.filter((c) => c.name === "users.get").length).toBeGreaterThan(before));
+  });
+
+  it("対話の言語を、画面の表示の言語とは別の欄で選び、users.update で送る（#1208）", async () => {
+    const { host, calls } = meScreen({ device: null });
+    await until(() => expect(profile(host)).not.toBeNull());
+    const field = profile(host).querySelectorAll("select")[1]!;
+    expect(field.closest(".nd-field")?.textContent).toContain("対話の言語");
+    expect(field.value).toBe(NORMAL["conversation_language"]);
+    expect([...field.options].find((o) => o.value === "ko")?.textContent).toBe("韓国語");
+    fillProfile(host, { name: "acme-ops", locale: "ja", conversationLanguage: "ko", timeZone: "UTC" });
+    await until(() => expect(calls.find((c) => c.name === "users.update")?.item).toMatchObject({ locale: "ja", conversation_language: "ko" }));
   });
 
   it("拒まれたら理由を出し、言語と時刻帯を変えない", async () => {

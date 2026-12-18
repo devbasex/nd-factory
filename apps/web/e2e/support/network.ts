@@ -15,6 +15,7 @@ export const SELF = {
   user_id: USER_ID,
   display_name: "acme",
   locale: "ja",
+  conversation_language: "ja",
   time_zone: "Asia/Tokyo",
   created_at: CREATED_AT,
   logins: [
