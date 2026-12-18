@@ -167,6 +167,12 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "承認のチェック",
+      "context": "judgment",
+      "meaning": "nd-factory の GitHub App が Pull Request の先頭のコミットに付けるステータスチェック（`nd-factory/approval`）。本番へ出す承認の依頼が無い PR と、人が画面で今の先頭を承認した PR だけを成功にする。利用者がブランチの必須のチェックにすると、人の承認の無いマージを GitHub が止める",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "通知",
       "context": "notice",
       "meaning": "人を待つものができた・終わった・止まったことを、利用者へ届けるもの。通知先へ送り、画面に並ぶ",

@@ -14,6 +14,7 @@ import { load, loadAll, type Loaded } from "../projects/rows.ts";
 import { answerableNow, pullRequestOf, registeredOf, requestAnswerable } from "./answerable.ts";
 import { approvalItems, gateOf, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
+import { syncMergeCheckOf } from "./merge-check.ts";
 import { cleanText } from "./urls.ts";
 import { loadApproval } from "./waiting.ts";
 
@@ -165,6 +166,8 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
     ],
     log,
   );
+  // 本番へ出す承認を待ち始めた PR は、人が承認するまでチェックを成功にしない
+  if (written.ok) await syncMergeCheckOf(github, db, { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }) }, log);
   // 並んだ同じ要求が先に書いていれば、印がある。どちらでもなければ、マシンに送り直させる
   if (written.ok || (await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions")) !== null) return "recorded";
   throw new Error("セッションの承認の依頼を書けない");
@@ -201,8 +204,8 @@ function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin
   return { ...place, kind: "ask", question_id: questionId, option: answer.row.option ?? null, note: answer.row.reason ?? null, by };
 }
 
-/** 1 件の依頼の答え。渡す答えが無ければ null。渡すときは、渡し中にしてから返す */
-async function deliverAnswer(db: Db, open: OpenApprovalRow, log: Logger): Promise<ApprovalAnswer | null> {
+/** 1 件の依頼の答え。渡す答えが無ければ null。渡すときは、渡し中にしてから返す。承認の答えは、NDF がマージへ進む前に、PR のチェックを付け直す */
+async function deliverAnswer(github: Github, db: Db, open: OpenApprovalRow, log: Logger): Promise<ApprovalAnswer | null> {
   const approval = await loadApproval(db, open.project_id, open.approval_id);
   const origin = approval?.row.origin;
   if (approval === null || origin === undefined || !undelivered(approval.row)) return null;
@@ -212,16 +215,18 @@ async function deliverAnswer(db: Db, open: OpenApprovalRow, log: Logger): Promis
     const next: ApprovalRow = { ...approval.row, delivery: "delivering" };
     if (!(await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" })], log)).ok) return null;
   }
+  // 付けられなければ、届くまで答えを返すたびに付け直す
+  if (answered.word === "approved") await syncMergeCheckOf(github, db, approval.row, log);
   return instructionOf(approval.row, origin, answered);
 }
 
 /** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す。作れない答えは飛ばし、ほかの答えを止めない（次のハートビートがまた知らせる） */
-async function approvalAnswers(db: Db, machineId: string, log: Logger): Promise<ApprovalAnswer[]> {
+async function approvalAnswers(github: Github, db: Db, machineId: string, log: Logger): Promise<ApprovalAnswer[]> {
   const out: ApprovalAnswer[] = [];
   const failures: { approval_id: string; error: string }[] = [];
   for (const { row } of await openRows(db, machineId)) {
     try {
-      const answer = await deliverAnswer(db, row, log);
+      const answer = await deliverAnswer(github, db, row, log);
       if (answer !== null) out.push(answer);
     } catch (error) {
       failures.push({ approval_id: row.approval_id, error: error instanceof Error ? error.name : "unknown" });
@@ -245,11 +250,11 @@ export async function closeMachineApprovals(db: Db, machineId: string, log: Logg
   for (const found of await openApprovals(db, machineId)) await close(db, found, false, log);
 }
 
-/** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組。github は、依頼の PR の今の先頭と CI を読む */
+/** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組。github は、依頼の PR の今の先頭と CI を読み、承認のチェックを付ける */
 export const createApprovalMachineRoutes = ({ github }: { readonly github: Github }) => ({
   heartbeat: (db: Db, input: Parameters<typeof approvalsHeartbeat>[2]) => approvalsHeartbeat(github, db, input),
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger) => createApproval(github, db, machine, request, clock, log),
-  answers: approvalAnswers,
+  answers: (db: Db, machineId: string, log: Logger) => approvalAnswers(github, db, machineId, log),
   answerFailed,
 });
 export type ApprovalMachineRoutes = ReturnType<typeof createApprovalMachineRoutes>;
