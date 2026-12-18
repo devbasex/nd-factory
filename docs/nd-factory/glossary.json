@@ -1424,6 +1424,18 @@
       "context": "platform",
       "meaning": "主な画面を機種の枠でライトとダークの両方で撮り、リポジトリに置いた前のスクリーンショットと画素で比べる検査。差が出たら CI が落ち、差の画像を成果物に残す。端末のキャッシュの写しとは別のもの",
       "source": "docs/nd-factory/detail/ci.md"
+    },
+    {
+      "term": "運用の見張り",
+      "context": "platform",
+      "meaning": "障害と外からの呼びすぎに気づくための CloudWatch のアラームと、HTTP API の流量の上限。鳴ったら、予算と同じ SNS のトピックへ送り、運用者のメールへ届ける",
+      "source": "docs/nd-factory/detail/cost.md"
+    },
+    {
+      "term": "流量の上限",
+      "context": "platform",
+      "meaning": "HTTP API が経路ごとに受ける毎秒の要求の数とバーストの上限。超えた要求は API Gateway が 429 で断り、関数を起こさない",
+      "source": "docs/nd-factory/detail/cost.md"
     }
   ]
 }
