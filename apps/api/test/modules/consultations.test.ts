@@ -7,6 +7,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { retentionOf } from "../../src/modules/local/consultations.ts";
+import { consultationDiffsCreate } from "../../src/modules/local/consultation-diffs.ts";
 import { messagesCreate } from "../../src/modules/local/accept.ts";
 import { buildSessionWrites, buildStatusWrites } from "../../src/modules/local/rows.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
@@ -18,6 +19,7 @@ import { human, id, INC, MCH, MCH2, OWNER, PRJ, refusal, TEAM, uuid, world } fro
 const WORK = id("prj", 0x20);
 const THEME = `thm_${uuid(0xc1)}`;
 const COMMIT = "a".repeat(40);
+const BASE = "c".repeat(40);
 const ME = human(OWNER);
 const DAY = 86_400;
 
@@ -36,7 +38,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
   w.project(WORK, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/Notes", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z" }));
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: "2026-12-01T00:00:00.000Z", work_project_id: WORK }));
-  const machine = (over: Partial<MachineRow> = {}, machineId: Id<"mch"> = MCH) => w.machine(machineId, OWNER, { containers: "ready", runtime_version: "0.8.0", ...over });
+  const machine = (over: Partial<MachineRow> = {}, machineId: Id<"mch"> = MCH) => w.machine(machineId, OWNER, { containers: "ready", runtime_version: "0.20.0", runtime_features: ["consultation", "consultation_diff"], ...over });
   machine();
   machine({}, MCH2);
   const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, web: true, ...over });
@@ -52,7 +54,13 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
     await report({ kind: "running" });
     return session;
   };
-  const push = (session_id: string, commit = COMMIT) => w.read(ME, "consultations.push", { machine_id: MCH, session_id, commit });
+  // nd ランタイムが送る、push していない差分。既定は、コミット COMMIT の 1 ファイルの差分
+  const diff = (session_id: string, over: object = {}) => consultationDiffsCreate(w.db, MCH, { session_id, diff: { commit: COMMIT, base: BASE, behind: false, complete: true, files: [{ path: "support/theme.md", change: "modified", patch: "@@ -1 +1,2 @@\n # 問い合わせ\n+- 請求から始める\n" }], ...over } }, w.now.ms);
+  // 人が差分を読んでから押す。read が偽なら、差分の届く前に押す
+  const push = async (session_id: string, commit = COMMIT, read = true) => {
+    if (read) await diff(session_id, { commit });
+    return w.read(ME, "consultations.push", { machine_id: MCH, session_id, commit });
+  };
   const change = (kind: "stop" | "resume" | "delete", session_id: string) => w.read(ME, `session_containers.${kind}`, { machine_id: MCH, session_id });
   // 会話のチャンクを 1 つ受ける
   const receive = async (container_id: string, at = w.now.ms, offset = 0) => {
@@ -65,7 +73,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
     return got.results[0];
   };
   const conversation = (container_id: string) => w.table.rows("local").filter((row) => row["container_id"] === container_id);
-  return { ...w, github, machine, consult, list, instructions, report, running, push, change, receive, conversation };
+  return { ...w, github, machine, consult, list, instructions, report, running, diff, push, change, receive, conversation };
 };
 
 describe("相談を始める", () => {
@@ -116,7 +124,10 @@ describe("相談を始める", () => {
 
   it("相談を扱えない前の版には、始めさせず、指示も渡さない", async () => {
     const at = setup();
-    at.machine({ runtime_version: "0.7.0" });
+    at.machine({ runtime_version: "0.7.0", runtime_features: [] });
+    expect(await at.consult()).toEqual(refusal(409, "runtime_outdated"));
+    // 差分を送らない版では、人が差分を読めないので始めさせない（#819）
+    at.machine({ runtime_features: ["consultation"] });
     expect(await at.consult()).toEqual(refusal(409, "runtime_outdated"));
     at.machine();
     const session = (await at.consult()).item["session_id"] as string;
@@ -131,8 +142,8 @@ describe("push", () => {
     const at = setup();
     const session = await at.running();
     expect(await at.push(session)).toMatchObject({ ok: true, item: { state: "running" } });
-    expect((await at.instructions())[0]).toMatchObject({ kind: "push", commit: COMMIT });
-    expect(await at.list()).toMatchObject([{ state: "running", step: "push", consultation: { push: { commit: COMMIT, state: "pushing" } } }]);
+    expect((await at.instructions())[0]).toMatchObject({ kind: "push", commit: COMMIT, base: BASE });
+    expect(await at.list()).toMatchObject([{ state: "running", step: "push", consultation: { push: { commit: COMMIT, base: BASE, state: "pushing" } } }]);
     // 押し直しは何も変えず、違うコミットは終わるまで受けない
     expect((await at.push(session)).ok).toBe(true);
     expect(await at.push(session, "b".repeat(40))).toEqual(refusal(409, "state_mismatch"));
@@ -164,6 +175,75 @@ describe("push", () => {
     expect(await at.push(session)).toEqual(refusal(409, "state_mismatch"));
     at.session();
     expect(await at.push(`ses_${uuid(0x51)}`)).toEqual(refusal(404, "not_found"));
+  });
+});
+
+describe("書く前の差分（#819）", () => {
+  it("差分が届いても、押すまで GitHub へ書く指示を残さない", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.diff(session)).toBe("recorded");
+    expect((await at.read(ME, "consultation_diffs.list", { machine_id: MCH, session_id: session })).items).toEqual([expect.objectContaining({ session_id: session, theme_id: THEME, commit: COMMIT, base: BASE, behind: false, complete: true })]);
+    expect(await at.instructions()).toEqual([]);
+    expect(await at.list()).toMatchObject([{ consultation: { push: null } }]);
+    expect((await at.push(session, COMMIT, false)).ok).toBe(true);
+    expect(await at.instructions()).toEqual([expect.objectContaining({ kind: "push", commit: COMMIT })]);
+  });
+
+  it("差分を読んだ後に作業が進んでコミットが変わると、push せずに読み直しを求める", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.diff(session);
+    // 画面が差分を見せた後に、AI がもう 1 つコミットした
+    await at.diff(session, { commit: "b".repeat(40) });
+    expect(await at.push(session, COMMIT, false)).toEqual(refusal(409, "diff_changed"));
+    expect(await at.instructions()).toEqual([]);
+    // 差分がまだ無いときも同じ
+    const fresh = (await at.consult({ theme_id: `thm_${uuid(0xc2)}` })).item["session_id"] as string;
+    expect(await at.read(ME, "consultations.push", { machine_id: MCH, session_id: fresh, commit: COMMIT })).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("GitHub のブランチが先へ進んだ差分は、取り込んで作り直すまで push しない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.diff(session, { behind: true });
+    expect(await at.push(session, COMMIT, false)).toEqual(refusal(409, "diff_behind"));
+    // AI が取り込み、作り直した差分を読んでから押せば書く
+    await at.diff(session, { commit: "d".repeat(40), base: "e".repeat(40) });
+    expect((await at.push(session, "d".repeat(40), false)).ok).toBe(true);
+    expect((await at.instructions())[0]).toMatchObject({ kind: "push", commit: "d".repeat(40), base: "e".repeat(40) });
+  });
+
+  it("画面に全部を出せない差分は push しない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.diff(session, { complete: false, files: [] });
+    expect(await at.push(session, COMMIT, false)).toEqual(refusal(409, "diff_incomplete"));
+  });
+
+  it("差分が無くなったと知らされたら消し、相談を削除すると差分も消す", async () => {
+    const at = setup();
+    const session = await at.running();
+    const read = async () => (await at.read(ME, "consultation_diffs.list", { machine_id: MCH, session_id: session })).items;
+    await at.diff(session);
+    expect(await consultationDiffsCreate(at.db, MCH, { session_id: session, diff: null }, at.now.ms)).toBe("recorded");
+    expect(await read()).toEqual([]);
+    await at.diff(session);
+    await at.change("delete", session);
+    await at.report({ kind: "deleted" });
+    expect(at.table.rows("local").filter((row) => String(row["sk"]).startsWith("DIFF#"))).toEqual([]);
+  });
+
+  it("相談でないセッションの差分は受けない", async () => {
+    const at = setup();
+    at.session();
+    expect(await at.diff(`ses_${uuid(0x51)}`)).toBe("closed");
+  });
+
+  it("テーマにするフォルダを、始める指示に添える", async () => {
+    const at = setup();
+    const session = (await at.consult({ theme_id: `thm_${uuid(0xc3)}`, folder: "themes/2026-01-02-support" })).item["session_id"];
+    expect((await at.instructions()).find((i) => i.session_id === session)).toMatchObject({ kind: "start", consultation: { theme_id: `thm_${uuid(0xc3)}`, web: true, folder: "themes/2026-01-02-support" } });
   });
 });
 

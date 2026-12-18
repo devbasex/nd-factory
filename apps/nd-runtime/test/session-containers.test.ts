@@ -14,7 +14,7 @@ import { sealCode } from "@nd-factory/core/sealed-code";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { buildStepIn, buildSteps, createSessionManager, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
+import { buildStepIn, buildSteps, createSessionManager, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
 import { CLI_VERSIONS, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
@@ -1578,7 +1578,7 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
       if (work(mounts)) expect([step, offline]).toEqual([step, true]);
     }
     expect(steps.filter((s) => s.mounts.some((m) => LOGIN.test(m))).map((s) => s.step)).toEqual(["init", "access", "consult-fetch", "consult-push"]);
-    expect(docker.calls.find((c) => c.includes("consult-push"))?.slice(-3)).toEqual(["acme/notes", COMMIT, ""]);
+    expect(docker.calls.find((c) => c.includes("consult-push"))?.slice(-4)).toEqual(["acme/notes", COMMIT, "", ""]);
     expect(docker.calls.find((c) => c.includes("consult-pushed"))?.slice(-3)).toEqual(["acme/notes", "main", COMMIT]);
     // 受け渡しのボリュームは残さない
     expect(docker.volumes.has(NAMES.exchange)).toBe(false);
@@ -1601,6 +1601,66 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
     expect(docker.volumes.has(NAMES.exchange)).toBe(false);
   });
 
+  it.each([
+    ["読んだ差分の元", "b".repeat(40), "b".repeat(40)],
+    ["空のリポジトリ", null, "none"],
+  ] as const)("push には、人が読んだ差分の元（%s）を渡す（#819）", async (_name, base, given) => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    docker.scripts["consult-push"] = ok("branch: main\n");
+    await process(m, consulting());
+    await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT, base }));
+    expect(docker.calls.find((c) => c.includes("consult-push"))?.slice(-4)).toEqual(["acme/notes", COMMIT, "", given]);
+  });
+
+  it("GitHub が先に進んでいれば、自動で選ばずに止め、GitHub の今の先端を作業場所へ取り込む（#819）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, consulting());
+    const before = oneOffs(docker).length;
+    docker.scripts["consult-push"] = bad(19, "GitHub の main が、先に進んでいます");
+    expect(await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT, base: "b".repeat(40) }))).toMatchObject([{ kind: "failed", step: "push", problem: { code: "push_conflict" } }]);
+    expect(oneOffs(docker).slice(before).map((s) => s.step)).toEqual(["consult-export", "consult-push", "consult-fetch", "consult-import"]);
+    expect(docker.calls.some((c) => c.includes("consult-pushed"))).toBe(false);
+  });
+
+  it("相談のコンテナにリポジトリとブランチのラベルを付け、差分はログインもネットワークも無い一時のコンテナで作る（#819）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, consulting({ branch: "notes" }));
+    expect(docker.containers.get(NAMES.container)?.labels).toMatchObject({ "dev.nd-factory.consult-repo": "acme/notes", "dev.nd-factory.consult-branch": "notes" });
+    docker.scripts["consult-diff"] = ok(JSON.stringify({ commit: COMMIT, base: null, behind: false, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n", cut: false }] }));
+    expect(await m.consultationDiff(SES)).toEqual({ commit: COMMIT, base: null, behind: false, complete: true, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n" }] });
+    const step = oneOffs(docker).at(-1);
+    expect(step).toMatchObject({ step: "consult-diff", offline: true });
+    expect(step?.mounts.some((mount) => LOGIN.test(mount))).toBe(false);
+    expect(docker.calls.at(-1)?.slice(-3)).toEqual(["consult-diff", "acme/notes", "notes"]);
+    // 読めなければ送らない。ふつうのセッションでは読まない
+    docker.scripts["consult-diff"] = bad(1, "差分を作れませんでした");
+    expect(await m.consultationDiff(SES)).toBeUndefined();
+    await process(m, instruction({ session_id: SES2 }));
+    const runs = oneOffs(docker).length;
+    expect(await m.consultationDiff(SES2)).toBeUndefined();
+    expect(oneOffs(docker)).toHaveLength(runs);
+  });
+
+  it("ラベルの無い前の相談のコンテナは、始め直すときに作り直す（#819）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, consulting());
+    const made = docker.containers.get(NAMES.container) as { labels: Record<string, string> };
+    delete made.labels["dev.nd-factory.consult-repo"];
+    await process(m, consulting({ kind: "stop", generation: 2 }));
+    await process(m, consulting({ generation: 3 }));
+    expect(docker.containers.get(NAMES.container)?.labels).toHaveProperty("dev.nd-factory.consult-repo", "acme/notes");
+  });
+
+  it("theme.md がまだ無いテーマでは、案を置くフォルダを Claude Code の起動に渡す（#819）", async () => {
+    const docker = fakeDocker();
+    await process(manager(docker), consulting({ consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: true, folder: "themes/2026-01-02-support" } }));
+    expect(docker.calls.filter((c) => c[0] === "exec").some((c) => c.join(" ").endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c1 yes themes/2026-01-02-support`))).toBe(true);
+  });
+
   it("private でなければ、コンテナを作らずに止める（I38）", async () => {
     const docker = fakeDocker();
     docker.scripts["access"] = bad(17, "acme/notes は private ではありません");
@@ -1618,6 +1678,25 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
     await process(m, instruction({ session_id: SES2 }));
     await process(m, instruction({ session_id: SES2, kind: "delete", generation: 2 }));
     expect(oneOffs(docker).filter((s) => s.step === "forget")).toHaveLength(1);
+  });
+});
+
+describe("相談の差分の上限（#819）", () => {
+  const raw = (files: object[]) => JSON.stringify({ commit: "a".repeat(40), base: "b".repeat(40), behind: false, files });
+  const file = (n: number, patch: string | null = "@@ -1 +1 @@\n-a\n+b\n", cut = false) => ({ path: `doc/${n}.md`, change: "modified", patch, cut });
+
+  it("上限の中なら全部を載せ、文字でないファイルは patch を null のまま載せる", () => {
+    expect(diffOf(raw([file(1), file(2, null)]))).toEqual({ commit: "a".repeat(40), base: "b".repeat(40), behind: false, complete: true, files: [{ path: "doc/1.md", change: "modified", patch: "@@ -1 +1 @@\n-a\n+b\n" }, { path: "doc/2.md", change: "modified", patch: null }] });
+    expect(diffOf("null")).toBeNull();
+    expect(diffOf("{")).toBeUndefined();
+  });
+
+  it("ファイルの数・本文の合計・1 つのファイルの大きさのどれかが上限を超えたら、そこから先の本文を載せず、全部ではないと記す", () => {
+    const many = diffOf(raw(Array.from({ length: 101 }, (_, n) => file(n))));
+    expect([many?.complete, many?.files.length]).toEqual([false, 100]);
+    const large = diffOf(raw([file(1, `@@ -1 +1 @@\n+${"あ".repeat(70_000)}\n`), file(2)]));
+    expect([large?.complete, large?.files.map((f) => f.patch === null)]).toEqual([false, [true, true]]);
+    expect(diffOf(raw([file(1, null, true)]))?.complete).toBe(false);
   });
 });
 

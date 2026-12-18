@@ -15,6 +15,8 @@ covers:
   - "apps/api/src/modules/local/cloud-tokens.ts"
   - "apps/api/src/modules/local/session-givable.ts"
   - "apps/api/src/modules/local/consultations.ts"
+  - "apps/api/src/modules/local/consultation-diffs.ts"
+  - "apps/nd-runtime/src/consultation-diffs.ts"
 ---
 # セッションのコンテナ
 
@@ -42,7 +44,7 @@ flowchart LR
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを持つ |
+| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
 | 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
@@ -153,7 +155,7 @@ sequenceDiagram
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときだけ、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
 | `claude` | [tmux の設定](#セッションの端末) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[NDF を新しくし](#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに待機していた実行を待機に戻す | `claude_login_required`・`claude_failed` |
 
-相談では、`access` で `private` かも確かめ、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。
+相談では、`access` で `private` かも確かめ、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。相談のコンテナには、リポジトリとブランチのラベルを付ける。nd ランタイムが、会話のコンテナに入らずに差分を読む作業場所を見つけるためである。ラベルの無い前のコンテナは、始めるときと再開するときに、ボリュームを残したまま作り直す。
 
 使用するチームの写しに無い指示は、どの段階にも進まず `team_not_enabled` の失敗にする。
 
@@ -212,7 +214,7 @@ sequenceDiagram
 
 - コンテナの `/usr/local/bin/claude` を、`session.sh` の `claude` を通る短いスクリプトにする（`claude-entry`）。引数の `--append-system-prompt` がセッションの案内なら今の版に差し替え、本物の `claude` に置き換わる。案内かは、どの版でも同じ 1 行目で見分ける。`ndf run` などが渡す別のシステムプロンプトは変えない
 - nd ランタイムは、始めるときと再開するときのほか、起動の後にも、動いているコンテナの `session.sh` と、`ndf` と `claude` の入口を 1 回入れ替える。会話は止めない。できなければ、記録に `session_guide_not_refreshed` を残し、次のハートビートで試し直す。前から続くセッションにも、次に会話が切り替わったときから新しい案内が届く
-- 相談のテーマの ID と Web を使うかは、`start` が `/work/.nd/consultation` に控える。差し替えるときに、相談の決まりも作り直すためである。控えの無い、前の版で始めた相談は、相談の決まりを落とさないよう、次に再開するまで渡された案内のままにする
+- 相談のテーマの ID と Web を使うかと、`theme.md` の案を置くフォルダは、`start` が `/work/.nd/consultation` に控える。差し替えるときに、相談の決まりも作り直すためである。控えの無い、前の版で始めた相談は、相談の決まりを落とさないよう、次に再開するまで渡された案内のままにする
 - 同じ会話を `--resume` で開き直したときは、Claude Code が最初に記録したシステムプロンプトを、会話を圧縮するまで使い続ける（`--system-prompt-snapshot` の既定）。引数が新しくても、案内が効くのは新しい会話からになる
 
 利用者が作った開発コンテナの会話には、案内は届かない。

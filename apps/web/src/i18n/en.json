@@ -387,7 +387,10 @@
       "shared_document_place_unset": "No shared document repository has been set for this project yet",
       "shared_document_deleted": "This document was deleted",
       "too_many_teams": "You belong to too many teams to delete your account at once. Leave some teams first",
-      "team_has_projects": "The team still has projects. Archive them permanently or move them to another team first"
+      "team_has_projects": "The team still has projects. Archive them permanently or move them to another team first",
+      "diff_changed": "The diff has changed. Read the new diff before writing",
+      "diff_behind": "The documents on GitHub have moved past the base of the diff. Bring the changes in through the talk and read the new diff before writing",
+      "diff_incomplete": "Cannot write because the diff is not shown in full. Ask in the talk to split the changes"
     }
   },
   "held": {
@@ -1517,6 +1520,51 @@
       "documents": "Documents",
       "noDocuments": "This theme has no documents yet",
       "documentsOmitted": "There are {{omitted}} more documents",
+      "consult": {
+        "title": "Talk with AI",
+        "sides": "Shown side",
+        "sideDoc": "Documents",
+        "sideTalk": "Talk",
+        "lead": "Talk about this theme with AI. AI reads theme.md and the documents first, and prepares what you decide as changes to the documents. Nothing is written to GitHub until you read the diff and press Write to documents",
+        "stopped": "The talk has stopped. When you start again, AI rereads theme.md and the documents and continues",
+        "machine": "Machine for the talk",
+        "machines": "Open machine settings",
+        "noMachine": "No machine can be used for the talk.",
+        "web": "Use web search and browsing in the talk",
+        "webNote": "Search words and opened URLs leave this machine. AI is told not to include names of people, internal names, or amounts",
+        "kept": "The conversation stays only on the machine. Decisions are written to theme.md, so you can continue even after the conversation is gone",
+        "start": "Start talking",
+        "resume": "Start the talk again",
+        "started": "Started preparing the talk",
+        "failed": "Could not start the talk. Wait a while and try again",
+        "preparing": "Preparing the talk",
+        "opening": "Opening the conversation",
+        "diff": "Diff before writing",
+        "diffLead": "Diff before writing to documents",
+        "noDiff": "Nothing to write to the documents yet",
+        "behind": "The documents on GitHub have moved past the base of this diff. Ask in the talk to bring in the changes from GitHub, and read the new diff before writing",
+        "incomplete": "The diff is too large to show in full. Ask in the talk to split the changes before writing",
+        "binary": "This file cannot be shown as text",
+        "cut": "The diff is too large; the rest is not shown",
+        "change": {
+          "added": "New file",
+          "modified": "Changed",
+          "deleted": "Deleted"
+        },
+        "write": "Write to documents",
+        "notYet": "Not yet",
+        "held": "This diff is not written yet. When you keep talking, a new diff appears",
+        "readAgain": "Read the diff again",
+        "pushSent": "Asked the machine to write to the documents",
+        "pushing": "Writing to GitHub",
+        "pushed": "Written to the documents",
+        "makeTheme": "Make a theme",
+        "begin": "Start thinking about something new",
+        "beginLead": "Give a short name. A folder with the date and the name is made, and AI writes a draft of theme.md. You read the draft before it is written",
+        "name": "Short name",
+        "folder": "Folder to make: {{folder}}",
+        "beginStart": "Start talking"
+      },
       "material": "Show one thing to think about a day on the Mission mode home screen (this device)"
     },
     "secrets": {

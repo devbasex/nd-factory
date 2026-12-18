@@ -114,6 +114,7 @@ const SHAPED: readonly string[] = [
   "session_queue_items.dismiss",
   "consultations.create",
   "consultations.push",
+  "consultation_diffs.list",
   "session_editors.open",
   "session_editors.close",
   "ndf_auths.get",
@@ -212,12 +213,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 132 と自分向けの 22 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(132);
-    expect(SELF_ROUTES).toHaveLength(22);
-    expect(userOps).toHaveLength(132);
-    expect(selfOps).toHaveLength(22);
-    expect(OPERATIONS).toHaveLength(154);
+  it("利用者向けの 133 と自分向けの 23 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(133);
+    expect(SELF_ROUTES).toHaveLength(23);
+    expect(userOps).toHaveLength(133);
+    expect(selfOps).toHaveLength(23);
+    expect(OPERATIONS).toHaveLength(156);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {

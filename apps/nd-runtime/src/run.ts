@@ -22,6 +22,7 @@ import {
   authReportsResponse,
   sessionHandoffGetResponse,
   sessionHandoffsResponse,
+  consultationDiffsResponse,
   sessionReportsResponse,
   sessionSecretsResponse,
   STATUS_BATCH_MAX,
@@ -123,6 +124,7 @@ import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
 import { createNdfSettingsReader, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
+import { createDiffSender } from "./consultation-diffs.ts";
 import { createCloudTokenKeeper } from "./session-cloud-tokens.ts";
 import { createHandoffReceiver, createHandoffSender, readHandoffNote } from "./session-handoffs.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
@@ -453,7 +455,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       keepWaiting(rejectedApprovals, waiting);
       const queuesChanged = paused ? false : await readQueues(at);
       const handoffsChanged = paused ? false : await readHandoffs();
-      if (changed || queuesChanged || handoffsChanged) waker.wake();
+      const diffsChanged = paused ? false : await readDiffs();
+      if (changed || queuesChanged || handoffsChanged || diffsChanged) waker.wake();
     })()
       .catch(() => {
         if (signal?.aborted !== true) log("session_ndf_not_read", { reason: "error" });
@@ -540,6 +543,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 「前のセッションから続ける」で始めるセッションの引継ぎ文書の受け取りと、変わった写しの送り（session-handoffs.ts） */
   const handoffReceiver = createHandoffReceiver(() => waker.wake());
   const handoffSender = createHandoffSender();
+  /** 相談の、push していない差分の送り（consultation-diffs.ts） */
+  const diffSender = createDiffSender();
   // 入れ替える相手だけを状態ディレクトリへ残し、起こし直しても入れ替えを続ける。証明は残さない
   const cloudTokenKeeper = createCloudTokenKeeper(
     {
@@ -1029,6 +1034,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return changed;
   };
 
+  /** 動いている相談の、push していない差分を読む。相談でないセッションと、読めなかった相談は前の値のまま */
+  const readDiffs = async (): Promise<boolean> => {
+    const sessions = (await sessionContainers.state()).sessions ?? [];
+    diffSender.keep(new Set(sessions.map((s) => s.session_id)));
+    let changed = false;
+    for (const { session_id } of sessions.filter((s) => s.state === "running")) {
+      const diff = await sessionContainers.consultationDiff(session_id);
+      if (diff !== undefined && diffSender.update(session_id, diff)) changed = true;
+    }
+    return changed;
+  };
+
   /** 受け取った応答の停止を、すぐに行う。行えなかったものは手元で捨てる（持ち続けると後の応答を止める。渡せる間は、サーバーがまた渡す） */
   const interruptResponses = async (): Promise<void> => {
     for (const input of inputs.filter((i) => i.interrupt === true && !interrupted.has(i.input_id))) {
@@ -1078,6 +1095,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       cloudTokensDue: !paused && cloudTokenKeeper.due(),
       sessionHandoffDue: !paused && handoffReceiver.due(),
       sessionHandoffsDue: !paused && handoffSender.next() !== null,
+      consultationDiffsDue: !paused && diffSender.next() !== null,
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
@@ -1683,6 +1701,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(failed);
   };
 
+  /** 変わった相談の差分を、相談 1 つ分送る。閉じたと返った差分（もう無いセッション）も、送り終えたものにする */
+  const doConsultationDiffs = async (): Promise<Step> => {
+    const request = diffSender.next();
+    if (request === null) return {};
+    const { failed } = await exchange("consultation_diffs", "consultation_diffs/create", request, consultationDiffsResponse);
+    if (isSettled(failed)) diffSender.sent(request);
+    return await finish(failed);
+  };
+
   /** NDF の認証のログイン・取り消し・認証を外す指示を受け取り、裏で進める */
   const doAuthLogins = async (): Promise<Step> => {
     authLoginsDue = false;
@@ -1772,6 +1799,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     cloud_tokens: doCloudTokens,
     session_handoff: doSessionHandoff,
     session_handoffs: doSessionHandoffs,
+    consultation_diffs: doConsultationDiffs,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,

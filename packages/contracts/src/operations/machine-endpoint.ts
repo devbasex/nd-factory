@@ -56,6 +56,9 @@ import {
   repositoryFacts,
   runtimeUpdateProblem,
   consultation,
+  CONSULTATION_DIFF_BYTES_MAX,
+  consultationDiff,
+  diffBytes,
   sessionInstructionKind,
   sessionProblem,
   sessionContainerState,
@@ -91,6 +94,7 @@ const { self: selfSettings } = ownedBy("#752");
 const { self: selfSecret } = ownedBy("#754");
 const { self: selfCloud } = ownedBy("#1019");
 const { self: selfHandoff } = ownedBy("#1162");
+const { self: selfDiff } = ownedBy("#819");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -116,6 +120,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfHandoff("machine", "machine.session_handoffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // どのセッションの引継ぎ文書を、どのセッションへ渡したかを、操作の記録に残す。本文は残さない
   selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
+  // 相談の push していない差分。本文とパスは記録に残さない
+  selfDiff("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -165,9 +171,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
 // handoff は引継ぎ文書の写しと、始める段階 handoff（#1162。知らせない版のマシンでは、「前のセッションから続ける」を選べない）。
 // editor はセッションのエディターの接続チケットの受け取りと中継への接続（知らせない版のマシンでは、エディターを開けない）。
+// consultation_diff は相談の push していない差分の送信と、読んだ差分の元と GitHub の先端を照らす push（#819。知らせない版のマシンでは、相談を始められない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -419,12 +426,13 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
+// base は、人が読んだ差分の元のコミット（push のときだけ。空のリポジトリなら null）。GitHub のブランチの先端がこれと違えば push しない。consultation_diff を知らせた版にだけ載せる。
 // secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
 // clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
 // cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（session-handoffs.md の「置く決まり」）。
 // language は、持ち主の対話の言語（選んでいなければ画面の表示の言語）で、start にだけ付く（session-containers.md の「対話の言語」）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional() });
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), base: commitSha.nullable().optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
@@ -465,6 +473,15 @@ export const sessionSecretsResponse = z.strictObject({ sealed: sealedSecrets.nul
 // 要求と応答はシークレットの受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る
 export const cloudTokensRequest = z.strictObject(sessionSecretsRequest.shape);
 export const cloudTokensResponse = z.strictObject(sessionSecretsResponse.shape);
+// ---- 相談の、push していない差分（#819。work-repository.md の「書く前の差分」） ----
+
+// diff が null なら、push していないコミットが無い（サーバーは前の差分を消す）。generation は、送ったときのセッションの世代
+export const consultationDiffsRequest = z
+  .strictObject({ session_id: idOf("ses"), diff: consultationDiff.nullable() })
+  .refine((r) => r.diff === null || diffBytes(r.diff.files) <= CONSULTATION_DIFF_BYTES_MAX, { message: `差分の本文は ${CONSULTATION_DIFF_BYTES_MAX} バイトまで` });
+// closed は、このマシンに無いセッションか、相談でないセッション。何も変えない
+export const consultationDiffsResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
+
 // ---- 前のセッションから続ける（#1162。session-handoffs.md の「写しの決まり」） ----
 
 // セッション 1 つの引継ぎ文書の写しの、今の全部。同じ SHA-256 のものは書かず、無くなった名前の写しは消す。相談のセッションの分は受けない

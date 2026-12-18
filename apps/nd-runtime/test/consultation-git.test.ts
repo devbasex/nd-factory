@@ -51,12 +51,19 @@ const start = async (branch = "") => {
   const fetched = await github("consult-fetch", branch);
   return fetched.code === 0 ? await workplace("consult-import") : fetched;
 };
-const push = async (commit: string, branch = "") => {
+const push = async (commit: string, branch = "", base = "") => {
   await fresh();
   const exported = await workplace("consult-export", commit);
   if (exported.code !== 0) return exported;
-  const pushed = await github("consult-push", commit, branch);
+  const pushed = await github("consult-push", commit, branch, base);
   return pushed.code === 0 ? await workplace("consult-pushed", /^branch: (.+)$/m.exec(pushed.out)?.[1] ?? "", commit) : pushed;
+};
+type Diff = { commit: string; base: string | null; behind: boolean; files: { path: string; change: string; patch: string | null; cut: boolean }[] } | null;
+/** 相談の作業場所の、push していない差分 */
+const diff = async (branch = ""): Promise<Diff> => {
+  const { code, out } = await workplace("consult-diff", branch);
+  if (code !== 0) throw new Error(out);
+  return JSON.parse(out) as Diff;
 };
 /** GitHub の側にコミットを足す */
 const upstream = async (file: string) => await sh(`rm -rf other && git clone -q origin.git other 2> /dev/null && cd other && git checkout -q -B main && echo x > ${file} && git add . && git commit -qm ${file} && git push -q origin main`);
@@ -168,6 +175,80 @@ describe("相談のリポジトリの受け渡し", () => {
     const commit = await write("decision.md");
     await writeFile(join(root, "origin.git/hooks/update"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     expect((await push(commit)).code).toBe(20);
+  });
+
+  it("push していないコミットの差分を、足す所と消す所のまま出す。push した後は無い（#819）", async () => {
+    await upstream("theme.md");
+    await start();
+    expect(await diff()).toBeNull();
+    const base = await tip();
+    await sh("cd work/notes && printf '# 問い合わせ\\n\\n- 請求から始める\\n' > theme.md && mkdir -p 'メモ' && printf 'a\\n' > 'メモ/調べたこと.md' && printf '\\0\\1' > figure.png && git add . && git commit -qm decide");
+    const commit = await sh("git -C work/notes rev-parse HEAD");
+    expect(await diff()).toEqual({
+      commit,
+      base,
+      behind: false,
+      files: [
+        { path: "figure.png", change: "added", patch: null, cut: false },
+        { path: "theme.md", change: "modified", patch: "@@ -1 +1,3 @@\n-x\n+# 問い合わせ\n+\n+- 請求から始める\n", cut: false },
+        { path: "メモ/調べたこと.md", change: "added", patch: "@@ -0,0 +1 @@\n+a\n", cut: false },
+      ],
+    });
+    expect((await push(commit, "", base)).code).toBe(0);
+    expect(await diff()).toBeNull();
+  });
+
+  it("コミットの無いリポジトリでは、空から足した差分を出し、元は無い（#819）", async () => {
+    await start();
+    const commit = await write("theme.md");
+    expect(await diff()).toMatchObject({ commit, base: null, behind: false, files: [{ path: "theme.md", change: "added" }] });
+    expect((await push(commit, "", "none")).code).toBe(0);
+  });
+
+  it("作業場所の Git の設定と属性で、差分の見え方を変えられない（#819）", async () => {
+    await upstream("theme.md");
+    await start();
+    await sh(`
+      cd work/notes
+      git config diff.external false
+      git config diff.noprefix true
+      git config core.quotePath true
+      echo '*.md -diff' > .git/info/attributes
+      printf 'hidden\\n' > decision.md && git add . && git commit -qm decide`);
+    expect((await diff())?.files).toEqual([{ path: "decision.md", change: "added", patch: "@@ -0,0 +1 @@\n+hidden\n", cut: false }]);
+  });
+
+  it("GitHub の先端が、読んだ差分の元と違えば push しない。取り込み直すと、先へ進んだことを差分に出す（#819）", async () => {
+    await upstream("theme.md");
+    await start();
+    const base = await tip();
+    const commit = await write("decision.md");
+    await upstream("second.md");
+    const moved = await tip();
+    expect((await push(commit, "", base)).code).toBe(19);
+    expect(await tip()).toBe(moved);
+    // 作業場所の先頭は変えずに、GitHub の今の先端を取り込む
+    expect((await start()).code).toBe(0);
+    expect(await diff()).toMatchObject({ commit, base, behind: true });
+    // AI が載せ直せば、新しい差分の元は GitHub の先端になる
+    await sh("cd work/notes && git rebase -q origin/main");
+    const rebased = await sh("git -C work/notes rev-parse HEAD");
+    expect(await diff()).toMatchObject({ commit: rebased, base: moved, behind: false, files: [{ path: "decision.md", change: "added" }] });
+    expect((await push(rebased, "", moved)).code).toBe(0);
+  });
+
+  it("作業場所の origin を書き換えて元を偽っても、GitHub の先端と違えば push しない（#819）", async () => {
+    await upstream("theme.md");
+    await start();
+    const real = await tip();
+    await write("hidden.md");
+    await sh("cd work/notes && git update-ref refs/remotes/origin/main HEAD");
+    const commit = await write("decision.md");
+    const shown = await diff();
+    expect(shown?.files.map((f) => f.path)).toEqual(["decision.md"]);
+    expect(shown?.base).not.toBe(real);
+    expect((await push(commit, "", shown?.base ?? "")).code).not.toBe(0);
+    expect(await tip()).toBe(real);
   });
 
   it.each(["public", "internal", ""])("GitHub の答えが private でなければ（%s）、取得も push もしない（I38）", async (visibility) => {

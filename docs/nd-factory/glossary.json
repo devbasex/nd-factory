@@ -1466,6 +1466,12 @@
       "context": "platform",
       "meaning": "サービス自身が使う秘密の値を新しい値へ替え、古い値を無効にすること。漏れたとき・読めた人が役を外れたとき・周期で行う。プロジェクトの DB の役割のパスワードを替える「資格情報の差し替え」と、利用者が登録するシークレットは含まない",
       "source": "docs/operations/rotate-secrets.md"
+    },
+    {
+      "term": "書く前の差分",
+      "context": "local",
+      "meaning": "相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者は画面でこれを読み、「文書に書く」を押したときだけ、読んだコミットが仕事のリポジトリに書かれる",
+      "source": "docs/nd-factory/detail/work-repository.md"
     }
   ]
 }

@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
 import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
-import { commitSha, githubRepo, utcDateTime } from "../values.ts";
+import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 import { secretName } from "./secrets.ts";
 
@@ -552,11 +552,28 @@ export type UnsavedWork = z.infer<typeof unsavedWork>;
 // push は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す
 export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run"]);
 
-// 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか
-export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean() });
+// 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか。
+// folder は、theme.md がまだ無いテーマ（「テーマにする」「新しく考えはじめる」）で、AI が theme.md の案を置くフォルダ。今あるテーマの相談には無い
+export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean(), folder: repoDirectory.optional() });
 export type Consultation = z.infer<typeof consultation>;
-// 最後に指示した push。problem は失敗の種類で、失敗していなければ null
-export const consultationPush = z.strictObject({ commit: commitSha, state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
+// 最後に指示した push。problem は失敗の種類で、失敗していなければ null。base は、人が読んだ差分の元のコミット（空のリポジトリなら null）。
+// base を知らない前の版で指示した push には無い
+export const consultationPush = z.strictObject({ commit: commitSha, base: commitSha.nullable().optional(), state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
+
+// ---- 相談の、push していない差分（docs/nd-factory/detail/work-repository.md の「書く前の差分」） ----
+
+// 1 つの差分のファイルの数と、差分の本文の合計（UTF-8 のバイト）の上限。超えたら complete を偽にし、画面から push させない
+export const CONSULTATION_DIFF_FILES_MAX = 100;
+export const CONSULTATION_DIFF_BYTES_MAX = 192 * 1024;
+/** 差分の本文の合計（UTF-8 のバイト）。nd ランタイムが切るときと、API が受けるときに数える */
+export const diffBytes = (files: readonly { patch: string | null }[]): number => files.reduce((sum, f) => sum + (f.patch === null ? 0 : new TextEncoder().encode(f.patch).length), 0);
+// 変わったファイル 1 つ。patch は `git diff` の @@ から後の本文で、文字でないファイル（画像など）は null
+export const consultationDiffFile = z.strictObject({ path: z.string().min(1).max(1024), change: z.enum(["added", "modified", "deleted"]), patch: z.string().nullable() });
+// commit は作業場所の先頭、base は GitHub から最後に取り込んだブランチと共通の祖先（空のリポジトリなら null）。
+// behind は、GitHub のブランチが base より先へ進んでいる（ほかの所で書かれた）。complete が偽なら、上限を超えて全部を載せていない
+// 本文の合計の上限は、受けるとき（machine-endpoint.ts）に確かめる。JSON Schema に出る形は refinement を使わない
+export const consultationDiff = z.strictObject({ commit: commitSha, base: commitSha.nullable(), behind: z.boolean(), complete: z.boolean(), files: z.array(consultationDiffFile).max(CONSULTATION_DIFF_FILES_MAX) });
+export type ConsultationDiff = z.infer<typeof consultationDiff>;
 
 // キューの理由（停止の理由など）の長さ（字）の上限
 export const QUEUE_REASON_MAX = 500;
@@ -761,6 +778,18 @@ export const sessionQueueRow = overwriteRow(1, {
 });
 export type SessionQueueRow = z.infer<typeof sessionQueueRow>;
 export const sessionQueueKey = (row: Pick<SessionQueueRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `QUEUE#${row.session_id}` });
+
+// 相談の、push していない差分の行（MACHINE#<マシン> / DIFF#<セッションの ID>）。nd ランタイムが送った最新の差分で丸ごと上書きし、差分が無くなるか、
+// セッションを削除すると消す。会話と同じく、最後に届いてから 7 日で消える
+export const consultationDiffRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  diff: consultationDiff,
+  received_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ConsultationDiffRow = z.infer<typeof consultationDiffRow>;
+export const consultationDiffKey = (row: Pick<ConsultationDiffRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `DIFF#${row.session_id}` });
 
 // ---- 前のセッションから続ける（#1162。docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」） ----
 
@@ -1207,6 +1236,7 @@ export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSe
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
 export const sessionEditorCodec = rowCodec({ latest: { version: 1, schema: sessionEditorRow }, writeVersion: 1, keyOf: sessionEditorKey });
 export const sessionHandoffCodec = rowCodec({ latest: { version: 1, schema: sessionHandoffRow }, writeVersion: 1, keyOf: sessionHandoffKey });
+export const consultationDiffCodec = rowCodec({ latest: { version: 1, schema: consultationDiffRow }, writeVersion: 1, keyOf: consultationDiffKey });
 export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
 export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
