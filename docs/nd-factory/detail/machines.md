@@ -13,7 +13,6 @@ covers:
   - "apps/api/src/modules/editors/**"
   - "packages/core/src/editor-relay.ts"
   - "packages/core/src/editor-tickets.ts"
-  - "packages/core/test/editor-tickets.test.ts"
   - "apps/api/src/entries/scheduled-fn.ts"
   - "apps/web/src/screens/me-dev-containers.tsx"
   - "apps/web/src/screens/me-machine-legacy.tsx"
