@@ -19,7 +19,7 @@ covers:
 
 | | 手元のマシン |
 | --- | --- |
-| 動かし方 | [セッションのコンテナ](machines.md#セッションのコンテナ) の中の `ndf supervisor` が `ndf run` を起動する |
+| 動かし方 | [セッションのコンテナ](session-containers.md) の中の `ndf supervisor` が `ndf run` を起動する |
 | 始められる人 | マシンの持ち主本人 |
 | 推論 | 持ち主の Claude のログイン。サービスは資格情報を見ない |
 | GitHub | 持ち主の `gh` のログイン |

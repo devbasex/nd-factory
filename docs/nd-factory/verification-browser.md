@@ -15,7 +15,7 @@
 
 ## 前提
 
-- セッションのコンテナには Chromium の共有ライブラリと日本語のフォントが[入っている](detail/machines.md#イメージ)。Playwright も `apps/web` の依存にある。足りないのはログインだけである
+- セッションのコンテナには Chromium の共有ライブラリと日本語のフォントが[入っている](detail/session-images.md#イメージ)。Playwright も `apps/web` の依存にある。足りないのはログインだけである
 - サインインは Google か GitHub だけで、パスワードは[持たない](detail/signin.md)
 - 画面は token を[取り出せない鍵で暗号化して端末に置く](detail/signin.md#ログイン情報の保存)。refresh token は 30 日、access token は 15 分で切れる
 - プロジェクトを作る・セッションを始める・シークレットを変える操作は、[人のログインだけ](detail/api.md#人に限る操作)が呼べる。確かめには、人と同じログインが要る

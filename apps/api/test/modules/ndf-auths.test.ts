@@ -7,7 +7,7 @@ import { authLoginsList, authReportsCreate, hasAuthLogins } from "../../src/modu
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, OWNER, refusal, T0, uuid, world } from "./world.ts";
 
-// NDF の認証の操作と、マシンとの受け渡し（machines.md の「画面からの認証」）
+// NDF の認証の操作と、マシンとの受け渡し（machine-auth.md の「画面からの認証」）
 
 const NOT_FOUND = refusal(404, "not_found");
 // 作り物の認証コード

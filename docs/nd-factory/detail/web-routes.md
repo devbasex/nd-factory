@@ -96,8 +96,8 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | 承認（依頼の無いもの） | セッションのキューの承認待ちの組（`session_queues.list`）のうち、同じコンテナに同じ Issue かリリースの依頼が無く、会話に結び付くもの（[キューの承認待ちを依頼にする](decisions.md#キューの承認待ちを依頼にする)） | NDF の質問の文・確定できない理由・実行の詳細か進捗と会話へのリンクと、会話に対処を頼む・対処済みにする（キューの項目のとき）。画面からは確定できない | その Issue のマージかリリース。会話は続く |
 | 質問 | `ndf ask` の質問の依頼（区分 `ask`）と、会話が開いている標準の質問 | `ndf ask` は判断資料と答えの欄。標準の質問は会話ログの末尾から読んだ問いと選択肢 | `ndf ask` はその質問に関わる作業だけ。標準の質問は会話 |
 | 検証依頼 | `ndf ask` の検証依頼の依頼（区分 `verify`。[検証依頼](decisions.md#検証依頼)） | 対象・目的・理由・時間と影響・準備・手順（開く所・すること・こうなれば正しい。印を付けられる）・戻し方と、期待どおり・期待と違う・できない・後での答えの欄 | 対象の Issue を閉じること。会話は続く |
-| ツールの許可 | 会話の状態の [`terminal_waiting`](machines.md#会話の状態) | 端末につなぐコマンド。画面からは答えられない | 会話 |
-| ブラウザーでの承認 | 会話の状態の [`browser_approval`](machines.md#ブラウザーでの承認) | コマンド・開く URL・コード・期限 | コマンドと会話 |
+| ツールの許可 | 会話の状態の [`terminal_waiting`](machine-conversations.md#会話の状態) | 端末につなぐコマンド。画面からは答えられない | 会話 |
+| ブラウザーでの承認 | 会話の状態の [`browser_approval`](machine-conversations.md#ブラウザーでの承認) | コマンド・開く URL・コード・期限 | コマンドと会話 |
 | 失敗 | セッションのキューで失敗した Issue（`session_queues.list`）のうち、会話に結び付くもの。会話へ自動で対処を頼み、会話が受け持っている失敗は出さない（[キューの失敗を会話へ自動で頼む](decisions.md#キューの失敗を会話へ自動で頼む)） | 理由・[続きから実行と一覧から削除](#止まった実行の対処)・実行の詳細へのリンク | その Issue。会話は続く |
 | 中断 | 途中で終わった実行（同じ値）のうち、会話に結び付くもの。セッションの停止で止めたものと、進めていたプロセスが消えたもの | 中断の理由と止まった工程・セッションの再開で続きを始められなかったときはその理由・失敗と同じ操作 | その Issue。会話は続く |
 | 再ログイン | Claude か GitHub のログインが要ると分かって失敗したセッションのコンテナ（`session_containers.list`） | 準備の画面へのリンク | セッションの開始 |
@@ -118,17 +118,17 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | 操作 | 出すとき | すること |
 | --- | --- | --- |
 | 続きから実行 | セッションが動いている | `session_runs.continue` で、止まった工程から `ndf run` を始める。始まったことか、始められなかった理由を、同じ所に出す |
-| 再開 | セッションが停止中か失敗 | 会話の [再開](local-conversation.md#停止再開削除) と同じ。動いていないと続けられないので、続きから実行の代わりに出す。停止で中断した実行は、[再開だけで続く](machines.md#セッションのキュー) |
+| 再開 | セッションが停止中か失敗 | 会話の [再開](local-conversation.md#停止再開削除) と同じ。動いていないと続けられないので、続きから実行の代わりに出す。停止で中断した実行は、[再開だけで続く](session-queues.md#セッションのキュー) |
 | 一覧から削除 | 実行がある | `session_runs.dismiss` で、この一覧・入口の件数・会話の要対応から消す。実行の記録・Issue・PR は変えない |
 | 会話に対処を頼む | いつも | 行の題と失敗の理由を添えた依頼を、そのセッションの会話に送る（`local_inputs.create`）。依頼の無い承認待ちでは、NDF の質問の文を添え、依頼として届かない原因を直すよう頼み、会話が自分で答えないよう書き添える。実行の無い失敗（リリースの失敗など）と、続きがまた同じ工程・同じ理由で止まったときは、主のボタンにする |
 | 対処済みにする | 続けられる実行が無く、キューに項目がある（リリースの失敗・セッションのリポジトリでない実行・依頼の無い承認待ち） | `session_queue_items.dismiss` で、この一覧・入口の件数・会話の要対応から消す。Issue・PR・NDF の記録は変えず、承認も回答もしない。理由（承認待ちは NDF の質問の文）が変われば、また出す。見せた後に理由が変わったか消えて断られたら、一覧から外さず、そのことと押し直し方を出す |
 
-- **中断を失敗と分ける**。人が止めただけのものを失敗と出すと、どの失敗に手を打つべきかが分からなくなる。見分け方は [セッションのキュー](machines.md#セッションのキュー) にある。人が `ndf run --stop` で止めた実行は、対処を待たないので並べない
+- **中断を失敗と分ける**。人が止めただけのものを失敗と出すと、どの失敗に手を打つべきかが分からなくなる。見分け方は [セッションのキュー](session-queues.md#セッションのキュー) にある。人が `ndf run --stop` で止めた実行は、対処を待たないので並べない
 - **一覧から削除したことは、サーバーに置く**。ほかの端末でも消える。実行の最終更新と比べるので、もう一度動いて止まれば、また並ぶ
 - **Issue が閉じたか PR がマージされた実行は、自動で消える**。nd ランタイムが 5 分ごとに確かめる
 - **続きを始めた後は、操作を 3 分まで隠す**。キューは 1 分ごとに届くので、その間は止まったままに見え、2 回押される。実行中と届けば行が消え、3 分たっても止まったままなら、もう一度押せる
 - **どの行にも、利用者ができる操作を置く**。実行の無い失敗（リリースの失敗）とセッションのリポジトリでない実行は、nd ランタイムが続けられないので続きから実行を出さず、会話に対処を頼むと対処済みにするを出す。依頼の無い承認待ちも、同じ 2 つを出す。操作の無い行を残すと、対処の済んだものと要るものを見分けられない
-- **失敗した時刻を出す**。実行は最終更新、実行の無い失敗は API が付けた [初めて届いた時刻](machines.md#セッションのキュー) を日時で出す。古い失敗だと分かるようにするためである
+- **失敗した時刻を出す**。実行は最終更新、実行の無い失敗は API が付けた [初めて届いた時刻](session-queues.md#セッションのキュー) を日時で出す。古い失敗だと分かるようにするためである
 - **続きから実行した後にまた止まったら、そのことと止まった時刻を出す**。押したことが効いたかを分かるようにするためである。前と同じ工程・同じ理由で止まったときは、原因が残っていると出し、会話に対処を頼むを主のボタンにする。原因が外で直ったかを画面は判定できないので、続きから実行も押せるまま残す
 - **止まったセッションのものも、件数に数える**。対処を待つことは変わらない。会話の一覧では、その会話を停止中のままにする
 
@@ -137,7 +137,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 [承認待ち・問い合わせ](#承認待ち問い合わせ) に並べるものと、その入口の件数を、次のとおりに決める。
 
 - **入口の件数・R16 の一覧・セッションの一覧の要対応を、同じ値から決める**。枠のセッションの一覧と同じ読み出し（R2 の操作）の値から並べるものを決め、並べたものが結び付くセッションを、一覧で要対応にする。実行中のセッションも、承認や、失敗・中断の対処を待っていれば要対応になる。答えられない問い（席の無いチームのコンテナの会話と、次の開発コンテナの会話）は、一覧でも要対応にしない
-- **画面から答えられない開発コンテナのものは出さない**。PC で [送信と回答を許していない](machines.md#開発コンテナへの送信と回答) 間は、質問・承認・ツールの許可・ブラウザーでの承認・失敗と中断のどれも、件数・R16 の一覧・要対応に入れない。開いても答えられず、件数だけが残って、答えられるものを埋もれさせるためである。判定は `packages/contracts` の `acceptsScreenInput` の 1 か所に置き、API の断りと同じものを使う。知らせの元になる承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作らないので、開発コンテナの会話からは送られない
+- **画面から答えられない開発コンテナのものは出さない**。PC で [送信と回答を許していない](dev-containers.md#開発コンテナへの送信と回答) 間は、質問・承認・ツールの許可・ブラウザーでの承認・失敗と中断のどれも、件数・R16 の一覧・要対応に入れない。開いても答えられず、件数だけが残って、答えられるものを埋もれさせるためである。判定は `packages/contracts` の `acceptsScreenInput` の 1 か所に置き、API の断りと同じものを使う。知らせの元になる承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作らないので、開発コンテナの会話からは送られない
 - **席の無いチームのものは出さない**。承認はプロジェクトの、コンテナはコンテナのプロジェクトの、チームの席で絞る。見えないプロジェクトのものも出さない（I2）
 - **読めていない間は、件数を出さず、一覧にも「読み込めていません」と出す**。待っている承認かチームが読めていなければ、0 件と見せない
 - **対応が済めば一覧から消える**。会話の状態は枠の一覧と同じ 5 秒ごと、待っている承認は画面が見えている間 30 秒ごとに読み直すので、ほかの端末で答えたものも消える。この端末で答えたものは、すぐに読み直す
@@ -187,7 +187,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R2 `/` | 最初の画面。セットアップの途中なら R18 へ、そうでなければ最後に開いたセッション（R17）へ移す。ミッションモードでは、自分の仕事の続き・答えを待つもの・任せているものの要約を出す（[ミッションモード](mission-mode.md)）。枠の一覧・チームの切り替え・下端の帯・「承認待ち・問い合わせ」の入口の件数の読み出しも、この行の操作で行う | F27・F5・F3・F30・F31・F11・F44・F43 | `users.get`・`themes.list`・`teams.list`・`projects.list`・`repositories.list`・`repositories.get`・`machines.list`・`machine_runtime.update`・`local_sessions.list`・`session_containers.list`・`session_containers.create`・`session_containers.stop`・`session_containers.resume`・`session_containers.rename`・`session_containers.delete`・`session_secrets.list`・`session_clouds.list`・`session_handoffs.list`・`session_queues.list`・`ndf_auths.get`・`approvals.list`・`allowed_domains.list`・`allowed_domains.create`・`session_runs.continue`・`session_runs.dismiss`・`session_queue_items.dismiss`・`local_inputs.create` | 読める |
 | R6 `/p/:projectId/approvals/:approvalId` | 承認の詳細 | F11・F12・F14 | `approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R9 `/t/:teamId` | 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（作る・設定・移す）・[シークレット](secrets.md#画面)・利用量と上限（まだ出さない）・監査ログ・[チームを消す](users-and-teams.md#退会とチームの削除)を項目に並べる | F3・F4・F5・F6・F19・F20・F44 | `teams.get`・`teams.update`・`teams.delete`・`teams.create`・`seats.list`・`seats.update`・`seats.delete`・`invitations.list`・`invitations.create`・`invitations.delete`・`invitations.accept`・`projects.list`・`project_transfers.list`・`project_transfers.accept`・`projects.get`・`projects.update`・`shared_document_places.update`・`cloud_federations.update`・`repositories.list`・`repositories.add`・`repositories.update`・`repositories.remove`・`github_installations.list`・`project_transfers.create`・`project_transfers.delete`・`projects.archive`・`github_installations.start`・`github_installations.verify`・`github_installations.link`・`projects.create`・`usage.get`・`usage_records.list`・`spend_caps.update`・`audit_records.list`・`secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`given_secrets.list` | 読めない |
-| R14 `/me` | 設定の「アカウント」。一般・サインイン方法・[NDF の認証](machines.md#続けて許可)・通知・許可されたドメイン・[シークレット](secrets.md#画面)・委任（まだ出さない）・所属チーム（作る・抜ける）と、[自分の仕事](work-repository.md)（仕事のリポジトリの登録とテーマの一覧）と、[退会](users-and-teams.md#退会とチームの削除)を項目に並べる | F1・F2・F3・F5・F15・F16・F34・F43・F44 | `users.get`・`users.update`・`users.delete`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`allowed_domains.list`・`allowed_domains.create`・`allowed_domains.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`teams.create`・`seats.leave`・`github_installations.list`・`work_repositories.create`・`themes.list`・`secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読める |
+| R14 `/me` | 設定の「アカウント」。一般・サインイン方法・[NDF の認証](machine-auth.md#続けて許可)・通知・許可されたドメイン・[シークレット](secrets.md#画面)・委任（まだ出さない）・所属チーム（作る・抜ける）と、[自分の仕事](work-repository.md)（仕事のリポジトリの登録とテーマの一覧）と、[退会](users-and-teams.md#退会とチームの削除)を項目に並べる | F1・F2・F3・F5・F15・F16・F34・F43・F44 | `users.get`・`users.update`・`users.delete`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`allowed_domains.list`・`allowed_domains.create`・`allowed_domains.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`teams.create`・`seats.leave`・`github_installations.list`・`work_repositories.create`・`themes.list`・`secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読める |
 | R16 `/approvals` | 承認待ち・問い合わせ。自分の答えを待つものを 1 か所に集め、その場で答える。選んだ行は `?item=` で指す | F7・F11・F12・F14・F27・F30・F31・F44 | `approvals.list`・`approvals.get`・`approvals.answer`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`waiting_counts.get`・`session_runs.continue`・`session_runs.dismiss`・`session_queue_items.dismiss`・`session_containers.resume`・`session_secrets.list`・`session_clouds.list`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、承認資料・進捗・実行の詳細の補助パネル。始めたばかりのセッションは、準備の段階と開始の画面を出す | F27・F28・F30・F31・F8・F44 | `machines.list`・`machine_runtime.update`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_input_images.create`・`local_inputs.withdraw`・`local_inputs.interrupt`・`session_containers.list`・`session_containers.stop`・`session_containers.resume`・`session_containers.rename`・`session_containers.delete`・`session_secrets.list`・`session_clouds.list`・`session_queues.list`・`issue_candidates.list`・`approvals.list`・`approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
 | R18 `/setup` | サインイン直後のセットアップ。5 つのステップ（招待された人は 4 つ）を今の状態から出し、チームの作成のほかは設定と同じ画面へ移す。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
@@ -211,8 +211,8 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 マシンの登録（R20）と NDF の認証（R14 と R19 の `?machine=<マシンの ID>&item=auth`）は、ダイアログでなく URL で開ける画面にする（決定 21 を改める）。どちらも、ターミナルや GitHub の画面へ移ってから戻る。スマートフォンでは戻ったときにページが読み直され、ダイアログなら途中の状態が消える。チームとプロジェクトの作成は、画面を離れないのでダイアログのままにする。
 
 - セットアップと設定のどちらから開いても、同じ URL の同じ画面になる。R20 から戻る先だけを、セットアップの途中なら R18、そうでなければ R19 にする
-- **進みはサーバーが持ち、URL には ID だけを載せる**。R20 は登録コードを作ると `?machine=<登録の ID>` を付け、読み直すとその登録の今の段から続ける。登録コードと確認コードは URL にも端末にも残さないので、読み直した後の扱いは [コマンド 1 つの登録](machines.md#読み直した後の続き) が決める。認証のログインの進みは [画面からの認証](machines.md#画面からの認証) にある
-- NDF の認証に専用のルートを持たない。すべての PC の [続けて許可](machines.md#続けて許可) と [Claude アカウントの追加](machines.md#claude-アカウントをまとめて追加する) は R14、1 台の PC の状態と 1 件ずつの操作は R19 の項目として開ければ足りる。登録の後とセットアップからは R14 を開き、理由を見て 1 件を直す「新しいセッション」とシークレットからは R19 を開く
+- **進みはサーバーが持ち、URL には ID だけを載せる**。R20 は登録コードを作ると `?machine=<登録の ID>` を付け、読み直すとその登録の今の段から続ける。登録コードと確認コードは URL にも端末にも残さないので、読み直した後の扱いは [コマンド 1 つの登録](machines.md#読み直した後の続き) が決める。認証のログインの進みは [画面からの認証](machine-auth.md) にある
+- NDF の認証に専用のルートを持たない。すべての PC の [続けて許可](machine-auth.md#続けて許可) と [Claude アカウントの追加](machine-auth.md#claude-アカウントをまとめて追加する) は R14、1 台の PC の状態と 1 件ずつの操作は R19 の項目として開ければ足りる。登録の後とセットアップからは R14 を開き、理由を見て 1 件を直す「新しいセッション」とシークレットからは R19 を開く
 
 ## これから作るもの
 

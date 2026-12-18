@@ -8,7 +8,7 @@ import { EDITOR_PROTOCOL, EDITOR_TICKET_HEADER, EDITOR_TICKET_PROTOCOL_PREFIX, n
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { fakeEditorStore as fakeStore } from "./editor-store-fake.ts";
 
-// 中継の Lambda（machines.md の「中継の運び方」「接続チケット」）。チケットの表は、同じ条件を持つ手元の偽で置き換える
+// 中継の Lambda（session-editor.md の「中継の運び方」「接続チケット」）。チケットの表は、同じ条件を持つ手元の偽で置き換える
 
 const EDITOR_ORIGIN = "https://EXAMPLE1.cloudfront.net";
 

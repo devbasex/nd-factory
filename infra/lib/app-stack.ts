@@ -594,7 +594,7 @@ export class AppStack extends Stack {
     return { url: stage.url, managementEndpoint: stage.callbackUrl, stage };
   }
 
-  // セッションのエディターの中継（docs/nd-factory/detail/machines.md の「要る権限と月額」）。エディターのオリジンの配信（既定のドメイン）・
+  // セッションのエディターの中継（docs/nd-factory/detail/session-editor.md の「要る権限と月額」）。エディターのオリジンの配信（既定のドメイン）・
   // チケットの表（オンデマンド・TTL）・中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理と
   // チケットの表の読み書きだけを持つ。エディターのページは画面の置き場と別の置き場に置く（画面の配信から読めると、エディターのページが
   // 画面のオリジンで開けてしまう）
@@ -706,7 +706,7 @@ export class AppStack extends Stack {
     return { url: `${props.webOrigin}/${name}`, sha256 };
   }
 
-  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。画面は期限付きの送り先へ直に送り、
+  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。画面は期限付きの送り先へ直に送り、
   // nd ランタイムは期限付きの取り出し先から取る。届けたときに API が消し、消しそこねたものと入力を作らずに残ったものは 1 日の後にライフサイクルが消す。
   // 消したものが残らないようバージョニングは使わない。CORS は画面のオリジンからの POST（期限付きの送り先への送信）だけを許す。
   // 名前は CloudFormation に任せる（実際の値をリポジトリに書かない）。ほかの置き場と同じく、スタックを消しても残す

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
 
-// セッションのコンテナのイメージの中身（docs/nd-factory/detail/machines.md の「イメージ」）。
+// セッションのコンテナのイメージの中身（docs/nd-factory/detail/session-images.md の「イメージ」）。
 // 土台（版の決まった道具）と、その上に重ねる層（Claude Code・Codex・Kiro・NDF・コンテナの中の手順）の 2 段で、どちらもタグに中身の要約値を入れる。
 // クラウドの CLI は、要るセッションにだけ、もう 1 段重ねる。
 // 層は nd ランタイムの配布物を持たない（コンテナを起動するたびに今の版を置く）ので、同じ中身なら版をまたいで同じタグになり、

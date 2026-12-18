@@ -1,7 +1,7 @@
 # 土台のイメージに、版を決めた Codex・Kiro・Claude Code の CLI と NDF と code-server を重ねる層。セッションの間で共有する。
 # /work の中身は、セッションのボリュームを最初にマウントしたときに Docker が写す
 ARG BASE
-# セッションのエディターの code-server（docs/nd-factory/detail/machines.md の「配り方とメモリ」）。配布元のファイルを、CPU ごとに決めた
+# セッションのエディターの code-server（docs/nd-factory/detail/session-editor.md の「配り方とメモリ」）。配布元のファイルを、CPU ごとに決めた
 # SHA-256 と照合して入れ、合わなければ組み立てを止める。別の段で入れて最後に写すので、code-server を上げてもほかの CLI の層を組み直さず、
 # ほかの CLI を上げても code-server を取り直さない
 FROM ${BASE} AS code-server

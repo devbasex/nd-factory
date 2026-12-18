@@ -8,7 +8,7 @@ import { RELAY_ROOT } from "./collect.ts";
 import { writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
-// 前のセッションから続ける（docs/nd-factory/detail/machines.md の「前のセッションから続ける」）の nd ランタイムの側。
+// 前のセッションから続ける（docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）の nd ランタイムの側。
 // コンテナの中の hook が、clone の .ndf/handoff/ の直下の引継ぎ文書を共有ディレクトリへ写し（noteHandoffs）、ホストの nd ランタイムが
 // それを収集コンテナで読んで、変わったものだけを API へ送る（readHandoffNote・createHandoffSender）。始める段階 handoff では、
 // 選ばれた文書を API から受け取る（createHandoffReceiver）。本文はログにも記録にも出さない

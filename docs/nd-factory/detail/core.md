@@ -23,14 +23,14 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 時計と ID | `clock.ts`・`ids.ts` | 今の時刻と新しい ID。外から渡せる。token の秘密の部分と確認コードの乱数もここで作る |
-| ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。同じ形で文を調べ、当たった形の名前と行だけを返す関数も持ち、[`nd-doc`](machines.md#共有文書を出す) が公開の前に使う |
+| ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。同じ形で文を調べ、当たった形の名前と行だけを返す関数も持ち、[`nd-doc`](session-containers.md#共有文書を出す) が公開の前に使う |
 | 書き込み | `db.ts`・`conditional-write.ts` | DynamoDB への条件つきの書き込みとトランザクション |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
 | 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。[ndf設定の変更](api.md#操作の記録) だけは、スコープとキーも載せる |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり |
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードを、マシンの公開鍵だけが開ける暗号文にする。Web Crypto だけを使う |
-| セッションのエディター | `editor-relay.ts`・`editor-tickets.ts` | エディターの中継の両端の運び方と、接続チケットの表。受け持ちは [セッションのエディター](machines.md#セッションのエディター) にある。運び方は Web Crypto と CompressionStream だけを使う |
+| セッションのエディター | `editor-relay.ts`・`editor-tickets.ts` | エディターの中継の両端の運び方と、接続チケットの表。受け持ちは [セッションのエディター](session-editor.md) にある。運び方は Web Crypto と CompressionStream だけを使う |
 
 1 モジュールを 1 ファイルにし、まとめて書き出すファイルを置かない。画面は、この中のブラウザーで動くもの（時計・ID・ログ・伏せ字・認証コードの暗号化・エディターの中継の運び方・[ndf設定の規則](ndf-settings.md#守り)）だけを使う。まとめて書き出すと、画面の束に Node.js の組み込みが混ざる。
 

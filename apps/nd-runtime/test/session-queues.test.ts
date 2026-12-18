@@ -4,7 +4,7 @@ import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { githubOfOrigin, newIssueFacts, readSessionQueue } from "../src/session-queues.ts";
 import { maskOf } from "../src/session-secrets.ts";
 
-// セッションのコンテナの中のキューと実行の読み方（machines.md の「セッションのキュー」）
+// セッションのコンテナの中のキューと実行の読み方（session-queues.md の「セッションのキュー」）
 
 const NOW = Date.parse("2026-12-14T10:00:00Z");
 const SECRET = `ghp_${"A1b2".repeat(9)}`;
