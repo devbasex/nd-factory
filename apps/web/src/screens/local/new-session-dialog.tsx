@@ -13,7 +13,7 @@ import { authsReady } from "../setup/setup-steps.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
-import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, machineChoices } from "./new-session.ts";
+import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, type MachineChoice, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
 import { useHandoffChoice } from "./session-handoffs.tsx";
@@ -63,6 +63,58 @@ function usePublicRepository(client: RouteClient<"R2">, projectId: string | unde
   }, [client, asks, projectId, repository]);
   if (!asks) return true;
   return read?.projectId === projectId && read.repository === repository ? !read.isPrivate : null;
+}
+
+/** 書いた欄の値。前後の空白を除いて空なら送らない */
+function filled<K extends string>(key: K, value: string): Partial<Record<K, string>> {
+  const trimmed = value.trim();
+  return trimmed === "" ? {} : ({ [key]: trimmed } as Record<K, string>);
+}
+
+type MachineFieldProps = { choices: readonly MachineChoice[]; machine: MachineChoice | undefined; onChange: (machineId: string) => void; onClose: () => void };
+
+/** マシンを選ぶ欄。選べないマシンの理由と直す画面、選べるマシンが無いときのマシンの設定への案内を添える */
+function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      <SelectField
+        label={t("local.start.machine")}
+        value={machine?.machine.machine_id ?? ""}
+        options={choices.map(({ machine: m, block }) => {
+          const gb = freeGb(m);
+          const detail = block !== null ? t(BLOCK_KEYS[block]) : gb === null ? t("local.start.freeUnknown") : t("local.start.free", { gb });
+          return { value: m.machine_id, label: `${m.name} ・ ${detail}`, disabled: block !== null };
+        })}
+        onChange={onChange}
+      />
+      <ul className="nd-note" data-part="machine-blocks">
+        {choices.flatMap(({ machine: m, block }) =>
+          block === null ? [] : [
+                <li key={m.machine_id} data-machine-block={block}>
+                  {`${m.name}: ${t(BLOCK_KEYS[block])}`}
+                  {block === "authMissing" ? (
+                    <>
+                      {" "}
+                      <Link to={machineSettingsPath(m.machine_id, "auth")} onClick={onClose}>
+                        {t("local.start.fixAuth")}
+                      </Link>
+                    </>
+                  ) : null}
+                </li>,
+              ],
+        )}
+      </ul>
+      {machine === undefined && !choices.some((c) => c.block === "authReading") ? (
+        <p className="nd-note" data-part="no-machines">
+          {t("local.start.noMachines")}{" "}
+          <Link to={routePath("R19")} onClick={onClose}>
+            {t("local.start.machines")}
+          </Link>
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 export type NewSessionDialogProps = {
@@ -121,7 +173,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
 
   const start = () => {
     if (project === undefined || repo === "" || machine === undefined || !online || action.busy || secrets.reading) return;
-    const values = { machine_id: machine.machine.machine_id, repository: repo, ...(branch.trim() === "" ? {} : { branch: branch.trim() }), ...(name.trim() === "" ? {} : { name: name.trim() }), ...secrets.values, ...handoff.values };
+    const values = { machine_id: machine.machine.machine_id, repository: repo, ...filled("branch", branch), ...filled("name", name), ...secrets.values, ...handoff.values };
     action.run("session_containers.create", values, { ids: { project_id: project.project_id } }, "local.start.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId !== "string") return;
@@ -187,41 +239,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
         <p className="nd-note" data-part="branch-note">
           {t("local.start.branchNote")} {known.branches.length === 0 ? t("local.start.branchesUnknown") : null}
         </p>
-        <SelectField
-          label={t("local.start.machine")}
-          value={machine?.machine.machine_id ?? ""}
-          options={choices.map(({ machine: m, block }) => {
-            const gb = freeGb(m);
-            const detail = block !== null ? t(BLOCK_KEYS[block]) : gb === null ? t("local.start.freeUnknown") : t("local.start.free", { gb });
-            return { value: m.machine_id, label: `${m.name} ・ ${detail}`, disabled: block !== null };
-          })}
-          onChange={setMachineId}
-        />
-        <ul className="nd-note" data-part="machine-blocks">
-          {choices.flatMap(({ machine: m, block }) =>
-            block === null ? [] : [
-                  <li key={m.machine_id} data-machine-block={block}>
-                    {`${m.name}: ${t(BLOCK_KEYS[block])}`}
-                    {block === "authMissing" ? (
-                      <>
-                        {" "}
-                        <Link to={machineSettingsPath(m.machine_id, "auth")} onClick={onClose}>
-                          {t("local.start.fixAuth")}
-                        </Link>
-                      </>
-                    ) : null}
-                  </li>,
-                ],
-          )}
-        </ul>
-        {machine === undefined && !choices.some((c) => c.block === "authReading") ? (
-          <p className="nd-note" data-part="no-machines">
-            {t("local.start.noMachines")}{" "}
-            <Link to={routePath("R19")} onClick={onClose}>
-              {t("local.start.machines")}
-            </Link>
-          </p>
-        ) : null}
+        <MachineField choices={choices} machine={machine} onChange={setMachineId} onClose={onClose} />
         {secrets.part}
         <ActionNotes action={action} online={online} />
         <AskDialog action={action} />
