@@ -237,7 +237,7 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
@@ -436,6 +436,8 @@ export class AppStack extends Stack {
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
     shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
+    // 始める指示に載せる持ち主の対話の言語を読む利用者の表（#1265）
+    users: ServiceTable;
     // セッションへ渡すシークレット（#754）
     secrets: SecretStore;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
@@ -507,6 +509,8 @@ export class AppStack extends Stack {
     // 表示している開発コンテナへ、持ち主が見られるプロジェクトの共有文書の置き場を渡す（apps/api/src/modules/local の devContainerDocumentPlaces）。席とプロジェクトを索引で引き、登録したリポジトリを読む
     const [teamsArn, projectsArn] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teamsArn}/index/*`, projectsArn, `${projectsArn}/index/*`] }));
+    // 始める指示に、持ち主の対話の言語を載せる。利用者の行を 1 つ読むだけ（apps/api/src/modules/local の sessionInstructions。#1265）
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [props.users.table.tableArn] }));
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
