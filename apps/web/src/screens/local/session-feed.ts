@@ -4,6 +4,7 @@ import type { ScreenDevice } from "../../app/device-view.ts";
 import { STATE_TARGET } from "../../app/device-view.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
+import { progressOf, type QueueProgress } from "../mission/summary.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
@@ -55,10 +56,12 @@ export type SessionFeed = {
   facts: BarFacts | null;
   // 「承認待ち・問い合わせ」に並べ、入口の件数にする、自分の対応を待つもの。読めていなければ null
   bell: readonly BellItem[] | null;
+  // セッションのキューの進み（ミッションモードの「任せているもの」）。読めていないか、直近の読み出しに失敗していれば null
+  queues: readonly QueueProgress[] | null;
   reload: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, reload: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, queues: null, reload: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初の画面（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -208,12 +211,14 @@ function useSettledApprovals(approvals: readonly ApprovalRow[] | null): readonly
   }, [approvals, seen]);
 }
 
-type Queues = { running: ReadonlySet<string>; interrupted: ReadonlySet<string>; failures: readonly QueueFailure[]; asking: readonly QueueAsking[] };
+type Queues = { running: ReadonlySet<string>; interrupted: ReadonlySet<string>; failures: readonly QueueFailure[]; asking: readonly QueueAsking[]; progress: readonly QueueProgress[] | null };
 
 // キューに実行中の Issue があるセッションの鍵と、中断したキューか実行のある止まったセッションの鍵と、失敗したか中断した Issue と、人の承認か回答を待つ Issue とリリース。止まったコンテナのキューは、最後に届いた値が残っている。読めなければ、前に読めた値のままにする
 function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[], online: boolean): Queues {
   // 読み直すたびに枠を描き直さないよう、中身の文字で比べる
   const [held, setHeld] = useState("");
+  // 直近の読み出しが成功したか。失敗している間は、キューの進みを分からないものにする
+  const [readOk, setReadOk] = useState(true);
   const live = containers
     .filter((c) => c.state !== "preparing" && c.state !== "deleting")
     .map(({ machine_id, session_id, state, resumed_at }) => ({ place: { machine_id, session_id }, halted: isHalted({ state }), resumed_at }));
@@ -240,18 +245,27 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
       const running = [...new Set(found.filter((row) => (queueCounts(row.queue, isRowHalted(row))?.running ?? 0) > 0).map(containerKey))].sort();
       const interrupted = found.filter((row) => isRowHalted(row) && isInterrupted(row.queue)).map(containerKey).sort();
       const failures = found.flatMap((row) => failuresOf(row, isRowHalted(row)));
-      if (alive) setHeld(JSON.stringify({ running, interrupted, failures, asking: found.flatMap((row) => askingOf(row, isRowHalted(row))) }));
+      const progress = found.map((row) => progressOf(row, isRowHalted(row)));
+      if (alive) setHeld(JSON.stringify({ running, interrupted, failures, asking: found.flatMap((row) => askingOf(row, isRowHalted(row))), progress }));
     };
-    const stop = startForegroundPolling(read, QUEUE_POLL_MS);
+    const stop = startForegroundPolling(read, QUEUE_POLL_MS, setReadOk);
     return () => {
       alive = false;
       stop();
     };
   }, [client, targets, online]);
+  // キューを持ちうるコンテナが無ければ、読まずに 0 件と分かる
+  const none = live.length === 0;
   return useMemo(() => {
-    const { running, interrupted, failures, asking } = (held === "" ? { running: [], interrupted: [], failures: [], asking: [] } : JSON.parse(held)) as { running: string[]; interrupted: string[]; failures: QueueFailure[]; asking: QueueAsking[] };
-    return { running: new Set(running), interrupted: new Set(interrupted), failures, asking };
-  }, [held]);
+    const { running, interrupted, failures, asking, progress } = (held === "" ? { running: [], interrupted: [], failures: [], asking: [], progress: null } : JSON.parse(held)) as {
+      running: string[];
+      interrupted: string[];
+      failures: QueueFailure[];
+      asking: QueueAsking[];
+      progress: QueueProgress[] | null;
+    };
+    return { running: new Set(running), interrupted: new Set(interrupted), failures, asking, progress: none ? [] : online && readOk ? progress : null };
+  }, [held, none, online, readOk]);
 }
 
 const NOTHING: Listed = { machines: [], sessions: [], containers: [] };
@@ -314,7 +328,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
   const settled = useSettledApprovals(approvals);
-  const { running: queueRunning, interrupted, failures, asking } = useQueues(client, containers, online);
+  const { running: queueRunning, interrupted, failures, asking, progress } = useQueues(client, containers, online);
   // 答えた後に、一覧・入口の件数・会話から一度に消えるよう、待っている承認も読み直す
   const reloadAll = useCallback(() => {
     reload();
@@ -346,7 +360,8 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
       failedAt,
       facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], now }) : null,
       bell,
+      queues: value === null ? null : progress,
       reload: reloadAll,
     };
-  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, asking, settled, clock, tick, failedAt, live, reloadAll]);
+  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, asking, progress, settled, clock, tick, failedAt, live, reloadAll]);
 }

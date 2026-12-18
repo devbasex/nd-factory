@@ -2,7 +2,7 @@
 
 人がやるべきことを中心に置く画面の設計である。今の画面を「チャットモード」とし、「ミッションモード」を足して切り替えられるようにする。nd-factory が回す開発（B）のための画面で、依頼は [#803](https://github.com/devbasex/nd-factory/issues/803) にある。
 
-**画面はまだ作っていない。先に、仕事のリポジトリの登録とテーマを読む部分（[仕事のリポジトリとテーマ](detail/work-repository.md)）ができた。残りの実装（[#804](https://github.com/devbasex/nd-factory/issues/804)・[#805](https://github.com/devbasex/nd-factory/issues/805)・[#806](https://github.com/devbasex/nd-factory/issues/806)）は、この設計の決めた順で始める。** 設計はオーナーが 2026-12-16 に承認した。 チャットモードの開発は、この設計を理由に止めない。最初の実装で、コードを `covers:` に持つ詳細設計書（`detail/mission-mode.md`）へ移す。
+**切り替えと最初の画面と、仕事のリポジトリの登録とテーマを読む部分（[仕事のリポジトリとテーマ](detail/work-repository.md)）ができた。できた部分の作りは [ミッションモードの最初の画面と切り替え](detail/mission-mode.md) にある。残りの実装（[#805](https://github.com/devbasex/nd-factory/issues/805)・[#806](https://github.com/devbasex/nd-factory/issues/806)）は、この設計の決めた順で始める。** 設計はオーナーが 2026-12-16 に承認した。 チャットモードの開発は、この設計を理由に止めない。
 
 見た目は [モック](mock/README.md#ミッションモードのモックを見る) にある。テーマの中身・仕事のリポジトリの登録と守り・開発への渡し方は、[自分の仕事を進める場](mission-work.md)が持つ。
 

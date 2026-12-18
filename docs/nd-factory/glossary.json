@@ -1285,6 +1285,12 @@
       "source": "docs/nd-factory/mission-mode.md"
     },
     {
+      "term": "任せているもの",
+      "context": "judgment",
+      "meaning": "ミッションモードで、まだ終わっていない Issue のうち、人の答えを待たず異常でもないもの（順調なもの）。待機と前工程待ちも含む。最初の画面には件数の 1 行だけを出す",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
       "term": "共有文書",
       "context": "project",
       "meaning": "AI が作った報告・比較・図・モックのうち、URL でチームに渡し、どの Claude アカウントの会話からも直せるもの。HTML か Markdown の 1 つのファイルで、直しても URL は変わらない",

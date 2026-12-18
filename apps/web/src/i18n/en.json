@@ -19,7 +19,12 @@
     "list": "Session list",
     "listShort": "List",
     "waitingList": "Waiting for you",
-    "team": "Manage team {{name}}"
+    "team": "Manage team {{name}}",
+    "mode": {
+      "label": "Screen mode",
+      "mission": "Mission",
+      "chat": "Chat"
+    }
   },
   "frame": {
     "side": {
@@ -1733,6 +1738,37 @@
       "removed": "Removed the cloud federation",
       "removeNote": "Removing this keeps the role and trust settings in your cloud. Delete them there if you no longer need them",
       "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain"
+    },
+    "mission": {
+      "title": "My work",
+      "continue": "Pick up where you left off",
+      "open": "Continue",
+      "others": "Other themes",
+      "allThemes": "All themes",
+      "noRepository": "Choose or create a work repository, and your work will continue here",
+      "chooseRepository": "Choose a work repository",
+      "newTitle": "Start thinking about something new",
+      "newLead": "Until theme consultations are available, start a new session",
+      "newAction": "Start a new session",
+      "side": "In progress",
+      "calm": "You can leave things to run for now",
+      "nothing": "Nothing is running",
+      "unknown": "The current state is unknown",
+      "lastReceived": "Last received: {{time}}",
+      "neverReceived": "Nothing has been received yet",
+      "lastContact": "Last contact: {{time}}",
+      "abnormal": "Problems",
+      "urgent": "Urgent",
+      "later": "Can be answered together",
+      "steady_one": "{{count}} on track",
+      "steady_other": "{{count}} on track",
+      "runs": "Handed-off work",
+      "openRuns": "Open",
+      "closeRuns": "Close",
+      "noRuns": "Nothing has been handed off",
+      "band": "Urgent decision: {{title}}",
+      "bandMore": "{{count}} more",
+      "unknownBlocks": "It is not known what this blocks"
     }
   },
   "fields": {
