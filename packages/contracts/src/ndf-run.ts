@@ -74,8 +74,14 @@ export const ndfSupervisorAnswerArgs = (answer: NdfSupervisorAnswer): string[] =
 /** `ndf supervisor --status` のうち、人の承認か回答を待つ項目（リリースの確認・リリースの PR の承認・Issue の承認と質問）。形の残りは読む側が見る */
 export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "issue"]), name: z.string().min(1), result: z.literal("asking"), repo: z.string().nullish() });
 
-// `ndf ask`（NDF の判断の材料を持つ質問）。回答を待つ質問を読み、回答を渡す。形は NDF の contracts/schemas/ask.schema.json の question
-export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list"] as const;
+// `ndf ask`（NDF の判断の材料を持つ質問）。回答を待つ質問を読み、回答を渡す。形は NDF の contracts/schemas/ask.schema.json の question。
+// 回答済みと取り下げたものも読み（`--all`。NDF 12.3.19 から）、計画の行が指す質問を見分ける（decisions.md の「人に問うもののただ 1 つの元」）
+export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list", "--all"] as const;
+/**
+ * 計画の行（`ndf supervisor --status` の `asking`）の理由が回答の仕方に挙げる `ndf ask` の質問の ID（`ndf ask show <ID>`）。無ければ null。
+ * その行は質問と同じ判断を指すので、人に問うただ 1 つの元は質問にし、計画の行を画面に出さない（decisions.md の「人に問うもののただ 1 つの元」）
+ */
+export const askIdOf = (reason: string | null | undefined): string | null => /`ndf ask show ([0-9a-f]{32})`/.exec(reason ?? "")?.[1] ?? null;
 /** 回答を渡す引数。step は検証依頼の「期待と違う」で違った手順の番号で、ほかの回答には付けない（NDF 12.4.6 から受ける） */
 export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonly option: string | null; readonly note: string | null; readonly by: string; readonly step?: number | undefined }): string[] {
   return [

@@ -14856,8 +14856,7 @@
                                 "maxLength": 500
                               },
                               "settled": {
-                                "type": "boolean",
-                                "const": true
+                                "type": "boolean"
                               }
                             },
                             "required": [

@@ -64,14 +64,16 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
     // 回答の渡し方（reply・target）は答えるときに読み直すので、サーバーへ送る形（approvalRequest）には入れない
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
     const waiting = new Set(runs.map(({ issue }) => issue));
-    const supervised = askings.flatMap(({ repo, approval: { reply: _reply, target: _target, ...approval } }) => (repo === null || repo === clone.path ? [approval] : []));
+    // 計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない
+    const asked = askings.filter(({ ask }) => ask === null || !asks.ids.has(ask));
+    const supervised = asked.flatMap(({ repo, approval: { reply: _reply, target: _target, ...approval } }) => (repo === null || repo === clone.path ? [approval] : []));
     const others = supervised.filter(({ issue }) => issue === null || !waiting.has(issue));
-    const subs = await subApprovals(place, clone.path, askings, signal);
+    const subs = await subApprovals(place, clone.path, asked, signal);
     const mine = subs.filter(({ repository, digest }) => !mains.has(repository.toLowerCase()) && !taken.has(`${repository.toLowerCase()} ${digest}`));
     for (const { repository, digest } of mine) taken.add(`${repository.toLowerCase()} ${digest}`);
     const { repository } = clone;
     // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
-    const main = [...runs, ...others, ...asks.map((ask) => ({ ...ask, pr: null }))].map((approval) => ({ ...approval, repository }));
+    const main = [...runs, ...others, ...asks.waiting.map((ask) => ({ ...ask, pr: null }))].map((approval) => ({ ...approval, repository }));
     out.push({ container_id: place.container_id, repository, approvals: [...main, ...mine] });
   }
   return out;

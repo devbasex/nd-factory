@@ -2,7 +2,6 @@
 covers:
   - "apps/web/src/routes/**"
   - "apps/web/scripts/build-route-operations.ts"
-  - "apps/web/test/route-table.test.ts"
 ---
 # 画面のルートと操作
 

@@ -111,6 +111,8 @@ describe("リリースの失敗（実行の無い項目）", () => {
     expect(sent).toMatchObject({ machine_id: PC, container_id: SES, session_id: "organizer-1", question_id: null, origin: "ask_conversation" });
     expect((sent!["answers"] as string[])[0]).toContain("webpatch");
     expect((sent!["answers"] as string[])[0]).toContain(RELEASE_REASON);
+    // 記録のあるリポジトリが分からなければ、セッションのリポジトリだと書く（#1307）
+    expect((sent!["answers"] as string[])[0]).toContain("記録: このセッションのリポジトリ の ndf run --status");
     await until(() => expect(host.textContent).toContain("会話に対処を頼みました"));
   });
 

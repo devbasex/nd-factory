@@ -158,19 +158,29 @@ export function askOf(raw: unknown): AskApproval | null {
   return { asker: read.session ?? null, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], truncated: [] } };
 }
 
+/** クローンの `ndf ask` の質問。`waiting` は回答を待つ質問と検証依頼の依頼の材料、`ids` は回答済みと取り下げたものも含む、残っている質問の ID */
+export type Asks = { waiting: AskApproval[]; ids: ReadonlySet<string> };
+const NO_ASKS: Asks = { waiting: [], ids: new Set() };
+const idOf = (item: unknown): string[] => {
+  const id = z.looseObject({ id: z.string() }).safeParse(item).data?.id;
+  return id === undefined ? [] : [id];
+};
+
 /**
- * リポジトリのクローンで、回答を待つ質問と検証依頼を読む。`ndf ask` の無い版は空（会話は標準の質問で聞く）、読めなければ null。
+ * リポジトリのクローンで、質問と検証依頼を読む。`ndf ask` の無い版は空（会話は標準の質問で聞く）、読めなければ null。
  * 止める合図のほかでは投げない
  */
-export async function readAsks(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<AskApproval[] | null> {
+export async function readAsks(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<Asks | null> {
   try {
     const result = await ndf(NDF_ASK_LIST_ARGS, { cwd: path, timeoutMs: ASK_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
-    if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
+    if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? NO_ASKS : null;
     const output = listOutput.safeParse(JSON.parse(result.stdout));
-    return output.success ? output.data.items.flatMap((item) => askOf(item) ?? []) : null;
+    if (!output.success) return null;
+    const { items } = output.data;
+    return { waiting: items.flatMap((item) => askOf(item) ?? []), ids: new Set(items.flatMap(idOf)) };
   } catch (error) {
     signal?.throwIfAborted();
-    return isErrno(error, "ENOENT") ? [] : null;
+    return isErrno(error, "ENOENT") ? NO_ASKS : null;
   }
 }
 
