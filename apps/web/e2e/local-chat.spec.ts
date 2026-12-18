@@ -131,7 +131,7 @@ test("途中を読みながら、見出しのボタンに触れても、文を�
   const before = await place();
   // 見出しを上に留めない狭い幅では、見出しは会話と一緒に送られている
   if (page.viewportSize()!.width >= 640) {
-    await page.getByRole("button", { name: "ターミナル" }).focus();
+    await page.locator(".nd-local-actions").getByRole("button", { name: "操作" }).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
   }
@@ -225,24 +225,23 @@ test("末尾から離れて読んでいる間は、返事が届いても位置�
   expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(2);
 });
 
-test("見出しの「過去の会話」と「ターミナル」が、どの幅でも画面の中に開く", async ({ page }) => {
-  const world = await openChat(page, 1);
-  world.others.push(sessionRow({ session_id: "old-1", name: "acme-old", state: { kind: "ended", at: "2026-01-01T00:00:00.000Z" } }));
-  const box = () => page.locator(".nd-local-actions .nd-menu-panel:visible").boundingBox();
-  for (const [name, shown] of [["過去の会話", "acme-old"], ["ターミナル", "claude --resume organizer-1"]] as const) {
-    await page.locator(".nd-local-actions").getByRole("button", { name }).click();
-    await expect(page.locator(".nd-local-actions .nd-menu-panel:visible")).toContainText(shown);
-    const at = (await box())!;
-    expect(at.x).toBeGreaterThanOrEqual(0);
-    expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-    expect(await fits(page)).toBe(true);
-    await page.keyboard.press("Escape");
-  }
+test("見出しの「⋯」が、どの幅でも画面の中に開き、表示の切り替えとターミナルのコマンドを出す（#1197）", async ({ page }) => {
+  await openChat(page, 1);
+  const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
+  await page.locator(".nd-local-actions").getByRole("button", { name: "操作" }).click();
+  await expect(panel).toContainText("内部の行と思考を表示");
+  await panel.getByText("ターミナル", { exact: true }).click();
+  await expect(panel).toContainText("claude --resume organizer-1");
+  const at = (await panel.boundingBox())!;
+  expect(at.x).toBeGreaterThanOrEqual(0);
+  expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(await fits(page)).toBe(true);
+  await page.keyboard.press("Escape");
 });
 
-for (const [locale, name, shown] of [
-  ["ja", "ターミナル", "F8 を押すと"],
-  ["en", "Terminal", "Press F8"],
+for (const [locale, menu, name, shown] of [
+  ["ja", "操作", "ターミナル", "F8 を押すと"],
+  ["en", "Actions", "Terminal", "Press F8"],
 ] as const) {
   test(`セッションのコンテナの「ターミナル」は、シェルへの出方と戻り方を足しても、どの幅でも画面の中に開く（${locale}・#1071）`, async ({ page }) => {
     const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
@@ -251,7 +250,8 @@ for (const [locale, name, shown] of [
     await serveLocal(page, world);
     await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
     const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
-    await page.locator(".nd-local-actions").getByRole("button", { name }).click();
+    await page.locator(".nd-local-actions").getByRole("button", { name: menu }).click();
+    await panel.getByText(name, { exact: true }).click();
     await expect(panel).toContainText(shown);
     const at = (await panel.boundingBox())!;
     expect(at.x).toBeGreaterThanOrEqual(0);

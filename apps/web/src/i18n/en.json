@@ -2481,11 +2481,7 @@
       "unitAria": "{{kind}} {{at}}",
       "stateAsOf": "State as of",
       "toEnd": "Go to the latest message",
-      "view": "View",
       "showDetail": "Show internal lines and thinking",
-      "past": "Past conversations",
-      "pastEmpty": "There are no ended conversations in the same place",
-      "pastFailed": "Could not load past conversations",
       "terminal": "Terminal",
       "terminalAttach": "Run this command in a terminal on the machine to attach to this session",
       "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
@@ -3035,7 +3031,6 @@
       "answeredStep": "Step that differed"
     },
     "control": {
-      "menu": "Actions",
       "menuOf": "Actions for {{name}}",
       "stop": "Stop",
       "resume": "Resume",
@@ -3120,9 +3115,10 @@
       }
     },
     "rename": {
-      "menu": "Name",
       "label": "Session name",
       "save": "Save name",
+      "cancel": "Cancel",
+      "editOf": "{{name}} (select to rename)",
       "auto": "Use automatic title",
       "hint": "A name you set is never replaced by the automatic title. Choose \"Use automatic title\" to go back to the title made from the conversation.",
       "saved": "Name changed",
