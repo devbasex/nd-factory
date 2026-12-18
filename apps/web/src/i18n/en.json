@@ -2898,13 +2898,35 @@
       "run": "Run details",
       "approval": "Approval material",
       "question": "Decision material",
-      "verification": "Verification request"
+      "verification": "Verification request",
+      "editor": "Editor"
     },
     "sidePanel": {
       "name": "Side panel",
       "open": "Open the side panel",
       "close": "Close the side panel",
       "resize": "Side panel width"
+    },
+    "editor": {
+      "readonly": "Claude is working. You can edit once it finishes",
+      "mainPlace": "The run's working folder is gone, so the file in the main working folder was opened. It may differ from the version in the diff",
+      "openFailed": "Could not open this line. Update the nd runtime, or open the file inside the editor",
+      "openHere": "Open in the editor",
+      "github": "GitHub",
+      "wide": "Expand",
+      "narrow": "Restore",
+      "machineSettings": "Machine settings",
+      "openAnyway": "Open anyway",
+      "reconnect": "Reconnect",
+      "blocks": {
+        "stopped": "The session is stopped, so the editor cannot open. Resume it to open the editor",
+        "disconnected": "Your machine is not connected. The editor opens once the machine is connected",
+        "outdated": "The nd runtime on this machine cannot open the editor. Update the nd runtime",
+        "memory": "Your machine has less than 1.5 GB of free memory. Opening the editor may slow the machine down",
+        "dropped": "The connection to the editor was lost and has not come back for 30 seconds",
+        "unavailable": "The editor is not available in this installation",
+        "failed": "Could not open the editor"
+      }
     },
     "approval": {
       "card": "Approval request: {{title}}",

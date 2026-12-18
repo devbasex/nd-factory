@@ -38,7 +38,9 @@ import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
 import { ControlButtons, useSessionControl } from "./session-control.tsx";
-import { panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
+import { isWide, panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
+import { EditorPanel, type EditorRequest } from "./editor-panel.tsx";
+import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { keptDrafts } from "./kept-draft.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
@@ -742,11 +744,16 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const { detail, setDetail } = useTranscriptDetail();
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
   const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
+  // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、画面から始めたセッションのコンテナで、
+  // 幅が 640 px 以上のときだけ。スマートフォンの幅では、ツリーと本文とターミナルが詰まって読めない（web-screens.md の「エディターのパネル」）
+  const editorAllowed = isSession && container !== null && machine !== null && window.matchMedia?.("(min-width: 640px)").matches !== false;
+  const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
   const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
-  const panel = requested ?? (pane.open && !narrow ? "queue" : null);
+  const panel = (requested === "editor" && !editorAllowed ? null : requested) ?? (pane.open && !narrow ? "queue" : null);
+  const wide = panel === "editor" && isWide(location.search);
   const panelWidth = usePanelWidth();
   // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
   const seenPanel = useRef("");
@@ -764,6 +771,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const rememberClosed = (closed: boolean) => {
     if (!narrow) pane.setClosed(closed);
   };
+  const rememberClosedRef = useRef(rememberClosed);
+  rememberClosedRef.current = rememberClosed;
   const closePanel = () => {
     rememberClosed(true);
     void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
@@ -778,6 +787,29 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const tabFocus = (location.state as { tab?: unknown } | null)?.tab === true;
   const openTab = (search: string) => {
     void navigate({ pathname: location.pathname, search }, { state: { stay: true, tab: true } });
+  };
+  // エディターのパネルを開く。開いていれば URL を変えない
+  const openEditorPanel = useCallback(() => {
+    if (panelOf(location.search) === "editor") return;
+    rememberClosedRef.current(false);
+    void navigate({ pathname: location.pathname, search: withPanel(location.search, { panel: "editor" }) }, { state: { stay: true } });
+  }, [location.pathname, location.search, navigate]);
+  // 会話・判断資料の根拠・承認資料の差分のファイルの名前から、パネルでその行を開く。開いていれば、開き直さずにそのファイルへ移る
+  const editorOpener = useMemo<EditorOpener | null>(
+    () =>
+      editorAllowed
+        ? (target) => {
+            setEditorRequest((last) => ({ target, seq: (last?.seq ?? 0) + 1 }));
+            openEditorPanel();
+          }
+        : null,
+    [editorAllowed, openEditorPanel],
+  );
+  // 「広げる」は履歴に積み、「戻す」とブラウザーの「戻る」で並べた形へ戻る
+  const widen = () => void navigate({ pathname: location.pathname, search: withPanel(location.search, { panel: "editor", wide: "1" }) }, { state: { stay: true, widened: true } });
+  const unwiden = () => {
+    if ((location.state as { widened?: unknown } | null)?.widened === true) void navigate(-1);
+    else void navigate({ pathname: location.pathname, search: withPanel(location.search, { panel: "editor" }) }, { replace: true, state: { stay: true } });
   };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
@@ -957,7 +989,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !isAsked(units);
 
   return (
-    <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
+    <EditorOpenerContext value={editorOpener}>
+    <div className="nd-local-session" data-state="rows" data-paneled={panel !== null} data-wide={wide}>
       <div className="nd-local-main">
         <div className="nd-local-top">
           <LocalSessionHead
@@ -972,6 +1005,13 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             control={control}
             reload={feed.reload}
             panelToggle={<PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} />}
+            editorButton={
+              editorAllowed ? (
+                <Button onClick={openEditorPanel} aria-pressed={panel === "editor"} data-part="editor-open">
+                  {t("local.panel.editor")}
+                </Button>
+              ) : null
+            }
             detailToggle={<TranscriptDetailToggle detail={detail} onChange={setDetail} />}
           />
           <QueueBand
@@ -1070,7 +1110,24 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         </section>
       </div>
       {panel === null ? null : (
-        <SidePanel key={panel} kind={panel} stay={stay} tabFocus={tabFocus} width={panelWidth(panel)} tabs={panelTabs(location.search, content)} onTab={openTab} onClose={closePanel}>
+        <SidePanel
+          key={panel}
+          kind={panel}
+          stay={stay}
+          tabFocus={tabFocus}
+          width={panelWidth(panel)}
+          tabs={panelTabs(location.search, content)}
+          onTab={openTab}
+          onClose={closePanel}
+          wide={wide}
+          actions={
+            panel === "editor" ? (
+              <span className="nd-editor-wide" data-part="editor-wide">
+                <Button onClick={wide ? unwiden : widen}>{t(wide ? "local.editor.narrow" : "local.editor.wide")}</Button>
+              </span>
+            ) : null
+          }
+        >
           <KnownReposContext value={knownRepos}>
           {panel === "approval" || panel === "question" || panel === "verification" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
@@ -1079,6 +1136,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               waiting={approvals.waiting}
               queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} asked={queueRow?.asked ?? []} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} opened={content} now={now} /> : null}
             />
+          ) : panel === "editor" && container !== null ? (
+            <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
           ) : panel === "run" ? (
             <RunPanel
               waiting={approvals.waiting}
@@ -1089,6 +1148,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         </SidePanel>
       )}
     </div>
+    </EditorOpenerContext>
   );
 }
 

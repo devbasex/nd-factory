@@ -2898,13 +2898,35 @@
       "run": "実行の詳細",
       "approval": "承認資料",
       "question": "判断資料",
-      "verification": "検証依頼"
+      "verification": "検証依頼",
+      "editor": "エディター"
     },
     "sidePanel": {
       "name": "補助パネル",
       "open": "補助パネルを開く",
       "close": "補助パネルを閉じる",
       "resize": "補助パネルの幅"
+    },
+    "editor": {
+      "readonly": "Claude が作業中です。終わると編集できます",
+      "mainPlace": "実行の作業場所が残っていないので、メインの作業場所のファイルを開きました。差分のバージョンと違うことがあります",
+      "openFailed": "この行を開けませんでした。nd ランタイムを更新するか、エディターの中でファイルを開いてください",
+      "openHere": "エディターで開く",
+      "github": "GitHub",
+      "wide": "広げる",
+      "narrow": "戻す",
+      "machineSettings": "PC の設定",
+      "openAnyway": "それでも開く",
+      "reconnect": "接続し直す",
+      "blocks": {
+        "stopped": "セッションが停止中なので、エディターを開けません。再開すると開きます",
+        "disconnected": "PC と接続していません。PC と接続すると開けます",
+        "outdated": "このPCの nd ランタイムはエディターを開けないバージョンです。nd ランタイムを更新してください",
+        "memory": "PC の空きのメモリが 1.5 GB を切っています。開くと PC が遅くなることがあります",
+        "dropped": "エディターとの接続が切れ、30 秒たっても戻りません",
+        "unavailable": "この設置では、エディターを使えません",
+        "failed": "エディターを開けませんでした"
+      }
     },
     "approval": {
       "card": "承認の依頼: {{title}}",

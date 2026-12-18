@@ -1,4 +1,4 @@
-import type { RelayHttpRequestHead } from "@nd-factory/core/editor-relay";
+import { type EditorFileTarget, editorFileTarget, type RelayHttpRequestHead } from "@nd-factory/core/editor-relay";
 import { newTokenSecret } from "@nd-factory/core/ids";
 
 // エディターのページ（docs/nd-factory/detail/session-editor.md の「エディターのページ」）の 3 つの部品の決まり。
@@ -19,6 +19,12 @@ export const EDITOR_MESSAGES = {
   ticket: "nd-editor.ticket",
   /** 読み込むページ → 画面: 中継が切れた。つなぎ直すには新しいチケットを渡す */
   closed: "nd-editor.closed",
+  /** 読み込むページ → 画面: 中継へつながり、nd ランタイムと鍵を交わし始めた */
+  linked: "nd-editor.linked",
+  /** 画面 → 読み込むページ: ファイルのその行を開く（`{ type, path, line, issue }`）。URL には入れない */
+  open: "nd-editor.open",
+  /** 読み込むページ → 画面: 開いた結果（`{ type, place }`）。place は開いた作業場所で、開けなければ null */
+  opened: "nd-editor.opened",
 } as const;
 
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
@@ -65,14 +71,27 @@ export type RelayedResponse = { readonly type: "response"; readonly id: string; 
 
 type MessageLike = { readonly origin: string; readonly source: unknown; readonly data: unknown };
 
+type Expected = { readonly appOrigin: string; readonly parent: unknown };
+
 /**
- * 画面から届いた postMessage がチケットなら返す。送り元のオリジンが画面のオリジンで、送り元の窓が親の窓のときだけ受ける。
+ * 画面から届いた postMessage の中身。送り元のオリジンが画面のオリジンで、送り元の窓が親の窓のときだけ受ける。
  * ほかのサイトのページや、枠の中のページが送ったものは捨てる
  */
-export function acceptTicket(event: MessageLike, expected: { readonly appOrigin: string; readonly parent: unknown }): string | null {
+function fromApp(event: MessageLike, expected: Expected): Record<string, unknown> | null {
   if (event.origin !== expected.appOrigin || event.source !== expected.parent || event.source === null) return null;
   const data = event.data;
-  if (typeof data !== "object" || data === null) return null;
-  const { type, ticket } = data as { type?: unknown; ticket?: unknown };
-  return type === EDITOR_MESSAGES.ticket && typeof ticket === "string" && TICKET.test(ticket) ? ticket : null;
+  return typeof data === "object" && data !== null ? (data as Record<string, unknown>) : null;
+}
+
+/** 画面から届いた postMessage がチケットなら返す */
+export function acceptTicket(event: MessageLike, expected: Expected): string | null {
+  const data = fromApp(event, expected);
+  const ticket = data?.["ticket"];
+  return data?.["type"] === EDITOR_MESSAGES.ticket && typeof ticket === "string" && TICKET.test(ticket) ? ticket : null;
+}
+
+/** 画面から届いた postMessage が、ファイルの行を開く求めなら、開くファイルと行を返す */
+export function acceptOpen(event: MessageLike, expected: Expected): EditorFileTarget | null {
+  const data = fromApp(event, expected);
+  return data?.["type"] === EDITOR_MESSAGES.open ? editorFileTarget({ path: data["path"], line: data["line"], issue: data["issue"] ?? null }) : null;
 }

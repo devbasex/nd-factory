@@ -206,6 +206,47 @@ describe("中継へのつなぎ", () => {
   });
 });
 
+describe("ファイルの行を開く", () => {
+  const openFile = async (browser: Browser, channel: number, target: unknown): Promise<{ status: unknown; body: string }> => {
+    browser.endpoint.send({ channel, kind: RELAY_KINDS.openFile, data: new TextEncoder().encode(JSON.stringify(target)) });
+    await until(() => browser.got.some((item) => item.channel === channel && item.kind === RELAY_KINDS.httpResponse));
+    const { head, body } = decodeHttp(browser.got.find((item) => item.channel === channel && item.kind === RELAY_KINDS.httpResponse)?.data ?? new Uint8Array());
+    return { status: head["status"], body: new TextDecoder().decode(body) };
+  };
+
+  it("そのセッションのコンテナで手順を打ち、開いた作業場所を返す。開くファイルは中継に暗号文でだけ流れる", async () => {
+    const calls: (readonly string[])[] = [];
+    const browser = await linked({
+      docker: async (args) => {
+        calls.push(args);
+        return { code: 0, stdout: "worktree\n", stderr: "" };
+      },
+    });
+    expect(await openFile(browser, 3, { path: "src/invoice/list.ts", line: 42, issue: 682 })).toEqual({ status: 200, body: JSON.stringify({ place: "worktree" }) });
+    expect(calls.find((args) => args.includes("editor-open"))).toEqual(["exec", `nd-${SESSION}`, "bash", "/opt/nd-session/session.sh", "editor-open", "acme/web", "src/invoice/list.ts", "42", "682"]);
+    expect(await openFile(browser, 5, { path: "README.md", line: 1, issue: null })).toEqual({ status: 200, body: JSON.stringify({ place: "worktree" }) });
+    expect(calls.at(-1)).toEqual(["exec", `nd-${SESSION}`, "bash", "/opt/nd-session/session.sh", "editor-open", "acme/web", "README.md", "1"]);
+    for (const frame of browser.frames) expect(frame).not.toMatch(/invoice|README/);
+  });
+
+  it("作業場所の外を指す値は打たずに断り、手順が失敗したら 502 で返して理由のコードだけをログに残す", async () => {
+    const calls: (readonly string[])[] = [];
+    const logged: unknown[] = [];
+    const browser = await linked({
+      docker: async (args) => {
+        calls.push(args);
+        return args.includes("editor-open") ? { code: 24, stdout: "", stderr: "開いている VS Code が見つかりません" } : { code: 0, stdout: "", stderr: "" };
+      },
+      log: (kind, fields) => logged.push([kind, fields]),
+    });
+    expect((await openFile(browser, 3, { path: "../etc/passwd", line: 1, issue: null })).status).toBe(400);
+    expect(calls.some((args) => args.includes("editor-open"))).toBe(false);
+    expect((await openFile(browser, 5, { path: "a.ts", line: 1, issue: null })).status).toBe(502);
+    expect(logged).toContainEqual(["editor_open_failed", { reason: "exit_24" }]);
+    expect(JSON.stringify(logged)).not.toContain("a.ts");
+  });
+});
+
 describe("会話の状態に合わせた読むだけの切り替え", () => {
   it("つないでいるセッションの会話が作業中になると読むだけにし、待機中・要対応に戻ると編集できるようにする。変わらなければ打たない", async () => {
     const calls: string[][] = [];

@@ -1,4 +1,4 @@
-import { decodeHttp, encodeHttp, RELAY_KINDS, type RelayHttpRequestHead, type RelayItem } from "@nd-factory/core/editor-relay";
+import { decodeHttp, encodeHttp, type EditorFileTarget, RELAY_KINDS, type RelayHttpRequestHead, type RelayItem } from "@nd-factory/core/editor-relay";
 
 // 中継の 1 本に、VS Code の WebSocket と HTTP の要求を束ねる（docs/nd-factory/detail/session-editor.md の「中継の運び方」）。
 // 接続と要求の 1 つごとに番号（channel）を振り、nd ランタイムはその番号ごとに docker exec を 1 本打って code-server へ開く。
@@ -14,6 +14,8 @@ export type EditorLink = {
   openSocket(path: string, sink: SocketSink): LinkSocket;
   /** code-server へ HTTP の要求を送る */
   request(head: RelayHttpRequestHead, body: Uint8Array): Promise<HttpReply>;
+  /** 開いている VS Code に、ファイルのその行を出させる。nd ランタイムの応答を、HTTP の応答と同じ形で返す */
+  openFile(target: EditorFileTarget): Promise<HttpReply>;
   /** 中継から届いた項目を、番号ごとの接続と要求へ渡す */
   receive(items: readonly RelayItem[]): void;
   /** 中継が切れた。開いている接続を閉じ、待っている要求を 502 で返す。以後の接続と要求もすぐ閉じる */
@@ -51,6 +53,16 @@ export function createEditorLink(send: (item: RelayItem) => void): EditorLink {
     return id;
   };
 
+  // 応答を 1 つ待つ項目（HTTP の要求とファイルの行を開く）を送る
+  const ask = (kind: number, data: Uint8Array): Promise<HttpReply> => {
+    if (dropped) return Promise.resolve(BAD_GATEWAY);
+    const id = channel();
+    return new Promise((resolve) => {
+      pending.set(id, resolve);
+      send({ channel: id, kind, data });
+    });
+  };
+
   return {
     openSocket(path, sink) {
       const id = channel();
@@ -70,12 +82,10 @@ export function createEditorLink(send: (item: RelayItem) => void): EditorLink {
       };
     },
     request(head, body) {
-      if (dropped) return Promise.resolve(BAD_GATEWAY);
-      const id = channel();
-      return new Promise((resolve) => {
-        pending.set(id, resolve);
-        send({ channel: id, kind: RELAY_KINDS.httpRequest, data: encodeHttp(head, body) });
-      });
+      return ask(RELAY_KINDS.httpRequest, encodeHttp(head, body));
+    },
+    openFile(target) {
+      return ask(RELAY_KINDS.openFile, new TextEncoder().encode(JSON.stringify(target)));
     },
     receive(items) {
       for (const item of items) {

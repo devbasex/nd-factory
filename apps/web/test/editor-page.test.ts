@@ -3,7 +3,7 @@ import { createRelayEndpoint, decodeHttp, EDITOR_PROTOCOL, encodeHttp, RELAY_KIN
 import { describe, expect, it, vi } from "vitest";
 import { createEditorLink } from "../src/editor-page/link.ts";
 import { startLoader } from "../src/editor-page/loader-page.ts";
-import { acceptTicket, EDITOR_MESSAGES, requestChannel, socketPath, workbenchTarget, type RelayedRequest, type RelayedResponse } from "../src/editor-page/protocol.ts";
+import { acceptOpen, acceptTicket, EDITOR_MESSAGES, requestChannel, socketPath, workbenchTarget, type RelayedRequest, type RelayedResponse } from "../src/editor-page/protocol.ts";
 import { createRelayWebSocket, type FrameLink } from "../src/editor-page/relay-websocket.ts";
 import { browserResponse, relayHead, staticCacheName } from "../src/editor-page/sw-rules.ts";
 
@@ -37,6 +37,23 @@ describe("チケットの受け取り", () => {
     expect(acceptTicket({ origin: APP, source: null, data: ticketMessage }, { appOrigin: APP, parent: null })).toBeNull();
     expect(acceptTicket({ origin: APP, source: parent, data: { type: "other", ticket: TICKET } }, { appOrigin: APP, parent })).toBeNull();
     expect(acceptTicket({ origin: APP, source: parent, data: { type: EDITOR_MESSAGES.ticket, ticket: "short" } }, { appOrigin: APP, parent })).toBeNull();
+  });
+});
+
+describe("開くファイルと行の受け取り", () => {
+  const parent = { name: "parent" };
+  const openMessage = { type: EDITOR_MESSAGES.open, path: "src/a.ts", line: 12, issue: 682 };
+
+  it("画面のオリジンから、親の窓が送った開く求めだけを受ける。Issue の番号は省ける", () => {
+    expect(acceptOpen({ origin: APP, source: parent, data: openMessage }, { appOrigin: APP, parent })).toEqual({ path: "src/a.ts", line: 12, issue: 682 });
+    expect(acceptOpen({ origin: APP, source: parent, data: { type: EDITOR_MESSAGES.open, path: "a.ts", line: 1 } }, { appOrigin: APP, parent })).toEqual({ path: "a.ts", line: 1, issue: null });
+  });
+
+  it("ほかのオリジン・親でない窓・チケット・作業場所の外の path は捨てる", () => {
+    expect(acceptOpen({ origin: "https://evil.example.com", source: parent, data: openMessage }, { appOrigin: APP, parent })).toBeNull();
+    expect(acceptOpen({ origin: APP, source: { name: "child" }, data: openMessage }, { appOrigin: APP, parent })).toBeNull();
+    expect(acceptOpen({ origin: APP, source: parent, data: { type: EDITOR_MESSAGES.ticket, ticket: TICKET } }, { appOrigin: APP, parent })).toBeNull();
+    expect(acceptOpen({ origin: APP, source: parent, data: { ...openMessage, path: "../secret" } }, { appOrigin: APP, parent })).toBeNull();
   });
 });
 
@@ -380,7 +397,7 @@ describe("読み込むページ", () => {
     h.sockets[0]!.close();
     await settle();
     expect(closed).toHaveBeenCalledTimes(1);
-    expect(h.toParent.map((m) => m.message)).toEqual([{ type: EDITOR_MESSAGES.ready }, { type: EDITOR_MESSAGES.closed }]);
+    expect(h.toParent.map((m) => m.message)).toEqual([{ type: EDITOR_MESSAGES.ready }, { type: EDITOR_MESSAGES.linked }, { type: EDITOR_MESSAGES.closed }]);
     // 中継の無い間の要求は 502 で返す
     h.requests.request({ type: "request", id: "r2", head: { method: "GET", path: "/", headers: {} }, body: new ArrayBuffer(0) });
     await vi.waitFor(() => expect(h.requests.posted.map((r) => [r.id, r.status])).toEqual([["r2", 502]]));
@@ -391,5 +408,40 @@ describe("読み込むページ", () => {
     await settle();
     expect(h.sockets[1]!.protocols).toEqual([EDITOR_PROTOCOL, `nd-ticket.${next}`]);
     expect(h.frames).toHaveLength(1);
+  });
+
+  it("つながる前に受けた開く求めは、つながってから nd ランタイムへ渡し、開いた作業場所を画面へ知らせる。開くファイルは暗号文でだけ流れる", async () => {
+    const h = await harness();
+    h.post({ type: EDITOR_MESSAGES.ticket, ticket: TICKET });
+    h.post({ type: EDITOR_MESSAGES.open, path: "src/old.ts", line: 1, issue: null });
+    h.post({ type: EDITOR_MESSAGES.open, path: "src/invoice/list.ts", line: 42, issue: 682 });
+    await settle();
+    const socket = h.sockets[0]!;
+    const asked: unknown[] = [];
+    await h.runtime(socket, (item, endpoint) => {
+      if (item.kind !== RELAY_KINDS.openFile) return;
+      asked.push(JSON.parse(text(item.data)));
+      endpoint.send({ channel: item.channel, kind: RELAY_KINDS.httpResponse, data: encodeHttp({ status: 200, headers: {} }, bytes(JSON.stringify({ place: "worktree" }))) });
+    });
+    expect(asked).toEqual([]);
+    socket.open();
+    await vi.waitFor(() => expect(h.toParent.map((m) => m.message)).toContainEqual({ type: EDITOR_MESSAGES.opened, place: "worktree" }));
+    // 最後の 1 つだけを渡す
+    expect(asked).toEqual([{ path: "src/invoice/list.ts", line: 42, issue: 682 }]);
+    expect(h.toParent.map((m) => (m.message as { type: string }).type)).toEqual([EDITOR_MESSAGES.ready, EDITOR_MESSAGES.linked, EDITOR_MESSAGES.opened]);
+    for (const frame of socket.sent) expect(frame).not.toMatch(/invoice|list\.ts/);
+  });
+
+  it("nd ランタイムが開けなかったときは、開いた作業場所を null で知らせる", async () => {
+    const h = await harness();
+    h.post({ type: EDITOR_MESSAGES.ticket, ticket: TICKET });
+    await settle();
+    await h.runtime(h.sockets[0]!, (item, endpoint) => {
+      if (item.kind === RELAY_KINDS.openFile) endpoint.send({ channel: item.channel, kind: RELAY_KINDS.httpResponse, data: encodeHttp({ status: 502, headers: {} }, new Uint8Array()) });
+    });
+    h.sockets[0]!.open();
+    await settle();
+    h.post({ type: EDITOR_MESSAGES.open, path: "a.ts", line: 3 });
+    await vi.waitFor(() => expect(h.toParent.map((m) => m.message)).toContainEqual({ type: EDITOR_MESSAGES.opened, place: null }));
   });
 });

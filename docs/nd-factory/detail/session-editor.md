@@ -9,6 +9,9 @@ covers:
   - "apps/web/src/editor-page/**"
   - "apps/web/scripts/build-editor.ts"
   - "infra/lib/editor-headers.ts"
+  - "apps/nd-runtime/test/editor*.test.ts"
+  - "apps/web/test/editor-page.test.ts"
+  - "packages/core/test/editor-relay.test.ts"
 ---
 # セッションのエディター
 
@@ -25,7 +28,7 @@ covers:
 | エディターを開く・閉じる操作（`session_editors.open`・`close`）とチケットの発行・nd ランタイムへのチケットの受け渡し・切るときの `DeleteConnection`・それに要る API の関数と定期ジョブの関数への許可 | ある。[開くまでの流れ](#開くまでの流れ)・[切るとき](#切るとき)。画面が開いている間に期限を延ばす操作はまだ無い |
 | nd ランタイムが中継へつなぐこと・エディターを受けられる版の知らせ（機能 `editor`）・会話の状態の変わり目での読むだけの切り替え | ある。[開くまでの流れ](#開くまでの流れ)・[コンテナの中](#コンテナの中)・[AI が編集しているファイル](#ai-が編集しているファイル)。ハートビートの空きのメモリは、セッションのコンテナの知らせとしてある |
 | エディターのページ（読み込むページ・Service Worker・WebSocket の置き換え）と、エディターのオリジンへの反映・応答のヘッダー | ある。[エディターのページ](#エディターのページ) |
-| 画面のパネル | まだ無い（[エディターのパネル](web-screens.md#エディターのパネル)） |
+| 画面のパネルと、画面のファイルの名前から開いている VS Code にその行を出させること | ある。[エディターのパネル](web-screens.md#エディターのパネル)・[ファイルの行を開く](#ファイルの行を開く) |
 
 ```mermaid
 flowchart LR
@@ -202,6 +205,17 @@ sequenceDiagram
 - 開く操作は冪等キーを持たない。持つと、済みの結果としてチケットが冪等の行に残る
 - nd ランタイムは、起こす合図の WebSocket とは別に中継へつなぐ。中継の接続は登録の token を使わないので、[要求を 1 本ずつ送る決まり](machines.md#送る順と量) の列に入れない
 
+### ファイルの行を開く
+
+会話・判断資料の根拠・承認資料の差分のファイルの名前から、開いている VS Code にその行を出させる。開くファイルと行は、画面の URL にも iframe の URL にも入れない。
+
+1. 画面が、読み込むページへ `postMessage`（`nd-editor.open`。`path`・`line`・`issue`）で渡す。受けるのは、チケットと同じく、送り元が画面のオリジンの親の窓のときだけである
+2. 読み込むページは、運び方の項目の種類 `openFile`（7）で、中継の 1 本に載せて nd ランタイムへ渡す。中身は暗号文になる。中継へつながる前に受けたものは、最後の 1 つだけを残し、つながってから送る
+3. nd ランタイムは、値を確かめて（リポジトリの作業場所からの相対の path で、上の階層・絶対の path・制御文字・`-` で始まる名前を含まない。行は 1 以上）、コンテナの中の `session.sh editor-open` を打つ。手順は、`issue` があり、その実行の作業場所（`.worktrees/run/<番号>/`）にファイルが残っていればそちらを、無ければメインの作業場所のファイルを、`code-server --reuse-window <ファイル>:<行>` で開く。code-server は、セッションのソケット（`--user-data-dir` の下）を通して、開いている窓にその行を出す
+4. nd ランタイムは、開いた作業場所（`worktree` か `main`）を、同じ番号の HTTP の応答の形で返す。読み込むページは画面へ `nd-editor.opened` で知らせ、画面は、実行の作業場所を求めたのにメインの作業場所を開いたときに、差分の版と違いうることを出す。30 秒答えが無い（この項目を知らない前の版の nd ランタイム）か開けなければ、開けなかったことを出す
+
+VS Code の画面を `?payload=` を付けて読み直す形は採らない。ファイルの名前が VS Code の画面の URL に残り、読み直すたびに開くのに数秒かかる。
+
 ### 接続チケット
 
 | 決まり | 理由 |
@@ -312,4 +326,4 @@ Devin は、AI を止めてから触ることを勧めている。ここでも�
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`src/editor.ts`・`session/session.sh`・`apps/web/src/editor-page/`・`apps/web/scripts/build-editor.ts`・`infra/lib/editor-headers.ts` | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる操作と nd ランタイムへのチケットの受け渡しと切ること、コンテナの中の code-server の起動と橋渡し、エディターのページ（読み込むページ・WebSocket の置き換え・Service Worker）とその応答のヘッダー |
+| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`src/editor.ts`・`session/session.sh`・`apps/web/src/editor-page/`・`apps/web/scripts/build-editor.ts`・`infra/lib/editor-headers.ts` | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる操作と nd ランタイムへのチケットの受け渡しと切ること、コンテナの中の code-server の起動と橋渡しとファイルの行を開くこと、エディターのページ（読み込むページ・WebSocket の置き換え・Service Worker）とその応答のヘッダー。画面のパネルは [エディターのパネル](web-screens.md#エディターのパネル) |

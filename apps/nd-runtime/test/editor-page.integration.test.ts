@@ -154,8 +154,12 @@ describe("セッションのエディターの通し", () => {
 <script>
   const frame = document.getElementById("editor");
   window.events = [];
+  window.opened = [];
+  // 画面のファイルの名前から開くのと同じく、開くファイルと行を postMessage で渡す
+  window.openFile = (path, line, issue) => frame.contentWindow.postMessage({ type: "nd-editor.open", path, line, issue }, ${JSON.stringify(editorOrigin)});
   window.addEventListener("message", (event) => {
     window.events.push(event.data && event.data.type);
+    if (event.origin === ${JSON.stringify(editorOrigin)} && event.data.type === "nd-editor.opened") window.opened.push(event.data.place);
     if (event.origin === ${JSON.stringify(editorOrigin)} && event.source === frame.contentWindow && event.data.type === "nd-editor.ready") {
       frame.contentWindow.postMessage({ type: "nd-editor.ticket", ticket: ${JSON.stringify(tickets.browser)} }, ${JSON.stringify(editorOrigin)});
     }
@@ -230,6 +234,25 @@ describe("セッションのエディターの通し", () => {
     await page.keyboard.press("Control+S");
     await expect.poll(() => inContainer(`${WORKSPACE}/notes.txt`), { timeout: 30_000 }).toContain("saved through the relay");
   }, 120_000);
+
+  it("画面から渡したファイルの行を、VS Code の画面を読み直さずに開く。実行の作業場所に残っていればそちらを開く", async () => {
+    const frames = page.frames().map((frame) => frame.url());
+    await settle();
+    await page.evaluate('window.openFile("src/lib.ts", 2, null)');
+    await workbench().locator(".tab.active", { hasText: "lib.ts" }).waitFor({ timeout: 60_000 });
+    await workbench().locator("#status\\.editor\\.selection", { hasText: /Ln 2,/ }).waitFor({ timeout: 30_000 });
+    docker(["exec", "-i", CONTAINER, "sh", "-c", `mkdir -p ${WORKSPACE}/.worktrees/run/7 && cat > ${WORKSPACE}/.worktrees/run/7/notes.txt`], "the run's copy\n");
+    await page.evaluate('window.openFile("notes.txt", 1, 7)');
+    await workbench().locator(".monaco-editor .view-lines", { hasText: "the run's copy" }).waitFor({ timeout: 60_000 });
+    await expect.poll(() => page.evaluate("window.opened")).toEqual(["main", "worktree"]);
+    // 枠は開き直さず、開くファイルはどの枠の URL にも入らない
+    expect(page.frames().map((frame) => frame.url())).toEqual(frames);
+    for (const url of frames) expect(url).not.toMatch(/lib\.ts|notes\.txt/);
+    // 後のテストがツリーの notes.txt を 1 つと決めて押すので、実行の作業場所を消し、開いたタブも閉じる
+    docker(["exec", CONTAINER, "rm", "-rf", `${WORKSPACE}/.worktrees`]);
+    await runCommand("View: Close All Editors");
+    await expect.poll(() => workbench().locator(".explorer-folders-view .monaco-list-row", { hasText: "notes.txt" }).count(), { timeout: 30_000 }).toBe(1);
+  }, 150_000);
 
   it("検索で、作業場所のファイルの中の語が見つかる", async () => {
     await runCommand("Search: Find in Files");
