@@ -86,8 +86,8 @@ function tableNamed(template: Template, name: string) {
   return { id, resource };
 }
 
-// 古い利用者の表（骨組みの accounts）。#15 が消すまで、前の反映と同じ定義のまま残す。
-// 論理 ID か定義が変わると、反映で表が置き換わるか管理から外れる
+// 古い利用者の表（骨組みの accounts）。#1207 の 1 回目の反映は、残す設定を消す設定へ変えるだけで、ほかは前の反映と同じ。
+// 論理 ID か定義が変わると、この反映で表が置き換わるか消える
 const OLD_TABLE_ID = "UsersTable9725E9C8";
 const OLD_TABLE = {
   Type: "AWS::DynamoDB::GlobalTable",
@@ -113,8 +113,8 @@ const OLD_TABLE = {
     ],
     TableName: "acme-test-accounts",
   },
-  UpdateReplacePolicy: "Retain",
-  DeletionPolicy: "Retain",
+  UpdateReplacePolicy: "Delete",
+  DeletionPolicy: "Delete",
 };
 
 function apiFunction(template: Template): FoundResource {
@@ -304,7 +304,7 @@ describe("AppStack（client_id なし）", () => {
     }
   });
 
-  it("古い accounts の表は、論理 ID・名前・鍵・残す設定が前の反映と同じで、合成の差分に消す行が無い（#4 の受け入れ条件 42）", () => {
+  it("古い accounts の表は、論理 ID・名前・鍵が前の反映と同じで、消す設定だけが変わる（#1207 の 1 回目の反映。表はまだ消えない）", () => {
     expect(resources(built.template)[OLD_TABLE_ID]).toEqual(OLD_TABLE);
   });
 
@@ -513,7 +513,7 @@ describe("AppStack（client_id なし）", () => {
   });
 
   it("サービスの表は PITR を持ち、表と画面の置き場はスタックを消しても残る", () => {
-    for (const name of ["acme-test-accounts", "acme-test-db-users", "acme-test-db-teams", "acme-test-db-audit", "acme-test-db-idempotency"]) {
+    for (const name of ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-audit", "acme-test-db-idempotency"]) {
       const { resource } = tableNamed(built.template, name);
       expect(resource.Properties?.Replicas).toEqual([
         expect.objectContaining({ PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } }),

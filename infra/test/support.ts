@@ -152,6 +152,9 @@ const TABLE_TYPES = ["AWS::DynamoDB::Table", "AWS::DynamoDB::GlobalTable"];
 // サブネット・SG・VPC・管理の役割の秘密の器など）のすべてに当てる。参照先を消そうとすると使用中として拒まれるか、
 // 残した資源が読めなくなるため
 const RETAINED_ROOT_TYPES = [...TABLE_TYPES, "AWS::S3::Bucket", "AWS::RDS::DBCluster", "AWS::RDS::DBInstance"];
+// 消すために、消す設定へ変えた資源。骨組みの古い利用者の表（accounts）は #1207 が 2 回の反映で消す。
+// 2 回目の反映で定義を外すときに、ここからも外す
+export const RETIRING_IDS: readonly string[] = ["UsersTable9725E9C8"];
 
 // 値の中の参照（Ref か Fn::GetAtt）が指す論理 ID をすべて集める
 function refsIn(value: unknown, out: Set<string>): void {
@@ -172,7 +175,7 @@ function withoutCors(r: Resource): unknown {
 // 残す資源と、それらが参照で辿れる資源
 function retainedIds(all: Resources): Set<string> {
   const ids = new Set<string>();
-  const queue = Object.keys(all).filter((id) => RETAINED_ROOT_TYPES.includes(all[id]!.Type));
+  const queue = Object.keys(all).filter((id) => RETAINED_ROOT_TYPES.includes(all[id]!.Type) && !RETIRING_IDS.includes(id));
   while (queue.length > 0) {
     const id = queue.pop()!;
     if (ids.has(id) || !all[id]) continue;
