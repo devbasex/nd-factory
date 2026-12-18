@@ -958,6 +958,16 @@ textarea {
   inset-block-start: var(--nd-top-space);
   inset-inline-start: var(--space-2);
 }
+/* スマートフォンの幅では、チームの名前の幅だけを取る（「すべてのチーム」は短い名前にする。team-switch.tsx） */
+@media (max-width: 639px) {
+  .nd-teams {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+  }
+  .nd-teams > .nd-menu-button {
+    padding-inline: var(--space-2);
+  }
+}
 /* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す（入口はどの幅でも 1 つだけ） */
 .nd-header > .nd-waiting-link > .nd-waiting-name {
   position: absolute;
@@ -2088,11 +2098,23 @@ main > [data-part="signout"] {
     flex-direction: column-reverse;
     align-items: stretch;
   }
+  /* 一覧へ戻るボタンと同じ高さの、文の流れの行にする。2 行に折り返しても、開く印は前の文字から離れない（#1270） */
   .nd-status > .nd-status-line {
-    justify-content: flex-end;
-    max-block-size: var(--size-target-min);
+    display: block;
+    align-content: center;
+    block-size: var(--size-target-min);
     overflow: hidden;
     line-height: 1.4;
+    text-align: end;
+  }
+  .nd-status-line > .nd-status-item {
+    overflow-wrap: normal;
+  }
+  .nd-status-line > .nd-status-item + .nd-status-item::before {
+    margin-inline: var(--space-1);
+  }
+  .nd-status-line > .nd-status-more {
+    margin-inline-start: var(--space-1);
   }
   /* 入力欄に触れている間（キーボードが出ている間）は、欄とボタンと、当たるときだけの知らせを残す */
   :root:has(.nd-composer textarea:focus) :is(.nd-activity, .nd-context-limit, .nd-composer .nd-status) {
@@ -2836,6 +2858,82 @@ input.nd-head-name {
     scroll-padding-block-start: calc(var(--nd-column-top) + 2 * var(--size-target-min) + var(--space-4));
   }
 }
+/* スマートフォンの幅の会話の見出しと進捗の帯（#1270）。名前に 10 字より広い幅を残す。
+   状態は印だけにし（名前は読み上げに残す）、短いセッション ID のコピーは「⋯」の中へ移す。「⋯」と補助パネルの開閉は、同じ大きさの枠の無い正方形にする。
+   見出しの行の中身は押せる高さに収め、行を押せる高さちょうどにして、すぐ下に留めた帯との間に、本文の透ける隙間を作らない */
+.nd-head-menu-id:empty {
+  display: none;
+}
+@media (min-width: 640px) {
+  .nd-head-menu-id {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .nd-chat-head {
+    gap: var(--space-1);
+  }
+  .nd-chat-head > .nd-badge {
+    padding-inline: var(--space-1);
+  }
+  .nd-chat-head > .nd-badge > .nd-badge-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nd-chat-head > .nd-short-id {
+    display: none;
+  }
+  .nd-local-actions {
+    gap: 0;
+  }
+  .nd-local-actions :is(.nd-head-menu > .nd-menu-button, .nd-panel-toggle) {
+    inline-size: var(--size-target-min);
+    block-size: var(--size-target-min);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-base);
+    background: none;
+  }
+  .nd-local-actions .nd-head-menu > .nd-menu-button:hover {
+    background: var(--color-hover);
+  }
+  /* 帯は件数だけにする。今の工程の文は、押して開く進捗のパネルで読む */
+  .nd-queue-band[data-empty="false"] > [data-part="band-step"] {
+    display: none;
+  }
+  /* 留めた見出しとの境目の 1 px に満たない隙間を、帯の地で埋める */
+  .nd-queue-band[data-empty="false"] {
+    box-shadow: 0 -1px 0 var(--color-ground);
+  }
+}
+/* スマートフォンの幅の会話の本文（#1270）。発言の間を詰め、発言ごとの操作（コピー・元の行）は、発言を押したときと、
+   キーボードで操作に来たとき（読み上げとキーボードからは、いつも届く）と、元の行を開いている間だけ出す。時刻は小さく発言の下に残す */
+@media (max-width: 639px) {
+  .nd-chat-flow {
+    gap: var(--space-2);
+  }
+  .nd-unit {
+    gap: var(--space-1);
+  }
+  .nd-unit:not([data-selected="true"], :focus-within, :has(.nd-source > button[aria-expanded="true"])) > .nd-unit-foot :is(.nd-copy, .nd-source > button) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nd-unit[data-selected] > .nd-unit-body {
+    cursor: pointer;
+  }
+}
 /* 高さに余裕のある画面では、見出しも上に留める。古い版の知らせが留まる間は、本文の高さを残すため、実行のある帯だけを知らせの下に留める */
 @media (min-width: 640px) and (min-height: 600px) {
   /* 見出しが上に留まる間は、見出しの「再開」がいつも見えるので、入力欄の場所には重ねて出さない */
@@ -3015,13 +3113,6 @@ input.nd-head-name {
 }
 button.nd-status-line {
   cursor: pointer;
-}
-/* 押すと開く印 */
-button.nd-status-line::after {
-  content: "▾" / "";
-}
-button.nd-status-line[aria-expanded="true"]::after {
-  content: "▴" / "";
 }
 .nd-status-item {
   overflow-wrap: anywhere;

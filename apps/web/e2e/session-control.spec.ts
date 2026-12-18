@@ -211,7 +211,16 @@ test("見出しの名前を押すとボタンの無い欄になり、Enter・欄
   const world = await openTalk(page);
   become(world, { short_id: 12 });
   const head = page.locator(".nd-local-head");
-  await expect(head.getByRole("button", { name: "短いセッション ID S12 をコピー" })).toHaveText("S12", { timeout: 10_000 });
+  // スマートフォンの幅では、名前の幅を残すため、短いセッション ID のコピーは「⋯」の中にある（#1270）
+  if (page.viewportSize()!.width < 640) {
+    await expect(async () => {
+      await head.locator(".nd-head-menu > .nd-menu-button").click();
+      await expect(head.getByRole("button", { name: "短いセッション ID S12 をコピー" })).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(head.getByRole("button", { name: "短いセッション ID S12 をコピー" })).toHaveText("S12", { timeout: 10_000 });
+  }
   // 見出しに「名前」と「過去の会話」のメニューは無い
   await expect(head.getByRole("button", { name: "名前", exact: true })).toHaveCount(0);
   await expect(head.getByRole("button", { name: "過去の会話" })).toHaveCount(0);

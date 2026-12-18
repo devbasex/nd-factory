@@ -25,7 +25,7 @@ export function StatusBadge({ tone, ...label }: StatusBadgeProps | { tone: Tone;
   return (
     <span className="nd-badge" data-tone={tone}>
       <span aria-hidden="true">{MARKS[tone]}</span>
-      {"text" in label ? label.text : t(label.labelKey)}
+      <span className="nd-badge-text">{"text" in label ? label.text : t(label.labelKey)}</span>
     </span>
   );
 }
