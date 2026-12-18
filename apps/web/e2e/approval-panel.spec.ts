@@ -258,6 +258,36 @@ test("リリースの PR の承認は、先頭に PR のタイトルとリンク
   expect(await overflowingLabels(page)).toEqual([]);
 });
 
+// 承認の区分は設計の承認とリリースの承認の 2 つで、区分に当たらない質問は承認と呼ばず区分を出さない（#1252）
+const ASK = GETS.find((row) => row["gate"] === "ask")!;
+const CATEGORY_CASES: { detail: Row; badge: string; category: string | null }[] = [
+  { detail: { ...MERGE, gate: "design" }, badge: "設計の承認", category: "設計の承認" },
+  { detail: MERGE, badge: "本番へのマージの承認", category: "リリースの承認" },
+  { detail: { ...MERGE, gate: "release" }, badge: "リリースの確認", category: "リリースの承認" },
+  { detail: RELEASE_PULL, badge: "リリースの Pull Request のマージの承認", category: "リリースの承認" },
+  { detail: { ...MERGE, gate: "other" }, badge: "その他の質問", category: null },
+  { detail: ASK, badge: "質問", category: null },
+];
+for (const { detail, badge, category } of CATEGORY_CASES) {
+  test(`${badge} は、会話の行から 1 回で資料へ移れ、承認の区分を ${category ?? "出さない"}（#1252）`, async ({ page }) => {
+    const world = worldOf(detail);
+    // 見本の一覧に無い依頼は、本番へのマージの行を写して作る
+    const listed = ROWS.find((row) => row["approval_id"] === detail["approval_id"]) ?? { ...ROWS.find((row) => row["approval_id"] === ID)!, approval_id: detail["approval_id"], title: detail["title"] };
+    world.replies["approvals.list"] = listOf([{ ...listed, gate: detail["gate"] }]);
+    await open(page, world);
+    const line = page.locator(`[data-approval="${String(detail["approval_id"])}"]`);
+    await expect(line.locator(".nd-badge")).toContainText(badge);
+    await line.getByRole("link", { name: detail["gate"] === "ask" ? "判断資料を読む" : "承認資料を読む" }).click();
+    await expect(page.locator("[data-material]")).toBeVisible();
+    if (category === null) {
+      await expect(page.locator("[data-category]")).toHaveCount(0);
+      await expect(page.getByText("承認の区分")).toHaveCount(0);
+    } else {
+      await expect(page.locator("[data-category]")).toHaveText(category);
+    }
+  });
+}
+
 test.describe("端末の写し", () => {
   test.use({ serviceWorkers: "allow" });
 
