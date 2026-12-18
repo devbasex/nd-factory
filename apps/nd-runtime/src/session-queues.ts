@@ -291,13 +291,7 @@ const repoPathOf = (raw: unknown): string | null => (typeof raw === "string" ? r
  * `ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー
  */
 async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]; clones: ReadonlyMap<string, string> }>> {
-  const [name, before] = NDF_SUPERVISOR_NAMES;
-  let command: NdfSupervisorName = name;
-  let read = await readNdf(exec, command, "--status");
-  if (!read.ok && read.refused) {
-    command = before;
-    read = await readNdf(exec, command, "--status");
-  }
+  const { command, read } = await readSupervisor(exec);
   if (!read.ok) return read.refused ? { value: { plan: NO_PLAN, paths: [], clones: new Map() } } : { unread: read.reason };
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return { unread: "shape" };
@@ -305,7 +299,6 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
   const planned = items.flatMap((raw) => queueItemOf(raw) ?? []).slice(0, QUEUE_ITEMS_MAX);
   // 送る名前（ディレクトリの名前）ごとの clone のパス。origin を読むのに使い、送らない
   const clones = new Map(items.flatMap((raw) => queueItemSchema.safeParse(raw).data?.repo ?? []).map((path) => [repoName(path), path] as const));
-  const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   // 同じ名前の作業場所は 1 つにまとめる。送る値はディレクトリの名前で分けるため
   const named = new Map(
     (metrics.repos ?? []).flatMap((raw) => {
@@ -313,19 +306,27 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
       return path === null || path === "" ? [] : [[repoName(path), path] as const];
     }),
   );
+  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: planOf(command, metrics, planned) } };
+}
+
+/** `ndf supervisor --status` を読む。今の名前を知らない版なら、前の名前で読み直す。読んだ名前を添える */
+async function readSupervisor(exec: Exec): Promise<{ command: NdfSupervisorName; read: Read }> {
+  const [name, before] = NDF_SUPERVISOR_NAMES;
+  const read = await readNdf(exec, name, "--status");
+  if (read.ok || !read.refused) return { command: name, read };
+  return { command: before, read: await readNdf(exec, before, "--status") };
+}
+
+/** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
+function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"]): Plan {
+  const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   return {
-    value: {
-      paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX),
-      clones,
-      plan: {
-        command,
-        status_version: cut(JSON.stringify(metrics.status_version ?? null), 64),
-        state: empty || metrics.state == null ? null : word(metrics.state),
-        concurrency: metrics.concurrency != null && metrics.concurrency >= 1 ? metrics.concurrency : null,
-        running: metrics.running != null && metrics.running >= 0 ? metrics.running : null,
-        items: planned,
-      },
-    },
+    command,
+    status_version: cut(JSON.stringify(metrics.status_version ?? null), 64),
+    state: empty || metrics.state == null ? null : word(metrics.state),
+    concurrency: metrics.concurrency != null && metrics.concurrency >= 1 ? metrics.concurrency : null,
+    running: metrics.running != null && metrics.running >= 0 ? metrics.running : null,
+    items: planned,
   };
 }
 
