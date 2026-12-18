@@ -11976,6 +11976,9 @@
                     "dev_container_input": {
                       "type": "boolean"
                     },
+                    "input_images": {
+                      "type": "boolean"
+                    },
                     "response_unverified_at": {
                       "anyOf": [
                         {
@@ -12112,6 +12115,7 @@
                     "container_concurrency",
                     "machine_concurrency",
                     "dev_container_input",
+                    "input_images",
                     "response_unverified_at",
                     "runtime_update"
                   ],
@@ -13595,6 +13599,39 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 4000
+                      }
+                    },
+                    "images": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "image_id": {
+                            "type": "string",
+                            "pattern": "^img_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "image/png",
+                              "image/jpeg",
+                              "image/gif",
+                              "image/webp"
+                            ]
+                          },
+                          "bytes": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 5242880
+                          }
+                        },
+                        "required": [
+                          "image_id",
+                          "type",
+                          "bytes"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "interrupt": {

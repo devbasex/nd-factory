@@ -87,7 +87,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "appUpdate" | "fetch" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "offlineData" | "linkLoginOf" | "signout" | "signedOut"
+  "serviceWorker" | "appUpdate" | "fetch" | "postForm" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "offlineData" | "linkLoginOf" | "signout" | "signedOut"
 >;
 
 /** 送信の口の場面。端末のデータを使えるか @internal */
@@ -370,6 +370,9 @@ function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: Ret
   };
 }
 
+/** ファイルを送り終えるのを待つ上限。送り先の期限と同じ 5 分 */
+const POST_FORM_MS = 300_000;
+
 // ダミーでないときの、本物のブラウザーにつなぐ依存
 function realDeps(win: BrowserEnv["window"]): RealDeps {
   const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
@@ -414,6 +417,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     appUpdate,
     // 大域の fetch を呼ぶのは起動の組み立ての 1 か所だけ
     fetch: apiFetch,
+    postForm: async (url, form) => (await apiFetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(POST_FORM_MS) })).ok,
     // 認可の途中の state は、頁の移動をまたいで要るのでタブの sessionStorage に置く
     createAuth: authOf,
     loginStore,

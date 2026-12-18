@@ -1,3 +1,4 @@
+import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import { isQuestionOf, type LocalQuestion, localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import type { ListRow } from "../../app/operations.ts";
 import { createTranscriptEngine, MAIN_STREAM } from "../../transcript/engine.ts";
@@ -79,7 +80,10 @@ export const isAsked = (units: readonly DisplayUnit[]): boolean => units.some((u
 export function lastHumanOf(rows: readonly MessageRow[]): string | null {
   let bareCommand: string | null = null;
   for (const unit of [...unitsOf(rows)].reverse()) {
-    if (unit.kind === "human" && unit.text.trim() !== "") return unit.text;
+    if (unit.kind === "human") {
+      const text = unit.fromScreen ? splitImageLines(unit.text).text : unit.text;
+      if (text.trim() !== "") return text;
+    }
     if (unit.kind !== "command" || unit.name === "") continue;
     if (unit.args.trim() !== "") return commandText(unit);
     bareCommand ??= commandText(unit);

@@ -319,7 +319,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
 | ndf設定（NDF の設定を、スコープごとに画面から変える） | [detail/ndf-settings.md](detail/ndf-settings.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
-| 会話の文に画像を添える（設計。持ち主の承認を待つ） | [detail/machines.md](detail/machines.md#会話の文に画像を添える) |
+| 会話の文に画像を添える（できた。[実機の確かめ](detail/machines.md#画像で確かめていないこと) が残る） | [detail/machines.md](detail/machines.md#会話の文に画像を添える) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |

@@ -2,6 +2,8 @@
 import { KMSClient } from "@aws-sdk/client-kms";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App と通知先の秘密のクライアントを awsClient で作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 画像の一時置き場のポートへ渡す S3 のクライアントを作る（#1045。横断の部品に S3 の呼び出しは無い）
+import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
@@ -20,6 +22,7 @@ import { readCloudIssuer, readCloudSigningConfig } from "../modules/cloud-oidc/c
 import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 import { createAuditHandlers } from "../modules/audit/index.ts";
 import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers } from "../modules/decisions/index.ts";
+import { createImageStore } from "../modules/local/input-images.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
@@ -415,7 +418,9 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const cloudConfig = readCloudSigningConfig(env);
   const cloudSigner = cloudConfig === null ? {} : { cloudSigner: { config: cloudConfig, signer: createKmsSigner(awsClient(KMSClient, "aws-control"), cloudConfig.signingKeys) } };
   const cloudIssuer = readCloudIssuer(env);
-  const localDeps = { ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
+  const imagesBucket = env[API_ENV.inputImagesBucket];
+  const images = imagesBucket === undefined || imagesBucket === "" ? {} : { images: createImageStore(awsClient(S3Client, "aws-control"), imagesBucket) };
+  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
   const notices = {
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),

@@ -40,7 +40,10 @@ test("状態ごとにボタンが替わる。文があればいつも「送る�
 
   world.session = stateOf("working");
   await expect(button(page, "応答を止める")).toBeEnabled();
-  await expect(box(page).getByRole("button")).toHaveCount(1);
+  // 欄のボタンは、画像を添えるボタンと「応答を止める」だけ。「送る」は並べない（#1045 で画像を添えるボタンが加わった）
+  await expect(box(page).getByRole("button")).toHaveCount(2);
+  await expect(button(page, "画像を添える")).toBeVisible();
+  await expect(button(page, "送る")).toHaveCount(0);
   await expect(button(page, "応答を止める")).toHaveAttribute("title", "応答を止める");
   expect(await smallTargets(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include(".nd-composer").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);

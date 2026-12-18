@@ -334,6 +334,10 @@ describe("コンテナの中で読む役（collect --dev・--user-root）", () =
     expect(await ask({ op: "message", container_id: "c1", session_id: "a", message: { input_id, text: "続けて" } })).toEqual({ op: "message", state: { session_id: "a", phase: "idle", message: input_id, handed: null } });
     expect(JSON.parse(await readFile(join(place, "messages", "a.message"), "utf8"))).toMatchObject({ text: "続けて" });
     expect(await ask(request())).toMatchObject({ messages: [{ container_id: "c1", session_id: "a", phase: "idle", message: input_id }], questions: [] });
+    const image = { op: "image", container_id: "c1", session_id: "a", input_id, number: 1, extension: "png", body: Buffer.from("png").toString("base64") };
+    expect(await ask(image)).toEqual({ op: "image", path: join(place, "images", input_id, "1.png") });
+    // この利用者の置き場に無い会話の画像は書かない
+    expect(await ask({ ...image, session_id: "b" })).toEqual({ op: "image", path: null });
     expect(await collectDevCommand(base, Readable.from([JSON.stringify({ op: "sweep", docker_ids: [], now: 0 })]), sink().out, () => "")).toBe(2);
   });
 });
