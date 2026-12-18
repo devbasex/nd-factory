@@ -1361,7 +1361,7 @@ describe("R17: セッションのキュー（#625）", () => {
     return { ...view, world };
   }
 
-  // 停止中の案内の横の「再開」（#1135）。開いた直後に画面へ入ることは e2e（local-session-resume.spec.ts）で確かめる
+  // 停止中の案内の横の「再開」（#1135）。開いた直後に画面へ入ることは e2e（session-control.spec.ts）で確かめる
   const composerResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-composer [data-part="composer-resume"] [data-control="resume"]');
   const headResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-local-head [data-control="resume"]');
   const blockOf = (scope: Element | null) => scope?.querySelector('[data-part="control-block"]')?.textContent ?? null;
