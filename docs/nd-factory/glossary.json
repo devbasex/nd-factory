@@ -1331,6 +1331,12 @@
       "context": "identity",
       "meaning": "セッションの AI が応答する言語。利用者が設定の「アカウント」で、画面の表示の言語とは別に選ぶ。選んでいなければ画面の表示の言語に従う。nd-factory の値を正として、セッションを始めるたびに Claude Code の language 設定へ渡し、会話の始まりに「（言語）で応答してください」と伝える",
       "source": "docs/nd-factory/detail/users-and-teams.md"
+    },
+    {
+      "term": "戻しの予行",
+      "context": "platform",
+      "meaning": "データを持つ資源を消す反映の前に、時点を指した復元（PITR）か控えから別の名前の資源へ戻せることを実際に試し、日時・件数・かかった時間を記録に残すこと。戻した資源は試した後に消す",
+      "source": "docs/operations/retire-accounts-table.md"
     }
   ]
 }
