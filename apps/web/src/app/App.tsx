@@ -59,7 +59,7 @@ import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
 import type { AppUpdate } from "../sw/update.ts";
 import { type AllowedDomainsState, useAllowedDomains } from "./allowed-domains.ts";
-import { type ApiSource, type BootState, SELF_OFFLINE } from "./boot.ts";
+import { type ApiSource, type BootState, type IdpError, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceProblem, DeviceProblemBanner, keepOpening } from "./device-problem.tsx";
 import { type DeviceView, EMPTY_DEVICE, withoutStored } from "./device-view.ts";
@@ -123,6 +123,9 @@ export type AppDeps = {
 };
 
 type ReadyState = Extract<BootState, { kind: "ready" }>;
+
+// IdP か Cognito が断って戻したときに、サインインの画面に出す理由（#1157）
+const IDP_ERROR_KEYS: Record<IdpError, MessageKey> = { denied: "signin.idpError.denied", other: "signin.idpError.other" };
 
 function useOnline(connectivity: Connectivity): boolean {
   return useSyncExternalStore(
@@ -861,8 +864,19 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
       return <p data-state="login_waiting">{t("boot.loginWaiting")}</p>;
     case "signin":
       return (
-        <SigninScreen idps={state.idps} offline={!online} moved={state.moved === true} onSignin={(idp) => void state.signin(idp)}>
+        <SigninScreen
+          idps={state.idps}
+          offline={!online}
+          moved={state.moved === true}
+          onSignin={(idp) => void state.signin(idp)}
+          {...(state.restart === undefined ? {} : { onRestart: () => void state.restart?.() })}
+        >
           {state.failed ? <p role="alert">{t("signin.failed")}</p> : null}
+          {state.idpError === undefined ? null : (
+            <p role="alert" data-part="idp-error">
+              {t(IDP_ERROR_KEYS[state.idpError])}
+            </p>
+          )}
         </SigninScreen>
       );
     case "first_signin":
