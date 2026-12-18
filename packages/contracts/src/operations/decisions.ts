@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -30,6 +30,9 @@ const waitingRow = {
   version,
   // 待っている実行の置き場。マシンの持ち主本人にだけ返し、会話と結びつけるのに使う
   place: z.strictObject({ machine_id: idOf("mch"), container_id: containerId, repository: githubRepo }).nullable(),
+  // 人が今答えればそのまま進むか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。待っていない依頼は偽。
+  // 「承認待ち・問い合わせ」の一覧・ベル・通知は、真の行だけを出す
+  answerable: z.boolean(),
 };
 const approvalListRow = z.strictObject({ approval_id: idOf("apr"), gate: approvalGate, ...waitingRow });
 type ApprovalListRow = z.infer<typeof approvalListRow>;
@@ -80,6 +83,8 @@ const approvalDetail = z.strictObject({
         .nullable(),
     })
     .nullable(),
+  // 依頼の Pull Request と、資料の含む Pull Request（同じリポジトリのもの）の、GitHub から読んだ今のタイトル。読めなかったものは入らない。要約値には入らない
+  pull_titles: z.array(z.strictObject({ number: z.int().min(1), title: z.string().max(PULL_TITLE_MAX) })).max(PULL_TITLES_MAX),
   // 起票の依頼の送信先と中身。outcome は承認の後の起票の結果（docs/nd-factory/detail/decisions.md の「起票の依頼」の I21）
   issue_request: z
     .strictObject({
@@ -109,6 +114,7 @@ const waiting = (over: Partial<ApprovalListRow>) => ({
   waiting_since: "2026-01-02T02:00:00.000Z",
   version: 1,
   place: null,
+  answerable: true,
   ...over,
 });
 // 待っている実行の置き場。手元の会話の見本（local.ts）の、開発コンテナの会話と同じ所
@@ -184,6 +190,7 @@ const DESIGN: ApprovalDetail = {
   material_digest: DIGEST,
   material: MATERIAL,
   pull_request: null,
+  pull_titles: [],
   issue_request: null,
   answer: null,
 };
@@ -232,6 +239,7 @@ const MERGE: ApprovalDetail = {
   },
   place: PLACE,
   pull_request: { url: "https://github.com/acme/api/pull/36", github: { head_sha: HEAD, changed_files: 6, changed_lines: 240, ci: "success" } },
+  pull_titles: [{ number: 36, title: "請求の一覧を月で絞り込めるようにする" }],
 };
 
 const ISSUE_REQUEST: ApprovalDetail = {
@@ -275,6 +283,37 @@ const RELEASE: ApprovalDetail = {
   },
 };
 
+// リリースの PR のマージの承認。NDF は利用者への影響・バージョンの理由・元に戻す方法を知らせない
+const RELEASE_PULL: ApprovalDetail = {
+  ...RELEASE,
+  approval_id: `apr_${uuid(0xd082)}`,
+  gate: "release_pull",
+  title: "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+  material: {
+    ...MATERIAL,
+    summary: null,
+    design_review: null,
+    diff: null,
+    version: "2.4.0",
+    recommendation: "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている",
+    merge: {
+      pulls: ["https://github.com/acme/api/pull/36", "https://github.com/acme/api/pull/37", "https://github.com/acme/api/pull/38"],
+      head: HEAD,
+      into: "承認すると main へマージし、本番へ反映され得る",
+      deploys_checked: ["検証環境で確かめた結果は無い（理由は risks）"],
+      // 同じ文の危険は、画面で 1 行と件数にまとめる
+      risks: ["#36: 検証環境のデプロイの記録が無い", "#37: 検証環境のデプロイの記録が無い", "#38: 検証環境のデプロイの記録が無い"],
+      reask: null,
+    },
+  },
+  pull_request: { url: "https://github.com/acme/api/pull/40", github: { head_sha: HEAD, changed_files: 3, changed_lines: 12, ci: "success" } },
+  pull_titles: [
+    { number: 40, title: "Release: 2.4.0" },
+    { number: 36, title: "請求の一覧を月で絞り込めるようにする" },
+    { number: 37, title: "請求の CSV に月の列を足す" },
+  ],
+};
+
 // `ndf ask` の質問。判断資料（material.ask）だけを持つ
 const ASK_ID = `apr_${uuid(0xd072)}`;
 const ASK: ApprovalDetail = {
@@ -314,7 +353,7 @@ const ASK: ApprovalDetail = {
 
 // 一覧の見本のほかの依頼。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
-const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, OTHER];
+const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, OTHER];
 
 type AnswerWord = z.infer<typeof APPROVAL_FIELDS>["answer"];
 const ANSWER_WORDS: readonly AnswerWord[] = ["approved", "request_changes", "rejected", "reply"];
@@ -364,7 +403,7 @@ export const DECISION_OPERATIONS = [
     result: okItem(approvalDetail),
     targetId: "approval_id",
     examples: {
-      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK)],
+      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },

@@ -506,6 +506,14 @@ textarea {
 .nd-unit-foot > .nd-source {
   display: contents;
 }
+/* 送った文の状態。発言の吹き出しのすぐ下に、時刻と同じ小ささで並べる */
+.nd-sent-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+}
 .nd-unit-foot > .nd-source > :not(button) {
   flex-basis: 100%;
   min-inline-size: 0;
@@ -894,42 +902,7 @@ textarea {
   inset-block-start: var(--nd-top-space);
   inset-inline-start: var(--space-2);
 }
-/* ヘッダーのベルと、自分の対応を待つものの一覧 */
-.nd-bell {
-  flex: none;
-}
-.nd-bell > .nd-menu-button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  background: none;
-  border: 0;
-  color: inherit;
-}
-.nd-bell > .nd-menu-panel {
-  position: fixed;
-  inset-block-start: var(--nd-top-space);
-  inset-inline-end: var(--space-2);
-}
-.nd-bell-title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-body);
-}
-.nd-bell .nd-menu-panel li > a {
-  padding-block: var(--space-1);
-}
-.nd-bell-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-
-/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す */
+/* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す（入口はどの幅でも 1 つだけ） */
 .nd-header > .nd-waiting-link > .nd-waiting-name {
   position: absolute;
   inline-size: 1px;
@@ -1045,6 +1018,23 @@ textarea {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
 }
+/* 一覧の行の補足に出す短いセッション ID。桁が変わっても字の幅をそろえる */
+.nd-session-meta > [data-part="short-id"] {
+  font-variant-numeric: tabular-nums;
+}
+/* 会話の見出しの短いセッション ID。押すとコピーする。文字は小さく、枠を出さない */
+.nd-short-id {
+  inline-size: auto;
+  border-color: transparent;
+  background: none;
+  font-size: var(--font-size-note);
+  font-variant-numeric: tabular-nums;
+}
+/* 名前の変更の欄 */
+.nd-rename {
+  display: grid;
+  gap: var(--space-2);
+}
 .nd-control-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -1117,6 +1107,29 @@ textarea {
   cursor: pointer;
   color: var(--color-muted);
 }
+/* 過去のセッション */
+.nd-past-filters,
+.nd-past-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-4);
+  margin-block-end: var(--space-3);
+}
+.nd-past-all,
+.nd-past-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target-min);
+}
+.nd-past-check {
+  justify-content: center;
+  min-inline-size: var(--size-target-min);
+}
+.nd-sessions li:has(> .nd-past-check) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
 .nd-sessions-others {
   margin-block-start: var(--space-4);
   border-block-start: 1px solid var(--color-border);
@@ -1129,6 +1142,32 @@ textarea {
 .nd-account > .nd-menu-panel {
   inset-block-end: 100%;
   inset-inline-start: 0;
+}
+/* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
+.nd-header > .nd-account {
+  flex: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.nd-header > .nd-account > .nd-menu-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.nd-header > .nd-account > .nd-menu-button > .nd-count {
+  position: absolute;
+  margin: 0;
+}
+.nd-header > .nd-account > .nd-menu-panel {
+  position: fixed;
+  inset-block: var(--nd-top-space) auto;
+  inset-inline: auto var(--space-2);
 }
 
 /* 設定の区分のタブと項目の行 */
@@ -1669,11 +1708,30 @@ main > [data-part="signout"] {
   }
 }
 @media (min-width: 1024px) {
+  /* 一覧・境目・右のパネルの 3 列。右のパネルは初めは一覧 2・パネル 3 の幅にし、境目で変えた幅（--nd-waiting-width、approvals.tsx が入れる）は、
+     一覧とパネルのどちらにも、補助パネルの下限（足りなければ半分）を残す範囲に収める */
   .nd-waiting[data-selected="true"] {
+    --nd-waiting-gap: var(--space-6);
+    container-type: inline-size;
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: var(--space-6);
+    grid-template-columns: minmax(0, 1fr) var(--nd-waiting-gap) auto;
     align-items: start;
+  }
+  .nd-waiting-detail {
+    --nd-waiting-min: min(var(--size-panel-min), (100cqi - var(--nd-waiting-gap)) / 2);
+    inline-size: var(--nd-waiting-width, calc((100cqi - var(--nd-waiting-gap)) * 0.6));
+    min-inline-size: var(--nd-waiting-min);
+    max-inline-size: calc(100cqi - var(--nd-waiting-gap) - var(--nd-waiting-min));
+  }
+  .nd-waiting > .nd-side-divider[data-side="right"] {
+    position: relative;
+    inset: auto;
+    align-self: stretch;
+    inline-size: auto;
+    z-index: auto;
+  }
+  .nd-waiting > .nd-side-divider[data-side="right"]::after {
+    inset-inline: calc(50% - 1px) auto;
   }
   .nd-waiting-back {
     display: none;
@@ -1733,6 +1791,17 @@ main > [data-part="signout"] {
   flex: none;
   margin-inline-start: calc(-1 * var(--space-1));
   font-variant-numeric: tabular-nums;
+}
+/* 裏の作業の文は短いので省かず、足りない分は件数と時間の側を省く */
+.nd-activity[data-activity="background"] [data-part="activity-doing"] {
+  flex: none;
+}
+.nd-activity[data-activity="background"] [data-part="activity-time"] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nd-activity > a {
   color: var(--color-text);
@@ -2132,45 +2201,165 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-queue-band > [data-group="failed"] {
   color: var(--color-tone-failed-text);
 }
-/* 進捗の行。番号と題・短い文の 2 行を 1 つのリンクにし、どちらも折り返さずに省略する */
+/* 進捗の行。番号・題・今の状態を 1 行に収め、題だけを省略する。行は枠で囲まず、カードの中の線で分ける */
 .nd-run-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
 }
-.nd-run-row > .nd-run-lines {
-  display: grid;
+.nd-run-row + .nd-run-row {
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-run-row > .nd-run-fold {
   flex: 1 1 0;
   min-inline-size: 0;
-  align-content: center;
+}
+.nd-run-line {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  min-block-size: var(--size-target-min);
   color: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
-.nd-run-lines > [data-line] {
+summary.nd-run-line {
+  list-style: none;
+}
+summary.nd-run-line::-webkit-details-marker {
+  display: none;
+}
+/* 開く行の印は、行の右端の「›」「⌄」 */
+summary.nd-run-line::after {
+  flex: none;
+  color: var(--color-muted);
+  content: "›";
+  content: "›" / "";
+}
+.nd-run-fold[open] > summary.nd-run-line::after {
+  content: "⌄";
+  content: "⌄" / "";
+}
+.nd-run-line > [data-line] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nd-run-lines > [data-line="summary"] {
-  color: var(--color-muted);
+.nd-run-line > [data-line="title"] {
+  flex: 1 1 0;
+  min-inline-size: 0;
 }
-.nd-run-lines strong {
-  text-decoration: underline;
+.nd-run-line > [data-line="state"] {
+  flex: 0 1 auto;
+  max-inline-size: 50%;
+}
+.nd-run-line > [data-line="repo"] {
+  flex: 0 1 auto;
+  max-inline-size: 25%;
 }
 .nd-run-row > .nd-link-block {
   flex: none;
 }
-[data-part="queue"] details {
-  margin-block-start: var(--space-2);
+[data-part="row-steps"] {
+  padding-inline-start: var(--space-3);
 }
-/* 組の見出しの印。利用者の回答が要る組と、急ぎでない待ちの組を、色と線の形で見分ける */
-[data-part="queue"] > section:is([data-tone="waiting"], [data-tone="pending"]) > h3 {
-  padding-inline-start: var(--space-2);
-  border-inline-start: 4px solid var(--color-tone-waiting-text);
+[data-part="row-steps"] > ol {
+  margin: 0;
+  padding-inline-start: var(--space-4);
 }
-[data-part="queue"] > section[data-tone="pending"] > h3 {
-  border-inline-start-style: dashed;
-  border-inline-start-color: var(--color-tone-pending-text);
+[data-part="row-steps"] > p {
+  margin: 0;
+}
+.nd-run-fold > [data-part="row-detail"] {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  padding-inline-start: var(--space-3);
+}
+/*
+ * 進捗のカード（#1103 でオーナーが選んだ案 A の 3 枚のカード。#992 の案 A「余白と濃さ」の範囲に収める）。
+ * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。
+ * 「あなたの番」だけに左の太い主の色の線と、主の色で塗った「回答する」「対処する」を置く。強い色は、利用者が動く所だけに使う。
+ * 「待ち・済み」は閉じて始まり、見出しを薄い普通の文字にする
+ */
+.nd-queue-card {
+  margin-block-start: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+}
+.nd-queue-card > h3,
+.nd-queue-card > details > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-side);
+  font-size: inherit;
+  font-weight: 600;
+}
+.nd-queue-card > :is(ul, p),
+.nd-queue-card > details > :is(ul, p) {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+}
+.nd-queue-card > p + ul,
+.nd-queue-card > details > p + ul {
+  padding-block-start: 0;
+}
+/* 長い題で行が広がらないよう、列の幅をカードの幅に留める */
+.nd-queue-card .nd-local-rows {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.nd-queue-card[data-card="yours"] {
+  border-inline-start: 4px solid var(--color-primary-bg);
+}
+.nd-queue-card[data-card="yours"] > h3 {
+  background: var(--color-primary-soft);
+}
+.nd-queue-card[data-card="yours"] :is([data-part="answer"], [data-part="handle"]) {
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-base);
+  background: var(--color-primary-bg);
+  color: var(--color-primary-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.nd-queue-card[data-card="moving"] .nd-run-line strong {
+  font-weight: 400;
+}
+.nd-queue-card > details > summary {
+  min-block-size: var(--size-target-min);
+  align-items: center;
+  border-block-end: 0;
+  color: var(--color-muted);
+  font-weight: 400;
+  list-style: none;
+  cursor: pointer;
+}
+.nd-queue-card > details[open] > summary {
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-queue-card > details > summary::-webkit-details-marker {
+  display: none;
+}
+.nd-queue-card > details > summary::after {
+  margin-inline-start: auto;
+  content: "›";
+  content: "›" / "";
+}
+.nd-queue-card > details[open] > summary::after {
+  content: "⌄";
+  content: "⌄" / "";
 }
 .nd-run-output {
   margin: 0;
@@ -2223,6 +2412,10 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   margin-inline-start: calc(9rem + var(--space-3));
   padding-inline-start: var(--space-3);
   border-inline-start: 2px solid var(--color-border);
+}
+/* 入力欄や説明の下のボタンの行を、上にくっつけない */
+.nd-auth-progress > .nd-auth-actions {
+  margin-block-start: var(--space-3);
 }
 /* 続けて許可には名前の列が無いので、左端から出す（#895） */
 [data-part="auth-setup-wizard"] .nd-auth-progress {
@@ -2437,8 +2630,10 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
     inset-block-start: var(--nd-top-space);
     z-index: 1;
   }
+  /* 帯は見出しの中で動かさない。帯の全体に重ねたリンクが見出しまで広がらないよう、位置の基準は帯に残す */
   :root:not(:has(.nd-update)) .nd-queue-band[data-empty="false"] {
-    position: static;
+    position: relative;
+    inset-block-start: auto;
   }
   :root:has(.nd-local-head) {
     scroll-padding-block-start: calc(var(--nd-column-top) + 7rem);

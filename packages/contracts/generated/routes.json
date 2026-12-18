@@ -190,6 +190,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/cloud_federations/update",
+    "operation": "cloud_federations.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/github_installations/list",
     "operation": "github_installations.list",
     "endpoint": "user"
@@ -631,6 +638,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_containers/rename",
+    "operation": "session_containers.rename",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_containers/delete",
     "operation": "session_containers.delete",
     "endpoint": "user"
@@ -647,6 +661,13 @@
     "method": "POST",
     "path": "/v1/session_runs/dismiss",
     "operation": "session_runs.dismiss",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_queue_items/dismiss",
+    "operation": "session_queue_items.dismiss",
     "endpoint": "user"
   },
 
@@ -787,6 +808,13 @@
     "method": "POST",
     "path": "/v1/session_secrets/list",
     "operation": "session_secrets.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_clouds/list",
+    "operation": "session_clouds.list",
     "endpoint": "user"
   },
 
@@ -1081,6 +1109,13 @@
     "method": "POST",
     "path": "/v1/machine/session_secrets/list",
     "operation": "machine.session_secrets.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/cloud_tokens/list",
+    "operation": "machine.cloud_tokens.list",
     "endpoint": "machine"
   },
 

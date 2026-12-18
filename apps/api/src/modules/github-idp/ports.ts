@@ -1,11 +1,10 @@
 import type { Clock } from "@nd-factory/core/clock";
 import type { LogContext, Logger } from "@nd-factory/core/log";
+import type { SignerPort } from "../oidc-signing/ports.ts";
 import type { GithubIdpConfig } from "./config.ts";
 
 // 処理が外の資源（GitHub・KMS の署名・使った認可コードの印の行）を呼ぶための型。中身は入口が渡し、テストでは差し替える。
 // 端点の処理はこの型だけを読み、AWS の SDK と外の呼び出しの部品を直に読まない
-
-export type SigningKeySlot = { readonly slot: string; readonly keyArn: string };
 
 export type ExchangeResult =
   | { readonly kind: "ok"; readonly accessToken: string }
@@ -30,12 +29,6 @@ export type GithubPort = {
   readUser(accessToken: string): Promise<ReadResult<{ readonly id: number }>>;
   // 主のアドレスが無いか読めないときは value が null
   readPrimaryEmail(accessToken: string): Promise<ReadResult<{ readonly email: string; readonly verified: boolean } | null>>;
-};
-
-export type SignerPort = {
-  sign(slot: string, message: Uint8Array): Promise<Uint8Array>;
-  // DER の SubjectPublicKeyInfo
-  publicKey(slot: string): Promise<Uint8Array>;
 };
 
 export type CodeMarkPort = {

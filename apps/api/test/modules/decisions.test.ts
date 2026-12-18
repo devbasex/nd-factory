@@ -114,6 +114,34 @@ describe("承認の依頼を作る（F11）", () => {
     }
   });
 
+  it("依頼の PR と、資料の含む PR のうち同じリポジトリのもののタイトルを GitHub から読んで返す", async () => {
+    const asked: number[][] = [];
+    const pullTitles: GithubApp["pullTitles"] = async (_installation, _repository, numbers) => {
+      asked.push([...numbers]);
+      return new Map([
+        [80, "Release: 2026.12.18"],
+        [36, "請求の一覧を月で絞り込む"],
+      ]);
+    };
+    const merge = { pulls: ["https://github.com/acme/web/pull/36", "https://github.com/acme/web/pull/37", "https://github.com/acme/other/pull/5", "含む PR は見つからなかった"], head: HEAD, into: "main", deploys_checked: [], risks: [], reask: null };
+    const { w, id } = await requested(sessionWorld({ pullTitles }), { step: "approve_merge", material: { ...MATERIAL, merge } });
+    const item = await detail(w, id);
+    // 読めなかった #37 は入らず、ほかのリポジトリの PR は聞かない
+    expect(asked).toEqual([[80, 36, 37]]);
+    expect(item["pull_titles"]).toEqual([
+      { number: 80, title: "Release: 2026.12.18" },
+      { number: 36, title: "請求の一覧を月で絞り込む" },
+    ]);
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
+  it("PR のタイトルが読めなくても、資料は読める", async () => {
+    for (const pullTitles of [async () => "unreadable" as const, async () => Promise.reject(new Error("届かない"))]) {
+      const { w, id } = await requested(sessionWorld({ pullTitles }));
+      expect(await detail(w, id)).toMatchObject({ material: MATERIAL, pull_titles: [] });
+    }
+  });
+
   it("見えない人には、無い依頼と同じ答えを返す（I2）", async () => {
     const { w, id, answer } = await requested();
     expect(await w.read(human(OUTSIDER), "approvals.get", { approval_id: id })).toMatchObject(refusal(404, "not_found"));
@@ -122,6 +150,51 @@ describe("承認の依頼を作る（F11）", () => {
     expect(await listed(w, { state: "waiting" }, human(OUTSIDER))).toEqual([]);
     expect(await answer({ answer: "approved" }, human(OUTSIDER))).toMatchObject(refusal(404, "not_found"));
     expect((await w.read(human(OUTSIDER), "waiting_counts.get", {})).item).toEqual({ waiting: 0, stopped: 0 });
+  });
+});
+
+describe("人が今答えられる承認だけを出す（#1107）", () => {
+  // 資料の先頭は、NDF が書く短い SHA
+  const MERGE: ApprovalMaterial["merge"] = { pulls: ["#80"], head: HEAD.slice(0, 8), into: "main", deploys_checked: [], risks: [], reask: null };
+  const merging = (pullRequest: GithubApp["pullRequest"]) => requested(sessionWorld({ pullRequest }), { step: "approve_merge", material: { ...MATERIAL, merge: MERGE } });
+  const now = (over: Partial<{ head_sha: string; ci: "success" | "failure" | "pending" | "none" }>): GithubApp["pullRequest"] => async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success", ...over });
+  const counted = async (w: World) => (await w.read(human(OWNER), "waiting_counts.get", {})).item;
+
+  it("先頭が資料と同じで CI が success の承認は、答えられるとして一覧と詳細に出し、数え、知らせる", async () => {
+    const { w, id } = await merging(now({}));
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true })]);
+    expect(await detail(w, id)).toMatchObject({ answerable: true });
+    expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
+    expect(w.table.rows("notices")).toHaveLength(1);
+  });
+
+  it.each([
+    ["先頭が資料と違う", now({ head_sha: "f".repeat(40) })],
+    ["CI が動いている", now({ ci: "pending" })],
+    ["CI が落ちた", now({ ci: "failure" })],
+    ["CI が無い", now({ ci: "none" })],
+    ["PR を読めない", async () => "unreadable" as const],
+    ["GitHub に届かない", async () => Promise.reject(new Error("届かない"))],
+  ])("%s承認は、答えられないとして返し、数えず、知らせない", async (_name, pullRequest) => {
+    const { w, id } = await merging(pullRequest);
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: false })]);
+    expect(await detail(w, id)).toMatchObject({ answerable: false });
+    expect(await counted(w)).toEqual({ waiting: 0, stopped: 0 });
+    expect(w.table.rows("notices")).toEqual([]);
+  });
+
+  it("PR を持たない質問とリリースの確認は、GitHub を読まずに答えられる", async () => {
+    const pullRequest = async () => Promise.reject(new Error("読まない"));
+    const { w } = await requested(sessionWorld({ pullRequest }), { pr: null, step: "release", issue: null });
+    expect(await listed(w)).toEqual([expect.objectContaining({ gate: "release", answerable: true })]);
+    expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
+    expect(w.table.rows("notices")).toHaveLength(1);
+  });
+
+  it("答えた後の依頼は、答えられないとして返す", async () => {
+    const { w, answer } = await merging(now({}));
+    expect(await answer({ answer: "approved" })).toMatchObject({ ok: true });
+    expect(await listed(w, {})).toEqual([expect.objectContaining({ state: "answered", answerable: false })]);
   });
 });
 
@@ -224,7 +297,8 @@ describe("セッションの承認", () => {
   const merging = (over: Partial<ApprovalRequest> = {}) => requestOf({ step: "approve_merge", what: "本番へのマージ", material: TOLD, ...over });
 
   async function made() {
-    const w = sessionWorld();
+    // PR 80 の CI が通っていて、人が今答えられる
+    const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
     expect(await w.waits([place([DIGEST])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
     expect(await w.requestApproval(merging())).toBe("recorded");
     const [row] = await listed(w);
@@ -318,6 +392,16 @@ describe("セッションの承認", () => {
     expect(row).toMatchObject({ gate: "release", issues: [], title: "2.4.0 を出しますか" });
     expect(await answerTo(w, row?.["approval_id"], { answer: "approved" })).toMatchObject({ ok: true });
     expect(await w.answers()).toEqual([expect.objectContaining({ kind: "approval", issue: null, word: "approved" })]);
+  });
+
+  it("リリースの PR の承認は、リリースの確認と別の区分にし、バージョンと GitHub ですること・PR を資料に残す", async () => {
+    const w = sessionWorld();
+    const told = { version: "2.4.0", on_github: "GitHub で人がマージするのを待っている" };
+    const material: ApprovalMaterial = { ...MATERIAL, summary: null, design_review: null, diff: null, ...told };
+    expect(await w.requestApproval(merging({ issue: null, pr: 19, step: "release_pull", what: "リリースの PR を本番へマージするか", material }))).toBe("recorded");
+    const [row] = await listed(w);
+    expect(row).toMatchObject({ gate: "release_pull", issues: [] });
+    expect(await detail(w, row?.["approval_id"] as string)).toMatchObject({ material: told, pull_request: { url: expect.stringMatching(/\/pull\/19$/) as string } });
   });
 });
 

@@ -84,7 +84,15 @@ for (const [name, width] of [
       const world = worldOf();
       const turn = (kind: string) => (world.session = first({ state: { kind, at: ago(0) } }));
       // 状態別は、後ろの組がそのまま残るよう、2 つ目を停止中にして畳んだ見出しの位置を見る
-      world.others = [{ ...second, state: { kind: "ended", at: ago(0) } }];
+      const container = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
+      world.others = [{ ...second, container_id: container, place_state: "stopped" }];
+      const project = "prj_01935b4e-7c2a-7d10-8f3e-00000000a101";
+      // コンテナのプロジェクトが見えないと、枠の一覧を出さない
+      world.replies["projects.list"] = listOf([{ project_id: project, team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme-web", shared_document_repository: null }]);
+      world.replies["repositories.list"] = listOf([]);
+      world.replies["session_containers.list"] = listOf([
+        { machine_id: second["machine_id"], session_id: container, project_id: project, repository: "acme/web", branch: null, name: null, repository_facts: null, consultation: null, continued_run: null, dismissed_runs: [], dismissed_items: [], state: "stopped", step: null, problem: null, unsaved: null, created_at: ago(DAY), updated_at: ago(DAY) },
+      ]);
       turn("waiting");
       await serveLocal(page, world);
       await signIn(page, "/");

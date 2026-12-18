@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
@@ -9,7 +9,8 @@ import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
+import { untilCleanup } from "./shared/until-cleanup.ts";
 
 // R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかを選ぶ
 
@@ -79,16 +80,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   const count = targets === null ? null : targets.length;
   useEffect(() => onCount?.(count), [count, onCount]);
-  useEffect(() => {
-    let alive = true;
-    void fingerprintHere().then(
-      (found) => alive && setHere(found),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [targets]);
+  useEffect(() => untilCleanup(fingerprintHere(), setHere), [targets]);
 
   const close = () => {
     setAdding(null);
@@ -134,44 +126,6 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
     });
   };
 
-  let list;
-  if (read.kind === "loading") list = <p className="nd-note">{t("common.loading")}</p>;
-  else if (read.kind === "offline") list = <p className="nd-note">{t("state.offlineNotCached")}</p>;
-  else if (targets === null) {
-    list = (
-      <div role="alert">
-        <p>{t(reasonKey("unavailable"))}</p>
-        <Button onClick={read.reload}>{t("common.retry")}</Button>
-      </div>
-    );
-  } else if (targets.length === 0) list = <p className="nd-note">{t("screens.me.targets.empty")}</p>;
-  else {
-    list = (
-      <ul className="nd-queue">
-        {targets.map((target) => (
-          <li key={target.destination_id} data-target={target.destination_id}>
-            <span>
-              {t(KIND_KEYS[target.kind])} <code>…{target.last4}</code>
-            </span>
-            <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />
-            {target.fingerprint === here ? <span className="nd-note">{t("screens.me.targets.here")}</span> : null}
-            {target.state === "active" ? null : <span className="nd-note">{t(target.kind === "slack" ? "screens.me.targets.fixSlack" : "screens.me.targets.fixPush")}</span>}
-            <span className="nd-note">{t(target.show_details ? "screens.me.targets.withDetails" : "screens.me.targets.withoutDetails")}</span>
-            <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.show_details ? setShown(target, false) : setRevealing(target))}>
-              {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
-            </Button>
-            <Button needsConnection={!online} disabled={action.busy} onClick={() => test(target)}>
-              {t("screens.me.targets.test")}
-            </Button>
-            <Button needsConnection={!online} disabled={action.busy} onClick={() => setRemoving(target)}>
-              {t("screens.me.targets.remove")}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    );
-  }
-
   // 危険を読んでから選べるよう、説明を先に置く
   const detailsChoice = (
     <>
@@ -199,7 +153,32 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         </Button>
       </p>
       {publicKey !== undefined && !canPush() ? <p className="nd-note">{t("screens.me.targets.noPush")}</p> : null}
-      {list}
+      <ReadList read={read} emptyKey="screens.me.targets.empty">
+        {(targets) => (
+          <ul className="nd-queue">
+            {targets.map((target) => (
+              <li key={target.destination_id} data-target={target.destination_id}>
+                <span>
+                  {t(KIND_KEYS[target.kind])} <code>…{target.last4}</code>
+                </span>
+                <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />
+                {target.fingerprint === here ? <span className="nd-note">{t("screens.me.targets.here")}</span> : null}
+                {target.state === "active" ? null : <span className="nd-note">{t(target.kind === "slack" ? "screens.me.targets.fixSlack" : "screens.me.targets.fixPush")}</span>}
+                <span className="nd-note">{t(target.show_details ? "screens.me.targets.withDetails" : "screens.me.targets.withoutDetails")}</span>
+                <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.show_details ? setShown(target, false) : setRevealing(target))}>
+                  {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
+                </Button>
+                <Button needsConnection={!online} disabled={action.busy} onClick={() => test(target)}>
+                  {t("screens.me.targets.test")}
+                </Button>
+                <Button needsConnection={!online} disabled={action.busy} onClick={() => setRemoving(target)}>
+                  {t("screens.me.targets.remove")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ReadList>
       <ConfirmDialog
         open={adding === "web_push"}
         title={t("screens.me.targets.addDevice")}

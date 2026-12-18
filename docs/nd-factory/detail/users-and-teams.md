@@ -19,6 +19,7 @@ covers:
   - "apps/web/src/app/allowed-domains.ts"
   - "apps/web/src/app/github-flow.ts"
   - "apps/web/src/screens/project-new-github.tsx"
+  - "apps/web/src/screens/shared/document-places.tsx"
   - "apps/web/src/screens/shared/private-repository.tsx"
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/team-create.tsx"
@@ -36,10 +37,10 @@ covers:
 | --- | --- | --- |
 | チームと席 | `modules/teams/` | チームを作る・招く・受ける・役割を変える・外す・自分で抜ける |
 | 席の規則 | `modules/teams/rules.ts` | 最後の持ち主を残すなどの判定 |
-| プロジェクト | `modules/projects/` | プロジェクトを作る・リポジトリを登録する・GitHub App の導入を結ぶ・[共有文書の置き場](#共有文書の置き場)を決める・割り当てを移す・プロジェクトを永久にアーカイブする |
+| プロジェクト | `modules/projects/` | プロジェクトを作る・リポジトリを登録する・GitHub App の導入を結ぶ・[共有文書の置き場](#共有文書の置き場)を決める・割り当てを移す・プロジェクトを永久にアーカイブする。[クラウドの連携](secrets.md#渡し方) の設定の決まりは、シークレットの管理が受け持つ |
 | 利用者 | `modules/users/` の一部 | 設定を読む・変える |
 | 許可されたドメイン | `modules/allowed-domains/`・`app/allowed-domains.ts`・`screens/me-allowed-domains.tsx` | 登録の一覧・追加・削除と、ログインの間の読み出し。照合は contracts の `allowed-domain.ts`、開き方は `ui/external-link.ts` が持つ |
-| 画面 | `screens/team.tsx`・`screens/me.tsx`・`screens/team-create.tsx`・`screens/project-new-github.tsx`・`screens/shared/private-repository.tsx` | 設定の「チーム」と「アカウント」の区分、チームを作るダイアログ、導入を結ぶ欄、非公開リポジトリを 1 つ選ぶ欄（仕事のリポジトリと共有文書の置き場で使う） |
+| 画面 | `screens/team.tsx`・`screens/me.tsx`・`screens/team-create.tsx`・`screens/project-new-github.tsx`・`screens/shared/private-repository.tsx`・`screens/shared/document-places.tsx` | 設定の「チーム」と「アカウント」の区分、チームを作るダイアログ、導入を結ぶ欄、非公開リポジトリを 1 つ選ぶ欄（仕事のリポジトリと共有文書の置き場で使う）、共有文書の置き場を選べない理由と断られた理由の部品 |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。
 
@@ -176,6 +177,9 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | 選べるもの | 本人が結んだ導入で許したリポジトリ（409 `repository_not_allowed`）のうち、サーバーが GitHub に聞いて `private` と確かめたもの（409 `repository_not_private`） |
 | 選べないもの | 本人の仕事のリポジトリ（409 `repository_is_work`）と、本人に見えるプロジェクトに登録したもの（409 `repository_in_project`）。ほかのプロジェクトの置き場は選べる。1 つのリポジトリを、フォルダを分けて複数のプロジェクトで使うためである |
 | 逆の向き | 本人に見えるプロジェクトの置き場を、プロジェクトのリポジトリにも仕事のリポジトリにも登録できない（409 `repository_is_document_place`）。見えないプロジェクトの置き場かどうかは答えない |
+| 登録の前の知らせ | プロジェクトを作る欄とサブを追加する欄は、見える置き場を、チームが違っても「（プロジェクトの名前）の共有文書の置き場」と添えて選べなくする。押してから断られると、どのプロジェクトの設定を変えればよいか分からないためである。置き場の名前は `projects.list` が返す。プロジェクトごとに読まずに済む。選べるものが無いときの出し方は [設定](web-screens.md#設定) にある |
+| 画面を開いた後に置き場になったとき | サーバーが断る。画面は置き場を読み直し、どのリポジトリがどのプロジェクトの置き場かと、その設定へのリンクを出す。置き場になったものは選びから外し、ほかの入力は残す |
+| 置き場を読めないとき | 置き場が無いものとして選ばせる。登録できるかはサーバーが決めるので、読めないことで作成を止めない。断られたら、送ったリポジトリの名前をすべて挙げる |
 | 並んだ要求 | プロジェクトの行の版を条件にする。同じプロジェクトへのリポジトリの登録も同じ版を上げるので、片方だけが通る |
 | 移したとき | 受け入れの書き込みで空に戻す。前のチームの文書を、新しいチームに黙って見せない。移すときの確認にも出す。GitHub の文書は残る |
 | 画面 | 設定の「チーム」の「プロジェクト」で開く、プロジェクトの設定に置く。メンバーには置き場の名前だけを出す。非公開でないものと、このプロジェクトに登録したものは、理由を添えて選べなくする。ほかの理由は、サーバーが断ったときに出す |
@@ -221,7 +225,7 @@ App には、使う機能ができたものだけを付ける。権限を足す�
 | Metadata の読み取り | 付ける | 導入に入るリポジトリの名前を読む。GitHub がどの App にも必ず求める |
 | Contents の読み取り | 要る（人が GitHub の設定で足す） | [文書ビューア](documents.md)が、文書の中身を読む。token はリポジトリ 1 つに絞って発行する。Pull Request の版を読むときは、下の Pull requests の読み取りも使う |
 | Contents の書き込み | ホステッドの実行が push するときに足す | ブランチを作って push する |
-| Pull requests・Checks・Commit statuses の読み取り | 付ける | 承認資料に、Pull Request の変更の量と CI の結果を出す。権限が無い間は「GitHub から取得できませんでした」と出し、答えは止めない |
+| Pull requests・Checks・Commit statuses の読み取り | 付ける | 承認資料に、Pull Request のタイトル・変更の量・CI の結果を出す。権限が無い間は「GitHub から取得できませんでした」と出し、答えは止めない |
 | Pull requests の書き込み | ホステッドの実行が Pull Request を出すときに足す | 作る |
 | Issues の読み取り | 付ける | 開始の画面が勧める Issue の候補を読む。番号・題・マイルストーン・起票した人だけで、本文は受け取らない |
 | Issues の書き込み | 起票を作るときに足す | 依頼を起票する |
@@ -255,7 +259,7 @@ sequenceDiagram
 | --- | --- |
 | 始める（`project_transfers.create`） | 今の持ち主が確定する。移す先は、確定する人が席を持つほかのチーム。席の無いチームは、無いチームと同じ 404 にする。今のチームか移す先が「1 人だけ」のチームなら 409 `team_solo`。差し替えか別の移しが残っていれば 409 |
 | 止める | 今のチームの人のマシンで動いているセッションを、画面の停止と同じ形で止める。会話と作業場所は残る。止まったと届くのを待つ |
-| 受け入れる（`project_transfers.accept`） | 移す先の持ち主が確定する。動いているセッションが 0 であることを読み、移しの ID が同じことを、割り当てを替える書き込みの条件に入れる。移す間はセッションを始められないので、読んだ後に増えない。止めている途中は 409 `state_mismatch`。「1 人だけ」のチームは受け入れられない（409 `team_solo`）。同じメインのプロジェクトがあれば 409 `primary_repository_taken`（[メインの重なり](#メインの重なり)）。[共有文書の置き場](#共有文書の置き場) は空に戻す |
+| 受け入れる（`project_transfers.accept`） | 移す先の持ち主が確定する。動いているセッションが 0 であることを読み、移しの ID が同じことを、割り当てを替える書き込みの条件に入れる。移す間はセッションを始められないので、読んだ後に増えない。止めている途中は 409 `state_mismatch`。「1 人だけ」のチームは受け入れられない（409 `team_solo`）。同じメインのプロジェクトがあれば 409 `primary_repository_taken`（[メインの重なり](#メインの重なり)）。[共有文書の置き場](#共有文書の置き場) と [クラウドの連携](secrets.md#渡し方) の設定は空に戻す |
 | 取り下げる（`project_transfers.delete`） | 受け入れの前なら、今の持ち主ができる。止めたセッションは止まったままで、続けるには人が再開する。止め終えていれば印をすぐ消し、まだなら「取り下げた」と記して、止め終えた後に定期の処理が消す |
 
 - **印を、セッションを止めるより先に書く**。後に書くと、間に始まったセッションが停止から漏れる

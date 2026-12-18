@@ -22,7 +22,7 @@ const run = (issue: number, result: string) => ({
 const queueOf = (result: string) =>
   listOf([{ machine_id: MACHINE, session_id: SES, received_at: ago(540), queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [run(569, result), run(976, result)] } }]);
 const containers = listOf([
-  { machine_id: MACHINE, session_id: SES, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null, unsaved: null, repository_facts: null, continued_run: null, dismissed_runs: [], consultation: null, created_at: ago(9000), updated_at: ago(9000) },
+  { machine_id: MACHINE, session_id: SES, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null, unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000) },
 ]);
 
 const reply = (over: { tokens?: number; tool?: object; at: number }): string =>
@@ -75,7 +75,7 @@ test("ツールを実行している間は、何を実行しているかと経�
 
 test("会話に新しい行が無くても、裏の ndf run の数と経過時間が出続け、押すと進捗が開く。終わると消える", async ({ page }) => {
   const world = await open(page, {}, [], { replies: { "session_queues.list": queueOf("running") } });
-  await expect(activity(page)).toContainText(/裏で作業しています（2 件・10 分 \d+ 秒）/);
+  await expect(activity(page)).toContainText(/裏で作業中（2 件・10 分 \d+ 秒）/);
   expect(await animated(page)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
@@ -103,10 +103,22 @@ test("考えている間に裏の ndf run も動いていれば、1 行にまと
 
 test("背景のコマンドだけが残っている間も、裏で作業していると出て、一覧の行にも印が出る", async ({ page }) => {
   const world = await open(page, { background: { count: 2, since: ago(65) } });
-  await expect(activity(page)).toContainText(/裏で作業しています（2 件・1 分 \d+ 秒）/);
+  await expect(activity(page)).toContainText(/裏で作業中（2 件・1 分 \d+ 秒）/);
   if (page.viewportSize()!.width >= 1024) await expect(rowMark(page)).toBeVisible(READ);
   world.session = session({});
   await expect(activity(page)).toHaveCount(0, READ);
+});
+
+test("幅 360 で裏の作業の件数と時間が長くても、「裏で作業中」は省かれず 1 行に収まる（#993）", async ({ page }) => {
+  if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 360, height: 780 });
+  await open(page, { background: { count: 10, since: ago(12 * 3600 + 24 * 60) } });
+  await expect(activity(page)).toContainText(/裏で作業中（10 件・12 時間 24 分）/);
+  const doing = activity(page).locator('[data-part="activity-doing"]');
+  await expect(doing).toHaveText("裏で作業中");
+  expect(await doing.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // 1 行に収まる
+  expect((await activity(page).boundingBox())!.height).toBeLessThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test("人の答えを待っている間は、上の帯だけで知らせ、押すと答える所へ進む", async ({ page }) => {
@@ -122,9 +134,9 @@ test("PC からの知らせが途切れると、3 分で動きを止め、接続
   await page.clock.install();
   // 動いている実行が届いたまま、状態を確かめた時刻が進まない
   const world = await open(page, {}, [], { replies: { "session_queues.list": queueOf("running") } });
-  await expect(activity(page)).toContainText("裏で作業しています");
+  await expect(activity(page)).toContainText("裏で作業中");
   await page.clock.fastForward(170_000);
-  await expect(activity(page)).toContainText("裏で作業しています");
+  await expect(activity(page)).toContainText("裏で作業中");
   await page.clock.fastForward(15_000);
   await expect(activity(page)).toHaveText("接続が切れています。最後に届いたのは 3 分前");
   await expect(mark(page)).toHaveCount(0);
@@ -133,7 +145,7 @@ test("PC からの知らせが途切れると、3 分で動きを止め、接続
   const now = await page.evaluate(() => Date.now());
   world.session = session({ at: new Date(now).toISOString() });
   await page.clock.runFor(12_000);
-  await expect(activity(page)).toContainText("裏で作業しています");
+  await expect(activity(page)).toContainText("裏で作業中");
 });
 
 test("マシンとつながらなければ、最後に届いた時刻を出す", async ({ page }) => {

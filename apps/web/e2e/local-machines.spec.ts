@@ -126,18 +126,19 @@ const byMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).c
 const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test("マシン別の一覧は、3 つのコンテナの行とマシンの知らせを出し、止まったコンテナを畳み、横にはみ出さない", async ({ page }) => {
+test("マシン別の一覧は、動いているコンテナの行とマシンの知らせを出し、止まった開発コンテナの会話は出さず、横にはみ出さない", async ({ page }) => {
   await serveLocal(page, threePlaces());
   await signIn(page, "/");
   await byMachine(page);
   const machine = page.locator(".nd-sessions [data-machine]");
-  await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 5");
+  await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 4");
   await expect(machine.locator("[data-local-session]:visible")).toHaveCount(4);
   // 同じ名前のセッションは、置き場で見分けられる
   await expect(listed(page, "organizer-1")).toContainText("acme-pc › dev-0");
   await expect(listed(page, "organizer-3")).toContainText("acme-pc › dev-1");
-  await machine.getByText("停止中 1 件").click();
-  await expect(listed(page, "organizer-4")).toContainText("コンテナが停止中");
+  await expect(listed(page, "organizer-4")).toHaveCount(0);
+  // 画面から削除できないコンテナの会話は、手を打てないので過去のセッションにも数えない（#1104）
+  await expect(page.locator('[data-part="past-sessions"]')).toHaveCount(0);
   for (const notice of NOTICES) await expect(machine.getByText(notice)).toBeVisible();
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
@@ -222,7 +223,7 @@ test("同じフォルダの 2 つのセッションが、それぞれのタイ�
   expect(await fits(page)).toBe(true);
 });
 
-test("停止中のセッションは件数だけを出し、開くと今までどおり読める", async ({ page }) => {
+test("終わった会話は左ペインにも過去のセッションにも出さず、ヘッダーの検索で探して開くと今までどおり読める（#991・#1104）", async ({ page }) => {
   const at = new Date().toISOString();
   const world = threePlaces();
   world.session = sessionRow({ state: { kind: "ended", at } });
@@ -231,18 +232,21 @@ test("停止中のセッションは件数だけを出し、開くと今まで�
   await serveLocal(page, world);
   await signIn(page, "/");
   await expect(page.locator('[data-group="running"]')).toContainText("acme-working");
-  const ended = listed(page, "organizer-1");
-  await expect(ended).toBeHidden();
+  await expect(listed(page, "organizer-1")).toHaveCount(0);
   expect(await smallTargets(page)).toEqual([]);
-  await page.getByText("停止中 2 件").click();
-  await expect(ended).toContainText("会話は終了");
-  // 読み直しても、開いたままになる
-  const lists = () => world.calls.filter((c) => c.name === "local_sessions.list").length;
-  const before = lists();
-  await expect.poll(lists, { timeout: 15_000 }).toBeGreaterThan(before + 1);
-  await expect(ended).toBeVisible();
+  // コンテナの無い会話の記録は、手を打てないので過去のセッションに数えない
+  await expect(page.locator('[data-part="past-sessions"]')).toHaveCount(0);
+  await page.goto("/sessions");
+  await expect(page.locator("main")).toContainText("まだ何もありません");
+  await expect(page.locator("main [data-local-session]")).toHaveCount(0);
   expect(await fits(page)).toBe(true);
-  await ended.getByRole("link").click();
+  // 探すときは、ヘッダーの検索で開く
+  await page.getByRole("button", { name: /検索・コマンド/ }).click();
+  const search = page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" });
+  // 同じ名前の会話が dev-1 にもあるので、置き場の名前も添えて探す
+  await search.fill("acme-organizer dev-0");
+  await expect(page.getByRole("listbox", { name: "候補" }).getByRole("option", { selected: true })).toHaveAccessibleName(/acme-organizer.*dev-0/);
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/c\/dev-0\/sessions\/organizer-1$/);
   await expect(flow(page)).toContainText("発言 1");
 });
@@ -271,7 +275,7 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   const project = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
   world.session = sessionRow({ status: { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "web", branch: "run/7" } } });
   world.replies["teams.list"] = listOf([team]);
-  world.replies["projects.list"] = listOf([{ project_id: project, team_id: team.team_id, name: "acme-web" }]);
+  world.replies["projects.list"] = listOf([{ project_id: project, team_id: team.team_id, name: "acme-web", shared_document_repository: null }]);
   world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a101", project_id: project, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
   await serveLocal(page, world);
   await signIn(page, "/");
@@ -281,7 +285,7 @@ test("チームで絞ると、そのチームのリポジトリのセッショ�
   const shown = page.locator(".nd-sessions [data-local-session]");
   await expect(shown).toHaveCount(1);
   await expect(shown).toContainText("run/7");
-  await expect(page.getByText("チームの分からないセッション 4 件は")).toBeVisible();
+  await expect(page.getByText("チームの分からないセッション 3 件は")).toBeVisible();
   await expect.poll(() => snapshotKinds(page)).toContain("selected-team");
   await page.reload();
   await expect(shown).toHaveCount(1);

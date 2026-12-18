@@ -6,6 +6,7 @@ import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfer
 import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
+import secretsDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import teamDoc from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import usersDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
@@ -228,6 +229,19 @@ beforeEach(() => {
 });
 afterEach(() => {
   unmountAll();
+});
+
+describe("項目の行の状態と今の値（現状固定。#1067）", () => {
+  const rowsOf = (host: HTMLElement) => ["github", "secrets"].map((id) => host.querySelector(`[data-item="${id}"]`)).map((row) => [row?.getAttribute("data-item-state"), row?.querySelector(".nd-settings-name .nd-note")?.textContent ?? null]);
+  const every = (answer: () => unknown) => ({ "github_installations.list": answer, "secrets.list": answer });
+  it.each<[string, Replies, unknown[]]>([
+    ["0 件", every(() => list([])), [["unset", "プロジェクトの作成に必要です"], ["unset", "API キーや接続情報を登録できます"]]],
+    ["読めない", every(() => ({ ok: false, status: 503, reason: "unavailable" })), [["unknown", null], ["unknown", null]]],
+    ["1 件以上", { "secrets.list": () => list(normalItems(secretsDoc)) }, [["done", "acme"], ["done", "2 件登録済み"]]],
+  ])("%s", async (_name, over, expected) => {
+    const { host } = screen(handlerOf(over));
+    await until(() => expect(rowsOf(host)).toEqual(expected));
+  });
 });
 
 describe("サーバーの側の無い操作（#958）", () => {
@@ -664,12 +678,12 @@ describe("チーム（R9）のチームの切り替え", () => {
     await rowsReady(host);
     type(section(host, "name").querySelector("input"), "acme-renamed");
     chooseTeam(host, TEAM_B);
-    expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか");
+    expect(dialog(host)?.textContent).toContain("入力内容を破棄しますか");
     click(dialogButton(host, "キャンセル"));
     expect(dialog(host)).toBeNull();
     expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
     chooseTeam(host, TEAM_B);
-    click(dialogButton(host, "捨てて切り替える"));
+    click(dialogButton(host, "破棄して切り替える"));
     await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
   });
 
@@ -678,7 +692,7 @@ describe("チーム（R9）のチームの切り替え", () => {
     await rowsReady(host);
     type(section(host, "name").querySelector("input"), "acme-renamed");
     pick({ teamId: TEAM_B, count: 1 });
-    await until(() => expect(dialog(host)?.textContent).toContain("書きかけの入力を捨てますか"));
+    await until(() => expect(dialog(host)?.textContent).toContain("入力内容を破棄しますか"));
     click(dialogButton(host, "キャンセル"));
     expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
     expect(select).toHaveBeenLastCalledWith(TEAM_ID);
@@ -785,6 +799,8 @@ describe("アプリに組み込んだチーム（R9）", () => {
     });
     const link = () => [...host.querySelectorAll<HTMLAnchorElement>('[data-setup-step="github"] a')].find((a) => a.textContent === "GitHub App 連携を設定する");
     await shown(() => expect(link()).toBeDefined());
+    // 同じ画面の「PC を登録」に、通信を監視するツールをオフにする案内も出る
+    expect(host.querySelector('[data-setup-step="machine"]')?.textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
     act(() => link()!.click());
     await shown(() => expect(buttonNamed(host, "GitHub App インストール")).toBeDefined());
     click(buttonNamed(host, "GitHub App インストール"));

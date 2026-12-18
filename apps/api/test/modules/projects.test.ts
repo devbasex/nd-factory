@@ -281,10 +281,10 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     const projectId = await w.created(["acme/repo-1"]);
     const rows = w.table.transactions.at(-2)!.concat(w.table.transactions.at(-1)!).filter((i) => i.table === "projects" && i.op === "put").map((i) => i.key.sk?.split("#")[0]);
     expect(rows.sort()).toEqual(["ASSIGN", "PRIMARY", "PROJECT", "REPO", "REPO"]);
-    expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null } });
+    expect(await w.one(human(MEMBER), "projects.get", { project_id: projectId })).toEqual({ ok: true, item: { project_id: projectId, team_id: TEAM, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null, cloud_federation: null } });
     const repositories = (await w.one(human(MEMBER), "repositories.list", { project_id: projectId })).items;
     expect(repositories.map((r) => [r.github_repo, r.primary]).sort()).toEqual([["acme/Web", true], ["acme/repo-1", false]]);
-    expect(await w.one(human(OWNER), "projects.list", {})).toEqual({ ok: true, items: [{ project_id: projectId, team_id: TEAM, name: "acme-web" }], next_cursor: null });
+    expect(await w.one(human(OWNER), "projects.list", {})).toEqual({ ok: true, items: [{ project_id: projectId, team_id: TEAM, name: "acme-web", shared_document_repository: null }], next_cursor: null });
   });
 
   it("リポジトリが非公開かは、確かめられたときだけ真で返す。見えない人と、登録していないリポジトリには 404 を返す", async () => {
@@ -498,6 +498,23 @@ describe("課題の読み取り（GraphQL）", () => {
     expect(await read("SUCCESS")).toEqual({ head_sha: head, changed_files: 2, changed_lines: 34, ci: "success" });
     expect((await Promise.all(["FAILURE", "ERROR", "PENDING", "EXPECTED", null].map(read))).map((r) => (r as { ci: string }).ci)).toEqual(["failure", "failure", "pending", "pending", "none"]);
     expect(await app(() => Response.json({ data: { repository: { pullRequest: null } }, errors: [{ type: "FORBIDDEN", path: ["repository", "pullRequest"] }] })).github.pullRequest(1001, "acme/Web", 5)).toBe("unreadable");
+  });
+
+  it("Pull Request のタイトルを 1 回の問い合わせで読み、無い番号は入れない", async () => {
+    const queries: string[] = [];
+    const answer = ({ query }: { query: string }) => {
+      queries.push(query);
+      return Response.json({ data: { repository: { p40: { title: "Release: 2.4.0" }, p36: { title: "請求の一覧" }, p99: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "p99"] }] });
+    };
+    const found = await app(answer).github.pullTitles(1001, "acme/Web", [40, 36, 99, 40]);
+    expect(found === "unreadable" ? found : [...found]).toEqual([
+      [40, "Release: 2.4.0"],
+      [36, "請求の一覧"],
+    ]);
+    expect(queries).toHaveLength(1);
+    expect(await app(() => Response.json({ data: { repository: null }, errors: [{ type: "FORBIDDEN", path: ["repository", "p40"] }] })).github.pullTitles(1001, "acme/Web", [40])).toBe("unreadable");
+    // 番号が無ければ GitHub へ聞かない
+    expect(await app(() => Response.error()).github.pullTitles(1001, "acme/Web", [])).toEqual(new Map());
   });
 
   it("権限の不足・見えないリポジトリ・無い導入は unreadable、無い番号と閉じた課題は null", async () => {

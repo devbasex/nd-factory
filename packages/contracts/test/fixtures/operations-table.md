@@ -35,6 +35,7 @@
 | `projects.create` | `/v1/projects/create` | F4 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く（全部か無か） |
 | `projects.update` | `/v1/projects/update` | F4 | ツール（`ask_human_only` を変えるアイテムは 403 `human_only`） | `ask_human_only` を変えるアイテムだけ `human_only`。AI エージェントが自分の答えられる範囲を広げないため | 書く（manage） |
 | `shared_document_places.update` | `/v1/shared_document_places/update` | F4 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
+| `cloud_federations.update` | `/v1/cloud_federations/update` | F44 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
 | `github_installations.list` | `/v1/github_installations/list` | F5 | ツール | — | 読む（read） |
 | `github_installations.start` | `/v1/github_installations/start` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
 | `github_installations.verify` | `/v1/github_installations/verify` | F5 | 依頼と材料の読み出しだけ（`github_installations.list`） | `human_only` | 書く |
@@ -98,9 +99,11 @@
 | `session_containers.create` | `/v1/session_containers/create` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_containers.rename` | `/v1/session_containers/rename` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_runs.continue` | `/v1/session_runs/continue` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_runs.dismiss` | `/v1/session_runs/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_queue_items.dismiss` | `/v1/session_queue_items/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.create` | `/v1/consultations/create` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.push` | `/v1/consultations/push` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
@@ -121,6 +124,7 @@
 | `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.delete` | `/v1/secrets/delete` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `session_secrets.list` | `/v1/session_secrets/list` | F44 | ツール | — | 読む（read） |
+| `session_clouds.list` | `/v1/session_clouds/list` | F44 | ツール | — | 読む（read） |
 | `given_secrets.list` | `/v1/given_secrets/list` | F44 | ツール | — | 読む（read） |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
@@ -168,6 +172,7 @@
 | `/v1/machine/ndf_settings/list` |
 | `/v1/machine/ndf_setting_results/create` |
 | `/v1/machine/session_secrets/list` |
+| `/v1/machine/cloud_tokens/list` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -194,10 +199,12 @@
 | F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |
+| F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
-| F44 のシークレット（`secrets.*`・`session_secrets.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
+| F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
+| F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

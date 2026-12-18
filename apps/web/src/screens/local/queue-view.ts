@@ -1,3 +1,4 @@
+import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -18,6 +19,12 @@ export type QueueRun = SessionQueue["runs"][number];
 export const GROUPS = ["approval", "failed", "running", "human_work", "paused", "waiting", "blocked", "other", "done"] as const;
 export type QueueGroup = (typeof GROUPS)[number];
 
+/**
+ * パネルのカード（#1103）。yours は人が今答えれば進むもの（承認待ちと、人が手を打てる止まり）、moving は実行中と待機中、later はほかのすべて。
+ * 人が手を打てるかは「承認待ち・問い合わせ」と同じ isAnswerable だけで決め、カードごとの例外を足さない
+ */
+export type QueueCard = "yours" | "moving" | "later";
+
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };
 /** 待つ理由の出し方。issues は blocked by の相手で、同じリポジトリなら番号だけ */
@@ -29,6 +36,8 @@ export type QueueEntry = {
   repo: string;
   issue: number | null;
   name: string;
+  /** リリースの判断を問う行か。name は出すバージョンの種類（patch など）だけなので、画面では何の行かを添える */
+  release: boolean;
   title: string | null;
   group: QueueGroup;
   state: StateLabel;
@@ -38,6 +47,14 @@ export type QueueEntry = {
   run: QueueRun | null;
   /** 失敗でなく、途中で中断した実行か。stop はセッションの停止、lost は進めていたプロセスが消えた（理由は分からない） */
   interrupted: "stop" | "lost" | null;
+  /** キューの項目が今の結果と理由で初めて届いた時刻（API が付ける）。キューに無い実行と、付ける前に届いた項目は null */
+  since: string | null;
+  /** キューの項目から作った行か。キューに無い実行は偽 */
+  planned: boolean;
+  /** キューの項目が待つ理由の種類（blocked_by など）。キューに無い実行は空 */
+  waitKinds: readonly string[];
+  /** 失敗か中断で止まり、人が手を打てる（流し直す・会話に頼む・対処済みにする）か。queueView が isAnswerable で決める */
+  actionable: boolean;
 };
 
 export type QueueView = {
@@ -111,6 +128,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     repo: item.repo,
     issue: item.kind === "issue" ? issueOf(item.name) : null,
     name: item.name,
+    release: item.kind === "release",
     title: item.title ?? run?.title ?? null,
     // 中断している計画の実行中は、中断として出す（同時実行に数えない）
     group: known === undefined ? "other" : running && paused ? "paused" : known.group,
@@ -120,6 +138,10 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     waits: (item.waits ?? []).map((wait) => waitOf(wait, item.repo)),
     run,
     interrupted: null,
+    since: item.since ?? null,
+    planned: true,
+    waitKinds: (item.waits ?? []).map((wait) => wait.kind),
+    actionable: false,
   };
 }
 
@@ -130,6 +152,7 @@ function runEntry(run: QueueRun): QueueEntry {
     repo: run.repo,
     issue: run.issue,
     name: `#${run.issue}`,
+    release: false,
     title: run.title ?? null,
     group: known?.group ?? "other",
     state: known === undefined ? { text: run.result } : { key: known.key },
@@ -138,6 +161,10 @@ function runEntry(run: QueueRun): QueueEntry {
     waits: [],
     run,
     interrupted: run.result === "lost" ? "lost" : run.interrupted === true ? "stop" : null,
+    since: null,
+    planned: false,
+    waitKinds: [],
+    actionable: false,
   };
 }
 
@@ -154,6 +181,24 @@ function haltedEntry(entry: QueueEntry, planned: boolean): QueueEntry {
   return { ...entry, ...order, group: "paused", state: { key: "local.queue.result.paused" }, interrupted: planned ? null : "stop" };
 }
 
+/** 失敗したか、途中で中断して人の対処を待つ行か */
+const isStop = (entry: QueueEntry): boolean => entry.group === "failed" || (entry.group === "paused" && entry.interrupted !== null);
+
+/**
+ * 止まった行に、人が手を打てるかを付ける。手を打てない失敗（Issue が閉じた・他のマシンの受け持ち・待てば進む）は失敗の組から外し、
+ * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）
+ */
+function judgedEntry(entry: QueueEntry): QueueEntry {
+  if (!isStop(entry)) return entry;
+  const settled = entry.run?.settled === true;
+  const actionable = isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled });
+  if (actionable || entry.group !== "failed") return { ...entry, actionable };
+  return settled ? { ...entry, actionable, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable, group: "other" };
+}
+
+/** 行のカード。承認待ちと人が手を打てる止まりは yours、実行中と待機中は moving、ほかは later */
+export const cardOf = (entry: Pick<QueueEntry, "group" | "actionable">): QueueCard => (entry.group === "approval" || entry.actionable ? "yours" : entry.group === "running" || entry.group === "waiting" ? "moving" : "later");
+
 /**
  * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、待機中と前工程待ちは並び順に並べる。halted は、セッションのコンテナが
  * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の一覧は、どれもここで決めた組と状態を使う
@@ -168,7 +213,7 @@ export function queueView(queue: SessionQueue, halted = false): QueueView {
   const listed = new Set(fromItems.map((e) => e.key));
   const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map(runEntry);
   const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
-  const entries = halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns];
+  const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map(judgedEntry);
   for (const entry of entries) groups[entry.group].push(entry);
   for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
   // 同時実行に数えるのは実行中の組だけ。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
@@ -185,15 +230,37 @@ export function queueCounts(queue: SessionQueue | null, halted = false): { faile
   return { failed: groups.failed.length, running: groups.running.length, paused: groups.paused.length, blocked: groups.blocked.length, waiting: unknown ? null : groups.waiting.length };
 }
 
-/** 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は実行の最終更新 */
-export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason" | "interrupted"> & { machine_id: string; session_id: string; repo: string | null; step: string | null; since: string | null; continueProblem: string | null };
+/**
+ * 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は止まった時刻で、実行があればその最終更新、無ければ API が付けた
+ * キューの項目の初めて届いた時刻。run は実行の最終更新・止まった工程の ID・実行の理由で、実行が無ければ null
+ */
+export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason" | "interrupted"> & {
+  machine_id: string;
+  session_id: string;
+  repo: string | null;
+  step: string | null;
+  since: string | null;
+  run: { updatedAt: string; stepId: string | null; reason: string | null } | null;
+  /** キューの項目（リポジトリのディレクトリの名前・名前・理由）。対処済みにするときに指す。キューに無い実行は null */
+  item: { repo: string; name: string; reason: string | null } | null;
+  continueProblem: string | null;
+  /** キューの項目が待つ理由の種類（blocked_by など）。キューに無い実行は空 */
+  waits: readonly string[];
+  /** Issue が閉じたか PR がマージされたか */
+  settled: boolean;
+  /** 会話へ自動で対処を頼んだ時刻（API の asked。#1084）。頼んでいなければ null。前の版が端末に残した写しには無い */
+  askedAt?: string | null;
+};
 
 /**
- * そのキューの、失敗したか中断して人の対処を待つ Issue。halted は queueView と同じ。Issue が閉じたか PR がマージされたものは除く
+ * そのキューの、失敗したか中断した Issue。halted は queueView と同じ。手を打てない失敗は queueView が失敗の組から外してある。
+ * 中断の行に人が手を打てるかと、会話へ頼んだ失敗を人に出すかは、「承認待ち・問い合わせ」が同じ isAnswerable で決める
  */
-export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted = false): QueueFailure[] {
+export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueRow, halted = false): QueueFailure[] {
   const { groups } = queueView(queue, halted);
-  const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)].filter((entry) => entry.run?.settled !== true);
+  // API が会話へ頼んだ失敗は、項目と理由で指す。理由が変われば別の失敗
+  const askedAt = (entry: QueueEntry): string | null => asked.find((a) => a.repo === entry.repo && a.name === entry.name && a.reason === entry.reason)?.at ?? null;
+  const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)];
   return waiting.map((entry) => ({
     machine_id,
     session_id,
@@ -204,8 +271,13 @@ export function failuresOf({ machine_id, session_id, queue }: QueueRow, halted =
     reason: entry.reason,
     interrupted: entry.interrupted,
     step: entry.run === null ? null : (stepNow(entry.run)?.label ?? null),
-    since: entry.run?.updated_at ?? null,
+    since: entry.run?.updated_at ?? entry.since,
+    run: entry.run === null ? null : { updatedAt: entry.run.updated_at, stepId: entry.run.step, reason: entry.run.reason },
+    item: entry.planned ? { repo: entry.repo, name: entry.name, reason: entry.reason } : null,
     continueProblem: entry.run?.continue_problem ?? null,
+    waits: entry.waitKinds,
+    settled: entry.run?.settled === true,
+    askedAt: entry.interrupted === null ? askedAt(entry) : null,
   }));
 }
 
@@ -270,7 +342,7 @@ export type ApprovalEntry = { entry: QueueEntry; approval: ApprovalRow | null } 
 
 /** キューの承認待ちの行と承認の依頼が、同じ Issue かリリースのものか。置き場（コンテナ）は見ない */
 export const isSameApproval = (entry: Pick<QueueEntry, "issue" | "repo">, row: Pick<ApprovalRow, "gate" | "issues" | "place">): boolean =>
-  entry.issue === null ? row.gate === "release" && sameRepository(row.place?.repository, entry.repo) : isAboutIssue(row, entry.repo, entry.issue);
+  entry.issue === null ? (row.gate === "release" || row.gate === "release_pull") && sameRepository(row.place?.repository, entry.repo) : isAboutIssue(row, entry.repo, entry.issue);
 
 /** キューの承認待ちの行に、同じ Issue かリリースの承認の依頼を結ぶ。同じ依頼を 2 行にせず、キューに無い依頼は先に並べる */
 export function approvalEntries(entries: readonly QueueEntry[], waiting: readonly ApprovalRow[]): ApprovalEntry[] {

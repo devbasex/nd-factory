@@ -1,7 +1,7 @@
 import type { HttpResponse } from "@nd-factory/core/dispatch";
+import { signIdToken } from "../oidc-signing/id-token.ts";
 import type { GithubIdpConfig } from "./config.ts";
 import { errorResponse, jsonResponse, unavailableResponse } from "./http.ts";
-import { signIdToken } from "./id-token.ts";
 import type { EndpointDeps, ExchangeResult } from "./ports.ts";
 
 // token の端点。利用者プールが認可コードを換える。コードと access token は GitHub のものをそのまま通し、仲介は ID token を足す。

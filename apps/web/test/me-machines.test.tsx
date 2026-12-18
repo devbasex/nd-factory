@@ -142,6 +142,7 @@ const registration = (over: Row): Row => ({
   attempts_left: 3,
   containers: null,
   runtime_outdated: false,
+  cloud_tokens: true,
   expires_at: "2026-01-03T00:10:00.000Z",
   ...over,
 });
@@ -162,6 +163,7 @@ const machineRow = (over: Row = {}): Row => ({
   dev_container_input: false,
   paused: false,
   runtime_outdated: false,
+  cloud_tokens: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,
@@ -238,6 +240,18 @@ describe("R19 の自分のマシン", () => {
     expect(container!.textContent).toContain("停止中");
     expect(container!.querySelector("time")!.getAttribute("datetime")).toBe("2026-01-02T22:00:00.000Z");
     expect(machines(host).textContent).toContain("会話が出ないときは、PC で `nd-runtime status` を実行すると");
+  });
+
+  it.each([
+    ["受信が続いている", { state: "online" }, "done", true],
+    ["受信が途絶えた", { state: "offline", last_heartbeat_at: "2026-01-02T23:44:00.000Z" }, "unknown", false],
+    ["まだ受信が無い", { state: "pending", last_heartbeat_at: null }, "unknown", false],
+  ])("動作環境は、%s PC で「設定済み」を出すかを受信で決める（#1129）", async (_label, over, itemState, showsDone) => {
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow(over)]) });
+    await until(() => expect(host.querySelector('[data-item="environment"]')).not.toBeNull());
+    const item = host.querySelector<HTMLElement>('[data-item="environment"]')!;
+    expect(item.getAttribute("data-item-state")).toBe(itemState);
+    expect(item.textContent!.includes("設定済み")).toBe(showsDone);
   });
 
   it("キーの保存先がファイルなら理由の候補を出し、収集コンテナ・版・止めたマシンの文言を出す", async () => {
@@ -596,6 +610,10 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     expect(count(calls, "machine_registrations.create")).toBe(1);
     expect(reg().textContent).toContain(`linux-setup ${REG_CODE}`);
     expect(reg().textContent).not.toContain(CONFIRM);
+    // 通信を監視するツールが証明書を差し替えると、登録の後のセッションの準備が失敗する
+    expect(reg().textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
+    // 長いコマンドを手で選ばずに写せる
+    expect(reg().querySelector(".nd-command + .nd-copy")?.getAttribute("aria-label")).toContain("コピー");
     click(buttonNamed(reg(), "macOS"));
     await until(() => expect(reg().textContent).toContain(`macos-setup ${REG_CODE}`));
     click(buttonNamed(reg(), "Windows（WSL2）"));
@@ -637,6 +655,28 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     const reads = count(calls, "machine_registrations.get");
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(count(calls, "machine_registrations.get")).toBe(reads);
+  });
+
+  // 現状固定（#1067）
+  it.each([
+    ["expired", "コードの期限が切れました。再発行してください。"],
+    ["declined", "ターミナルでキャンセルしました。何も登録していません。"],
+    ["failed", "確認コードを 3 回間違えたので、このコードは使えなくなりました。再発行してください。"],
+  ])("登録が %s で閉じると、理由とコードの再発行を出す", async (closed, text) => {
+    registerScreen({ handler: machinesHandler([], getOf(() => registration({ step: closed }))) });
+    await until(() => expect(step()).toBe(closed));
+    expect(reg().querySelector('[data-step] [role="alert"]')!.textContent).toBe(text);
+    expect(buttonNamed(reg(), "コードを再発行")?.getAttribute("data-variant")).toBe("primary");
+  });
+
+  it("動作環境の足りないものを、直し方と並べて出す（現状固定。#1067）", async () => {
+    registerScreen({ handler: machinesHandler([], getOf(() => registration({ step: "ready", name: "acme-linux", os: "linux", containers: "docker_too_old", runtime_outdated: true }))) });
+    await until(() => expect(step()).toBe("environment"));
+    const rows = [...reg().querySelectorAll("[data-step] li")].map((li) => li.textContent!);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("Docker のバージョンが古すぎます（26 以上が必要です）。");
+    expect(rows[1]).toBe("nd ランタイム が古いバージョンです。コードを再発行して、もう一度コマンドを実行してください。 コードを再発行");
+    expect([...reg().querySelectorAll("[data-step-state]")].map((li) => li.getAttribute("data-step-state"))).toEqual(["done", "done", "open"]);
   });
 
   it("コマンドを打つ前後に読み直しても、登録を作り直さずに待ち、見つかれば確認コードを出し直して続ける", async () => {
@@ -918,6 +958,8 @@ describe("R19 の NDF の認証（#626）", () => {
       at: "/me/machines?item=auth",
     });
     await until(() => expect(host.querySelector('[data-part="ndf-auth-login"] input')).not.toBeNull());
+    // 「登録」と「キャンセル」は同じ行に並べる
+    expect([...host.querySelectorAll('[data-part="ndf-auth-login"] > .nd-auth-actions button')].map((e) => e.textContent)).toEqual(["登録", "キャンセル"]);
     typeInto(host.querySelector('[data-part="ndf-auth-login"] input'), PLAIN);
     click(buttonNamed(host.querySelector<HTMLElement>('[data-part="ndf-auth-login"]')!, "登録"));
     await until(() => expect(calls.find((c) => c.name === "ndf_auth_logins.code")).toBeDefined());
@@ -1118,7 +1160,7 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(github.querySelector('[data-part="ndf-auth-login"] [data-part="ndf-auth-user-code"]')?.textContent).toBe("ABCD-1234");
     expect(github.querySelector('[data-part="ndf-auth-login"]')?.getAttribute("aria-label")).toBe("GitHub");
     expect([...github.querySelectorAll(".nd-badge")].map((b) => b.textContent)).toEqual(["▶準備中"]);
-    expect(github.querySelectorAll(".nd-auth-actions button")).toHaveLength(0);
+    expect(github.querySelectorAll(".nd-auth-line > .nd-auth-actions button")).toHaveLength(0);
     // 追加の途中のアカウントも、Claude アカウントの並びに 1 行として出る
     const sub = panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-account"][data-name="sub"]')!;
     expect(sub.querySelector('[data-part="ndf-auth-login"]')?.getAttribute("aria-label")).toBe("Claude アカウント sub");

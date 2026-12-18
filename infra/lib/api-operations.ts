@@ -1,28 +1,10 @@
 // api-fn へ POST の経路をつなぐ操作の一覧。アプリのスタック（app-stack.ts）が routes.json から経路を作る
 
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+
 // api-fn へ経路をつなぐ操作。利用者とログインの 7 つと、チーム・席・招待の 12 の、#4 が処理を持つ 19 の操作。
-// 経路は形の正本の生成物 routes.json から作り、手で書かない
-export const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
-  "sessions.create",
-  "sessions.delete",
-  "users.get",
-  "users.update",
-  "login_links.create",
-  "logins.create",
-  "logins.delete",
-  "teams.list",
-  "teams.get",
-  "teams.create",
-  "teams.update",
-  "seats.list",
-  "seats.update",
-  "seats.delete",
-  "seats.leave",
-  "invitations.list",
-  "invitations.create",
-  "invitations.accept",
-  "invitations.delete",
-];
+// 形の正本の操作の表で #4 が持つ操作から引き、手で書かない。経路は形の正本の生成物 routes.json から作り、手で書かない
+export const SIGNIN_TEAM_OPERATIONS: readonly string[] = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
 // 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と止まった実行の操作（#865）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）と、開発コンテナの一覧（#792）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
@@ -51,6 +33,8 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.delete",
   "session_runs.continue",
   "session_runs.dismiss",
+  "session_queue_items.dismiss",
+  "session_containers.rename",
   "consultations.create",
   "consultations.push",
   "ndf_auths.get",
@@ -68,13 +52,14 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_setting_pulls.create",
 ];
 
-// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）と、仕事のリポジトリの登録とテーマの読み出し（#813）と、共有文書の置き場（#860）と版の一覧（#861）
+// 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）と、仕事のリポジトリの登録とテーマの読み出し（#813）と、共有文書の置き場（#860）と版の一覧（#861）と、クラウドの連携（#1019）
 export const PROJECT_OPERATIONS: readonly string[] = [
   "projects.list",
   "projects.get",
   "projects.create",
   "projects.update",
   "shared_document_places.update",
+  "cloud_federations.update",
   "github_installations.list",
   "github_installations.start",
   "github_installations.verify",
@@ -112,8 +97,8 @@ export const NOTICE_OPERATIONS: readonly string[] = [
   "notification_targets.test",
   "notification_targets.delete",
 ];
-// 同じく api-fn へ経路をつなぐ、シークレットの操作（#754）
-export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "given_secrets.list"];
+// 同じく api-fn へ経路をつなぐ、シークレットの操作（#754）と、渡すクラウドの一覧（#1008）
+export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list"];
 // 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
 export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS];

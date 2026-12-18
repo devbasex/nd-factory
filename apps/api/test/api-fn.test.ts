@@ -201,7 +201,7 @@ const ROUTES = routesData as readonly { path: string; operation: string }[];
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
 // #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793・#752・#818・#865 が処理を持つ、人が呼ぶ 40 の操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、セッションのコンテナの 5 つと、セッションのキューと、止まった実行の 2 つと、NDF の認証の 6 つと、開発コンテナの一覧と表示の 2 つと、相談の 2 つと、ndf設定の 5 つ）
-const LOCAL_USER_OPERATIONS = ["dev_containers.list", "dev_containers.update", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_auths.update", "ndf_setting_changes.create", "ndf_setting_changes.get", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "ndf_settings.list", "consultations.create", "consultations.push", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.resume", "session_containers.stop", "session_queues.list", "session_runs.continue", "session_runs.dismiss"];
+const LOCAL_USER_OPERATIONS = ["dev_containers.list", "dev_containers.update", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_auths.update", "ndf_setting_changes.create", "ndf_setting_changes.get", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "ndf_settings.list", "consultations.create", "consultations.push", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.rename", "session_containers.resume", "session_containers.stop", "session_queues.list", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43") && op.owner !== "#818").map((op) => op.name);
 // #6 が処理を持つ 2 の操作（実行の場所）
@@ -214,7 +214,7 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 // audit_records.list は #287 が処理を持つ、操作の記録の読み出し
 // シークレットの操作（#754）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "given_secrets.list"];
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list", "cloud_federations.update"];
 const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {
@@ -238,6 +238,14 @@ describe("defaultApiDeps", () => {
 
   it("操作の表の F4〜F6・F8・F38・F43 の操作は 27 ある", () => {
     expect(PROJECT_OPERATIONS).toHaveLength(27);
+  });
+
+  // 経路だけが抜けると、どちらの単体テストも通ったまま、画面からの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。
+  // apps は infra を import しないので、経路の一覧は文字として読む。#4 の操作は、一覧が操作の表から引く
+  it("処理を持つ操作は、まだつながない audit_records.list のほか、どれもスタックの経路の一覧にある", () => {
+    const routed = new Set([...readFileSync(new URL("../../../infra/lib/api-operations.ts", import.meta.url), "utf8").matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map((m) => m[1]));
+    const missing = Object.keys(defaultApiDeps(env, new FakeStore().asClient()).handlers).filter((name) => !routed.has(name) && !SIGNIN_TEAM_OPERATIONS.some((op) => op === name));
+    expect(missing).toEqual(["audit_records.list"]);
   });
 
   it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 25 の操作と、手元のマシンと手元の会話の 10 と、#6 の 2 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {

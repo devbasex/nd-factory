@@ -28,6 +28,13 @@ export type RegisterDeps = KeyDeps & {
   sleep?: (ms: number) => Promise<void>;
 };
 
+/** 配布キーのフィンガープリント（省ける）の形が正しいか。違えば、理由を出して false */
+export function acceptsDistributionKey(key: string | undefined, io: Io): boolean {
+  if (key === undefined || /^[A-Za-z0-9_-]{43}$/.test(key)) return true;
+  io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください");
+  return false;
+}
+
 export async function registerCommand(dir: string, opts: RegisterOptions, io: Io, deps: RegisterDeps): Promise<number> {
   const state = await readState(dir);
   if (state?.key_jwk === undefined || state.key_storage === undefined) {
@@ -39,10 +46,7 @@ export async function registerCommand(dir: string, opts: RegisterOptions, io: Io
     io.err("接続先は https の URL で指定してください（--api）");
     return 2;
   }
-  if (opts.distributionKey !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(opts.distributionKey)) {
-    io.err("配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください");
-    return 2;
-  }
+  if (!acceptsDistributionKey(opts.distributionKey, io)) return 2;
   io.out(`接続先: ${api}`);
   if (io.interactive) {
     const answer = (await io.ask("この接続先へ登録トークンを送ります。続けますか？ [y/N] ")).trim().toLowerCase();

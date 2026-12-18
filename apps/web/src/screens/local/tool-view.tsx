@@ -4,7 +4,7 @@ import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { shownUnits } from "../../transcript/shown.ts";
 import type { AgentCall } from "../../transcript/subagent.ts";
-import type { AssistantBlock, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
+import type { AssistantBlock, AssistantUnit, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
 import { ImageView, type ImageLoader } from "./image-view.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { DiffText } from "../shared/diff-text.tsx";
@@ -182,13 +182,41 @@ export function ToolCallCard({ block, images, subagents }: { block: ToolUse; ima
   );
 }
 
+const toolCalls = (unit: AssistantUnit): readonly ToolUse[] => unit.blocks.filter((block) => block.type === "tool_use");
+
+/** 続いたツールの実行の 1 行。件数・種類ごとの数（多い順）・実行中と失敗を出し、開くと 1 回ごとの行（children）を出す */
+export function ToolGroupCard({ units, children }: { units: readonly AssistantUnit[]; children: ReactNode }) {
+  const { t } = useI18n();
+  const calls = units.flatMap(toolCalls);
+  const counts = new Map<string, number>();
+  for (const { name } of calls) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const tools = [...counts].sort(([, a], [, b]) => b - a).map(([name, count]) => `${name} ${count}`).join(t("local.render.toolGroupSeparator"));
+  const label = t("local.render.toolGroup", { count: calls.length, tools });
+  const failed = calls.filter((call) => call.result?.isError === true).length;
+  return (
+    <div className="nd-tool-card" data-tool="group">
+      <Disclosure
+        label={<span title={label}>{label}</span>}
+        badge={
+          <>
+            {calls.some((call) => call.result === null) ? <StatusBadge tone="running" labelKey="local.render.toolGroupRunning" /> : null}
+            {failed > 0 ? <StatusBadge tone="failed" text={t("local.render.toolGroupFailed", { count: failed })} /> : null}
+          </>
+        }
+      >
+        {children}
+      </Disclosure>
+    </div>
+  );
+}
+
 // 本体の発言と、ツールの呼び出しの数。読んだ後の見出しに添える
 function countUnits(units: readonly DisplayUnit[]): { messages: number; tools: number } {
   let messages = 0;
   let tools = 0;
   for (const unit of units) {
     if (unit.kind === "human" || unit.kind === "assistant") messages += 1;
-    if (unit.kind === "assistant") tools += unit.blocks.filter((b) => b.type === "tool_use").length;
+    if (unit.kind === "assistant") tools += toolCalls(unit).length;
   }
   return { messages, tools };
 }

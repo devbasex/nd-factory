@@ -1,3 +1,4 @@
+import { discriminatorOf } from "@nd-factory/contracts/after-pool";
 import devContainersList from "@nd-factory/contracts/generated/dummy/dev_containers.list.json";
 import devContainersUpdate from "@nd-factory/contracts/generated/dummy/dev_containers.update.json";
 import {
@@ -92,6 +93,7 @@ import projectsCreate from "@nd-factory/contracts/generated/dummy/projects.creat
 import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.update.json";
+import cloudFederationsUpdate from "@nd-factory/contracts/generated/dummy/cloud_federations.update.json";
 import sharedDocumentPlacesUpdate from "@nd-factory/contracts/generated/dummy/shared_document_places.update.json";
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesGet from "@nd-factory/contracts/generated/dummy/repositories.get.json";
@@ -102,15 +104,18 @@ import secretsCreate from "@nd-factory/contracts/generated/dummy/secrets.create.
 import secretsDelete from "@nd-factory/contracts/generated/dummy/secrets.delete.json";
 import secretsList from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import secretsUpdate from "@nd-factory/contracts/generated/dummy/secrets.update.json";
+import sessionCloudsList from "@nd-factory/contracts/generated/dummy/session_clouds.list.json";
 import sessionSecretsList from "@nd-factory/contracts/generated/dummy/session_secrets.list.json";
 import givenSecretsList from "@nd-factory/contracts/generated/dummy/given_secrets.list.json";
 import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
 import sessionContainersList from "@nd-factory/contracts/generated/dummy/session_containers.list.json";
 import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
 import sessionContainersStop from "@nd-factory/contracts/generated/dummy/session_containers.stop.json";
+import sessionContainersRename from "@nd-factory/contracts/generated/dummy/session_containers.rename.json";
 import sessionContainersDelete from "@nd-factory/contracts/generated/dummy/session_containers.delete.json";
 import sessionRunsContinue from "@nd-factory/contracts/generated/dummy/session_runs.continue.json";
 import sessionRunsDismiss from "@nd-factory/contracts/generated/dummy/session_runs.dismiss.json";
+import sessionQueueItemsDismiss from "@nd-factory/contracts/generated/dummy/session_queue_items.dismiss.json";
 import consultationsCreate from "@nd-factory/contracts/generated/dummy/consultations.create.json";
 import consultationsPush from "@nd-factory/contracts/generated/dummy/consultations.push.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
@@ -134,7 +139,6 @@ import {
   afterSampleKey,
   afterTargetIdOf,
   createdIdsOf,
-  type DiscriminatorValue,
   listRowIdFieldOf,
   type OperationDef,
   rowIdOf,
@@ -185,6 +189,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "projects.get": projectsGet as DummyDoc,
   "projects.create": projectsCreate as DummyDoc,
   "projects.update": projectsUpdate as DummyDoc,
+  "cloud_federations.update": cloudFederationsUpdate as DummyDoc,
   "shared_document_places.update": sharedDocumentPlacesUpdate as DummyDoc,
   "projects.archive": projectsClose as DummyDoc,
   "github_installations.list": githubInstallationsList as DummyDoc,
@@ -228,6 +233,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secrets.create": secretsCreate as DummyDoc,
   "secrets.update": secretsUpdate as DummyDoc,
   "secrets.delete": secretsDelete as DummyDoc,
+  "session_clouds.list": sessionCloudsList as DummyDoc,
   "session_secrets.list": sessionSecretsList as DummyDoc,
   "given_secrets.list": givenSecretsList as DummyDoc,
   "delegations.list": delegationsList as DummyDoc,
@@ -246,9 +252,11 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_containers.create": sessionContainersCreate as DummyDoc,
   "session_containers.resume": sessionContainersResume as DummyDoc,
   "session_containers.stop": sessionContainersStop as DummyDoc,
+  "session_containers.rename": sessionContainersRename as DummyDoc,
   "session_containers.delete": sessionContainersDelete as DummyDoc,
   "session_runs.continue": sessionRunsContinue as DummyDoc,
   "session_runs.dismiss": sessionRunsDismiss as DummyDoc,
+  "session_queue_items.dismiss": sessionQueueItemsDismiss as DummyDoc,
   "consultations.create": consultationsCreate as DummyDoc,
   "consultations.push": consultationsPush as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
@@ -393,14 +401,6 @@ function decodeSealed(text: string): Sealed {
 
 function isState(value: unknown): value is LogState {
   return isRow(value) && isRow(value["after"]) && isRow(value["replay"]) && isRow(value["attempts"]);
-}
-
-// 書き込みのアイテムの判別値。値の型は変えず、判別の鍵が取りえない値は文字列にする（contracts の after-pool.ts と同じ規則）
-function discriminatorOf(item: unknown, key: string | undefined): DiscriminatorValue | undefined {
-  if (key === undefined || !isRow(item)) return undefined;
-  const value = item[key];
-  if (value === undefined) return undefined;
-  return value === null || ["string", "number", "boolean"].includes(typeof value) ? (value as DiscriminatorValue) : String(value);
 }
 
 // 成功した書き込みのアイテム 1 件が、操作の定義の反映先（after）ごとに足す記録。

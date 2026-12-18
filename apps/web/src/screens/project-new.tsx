@@ -11,14 +11,15 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
-import { TextField } from "../ui/text-field.tsx";
+import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { availableRepositories, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import { useBackToList, useCancel, useFromList } from "./settings/settings-pane.tsx";
+import { PlaceList, PlaceRefusal, projectNames as placeProjectNames, useDocumentPlaces } from "./shared/document-places.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
-import { AskDialog } from "./shared/settings-parts.tsx";
+import { ActionNote, AskDialog } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトを作る欄。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・
 // リポジトリの候補（主を 1 つ、サブを 0 以上）（web-screens.md の「決めたことと理由」）。作るはつながってから押す操作で、
@@ -49,10 +50,17 @@ export function ProjectNewScreen({ client, io, role, frame, params, onChanged }:
     onChanged?.();
   }, [reloadInstallations, onChanged]);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.states.failed", reload });
+  const places = useDocumentPlaces(client, io, returnTo, action);
+  const isPlace = (repo: string) => places.projectsOf(repo).length > 0;
 
   const [name, setName] = useState("");
-  const [primary, setPrimary] = useState("");
-  const [subs, setSubs] = useState<string[]>([]);
+  const [chosenPrimary, setPrimary] = useState("");
+  const [chosenSubs, setSubs] = useState<string[]>([]);
+  // 選んだ後に共有文書の置き場になったものは、選んでいないものとして扱う
+  const primary = isPlace(chosenPrimary) ? "" : chosenPrimary;
+  const subs = chosenSubs.filter((repo) => !isPlace(repo));
+  // 最後に送ったリポジトリ。断られた理由に名前を出す
+  const [sent, setSent] = useState<readonly string[]>([]);
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const installations = read.kind === "rows" || read.kind === "empty" ? read.value : null;
@@ -81,6 +89,7 @@ export function ProjectNewScreen({ client, io, role, frame, params, onChanged }:
       return;
     }
     setErrors({});
+    setSent([...(primary === "" ? [] : [primary]), ...subs]);
     action.run(CREATE, values, { ids: { team_id: teamId } }, "screens.projectSettings.states.created", (item) => {
       const projectId = item["project_id"];
       if (typeof projectId === "string") {
@@ -104,16 +113,19 @@ export function ProjectNewScreen({ client, io, role, frame, params, onChanged }:
         <p>{t("screens.projectNew.memberNote")}</p>
       </section>
     );
-  } else if (read.kind === "loading") body = <Loading />;
+  } else if (read.kind === "loading" || places.loading) body = <Loading />;
   else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
   else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (installations === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (candidates.every((repo) => primaryProjectOf(repo) !== undefined)) {
-    const reason = installations.length === 0 ? "unlinked" : candidates.length === 0 ? "repositories" : "primary";
+  else if (candidates.every((repo) => isPlace(repo) || primaryProjectOf(repo) !== undefined)) {
+    const placed = candidates.filter(isPlace);
+    const taken = placed.length === 0 ? "primary" : placed.length === candidates.length ? "places" : "primaryOrPlaces";
+    const reason = installations.length === 0 ? "unlinked" : candidates.length === 0 ? "repositories" : taken;
     const otherTeams = (frame.teams ?? []).filter((team) => team.team_id !== teamId && team.my_role === "owner");
     body = (
       <section className="nd-empty" data-state="empty">
         <p>{t(`screens.projectNew.empty.${reason}`, { team: teamName })}</p>
+        {placed.length === 0 ? null : <PlaceList repositories={placed} places={places} />}
         <Link className="nd-link-block" to={githubSettingsPath(teamId)}>
           {t("screens.projectNew.actions.addRepositories")}
         </Link>
@@ -154,8 +166,13 @@ export function ProjectNewScreen({ client, io, role, frame, params, onChanged }:
                     {t("screens.projectNew.items.primaryOf", { project: primaryProjectOf(repo)! })}
                   </span>
                 )}
+                {isPlace(repo) ? (
+                  <span className="nd-note" data-part="place-of">
+                    {t("screens.documentPlaces.of", { project: placeProjectNames(places.projectsOf(repo)) })}
+                  </span>
+                ) : null}
                 <label>
-                  <input type="radio" name="primary_repository" value={repo} disabled={primaryProjectOf(repo) !== undefined} checked={primary === repo} onChange={() => choosePrimary(repo)} />
+                  <input type="radio" name="primary_repository" value={repo} disabled={isPlace(repo) || primaryProjectOf(repo) !== undefined} checked={primary === repo} onChange={() => choosePrimary(repo)} />
                   <span>{t("screens.projectNew.items.primary")}</span>
                 </label>
                 <label>
@@ -163,7 +180,7 @@ export function ProjectNewScreen({ client, io, role, frame, params, onChanged }:
                     type="checkbox"
                     name="sub_repositories"
                     value={repo}
-                    disabled={primary === repo}
+                    disabled={isPlace(repo) || primary === repo}
                     checked={subs.includes(repo)}
                     onChange={(event) => toggleSub(repo, event.target.checked)}
                   />
@@ -172,22 +189,10 @@ export function ProjectNewScreen({ client, io, role, frame, params, onChanged }:
               </div>
             ))}
           </fieldset>
-          {primaryError === undefined ? null : (
-            <p className="nd-error" role="alert" data-field-error="primary_repository">
-              {t(primaryError)}
-            </p>
-          )}
-          {subsError === undefined ? null : (
-            <p className="nd-error" role="alert" data-field-error="sub_repositories">
-              {t(subsError)}
-            </p>
-          )}
+          <FieldAlert field="primary_repository" errorKey={primaryError} />
+          <FieldAlert field="sub_repositories" errorKey={subsError} />
         </section>
-        {action.note === null ? null : (
-          <p className="nd-note" role={action.note.alert ? "alert" : "status"} data-part="note">
-            {t(action.note.key)}
-          </p>
-        )}
+        {places.refused ? <PlaceRefusal repositories={sent} places={places} /> : <ActionNote action={action} />}
       </div>
     );
   }

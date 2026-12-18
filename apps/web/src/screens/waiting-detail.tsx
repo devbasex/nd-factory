@@ -9,6 +9,7 @@ import { DetailList } from "../ui/detail-list.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import type { BellItem } from "./frame/bell-items.ts";
 import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
+import { NO_KEPT_DRAFTS } from "./local/kept-draft.ts";
 import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
 import { connectCommand } from "./local/session-head.tsx";
 import { sessionPath } from "./local/session-nav.tsx";
@@ -16,7 +17,7 @@ import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
-import { RunWaiting } from "./waiting-run.tsx";
+import { StoppedWaiting } from "./waiting-run.tsx";
 
 // 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。
 // 答えの欄は会話のものをそのまま使い、答えられる人の決まりも同じにする
@@ -86,6 +87,8 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
       send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids: { machine_id, container_id, session_id } }, "local.answer.sent", onSent),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id, input_id: inputId } }, "local.answer.withdrawn"),
       draft: null,
+      // 書きかけを残すのは会話の画面だけ（#1040）
+      kept: NO_KEPT_DRAFTS,
     }),
     [openQuestions, inputs, online, action, machine_id, container_id, session_id, onSent],
   );
@@ -188,7 +191,7 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
               {about.continueProblem === "" ? null : <pre className="nd-plain">{about.continueProblem}</pre>}
             </div>
           ) : null}
-          {about.run === null || place === null ? null : <RunWaiting client={client} io={io} place={place} run={about.run} onDismissed={onDismissed} />}
+          {place === null ? null : <StoppedWaiting client={client} io={io} item={{ ...item, about, place }} onDismissed={onDismissed} />}
           <p>
             <Link className="nd-link-block" to={item.to}>
               {t("screens.approvals.detail.openRun")}

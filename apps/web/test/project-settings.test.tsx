@@ -101,6 +101,8 @@ const handlerOf =
         return list(REPOSITORIES);
       case "github_installations.list":
         return list(INSTALLATIONS);
+      case "projects.list":
+        return list([]);
       case "projects.create":
         return { ok: true, item: { project_id: CREATED, team_id: TEAM_A } };
       default:
@@ -596,6 +598,19 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     expect(named("projects.create")).toHaveLength(0);
   });
 
+  it("サブを選びすぎて「作る」を押すと、多すぎることを出し、確定しない（現状固定。#1101）", async () => {
+    const subs = Array.from({ length: 11 }, (_, i) => `acme/sub-${i}`);
+    const { host, named } = newScreen(handlerOf({ "github_installations.list": () => list([{ ...INSTALLATIONS[0]!, repositories: ["acme/web", ...subs] }]) }));
+    await until(() => expect(radio(host, "acme/web")).not.toBeNull());
+    typeName(host, "acme-new");
+    click(radio(host, "acme/web"));
+    for (const repo of subs) click(sub(host, repo));
+    click(buttonNamed(host, "作成"));
+    const error = host.querySelector('[data-field-error="sub_repositories"]');
+    expect([error?.textContent, error?.className, error?.getAttribute("role")]).toEqual(["サブリポジトリが多すぎます", "nd-error", "alert"]);
+    expect(named("projects.create")).toHaveLength(0);
+  });
+
   it("名前・主・サブとチームを送り、作ったプロジェクトの設定へ移って「作りました」を出す。主に選んだものはサブにできない", async () => {
     const { host, named } = newScreen(handlerOf());
     await rowsReady(host);
@@ -647,7 +662,10 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     await rowsReady(host);
     click(sub(host, "acme/ui"));
     click(buttonNamed(host, "キャンセル"));
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("書きかけの入力を捨てますか");
+    // 文言の出典: i18n/ja.json の settings.cancel（#1066）
+    const dialog = host.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("入力内容を破棄しますか");
+    expect([...dialog!.querySelectorAll("button")].map((b) => b.textContent)).toContain("入力を破棄");
   });
 
   // 枠が読んだ、チームのプロジェクトとそのメイン
@@ -692,6 +710,126 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["閉じる"]);
     click(buttonNamed(host, "閉じる"));
     expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe("/?item=projects");
+  });
+
+  describe("共有文書の置き場にしているリポジトリ（#1064）", () => {
+    const settingsOf = (id: string, team = TEAM_A) => `/t/${team}?item=projects&project=${id}`;
+    const placeOf = (repo: string, id: string, name: string, team_id = TEAM_A) => ({ project_id: id, team_id, name, shared_document_repository: repo });
+    const candidate = (host: HTMLElement, repo: string) => host.querySelector(`[data-candidate="${repo}"]`);
+    const hrefs = (el: Element | null) => [...(el?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
+
+    it("見えるプロジェクトの置き場は、チームが違っても、メインもサブも選べず、プロジェクトの名前を添える", async () => {
+      const { host } = newScreen(handlerOf({ "projects.list": () => list([placeOf("ACME/docs", "prj_a", "acme-web"), placeOf("acme/docs", "prj_b", "acme-lab-web", TEAM_B), placeOf("acme/ui", "prj_c", "acme-ui")]) }));
+      await rowsReady(host);
+      for (const [repo, label] of [["acme/docs", "acme-web ・ acme-lab-web の共有文書の置き場"], ["acme/ui", "acme-ui の共有文書の置き場"]] as const) {
+        expect(radio(host, repo).disabled).toBe(true);
+        expect(sub(host, repo).disabled).toBe(true);
+        expect(candidate(host, repo)?.textContent).toContain(label);
+      }
+      expect(radio(host, "acme/web").disabled).toBe(false);
+      expect(candidate(host, "acme/web")?.textContent).not.toContain("共有文書の置き場");
+    });
+
+    it.each([
+      ["置き場だけ", [], "どれも共有文書の置き場のため、登録できません"],
+      ["置き場とほかのプロジェクトのメインだけ", ["acme/web"], "どれも既にほかのプロジェクトのメインか、共有文書の置き場です"],
+    ])("使えるリポジトリが%sなら、理由と、どのプロジェクトの置き場かと、次に開く所を出す", async (_name, primaries, reason) => {
+      const repositories = ["acme/docs", ...primaries];
+      const { host } = newScreen(
+        handlerOf({ "github_installations.list": () => list([{ ...INSTALLATIONS[0]!, repositories }]), "projects.list": () => list([placeOf("acme/docs", "prj_a", "acme-web")]) }),
+        "owner",
+        {},
+        feedOf(primaries),
+      );
+      const empty = () => host.querySelector('[data-state="empty"]');
+      await until(() => expect(empty()?.textContent).toContain(reason));
+      expect(empty()?.querySelector('[data-place="acme/docs"]')?.textContent).toContain("acme-web の共有文書の置き場");
+      expect(hrefs(empty())).toEqual([settingsOf("prj_a"), `/t/${TEAM_A}?item=github`]);
+    });
+
+    it("開いた後に置き場になって断られたら、対象と置き場の設定へのリンクを誤りの見た目で出し、選び直して作れる", async () => {
+      let placed = false;
+      const { host, named } = newScreen(
+        handlerOf({
+          "projects.list": () => list(placed ? [placeOf("acme/docs", "prj_a", "acme-web")] : []),
+          "projects.create": (item) => {
+            if (item["primary_repository"] !== "acme/docs") return { ok: true, item: { project_id: CREATED, team_id: TEAM_A } };
+            placed = true;
+            return { ok: false, status: 409, reason: "repository_is_document_place" };
+          },
+        }),
+      );
+      await rowsReady(host);
+      typeName(host, "acme-new");
+      click(radio(host, "acme/docs"));
+      click(buttonNamed(host, "作成"));
+      const alert = () => host.querySelector('[role="alert"]');
+      await until(() => expect(alert()?.textContent).toContain("「acme/docs」は acme-web の共有文書の置き場のため、登録できません"));
+      expect(alert()?.className).toBe("nd-error");
+      expect(hrefs(alert())).toEqual([settingsOf("prj_a")]);
+      expect(radio(host, "acme/docs").checked).toBe(false);
+      click(radio(host, "acme/web"));
+      click(buttonNamed(host, "作成"));
+      await until(() => expect(named("projects.create")).toHaveLength(2));
+      expect(named("projects.create")[1]!.item).toMatchObject({ name: "acme-new", primary_repository: "acme/web" });
+    });
+
+    it("断られた後に置き場を読み直せなくても、送ったリポジトリの名前と、設定を変える場所を出す", async () => {
+      const { host } = newScreen(handlerOf({ "projects.list": () => ({ ok: false, status: 503, reason: "unavailable" }), "projects.create": () => ({ ok: false, status: 409, reason: "repository_is_document_place" }) }));
+      await rowsReady(host);
+      typeName(host, "acme-new");
+      click(radio(host, "acme/docs"));
+      click(sub(host, "acme/ui"));
+      click(buttonNamed(host, "作成"));
+      await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/acme\/docs, acme\/ui.*プロジェクトの設定の「共有文書の置き場」/));
+    });
+
+    it("ほかの理由で断られた文も、誤りの見た目で出す", async () => {
+      const { host } = newScreen(handlerOf({ "projects.create": () => ({ ok: false, status: 409, reason: "repository_is_work" }) }));
+      await rowsReady(host);
+      typeName(host, "acme-new");
+      click(radio(host, "acme/docs"));
+      click(buttonNamed(host, "作成"));
+      await until(() => expect(host.querySelector('[role="alert"]')?.className).toBe("nd-error"));
+    });
+
+    describe("サブを追加する欄", () => {
+      const add = (host: HTMLElement) => section(host, "repositories").querySelector('[data-part="add"]');
+      const option = (host: HTMLElement, repo: string) => add(host)?.querySelector<HTMLOptionElement>(`option[value="${repo}"]`);
+
+      it("ほかのプロジェクトの置き場は選べず、プロジェクトの名前を添える", async () => {
+        const { host } = settingsScreen(handlerOf({ "projects.list": () => list([placeOf("acme/docs", "prj_b", "acme-api")]) }));
+        await until(() => expect(option(host, "acme/docs")?.disabled).toBe(true));
+        expect(option(host, "acme/docs")?.textContent).toContain("acme-api の共有文書の置き場");
+        expect(option(host, "acme/api")?.disabled).toBe(false);
+      });
+
+      it("追加できるものが置き場だけなら、理由と次に開く所を出す", async () => {
+        const { host } = settingsScreen(handlerOf({ "projects.list": () => list([placeOf("acme/docs", "prj_b", "acme-api"), placeOf("acme/api", "prj_b", "acme-api")]) }));
+        const empty = () => section(host, "repositories")?.querySelector('[data-part="no-candidates"]') ?? null;
+        await until(() => expect(empty()?.textContent).toContain("どれも共有文書の置き場です"));
+        expect(hrefs(empty())).toEqual([settingsOf("prj_b"), `/t/${TEAM_A}?item=github`]);
+      });
+
+      it("開いた後に置き場になって断られたら、対象と置き場の設定へのリンクを誤りの見た目で 1 か所だけに出す", async () => {
+        let placed = false;
+        const { host } = settingsScreen(
+          handlerOf({
+            "projects.list": () => list(placed ? [placeOf("acme/docs", "prj_b", "acme-api")] : []),
+            "repositories.add": () => ((placed = true), { ok: false, status: 409, reason: "repository_is_document_place" }),
+          }),
+          { device: deviceOf().device },
+        );
+        await until(() => expect(add(host)).not.toBeNull());
+        choose(add(host)?.querySelector("select"), "acme/docs");
+        click(buttonNamed(section(host, "repositories"), "追加"));
+        await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("「acme/docs」は acme-api の共有文書の置き場のため、登録できません"));
+        const alerts = host.querySelectorAll('[role="alert"]');
+        expect(alerts).toHaveLength(1);
+        expect(alerts[0]!.className).toBe("nd-error");
+        expect(hrefs(alerts[0]!)).toEqual([settingsOf("prj_b")]);
+      });
+    });
   });
 
   describe("GitHub App を結ぶ（#259。設定の「チーム」の GitHub との接続）", () => {
@@ -991,5 +1129,79 @@ describe("共有文書の置き場（#860）", () => {
     await rowsReady(host);
     expect(place(host).textContent).toContain("acme/shared");
     expect(place(host).querySelectorAll("button")).toHaveLength(0);
+  });
+});
+
+describe("クラウドの連携（#1019）", () => {
+  const ROLE = "arn:aws:iam::123456789012:role/acme-deploy";
+  const PROVIDER = "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-pool/providers/nd-factory";
+  const EMPTY = { issuer: "https://api.example.com/oidc/cloud", subject: `${TEAM_A}:${PROJECT_ID}`, aws: null, gcp: null };
+  const AWS = { ...EMPTY, aws: { role_arn: ROLE, delivery: "ask" } };
+  const withFederation = (cloud_federation: unknown) => handlerOf({ "projects.get": () => ({ ok: true, item: { ...PROJECT, cloud_federation } }) });
+  const part = (host: HTMLElement, cloud: "aws" | "gcp") => section(host, "cloud-federation").querySelector<HTMLElement>(`[data-cloud="${cloud}"]`)!;
+  const field = (host: HTMLElement, cloud: "aws" | "gcp", k = 0) => part(host, cloud).querySelectorAll<HTMLInputElement>("input")[k]!;
+  async function opened(federation: unknown, role: Role = "owner") {
+    const view = settingsScreen(withFederation(federation), { role });
+    await rowsReady(view.host);
+    return { ...view, updates: () => view.named("cloud_federations.update").map((c) => c.item) };
+  }
+
+  it("連携を使わない設置では、節を出さない", async () => {
+    const { host } = await opened(null);
+    expect(section(host, "cloud-federation")).toBeNull();
+  });
+
+  it("持ち主が AWS のロールを決める。形の違う値は送らずに、欄の下に理由を出す", async () => {
+    const { host, updates } = await opened(EMPTY);
+    for (const text of ["", "acme-deploy"]) {
+      typeInto(field(host, "aws"), text);
+      click(buttonNamed(part(host, "aws"), "保存"));
+      expect(part(host, "aws").querySelector(".nd-error")?.textContent).toContain("ロールの ARN");
+    }
+    expect(updates()).toEqual([]);
+    typeInto(field(host, "aws"), ` ${ROLE} `);
+    choose(part(host, "aws").querySelector("select"), "ask");
+    click(buttonNamed(part(host, "aws"), "保存"));
+    await until(() => expect(updates()).toEqual([{ project_id: PROJECT_ID, version: PROJECT["version"], cloud: "aws", role_arn: ROLE, delivery: "ask" }]));
+  });
+
+  it("Google Cloud のサービスアカウントは省ける", async () => {
+    const { host, updates } = await opened(EMPTY);
+    typeInto(field(host, "gcp"), PROVIDER);
+    click(buttonNamed(part(host, "gcp"), "保存"));
+    await until(() => expect(updates()).toEqual([expect.objectContaining({ cloud: "gcp", provider: PROVIDER, service_account: null, delivery: "always" })]));
+  });
+
+  it("決めたクラウドだけを削除でき、移管の確認で引き継がれないと伝える", async () => {
+    const { host, updates } = await opened(AWS);
+    expect(buttonNamed(part(host, "gcp"), "設定を削除")).toBeUndefined();
+    choose(section(host, "assignment").querySelector("select"), TEAM_B);
+    click(buttonNamed(section(host, "assignment"), "移管"));
+    expect(host.querySelector('[role="dialog"] [data-part="lost-cloud"]')).not.toBeNull();
+    click(dialogButton(host, "キャンセル"));
+    click(buttonNamed(part(host, "aws"), "設定を削除"));
+    await until(() => expect(updates()).toEqual([expect.objectContaining({ cloud: "aws", role_arn: null })]));
+  });
+
+  it("手順のコマンドに、発行者の URL とこのプロジェクトの sub を埋める", async () => {
+    const { host } = await opened(EMPTY);
+    for (const cloud of ["aws", "gcp"] as const) {
+      click(buttonNamed(part(host, cloud), "クラウド側の準備の手順"));
+      const commands = part(host, cloud).querySelector('[data-part="cloud-guide"]')!.textContent;
+      expect(commands).toContain(EMPTY.issuer);
+      expect(commands).toContain(EMPTY.subject);
+    }
+    // 信頼ポリシーは、発行者の URL から https:// を除いた名前で、対象者と sub の両方を条件にする
+    const trust = [...part(host, "aws").querySelectorAll("pre")].map((pre) => /<<'EOF'\n([\s\S]*)\nEOF\n/.exec(pre.textContent)?.[1]).find((text) => text !== undefined);
+    expect((JSON.parse(trust!) as { Statement: { Condition: unknown }[] }).Statement[0]!.Condition).toEqual({
+      StringEquals: { "api.example.com/oidc/cloud:aud": "sts.amazonaws.com", "api.example.com/oidc/cloud:sub": EMPTY.subject },
+    });
+  });
+
+  it("メンバーには値だけを出す", async () => {
+    const { host } = await opened(AWS, "member");
+    expect(part(host, "aws").textContent).toContain(ROLE);
+    expect(part(host, "gcp").textContent).toContain("設定されていません");
+    expect(section(host, "cloud-federation").querySelectorAll("button, input, select")).toHaveLength(0);
   });
 });

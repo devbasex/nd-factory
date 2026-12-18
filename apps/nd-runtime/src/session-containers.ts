@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
-import { type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
@@ -9,7 +9,9 @@ import { type CommandResult, type CommandRunner, receiveFile } from "./command.t
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
-import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
+import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
+import { SESSION_PROJECT_FILE } from "./session-project.ts";
+import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
@@ -49,6 +51,8 @@ const PREPARE_RETRY_MS = 30 * 60_000;
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
 const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
+/** 前の版を片付けるイメージの名前 */
+const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
 /** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
 const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
 /** イメージに入れた配布物。会話を起動する手順（session.sh の `start`）が、ここから hook を入れ直す */
@@ -57,8 +61,8 @@ const IMAGE_RUNTIME = "/opt/nd-session/nd-runtime.mjs";
 const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
 /** コンテナの tmux の設定。tmux のサーバーが起動するときに読む */
 const TMUX_CONF = "/etc/tmux.conf";
-/** コンテナの中の手順を入れ替え、その手順で `ndf` の入口を置く */
-const REPLACE_SCRIPT = `${receiveFile("644")}; exec bash "$1" ndf-entry`;
+/** コンテナの中の手順を入れ替え、その手順で `ndf` と `claude` の入口を置く */
+const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && exec bash "$1" claude-entry`;
 
 /** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;
@@ -113,6 +117,10 @@ export type SessionManagerDeps = {
   freeMemory?: () => number;
   /** 始める途中のセッションに渡すシークレットを受け取る。受け取れなければ投げる */
   receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
+  /** 始める途中のセッションに渡すクラウドの 1 時間の証明を受け取って置き、以後は期限の前に入れ替える。置けたら真、渡されなければ偽。受け取れなければ投げる */
+  receiveCloudTokens: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<boolean>;
+  /** クラウドの証明の入れ替えをやめる */
+  forgetCloudTokens: (sessionId: string) => void;
   /** 始めるか再開するコンテナの NDF に、ユーザーと所有PC の設定を渡す。渡せなくても、セッションは始める */
   deliverSettings: (sessionId: string, container: string) => Promise<void>;
   /** 送る知らせができた */
@@ -129,6 +137,8 @@ export type SessionManager = {
   runnerOf(sessionId: string, command: string): CommandRunner;
   /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
   maskOf(sessionId: string): Promise<Mask | null>;
+  /** 動いているセッションのコンテナの置き場へ、クラウドの証明を書く（session.sh の `cloud`）。null なら証明を空にする。書けたら真 */
+  placeCloudTokens(sessionId: string, tokens: CloudTokens | null): Promise<boolean>;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
@@ -167,11 +177,12 @@ export type SessionManager = {
   authHolds(): Promise<string[] | null>;
   /**
    * イメージを裏で用意する（machines.md の「イメージ」）。Docker を使えると分かったら呼ぶ。済んでいるか組み立て中なら何もしない。
-   * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）
+   * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）。
+   * 用意が済んだら、どのコンテナも使っていない前の版のイメージを消す。返す Promise は、この呼び出しで始めた用意と片付けが済むと解け、失敗しても投げない
    */
-  prepareImage(): void;
+  prepareImage(): Promise<void>;
   /**
-   * 動いているセッションのコンテナの hook を、今の版に入れ替える。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
+   * 動いているセッションのコンテナの hook と手順（session.sh）を、今の版に入れ替える。案内は、次に会話が切り替わったときから新しくなる。hook は呼ばれるたびに写しを読むので、会話を起こし直さずに次の hook から効く。
    * 設定に足りない statusLine も入れる（Claude Code は設定の変更を見て読み直す）。
    * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
@@ -181,6 +192,17 @@ export type SessionManager = {
    * `places` に無いセッション（相談など）からは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   placeDocuments(places: readonly SessionDocumentPlace[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
+   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/machines.md の「短いセッション ID」）。
+   * `lists` に無いセッションからは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
+   */
+  placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
+   * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/machines.md の「プロジェクトの設定の写し」）。
+   * `projects` に無いセッションからは消す。前に置いたものから変わったときだけ、そのセッションの指示の処理の後に裏で打ち、置いたら session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。
+   * 始めるセッションには、覚えた写しを、リポジトリを取得する前に置く。失敗したら次に呼ばれたときに試し直す
+   */
+  placeSessionProjects(projects: readonly SessionProjectOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
    * 動いているサイドカーのメモリの上限を、止めずに今の値へ合わせ、メモリ不足の強制終了が増えていれば知らせる。
    * 上限はサイドカーごとに 1 回だけ合わせ、失敗したら次に呼ばれたときに試し直す。投げない
@@ -275,6 +297,7 @@ function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
 }
 
 const isClean = (u: UnsavedWork): boolean => u.changes === 0 && u.commits === 0 && u.stashes === 0 && !u.unknown;
+const UNCOUNTED: UnsavedWork = { changes: 0, commits: 0, stashes: 0, unknown: true };
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
 // secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない。clis は、イメージに入れたクラウドの CLI
@@ -302,6 +325,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const refreshed = new Set<string>();
   /** コンテナに置いた共有文書の置き場（JSON）。置かないと決めて消したら空の文字列 */
   const documentPlaces = new Map<string, string>();
+  /** コンテナに置いた短いセッション ID の一覧（JSON）。置かないと決めて消したら空の文字列 */
+  const numberLists = new Map<string, string>();
+  /** 最後に受け取った、セッションごとのプロジェクトの設定の写し（JSON） */
+  const receivedProjects = new Map<string, string>();
+  /** コンテナに置いた設定の写し（JSON）。置かないと決めて消したら空の文字列 */
+  const placedProjects = new Map<string, string>();
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
@@ -474,6 +503,25 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return await building;
   };
 
+  /**
+   * 前の版のイメージを片付ける（machines.md の「使われなくなったイメージの片付け」）。消すのは、nd ランタイムの付けた名前（`nd-session` と `nd-session-base`）のタグだけで、
+   * 今の版のタグ（クラウドの CLI を重ねたものを含む）と、停止中を含むどれかのコンテナが使っているイメージのタグは残す。タグで消すので、ほかの名前の付いた同じイメージには触れない
+   */
+  const pruneImages = async (): Promise<void> => {
+    const current = sessionImageTags(deps.files ?? (await readSessionFiles()), await readFile(deps.bundlePath));
+    const listed = await must("image_failed", ["image", "ls", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}", ...OWN_IMAGES.flatMap((name) => ["--filter", `reference=${name}`])]);
+    const ids = (await must("image_failed", ["ps", "--all", "--no-trunc", "--quiet"])).stdout.split("\n").filter((id) => id !== "");
+    const used = new Set(ids.length === 0 ? [] : (await must("image_failed", ["container", "inspect", "--format", "{{.Image}}", ...ids])).stdout.split("\n"));
+    const old = listed.stdout.split("\n").flatMap((line) => {
+      const [tag = "", id = ""] = line.split(" ");
+      const name = tag.slice(0, tag.lastIndexOf(":"));
+      const mine = OWN_IMAGES.includes(name) && !tag.endsWith(":<none>");
+      const kept = tag === current.base || tag === current.session || tag.startsWith(`${current.session}-`) || used.has(id);
+      return mine && !kept ? [tag] : [];
+    });
+    if (old.length > 0) await must("image_failed", ["rmi", ...old]);
+  };
+
   // ---- 動いているコンテナの hook ----
 
   const refreshHook = async (sessionId: string): Promise<void> => {
@@ -503,6 +551,42 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (signal?.aborted !== true) deps.onProblem("session_documents_not_placed");
   };
 
+  // ---- 短いセッション ID の一覧 ----
+
+  /** root で、コンテナの中の読むだけのファイルを `text` にする。空の文字列なら消す。置けたら真 */
+  const writeRootFile = async (container: string, path: string, text: string): Promise<boolean> => {
+    const command = text === "" ? ["rm", "-f", path] : ["sh", "-c", receiveFile("644"), "sh", path, String(Buffer.byteLength(text))];
+    return await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+  };
+
+  const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
+    numberLists.set(sessionId, text);
+    const { container } = sessionNames(sessionId, machineId);
+    const done = await writeRootFile(container, SESSION_NUMBERS_FILE, text);
+    if (done) return;
+    // 待つ間に新しい一覧を置き始めていれば、その結果に任せる
+    if (numberLists.get(sessionId) === text) numberLists.delete(sessionId);
+    if (signal?.aborted !== true) deps.onProblem("session_numbers_not_placed");
+  };
+
+  // ---- プロジェクトの設定の写し ----
+
+  /** 写しを置く。`sync` なら、置いた後に session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。置けたら真 */
+  const placeProject = async (sessionId: string, text: string, sync: boolean): Promise<boolean> => {
+    placedProjects.set(sessionId, text);
+    const { container } = sessionNames(sessionId, machineId);
+    if (!(await writeRootFile(container, SESSION_PROJECT_FILE, text))) {
+      // 待つ間に新しい写しを置き始めていれば、その結果に任せる
+      if (placedProjects.get(sessionId) === text) placedProjects.delete(sessionId);
+      if (signal?.aborted !== true) deps.onProblem("session_project_not_placed");
+      return false;
+    }
+    if (!sync || text === "") return true;
+    const synced = await run(["exec", container, ...SCRIPT, "project"], LONG_MS).catch(() => null);
+    if (synced?.code !== 0 && signal?.aborted !== true) deps.onProblem("session_project_not_synced");
+    return true;
+  };
+
   // ---- コンテナの中の手順・tmux の設定・NDF ----
 
   /** root のファイルを今の版に置き換える。できなければ、記録に残して、今あるもので続ける */
@@ -519,7 +603,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await refreshFile(container, IMAGE_RUNTIME, await readFile(deps.bundlePath, "utf8"), "session_hook_not_refreshed");
   };
 
-  /** コンテナの中の手順を今の版にする。手順と `ndf` の入口は root のもので、会話の利用者（node）には書けないままにする */
+  /** コンテナの中の手順を今の版にする。手順と、`ndf` と `claude` の入口は root のもので、会話の利用者（node）には書けないままにする */
   const replaceScript = async (container: string): Promise<CommandResult> => {
     const text = (deps.files ?? (await readSessionFiles()))["session.sh"];
     return await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", REPLACE_SCRIPT, "sh", SCRIPT[1], String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
@@ -541,9 +625,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  /** 動いているコンテナの hook と手順を今の版にする。会話が切り替わると、中継が起動し直す `claude` に今の案内が渡る（#1099） */
+  const refreshRunning = async (sessionId: string): Promise<void> => {
+    await refreshHook(sessionId);
+    const done = await replaceScript(sessionNames(sessionId, machineId).container).then((result) => result.code === 0, () => false);
+    if (done) return;
+    refreshed.delete(sessionId);
+    if (signal?.aborted !== true) deps.onProblem("session_guide_not_refreshed");
+  };
+
   // ---- 始める・再開する ----
 
   type Step = (step: SessionStep) => void;
+  type Names = ReturnType<typeof sessionNames>;
   const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
 
   /** 用意のできているイメージのタグ。まだ無ければ null（組み立てない） */
@@ -610,7 +704,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await countMemoryKills(sidecar, sessionId);
   };
 
-  const ensureSidecar = async (names: ReturnType<typeof sessionNames>, sessionId: string): Promise<void> => {
+  const ensureSidecar = async (names: Names, sessionId: string): Promise<void> => {
     const found = await inspectContainer(names.sidecar, sessionId);
     const dockerMemory = await readDockerMemory(docker, signal);
     if (found !== null) await fitSidecarMemory(names.sidecar, sessionId, found.memory, dockerMemory);
@@ -662,6 +756,28 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (placed?.code !== 0) throw new SessionFailure("secrets_unavailable", placed === null ? "" : textOf(placed));
   };
 
+  /** クラウドの証明を標準入力でコンテナの置き場へ書く。証明を引数に載せない。`how` は session.sh の `cloud` の動き */
+  const cloudScript = async (container: string, how: "write" | "empty" | "remove", tokens?: CloudTokens): Promise<boolean> => {
+    const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "cloud", how], { input: tokens === undefined ? "" : JSON.stringify(tokens), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    return placed?.code === 0;
+  };
+
+  /** 渡すと決めたクラウドの証明を受け取って置く。前に置いた証明は残さない */
+  const placeCloudTokens = async (i: SessionInstruction, container: string, running: boolean): Promise<void> => {
+    // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した証明を残さない。
+    // 前の版の手順は `cloud` を知らないが、そのコンテナには証明も無いので、渡さないなら消せなくても続ける
+    if (running && i.cloud_tokens === true) await replaceScript(container).catch(() => undefined);
+    const removed = !running || (await cloudScript(container, "remove"));
+    if (i.cloud_tokens !== true) return;
+    if (!removed) throw new SessionFailure("secrets_unavailable", "");
+    const received = await deps.receiveCloudTokens({ session_id: i.session_id, generation: i.generation }).then(
+      () => true,
+      () => false,
+    );
+    if (signal?.aborted === true) throw new Superseded();
+    if (!received) throw new SessionFailure("secrets_unavailable", "");
+  };
+
   // ---- 相談のリポジトリの受け渡し（docs/nd-factory/mission-work.md の「相談のコンテナ」） ----
 
   /**
@@ -703,6 +819,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return { session_id: i.session_id, generation: i.generation, kind: "pushed" };
   };
 
+  /**
+   * 覚えた設定の写しを、リポジトリを取得する前に置く。session.sh の `clone` と `start` が、これでサブリポジトリを取得し、計画へ加える。
+   * まだ受け取っていなければ置かず、次に受け取ったときに置く。置けなくても始める
+   */
+  const placeReceivedProject = async (sessionId: string): Promise<void> => {
+    const text = receivedProjects.get(sessionId);
+    if (text === undefined) placedProjects.delete(sessionId);
+    else await placeProject(sessionId, text, false);
+  };
+
   /** Claude Code を起動する前に渡し、最初の工程から効かせる */
   const deliverSettings = (i: SessionInstruction, container: string): Promise<void> => deps.deliverSettings(i.session_id, container).catch(() => deps.onProblem("ndf_settings_not_delivered"));
 
@@ -712,12 +838,113 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } finally {
       // 途中でコンテナを作り直していれば、置いたファイルも消えている。次のハートビートで置き直す
       documentPlaces.delete(i.session_id);
+      numberLists.delete(i.session_id);
     }
+  };
+
+  /** 認証と会話の受け渡しのボリュームを用意し、マシンの GitHub のアカウントで書き込めるかを確かめる */
+  const prepareAccess = async (i: SessionInstruction, names: Names, tag: string): Promise<void> => {
+    if ((await inspect("volume", names.auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), names.auth]);
+    // 開発コンテナと同じボリューム。あれば何もしない
+    await must("container_failed", ["volume", "create", RELAY_VOLUME]);
+    await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.auth, "/auth"), ...volume(RELAY_VOLUME, RELAY_ROOT)], ["init", i.session_id])), "container_failed");
+    await ensureCollector();
+    // 確かめられなければ始めない（machine-security.md の T8）
+    await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository, ...(i.consultation === undefined ? [] : ["private"])])), "clone_failed");
+  };
+
+  /** 今あるコンテナ。シークレットの置き場か要る CLI が足りなければ消して null を返す */
+  const usableContainer = async (i: SessionInstruction, names: Names, clis: readonly string[]): Promise<Inspected | null> => {
+    const found = await inspectContainer(names.container, i.session_id);
+    if (found === null) return null;
+    const lacksSecrets = (i.secrets === true || i.cloud_tokens === true) && !found.secrets;
+    if (!lacksSecrets && clis.every((cli) => found.clis.includes(cli))) return found;
+    // 置き場とイメージは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
+    await halt(i);
+    if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
+    await must("container_failed", ["rm", "--force", names.container]);
+    return null;
+  };
+
+  const createContainer = async (i: SessionInstruction, names: Names, clis: readonly string[], image: string): Promise<void> => {
+    await ensureVolume(names.work, i.session_id);
+    const made = await launch([
+      "create",
+      "--name",
+      names.container,
+      "--hostname",
+      names.host,
+      ...labels(i.session_id, "session"),
+      ...(clis.length === 0 ? [] : ["--label", `${CLIS_LABEL}=${clis.join(",")}`]),
+      "--init",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "--env",
+      `NDF_MACHINE=${names.host}`,
+      "--env",
+      `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
+      // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
+      // 相談では、会話のほかに写しを残さないよう渡さない。シークレットも渡さないので、置き場も付けない
+      ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1", "--tmpfs", SECRETS_TMPFS] : []),
+      ...volume(names.work, WORK),
+      ...authMounts(names.auth, i.consultation === undefined ? undefined : CONSULTATION_AUTH),
+      ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
+      image,
+    ]);
+    if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+  };
+
+  const execIn = async (names: Names, command: readonly string[], timeoutMs: number): Promise<CommandResult> => await run(["exec", names.container, ...SCRIPT, ...command], timeoutMs);
+
+  /** Claude Code を起動する前に、手順と NDF を今の版にし、設定を渡す */
+  const refreshContainer = async (i: SessionInstruction, container: string): Promise<void> => {
+    await refreshFiles(container);
+    await updateNdf(container);
+    await deliverSettings(i, container);
+  };
+
+  /** 相談のセッション。作業場所へ持ち込むのは GitHub から取った中身だけで、サイドカーもシークレットも付けない */
+  const startConsultation = async (i: SessionInstruction, { theme_id, web }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, step: Step): Promise<SessionReport> => {
+    await withExchange(i, tag, async ({ github, workplace }) => {
+      await github(["consult-fetch", i.repository, i.branch ?? ""], "clone_failed");
+      await workplace(["consult-import", i.repository], "clone_failed");
+    });
+    step("claude");
+    await refreshContainer(i, names.container);
+    // Claude Code の起動の前に置く。置けなければ始めない
+    await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
+    await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no"], START_MS), "claude_failed");
+    await refreshHook(i.session_id);
+    return { session_id: i.session_id, generation: i.generation, kind: "running" };
+  };
+
+  /** 使えるコンテナを作るか見つけて起こす。running は始める前から動いていたか、keepsValues はそのコンテナが前に渡した値を持つか */
+  const bringUpContainer = async (i: SessionInstruction, names: Names, clis: readonly string[], image: string): Promise<{ running: boolean; keepsValues: boolean }> => {
+    const found = await usableContainer(i, names, clis);
+    if (found === null) await createContainer(i, names, clis, image);
+    const running = found?.running === true;
+    if (!running) {
+      // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
+      if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("container_failed", ["stop", names.sidecar]);
+      await must("container_failed", ["start", names.container]);
+    }
+    return { running, keepsValues: running && found.secrets };
+  };
+
+  /** シークレットとクラウドの証明を置く。止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない */
+  const placeValues = async (i: SessionInstruction, container: string, running: boolean, keepsValues: boolean, step: Step): Promise<void> => {
+    if (i.secrets === true || i.cloud_tokens === true) step("secrets");
+    if (i.secrets === true || keepsValues) await placeSecrets(i, container);
+    if (i.cloud_tokens === true || keepsValues) await placeCloudTokens(i, container, running);
   };
 
   const startSession = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
     if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
+    // 前の世代の証明は入れ替えない。渡すなら、下で受け取り直す
+    deps.forgetCloudTokens(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     step("image");
     const usable = await version();
@@ -727,91 +954,25 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const sessionImage = clis.length === 0 ? tag : await ensureCliImage(tag, clis);
 
     step("access");
-    if ((await inspect("volume", names.auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), names.auth]);
-    // 開発コンテナと同じボリューム。あれば何もしない
-    await must("container_failed", ["volume", "create", RELAY_VOLUME]);
-    await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.auth, "/auth"), ...volume(RELAY_VOLUME, RELAY_ROOT)], ["init", i.session_id])), "container_failed");
-    await ensureCollector();
-    // マシンの GitHub のアカウントで、書き込めるかを確かめる。確かめられなければ始めない（machine-security.md の T8）
-    await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository, ...(i.consultation === undefined ? [] : ["private"])])), "clone_failed");
+    await prepareAccess(i, names, tag);
 
     step("container");
-    let found = await inspectContainer(names.container, i.session_id);
-    if (found !== null && ((i.secrets === true && !found.secrets) || clis.some((cli) => !found?.clis.includes(cli)))) {
-      // 置き場とイメージは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
-      await halt(i);
-      if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
-      await must("container_failed", ["rm", "--force", names.container]);
-      found = null;
-    }
-    if (found === null) {
-      await ensureVolume(names.work, i.session_id);
-      const made = await launch([
-        "create",
-        "--name",
-        names.container,
-        "--hostname",
-        names.host,
-        ...labels(i.session_id, "session"),
-        ...(clis.length === 0 ? [] : ["--label", `${CLIS_LABEL}=${clis.join(",")}`]),
-        "--init",
-        "--cap-drop",
-        "ALL",
-        "--security-opt",
-        "no-new-privileges",
-        "--env",
-        `NDF_MACHINE=${names.host}`,
-        "--env",
-        `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
-        // `ndf ask` の質問を、画面が読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
-        // 相談では、会話のほかに写しを残さないよう渡さない。シークレットも渡さないので、置き場も付けない
-        ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1", "--tmpfs", SECRETS_TMPFS] : []),
-        ...volume(names.work, WORK),
-        ...authMounts(names.auth, i.consultation === undefined ? undefined : CONSULTATION_AUTH),
-        ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
-        sessionImage,
-      ]);
-      if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
-    }
-    if (found?.running !== true) {
-      // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
-      if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("container_failed", ["stop", names.sidecar]);
-      await must("container_failed", ["start", names.container]);
-    }
+    const { running, keepsValues } = await bringUpContainer(i, names, clis, sessionImage);
 
     step("repository");
-    const exec = async (command: readonly string[], timeoutMs: number): Promise<CommandResult> => await run(["exec", names.container, ...SCRIPT, ...command], timeoutMs);
-    if (i.consultation !== undefined) {
-      const { theme_id, web } = i.consultation;
-      await withExchange(i, tag, async ({ github, workplace }) => {
-        await github(["consult-fetch", i.repository, i.branch ?? ""], "clone_failed");
-        await workplace(["consult-import", i.repository], "clone_failed");
-      });
-      step("claude");
-      await refreshFiles(names.container);
-      await updateNdf(names.container);
-      await deliverSettings(i, names.container);
-      // Claude Code の起動の前に置く。置けなければ始めない
-      await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
-      await script(await exec(["start", i.session_id, i.repository, theme_id, web ? "yes" : "no"], START_MS), "claude_failed");
-      await refreshHook(i.session_id);
-      return { session_id: i.session_id, generation: i.generation, kind: "running" };
-    }
-    const cloned = await script(await exec(["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
+    await placeReceivedProject(i.session_id);
+    if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, step);
+    const cloned = await script(await execIn(names, ["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
     if (cloned.includes("docker: yes")) {
       await shareWork(tag, names.work);
       await ensureSidecar(names, i.session_id);
     }
 
-    if (i.secrets === true) step("secrets");
-    // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない
-    if (i.secrets === true || (found?.running === true && found.secrets)) await placeSecrets(i, names.container);
+    await placeValues(i, names.container, running, keepsValues, step);
 
     step("claude");
-    await refreshFiles(names.container);
-    await updateNdf(names.container);
-    await deliverSettings(i, names.container);
-    await script(await exec(["start", i.session_id, i.repository], START_MS), "claude_failed");
+    await refreshContainer(i, names.container);
+    await script(await execIn(names, ["start", i.session_id, i.repository], START_MS), "claude_failed");
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
     const facts = repositoryFactsOf(cloned);
@@ -821,6 +982,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   // ---- 止める・削除する ----
 
   const halt = async (i: SessionInstruction): Promise<void> => {
+    deps.forgetCloudTokens(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     const found = await inspectContainer(names.container, i.session_id);
     if (found?.running === true) {
@@ -848,7 +1010,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const stop = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("stop");
     await halt(i);
-    return { session_id: i.session_id, generation: i.generation, kind: "stopped" };
+    const names = sessionNames(i.session_id, machineId);
+    const container = await inspectContainer(names.container, i.session_id);
+    // 一覧で、作業の残るセッションを見分ける。数えられなくても止まっているので、失敗にしない
+    const unsaved = container === null ? null : await countUnsaved(names.work, container.image).catch(() => UNCOUNTED);
+    return { session_id: i.session_id, generation: i.generation, kind: "stopped", ...(unsaved === null || isClean(unsaved) ? {} : { unsaved }) };
   };
 
   /** 削除で失われるものを、ボリュームを読むだけの一時のコンテナで数える。数えられなければ unknown */
@@ -859,11 +1025,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     } catch {
       // 下で unknown にする
     }
-    return { changes: 0, commits: 0, stashes: 0, unknown: true };
+    return UNCOUNTED;
   };
 
   const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("delete");
+    deps.forgetCloudTokens(i.session_id);
     const ident = { session_id: i.session_id, generation: i.generation };
     const names = sessionNames(i.session_id, machineId);
     const container = await inspectContainer(names.container, i.session_id);
@@ -929,6 +1096,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const { cwd, ...rest } = opts;
       return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);
     },
+    placeCloudTokens: async (sessionId, tokens) => await cloudScript(sessionNames(sessionId, machineId).container, tokens === null ? "empty" : "write", tokens ?? undefined),
     maskOf: async (sessionId) => {
       const known = masks.get(sessionId);
       if (known !== undefined) return known;
@@ -975,24 +1143,30 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       await Promise.all(tails.values());
     },
     busy: () => working.size > 0 || prepared === "running",
-    prepareImage: () => {
+    prepareImage: async () => {
       if (prepared === "running" || prepared?.ok === true || (prepared !== null && now() - prepared.at < PREPARE_RETRY_MS)) return;
       prepared = "running";
-      void (async () => {
-        try {
-          if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
-          await ensureImage();
-          prepared = { at: now(), ok: true };
-        } catch {
-          prepared = { at: now(), ok: false };
-          if (signal?.aborted !== true) deps.onProblem("image_prepare_failed");
-        }
-      })();
+      try {
+        if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
+        await ensureImage();
+      } catch {
+        prepared = { at: now(), ok: false };
+        if (signal?.aborted !== true) deps.onProblem("image_prepare_failed");
+        return;
+      }
+      try {
+        await pruneImages();
+      } catch {
+        // 消せなくても、セッションと更新は止めない。次に起き直したときに試し直す
+        if (signal?.aborted !== true) deps.onProblem("image_prune_failed");
+      } finally {
+        prepared = { at: now(), ok: true };
+      }
     },
     refreshHooks: (sessions) => {
       for (const { session_id, state } of sessions) {
         if (state !== "running") refreshed.delete(session_id);
-        else if (!refreshed.has(session_id)) void refreshHook(session_id);
+        else if (!refreshed.has(session_id)) void refreshRunning(session_id);
       }
     },
     placeDocuments: (places, sessions) => {
@@ -1001,6 +1175,31 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const text = place === undefined ? "" : JSON.stringify(place);
         if (state !== "running") documentPlaces.delete(session_id);
         else if (documentPlaces.get(session_id) !== text) void placeDocument(session_id, text);
+      }
+    },
+    placeSessionProjects: (projects, sessions) => {
+      receivedProjects.clear();
+      for (const { session_id, project } of projects) receivedProjects.set(session_id, JSON.stringify(project));
+      for (const { session_id, state } of sessions) {
+        const text = receivedProjects.get(session_id) ?? "";
+        if (state !== "running") placedProjects.delete(session_id);
+        else if (placedProjects.get(session_id) !== text) {
+          // 始める途中の手順（リポジトリの取得）と重ならないよう、セッションの指示の後に順に打つ
+          placedProjects.set(session_id, text);
+          const before = tails.get(session_id) ?? Promise.resolve();
+          tails.set(
+            session_id,
+            before.then(async () => void (await placeProject(session_id, text, true))),
+          );
+        }
+      }
+    },
+    placeSessionNumbers: (lists, sessions) => {
+      for (const { session_id, state } of sessions) {
+        const numbers = lists.find((l) => l.session_id === session_id)?.numbers;
+        const text = numbers === undefined ? "" : JSON.stringify(numbers);
+        if (state !== "running") numberLists.delete(session_id);
+        else if (numberLists.get(session_id) !== text) void placeNumbers(session_id, text);
       }
     },
     checkSidecars: async () => {

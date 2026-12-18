@@ -1,6 +1,5 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext } from "react";
 import { Link, Navigate, useLocation } from "react-router";
-import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
@@ -12,41 +11,13 @@ import { conversationWith } from "../local/session-chain.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { SetupContext } from "../setup/setup-feed.ts";
 import { sessionPath } from "../local/session-nav.tsx";
+import { useLastOpened } from "../shared/last-opened.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 
 // R2 最初の画面。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
 // 無ければ次にすることを案内する（web-routes.md の「画面マップ」）
-
-type Opened = { machine_id: string; container_id: string; session_id: string };
-
-const openedOf = (value: unknown): Opened | null => {
-  const found = value as Partial<Opened> | null;
-  // 前の版の画面は、別の形の値（オーガナイザーの ID）を置いていた
-  return typeof found?.machine_id === "string" && typeof found.container_id === "string" && typeof found.session_id === "string" ? (found as Opened) : null;
-};
-
-// 端末に残した、最後に開いたセッション。読み終わるまでは undefined
-function useLastOpened(device: ScreenDevice | null, opening: boolean): Opened | null | undefined {
-  const [read, setRead] = useState<{ device: ScreenDevice; opened: Opened | null } | null>(null);
-  useEffect(() => {
-    if (device === null) return;
-    let alive = true;
-    const done = (opened: Opened | null) => {
-      if (alive) setRead({ device, opened });
-    };
-    void device.readSnapshot("last-conversation", STATE_TARGET).then(
-      (found) => done(found.kind === "value" ? openedOf(found.value) : null),
-      () => done(null),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [device]);
-  if (device === null) return opening ? undefined : null;
-  return read?.device === device ? read.opened : undefined;
-}
 
 // チームの作成（teams.create）は R2 の操作の表に無いので、R9 のクライアントで送る
 export type HomeProps = { teamClient: RouteClient<"R9">; io: ScreenIo; frame: FrameState; online: boolean };

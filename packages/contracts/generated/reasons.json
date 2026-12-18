@@ -851,6 +851,33 @@
       }
     ],
 
+    "cloud_federations.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "cloud_federation_unconfigured",
+        "status": 409
+      }
+    ],
+
     "github_installations.list": [
       {
         "code": "item_invalid",
@@ -2592,6 +2619,29 @@
       }
     ],
 
+    "session_containers.rename": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "session_containers.delete": [
       {
         "code": "item_invalid",
@@ -2663,6 +2713,29 @@
     ],
 
     "session_runs.dismiss": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "session_queue_items.dismiss": [
       {
         "code": "item_invalid",
         "status": 400
@@ -3303,6 +3376,21 @@
     ],
 
     "session_secrets.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "session_clouds.list": [
       {
         "code": "item_invalid",
         "status": 400
@@ -4297,6 +4385,29 @@
     ],
 
     "machine.session_secrets.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.cloud_tokens.list": [
       {
         "code": "item_invalid",
         "status": 400

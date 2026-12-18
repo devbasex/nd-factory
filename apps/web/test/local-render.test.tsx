@@ -189,6 +189,13 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(view(human("見本: 打った文")).host.textContent).not.toContain("画面から送信したメッセージ");
   });
 
+  it("nd-factory の仕組みが組んだ文は、人の見出しでなく、ボタンからの依頼と押した人を添える（#1085）", () => {
+    const { host } = view({ ...base, kind: "human", text: "見本: 止まっています", images: [], agent: { origin: "ask_conversation", by: "ops" } });
+    expect(host.textContent).not.toContain("画面から送信したメッセージ");
+    expect(host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼: 「会話に対処を頼む」から送った決まった文（人が書いた文ではありません）・ops の操作で送りました");
+    expect(view({ ...base, kind: "human", text: "見本", images: [], agent: { origin: null, by: null } }).host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼（人が書いた文ではありません）");
+  });
+
   const taskNotice = (over: Partial<Extract<DisplayUnit, { kind: "task_notice" }>>) =>
     view({ ...base, kind: "task_notice", status: "done", name: "見本の作業", summary: "見本の要約の全文", body: null, ...over }).host;
 
@@ -285,6 +292,26 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.textContent).not.toContain("失敗した");
     click(buttonNamed(host, "Bash"));
     expect(host.querySelector('.nd-code[data-error="true"]')).not.toBeNull();
+  });
+
+  const group = (...results: readonly [string, ToolResult | null][]) =>
+    view({ kind: "tool_group", key: "T", at: null, units: results.map(([name, result], i) => ({ ...base, key: `k${i}`, kind: "assistant", lastAt: null, model: null, blocks: [toolUse(name, { command: `見本 ${i}`, file_path: `/見本/${i}` }, result)] })) }).host;
+
+  it("続いたツールの実行は、件数と種類ごとの数（多い順）の 1 行で出し、開くと 1 回ごとの行が出る（#1035）", () => {
+    const ok = textResult("見本: 結果");
+    const host = group(["Read", ok], ["Bash", ok], ["Bash", ok]);
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ ツールの実行 3 件（Bash 2・Read 1）");
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+    click(buttonNamed(host, "ツールの実行 3 件"));
+    expect([...host.querySelectorAll(".nd-unit .nd-unit button")].map((button) => button.textContent)).toEqual(["▸ Read: /見本/0", "▸ Bash: 見本 1", "▸ Bash: 見本 2"]);
+    click(buttonNamed(host, "Bash: 見本 1"));
+    expect(host.querySelector(".nd-tool-output")?.textContent).toBe("見本: 結果");
+  });
+
+  it("実行中と失敗を含むまとまりは、閉じたままでもそのことを出す（#1035）", () => {
+    const badges = (host: HTMLElement) => [...host.querySelectorAll(".nd-badge")].map((badge) => [badge.getAttribute("data-tone"), badge.textContent]);
+    expect(badges(group(["Bash", textResult("失敗した", true)], ["Bash", textResult("結果")], ["Read", null]))).toEqual([["running", "▶実行中"], ["failed", "✕失敗 1"]]);
+    expect(badges(group(["Bash", textResult("結果")]))).toEqual([]);
   });
 
   it("Edit は変更前と変更後を 2 つの枠で出す", () => {

@@ -135,6 +135,9 @@ export function isUnappliedEnd(lastReply: DirectVerdict | null): boolean {
 export type RereadRow = "changed" | "not_confirmed" | "in_progress" | "unknown";
 
 type Row = Record<string, unknown>;
+type BuiltItem = { item: Row; idempotencyKey: string | null; localId: string };
+// 送る列に置く件の対象の ID。操作が決めた欄、無ければプロジェクトのほかの欄、それも無ければプロジェクト
+const targetIdOf = (def: OperationDef, ids: SubmitContext["ids"]): string => ids[def.targetId ?? ""] ?? Object.entries(ids).find(([k]) => k !== PROJECT_FIELD)?.[1] ?? ids[PROJECT_FIELD] ?? "";
 type RereadRule = {
   // 読み直す操作。frame は枠のクライアントで読む
   read: string;
@@ -645,7 +648,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
   async function direct(
     owner: SessionOwner,
     def: OperationDef,
-    built: { item: Row; idempotencyKey: string | null; localId: string },
+    built: BuiltItem,
     input: unknown,
     ctx: SubmitContext,
     anew: boolean,
@@ -727,6 +730,27 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     }
   }
 
+  // 端末の送る列に置く。queued は、キャッシュして送る操作か。偽なら確定待ちに置く
+  async function pressQueued(device: NonNullable<ScreenIo["device"]>, def: OperationDef, queued: boolean, built: BuiltItem, values: unknown, ctx: SubmitContext): Promise<WriteOutcome> {
+    const { name } = def;
+    if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
+    const draft: Draft = {
+      operation: name,
+      targetId: targetIdOf(def, ctx.ids),
+      projectId: ctx.ids[PROJECT_FIELD] ?? options.routeProjectId ?? null,
+      input: values,
+      ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
+      ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
+      item: built.item,
+      localId: built.localId,
+      idempotencyKey: built.idempotencyKey,
+    };
+    const answerTag = await device.press(draft);
+    // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
+    if (answerTag === null) return { kind: "failed" };
+    return queued ? { kind: "queued", answerTag } : { kind: "pending" };
+  }
+
   async function submitWith(name: string, values: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> {
     const def = ops.find((o) => o.name === name);
     if (def === undefined) return { kind: "failed" };
@@ -746,25 +770,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       if (ask !== null) return { kind: "ask", ask };
     }
 
-    if (queueable) {
-      if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
-      const targetId = ctx.ids[def.targetId ?? ""] ?? Object.entries(ctx.ids).find(([k]) => k !== PROJECT_FIELD)?.[1] ?? ctx.ids[PROJECT_FIELD] ?? "";
-      const draft: Draft = {
-        operation: name,
-        targetId,
-        projectId: ctx.ids[PROJECT_FIELD] ?? options.routeProjectId ?? null,
-        input: values,
-        ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
-        ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
-        item: built.item,
-        localId: built.localId,
-        idempotencyKey: built.idempotencyKey,
-      };
-      const answerTag = await device.press(draft);
-      // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
-      if (answerTag === null) return { kind: "failed" };
-      return cls.class === "queued" ? { kind: "queued", answerTag } : { kind: "pending" };
-    }
+    if (queueable) return pressQueued(device, def, cls.class === "queued", built, values, ctx);
     return forSession((owner) => direct(owner, def, built, values, ctx, anew));
   }
 

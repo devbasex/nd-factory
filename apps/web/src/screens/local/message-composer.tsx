@@ -3,18 +3,19 @@ import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, Icon } from "../../ui/button.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
 import { DockLine } from "./dock-line.tsx";
+import { type KeptDrafts, NO_KEPT_DRAFTS } from "./kept-draft.ts";
 import { isDelayed } from "./message-delay.ts";
 import { draftOf, isMessage, moveRecall, type Recall, startRecall } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
-// 手元の会話へ文を送る欄（#401）と、欄の上の 1 行（#951）。送った文は、終わっていないものと渡せなかったものを、状態を添えて並べる。渡した文は、最後の 1 つだけを、会話に載るまで並べる
+// 手元の会話へ文を送る欄（#401）と、欄の上の 1 行（#951）。送った文の行は会話の末尾に出す（sent-rows.ts）。欄の上には、渡せなかった文と、停止中に待っている文だけを、操作を添えて出す
 
 const STATES = {
   pending: { tone: "pending", labelKey: "local.message.pending" },
@@ -67,8 +68,8 @@ export type MessageComposerProps = {
   now: number;
   delayReason: MessageKey;
   preset?: ComposerPreset | null;
-  /** 送る。確定したら onSent を呼ぶ */
-  send(text: string, onSent: () => void): void;
+  /** 送る。欄は押した時点で空にするので、確定しなかったら onFailed を呼んで文を戻させる */
+  send(text: string, onFailed: () => void): void;
   /** 渡す前の文を取り下げるか、渡せなかった文を消す。確定したら done の文言を出し、onWithdrawn を呼ぶ */
   withdraw(inputId: string, done: MessageKey, onWithdrawn?: () => void): void;
   /** 許可か承認を待っている間の、答える画面の行き先。待っていなければ null */
@@ -85,18 +86,31 @@ export type MessageComposerProps = {
   alert?: ReactNode;
   // 欄の上の 1 行に、ほかに出すものが無いときだけ出すもの（動いていることなど）
   activity?: ReactNode;
+  // この会話の書きかけの置き場。欄が外れても、戻ったときに同じ文を出す（#1040）
+  kept?: KeptDrafts;
 };
 
-export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, alert = null, activity = null }: MessageComposerProps) {
+/** 書きかけの置き場での、入力欄の名前 */
+const MESSAGE_DRAFT = "message";
+
+export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => {
+    const draft = kept.read(MESSAGE_DRAFT);
+    return typeof draft === "string" ? draft : "";
+  });
   const box = useRef<HTMLTextAreaElement>(null);
   useVisibleHeight();
   const [error, setError] = useState<ReturnType<typeof problemOf>>(null);
   // 履歴をたどっている間だけ持つ
   const [recall, setRecall] = useState<Recall | null>(null);
   useDraft(text === "" ? draftOf(recall) : text);
+  // 履歴をたどっている間は、たどる前の書きかけの文を残す。送ると空（か、たどる前の文）になり、残した文も入れ替わる
+  const writing = recall === null ? text : draftOf(recall);
+  useEffect(() => {
+    kept.write(MESSAGE_DRAFT, writing === "" ? null : writing);
+  }, [kept, writing]);
   const focused = useRef<{ text: string; count: number } | null>(null);
   // append では書きかけの文を消さずに、その後ろへ足す
   useEffect(() => {
@@ -126,10 +140,13 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
     setError(invalid);
     if (invalid !== null) return;
     setWithdrawing(false);
+    // 押した時点で欄を空にする。履歴の文を送ったときは、たどる前の書きかけの文を欄に戻す
+    setText(draftOf(recall));
+    setRecall(null);
     send(text, () => {
-      // 履歴の文を送ったときは、たどる前の書きかけの文を欄に戻す
-      setText(draftOf(recall));
-      setRecall(null);
+      // 送っている間に書いた文は消さず、その後ろへ戻す
+      setText((last) => appendTo(last, text));
+      box.current?.focus({ preventScroll: true });
     });
   };
   // 履歴を動かしたら true。カーソルは、続けて押すとさらに進む所に置く
@@ -272,7 +289,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
     if (stopped) return null;
     return typing() ?? (progress === null ? null : <DockLine part="stop" role="status">{t(progress)}</DockLine>);
   };
-  const last = sent.at(-1);
+  // 停止中は、待っている文の取り下げと再開の案内をここに出す。動いている間の文は、会話の末尾の行で分かる
+  const last = stopped ? sent.at(-1) : undefined;
   const line = alert ?? own() ?? (last === undefined ? activity : sentLine(last));
   // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
   const described = [...(error === "local.message.tooLong" ? [`${id}-error`] : []), ...(approvalPath === null ? [] : [`${id}-note`])];
@@ -296,13 +314,11 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
             <label className="nd-visually-hidden" htmlFor={id}>
               {t("local.message.label")}
             </label>
-            {/* 送っている間は書けなくする。確定すると欄を空にするので、その間に書いた文が消えるため */}
             <textarea
               ref={box}
               id={id}
               rows={2}
               value={text}
-              readOnly={busy}
               placeholder={t(working ? "local.message.placeholderQueued" : "local.message.placeholder")}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={onKeyDown}
@@ -311,9 +327,9 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
             />
             {halt === null ? (
               <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || text.trim() === ""} title={t("local.message.keys")}>
-                <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <Icon>
                   <path d="M12 19V5M6 11l6-6 6 6" />
-                </svg>
+                </Icon>
                 <span className="nd-visually-hidden">{t("local.message.send")}</span>
               </Button>
             ) : (
@@ -330,9 +346,9 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
                   if (event.detail === 0) box.current?.focus({ preventScroll: true });
                 }}
               >
-                <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <Icon>
                   <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" />
-                </svg>
+                </Icon>
                 <span className="nd-visually-hidden">{t(halt.labelKey)}</span>
               </Button>
             )}

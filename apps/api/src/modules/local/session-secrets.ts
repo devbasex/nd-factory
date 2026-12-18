@@ -1,19 +1,19 @@
+import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { givenSecretCodec, type MachineRow, type SealedSecrets, SESSION_SECRETS_MAX, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { givenSecretCodec, type MachineRow, type SealedSecrets, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Id } from "@nd-factory/core/ids";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { z } from "zod";
-import { teamEnabled } from "../machines/rows.ts";
-import { load, loadProject } from "../projects/rows.ts";
+import { load } from "../projects/rows.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
-import { seatOf } from "../teams/seats-of.ts";
+import { clisForClouds } from "./session-clouds.ts";
+import { sessionOfRequest, stillSeated } from "./session-givable.ts";
 
 // セッションに渡すシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」「コンテナへの展開」）。
 // 始めるときに渡す ID を決めて行に残し、nd ランタイムが受け取るときに、今の席と割り当てでもう一度照らす
@@ -37,9 +37,10 @@ export async function chooseSecrets(db: Db, owner: SessionOwner, repository: Rep
 // 渡すと、その設定を読む CLI が要るシークレットの名前
 const CLI_OF: Readonly<Record<string, SessionCli>> = { AWS_CONFIG_FILE: "aws", GOOGLE_APPLICATION_CREDENTIALS: "gcloud" };
 
-/** 渡すと決めたシークレットを使うのに要る、クラウドの CLI。要らなければ空 */
-export async function clisFor(db: Db, owner: SessionOwner, ids: readonly string[]): Promise<SessionCli[]> {
-  const needed = new Set((await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [CLI_OF[row.name]] : [])));
+/** 渡すと決めたシークレットと、証明を渡すクラウドを使うのに要る、クラウドの CLI。要らなければ空 */
+export async function clisFor(db: Db, owner: SessionOwner, ids: readonly string[], clouds: readonly CloudName[] = []): Promise<SessionCli[]> {
+  const ofSecrets = ids.length === 0 ? [] : (await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [CLI_OF[row.name]] : []));
+  const needed = new Set([...ofSecrets, ...clisForClouds(clouds)]);
   return sessionCli.options.filter((cli) => needed.has(cli));
 }
 
@@ -55,14 +56,13 @@ const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 /** このマシンで始める途中のセッション 1 つに渡す値を復号し、要求の公開鍵で包む。1 つでも渡せなければ、どれも渡さない */
 export async function deliverSecrets(db: Db, machine: MachineRow, request: Request, nowMs: number, decrypt: SecretDecryptor | undefined): Promise<DeliveredSecrets> {
   if (decrypt === undefined) return refused("not_configured");
-  const session = (await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: request.session_id }), "local"))?.row ?? null;
-  if (session === null || session.generation !== request.generation || session.instruction !== "start") return refused("not_starting");
+  const session = await sessionOfRequest(db, machine, request);
+  if (session === null || session.instruction !== "start") return refused("not_starting");
   const ids = session.secret_ids ?? [];
   if (ids.length === 0) return refused("nothing_chosen");
-  const project = await loadProject(db, session.project_id);
-  const teamId = project?.row.current_team_id;
-  if (teamId !== session.team_id || project?.row.transfer_in_progress !== undefined) return refused("assignment_changed");
-  if (!teamEnabled(machine, teamId) || (await seatOf(db, teamId as Id<"team">, machine.user_id as Id<"usr">)) === null) return refused("no_seat");
+  const seated = await stillSeated(db, machine, session);
+  if (!seated.ok) return refused(seated.refusal);
+  const { teamId } = seated;
 
   const candidates = await readSessionSecrets(db, { userId: machine.user_id, projectId: session.project_id, teamId });
   const chosen = ids.flatMap((id) => candidates.filter(({ row }) => row.secret_id === id));

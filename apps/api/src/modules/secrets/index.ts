@@ -10,6 +10,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged, repositoriesOf } from "../projects/rows.ts";
+import { cloudDeliveries } from "../local/session-clouds.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
@@ -69,6 +70,15 @@ const belongsTo = (place: Place, row: SecretRow): boolean => row.team_id === pla
 async function loadSecret(ctx: HandlerContext, place: Place, secretId: string): Promise<Loaded<SecretRow> | null> {
   const read = await load(ctx.db, secretCodec, secretKey({ holder_id: place.holderId, secret_id: secretId }), "secrets");
   return read !== null && belongsTo(place, read.row) ? read : null;
+}
+
+// 変えるか消すシークレット。画面が見ていた版から変わっていれば断る
+async function secretToChange(ctx: HandlerContext, item: UpdateItem | DeleteItem): Promise<{ readonly ok: true; readonly place: Place; readonly read: Loaded<SecretRow> } | Extract<Found, { ok: false }>> {
+  const found = await writablePlace(ctx, item);
+  if (!found.ok) return found;
+  const read = await loadSecret(ctx, found.place, item.secret_id);
+  if (read === null) return { ok: false, refused: NOT_FOUND };
+  return read.row.version === item.version ? { ...found, read } : { ok: false, refused: refuse(409, "version_mismatch") };
 }
 
 const viewOf = (row: SecretRow, selectable: ReadonlySet<string>) => ({
@@ -150,12 +160,9 @@ const updateHandler =
   (deps: SecretModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as UpdateItem;
-    const found = await writablePlace(ctx, item);
+    const found = await secretToChange(ctx, item);
     if (!found.ok) return found.refused;
-    const { place } = found;
-    const read = await loadSecret(ctx, place, item.secret_id);
-    if (read === null) return NOT_FOUND;
-    if (read.row.version !== item.version) return refuse(409, "version_mismatch");
+    const { place, read } = found;
     const refusal = item.value === undefined ? null : valueRefusal(item.value);
     if (refusal !== null) return refuse(400, refusal);
     const selectable = await selectableProjects(deps, ctx, item);
@@ -181,12 +188,9 @@ const updateHandler =
 // 暗号文も消し、名前・消した人・時刻だけを操作の記録と同じ期間残す
 const deleteHandler: Handler = async (raw, ctx) => {
   const item = raw as DeleteItem;
-  const found = await writablePlace(ctx, item);
+  const found = await secretToChange(ctx, item);
   if (!found.ok) return found.refused;
-  const { place } = found;
-  const read = await loadSecret(ctx, place, item.secret_id);
-  if (read === null) return NOT_FOUND;
-  if (read.row.version !== item.version) return refuse(409, "version_mismatch");
+  const { place, read } = found;
   const { holder_id, secret_id, name, team_id } = read.row;
   const named = { holder_id, secret_id, name, ...(team_id === undefined ? {} : { team_id }) };
   const value = await load(ctx.db, secretValueCodec, secretValueKey(named), "secrets");
@@ -224,6 +228,19 @@ const sessionSecretsHandler =
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 
+// 始めるセッションに 1 時間の証明を渡せるクラウドと渡し方。シークレットと同じく、そのプロジェクトの席のある人に見せる
+const sessionCloudsHandler =
+  (deps: SecretModuleDeps): Handler =>
+  async (raw, ctx) => {
+    const item = raw as SecretOp<"session_clouds.list">;
+    const place = await readablePlace(ctx, { holder: "project", project_id: item.project_id });
+    const project = place?.teamId === undefined ? null : await loadProject(ctx.db, item.project_id);
+    const repository = project === null ? undefined : (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.github_repo.toLowerCase() === item.repository.toLowerCase());
+    if (project === null || repository === undefined) return NOT_FOUND;
+    const items = await cloudDeliveries(project.row, () => deps.isPrivateRepository(repository.row));
+    return { result: { ok: true, items, next_cursor: null }, writes: [] };
+  };
+
 // その人のセッションへ渡したことのある、チームとプロジェクトのシークレットの名前。持ち主だけが読む
 const givenSecretsHandler: Handler = async (raw, ctx) => {
   const item = raw as SecretOp<"given_secrets.list">;
@@ -242,6 +259,7 @@ export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<st
     "secrets.update": updateHandler(deps),
     "secrets.delete": deleteHandler,
     "session_secrets.list": sessionSecretsHandler(deps),
+    "session_clouds.list": sessionCloudsHandler(deps),
     "given_secrets.list": givenSecretsHandler,
   };
 }

@@ -1,14 +1,19 @@
+import type { AgentSender } from "@nd-factory/contracts/hook-notice";
+import type { InputOrigin } from "@nd-factory/contracts/rows/local";
 import { type ReactNode, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
-import { TimeText } from "../../ui/time-text.tsx";
+import { TimeNote } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
+import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit } from "../../transcript/types.ts";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { LinkedText } from "./question-option.tsx";
-import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolOutput } from "./tool-view.tsx";
+import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolGroupCard, ToolOutput } from "./tool-view.tsx";
 
 // 表示単位 1 つの描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。会話の中身はプロンプトの注入でも書ける信頼しない入力なので、
 // HTML の文字列を作らず、すべて React の要素として描く。文は文字（pre-wrap）か、構文木の許した節だけの Markdown で出す
@@ -32,14 +37,7 @@ function SourceView({ source, sources }: { source: SourceRef; sources: SourceLoa
   const [lines, setLines] = useState<readonly string[] | null | undefined>(undefined);
   useEffect(() => {
     if (!open) return;
-    let alive = true;
-    sources.load(source).then(
-      (found) => alive && setLines(found),
-      () => alive && setLines(null),
-    );
-    return () => {
-      alive = false;
-    };
+    return untilCleanup(sources.load(source), setLines, () => setLines(null));
   }, [open, source, sources]);
   return (
     <div className="nd-source">
@@ -99,6 +97,15 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
   );
 }
 
+// 出所ごとの、見出しに出す操作の名前（画面のボタンの名前と同じ文言）
+const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation" } as const satisfies Record<InputOrigin, MessageKey>;
+
+/** nd-factory の仕組み（エージェント）が組んだ文の見出し。人の見出しと分け、出所と、押した人がいればその呼び名を添える */
+function agentHeading(t: ReturnType<typeof useI18n>["t"], { origin, by }: AgentSender): string {
+  const from = origin === null ? t("local.render.fromAgent.plain") : t("local.render.fromAgent.origin", { origin: t(ORIGIN_LABELS[origin]) });
+  return by === null ? from : t("local.render.fromAgent.by", { from, by });
+}
+
 function Body({ unit, images, subagents, sources }: Required<Omit<Props, "sources">> & { sources?: SourceLoader }): ReactNode {
   const { t } = useI18n();
   switch (unit.kind) {
@@ -106,6 +113,7 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
       return (
         <>
           {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
+          {unit.agent === undefined ? null : <p className="nd-note">{agentHeading(t, unit.agent)}</p>}
           <FoldedText text={unit.text} limit={HUMAN_FOLD} variant="plain" />
           {unit.images.map((image, i) => (
             <ImageView key={i} image={image} images={images} />
@@ -113,9 +121,17 @@ function Body({ unit, images, subagents, sources }: Required<Omit<Props, "source
         </>
       );
     case "assistant": {
-      const asks = unit.blocks.some((block) => block.type === "tool_use" && block.name === "AskUserQuestion");
+      const asks = unit.asks ?? unit.blocks.some(isQuestionCall);
       return unit.blocks.map((block, i) => <Block key={i} block={block} images={images} subagents={subagents} asks={asks} />);
     }
+    case "tool_group":
+      return (
+        <ToolGroupCard units={unit.units}>
+          {unit.units.map((inner) => (
+            <UnitView key={inner.key} unit={inner} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
+          ))}
+        </ToolGroupCard>
+      );
     case "tool_result":
       return <ToolOutput result={unit.result} images={images} />;
     case "command":
@@ -219,9 +235,9 @@ function copyTextOf(unit: DisplayUnit): string | null {
 
 // 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行・中継が送った文）。時刻と元の行は、開いたときだけ出す
 function isQuiet(unit: DisplayUnit): boolean {
-  if (unit.kind === "internal" || unit.kind === "task_notice" || unit.kind === "relay_prompt") return true;
+  if (unit.kind === "internal" || unit.kind === "tool_group" || unit.kind === "task_notice" || unit.kind === "relay_prompt") return true;
   if (unit.kind !== "assistant") return false;
-  const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && block.name !== "AskUserQuestion"));
+  const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && !isQuestionCall(block)));
   return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");
 }
 
@@ -237,11 +253,7 @@ export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Pr
       </div>
       {at === null && copyText === null && !hasSource ? null : (
         <div className="nd-unit-foot">
-          {at === null ? null : (
-            <span className="nd-note">
-              <TimeText iso={at} mode="relative" />
-            </span>
-          )}
+          {at === null ? null : <TimeNote iso={at} />}
           {copyText === null ? null : <CopyButton text={copyText} labelKey="copy.message" />}
           {hasSource ? <SourceView source={source} sources={sources} /> : null}
         </div>

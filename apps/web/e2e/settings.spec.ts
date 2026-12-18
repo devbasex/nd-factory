@@ -89,7 +89,7 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   const section = page.locator('main [data-part="notification-targets"]');
   await expect(section.locator("[data-target]")).toHaveCount(2);
   const dialog = page.getByRole("dialog");
-  const risk = /プロジェクトの名前と Issue のタイトルが通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます/;
+  const risk = /プロジェクトの名前と Issue のタイトルと、承認する変更の要約が通知の文に入ります。ロック画面や Slack のプレビューを見た人にも読まれます/;
 
   // 足す: 説明が選ぶ欄より前にあり、既定は切。キーボードだけでも選べる
   await section.getByRole("button", { name: "Slack を追加", exact: true }).click();
@@ -330,12 +330,12 @@ test("作成の欄は「作成」と「キャンセル」を並べ、入力の�
   expect(await noSideScroll(page)).toBe(true);
   await button(page, "キャンセル").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("書きかけの入力を捨てますか");
+  await expect(dialog).toContainText("入力内容を破棄しますか");
   await page.screenshot({ path: testInfo.outputPath("project-new-discard.png") });
   await dialog.getByRole("button", { name: "入力を続ける", exact: true }).click();
   await expect(project.getByLabel("名前")).toHaveValue("acme-new");
   await button(page, "キャンセル").click();
-  await dialog.getByRole("button", { name: "入力を捨てる", exact: true }).click();
+  await dialog.getByRole("button", { name: "入力を破棄", exact: true }).click();
   await expect(page).toHaveURL(projectsUrl);
   await expect(dialog).toHaveCount(0);
   await expect(opener(page, "new")).toBeFocused();
@@ -459,7 +459,6 @@ test("R9 を招待のリンクから開くと招待を受ける操作だけを�
   await expect(page).toHaveURL(`${DUMMY}/t/${INVITED_TEAM}`);
   await expect(teamSection(page, "name")).toContainText("acme-guest-1");
   // 加わったチームがアカウント欄の所属チームに出て、役割（メンバー）で出し分ける
-  if (page.viewportSize()!.width < 640) await page.locator('[data-nav="list"]').click();
   await page.locator(".nd-account > button").click();
   await expect(page.locator(".nd-account a", { hasText: "acme-guest-1" })).toHaveAttribute("href", `/t/${INVITED_TEAM}`);
   await page.locator(".nd-account a", { hasText: "acme-guest-1" }).click();
@@ -828,7 +827,7 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
 // 長い名前のリポジトリでも、横にはみ出さないことを確かめる（#860）。幅は project の 360・768・1280 px
 test("共有文書の置き場は、非公開のリポジトリだけを、GitHub で読める人の数を見てから決め、外せる。はみ出さない（#860）", async ({ page }) => {
   const place = `acme/${"shared-documents-".repeat(4)}a`;
-  const project = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null as string | null };
+  const project = { project_id: PROJECT_A, team_id: TEAM_A, name: "acme-web", version: 1, transfer: null, running_sessions: 0, shared_document_repository: null as string | null, cloud_federation: null };
   await stubNetwork(page, {
     loginReady: true,
     finishLogin: true,
@@ -865,4 +864,45 @@ test("共有文書の置き場は、非公開のリポジトリだけを、GitHu
   await fits();
   await section.getByRole("button", { name: "設定を削除", exact: true }).click();
   await expect(section.locator('[data-part="place"]')).toHaveText("設定されていません");
+});
+
+// 長い名前でも横にはみ出さないことを確かめる（#1064）。幅は project の 360・768・1280 px
+test("共有文書の置き場は、作成とサブの追加で選べず、断られた理由も出す。はみ出さない（#1064）", async ({ page }) => {
+  const long = `acme/${"shared-documents-".repeat(4)}a`;
+  const placed = [long];
+  await stubNetwork(page, {
+    loginReady: true,
+    finishLogin: true,
+    samples: true,
+    answer: (op) => {
+      const reply = (result: unknown) => ({ status: 200, json: [result] });
+      if (op === "projects.list") return reply(listOf(placed.map((repo, i) => ({ project_id: i === 0 ? PROJECT_A : `${PROJECT_A.slice(0, -1)}9`, team_id: TEAM_A, name: `acme-web-${"long-".repeat(8)}${i}`, shared_document_repository: repo }))));
+      if (op === "github_installations.list") {
+        return reply(listOf([{ installation_id: 1001, team_id: TEAM_A, account: "acme", state: "active", repositories: ["acme/open", "acme/later", long], private_repositories: [], readers: null }]));
+      }
+      if (op !== "projects.create") return undefined;
+      placed.push("acme/later");
+      return reply({ ok: false, status: 409, reason: "repository_is_document_place" });
+    },
+  });
+  const fits = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await overflowingLabels(page)).toEqual([]);
+    expect(await smallTargets(page)).toEqual([]);
+  };
+  await signIn(page, `/t/${TEAM_A}?item=projects&new=1`);
+  const candidate = (repo: string) => main(page).locator(`[data-candidate="${repo}"]`);
+  await expect(candidate(long).getByRole("radio")).toBeDisabled();
+  await expect(candidate(long).getByRole("checkbox")).toBeDisabled();
+  await fits();
+  await main(page).getByRole("textbox", { name: "名前" }).fill("acme-new");
+  await candidate("acme/later").getByRole("radio").check();
+  await button(page, "作成").click();
+  const alert = main(page).getByRole("alert");
+  await expect(alert).toContainText("「acme/later」は acme-web-");
+  await fits();
+  await alert.getByRole("link").click();
+  const add = main(page).locator('[data-section="repositories"] [data-part="add"]');
+  await expect(add.locator(`option[value="${long}"]`)).toBeDisabled();
+  await fits();
 });

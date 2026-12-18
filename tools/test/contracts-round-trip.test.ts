@@ -167,6 +167,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.delete",
   "session_runs.continue",
   "session_runs.dismiss",
+  "session_queue_items.dismiss",
+  "session_containers.rename",
   "consultations.create",
   "consultations.push",
   "ndf_auths.get",
@@ -210,12 +212,12 @@ const PROJECT_OPERATIONS: readonly string[] = [
 const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-// シークレットの 6 つの操作（#754）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "given_secrets.list"];
+// シークレットの 7 つの操作（#754・#1008）
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list"];
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-/** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・実行の場所の 11 の操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
-const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "work_repositories.create", "shared_document_places.update", "themes.list", "themes.get", "execution_settings.get", "execution_settings.update"];
+/** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・クラウドの連携・実行の場所の 12 の操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
+const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "work_repositories.create", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get", "execution_settings.get", "execution_settings.update"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {

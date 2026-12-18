@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UUID_V7_PATTERN } from "./ids.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./operations/machine-endpoint.ts";
 import { vapidPublicKey } from "./web-config.ts";
 
@@ -28,7 +29,7 @@ function networkTail(length: number): string {
 }
 const VPC_CIDR_SHAPE = new RegExp(`^${OCTET}\\.${OCTET}\\.(?:${VPC_PREFIX_LENGTHS.map(networkTail).join("|")})$`);
 const MAX_OPS_EMAILS = 10;
-// GitHub のサインインの仲介の署名の鍵の枠の名前。枠ごとに KMS の鍵を 1 本作り、構成の ID に入る
+// 署名の鍵の枠の名前（GitHub のサインインの仲介とクラウドの 1 時間の証明）。枠ごとに KMS の鍵を 1 本作り、構成の ID に入る
 const SIGNING_KEY_SHAPE = /^[a-z0-9]{1,16}$/;
 
 const email = z.email("メールの形でない");
@@ -71,23 +72,34 @@ const localSettings = z.strictObject({
     .optional(),
 });
 
-// 署名の鍵の差し替えは枠を 2 つ並べる間を通るため、枠は 1〜2 個にする。
+// 署名の鍵の枠（GitHub のサインインの仲介と、クラウドの 1 時間の証明で同じ規則）。
+// 鍵の差し替えは枠を 2 つ並べる間を通るため、枠は 1〜2 個にする。
 // 枠の重なりと active_signing_key の所属は JSON Schema に出ず、parseSettings だけが照らす
+const signingKeySlots = {
+  signing_keys: z
+    .array(z.string().regex(SIGNING_KEY_SHAPE, "小文字の英数字で 1〜16 文字にする"))
+    .min(1, "1 個以上にする")
+    .max(2, "2 個までにする")
+    .refine((keys) => new Set(keys).size === keys.length, "枠の名前を重ねない"),
+  active_signing_key: z.string(),
+};
+
+function activeInSlots(g: { signing_keys: string[]; active_signing_key: string }): boolean {
+  return g.signing_keys.includes(g.active_signing_key);
+}
+const ACTIVE_IN_SLOTS = { path: ["active_signing_key"], message: "signing_keys のどれかにする" };
+
 const githubLogin = z
   .strictObject({
     // GitHub の OAuth App の client ID。人が秘密の器へ client secret を入れた後にだけ書く
     client_id: z.string().min(1, "空にできない").optional(),
-    signing_keys: z
-      .array(z.string().regex(SIGNING_KEY_SHAPE, "小文字の英数字で 1〜16 文字にする"))
-      .min(1, "1 個以上にする")
-      .max(2, "2 個までにする")
-      .refine((keys) => new Set(keys).size === keys.length, "枠の名前を重ねない"),
-    active_signing_key: z.string(),
+    ...signingKeySlots,
   })
-  .refine((g) => g.signing_keys.includes(g.active_signing_key), {
-    path: ["active_signing_key"],
-    message: "signing_keys のどれかにする",
-  });
+  .refine(activeInSlots, ACTIVE_IN_SLOTS);
+
+// 利用者のクラウドへ渡す 1 時間の証明（docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）の署名の鍵の枠。
+// 無ければ、署名の鍵・発行者の公開の端点の関数と経路を作らない
+const cloudFederation = z.strictObject(signingKeySlots).refine(activeInSlots, ACTIVE_IN_SLOTS);
 
 // リポジトリを読み書きする GitHub App（docs/operations/idp-and-apps.md の「GitHub App」）。
 // 空の {} で秘密の器だけを作り、人が器へ秘密の値を入れた後に app を書く。app が無い間は導入を結べない
@@ -120,6 +132,16 @@ const webDomain = z.strictObject({
   hosted_zone_id: z.string().regex(HOSTED_ZONE_ID_SHAPE, "Route 53 のホストゾーンの ID（Z で始まる英大文字と数字）にする"),
 });
 
+// 確認のロール（docs/nd-factory/detail/pipeline.md の「確認のロール」）を使えるセッション。IAM の ID プロバイダの URL と、
+// 信頼の条件に完全な一致で入る。発行者はクエリと末尾の / を持たない https の URL、sub は <チームの ID>:<プロジェクトの ID>
+const ISSUER_URL_SHAPE = /^https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9._~-]+)*$/;
+const FEDERATION_SUBJECT_SHAPE = new RegExp(`^team_${UUID_V7_PATTERN}:prj_${UUID_V7_PATTERN}$`);
+
+const checkRole = z.strictObject({
+  issuer_url: z.string().regex(ISSUER_URL_SHAPE, "https:// で始まり、末尾の / とクエリの無い URL にする"),
+  subject: z.string().regex(FEDERATION_SUBJECT_SHAPE, "<チームの ID>:<プロジェクトの ID> にする"),
+});
+
 export const settingsSchema = z.strictObject({
   prefix: z
     .string()
@@ -140,11 +162,15 @@ export const settingsSchema = z.strictObject({
   web_push: webPush.optional(),
   // 無ければ画面を CloudFront の既定の名前で配る
   domain: webDomain.optional(),
+  // 無ければクラウドの 1 時間の証明（OIDC の連携）を使わない
+  cloud_federation: cloudFederation.optional(),
   pipeline: z
     .strictObject({
       repository: z.string().regex(REPOSITORY_SHAPE, "<組織>/<名前> の形にする"),
       branch: z.string().regex(BRANCH_SHAPE, "英数字と . _ - / だけにする"),
       notify_emails: z.array(email).optional(),
+      // 無ければ確認のロールを作らない。本番の環境には書かない
+      check_role: checkRole.optional(),
     })
     .optional(),
   // ここから下はインフラの資源が読むキー。どれも任意で、無ければ INFRA_DEFAULTS を使う（infraValues）

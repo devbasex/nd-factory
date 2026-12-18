@@ -16,7 +16,7 @@ const container = (over: Record<string, unknown>) => ({
   repository: "acme/web",
   branch: null,
   name: null,
-  repository_facts: null, continued_run: null, dismissed_runs: [],
+  short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [],
   consultation: null,
   state: "preparing",
   step: "image",
@@ -54,7 +54,7 @@ function projectWorld(): LocalWorld {
   const world = newWorld();
   world.machine = { ...world.machine, free_memory_bytes: 8 * 1024 ** 3 };
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
-  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a201", project_id: PROJECT, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
   world.replies["session_containers.list"] = listOf([]);
   world.replies["ndf_auths.get"] = auths("github", "claude");
@@ -116,6 +116,8 @@ test("説明は、それぞれの欄のすぐ下に並び、幅からはみ出�
     world.replies["repositories.get"] = { ok: true, item: { project_id: PROJECT, repository: "acme/web", private: isPrivate } };
     await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
     await expect(dialog.locator('[data-part="secrets"] [data-part="secrets-risk"]')).toBeVisible();
+    // マシンの一覧と NDF の認証を読み終えるまで、PC の欄の下に理由の行が出入りして下の欄がずれる。PC が選ばれてから測る
+    await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
     await expect(note).toHaveCount(isPrivate ? 0 : 1);
     // 上から、欄・その説明の順に重ならずに並ぶ
     const parts = [

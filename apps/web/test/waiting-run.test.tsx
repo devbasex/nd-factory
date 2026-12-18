@@ -1,0 +1,173 @@
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { ApiReply } from "../src/offline/api-transport.ts";
+import type { BellItem } from "../src/screens/frame/bell-items.ts";
+import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { ItemWaiting } from "../src/screens/waiting-detail.tsx";
+import ja from "../src/i18n/ja.json";
+import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+
+// 「承認待ち・問い合わせ」の止まった行の操作（#974）。どの行にも利用者ができる操作があり、続きがまた止まったら、そのことと同じ理由かが分かる
+
+beforeEach(() => {
+  const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
+  Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+  window.localStorage.clear();
+});
+afterEach(unmountAll);
+
+type Row = Record<string, unknown>;
+type ContainerRow = ListRow<"session_containers.list">;
+type MachineRow = ListRow<"machines.list">;
+
+const PC = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+const PLACE = { machine_id: PC, container_id: SES, session_id: "organizer-1" };
+const STOPPED_AT = "2026-01-02T06:00:00.000Z";
+const CONTINUED_AT = "2026-01-02T05:00:00.000Z";
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+
+const reply = (results: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: results as never }, retryAfter: null, date: null, owner: SESSION });
+const io: ScreenIo = {
+  online: () => true,
+  readTime: async () => null,
+  device: null,
+  auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+  clock: { epochMs: () => NOW } as ScreenIo["clock"],
+};
+const machine = { machine_id: PC, name: "acme-pc", state: "online", paused: false, runtime_outdated: false, containers: "ready", enabled_team_ids: null, places: [] } as unknown as MachineRow;
+const container = (over: Partial<ContainerRow> = {}) =>
+  ({ machine_id: PC, session_id: SES, project_id: "prj_a", repository: "acme/web", consultation: null, state: "running", continued_run: null, dismissed_runs: [], dismissed_items: [], ...over }) as unknown as ContainerRow;
+
+const RELEASE_REASON = "本番のブランチを戻す PR が衝突した";
+const release = (): BellItem => ({
+  kind: "failure",
+  key: `failure:${PC}/${SES}/webpatch`,
+  title: "webpatch",
+  session: "acme-web",
+  machine: "acme-pc",
+  since: "2026-01-01T09:30:00.000Z",
+  to: "/",
+  sessionKey: null,
+  place: PLACE,
+  about: { type: "failure", reason: RELEASE_REASON, run: null, item: { repo: "web", name: "patch", reason: RELEASE_REASON } },
+});
+const failedRun = (reason: string, stepId = "check"): BellItem => ({
+  ...release(),
+  key: `failure:${PC}/${SES}/web#12`,
+  title: "web#12 一覧の並び順を直す",
+  since: STOPPED_AT,
+  about: { type: "failure", reason, run: { issue: 12, updatedAt: STOPPED_AT, step: "検査する", stepId, reason }, item: null },
+});
+
+function screen(item: BellItem, over: Partial<ContainerRow> = {}, refused: Record<string, unknown> = {}) {
+  const calls: { name: string; item: Row }[] = [];
+  const client = {
+    call: async (name: string, items: readonly Row[]) => {
+      calls.push({ name, item: items[0]! });
+      if (Object.hasOwn(refused, name)) return reply([refused[name]]);
+      return reply([{ ok: true, item: name === "local_inputs.create" ? { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e763" } : { session_id: SES, state: "running" } }]);
+    },
+  } as unknown as RouteClient<"R16">;
+  let dismissed = 0;
+  const view = render(
+    <SessionFeedContext value={{ ...NO_FEED, kind: "ready", machines: [machine], containers: [container(over)], projects: [{ project_id: "prj_a", team_id: "team_a" }] as never }}>
+      <ItemWaiting client={client} io={io} item={item} asked={[]} onSent={() => {}} onDismissed={() => dismissed++} />
+    </SessionFeedContext>,
+  );
+  return { ...view, calls: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item), dismissed: () => dismissed };
+}
+
+async function until(check: () => void): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    try {
+      check();
+      return;
+    } catch {
+      // まだ終わっていない
+    }
+  }
+  check();
+}
+
+const variantOf = (button: HTMLButtonElement | undefined) => button?.getAttribute("data-variant");
+
+describe("リリースの失敗（実行の無い項目）", () => {
+  it("「会話に対処を頼む」を主のボタンに置き、押すと失敗の理由を添えた依頼がその会話に届く", async () => {
+    const { host, calls } = screen(release());
+    const ask = buttonNamed(host, "会話に対処を頼む");
+    expect(variantOf(ask)).toBe("primary");
+    click(ask);
+    // 端末のデータを使えない作り物なので、前に押したかを確かめられず、送るかを聞く
+    await until(() => expect(host.querySelector("dialog")).not.toBeNull());
+    click(buttonNamed(host.querySelector("dialog")!, "送る"));
+    await until(() => expect(calls("local_inputs.create")).toHaveLength(1));
+    const [sent] = calls("local_inputs.create");
+    // 決まった文は人が書いた文ではないので、出所を付けて送る（#1085）
+    expect(sent).toMatchObject({ machine_id: PC, container_id: SES, session_id: "organizer-1", question_id: null, origin: "ask_conversation" });
+    expect((sent!["answers"] as string[])[0]).toContain("webpatch");
+    expect((sent!["answers"] as string[])[0]).toContain(RELEASE_REASON);
+    await until(() => expect(host.textContent).toContain("会話に対処を頼みました"));
+  });
+
+  it("「対処済みにする」を押すと、項目と見せた理由を送り、一覧から外す", async () => {
+    const { host, calls, dismissed } = screen(release());
+    click(buttonNamed(host, "対処済みにする"));
+    await until(() => expect(dismissed()).toBe(1));
+    expect(calls("session_queue_items.dismiss")).toEqual([expect.objectContaining({ machine_id: PC, session_id: SES, repo: "web", name: "patch", reason: RELEASE_REASON })]);
+  });
+
+  it("「対処済みにする」が断られたら、一覧から外さず、見せた後に理由が変わったか消えたので対処済みにしなかったことと、押し直し方を出す（#1042）", async () => {
+    const { host, calls, dismissed } = screen(release(), {}, { "session_queue_items.dismiss": { ok: false, status: 409, reason: "state_mismatch" } });
+    click(buttonNamed(host, "対処済みにする"));
+    await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe(ja.screens.approvals.detail.markDoneChanged));
+    expect(calls("session_queue_items.dismiss")).toHaveLength(1);
+    expect(dismissed()).toBe(0);
+  });
+
+  it("止まった時刻を日時で出し、古い失敗だと分かる", () => {
+    const { host } = screen(release());
+    expect(host.querySelector('[data-part="stopped-at"]')?.textContent).toContain("止まった時刻");
+    expect(host.querySelector('[data-part="stopped-at"] time')?.getAttribute("datetime")).toBe("2026-01-01T09:30:00.000Z");
+  });
+
+  it("操作の無い項目は無い。セッションのリポジトリでない実行にも、会話に対処を頼むを置く", () => {
+    const outside = { ...release(), about: { type: "failure", reason: null, run: null, item: null } } as BellItem;
+    const { host } = screen(outside);
+    expect(buttonNamed(host, "会話に対処を頼む")).toBeDefined();
+    expect(JSON.stringify(ja)).not.toContain("この一覧からは操作できません");
+  });
+});
+
+describe("続きから実行した後にまた止まった実行", () => {
+  it("続きから実行したがまた止まったことと、その時刻を出す。違う理由なら、続きから実行を主のボタンのままにする", () => {
+    const continued = { issue: 12, run_updated_at: CONTINUED_AT, run_step: "build", run_reason: "型の検査が落ちた", state: "started", problem: null, at: CONTINUED_AT } as const;
+    const { host } = screen(failedRun("テストが落ちた"), { continued_run: continued });
+    const again = host.querySelector('[data-part="stopped-again"]');
+    expect(again?.textContent).toContain("続きから実行しましたが、また止まりました");
+    expect(again?.querySelector("time")?.getAttribute("datetime")).toBe(STOPPED_AT);
+    expect(again?.textContent).not.toContain("原因が残っています");
+    expect(variantOf(buttonNamed(host, "続きから実行"))).toBe("primary");
+    expect(variantOf(buttonNamed(host, "会話に対処を頼む"))).toBe("normal");
+  });
+
+  it("前と同じ工程・同じ理由で止まったら、原因が残っていると出し、会話に対処を頼むを主のボタンにする。続きから実行も押せる", () => {
+    const continued = { issue: 12, run_updated_at: CONTINUED_AT, run_step: "check", run_reason: "gitleaks が無い", state: "started", problem: null, at: CONTINUED_AT } as const;
+    const { host } = screen(failedRun("gitleaks が無い"), { continued_run: continued });
+    expect(host.querySelector('[data-part="stopped-again"]')?.textContent).toContain("原因が残っています");
+    expect(variantOf(buttonNamed(host, "会話に対処を頼む"))).toBe("primary");
+    const go = buttonNamed(host, "続きから実行");
+    expect(variantOf(go)).toBe("normal");
+    expect(go?.disabled).toBe(false);
+  });
+
+  it("続きをまだ押していない実行と、押した止まりのままの実行には、また止まったと出さない", () => {
+    expect(screen(failedRun("テストが落ちた")).host.querySelector('[data-part="stopped-again"]')).toBeNull();
+    const pressed = { issue: 12, run_updated_at: STOPPED_AT, run_step: "check", run_reason: "テストが落ちた", state: "failed", problem: { code: "run_not_started", text: "" }, at: STOPPED_AT } as const;
+    expect(screen(failedRun("テストが落ちた"), { continued_run: pressed }).host.querySelector('[data-part="stopped-again"]')).toBeNull();
+  });
+});

@@ -13,13 +13,15 @@ import { closeSessionMessages, endWork, startWork, takeMessage, waitForInterrupt
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain, isRelayPrompt } from "./relay-chain.ts";
-import { backgroundPath, isSkipped, parseSessionFile, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
+import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
+import { changedProjectContext, projectContext, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
+import { backgroundPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
 // 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、会話に画面の文を渡す部分（裏で待つ `hook wait` と
-// UserPromptSubmit と、応答の途中の PostToolBatch。messages.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
+// UserPromptSubmit と、応答の途中の PostToolBatch。messages.ts）と、会話に短いセッション ID とプロジェクトの設定の写しを伝える部分（session-numbers.ts・session-project.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
 // 働くのはコンテナの中だけで、PC のシェルで始めた会話からは、何も書かず待たずに終わる
 
 /** この環境変数が空でなければ、その Claude Code の会話を送らない（セッションファイルに `relay: false` を書く） */
@@ -53,91 +55,176 @@ const hookInputSchema = z.union([
     hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt"]),
     transcript_path: z.string().min(1).optional(),
     cwd: z.string().optional(),
+    // 人の発言（UserPromptSubmit だけ）。S<番号> を探すのに使い、書き残さない
+    prompt: z.string().optional().catch(undefined),
     // 応答を終えたときに残っている裏の作業。形が違っても、ほかの役目は止めない
     background_tasks: z.array(z.unknown()).optional().catch(undefined),
   }),
 ]);
 
+type HookInput = z.infer<typeof hookInputSchema>;
+type QuestionInput = Extract<HookInput, { tool_name: string }>;
+type BatchInput = Extract<HookInput, { hook_event_name: "PostToolBatch" }>;
+type ConversationInput = Exclude<HookInput, QuestionInput | BatchInput>;
+type TurnInput = Extract<HookInput, { background_tasks?: unknown }>;
+/** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）の置き場 */
+type ContextFiles = { readonly numbers: string; readonly project: string };
+/** hook が呼ばれた会話の置き場と、起動のしかた。`startedMs` は、この hook のプロセスが始まった時刻 */
+type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRelay: boolean; readonly interactive: boolean; readonly startedMs: number; readonly files: ContextFiles };
+
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
- * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えか応答の途中の文を渡すときと、中継が送る文の印を残すときのほかは何も出さない。
+ * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、応答の途中に画面の文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
  * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number } = {}): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
-    const dev = await devContainerPlace(io);
     // 開発コンテナの会話も、ここでは許しを見ずに待つ。許していない間は、nd ランタイムが何も置かない
-    const container = dev ?? (await containerPlace(io.home, relayRoot));
+    const place = (await devContainerPlace(io)) ?? (await containerPlace(io.home, relayRoot));
     // PC に残った、前の版が入れた hook から呼ばれた
-    if (container === null) return 0;
+    if (place === null) return 0;
     const input = hookInputSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-    const relay = container.dir;
     const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
     if ("tool_name" in input) {
-      if (input.hook_event_name === "PostToolUse") await closeQuestion(relay, input.session_id, input.tool_input, input.tool_response);
-      else if (!noRelay) {
-        const answered = await waitForAnswer(relay, input.session_id, input.tool_input, createClock().epochMs(), signal);
-        if (answered !== null) io.out(answered);
-      }
+      await onQuestion(place.dir, input, io, noRelay, signal);
       return 0;
     }
-    // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない
-    if ("source" in input && input.source === "compact") return 0;
-    const startedMs = opts.startedMs ?? createClock().epochMs();
+    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE };
+    // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない。圧縮で消えた短いセッション ID と設定の写しは伝え直す
+    if ("source" in input && input.source === "compact") {
+      if (opts.wait !== true) await giveStartContext(place, input.session_id, files, io);
+      return 0;
+    }
     // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
     const interactive = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
     if (input.hook_event_name === "PostToolBatch") {
-      // サブエージェントも同じ会話の ID で呼ぶ。人の文は、人と話している会話にだけ渡す
-      const text = interactive && input.agent_id === undefined ? await takeMessage(relay, input.session_id) : null;
-      if (text !== null) io.out(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: text } }));
+      await passContext(place.dir, input, io, interactive);
       return 0;
     }
-    if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") {
-      // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
-      if (!noRelay && input.background_tasks !== undefined) await noteBackground(relay, input.session_id, input.background_tasks, startedMs);
-      await endWorking(relay, input.session_id, startedMs);
-      if (interactive) await endWork(relay, input.session_id, startedMs, input.hook_event_name === "Interrupt");
-      // 前の版の設定は `hook wait` で呼ぶ。この hook が受け取った文は会話に届かないので、待たない（hook-settings.ts の WAIT）
-      if (input.hook_event_name === "Interrupt") return 0;
-    }
-    if (opts.wait === true) {
-      // 裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る
-      if (!interactive) return 0;
-      const claude = await claudeProcess(io.env);
-      // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
-      const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
-      // 作業の始まりから控える hook は、Esc で止められたときだけ、止めた時刻から待つ。ふつうに終われば Stop の hook が待つ
-      const idleMs = input.hook_event_name === "UserPromptSubmit" ? await waitForInterrupt(relay, input.session_id, startedMs, signal, listening) : startedMs;
-      const text = idleMs === null ? null : await waitForMessage(relay, input.session_id, idleMs, signal, listening);
-      if (text === null) return 0;
-      io.err(text);
-      return 2;
-    }
-    if (input.hook_event_name !== "SessionStart" && input.hook_event_name !== "SessionEnd") {
-      if (input.hook_event_name !== "UserPromptSubmit") return 0;
-      // hook を置く前から続いている会話には、始まりの知らせが来ない。次の発言で知らせる
-      const transcriptPath = input.transcript_path;
-      if (dev !== null && transcriptPath !== undefined && !(await exists(sessionPath(relay, input.session_id)))) await writeSession(dev, { ...input, transcript_path: transcriptPath }, io, { noRelay, interactive });
-      if (interactive) await startWork(relay, input.session_id, startedMs);
-      if (!noRelay) await startWorking(relay, input.session_id, startedMs, io.env, interactive);
-      return 0;
-    }
-
-    if (input.hook_event_name === "SessionEnd") {
-      await closeSession(relay, input.session_id);
-      return 0;
-    }
-    const claude = interactive ? await claudeProcess(io.env) : null;
-    const relayPrompt = claude !== null && (await isRelayPrompt(relay, input.session_id, claude, io.env, io.home).catch(() => false));
-    await writeSession(container, input, io, { noRelay, interactive });
-    if (relayPrompt) io.out(RELAY_PROMPT_MARK);
+    return await onConversation(input, { place, io, noRelay, interactive, startedMs: opts.startedMs ?? createClock().epochMs(), files }, opts.wait === true, signal);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
     io.err("nd ランタイム: この会話を画面と連携するファイルを読み書きできませんでした");
   }
   return 0;
+}
+
+/** 質問のツールの出来事。問いが開いたら画面の答えを待って渡し、答えが通ったら閉じる */
+async function onQuestion(relay: string, input: QuestionInput, io: Io, noRelay: boolean, signal: AbortSignal | undefined): Promise<void> {
+  if (input.hook_event_name === "PostToolUse") return await closeQuestion(relay, input.session_id, input.tool_input, input.tool_response);
+  if (noRelay) return;
+  const answered = await waitForAnswer(relay, input.session_id, input.tool_input, createClock().epochMs(), signal);
+  if (answered !== null) io.out(answered);
+}
+
+/** ツールの実行の切れ目に、応答の途中に画面から送った文を、会話の文脈として渡す。サブエージェントも同じ会話の ID で呼ぶので、人の文は、人と話している会話にだけ渡す */
+async function passContext(relay: string, input: BatchInput, io: Io, interactive: boolean): Promise<void> {
+  const text = interactive && input.agent_id === undefined ? await takeMessage(relay, input.session_id) : null;
+  if (text !== null) io.out(contextOutput(input.hook_event_name, text));
+}
+
+/** 会話と作業の、始まりと終わりの出来事。終了コードを返す */
+async function onConversation(input: ConversationInput, at: HookContext, wait: boolean, signal: AbortSignal | undefined): Promise<number> {
+  if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") await endTurn(input, at);
+  // 前の版の設定は `hook wait` で呼ぶ。この hook が受け取った文は会話に届かないので、待たない（hook-settings.ts の WAIT）
+  if (input.hook_event_name === "Interrupt") return 0;
+  if (wait) return at.interactive ? await passMessage(input, at, signal) : 0;
+  switch (input.hook_event_name) {
+    case "SessionStart":
+      await startSession(input, at);
+      break;
+    case "SessionEnd":
+      await closeSession(at.place.dir, input.session_id);
+      break;
+    case "UserPromptSubmit":
+      await startTurn(input, at);
+      break;
+    case "Stop":
+      break;
+  }
+  return 0;
+}
+
+async function endTurn(input: TurnInput, { place, noRelay, interactive, startedMs }: HookContext): Promise<void> {
+  // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
+  if (!noRelay && input.background_tasks !== undefined) await noteBackground(place.dir, input.session_id, input.background_tasks, startedMs);
+  await endWorking(place.dir, input.session_id, startedMs);
+  if (interactive) await endWork(place.dir, input.session_id, startedMs, input.hook_event_name === "Interrupt");
+}
+
+/** 画面の文を待ち、来たら標準エラーに出して 2 を返す。裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る */
+async function passMessage(input: ConversationInput, { place, io, startedMs }: HookContext, signal: AbortSignal | undefined): Promise<number> {
+  const claude = await claudeProcess(io.env);
+  // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
+  const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
+  // 作業の始まりから控える hook は、Esc で止められたときだけ、止めた時刻から待つ。ふつうに終われば Stop の hook が待つ
+  const idleMs = input.hook_event_name === "UserPromptSubmit" ? await waitForInterrupt(place.dir, input.session_id, startedMs, signal, listening) : startedMs;
+  const text = idleMs === null ? null : await waitForMessage(place.dir, input.session_id, idleMs, signal, listening);
+  if (text === null) return 0;
+  io.err(text);
+  return 2;
+}
+
+async function startTurn(input: TurnInput, { place, io, noRelay, interactive, startedMs, files }: HookContext): Promise<void> {
+  // hook を置く前から続いている会話には、始まりの知らせが来ない。次の発言で知らせる
+  const transcriptPath = input.transcript_path;
+  if (place.dev === true && transcriptPath !== undefined && !(await exists(sessionPath(place.dir, input.session_id)))) await writeSession(place, { ...input, transcript_path: transcriptPath }, io, { noRelay, interactive });
+  if (interactive) await startWork(place.dir, input.session_id, startedMs);
+  if (!noRelay) await startWorking(place.dir, input.session_id, startedMs, io.env, interactive);
+  await giveTurnContext(place, input, files, io);
+}
+
+async function startSession(input: Exclude<ConversationInput, TurnInput>, { place, io, noRelay, interactive, files }: HookContext): Promise<void> {
+  const claude = interactive ? await claudeProcess(io.env) : null;
+  const relayPrompt = claude !== null && (await isRelayPrompt(place.dir, input.session_id, claude, io.env, io.home).catch(() => false));
+  await writeSession(place, input, io, { noRelay, interactive });
+  // 中継の印は、そのままの 1 行で会話ログに残す（relay-prompt.ts）。短いセッション ID は、中継が送る文の hook で伝える
+  if (relayPrompt) io.out(RELAY_PROMPT_MARK);
+  if (place.dev === true || (!relayPrompt && (await giveStartContext(place, input.session_id, files, io)))) return;
+  // 一覧をまだ受け取っていない（始めた直後）か、中継の印を出した。次の発言の hook で伝える
+  await writeFileAtomic(numbersOwedPath(place.dir, input.session_id), "", 0o600);
+}
+
+/** 会話の文脈として渡す hook の出力。Claude Code は additionalContext を Claude に渡す */
+const contextOutput = (event: "SessionStart" | "UserPromptSubmit" | "PostToolBatch", text: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+
+/** セッションのコンテナの会話の始まりに、自分の短いセッション ID と一覧、プロジェクトの設定の写しの要約を伝える。一覧をまだ受け取っていなければ偽を返す（次の発言で伝える） */
+async function giveStartContext(place: HookPlace, sessionId: string, files: ContextFiles, io: Io): Promise<boolean> {
+  if (place.dev === true) return false;
+  const numbers = await readSessionNumbers(files.numbers);
+  const project = await projectNews(place, sessionId, files, true);
+  const texts = [numbers === null ? null : startContext(numbers), project].filter((text) => text !== null);
+  if (texts.length > 0) io.out(contextOutput("SessionStart", texts.join("\n\n")));
+  return numbers !== null;
+}
+
+/** 人の発言の S<番号> がどのセッションかを伝える。中継が起動し直した会話では、始まりの分もここで伝える。設定の写しが前に伝えたものから変わっていれば、それも伝える */
+async function giveTurnContext(place: HookPlace, input: TurnInput, files: ContextFiles, io: Io): Promise<void> {
+  if (place.dev === true) return;
+  const owed = numbersOwedPath(place.dir, input.session_id);
+  const owing = await exists(owed);
+  const numbers = await readSessionNumbers(files.numbers);
+  if (numbers !== null && owing) await rm(owed, { force: true });
+  const texts = [numbers !== null && owing ? startContext(numbers) : null, numbers === null ? null : mentionContext(numbers, input.prompt ?? ""), await projectNews(place, input.session_id, files, false)].filter((text) => text !== null);
+  if (texts.length > 0) io.out(contextOutput("UserPromptSubmit", texts.join("\n\n")));
+}
+
+/**
+ * 会話へ伝える、設定の写しの要約。`start` なら会話の始まり（圧縮の後を含む）で、いつも伝える。そうでなければ、前に伝えたものから変わったときだけ伝える
+ * （まだ伝えていなければ要約、伝えた後に変わったなら変わった知らせ）。伝えたものの SHA-256 を会話ごとに残す。写しが無ければ null
+ */
+async function projectNews(place: HookPlace, sessionId: string, files: ContextFiles, start: boolean): Promise<string | null> {
+  const project = await readSessionProject(files.project);
+  if (project === null) return null;
+  const summary = projectContext(project);
+  const told = projectToldPath(place.dir, sessionId);
+  const before = await readTextOrNull(told);
+  if (!start && before === sha256Hex(summary)) return null;
+  await mkdir(join(place.dir, "sessions"), { recursive: true, mode: 0o700 });
+  await writeFileAtomic(told, sha256Hex(summary), 0o600);
+  return start || before === null ? summary : changedProjectContext(project);
 }
 
 const sessionPath = (relay: string, id: string): string => join(relay, "sessions", `${id}.json`);
@@ -189,7 +276,7 @@ async function noteProjects(relay: string, projects: string): Promise<void> {
 
 /** 終わった会話のセッションファイルと印を消し、問いと文の受け渡しを閉じる */
 async function closeSession(relay: string, id: string): Promise<void> {
-  for (const path of [sessionPath(relay, id), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id), thresholdsPath(relay, id)]) await rm(path, { force: true });
+  for (const path of [sessionPath(relay, id), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id), thresholdsPath(relay, id), numbersOwedPath(relay, id), projectToldPath(relay, id)]) await rm(path, { force: true });
   await closeSessionQuestions(relay, id);
   await closeSessionMessages(relay, id);
 }

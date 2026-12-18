@@ -1,16 +1,16 @@
 import { publicJwkOf } from "./keys.ts";
 import type { SignerPort } from "./ports.ts";
 
-// 仲介が利用者プールへ渡す ID token。署名は署名のポート（KMS の Sign）で作り、秘密鍵は KMS の外へ出ない
+// OIDC の ID token。署名は署名のポート（KMS の Sign）で作り、秘密鍵は KMS の外へ出ない
 
 export type IdTokenClaims = {
   readonly iss: string;
-  // GitHub の数値の利用者 ID の 10 進の文字列
   readonly sub: string;
-  // GitHub の client ID
   readonly aud: string;
   readonly iat: number;
   readonly exp: number;
+  // 使う側が足す claim（クラウドの証明の jti・session_id など）
+  readonly [claim: string]: string | number;
 };
 
 const base64url = (bytes: Uint8Array | string): string => Buffer.from(bytes).toString("base64url");
@@ -20,8 +20,7 @@ const base64url = (bytes: Uint8Array | string): string => Buffer.from(bytes).toS
 export async function signIdToken(claims: IdTokenClaims, signer: SignerPort, slot: string): Promise<string> {
   const { kid } = publicJwkOf(await signer.publicKey(slot));
   const header = { alg: "RS256", typ: "JWT", kid };
-  const payload = { iss: claims.iss, sub: claims.sub, aud: claims.aud, iat: claims.iat, exp: claims.exp };
-  const input = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
+  const input = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(claims))}`;
   const signature = await signer.sign(slot, new TextEncoder().encode(input));
   return `${input}.${base64url(signature)}`;
 }

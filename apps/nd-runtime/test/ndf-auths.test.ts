@@ -94,6 +94,22 @@ describe("Claude アカウントのログイン", () => {
     expect(JSON.stringify(at.auths.reports())).not.toContain(PLAIN);
   });
 
+  it("登録した後の状態を読んでから成功を知らせる。画面は成功を見ると読み直しを止めるので、逆だと未設定のまま残る", async () => {
+    let reportsAtStatus: readonly unknown[] = [];
+    const at = setup((command) => {
+      if (command[0] === "status") reportsAtStatus = at.auths.reports();
+      return urlStep(command);
+    });
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    const waiting = at.auths.reports()[0];
+    at.auths.sent(at.auths.reports(), undefined);
+    at.auths.accept([at.login({ state: "sent", sealed: await sealCode(waiting?.kind === "waiting" ? (waiting.public_key ?? "") : "", PLAIN) })]);
+    await at.auths.idle();
+    expect(reportsAtStatus).toEqual([{ login_id: LOGIN, kind: "received" }]);
+    expect(at.auths.reports().at(-1)).toEqual({ login_id: LOGIN, kind: "succeeded" });
+  });
+
   it.each([
     ["code_rejected", "rejected"],
     ["code_expired", "expired"],

@@ -34,6 +34,21 @@ describe("sentTexts", () => {
   });
 });
 
+describe("nd-factory の仕組みが組んだ文（#1085）", () => {
+  const agentUnit = (text: string, second: number): DisplayUnit => ({ ...human(text, second), agent: { origin: "ask_conversation", by: "ops" } }) as DisplayUnit;
+  const agentInput = (text: string, second: number) => ({ ...input(text, second, "delivered"), origin: "ask_conversation" as const });
+
+  it("人が送った文の履歴に入れない", () => {
+    expect(sentTexts([human("打った文", 1), agentUnit("決まった文", 2)], [agentInput("決まった文", 0), agentInput("届く前の決まった文", 3)], false)).toEqual(["打った文"]);
+  });
+
+  it("エージェントの文はエージェントの発言にだけ当て、人の文は人の発言にだけ当てる", () => {
+    const sent = [agentInput("同じ文", 1), input("同じ文", 2, "delivered")];
+    const found = matchDelivered([human("同じ文", 3, true), agentUnit("同じ文", 4)], sent, false).byUnit;
+    expect([found.get("同じ文-3"), found.get("同じ文-4")]).toEqual([sent[1], sent[0]]);
+  });
+});
+
 describe("matchDelivered", () => {
   const landed = (units: readonly DisplayUnit[], inputs: readonly ReturnType<typeof input>[], hasOlder = false) => {
     const found = matchDelivered(units, inputs, hasOlder).landed;

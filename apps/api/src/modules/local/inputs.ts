@@ -17,7 +17,7 @@ import { wakeMachines } from "./wake.ts";
 // 作る・取り下げるのはマシンの持ち主本人のログインだけ（I31。委任は操作の印 human_only で認可が断つ）。答えと文はログに出さない
 
 // 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
-const INPUT_TTL_SECONDS = 86_400;
+export const INPUT_TTL_SECONDS = 86_400;
 
 // 作ってからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる
 export const WAKE_WINDOW_MS = 10_000;
@@ -40,7 +40,7 @@ export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<M
 }
 
 // マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除く
-async function readInputs(db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> {
+export async function readInputs(db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> {
   const rows: LocalInputRow[] = [];
   let startKey: StoredRow | null = null;
   do {
@@ -91,14 +91,14 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
     const items = rows.map((row) => {
-      const { input_id, question_id, answers, interrupt, state, failure, created_at } = row;
-      return { input_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
+      const { input_id, question_id, answers, interrupt, origin, state, failure, created_at } = row;
+      return { input_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), ...(origin === undefined ? {} : { origin }), state: isMissedInterrupt(row, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
     });
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
 
-type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt">;
+type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "origin">;
 
 // 会話 1 つへの入力を作る。check が返した理由があれば作らない
 async function createInput(item: unknown, ctx: HandlerContext, input: SessionInput, check: (session: LocalSessionRow, machine: MachineRow) => Promise<HandlerOutput["result"] | null> = async () => null): Promise<HandlerOutput> {
@@ -135,7 +135,9 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
   return (item, ctx) => {
     const body = record(item);
     const questionId = body["question_id"] === null ? null : String(body["question_id"]);
-    return createInput(item, ctx, { question_id: questionId, answers: body["answers"] as string[] }, async (session, machine) => {
+    // 出所は会話の文にだけ持たせる。問いへの答えは人の答えなので付けない
+    const origin = questionId === null ? (body["origin"] as LocalInputRow["origin"]) : undefined;
+    return createInput(item, ctx, { question_id: questionId, answers: body["answers"] as string[], ...(origin === undefined ? {} : { origin }) }, async (session, machine) => {
       if (questionId !== null && session.open_questions?.includes(questionId) !== true) return { ok: false, status: 409, reason: "question_closed" };
       const container = (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === session.container_id);
       if (container?.consultation === undefined || (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, container.project_id))) return null;
@@ -190,6 +192,8 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
     .filter((row) => {
       if (row.interrupt === true) return parsed.data.interrupts === true;
       if (row.question_id !== null) return true;
+      // 出所を読めない前の版は、エージェントの文に人の印を付けてしまうので渡さない（更新するまで渡す前のまま待つ）
+      if (row.origin !== undefined && parsed.data.origins !== true) return false;
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
       waiting.add(key);
@@ -197,7 +201,16 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
     })
     .slice(0, INPUT_BATCH_MAX);
   const ownerName = rows.findLast((row) => row.owner_name !== undefined)?.owner_name;
-  const inputs = rows.map(({ input_id, container_id, session_id, question_id, answers, interrupt, state }) => ({ input_id, container_id, session_id, question_id, answers, ...(interrupt === undefined ? {} : { interrupt }), state }));
+  const inputs = rows.map(({ input_id, container_id, session_id, question_id, answers, interrupt, origin, state }) => ({
+    input_id,
+    container_id,
+    session_id,
+    question_id,
+    answers,
+    ...(interrupt === undefined ? {} : { interrupt }),
+    ...(origin === undefined ? {} : { origin }),
+    state,
+  }));
   return { inputs, ...(ownerName === undefined ? {} : { owner_name: ownerName }) };
 }
 

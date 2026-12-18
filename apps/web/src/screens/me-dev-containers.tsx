@@ -178,6 +178,19 @@ function chosenStateText(t: Translator, container: DevContainer, conversations: 
 // 画面から表示を終了できるか。前の手順で設置したもの（会話のコンテナの ID が無い）はやめられない
 const canHide = (container: DevContainer): boolean => !container.requested && (container.container_id !== undefined || container.state === "install_failed");
 
+// 会話の表示を終える。終えられないコンテナには出さない
+function HideButton({ container, online, busy, onHide }: { container: DevContainer; online: boolean; busy: boolean; onHide: () => void }) {
+  const { t } = useI18n();
+  if (!canHide(container)) return null;
+  return (
+    <p>
+      <Button needsConnection={!online} disabled={busy} onClick={onHide}>
+        {t("settings.machines.devContainers.hide")}
+      </Button>
+    </p>
+  );
+}
+
 type NdfPanelProps = PanelProps & {
   readonly rows: readonly NdfContainer[];
   readonly conversations: Conversations;
@@ -224,13 +237,7 @@ export function NdfContainersPanel({ rows, conversations, ...panel }: NdfPanelPr
                     </span>
                   </>
                 )}
-                {container !== null && canHide(container) ? (
-                  <p>
-                    <Button needsConnection={!online} disabled={action.busy} onClick={() => send(container, false)}>
-                      {t("settings.machines.devContainers.hide")}
-                    </Button>
-                  </p>
-                ) : null}
+                {container === null ? null : <HideButton container={container} online={online} busy={action.busy} onHide={() => send(container, false)} />}
               </li>
             );
           })}
@@ -297,13 +304,7 @@ export function OtherContainersPanel({ value, kind, others, viewOnly, conversati
                       <p>{t("settings.machines.devContainers.next")}</p>
                       <DevContainerInputCommands machine={machine} />
                     </div>
-                    {canHide(container) ? (
-                      <p>
-                        <Button needsConnection={!online} disabled={action.busy} onClick={() => send(container, false)}>
-                          {t("settings.machines.devContainers.hide")}
-                        </Button>
-                      </p>
-                    ) : null}
+                    <HideButton container={container} online={online} busy={action.busy} onHide={() => send(container, false)} />
                   </>
                 ) : null}
                 {shown || container.requested || asking === id ? null : (

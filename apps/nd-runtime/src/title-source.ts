@@ -49,11 +49,16 @@ function textsOf(content: unknown): string {
 
 /** 人が打った文。機械が人の発言の形で書いた行と、ツールの結果は null */
 function humanText(row: Json): string | null {
-  if (row["type"] === "attachment") return textOrNull(readHookContext(row["attachment"]));
+  if (row["type"] === "attachment") {
+    const sent = readHookContext(row["attachment"]);
+    // nd-factory の仕組み（エージェント）が組んだ文は、人の発言でないので材料にしない
+    return sent === null || sent.agent !== undefined ? null : textOrNull(sent.text);
+  }
   if (row["isMeta"] === true || row["isCompactSummary"] === true || !isObject(row["message"])) return null;
   const text = textsOf(row["message"]["content"]);
   const notice = readHookNotice(text);
-  if (notice !== null) return textOrNull(notice.text);
+  // nd-factory の仕組み（エージェント）が組んだ文は、人の発言でないので材料にしない
+  if (notice !== null) return notice.agent === undefined ? textOrNull(notice.text) : null;
   // スラッシュコマンドは、人が添えた文だけを使う
   const command = COMMAND_ARGS.exec(text);
   if (command !== null) return textOrNull(command[1]);

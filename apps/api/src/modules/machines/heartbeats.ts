@@ -4,6 +4,7 @@ import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
+import type { AskAudit } from "../local/queue-asks.ts";
 import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/session.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
@@ -56,6 +57,8 @@ export type HeartbeatContext = {
   readonly rate: RatePatch;
   // 要求 1 回の操作の記録の行（同じトランザクションで書く）
   readonly audit: TransactItem;
+  // キューの失敗を会話へ自動で頼んだときの、操作の記録の行を作る（#1084）
+  readonly askAudit: AskAudit;
   readonly log: Logger;
 };
 
@@ -118,7 +121,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
   let approvalsReply: ApprovalsHeartbeat = {};
   try {
-    approvalsReply = await approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, log: context.log });
+    approvalsReply = await approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log });
   } catch (error) {
     context.log.error("承認の依頼を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
@@ -131,7 +134,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   }
   // 一時停止の間は載らない（要求の形が断る）
   try {
-    await local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs);
+    await local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit });
   } catch (error) {
     context.log.error("セッションのキューを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
@@ -146,6 +149,20 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     }
   } catch (error) {
     context.log.error("共有文書の置き場を読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
+  // 読めなければ載せない。nd ランタイムは、前に置いた一覧を残す
+  let sessionNumbers: Awaited<ReturnType<typeof local.sessionNumberLists>> | null = null;
+  try {
+    if (!request.paused) sessionNumbers = await local.sessionNumberLists(deps.db, auth);
+  } catch (error) {
+    context.log.error("短いセッション ID の一覧を読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
+  // 読めなければ載せない。nd ランタイムは、前に置いた写しを残す
+  let sessionProjects: Awaited<ReturnType<typeof local.sessionProjects>> | null = null;
+  try {
+    if (!request.paused) sessionProjects = await local.sessionProjects(deps.db, auth);
+  } catch (error) {
+    context.log.error("プロジェクトの設定の写しを読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, hasNdfChanges] = await Promise.all([
@@ -170,6 +187,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(hasNdfChanges ? { has_ndf_setting_changes: true } : {}),
       ...(documentPlaces === null ? {} : { shared_document_places: documentPlaces }),
       ...(devDocumentPlaces === null ? {} : { dev_container_document_places: devDocumentPlaces }),
+      ...(sessionNumbers === null ? {} : { session_numbers: sessionNumbers }),
+      ...(sessionProjects === null ? {} : { session_projects: sessionProjects }),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...(runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),

@@ -1,6 +1,5 @@
 import { useContext, useEffect, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
@@ -17,6 +16,7 @@ import { SessionFeedContext } from "./local/session-feed.ts";
 import { scopeName } from "./ndf-settings-scope.ts";
 import { BLOCKED_KEYS, ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
 import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
+import { useLastOpened } from "./shared/last-opened.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
@@ -48,40 +48,15 @@ const PROBLEM_KEYS: Readonly<Record<NonNullable<Reading["problem"]>["code"], Mes
   unreadable: "settings.ndf.problems.unreadable",
 };
 
-/** 最後に開いたセッションの場所。読み終わるまでは undefined、無ければ null */
-function useLastPlace(io: ScreenIo, opening: boolean): string | null | undefined {
-  const { device } = io;
-  const [last, setLast] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    if (device === null) return;
-    let alive = true;
-    const done = (value: string | null) => {
-      if (alive) setLast(value);
-    };
-    void device.readSnapshot("last-conversation", STATE_TARGET).then(
-      (found) => {
-        const value = found.kind === "value" ? (found.value as { machine_id?: unknown; container_id?: unknown } | null) : null;
-        done(typeof value?.machine_id === "string" && typeof value.container_id === "string" ? `${value.machine_id}/${value.container_id}` : null);
-      },
-      () => done(null),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [device]);
-  if (device === null) return opening ? undefined : null;
-  return last;
-}
-
 export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
-  const last = useLastPlace(io, frame.deviceOpening === true);
+  const last = useLastOpened(io.device, frame.deviceOpening === true);
   const [search, setSearch] = useSearchParams();
   // 設定可能な項目だけに絞るか。場所を切り替えると下の部品は作り直すので、ここで持つ
   const [only, setOnly] = useState(true);
   const places = useMemo(() => placesOf(feed), [feed]);
-  const place = places.find((p) => p.id === search.get("place")) ?? (last === undefined ? null : defaultPlace(places, last));
+  const place = places.find((p) => p.id === search.get("place")) ?? (last === undefined ? null : defaultPlace(places, last === null ? null : `${last.machine_id}/${last.container_id}`));
   const choose = (id: string) =>
     setSearch(
       (before) => {

@@ -2,8 +2,9 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, us
 import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, Icon } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
+import { openModal } from "../../ui/open-modal.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
@@ -59,10 +60,10 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
         onClick={() => setShown("search")}
         data-nav="search"
       >
-        <svg className="nd-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <Icon>
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-4-4" />
-        </svg>
+        </Icon>
         <span>{t("frame.search.title")}</span> <kbd>{shortcut}</kbd>
       </button>
       {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} sideOpen={side?.open ?? null} onPick={pick} onClose={close} /> : null}
@@ -96,9 +97,7 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
 
   useEffect(() => {
     const previous = document.activeElement;
-    // showModal の無い環境では open の属性で出す
-    if (typeof dialog.current?.showModal === "function") dialog.current.showModal();
-    else dialog.current?.setAttribute("open", "");
+    openModal(dialog.current);
     input.current?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();

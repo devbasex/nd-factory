@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OUTDATED_FILE } from "../src/client.ts";
 import { readState, writeState } from "../src/state.ts";
 import {
+  confirmServiceReached,
   PAUSE_LOG_FILE,
   PAUSE_LOG_LOCK,
   PAUSED_FILE,
@@ -173,6 +174,77 @@ describe("statusCommand", () => {
     const text = fake.out.join("\n");
     expect(text).toContain("nd ランタイムを更新してください（必要なバージョン 0.2.0）");
     expect(text).toContain(`送る量の上限で待っています（storage_limit、再開 ${until}）`);
+  });
+
+  it.each([
+    ["secure_enclave", "画面にログインしていない間は使えません", "--key-storage file"],
+    ["tpm", "/dev/tpmrm0", "--key-storage file"],
+    ["file", "device-key.jwk", "読めるか"],
+  ] as const)("端末キー（%s）で署名できなければ、署名できないことと理由と直し方を出す（#1129）", async (store, hint, fix) => {
+    await registered();
+    await runAlive();
+    const failure = { at: "2026-12-10T01:06:00.000Z", key_storage: store, detail: "終了コード 1: CryptoTokenKit Code=-3" };
+    await writeRuntimeStatus(dir, sampleSnapshot({ last_ok_at: null, signing_failed: failure }));
+    const fake = fakeIo({ home: root });
+    await statusCommand(dir, { json: false }, fake.io);
+    const text = fake.out.join("\n");
+    expect(text).toContain(`署名: 端末キー（${store}）で署名できないので、要求を送れません（最後に失敗 2026-12-10T01:06:00.000Z。理由: 終了コード 1: CryptoTokenKit Code=-3）`);
+    expect(text).toContain(hint);
+    expect(text).toContain(fix);
+    const json = fakeIo({ home: root });
+    await statusCommand(dir, { json: true }, json.io);
+    expect(JSON.parse(json.out.join("\n"))).toMatchObject({ signing_failed: failure });
+  });
+
+  describe("confirmServiceReached（登録の最後の確かめ。#1129）", () => {
+    const SINCE = Date.parse("2026-12-10T01:00:00.000Z");
+    const confirm = async (snapshot: RuntimeSnapshot | null, opts: { alive?: boolean } = {}) => {
+      await registered();
+      if (opts.alive === true) await runAlive();
+      if (snapshot !== null) await writeRuntimeStatus(dir, snapshot);
+      const fake = fakeIo({ home: root });
+      let at = SINCE;
+      const waits: number[] = [];
+      const ok = await confirmServiceReached(dir, SINCE, fake.io, { nowMs: () => at, sleep: async (ms) => void (waits.push(ms), (at += ms)), waitMs: 10_000 });
+      return { ok, text: [...fake.out, ...fake.err].join("\n"), err: fake.err.join("\n"), waits };
+    };
+
+    it("確かめ始めた後にサービスが受けていれば true", async () => {
+      const result = await confirm(sampleSnapshot({ last_ok_at: "2026-12-10T01:00:05.000Z" }), { alive: true });
+      expect(result.ok).toBe(true);
+      expect(result.text).toContain("常駐サービスからの要求がサービスに届きました");
+    });
+
+    it("署名できなければ、待たずに、署名できないことと直し方を出して false", async () => {
+      const failure = { at: "2026-12-10T01:00:03.000Z", key_storage: "secure_enclave" as const, detail: "終了コード 1: CryptoTokenKit Code=-3" };
+      const result = await confirm(sampleSnapshot({ last_ok_at: null, signing_failed: failure }), { alive: true });
+      expect(result.ok).toBe(false);
+      expect(result.waits).toEqual([]);
+      expect(result.err).toContain("署名: 端末キー（secure_enclave）で署名できないので、要求を送れません");
+      expect(result.err).toContain("--key-storage file");
+    });
+
+    it("確かめ始めた後に起きた常駐が止まっていれば、止まった理由を出して false", async () => {
+      const result = await confirm(sampleSnapshot({ started_at: "2026-12-10T01:00:01.000Z", last_ok_at: null, stopped: { reason: "reregister", exit_code: 3 } }));
+      expect(result.ok).toBe(false);
+      expect(result.err).toContain("常駐サービスが止まりました: reregister（終了コード 3）");
+    });
+
+    it("前の回に受けた時刻と止まった記録では決めず、待っても届かなければ status を案内して false", async () => {
+      const result = await confirm(sampleSnapshot({ started_at: "2026-12-10T00:00:00.000Z", last_ok_at: "2026-12-10T00:59:00.000Z", stopped: { reason: "signal", exit_code: 0 } }));
+      expect(result.ok).toBe(false);
+      expect(result.waits.length).toBeGreaterThan(0);
+      expect(result.err).toContain("10 秒待っても、常駐サービスからの要求がサービスに届きません。status で理由を確認してください");
+    });
+  });
+
+  it("署名の失敗が無ければ、署名の行を出さない", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot());
+    const fake = fakeIo({ home: root });
+    await statusCommand(dir, { json: false }, fake.io);
+    expect(fake.out.join("\n")).not.toContain("署名:");
   });
 
   it("登録の前は終了コード 1", async () => {

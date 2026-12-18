@@ -36,6 +36,15 @@ export function machineNeedsAction(machine: MachineRow): boolean {
   return machine.state === "suspended" || updateFailed(machine) || machineNotices(machine).some((n) => n.tone === "warn");
 }
 
+/**
+ * 設定の「動作環境」の項目の状態。要対応なら action。受信の途絶えた（offline。サーバーが最後の受信から決めた時間で決める）マシンと、
+ * まだ受信の無い（pending）マシンは、今の動作環境が分からないので null（「設定済み」にしない。#1129）。受信が続いていれば done
+ */
+export function environmentState(machine: MachineRow): "action" | "done" | null {
+  if (machineNeedsAction(machine)) return "action";
+  return machine.state === "online" ? "done" : null;
+}
+
 /** 要対応の項目を、上に出す順（チーム → マシン）に返す。読めていない値からは数えない */
 export function attentionOf({ teams, machines }: AttentionFacts): readonly Attention[] {
   const out: Attention[] = [];

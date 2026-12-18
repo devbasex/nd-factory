@@ -1,3 +1,5 @@
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 証明の署名のポートへ渡す KMS のクライアントを作る（#1019。横断の部品に KMS の呼び出しは無い）
+import { KMSClient } from "@aws-sdk/client-kms";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App と通知先の秘密のクライアントを awsClient で作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
@@ -14,8 +16,10 @@ import { parseId } from "@nd-factory/core/ids";
 import { createLogger, type LogContext, type Logger } from "@nd-factory/core/log";
 import { createResponseSigner } from "@nd-factory/core/response-signature";
 import { awsClient, callHttp, type OutboundDeps } from "@nd-factory/core/outbound";
+import { readCloudIssuer, readCloudSigningConfig } from "../modules/cloud-oidc/config.ts";
+import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 import { createAuditHandlers } from "../modules/audit/index.ts";
-import { approvalMachineRoutes, approvalTargetOf, createDecisionHandlers } from "../modules/decisions/index.ts";
+import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers } from "../modules/decisions/index.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
@@ -313,7 +317,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
 // 利用者の 7 操作・チームの 11 操作・プロジェクトの 18 操作・実行の場所の 2 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
-  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects">,
+  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer">,
   notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
   secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
 ): Readonly<Record<string, Handler>> {
@@ -408,7 +412,10 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const isPrivateRepository = createPrivateRepositoryCheck(github, log);
   const secretsKeyId = env[API_ENV.secretsKeyId];
   const serviceVersion = env[API_ENV.serviceVersion];
-  const localDeps = { github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
+  const cloudConfig = readCloudSigningConfig(env);
+  const cloudSigner = cloudConfig === null ? {} : { cloudSigner: { config: cloudConfig, signer: createKmsSigner(awsClient(KMSClient, "aws-control"), cloudConfig.signingKeys) } };
+  const cloudIssuer = readCloudIssuer(env);
+  const localDeps = { ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
   const notices = {
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),
@@ -441,14 +448,14 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
           link,
           log,
         },
-        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope) },
+        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...(cloudIssuer === null ? {} : { cloudIssuer }) },
         notices,
         { encrypt: createSecretEncryptor(secretsKeyId), isPrivateRepository },
       ),
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),
     },
-    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), approvalMachineRoutes),
+    machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,
     auth,
     db,

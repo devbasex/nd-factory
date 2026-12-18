@@ -14,7 +14,9 @@ const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../..
 // 承認が待つのは、画面から始めたセッションのコンテナの中
 const CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
 const inSession = (row: Row): Row => (row["place"] === null ? row : { ...row, place: { ...(row["place"] as Row), container_id: CONTAINER } });
-const [MERGE, RELEASE] = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.slice(2, 4).map((sample) => inSession(sample.item)) as [Row, Row];
+const GETS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map((sample) => inSession(sample.item));
+const [MERGE, RELEASE] = GETS.slice(2, 4) as [Row, Row];
+const RELEASE_PULL = GETS.find((row) => row["gate"] === "release_pull")!;
 const ROWS = (sampleOf("approvals.list") as { normal: { items: Row[] }[] }).normal[0]!.items.map(inSession);
 const PROJECTS = (sampleOf("projects.list") as { normal: unknown[] }).normal[0];
 const { machine_id: MACHINE } = MERGE["place"] as { machine_id: string };
@@ -78,7 +80,8 @@ test("会話の行・キューの承認待ちの行から開く実行の詳細�
   const same = async () => {
     await expect(page).toHaveURL(PANEL_URL);
     await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");
-    expect(await panel(page).locator("[data-tab] > section > h3").allTextContents()).toEqual(["判断すること", "変わる動作", "影響する範囲", "未確認のこと", "元に戻す方法", "関連する資料"]);
+    await expect(panel(page).locator('[data-part="merge-line"]')).toHaveText(/^main へ · [0-9a-f]{7}$/);
+    expect(await panel(page).locator("[data-tab] > section > h3").allTextContents()).toEqual(["変わる動作", "影響する範囲", "未確認のこと", "元に戻す方法", "関連する資料"]);
   };
   await card(page).getByRole("link", { name: "承認資料を読む" }).click();
   await same();
@@ -87,7 +90,7 @@ test("会話の行・キューの承認待ちの行から開く実行の詳細�
   // キューの承認待ちの行は、同じ依頼を 1 行にまとめ、答える所と、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
-  await expect(queue.locator('section[data-group="approval"] [data-entry]')).toHaveCount(1);
+  await expect(queue.locator('section[data-card="yours"] [data-entry][data-group="approval"]')).toHaveCount(1);
   await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
   await queue.getByRole("link", { name: /^#34/ }).click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
@@ -181,6 +184,25 @@ test("リリースの確認は、利用者への影響・バージョンの理�
   await expect(panel(page)).toContainText("機能の追加に当たる");
   await panel(page).getByRole("button", { name: "含まれる Pull Request 1" }).click();
   await expect(panel(page)).toContainText("#36 請求の一覧を月で絞り込めるようにする");
+  expect(await overflowingLabels(page)).toEqual([]);
+});
+
+test("リリースの PR の承認は、先頭に PR のタイトルとリンク、判断することのすぐ下に推奨を出し、含む PR をタイトルとリンクで出し、同じ文のリスクをまとめる", async ({ page }) => {
+  await open(page, worldOf(RELEASE_PULL), `${SESSION}?panel=approval&id=${String(RELEASE_PULL["approval_id"])}`);
+  const material = panel(page).locator("[data-material]");
+  const head = material.locator('[data-part="release-pull"] a');
+  await expect(head).toHaveText("#40 Release: 2.4.0");
+  await expect(head).toHaveAttribute("href", "https://github.com/acme/api/pull/40");
+  await expect(material.locator('.nd-decide + [data-part="recommendation"]')).toContainText("承認してよい");
+  // 同じ文の未検証のリスクは 1 行と件数にまとまり、開くとすべて読める
+  const grouped = material.locator('[data-risk-count="3"]');
+  await expect(grouped.locator("summary")).toHaveText("検証環境のデプロイの記録が無い（3 件）");
+  await expect(grouped.locator("details li").first()).toBeHidden();
+  await grouped.locator("summary").click();
+  await expect(grouped.locator("details li")).toHaveText(["#36: 検証環境のデプロイの記録が無い", "#37: 検証環境のデプロイの記録が無い", "#38: 検証環境のデプロイの記録が無い"]);
+  await button(page, "含まれる Pull Request 3").click();
+  await expect(material.locator('[data-tab="pulls"] a[href="https://github.com/acme/api/pull/36"]')).toHaveText("#36 請求の一覧を月で絞り込めるようにする");
+  expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);
 });
 

@@ -45,7 +45,7 @@ const FRAME: FrameState = {
 };
 
 // 送られた順に、その操作の応答を 1 つずつ返す。尽きたら最後の応答を返し続ける
-function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boolean; online?: boolean; answer?: unknown | ((item: Row, nth: number) => unknown) } = {}) {
+function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boolean; online?: boolean; frame?: FrameState; answer?: unknown | ((item: Row, nth: number) => unknown) } = {}) {
   const calls: { name: string; item: Row }[] = [];
   let reads = 0;
   const answerOf = (item: Row) => (typeof options.answer === "function" ? options.answer(item, calls.filter((c) => c.name !== "secrets.list").length) : (options.answer ?? { ok: true, item: secretRow() }));
@@ -63,7 +63,7 @@ function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boole
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW } as ScreenIo["clock"],
   };
-  const { host } = render(<SecretList client={client} io={io} frame={FRAME} holder={holder} editable={options.editable ?? true} returnTo="/me" />);
+  const { host } = render(<SecretList client={client} io={io} frame={options.frame ?? FRAME} holder={holder} editable={options.editable ?? true} returnTo="/me" />);
   return { host, sent: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item) };
 }
 
@@ -113,6 +113,21 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe("シークレットの登録", () => {
+  it("渡すプロジェクトを選びすぎると、選ぶ枠と結んだ文を出して送らない（現状固定。#1101）", async () => {
+    const projectTeams = new Map(Array.from({ length: 101 }, (_, i) => [`prj_01935b4e-7c2a-7d10-8f3e-${String(i).padStart(12, "0")}`, TEAM_A]));
+    const { host, sent } = screen(USER, [[]], { frame: { ...FRAME, projectTeams } });
+    await openNew(host);
+    typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "値"), VALUE);
+    for (const box of host.querySelectorAll('input[type="checkbox"]')) click(box);
+    click(exact(host, "登録"));
+    const group = host.querySelector("fieldset.nd-choices")!;
+    const error = group.querySelector("span.nd-error")!;
+    expect(error.textContent).toBe("プロジェクトが多すぎます");
+    expect(group.getAttribute("aria-describedby")).toBe(error.id);
+    expect(sent("secrets.create")).toEqual([]);
+  });
+
   it("名前・値・渡すプロジェクトを自分の置き場へ送り、確定したら一覧へ戻る。値は画面にも端末にも残らない", async () => {
     const { host, sent } = screen(USER, [[], [secretRow()]]);
     await openNew(host);
@@ -255,7 +270,7 @@ describe("登録で選ぶツール", () => {
     click(exact(dialog(host)!, "入力を続ける"));
     expect(field(host, "値")!.value).toBe(VALUE);
     click(exact(host, "ツールを選び直す"));
-    click(exact(dialog(host)!, "入力を捨てる"));
+    click(exact(dialog(host)!, "入力を破棄"));
     click(exact(host, "OpenAI API"));
     expect(field(host, "値")!.value).toBe("");
   });

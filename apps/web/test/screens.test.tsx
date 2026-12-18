@@ -2,6 +2,7 @@ import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get
 import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import noticesListDoc from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
+import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -256,16 +257,49 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("枠のベルは、セッションの一覧と承認とチームが読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない", async () => {
+  it("枠には「承認待ち・問い合わせ」の入口を 1 つだけ置き、ベルの一覧は置かない。読めるまで件数を出さず、読めていないと説明する。waiting_counts.get は読まない（#994）", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     const frameSend = vi.fn<ApiSender>(async () => ({ kind: "aborted", reason: "session" }));
     const shown = await draw(ready, { sender: () => frameSend });
-    const bell = shown.host.querySelector('[data-nav="notices"]');
-    expect(bell?.querySelector(".nd-visually-hidden")?.textContent).toBe("通知");
-    expect(bell?.querySelector("[data-count]")).toBeNull();
-    expect(document.getElementById(bell?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
+    expect(shown.host.querySelector('[data-nav="notices"]')).toBeNull();
+    const entries = shown.host.querySelectorAll('[data-nav="waiting"]');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.getAttribute("href")).toBe("/approvals");
+    expect(entries[0]?.querySelector("[data-count]")).toBeNull();
+    expect(document.getElementById(entries[0]?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("読み込めていません");
     expect(frameSend.mock.calls.filter(([call]) => call.name === "waiting_counts.get")).toEqual([]);
+    shown.done();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("アカウント欄は 1 か所だけに出す。左ペインを並べない幅ではヘッダーに、並べる幅では左ペインの下に置く（#995）", async () => {
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
+    const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-side") === null ? "other" : "side") : "header"));
+    const narrow = await draw(ready);
+    expect(placesOf(narrow.host)).toEqual(["header"]);
+    narrow.done();
+
+    // jsdom は matchMedia を持たないので、横に並べる幅に当たるものを置く
+    const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    try {
+      const wide = await draw(ready);
+      expect(placesOf(wide.host)).toEqual(["side"]);
+      expect(wide.host.querySelector('.nd-header [data-nav="account"]')).toBeNull();
+      wide.done();
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
+  it("?open=notices を付けた URL は、「承認待ち・問い合わせ」の画面を開く（#994）", async () => {
+    window.history.replaceState(null, "", "/me?open=notices");
+    const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
+    const shown = await draw(ready, { sender: () => async () => ({ kind: "aborted", reason: "session" }) });
+    expect(window.location.pathname).toBe("/approvals");
+    expect(window.location.search).toBe("");
+    expect(shown.host.querySelector("main h1")?.textContent).toBe("承認待ち・問い合わせ");
     shown.done();
     window.history.replaceState(null, "", "/");
   });
@@ -492,7 +526,7 @@ type Item = { project_ids?: string[] };
 const rowsByProject = (doc: unknown, item: Item) => (doc as ByProject).byProject[item.project_ids![0]!]![0].items;
 const allRows = (doc: unknown) => Object.values((doc as ByProject).byProject).flatMap((v) => v[0].items);
 const NOTICES = (noticesListDoc as unknown as { normal: [{ items: Record<string, unknown>[] }] }).normal[0].items;
-const PROJECT_ROWS = (projectsListDoc as unknown as { normal: [{ items: unknown[] }] }).normal[0].items as { project_id: string; team_id: string; name: string }[];
+const PROJECT_ROWS = (projectsListDoc as unknown as { normal: [{ items: unknown[] }] }).normal[0].items as { project_id: string; team_id: string; name: string; shared_document_repository: string | null }[];
 const WAITING = allRows(approvalsListDoc).sort(
   (a, b) => Date.parse(a["waiting_since"] as string) - Date.parse(b["waiting_since"] as string),
 );
@@ -736,6 +770,48 @@ describe("承認待ちの一覧（R16）", () => {
     expect(detail.querySelector('[data-part="conversation"]')).not.toBeNull();
   });
 
+  it("会話に結び付かない止まった項目は、行に PC の名前だけを出し、開くと題と止まることを出す。対処済みにすると一覧から外して知らせを出す（現状固定。#1101）", async () => {
+    const stopped = waitingItem({ kind: "failure", key: "failure:s/release", title: "0.0.2 のリリース", session: null, place: { ...PLACE, container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401" }, about: { type: "failure", reason: "作り物の理由", run: null, item: { repo: "web", name: "release", reason: "作り物の理由" } } });
+    const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [stopped], answers: { "session_queue_items.dismiss": () => ({ ok: true, item: {} }) } });
+    await until(() => expect(rowIdsIn(host, "waiting")).toEqual([stopped.key]));
+    const link = host.querySelector(`[data-row="${stopped.key}"] a`)!;
+    expect([...link.querySelectorAll(".nd-note")].map((e) => e.textContent)).toContain(stopped.machine);
+    click(link);
+    const detail = host.querySelector('[data-part="detail"]')!;
+    expect(detail.querySelector("h2")?.textContent).toBe("0.0.2 のリリース");
+    expect(detail.querySelector("h2 + .nd-note")?.textContent).toBe(link.querySelector('[data-part="blocks"]')?.textContent);
+    click(buttonNamed(host, "対処済み"));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「0.0.2 のリリース」を一覧から削除しました閉じる"));
+    expect(rowIdsIn(host, "waiting")).toEqual([]);
+  });
+
+  it("標準の質問に答えると、行に送ったことを添えて残し、知らせを出す（現状固定。#1101）", async () => {
+    const input = { questions: [{ question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A" }, { label: "案 B" }] }] };
+    const openId = `${localQuestionDigest(localQuestionsOf(input))}-1767000000000`;
+    const line = Buffer.from(`${JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input }] } })}\n`);
+    const chunk = { seq: 1, file_id: "0123456789abcdef-0", offset: 0, length: line.length, read_at: "2026-01-02T00:00:00.000Z", gap: false, gap_reason: null, body: line.toString("base64") };
+    const question = waitingItem({ kind: "question", key: "question:s", title: null, about: { type: "question", openQuestions: [openId] } });
+    const { host } = approvalsScreen({
+      empty: ["approvals.list"],
+      bell: [question],
+      at: `/approvals?item=${encodeURIComponent(question.key)}`,
+      answers: {
+        "local_messages.list": () => ({ ok: true, items: [chunk], next_cursor: null }),
+        "local_inputs.list": () => ({ ok: true, items: [], next_cursor: null }),
+        "local_inputs.create": () => ({ ok: true, item: {} }),
+      },
+    });
+    await until(() => expect(host.querySelector(`[data-row="${question.key}"] [data-part="question"]`)?.textContent).toBe("どちらにしますか"));
+    expect(host.querySelector(`[data-row="${question.key}"] [data-tone="pending"]`)).toBeNull();
+    click(host.querySelector(".nd-question-card input"));
+    click(buttonNamed(host, "回答を送信"));
+    // 端末のデータを使えない作り物なので、送るかを聞く
+    await until(() => expect(host.querySelector("dialog")).not.toBeNull());
+    click(buttonNamed(host.querySelector("dialog")!, "送る"));
+    await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「どちらにしますか」への回答を送信しました閉じる"));
+    expect(host.querySelector(`[data-row="${question.key}"] [data-tone="pending"]`)).not.toBeNull();
+  });
+
   it("待ち始めた時刻の無い会話の行は、時間を出さずに最後に並べ、ある行は待ち始めてからの時間を出す（#829）", async () => {
     const old = { ...permission, key: "permission:old", since: null };
     const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [old, browser, permission], now: Date.parse("2026-01-01T01:20:00.000Z") });
@@ -744,6 +820,40 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row(permission.key).textContent).toContain("待機 1 時間");
     expect(row(old.key).querySelector("time")).toBeNull();
     expect(row(old.key).textContent).not.toContain("待機");
+  });
+
+  it("一覧と右のパネルの境目を矢印・Home・End で動かし、変えた幅は開き直しても残る。ダブルクリックで既定に戻る（#985）", async () => {
+    // CSS の代わりに、下限と上限を置き、渡した幅で描いたことにする。並べ方と、一覧の下限は e2e/waiting.spec.ts が見る
+    const style = document.createElement("style");
+    style.textContent = ".nd-waiting-detail { min-width: 280px; max-width: 700px; }";
+    document.head.append(style);
+    const widthVar = () => document.documentElement.style.getPropertyValue("--nd-waiting-width");
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ width: Number.parseFloat(widthVar()) || 500 }) as DOMRect);
+    const at = `/approvals?item=${encodeURIComponent(permission.key)}`;
+    const divider = async () => {
+      unmountAll();
+      const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [permission], at });
+      await until(() => expect(host.querySelector('[role="separator"]')).not.toBeNull());
+      return host.querySelector<HTMLElement>('[role="separator"]')!;
+    };
+    const press = (target: HTMLElement, key: string) => act(() => void target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    try {
+      const first = await divider();
+      expect(["aria-label", "aria-controls", "aria-valuemin", "aria-valuemax", "aria-valuenow"].map((name) => first.getAttribute(name))).toEqual(["右のパネルの幅", "waiting-detail", "280", "700", "500"]);
+      expect(document.getElementById("waiting-detail")?.getAttribute("data-part")).toBe("detail");
+      const after = (target: HTMLElement, key: string) => (press(target, key), widthVar());
+      expect([after(first, "ArrowLeft"), after(first, "ArrowLeft"), after(first, "ArrowRight")]).toEqual(["516px", "532px", "516px"]);
+      // 読み込み直しと同じく、画面を作り直しても覚えた幅で開く
+      const again = await divider();
+      expect(widthVar()).toBe("516px");
+      expect([after(again, "Home"), after(again, "End")]).toEqual(["280px", "700px"]);
+      act(() => void again.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      expect(widthVar()).toBe("");
+    } finally {
+      style.remove();
+      window.localStorage.clear();
+      vi.restoreAllMocks();
+    }
   });
 
   it("選んだものが一覧から消えたら、もう待っていないと出す（#763）", async () => {
