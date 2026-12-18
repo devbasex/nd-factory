@@ -2671,9 +2671,6 @@ summary.nd-run-line::after {
   background: var(--color-ground);
   border-block-end: 1px solid var(--color-border);
 }
-.nd-panel-head h2 {
-  margin: 0;
-}
 .nd-panel-body {
   padding: var(--space-3) var(--space-4);
 }
@@ -2927,11 +2924,8 @@ button.nd-status-line[aria-expanded="true"]::after {
   background: var(--color-tone-failed-bg);
   color: var(--color-tone-failed-text);
 }
-/* 画面の外の単位は、描画を省く（行の仮想化はしない。決定 19） */
-.nd-local-session .nd-chat-flow > li {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 5rem;
-}
+/* 画面の外の単位も描く（content-visibility で省かない）。省くと高さを見積もりで置き、スクロールで画面に入るたびに実の高さへ変わって、
+   中身の高さとスクロールバーが跳ねる。600 の単位で、描く手間はスクロールの間のフレームの落ち方を変えなかった（#1144）。行の仮想化もしない */
 .nd-local-session .nd-chat-flow article {
   overflow-wrap: anywhere;
   min-inline-size: 0;
@@ -2943,6 +2937,9 @@ button.nd-status-line[aria-expanded="true"]::after {
   inset-inline: 0;
   display: flex;
   justify-content: center;
+  align-items: flex-end;
+  /* ボタンが出入りしても、入れ物の上端を動かさない（位置の跳ねに数えられる。#1144） */
+  min-block-size: calc(var(--size-target-min) + var(--space-2));
   padding-block-end: var(--space-2);
   pointer-events: none;
 }
@@ -3303,4 +3300,17 @@ li[data-step-state="done"] .nd-setup-no {
     max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
     overflow-y: auto;
   }
+}
+/* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
+.nd-panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.nd-panel-tabs > [role="tab"] {
+  background: none;
+}
+.nd-panel-tabs > [role="tab"][aria-selected="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
 }

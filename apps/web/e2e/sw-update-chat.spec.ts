@@ -165,7 +165,7 @@ for (const width of [360, 820, 1440]) {
     const world = await openChat(context, page, "?panel=queue");
     const aligned = async (state: string) => {
       for (const to of [0, 1e7]) {
-        // 画面の外の発言は高さを見積もりで置くので、落ち着くまで送り直す
+        // 画像や開閉で高さが変わることがあるので、落ち着くまで送り直す
         for (let i = 0; i < 4; i += 1) {
           await page.evaluate((y) => window.scrollTo(0, y), to);
           await page.waitForTimeout(100);

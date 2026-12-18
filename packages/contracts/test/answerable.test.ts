@@ -4,12 +4,17 @@ import { isAnswerable, type PullNow } from "../src/answerable.ts";
 // 人が今答えればそのまま進むものか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）
 
 const HEAD = "54f8d991aa0123456789abcdef0123456789abcd";
-const request = (asked_head: string | null, now: Partial<PullNow> | null) => isAnswerable({ kind: "request", pull: { asked_head, now: now === null ? null : { head_sha: HEAD, ci: "success", ...now } } });
+const request = (asked_head: string | null, now: Partial<PullNow> | null) => isAnswerable({ kind: "request", waited: true, pull: { asked_head, now: now === null ? null : { head_sha: HEAD, ci: "success", ...now } } });
 const stopped = (over: Partial<{ step: string | null; waits: string[]; settled: boolean; handed: boolean }>) => isAnswerable({ kind: "stopped", step: null, waits: [], settled: false, ...over });
 
 describe("承認・質問の依頼", () => {
   it("PR を持たない依頼（質問・リリースの確認）は答えられる", () => {
-    expect(isAnswerable({ kind: "request", pull: null })).toBe(true);
+    expect(isAnswerable({ kind: "request", waited: true, pull: null })).toBe(true);
+  });
+
+  it("依頼を出した実行がもう待っていない依頼は、PR の今の値によらず答えられない（#1181）", () => {
+    expect(isAnswerable({ kind: "request", waited: false, pull: null })).toBe(false);
+    expect(isAnswerable({ kind: "request", waited: false, pull: { asked_head: HEAD, now: { head_sha: HEAD, ci: "success" } } })).toBe(false);
   });
 
   it.each([

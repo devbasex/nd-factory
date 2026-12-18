@@ -6,10 +6,9 @@ import type { Id } from "@nd-factory/core/ids";
 import { load, parsed, projectPk, projectTargetOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
-import { answerableNow, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial } from "./material.ts";
-import { sessionWaits } from "./session.ts";
 import { loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
 
 // waiting_counts.get・approvals.list・approvals.get
@@ -46,15 +45,18 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
   answerable,
 });
 
-// 一覧の行。どの行も、人が今答えられるかを同じ判定で添える
-const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly ApprovalRow[]) => Promise.all(rows.map(async (row) => listView(ctx, row, await answerableNow(deps.github, ctx.db, row))));
+// 一覧の行。どの行も、人が今答えられるかを同じ判定で添える。waiting は行のプロジェクトの待っている依頼で、同じ承認を後から出し直した依頼を探す
+const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly ApprovalRow[], waiting: readonly ApprovalRow[]) =>
+  Promise.all(rows.map(async (row) => listView(ctx, row, await answerableNow(deps.github, ctx.db, row, waiting))));
+
+const waitingOf = async (db: Db, projects: readonly string[]): Promise<ApprovalRow[]> => (await Promise.all(projects.map((id) => waitingApprovals(db, id)))).flat();
 
 // 枠のバッジの数。一覧と同じく、見えるプロジェクトの待っている依頼のうち、人が今答えられるものを数える。止まったオーガナイザーは #10 が足すまで 0 件
 export const waitingCountsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (_raw, ctx) => {
-    const waiting = (await Promise.all((await deps.visibleProjects(ctx.principal)).map((id) => waitingApprovals(ctx.db, id)))).flat();
-    const answerable = await Promise.all(waiting.map((row) => answerableNow(deps.github, ctx.db, row)));
+    const waiting = await waitingOf(ctx.db, await deps.visibleProjects(ctx.principal));
+    const answerable = await Promise.all(waiting.map((row) => answerableNow(deps.github, ctx.db, row, waiting)));
     return { result: { ok: true, item: { waiting: answerable.filter(Boolean).length, stopped: 0 } }, writes: [] };
   };
 
@@ -82,15 +84,16 @@ export const approvalsListHandler =
     if (item.project_ids?.some((id) => !visible.includes(id as Id<"prj">))) return NOT_FOUND;
     const projects = [...new Set<string>(item.project_ids ?? visible)];
     if (item.state === "waiting") {
-      const rows = (await Promise.all(projects.map((id) => waitingApprovals(ctx.db, id)))).flat();
+      const rows = await waitingOf(ctx.db, projects);
       const page = pageOf(rows, (r) => r.approval_id, item);
-      return { result: { ok: true, items: await listViews(deps, ctx, page.items), next_cursor: page.next_cursor }, writes: [] };
+      return { result: { ok: true, items: await listViews(deps, ctx, page.items, rows), next_cursor: page.next_cursor }, writes: [] };
     }
     const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
     const wanted = (row: ApprovalRow): boolean => item.state === undefined || stateOf(row) === item.state;
     const rows = (await Promise.all(projects.map((id) => newestApprovals(ctx.db, id, wanted, item.cursor, limit + 1)))).flat().sort((a, b) => (a.approval_id < b.approval_id ? 1 : -1));
     const items = rows.slice(0, limit);
-    return { result: { ok: true, items: await listViews(deps, ctx, items), next_cursor: rows.length > limit ? (items.at(-1)?.approval_id ?? null) : null }, writes: [] };
+    const waiting = items.some((row) => stateOf(row) === "waiting") ? await waitingOf(ctx.db, projects) : [];
+    return { result: { ok: true, items: await listViews(deps, ctx, items, waiting), next_cursor: rows.length > limit ? (items.at(-1)?.approval_id ?? null) : null }, writes: [] };
   };
 
 async function answerOf(db: Db, row: ApprovalRow) {
@@ -109,24 +112,28 @@ export const approvalsGetHandler =
     const { row } = approval;
     const repository = repositoryOf(row);
     const place = placeOf(ctx, row);
-    const [material, answer, pullRequest, waits] = await Promise.all([
+    const waiting = stateOf(row) === "waiting";
+    const [material, answer, pullRequest, notWaited] = await Promise.all([
       readMaterial(ctx.db, approval_id),
       answerOf(ctx.db, row),
       repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
-      sessionWaits(ctx.db, row),
+      waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
     ]);
+    // 答えられない理由。待っていない依頼は、だれが読んでも同じ理由にする（#1181）
+    const cannotAnswer = !waiting ? null : (notWaited ?? (place === null ? "not_owner" : null));
     const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
     return {
       result: {
         ok: true,
         item: {
           // 一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う
-          ...listView(ctx, row, stateOf(row) === "waiting" && requestAnswerable(row.pr, material, pullRequest?.github ?? null)),
+          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material, pullRequest?.github ?? null)),
           delivery: row.delivery ?? null,
           delivery_reason: row.delivery_reason ?? null,
           // 置き場は、持ち主本人のログインにだけ返る
           delivery_text: place === null ? null : (row.delivery_text ?? null),
-          can_answer: place !== null && row.state === "waiting" && waits !== null,
+          can_answer: waiting && cannotAnswer === null,
+          cannot_answer_reason: cannotAnswer,
           material_digest: row.material_digest,
           material,
           pull_request: pullRequest,
