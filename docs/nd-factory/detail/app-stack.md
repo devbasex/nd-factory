@@ -10,7 +10,6 @@ covers:
   - "infra/**/naming*.ts"
   - "infra/lib/network.ts"
   - "infra/lib/node-function.ts"
-  - "packages/contracts/test/fixtures/machine-env.ts"
   - "infra/**/web-rewrite*.ts"
 ---
 # AWS のスタック
