@@ -69,7 +69,7 @@ import { nodeFunction } from "./node-function.ts";
 import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
-import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, type SecretStore } from "./secret-store.ts";
+import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { TaskPlatform } from "./tasks.ts";
 import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
@@ -520,6 +520,8 @@ export class AppStack extends Stack {
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
+    // 移したかアーカイブしたプロジェクトのシークレットの行を消す（apps/api/src/modules/secrets の purgeMovedProjectSecrets）
+    grantSecretPurge(purgeFunction, props.secrets);
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
     return apiFunction;
   }
