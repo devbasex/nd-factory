@@ -9,10 +9,10 @@ const REPO = "[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}";
 const REPO_ONLY = new RegExp(`^${REPO}$`);
 
 /** owner/name の形か。持ち主の無い短い名前（`web`）は偽 */
-export const isGithubRepo = (repo: string): boolean => REPO_ONLY.test(repo) && !repo.endsWith("/.") && !repo.endsWith("/..");
+const isGithubRepo = (repo: string): boolean => REPO_ONLY.test(repo) && !repo.endsWith("/.") && !repo.endsWith("/..");
 
 /** Issue か PR の GitHub の URL */
-export const githubIssueUrl = (repo: string, number: number): string => `https://github.com/${repo}/issues/${number}`;
+const githubIssueUrl = (repo: string, number: number): string => `https://github.com/${repo}/issues/${number}`;
 
 type GithubRefProps = {
   /** owner/name。分からなければ null で、リンクにしない */
@@ -50,7 +50,10 @@ const PATTERN = new RegExp(
   "g",
 );
 
-/** 文を、ただの文字と参照の並びに分ける。`#番号` は repo（その文のリポジトリ）を指し、repo が null なら文字のまま */
+/**
+ * 文を、ただの文字と参照の並びに分ける。`#番号` は repo（その文のリポジトリ）を指し、repo が null なら文字のまま
+ * @internal
+ */
 export function refParts(text: string, repo: string | null): RefPart[] {
   const parts: RefPart[] = [];
   let last = 0;
