@@ -16,6 +16,7 @@ import {
   checkUsersTableEmpty,
   main as guardMain,
   recreatedUsersTables,
+  replacedDataResources,
   runDeployGuard,
 } from "../lib/deploy-guard.ts";
 import { BUCKET, GUARD, type Manifest, QUALIFIER, mutated, realAssembly, stackProps } from "./guard-support.ts";
@@ -310,6 +311,38 @@ describe("runDeployGuard", () => {
     expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("db-users が空");
   });
 
+  // 反映済みのテンプレートに、次のテンプレートに無いデータを持つ資源を足したもの（次の反映がそれを消す場面）
+  const deployedWith = (resources: Record<string, unknown>) => {
+    const template = JSON.parse(templateText()) as { Resources: Record<string, unknown> };
+    return ok({ TemplateBody: { ...template, Resources: { ...template.Resources, ...resources } } });
+  };
+
+  it("データを持つ資源を消す反映は、自動では反映せず、資源の論理 ID と種類を示して止まる（#187）", async () => {
+    const fake = fakeAws({ object: templateText(), deployed: deployedWith({ OldBucket: { Type: "AWS::S3::Bucket", DeletionPolicy: "Retain" } }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).rejects.toThrow(
+      /データを持つ資源を置き換えるか消す反映は、自動では反映しない（OldBucket（AWS::S3::Bucket））/,
+    );
+    expect(fake.commands()).not.toContain("dynamodb scan");
+  });
+
+  it("db-users でない表を置き換える反映は、利用者の行を数えずに止まる（#187）", async () => {
+    const template = JSON.parse(templateText()) as { Resources: Record<string, { Type: string; Properties: Record<string, unknown> }> };
+    const [id, table] = Object.entries(template.Resources).find(
+      ([key, r]) => r.Type === "AWS::DynamoDB::GlobalTable" && key !== GUARD.usersTable.logicalId,
+    )!;
+    table.Properties.TableName = `${String(table.Properties.TableName)}-old`;
+    const fake = fakeAws({ object: templateText(), deployed: ok({ TemplateBody: template }), scan: ok({ Count: 0 }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).rejects.toThrow(new RegExp(`自動では反映しない（${id}（AWS::DynamoDB::GlobalTable））`));
+    expect(fake.commands()).not.toContain("dynamodb scan");
+  });
+
+  it("署名の鍵を消す反映は、データを失わないので止めない", async () => {
+    const key = { Type: "AWS::KMS::Key", Properties: { KeySpec: "RSA_2048", KeyUsage: "SIGN_VERIFY" } };
+    const fake = fakeAws({ object: templateText(), deployed: deployedWith({ OldSigningKey: key }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).resolves.toBeUndefined();
+    expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("データを持つ資源を置き換えず、消さない");
+  });
+
   it("main は、失敗すれば理由の 1 行を出して終了コード 1 にする", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const argv = process.argv;
@@ -400,6 +433,62 @@ describe("recreatedUsersTables", () => {
     expect(() => recreatedUsersTables(templateOf({ [USERS.logicalId]: { Type: "AWS::DynamoDB::GlobalTable" } }), DEPLOYED, USERS)).toThrow(/テンプレート/);
     const unnamed = templateOf({ [USERS.logicalId]: { Type: "AWS::DynamoDB::GlobalTable", Properties: { KeySchema: KEYS } } });
     expect(() => recreatedUsersTables(unnamed, templateOf({}), USERS)).toThrow(/名前が無い/);
+  });
+});
+
+describe("replacedDataResources", () => {
+  const BUCKET_NAMED = { Type: "AWS::S3::Bucket", Properties: { BucketName: "amzn-s3-demo-bucket" } };
+
+  it("同じ論理 ID で、置き換えにならない定義だけを変えるなら空", () => {
+    const tagged = templateOf({ Data: { ...BUCKET_NAMED, Properties: { ...BUCKET_NAMED.Properties, Tags: [{ Key: "a", Value: "b" }] } } });
+    expect(replacedDataResources(templateOf({ Data: BUCKET_NAMED }), tagged, USERS)).toEqual([]);
+    expect(replacedDataResources(DEPLOYED, templateOf({ [USERS.logicalId]: usersTable({ BillingMode: "PAY_PER_REQUEST" }) }), USERS)).toEqual([]);
+  });
+
+  it("消すか、論理 ID か種類を変えると、反映済みの論理 ID と種類を返す", () => {
+    const deployed = templateOf({ Data: BUCKET_NAMED });
+    expect(replacedDataResources(deployed, templateOf({}), USERS)).toEqual(["Data（AWS::S3::Bucket）"]);
+    expect(replacedDataResources(deployed, templateOf({ Data2: BUCKET_NAMED }), USERS)).toEqual(["Data（AWS::S3::Bucket）"]);
+    expect(replacedDataResources(deployed, templateOf({ Data: { Type: "AWS::S3::AccessPoint" } }), USERS)).toEqual(["Data（AWS::S3::Bucket）"]);
+  });
+
+  it.each([
+    ["AWS::DynamoDB::Table", { TableName: "acme-test-db-teams" }, { TableName: "acme-test-db-teams2" }],
+    ["AWS::S3::Bucket", { BucketName: "amzn-s3-demo-bucket" }, { BucketName: "amzn-s3-demo-bucket2" }],
+    ["AWS::Cognito::UserPool", { UsernameAttributes: ["email"] }, { AliasAttributes: ["email"] }],
+    ["AWS::RDS::DBCluster", { DBClusterIdentifier: "acme-test-progress" }, { DBClusterIdentifier: "acme-test-progress2" }],
+    ["AWS::SecretsManager::Secret", { Name: "acme/test/a" }, { Name: "acme/test/b" }],
+    ["AWS::KMS::Key", { KeySpec: "SYMMETRIC_DEFAULT" }, { KeySpec: "RSA_2048" }],
+  ])("%s の置き換えになる定義を変えると返す", (type, before, after) => {
+    const of = (props: Record<string, unknown>) => templateOf({ Data: { Type: type, Properties: props } });
+    expect(replacedDataResources(of(before), of(after), USERS)).toEqual([`Data（${type}）`]);
+    expect(replacedDataResources(of(before), of(before), USERS)).toEqual([]);
+  });
+
+  it("暗号の鍵は消すと返し、署名の鍵は消しても返さない", () => {
+    const key = (KeyUsage: string) => templateOf({ Key: { Type: "AWS::KMS::Key", Properties: { KeyUsage } } });
+    expect(replacedDataResources(key("ENCRYPT_DECRYPT"), templateOf({}), USERS)).toEqual(["Key（AWS::KMS::Key）"]);
+    expect(replacedDataResources(templateOf({ Key: { Type: "AWS::KMS::Key" } }), templateOf({}), USERS)).toEqual(["Key（AWS::KMS::Key）"]);
+    expect(replacedDataResources(key("SIGN_VERIFY"), templateOf({}), USERS)).toEqual([]);
+  });
+
+  it("db-users と見分けた置き換えの表が 1 つなら、行を数える検査に任せて返さない", () => {
+    const moved = templateOf({ DbUsersNew: usersTable() });
+    expect(replacedDataResources(DEPLOYED, moved, { ...USERS, logicalId: "DbUsersNew" })).toEqual([]);
+  });
+
+  it("db-users の候補が 2 つ以上置き換えになるなら、どれも返す", () => {
+    const deployed = templateOf({ A: usersTable({ TableName: "acme-test-a" }), B: usersTable({ TableName: "acme-test-b" }) });
+    const next = templateOf({ DbUsersNew: usersTable({ TableName: "acme-test-db-users-new" }) });
+    expect(replacedDataResources(deployed, next, { logicalId: "DbUsersNew", tableName: "acme-test-db-users-new" })).toEqual([
+      "A（AWS::DynamoDB::GlobalTable）",
+      "B（AWS::DynamoDB::GlobalTable）",
+    ]);
+  });
+
+  it("形の違うテンプレートは、安全側で空にせず投げる", () => {
+    expect(() => replacedDataResources("{}", DEPLOYED, USERS)).toThrow(/テンプレート/);
+    expect(() => replacedDataResources(templateOf({ Data: { Type: "AWS::S3::Bucket", Properties: [] } }), DEPLOYED, USERS)).toThrow(/テンプレート/);
   });
 });
 
