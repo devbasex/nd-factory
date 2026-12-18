@@ -219,7 +219,7 @@ PC の側で進む作業（ログイン・登録・更新・設定の反映な�
 
 | ファイル | 読むもの |
 | --- | --- |
-| `app/compose.ts` | 大域の `fetch`。取り出して各部品へ渡す |
+| `app/compose.ts` | 大域の `fetch`。取り出して各部品へ渡す。API が出した期限付きの送り先へファイルを直に送る口（`postForm`）もここで作る |
 | `sw/service-worker.ts` | 大域の `fetch`。画面の殻と設定の値だけを読む |
 | `offline/api-transport.ts`・`app/boot.ts` | 渡された関数 |
 

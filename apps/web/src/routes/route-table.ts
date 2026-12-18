@@ -135,11 +135,13 @@ export function movedPath(pathname: string, search: string, projectTeams: Readon
 
 export type ReturnKind = "return:signin" | "return:link" | "return:github" | "return:signout";
 
-// ルーターより先に戻り先を判定する。順は、サインアウト → ログインをつなぐ → GitHub App を結ぶ → サインイン
+// ルーターより先に戻り先を判定する。順は、サインアウト → ログインをつなぐ → GitHub App を結ぶ → サインイン。
+// サインインの戻りは、認可コードの付いた戻りと、IdP か Cognito が断った error 付きの戻り（#1157）の両方
 export function matchReturn(url: URL): ReturnKind | null {
   if (url.pathname === "/signed-out") return "return:signout";
   if (url.pathname === "/me/logins/return") return "return:link";
   if (url.pathname === "/github/return") return "return:github";
-  if (url.pathname === "/" && url.searchParams.has("code") && url.searchParams.has("state")) return "return:signin";
+  const answered = url.searchParams.has("code") || url.searchParams.has("error");
+  if (url.pathname === "/" && answered && url.searchParams.has("state")) return "return:signin";
   return null;
 }

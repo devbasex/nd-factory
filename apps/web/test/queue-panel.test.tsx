@@ -634,6 +634,17 @@ describe("1 件 1 行の一覧と、詳細の理由（#950・#1103）", () => {
     expect(opened.querySelector("h3")?.textContent?.trim()).toBe(release);
   });
 
+  it("マージ後の確認待ちの行に、その Issue の検証依頼があれば、行から「承認待ち・問い合わせ」の検証依頼を開ける。承認待ちの行には重ねない（#1007）", () => {
+    const queue = queueOf({ items: [item("#2", "human_work", { reason: "human: 実機で押す" }), item("#3", "human_work", { reason: "human: 実機で見る" })] });
+    const verify = { approval_id: "apr_v", gate: "verify", issues: ["acme/acme-app#2"], title: "実機で押せること", state: "waiting", waiting_since: null, place: null } as never;
+    const { host } = render(<QueuePanelBody queue={queue} waiting={[verify]} receivedAt={null} halted={false} search="" now={NOW} />);
+    expect(host.querySelector('[data-entry="acme-app/#2"] [data-part="answer"]')?.getAttribute("href")).toBe("/approvals?item=approval%3Aapr_v");
+    expect(host.querySelector('[data-entry="acme-app/#3"] [data-part="answer"]')).toBeNull();
+    expect(host.querySelector('[data-entry="apr_v"]')).toBeNull();
+    // 検証依頼を待つ行は「あなたの番」、待たない行は「待ち・済み」に置く
+    expect([keysIn(host, "yours"), keysIn(host, "later")]).toEqual([["acme-app/#2"], ["acme-app/#3"]]);
+  });
+
   it.each([
     ["条件が複数", "human_work", `human: 360 px / 1280 px で見る / human: {{null}} / human: 実機で押す（理由: {{null}}）。${GUIDE}`, ["360 px / 1280 px で見る", "実機で押す（理由: ）"]],
     ["印の無い条件", "human_work", `実機で見る / 写しを貼る。${GUIDE}`, ["実機で見る", "写しを貼る"]],

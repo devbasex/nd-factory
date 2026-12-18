@@ -14,7 +14,7 @@ import { Button } from "../ui/button.tsx";
 import { PaneDivider } from "../ui/side-divider.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
-import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince } from "./frame/bell-items.ts";
+import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince, kindOfGate } from "./frame/bell-items.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { usePanelWidth } from "./local/panel-width.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
@@ -36,6 +36,7 @@ import { ApprovalWaiting, ConversationLink, ItemWaiting, useAskedQuestions } fro
 const KIND_KEYS = {
   approval: "frame.bell.kinds.approval",
   question: "frame.bell.kinds.question",
+  verification: "frame.bell.kinds.verification",
   permission: "frame.bell.kinds.permission",
   browser: "frame.bell.kinds.browser",
   failure: "frame.bell.kinds.failure",
@@ -43,7 +44,7 @@ const KIND_KEYS = {
   login: "frame.bell.kinds.login",
 } as const satisfies Record<BellKind, MessageKey>;
 
-const KIND_TONES = { approval: "waiting", question: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed" } as const satisfies Record<BellKind, string>;
+const KIND_TONES = { approval: "waiting", question: "waiting", verification: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed" } as const satisfies Record<BellKind, string>;
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
 export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
@@ -73,6 +74,8 @@ type Entry = {
   issues: readonly string[];
   projectId: string | null;
   since: string | null;
+  // 検証依頼のかかる時間と影響。ほかの種類は null
+  estimate: string | null;
   // 同じ鍵の中身が替わったかを見る値。答えた後に、読み直す前の古い行だけを外す
   mark: string;
   approval: { id: string; projectId: string } | null;
@@ -92,17 +95,20 @@ const BLOCK_KEYS = {
   other: "screens.approvals.blocks.other",
   issue_request: "screens.approvals.blocks.issueRequest",
   ask: "screens.approvals.blocks.ask",
+  verify: "screens.approvals.blocks.verify",
 } as const satisfies Record<ApprovalRow["gate"], MessageKey>;
 
 const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   key: approvalKey(row.approval_id),
-  kind: row.gate === "ask" ? "question" : "approval",
+  kind: kindOfGate(row.gate),
   badge: { tone: "waiting", labelKey: GATE_KEYS[row.gate] },
   title: row.title,
   blocks: BLOCK_KEYS[row.gate],
   issues: row.issues,
   projectId: row.project_id,
   since: row.waiting_since,
+  // 前の版が端末に残した写しには estimate が無い
+  estimate: row.estimate ?? null,
   mark: String(row.version),
   approval: { id: row.approval_id, projectId: row.project_id },
   organizer: row.organizer_title,
@@ -115,14 +121,15 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };
   if (about.type === "approval") {
-    const { gate, issues, projectId, approvalId, version } = about;
-    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, mark: String(version), approval: { id: approvalId, projectId } };
+    const { gate, issues, projectId, approvalId, version, estimate } = about;
+    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, mark: String(version), approval: { id: approvalId, projectId } };
   }
   return {
     ...base,
     badge: { tone: KIND_TONES[item.kind], labelKey: KIND_KEYS[item.kind] },
     blocks: `screens.approvals.blocks.${about.type}`,
     issues: [],
+    estimate: null,
     projectId: containerProject(item.place?.container_id),
     // 実行の無い項目（リリースの失敗など）は、止まった時刻が同じでも理由が変われば新しい失敗なので、理由も含める
     mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : "",
@@ -425,6 +432,11 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
         {entry.since === null ? null : (
           <span className="nd-note">
             <time dateTime={entry.since}>{t("screens.approvals.items.waitingFor", { time: formatElapsed(entry.since, nowMs, { locale, timeZone }) })}</time>
+          </span>
+        )}
+        {entry.estimate === null ? null : (
+          <span className="nd-note" data-part="estimate">
+            {t("screens.approvals.items.estimate", { text: entry.estimate })}
           </span>
         )}
         {pending ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}

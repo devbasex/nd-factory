@@ -3,13 +3,13 @@ import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/ro
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
+import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
-import { shownUnits } from "../../transcript/shown.ts";
+import { readImagesOf, shownUnits } from "../../transcript/shown.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { findSubagent } from "../../transcript/subagent.ts";
 import { type TranscriptStream, useTranscript } from "../../transcript/use-transcript.ts";
@@ -36,9 +36,10 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
-import { panelOf, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
+import { panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { keptDrafts } from "./kept-draft.ts";
+import { imageFactsOf, uploadImages } from "./attached-images.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
@@ -58,7 +59,7 @@ import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
-import { type SourceLoader, UnitView } from "./unit-view.tsx";
+import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx";
 import { TranscriptDetailContext, useTranscriptDetail } from "./transcript-detail.ts";
 import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 
@@ -650,28 +651,57 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 送った文の ID から、押した時点で決めた行の鍵を引く表と、鍵の通し番号
   const [sentKeys, setSentKeys] = useState<ReadonlyMap<string, string>>(new Map());
   const sentCount = useRef(0);
+  // 画像の要約値を作っているか、一時置き場へ送っている途中。操作の送信の合間なので、action.busy と合わせて見る
+  const [uploading, setUploading] = useState(false);
+  const busy = action.busy || uploading;
   const sendingListed = sending !== null && s.inputs.some((input) => input.input_id === sending.inputId);
   useEffect(() => {
-    if (sending === null || action.busy) return;
+    if (sending === null || busy) return;
     if (sending.inputId === null) {
       restore.current?.();
       restore.current = null;
       setSending(null);
     } else if (sendingListed) setSending(null);
-  }, [sending, sendingListed, action.busy]);
-  const sendMessage = (text: string, onFailed: () => void) => {
+  }, [sending, sendingListed, busy]);
+  const sendMessage = (text: string, images: readonly File[], onFailed: () => void) => {
     restore.current = onFailed;
     sentCount.current += 1;
     const key = `sent:new-${sentCount.current}`;
-    setSending({ key, text, at: new Date(io.clock.epochMs()).toISOString(), inputId: null });
-    action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.sent", (item) => {
-      // 送ったことは行の状態で分かるので、知らせない
-      action.setNote(null);
-      const inputId = String(item["input_id"]);
-      setSentKeys((last) => new Map([...last, [inputId, key]]));
-      setSending((last) => (last === null ? null : { ...last, inputId }));
+    setSending({ key, text, images: images.length, at: new Date(io.clock.epochMs()).toISOString(), inputId: null });
+    const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };
+    const create = (imageIds: readonly string[]) =>
+      action.run("local_inputs.create", { question_id: null, answers: text.trim() === "" ? [] : [text], ...(imageIds.length === 0 ? {} : { images: imageIds }) }, { ids }, "local.message.sent", (item) => {
+        // 送ったことは行の状態で分かるので、知らせない
+        action.setNote(null);
+        const inputId = String(item["input_id"]);
+        setSentKeys((last) => new Map([...last, [inputId, key]]));
+        setSending((last) => (last === null ? null : { ...last, inputId }));
+      });
+    if (images.length === 0) return create([]);
+    // 画像の要約値 → 送り先 → 直の送信 → 文の作成と続ける。どこかで止まれば、文と画像を欄へ戻す
+    const during = async (step: () => Promise<void>) => {
+      setUploading(true);
+      try {
+        await step();
+      } catch {
+        action.setNote({ key: "local.message.image.notSent", alert: true });
+      } finally {
+        setUploading(false);
+      }
+    };
+    void during(async () => {
+      const facts = await imageFactsOf(images);
+      action.run("local_input_images.create", { images: facts }, { ids }, "local.message.sent", (item) => {
+        action.setNote(null);
+        const targets = (item as OneItem<"local_input_images.create">).images;
+        void during(async () => {
+          await uploadImages(io.postForm, targets, images);
+          create(targets.map(({ image_id }) => image_id));
+        });
+      });
     });
   };
+  const readImages = useMemo(() => readImagesOf(transcript.units), [transcript.units]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
   // 進捗と実行の詳細で、行のリポジトリの GitHub の owner/name を引くのに使う（#1153）。nd ランタイムが送らない前の行のため
   const sessionRepository = container?.repository ?? repo?.repository ?? null;
@@ -695,6 +725,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (panel !== null) seenPanel.current = requested === null ? "" : location.search;
   }, [panel, requested, location.search]);
+  // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料）の、URL の後ろの値。見出しのタブで、進捗から戻る
+  const contentPanel = useRef("");
+  const content = requested !== null && requested !== "queue" ? location.search : contentPanel.current;
+  useEffect(() => {
+    contentPanel.current = content;
+  }, [content]);
   const now = useStatusNow(io.clock);
   // 閉じたことを覚えるのは、会話の横に並ぶ幅だけ。狭い幅では、会話へ戻るのに必ず閉じる
   const rememberClosed = (closed: boolean) => {
@@ -710,6 +746,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) }, { state: { stay: !narrow } });
   };
   const stay = requested === null || (location.state as { stay?: unknown } | null)?.stay === true;
+  // 見出しのタブは URL の値だけを変える。ブラウザーの「戻る」で前のタブへ戻れるよう、履歴に積む
+  const tabFocus = (location.state as { tab?: unknown } | null)?.tab === true;
+  const openTab = (search: string) => {
+    void navigate({ pathname: location.pathname, search }, { state: { stay: true, tab: true } });
+  };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
     setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
@@ -821,7 +862,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       landed={landed}
       history={() => sentTexts(transcript.units, s.inputs, hasOlder)}
       online={online}
-      busy={action.busy}
+      busy={busy}
+      takesImages={machine?.input_images === true}
       send={sendMessage}
       withdraw={(inputId, done, onWithdrawn) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, done, onWithdrawn)}
       approvalPath={answerables.find(({ approval }) => approval)?.path ?? null}
@@ -858,7 +900,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     ...placed.tail.map((row) => ({
       key: row.key,
       mark: () => row.key,
-      node: rowOf({ kind: "human", key: row.key, at: row.at, text: row.text, images: [], ...senderOf(row.origin), source: { lines: [] } }, row.mark, false),
+      node: rowOf({ kind: "human", key: row.key, at: row.at, text: row.text, images: [], ...senderOf(row.origin), attached: row.images, source: { lines: [] } }, row.mark, false),
     })),
   ];
   const tailKeys = placed.tail.map((row) => row.key).join(" ");
@@ -922,6 +964,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
             <SessionRepoContext value={repo}>
+            <ReadImagesContext value={readImages}>
               <ConversationFlow
                 label={t("local.session.flow")}
                 olderLabel={t("local.session.older")}
@@ -971,6 +1014,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
               </ConversationFlow>
+            </ReadImagesContext>
             </SessionRepoContext>
           </QuestionAnswersContext>
           </TranscriptDetailContext>
@@ -978,9 +1022,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         </section>
       </div>
       {panel === null ? null : (
-        <SidePanel key={panel} kind={panel} stay={stay} width={panelWidth(panel)} onClose={closePanel}>
+        <SidePanel key={panel} kind={panel} stay={stay} tabFocus={tabFocus} width={panelWidth(panel)} tabs={panelTabs(location.search, content)} onTab={openTab} onClose={closePanel}>
           <KnownReposContext value={knownRepos}>
-          {panel === "approval" || panel === "question" ? (
+          {panel === "approval" || panel === "question" || panel === "verification" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
           ) : panel === "queue" ? (
             <QueuePanel

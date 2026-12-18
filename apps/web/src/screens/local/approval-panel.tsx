@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, us
 import { Link, useLocation } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeNote } from "../../ui/time-text.tsx";
@@ -13,9 +14,9 @@ import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts
 import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isAboutIssue, isAtSession } from "./session-place.ts";
-import { panelOfGate, withPanel } from "./side-panel.tsx";
+import { type MaterialPanel, panelOfGate, withPanel } from "./side-panel.tsx";
 
-// 会話に残す承認と質問の行・回答待ちの並びと、補助パネルの承認資料・判断資料と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
+// 会話に残す承認・質問・検証依頼の行・回答待ちの並びと、補助パネルの承認資料・判断資料・検証依頼と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
 
 type LocalClient = RouteClient<"R17">;
 type ApprovalRow = ListRow<"approvals.list">;
@@ -81,17 +82,21 @@ export function ApprovalLines({ approvals }: { approvals: SessionApprovals }) {
   return approvals.shown.map((row) => <ApprovalLine key={row.approval_id} row={row} waiting={approvals.waiting.some((held) => held.approval_id === row.approval_id)} />);
 }
 
+/** 会話の行の名前と、資料を開くリンクの文言。依頼の区分が開くパネルごと */
+const CARD_KEYS = { approval: "local.approval.card", question: "local.ask.card", verification: "local.verify.card" } as const satisfies Record<MaterialPanel, MessageKey>;
+const READ_KEYS = { approval: "local.approval.read", question: "local.ask.read", verification: "local.verify.read" } as const satisfies Record<MaterialPanel, MessageKey>;
+
 function ApprovalLine({ row, waiting }: { row: ApprovalRow; waiting: boolean }) {
   const { t } = useI18n();
   const { search } = useLocation();
   const panel = panelOfGate(row.gate);
   return (
-    <section className="nd-approval-line" aria-label={t(panel === "question" ? "local.ask.card" : "local.approval.card", { title: row.title })} data-approval={row.approval_id} data-waiting={waiting}>
+    <section className="nd-approval-line" aria-label={t(CARD_KEYS[panel], { title: row.title })} data-approval={row.approval_id} data-waiting={waiting}>
       <StatusBadge tone={waiting ? "waiting" : "pending"} labelKey={GATE_KEYS[row.gate]} />
       <span>{row.title}</span>
       {waiting ? null : <span className="nd-note">{t("local.approval.settled")}</span>}
       <Link className="nd-link-block" to={{ search: withPanel(search, { panel, id: row.approval_id }) }}>
-        {t(panel === "question" ? "local.ask.read" : "local.approval.read")}
+        {t(READ_KEYS[panel])}
       </Link>
       {waiting ? (
         <Link className="nd-link-block" to={waitingPath(approvalKey(row.approval_id))}>
@@ -140,7 +145,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
             <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
             <span>{row.title}</span>
             {row.waiting_since === null ? null : <TimeNote iso={row.waiting_since} />}
-            <span>{t(row.gate === "ask" ? "local.ask.read" : "local.approval.read")}</span>
+            <span>{t(READ_KEYS[panelOfGate(row.gate)])}</span>
           </Link>
         </li>
       ))}

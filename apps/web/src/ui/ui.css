@@ -274,6 +274,19 @@ textarea {
   inline-size: 1.25rem;
   block-size: 1.25rem;
 }
+/* サインインを最初からやり直す操作（#1157）。各社のボタンの下に、区切りの線を挟んで置く */
+.nd-signin-restart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-signin-restart .nd-button-box {
+  flex-direction: column;
+  align-items: stretch;
+}
 /* 各社のブランドの決まりの色。押せないときは共通の見た目（.nd-button:disabled）のままにする */
 .nd-button[data-idp="google"]:not(:disabled) {
   background: var(--color-brand-google-bg);
@@ -411,6 +424,49 @@ textarea {
 }
 .nd-detail dd {
   margin: 0;
+}
+/* 検証依頼の手順。番号の印を左に、開く所・すること・こうなれば正しいを右に縦に並べる。長い語でも幅を超えない */
+.nd-verify-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-verify-steps > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+}
+.nd-verify-steps > li[data-done="true"] .nd-verify-step {
+  color: var(--color-muted);
+}
+.nd-verify-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  font-weight: 600;
+}
+.nd-verify-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nd-verify-step dt {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-verify-step dd {
+  margin: 0;
+}
+.nd-verify-step [data-line="open"] dd {
+  font-weight: 600;
 }
 /* 入力欄は、読み書きしやすい幅で止める。続く欄とは、欄の中の名前との間より広く空ける */
 .nd-field {
@@ -1892,6 +1948,33 @@ main > [data-part="signout"] {
   border: 1px solid var(--color-border);
   border-radius: var(--space-4);
 }
+.nd-attached-images,
+.nd-image-problems {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  list-style: none;
+}
+.nd-image-problems {
+  font-size: var(--font-size-note);
+  overflow-wrap: anywhere;
+}
+/* 5 枚まで並ぶ。狭い幅では横に送り、会話の見える高さを減らさない */
+.nd-attached-images {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+.nd-attached-images > li {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+}
+.nd-attached-images img {
+  inline-size: calc(var(--space-6) * 2);
+  block-size: calc(var(--space-6) * 2);
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+}
 .nd-composer-box:focus-within {
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;
@@ -1958,6 +2041,8 @@ main > [data-part="signout"] {
 @media (max-width: 639px) {
   .nd-composer-box {
     --nd-box-space: var(--space-1);
+    /* 添えるボタンが入っても、薄い文を 1 行に収める。間は入力欄の余白で空く */
+    gap: 0;
   }
   /* 下は欄の枠の余白と線へはみ出す */
   .nd-activity {
@@ -2585,9 +2670,6 @@ summary.nd-run-line::after {
   padding: var(--space-2) var(--space-4);
   background: var(--color-ground);
   border-block-end: 1px solid var(--color-border);
-}
-.nd-panel-head h2 {
-  margin: 0;
 }
 .nd-panel-body {
   padding: var(--space-3) var(--space-4);
@@ -3218,4 +3300,17 @@ li[data-step-state="done"] .nd-setup-no {
     max-block-size: calc(100vh - var(--nd-column-top) - var(--nd-bar-height) - var(--space-8));
     overflow-y: auto;
   }
+}
+/* 補助パネルの見出しのタブ。進捗と、いま開いている中身 */
+.nd-panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.nd-panel-tabs > [role="tab"] {
+  background: none;
+}
+.nd-panel-tabs > [role="tab"][aria-selected="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
 }

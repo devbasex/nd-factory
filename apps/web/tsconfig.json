@@ -24,6 +24,7 @@
     "scripts/**/*.ts",
     "vite.config.ts",
     "playwright.config.ts",
-    "playwright.speed.config.ts"
+    "playwright.speed.config.ts",
+    "playwright.verify.config.ts"
   ]
 }

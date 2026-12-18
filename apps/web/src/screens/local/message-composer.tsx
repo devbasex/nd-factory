@@ -1,16 +1,18 @@
-import { type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { INPUT_IMAGE_TYPES } from "@nd-factory/contracts/rows/local";
+import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button, Icon } from "../../ui/button.tsx";
-import { useDraft } from "../../ui/draft.ts";
+import { useDraft, useUnsaved } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { useMedia } from "../documents/media.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
 import { DockLine } from "./dock-line.tsx";
+import { AttachedImages, useAttachments } from "./image-attachments.tsx";
 import { type KeptDrafts, NO_KEPT_DRAFTS } from "./kept-draft.ts";
 import { isDelayed } from "./message-delay.ts";
 import { draftOf, isMessage, moveRecall, type Recall, startRecall } from "./message-history.ts";
@@ -44,8 +46,8 @@ export type ComposerPreset = { text: string; count: number; mode: "append" | "re
 const REQUIRED_SHOWN_MS = 4_000;
 
 // 空でない 1 つの文が外れるのは、長さの上限だけ
-function problemOf(text: string): "local.message.required" | "local.message.tooLong" | null {
-  if (text.trim() === "") return "local.message.required";
+function problemOf(text: string, images: number): "local.message.required" | "local.message.tooLong" | null {
+  if (text.trim() === "") return images > 0 ? null : "local.message.required";
   return checkFields("local_inputs.create", { question_id: null, answers: [text] }).ok ? null : "local.message.tooLong";
 }
 
@@ -57,6 +59,8 @@ export type MessageComposerProps = {
   history(): readonly string[];
   online: boolean;
   busy: boolean;
+  /** この会話の nd ランタイムが画像を受け取れるか。受け取れなければ、添えるボタンを出さない */
+  takesImages: boolean;
   // 会話が処理の途中。今送った文は、その処理が終わるまで渡らない
   working: boolean;
   // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
@@ -70,7 +74,7 @@ export type MessageComposerProps = {
   delayReason: MessageKey;
   preset?: ComposerPreset | null;
   /** 送る。欄は押した時点で空にするので、確定しなかったら onFailed を呼んで文を戻させる */
-  send(text: string, onFailed: () => void): void;
+  send(text: string, images: readonly File[], onFailed: () => void): void;
   /** 渡す前の文を取り下げるか、渡せなかった文を消す。確定したら done の文言を出し、onWithdrawn を呼ぶ */
   withdraw(inputId: string, done: MessageKey, onWithdrawn?: () => void): void;
   /** 許可か承認を待っている間の、答える画面の行き先。待っていなければ null */
@@ -97,7 +101,7 @@ const TOUCH = "(pointer: coarse) and (hover: none)";
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
-export function MessageComposer({ inputs, landed, history, online, busy, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState(() => {
@@ -105,6 +109,12 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
     return typeof draft === "string" ? draft : "";
   });
   const box = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const attachments = useAttachments(takesImages);
+  const { images } = attachments;
+  // 画像は端末に残さないので、添えている間は読み直しで捨てない
+  useUnsaved(images.length > 0);
+  const empty = text.trim() === "" && images.length === 0;
   useVisibleHeight();
   const touch = useMedia(TOUCH);
   const [error, setError] = useState<ReturnType<typeof problemOf>>(null);
@@ -133,26 +143,42 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
   }, [error]);
   // 文が変わったら案内を消す。「長すぎる」は、上限に収まるまで残す
   useEffect(() => {
-    setError((last) => (last === "local.message.tooLong" && problemOf(text) === last ? last : null));
-  }, [text]);
+    setError((last) => (last === "local.message.tooLong" && problemOf(text, 0) === last ? last : null));
+  }, [text, images]);
   // 取り下げを送っている途中。ほかの操作が終わっても残るので、busy と合わせて見る
   const [withdrawing, setWithdrawing] = useState(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める
-    if (!online || busy) return;
-    const invalid = problemOf(text);
+    if (!online || busy || attachments.checking) return;
+    const invalid = problemOf(text, images.length);
     setError(invalid);
     if (invalid !== null) return;
     setWithdrawing(false);
     // 押した時点で欄を空にする。履歴の文を送ったときは、たどる前の書きかけの文を欄に戻す
     setText(draftOf(recall));
     setRecall(null);
-    send(text, () => {
+    attachments.clear();
+    send(text, images, () => {
       // 送っている間に書いた文は消さず、その後ろへ戻す
-      setText((last) => appendTo(last, text));
+      if (text.trim() !== "") setText((last) => appendTo(last, text));
+      attachments.add(images);
       box.current?.focus({ preventScroll: true });
     });
+  };
+  // 文も一緒に写したとき（表計算のセルなど）は、文の貼り付けとして扱う
+  const onPaste = (event: ClipboardEvent) => {
+    if (event.clipboardData.files.length === 0 || event.clipboardData.getData("text/plain") !== "") return;
+    event.preventDefault();
+    attachments.add([...event.clipboardData.files]);
+  };
+  const onDragOver = (event: DragEvent) => {
+    if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+  };
+  const onDrop = (event: DragEvent) => {
+    if (event.dataTransfer.files.length === 0) return;
+    event.preventDefault();
+    attachments.add([...event.dataTransfer.files]);
   };
   // 履歴を動かしたら true。カーソルは、続けて押すとさらに進む所に置く
   const recallBy = (field: HTMLTextAreaElement, by: -1 | 1): boolean => {
@@ -194,20 +220,36 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
   // 文を会話の待ちから外してから、欄へ戻す。送り直しも人が Enter で送るので、同じ文が 2 回渡らない
   const pullBack = (input: LocalInput, done: MessageKey) => {
     setWithdrawing(input.state === "pending");
-    withdraw(input.input_id, done, () => {
-      setText((last) => appendTo(last, input.answers.join("\n")));
+    // 画像は取り下げると一時置き場からも消えるので、欄へは戻せない
+    withdraw(input.input_id, input.images === undefined ? done : "local.message.image.notReturned", () => {
+      if (input.answers.length > 0) setText((last) => appendTo(last, input.answers.join("\n")));
       box.current?.focus({ preventScroll: true });
     });
   };
   // 欄が空のときだけ、送るボタンの代わりに出す。渡す前の文があれば、応答の停止より先に取り下げる
   const halt =
-    text.trim() !== ""
+    !empty
       ? null
       : waiting !== undefined
         ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: busy, press: () => pullBack(waiting, "local.message.withdrawn") } as const)
         : stop !== null || stopping
           ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
           : null;
+  // Esc で、停止のボタンと同じ停止を送る（#1163。Claude Code と同じ）。書きかけの文は残す。
+  // window で受けるのは、document と画面の中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
+  const escStop = online && !busy && !stopping ? stop : null;
+  useEffect(() => {
+    if (escStop === null) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      // 変換中の Esc・押し続け・ダイアログやメニューが受けた Esc では止めない
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) return;
+      if (document.querySelector("dialog[open]") !== null) return;
+      event.preventDefault();
+      escStop();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [escStop]);
   const progress: MessageKey | null = busy && withdrawing ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
   const sent = messages.filter((input, i): input is LocalInput & { state: keyof typeof STATES } => input.state !== "withdrawn" && !(input.state === "delivered" && (i < messages.length - 1 || landed.has(input))));
   const failed = sent.find((input) => input.state === "failed");
@@ -239,6 +281,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
       </div>
     ) : null;
   };
+  const imagesNote = (input: LocalInput): ReactNode => (input.images === undefined ? null : <span className="nd-note">{t("local.message.image.count", { count: input.images.length })}</span>);
   // 1 行には 1 つの文の状態だけを出し、開くと、どの文も全文と理由を添えて並べる
   const sentLine = (input: (typeof sent)[number]) => {
     const reason = reasonOf(input);
@@ -253,6 +296,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
               return (
                 <div key={each.input_id} data-message={each.state}>
                   <p className="nd-plain">{each.answers.join("\n")}</p>
+                  {imagesNote(each)}
                   <p>
                     <StatusBadge {...stateOf(each)} />
                   </p>
@@ -264,7 +308,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
           </div>
         }
       >
-        <StatusBadge {...(reason === null ? shortStateOf(input) : { tone: STATES[input.state].tone, labelKey: reason.key })} /> {input.answers.join(" ")}
+        <StatusBadge {...(reason === null ? shortStateOf(input) : { tone: STATES[input.state].tone, labelKey: reason.key })} /> {input.answers.join(" ")} {imagesNote(input)}
       </DockLine>
     );
   };
@@ -300,7 +344,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
   // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
   const described = [...(error === "local.message.tooLong" ? [`${id}-error`] : []), ...(approvalPath === null ? [] : [`${id}-note`])];
   return (
-    <form className="nd-composer" onSubmit={submit} onMouseDown={keepFocus} noValidate>
+    <form className="nd-composer" onSubmit={submit} onMouseDown={keepFocus} onDragOver={stopped ? undefined : onDragOver} onDrop={stopped ? undefined : onDrop} noValidate>
       {line}
       {stopped ? (
         <>
@@ -315,7 +359,30 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
         </>
       ) : (
         <>
+          <AttachedImages attachments={attachments} />
           <div className="nd-composer-box">
+            {takesImages ? (
+              <>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  accept={INPUT_IMAGE_TYPES.join(",")}
+                  onChange={(event) => {
+                    attachments.add([...(event.target.files ?? [])]);
+                    // 外した画像をもう一度選んでも届くようにする
+                    event.target.value = "";
+                  }}
+                />
+                <Button title={t("local.message.image.attach")} onClick={() => picker.current?.click()}>
+                  <Icon>
+                    <path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01" />
+                  </Icon>
+                  <span className="nd-visually-hidden">{t("local.message.image.attach")}</span>
+                </Button>
+              </>
+            ) : null}
             <label className="nd-visually-hidden" htmlFor={id}>
               {t("local.message.label")}
             </label>
@@ -327,12 +394,13 @@ export function MessageComposer({ inputs, landed, history, online, busy, working
               placeholder={t(working ? "local.message.placeholderQueued" : "local.message.placeholder")}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={onKeyDown}
+              onPaste={onPaste}
               enterKeyHint={touch ? "enter" : "send"}
               aria-invalid={error !== null}
               aria-describedby={described.length === 0 ? undefined : described.join(" ")}
             />
             {halt === null ? (
-              <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || text.trim() === ""} title={t(touch ? "local.message.send" : "local.message.keys")}>
+              <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || attachments.checking || empty} title={t(touch ? "local.message.send" : "local.message.keys")}>
                 <Icon>
                   <path d="M12 19V5M6 11l6-6 6 6" />
                 </Icon>

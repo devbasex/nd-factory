@@ -21,10 +21,10 @@ type ContainerRow = ListRow<"session_containers.list">;
 type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name" | "dev_container_input">;
 
 /**
- * 並べる種類。この 7 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、permission は端末で選ぶ許可など、
- * browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行
+ * 並べる種類。この 8 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、verification は `ndf ask` の検証依頼、
+ * permission は端末で選ぶ許可など、browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行
  */
-export const BELL_KINDS = ["approval", "question", "permission", "browser", "failure", "interrupted", "login"] as const;
+export const BELL_KINDS = ["approval", "question", "verification", "permission", "browser", "failure", "interrupted", "login"] as const;
 export type BellKind = (typeof BELL_KINDS)[number];
 
 /** 答えるまで会話が進まない種類。`ndf ask` の質問・承認・失敗・中断を待つ間は、会話を続けられる */
@@ -35,9 +35,10 @@ export type WaitingRun = { issue: number; updatedAt: string; step: string | null
 /** 実行の無い、止まったキューの項目（リリースの失敗など）。対処済みにするときに指す */
 export type WaitingItem = { repo: string; name: string; reason: string | null };
 
-/** 答えるのに要る値。`ndf ask` の質問は、承認と同じ依頼なので approval */
+/** 答えるのに要る値。`ndf ask` の質問と検証依頼は、承認と同じ依頼なので approval */
 type BellAbout =
-  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number }
+  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null
+  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null }
   // キューが承認か回答を待つのに、承認の依頼として登録されていないもの。reason は NDF の質問の文（答え方を含む）。release はリリースの確認か
   | { type: "queue"; reason: string | null; release: boolean }
   // 標準の質問（AskUserQuestion）。openQuestions は、画面から答えられる質問の ID
@@ -136,11 +137,14 @@ function openApprovals(approvals: readonly ApprovalRow[], { machineName, heldPro
   });
 }
 
+/** 依頼の区分の、並べる種類。`ndf ask` の質問は質問、検証依頼は検証依頼、ほかは承認 */
+export const kindOfGate = (gate: ApprovalRow["gate"]): BellKind => (gate === "ask" ? "question" : gate === "verify" ? "verification" : "approval");
+
 function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineName, answerable }: BellContext): BellItem[] {
   return approvals.map((approval): BellItem => {
     const found = answerable.find(({ row }) => isAtSession(approval.place, row)) ?? null;
     return {
-      kind: approval.gate === "ask" ? "question" : "approval",
+      kind: kindOfGate(approval.gate),
       key: approvalKey(approval.approval_id),
       title: approval.title,
       session: found?.name ?? null,
@@ -153,13 +157,13 @@ function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineNam
           : `${sessionPath(found.row)}${withPanel("", { panel: panelOfGate(approval.gate), id: approval.approval_id })}`,
       sessionKey: found?.key ?? null,
       place: found === null ? null : placeOf(found),
-      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version },
+      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null },
     };
   });
 }
 
-// 会話そのものが待つもの（標準の質問・端末で選ぶ許可など・ブラウザーでの承認）。asked は `ndf ask` の質問を待つ会話の鍵で、
-// 会話の状態は標準の質問と同じ asking だが、質問は依頼の行で並べる
+// 会話そのものが待つもの（標準の質問・端末で選ぶ許可など・ブラウザーでの承認）。asked は `ndf ask` の質問か検証依頼を待つ会話の鍵で、
+// 会話の状態は標準の質問と同じ asking だが、質問と検証依頼は依頼の行で並べる
 function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellContext): BellItem[] {
   return answerable.flatMap((row): BellItem[] => {
     const state = row.row.state ?? null;
@@ -303,7 +307,7 @@ export function bellItems({ rows, machines, containers, failures, asking, settle
   const context: BellContext = { machineName, heldProject, isRefused, answerable, own, now };
   const approvalsOpen = openApprovals(approvals, context);
   const asked = new Set(
-    approvalsOpen.filter((approval) => approval.gate === "ask").flatMap((approval) => answerable.filter(({ row }) => isAtSession(approval.place, row)).map((row) => row.key)),
+    approvalsOpen.filter((approval) => approval.gate === "ask" || approval.gate === "verify").flatMap((approval) => answerable.filter(({ row }) => isAtSession(approval.place, row)).map((row) => row.key)),
   );
   const items = [
     ...approvalItems(approvalsOpen, context),

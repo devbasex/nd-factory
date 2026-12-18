@@ -14,7 +14,7 @@ import type { RatePatch } from "./limits.ts";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
-import { type RuntimeFacts, runtimeFacts } from "./features.ts";
+import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
 import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
 import { operationByRoute } from "@nd-factory/contracts/operations";
 
@@ -230,15 +230,21 @@ async function chunksCreate(exchange: Exchange): Promise<HttpResponse> {
 
 // 手元の入力の受け渡し。一覧は渡す入力を返し、結果は入力の状態の書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで確定させる
 async function inputsList(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, nowMs } = exchange;
-  const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs);
+  const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
+  const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs, supportsFeature(runtime, "images"));
   return listed === null ? problem(400, "body_invalid") : commitAndReply(exchange, [auditOf()], async () => listed);
 }
 
+// 結果を確定させた後に、届け終えた入力の画像を一時置き場から消す
 async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
   const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
-  return recorded === null ? problem(400, "body_invalid") : commitAndReply(exchange, [...recorded.writes, auditOf()], async () => ({ results: recorded.results }));
+  if (recorded === null) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [...recorded.writes, auditOf()], async () => {
+    // 消しそこねても、結果は確定している。残った画像は、置き場のライフサイクルが 1 日の後に消す
+    await local.removeInputImages(recorded.ended).catch((error: unknown) => log.warn("届けた画像を一時置き場から消せない", { machine_id: auth.machineId, input_ids: recorded.ended.map(({ input_id }) => input_id), error: error instanceof Error ? error.name : "unknown" }));
+    return { results: recorded.results };
+  });
 }
 
 // 承認資料と答えの受け渡し。要求の照合と記録を先に確定させ、依頼はその後に 1 つずつ別のトランザクションで書く。

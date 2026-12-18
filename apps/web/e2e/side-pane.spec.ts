@@ -130,17 +130,20 @@ test.describe("PC の幅", () => {
   });
 });
 
-// ロゴがヘッダーの先頭にあり、ロゴの左にも、右のすぐ隣にも、開閉と一覧のボタンが無い
+// ロゴがヘッダーの先頭にあり、ロゴの左にも、右のすぐ隣にも、開閉と一覧のボタンが無い。
+// チームの切り替えは、会話の本文より後にチームの一覧を読み終えてから出るので、並びはそれが出るまで見直す
 async function expectLogoFirst(page: Page): Promise<void> {
-  const items = await page.locator("header a:visible, header button:visible").evaluateAll((all) =>
-    all
-      .map((e) => ({ name: e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.parentElement!.className, box: e.getBoundingClientRect() }))
-      .filter(({ box }) => box.top < 48)
-      .sort((a, b) => a.box.left - b.box.left)
-      .map(({ name }) => name),
-  );
-  expect(items[0]).toBe("home");
-  expect(items[1]).toContain("nd-teams");
+  await expect(async () => {
+    const items = await page.locator("header a:visible, header button:visible").evaluateAll((all) =>
+      all
+        .map((e) => ({ name: e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.parentElement!.className, box: e.getBoundingClientRect() }))
+        .filter(({ box }) => box.top < 48)
+        .sort((a, b) => a.box.left - b.box.left)
+        .map(({ name }) => name),
+    );
+    expect(items[0]).toBe("home");
+    expect(items[1]).toContain("nd-teams");
+  }).toPass({ timeout: 5_000 });
   await expect(page.locator("header").getByRole("button", { name: /左ペインを/ })).toHaveCount(0);
 }
 

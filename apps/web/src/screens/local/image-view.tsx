@@ -18,7 +18,8 @@ export function isDrawableImage(mediaType: string): boolean {
 
 type Shown = { status: "idle" } | { status: "loading" } | { status: "failed" } | { status: "shown"; url: string };
 
-export function ImageView({ image, images }: { image: ImageRef; images: ImageLoader }) {
+// name は、開くボタンに出す画像の名前（「画像 1」など）
+export function ImageView({ image, images, name }: { image: ImageRef; images: ImageLoader; name?: string }) {
   const { t, locale } = useI18n();
   const [shown, setShown] = useState<Shown>({ status: "idle" });
   const [full, setFull] = useState(false);
@@ -53,7 +54,7 @@ export function ImageView({ image, images }: { image: ImageRef; images: ImageLoa
         </button>
       ) : (
         <button type="button" disabled={shown.status === "loading"} onClick={show}>
-          {t("local.render.imageShow")}
+          {name ?? t("local.render.imageShow")}
         </button>
       )}
       {shown.status === "failed" ? (

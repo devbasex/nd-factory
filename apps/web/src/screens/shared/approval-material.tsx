@@ -10,6 +10,7 @@ import { DocumentBody } from "../../ui/document-body.tsx";
 import { GithubRef, GithubRepoContext, RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { AskMaterial } from "./ask-material.tsx";
+import { VerifyMaterial } from "./verify-material.tsx";
 import { DiffText } from "./diff-text.tsx";
 import { groupRisks } from "./risk-groups.ts";
 
@@ -28,6 +29,7 @@ export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
   release: "screens.approvals.kinds.release",
   release_pull: "screens.approvals.kinds.releasePull",
   ask: "screens.approvals.kinds.ask",
+  verify: "screens.approvals.kinds.verify",
 };
 
 const CI_KEYS: Record<NonNullable<NonNullable<Approval["pull_request"]>["github"]>["ci"], MessageKey> = {
@@ -631,7 +633,9 @@ export function Material({ approval }: { approval: Approval }) {
       {/* 文の `#番号` と含む PR が指すリポジトリ。PR も課題も無い承認（リリースの確認など）は、承認の置き場のリポジトリ */}
       <GithubRepoContext value={repositoryOf(approval) ?? approval.place?.repository ?? null}>
       <h2>{approval.title}</h2>
-      {approval.material?.ask !== undefined ? (
+      {approval.material?.verify !== undefined ? (
+        <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} />
+      ) : approval.material?.ask !== undefined ? (
         <AskMaterial ask={approval.material.ask} />
       ) : request === null ? (
         <RunApprovalMaterial approval={approval} />

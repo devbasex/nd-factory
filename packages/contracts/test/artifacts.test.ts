@@ -1310,6 +1310,20 @@ describe("checkAfter", () => {
     expect(checkAfter([unset, ...commentOthers()])).toEqual(expect.arrayContaining([expect.objectContaining({ problem: expect.stringContaining("rowId") })]));
   });
 
+  it("一覧の行自身の ID の項目の誤りは、読み出しの名前を頭に付けた全文で、書き込みの反映先ごとに 1 件だけ出す（現状固定）", () => {
+    const strings = listWith({ rowId: null, result: okList(z.strictObject({ entry_id: z.int(), body: z.string() })), examples: { normal: [], edge: [] } });
+    const unset = listWith({ rowId: null });
+    for (const [list, problem] of [
+      [strings, "fixture_comments.list の一覧の行自身の ID の項目が、行の形のどの枝でも必ずある文字列でない"],
+      [unset, "fixture_comments.list の一覧の行自身の ID の項目が 1 つに決まらない（一覧の操作の定義に rowId で行自身の ID の項目を書く）"],
+    ] as const) {
+      expect(checkAfter([list, ...commentOthers()]), problem).toEqual([
+        { operation: "fixture_comments.create", scene: "after", index: 0, problem },
+        { operation: "fixture_comments.withdraw", scene: "after", index: 0, problem },
+      ]);
+    }
+  });
+
   it("未登録の反映先の読み出しの名前を、診断に載せない", () => {
     const pasted = "acme_internal.secret_endpoint";
     const create = defineOperation({ ...FIXTURE_COMMENT_CREATE, after: [{ read: pasted, target: "item.thread_id" }] } as never);
