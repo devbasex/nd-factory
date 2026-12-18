@@ -8,7 +8,6 @@ covers:
   - "infra/lib/response-key-chain.ts"
   - "infra/lib/response-keys.ts"
   - "infra/lib/runtime-release.ts"
-  - "apps/api/test/modules/machines.test.ts"
 ---
 # 手元のマシンの守り
 
