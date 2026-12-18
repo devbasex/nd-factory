@@ -155,10 +155,26 @@ test("スマートフォンの幅では、会話・セッションの一覧・�
     await mark.click();
     const panel = account(page).locator(".nd-menu-panel");
     // サインアウトは見本のデータでは出さない（ヘッダーに置いたときも出すことは home.test.tsx が見る）
-    await expect(panel.getByRole("link")).toHaveText([/^設定/, "所有PC", "ndf設定", "acme", "acme-lab"]);
+    // 所属チームの下には、そのチームのプロジェクトを並べる（#1250）
+    await expect(panel.getByRole("link")).toHaveText([/^設定/, "所有PC", "ndf設定", "acme", "acme-web", "acme-lab", "acme-api"]);
     await panel.getByRole("link", { name: /^設定/ }).click();
     await expect(page, path).toHaveURL(`${DUMMY}/me`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
+  }
+});
+
+test("どの画面からも、アカウント欄を開いてプロジェクトを押す 2 回で、そのプロジェクトの設定を開く（#1250）", async ({ page }) => {
+  for (const path of ["/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1", "/approvals"]) {
+    await page.goto(`${DUMMY}${path}`);
+    await expect(page.locator("main h1")).toBeVisible();
+    await account(page).locator(":scope > .nd-menu-button").click();
+    const project = account(page).locator(".nd-menu-panel [data-project]").first();
+    const name = (await project.textContent())!;
+    await project.click();
+    await expect(page, path).toHaveURL(/\/t\/[^/?]+\?item=projects&project=/);
+    const item = page.locator('.nd-settings-item[data-item="projects"]');
+    await expect(item.locator(".nd-settings-head")).toHaveAttribute("aria-expanded", "true");
+    await expect(item.locator(".nd-settings-body")).toContainText(name);
   }
 });
 

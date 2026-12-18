@@ -375,6 +375,31 @@ test.describe("スマートフォンの幅（390 px）の会話の見出し（#1
     await expect(name).toHaveCSS("white-space", "nowrap");
   });
 
+  test("実行のある進捗の帯がすぐ下に留まっていても、「⋯」の中身は見出しのすぐ下に開き、帯の下に隠れない（#1250）", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const now = new Date().toISOString();
+    const running = { repo: "-", issue: 569, title: "一覧の並び順を直す", result: "running", step: "step-1", reason: null, pr: null, usd: 0, started_at: now, updated_at: now, steps: null };
+    await openTalk(page, (at) => {
+      become(at, { short_id: 12, name: LONG });
+      at.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: SES, queue: { status_version: "none", state: null, concurrency: null, running: null, items: [], runs: [running] }, received_at: now }]);
+    });
+    const band = page.locator('[data-part="queue-band"][data-empty="false"]');
+    await expect(band).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: `${LONG} の操作` }).click();
+    const panel = page.locator(".nd-local-head .nd-menu-panel");
+    const items = [panel.getByText("内部の行と思考を表示"), panel.getByText("ターミナル", { exact: true })];
+    for (const item of items) {
+      await expect(item).toBeVisible();
+      expect(await onTop(item)).toBe(true);
+    }
+    // 開いた中身は、見出しの行のすぐ下から始まる
+    const [head, top] = await Promise.all([page.locator(".nd-chat-head").evaluate((el) => el.getBoundingClientRect().bottom), panel.evaluate((el) => el.getBoundingClientRect().top)]);
+    expect(Math.abs(top - head)).toBeLessThanOrEqual(1);
+    // 閉じると、帯はまた押せる
+    await page.keyboard.press("Escape");
+    expect(await onTop(band.locator(".nd-queue-open"))).toBe(true);
+  });
+
   test("「⋯」の中身と名前の欄は、画面の外にはみ出さずに使える", async ({ page }) => {
     const world = await openLong(page);
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));

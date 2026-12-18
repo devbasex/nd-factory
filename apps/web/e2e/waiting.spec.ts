@@ -105,12 +105,22 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
 
   // 失敗の行は、理由と実行の詳細へのリンクを出す
   await page.getByLabel("種類で絞る").selectOption("");
+  // 詳細の先頭に、選んだ行と同じ印と問いを出し、どの行の詳細かが見て分かる（#1250）
+  const question = (await row(page, "web#12").locator('[data-part="question"]').textContent())!;
   await row(page, "web#12").getByRole("link").click();
   await expect(detail(page)).toContainText("テストが落ちた");
+  await expect(detail(page).locator('[data-part="detail-head"]')).toContainText(question);
+  await expect(detail(page).locator('[data-part="detail-head"]')).toContainText("失敗");
   await expect(detail(page).getByRole("link", { name: "会話を開く" })).toHaveAttribute("href", `/m/${MACHINE}/c/${STARTED}/sessions/second-1`);
   expect(await smallTargets(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // 承認の依頼でも、資料の題より先に、選んだ行の問いを出す
+  // 一覧と入れ替える幅だけ、一覧へ戻る（広い幅では一覧が横に見えている）
+  const back = detail(page).getByRole("link", { name: "一覧に戻る" });
+  if (await back.isVisible()) await back.click();
+  await row(page, "請求の API の本番へのマージ").getByRole("link").click();
+  await expect(detail(page).locator('[data-part="detail-head"]')).toContainText("請求の API の本番へのマージ");
 });
 
 // 一覧と右のパネルの境目（#985）。#955 の補助パネルと同じ分割線で、ドラッグとキーボードで動かし、端末に覚える

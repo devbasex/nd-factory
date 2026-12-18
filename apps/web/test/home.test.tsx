@@ -178,6 +178,26 @@ describe("アカウント欄", () => {
     expect(buttonNamed(host, "サインアウト")).toBeDefined();
   });
 
+  it("所属チームの下に、そのチームのプロジェクトを並べ、押すとプロジェクトの設定を開く（#1250）", () => {
+    const teams = [
+      { team_id: "team_a", name: "acme-lab" },
+      { team_id: "team_b", name: "acme-ops" },
+    ];
+    const projects = [
+      { project_id: "prj_web", team_id: "team_a", name: "acme-web" },
+      { project_id: "prj_api", team_id: "team_a", name: "acme-api" },
+    ];
+    const { host } = render(<AccountMenu name="acme" teams={teams} projects={projects} attention={0} signout={null} />);
+    click(host.querySelector("button"));
+    expect([...host.querySelectorAll("a")].slice(3).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["acme-lab", "/t/team_a"],
+      ["acme-web", "/t/team_a?item=projects&project=prj_web"],
+      ["acme-api", "/t/team_a?item=projects&project=prj_api"],
+      ["acme-ops", "/t/team_b"],
+    ]);
+    expect(host.querySelector('[data-project="prj_web"]')!.closest("ul")!.getAttribute("aria-label")).toBe("acme-lab のプロジェクトの設定");
+  });
+
   it("設定の要対応の件数を、欄と「設定」の行に出す。0 件なら出さない（#621）", () => {
     const { host } = render(<AccountMenu name="acme" teams={[]} attention={2} signout={null} />);
     expect(host.querySelector('[data-count="settings"]')!.textContent).toBe("2");
