@@ -1,5 +1,6 @@
 ---
 covers:
+  - "apps/web/e2e/frame.spec.ts"
   - "apps/web/index.html"
   - "apps/web/package.json"
   - "apps/web/playwright.config.ts"
