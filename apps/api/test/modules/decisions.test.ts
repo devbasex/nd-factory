@@ -684,7 +684,7 @@ describe("エンドポイント machine の承認資料の経路", () => {
     expect(broken.statusCode).toBe(400);
   });
 
-  it("利用者のテーブルを読めない関数で、質問への回答を含む一覧を 200 で返す（#939）", async () => {
+  it("回答した人の名前は利用者の表から引かず、回答の行に残した名前で、質問への回答を含む一覧を 200 で返す（#939）", async () => {
     const e = await newEnv();
     const { token, nonce } = await register(e);
     const ids = { schema_version: 1 as const, incarnation: INC };
@@ -695,7 +695,8 @@ describe("エンドポイント machine の承認資料の経路", () => {
     e.table.seed("decisions", writeRow(approvalCodec, { ...ids, version: 2, approval_id, project_id: PRJ, origin, gate: "ask", title: "足すか", material_digest: DIGEST, state: "answered", answer_id, delivery: "pending" }));
     for (const part of materialParts(approval_id, { ...MATERIAL, ask: ASK })) e.table.seed("decisions", writeRow(materialPartCodec, { ...ids, ...part }));
     e.table.seed("decisions", writeRow(answerCodec, { ...ids, version: 1, answer_id, project_id: PRJ, parent_id: approval_id, word: "reply", option: "足す", material_digest: DIGEST, answered_by: { kind: "human", user_id: OWNER }, answered_by_name: "acme-owner", answered_at: "2026-12-11T03:00:00.000Z" }));
-    await expect(e.deps.db.get("users", { pk: `USER#${OWNER}`, sk: "USER" }, true)).rejects.toThrow(expect.objectContaining({ name: "AccessDeniedException" }));
+    // マシンの API の関数は利用者の行を GetItem で読める（#1265 の対話の言語）。回答の後に名前を変えても、回答の行の名前を返す
+    e.table.seed("users", { ...e.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }), display_name: "変えた後の名前" });
     const sent = await send(e, { path: "/v1/machine/approval_answers/list", body: {}, token, nonce });
     expect([sent.statusCode, bodyOf(sent)["answers"]]).toEqual([200, [expect.objectContaining({ kind: "ask", answer_id, question_id: QUESTION, option: "足す", by: "acme-owner" })]]);
   });
