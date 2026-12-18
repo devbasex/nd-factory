@@ -1,4 +1,5 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
+import type { ApprovalCategory } from "@nd-factory/contracts/rows/decisions";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useContext, useState } from "react";
 import { Link } from "react-router";
@@ -30,6 +31,12 @@ export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
   release_pull: "screens.approvals.kinds.releasePull",
   ask: "screens.approvals.kinds.ask",
   verify: "screens.approvals.kinds.verify",
+};
+
+// 承認の区分の名前（docs/nd-factory/detail/decisions.md の「承認の区分」）
+export const CATEGORY_KEYS: Record<ApprovalCategory, MessageKey> = {
+  design: "screens.approvals.categories.design",
+  release: "screens.approvals.categories.release",
 };
 
 const CI_KEYS: Record<NonNullable<NonNullable<Approval["pull_request"]>["github"]>["ci"], MessageKey> = {
