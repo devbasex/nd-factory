@@ -2,7 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { currencyCode, money, utcDateTime } from "../values.ts";
-import { inference, overwriteRow, type RowKey } from "./common.ts";
+import { overwriteRow, type RowKey } from "./common.ts";
 import { emailLabel } from "./users.ts";
 
 // db-teams の行（チーム・席・招待・月の使った量）。
@@ -22,7 +22,8 @@ export const teamRow = overwriteRow(1, {
   monthly_cap: money.optional(),
   // 廃した実行の場所の列（#1204）。今の処理は読まず、新しい行には "machine" を書く。この列を必ず読む前の版へ戻せるように残し、前の版が書いた値もそのまま読む
   default_place: z.string().min(1),
-  default_inference: inference,
+  // 廃した推論の列（#1226）。今の処理は読まず、新しい行には "managed" を書く。default_place と同じく、この列を必ず読む前の版へ戻せるように残し、前の版が書いた値もそのまま読む
+  default_inference: z.string().min(1),
   // 1 人だけのチームの印（I37）。作るときにだけ付き、外す操作は無い
   solo: z.literal(true).optional(),
   created_at: utcDateTime,

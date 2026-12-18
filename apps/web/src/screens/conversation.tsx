@@ -1,4 +1,4 @@
-import { Component, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { onTouched } from "../sw/kept-scroll.ts";
 import { keepOnSwitch, keptView } from "../sw/kept-view.ts";
@@ -236,6 +236,45 @@ export type ConversationFlowProps = {
   dock?: ReactNode;
 };
 
+// 流れの上端までが、見えている高さのこの倍より近づいたら、古い分を読み足す（上へ送る先を先に読んでおく）
+const OLDER_AHEAD_SCREENS = 2;
+
+/**
+ * 上へ送って流れの上端に近づいたら、古い分を読み足す。足した後もまだ近ければ（読んだ分が画面の数スクロール分に足りなければ）続けて読む。
+ * 同じ並び（最初の単位の鍵と単位の数）では 1 度しか頼まない。読めなかったときに頼み続けないためで、読み直しは「古い分を読む」で行う
+ */
+function useLoadAhead(flow: RefObject<HTMLElement | null>, firstKey: string | null, count: number, load: (() => void) | null): void {
+  const latest = useRef<{ mark: string; load: (() => void) | null }>({ mark: "", load: null });
+  latest.current = { mark: firstKey === null ? "" : `${count}:${firstKey}`, load };
+  const asked = useRef<string | null>(null);
+  const check = useCallback(() => {
+    const element = flow.current;
+    const { mark, load: run } = latest.current;
+    if (element === null || run === null || mark === "" || asked.current === mark) return;
+    const box = element.getBoundingClientRect();
+    // 描かれていない（隠れている）流れは、上端までの距離を測れない
+    if (box.height === 0) return;
+    const scroller = scrollerOf(element);
+    const above = scroller.self ? scroller.top() : -box.top;
+    if (above > scroller.view() * OLDER_AHEAD_SCREENS) return;
+    asked.current = mark;
+    run();
+  }, [flow]);
+  useEffect(() => {
+    const element = flow.current;
+    if (element === null) return;
+    element.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("scroll", check, { passive: true });
+    return () => {
+      element.removeEventListener("scroll", check);
+      window.removeEventListener("scroll", check);
+    };
+  }, [flow, check]);
+  // 開いたときと、前か後ろに足されたとき。足した分の位置を戻した後に測る
+  const ready = load !== null;
+  useEffect(check, [check, firstKey, count, ready]);
+}
+
 // 位置を保つ単位の探し方と、画面の上端からの距離
 type Anchor = { find(flow: HTMLElement): Element | undefined; offset: number };
 
@@ -323,26 +362,16 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
   const hold = useMemo(() => holdWith(run), [run]);
   const keys = useMemo(() => items.map((item) => item.key), [items]);
   const { atEnd, atEndRef, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, keys, run, hold);
-  // 古い分を前に足す前に、見えていた最初の単位（末尾から数えた位置）と、その単位の画面の上端からの距離を覚える。
-  // 足した後に、その単位が同じ距離に戻るようにスクロールを直す（overflow-anchor と、画面の外の単位の高さの見積もりに頼らない）
-  const anchor = useRef<(Anchor & { first: string | null }) | null>(null);
   const firstKey = keys[0] ?? null;
-
+  // 古い分を前に足すと決めたか。足した分を描き直す直前に、見えていた最初の単位（末尾から数えた位置）と、その単位の画面の上端からの距離を測り、
+  // 描き直した直後に、その単位が同じ距離に戻るようにスクロールを直す（overflow-anchor と、画面の外の単位の高さの見積もりに頼らない）。
+  // 頼んだときでなく描き直す直前に測るのは、上へ送って読み足す間も、利用者が送り続けるため
+  const olderAsked = useRef(false);
   const loadOlder = () => {
-    const element = flowRef.current;
-    if (element !== null) {
-      const scroller = scrollerOf(element);
-      const edge = scroller.self ? element.getBoundingClientRect().top : 0;
-      const children = [...element.children];
-      const index = children.findIndex((child) => child.getBoundingClientRect().bottom > edge);
-      const child = children[index];
-      if (child !== undefined) {
-        const fromEnd = children.length - index;
-        anchor.current = { find: (flow) => flow.children[flow.children.length - fromEnd], offset: child.getBoundingClientRect().top - edge, first: firstKey };
-      }
-    }
+    olderAsked.current = true;
     onLoadOlder?.();
   };
+  useLoadAhead(flowRef, firstKey, keys.length, onLoadOlder === null ? null : loadOlder);
 
   // 足した後に、覚えた単位を同じ距離に保つ
   const settle = useCallback((saved: Anchor) => {
@@ -358,12 +387,19 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
     };
     hold(scroller, correct);
   }, [hold]);
-  useLayoutEffect(() => {
-    const saved = anchor.current;
-    if (saved === null || firstKey === saved.first) return;
-    anchor.current = null;
-    settle(saved);
-  }, [firstKey, settle]);
+  const takeOlder = () => {
+    const element = flowRef.current;
+    if (!olderAsked.current || element === null) return () => {};
+    olderAsked.current = false;
+    const edge = scrollerOf(element).self ? element.getBoundingClientRect().top : 0;
+    const children = [...element.children];
+    const index = children.findIndex((child) => child.getBoundingClientRect().bottom > edge);
+    const child = children[index];
+    if (child === undefined) return () => {};
+    const fromEnd = children.length - index;
+    const saved: Anchor = { find: (flow) => flow.children[flow.children.length - fromEnd], offset: child.getBoundingClientRect().top - edge };
+    return () => settle(saved);
+  };
   useKeptPlace(flowRef, atEndRef, items, onLoadOlder, settle);
   // 末尾に付いていれば末尾のまま、離れていれば、見えていた部分を同じ高さに保つ
   const take = () => {
@@ -377,6 +413,7 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
   return (
     <>
       <KeepPlace watch={layoutKey} take={take} />
+      <KeepPlace watch={firstKey} take={takeOlder} />
       {onLoadOlder === null ? null : (
         <p className="nd-chat-older">
           <Button onClick={loadOlder}>{olderLabel ?? label}</Button>

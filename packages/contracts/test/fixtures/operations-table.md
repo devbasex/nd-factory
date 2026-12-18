@@ -72,11 +72,6 @@
 | `delegations.list` | `/v1/delegations/list` | F16 | ツール | — | 読む（read） |
 | `delegations.create` | `/v1/delegations/create` | F16 | 依頼と材料の読み出しだけ（`delegations.list`） | `human_only` | 書く |
 | `delegations.revoke` | `/v1/delegations/revoke` | F16 | 依頼と材料の読み出しだけ（`delegations.list`） | `human_only` | 書く |
-| `execution_settings.get` | `/v1/execution_settings/get` | F17 | ツール | — | 読む（read） |
-| `execution_settings.update` | `/v1/execution_settings/update` | F17 | 依頼と材料の読み出しだけ（`execution_settings.get`） | `human_only` | 書く |
-| `model_keys.list` | `/v1/model_keys/list` | F17 | ツール | — | 読む（read） |
-| `model_keys.create` | `/v1/model_keys/create` | F17 | 依頼と材料の読み出しだけ（`model_keys.list`） | `human_only` | 書く |
-| `model_keys.delete` | `/v1/model_keys/delete` | F17 | 依頼と材料の読み出しだけ（`model_keys.list`） | `human_only` | 書く |
 | `machines.list` | `/v1/machines/list` | F18 | ツール | — | 読む（read） |
 | `machines.create` | `/v1/machines/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machines.delete` | `/v1/machines/delete` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
@@ -183,7 +178,6 @@
 | F38（`documents.*`） | #721 |
 | F43（`work_repositories.*`・`themes.*`） | #813 |
 | F43（`consultations.*`） | #818 |
-| F17（`execution_settings.*`・`model_keys.*`） | #6 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
 | F28（`local_inputs.*`・`local_input_images.create`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |

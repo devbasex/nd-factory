@@ -8,12 +8,12 @@
 
 | 段 | すること | 表 | 済んだかの見方 |
 | --- | --- | --- | --- |
-| 1. 1 回目の反映 | 表の定義の残す設定（`RemovalPolicy.RETAIN`）を消す設定（`RemovalPolicy.DESTROY`）へ変えて反映する。論理 ID・名前・鍵は変えない | 残る | 反映の後、スタックのテンプレートの `UsersTable9725E9C8` の `DeletionPolicy` が `Delete` で、表が `ACTIVE` のまま |
-| 2. 2 回目の反映 | 1 回目の反映が済んでから、`infra/lib/app-stack.ts` の表の定義と `infra/lib/naming.ts` の名前（`accountsTable`・`usersApiFunction`）を外して反映する。#1207 の続きの Issue で行う | 消える | `aws dynamodb describe-table --table-name <prefix>-<environment>-accounts …` が `ResourceNotFoundException` を返す |
+| 1. 1 回目の反映 | 表の定義の残す設定（`RemovalPolicy.RETAIN`）を消す設定（`RemovalPolicy.DESTROY`）へ変えて反映する。論理 ID・名前・鍵は変えない。#1207 で変えた | 残る | 反映の後、スタックのテンプレートの `UsersTable9725E9C8` の `DeletionPolicy` が `Delete` で、表が `ACTIVE` のまま |
+| 2. 2 回目の反映 | 1 回目の反映が済んでから、`infra/lib/app-stack.ts` の表の定義と `infra/lib/naming.ts` の名前（`accountsTable`・`usersApiFunction`）を外して反映する。[#1244](https://github.com/devbasex/nd-factory/issues/1244) で外した | 消える | `aws dynamodb describe-table --table-name <prefix>-<environment>-accounts …` が `ResourceNotFoundException` を返す |
 
 1 回目と 2 回目を 1 つの反映にまとめない。CloudFormation は、消す資源に前に反映したテンプレートの `DeletionPolicy` を使う。残す設定のまま定義を外すと、表を管理から外すだけで消さない。表は残るので行は失われないが、名前が残り、後から直の操作で消すことになる。本番（`main`）へも、版上げで 1 回目を反映してから 2 回目を入れる。2 回目が `develop` にある間に版上げをするときは、1 回目だけを含む版を先に出して反映を見届け、2 回目を次の版で出す。
 
-戻しの予行は行わない。どの関数も表を読み書きせず（`git grep accountsTable` の当たりは表の定義と名前だけ）、消しても失う使い道が無い。表は時点を指した復元（PITR）を持つので、要るときは下の「戻す手順」で戻す。
+戻しの予行は行わない。どの関数も表を読み書きしなかった（2 回目の前の `git grep accountsTable` の当たりは表の定義と名前だけ）ので、消しても失う使い道が無い。表は時点を指した復元（PITR）を持つので、要るときは下の「戻す手順」で戻す。
 
 ## 各反映の前に持ち主が差分を見る
 

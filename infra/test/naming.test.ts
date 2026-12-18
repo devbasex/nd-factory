@@ -115,13 +115,11 @@ describe("appResourceNames", () => {
     expect(name.length).toBeLessThanOrEqual(64);
   });
 
-  it("API の関数は api-fn。古い表 accounts と骨組みの関数 users-api の名前は #1207 の 2 回目の反映まで残す", () => {
-    expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
-      apiFunction: "acme-test-api-fn",
-      accountsTable: "acme-test-accounts",
-      usersApiFunction: "acme-test-users-api",
-    });
-    expect(appResourceNames(BASE_SETTINGS)).not.toHaveProperty("jwtAuthorizer");
+  it("API の関数は api-fn。古い表 accounts と骨組みの関数 users-api の名前は #1207 の 2 回目の反映で外れている", () => {
+    expect(appResourceNames(BASE_SETTINGS)).toMatchObject({ apiFunction: "acme-test-api-fn" });
+    for (const gone of ["accountsTable", "usersApiFunction", "jwtAuthorizer"]) {
+      expect(appResourceNames(BASE_SETTINGS)).not.toHaveProperty(gone);
+    }
   });
 
   it("GitHub の仲介の関数と秘密の入れ物の名前", () => {

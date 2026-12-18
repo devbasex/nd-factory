@@ -143,6 +143,12 @@ const BRANCH_CHUNKS = 5;
 /** 送った文と答えを読む会話の数。切り替わる前の会話へ送ったものは、続きの会話へ渡るまでそのままの ID で残る */
 const INPUT_CONVERSATIONS = 3;
 
+/**
+ * 古い方へ 1 回に読むチャンクの数（開いたときの最新のページと、上へ送ったときに読み足すページ）。サーバーの上限（50 チャンクか 4 MB）より小さく切り、
+ * 開いたときに読んで描く量を減らす。画面の数スクロール分に足りなければ、流れの上端に近づいたときに続きを読み足す
+ */
+const OLDER_PAGE_CHUNKS = 20;
+
 /** 操作が確定したことの文言。エラーと、確定していないことの文言は含めない */
 const SETTLED_NOTES: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "local.answer.sent",
@@ -236,7 +242,14 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
 
   // 中継が切り替えた会話を 1 本にして読む。会話ごとの写しは、開いた URL の会話に 1 本の分を置く
   const reader = useMemo(
-    () => createChainReader(async (id, item) => pageOf<MessageRow>(await client.call("local_messages.list", [{ machine_id: machineId as never, container_id: containerId, session_id: id, ...item }])), sessionId),
+    () =>
+      createChainReader(
+        async (id, item) =>
+          pageOf<MessageRow>(
+            await client.call("local_messages.list", [{ machine_id: machineId as never, container_id: containerId, session_id: id, ...item, ...(item.direction === "older" ? { limit: OLDER_PAGE_CHUNKS } : {}) }]),
+          ),
+        sessionId,
+      ),
     [client, machineId, containerId, sessionId],
   );
   const linkedRows = useRef(rows);

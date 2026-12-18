@@ -82,24 +82,27 @@ type World = {
   inputs: Row[];
   // 文の作成を拒む理由。拒まなければ無い
   createRejected?: string;
+  // 真なら、カーソルを付けた古い方への読み出しを 500 で返す
+  olderFails?: boolean;
 };
 
 function worldOf(over: Partial<World> = {}): World {
   return { main: [], others: [], agent: {}, session: sessionRow(), agents: [], machine: machineRow(), status: 200, calls: [], inputs: [], ...over };
 }
 
-// local_messages.list の向きとカーソルの読み方（サーバーと同じ。50 チャンクで切る）
+// local_messages.list の向きとカーソルの読み方（サーバーと同じ。limit か 50 チャンクで切る）
 function page(source: readonly Chunk[], item: Row): unknown {
   const direction = item["direction"] ?? "newer";
   const cursor = typeof item["cursor"] === "string" ? Number(item["cursor"]) : null;
+  const limit = Math.min(typeof item["limit"] === "number" ? item["limit"] : 50, 50);
   if (direction === "older") {
     const pool = cursor === null ? source : source.filter((c) => c.seq < cursor);
-    const items = pool.slice(-50);
-    return { ok: true, items, next_cursor: pool.length > 50 ? String(items[0]!.seq) : null };
+    const items = pool.slice(-limit);
+    return { ok: true, items, next_cursor: pool.length > limit ? String(items[0]!.seq) : null };
   }
   const pool = cursor === null ? source : source.filter((c) => c.seq > cursor);
-  const items = pool.slice(0, 50);
-  return { ok: true, items, next_cursor: pool.length > 50 ? String(items.at(-1)!.seq) : null };
+  const items = pool.slice(0, limit);
+  return { ok: true, items, next_cursor: pool.length > limit ? String(items.at(-1)!.seq) : null };
 }
 
 function clientOf(world: World) {
@@ -116,6 +119,7 @@ function clientOf(world: World) {
           return reply({ ok: true, items: world.session === null ? [] : [world.session, ...world.agents], next_cursor: null });
         }
         case "local_messages.list": {
+          if (world.olderFails === true && item["direction"] === "older" && item["cursor"] !== undefined) return reply({ ok: false, status: 500 });
           const agent = item["agent_id"];
           return reply(page(typeof agent === "string" ? (world.agent[agent] ?? []) : world.main, item));
         }
@@ -485,16 +489,71 @@ describe("LocalSession", () => {
     expect(text(host)).toContain("まだ発言がありません");
   });
 
-  it("末尾の 1 ページから出て、「古い分を読む」で前に足される", async () => {
+  it("開いたときは、最新の 20 チャンクだけを読む", async () => {
     const world = worldOf({ main: chunks(Array.from({ length: 80 }, (_, i) => human(i)), 100) });
     const { host } = await open(world);
-    expect(text(host)).not.toContain("発言 29");
+    const firstRead = world.calls.find((c) => c.name === "local_messages.list");
+    expect(firstRead?.item).toMatchObject({ direction: "older", limit: 20 });
+    // 読んだ最初のチャンクの行は、前のチャンクが無いと行の始まりと分からないので出ない
+    expect(text(host)).toContain("発言 61");
+    expect(text(host)).not.toContain("発言 59");
+  });
+
+  it("末尾の 1 ページから出て、「古い分を読む」で、その前の 20 チャンクが前に足される", async () => {
+    const world = worldOf({ main: chunks(Array.from({ length: 80 }, (_, i) => human(i)), 100) });
+    const { host } = await open(world);
+    expect(text(host)).not.toContain("発言 59");
     click(buttonNamed(host, "以前のメッセージを読み込む"));
     await advance(0);
     await advance(0);
-    expect(text(host)).toContain("発言 29");
+    expect(text(host)).toContain("発言 41");
+    expect(text(host)).not.toContain("発言 39");
     const older = world.calls.filter((c) => c.name === "local_messages.list").at(-1);
-    expect(older?.item).toMatchObject({ direction: "older", cursor: "130" });
+    expect(older?.item).toMatchObject({ direction: "older", cursor: "160", limit: 20 });
+  });
+
+  it("流れの上端が見えている高さの 2 倍より近づくと、押さなくても古い分を読み足す。離れている間は読まない", async () => {
+    const world = worldOf({ main: chunks(Array.from({ length: 80 }, (_, i) => human(i)), 100) });
+    const { host } = await open(world);
+    await advance(400);
+    const flow = host.querySelector("ol")!;
+    const olderReads = () => world.calls.filter((c) => c.name === "local_messages.list" && c.item["direction"] === "older").length;
+    const reads = olderReads();
+    // 上端が画面の 3 つ分より上にある（jsdom は寸法を持たないので、位置を作り物にする）
+    const rect = vi.spyOn(flow, "getBoundingClientRect").mockReturnValue({ top: -window.innerHeight * 3, bottom: window.innerHeight, height: window.innerHeight * 4 } as DOMRect);
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await advance(0);
+    expect(olderReads()).toBe(reads);
+    // 上へ送り、上端が画面の 1 つ分の上まで近づいた
+    rect.mockReturnValue({ top: -window.innerHeight, bottom: window.innerHeight * 3, height: window.innerHeight * 4 } as DOMRect);
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await advance(0);
+    await advance(0);
+    expect(text(host)).toContain("発言 41");
+    const older = world.calls.filter((c) => c.name === "local_messages.list").find((c) => c.item["cursor"] === "160");
+    expect(older?.item).toMatchObject({ direction: "older", limit: 20 });
+  });
+
+  it("読み足せなかったときは、上端の近くで送り続けても頼み直さない", async () => {
+    const world = worldOf({ main: chunks(Array.from({ length: 80 }, (_, i) => human(i)), 100) });
+    const { host } = await open(world);
+    await advance(400);
+    world.olderFails = true;
+    const flow = host.querySelector("ol")!;
+    vi.spyOn(flow, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: window.innerHeight, height: window.innerHeight } as DOMRect);
+    const olderReads = () => world.calls.filter((c) => c.name === "local_messages.list" && c.item["cursor"] !== undefined).length;
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      await advance(0);
+    }
+    expect(text(host)).toContain("以前のメッセージを読み込めませんでした");
+    expect(olderReads()).toBe(1);
   });
 
   it("末尾に付いていないときは送らず、「新しい発言 N 件」が出て、押すと消える", async () => {

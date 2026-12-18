@@ -32,7 +32,7 @@ covers:
 
 | まとまり | 場所（`screens/`） | 責務 |
 | --- | --- | --- |
-| 会話の枠 | `conversation.tsx` | 会話の項目の並べ方・最新へ送る動き・読んでいた位置の保ち方・下に固定する領域 |
+| 会話の枠 | `conversation.tsx` | 会話の項目の並べ方・最新へ送る動き・上端に近づいたときの古い分の読み足し・読んでいた位置の保ち方・下に固定する領域。読み足す量と理由は [手元の会話の画面](local-conversation.md#表示の流れ) にある |
 | 承認 | `approvals.tsx`・`waiting-detail.tsx`・`waiting-run.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx` | 待っているものの一覧、承認資料を読んで決める。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
 | 設定の枠 | `settings/settings-frame.tsx`・`settings/settings-pane.tsx`・`settings/attention.ts`・`settings/served-items.ts` | 4 つの区分のタブ・次に必要な対応・項目の行・サーバーの側の無い項目を隠す判定・中身を入れ替えて開く欄の戻り方・要対応の数え方 |
 | 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、動作環境（送信の一時停止・[nd ランタイムの更新](machines.md#画面からの更新)）・NDF の認証（状態・[Claude アカウントの欄](machines.md#claude-アカウントの欄)・ログインのやり直し・外す・[使わないと決める](machines.md#この-pc-では使わない)）・使用するチーム・同時実行の上限（2 段。マシン全体を空にすると既定に戻す）・登録の解除。登録の画面（R20）は [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) が受け持つ |
@@ -144,7 +144,7 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）・非公開リポ
 - モックに無い送信の一時停止は、状態と戻し方だけを「動作環境」に出す
 - **受信の途絶えたマシンの「動作環境」は「設定済み」にしない**。最後の受信から [オンラインと数える長さ](machines.md#設定の値) を過ぎたマシンと、まだ受信の無いマシンは、今の動作環境が分からないので、状態の印を出さない（要対応には数えない。電源を切っただけのマシンもあるため）。理由は [画面ログインの無い常駐](machines.md#画面ログインの無い常駐) にある
 - **同時実行の上限は、決めていなくても「設定済み」にする**。既定で動くからである。マシン全体を決めていなければ、今の値は「自動」と出す。既定がマシンのメモリで変わり、画面からは数を言えない。マシンがまだ知らせていなくても入力欄を出す。値は API に残り、マシンがつながったときに受ける
-- **実行の場所の項目を置かない**。開発を動かすのは手元のマシンだけで、選ぶものが無い。古い URL はチームの区分へ移す
+- **実行の場所と推論の項目を置かない**。開発を動かすのは手元のマシンだけで、推論もマシンの Claude のログインで行うので、選ぶものが無い。古い URL はチームの区分へ移す
 
 ## セッションを始めてから指示するまで
 
@@ -322,7 +322,6 @@ GitHub の画面から戻る先は、設定と同じ R9 の「GitHub との接�
 | --- | --- | --- | --- |
 | 委任（画面の名前は「Personal Access Token」） | `delegations.*` | 「アカウント」の項目を作ってあり、隠している | [#11](https://github.com/devbasex/nd-factory/issues/11) |
 | 利用量と上限・費用の記録 | `usage.get`・`usage_records.list`・`spend_caps.update` | 「チーム」の項目とセットアップの入口を作ってあり、隠している | [#29](https://github.com/devbasex/nd-factory/issues/29) |
-| 持ち込みのキー | `model_keys.*` | 無い | [#6](https://github.com/devbasex/nd-factory/issues/6) |
 | 起票の依頼 | `issue_requests.create` | 無い | [#10](https://github.com/devbasex/nd-factory/issues/10) |
 | サービスが立てるオーガナイザーと会話 | `organizers.*`・`organizer_messages.*` | 無い | [#10](https://github.com/devbasex/nd-factory/issues/10) |
 
