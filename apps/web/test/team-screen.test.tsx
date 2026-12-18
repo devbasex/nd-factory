@@ -253,7 +253,8 @@ describe("サーバーの側の無い操作（#958）", () => {
   it.each(["owner", "member"] as const)("%s に、利用量と上限の項目を出さず、その操作も呼ばない。?item= で直に開いても出ない", async (role) => {
     const { host, calls } = screen(handlerOf(), { role, at: `/t/${TEAM_ID}?item=usage` });
     await rowsReady(host);
-    expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit"]);
+    // チームを消す項目は持ち主にだけ出す
+    expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit", ...(role === "owner" ? ["delete"] : [])]);
     const unserved: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
     expect(calls.filter((c) => unserved.has(c.name))).toEqual([]);
   });
@@ -1021,5 +1022,46 @@ describe("チーム（R9）のプロジェクトの一覧の読み直し", () =>
     await act(async () => release());
     await listShown(host);
     expect(heading(host)).toBe("acme-new");
+  });
+});
+
+describe("チームを消す（#131）", () => {
+  const section = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-section="delete-team"]');
+  const noProjects: Replies = { "projects.list": () => list([]) };
+
+  it("プロジェクトが残る間は押せず、先にアーカイブか移管するよう、残るプロジェクトの名前と一緒に出す", async () => {
+    const { host, named } = screen(handlerOf());
+    await until(() => expect(section(host)?.querySelector('[data-part="delete-blocked"]')).not.toBeNull());
+    // このチームに割り当てたプロジェクトだけを挙げる
+    const names = PROJECTS.filter((p) => p["team_id"] === TEAM_ID).map((p) => String(p["name"])).join(" ・ ");
+    expect(names).not.toBe("");
+    expect(section(host)!.querySelector('[data-part="delete-blocked"]')!.textContent).toContain(names);
+    expect(buttonNamed(section(host)!, "チームを消す")!.disabled).toBe(true);
+    expect(named("teams.delete")).toEqual([]);
+  });
+
+  it("消すもの（メンバー・招待・GitHub との接続）の一覧を出し、確認のダイアログにも同じ一覧を出す。確認の後に読んだ版で teams.delete を送り、アカウントの設定へ移る", async () => {
+    const { host, named } = screen(handlerOf({ ...noProjects, "teams.delete": () => ({ ok: true, item: { team_id: TEAM_ID } }) }));
+    await until(() => expect(buttonNamed(section(host) ?? host, "チームを消す")?.disabled).toBe(false));
+    const list = section(host)!.querySelector('[data-part="delete-list"]')!.textContent;
+    expect(list).toContain(`メンバーの登録（${SEATS.length} 人）`);
+    expect(list).toContain(`招待（${INVITATIONS.length} 件）`);
+    click(buttonNamed(section(host)!, "チームを消す")!);
+    expect(dialog(host)!.textContent).toContain("元に戻せません");
+    expect(dialog(host)!.querySelector('[data-part="delete-list"]')!.textContent).toBe(list);
+    expect(named("teams.delete")).toEqual([]);
+    click(dialogButton(host, "チームを消す")!);
+    await until(() => expect(named("teams.delete")).toHaveLength(1));
+    expect(named("teams.delete")[0]!.item).toEqual({ team_id: TEAM_ID, version: TEAM["version"] });
+    await until(() => expect(host.querySelector("output")!.getAttribute("data-path")).toBe("/me"));
+  });
+
+  it("断られたら理由の文を出し、移らない", async () => {
+    const { host } = screen(handlerOf({ ...noProjects, "teams.delete": () => ({ ok: false, status: 409, reason: "team_has_projects" }) }));
+    await until(() => expect(buttonNamed(section(host) ?? host, "チームを消す")?.disabled).toBe(false));
+    click(buttonNamed(section(host)!, "チームを消す")!);
+    click(dialogButton(host, "チームを消す")!);
+    await until(() => expect(host.textContent).toContain("チームにプロジェクトが残っています"));
+    expect(host.querySelector("output")!.getAttribute("data-path")).toBe(`/t/${TEAM_ID}`);
   });
 });

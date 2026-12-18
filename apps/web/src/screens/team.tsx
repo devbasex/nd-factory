@@ -160,6 +160,56 @@ function NameSection({ team, owner, action, online }: { team: Team; owner: boole
   );
 }
 
+// チームを消す（teams.delete。users-and-teams.md の「退会とチームの削除」）。持ち主にだけ出す。消すものの一覧を出し、確認の後に消す。
+// プロジェクトが残る間は API が 409 team_has_projects で断るので、押せなくして先にすることを書く。消したら設定の「アカウント」へ移る
+type DeleteTeamProps = {
+  team: Team;
+  seats: readonly Seat[];
+  invitations: Invitation[] | "loading" | "unread";
+  installations: Installation[] | "loading" | "unread";
+  projects: Project[] | "loading" | "unread";
+  action: SettingsAction;
+  online: boolean;
+};
+
+function DeleteTeamSection({ team, seats, invitations, installations, projects, action, online }: DeleteTeamProps) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const count = (rows: unknown[] | "loading" | "unread") => (Array.isArray(rows) ? String(rows.length) : "—");
+  const blocked = !Array.isArray(projects) || projects.length > 0;
+  const remove = () => {
+    setAsking(false);
+    action.run("teams.delete", {}, { ids: { team_id: team.team_id }, check: { version: team.version } }, "screens.team.states.deleted", () => void navigate(routePath("R14"), { replace: true }));
+  };
+  const items = (
+    <ul data-part="delete-list">
+      <li>{t("settings.team.deleteItems.seats", { count: seats.length })}</li>
+      <li>{t("settings.team.deleteItems.invitations", { count: count(invitations) })}</li>
+      <li>{t("settings.team.deleteItems.github", { count: count(installations) })}</li>
+      <li>{t("settings.team.deleteItems.others")}</li>
+    </ul>
+  );
+  return (
+    <section aria-label={t("settings.team.delete")} data-section="delete-team">
+      <p>{t("settings.team.deleteLead", { name: team.name })}</p>
+      {items}
+      <p className="nd-note">{t("settings.team.deleteKept")}</p>
+      {Array.isArray(projects) && projects.length > 0 ? (
+        <p className="nd-note" role="note" data-part="delete-blocked">
+          {t("settings.team.deleteBlocked", { names: projects.map((p) => p.name).join(" ・ ") })}
+        </p>
+      ) : null}
+      <Button needsConnection={!online} disabled={action.busy || blocked} onClick={() => setAsking(true)}>
+        {t("settings.team.deleteAction")}
+      </Button>
+      <ConfirmDialog open={asking} danger title={t("settings.team.deleteTitle")} body={t("settings.team.deleteBody", { name: team.name })} confirmLabel={t("settings.team.deleteAction")} onConfirm={remove} onClose={() => setAsking(false)}>
+        {items}
+      </ConfirmDialog>
+    </section>
+  );
+}
+
 // 席の一覧。メンバーにも全員の席を出す。持ち主にだけ、役割を変える・外す（確認）を出す。
 // 自分の席を変えた・外したときは、枠の役割と場所の一覧（teams.list）も読み直す。読み直さないと古い役割のまま持ち主の操作が残る
 type SeatsProps = { client: RouteClient<"R9">; io: ScreenIo; returnTo: string; team: Team; seats: readonly Seat[]; owner: boolean; action: SettingsAction; online: boolean; self: string | null };
@@ -699,6 +749,18 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         value: t(owner ? "settings.team.auditOwner" : "settings.team.auditMember"),
         body: <AuditScreen {...routed} params={{ teamId }} />,
       },
+      // チームを消すのは持ち主だけ。メンバーには項目を出さない（決定 120）
+      ...(owner
+        ? [
+            {
+              id: "delete",
+              title: "settings.team.delete",
+              state: null,
+              value: t("settings.team.deleteValue"),
+              body: <DeleteTeamSection team={team} seats={detail.seats} invitations={invitations} installations={installations} projects={projects} action={action} online={online} />,
+            } satisfies SettingsItem,
+          ]
+        : []),
     ];
     body = (
       <div data-state="rows">

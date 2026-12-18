@@ -46,7 +46,7 @@ export const seatsListHandler =
   };
 
 // 自分の席を変えるときに残す持ち主の席。ほかの持ち主のうち、利用者の ID が最も小さい席。持ち主が残らなければ undefined
-function pickKeeperSeat(seats: readonly SeatRead[], targetUserId: Id<"usr">): SeatRead | undefined {
+export function pickKeeperSeat(seats: readonly SeatRead[], targetUserId: Id<"usr">): SeatRead | undefined {
   const others = seats.filter((s) => s.row.user_id !== targetUserId && s.row.role === "owner");
   return others.sort((a, b) => (a.row.user_id < b.row.user_id ? -1 : 1))[0];
 }

@@ -9,6 +9,10 @@ import { SIDE_WIDTH } from "./side-width.ts";
 export type AppFrameProps = {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
   view: "list" | "main";
+  // 枠のモード。ミッションモードは左ペインとスマートフォンの「一覧」のボタンを置かない（mission-mode.md の「枠の分け方」）
+  mode: "chat" | "mission";
+  // ロゴの右に置くモードの切り替え
+  modeSwitch: ReactNode;
   // ヘッダーのチームの切り替え
   teams: ReactNode;
   // ヘッダーの検索・コマンド
@@ -30,14 +34,15 @@ export type AppFrameProps = {
 };
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {
+export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, account, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
   const onList = useLocation().pathname === routePath("R2");
+  const chat = mode === "chat";
   return (
-    <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
+    <div className="nd-frame" data-mode={mode} data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
@@ -49,12 +54,13 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
           </svg>
           <span>{t("app.name")}</span>
         </Link>
+        {modeSwitch}
         {teams}
         {search}
         {waiting}
         {account}
         {/* スマートフォンだけに出す。CSS が画面の下端に置き、高さの低い画面ではヘッダーの右端に並べる */}
-        {onList ? null : (
+        {onList || !chat ? null : (
           <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
             <Icon>
               <path d="M4 6h16M4 12h16M4 18h16" />
@@ -65,11 +71,13 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
           </Link>
         )}
       </header>
-      <div className="nd-side" id="side">
-        <div className="nd-side-controls">{sideControls}</div>
-        {side}
-        <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
-      </div>
+      {chat ? (
+        <div className="nd-side" id="side">
+          <div className="nd-side-controls">{sideControls}</div>
+          {side}
+          <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
+        </div>
+      ) : null}
       <div className="nd-body">
         {banner}
         <main id="main" tabIndex={-1}>
