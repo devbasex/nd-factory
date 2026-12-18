@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { type LocalWorld, listOf, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { humanLine, type LocalWorld, listOf, machineRow, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
@@ -39,13 +39,14 @@ const accept = (world: LocalWorld, name: "stop" | "resume" | "delete", state: st
 };
 const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
 
-async function openTalk(page: Page): Promise<LocalWorld> {
+async function openTalk(page: Page, prepare: (world: LocalWorld) => void = () => {}): Promise<LocalWorld> {
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
   world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["session_queues.list"] = listOf([]);
   world.replies["issue_candidates.list"] = listOf([]);
   become(world, {});
+  prepare(world);
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, TALK);
@@ -87,6 +88,45 @@ test("動いているセッションを停止し、停止中の会話から再�
   become(world, {});
   await expect(page).toHaveURL(new RegExp(`${TALK}$`), { timeout: 10_000 });
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
+});
+
+// 狭い幅では見出しが本文と流れ、会話は一番下から開くので、停止中の案内の横に「再開」を置く（#1135）
+for (const width of [360, 390]) {
+  test(`幅 ${width} px で長い停止中の会話を開くと、スクロールせずに案内の横の「再開」が見え、押すと見出しと同じ確かめを経て再開する（#1135）`, async ({ page }) => {
+    test.skip(page.viewportSize()!.width >= 640, "見出しの「再開」が上に留まらない幅だけ");
+    await page.setViewportSize({ width, height: 760 });
+    const world = await openTalk(page, (at) => {
+      become(at, { state: "stopped" });
+      at.machine = machineRow({ containers: "ready" });
+      pushLines(at, Array.from({ length: 60 }, (_, i) => humanLine(i + 1, " 長い会話の行".repeat(8))));
+    });
+    const resume = page.locator('.nd-composer [data-part="composer-resume"]');
+    await expect(resume).toContainText("停止中のセッションです", { timeout: 10_000 });
+    const button = resume.getByRole("button", { name: "再開" });
+    await expect(button).toBeInViewport();
+    await expect(button).toBeEnabled();
+    // 会話は一番下から開き、見出しの「再開」は画面の外にある
+    await expect(page.locator('.nd-local-head [data-control="resume"]')).not.toBeInViewport();
+    expect(await smallTargets(page)).toEqual([]);
+
+    accept(world, "resume", "resuming");
+    become(world, { state: "resuming", step: "claude" });
+    world.replies["session_secrets.list"] = listOf([{ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }]);
+    await button.click();
+    const dialog = page.getByRole("dialog", { name: "セッションを再開しますか" });
+    await expect(dialog.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
+    await dialog.getByRole("button", { name: "再開" }).click();
+    await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
+    expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] }]);
+  });
+}
+
+test("見出しが上に留まる幅では、入力欄の場所に「再開」を重ねて出さない（#1135）", async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 640, "見出しが上に留まる幅だけ");
+  await openTalk(page, (at) => become(at, { state: "stopped" }));
+  await expect(page.locator(".nd-local-head").getByRole("button", { name: "再開" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.nd-composer [data-part="composer-resume"]')).toContainText("停止中のセッションです");
+  await expect(page.locator('.nd-composer [data-part="composer-resume"] [data-control="resume"]')).toBeHidden();
 });
 
 test("未保存の変更があるセッションは、数を確かめるまで削除されず、数が変わったら聞き直す", async ({ page }) => {

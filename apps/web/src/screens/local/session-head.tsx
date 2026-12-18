@@ -7,7 +7,7 @@ import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { dataOf, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
-import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
+import { ControlButtons, ControlNotices, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
@@ -80,8 +80,8 @@ type HeadProps = {
   ended: boolean;
   // セッションのコンテナ。画面から始めたセッションでなければ null
   container: ContainerRow | null;
-  // コンテナのプロジェクトのチーム。分からなければ null
-  teamId: string | null;
+  // 停止・再開・削除の口。入力欄の場所の「再開」と同じものを使う。画面から始めたセッションでなければ null
+  control: SessionControl | null;
   // コンテナの一覧を読み直す
   reload: () => void;
   // 補助パネルを開閉するボタン
@@ -123,11 +123,10 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, teamId, reload, panelToggle, detailToggle }: HeadProps) {
+export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, reload, panelToggle, detailToggle }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const now = useStatusNow(io.clock);
-  const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(session), reload });
   const data = dataOfRow(session);
   const label = nameLabel(data, i18n);
   return (

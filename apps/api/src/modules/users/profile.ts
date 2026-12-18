@@ -12,7 +12,7 @@ import type { UserModuleDeps } from "./index.ts";
 // 言語と時刻帯の列を持たない利用者（初回のサインインで作った行）には、読み出しの既定の ja と UTC を返す。行へは書かない
 
 const DEFAULT_LOCALE = "ja";
-const DEFAULT_TIME_ZONE = "UTC";
+export const DEFAULT_TIME_ZONE = "UTC";
 
 const failure = (status: number, reason: string) => ({ ok: false, status, reason }) as const;
 
@@ -87,7 +87,7 @@ export const usersGetHandler =
   };
 
 // IANA の時刻帯の名前が実在するか（形は contracts の timeZone が照らし済み）
-function isKnownTimeZone(name: string): boolean {
+export function isKnownTimeZone(name: string): boolean {
   try {
     new Intl.DateTimeFormat("en", { timeZone: name });
     return true;

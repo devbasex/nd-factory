@@ -1,7 +1,10 @@
 name: leak-check
 
-# 呼び出しのワークフローの見本（#96 #101 の決定 1・4・7）。正本はこのファイルで、持ち主が検査用の非公開リポジトリの
+# 呼び出しのワークフローの見本（#96 #101 の決定 1・4・7、#159 の SHA の固定）。正本はこのファイルで、持ち主が検査用の非公開リポジトリの
 # .github/workflows/ へ写す（手順は docs/operations/ci-checks.md）。このファイルを変えたら、世代を切り替えて写し直す。
+# 呼ぶ先は、持ち主が承認した検査のコードのコミット（固定の SHA）に 40 桁で固定する。`@main` のような名前で呼ぶと、
+# 同じ名前のタグを作れる人が、秘密を受けるワークフローを差し替えられる。固定の SHA は、scan の uses と generation の
+# PINNED_CODE_SHA の 2 か所に同じ値で書く（CI の定義のテストが照合する）。検査のコードを main で変えたら、固定の SHA を更新する
 # 公開のリポジトリの .github/workflows/ の外に置くので、公開のリポジトリでは動かない。形は tools/test/ci-definition.test.ts の
 # callerViolations が縛る。NDF か持ち主が、ワークフローの起動の API で 6 つの入力を渡して起動する
 on:
@@ -30,7 +33,9 @@ permissions:
   contents: read
 
 jobs:
-  # 設定の世代（変数 LEAK_CHECK_GENERATION）が切り替え中（0）か入力と違えば、探さずに失敗する
+  # 設定の世代（変数 LEAK_CHECK_GENERATION）が切り替え中（0）か入力と違うか、入力の検査のコードのコミットが
+  # 固定の SHA と違えば、秘密を渡す前に失敗する。再利用できるワークフローは入力の code_sha のスクリプトを動かすので、
+  # 呼ぶ先と同じく、動かすスクリプトも固定の SHA に限る
   generation:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -39,16 +44,22 @@ jobs:
         env:
           VAR_GENERATION: ${{ vars.LEAK_CHECK_GENERATION }}
           INPUT_GENERATION: ${{ inputs.generation }}
+          INPUT_CODE_SHA: ${{ inputs.code_sha }}
+          PINNED_CODE_SHA: "cfd49bc15c00e98fcf0a00e6ac2a61391af68c7d"
         run: |
           if [[ ! "$VAR_GENERATION" =~ ^[1-9][0-9]*$ || "$VAR_GENERATION" != "$INPUT_GENERATION" ]]; then
             echo "::error::設定の世代が入力と違うか、切り替え中"
             exit 1
           fi
+          if [[ "$INPUT_CODE_SHA" != "$PINNED_CODE_SHA" ]]; then
+            echo "::error::入力の検査のコードのコミットが、固定の SHA と違う"
+            exit 1
+          fi
 
-  # 公開のリポジトリの再利用できるワークフローを、秘密を名前で渡して呼ぶ（secrets: inherit を使わない）
+  # 公開のリポジトリの再利用できるワークフローを、固定の SHA で、秘密を名前で渡して呼ぶ（secrets: inherit を使わない）
   scan:
     needs: generation
-    uses: devbasex/nd-factory/.github/workflows/leak-check-secret.yml@main
+    uses: devbasex/nd-factory/.github/workflows/leak-check-secret.yml@cfd49bc15c00e98fcf0a00e6ac2a61391af68c7d
     with:
       pr_number: ${{ inputs.pr_number }}
       head_sha: ${{ inputs.head_sha }}

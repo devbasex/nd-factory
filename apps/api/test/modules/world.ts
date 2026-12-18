@@ -66,7 +66,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
   const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, options.logSink ?? (() => {}));
-  const KEYS: Record<string, string> = { "user-seats": "user_id", "team-projects": "current_team_id", transfers: "transfer_pending", waiting: "project_id" };
+  const KEYS: Record<string, string> = { "user-seats": "user_id", "team-projects": "current_team_id", transfers: "transfer_pending", waiting: "project_id", "digest-pending": "digest_pending" };
   const db: Db = {
     ...table.db,
     async queryIndex(name, index, key) {

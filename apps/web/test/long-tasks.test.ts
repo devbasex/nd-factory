@@ -19,3 +19,12 @@ it("画面の側のタスクの CPU の時間が無いトレースは、0 にせ
   expect(() => longTaskCpuMs(traceOf(thread(1, "CrRendererMain"), thread(2, "CrBrowserMain"), task(2, 300)))).toThrow("CPU の時間が無い");
   expect(() => longTaskCpuMs(traceOf(thread(1, "CrRendererMain"), { name: "RunTask", pid: 1, tid: 1, dur: 90_000 }))).toThrow("CPU の時間が無い");
 });
+
+it("テストの側が DevTools から打った処理のタスクは、画面の処理ではないので数えない（#273）", () => {
+  const at = (ms: number, event: object) => ({ ...event, ts: ms * 1000 });
+  const command = { name: "DevToolsSession::DispatchProtocolCommand", pid: 1, tid: 1, ts: 1_010_000, dur: 280_000 };
+  const trace = traceOf(thread(1, "CrRendererMain"), at(1000, task(1, 170, 290)), command, at(2000, task(1, 80)));
+  expect(longTaskCpuMs(trace)).toBe(80);
+  // ほかのスレッドで打った処理は、画面の側の主スレッドのタスクを外さない
+  expect(longTaskCpuMs(traceOf(thread(1, "CrRendererMain"), at(1000, task(1, 170, 290)), { ...command, tid: 2 }))).toBe(170);
+});
