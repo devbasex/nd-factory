@@ -16,7 +16,7 @@ const DEFAULT_LOCALE = "ja";
 export const DEFAULT_TIME_ZONE = "UTC";
 
 // 対話の言語。選んでいなければ画面の表示の言語に従い、それも無ければ読み出しの既定の ja（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
-export function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "language">): ConversationLanguage {
+function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "language">): ConversationLanguage {
   if (user.conversation_language !== undefined) return user.conversation_language;
   const locale = user.language ?? DEFAULT_LOCALE;
   return (CONVERSATION_LANGUAGES as readonly string[]).includes(locale) ? (locale as ConversationLanguage) : DEFAULT_LOCALE;
