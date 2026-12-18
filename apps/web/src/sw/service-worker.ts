@@ -105,10 +105,10 @@ sw.addEventListener("fetch", (event) => {
 });
 
 // 届いたら必ず 1 つ出す（出さないと、ブラウザーが購読を取り消す）。同じ通知の送り直しは tag で 1 つにまとまる。
-// 答えるまで進まない承認の依頼と質問だけは、人が閉じるまで残す（対応しないブラウザーは読み飛ばす）
+// 答えるまで進まない承認の依頼と質問と検証依頼だけは、人が閉じるまで残す（対応しないブラウザーは読み飛ばす）
 sw.addEventListener("push", (event) => {
   const { body, url, tag, kind } = (event.data?.json() ?? {}) as { body?: string; url?: string; tag?: string; kind?: string };
-  event.waitUntil(sw.registration.showNotification("nd-factory", { body, tag, data: url, icon: "/icon.svg", ...(kind === "approval" || kind === "question" ? { requireInteraction: true } : {}) }));
+  event.waitUntil(sw.registration.showNotification("nd-factory", { body, tag, data: url, icon: "/icon.svg", ...(kind === "approval" || kind === "question" || kind === "verification" ? { requireInteraction: true } : {}) }));
 });
 
 // 新しいタブで開く。開いているタブを移すと、書きかけの入力を失う

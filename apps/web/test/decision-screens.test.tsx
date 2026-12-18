@@ -15,7 +15,7 @@ type Row = Record<string, unknown>;
 const samplesOf = (doc: unknown) => (doc as { normal: { item: Row }[] }).normal.map((r) => r.item);
 const [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, , RELEASE_PULL] = samplesOf(approvalsGetDoc) as [Row, Row, Row, Row, Row, Row];
 const materialOf = (row: Row, over: Row): Row => ({ ...(row["material"] as Row), ...over });
-const ANSWERED_BY = { option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+const ANSWERED_BY = { option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const reply = (results: unknown): ApiReply => ({

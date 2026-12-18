@@ -7,9 +7,9 @@ import { ISSUE_TITLE_MAX, overwriteRow, type RowKey, sha256Hex } from "./common.
 
 // db-notices の行（知らせ・通知先）
 
-// question は `ndf ask` の質問（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。
+// question は `ndf ask` の質問（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）、verification は `ndf ask` の検証依頼（同じ文書の「検証依頼」）。
 // sprint_finished と sprint_stopped は、廃止したスプリントの通知（#632）。届いた通知を読むためだけに残し、新しい行には書かない
-export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question"]);
+export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification"]);
 // 1 つの通知に載せる Issue の番号の数の上限
 const NOTICE_ISSUES_MAX = 20;
 // 承認の通知に書いておくリリースの版と、変わる動作の 1 文の上限

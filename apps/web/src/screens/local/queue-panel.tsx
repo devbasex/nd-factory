@@ -35,6 +35,7 @@ import {
   stepNow,
   type WaitLabel,
 } from "./queue-view.ts";
+import { isAboutIssue } from "./session-place.ts";
 import { panelOfGate, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
@@ -301,7 +302,30 @@ function AnswerLink({ to, head }: { to: string; head: string }) {
 /** 進捗を出す会話のコンテナ。「対処する」が「承認待ち・問い合わせ」の行を指すのに使う */
 export type QueuePlace = { machine_id: string; session_id: string };
 
-function EntryRow({ entry, approval = null, mixed, search, now, place }: { entry: QueueEntry; approval?: ApprovalRow | null; mixed: boolean; search: string; now: number; place: QueuePlace | null }) {
+/** マージ後の確認待ちの行が指す Issue の、答えを待つ検証依頼。無ければ null */
+function verifyOf({ group, issue, repo }: QueueEntry, waiting: readonly ApprovalRow[]): ApprovalRow | null {
+  if (group !== "human_work" || issue === null) return null;
+  return waiting.find((row) => row.gate === "verify" && isAboutIssue(row, repo, issue)) ?? null;
+}
+
+/** 1 件の行。approval は行に結んだ承認の依頼、verify はマージ後の確認待ちの行が開く検証依頼 */
+function EntryRow({
+  entry,
+  approval = null,
+  verify = null,
+  mixed,
+  search,
+  now,
+  place,
+}: {
+  entry: QueueEntry;
+  approval?: ApprovalRow | null;
+  verify?: ApprovalRow | null;
+  mixed: boolean;
+  search: string;
+  now: number;
+  place: QueuePlace | null;
+}) {
   const status = useStatus();
   const nameOf = useEntryName();
   const githubOf = useGithubOf();
@@ -313,6 +337,7 @@ function EntryRow({ entry, approval = null, mixed, search, now, place }: { entry
   const head = [name, title].filter((part) => part !== null).join(" ");
   let action: ReactNode = null;
   if (group === "approval") action = <AnswerLink to={waitingPath(approval === null ? undefined : approvalKey(approval.approval_id))} head={head} />;
+  else if (verify !== null) action = <AnswerLink to={waitingPath(approvalKey(verify.approval_id))} head={head} />;
   else if (entry.actionable) action = <HandleLink entry={entry} place={place} head={head} />;
   return (
     <Row
@@ -450,16 +475,20 @@ export function QueuePanelBody({
   }
   const view = queueView(queue, halted || beforeResume, asked);
   const { slots } = view;
-  const approvals = approvalEntries(view.groups.approval, waiting);
+  // マージ後の確認待ちの行が開く検証依頼は、その行に添え、承認待ちの行には重ねない
+  const linked = new Set(view.groups.human_work.flatMap((entry) => verifyOf(entry, waiting)?.approval_id ?? []));
+  const approvals = approvalEntries(view.groups.approval, waiting.filter((row) => !linked.has(row.approval_id)));
   // 組の並び（GROUPS）のまま、カードごとに分ける
-  const inCard = (card: QueueCard): QueueEntry[] => GROUPS.filter((group) => group !== "approval").flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
+  // 検証依頼を待つマージ後の確認待ちは、人がすぐに手順を進めるものなので「承認待ち・問い合わせ」のカードに置く
+  const cardFor = (entry: QueueEntry): QueueCard => (verifyOf(entry, waiting) === null ? cardOf(entry) : "yours");
+  const inCard = (card: QueueCard): QueueEntry[] => GROUPS.filter((group) => group !== "approval").flatMap((group) => view.groups[group].filter((entry) => cardFor(entry) === card));
   const kindsOf = (entries: readonly QueueEntry[]): [QueueGroup, number][] => GROUPS.flatMap((group): [QueueGroup, number][] => {
     const n = entries.filter((entry) => entry.group === group).length;
     return n === 0 ? [] : [[group, n]];
   });
   // リポジトリの名前は、2 つ以上が混ざるときだけ出す
   const mixed = new Set(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => repoLabel(entry) ?? [])).size > 1;
-  const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => <EntryRow key={entry.key} entry={entry} mixed={mixed} search={search} now={now} place={place} />);
+  const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} mixed={mixed} search={search} now={now} place={place} />);
   const stops = inCard("yours");
   const moving = inCard("moving");
   const queued = inCard("waiting");

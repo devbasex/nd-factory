@@ -143,6 +143,13 @@
 | `answer` = `"reply"` | `answer` | 定数 `"reply"` | 必須 | — |
 | `answer` = `"reply"` | `option` | 文字列 | 任意 | 1〜200 字 |
 | `answer` = `"reply"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
+| `answer` = `"as_expected"` | `answer` | 定数 `"as_expected"` | 必須 | — |
+| `answer` = `"as_expected"` | `reason` | 文字列 | 任意 | 1〜2000 字 |
+| `answer` = `"different"` | `answer` | 定数 `"different"` | 必須 | — |
+| `answer` = `"different"` | `step` | 整数 | 必須 | 1〜50 |
+| `answer` = `"different"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
+| `answer` = `"cannot"` | `answer` | 定数 `"cannot"` | 必須 | — |
+| `answer` = `"cannot"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
 
 ## `notification_targets.create`
 

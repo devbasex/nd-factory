@@ -412,6 +412,49 @@ textarea {
 .nd-detail dd {
   margin: 0;
 }
+/* 検証依頼の手順。番号の印を左に、開く所・すること・こうなれば正しいを右に縦に並べる。長い語でも幅を超えない */
+.nd-verify-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-verify-steps > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+}
+.nd-verify-steps > li[data-done="true"] .nd-verify-step {
+  color: var(--color-muted);
+}
+.nd-verify-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  font-weight: 600;
+}
+.nd-verify-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nd-verify-step dt {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-verify-step dd {
+  margin: 0;
+}
+.nd-verify-step [data-line="open"] dd {
+  font-weight: 600;
+}
 /* 入力欄は、読み書きしやすい幅で止める。続く欄とは、欄の中の名前との間より広く空ける */
 .nd-field {
   display: flex;
