@@ -1255,6 +1255,11 @@ describe("CI の定義", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "apps", "web", "package.json"), "utf8")) as { devDependencies: Record<string, string> };
     const version = pkg.devDependencies["@playwright/test"];
     expect(job?.container?.image).toMatch(new RegExp(`^mcr\\.microsoft\\.com/playwright:v${String(version).replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`));
+    const runs = (job?.steps ?? []).map((step) => step.run);
+    // イメージの中では置き場の持ち主が違うので、組み立てが git の履歴を読む前に置き場を安全と登録する
+    const safe = runs.indexOf('git config --global --add safe.directory "$GITHUB_WORKSPACE"');
+    expect(safe).toBeGreaterThanOrEqual(0);
+    expect(runs.indexOf("npm run e2e:screens -w apps/web")).toBeGreaterThan(safe);
     expect((job?.steps ?? []).some((step) => step.run === "npm run e2e:screens -w apps/web" && step.if === undefined)).toBe(true);
     const upload = (job?.steps ?? []).find((step) => typeof step.uses === "string" && step.uses.startsWith("actions/upload-artifact@"));
     expect([upload?.if, upload?.with?.["path"]]).toEqual(["${{ failure() }}", "apps/web/test-results/screens/"]);

@@ -189,6 +189,9 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      # イメージの中の利用者は、checkout した置き場の持ち主と違うので、git が履歴を読むのを断る。組み立てはバージョンを git の履歴から決めるので、置き場を安全と登録する
+      - name: checkout した置き場を git に安全と登録する
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: 主な画面のスクリーンショットを前のスクリーンショットと比べる
         run: npm run e2e:screens -w apps/web
       - name: スクリーンショットの差を上げる
