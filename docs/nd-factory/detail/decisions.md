@@ -10,8 +10,6 @@ covers:
   - "packages/contracts/src/operations/notices.ts"
   - "packages/contracts/src/rows/decisions.ts"
   - "packages/contracts/src/rows/notices.ts"
-  - "packages/contracts/src/answerable.ts"
-  - "apps/api/test/modules/merge-check.test.ts"
 ---
 # 承認と通知
 

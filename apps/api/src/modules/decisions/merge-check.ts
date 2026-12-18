@@ -15,7 +15,7 @@ import { readMaterial } from "./material.ts";
 const MERGE_GATES: ReadonlySet<ApprovalGate> = new Set(["merge", "release_pull"]);
 
 /** チェックを決める材料にする依頼 1 つ。approved_head は、人が承認したときの資料の先頭。承認していなければ null */
-export type MergeRequest = { readonly gate: ApprovalGate; readonly approved_head: string | null };
+type MergeRequest = { readonly gate: ApprovalGate; readonly approved_head: string | null };
 
 export type MergeCheck = CommitStatus & { readonly reason: "not_required" | "approved" | "waiting" };
 
@@ -23,7 +23,7 @@ export type MergeCheck = CommitStatus & { readonly reason: "not_required" | "app
  * PR の今の先頭に付けるチェック。本番へ出す承認の依頼が無ければ成功、あれば、人が今の先頭で承認したときだけ成功にする。
  * 承認の後にコミットが足された先頭は、承認した先頭と違うので成功にしない。資料が先頭を持たない承認も、どの中身を承認したかが分からないので成功にしない
  */
-export function mergeCheckOf(requests: readonly MergeRequest[], head: string): MergeCheck {
+function mergeCheckOf(requests: readonly MergeRequest[], head: string): MergeCheck {
   const needed = requests.filter((r) => MERGE_GATES.has(r.gate));
   if (needed.length === 0) return { state: "success", reason: "not_required", description: "人の承認は要らない" };
   if (needed.some((r) => r.approved_head !== null && sameHead(r.approved_head, head))) return { state: "success", reason: "approved", description: "人がこの先頭を承認した" };
