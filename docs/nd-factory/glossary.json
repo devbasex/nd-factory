@@ -1390,6 +1390,12 @@
       "source": "docs/operations/retire-accounts-table.md"
     },
     {
+      "term": "異常",
+      "context": "judgment",
+      "meaning": "ミッションモードで、人が手を打てば直るのに、放っておくと進まないもの。人が手を打てる止まった実行（失敗・中断）・再ログインが要るコンテナ・動いているものがあるのにつながらない PC の 3 つだけ。待機と前工程待ちは、進まなくても異常にしない。今の値から毎回決めるので、直れば自分で消える",
+      "source": "docs/nd-factory/mission-mode.md"
+    },
+    {
       "term": "機種の枠",
       "context": "platform",
       "meaning": "e2e の枠（Playwright の project）のうち、スマートフォンの機種の設定（幅・モバイルの表示・タッチ・端末の倍率）を真似るもの。幅だけを変える枠と分ける。今は mobile（Pixel 7）の 1 つで、崩れの検査だけを打つ",

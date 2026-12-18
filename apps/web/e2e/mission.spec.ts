@@ -57,10 +57,10 @@ const container = (machine_id: string, session_id: string, project_id: unknown):
   updated_at: at,
 });
 const item = (name: string, result: string): Row => ({ kind: "issue", repo: "acme-api", name, result, reason: null, title: `${name} の題`, position: null, waits: null });
-const queue = (machine_id: string, session_id: string, items: Row[]): Row => ({
+const queue = (machine_id: string, session_id: string, items: Row[], runs: Row[] = []): Row => ({
   machine_id,
   session_id,
-  queue: { status_version: "1", state: "running", concurrency: 3, running: null, items, runs: [] },
+  queue: { status_version: "1", state: "running", concurrency: 3, running: null, items, runs },
   received_at: new Date().toISOString(),
 });
 
@@ -71,18 +71,29 @@ type Options = {
   asking?: boolean;
   // 1 台目の PC のキューの項目
   firstItems?: Row[];
-  // 1 台目の PC から最後に届いた時刻
+  // 1 台目の PC のキューの実行（止まった実行を置く）
+  firstRuns?: Row[];
+  // 1 台目と 2 台目の PC から最後に届いた時刻
   heartbeat?: string;
+  laptopHeartbeat?: string;
   work?: boolean;
 };
 
-function worldOf({ approvals = [MERGE], asking = true, firstItems = [item("#1", "running")], heartbeat = new Date().toISOString(), work = false }: Options = {}): LocalWorld {
+function worldOf({
+  approvals = [MERGE],
+  asking = true,
+  firstItems = [item("#1", "running")],
+  firstRuns = [],
+  heartbeat = new Date().toISOString(),
+  laptopHeartbeat = new Date().toISOString(),
+  work = false,
+}: Options = {}): LocalWorld {
   const now = new Date().toISOString();
   const first = sessionRow({ container_id: CONTAINER, place: { name: "dev" }, name: "acme-first", state: { kind: "working", at: now } });
   const second = sessionRow({ machine_id: MACHINE2, container_id: SECOND, place: { name: "dev-9" }, session_id: "second-1", name: "acme-second", state: { kind: asking ? "asking" : "waiting", at: now } });
   const world = newWorld({ session: first, others: [second] });
   world.replies = {
-    "machines.list": listOf([machineRow({ last_heartbeat_at: heartbeat }), machineRow({ machine_id: MACHINE2, name: "acme-laptop" })]),
+    "machines.list": listOf([machineRow({ last_heartbeat_at: heartbeat }), machineRow({ machine_id: MACHINE2, name: "acme-laptop", last_heartbeat_at: laptopHeartbeat })]),
     "teams.list": listOf([SEEN_TEAM]),
     "projects.list": listOf([SEEN]),
     "approvals.list": listOf(approvals),
@@ -90,7 +101,7 @@ function worldOf({ approvals = [MERGE], asking = true, firstItems = [item("#1", 
     "session_queues.list": (one: Row) =>
       listOf(
         [
-          queue(MACHINE, CONTAINER, firstItems),
+          queue(MACHINE, CONTAINER, firstItems, firstRuns),
           queue(MACHINE2, SECOND, [item("#2", "queued"), item("#3", "queued")]),
           // 見えないプロジェクトのキュー。件数に数えない
           queue(MACHINE, LOST_CONTAINER, [item("#7", "running"), item("#8", "running"), item("#9", "running"), item("#10", "running"), item("#11", "running")]),
@@ -278,5 +289,105 @@ test.describe("つながらないとき", () => {
     await expect(page.locator('main [data-part="continue"]')).toBeVisible();
     await expect(moving(page).locator('[data-part="state"]')).not.toContainText("任せて大丈夫");
     expect(await fits(page)).toBe(true);
+  });
+});
+
+// 異常の種類と対策（#805。docs/nd-factory/mission-mode.md の「異常の種類と対策」）。API の代わりに、操作の結果をコンテナの行に残す
+test.describe("異常と対策", () => {
+  const STOPPED_AT = "2026-01-02T06:00:00.000Z";
+  const stoppedRun = (): Row => ({ repo: "-", issue: 12, title: "請求の画面", result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: STOPPED_AT, updated_at: STOPPED_AT, steps: null });
+  const anomalies = (page: Page) => moving(page).locator('[data-part="abnormal"] [data-row]');
+  const failed = (page: Page) => anomalies(page).filter({ hasText: "請求の画面" });
+  const unreachable = (page: Page) => anomalies(page).filter({ hasText: "acme-laptop と接続できません" });
+
+  // 1 台目の PC の実行が止まり、2 台目の PC（待機の Issue がある）から 10 分届いていない世界
+  function troubledWorld(): { world: LocalWorld; firstContainer: Row; runs: Row[] } {
+    const runs = [stoppedRun()];
+    const world = worldOf({ approvals: [], asking: false, firstItems: [], firstRuns: runs, laptopHeartbeat: new Date(Date.now() - 10 * 60_000).toISOString() });
+    const firstContainer = container(MACHINE, CONTAINER, SEEN["project_id"]);
+    const others = [container(MACHINE2, SECOND, SEEN["project_id"])];
+    Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([firstContainer, ...others]) });
+    for (const name of ["session_runs.continue", "session_runs.dismiss", "local_inputs.create"])
+      Object.defineProperty(world.replies, name, {
+        enumerable: true,
+        get: () => {
+          const sent = world.calls.findLast((c) => c.name === name)!.item;
+          if (name === "local_inputs.create") return { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e805" } };
+          if (name === "session_runs.continue") firstContainer["continued_run"] = { issue: sent["issue"], run_updated_at: sent["updated_at"], run_step: "test", run_reason: "テストが落ちた", state: "starting", problem: null, at: new Date().toISOString() };
+          if (name === "session_runs.dismiss") firstContainer["dismissed_runs"] = [{ issue: sent["issue"], until: sent["updated_at"] }];
+          return { ok: true, item: firstContainer };
+        },
+      });
+    return { world, firstContainer, runs };
+  }
+
+  test("止まった実行とつながらない PC が、会話を開かずに最初の画面で分かり、起きたこと・放っておくと・推奨する対策が出る", async ({ page }) => {
+    await remembered(page);
+    await open(page, troubledWorld().world);
+    await expect(anomalies(page)).toHaveCount(2);
+    // つながらない PC を先に開いて出し、2 件目からは見出しだけにして畳む
+    await expect(unreachable(page).locator('[data-part="anomaly"]')).toBeVisible();
+    await expect(unreachable(page)).toContainText("止まっていれば、どれも進みません");
+    await expect(unreachable(page).getByRole("link", { name: "所有PC を開く" })).toBeVisible();
+    await expect(failed(page).locator('[data-part="anomaly"]')).toBeHidden();
+    await failed(page).locator("summary").click();
+    await expect(failed(page)).toContainText("テストが落ちた");
+    await expect(failed(page)).toContainText("対処するまで、この Issue は進みません");
+    await expect(failed(page)).toContainText("推奨する対策");
+    await expect(failed(page).getByRole("button", { name: "続きから実行" })).toBeVisible();
+    await expect(page.locator("main .nd-chat, main [data-part='transcript']")).toHaveCount(0);
+    await expect(moving(page).locator('[data-part="state"]')).not.toContainText("任せて大丈夫");
+    expect(await fits(page)).toBe(true);
+  });
+
+  test("選んだ対策が実行に伝わり、始まったことと始められなかった理由が同じ行に出る。直れば行は自分で消える", async ({ page }) => {
+    // 10 秒ごとの受信を何回か待つ
+    test.setTimeout(90_000);
+    const { world, firstContainer, runs } = troubledWorld();
+    await remembered(page);
+    await open(page, world);
+    await failed(page).locator("summary").click();
+    const go = failed(page).getByRole("button", { name: "続きから実行" });
+    await go.click();
+    await expect(failed(page)).toContainText("PC で続きを始めています");
+    expect(world.calls.filter((c) => c.name === "session_runs.continue").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: CONTAINER, issue: 12, updated_at: STOPPED_AT }]);
+
+    // 伝わらなかったときも、同じ行に理由が出る
+    Object.assign(firstContainer["continued_run"] as Row, { state: "failed", problem: { code: "run_not_started", text: "tmux: command not found" } });
+    await expect(failed(page).getByRole("alert")).toContainText("tmux: command not found", { timeout: 20_000 });
+
+    // 直った異常（実行が動いた・PC から届いた）は、操作しなくても消える
+    Object.assign(runs[0]!, { result: "running", updated_at: new Date().toISOString() });
+    world.replies["machines.list"] = listOf([machineRow({}), machineRow({ machine_id: MACHINE2, name: "acme-laptop" })]);
+    await expect(anomalies(page)).toHaveCount(0, { timeout: 30_000 });
+    await expect(moving(page).locator('[data-part="state"]')).toHaveText(/今は任せて大丈夫です/);
+  });
+
+  test("会話に対処を頼む文は、案を直してから送れる。直した文は人の文として送る", async ({ page }) => {
+    const { world } = troubledWorld();
+    await remembered(page);
+    await open(page, world);
+    await failed(page).locator("summary").click();
+    await failed(page).getByRole("button", { name: "会話に対処を頼む" }).click();
+    const draft = failed(page).getByLabel("会話に送る文（直してから送れます）");
+    await expect(draft).toHaveValue(/テストが落ちた/);
+    await draft.fill("テストの落ちた原因を調べて直してください");
+    await failed(page).getByRole("button", { name: "この文で頼む" }).click();
+    await expect(failed(page)).toContainText("会話に対処を頼みました");
+    const sent = world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item);
+    expect(sent).toMatchObject([{ machine_id: MACHINE, container_id: CONTAINER, answers: ["テストの落ちた原因を調べて直してください"] }]);
+    expect(sent[0]).not.toHaveProperty("origin");
+  });
+
+  test("正常として扱うと、同じ知らせを出さない", async ({ page }) => {
+    const { world } = troubledWorld();
+    await remembered(page);
+    await open(page, world);
+    await failed(page).locator("summary").click();
+    await failed(page).getByRole("button", { name: "一覧から削除" }).click();
+    await expect(failed(page)).toHaveCount(0, { timeout: 15_000 });
+    await page.reload();
+    await expect(unreachable(page)).toHaveCount(1);
+    await expect(failed(page)).toHaveCount(0);
   });
 });
