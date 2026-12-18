@@ -8,7 +8,7 @@ import { Button, Icon } from "../../ui/button.tsx";
 import { useDraft, useUnsaved } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { useVisibleHeight } from "../../ui/visible-height.ts";
-import { useMedia } from "../documents/media.ts";
+import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
 import { DockLine } from "./dock-line.tsx";
@@ -119,6 +119,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   const empty = text.trim() === "" && images.length === 0;
   useVisibleHeight();
   const touch = useMedia(TOUCH);
+  // スマートフォンの幅では、案内文を短くし、止めるボタンの下に潜らせない
+  const narrow = useMedia(NARROW_MEDIA);
   const [error, setError] = useState<ReturnType<typeof problemOf>>(null);
   // 履歴をたどっている間だけ持つ
   const [recall, setRecall] = useState<Recall | null>(null);
@@ -396,7 +398,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
               id={id}
               rows={2}
               value={text}
-              placeholder={t(working ? "local.message.placeholderQueued" : "local.message.placeholder")}
+              placeholder={t(working ? (narrow ? "local.message.placeholderQueuedShort" : "local.message.placeholderQueued") : "local.message.placeholder")}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={onKeyDown}
               onPaste={onPaste}

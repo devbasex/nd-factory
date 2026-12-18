@@ -145,6 +145,10 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
           <Menu className="nd-head-menu" label="⋯" name={t("local.control.menuOf", { name: label })}>
             {() => (
               <div className="nd-head-menu-body">
+                {/* スマートフォンの幅では、見出しの名前の幅を残すため、短いセッション ID のコピーをここへ移す */}
+                <div className="nd-head-menu-id">
+                  <ShortIdCopy container={container} inMenu />
+                </div>
                 {detailToggle}
                 <details className="nd-terminal" data-part="terminal">
                   <summary>{t("local.session.terminal")}</summary>

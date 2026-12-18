@@ -1,5 +1,6 @@
 ---
 covers:
+  - "apps/web/e2e/settings.spec.ts"
   - "apps/web/src/screens/approval-detail.tsx"
   - "apps/web/src/screens/approvals.tsx"
   - "apps/web/src/screens/waiting-detail.tsx"

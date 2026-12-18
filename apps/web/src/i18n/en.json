@@ -36,6 +36,7 @@
     "teams": {
       "label": "Teams",
       "all": "All teams",
+      "allShort": "All",
       "now": "Switch team. Current: {{team}}",
       "attention_one": "{{count}} needs attention",
       "attention_other": "{{count}} need attention",
@@ -2776,6 +2777,7 @@
       "withdrawn": "Message withdrawn",
       "placeholder": "Reply to Claude",
       "placeholderQueued": "Reply (read at a break)",
+      "placeholderQueuedShort": "Reply (next break)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "image": {

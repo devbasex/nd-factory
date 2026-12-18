@@ -1,7 +1,7 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { InputOrigin } from "@nd-factory/contracts/rows/local";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type MouseEvent, type ReactNode, useContext, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
@@ -276,13 +276,33 @@ function isQuiet(unit: DisplayUnit): boolean {
   return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");
 }
 
+// 押しても発言の操作（コピー・元の行）を開閉しない所。中の押せる要素と、文字を選んだ後の指を離した所
+const PRESSABLE = "a, button, input, select, textarea, summary, label, [role='button']";
+const isPlainPress = (event: MouseEvent<HTMLElement>): boolean =>
+  !(event.target instanceof Element && event.target.closest(PRESSABLE) !== null) && (window.getSelection?.()?.isCollapsed ?? true);
+
 export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Props) {
   const at = "at" in unit ? unit.at : null;
   const source = sourceOf(unit);
   const copyText = copyTextOf(unit);
   const hasSource = source !== null && sources !== undefined;
+  // スマートフォンの幅では、発言の操作を、発言を押したときだけ出す（ui.css の「発言の操作」）。ほかの幅では、この値を見た目に使わない
+  const [selected, setSelected] = useState(false);
+  const hasActions = copyText !== null || hasSource;
   return (
-    <div className="nd-unit" data-kind={unit.kind} data-quiet={isQuiet(unit)}>
+    <div
+      className="nd-unit"
+      data-kind={unit.kind}
+      data-quiet={isQuiet(unit)}
+      data-selected={hasActions ? selected : undefined}
+      onClick={
+        hasActions
+          ? (event) => {
+              if (isPlainPress(event)) setSelected(!selected);
+            }
+          : undefined
+      }
+    >
       <div className="nd-unit-body">
         <Body unit={unit} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
       </div>

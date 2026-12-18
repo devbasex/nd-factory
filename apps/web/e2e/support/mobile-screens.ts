@@ -86,23 +86,26 @@ const status = {
   updated_at: NOW.toISOString(),
   model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
   effort: "high",
-  context: { used_tokens: 252000, used_percentage: 63, window_size: 400000 },
+  context: { used_tokens: 302000, used_percentage: 86, window_size: 350000 },
   rate_limits: { five_hour_used_percentage: 30, seven_day_used_percentage: 36 },
   claude_code_version: "2.1.0",
   account_label: "acme-dev",
 };
 
-async function openChat(page: Page): Promise<void> {
+const LONG_LINES = Array.from({ length: 12 }, (_, i) => humanLine(i, "。長い発言です".repeat(20)));
+
+/** 会話を開く。name は見出しの名前、lines は会話ログの行（無ければ長い発言 12 件）。最後の行の文が出るまで待つ */
+export async function openChat(page: Page, { name = "nd-factory", lines = LONG_LINES, last = "発言 11" }: { name?: string; lines?: readonly string[]; last?: string } = {}): Promise<void> {
   await page.clock.setFixedTime(NOW);
   const at = NOW.toISOString();
-  const world = newWorld({ session: sessionRow({ container_id: SES, name: "nd-factory", place: { name: "web" }, place_state: "running", session_id: "claude-1", status, state: { kind: "working", at } }) });
-  world.replies["session_containers.list"] = listOf([container]);
+  const world = newWorld({ session: sessionRow({ container_id: SES, name, place: { name: "web" }, place_state: "running", session_id: "claude-1", status, state: { kind: "working", at } }) });
+  world.replies["session_containers.list"] = listOf([{ ...container, name }]);
   world.replies["session_queues.list"] = listOf([queue()]);
-  pushLines(world, Array.from({ length: 12 }, (_, i) => humanLine(i, "。長い発言です".repeat(20))));
+  pushLines(world, lines);
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1`);
-  await expect(page.locator("main .nd-chat-flow")).toContainText("発言 11");
+  await expect(page.locator("main .nd-chat-flow")).toContainText(last);
   await expect(page.locator('[data-part="queue-band"]')).toContainText("実行中 2");
 }
 
@@ -118,7 +121,7 @@ async function openRunDetail(page: Page): Promise<void> {
 /** 主な画面の名前と開き方 */
 export const MOBILE_SCREENS: readonly { name: string; open: (page: Page) => Promise<void> }[] = [
   ...SCREENS.map(({ name, path }) => ({ name, open: (page: Page) => openDummy(page, path) })),
-  { name: "会話と進捗の帯", open: openChat },
+  { name: "会話と進捗の帯", open: (page: Page) => openChat(page) },
   { name: "実行の詳細", open: openRunDetail },
 ];
 
