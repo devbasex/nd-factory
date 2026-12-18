@@ -29,7 +29,7 @@ export type AuditResult = {
 export type AuditActor = {
   // 決まらなかった 401 は null
   readonly principal: Principal | null;
-  // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）
+  // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）。行へは MCP_CLIENT_NAME の形の値だけを写す
   readonly mcpClientName: string | null;
 };
 
@@ -78,16 +78,21 @@ export const AUDIT_RETENTION_DAYS = 365;
 
 const SECONDS_PER_DAY = 86_400;
 
-// 主体の種類と、当たる ID とクライアントの名前だけ。委任の範囲は写さない
+// 記録に写す MCP の名乗りの形（英数字で始まり、英数字と . _ - だけの 64 字まで）。名乗りは確かめられない自由な文字列なので、
+// メールアドレス（@）や空白を含む呼び名のような個人情報の入りうる値は写さずに捨てる（docs/nd-factory/detail/api.md の「操作の記録」）
+const MCP_CLIENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+// 主体の種類と、当たる ID と形を縛った MCP の名乗りだけ。委任の範囲と、人が付けた委任のクライアントの名前は写さない
+// （名前は読むときに delegation_id から委任の行を引く）
 function actorColumns(actor: AuditActor): Record<string, unknown> {
   const p = actor.principal;
-  const mcp = actor.mcpClientName === null ? {} : { mcp_client_name: actor.mcpClientName };
+  const mcp = actor.mcpClientName === null || !MCP_CLIENT_NAME.test(actor.mcpClientName) ? {} : { mcp_client_name: actor.mcpClientName };
   if (p === null) return { kind: null, ...mcp };
   switch (p.kind) {
     case "human":
       return { kind: p.kind, user_id: p.userId, ...mcp };
     case "delegation":
-      return { kind: p.kind, user_id: p.userId, delegation_id: p.delegationId, client_name: p.clientName, ...mcp };
+      return { kind: p.kind, user_id: p.userId, delegation_id: p.delegationId, ...mcp };
     case "machine":
       return { kind: p.kind, user_id: p.userId, machine_id: p.machineId, ...mcp };
     case "db_prep":
