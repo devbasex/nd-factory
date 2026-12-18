@@ -3,7 +3,7 @@ import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { useDraft } from "./draft.ts";
 
-// secret は秘密の値（持ち込みのキーなど）の欄で、値を伏せて出し、ブラウザーに覚えさせない
+// secret は秘密の値（シークレットの値など）の欄で、値を伏せて出し、ブラウザーに覚えさせない
 // multiline は、改行を含む文（ファイルの中身など）の欄
 // saved は保存済みの値で、欄の文が同じなら書きかけに数えない
 // suggestions は選べる候補で、候補に無い値も書ける

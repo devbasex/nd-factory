@@ -463,41 +463,6 @@
 
   {
     "method": "POST",
-    "path": "/v1/execution_settings/get",
-    "operation": "execution_settings.get",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/execution_settings/update",
-    "operation": "execution_settings.update",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/model_keys/list",
-    "operation": "model_keys.list",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/model_keys/create",
-    "operation": "model_keys.create",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/model_keys/delete",
-    "operation": "model_keys.delete",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/machines/list",
     "operation": "machines.list",
     "endpoint": "user"

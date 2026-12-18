@@ -60,6 +60,7 @@
       "machines": "所有PC",
       "ndf": "ndf設定",
       "teams": "所属チーム",
+      "projectsOf": "{{team}} のプロジェクトの設定",
       "teamCount_one": "{{count}} チームに所属",
       "teamCount_other": "{{count}} チームに所属"
     },
@@ -295,7 +296,6 @@
       "project_transfer_in_progress": "プロジェクトを別のチームへ移管している途中です",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です",
       "monthly_cap_reached": "今月の上限額に達しています",
-      "inference_not_allowed": "このモデルの利用方法は使えません",
       "currency_mismatch": "利用額と上限額の通貨が違います",
       "local_readonly": "Issue の実行の会話は閲覧のみできます",
       "local_machine_read_only": "このコンテナの会話は表示のみです。送信と回答をするには、PC で `nd-runtime dev-containers input on` を実行してください",
@@ -1199,43 +1199,6 @@
         "name": "マイチーム"
       }
     },
-    "execution": {
-      "sections": {
-        "settings": "既定の実行環境とモデルの利用方法",
-        "keys": "自分の API キー"
-      },
-      "actions": {
-        "change": "変更",
-        "addKey": "キーを追加",
-        "add": "追加",
-        "remove": "削除",
-        "machines": "設定の「アカウント」を開く"
-      },
-      "items": {
-        "addedAt": "追加日時",
-        "lastUsed": "最終使用",
-        "neverUsed": "まだ使っていません"
-      },
-      "addKey": {
-        "title": "自分の API キーを追加",
-        "body": "キーの値は送った後に画面に表示しません。保存した後も、だれも読み出せません"
-      },
-      "removeKey": {
-        "title": "キーを削除しますか",
-        "body": "{{provider}} のキーを削除します。削除したキーは使えなくなります"
-      },
-      "empty": {
-        "keys": "自分の API キーはまだありません"
-      },
-      "states": {
-        "changed": "実行環境とモデルの利用方法を変更しました",
-        "keyAdded": "キーを追加しました",
-        "keyRemoved": "キーを削除しました",
-        "failed": "保存できませんでした",
-        "keysUnread": "自分の API キーを読めませんでした"
-      },
-      "machinesNote": "PC は、チームでなく自分に登録します。登録と、利用停止中の PC の登録の解除は設定の「所有PC」で行います"
-    },
     "usage": {
       "sections": {
         "usage": "今月の利用量",
@@ -2028,40 +1991,6 @@
         "invalid": "理由を入力し直してください"
       }
     },
-    "execution_settings_update": {
-      "place": {
-        "label": "実行環境",
-        "required": "実行環境を選んでください",
-        "invalid": "実行環境を選び直してください"
-      },
-      "inference": {
-        "label": "モデルの利用方法",
-        "required": "モデルの利用方法を選んでください",
-        "invalid": "モデルの利用方法を選び直してください"
-      }
-    },
-    "model_keys_create": {
-      "provider": {
-        "label": "提供元",
-        "required": "提供元を入力してください",
-        "tooLong": "提供元が長すぎます",
-        "invalid": "提供元を入力し直してください"
-      },
-      "key": {
-        "label": "キー",
-        "required": "キーを入力してください",
-        "tooLong": "キーが長すぎます",
-        "invalid": "キーを入力し直してください"
-      }
-    },
-    "model_keys_delete": {
-      "reason": {
-        "label": "削除する理由（任意）",
-        "required": "理由を入力してください",
-        "tooLong": "理由が長すぎます",
-        "invalid": "理由を入力し直してください"
-      }
-    },
     "machines_delete": {
       "removal_kind": {
         "label": "解除する理由の種類",
@@ -2365,7 +2294,6 @@
         "notification_targets_create": "前に押していると、同じ通知先が 2 つできます。送りますか",
         "notification_targets_test": "前に押していると、テスト通知が 2 回届きます。送りますか",
         "delegations_create": "前に押していると、同じ Personal Access Token が 2 つできます。送りますか",
-        "model_keys_create": "前に押していると、同じキーが 2 つ登録されます。送りますか",
         "machines_create": "前に押していると、同じ PC が 2 つ登録されます。送りますか",
         "machine_registrations_create": "前に押していると、登録のコードが 2 つ出ます。新しいコードを使ってください。送りますか",
         "local_inputs_create": "前に押していると、同じ回答が 2 回送られます。送りますか",

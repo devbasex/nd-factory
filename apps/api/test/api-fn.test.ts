@@ -202,8 +202,6 @@ const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map(
 const LOCAL_USER_OPERATIONS = ["dev_containers.list", "dev_containers.update", "local_input_images.create", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_auths.update", "ndf_setting_changes.create", "ndf_setting_changes.get", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "ndf_settings.list", "consultations.create", "consultations.push", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.rename", "session_containers.resume", "session_containers.stop", "session_queues.list", "session_handoffs.list", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_editors.open", "session_editors.close"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43") && op.owner !== "#818").map((op) => op.name);
-// #6 が処理を持つ 2 の操作（実行の場所）
-const EXECUTION_OPERATIONS = ["execution_settings.get", "execution_settings.update"];
 // #8 が処理を持つ 4 の操作（人を待つものの数と、承認の依頼）
 const DECISION_OPERATIONS = ["approvals.answer", "approvals.get", "approvals.list", "waiting_counts.get"];
 // #286 と #606 が処理を持つ 7 の操作（通知と通知先）
@@ -213,7 +211,7 @@ const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.crea
 // audit_records.list は #287 が処理を持つ、操作の記録の読み出し
 // シークレットの操作（#754）
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list", "cloud_federations.update"];
-const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, "audit_records.list"];
+const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
@@ -246,17 +244,17 @@ describe("defaultApiDeps", () => {
     expect(missing).toEqual(["audit_records.list"]);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 25 の操作と、手元のマシンと手元の会話の 10 と、#6 の 2 の操作と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
+  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 25 の操作と、手元のマシンと手元の会話の 10 と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
   });
 
-  it("#4 と #5 と #6 と #8 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
+  it("#4 と #5 と #8 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
     const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
     const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
     const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
-    const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS].includes(op.name)).flatMap((op) => {
+    const gaps = OPERATIONS.filter((op) => [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS].includes(op.name)).flatMap((op) => {
       const out: string[] = [];
       if (isPending(op.item) || isPending(op.result)) out.push(`${op.name}: 形が未定`);
       if (!ROUTES.some((r) => r.operation === op.name)) out.push(`${op.name}: 経路が無い`);

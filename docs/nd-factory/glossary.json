@@ -14,7 +14,7 @@
     {
       "id": "execution",
       "name": "実行",
-      "meaning": "キュー・Issue の実行・実行の場所・推論の手段・進捗の事象"
+      "meaning": "キュー・Issue の実行・実行の場所・進捗の事象"
     },
     {
       "id": "judgment",
@@ -145,8 +145,8 @@
     {
       "term": "推論の手段",
       "context": "execution",
-      "meaning": "実行の claude が推論を呼ぶ手段。サービスの推論（`managed`）か持ち込みのキー（`byok`）。画面では「モデルの利用方法」と出す",
-      "source": "docs/nd-factory/design.md"
+      "meaning": "実行の claude が推論を呼ぶ手段（サービスの推論か持ち込みのキー）を選ぶこと。2026-12-18 に廃した。推論は、手元のマシンの持ち主の Claude のログインで行う",
+      "source": "docs/nd-factory/requirements.md"
     },
     {
       "term": "承認の依頼",
@@ -457,14 +457,14 @@
     {
       "term": "持ち込みのキー",
       "context": "execution",
-      "meaning": "チームが登録した推論の API キー（`byok`）。値はシークレットにだけ置き、nd-factory の画面と記録には名前だけを出す。画面では「自分の API キー」と出す",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "meaning": "チームが登録した推論の API キー。2026-12-18 に推論の手段とともに廃した。nd-factory は推論のキーを預からない",
+      "source": "docs/nd-factory/requirements.md"
     },
     {
       "term": "実行の設定",
       "context": "execution",
-      "meaning": "チームが決める、既定の推論の手段と使う持ち込みのキーの組。チームの行に置く。オーガナイザーは、始める時に推論の手段だけを写す。使う持ち込みのキーは写さない",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "meaning": "チームが決める、既定の推論の手段と使う持ち込みのキーの組。2026-12-18 に推論の手段とともに廃した",
+      "source": "docs/nd-factory/requirements.md"
     },
     {
       "term": "端末キー",

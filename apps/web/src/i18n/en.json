@@ -60,6 +60,7 @@
       "machines": "Machines",
       "ndf": "NDF settings",
       "teams": "Your teams",
+      "projectsOf": "Project settings in {{team}}",
       "teamCount_one": "Member of {{count}} team",
       "teamCount_other": "Member of {{count}} teams"
     },
@@ -295,7 +296,6 @@
       "project_transfer_in_progress": "The project is being transferred",
       "credential_rotation_in_progress": "Credentials are being rotated",
       "monthly_cap_reached": "The monthly spending cap is reached",
-      "inference_not_allowed": "This inference option is not available",
       "currency_mismatch": "The spend and the cap are in different currencies",
       "local_readonly": "Issue run conversations are read-only",
       "local_machine_read_only": "Conversations in this container are view only. Run `nd-runtime dev-containers input on` on the machine to send and answer",
@@ -1199,43 +1199,6 @@
         "name": "My team"
       }
     },
-    "execution": {
-      "sections": {
-        "settings": "Default place and inference",
-        "keys": "Your own keys"
-      },
-      "actions": {
-        "change": "Change",
-        "addKey": "Add a key",
-        "add": "Add",
-        "remove": "Remove",
-        "machines": "Open \"Account\" in the settings"
-      },
-      "items": {
-        "addedAt": "Added",
-        "lastUsed": "Last used",
-        "neverUsed": "Not used yet"
-      },
-      "addKey": {
-        "title": "Add your own key",
-        "body": "The key is not shown after you send it. Once saved, no one can read it back"
-      },
-      "removeKey": {
-        "title": "Remove this key?",
-        "body": "The {{provider}} key will be removed and can no longer be used"
-      },
-      "empty": {
-        "keys": "No keys yet"
-      },
-      "states": {
-        "changed": "Changed the place and inference",
-        "keyAdded": "Added the key",
-        "keyRemoved": "Removed the key",
-        "failed": "Could not save",
-        "keysUnread": "Your keys could not be loaded"
-      },
-      "machinesNote": "Local machines are registered to you, not to the team. Register them, or remove a suspended machine, in your settings"
-    },
     "usage": {
       "sections": {
         "usage": "This month's usage",
@@ -2028,40 +1991,6 @@
         "invalid": "Rewrite the reason"
       }
     },
-    "execution_settings_update": {
-      "place": {
-        "label": "Where to run",
-        "required": "Choose where to run",
-        "invalid": "Choose where to run again"
-      },
-      "inference": {
-        "label": "Inference",
-        "required": "Choose the inference",
-        "invalid": "Choose the inference again"
-      }
-    },
-    "model_keys_create": {
-      "provider": {
-        "label": "Provider",
-        "required": "Write the provider",
-        "tooLong": "The provider is too long",
-        "invalid": "Rewrite the provider"
-      },
-      "key": {
-        "label": "Key",
-        "required": "Write the key",
-        "tooLong": "The key is too long",
-        "invalid": "Rewrite the key"
-      }
-    },
-    "model_keys_delete": {
-      "reason": {
-        "label": "Reason for removing (optional)",
-        "required": "Write a reason",
-        "tooLong": "The reason is too long",
-        "invalid": "Rewrite the reason"
-      }
-    },
     "machines_delete": {
       "removal_kind": {
         "label": "Why you are removing it",
@@ -2365,7 +2294,6 @@
         "notification_targets_create": "If you pressed this before, the same notification target will be added twice. Send?",
         "notification_targets_test": "If you pressed this before, the test notification will arrive twice. Send?",
         "delegations_create": "If you pressed this before, the same personal access token will be created twice. Send?",
-        "model_keys_create": "If you pressed this before, the same key will be registered twice. Send?",
         "machines_create": "If you pressed this before, the same machine will be registered twice. Send?",
         "machine_registrations_create": "If you pressed this before, two registration codes will be issued. Use the new one. Send?",
         "local_inputs_create": "If you pressed this before, the same answer will be sent twice. Send?",

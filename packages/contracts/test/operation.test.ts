@@ -798,7 +798,7 @@ describe("keepsAccessReason", () => {
   });
 
   it("操作が持たない理由・not_found・印の無い 403 で偽", () => {
-    expect(keepsAccessReason(op, "inference_not_allowed")).toBe(false);
+    expect(keepsAccessReason(op, "concurrency_full")).toBe(false);
     expect(keepsAccessReason(op, "not_found")).toBe(false);
     expect(keepsAccessReason(op, "fixture_forbidden")).toBe(false);
   });

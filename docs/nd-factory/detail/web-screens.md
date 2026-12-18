@@ -144,7 +144,7 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）・非公開リポ
 - モックに無い送信の一時停止は、状態と戻し方だけを「動作環境」に出す
 - **受信の途絶えたマシンの「動作環境」は「設定済み」にしない**。最後の受信から [オンラインと数える長さ](machines.md#設定の値) を過ぎたマシンと、まだ受信の無いマシンは、今の動作環境が分からないので、状態の印を出さない（要対応には数えない。電源を切っただけのマシンもあるため）。理由は [画面ログインの無い常駐](machines.md#画面ログインの無い常駐) にある
 - **同時実行の上限は、決めていなくても「設定済み」にする**。既定で動くからである。マシン全体を決めていなければ、今の値は「自動」と出す。既定がマシンのメモリで変わり、画面からは数を言えない。マシンがまだ知らせていなくても入力欄を出す。値は API に残り、マシンがつながったときに受ける
-- **実行の場所の項目を置かない**。開発を動かすのは手元のマシンだけで、選ぶものが無い。古い URL はチームの区分へ移す
+- **実行の場所と推論の項目を置かない**。開発を動かすのは手元のマシンだけで、推論もマシンの Claude のログインで行うので、選ぶものが無い。古い URL はチームの区分へ移す
 
 ## セッションを始めてから指示するまで
 
@@ -322,7 +322,6 @@ GitHub の画面から戻る先は、設定と同じ R9 の「GitHub との接�
 | --- | --- | --- | --- |
 | 委任（画面の名前は「Personal Access Token」） | `delegations.*` | 「アカウント」の項目を作ってあり、隠している | [#11](https://github.com/devbasex/nd-factory/issues/11) |
 | 利用量と上限・費用の記録 | `usage.get`・`usage_records.list`・`spend_caps.update` | 「チーム」の項目とセットアップの入口を作ってあり、隠している | [#29](https://github.com/devbasex/nd-factory/issues/29) |
-| 持ち込みのキー | `model_keys.*` | 無い | [#6](https://github.com/devbasex/nd-factory/issues/6) |
 | 起票の依頼 | `issue_requests.create` | 無い | [#10](https://github.com/devbasex/nd-factory/issues/10) |
 | サービスが立てるオーガナイザーと会話 | `organizers.*`・`organizer_messages.*` | 無い | [#10](https://github.com/devbasex/nd-factory/issues/10) |
 

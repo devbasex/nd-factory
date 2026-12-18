@@ -193,7 +193,7 @@ export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | nu
 }
 
 // 判断できないときに、画面で確かめる場所
-const CHECK_AT: Readonly<Record<string, RouteId>> = { "model_keys.create": "R9", "projects.archive": "R9" };
+const CHECK_AT: Readonly<Record<string, RouteId>> = { "projects.archive": "R9" };
 
 // ---- 待ち ----
 

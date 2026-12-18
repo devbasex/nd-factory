@@ -50,7 +50,7 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリ・Issue の候補の 12 操作（#5）、割り当てを移す・プロジェクトを永久にアーカイブする 5 操作（#285）、実行の場所の 2 操作（#6）、待ちの数と承認の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）、シークレットの 6 操作（#754）
+// プロジェクト・GitHub App の導入・リポジトリ・Issue の候補の 12 操作（#5）、割り当てを移す・プロジェクトを永久にアーカイブする 5 操作（#285）、待ちの数と承認の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）、シークレットの 6 操作（#754）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -319,7 +319,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 8 操作・チームの 13 操作・プロジェクトの 18 操作・実行の場所の 2 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+// 利用者の 8 操作・チームの 12 操作・プロジェクトの 18 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer">,
