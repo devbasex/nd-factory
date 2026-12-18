@@ -43,7 +43,7 @@ import { FilterCriteria, FilterRule, type IFunction, StartingPosition } from "aw
 import { AaaaRecord, ARecord, HostedZone, type IHostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
-import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
+import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, type IBucket } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
 import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
@@ -53,6 +53,7 @@ import type { Construct } from "constructs";
 import { API_FN_OPERATIONS } from "./api-operations.ts";
 import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
+import { type Stage, confirmationStage } from "./confirmation-stage.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
 import {
   type AppResourceNames,
@@ -281,7 +282,17 @@ export class AppStack extends Stack {
     new CfnOutput(this, "WebUrl", { value: webRoot });
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
 
+    this.setConfirmationStage(confirmationStage(s));
     applyTags(this, s);
+  }
+
+  // 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」）を、設定から決めて関数の環境変数へ入れる。
+  // 反映の直前の検査（assembly-check.ts の checkTemplateStage）は、API Gateway が呼ぶ関数の全部が段階を持ち、
+  // テンプレートのどの値も設定から決め直した段階と同じことを求める。呼ばれる関数を漏らさないよう、アプリの Node の関数の全部へ入れる
+  private setConfirmationStage(stage: Stage): void {
+    for (const c of this.node.findAll()) {
+      if (c instanceof NodejsFunction) c.addEnvironment(API_ENV_NAMES.confirmationStage, stage);
+    }
   }
 
   // API の起点の関数（api-fn）と、その実行のロールの権限を作る

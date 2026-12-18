@@ -745,7 +745,7 @@ async function run(req: Request): Promise<DispatchResult> {
   const valid = parsed.flatMap((p, i) => (p.ok ? [{ index: i, value: p.value }] : []));
   let decision;
   try {
-    decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, req.log);
+    decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, req.log, deps.confirmationStage);
   } catch (error) {
     req.log.error("認可の読み手が失敗した", { error: errorName(error) });
     return finish(req, problem(503, "unavailable"));
