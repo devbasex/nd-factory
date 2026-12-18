@@ -160,15 +160,14 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
 // 同じヘッダの並びで、nd ランタイムが使える機能の名前を , でつないで知らせる。サービスは、機能の有無をこれで決める（machines.md の「使える機能の知らせ」）。
 // runtime_update は画面の操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き、
-// container_settings は ndf設定のコンテナの変更の受け取り（知らせない版は place を知らず、応答の全体を読めない）。
 // repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
 // cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始める画面が更新を案内する）。
 // images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
-// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。
-// handoff は引継ぎ文書の写しと、始める段階 handoff（#1162）。API が先に扱い、nd ランタイムはまだ知らせない。扱えるようにする変更で RUNTIME_FEATURES へ移す
+// handoff は引継ぎ文書の写しと、始める段階 handoff（#1162。知らせない版のマシンでは、「前のセッションから続ける」を選べない）。
+// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings", "cloud_tokens", "images"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "handoff";
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff"] as const;
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -641,8 +640,8 @@ export type NdfSettingReportResponse = z.infer<typeof ndfSettingReportResponse>;
 // 1 回に渡す変更の数の上限。残りは次の回に渡す
 export const NDF_CHANGE_BATCH_MAX = 50;
 export const ndfSettingsRequest = z.strictObject({});
-// 変更 1 つ。place があれば、そのコンテナのスコープ、無ければ所有PC のスコープの変更。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
-export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), place: containerId.optional(), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
+// 所有PC のスコープの変更 1 つ。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
+export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
 // リポジトリの変更。number が null なら、changes をまとめて Pull Request にする。番号があれば、その Pull Request がまだ開いているかだけを確かめる
 export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX) });

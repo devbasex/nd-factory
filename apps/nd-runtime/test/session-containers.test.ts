@@ -133,7 +133,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -894,6 +894,46 @@ describe("コンテナに渡すもの（I29）", () => {
   it("組み立てるイメージの Dockerfile に、秘密を受け取る所が無い", async () => {
     const text = await readFile(new URL("../session/Dockerfile", import.meta.url), "utf8");
     expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CODEX_VERSION", "KIRO_CLI_VERSION", "KIRO_CLI_SHA256_AARCH64", "KIRO_CLI_SHA256_X86_64", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
+  });
+});
+
+describe("前のセッションから続ける（#1162）", () => {
+  const BODY = "---\nstatus: active\n---\n# 引継ぎ\n";
+  const HANDED = { repository: "acme/web", name: "organizer-acme", body: BODY };
+  const placed = (docker: FakeDocker) => docker.inputs.filter((c) => c.args.includes("handoff")).map((c) => ({ args: c.args.slice(c.args.indexOf("handoff")), input: c.input, user: c.args.includes("--user") }));
+
+  it("リポジトリの後、シークレットの前に受け取り、同じリポジトリの clone へ会話の利用者の権限で、本文を標準入力だけで渡して置く", async () => {
+    const docker = fakeDocker();
+    const steps: string[] = [];
+    const asked: unknown[] = [];
+    const receiveHandoff = async (session: unknown) => {
+      asked.push(session);
+      return HANDED;
+    };
+    const m: SessionManager = manager(docker, { receiveHandoff, receiveSecrets: async () => [], onReport: () => steps.push(...m.reports().flatMap((r) => (r.kind === "step" ? [r.step] : []))) });
+    expect(await process(m, instruction({ handoff: true, secrets: true }))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(steps).toEqual(["image", "access", "container", "repository", "handoff", "secrets", "claude"]);
+    expect(asked).toEqual([{ session_id: SES, generation: 1 }]);
+    expect(placed(docker)).toEqual([{ args: ["handoff", "acme/web", "organizer-acme"], input: BODY, user: false }]);
+    expect(docker.calls.flat().join(" ")).not.toContain("# 引継ぎ");
+  });
+
+  it("続きから始めないセッションは、受け取らずに段階を飛ばす", async () => {
+    const docker = fakeDocker();
+    const asked = vi.fn(async () => HANDED);
+    expect(await process(manager(docker, { receiveHandoff: asked }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect([asked.mock.calls.length, placed(docker)]).toEqual([0, []]);
+  });
+
+  it("渡されないか、置けなくても、セッションは始め、記録に残す", async () => {
+    for (const over of [{ receiveHandoff: async () => null }, { receiveHandoff: async () => Promise.reject(new Error("x")) }, { receiveHandoff: async () => HANDED, broken: true }]) {
+      const docker = fakeDocker();
+      if ("broken" in over) docker.scripts["handoff"] = bad(1, "引継ぎ文書を置けません");
+      const problems: string[] = [];
+      expect(await process(manager(docker, { ...over, onProblem: (code: string) => problems.push(code) }), instruction({ handoff: true }))).toEqual([{ ...DONE, kind: "running" }]);
+      expect(problems).toContain("session_handoff_not_placed");
+      expect(docker.calls.some((c) => c.includes("start") && c.includes(SES))).toBe(true);
+    }
   });
 });
 

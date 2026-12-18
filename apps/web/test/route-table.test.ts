@@ -91,10 +91,7 @@ describe("画面マップの表", () => {
     // 相談の 2 つは、画面を #819 が作る。外の接続（MCP）を止めたことを実機で確かめるまで、利用者に出さない（mission-work.md の「相談のコンテナ」）。
     const CONSULTATIONS = ["consultations.create", "consultations.push"];
     expect(missing).toEqual(expect.arrayContaining(CONSULTATIONS));
-    // 前のセッションから続ける（#1162）の引継ぎ文書の一覧は、API を先に作った。「新しいセッション」のダイアログが使うようにする変更で、ここから外す
-    const PENDING_SCREENS = ["session_handoffs.list"];
-    expect(missing).toEqual(expect.arrayContaining(PENDING_SCREENS));
-    const outside = missing.filter((name) => name !== "issue_requests.create" && !CONSULTATIONS.includes(name) && !PENDING_SCREENS.includes(name));
+    const outside = missing.filter((name) => name !== "issue_requests.create" && !CONSULTATIONS.includes(name));
     expect(missing).toContain("issue_requests.create");
     expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
     expect(outside).toHaveLength(8);

@@ -22,6 +22,7 @@ const machine = (name: string, over: Record<string, unknown> = {}) => ({
   paused: false,
   runtime_outdated: false,
   cloud_tokens: true,
+  handoff: true,
   containers: "ready",
   enabled_team_ids: null,
   free_memory_bytes: 4 * 1024 ** 3,
@@ -85,9 +86,13 @@ describe("新しいセッションのダイアログ", () => {
   });
   // auths はマシンの ID から認証の状態。null は読めない
   // authsRead は、NDF の認証の答えを返すまで待たせる
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => []) => {
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => [], handoffs: () => unknown[] | null = () => []) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
       if (name === "ndf_auths.get") await authsRead;
+      if (name === "session_handoffs.list") {
+        const found = handoffs();
+        return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
+      }
       if (name === "session_clouds.list") {
         const found = clouds();
         return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
@@ -293,6 +298,58 @@ describe("新しいセッションのダイアログ", () => {
     expect(sent).not.toHaveProperty("secret_ids");
   });
 
+  describe("前のセッションから続ける（#1162）", () => {
+    const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e403";
+    const OTHER_MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+    const handoff = (over: Record<string, unknown> = {}) => ({ machine_id: MACHINE, session_id: BEFORE, short_id: 12, session_name: "ログインの改善", session_state: "stopped", repository: "acme/web", name: "organizer-acme", purpose: "ログインの改善を続ける", written_at: "2026-01-02T23:50:00.000Z", received_at: "2026-01-02T23:51:00.000Z", ...over });
+    const open = (rows: () => unknown[] | null, over: object = {}, machines: unknown[] = []) =>
+      show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE, ...over }), ...machines] as never }), () => READY, () => [], () => true, Promise.resolve(), () => [], rows);
+    const choose = (host: HTMLElement, name: string) => click(host.querySelector(`[data-handoff="${name}"] input`));
+
+    it("選んだリポジトリの引継ぎ文書を、最後に書いた時刻の新しい順に、名前・短いセッション ID・目的・マシンと並べる。既定は選ばずに始める", async () => {
+      const { host, start } = await open(() => [handoff({ name: "old", written_at: "2026-01-01T00:00:00.000Z" }), handoff()]);
+      expect([...host.querySelectorAll("[data-handoff]")].map((l) => l.getAttribute("data-handoff"))).toEqual(["organizer-acme", "old"]);
+      expect(host.querySelector('[data-handoff="organizer-acme"]')?.textContent).toContain("ログインの改善 S12 ・ ログインの改善を続ける ・ acme-pc");
+      const [sent] = await start();
+      expect(sent).not.toHaveProperty("continue_from");
+    });
+
+    it("選ぶと、前のセッションと文書の名前を送る", async () => {
+      const { host, start } = await open(() => [handoff()]);
+      choose(host, "organizer-acme");
+      expect(await start()).toEqual([expect.objectContaining({ continue_from: { session_id: BEFORE, name: "organizer-acme" } })]);
+    });
+
+    it("前のセッションが動いていれば停止すると出し、前のマシンがつながっていなければ、つながったときに停止すると出す", async () => {
+      const running = await open(() => [handoff({ session_state: "running" })]);
+      choose(running.host, "organizer-acme");
+      expect(running.host.querySelector('[data-part="handoff-stops"]')?.textContent).toBe("始めると、前のセッション S12 を停止します");
+      const away = await open(() => [handoff({ session_state: "running", machine_id: OTHER_MACHINE })], {}, [machine("acme-old", { machine_id: OTHER_MACHINE, state: "offline" })]);
+      choose(away.host, "organizer-acme");
+      expect(away.host.querySelector('[data-part="handoff-stops"]')?.getAttribute("data-away")).toBe("true");
+      const stopped = await open(() => [handoff()]);
+      choose(stopped.host, "organizer-acme");
+      expect(stopped.host.querySelector('[data-part="handoff-stops"]')).toBeNull();
+    });
+
+    it("引継ぎ文書を扱えない nd ランタイムのマシンでは選べず、更新を案内して、選ばずに始める", async () => {
+      const { host, start } = await open(() => [handoff()], { handoff: false });
+      expect(host.querySelector<HTMLFieldSetElement>('[data-part="handoffs"]')?.disabled).toBe(true);
+      expect(host.querySelector('[data-part="handoff-outdated"]')).not.toBeNull();
+      const [sent] = await start();
+      expect(sent).not.toHaveProperty("continue_from");
+    });
+
+    it("文書が 1 つも無いか、読めなければ欄を出さず、ふつうに始められる", async () => {
+      for (const rows of [() => [], () => null]) {
+        const { host, start } = await open(rows);
+        expect(host.querySelector('[data-part="handoffs"]')).toBeNull();
+        const [sent] = await start();
+        expect(sent).toMatchObject({ repository: "acme/web" });
+      }
+    });
+  });
+
   describe("クラウドの 1 時間の証明（#1008）", () => {
     const CLOUDS = [
       { cloud: "aws", delivery: "always" },
@@ -359,6 +416,17 @@ describe("開始の画面", () => {
     click(host.querySelector('[data-other="investigate"]'));
     expect(onFill).toHaveBeenLastCalledWith("次の不具合の原因を調査してください。");
     expect(call.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["issue_candidates.list"]);
+  });
+
+  it("前のセッションから続けたセッションでは、続きから始める文を勧め、押すと画面で組んだ文を入力欄へ渡すだけで送らない。前のセッションを再開する勧めは出さない（#1162）", async () => {
+    const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e403";
+    const containers = [container(SELF, { continue_from: { session_id: BEFORE, name: "organizer-acme" } }), container(BEFORE, { state: "stopped", short_id: 12 })];
+    const { host, onFill } = show(feedOf({ containers: containers as never }), [{}, {}]);
+    await settle();
+    expect(host.querySelector("[data-part=start]")?.getAttribute("data-situation")).toBe("continued");
+    expect(host.querySelector("[data-suggestion]")?.textContent).toContain("前のセッション（S12）の続きから始める");
+    click(host.querySelector("[data-suggestion]"));
+    expect(onFill).toHaveBeenCalledWith("前のセッション（S12）の引継ぎ文書 .ndf/handoff/organizer-acme.md を読み、「次に実行するコマンド」から続けてください。");
   });
 
   it("Issue が無ければ相談を勧める", async () => {

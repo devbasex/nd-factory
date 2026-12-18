@@ -143,6 +143,7 @@ const registration = (over: Row): Row => ({
   containers: null,
   runtime_outdated: false,
   cloud_tokens: true,
+  handoff: true,
   expires_at: "2026-01-03T00:10:00.000Z",
   ...over,
 });
@@ -164,6 +165,7 @@ const machineRow = (over: Row = {}): Row => ({
   paused: false,
   runtime_outdated: false,
   cloud_tokens: true,
+  handoff: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { SessionFeed } from "../src/screens/local/session-feed.ts";
-import { blockedOf, type Change, type Changes, changesAt, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, latestPull, matchesQuery, type NdfPlace, placesOf, type Pull, rangeText, repositoryValueOf, rowsOfReading, type SettingRow, statusOf, valueOfScope, valueText, withDraft } from "../src/screens/ndf-settings-view.ts";
+import { blockedOf, type Change, type Changes, changesAt, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, latestPull, matchesQuery, type NdfPlace, placesOf, type Pull, rangeText, repositoryValueOf, rowsOfReading, type Scope, SCOPES, type SettingRow, statusOf, unusedKeysOf, valueOfScope, valueText, withDraft } from "../src/screens/ndf-settings-view.ts";
 
 // ndf設定（R23）の見る場所と行の組み立て（#752）
 
@@ -61,10 +61,15 @@ describe("行の組み立て", () => {
   const [row, unknown] = rowsOfReading(reading, "ja");
 
   it("効いている値と決めたスコープはそのままで、説明・単位・値の無いスコープを定義から足す", () => {
-    expect(row).toMatchObject({ scope: "user", value: "3", description: "直す回数", unit: "回", pending: true, empty: [{ scope: "pc", allowed: false }, { scope: "container", allowed: false }] });
+    expect(row).toMatchObject({ scope: "user", value: "3", description: "直す回数", unit: "回", pending: true, empty: [{ scope: "pc", allowed: false }] });
     expect(rowsOfReading(reading, "en")[0]?.description).toBe("Fix rounds");
     // 定義に無いキーも、値は出す
     expect(unknown).toMatchObject({ key: "new.key", value: "3", description: "", empty: [] });
+  });
+  it("使わないキーのうち、廃止したコンテナのスコープに残っている値を分ける（#1196）", () => {
+    const left = { key: "flow.turns", scope: "container", path: "~/.config/ndf/settings/container.json" };
+    const other = { key: "future.key", scope: "user", path: "~/.config/ndf/settings/user.json" };
+    expect(unusedKeysOf([other, left])).toEqual({ unknown: [other], retired: [left] });
   });
   it("選んだスコープの値は、使わなかった値からも引く", () => {
     expect([valueOfScope(row!, "user")?.value, valueOfScope(row!, "repo")?.value, valueOfScope(row!, "pc")]).toEqual(["3", "5", null]);
@@ -97,28 +102,30 @@ describe("値の表示", () => {
 });
 
 describe("変更できるか", () => {
-  const definition = { key: "flow.turns", class: "normal", scopes: ["user", "pc", "container", "repo"], pending: false, settable: true, rule: { type: "integer" } };
-  const blocked = (over: object | null, scope: "user" | "pc" | "container" | "repo" = "pc", container: string = SES, writable: boolean | null = null, repository: NdfPlace["repository"] = null) => blockedOf({ definition: over === null ? undefined : { ...definition, ...over } } as unknown as SettingRow, scope, { container, repository }, writable === null ? null : { container_writable: writable, repository_writable: writable });
+  const definition = { key: "flow.turns", class: "normal", scopes: ["user", "pc", "repo"], pending: false, settable: true, rule: { type: "integer" } };
+  const blocked = (over: object | null, scope: Scope = "pc", writable: boolean | null = null, repository: NdfPlace["repository"] = null) => blockedOf({ definition: over === null ? undefined : { ...definition, ...over } } as unknown as SettingRow, scope, { repository }, writable === null ? null : { repository_writable: writable });
 
   it("ふつうの区分で、欄を作れて、そのスコープに置けるキーだけを変えられる。ほかは理由を返す", () => {
     expect(blocked({})).toBeNull();
     expect(blocked({}, "user")).toBeNull();
-    expect([blocked({}, "repo"), blocked({}, "repo", SES, true, REPO), blocked({}, "repo", SES, false, REPO)]).toEqual(["noRepository", null, "runtimeRepository"]);
+    expect([blocked({}, "repo"), blocked({}, "repo", true, REPO), blocked({}, "repo", false, REPO)]).toEqual(["noRepository", null, "runtimeRepository"]);
     expect(blocked({ scopes: ["repo"] })).toBe("notAllowed");
-    expect(blocked({ managed: "concurrency" }, "container")).toBe("managed");
+    expect(blocked({ managed: "concurrency" }, "user")).toBe("managed");
     expect(blocked({ pending: true })).toBe("pending");
     expect(blocked({ settable: undefined })).toBe("runtime");
     expect(blocked({ class: "guard" })).toBe("class");
-    // 版が古くても、見る場所にリポジトリやコンテナが無くても、キーの性質の理由を先に返す
-    expect([blocked({ class: "command", settable: undefined }), blocked({ class: "guard" }, "repo"), blocked({ settable: false }, "container", "pc")]).toEqual(["class", "class", "form"]);
+    // 版が古くても、見る場所にリポジトリが無くても、キーの性質の理由を先に返す
+    expect([blocked({ class: "command", settable: undefined }), blocked({ class: "guard" }, "repo"), blocked({ settable: false }, "repo")]).toEqual(["class", "class", "form"]);
     expect(blocked({ class: "brand_new" })).toBe("class");
     expect(blocked({ settable: false })).toBe("form");
     expect(blocked({ rule: undefined })).toBe("form");
     expect(blocked(null)).toBe("unknown");
   });
 
-  it("コンテナの値は、コンテナを見ていて、nd ランタイムが受け取れる版のときに変えられる", () => {
-    expect([blocked({}, "container", SES, true), blocked({}, "container", "pc", true), blocked({}, "container", SES, false), blocked({}, "pc", SES, false)]).toEqual([null, "noContainer", "runtimeContainer", null]);
+  it("選べるスコープに、廃止したコンテナのスコープは無い（#1196）", () => {
+    expect(SCOPES).toEqual(["user", "pc", "repo"]);
+    // NDF がコンテナに置けると答える前の定義でも、所有PC の値はリポジトリの版によらず変えられる
+    expect([blocked({ scopes: ["user", "pc", "container", "repo"] }), blocked({}, "pc", false)]).toEqual([null, null]);
   });
 });
 
@@ -137,8 +144,8 @@ describe("入力欄", () => {
 
 describe("変更の様子", () => {
   const READ = "2026-01-02T00:10:00.000Z";
-  const change = (over: Partial<Change> = {}): Change => ({ change_id: "nsc_01935b4e-7c2a-7d10-8f3e-00000000c001", scope: "pc", place: null, key: "flow.turns", value: "8", state: "applied", current: null, text: "", delivered: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:05:00.000Z", ...over }) as Change;
-  const changesOf = (changes: Change[], user_values: Changes["user_values"] = []): Changes => ({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_writable: true, repository_writable: true, user_values, user_problems: [], changes, pulls: [] }) as Changes;
+  const change = (over: Partial<Change> = {}): Change => ({ change_id: "nsc_01935b4e-7c2a-7d10-8f3e-00000000c001", scope: "pc", key: "flow.turns", value: "8", state: "applied", current: null, text: "", delivered: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:05:00.000Z", ...over }) as Change;
+  const changesOf = (changes: Change[], user_values: Changes["user_values"] = []): Changes => ({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", repository_writable: true, user_values, user_problems: [], changes, pulls: [] }) as Changes;
 
   it("見ている場所の値が、PC へ書いた後に届いて、初めて反映済みになる", () => {
     expect(statusOf(change(), READ)).toBe("done");
@@ -159,13 +166,6 @@ describe("変更の様子", () => {
     expect(currentOf(row, "pc", changesOf([]), READ)).toBe("5");
     expect(currentOf(row, "pc", changesOf([change({ updated_at: "2026-01-02T00:11:00.000Z" })]), READ)).toBe("8");
     expect(currentOf(row, "pc", changesOf([change({ state: "pending" })]), READ)).toBe("5");
-  });
-
-  it("ほかのコンテナの変更は、見ている場所の変更に数えない", () => {
-    const here = change({ scope: "container", place: SES, value: "1" });
-    const all = changesOf([change({ scope: "container", place: "dev-0" }), here, change()]);
-    expect(latestChange(changesAt(all, { container: SES, repository: null }), "container", "flow.turns")).toBe(here);
-    expect(changesAt(all, { container: "pc", repository: null }).changes.map((c) => c.scope)).toEqual(["pc"]);
   });
 
   it("行に出す変更は、同じスコープとキーの新しいもの。取り下げたものは除く", () => {
@@ -193,8 +193,8 @@ describe("リポジトリの変更", () => {
     const mine = pull({});
     const all = changesOf([pull({ state: "withdrawn" }), pull({ changes: [{ key: "other", value: "1" }] }), mine, pull({ repository: "acme/api" })]);
     expect(latestPull(all, "flow.turns")).toBe(mine);
-    expect(changesAt(all, { container: SES, repository: REPO }).pulls).toHaveLength(3);
-    expect(changesAt(all, { container: "pc", repository: null }).pulls).toEqual([]);
+    expect(changesAt(all, { repository: REPO }).pulls).toHaveLength(3);
+    expect(changesAt(all, { repository: null }).pulls).toEqual([]);
   });
 
   it("変更をためる。見ていた値に戻したら外す", () => {

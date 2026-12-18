@@ -121,7 +121,7 @@ describe("守り", () => {
     expect(await s.create()).toMatchObject(refusal(409, "repo_not_in_project"));
     const off = await setup({ enabled_team_ids: [] });
     expect(await off.create()).toMatchObject(refusal(409, "team_not_enabled"));
-    const old = await setup({ runtime_features: ["container_settings"] });
+    const old = await setup({ runtime_features: ["consultation"] });
     expect(await old.create()).toMatchObject(refusal(409, "runtime_outdated"));
     expect((await old.get()).repository_writable).toBe(false);
   });

@@ -1,12 +1,12 @@
 import type { NdfChangeResult } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec, type MachineRow, type NdfSettingDefinition, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, ndfChangeCodec, type NdfChangeRow, type NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { hasNdfSettingChanges, ndfSettingResultsCreate, ndfSettingsForMachine } from "../../src/modules/local/ndf-setting-changes.ts";
 import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
 import { bodyOf, fakeConnections, newEnv, register, send } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MCH2, MEMBER, OTHER_PRJ, OWNER, refusal, SES, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, OWNER, refusal, SES, uuid, world } from "./world.ts";
 
 // ndf設定の変更（#752。detail/ndf-settings.md の「正本と受け渡し」「変更の行き違い」「守り」）。キーの名前は作り物
 
@@ -187,100 +187,39 @@ describe("守り", () => {
   });
 });
 
-describe("コンテナの変更", () => {
-  const OTHER = `ses_${uuid(0x52)}` as const;
-  const withContainers = async (over: Partial<MachineRow> = {}) => {
-    const s = await setup();
-    const machine = { runtime_version: "2026.1216.2230", runtime_features: ["container_settings"], places: [{ container_id: "dev-0", container_name: null, state: "running" as const, last_seen_at: new Date(s.w.now.ms).toISOString() }], ...over };
-    s.w.machine(MCH, OWNER, { containers: "ready", ...machine });
-    const state = (session_id: SessionContainerRow["session_id"], value: SessionContainerRow["state"]) => s.w.session({ session_id, machine_id: MCH, state: value });
-    state(SES, "running");
-    state(OTHER, "running");
-    for (const place of [SES, OTHER, "dev-0"]) {
-      await ndfSettingReportsCreate(s.w.db, { machine_id: MCH, places: machine.places }, { reading: { place, ndf_version: "12.4.1", definitions_digest: "c".repeat(64), problem: null, values: [], unknown: [], read_at: new Date(s.w.now.ms).toISOString() }, definitions: [definition({ scopes: ["container"] }), definition({ key: "sample.hook", scopes: ["container"], class: "command", rule: { type: "string" } })] }, s.w.now.ms);
-    }
-    const on = { machine_id: MCH, user_id: OWNER, ...machine };
-    return { ...s, state, changeIn: (place: string | undefined, item: object = {}) => s.change({ scope: "container", ...(place === undefined ? {} : { place }), ...item }), hand: async () => (await ndfSettingsForMachine(s.w.db, on, s.w.now.ms)).changes, due: () => hasNdfSettingChanges(s.w.db, on, s.w.now.ms) };
+describe("廃止したコンテナのスコープ（#1196）", () => {
+  /** 前の版が残したコンテナの変更の行（NDF_CHANGE_IN#） */
+  const seedRetired = (s: Awaited<ReturnType<typeof setup>>, n: number, state: NdfChangeRow["state"]): string => {
+    const at = new Date(s.w.now.ms).toISOString();
+    const change_id = `nsc_${uuid(0x70 + n)}`;
+    s.w.table.seed("local", writeRow(ndfChangeCodec, { schema_version: 1, version: 1, incarnation: INC, change_id, user_id: OWNER, machine_id: MCH, place: SES, key: "sample.limit", value: "8", expected: null, state, current: null, text: "", settings_version: null, created_at: at, updated_at: at, expire_at: Math.floor(s.w.now.ms / 1000) + 30 * 86_400 }));
+    return change_id;
   };
 
-  it("変えるコンテナを付けて渡し、結果を受けると反映済みになる。同じキーでも、ほかのコンテナと所有PC の変更とは混ざらない", async () => {
-    const s = await withContainers();
-    const first = await s.changeIn(SES);
-    const other = await s.changeIn(OTHER, { value: "4" });
-    const dev = await s.changeIn("dev-0", { value: "5" });
+  it("コンテナのスコープの変更は、形で断り、何も残さない", async () => {
+    const s = await setup();
+    expect(await s.change({ scope: "container", place: SES })).toMatchObject({ ok: false, status: 400 });
+    expect(await s.change({ scope: "container" })).toMatchObject({ ok: false, status: 400 });
+    expect(await s.get()).toMatchObject({ changes: [] });
+    expect(s.w.table.rows("local").filter((row) => String(row["sk"]).startsWith("NDF_CHANGE"))).toEqual([]);
+  });
+
+  it("前の版が残した渡す前の変更は、PC へ渡さずに取り消し、画面にも返さない。所有PC の同じキーの変更は妨げない", async () => {
+    const s = await setup();
+    const retired = seedRetired(s, 1, "pending");
+    const handed = seedRetired(s, 2, "handed");
+    expect(await s.due()).toBe(true);
     const pc = await s.change({ value: "6" });
-    const again = await s.changeIn(SES, { value: "7" });
-    expect(await s.hand()).toEqual([
-      { change_id: other.item["change_id"], place: OTHER, key: "sample.limit", value: "4", expected: null },
-      { change_id: dev.item["change_id"], place: "dev-0", key: "sample.limit", value: "5", expected: null },
-      { change_id: pc.item["change_id"], key: "sample.limit", value: "6", expected: null },
-      { change_id: again.item["change_id"], place: SES, key: "sample.limit", value: "7", expected: null },
+    expect(await s.hand()).toEqual({ user: null, changes: [{ change_id: pc.item["change_id"], key: "sample.limit", value: "6", expected: null }] });
+    expect(s.w.table.rows("local").filter((row) => [retired, handed].includes(String(row["change_id"]))).map((row) => [row["change_id"], row["state"]])).toEqual([
+      [retired, "withdrawn"],
+      [handed, "handed"],
     ]);
-    expect(await s.report([s.applied(again.item["change_id"])])).toEqual(["recorded"]);
-    const { changes, ...got } = await s.get();
-    expect(got).toMatchObject({ container_writable: true });
-    expect(changes.map((c) => [c["change_id"], c["scope"], c["place"], c["state"]])).toEqual([
-      [again.item["change_id"], "container", SES, "applied"],
-      [pc.item["change_id"], "pc", null, "handed"],
-      [dev.item["change_id"], "container", "dev-0", "handed"],
-      [other.item["change_id"], "container", OTHER, "handed"],
-      [first.item["change_id"], "container", SES, "withdrawn"],
-    ]);
-    // place を知らない前の API は、NDF_CHANGE# の行だけを所有PC の変更として読む
-    expect(s.w.table.rows("local").filter((row) => String(row["sk"]).startsWith("NDF_CHANGE#")).map((row) => row["change_id"])).toEqual([pc.item["change_id"]]);
-  });
-
-  it("止まっているコンテナの変更は、動き出すまで渡さず、取り下げられる", async () => {
-    const s = await withContainers();
-    s.state(SES, "stopped");
-    const { item } = await s.changeIn(SES);
-    expect([await s.due(), await s.hand()]).toEqual([false, []]);
-    expect((await s.get()).changes).toMatchObject([{ state: "pending" }]);
-    s.state(SES, "running");
-    expect([await s.due(), (await s.hand()).length]).toEqual([true, 1]);
-    s.state(OTHER, "stopped");
-    const second = await s.changeIn(OTHER);
-    expect(await s.w.call(human(OWNER), "ndf_setting_changes.withdraw", { machine_id: MCH, change_id: second.item["change_id"] }, false)).toMatchObject({ ok: true });
-    expect(item["state"]).toBe("pending");
-  });
-
-  it("コンテナが無くなったら、待っている変更を取り消す。別のコンテナへは渡さない", async () => {
-    const s = await withContainers();
-    await s.changeIn(SES);
-    await s.hand();
-    s.w.table.remove("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${SES}` });
-    expect([await s.due(), await s.hand(), await s.due()]).toEqual([true, [], false]);
-    expect((await s.get()).changes).toMatchObject([{ state: "withdrawn" }]);
-  });
-
-  it("無いコンテナ・許していないキー・形の違う値・古い nd ランタイムは断り、何も残さない", async () => {
-    const s = await withContainers();
-    for (const place of [undefined, "pc", "dev-9", `ses_${uuid(0x99)}`]) expect(await s.changeIn(place)).toMatchObject(refusal(404, "not_found"));
-    expect(await s.changeIn(SES, { key: "sample.hook", value: '"rm"' })).toMatchObject(refusal(409, "ndf_setting_not_allowed"));
-    expect(await s.changeIn(SES, { value: "0" })).toMatchObject(refusal(409, "ndf_setting_invalid"));
-    // 0.x は番号によらず受け取れない
-    const old = await withContainers({ runtime_version: "0.15.0", runtime_features: undefined });
-    expect(await old.changeIn(SES)).toMatchObject(refusal(409, "runtime_outdated"));
-    expect([(await s.get()).changes, await old.get()]).toMatchObject([[], { container_writable: false, changes: [] }]);
-  });
-
-  it("操作の記録に、スコープ・キー・どのセッションかが残る。値は残らない", async () => {
-    const s = await withContainers();
-    const { item } = await s.changeIn(SES, { value: "31415" });
-    const row = s.w.table.rows("audit").find((r) => r["operation"] === "ndf_setting_changes.create" && r["item_index"] !== undefined);
-    expect(row).toMatchObject({ pk: `USER#${OWNER}`, setting: { scope: "container", key: "sample.limit", action: "add" }, target_ids: [MCH, SES, item["change_id"]] });
-    expect(JSON.stringify(s.w.table.rows("audit"))).not.toContain("31415");
-  });
-
-  it("委任には、見せないセッションの変更を返さない", async () => {
-    const s = await withContainers();
-    s.w.session({ session_id: OTHER, machine_id: MCH, project_id: OTHER_PRJ, state: "running", consultation: { theme_id: `thm_${uuid(1)}`, web: false } });
-    await s.changeIn(SES);
-    await s.changeIn(OTHER);
-    const principal = delegation(OWNER);
-    if (principal.kind !== "delegation") throw new Error("委任でない");
-    const seen = (await s.w.read({ ...principal, scope: { ...principal.scope, localMachines: true } }, "ndf_setting_changes.get", { machine_id: MCH })).item as { changes: Record<string, unknown>[] };
-    expect(seen.changes.map((c) => c["place"])).toEqual([SES]);
+    const got = await s.get();
+    expect(got.changes.map((c) => c["change_id"])).toEqual([pc.item["change_id"]]);
+    expect(got).not.toHaveProperty("container_writable");
+    // 前の nd ランタイムが渡した後の結果は、受けて閉じる
+    expect(await s.report([s.applied(handed)])).toEqual(["recorded"]);
   });
 });
 

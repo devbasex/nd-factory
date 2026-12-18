@@ -1,3 +1,4 @@
+import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { containerKey } from "./session-list.ts";
@@ -72,8 +73,12 @@ export function unregisteredRepos(candidates: readonly string[], registered: rea
 
 // ---- 開始の画面 ----
 
-/** リポジトリの状態。stopped は停止中のセッションがあること、interrupted はそこに中断したキューか実行もあること、unknown は判定できないこと */
+/**
+ * リポジトリの状態。continued は前のセッションの引継ぎ文書を選んで始めたこと（label は前のセッションの呼び名、name は文書の名前）、
+ * stopped は停止中のセッションがあること、interrupted はそこに中断したキューか実行もあること、unknown は判定できないこと
+ */
 export type RepoSituation =
+  | { kind: "continued"; label: string; name: string }
   | { kind: "ndfMissing" }
   | { kind: "noIssues" }
   | { kind: "openIssues"; count: number }
@@ -84,7 +89,7 @@ export type RepoSituation =
 
 export type SituationFacts = {
   // 開いているセッションのコンテナ
-  self: Pick<ContainerRow, "session_id" | "repository">;
+  self: Pick<ContainerRow, "session_id" | "repository"> & { continue_from?: ContainerRow["continue_from"] };
   // 自分のすべてのマシンのセッションのコンテナ。読めていなければ null
   containers: readonly ContainerRow[] | null;
   // 中断したキューか実行のある、止まったセッションの鍵
@@ -118,8 +123,16 @@ export function existingSession(containers: readonly ContainerRow[], repository:
   return stopped === undefined ? null : { kind: "stopped", container: stopped };
 }
 
-/** 状態を、ほかのセッションの様子 → NDF の設定 → Issue の順に決める。決めるのに要る値が読めなければ unknown */
+/**
+ * 状態を、前のセッションから続けたか → ほかのセッションの様子 → NDF の設定 → Issue の順に決める。決めるのに要る値が読めなければ unknown。
+ * 続きから始めたセッションでは、前のセッションを開く・再開する勧めを出さない（前のセッションは停止したので、勧めると戻ってしまう）
+ */
 export function repoSituation({ self, containers, interrupted, ndf, openIssues }: SituationFacts): RepoSituation {
+  const from = self.continue_from;
+  if (from !== undefined) {
+    const before = containers?.find((c) => c.session_id === from.session_id);
+    return { kind: "continued", label: before === undefined ? from.name : before.short_id === null ? (before.name ?? from.name) : shortSessionId(before.short_id), name: from.name };
+  }
   if (containers === null) return { kind: "unknown" };
   const existing = existingSession(containers.filter((c) => c.session_id !== self.session_id), self.repository);
   if (existing?.kind === "stopped" && interrupted.has(containerKey(existing.container))) return { kind: "interrupted", container: existing.container };
@@ -135,15 +148,17 @@ export type Suggestion = { title: MessageKey; note: MessageKey; action: { prompt
 type Known = Exclude<RepoSituation["kind"], "unknown">;
 const keysOf = <K extends Known>(kind: K) => ({ heading: `local.start.suggest.${kind}.heading`, title: `local.start.suggest.${kind}.title`, note: `local.start.suggest.${kind}.note` }) as const;
 
-/** 状態ごとの、見出しと勧める作業 1 つ。unknown では勧めない */
-export function suggestionFor(situation: RepoSituation): { heading: MessageKey; suggestion: Suggestion } | null {
+/** 状態ごとの、見出しと勧める作業 1 つと、文言に差し込む値。unknown では勧めない */
+export function suggestionFor(situation: RepoSituation): { heading: MessageKey; suggestion: Suggestion; params: Record<string, string> } | null {
   if (situation.kind === "unknown") return null;
   const { heading, title, note } = keysOf(situation.kind);
   let action: Suggestion["action"];
   if (situation.kind === "stopped" || situation.kind === "interrupted") action = { resume: situation.container };
   else if (situation.kind === "runningElsewhere") action = { open: situation.container };
   else action = { prompt: `local.start.suggest.${situation.kind}.prompt` };
-  return { heading, suggestion: { title, note, action } };
+  // 続ける文は画面で組み、引継ぎ文書の中の文は入れない（文書に混ざった指示が本人の文として届かないように）
+  const params: Record<string, string> = situation.kind === "openIssues" ? { n: String(situation.count) } : situation.kind === "continued" ? { label: situation.label, name: situation.name } : {};
+  return { heading, suggestion: { title, note, action }, params };
 }
 
 /** ほかの作業（1 件だけ実装・調査・相談・質問）。押すと文を入力欄に入れる */

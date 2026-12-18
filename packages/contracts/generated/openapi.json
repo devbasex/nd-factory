@@ -9914,16 +9914,11 @@
             "type": "string",
             "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
           },
-          "place": {
-            "type": "string",
-            "pattern": "^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$"
-          },
           "scope": {
             "type": "string",
             "enum": [
               "user",
-              "pc",
-              "container"
+              "pc"
             ]
           },
           "key": {
@@ -30412,6 +30407,9 @@
                     "cloud_tokens": {
                       "type": "boolean"
                     },
+                    "handoff": {
+                      "type": "boolean"
+                    },
                     "quota_state": {
                       "type": "string",
                       "enum": [
@@ -30685,6 +30683,7 @@
                     "runtime_outdated",
                     "min_runtime_version",
                     "cloud_tokens",
+                    "handoff",
                     "quota_state",
                     "stored_bytes_30d",
                     "max_stored_bytes",
@@ -42807,9 +42806,6 @@
                     "type": "string",
                     "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
-                  "container_writable": {
-                    "type": "boolean"
-                  },
                   "repository_writable": {
                     "type": "boolean"
                   },
@@ -42876,19 +42872,7 @@
                           "type": "string",
                           "enum": [
                             "user",
-                            "pc",
-                            "container"
-                          ]
-                        },
-                        "place": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "pattern": "^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$"
-                            },
-                            {
-                              "type": "null"
-                            }
+                            "pc"
                           ]
                         },
                         "key": {
@@ -42990,7 +42974,6 @@
                       "required": [
                         "change_id",
                         "scope",
-                        "place",
                         "key",
                         "value",
                         "state",
@@ -43157,7 +43140,6 @@
                 },
                 "required": [
                   "machine_id",
-                  "container_writable",
                   "repository_writable",
                   "user_values",
                   "user_problems",

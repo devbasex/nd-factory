@@ -17,7 +17,6 @@
               "scopes": [
                 "user",
                 "pc",
-                "container",
                 "repo"
               ],
               "pending": false,
@@ -37,7 +36,6 @@
               "scopes": [
                 "user",
                 "pc",
-                "container",
                 "repo"
               ],
               "pending": false,

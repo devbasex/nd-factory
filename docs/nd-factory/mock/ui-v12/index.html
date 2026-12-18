@@ -244,23 +244,25 @@ let ct='アカウント',sv='';const DS={nt:!SC,gh:0,re:!SC,cap:0,inv:0};
 const NDB=new URLSearchParams(location.search).get('nd')=='b';const CT=['アカウント','自分のマシン','チーム',...(NDB?[]:['ndf設定'])];
 /* ndf設定。キーの一覧と説明・型・範囲は NDF が返す定義の見本で、画面のコードには書かない。
    sc は置けるスコープ、mg は重ね方（無ければ優先するスコープの値）、ro は画面から変えない理由 */
-const NS={user:'ユーザー',pc:'所有PC',container:'コンテナ',repo:'リポジトリ'},NA=Object.keys(NS);
+const NS={user:'ユーザー',pc:'所有PC',repo:'リポジトリ'},NA=Object.keys(NS);
 const NK=[
 {k:'relay.context_limit',d:'文脈の運用上限。これ以上になると引継ぎへ切り替える',u:'token',min:1,def:350000,sc:NA,ap:'すぐ'},
-{k:'relay.max_named',d:'名前付きのセッションを同時に動かす数',u:'本',min:1,max:20,def:6,sc:['pc','container'],ap:'すぐ'},
+{k:'relay.max_named',d:'名前付きのセッションを同時に動かす数',u:'本',min:1,max:20,def:6,sc:['pc'],ap:'すぐ'},
 {k:'run.repairs',d:'失敗を自動で直す回数',u:'回',min:0,max:10,def:3,sc:NA,mg:'min',ap:'次の起動から'},
 {k:'run.steps.build.effort',d:'実装の工程で使う推論の強さ',o:['low','medium','high'],sc:NA,ap:'次の工程から'},
 {k:'run.steps.review.model',d:'レビューの工程で使うモデル',sc:NA,ap:'次の工程から'},
-{k:'notify.slack_channel',d:'通知を送る Slack のチャンネル',sc:['user','pc','container'],ap:'すぐ'},
-{k:'worktree.disk.free_floor_gib',d:'空けておくディスクの下限',u:'GiB',min:1,def:20,sc:['pc','container','repo'],mg:'max',ap:'すぐ'},
-{k:'queue.concurrency',d:'同時に流す Issue の数',u:'件',def:5,sc:['pc','container'],ro:'「同時実行の上限」で決めた数を、nd-factory がコンテナへ割り振っています。'},
+{k:'notify.slack_channel',d:'通知を送る Slack のチャンネル',sc:['user','pc'],ap:'すぐ'},
+{k:'worktree.disk.free_floor_gib',d:'空けておくディスクの下限',u:'GiB',min:1,def:20,sc:['pc','repo'],mg:'max',ap:'すぐ'},
+{k:'queue.concurrency',d:'同時に流す Issue の数',u:'件',def:5,sc:['pc'],ro:'「同時実行の上限」で決めた数を、nd-factory がコンテナへ割り振っています。'},
 {k:'phase',d:'開発の段階。承認の決まりが変わる',sc:['repo'],ro:'守りの設定です。.ndf/project.json を直し、Pull Request で変更してください。'},
 {k:'test.suites',d:'テストの一覧と、打つコマンド',sc:['repo'],ro:'コマンドを含む設定です。.ndf/project.json を直し、Pull Request で変更してください。値は画面に出しません。'}];
 /* 見る場所。old はその場所の NDF が知らないキー */
 const NP=[{m:'dev-server-1',c:'web-app-dev',r:'acme/web-app',v:'12.5.0'},{m:'acme-mbp',c:'web-app-csv',r:'acme/web-app',v:'12.5.0'},{m:'acme-mbp',c:'docs-dev',r:'ops-lab/docs',v:'12.4.0',old:['run.steps.build.effort']},{m:'acme-mbp',c:'',r:'',v:'12.5.0'}];
-const NV={user:{'relay.context_limit':300000,'run.repairs':2,'notify.slack_channel':'#dev-notify'},'pc:acme-mbp':{'relay.context_limit':250000},'container:web-app-dev':{'queue.concurrency':5},'container:web-app-csv':{'queue.concurrency':2},'repo:acme/web-app':{'relay.context_limit':400000,'run.repairs':5,phase:'initial','test.suites':'設定あり'},'repo:ops-lab/docs':{phase:'initial'}};
+/* 廃止したコンテナのスコープに残っている値。NDF は使わず、読むだけで出す */
+const NR={'web-app-csv':{'notify.slack_channel':'#csv-dev'}};
+const NV={user:{'relay.context_limit':300000,'run.repairs':2,'notify.slack_channel':'#dev-notify'},'pc:acme-mbp':{'relay.context_limit':250000},'pc:dev-server-1':{'queue.concurrency':5},'repo:acme/web-app':{'relay.context_limit':400000,'run.repairs':5,phase:'initial','test.suites':'設定あり'},'repo:ops-lab/docs':{phase:'initial'}};
 let np=0,ns='user',nk='',nq='',nw=true,ne='';const nOff={},nPd={},nPr={};
-const nT=(x,p=NP[np])=>x=='user'?'user':x=='pc'?'pc:'+p.m:x=='container'?p.c&&'container:'+p.c:p.r&&'repo:'+p.r;
+const nT=(x,p=NP[np])=>x=='user'?'user':x=='pc'?'pc:'+p.m:p.r&&'repo:'+p.r;
 const nG=(x,k)=>NV[nT(x)]?.[k],nF=v=>v==null?'未設定':typeof v=='number'?v.toLocaleString('ja-JP'):v;
 /* 効く値と、決めたスコープ。set を渡すと、そのスコープの値を替えた（null は消した）後の値 */
 const nE=(x,set)=>{const w=x.sc.map(q=>[q,set&&q==ns?set.v:nG(q,x.k)]).filter(a=>a[1]!=null);if(!w.length)return{v:x.def,s:'既定'};const b=x.mg?w.reduce((a,c)=>(x.mg=='min'?c[1]<a[1]:c[1]>a[1])?c:a):w[w.length-1];return{v:b[1],s:NS[b[0]]}};
@@ -274,7 +276,7 @@ if(!can)return lad+`<p class="m">${NS[ns]}には置けない設定です。置�
 const inp=x.o?`<select id="nvi" aria-label="値">${x.o.map(o=>`<option ${o==c?'selected':''}>${o}</option>`).join('')}</select>`:`<input id="nvi" aria-label="値" aria-describedby="nvh" ${x.u?'inputmode="numeric"':''} value="${c??''}">`;
 return lad+`<div class="nin">${inp}<span>${x.u||''}</span><button class="pri" data-nact="set">${ns=='repo'?'変更に加える':c==null?'追加':'保存'}</button></div><small id="nvh">${x.u?`${x.min} 以上${x.max?` ${x.max} 以下`:''}の整数 ・ `:''}${x.ap}効きます</small>${ne?`<p class="ner" role="alert">${ne}</p>`:''}<p class="m" id="npv"></p>${pd?`<p class="wr">${pd.v==null?'削除':nF(pd.v)+' への変更'}を待っています。${NP[np].m} がつながったら反映します。<button class="lk" data-nact="undo">取り下げる</button></p>`:''}${pr?`<p class="wr">${pr.v==null?'削除':nF(pr.v)+' への変更'}を、まだ Pull Request にしていません。<button class="lk" data-nact="undo">取り消す</button></p>`:''}${c==null?'':`<div class="nin"><button data-nact="unset">${NS[ns]}の値を削除</button><small>削除すると、${nAft(x,null)}</small></div>`}`};
 const nView=scs=>{if(!MC.length)return'<div class="em"><b>PC を登録すると、NDF の設定を表示できます</b><p class="m">設定の一覧は、PC の NDF から読み取ります。</p><button class="pri" data-k="inst">マシンを登録</button></div>';if(!scs.includes(ns))ns=scs[0];const p=NP[np],prs=Object.keys(nPr),no=!nT(ns);
-const sub={user:'自分のすべての PC',pc:p.m,container:p.c||'セッションを選ぶと使えます',repo:p.r||'セッションを選ぶと使えます'};
+const sub={user:'自分のすべての PC',pc:p.m,repo:p.r||'セッションを選ぶと使えます'};
 const hit=NK.filter(x=>(x.k+x.d).toLowerCase().includes(nq.toLowerCase())),r=hit.filter(x=>!nw||x.sc.includes(ns)&&!x.ro&&!p.old?.includes(x.k)),hid=hit.length-r.length;let g='';
 return`<label class="fld">見る場所<select id="npl">${NP.map((q,i)=>`<option value="${i}" ${i==np?'selected':''}>${q.m}${q.c?` ・ ${q.c}（${q.r}）`:' ・ PC だけ'}</option>`).join('')}</select></label>
 <div class="nsc" role="group" aria-label="変更するスコープ">${scs.map(x=>`<button data-nsc="${x}" aria-pressed="${x==ns}" ${nT(x)?'':'disabled'}><b>${NS[x]}</b><small>${sub[x]}</small></button>`).join('')}</div>
@@ -282,6 +284,7 @@ ${nOff[p.m]?`<p class="wr" role="status"><b>${p.m} はオフラインです。</
 <div class="nfl"><input type="search" id="nfs" placeholder="設定を検索" aria-label="設定を検索" value="${nq}"><label><input type="checkbox" id="nfw" ${nw?'checked':''}>${NS[ns]}で設定可能な項目だけ</label></div>
 ${no||!nw||!hit.length?'':`<div role="status" id="nct">${r.length?`<p class="m">${r.length} 件${hid?` ・ ほかに設定できない項目 ${hid} 件`:''}</p>`:`<button data-nact="all">設定できない項目に ${hid} 件あります</button>`}</div>`}
 ${no?'':r.map(x=>{const h=x.k.split('.')[0],e=nE(x),on=nk==x.k,id=nT(ns)+'|'+x.k,w=nPd[id]?'反映前':nPr[id]?'PR 作成前':'',hd=h!=g?(g&&'</div>')+`<h3 class="ng">${h}</h3><div class="sl">`:'';g=h;return hd+`<div class="${on?'op':''}"><button class="sh" data-nk="${x.k}" aria-expanded="${on}"><span style="margin-right:auto"><code>${x.k}</code><small>${x.d}</small></span><span class="nvl"><code>${x.k=='test.suites'&&e.v==null?'未設定':nF(e.v)}${e.v!=null&&x.u?' '+x.u:''}</code><small>${e.v==null?'':e.s}${w?` <b class="cy">${w}</b>`:''}</small></span></button>${on?`<div class="bd full">${nBody(x)}</div>`:''}</div>`}).join('')+(r.length?'</div>':hit.length?'':'<p class="m">当てはまる設定はありません</p>')}
+${NR[p.c]?`<section aria-label="廃止したコンテナのスコープに残っている値"><h3 class="ng">廃止したコンテナのスコープに残っている値</h3><p class="m">コンテナのスコープは廃止したため、この値は使われません。必要な値は、所有PC かリポジトリのスコープに書き直してください。</p><div class="sl">${Object.entries(NR[p.c]).map(([k,v])=>`<div><span><code>${k}</code><small>${v} ・ .ndf/container.json</small></span></div>`).join('')}</div></section>`:''}
 ${prs.length?`<div class="pick"><b>リポジトリの変更 ${prs.length} 件</b><button class="pri" data-nact="pr">Pull Request を作成</button></div>`:''}
 <div class="mk"><small>モックの操作:</small><button data-nact="off">${nOff[p.m]?p.m+' をつなぐ':p.m+' をオフラインにする'}</button></div>`};
 const nPv=()=>{const x=NK.find(x=>x.k==nk),i=$('#nvi'),o=$('#npv');if(!x||!i||!o)return;const v=x.u?+i.value:i.value;o.textContent=i.value===''?'':'保存すると、'+nAft(x,v)};
@@ -289,7 +292,7 @@ const nAct=a=>{const x=NK.find(x=>x.k==nk),id=nT(ns)+'|'+nk;ne='';
 const put=v=>{if(ns=='repo')nPr[id]={v};else if(nOffl())nPd[id]={v};else{const t=NV[nT(ns)]??={};if(v==null)delete t[nk];else t[nk]=v}};
 if(a=='set'){const i=$('#nvi').value.trim(),v=x.u?Number(i):i;if(x.u&&(!/^\d+$/.test(i)||v<x.min||v>(x.max??Infinity)))ne=`${x.min} 以上${x.max?` ${x.max} 以下`:''}の整数を入力してください`;else if(!i)ne='値を入力してください。消すときは「削除」を押してください';else put(v)}
 if(a=='all')nw=false;if(a=='unset')put(null);if(a=='undo'){delete nPd[id];delete nPr[id]}
-if(a=='off'){const m=NP[np].m;nOff[m]=!nOff[m];if(!nOff[m])for(const[i,c]of Object.entries(nPd)){const[t,k]=i.split('|'),o=NP.find(q=>['pc','container'].some(s=>nT(s,q)==t));if(o.m!=m)continue;const w=NV[t]??={};if(c.v==null)delete w[k];else w[k]=c.v;delete nPd[i]}}
+if(a=='off'){const m=NP[np].m;nOff[m]=!nOff[m];if(!nOff[m])for(const[i,c]of Object.entries(nPd)){const[t,k]=i.split('|'),o=NP.find(q=>nT('pc',q)==t);if(o.m!=m)continue;const w=NV[t]??={};if(c.v==null)delete w[k];else w[k]=c.v;delete nPd[i]}}
 if(a=='pr'){const n=Object.keys(nPr).length;for(const i in nPr)delete nPr[i];const t=document.createElement('div');t.className='toast';t.textContent=`acme/web-app に Pull Request を作成しました（変更 ${n} 件）。マージすると効きます`;document.body.append(t);setTimeout(()=>t.remove(),4000)}
 if(a=='lim'){if(!NDB)ct='自分のマシン';mi=Math.max(0,MC.findIndex(m=>m[0]==NP[np].m));sm='同時実行の上限'}
 draw();nPv()};
@@ -298,7 +301,7 @@ document.addEventListener('change',e=>{if(e.target.id=='npl'){np=+e.target.value
 document.addEventListener('input',e=>{if(e.target.id=='nvi')nPv();if(e.target.id=='nfs'&&!e.isComposing){nq=e.target.value;draw();const i=$('#nfs');i.focus();i.setSelectionRange(nq.length,nq.length)}});$('#ndp').value=NDB?'b':'';$('#ndl').hidden=NDB;
 const nRow=(c,scs)=>NDB?[[`NDF（${scs.map(x=>NS[x]).join('・')}）`,I.prefs,'このスコープの NDF の設定',c==ct?nView(scs):'']]:[];
 const sbn=(k,l)=>`<button class="pri" data-sv="${k}">${l}</button>`;
-const RW=c=>c=='ndf設定'?[]:[...RW0(c),...nRow(c,{アカウント:['user'],自分のマシン:['pc','container'],チーム:['repo']}[c])];
+const RW=c=>c=='ndf設定'?[]:[...RW0(c),...nRow(c,{アカウント:['user'],自分のマシン:['pc'],チーム:['repo']}[c])];
 /* 利用者が自分で作成したコンテナ: s は off 未設定・ask 確認中・go 準備中・on 表示中・node Node.js が無い・stop 停止中。go と on は会話の表示を選んだもの。PC で送信と回答を許していれば（DI）「ndfコンテナ」、許していなければ表示のみとして「その他のコンテナ」に出す */
 const DV={'dev-server-1':[['web-app-devcontainer','devcontainer ・ web-app','on',2],['batch-dev-1','compose ・ batch','off',0],['legacy-dev-1','compose ・ legacy','node',0]],'acme-mbp':[['shop-dev-1','compose ・ shop','off',0],['docs-dev-1','compose ・ docs','off',0],['tools-dev-1','compose ・ tools','stop',0]]},DI={};
 const dvO=x=>x[2]=='on'||x[2]=='go',dvF=(m,x)=>dvO(x)&&!!DI[m],dvW=(m,x)=>dvO(x)&&!DI[m],dvS=m=>{const r=DV[m]||[],n=r.filter(x=>!dvF(m,x)).length,v=r.filter(x=>dvW(m,x)).length;return n?v?`${n} 件 ・ うち表示のみ ${v} 件`:`${n} 件`:'ndfコンテナのほかに、Claude Code の入ったコンテナはありません'};

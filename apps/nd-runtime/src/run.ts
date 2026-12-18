@@ -20,6 +20,8 @@ import {
   sessionInstructionsResponse,
   authLoginsResponse,
   authReportsResponse,
+  sessionHandoffGetResponse,
+  sessionHandoffsResponse,
   sessionReportsResponse,
   sessionSecretsResponse,
   STATUS_BATCH_MAX,
@@ -112,15 +114,16 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
-import { type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
+import { approvalKey, keepWaiting, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
-import { createNdfSettingsReader, devOwnSettings, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionOwnSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
+import { createNdfSettingsReader, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
 import { createCloudTokenKeeper } from "./session-cloud-tokens.ts";
+import { createHandoffReceiver, createHandoffSender, readHandoffNote } from "./session-handoffs.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
@@ -425,6 +428,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let placeApprovals: PlaceApprovals[] | null = null;
   let wantedApprovals: readonly WantedApproval[] = [];
   let sentWaiting: string | null = null;
+  /** サーバーが拒んだ承認（approvalKey）。資料が変わるか待たなくなるまで送らない（メモリ） */
+  const rejectedApprovals = new Set<string>();
   const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
   let ndfPollAtMs = 0;
   let ndfPolling = false;
@@ -440,8 +445,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted === true) return;
       const changed = JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       placeApprovals = waiting;
+      keepWaiting(rejectedApprovals, waiting);
       const queuesChanged = paused ? false : await readQueues(at);
-      if (changed || queuesChanged) waker.wake();
+      const handoffsChanged = paused ? false : await readHandoffs();
+      if (changed || queuesChanged || handoffsChanged) waker.wake();
     })()
       .catch(() => {
         if (signal?.aborted !== true) log("session_ndf_not_read", { reason: "error" });
@@ -525,6 +532,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       });
   };
   const secretReceiver = createSecretReceiver(() => waker.wake());
+  /** 「前のセッションから続ける」で始めるセッションの引継ぎ文書の受け取りと、変わった写しの送り（session-handoffs.ts） */
+  const handoffReceiver = createHandoffReceiver(() => waker.wake());
+  const handoffSender = createHandoffSender();
   // 入れ替える相手だけを状態ディレクトリへ残し、起こし直しても入れ替えを続ける。証明は残さない
   const cloudTokenKeeper = createCloudTokenKeeper(
     {
@@ -549,6 +559,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     now,
     receiveSecrets: secretReceiver.receive,
     receiveCloudTokens: cloudTokenKeeper.receive,
+    receiveHandoff: handoffReceiver.receive,
     forgetCloudTokens: cloudTokenKeeper.forget,
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
@@ -628,29 +639,28 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let settingsAsked = false;
   let settingsPollAtMs = 0;
   let settingsPolling = false;
-  /** NDF の設定を読み書きできるコンテナ。動いているセッションのコンテナと、会話を表示している開発コンテナ */
+  /** NDF の設定を読み、PC の設定を渡すコンテナ。動いているセッションのコンテナと、会話を表示している開発コンテナ */
   const settingsContainers = async () => {
     const running = ((await sessionContainers.state()).sessions ?? []).filter((s) => s.state === "running");
     return [
       ...running.map(({ session_id }) => {
         const { container } = sessionNames(session_id, initial.machine_id ?? "");
-        return { place: session_id as string, run: sessionSettingsRunner(collector.docker, container, signal), receive: sessionSettingsReceiver(collector.docker, container, signal), own: sessionOwnSettings(collector.docker, container, signal) };
+        return { place: session_id as string, run: sessionSettingsRunner(collector.docker, container, signal), receive: sessionSettingsReceiver(collector.docker, container, signal) };
       }),
       ...(containerScan?.containers ?? []).flatMap(({ container_id, docker_container_id: docker }) =>
         docker === undefined || isSessionContainer(container_id) || container_id === NDF_PC_PLACE || placeSeen.get(container_id)?.state !== "running"
           ? []
-          : [{ place: container_id, run: devSettingsRunner(collector.docker, docker, signal), receive: devSettingsReceiver(collector.docker, docker, signal), own: devOwnSettings(collector.docker, docker, signal) }],
+          : [{ place: container_id, run: devSettingsRunner(collector.docker, docker, signal), receive: devSettingsReceiver(collector.docker, docker, signal) }],
       ),
     ];
   };
-  /** 画面で変えた値を PC のファイルかコンテナの NDF へ書く。書いたら、待たずにコンテナへ渡して読み直す */
+  /** 画面で変えた値を PC のファイルへ書く。書いたら、待たずにコンテナへ渡して読み直す */
   const settingsWriter = createNdfSettingsWriter({
     pathOf: (scope) => pcSettingsPath(io.env, io.home, scope),
     runnerOf: async (files) => {
       const argsOf = await sessionContainers.settingsArgs();
       return argsOf === null ? null : pcSettingsRunner(collector.docker, argsOf, files, signal);
     },
-    containerOf: async (place) => (await settingsContainers()).find((c) => c.place === place)?.own ?? null,
     onResult: () => {
       settingsPollAtMs = 0;
       waker.wake();
@@ -659,7 +669,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted !== true) log("ndf_settings_not_written", { reason: "error" });
     },
   });
-  /** リポジトリの変更を Pull Request にする。PC とコンテナへの書き込みを待たせないよう、別に進める */
+  /** リポジトリの変更を Pull Request にする。PC への書き込みを待たせないよう、別に進める */
   const settingPulls = createNdfSettingPulls({
     docker: collector.docker,
     argsOf: () => sessionContainers.settingsPullArgs(),
@@ -689,7 +699,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     settingsDelivery.retain(containers.map(({ place }) => place));
     for (const { place, receive } of containers) await settingsDelivery.sync(place, receive, files);
     return [
-      ...containers.map(({ place, run }) => ({ place, run, stamp: `${settingsDelivery.stampOf(place)}/${settingsWriter.writesOf(place)}`, undelivered: settingsDelivery.undeliveredOf(place) })),
+      ...containers.map(({ place, run }) => ({ place, run, stamp: settingsDelivery.stampOf(place), undelivered: settingsDelivery.undeliveredOf(place) })),
       ...(argsOf === null ? [] : [{ place: NDF_PC_PLACE, stamp: JSON.stringify(files), run: pcSettingsRunner(collector.docker, argsOf, files, signal) }]),
     ];
   };
@@ -990,6 +1000,21 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
+  /** 動いているセッションのコンテナの hook が写した引継ぎ文書を、1 つずつ読む。読めなかったセッションは前の値のまま。変わったものがあれば真 */
+  const readHandoffs = async (): Promise<boolean> => {
+    const sessions = (await sessionContainers.state()).sessions ?? [];
+    handoffSender.keep(new Set(sessions.map((s) => s.session_id)));
+    let changed = false;
+    for (const { session_id } of sessions.filter((s) => s.state === "running")) {
+      const read = await readHandoffNote(collector.docker, collector.name, session_id, signal);
+      if (read === null || !handoffSender.update(session_id, read.handoffs)) continue;
+      changed = true;
+      // 本文と名前は残さない。上限を超えた文書の数だけを残す
+      if (read.tooLarge > 0) log("session_handoff_too_large", { session_id, count: read.tooLarge });
+    }
+    return changed;
+  };
+
   /** 受け取った応答の停止を、すぐに行う。行えなかったものは手元で捨てる（持ち続けると後の応答を止める。渡せる間は、サーバーがまた渡す） */
   const interruptResponses = async (): Promise<void> => {
     for (const input of inputs.filter((i) => i.interrupt === true && !interrupted.has(i.input_id))) {
@@ -1004,7 +1029,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** 次に送る承認資料。サーバーが求めたもののうち、今も待っているもの */
-  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? []);
+  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals);
   const buildView = (at: number, quiet: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
@@ -1037,6 +1062,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       sessionSecretsDue: !paused && secretReceiver.due(),
       cloudTokensDue: !paused && cloudTokenKeeper.due(),
+      sessionHandoffDue: !paused && handoffReceiver.due(),
+      sessionHandoffsDue: !paused && handoffSender.next() !== null,
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       approvalDue: !paused && nextApproval() !== null,
@@ -1516,11 +1543,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return {};
   };
 
-  /** 求められた承認資料を 1 件送る。受けたか拒まれたら、次のハートビートの応答が求めるまで送らない */
+  /** 求められた承認資料を 1 件送る。受けたら次のハートビートの応答が求めるまで、拒まれたら資料が変わるまで送らない */
   const doApproval = async (): Promise<Step> => {
     const request = nextApproval();
     if (request === null) return {};
     const { failed } = await exchange("approval", "approvals/create", request, approvalResponse);
+    if (failed?.kind === "rejected") {
+      rejectedApprovals.add(approvalKey(request));
+      log("approval_rejected", { step: request.step, status: failed.status, reason: failed.reason });
+    }
     if (isSettled(failed)) wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
     return await finish(failed);
   };
@@ -1549,7 +1580,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
-    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true }, sessionInstructionsResponse);
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true }, sessionInstructionsResponse);
     if (failed !== null) {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -1606,6 +1637,33 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (failed !== null) return handleFailure(failed);
     if (sent) await afterOk();
     return {};
+  };
+
+  /** 始める途中のセッション 1 つに置く引継ぎ文書を受け取る。応答の本文はログに出さない */
+  const doSessionHandoff = async (): Promise<Step> => {
+    lastRequestAtMs = now();
+    lastRequestKind = "session_handoff";
+    let failed: SendFailure | null = null;
+    await handoffReceiver.exchange(async (request) => {
+      const result = await sendSigned("session_handoffs/get", request, ctx);
+      const response = result.kind === "ok" ? sessionHandoffGetResponse.safeParse(result.body) : null;
+      if (response?.success === true) return response.data;
+      failed = result.kind === "ok" ? UNREADABLE : result;
+      // 拒まれた要求は、送り直しても変わらない
+      return result.kind === "rejected" ? { handoff: null } : null;
+    });
+    if (failed !== null) return handleFailure(failed);
+    await afterOk();
+    return {};
+  };
+
+  /** 変わった引継ぎ文書の写しを、セッション 1 つ分送る。閉じたと返った写し（相談・もう無いセッション）も、送り終えたものにする */
+  const doSessionHandoffs = async (): Promise<Step> => {
+    const request = handoffSender.next();
+    if (request === null) return {};
+    const { failed } = await exchange("session_handoffs", "session_handoffs/create", request, sessionHandoffsResponse);
+    if (isSettled(failed)) handoffSender.sent(request);
+    return await finish(failed);
   };
 
   /** NDF の認証のログイン・取り消し・認証を外す指示を受け取り、裏で進める */
@@ -1695,6 +1753,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,
     cloud_tokens: doCloudTokens,
+    session_handoff: doSessionHandoff,
+    session_handoffs: doSessionHandoffs,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
     runtime_update: doRuntimeUpdate,

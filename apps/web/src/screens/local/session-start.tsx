@@ -27,8 +27,8 @@ type ContainerRow = ListRow<"session_containers.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 
 const POLL_MS = 2000;
-// 始めるときと再開するときに順に進む段階
-const START_STEPS = ["image", "access", "container", "repository", "secrets", "claude"] as const;
+// 始めるときと再開するときに順に進む段階。handoff は「前のセッションから続ける」で始めたときだけ出す
+const START_STEPS = ["image", "access", "container", "repository", "handoff", "secrets", "claude"] as const;
 
 const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readonly T[] | null => {
   if (reply.kind !== "response" || !reply.result.ok) return null;
@@ -82,6 +82,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
         {failed || row.state === "stopped" ? null : <WorkingNote label={t("local.start.prep.lead")} />}
         <ol className="nd-prep-steps">
           {START_STEPS.map((step, i) => {
+            if (step === "handoff" && row.continue_from === undefined) return null;
             const done = row.state === "running" || i < at;
             const current = i === at && !done;
             const tone = done ? "done" : current ? (failed ? "failed" : "running") : "pending";
@@ -186,7 +187,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
       </section>
     );
   }
-  const { heading, suggestion } = found;
+  const { heading, suggestion, params } = found;
   const target = "resume" in suggestion.action ? suggestion.action.resume : null;
   const block =
     target === null
@@ -197,7 +198,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
           teamId: feed.projects.find((p) => p.project_id === target.project_id)?.team_id ?? null,
         });
   const press = (chosen: Suggestion["action"]) => {
-    if ("prompt" in chosen) onFill(t(chosen.prompt));
+    if ("prompt" in chosen) onFill(t(chosen.prompt, params));
     else if ("open" in chosen) {
       discard(self, chosen.open);
       void navigate(containerPath(feed, chosen.open));
@@ -208,7 +209,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
   };
   return (
     <section className="nd-wl" data-part="start" data-situation={situation.kind}>
-      <h2>{t(heading, situation.kind === "openIssues" ? { n: String(situation.count) } : {})}</h2>
+      <h2>{t(heading, params)}</h2>
       <button
         type="button"
         className="nd-recommend"
@@ -218,8 +219,8 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
         onClick={() => press(suggestion.action)}
       >
         <span className="nd-tag">{t("local.start.recommended")}</span>
-        <b>{t(suggestion.title)}</b>
-        <small>{t(suggestion.note)}</small>
+        <b>{t(suggestion.title, params)}</b>
+        <small>{t(suggestion.note, params)}</small>
       </button>
       {block === null ? null : (
         <p className="nd-note" id={blockNote} data-part="resume-block">
