@@ -8,15 +8,15 @@ import type { QueueProgress } from "./summary.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 開いた Issue があるのに動いていないとみなす長さ */
-export const PROJECT_IDLE_MS = 7 * DAY_MS;
+const PROJECT_IDLE_MS = 7 * DAY_MS;
 /** 次に考えることがあるのに変わっていないとみなす長さ */
-export const THEME_IDLE_MS = 14 * DAY_MS;
+const THEME_IDLE_MS = 14 * DAY_MS;
 
 /**
  * 出す理由。上にあるものほど先に選ぶ。設計の (1)「渡した Issue が全部閉じた」は、渡す機能（#821）ができてから足す。
  * project_idle は (2) 自分が見られるプロジェクトで開いた Issue があるのに 7 日動いていない、theme_idle は (3) active のテーマに次に考えることがあるのに 14 日変わっていない
  */
-export type MaterialReason = "project_idle" | "theme_idle";
+type MaterialReason = "project_idle" | "theme_idle";
 
 /**
  * 考える材料の 1 件。key は理由と対象の ID（「今は出さない」と今日出したものを覚える鍵）、state は対象の今の状態（最後に動いた時刻）で、変われば「今は出さない」が解ける。
@@ -83,6 +83,7 @@ export function materialCandidates(source: MaterialSource): Material[] {
  */
 export type MaterialMemory = { shown: { day: string; key: string } | null; dismissed: Readonly<Record<string, string>> };
 
+/** @internal */
 export const NO_MEMORY: MaterialMemory = { shown: null, dismissed: {} };
 
 /** 覚えておく「今は出さない」の数。超えたら古いものから捨てる */
