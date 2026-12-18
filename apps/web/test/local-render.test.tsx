@@ -392,7 +392,7 @@ describe("UnitView の種類ごとの描き方", () => {
     click(buttonNamed(side, "サブエージェントの会話"));
     expect(side.querySelector(".nd-unit .nd-unit")?.textContent).toContain("中の発言");
     expect(buttonNamed(side.querySelector<HTMLElement>(".nd-unit .nd-unit") ?? side, "元の行を表示")).toBeDefined();
-    const calls: DisplayUnit[] = [{ ...assistant(toolUse("Read", { file_path: "/見本/0" }, textResult("結果"))), key: "t0" }];
+    const calls = [{ ...base, key: "t0", kind: "assistant" as const, lastAt: null, model: null, blocks: [toolUse("Read", { file_path: "/見本/0" }, textResult("結果"))] }];
     const grouped = view({ kind: "tool_group", key: "T", at: null, units: calls }, { sources: { load } }).host;
     openAll(grouped);
     expect(buttonNamed(grouped.querySelector<HTMLElement>(".nd-unit .nd-unit") ?? grouped, "元の行を表示")).toBeDefined();
