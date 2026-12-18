@@ -189,8 +189,6 @@ export type FrameState = {
   // teams.list の行（自分が席を持つチームの ID・名前・自分の席の役割）。読み込み中と読めないときは null。
   // 設定の区分のチームの選択と所属チームの一覧、プロジェクトの項目の割り当てたチームの名前と移す先の選択肢に使う
   teams: readonly { readonly team_id: string; readonly name: string; readonly my_role: string; readonly solo?: true | undefined }[] | null;
-  // 枠のチームとプロジェクト（teams.list・projects.list）を読み直す。チームを作った後と招待を受けた後に R9 が呼ぶ。読み直す口が無ければ持たない
-  reloadPlaces?: () => void;
   // 画面の対象のチームの、自分の席の役割。R9 のプロジェクトの項目は割り当て先のチームを決める projects.get の結果を渡し、ほかは null を渡す。
   // 対象は前に開いたチームでなく、そのルートの対象だけで決める（roleFor）
   role(project: ProjectRead | null): Role;

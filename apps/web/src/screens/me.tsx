@@ -356,7 +356,7 @@ export function BootIdentity({ self }: { self: SelfResult }) {
 function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload: () => frame.reloadPlaces?.() });
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed" });
   const online = io.online();
   const [leaving, setLeaving] = useState<{ team_id: string; name: string } | null>(null);
   const leave = () => {
@@ -393,7 +393,7 @@ function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">
           ))}
         </ul>
       )}
-      <CreateTeam frame={frame} action={action} online={online} defaultName="" />
+      <CreateTeam action={action} online={online} defaultName="" />
       <ConfirmDialog
         open={leaving !== null}
         title={t("settings.me.leaveTitle")}

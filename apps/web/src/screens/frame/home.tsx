@@ -28,7 +28,7 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   const feed = useContext(SessionFeedContext);
   const setup = useContext(SetupContext);
   const last = useLastOpened(io.device, frame.deviceOpening === true);
-  const action = useSettingsAction(teamClient, io, { returnTo: "/", failed: "screens.team.states.failed", reload: () => {} });
+  const action = useSettingsAction(teamClient, io, { returnTo: "/", failed: "screens.team.states.failed" });
   // 「一覧」から来たときは、会話へ移さない
   const asked = (state as { showList?: unknown } | null)?.showList === true;
 
@@ -48,7 +48,7 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
       <ActionNotes action={action} online={online} />
       {body}
       {/* 席のあるチームが 1 つも無いと分かったら、先にチームを作る */}
-      {frame.teams?.length === 0 ? <CreateTeam frame={frame} action={action} online={online} defaultName={t("screens.team.defaults.name")} openAtFirst /> : null}
+      {frame.teams?.length === 0 ? <CreateTeam action={action} online={online} defaultName={t("screens.team.defaults.name")} openAtFirst /> : null}
       <AskDialog action={action} />
     </>
   );

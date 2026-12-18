@@ -502,8 +502,7 @@ function DangerSection({ read, project, action, locked }: { read: LostSecrets; p
   );
 }
 
-// onChanged は、書いた後に、この設定を埋め込んだ画面の一覧（名前・アーカイブ・割り当て）を読み直す
-export function ProjectSettingsScreen({ client, io, frame, params, onChanged }: RouteScreenProps<"R9"> & { onChanged?: () => void }) {
+export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreenProps<"R9">) {
   const { t } = useI18n();
   const location = useLocation();
   const projectId = params["projectId"] ?? "";
@@ -530,11 +529,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, onChanged }: 
     [projectId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
-  const reloadDetail = read.reload;
-  const reload = useCallback(() => {
-    reloadDetail();
-    onChanged?.();
-  }, [reloadDetail, onChanged]);
+  const reload = read.reload;
   const action = useSettingsAction(client, io, { returnTo, routeProjectId: projectId, failed: "screens.projectSettings.states.failed", reload });
   const onRejected = useCallback((reason: string) => action.setNote({ key: reasonKey(reason), alert: true }), [action.setNote]);
   const detail = read.kind === "rows" ? read.value : null;
@@ -546,7 +541,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, onChanged }: 
 
   let body;
   if (read.kind === "loading") body = <Loading />;
-  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={reloadDetail} />;
+  else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={reload} />;
   else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (detail === null || project === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else {

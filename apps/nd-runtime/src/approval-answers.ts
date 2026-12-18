@@ -127,7 +127,7 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
   };
   const routeOf = (i: RunAnswer, place: { path: string; ndf: CommandRunner }, waiting: Waiting): AnswerRoute => {
     if ("reply" in waiting) {
-      return { retry: SUPERVISOR_RETRY, usable: async () => true, run: () => answerSupervisor(place.ndf, place.path, waiting.reply, i, signal), failFast: true };
+      return { retry: SUPERVISOR_RETRY, usable: async () => true, run: () => answerSupervisor(place.ndf, place.path, waiting, i, signal), failFast: true };
     }
     const issue = waiting.issue ?? 0;
     return {
@@ -155,6 +155,8 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
     if (!(await route.usable())) return failed(i, "answer_unavailable", null);
     const ran = await recorded(i, before, route.run);
+    // 人が読んだ後に待ちが変わった（先頭が進んだなど）と NDF が断れば、その理由を添えて、答えの前の待ちへ戻す
+    if (ran.state === "refused") return failed(i, "approval_changed", ran.text);
     // 打てなかったと分かれば、待たずに理由を返す
     return route.failFast && (ran.state === "failed" || ran.state === "unusable") ? failed(i, "launch_failed", ran.text) : null;
   };

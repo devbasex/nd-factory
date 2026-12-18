@@ -60,6 +60,16 @@ export const ndfListsQueuedRuns = (command: NdfSupervisorName | undefined): bool
 /** リリースの確認（`ndf supervisor` がバージョンを出すかを人に聞いているもの）を読む引数。答えは、人の要望として次の判断へ渡す */
 export const NDF_SUPERVISOR_STATUS_ARGS = ["supervisor", "--status"] as const;
 export const ndfSupervisorAskArgs = (text: string): string[] => ["--output-format=json", "supervisor", `--ask=${text}`];
+/**
+ * 承認を待つ Issue か版上げの PR（`release`）への答えを、判断の AI を通さずに渡す引数（devbasex/ai-plugins#6399）。`head` は人が読んだ資料の先頭のコミットで、
+ * NDF は今の待ちの先頭と違えば受けない。理由は人が書く文なので、`--reason=` と 1 つの要素にする。この口を持たない前の版は、知らない引数として終了コード 2 を返す
+ */
+export type NdfSupervisorAnswer = { target: number | "release"; head: string } & ({ word: "approved" } | { word: "request_changes"; reason: string });
+export const ndfSupervisorAnswerArgs = (answer: NdfSupervisorAnswer): string[] => [
+  "--output-format=json",
+  "supervisor",
+  ...(answer.word === "approved" ? [`--approve=${answer.target}`, `--head=${answer.head}`] : [`--reject=${answer.target}`, `--head=${answer.head}`, `--reason=${answer.reason}`]),
+];
 /** `ndf supervisor --status` のうち、人の承認か回答を待つ項目（リリースの確認・リリースの PR の承認・Issue の承認と質問）。形の残りは読む側が見る */
 export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "issue"]), name: z.string().min(1), result: z.literal("asking"), repo: z.string().nullish() });
 
