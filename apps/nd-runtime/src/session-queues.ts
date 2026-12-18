@@ -60,9 +60,27 @@ const STATES_EVERY_MS = 5 * 60_000;
  */
 const INTERRUPTED = "cat /work/.nd/runs-stopping 2> /dev/null; tail -n 100 /work/.nd/runs-interrupted 2> /dev/null || true";
 
-/** セッションごとに覚えておく、GitHub から読めた値と、前の回に読めなかった理由。settled は、Issue が閉じたか PR がマージされたか */
-export type IssueFacts = { readonly titles: Map<number, string>; readonly states: Map<number, { readonly at: number; readonly settled: boolean }>; unread: readonly string[] };
-export const newIssueFacts = (): IssueFacts => ({ titles: new Map(), states: new Map(), unread: [] });
+/**
+ * リポジトリの clone の origin を 1 行ずつ出す。読めなければ空の行。パスはセッションのリポジトリの作業場所から読む（NDF の repo は絶対パスだが、
+ * キューの無い実行は `.` を読む）
+ */
+const ORIGINS = 'cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; for p; do git -C "$p" remote get-url origin 2> /dev/null || echo; done';
+/** GitHub の origin の URL から owner/name を取る。https（資格情報の付いたものも）・ssh の形を受け、資格情報は捨てる */
+const GITHUB_ORIGIN = /^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/;
+/** origin の URL を GitHub の owner/name にする。GitHub でなければ null */
+export const githubOfOrigin = (url: string): string | null => GITHUB_ORIGIN.exec(url.trim())?.[1] ?? null;
+
+/**
+ * セッションごとに覚えておく、GitHub から読めた値と、前の回に読めなかった理由。settled は、Issue が閉じたか PR がマージされたか。
+ * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない
+ */
+export type IssueFacts = {
+  readonly titles: Map<number, string>;
+  readonly states: Map<number, { readonly at: number; readonly settled: boolean }>;
+  readonly origins: Map<string, string | null>;
+  unread: readonly string[];
+};
+export const newIssueFacts = (): IssueFacts => ({ titles: new Map(), states: new Map(), origins: new Map(), unread: [] });
 
 const looseText = z.string().nullish().catch(null);
 const looseInt = z.int().nullish().catch(null);
@@ -248,7 +266,7 @@ const readNdf = (exec: Exec, ...args: readonly string[]): Promise<Read> => readJ
 const NO_PLAN = { status_version: "none", state: null, concurrency: null, running: null, items: [] } satisfies Partial<SessionQueue>;
 
 /** キューの部分。`ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー */
-async function readPlan(exec: Exec): Promise<Found<Omit<SessionQueue, "runs" | "unread">>> {
+async function readPlan(exec: Exec): Promise<Found<Omit<SessionQueue, "runs" | "unread"> & { paths: ReadonlyMap<string, string> }>> {
   const [name, before] = NDF_SUPERVISOR_NAMES;
   let command: NdfSupervisorName = name;
   let read = await readNdf(exec, command, "--status");
@@ -256,11 +274,13 @@ async function readPlan(exec: Exec): Promise<Found<Omit<SessionQueue, "runs" | "
     command = before;
     read = await readNdf(exec, command, "--status");
   }
-  if (!read.ok) return read.refused ? { value: NO_PLAN } : { unread: read.reason };
+  if (!read.ok) return read.refused ? { value: { ...NO_PLAN, paths: new Map() } } : { unread: read.reason };
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return { unread: "shape" };
   const { metrics, items } = output.data;
   const planned = items.flatMap((raw) => queueItemOf(raw) ?? []).slice(0, QUEUE_ITEMS_MAX);
+  // 送る名前（ディレクトリの名前）ごとの clone のパス。origin を読むのに使い、送らない
+  const paths = new Map(items.flatMap((raw) => queueItemSchema.safeParse(raw).data?.repo ?? []).map((path) => [repoName(path), path] as const));
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   return {
     value: {
@@ -270,8 +290,19 @@ async function readPlan(exec: Exec): Promise<Found<Omit<SessionQueue, "runs" | "
       concurrency: metrics.concurrency != null && metrics.concurrency >= 1 ? metrics.concurrency : null,
       running: metrics.running != null && metrics.running >= 0 ? metrics.running : null,
       items: planned,
+      paths,
     },
   };
+}
+
+/** まだ読んでいない clone の origin を 1 回で読み、`origins` に覚える。読めなければ（コンテナの中で打てない）次の回に読み直す */
+async function readOrigins(exec: Exec, paths: readonly string[], origins: IssueFacts["origins"]): Promise<void> {
+  const unread = paths.filter((path) => !origins.has(path));
+  if (unread.length === 0) return;
+  const result = await exec.run(["sh", "-c", ORIGINS, "sh", ...unread]);
+  if (result?.code !== 0) return;
+  const lines = result.stdout.split("\n");
+  unread.forEach((path, index) => origins.set(path, githubOfOrigin(lines[index] ?? "")));
 }
 
 /** セッションのリポジトリの実行。キューにある Issue と、動いている・止まったもの・最近終わったものを、動いているものから新しい順に */
@@ -366,9 +397,10 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
     }
   };
   const exec: Exec = { run, mask };
-  const { titles, states } = facts;
+  const { titles, states, origins } = facts;
   const planRead = await readPlan(exec);
-  const plan = "value" in planRead ? planRead.value : null;
+  const { paths, ...planned } = "value" in planRead ? planRead.value : { paths: new Map<string, string>() };
+  const plan = "items" in planned ? planned : null;
   const issues = new Set((plan?.items ?? []).flatMap((item) => (item.kind === "issue" && /^#\d+$/.test(item.name) ? [Number(item.name.slice(1))] : [])));
   const runsRead = await readRuns(exec, issues, nowMs);
   const unread = [...("unread" in planRead ? [`supervisor:${planRead.unread}`] : []), ...("unread" in runsRead ? [`run:${runsRead.unread}`] : [])];
@@ -378,6 +410,13 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
   if (plan === null && found === null) return null;
   // 実行のリポジトリは、キューの同じ Issue の名前にそろえる。キューに無ければ、キューの最初のリポジトリ
   const repoOf = (issue: number): string => plan?.items.find((item) => item.name === `#${issue}`)?.repo ?? plan?.items[0]?.repo ?? "-";
+  // リポジトリの GitHub の owner/name。キューに無い実行（`-`）は、セッションのリポジトリ
+  const pathOf = (repo: string): string => (repo === "-" ? "." : (paths.get(repo) ?? "."));
+  await readOrigins(exec, [...new Set([...(plan?.items ?? []).map((item) => pathOf(item.repo)), ...(found === null ? [] : [pathOf(repoOf(0))])])], origins);
+  const githubOf = (repo: string) => {
+    const github = origins.get(pathOf(repo)) ?? null;
+    return github === null ? {} : { github };
+  };
   const titled = new Set((plan?.items ?? []).flatMap((item) => (item.title === null ? [] : [item.name])));
   const untitled = (found ?? []).map((run) => run.issue).filter((issue) => !titled.has(`#${issue}`));
   await readTitles(exec, untitled, titles);
@@ -392,9 +431,11 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
   if (marks === null) return null;
   const runs = (found ?? []).map((run): QueueRun => {
     const problem = marks.continueProblem(run);
+    const repo = repoOf(run.issue);
     return {
       ...run,
-      repo: repoOf(run.issue),
+      repo,
+      ...githubOf(repo),
       title: titles.get(run.issue) ?? null,
       steps: steps.get(run.issue) ?? null,
       ...(marks.interrupted(run) ? { interrupted: true as const } : {}),
@@ -402,5 +443,6 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
       ...(unfinished.includes(run) && states.get(run.issue)?.settled === true ? { settled: true as const } : {}),
     };
   });
-  return sessionQueue.parse({ ...(plan ?? NO_PLAN), ...(unread.length > 0 ? { unread: true } : {}), runs });
+  const items = (plan ?? NO_PLAN).items.map((item) => ({ ...item, ...githubOf(item.repo) }));
+  return sessionQueue.parse({ ...(plan ?? NO_PLAN), items, ...(unread.length > 0 ? { unread: true } : {}), runs });
 }

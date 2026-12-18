@@ -48,7 +48,7 @@ import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { DockLine } from "./dock-line.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
-import { QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
+import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
 import { activityOf } from "./session-activity.ts";
 import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.tsx";
@@ -652,6 +652,13 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     });
   };
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
+  // 進捗と実行の詳細で、行のリポジトリの GitHub の owner/name を引くのに使う（#1153）。nd ランタイムが送らない前の行のため
+  const sessionRepository = container?.repository ?? repo?.repository ?? null;
+  const projectId = container?.project_id ?? null;
+  const knownRepos = useMemo<KnownRepos>(
+    () => ({ session: sessionRepository, repositories: feed.repositories.filter((row) => row.project_id === projectId).map((row) => row.github_repo) }),
+    [sessionRepository, projectId, feed.repositories],
+  );
   // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
   const { detail, setDetail } = useTranscriptDetail();
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
@@ -951,6 +958,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       </div>
       {panel === null ? null : (
         <SidePanel key={panel} kind={panel} stay={stay} width={panelWidth(panel)} onClose={closePanel}>
+          <KnownReposContext value={knownRepos}>
           {panel === "approval" || panel === "question" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
           ) : panel === "queue" ? (
@@ -964,6 +972,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               detail={isSession ? <RunDetailBody queue={queueRow?.queue ?? null} halted={halted || beforeResume} {...runTarget(location.search)} search={location.search} /> : null}
             />
           ) : null}
+          </KnownReposContext>
         </SidePanel>
       )}
     </div>

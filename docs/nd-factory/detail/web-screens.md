@@ -20,6 +20,7 @@ covers:
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/settings-parts.tsx"
   - "apps/web/src/screens/setup/**"
+  - "apps/web/e2e/approval-panel.spec.ts"
 ---
 # 業務の画面
 
@@ -256,6 +257,12 @@ GitHub の画面から戻る先は、設定と同じ R9 の「GitHub との接�
 - 開いたことのある資料は、つながっていなくても端末の写しから読める
 
 判断資料の中身もできている（[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)）。パネルの種類は `question` で、タブと開く根拠を URL の値（`tab`・`ev`）で持つ。
+
+**承認資料と判断資料の中の PR と Issue の参照は、GitHub へのリンクにする**。行き先と開き方は [共通の部品](web-foundation.md#共通の部品) の決まりに従う。
+
+- 文（理由・未確認のこと・元に戻す方法・受け入れ条件・判断資料の文など）の `#番号` は、承認の PR か最初の課題のリポジトリを指すものとして読む。どちらも無い承認（リリースの確認など）は、承認の置き場のリポジトリにする
+- 承認資料の含む PR は、番号と題の全体をリンクにする
+- 判断資料の文で根拠の場所に当たる参照は、根拠を開くリンクを先にする。根拠は資料の中で読めるので、GitHub へ移らなくてよい
 
 #### 入れないもの
 

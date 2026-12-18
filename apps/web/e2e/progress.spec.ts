@@ -275,3 +275,55 @@ test("3 枚のカードが枠と見出しの帯で区切られ、あなたの番
     await info.attach(`progress-panel-${colorScheme}`, { body: await page.screenshot(), contentType: "image/png" });
   }
 });
+
+// GitHub の owner/name を持つ行（今の nd ランタイム）・サブリポジトリの行・owner/name の分からない古い行（#1153）
+function linked() {
+  const base = runOnly(3);
+  const item = (repo: string, n: number, result: string, over = {}) => ({ kind: "issue", repo, name: `#${n}`, result, reason: null, title: `題 ${n}`, position: null, waits: null, ...over });
+  const items = [
+    item("acme-app", 1023, "blocked", { github: "acme/acme-app", reason: "#1004 を先に直す", waits: [{ kind: "blocked_by", issues: [{ repo: "acme/acme-app", number: 1045 }] }] }),
+    item("plugins", 6, "queued", { github: "acme/plugins", position: 1 }),
+    item("legacy", 7, "queued", { position: 2 }),
+  ];
+  const runs = [{ ...base.queue.runs[0]!, repo: "acme-app", github: "acme/acme-app", issue: 1023, result: "stopped", pr: 1029 }];
+  return { ...base, queue: { ...base.queue, status_version: "1", state: "running", concurrency: 2, command: "supervisor", items, runs } };
+}
+
+test("進捗の行・実行の詳細の題と PR・待ちの理由・理由の文の番号が、その行のリポジトリの GitHub へのリンクになり、押しても実行の詳細へ移らない（#1153）", async ({ page, context }) => {
+  const world = await open(page, 2);
+  world.replies["session_queues.list"] = listOf([linked()]);
+  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+  const body = panel(page).locator(".nd-panel-body");
+  const ref = (key: string) => body.locator(`[data-entry="${key}"] a[data-github-ref]`);
+  // サブリポジトリの行は、そのリポジトリを指す。owner/name の分からない古い行は、文字だけで出す
+  await expect(ref("plugins/#6")).toHaveAttribute("href", "https://github.com/acme/plugins/issues/6");
+  await expect(ref("legacy/#7")).toHaveCount(0);
+  await expect(body.locator('[data-entry="legacy/#7"]')).toContainText("#7");
+  await body.locator('section[data-card="later"] summary').first().click();
+  const main = ref("acme-app/#1023");
+  await expect(main).toHaveAttribute("href", "https://github.com/acme/acme-app/issues/1023");
+  await expect(main).toHaveAttribute("target", "_blank");
+  expect(await smallTargets(page)).toEqual([]);
+
+  // 押すと新しいタブで GitHub を開き、行の押し先（実行の詳細）へは移らない
+  await context.route("https://github.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>GitHub</title>" }));
+  const opened = context.waitForEvent("page");
+  await main.click();
+  const tab = await opened;
+  expect(tab.url()).toBe("https://github.com/acme/acme-app/issues/1023");
+  await tab.close();
+  await expect(page).toHaveURL(/panel=queue/);
+  await expect(page.getByRole("complementary", { name: "実行の詳細" })).toHaveCount(0);
+
+  // 行の残りを押すと、実行の詳細を開く。題・PR・待ちの理由・理由の文の番号も、リンクになる
+  await body.locator('[data-entry="acme-app/#1023"] .nd-run-line').click();
+  const detail = page.getByRole("complementary", { name: "実行の詳細" });
+  const hrefs = () => detail.locator("a[data-github-ref]").evaluateAll((all) => all.map((a) => [a.textContent, a.getAttribute("href")]));
+  await expect.poll(hrefs).toEqual([
+    ["#1023", "https://github.com/acme/acme-app/issues/1023"],
+    ["#1045", "https://github.com/acme/acme-app/issues/1045"],
+    ["PR #1029", "https://github.com/acme/acme-app/issues/1029"],
+    ["#1004", "https://github.com/acme/acme-app/issues/1004"],
+  ]);
+  expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
+});

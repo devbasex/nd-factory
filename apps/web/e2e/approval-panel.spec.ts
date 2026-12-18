@@ -182,7 +182,25 @@ test("リリースの確認は、利用者への影響・バージョンの理�
   await expect(panel(page)).toContainText("機能の追加に当たる");
   await panel(page).getByRole("button", { name: "含まれる Pull Request 1" }).click();
   await expect(panel(page)).toContainText("#36 請求の一覧を月で絞り込めるようにする");
+  // 含む PR は、番号と題の全体が、承認のリポジトリの GitHub へのリンクになる（#1148・#1153）
+  await expect(panel(page).getByRole("link", { name: "#36 請求の一覧を月で絞り込めるようにする" })).toHaveAttribute("href", "https://github.com/acme/api/issues/36");
   expect(await overflowingLabels(page)).toEqual([]);
+});
+
+test("承認資料の自由な文の `#番号`・`owner/name#番号` が、GitHub へのリンクになり、新しいタブで開く（#1153）", async ({ page, context }) => {
+  const material = { ...(MERGE["material"] as Row), behavior_change: { state: "known", before: "#1004 のとおり", after: "acme/plugins#6 に合わせる" } };
+  const world = worldOf({ ...MERGE, material });
+  await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
+  const before = panel(page).getByRole("link", { name: "#1004", exact: true });
+  await expect(before).toHaveAttribute("href", "https://github.com/acme/api/issues/1004");
+  await expect(panel(page).getByRole("link", { name: "acme/plugins#6", exact: true })).toHaveAttribute("href", "https://github.com/acme/plugins/issues/6");
+  await context.route("https://github.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>GitHub</title>" }));
+  const opened = context.waitForEvent("page");
+  await before.click();
+  const tab = await opened;
+  expect(tab.url()).toBe("https://github.com/acme/api/issues/1004");
+  await tab.close();
+  await expect(page).toHaveURL(PANEL_URL);
 });
 
 test.describe("端末の写し", () => {

@@ -34,6 +34,8 @@ export type QueueEntry = {
   /** 行の鍵と、実行の詳細を開く値。Issue でない行（リリースの判断・認証）は issue が null */
   key: string;
   repo: string;
+  /** リポジトリの GitHub の owner/name（nd ランタイムが origin から読んだもの）。前の nd ランタイムの行には無く null。画面は githubOfEntry で引く */
+  github: string | null;
   issue: number | null;
   name: string;
   /** リリースの判断を問う行か。name は出すバージョンの種類（patch など）だけなので、画面では何の行かを添える */
@@ -126,6 +128,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
   return {
     key: `${item.repo}/${item.name}`,
     repo: item.repo,
+    github: item.github ?? run?.github ?? null,
     issue: item.kind === "issue" ? issueOf(item.name) : null,
     name: item.name,
     release: item.kind === "release",
@@ -150,6 +153,7 @@ function runEntry(run: QueueRun): QueueEntry {
   return {
     key: `${run.repo}/#${run.issue}`,
     repo: run.repo,
+    github: run.github ?? null,
     issue: run.issue,
     name: `#${run.issue}`,
     release: false,
@@ -314,6 +318,19 @@ export function stepNow(run: QueueRun): { label: string; place: { at: number; to
 
 /** リポジトリの名前。キューに無い実行では分からない（nd ランタイムが `-` を送る）ので null */
 export const repoLabel = (entry: QueueEntry): string | null => (entry.repo === "-" ? null : entry.repo);
+
+/**
+ * 行のリポジトリの GitHub の owner/name。nd ランタイムが送っていればそれを、無ければ（前の nd ランタイムの行）、短い名前と同じ名前の
+ * 知っているリポジトリ（セッションのリポジトリと、プロジェクトに登録したリポジトリ）から引く。キューに無い実行（`-`）はセッションのリポジトリ。
+ * 引けなければ null で、画面は文字だけで出す
+ */
+export function githubOfEntry(entry: Pick<QueueEntry, "repo" | "github">, known: Readonly<{ session: string | null; repositories: readonly string[] }>): string | null {
+  if (entry.github !== null) return entry.github;
+  if (entry.repo === "-") return known.session;
+  const found = [known.session, ...known.repositories].filter((repo): repo is string => repo !== null && repo.includes("/") && sameRepository(repo, entry.repo));
+  // 同じ短い名前が持ち主違いで 2 つあれば、どちらか決まらない
+  return new Set(found.map((repo) => repo.toLowerCase())).size === 1 ? found[0]! : null;
+}
 
 /** 実行の詳細に出す 1 件。name は Issue なら `#番号`。キューにも実行にも無ければ null */
 export function findEntry(queue: SessionQueue | null, repo: string | null, name: string | null, halted = false): QueueEntry | null {
