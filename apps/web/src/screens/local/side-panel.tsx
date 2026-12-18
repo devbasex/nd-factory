@@ -4,16 +4,18 @@ import { Button, Icon } from "../../ui/button.tsx";
 import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
-// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料と判断資料の中身は approval-panel.tsx にある
+// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx にある
 
-const KINDS = ["queue", "run", "approval", "question"] as const;
+const KINDS = ["queue", "run", "approval", "question", "verification"] as const;
 export type PanelKind = (typeof KINDS)[number];
+/** 依頼の資料を出すパネル */
+export type MaterialPanel = Extract<PanelKind, "approval" | "question" | "verification">;
 
 // パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠
 const PARAMS = ["panel", "repo", "issue", "name", "id", "notice", "tab", "ev"];
 
-/** 依頼の区分が開くパネル。`ndf ask` の質問は判断資料、ほかは承認資料 */
-export const panelOfGate = (gate: string): PanelKind => (gate === "ask" ? "question" : "approval");
+/** 依頼の区分が開くパネル。`ndf ask` の質問は判断資料、検証依頼は検証依頼の手順、ほかは承認資料 */
+export const panelOfGate = (gate: string): MaterialPanel => (gate === "ask" ? "question" : gate === "verify" ? "verification" : "approval");
 
 /** URL の後ろの値が開くパネル。無いか、知らない種類なら null */
 export function panelOf(search: string): PanelKind | null {

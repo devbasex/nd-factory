@@ -17,7 +17,7 @@ import { setupCommand } from "./setup.ts";
 import { ndDocCommand } from "./shared-documents.ts";
 import { sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
-import { pauseCommand, resumeCommand, statusCommand } from "./status.ts";
+import { confirmServiceReached, pauseCommand, resumeCommand, statusCommand } from "./status.ts";
 import type { ExecResult, Io } from "./io.ts";
 
 // 終了コード: 0 正常・1 手元で直せる失敗・2 入力の形の誤り・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す
@@ -29,9 +29,11 @@ declare const __ND_RUNTIME_VERSION__: string | undefined;
 export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? __ND_RUNTIME_VERSION__ : "0.0.0-dev";
 
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
-  setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>]
+  setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>] [--key-storage file]
                                              画面に出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える
-  init [--new-key [--force]]                 端末キーを OS のキーの保管庫に作成する
+                                             （--key-storage file は端末キーをファイルに置く。画面ログインの無い常駐で使うとき）
+  init [--new-key [--force]] [--key-storage file]
+                                             端末キーを OS のキーの保管庫に作成する（--key-storage file はファイルに置く）
   register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
                                              登録トークンを標準入力で受け、最初のハートビートを送る
   run                                        常駐して、コンテナの中の会話を画面へ送る（常駐サービスが実行する）
@@ -114,7 +116,10 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
           io.err("--session-titles は on か off です");
           return EXIT_USAGE;
         }
-        return await installCommand({ yes: args.yes === true, sessionTitles: titles === undefined ? null : titles === "on" }, io);
+        // 起こし直した常駐から要求が届くまで確かめる（#1129）
+        return await installCommand({ yes: args.yes === true, sessionTitles: titles === undefined ? null : titles === "on" }, io, {
+          confirmReached: (dir, sinceMs) => confirmServiceReached(dir, sinceMs, io),
+        });
       }
       case "uninstall": {
         const args = parseOrNull(rest, { yes: { type: "boolean" }, purge: { type: "boolean" } }, io);
@@ -122,13 +127,15 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await uninstallCommand({ yes: args.yes === true, purge: args.purge === true }, io);
       }
       case "init": {
-        const args = parseOrNull(rest, { "new-key": { type: "boolean" }, force: { type: "boolean" } }, io);
+        const args = parseOrNull(rest, { "new-key": { type: "boolean" }, force: { type: "boolean" }, "key-storage": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
         if (args.force === true && args["new-key"] !== true) {
           io.err("--force は --new-key と一緒に使います");
           return EXIT_USAGE;
         }
-        return await initCommand(stateDir(io.platform, io.env, io.home), { newKey: args["new-key"] === true, force: args.force === true }, io);
+        const keyStorage = keyStorageOrNull(args["key-storage"], io);
+        if (keyStorage === null) return EXIT_USAGE;
+        return await initCommand(stateDir(io.platform, io.env, io.home), { newKey: args["new-key"] === true, force: args.force === true, ...keyStorage }, io);
       }
       case "register": {
         const args = parseOrNull(rest, { api: { type: "string" }, "distribution-key": { type: "string" }, yes: { type: "boolean" } }, io);
@@ -143,16 +150,18 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         });
       }
       case "setup": {
-        const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" } }, io);
+        const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" }, "key-storage": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
         if (args.api === undefined || args.code === undefined) {
           io.err("--api と --code を指定してください。画面のコマンドをそのままコピーしてください");
           return EXIT_USAGE;
         }
+        const keyStorage = keyStorageOrNull(args["key-storage"], io);
+        if (keyStorage === null) return EXIT_USAGE;
         const distributionKey = args["distribution-key"];
         return await setupCommand(
           stateDir(io.platform, io.env, io.home),
-          { api: args.api, code: args.code, name: args.name ?? hostname(), ...(distributionKey === undefined ? {} : { distributionKey }) },
+          { api: args.api, code: args.code, name: args.name ?? hostname(), ...(distributionKey === undefined ? {} : { distributionKey }), ...keyStorage },
           io,
           { version: ND_RUNTIME_VERSION },
         );
@@ -232,6 +241,14 @@ const runAsUser =
   (io: Io): RunAsUser =>
   ({ uid, gid }, root, input) =>
     execFileSync(io.execPath, [io.scriptPath, "collect", "--user-root", root], { uid, gid, input, encoding: "utf8", maxBuffer: USER_OUTPUT_MAX_BYTES });
+
+/** `--key-storage` の値。選べるのは `file` だけ（OS の鍵の保管庫は、省いたときに使えるものを選ぶ）。誤りなら理由を出して null */
+function keyStorageOrNull(value: string | undefined, io: Io): { keyStorage?: "file" } | null {
+  if (value === undefined) return {};
+  if (value === "file") return { keyStorage: "file" };
+  io.err("--key-storage に指定できるのは file だけです");
+  return null;
+}
 
 function parseOrNull<T extends Record<string, { type: "boolean" | "string" }>>(
   args: readonly string[],

@@ -1,5 +1,6 @@
 import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { imageLineOf } from "@nd-factory/contracts/image-lines";
 import {
   APPROVAL_ANSWERS_MAX,
   approvalAnswerResultsResponse,
@@ -60,6 +61,7 @@ import {
   createCollectorContext,
   createDockerRunner,
   dockerContainerStates,
+  imageOnce,
   messageOnce,
   sizeCursor,
   splitProbes,
@@ -86,7 +88,7 @@ import {
   type PendingItem,
 } from "./conversations.ts";
 import type { Io } from "./io.ts";
-import { loadSigner, type KeyDeps } from "./keystore.ts";
+import { loadSigner, SigningError, type KeyDeps } from "./keystore.ts";
 import { openLog, type RuntimeLogger } from "./logs.ts";
 import {
   addRange,
@@ -103,6 +105,7 @@ import { DEV_CONTAINERS_POLL_MS, type DevContainerDeps, type ProbeCache, readDev
 import { createDevContainerRelay } from "./dev-container-relay.ts";
 import { createAnswerRunner } from "./approval-answers.ts";
 import { readBrowserApproval } from "./browser-approval.ts";
+import { createMessageImages } from "./message-images.ts";
 import { planMessages } from "./messages.ts";
 import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
@@ -352,6 +355,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後に 2xx を受けた時刻と、量の上限の待ち（状態の写しに載せる） */
   let lastOkAtMs: number | null = null;
   let limited: { kind: "request_limit" | "storage_limit"; untilMs: number } | null = null;
+  /** 端末キーで署名できなかった最後の失敗（状態の写しに載せる）。要求が通ったら消す */
+  let signingFailed: RuntimeSnapshot["signing_failed"] = null;
   let stopReason = "signal";
   /** 一時停止の間か（`paused` か、再開の時刻の無い記録）。回ごとに読み直す */
   let paused = false;
@@ -921,7 +926,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const known = inputs.filter(readNow);
     const answers = planAnswers(known, questions);
     const messages = planMessages(known, messageStates, { ...relayed.view(now()), lost: (inputId) => lostMessages.has(inputId) });
-    const results = [...answers.results, ...messages.results];
+    // 添えた画像を渡せないと決まった文は、文だけを渡さずに、届いていないと返す
+    const imageless = messages.place.filter(({ input_id }) => messageImages.failed(input_id));
+    const results = [...answers.results, ...messages.results, ...imageless.map(({ input_id }): InputResult => ({ input_id, state: "failed", failure: "not_delivered" }))];
     // 持ち主が PC で許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
     const isRefused = (input: MachineInput): boolean => !devInput && !isSessionContainer(input.container_id);
     const refused = inputs.flatMap((input): InputResult[] => {
@@ -932,7 +939,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     });
     const refusedIds = new Set(inputs.filter(isRefused).map((input) => input.input_id));
     const allowed = (input: { input_id: string }): boolean => !refusedIds.has(input.input_id);
-    return { results: [...stopped, ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: messages.place.filter(allowed) };
+    return { results: [...stopped, ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: messages.place.filter((input) => allowed(input) && !imageless.includes(input)) };
   };
   /** 読み直した状態で、hook が受け取ったのに会話ログに載らないまま時間の過ぎた文を覚える。端末が選択画面で止まっている間は、答えると載るので数え直す */
   const noteHanded = async (): Promise<void> => {
@@ -956,13 +963,25 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     messageStates = [...messageStates.filter((known) => known.container_id !== container_id || known.session_id !== session_id), { container_id, ...state }];
     return true;
   };
+  /** 文に添えた画像の受け取り。取れなければ、入力を受け取り直して、新しい取り出し先で試す */
+  const messageImages = createMessageImages({
+    place: (input, image) => (devRelay.knows(input.container_id) ? devRelay.image(devAdded, input, image) : imageOnce(collector, input, image)),
+    onSettled: (result, { session_id }) => {
+      if (result === "retry") inputsDue = true;
+      if (result !== "ready") log("message_image_not_placed", { session_id, reason: result });
+      waker.wake();
+    },
+    signal,
+  });
   /** claimed を記した答えと文を、待っている hook へ渡す。渡せなければ、次の繰り返しでもう一度試す */
   const placeInputs = async (): Promise<void> => {
     const plan = inputPlan();
     for (const input of plan.messages) {
+      const paths = messageImages.pathsFor(input);
+      if (paths === null) continue;
       // この 1 行の形は、画面も会話ログから読み分ける。エージェントが組んだ文には人の印を付けない（packages/contracts/src/hook-notice.ts）
       const from = inputMark(ownerName, input.origin);
-      if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
+      if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers, ...paths.map((path, i) => imageLineOf(i + 1, path))].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
     }
     for (const input of plan.answers) {
       if (placedInputs.has(input.input_id)) continue;
@@ -1046,6 +1065,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     retryDelayMs = REQUEST_SPACING_MS;
     backoffs.delete(lastRequestKind);
     lastOkAtMs = now();
+    signingFailed = null;
   };
 
   type Step = { exit: number } | { exit?: undefined };
@@ -1428,6 +1448,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
       if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, containers?.sessions ?? []);
       if (response.session_numbers !== undefined) sessionContainers.placeSessionNumbers(response.session_numbers, containers?.sessions ?? []);
+      if (response.session_projects !== undefined) sessionContainers.placeSessionProjects(response.session_projects, containers?.sessions ?? []);
       if (!muted && response.dev_container_document_places !== undefined) void devRelay.placeDocuments(devAdded, response.dev_container_document_places);
       // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
       if (response.dev_containers_wanted !== undefined && devRelay.want(response.dev_containers_wanted)) {
@@ -1480,6 +1501,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (question_id === null) {
         if (lostMessages.delete(input.input_id)) log("message_not_landed", { session_id: input.session_id });
         handedSince.delete(input.input_id);
+        messageImages.forget(input.input_id);
         // 中継が切り替えた会話への文は、続きの会話へ渡している
         const holder = messageStates.find((s) => s.container_id === input.container_id && (s.handed === input.input_id || s.message === input.input_id));
         await putMessageAt({ ...input, session_id: holder?.session_id ?? input.session_id }, null);
@@ -1826,6 +1848,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       limited: limited !== null && limited.untilMs > at ? { kind: limited.kind, until: new Date(limited.untilMs).toISOString() } : null,
       last_request_at: iso(lastRequestAtMs),
       last_ok_at: iso(lastOkAtMs),
+      signing_failed: signingFailed,
       sessions: snapshotSessions(),
       collector: collectorState,
       containers: lastPlaces.map((p): SnapshotContainer => ({
@@ -1890,8 +1913,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
           break;
         }
       } catch (error) {
-        // 想定の外の失敗で止まらない。種類だけを出して、少し待つ
-        log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+        if (error instanceof SigningError) {
+          // 端末キーで署名できない。ほかの想定外の失敗と分け、保管庫と理由（秘密を含まない標準エラーの先頭）を記録と状態の写しに残す（#1129）
+          signingFailed = { at: new Date(now()).toISOString(), key_storage: error.keyStorage, detail: error.detail };
+          log("run_error", { reason: "signing_failed", key_storage: error.keyStorage, detail: error.detail });
+        } else {
+          // 想定の外の失敗で止まらない。種類だけを出して、少し待つ
+          log("run_error", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+        }
         await waker.wait(REQUEST_SPACING_MS);
       }
     }

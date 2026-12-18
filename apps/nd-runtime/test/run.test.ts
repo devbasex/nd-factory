@@ -1,3 +1,4 @@
+import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -8,6 +9,7 @@ import { Readable, Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OUTDATED_FILE, REREGISTER_FLAG_FILE } from "../src/client.ts";
 import { tailDigest } from "../src/tail.ts";
+import { loadSigner, SigningError } from "../src/keystore.ts";
 import { CONTAINER_ID, createHarness, readRunState, type Harness } from "./fixtures/run-harness.ts";
 import { readSendTimes } from "../src/client.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
@@ -18,7 +20,7 @@ import { collectCommand, createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
 import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
-import { fakeIo, TOKEN } from "./support.ts";
+import { fakeIo, startServer, TOKEN, type FakeServer } from "./support.ts";
 
 let h: Harness | undefined;
 let ws: FakeSocketServer | undefined;
@@ -1346,6 +1348,77 @@ describe("runCommand: 画面から会話へ送る文", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  describe("画像を添えた文（#1045）", () => {
+    const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    const GIF = Buffer.from("R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", "base64");
+    type Image = NonNullable<MachineInput["images"]>[number];
+    let store: FakeServer | null = null;
+    afterEach(async () => {
+      await store?.close();
+      store = null;
+    });
+    /** 一時置き場の代わり。`status` の順に応え、尽きたら 200 で画像を返す */
+    const withImages = async (bodies: readonly Buffer[], { status = [], over = {} }: { status?: readonly number[]; over?: Partial<Image> } = {}) => {
+      const left = [...status];
+      const server = await startServer((req, res) => {
+        res.statusCode = left.shift() ?? 200;
+        res.end(res.statusCode === 200 ? bodies[Number(req.path.slice(1))] : "");
+      });
+      store = server;
+      h = await createHarness();
+      const { relay } = h.fake;
+      await addSession(h, "w-org", { content: jsonlLine(1) });
+      await become(relay, "idle");
+      const images = bodies.map((body, i): Image => ({ image_id: `img_0190a0b0-0000-7000-8000-00000000000${i}`, type: i === 0 ? "image/png" : "image/gif", bytes: body.length, sha256: createHash("sha256").update(body).digest("hex"), url: `${server.origin}/${i}`, ...over }));
+      h.server.inputs = [inputOf(1, { images })];
+      h.start();
+      return { harness: h, relay, server };
+    };
+    const pathOf = (relay: string, name: string): string => join(relay, "images", inputId(1), name);
+
+    it("画像を共有ディレクトリに書き、文の後ろにパスを 1 枚 1 行で添えて渡す", async () => {
+      const { harness, relay } = await withImages([PNG, GIF]);
+      await harness.runUntil(() => placed(relay));
+      expect(await readFile(pathOf(relay, "1.png"))).toEqual(PNG);
+      expect(await readFile(pathOf(relay, "2.gif"))).toEqual(GIF);
+      const text = `（nd-factory の画面から ops が送った）\nテストも足して\n[画像 1] ${pathOf(relay, "1.png")}\n[画像 2] ${pathOf(relay, "2.gif")}`;
+      expect(await take(relay)).toEqual({ input_id: inputId(1), text });
+      expect(splitImageLines(text).paths).toEqual([pathOf(relay, "1.png"), pathOf(relay, "2.gif")]);
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(states(harness)).toEqual(["claimed", "delivered"]);
+      // 渡した後も、Claude が読み直せるように残す
+      expect(existsSync(pathOf(relay, "1.png"))).toBe(true);
+    });
+
+    it.each([
+      ["SHA-256", { sha256: "0".repeat(64) }],
+      ["大きさ", { bytes: 1 }],
+      ["種類", { type: "image/jpeg" }],
+    ] as const)("%s が求めたものと違う画像は書かず、文も渡さずに、届いていないと返す", async (_name, over) => {
+      const { harness, relay, server } = await withImages([PNG], { over });
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(harness.server.inputResults.at(-1)).toEqual({ input_id: inputId(1), state: "failed", failure: "not_delivered" });
+      expect([placed(relay), existsSync(join(relay, "images"))]).toEqual([false, false]);
+      expect(server.requests).toHaveLength(1);
+    });
+
+    it("取り出し先の期限が切れていたら、入力を受け取り直して取る", async () => {
+      const { harness, relay } = await withImages([PNG], { status: [403] });
+      await harness.runUntil(() => placed(relay));
+      expect(harness.server.paths.filter((p) => p.endsWith("/local_inputs/list"))).toHaveLength(2);
+      expect(existsSync(pathOf(relay, "1.png"))).toBe(true);
+    });
+
+    it("3 回続けて取れなければ、届いていないと返し、次の文を渡せる", async () => {
+      const { harness, relay, server } = await withImages([PNG], { status: [403, 403, 403] });
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(server.requests).toHaveLength(3);
+      expect(harness.server.inputResults.at(-1)).toMatchObject({ state: "failed", failure: "not_delivered" });
+      harness.server.inputs = [inputOf(2)];
+      await harness.runUntil(() => placed(relay));
+    });
+  });
+
   describe("中継が会話を切り替えたとき", () => {
     const at = (relay: string, id: string, kind: string): string => join(relay, "messages", `${id}.${kind}`);
     const begin = async (): Promise<{ harness: Harness; relay: string }> => {
@@ -1812,6 +1885,35 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     // ハートビートの last_seen_at（停止を見つけた後は動かない）でなく、状態が変わった時刻を持つ
     await nextBeats(1);
     expect(await changedAt()).toEqual(stopped);
+  });
+
+  it("端末キーで署名できなければ、ほかの失敗と分けて記録し、状態の写しと status に理由と直し方を出す。署名できたら消す（#1129）", async () => {
+    h = await createHarness();
+    let broken = true;
+    const real = loadSigner("file", h.dir);
+    const signer = async (data: Uint8Array): Promise<Uint8Array> => {
+      if (broken) throw new SigningError("secure_enclave", "終了コード 1: CryptoTokenKit Code=-3");
+      return await real(data);
+    };
+    h.start({ signer });
+    await h.runUntil(() => h!.io.err.some((line) => line.includes('"signing_failed"')));
+    const logged = h.io.err.find((line) => line.includes('"signing_failed"'))!;
+    expect(logged).toContain('"run_error"');
+    expect(logged).toContain('"key_storage":"secure_enclave"');
+    expect(logged).toContain("CryptoTokenKit Code=-3");
+    expect(h.server.paths).toEqual([]);
+    await h.runFor(5_000);
+    const out = fakeIo({ home: h.root });
+    await statusCommand(h.dir, { json: false }, out.io);
+    expect(out.out.join("\n")).toContain("署名: 端末キー（secure_enclave）で署名できないので、要求を送れません");
+    expect(out.out.join("\n")).toContain("直し方: Secure Enclave のキーは、この OS ユーザーが画面にログインしていない間は使えません");
+
+    broken = false;
+    await h.runUntil(() => h!.server.paths.length > 0);
+    await h.runFor(5_000);
+    const written = JSON.parse(await readFile(join(h.dir, RUNTIME_STATUS_FILE), "utf8")) as { signing_failed: unknown; last_ok_at: string | null };
+    expect(written.signing_failed).toBeNull();
+    expect(written.last_ok_at).not.toBeNull();
   });
 
   it("回ごとに状態の写しを書き、status がそれを読んで出す。写しに token と会話の中身が無い", async () => {

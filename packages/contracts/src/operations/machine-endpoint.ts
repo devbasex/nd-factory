@@ -37,7 +37,7 @@ import {
   containerId,
   fileId,
   gapReason,
-  inputAnswers, inputFailure, inputOrigin, inputQuestionId,
+  INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId,
   keyStorage,
   localRole,
   localSessionStateShape,
@@ -64,9 +64,9 @@ import {
   wrapperId,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
-import { secretKind, secretName } from "../rows/secrets.ts";
-import { awsRoleArn } from "../cloud-federation.ts";
+import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
+import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
+import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
@@ -155,9 +155,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // container_settings は ndf設定のコンテナの変更の受け取り（知らせない版は place を知らず、応答の全体を読めない）。
 // repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
 // cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始める画面が更新を案内する）。
+// images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings", "cloud_tokens"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "container_settings", "repository_settings", "cloud_tokens", "images"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -376,6 +377,8 @@ export const approvalAnswer = z.discriminatedUnion("kind", [
     note: z.string().min(1).max(ANSWER_REASON_MAX).nullable(),
     // 回答した人の呼び名。NDF が回答に残す
     by: z.string().min(1).max(100),
+    // 検証依頼の「期待と違う」で、違った手順の番号。ほかの回答には無い。検証依頼は、それを読める nd ランタイムだけが送るので、前の版には届かない
+    step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
   }),
 ]);
 export type ApprovalAnswer = z.infer<typeof approvalAnswer>;
@@ -517,6 +520,22 @@ export type SessionNumbers = z.infer<typeof sessionNumbers>;
 const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
 export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
 
+// セッションのコンテナの中の AI とスクリプトに伝える、プロジェクトの設定の写し（machines.md の「プロジェクトの設定の写し」）。秘密の値は入れない。
+// repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。
+// consultation は相談のセッションか（相談では ndf supervisor の計画へ加えない）。リポジトリの追加には上限が無いので、写しは主から SESSION_PROJECT_REPOSITORIES_MAX 件までにする
+export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
+export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable() });
+export const sessionProject = z.object({
+  name: z.string().min(1).max(100),
+  consultation: z.boolean(),
+  repositories: z.array(z.object({ github_repo: githubRepo, primary: z.boolean() })).min(1).max(SESSION_PROJECT_REPOSITORIES_MAX),
+  secrets: z.array(sessionProjectSecret).max(SESSION_SECRETS_MAX),
+  clouds: z.array(cloudName).max(cloudName.options.length),
+});
+export type SessionProject = z.infer<typeof sessionProject>;
+const sessionProjectOf = z.object({ session_id: idOf("ses"), project: sessionProject });
+export type SessionProjectOf = z.infer<typeof sessionProjectOf>;
+
 export const heartbeatResponse = z.object({
   request_interval_seconds: requestIntervalSeconds,
   // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（machines.md の決定 218）
@@ -552,6 +571,8 @@ export const heartbeatResponse = z.object({
   dev_container_document_places: z.array(projectDocumentPlace).optional(),
   // 動いているセッションごとの、短いセッション ID と一覧の全部。番号の無いセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   session_numbers: z.array(sessionNumbersOf).max(SESSION_CONTAINERS_MAX).optional(),
+  // 始めるか動いているセッションごとの、プロジェクトの設定の写しの全部。nd ランタイムは、開始と再開のたびと、変わったときにコンテナへ置き、載っていないセッションのコンテナから消す
+  session_projects: z.array(sessionProjectOf).max(SESSION_CONTAINERS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
@@ -673,6 +694,8 @@ export const machineInput = z.strictObject({
   session_id: wrapperId,
   question_id: inputQuestionId,
   answers: inputAnswers,
+  // 画像を添えた会話の文にだけ付く、並びの順の画像。url は期限付きの取り出し先で、ログに出さない
+  images: z.array(z.strictObject({ image_id: idOf("img"), ...inputImageFacts, url: z.string().min(1) })).min(1).max(INPUT_IMAGES_MAX).optional(),
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く。nd ランタイムは、人の印でなくエージェントの印を頭に付ける
@@ -755,6 +778,16 @@ export const collectRequest = z.discriminatedUnion("op", [
   }),
   // 開発コンテナの会話へ文を置く。message が null なら、確定した文の後片付けをする
   z.strictObject({ op: z.literal("message"), container_id: containerId, session_id: wrapperId, message: sessionMessage.nullable() }),
+  // 会話の文に添える画像 1 枚を、共有ディレクトリの images/<入力の ID>/ に書かせる。body は base64
+  z.strictObject({
+    op: z.literal("image"),
+    container_id: containerId,
+    session_id: wrapperId,
+    input_id: idOf("inp"),
+    number: z.int().min(1).max(INPUT_IMAGES_MAX),
+    extension: z.enum(["png", "jpg", "gif", "webp"]),
+    body: z.string().min(1),
+  }),
   // 会話ログの続きを読み、タイトルの元になる値を返させる。skip は読み飛ばす範囲（一時停止で送らない範囲）
   z.strictObject({
     op: z.literal("titles"),
@@ -853,6 +886,8 @@ export const collectResponse = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("answer") }),
   // 文を置いた後の状態。コンテナが無ければ null
   z.strictObject({ op: z.literal("message"), state: messageState.nullable() }),
+  // 書いた画像の、コンテナの中の絶対パス。その会話が無いか、書けなければ null
+  z.strictObject({ op: z.literal("image"), path: z.string().min(1).nullable() }),
   // 読めなかった会話ログは載せない
   z.strictObject({ op: z.literal("titles"), scans: z.array(z.strictObject({ path: z.string().min(1), scan: titleScan })) }),
   // 消したコンテナの ID の並び

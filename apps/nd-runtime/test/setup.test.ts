@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { registrationClaimRequest } from "@nd-factory/contracts/machine-endpoint";
 import { verifyBoundProof } from "@nd-factory/core/dpop";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Io } from "../src/io.ts";
 import { initCommand } from "../src/keys.ts";
 import { setupCommand } from "../src/setup.ts";
 import { readState, writeState } from "../src/state.ts";
@@ -73,20 +74,27 @@ async function registrationServer(over: { account?: string; claim?: (index: numb
   return seen;
 }
 
-async function run(opts: { answers: string[]; interactive?: boolean; nodeVersion?: string; setup?: { api?: string; code?: string; distributionKey?: string } }) {
+async function run(opts: {
+  answers: string[];
+  interactive?: boolean;
+  nodeVersion?: string;
+  setup?: { api?: string; code?: string; distributionKey?: string; keyStorage?: "file" };
+  probe?: typeof PROBE;
+  install?: (io: Io) => Promise<number>;
+}) {
   const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true });
   fake.io.scriptPath = script;
   const installs: number[] = [];
   const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux", ...opts.setup }, fake.io, {
     version: "0.1.0",
     sleep: async () => undefined,
-    probe: PROBE,
+    probe: opts.probe ?? PROBE,
     helperSource: "// swift",
     nodeVersion: opts.nodeVersion ?? "24.1.0",
     procVersion: join(root, "no-proc-version"),
-    install: async () => {
+    install: async (target) => {
       installs.push(1);
-      return 0;
+      return opts.install === undefined ? 0 : await opts.install(target);
     },
   });
   const shown = [...fake.out, ...fake.err, ...fake.asked].join("\n");
@@ -227,5 +235,42 @@ describe("setupCommand", () => {
     expect(server!.requests.map((r) => r.path)).not.toContain("/v1/machine/heartbeats/create");
     expect((await readState(dir))!).toMatchObject({ token: TOKEN, key_jwk: registered.key_jwk });
     expect(result.installs).toHaveLength(1);
+  });
+
+  it("常駐からの要求が届かなければ、終わったと言わずに理由を出し、0 以外で終わる（#1129）", async () => {
+    await registrationServer();
+    const result = await run({
+      answers: [CONFIRM],
+      install: async (target) => {
+        // 本物の install は、常駐から届かないとき、署名できないことと直し方を出して 1 を返す
+        target.err("署名: 端末キー（secure_enclave）で署名できないので、要求を送れません（最後に失敗 2026-12-10T01:00:03.000Z。理由: 終了コード 1: CryptoTokenKit Code=-3）");
+        return 1;
+      },
+    });
+    expect(result.code).toBe(1);
+    expect(result.shown).toContain("署名: 端末キー（secure_enclave）で署名できないので");
+    expect(result.shown).toContain("上の表示に従って直し");
+    expect(result.shown).not.toContain("終わりました");
+  });
+
+  it("--key-storage file では、保管庫を調べずに端末キーをファイルに置いて登録する（#1129）", async () => {
+    const seen = await registrationServer();
+    let probed = false;
+    const tpm = { ...PROBE, tpmDeviceUsable: async () => ((probed = true), true), tpmProviderLoads: async () => true };
+    const result = await run({ answers: [CONFIRM], setup: { keyStorage: "file" }, probe: tpm });
+    expect(result.code).toBe(0);
+    expect(probed).toBe(false);
+    expect(seen.claims[0]).toMatchObject({ key_storage: "file" });
+    expect((await readState(dir))!.key_storage).toBe("file");
+  });
+
+  it("--key-storage file でも、別の保管庫のキーがあれば何も変えずに止まる（#1129）", async () => {
+    await registrationServer();
+    await writeState(dir, { key_storage: "secure_enclave", key_jwk: { kty: "EC" } });
+    const result = await run({ answers: [CONFIRM], setup: { keyStorage: "file" } });
+    expect(result.code).toBe(1);
+    expect(result.shown).toContain("このPCの端末キーは secure_enclave にあります");
+    expect(result.shown).toContain("uninstall --purge");
+    expect(server!.requests).toEqual([]);
   });
 });

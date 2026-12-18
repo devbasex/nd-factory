@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
-import { type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { RELAY_ROOT } from "./collect.ts";
@@ -10,6 +10,7 @@ import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
+import { SESSION_PROJECT_FILE } from "./session-project.ts";
 import { CLI_VERSIONS, cliImage, COLLECTOR_IMAGE, readSessionFiles, SESSION_IMAGE_NAMES, SESSION_VERSIONS, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "./session-image.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -197,6 +198,12 @@ export type SessionManager = {
    */
   placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
+   * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/machines.md の「プロジェクトの設定の写し」）。
+   * `projects` に無いセッションからは消す。前に置いたものから変わったときだけ、そのセッションの指示の処理の後に裏で打ち、置いたら session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。
+   * 始めるセッションには、覚えた写しを、リポジトリを取得する前に置く。失敗したら次に呼ばれたときに試し直す
+   */
+  placeSessionProjects(projects: readonly SessionProjectOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
    * 動いているサイドカーのメモリの上限を、止めずに今の値へ合わせ、メモリ不足の強制終了が増えていれば知らせる。
    * 上限はサイドカーごとに 1 回だけ合わせ、失敗したら次に呼ばれたときに試し直す。投げない
    */
@@ -320,6 +327,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const documentPlaces = new Map<string, string>();
   /** コンテナに置いた短いセッション ID の一覧（JSON）。置かないと決めて消したら空の文字列 */
   const numberLists = new Map<string, string>();
+  /** 最後に受け取った、セッションごとのプロジェクトの設定の写し（JSON） */
+  const receivedProjects = new Map<string, string>();
+  /** コンテナに置いた設定の写し（JSON）。置かないと決めて消したら空の文字列 */
+  const placedProjects = new Map<string, string>();
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
@@ -542,15 +553,38 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   // ---- 短いセッション ID の一覧 ----
 
+  /** root で、コンテナの中の読むだけのファイルを `text` にする。空の文字列なら消す。置けたら真 */
+  const writeRootFile = async (container: string, path: string, text: string): Promise<boolean> => {
+    const command = text === "" ? ["rm", "-f", path] : ["sh", "-c", receiveFile("644"), "sh", path, String(Buffer.byteLength(text))];
+    return await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+  };
+
   const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
     numberLists.set(sessionId, text);
     const { container } = sessionNames(sessionId, machineId);
-    const command = text === "" ? ["rm", "-f", SESSION_NUMBERS_FILE] : ["sh", "-c", receiveFile("644"), "sh", SESSION_NUMBERS_FILE, String(Buffer.byteLength(text))];
-    const done = await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+    const done = await writeRootFile(container, SESSION_NUMBERS_FILE, text);
     if (done) return;
     // 待つ間に新しい一覧を置き始めていれば、その結果に任せる
     if (numberLists.get(sessionId) === text) numberLists.delete(sessionId);
     if (signal?.aborted !== true) deps.onProblem("session_numbers_not_placed");
+  };
+
+  // ---- プロジェクトの設定の写し ----
+
+  /** 写しを置く。`sync` なら、置いた後に session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。置けたら真 */
+  const placeProject = async (sessionId: string, text: string, sync: boolean): Promise<boolean> => {
+    placedProjects.set(sessionId, text);
+    const { container } = sessionNames(sessionId, machineId);
+    if (!(await writeRootFile(container, SESSION_PROJECT_FILE, text))) {
+      // 待つ間に新しい写しを置き始めていれば、その結果に任せる
+      if (placedProjects.get(sessionId) === text) placedProjects.delete(sessionId);
+      if (signal?.aborted !== true) deps.onProblem("session_project_not_placed");
+      return false;
+    }
+    if (!sync || text === "") return true;
+    const synced = await run(["exec", container, ...SCRIPT, "project"], LONG_MS).catch(() => null);
+    if (synced?.code !== 0 && signal?.aborted !== true) deps.onProblem("session_project_not_synced");
+    return true;
   };
 
   // ---- コンテナの中の手順・tmux の設定・NDF ----
@@ -785,6 +819,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return { session_id: i.session_id, generation: i.generation, kind: "pushed" };
   };
 
+  /**
+   * 覚えた設定の写しを、リポジトリを取得する前に置く。session.sh の `clone` と `start` が、これでサブリポジトリを取得し、計画へ加える。
+   * まだ受け取っていなければ置かず、次に受け取ったときに置く。置けなくても始める
+   */
+  const placeReceivedProject = async (sessionId: string): Promise<void> => {
+    const text = receivedProjects.get(sessionId);
+    if (text === undefined) placedProjects.delete(sessionId);
+    else await placeProject(sessionId, text, false);
+  };
+
   /** Claude Code を起動する前に渡し、最初の工程から効かせる */
   const deliverSettings = (i: SessionInstruction, container: string): Promise<void> => deps.deliverSettings(i.session_id, container).catch(() => deps.onProblem("ndf_settings_not_delivered"));
 
@@ -916,6 +960,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const { running, keepsValues } = await bringUpContainer(i, names, clis, sessionImage);
 
     step("repository");
+    await placeReceivedProject(i.session_id);
     if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, step);
     const cloned = await script(await execIn(names, ["clone", i.repository, i.branch ?? ""], LONG_MS), "clone_failed");
     if (cloned.includes("docker: yes")) {
@@ -1130,6 +1175,23 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const text = place === undefined ? "" : JSON.stringify(place);
         if (state !== "running") documentPlaces.delete(session_id);
         else if (documentPlaces.get(session_id) !== text) void placeDocument(session_id, text);
+      }
+    },
+    placeSessionProjects: (projects, sessions) => {
+      receivedProjects.clear();
+      for (const { session_id, project } of projects) receivedProjects.set(session_id, JSON.stringify(project));
+      for (const { session_id, state } of sessions) {
+        const text = receivedProjects.get(session_id) ?? "";
+        if (state !== "running") placedProjects.delete(session_id);
+        else if (placedProjects.get(session_id) !== text) {
+          // 始める途中の手順（リポジトリの取得）と重ならないよう、セッションの指示の後に順に打つ
+          placedProjects.set(session_id, text);
+          const before = tails.get(session_id) ?? Promise.resolve();
+          tails.set(
+            session_id,
+            before.then(async () => void (await placeProject(session_id, text, true))),
+          );
+        }
       }
     },
     placeSessionNumbers: (lists, sessions) => {

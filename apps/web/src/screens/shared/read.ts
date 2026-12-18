@@ -7,6 +7,7 @@ import { retryUntilFrom } from "../../offline/send-wait.ts";
 import { kindDefOf, projectIdsOf, type SnapshotKind } from "../../offline/snapshot-kinds.ts";
 import type { ReadTicket, ScreenRead } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
+import { onStaleReads } from "./stale-reads.ts";
 
 // 画面の読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
 // そろえ方の判定（apply）を通ったものだけを表示に反映する。写しの書き換えはそろえ方に任せ、ここでは書かない
@@ -587,6 +588,9 @@ export function useScreenRead<R extends RouteId, T>(
   useEffect(() => {
     if (outdated) reload();
   }, [outdated, current, reload]);
+  // 書く操作が済み、書いた後の読み直しの表（stale-reads.ts）でこの画面の読み出しが当たったら読み直す
+  const readOps = spec.reads.map((r) => r.op).join(",");
+  useEffect(() => onStaleReads(readOps.split(","), reload), [readOps, reload]);
   const view = describe(inner, current, hold, spec.select);
   const loadMore = useMore(spec, client, io, generation, inner, setInner, () => depth.current.pages++);
   return { ...view, reload, loadMore, reloading: settled !== round };

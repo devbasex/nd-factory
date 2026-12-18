@@ -109,8 +109,11 @@ function setup(
       return value === null ? null : User.fromStorageString(value);
     }),
     signinRedirect: vi.fn(async (_args?: unknown) => {}),
-    signinRedirectCallback: vi.fn(async () => {
+    signinRedirectCallback: vi.fn(async (href?: string) => {
       if (opts.callback === "fail") throw new Error("state mismatch");
+      // oidc-client-ts は error 付きの戻りを ErrorResponse で投げる
+      const error = new URL(href ?? "https://app.example.com/").searchParams.get("error");
+      if (error !== null) throw new ErrorResponse({ error });
       await loginStore.set(STORE_KEY, stored(token));
       return { access_token: token, expired: false, state: { returnTo: opts.returnTo } };
     }),
@@ -131,7 +134,7 @@ function setup(
   };
   const deps: BootDeps = {
     fetch: fetchFn as unknown as typeof fetch,
-    location: { href: opts.href ?? "https://app.example.com/", reload: vi.fn() },
+    location: { href: opts.href ?? "https://app.example.com/", reload: vi.fn(), assign: vi.fn() },
     history: { replaceState: vi.fn() },
     sessionStorage,
     createAuth: vi.fn(() => auth as unknown as AuthClient),
@@ -387,6 +390,49 @@ describe("サインインの戻り", () => {
     const s = setup({ href: RETURN, token: "not-a-jwt" });
     expect(as(await boot(s.deps), "signin").failed).toBe(true);
     expect(s.apiCalls).toHaveLength(0);
+  });
+});
+
+describe("IdP か Cognito が断った戻りと、最初からのやり直し（#1157）", () => {
+  const PORT = { apiUrl: CONFIG.api_url } as unknown as SignoutPort;
+
+  it.each([
+    ["access_denied", "denied"],
+    ["server_error", "other"],
+  ] as const)("error=%s の戻りは、サインインの画面に理由（%s）を出し、交換も API も送らず、URL から error を消す", async (error, idpError) => {
+    const s = setup({ href: `https://app.example.com/?error=${error}&error_description=x&state=xyz` });
+    s.deps.signout = () => PORT;
+    const state = as(await boot(s.deps), "signin");
+    expect(state.idpError).toBe(idpError);
+    expect(state.failed).toBeUndefined();
+    // 入り直す道として、各社のボタンと、最初からやり直す操作を持つ
+    expect(state.idps).toEqual(["google", "github"]);
+    expect(state.restart).toBeTypeOf("function");
+    expect(s.apiCalls).toHaveLength(0);
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/");
+  });
+
+  it("最初からやり直すと、Cognito の /logout へ移り、専用の戻り先（/signed-out）へ戻させる", async () => {
+    const s = setup({ href: "https://app.example.com/me" });
+    s.deps.signout = () => PORT;
+    await as(await boot(s.deps), "signin").restart?.();
+    expect(s.deps.location.assign).toHaveBeenCalledWith(
+      `${CONFIG.authority}/logout?client_id=${CONFIG.client_id}&logout_uri=${encodeURIComponent("https://app.example.com/signed-out")}`,
+    );
+  });
+
+  it("サインアウトの途中のフラグがあれば、最初からやり直す操作は何もしない", async () => {
+    const s = setup();
+    s.deps.signout = () => PORT;
+    const state = as(await boot(s.deps), "signin");
+    s.flag.on = true;
+    await state.restart?.();
+    expect(s.deps.location.assign).not.toHaveBeenCalled();
+  });
+
+  it("サインアウトの手順の無いダミーでは、最初からやり直す操作を出さない", async () => {
+    const s = setup();
+    expect(as(await boot(s.deps), "signin").restart).toBeUndefined();
   });
 });
 

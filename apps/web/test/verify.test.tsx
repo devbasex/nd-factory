@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Approval } from "../src/screens/shared/approval-material.tsx";
+import { Material } from "../src/screens/shared/approval-material.tsx";
+import type { Decision } from "../src/screens/shared/decision.tsx";
+import { MARKS_KEPT, readMarks, writeMarks } from "../src/screens/shared/verify-marks.ts";
+import { type Verify, VerifyAnswers, VerifyMaterial } from "../src/screens/shared/verify-material.tsx";
+import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
+
+// 検証依頼の材料・手順の印・答えの欄（#1007。docs/nd-factory/detail/decisions.md の「検証依頼」）。値はどれも作り物
+
+afterEach(unmountAll);
+beforeEach(() => window.localStorage.clear());
+
+const VERIFY: Verify = {
+  question_id: "fedcba9876543210fedcba9876543210",
+  title: "本物の SSO の設定で、セッションから AWS にログインできること",
+  target: { ref: "#123", title: "セッションのコンテナで AWS を使えるようにする", version: "nd ランタイム 0.14.0" },
+  purpose: "済むと #123 を閉じられる",
+  why_you: "あなたの AWS のアカウントでのログインが要る",
+  cost: "約 5 分。動いているセッションには影響しない",
+  preparation: "PC に AWS の SSO の設定があること",
+  steps: [
+    { open: "設定 → シークレット", do: "設定を貼り付けて保存する", expect: "一覧に 1 行増える" },
+    { open: "新しいセッション", do: "1 のシークレットを選んで始める", expect: "会話が始まる" },
+  ],
+  rollback: "設定 → シークレットで、1 の行を削除する",
+  asked_at: "2026-12-17T21:00:00.000Z",
+};
+const ID = "apr_01935b4e-7c2a-7d10-8f3e-00000000d092";
+
+/** 送った値を覚える答えの口 */
+function decisionOf(): Decision & { sent: unknown[] } {
+  const sent: unknown[] = [];
+  return { sent, submit: (values) => sent.push(values), locked: false, note: null, left: null, recheck: () => {}, startAnew: () => {}, sends: [], pending: null, withdraw: () => {} };
+}
+
+const APPROVAL = {
+  approval_id: ID,
+  gate: "verify",
+  project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001",
+  organizer_id: null,
+  organizer_title: null,
+  issues: ["acme/api#123"],
+  title: VERIFY.title,
+  estimate: VERIFY.cost,
+  state: "waiting",
+  waiting_since: "2026-12-17T21:00:00.000Z",
+  version: 1,
+  place: null,
+  answerable: true,
+  delivery: null,
+  delivery_reason: null,
+  delivery_text: null,
+  can_answer: true,
+  material_digest: "3f9a1c7e".repeat(8),
+  material: { summary: null, design_review: null, diff: null, merge: null, verify: VERIFY, unknown_fields: [], truncated: [] },
+  pull_request: null,
+  pull_titles: [],
+  issue_request: null,
+  answer: null,
+} satisfies Approval;
+
+describe("手順の印を端末に置く", () => {
+  const store = () => {
+    const values = new Map<string, string>();
+    return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value), values };
+  };
+
+  it("依頼ごとに印を置き、読み直せる。印を外しきった依頼は消す", () => {
+    const s = store();
+    writeMarks("apr_a", new Set([2, 1]), s);
+    writeMarks("apr_b", new Set([1]), s);
+    expect([...readMarks("apr_a", s)]).toEqual([1, 2]);
+    writeMarks("apr_a", new Set(), s);
+    expect(readMarks("apr_a", s).size).toBe(0);
+    expect(JSON.parse(s.values.get("nd-verify-marks")!)).toEqual([["apr_b", [1]]]);
+  });
+
+  it(`覚えるのは新しく触った ${MARKS_KEPT} 件の依頼までで、古いものから捨てる`, () => {
+    const s = store();
+    for (let i = 0; i <= MARKS_KEPT; i++) writeMarks(`apr_${i}`, new Set([1]), s);
+    expect(JSON.parse(s.values.get("nd-verify-marks")!)).toHaveLength(MARKS_KEPT);
+    expect(readMarks(`apr_${MARKS_KEPT}`, s).has(1)).toBe(true);
+  });
+
+  it("壊れた値は無いものとして読み、保存できない端末でもページを開いている間は印を保つ", () => {
+    const s = store();
+    s.setItem("nd-verify-marks", "{壊れた");
+    expect(readMarks("apr_x", s).size).toBe(0);
+    writeMarks("apr_y", new Set([3]), null);
+    expect([...readMarks("apr_y", null)]).toEqual([3]);
+  });
+});
+
+describe("検証依頼の材料", () => {
+  it("書式の欄（対象・目的・理由・時間と影響・準備）・手順・戻し方を、この順に出す", () => {
+    const { host } = render(<Material approval={APPROVAL} />);
+    const names = [...host.querySelectorAll("[data-part='verify'] dt, [data-part='verify'] h3")].map((e) => e.textContent);
+    expect(names).toEqual(["対象", "目的", "理由", "時間と影響", "準備", "手順", "開く所", "すること", "こうなれば正しい", "開く所", "すること", "こうなれば正しい", "戻し方"]);
+    expect(host.querySelector("[data-part='verify'] dd")?.textContent).toBe("#123 セッションのコンテナで AWS を使えるようにする（nd ランタイム 0.14.0）");
+  });
+
+  it("手順ごとに、開く所・すること・こうなれば正しいを見分けて出す", () => {
+    const { host } = render(<VerifyMaterial approvalId={ID} verify={VERIFY} />);
+    const step = (n: number, line: string) => host.querySelector(`[data-step="${n}"] [data-line="${line}"] dd`)?.textContent;
+    expect([step(1, "open"), step(1, "do"), step(1, "expect")]).toEqual(["設定 → シークレット", "設定を貼り付けて保存する", "一覧に 1 行増える"]);
+    expect([step(2, "open"), step(2, "do"), step(2, "expect")]).toEqual(["新しいセッション", "1 のシークレットを選んで始める", "会話が始まる"]);
+  });
+
+  it("手順に付けた印は、ほかの画面へ移って描き直しても残る", () => {
+    const first = render(<VerifyMaterial approvalId={ID} verify={VERIFY} />);
+    click(first.host.querySelector("[data-step='1'] input[type='checkbox']"));
+    expect(first.host.querySelector("[data-step='1']")?.getAttribute("data-done")).toBe("true");
+    expect(first.host.querySelector("[data-part='verify-progress']")?.textContent).toBe("2 手順のうち 1 手順に印を付けました");
+    unmountAll();
+    const again = render(<VerifyMaterial approvalId={ID} verify={VERIFY} />);
+    expect((again.host.querySelector("[data-step='1'] input") as HTMLInputElement).checked).toBe(true);
+    expect((again.host.querySelector("[data-step='2'] input") as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe("検証依頼の答え", () => {
+  it("期待どおりは 1 手で送る", () => {
+    const decision = decisionOf();
+    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={VERIFY} decision={decision} />);
+    click(buttonNamed(host, "期待どおり"));
+    expect(decision.sent).toEqual([{ answer: "as_expected" }]);
+  });
+
+  it("期待と違うは、違った手順と起きたことが無いと送らず、そろえば手順の番号と一緒に送る", () => {
+    const decision = decisionOf();
+    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={VERIFY} decision={decision} />);
+    click(buttonNamed(host, "期待と違う"));
+    click(buttonNamed(host, "期待と違うと回答する"));
+    expect(decision.sent).toEqual([]);
+    expect(host.textContent).toContain("違った手順を選んでください");
+    expect(host.textContent).toContain("起きたことを入力してください");
+    click(host.querySelector("input[type='radio'][value='2']"));
+    typeInto(host.querySelector("textarea"), "会話が始まらない");
+    click(buttonNamed(host, "期待と違うと回答する"));
+    expect(decision.sent).toEqual([{ answer: "different", step: 2, reason: "会話が始まらない" }]);
+  });
+
+  it("できない・後では、理由が無いと送らない。「後で」と入力して送れる", () => {
+    const decision = decisionOf();
+    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={VERIFY} decision={decision} />);
+    click(buttonNamed(host, "できない・後で"));
+    click(buttonNamed(host, "できないと回答する"));
+    expect(decision.sent).toEqual([]);
+    expect(host.textContent).toContain("できない理由を入力してください");
+    click(buttonNamed(host, "「後で」と入力する"));
+    click(buttonNamed(host, "できないと回答する"));
+    expect(decision.sent).toEqual([{ answer: "cannot", reason: "後で" }]);
+  });
+
+  it.each(["期待と違う", "できない・後で"])("%s の文の欄に、秘密の値を書かないよう案内を出し、欄の説明として読ませる", (button) => {
+    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={VERIFY} decision={decisionOf()} />);
+    click(buttonNamed(host, button));
+    const field = host.querySelector("textarea")!;
+    const hint = host.querySelector("[data-part='field-hint']")!;
+    expect(hint.textContent).toBe("パスワード・トークン・鍵などの秘密の値は書かないでください。書いた文は Issue に残ります");
+    expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
+  });
+});
+
+describe("検証依頼を送らない前の版の値でも壊れない", () => {
+  it("検証依頼の材料も目安（estimate）も無い前の版の資料を、検証依頼の欄なしで読める", () => {
+    const { estimate: _estimate, ...row } = APPROVAL;
+    const old = { ...row, gate: "ask", material: { ...APPROVAL.material, verify: undefined } } as unknown as Approval;
+    const { host } = render(<Material approval={old} />);
+    expect(host.querySelector("[data-part='verify']")).toBeNull();
+    expect(host.querySelector("h2")?.textContent).toBe(VERIFY.title);
+  });
+});

@@ -14,6 +14,7 @@
           "acme/web#12"
         ],
         "title": "ログイン画面の設計の承認",
+        "estimate": null,
         "state": "waiting",
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
@@ -45,10 +46,12 @@
           "truncated": []
         },
         "pull_request": null,
+        "pull_titles": [],
         "issue_request": null,
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -59,6 +62,7 @@
         "organizer_title": "ログイン画面の課題を進める",
         "issues": [],
         "title": "共通の部品の不具合の起票",
+        "estimate": null,
         "state": "waiting",
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
@@ -71,6 +75,7 @@
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": null,
         "pull_request": null,
+        "pull_titles": [],
         "issue_request": {
           "repository": "acme/ui",
           "visibility": "private",
@@ -85,6 +90,7 @@
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -97,6 +103,7 @@
           "acme/api#34"
         ],
         "title": "請求の API の本番へのマージ",
+        "estimate": null,
         "state": "waiting",
         "waiting_since": "2026-01-02T01:00:00.000Z",
         "version": 1,
@@ -231,10 +238,17 @@
             "ci": "success"
           }
         },
+        "pull_titles": [
+          {
+            "number": 36,
+            "title": "請求の一覧を月で絞り込めるようにする"
+          }
+        ],
         "issue_request": null,
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -245,6 +259,7 @@
         "organizer_title": null,
         "issues": [],
         "title": "2.4.0 を出す確認",
+        "estimate": null,
         "state": "waiting",
         "waiting_since": "2026-01-02T02:40:00.000Z",
         "version": 1,
@@ -293,10 +308,12 @@
           }
         },
         "pull_request": null,
+        "pull_titles": [],
         "issue_request": null,
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -307,6 +324,7 @@
         "organizer_title": null,
         "issues": [],
         "title": "有料の検証環境を足すか",
+        "estimate": null,
         "state": "waiting",
         "waiting_since": "2026-01-02T02:50:00.000Z",
         "version": 1,
@@ -401,10 +419,12 @@
           "truncated": []
         },
         "pull_request": null,
+        "pull_titles": [],
         "issue_request": null,
         "answer": null
       }
     },
+
     {
       "ok": true,
       "item": {
@@ -415,6 +435,7 @@
         "organizer_title": null,
         "issues": [],
         "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+        "estimate": null,
         "state": "waiting",
         "waiting_since": "2026-01-02T02:40:00.000Z",
         "version": 1,
@@ -435,7 +456,9 @@
           "diff": null,
           "merge": {
             "pulls": [
-              "https://github.com/acme/api/pull/36"
+              "https://github.com/acme/api/pull/36",
+              "https://github.com/acme/api/pull/37",
+              "https://github.com/acme/api/pull/38"
             ],
             "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
             "into": "承認すると main へマージし、本番へ反映され得る",
@@ -443,13 +466,16 @@
               "検証環境で確かめた結果は無い（理由は risks）"
             ],
             "risks": [
-              "#36: 検証環境のデプロイの記録が無い"
+              "#36: 検証環境のデプロイの記録が無い",
+              "#37: 検証環境のデプロイの記録が無い",
+              "#38: 検証環境のデプロイの記録が無い"
             ],
             "reask": null
           },
           "unknown_fields": [],
           "truncated": [],
-          "version": "2.4.0"
+          "version": "2.4.0",
+          "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
         },
         "pull_request": {
           "url": "https://github.com/acme/api/pull/40",
@@ -460,6 +486,89 @@
             "ci": "success"
           }
         },
+        "pull_titles": [
+          {
+            "number": 40,
+            "title": "Release: 2.4.0"
+          },
+          {
+            "number": 36,
+            "title": "請求の一覧を月で絞り込めるようにする"
+          },
+          {
+            "number": 37,
+            "title": "請求の CSV に月の列を足す"
+          }
+        ],
+        "issue_request": null,
+        "answer": null
+      }
+    },
+
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+        "gate": "verify",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+        "organizer_id": null,
+        "organizer_title": null,
+        "issues": [
+          "acme/api#123"
+        ],
+        "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+        "estimate": "約 5 分。動いているセッションには影響しない",
+        "state": "waiting",
+        "waiting_since": "2026-01-02T02:55:00.000Z",
+        "version": 1,
+        "place": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "dev-2-d4e5f6",
+          "repository": "acme/api"
+        },
+        "answerable": true,
+        "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
+        "can_answer": true,
+        "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+        "material": {
+          "summary": null,
+          "design_review": null,
+          "diff": null,
+          "merge": null,
+          "verify": {
+            "question_id": "fedcba9876543210fedcba9876543210",
+            "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+            "target": {
+              "ref": "#123",
+              "title": "セッションのコンテナで AWS を使えるようにする",
+              "version": "nd ランタイム 0.14.0"
+            },
+            "purpose": "済むと #123 を閉じられる",
+            "why_you": "あなたの AWS のアカウントでのログインが要る",
+            "cost": "約 5 分。動いているセッションには影響しない",
+            "preparation": "PC に AWS の SSO の設定があること",
+            "steps": [
+              {
+                "open": "設定 → シークレット",
+                "do": "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する",
+                "expect": "一覧に 1 行増える"
+              },
+              {
+                "open": "新しいセッション",
+                "do": "1 のシークレットを選んで始める",
+                "expect": "会話が始まる"
+              }
+            ],
+            "rollback": "設定 → シークレットで、1 の行を削除する",
+            "asked_at": "2026-01-02T02:55:00.000Z"
+          },
+          "unknown_fields": [],
+          "truncated": []
+        },
+        "pull_request": null,
+        "pull_titles": [],
         "issue_request": null,
         "answer": null
       }
@@ -492,6 +601,8 @@
         ],
 
         "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+
+        "estimate": null,
 
         "state": "waiting",
 
@@ -535,6 +646,8 @@
 
         "pull_request": null,
 
+        "pull_titles": [],
+
         "issue_request": null,
 
         "answer": null
@@ -576,6 +689,7 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -607,11 +721,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "approved",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -628,6 +744,7 @@
           "organizer_title": "ログイン画面の課題を進める",
           "issues": [],
           "title": "共通の部品の不具合の起票",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -640,6 +757,7 @@
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": {
             "repository": "acme/ui",
             "visibility": "private",
@@ -658,6 +776,7 @@
             "word": "approved",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -676,6 +795,7 @@
             "acme/api#34"
           ],
           "title": "請求の API の本番へのマージ",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -810,11 +930,18 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "approved",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -831,6 +958,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "2.4.0 を出す確認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -879,11 +1007,13 @@
             }
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "approved",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -900,6 +1030,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "有料の検証環境を足すか",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -994,11 +1125,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "approved",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1015,6 +1148,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1035,7 +1169,9 @@
             "diff": null,
             "merge": {
               "pulls": [
-                "https://github.com/acme/api/pull/36"
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
               ],
               "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
               "into": "承認すると main へマージし、本番へ反映され得る",
@@ -1043,13 +1179,16 @@
                 "検証環境で確かめた結果は無い（理由は risks）"
               ],
               "risks": [
-                "#36: 検証環境のデプロイの記録が無い"
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
               ],
               "reask": null
             },
             "unknown_fields": [],
             "truncated": [],
-            "version": "2.4.0"
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/40",
@@ -1060,11 +1199,102 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "approved",
             "reason": null,
             "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+          "gate": "verify",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#123"
+          ],
+          "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+          "estimate": "約 5 分。動いているセッションには影響しない",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-2-d4e5f6",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "verify": {
+              "question_id": "fedcba9876543210fedcba9876543210",
+              "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+              "target": {
+                "ref": "#123",
+                "title": "セッションのコンテナで AWS を使えるようにする",
+                "version": "nd ランタイム 0.14.0"
+              },
+              "purpose": "済むと #123 を閉じられる",
+              "why_you": "あなたの AWS のアカウントでのログインが要る",
+              "cost": "約 5 分。動いているセッションには影響しない",
+              "preparation": "PC に AWS の SSO の設定があること",
+              "steps": [
+                {
+                  "open": "設定 → シークレット",
+                  "do": "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する",
+                  "expect": "一覧に 1 行増える"
+                },
+                {
+                  "open": "新しいセッション",
+                  "do": "1 のシークレットを選んで始める",
+                  "expect": "会話が始まる"
+                }
+              ],
+              "rollback": "設定 → シークレットで、1 の行を削除する",
+              "asked_at": "2026-01-02T02:55:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "approved",
+            "reason": null,
+            "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1083,6 +1313,7 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1114,11 +1345,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "approved",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1139,6 +1372,7 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1170,11 +1404,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
             "reason": "作り物の指摘",
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1191,6 +1427,7 @@
           "organizer_title": "ログイン画面の課題を進める",
           "issues": [],
           "title": "共通の部品の不具合の起票",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1203,6 +1440,7 @@
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": {
             "repository": "acme/ui",
             "visibility": "private",
@@ -1221,6 +1459,7 @@
             "word": "request_changes",
             "reason": "作り物の指摘",
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1239,6 +1478,7 @@
             "acme/api#34"
           ],
           "title": "請求の API の本番へのマージ",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1373,11 +1613,18 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
             "reason": "作り物の指摘",
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1394,6 +1641,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "2.4.0 を出す確認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1442,11 +1690,13 @@
             }
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
             "reason": "作り物の指摘",
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1463,6 +1713,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "有料の検証環境を足すか",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1557,11 +1808,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
             "reason": "作り物の指摘",
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1578,6 +1831,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1598,7 +1852,9 @@
             "diff": null,
             "merge": {
               "pulls": [
-                "https://github.com/acme/api/pull/36"
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
               ],
               "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
               "into": "承認すると main へマージし、本番へ反映され得る",
@@ -1606,13 +1862,16 @@
                 "検証環境で確かめた結果は無い（理由は risks）"
               ],
               "risks": [
-                "#36: 検証環境のデプロイの記録が無い"
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
               ],
               "reask": null
             },
             "unknown_fields": [],
             "truncated": [],
-            "version": "2.4.0"
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/40",
@@ -1623,11 +1882,102 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
             "reason": "作り物の指摘",
             "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+          "gate": "verify",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#123"
+          ],
+          "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+          "estimate": "約 5 分。動いているセッションには影響しない",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-2-d4e5f6",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "verify": {
+              "question_id": "fedcba9876543210fedcba9876543210",
+              "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+              "target": {
+                "ref": "#123",
+                "title": "セッションのコンテナで AWS を使えるようにする",
+                "version": "nd ランタイム 0.14.0"
+              },
+              "purpose": "済むと #123 を閉じられる",
+              "why_you": "あなたの AWS のアカウントでのログインが要る",
+              "cost": "約 5 分。動いているセッションには影響しない",
+              "preparation": "PC に AWS の SSO の設定があること",
+              "steps": [
+                {
+                  "open": "設定 → シークレット",
+                  "do": "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する",
+                  "expect": "一覧に 1 行増える"
+                },
+                {
+                  "open": "新しいセッション",
+                  "do": "1 のシークレットを選んで始める",
+                  "expect": "会話が始まる"
+                }
+              ],
+              "rollback": "設定 → シークレットで、1 の行を削除する",
+              "asked_at": "2026-01-02T02:55:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "request_changes",
+            "reason": "作り物の指摘",
+            "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1646,6 +1996,7 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1677,11 +2028,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "request_changes",
             "reason": "作り物の指摘",
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1702,6 +2055,7 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1733,11 +2087,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "rejected",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1754,6 +2110,7 @@
           "organizer_title": "ログイン画面の課題を進める",
           "issues": [],
           "title": "共通の部品の不具合の起票",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1766,6 +2123,7 @@
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": {
             "repository": "acme/ui",
             "visibility": "private",
@@ -1784,6 +2142,7 @@
             "word": "rejected",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1802,6 +2161,7 @@
             "acme/api#34"
           ],
           "title": "請求の API の本番へのマージ",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -1936,11 +2296,18 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "rejected",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -1957,6 +2324,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "2.4.0 を出す確認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2005,11 +2373,13 @@
             }
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "rejected",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2026,6 +2396,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "有料の検証環境を足すか",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2120,11 +2491,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "rejected",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2141,6 +2514,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2161,7 +2535,9 @@
             "diff": null,
             "merge": {
               "pulls": [
-                "https://github.com/acme/api/pull/36"
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
               ],
               "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
               "into": "承認すると main へマージし、本番へ反映され得る",
@@ -2169,13 +2545,16 @@
                 "検証環境で確かめた結果は無い（理由は risks）"
               ],
               "risks": [
-                "#36: 検証環境のデプロイの記録が無い"
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
               ],
               "reask": null
             },
             "unknown_fields": [],
             "truncated": [],
-            "version": "2.4.0"
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/40",
@@ -2186,11 +2565,102 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "rejected",
             "reason": null,
             "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+          "gate": "verify",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#123"
+          ],
+          "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+          "estimate": "約 5 分。動いているセッションには影響しない",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-2-d4e5f6",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "verify": {
+              "question_id": "fedcba9876543210fedcba9876543210",
+              "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+              "target": {
+                "ref": "#123",
+                "title": "セッションのコンテナで AWS を使えるようにする",
+                "version": "nd ランタイム 0.14.0"
+              },
+              "purpose": "済むと #123 を閉じられる",
+              "why_you": "あなたの AWS のアカウントでのログインが要る",
+              "cost": "約 5 分。動いているセッションには影響しない",
+              "preparation": "PC に AWS の SSO の設定があること",
+              "steps": [
+                {
+                  "open": "設定 → シークレット",
+                  "do": "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する",
+                  "expect": "一覧に 1 行増える"
+                },
+                {
+                  "open": "新しいセッション",
+                  "do": "1 のシークレットを選んで始める",
+                  "expect": "会話が始まる"
+                }
+              ],
+              "rollback": "設定 → シークレットで、1 の行を削除する",
+              "asked_at": "2026-01-02T02:55:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "rejected",
+            "reason": null,
+            "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2209,6 +2679,7 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2240,11 +2711,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "rejected",
             "reason": null,
             "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2265,6 +2738,7 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2296,11 +2770,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "reply",
             "reason": null,
             "option": "足さない",
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2317,6 +2793,7 @@
           "organizer_title": "ログイン画面の課題を進める",
           "issues": [],
           "title": "共通の部品の不具合の起票",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2329,6 +2806,7 @@
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": {
             "repository": "acme/ui",
             "visibility": "private",
@@ -2347,6 +2825,7 @@
             "word": "reply",
             "reason": null,
             "option": "足さない",
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2365,6 +2844,7 @@
             "acme/api#34"
           ],
           "title": "請求の API の本番へのマージ",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2499,11 +2979,18 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "reply",
             "reason": null,
             "option": "足さない",
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2520,6 +3007,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "2.4.0 を出す確認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2568,11 +3056,13 @@
             }
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "reply",
             "reason": null,
             "option": "足さない",
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2589,6 +3079,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "有料の検証環境を足すか",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2683,11 +3174,13 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "reply",
             "reason": null,
             "option": "足さない",
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2704,6 +3197,7 @@
           "organizer_title": null,
           "issues": [],
           "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2724,7 +3218,9 @@
             "diff": null,
             "merge": {
               "pulls": [
-                "https://github.com/acme/api/pull/36"
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
               ],
               "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
               "into": "承認すると main へマージし、本番へ反映され得る",
@@ -2732,13 +3228,16 @@
                 "検証環境で確かめた結果は無い（理由は risks）"
               ],
               "risks": [
-                "#36: 検証環境のデプロイの記録が無い"
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
               ],
               "reask": null
             },
             "unknown_fields": [],
             "truncated": [],
-            "version": "2.4.0"
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
           },
           "pull_request": {
             "url": "https://github.com/acme/api/pull/40",
@@ -2749,11 +3248,102 @@
               "ci": "success"
             }
           },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
           "issue_request": null,
           "answer": {
             "word": "reply",
             "reason": null,
             "option": "足さない",
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+          "gate": "verify",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#123"
+          ],
+          "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+          "estimate": "約 5 分。動いているセッションには影響しない",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-2-d4e5f6",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "verify": {
+              "question_id": "fedcba9876543210fedcba9876543210",
+              "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+              "target": {
+                "ref": "#123",
+                "title": "セッションのコンテナで AWS を使えるようにする",
+                "version": "nd ランタイム 0.14.0"
+              },
+              "purpose": "済むと #123 を閉じられる",
+              "why_you": "あなたの AWS のアカウントでのログインが要る",
+              "cost": "約 5 分。動いているセッションには影響しない",
+              "preparation": "PC に AWS の SSO の設定があること",
+              "steps": [
+                {
+                  "open": "設定 → シークレット",
+                  "do": "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する",
+                  "expect": "一覧に 1 行増える"
+                },
+                {
+                  "open": "新しいセッション",
+                  "do": "1 のシークレットを選んで始める",
+                  "expect": "会話が始まる"
+                }
+              ],
+              "rollback": "設定 → シークレットで、1 の行を削除する",
+              "asked_at": "2026-01-02T02:55:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "reply",
+            "reason": null,
+            "option": "足さない",
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }
@@ -2772,6 +3362,7 @@
             "acme/web#12"
           ],
           "title": "ログイン画面の設計の承認",
+          "estimate": null,
           "state": "answered",
           "waiting_since": null,
           "version": 2,
@@ -2803,11 +3394,2062 @@
             "truncated": []
           },
           "pull_request": null,
+          "pull_titles": [],
           "issue_request": null,
           "answer": {
             "word": "reply",
             "reason": null,
             "option": "足さない",
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      }
+    ],
+
+    "approvals.answer.as_expected": [
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
+          "gate": "design",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "ログイン画面の設計の承認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
+            "design_review": {
+              "skipped": null,
+              "rounds": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "existing_code",
+                  "path": "docs/design.md",
+                  "line": 12,
+                  "body": "戻り先の決まりを引く節が古い"
+                }
+              ]
+            },
+            "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d032",
+          "gate": "issue_request",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [],
+          "title": "共通の部品の不具合の起票",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": null,
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": {
+            "repository": "acme/ui",
+            "visibility": "private",
+            "compared_visibility": "private",
+            "title": "ボタンの文字が切れる",
+            "body": "幅の狭い端末で、ボタンの文字が切れます。",
+            "labels": [
+              "bug"
+            ],
+            "outcome": {
+              "created": false,
+              "reason": null
+            }
+          },
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
+          "gate": "merge",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/api#34"
+          ],
+          "title": "請求の API の本番へのマージ",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "検証環境での確かめ: 検証ブランチの設定が無いので、検証環境で確かめていない"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [
+              "audience"
+            ],
+            "truncated": [],
+            "behavior_change": {
+              "state": "known",
+              "before": "請求の一覧は、月を選べない",
+              "after": "請求の一覧を、月で絞り込める"
+            },
+            "impact": {
+              "state": "known",
+              "changed": [
+                "請求の一覧の画面",
+                "請求の一覧を返す API"
+              ],
+              "api": {
+                "result": "changed",
+                "detail": "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える"
+              },
+              "data": {
+                "result": "unchanged",
+                "detail": "表の形は変えない"
+              },
+              "config": {
+                "result": "unchecked",
+                "detail": "検証環境の設定だけを見た"
+              }
+            },
+            "criteria": {
+              "state": "known",
+              "items": [
+                {
+                  "criterion": "月で絞り込める",
+                  "met": true,
+                  "test": "invoices.test.ts の「月で絞る」"
+                },
+                {
+                  "criterion": "1 万件でも 1 秒で返る",
+                  "met": false,
+                  "test": "大量のデータを用意できず、測っていない"
+                }
+              ]
+            },
+            "ci": {
+              "state": "known",
+              "result": "passed",
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "passed": 12,
+              "failed": [],
+              "running": []
+            },
+            "review": {
+              "state": "known",
+              "rounds": 2,
+              "fixes": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "tests",
+                  "path": "src/invoices.ts",
+                  "line": 48,
+                  "body": "境の月を確かめるテストが無い",
+                  "round": 1,
+                  "handed_to_fix": true
+                }
+              ]
+            },
+            "unverified": {
+              "state": "known",
+              "items": [
+                {
+                  "what": "1 万件を超える請求での速さ",
+                  "impact": "一覧の表示が遅くなる"
+                },
+                {
+                  "what": "うるう年の 2 月",
+                  "impact": "末日の請求が漏れる"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "known",
+              "steps": "マージした PR を取り消す PR を出し、もう一度反映する",
+              "minutes": 10,
+              "data_change": false
+            },
+            "change_size": {
+              "state": "known",
+              "files": 6,
+              "additions": 180,
+              "deletions": 60
+            }
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/36",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 6,
+              "changed_lines": 240,
+              "ci": "success"
+            }
+          },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "2.4.0 を出す確認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "user_impact": {
+              "state": "known",
+              "features": [
+                "請求の一覧を、月で絞り込める"
+              ],
+              "fixes": [],
+              "compatibility": "今の使い方は変わらない"
+            },
+            "level_reason": {
+              "state": "known",
+              "text": "機能の追加に当たる"
+            },
+            "included_pulls": {
+              "state": "known",
+              "items": [
+                {
+                  "number": 36,
+                  "title": "請求の一覧を月で絞り込めるようにする"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "unavailable",
+              "reason": "判断の回答に書かれていなかった"
+            }
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
+          "gate": "ask",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "有料の検証環境を足すか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "ask": {
+              "question_id": "0123456789abcdef0123456789abcdef",
+              "source": "ndf-ask:environment",
+              "question": "有料の検証環境を足すか",
+              "blocked": "e2e の確かめの場所が決まらず、受け入れ条件の 3 つ目に進めない",
+              "findings": [
+                "今の検証環境は 1 つで、ほかの課題と共有している（src/env.ts:10-12）",
+                "月の費用の上限は決まっていない"
+              ],
+              "evidence": [
+                {
+                  "kind": "file",
+                  "ref": "src/env.ts:10-12",
+                  "command": null,
+                  "note": "環境の数を決めている所",
+                  "url": null,
+                  "excerpt": "export const ENVIRONMENTS = [\n  \"staging\",\n];",
+                  "clipped": false,
+                  "redacted": false
+                },
+                {
+                  "kind": "issue",
+                  "ref": "acme/api#34",
+                  "command": null,
+                  "note": null,
+                  "url": "https://github.com/acme/api/issues/34",
+                  "excerpt": "請求の一覧を月で絞り込む",
+                  "clipped": false,
+                  "redacted": false
+                }
+              ],
+              "options": [
+                {
+                  "label": "足す",
+                  "changes": "e2e を専用の環境で流せる。月の費用が増える",
+                  "compare": [
+                    {
+                      "name": "費用",
+                      "value": "月に増える"
+                    },
+                    {
+                      "name": "待ち",
+                      "value": "無い"
+                    }
+                  ],
+                  "sample": "ENVIRONMENTS = [\"staging\", \"e2e\"]"
+                },
+                {
+                  "label": "足さない",
+                  "changes": "費用は増えない。共有の環境が空くまで待つ",
+                  "compare": [
+                    {
+                      "name": "費用",
+                      "value": "変わらない"
+                    },
+                    {
+                      "name": "待ち",
+                      "value": "ほかの課題の後"
+                    }
+                  ],
+                  "sample": null
+                }
+              ],
+              "recommendation": {
+                "option": "足さない",
+                "reason": "待ちは 1 日で済み、費用の上限が決まっていない"
+              },
+              "changes_if": "費用の上限が決まれば、足す方を勧める",
+              "reversible": "後から足せる。設定を 1 行変えて反映する（10 分）",
+              "asked_at": "2026-01-02T02:50:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d082",
+          "gate": "release_pull",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [],
+            "truncated": [],
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/40",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 3,
+              "changed_lines": 12,
+              "ci": "success"
+            }
+          },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+          "gate": "verify",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#123"
+          ],
+          "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+          "estimate": "約 5 分。動いているセッションには影響しない",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-2-d4e5f6",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "verify": {
+              "question_id": "fedcba9876543210fedcba9876543210",
+              "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+              "target": {
+                "ref": "#123",
+                "title": "セッションのコンテナで AWS を使えるようにする",
+                "version": "nd ランタイム 0.14.0"
+              },
+              "purpose": "済むと #123 を閉じられる",
+              "why_you": "あなたの AWS のアカウントでのログインが要る",
+              "cost": "約 5 分。動いているセッションには影響しない",
+              "preparation": "PC に AWS の SSO の設定があること",
+              "steps": [
+                {
+                  "open": "設定 → シークレット",
+                  "do": "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する",
+                  "expect": "一覧に 1 行増える"
+                },
+                {
+                  "open": "新しいセッション",
+                  "do": "1 のシークレットを選んで始める",
+                  "expect": "会話が始まる"
+                }
+              ],
+              "rollback": "設定 → シークレットで、1 の行を削除する",
+              "asked_at": "2026-01-02T02:55:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
+          "gate": "other",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "ログイン画面の設計の承認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
+            "design_review": {
+              "skipped": null,
+              "rounds": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "existing_code",
+                  "path": "docs/design.md",
+                  "line": 12,
+                  "body": "戻り先の決まりを引く節が古い"
+                }
+              ]
+            },
+            "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      }
+    ],
+
+    "approvals.answer.different": [
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
+          "gate": "design",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "ログイン画面の設計の承認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
+            "design_review": {
+              "skipped": null,
+              "rounds": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "existing_code",
+                  "path": "docs/design.md",
+                  "line": 12,
+                  "body": "戻り先の決まりを引く節が古い"
+                }
+              ]
+            },
+            "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d032",
+          "gate": "issue_request",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [],
+          "title": "共通の部品の不具合の起票",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": null,
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": {
+            "repository": "acme/ui",
+            "visibility": "private",
+            "compared_visibility": "private",
+            "title": "ボタンの文字が切れる",
+            "body": "幅の狭い端末で、ボタンの文字が切れます。",
+            "labels": [
+              "bug"
+            ],
+            "outcome": {
+              "created": false,
+              "reason": null
+            }
+          },
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
+          "gate": "merge",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/api#34"
+          ],
+          "title": "請求の API の本番へのマージ",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "検証環境での確かめ: 検証ブランチの設定が無いので、検証環境で確かめていない"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [
+              "audience"
+            ],
+            "truncated": [],
+            "behavior_change": {
+              "state": "known",
+              "before": "請求の一覧は、月を選べない",
+              "after": "請求の一覧を、月で絞り込める"
+            },
+            "impact": {
+              "state": "known",
+              "changed": [
+                "請求の一覧の画面",
+                "請求の一覧を返す API"
+              ],
+              "api": {
+                "result": "changed",
+                "detail": "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える"
+              },
+              "data": {
+                "result": "unchanged",
+                "detail": "表の形は変えない"
+              },
+              "config": {
+                "result": "unchecked",
+                "detail": "検証環境の設定だけを見た"
+              }
+            },
+            "criteria": {
+              "state": "known",
+              "items": [
+                {
+                  "criterion": "月で絞り込める",
+                  "met": true,
+                  "test": "invoices.test.ts の「月で絞る」"
+                },
+                {
+                  "criterion": "1 万件でも 1 秒で返る",
+                  "met": false,
+                  "test": "大量のデータを用意できず、測っていない"
+                }
+              ]
+            },
+            "ci": {
+              "state": "known",
+              "result": "passed",
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "passed": 12,
+              "failed": [],
+              "running": []
+            },
+            "review": {
+              "state": "known",
+              "rounds": 2,
+              "fixes": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "tests",
+                  "path": "src/invoices.ts",
+                  "line": 48,
+                  "body": "境の月を確かめるテストが無い",
+                  "round": 1,
+                  "handed_to_fix": true
+                }
+              ]
+            },
+            "unverified": {
+              "state": "known",
+              "items": [
+                {
+                  "what": "1 万件を超える請求での速さ",
+                  "impact": "一覧の表示が遅くなる"
+                },
+                {
+                  "what": "うるう年の 2 月",
+                  "impact": "末日の請求が漏れる"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "known",
+              "steps": "マージした PR を取り消す PR を出し、もう一度反映する",
+              "minutes": 10,
+              "data_change": false
+            },
+            "change_size": {
+              "state": "known",
+              "files": 6,
+              "additions": 180,
+              "deletions": 60
+            }
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/36",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 6,
+              "changed_lines": 240,
+              "ci": "success"
+            }
+          },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "2.4.0 を出す確認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "user_impact": {
+              "state": "known",
+              "features": [
+                "請求の一覧を、月で絞り込める"
+              ],
+              "fixes": [],
+              "compatibility": "今の使い方は変わらない"
+            },
+            "level_reason": {
+              "state": "known",
+              "text": "機能の追加に当たる"
+            },
+            "included_pulls": {
+              "state": "known",
+              "items": [
+                {
+                  "number": 36,
+                  "title": "請求の一覧を月で絞り込めるようにする"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "unavailable",
+              "reason": "判断の回答に書かれていなかった"
+            }
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
+          "gate": "ask",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "有料の検証環境を足すか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "ask": {
+              "question_id": "0123456789abcdef0123456789abcdef",
+              "source": "ndf-ask:environment",
+              "question": "有料の検証環境を足すか",
+              "blocked": "e2e の確かめの場所が決まらず、受け入れ条件の 3 つ目に進めない",
+              "findings": [
+                "今の検証環境は 1 つで、ほかの課題と共有している（src/env.ts:10-12）",
+                "月の費用の上限は決まっていない"
+              ],
+              "evidence": [
+                {
+                  "kind": "file",
+                  "ref": "src/env.ts:10-12",
+                  "command": null,
+                  "note": "環境の数を決めている所",
+                  "url": null,
+                  "excerpt": "export const ENVIRONMENTS = [\n  \"staging\",\n];",
+                  "clipped": false,
+                  "redacted": false
+                },
+                {
+                  "kind": "issue",
+                  "ref": "acme/api#34",
+                  "command": null,
+                  "note": null,
+                  "url": "https://github.com/acme/api/issues/34",
+                  "excerpt": "請求の一覧を月で絞り込む",
+                  "clipped": false,
+                  "redacted": false
+                }
+              ],
+              "options": [
+                {
+                  "label": "足す",
+                  "changes": "e2e を専用の環境で流せる。月の費用が増える",
+                  "compare": [
+                    {
+                      "name": "費用",
+                      "value": "月に増える"
+                    },
+                    {
+                      "name": "待ち",
+                      "value": "無い"
+                    }
+                  ],
+                  "sample": "ENVIRONMENTS = [\"staging\", \"e2e\"]"
+                },
+                {
+                  "label": "足さない",
+                  "changes": "費用は増えない。共有の環境が空くまで待つ",
+                  "compare": [
+                    {
+                      "name": "費用",
+                      "value": "変わらない"
+                    },
+                    {
+                      "name": "待ち",
+                      "value": "ほかの課題の後"
+                    }
+                  ],
+                  "sample": null
+                }
+              ],
+              "recommendation": {
+                "option": "足さない",
+                "reason": "待ちは 1 日で済み、費用の上限が決まっていない"
+              },
+              "changes_if": "費用の上限が決まれば、足す方を勧める",
+              "reversible": "後から足せる。設定を 1 行変えて反映する（10 分）",
+              "asked_at": "2026-01-02T02:50:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d082",
+          "gate": "release_pull",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [],
+            "truncated": [],
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/40",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 3,
+              "changed_lines": 12,
+              "ci": "success"
+            }
+          },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+          "gate": "verify",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#123"
+          ],
+          "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+          "estimate": "約 5 分。動いているセッションには影響しない",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-2-d4e5f6",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "verify": {
+              "question_id": "fedcba9876543210fedcba9876543210",
+              "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+              "target": {
+                "ref": "#123",
+                "title": "セッションのコンテナで AWS を使えるようにする",
+                "version": "nd ランタイム 0.14.0"
+              },
+              "purpose": "済むと #123 を閉じられる",
+              "why_you": "あなたの AWS のアカウントでのログインが要る",
+              "cost": "約 5 分。動いているセッションには影響しない",
+              "preparation": "PC に AWS の SSO の設定があること",
+              "steps": [
+                {
+                  "open": "設定 → シークレット",
+                  "do": "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する",
+                  "expect": "一覧に 1 行増える"
+                },
+                {
+                  "open": "新しいセッション",
+                  "do": "1 のシークレットを選んで始める",
+                  "expect": "会話が始まる"
+                }
+              ],
+              "rollback": "設定 → シークレットで、1 の行を削除する",
+              "asked_at": "2026-01-02T02:55:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
+          "gate": "other",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "ログイン画面の設計の承認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
+            "design_review": {
+              "skipped": null,
+              "rounds": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "existing_code",
+                  "path": "docs/design.md",
+                  "line": 12,
+                  "body": "戻り先の決まりを引く節が古い"
+                }
+              ]
+            },
+            "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      }
+    ],
+
+    "approvals.answer.cannot": [
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002",
+          "gate": "design",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "ログイン画面の設計の承認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
+            "design_review": {
+              "skipped": null,
+              "rounds": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "existing_code",
+                  "path": "docs/design.md",
+                  "line": 12,
+                  "body": "戻り先の決まりを引く節が古い"
+                }
+              ]
+            },
+            "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d032",
+          "gate": "issue_request",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [],
+          "title": "共通の部品の不具合の起票",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": null,
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": null,
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": {
+            "repository": "acme/ui",
+            "visibility": "private",
+            "compared_visibility": "private",
+            "title": "ボタンの文字が切れる",
+            "body": "幅の狭い端末で、ボタンの文字が切れます。",
+            "labels": [
+              "bug"
+            ],
+            "outcome": {
+              "created": false,
+              "reason": null
+            }
+          },
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d022",
+          "gate": "merge",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/api#34"
+          ],
+          "title": "請求の API の本番へのマージ",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "検証環境での確かめ: 検証ブランチの設定が無いので、検証環境で確かめていない"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [
+              "audience"
+            ],
+            "truncated": [],
+            "behavior_change": {
+              "state": "known",
+              "before": "請求の一覧は、月を選べない",
+              "after": "請求の一覧を、月で絞り込める"
+            },
+            "impact": {
+              "state": "known",
+              "changed": [
+                "請求の一覧の画面",
+                "請求の一覧を返す API"
+              ],
+              "api": {
+                "result": "changed",
+                "detail": "一覧の取得に、月の条件が増える。今の呼び方はそのまま使える"
+              },
+              "data": {
+                "result": "unchanged",
+                "detail": "表の形は変えない"
+              },
+              "config": {
+                "result": "unchecked",
+                "detail": "検証環境の設定だけを見た"
+              }
+            },
+            "criteria": {
+              "state": "known",
+              "items": [
+                {
+                  "criterion": "月で絞り込める",
+                  "met": true,
+                  "test": "invoices.test.ts の「月で絞る」"
+                },
+                {
+                  "criterion": "1 万件でも 1 秒で返る",
+                  "met": false,
+                  "test": "大量のデータを用意できず、測っていない"
+                }
+              ]
+            },
+            "ci": {
+              "state": "known",
+              "result": "passed",
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "passed": 12,
+              "failed": [],
+              "running": []
+            },
+            "review": {
+              "state": "known",
+              "rounds": 2,
+              "fixes": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "tests",
+                  "path": "src/invoices.ts",
+                  "line": 48,
+                  "body": "境の月を確かめるテストが無い",
+                  "round": 1,
+                  "handed_to_fix": true
+                }
+              ]
+            },
+            "unverified": {
+              "state": "known",
+              "items": [
+                {
+                  "what": "1 万件を超える請求での速さ",
+                  "impact": "一覧の表示が遅くなる"
+                },
+                {
+                  "what": "うるう年の 2 月",
+                  "impact": "末日の請求が漏れる"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "known",
+              "steps": "マージした PR を取り消す PR を出し、もう一度反映する",
+              "minutes": 10,
+              "data_change": false
+            },
+            "change_size": {
+              "state": "known",
+              "files": 6,
+              "additions": 180,
+              "deletions": 60
+            }
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/36",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 6,
+              "changed_lines": 240,
+              "ci": "success"
+            }
+          },
+          "pull_titles": [
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            }
+          ],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d062",
+          "gate": "release",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "2.4.0 を出す確認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "user_impact": {
+              "state": "known",
+              "features": [
+                "請求の一覧を、月で絞り込める"
+              ],
+              "fixes": [],
+              "compatibility": "今の使い方は変わらない"
+            },
+            "level_reason": {
+              "state": "known",
+              "text": "機能の追加に当たる"
+            },
+            "included_pulls": {
+              "state": "known",
+              "items": [
+                {
+                  "number": 36,
+                  "title": "請求の一覧を月で絞り込めるようにする"
+                }
+              ]
+            },
+            "rollback": {
+              "state": "unavailable",
+              "reason": "判断の回答に書かれていなかった"
+            }
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d072",
+          "gate": "ask",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "有料の検証環境を足すか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "ask": {
+              "question_id": "0123456789abcdef0123456789abcdef",
+              "source": "ndf-ask:environment",
+              "question": "有料の検証環境を足すか",
+              "blocked": "e2e の確かめの場所が決まらず、受け入れ条件の 3 つ目に進めない",
+              "findings": [
+                "今の検証環境は 1 つで、ほかの課題と共有している（src/env.ts:10-12）",
+                "月の費用の上限は決まっていない"
+              ],
+              "evidence": [
+                {
+                  "kind": "file",
+                  "ref": "src/env.ts:10-12",
+                  "command": null,
+                  "note": "環境の数を決めている所",
+                  "url": null,
+                  "excerpt": "export const ENVIRONMENTS = [\n  \"staging\",\n];",
+                  "clipped": false,
+                  "redacted": false
+                },
+                {
+                  "kind": "issue",
+                  "ref": "acme/api#34",
+                  "command": null,
+                  "note": null,
+                  "url": "https://github.com/acme/api/issues/34",
+                  "excerpt": "請求の一覧を月で絞り込む",
+                  "clipped": false,
+                  "redacted": false
+                }
+              ],
+              "options": [
+                {
+                  "label": "足す",
+                  "changes": "e2e を専用の環境で流せる。月の費用が増える",
+                  "compare": [
+                    {
+                      "name": "費用",
+                      "value": "月に増える"
+                    },
+                    {
+                      "name": "待ち",
+                      "value": "無い"
+                    }
+                  ],
+                  "sample": "ENVIRONMENTS = [\"staging\", \"e2e\"]"
+                },
+                {
+                  "label": "足さない",
+                  "changes": "費用は増えない。共有の環境が空くまで待つ",
+                  "compare": [
+                    {
+                      "name": "費用",
+                      "value": "変わらない"
+                    },
+                    {
+                      "name": "待ち",
+                      "value": "ほかの課題の後"
+                    }
+                  ],
+                  "sample": null
+                }
+              ],
+              "recommendation": {
+                "option": "足さない",
+                "reason": "待ちは 1 日で済み、費用の上限が決まっていない"
+              },
+              "changes_if": "費用の上限が決まれば、足す方を勧める",
+              "reversible": "後から足せる。設定を 1 行変えて反映する（10 分）",
+              "asked_at": "2026-01-02T02:50:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d082",
+          "gate": "release_pull",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [],
+          "title": "リリースの PR #40（バージョン 2.4.0）を本番へマージするか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-1-a1b2c3",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": {
+              "pulls": [
+                "https://github.com/acme/api/pull/36",
+                "https://github.com/acme/api/pull/37",
+                "https://github.com/acme/api/pull/38"
+              ],
+              "head": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "into": "承認すると main へマージし、本番へ反映され得る",
+              "deploys_checked": [
+                "検証環境で確かめた結果は無い（理由は risks）"
+              ],
+              "risks": [
+                "#36: 検証環境のデプロイの記録が無い",
+                "#37: 検証環境のデプロイの記録が無い",
+                "#38: 検証環境のデプロイの記録が無い"
+              ],
+              "reask": null
+            },
+            "unknown_fields": [],
+            "truncated": [],
+            "version": "2.4.0",
+            "recommendation": "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている"
+          },
+          "pull_request": {
+            "url": "https://github.com/acme/api/pull/40",
+            "github": {
+              "head_sha": "0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d",
+              "changed_files": 3,
+              "changed_lines": 12,
+              "ci": "success"
+            }
+          },
+          "pull_titles": [
+            {
+              "number": 40,
+              "title": "Release: 2.4.0"
+            },
+            {
+              "number": 36,
+              "title": "請求の一覧を月で絞り込めるようにする"
+            },
+            {
+              "number": 37,
+              "title": "請求の CSV に月の列を足す"
+            }
+          ],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d092",
+          "gate": "verify",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#123"
+          ],
+          "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+          "estimate": "約 5 分。動いているセッションには影響しない",
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-2-d4e5f6",
+            "repository": "acme/api"
+          },
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "verify": {
+              "question_id": "fedcba9876543210fedcba9876543210",
+              "title": "本物の SSO の設定で、セッションから AWS にログインできること",
+              "target": {
+                "ref": "#123",
+                "title": "セッションのコンテナで AWS を使えるようにする",
+                "version": "nd ランタイム 0.14.0"
+              },
+              "purpose": "済むと #123 を閉じられる",
+              "why_you": "あなたの AWS のアカウントでのログインが要る",
+              "cost": "約 5 分。動いているセッションには影響しない",
+              "preparation": "PC に AWS の SSO の設定があること",
+              "steps": [
+                {
+                  "open": "設定 → シークレット",
+                  "do": "「AWS（SSO の設定）」を選び、設定を貼り付けて保存する",
+                  "expect": "一覧に 1 行増える"
+                },
+                {
+                  "open": "新しいセッション",
+                  "do": "1 のシークレットを選んで始める",
+                  "expect": "会話が始まる"
+                }
+              ],
+              "rollback": "設定 → シークレットで、1 の行を削除する",
+              "asked_at": "2026-01-02T02:55:00.000Z"
+            },
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          }
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
+          "gate": "other",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": "org_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "organizer_title": "ログイン画面の課題を進める",
+          "issues": [
+            "acme/web#12"
+          ],
+          "title": "ログイン画面の設計の承認",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
+            "design_review": {
+              "skipped": null,
+              "rounds": 1,
+              "findings": [
+                {
+                  "severity": "minor",
+                  "aspect": "existing_code",
+                  "path": "docs/design.md",
+                  "line": 12,
+                  "body": "戻り先の決まりを引く節が古い"
+                }
+              ]
+            },
+            "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
           }

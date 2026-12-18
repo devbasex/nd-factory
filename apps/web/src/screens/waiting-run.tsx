@@ -1,6 +1,6 @@
 import { useContext, useId } from "react";
 import { useNavigate } from "react-router";
-import type { RouteClient, ScreenIo } from "../app/operations.ts";
+import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
@@ -87,6 +87,25 @@ function ItemWaiting({ client, action, io, place, item, ask, onDismissed }: Item
   );
 }
 
+type ContinuedRun = NonNullable<ListRow<"session_containers.list">["continued_run"]>;
+
+/** 続きから実行の指示（continued_run）を、この止まりから見た様子に読む */
+function continuedRunOf(last: ContinuedRun | null, run: WaitingRun, nowMs: number) {
+  const mine = last !== null && last.issue === run.issue ? last : null;
+  // 今の止まりへの指示だけを見る。もう一度動いて止まった実行には、前の結果を出さない
+  const continued = mine !== null && mine.run_updated_at === run.updatedAt ? mine : null;
+  // 続きを始めた後に、また止まった。始められなかった指示は実行を動かしていないので数えない
+  const again = mine !== null && mine.state !== "failed" && mine.run_updated_at < run.updatedAt ? mine : null;
+  // 前と同じ工程・同じ理由で止まった。指示したときの工程を残さない前の版の指示では、同じかを言えない
+  const same = again !== null && again.run_step !== undefined && again.run_step === run.stepId && (again.run_reason ?? null) === run.reason;
+  return { continued, again, same, moving: isMoving(continued, nowMs) };
+}
+
+/** 指示した続きを、PC が始めているか、始めてから間もない */
+function isMoving(continued: ContinuedRun | null, nowMs: number): boolean {
+  return continued?.state === "starting" || (continued?.state === "started" && nowMs - Date.parse(continued.at) < STARTED_WAIT_MS);
+}
+
 type RunWaitingProps = { client: RouteClient<"R16">; io: ScreenIo; action: SettingsAction; place: Place; run: WaitingRun; ask: () => void; onDismissed: () => void };
 
 /** 続きから実行・会話に対処を頼む・一覧から削除。セッションが動いていなければ、続きから実行の代わりに再開を出す */
@@ -103,14 +122,7 @@ function RunWaiting({ client, io, action, place, run, ask, onDismissed }: RunWai
   const online = io.online();
   const machine = feed.machines.find((m) => m.machine_id === ids.machine_id) ?? null;
   const block = controlBlock("resume", { online, machine, teamId: feed.projects.find((p) => p.project_id === container.project_id)?.team_id ?? null });
-  // 今の止まりへの指示だけを見る。もう一度動いて止まった実行には、前の結果を出さない
-  const last = container.continued_run ?? null;
-  const continued = last !== null && last.issue === run.issue && last.run_updated_at === run.updatedAt ? last : null;
-  // 続きを始めた後に、また止まった。始められなかった指示は実行を動かしていないので数えない
-  const again = last !== null && last.issue === run.issue && last.state !== "failed" && last.run_updated_at < run.updatedAt ? last : null;
-  // 前と同じ工程・同じ理由で止まった。指示したときの工程を残さない前の版の指示では、同じかを言えない
-  const same = again !== null && again.run_step !== undefined && again.run_step === run.stepId && (again.run_reason ?? null) === run.reason;
-  const moving = continued?.state === "starting" || (continued?.state === "started" && io.clock.epochMs() - Date.parse(continued.at) < STARTED_WAIT_MS);
+  const { continued, again, same, moving } = continuedRunOf(container.continued_run ?? null, run, io.clock.epochMs());
   const stopped = container.state === "stopped" || container.state === "failed";
   const ready = container.state === "running" && !moving;
   const target = { issue: run.issue, updated_at: run.updatedAt };
@@ -135,7 +147,7 @@ function RunWaiting({ client, io, action, place, run, ask, onDismissed }: RunWai
       )}
       {stopped ? <p>{t("screens.approvals.detail.resumeFirst")}</p> : null}
       {container.state === "resuming" || container.state === "stopping" ? <WorkingNote label={t(container.state === "stopping" ? "local.control.progress.stopping" : "local.control.progress.preparing")} /> : null}
-      {moving ? <WorkingNote label={t(`screens.approvals.detail.continued.${continued.state === "starting" ? "starting" : "started"}`)} /> : null}
+      {moving ? <WorkingNote label={t(`screens.approvals.detail.continued.${continued?.state === "starting" ? "starting" : "started"}`)} /> : null}
       {continued?.state === "failed" && continued.problem !== null && !action.busy ? (
         <div role="alert" data-part="continue-problem">
           <p>{t(reasonKey(continued.problem.code))}</p>

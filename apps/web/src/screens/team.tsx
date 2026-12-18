@@ -92,18 +92,17 @@ function acceptRejectedKey(status: number, reason: string): MessageKey {
   return unusable ? "screens.team.invitation.unusable" : reasonKey(reason);
 }
 
-type InvitationProps = { client: RouteClient<"R9">; io: ScreenIo; frame: FrameState; frameClient: RouteClient<"frame"> | undefined; teamId: string; invitationId: string };
+type InvitationProps = { client: RouteClient<"R9">; io: ScreenIo; frameClient: RouteClient<"frame"> | undefined; teamId: string; invitationId: string };
 
 // 招待を受ける操作だけを出す。招かれた人はまだ席を持たないので、役割を見ず、チームの中身と管理の操作を読まず出さない。
-// 受けて加わったら、枠の一覧を読み直し、invitation を外した R9 を開く（そこからは一般のレイアウトと役割の判定に乗る）
-function InvitationAccept({ client, io, frame, frameClient, teamId, invitationId }: InvitationProps) {
+// 受けて加わったら（枠の一覧は書いた後の読み直しの表が読み直す）、invitation を外した R9 を開く（そこからは一般のレイアウトと役割の判定に乗る）
+function InvitationAccept({ client, io, frameClient, teamId, invitationId }: InvitationProps) {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const action = useSettingsAction(client, io, {
     returnTo: `${location.pathname}${location.search}`,
     failed: "screens.team.states.failed",
-    reload: () => {},
     ...(frameClient === undefined ? {} : { frame: frameClient }),
     rejectedKey: acceptRejectedKey,
     changedIsDone: true,
@@ -111,7 +110,6 @@ function InvitationAccept({ client, io, frame, frameClient, teamId, invitationId
   const online = io.online();
   const accept = () =>
     action.run("invitations.accept", {}, { ids: { invitation_id: invitationId, team_id: teamId } }, "screens.team.states.joined", () => {
-      frame.reloadPlaces?.();
       void navigate(teamPath(teamId), { replace: true });
     });
   return (
@@ -164,8 +162,8 @@ function NameSection({ team, owner, action, online }: { team: Team; owner: boole
 
 // 席の一覧。メンバーにも全員の席を出す。持ち主にだけ、役割を変える・外す（確認）を出す。
 // 自分の席を変えた・外したときは、枠の役割と場所の一覧（teams.list）も読み直す。読み直さないと古い役割のまま持ち主の操作が残る
-type SeatsProps = { client: RouteClient<"R9">; io: ScreenIo; returnTo: string; team: Team; seats: readonly Seat[]; owner: boolean; action: SettingsAction; online: boolean; frame: FrameState; self: string | null };
-function SeatsSection({ client, io, returnTo, team, seats, owner, action, online, frame, self }: SeatsProps) {
+type SeatsProps = { client: RouteClient<"R9">; io: ScreenIo; returnTo: string; team: Team; seats: readonly Seat[]; owner: boolean; action: SettingsAction; online: boolean; self: string | null };
+function SeatsSection({ client, io, returnTo, team, seats, owner, action, online, self }: SeatsProps) {
   const { t } = useI18n();
   const [removing, setRemoving] = useState<Seat | null>(null);
   const [reason, setReason] = useState("");
@@ -173,10 +171,9 @@ function SeatsSection({ client, io, returnTo, team, seats, owner, action, online
   // 呼び名が無ければアカウントの表示（API が持ち主にだけ返す）、それも無ければ利用者の ID の末尾で見分ける
   const nameOf = (seat: Seat) => seat.display_name || seat.account_label || t("screens.team.items.noName", { id: seat.user_id.slice(-6) });
   const ids = (seat: Seat) => ({ team_id: team.team_id, user_id: seat.user_id });
-  const afterOwn = (seat: Seat) => (self !== null && seat.user_id === self ? () => frame.reloadPlaces?.() : undefined);
   const changeRole = (seat: Seat) => {
     const role: SeatRole = seat.role === "owner" ? "member" : "owner";
-    action.run("seats.update", { role }, { ids: ids(seat), check: { version: seat.version } }, "screens.team.states.roleChanged", afterOwn(seat));
+    action.run("seats.update", { role }, { ids: ids(seat), check: { version: seat.version } }, "screens.team.states.roleChanged");
   };
   const remove = () => {
     if (removing === null) return;
@@ -185,7 +182,7 @@ function SeatsSection({ client, io, returnTo, team, seats, owner, action, online
     if (checked.errors !== null) return;
     setRemoving(null);
     setReason("");
-    action.run("seats.delete", checked.values, { ids: ids(removing), check: { version: removing.version } }, "screens.team.states.removed", afterOwn(removing));
+    action.run("seats.delete", checked.values, { ids: ids(removing), check: { version: removing.version } }, "screens.team.states.removed");
   };
   return (
     <section aria-label={t("screens.team.sections.seats")} data-section="seats">
@@ -456,7 +453,7 @@ function TeamPicker({ client, io, frame, teamId, onSelect }: Pick<TeamBodyProps,
           if (next !== null) onSelect(next);
         }}
         owned={[]}
-        createTeam={<CreateTeamEntry client={client} io={io} frame={frame} online={io.online()} />}
+        createTeam={<CreateTeamEntry client={client} io={io} online={io.online()} />}
       />
     </div>
   );
@@ -594,25 +591,20 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
   const reloadInvitations = invitationsRead.reload;
   const reloadProjects = projectsRead.reload;
   const reloadTransfers = transfersRead.reload;
-  // 埋め込んだプロジェクトの作成・設定で書いたら、この画面のプロジェクトの一覧と、枠の一覧（左の一覧・新しいセッションの選択肢）を読み直す
-  const reloadPlaces = frame.reloadPlaces;
-  const projectsChanged = useCallback(() => {
-    reloadProjects();
-    reloadTransfers();
-    reloadPlaces?.();
-  }, [reloadProjects, reloadTransfers, reloadPlaces]);
-  // 書き込みの確定の後と拒まれた後は、どの組も読み直す。割り当ての受け入れでプロジェクトが増えるので、枠の一覧も読み直す
+  // 読めなかったときの「再試行」と、確定待ちの件が片付いたときに、どの組も読み直す
   const reload = useCallback(() => {
     reloadMain();
     reloadInvitations();
-    projectsChanged();
-  }, [reloadMain, reloadInvitations, projectsChanged]);
+    reloadProjects();
+    reloadTransfers();
+  }, [reloadMain, reloadInvitations, reloadProjects, reloadTransfers]);
   const transfers = rowsOf(transfersRead);
   const invitations = rowsOf(invitationsRead);
   // 読み直している間は、前に読んだ一覧（作る前の「ありません」など）を出さず、読み込み中にする
   const projects = projectsRead.reloading ? "loading" : rowsOf(projectsRead);
   const installations = rowsOf(githubRead);
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.team.states.failed", reload });
+  // 書いた後の読み直し（この画面の組と、埋め込んだプロジェクトの作成・設定の書き込みで古くなる一覧・枠の一覧）は、書いた後の読み直しの表に任せる
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.team.states.failed" });
   const role = frame.role(null);
   const owner = role === "owner";
   const online = io.online();
@@ -650,7 +642,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         value: [t("settings.team.memberCount", { count: detail.seats.length }), ...(owner && pendingInvitations > 0 ? [t("settings.team.invitingCount", { count: pendingInvitations })] : [])].join(" ・ "),
         body: (
           <>
-            <SeatsSection {...{ client, io, returnTo }} team={team} seats={detail.seats} owner={owner} action={action} online={online} frame={frame} self={self} />
+            <SeatsSection {...{ client, io, returnTo }} team={team} seats={detail.seats} owner={owner} action={action} online={online} self={self} />
             {team.solo === true ? <p className="nd-note">{t("settings.team.soloMembers")}</p> : <InvitationsSection team={team} invitations={invitations} owner={owner} action={action} online={online} />}
           </>
         ),
@@ -669,9 +661,9 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         body: (
           <div ref={projectsPane}>
             {openProject !== null ? (
-              <ProjectSettingsScreen key={openProject} {...routed} params={{ teamId, projectId: openProject }} onChanged={projectsChanged} />
+              <ProjectSettingsScreen key={openProject} {...routed} params={{ teamId, projectId: openProject }} />
             ) : creating ? (
-              <ProjectNewScreen {...routed} params={{ teamId }} onChanged={projectsChanged} />
+              <ProjectNewScreen {...routed} params={{ teamId }} />
             ) : (
               <>
                 <ProjectsSection teamId={teamId} projects={projects} owner={owner} />
@@ -751,7 +743,7 @@ export function TeamScreen({ client, io, frame, self, params, frameClient }: Rou
   const teamId = params["teamId"] ?? "";
   const invitation = search.get("invitation");
   if (invitation !== null) {
-    return <InvitationAccept key={invitation} client={client} io={io} frame={frame} frameClient={frameClient} teamId={teamId} invitationId={invitation} />;
+    return <InvitationAccept key={invitation} client={client} io={io} frameClient={frameClient} teamId={teamId} invitationId={invitation} />;
   }
   // チームを替えたら作り直し、前のチームの書きかけの入力を残さない
   return <TeamBody key={teamId} client={client} io={io} frame={frame} self={self} teamId={teamId} />;
