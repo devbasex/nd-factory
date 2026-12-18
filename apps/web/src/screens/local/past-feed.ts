@@ -13,6 +13,7 @@ import { untilCleanup } from "../shared/until-cleanup.ts";
 type SessionRow = ListRow<"local_sessions.list">;
 
 /** 止まった置き場の会話を読み直す間隔。止まった会話はほとんど変わらないので、動いている会話（5 秒）より長くする */
+/** @internal */
 export const PAST_POLL_MS = 60_000;
 
 /** idle は読んでいない（求められていないか、つながらない）、loading は最初の読み出しの途中、error は読めなかった */

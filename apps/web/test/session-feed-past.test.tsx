@@ -36,11 +36,13 @@ const ACTIVE = [talk("dev-1", "live-1", "running"), talk("dev-2", "live-2", "run
 const ENDED = Array.from({ length: 120 }, (_, n) => talk(`old-${n}`, `old-${n}`, "stopped"));
 
 // local_sessions.list の state を API と同じく見て、呼ばれた入力を残す
-function fakeClient() {
+function fakeClient(replies: Readonly<Record<string, Row[]>> = {}) {
   const sessionReads: Row[] = [];
   const client = {
     call: async (name: string, items: Row[]) => {
       if (name === "machines.list") return reply(list([machine]));
+      const given = replies[name];
+      if (given !== undefined) return reply(list(given));
       if (name !== "local_sessions.list") return reply(list([]));
       const item = items[0] ?? {};
       sessionReads.push(item);
@@ -136,5 +138,18 @@ describe("枠のセッションの一覧の読み出し（#1267）", () => {
     });
     await settle();
     expect(endedReads()).toBe(2);
+  });
+
+  it("止まったセッションのコンテナのキューに中断した実行があれば、求められなくても過去のセッションを読み、その会話を一覧と「承認待ち・問い合わせ」に結ぶ", async () => {
+    // old-0 は止まったセッションのコンテナで、停止の前に最後に実行中と届いた実行がある
+    const at = "2026-01-02T05:00:00.000Z";
+    const container: Row = { machine_id: MACHINE, session_id: "old-0", project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000e301", repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, consultation: null, state: "stopped", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at };
+    const run: Row = { repo: "-", issue: 12, title: "作業 12", result: "running", step: "merge", reason: null, pr: 9, usd: 0.4, started_at: at, updated_at: at, steps: null };
+    const queue: Row = { machine_id: MACHINE, session_id: "old-0", queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [run] }, received_at: at };
+    const { client, statesRead } = fakeClient({ "session_containers.list": [container], "session_queues.list": [queue] });
+    render(<Probe client={client} watch={false} />);
+    await settle();
+    expect(statesRead()).toContain("ended");
+    expect(ids()).toContain("old-0");
   });
 });

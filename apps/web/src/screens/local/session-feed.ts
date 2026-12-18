@@ -165,8 +165,7 @@ type Parts = Readonly<Record<string, unknown>>;
 
 // select は読んだ値をそのまま返す。描くたびに作り直すと、枠へ渡すたびに描き直しが続くため、行への変換は useMemo で行う。
 // 会話は動いている置き場のものだけを読む。止まった置き場の会話は、数が多くても最初の描画を待たせないよう usePastSessions が求められたときだけ読む（#1267）
-/** @internal */
-export const SPEC: ReadSpec<"R2", Parts> = {
+const SPEC: ReadSpec<"R2", Parts> = {
   reads: [
     { op: "machines.list", item: {}, pages: "all" },
     { op: "local_sessions.list", item: { state: "active" }, pages: "all" },
@@ -339,6 +338,16 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
   const settled = useSettledApprovals(approvals);
   const { running: queueRunning, interrupted, failures, asking, progress } = useQueues(client, containers, online);
+  // 止まったセッションのコンテナのキューが人を待つ（中断・失敗・承認か回答）とき、その会話は動いている置き場の会話に無い。
+  // 「承認待ち・問い合わせ」に並べ、入口の件数に数えるため、その間は止まった置き場の会話も読む
+  const activeSessions = activeOnly?.sessions ?? null;
+  const pastNeeded = useMemo(() => {
+    if (activeSessions === null) return false;
+    const known = new Set(activeSessions.map((row) => `${row.machine_id}/${row.container_id}`));
+    return [...failures, ...asking].some(({ machine_id, session_id }) => !known.has(`${machine_id}/${session_id}`));
+  }, [activeSessions, failures, asking]);
+  const watchPast = past.watch;
+  useEffect(() => (pastNeeded ? watchPast() : undefined), [pastNeeded, watchPast]);
   // 答えた後に、一覧・入口の件数・会話から一度に消えるよう、待っている承認も読み直す
   const reloadAll = useCallback(() => {
     reload();
