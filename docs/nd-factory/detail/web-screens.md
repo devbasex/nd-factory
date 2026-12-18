@@ -1,8 +1,6 @@
 ---
 covers:
   - "apps/web/src/screens/approval-detail.tsx"
-  - "apps/web/test/decision-screens.test.tsx"
-  - "apps/web/test/verify.test.tsx"
   - "apps/web/src/screens/approvals.tsx"
   - "apps/web/src/screens/waiting-detail.tsx"
   - "apps/web/src/screens/waiting-run.tsx"

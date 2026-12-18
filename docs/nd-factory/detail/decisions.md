@@ -9,7 +9,6 @@ covers:
   - "packages/contracts/src/operations/notices.ts"
   - "packages/contracts/src/rows/decisions.ts"
   - "packages/contracts/src/rows/notices.ts"
-  - "apps/api/test/modules/decisions.test.ts"
 ---
 # 承認と通知
 
