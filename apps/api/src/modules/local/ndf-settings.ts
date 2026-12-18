@@ -100,7 +100,7 @@ export async function ndfSettingsViewed(db: Db, machineId: string, nowMs: number
 }
 
 // コンテナの今の状態。削除したセッションと、マシンが知らせていない開発コンテナは null
-export async function containerStateOf(db: Db, machine: Reporter, place: string): Promise<PlaceEntry["state"] | SessionContainerState | null> {
+async function containerStateOf(db: Db, machine: Reporter, place: string): Promise<PlaceEntry["state"] | SessionContainerState | null> {
   if (!isSessionContainer(place)) return machine.places?.find((p) => p.container_id === place)?.state ?? null;
   return (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local"))?.row.state ?? null;
 }

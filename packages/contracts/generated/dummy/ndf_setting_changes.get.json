@@ -5,7 +5,6 @@
       "ok": true,
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-        "container_writable": true,
         "repository_writable": true,
         "user_values": [
           {
@@ -18,7 +17,6 @@
           {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e602",
             "scope": "user",
-            "place": null,
             "key": "relay.context_limit",
             "value": "300000",
             "state": "applied",
@@ -34,8 +32,7 @@
           },
           {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e605",
-            "scope": "container",
-            "place": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+            "scope": "pc",
             "key": "relay.context_limit",
             "value": "200000",
             "state": "pending",
@@ -48,7 +45,6 @@
           {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e601",
             "scope": "pc",
-            "place": null,
             "key": "relay.context_limit",
             "value": "250000",
             "state": "applied",
@@ -91,7 +87,6 @@
       "ok": true,
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-        "container_writable": false,
         "repository_writable": false,
         "user_values": [],
         "user_problems": [],
@@ -103,7 +98,6 @@
       "ok": true,
       "item": {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-        "container_writable": true,
         "repository_writable": true,
         "user_values": [],
         "user_problems": [
@@ -117,7 +111,6 @@
           {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e604",
             "scope": "pc",
-            "place": null,
             "key": "relay.context_limit",
             "value": "250000",
             "state": "conflict",
@@ -130,7 +123,6 @@
           {
             "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e603",
             "scope": "pc",
-            "place": null,
             "key": "relay.context_limit",
             "value": null,
             "state": "pending",
