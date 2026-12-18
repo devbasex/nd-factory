@@ -40,7 +40,7 @@ type LinkPorts = {
 // releaseSeats は退会（users.delete）が席を外す件を組む、チームのモジュールの関数。modules/users は modules/teams を読まないので、api-fn の配線が渡す
 // closeEditors は、そのサインインで開いたセッションのエディターを閉じて中継の接続を切る、手元の会話のモジュールの関数（closeLoginEditors）。
 // サインアウトと連携の解除が確定の後に呼ぶ。sessionId を省くと、その Cognito の主体のすべてのセッション。投げない。api-fn の配線が渡す
-export type EditorCloser = (db: Db, userId: Id<"usr">, opener: { readonly cognitoSub: string; readonly sessionId?: string }) => Promise<unknown>;
+type EditorCloser = (db: Db, userId: Id<"usr">, opener: { readonly cognitoSub: string; readonly sessionId?: string }) => Promise<unknown>;
 export type UserModuleDeps = {
   readonly cognito: CognitoAdmin;
   readonly clock: Clock;
