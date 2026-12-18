@@ -116,7 +116,8 @@ import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type
 import type { SessionNotice } from "./sessions.ts";
 import { approvalKey, keepWaiting, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
-import { createIsolatedDockerRunner } from "./docker-config.ts";
+import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
+import { createEditorLinks, type EditorLinkDeps, organizerStates } from "./editor.ts";
 import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "./concurrency.ts";
 import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
@@ -197,6 +198,10 @@ export type RunDeps = KeyDeps & {
   sessionDocker?: CommandRunner;
   /** 更新の見張りを切り離して起こす（テストは差し替える） */
   updateWatch?: RuntimeUpdaterDeps["watch"];
+  /** セッションのエディターの docker exec -i を打つ（既定は、セッションのコンテナと同じ専用の設定で打つ。テストは差し替える） */
+  editorExec?: EditorLinkDeps["exec"];
+  /** セッションのエディターの中継へつなぐ（テストは差し替える） */
+  editorConnect?: EditorLinkDeps["connect"];
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
@@ -549,10 +554,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
+  const sessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : collector.docker);
   const sessionContainers = createSessionManager({
     dir,
     machineId: initial.machine_id ?? "",
-    docker: deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : collector.docker),
+    docker: sessionDocker,
     collectorName: collector.name,
     bundlePath: collector.bundlePath,
     signal,
@@ -568,6 +574,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onOutOfMemory: (session_id, killed, total) => logger.warn("session_out_of_memory", { session_id, killed, total }),
   });
   let sessionInstructionsDue = false;
+  /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
+  const editorLinks = createEditorLinks({
+    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
+    docker: sessionDocker,
+    container: (sessionId) => sessionNames(sessionId, initial.machine_id ?? "").container,
+    log: (kind, fields) => log(kind, fields),
+  });
   const ndfAuths = createNdfAuthManager({
     docker: collector.docker,
     stream: deps.dockerStream ?? createStreamRunner("docker"),
@@ -1433,6 +1447,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (!muted) await checkWaits(containers?.sessions ?? []);
     const queues = paused ? [] : changedQueues();
     const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };
+    // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
+    editorLinks.follow(organizerStates(body.sessions));
     const sentAt = now();
     lastRequestAtMs = sentAt;
     lastRequestKind = "heartbeat";
@@ -1580,12 +1596,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
-    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true }, sessionInstructionsResponse);
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true }, sessionInstructionsResponse);
     if (failed !== null) {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
     }
     sessionContainers.accept(data.instructions, data.enabled_team_ids ?? []);
+    editorLinks.accept(data.editors ?? []);
     // 再開した後に読んだ値は、止まる前と同じでも送る。画面は、再開の後に届くまで中断のまま出す
     for (const { session_id } of data.instructions.filter((i) => i.kind === "start")) {
       sessionQueues.delete(session_id);
@@ -1991,6 +2008,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   } finally {
     socket.handle?.close();
+    editorLinks.closeAll();
     stopWatching();
     await saveSnapshot({ reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });
     logger.info("run_stopped", { reason: exitCode === 0 ? "signal" : stopReason, exit_code: exitCode });

@@ -66,7 +66,9 @@ test("会話の末尾を見ている状態で、実行中の件数と今の工�
   const step = isWide(page) ? row(page).locator('[data-line="state"]') : band(page).locator('[data-part="band-step"]');
   await expect(step).toContainText("コードを書く");
   await expect(step).toContainText("2 / 4");
-  await expect(step).toBeInViewport({ ratio: 1 });
+  // スマートフォンの幅では、帯は件数だけを出し、今の工程の文は押して開く進捗のパネルで読む（#1270）
+  if (page.viewportSize()!.width < 640) await expect(step).toBeHidden();
+  else await expect(step).toBeInViewport({ ratio: 1 });
   await expect(band(page).locator('[data-group="running"]')).toBeInViewport({ ratio: 1 });
   if (isWide(page)) await expect(panel(page).locator('section[data-card="moving"] h3')).toContainText("進行中 1");
   else await expect(panel(page)).toHaveCount(0);
@@ -81,8 +83,6 @@ test("会話の末尾を見ている状態で、実行中の件数と今の工�
   expect(widths[0]).toBe(widths[1]);
   if (page.viewportSize()!.width < 640) {
     expect((await band(page).boundingBox())!.height).toBeLessThanOrEqual(56);
-    // 今の工程は、欠けずに読める
-    expect(await step.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);

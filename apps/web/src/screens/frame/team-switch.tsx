@@ -3,6 +3,7 @@ import { generatePath, Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Menu } from "../../ui/menu.tsx";
+import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import type { TeamChoice } from "../local/session-list.ts";
 
 export type TeamSwitchProps = {
@@ -25,7 +26,9 @@ export type TeamSwitchProps = {
 // 設定の「チーム」も同じ部品で、開くチームを選ぶ（web-screens.md の「設定」）
 export function TeamSwitch({ teams, selected, onSelect, owned, createTeam, all = true, noteOf, className = "nd-teams" }: TeamSwitchProps) {
   const { t } = useI18n();
-  const name = teams?.find((team) => team.teamId === selected)?.name ?? t("frame.teams.all");
+  // スマートフォンの幅のヘッダーには「すべてのチーム」が入らないので、短い名前にする。読み上げの名前も同じ文字にする
+  const narrow = useMedia(NARROW_MEDIA);
+  const name = teams?.find((team) => team.teamId === selected)?.name ?? t(narrow && className === "nd-teams" ? "frame.teams.allShort" : "frame.teams.all");
   const note = selected === null ? null : (noteOf?.(selected) ?? null);
   const choice = (teamId: string | null, label: string, attention: number, close: () => void) => {
     const added = teamId === null ? null : (noteOf?.(teamId) ?? null);

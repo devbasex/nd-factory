@@ -458,6 +458,20 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(missing.textContent).toContain("この行はまだ読み込んでいません。以前のメッセージを読み込むと表示できます");
     expect(view(human("c"), { sources: NO_SOURCES }).host.textContent).not.toContain("元の行を表示");
   });
+
+  it("発言を押すと操作を出す印が切り替わり、中のボタンを押しても切り替わらない。操作の無い単位は印を持たない", () => {
+    const { host } = view(human("a"), { sources: { load: vi.fn().mockResolvedValue([]) } });
+    const unit = host.querySelector<HTMLElement>(".nd-unit")!;
+    expect(unit.dataset["selected"]).toBe("false");
+    click(unit.querySelector(".nd-unit-body"));
+    expect(unit.dataset["selected"]).toBe("true");
+    click(buttonNamed(host, "元の行を表示"));
+    expect(unit.dataset["selected"]).toBe("true");
+    click(unit.querySelector(".nd-unit-body"));
+    expect(unit.dataset["selected"]).toBe("false");
+    const quiet = view({ kind: "file_switch", key: "F", rewritten: false }).host.querySelector<HTMLElement>(".nd-unit")!;
+    expect(quiet.dataset["selected"]).toBeUndefined();
+  });
 });
 
 describe("XSS の見本", () => {

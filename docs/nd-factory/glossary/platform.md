@@ -49,7 +49,10 @@
 | チャットモード | — | Claude セッションの会話を中心にした画面の並べ方。セッションの一覧・会話・補助パネルからなる | — | — | `docs/nd-factory/mission-mode.md` |
 | タッチの端末 | — | 指で触って操作し、ポインターを浮かせられない端末（media query の (pointer: coarse) and (hover: none) に当たる）。スマートフォンとタブレットの多く。会話の入力欄では Enter を改行にし、送るのは送信のボタンだけにする | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 固定の SHA | — | 漏れの検査の非公開の検査で、呼び出しのワークフローが leak-check-secret.yml を呼ぶときに使う 40 桁のコミットの SHA。持ち主が検査のコードを読んで承認した main の上のコミットで、起動の入力の検査のコードのコミット（code_sha）と同じでなければ秘密を渡さない。検査のコードを main で変えたら、世代を切り替えて更新する | — | — | `docs/nd-factory/detail/leak-check.md` |
+| 検査用の GitHub App | — | 漏れの検査の非公開の検査が成功したときだけ、公開のリポジトリの Pull Request の head に成功のステータス leak-check-secret を付ける GitHub App。持ち主が作り、公開のリポジトリにだけ入れる。main のルールセットは、この App が付けたステータスだけを必須に数える。nd-factory の GitHub App とは別のもの | — | — | `docs/nd-factory/detail/leak-check.md` |
+| 起動のワークフロー | — | 漏れの検査の非公開リポジトリに写すワークフロー（見本は leak-check-dispatch.yml）。15 分ごとに、同じリポジトリのブランチから出た開いた main 向けの Pull Request を読み、まだ探していない head と世代の組ごとに呼び出しのワークフローを起動する | — | — | `docs/nd-factory/detail/leak-check.md` |
 | 戻しの予行 | — | データを持つ資源を消す反映の前に、時点を指した復元（PITR）か控えから別の名前の資源へ戻せることを実際に試すこと。戻した資源は試した後に消す。骨組みの古い利用者の表（accounts）は、どの関数も読み書きしないので行わない | — | — | `docs/operations/retire-accounts-table.md` |
+| 保持の期間 | — | テーブルと置き場ごとに決めた、データを残す長さ。消す書き手（TTL・定期ジョブ・ライフサイクルの規則・人）と組で決め、書き手の無いデータを残し続けない | — | — | `docs/nd-factory/detail/database.md` |
 | 機種の枠 | — | e2e の枠（Playwright の project）のうち、スマートフォンの機種の設定（幅・モバイルの表示・タッチ・端末の倍率）を真似るもの。幅だけを変える枠と分ける。今は mobile（Pixel 7）の 1 つで、崩れの検査だけを打つ | — | — | `docs/nd-factory/detail/ci.md` |
 | 崩れの検査 | — | 主な画面を機種の枠で開き、文字の省略・画面の幅の外へのはみ出し・押せる要素の重なり・タッチの大きさ・留めた見出しと帯の透けを一律に調べる e2e | — | — | `docs/nd-factory/detail/ci.md` |
 | スクリーンショットの比べ | — | 主な画面を機種の枠でライトとダークの両方で撮り、リポジトリに置いた前のスクリーンショットと画素で比べる検査。差が出たら CI が落ち、差の画像を成果物に残す。端末のキャッシュの写しとは別のもの | — | — | `docs/nd-factory/detail/ci.md` |

@@ -534,8 +534,8 @@ test("R9 は 2 つのチームを設定の中で切り替え、開いている�
   await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_B}?item=members`);
   await expect(picker(page).locator(".nd-menu-button")).toHaveText("acme-labオーナー");
   await expect(main(page).locator('[data-item="members"] > button')).toHaveAttribute("aria-expanded", "true");
-  // ヘッダーは「すべてのチーム」のまま
-  await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText("すべてのチーム");
+  // ヘッダーは「すべてのチーム」のまま。スマートフォンの幅では短い名前で出す（#1270）
+  await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText(page.viewportSize()!.width < 640 ? "全チーム" : "すべてのチーム");
 
   // ヘッダーで選ぶと、設定もそのチームへ移る
   await headerTeams(page).locator(".nd-menu-button").click();

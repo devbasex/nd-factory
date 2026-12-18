@@ -1366,6 +1366,18 @@
       "source": "docs/nd-factory/detail/leak-check.md"
     },
     {
+      "term": "検査用の GitHub App",
+      "context": "platform",
+      "meaning": "漏れの検査の非公開の検査が成功したときだけ、公開のリポジトリの Pull Request の head に成功のステータス leak-check-secret を付ける GitHub App。持ち主が作り、公開のリポジトリにだけ入れる。main のルールセットは、この App が付けたステータスだけを必須に数える。nd-factory の GitHub App とは別のもの",
+      "source": "docs/nd-factory/detail/leak-check.md"
+    },
+    {
+      "term": "起動のワークフロー",
+      "context": "platform",
+      "meaning": "漏れの検査の非公開リポジトリに写すワークフロー（見本は leak-check-dispatch.yml）。15 分ごとに、同じリポジトリのブランチから出た開いた main 向けの Pull Request を読み、まだ探していない head と世代の組ごとに呼び出しのワークフローを起動する",
+      "source": "docs/nd-factory/detail/leak-check.md"
+    },
+    {
       "term": "対話の言語",
       "context": "identity",
       "meaning": "セッションの AI が応答する言語。利用者が設定の「アカウント」で、画面の表示の言語とは別に選ぶ。選んでいなければ画面の表示の言語に従う。nd-factory の値を正として、セッションを始めるたびに Claude Code の language 設定へ渡し、会話の始まりに「（言語）で応答してください」と伝える",
@@ -1388,6 +1400,18 @@
       "context": "platform",
       "meaning": "データを持つ資源を消す反映の前に、時点を指した復元（PITR）か控えから別の名前の資源へ戻せることを実際に試すこと。戻した資源は試した後に消す。骨組みの古い利用者の表（accounts）は、どの関数も読み書きしないので行わない",
       "source": "docs/operations/retire-accounts-table.md"
+    },
+    {
+      "term": "保持の期間",
+      "context": "platform",
+      "meaning": "テーブルと置き場ごとに決めた、データを残す長さ。消す書き手（TTL・定期ジョブ・ライフサイクルの規則・人）と組で決め、書き手の無いデータを残し続けない",
+      "source": "docs/nd-factory/detail/database.md"
+    },
+    {
+      "term": "プロジェクトの片付け",
+      "context": "project",
+      "meaning": "永久にアーカイブしたプロジェクトの、進行テーブルの DB のデータベース・役割・パスワードの秘密と、1 年の後の承認の依頼と承認資料を消す定期ジョブの仕事。アーカイブのときに置く削除待ちの行から始まる",
+      "source": "docs/nd-factory/detail/database.md"
     },
     {
       "term": "異常",

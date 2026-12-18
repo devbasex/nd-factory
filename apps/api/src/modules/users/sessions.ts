@@ -109,9 +109,12 @@ export const sessionsDeleteHandler =
       // 並んだ取り消しに負けたときは、先に書かれた行の revoked_at を返す
       onConflict: "return_existing",
     });
+    const { closeEditors } = deps;
     return {
       result: { ok: true, item: { revoked_at: revokedAt } },
       writes: [write],
+      // そのサインインで開いたセッションのエディターも切る。切れなくても、結んだ接続の 15 分の期限で中継が止める
+      ...(closeEditors === undefined ? {} : { afterCommit: async () => void (await closeEditors(ctx.db, principal.userId, { cognitoSub: principal.cognitoSub, sessionId: principal.sessionId })) }),
       conflicts: [
         {
           existing: (row) => {

@@ -125,14 +125,15 @@ export async function recordTiming(
   await writeFile(file, `${JSON.stringify([...before, record], null, 2)}\n`);
 }
 
-// 幅か高さが下限より小さい押せる要素（文中のリンクと、フォーカスするまで隠すリンクを除く）。下限は、指で触れるものが 1 つも無い
+// 幅か高さが下限より小さい押せる要素（文中のリンクと、フォーカスするまで隠すリンクとボタンを除く）。下限は、指で触れるものが 1 つも無い
 // 640 px 以上の端末では 32 px、ほかは 44 px（web-foundation.md の「画面の大きさの決まり」）
 export async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const min = matchMedia("(min-width: 640px) and (not (any-pointer: coarse))").matches ? 32 : 44;
     const selector = 'a[href], button, input, select, textarea, summary, [role="button"]';
     return [...document.querySelectorAll<HTMLElement>(selector)]
-      .filter((e) => !e.matches(".nd-inline, .nd-skip:not(:focus)") && e.checkVisibility())
+      // 読み上げだけに残して見た目を隠す（clip-path: inset(50%)）要素は、指で押す物でない
+      .filter((e) => !e.matches(".nd-inline, .nd-skip:not(:focus)") && e.checkVisibility() && getComputedStyle(e).clipPath !== "inset(50%)")
       .map((e) => ({ e, box: e.getBoundingClientRect() }))
       .filter(({ box }) => box.width < min || box.height < min)
       .map(({ e, box }) => `${e.tagName} ${e.textContent?.trim()} ${box.width}x${box.height}`);
@@ -162,7 +163,8 @@ export async function overflowingLabels(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const selector = 'button, summary, [role="button"], a.nd-button, h1, h2, h3, h4, h5, h6';
     return [...document.querySelectorAll<HTMLElement>(selector)]
-      .filter((e) => e.checkVisibility() && e.clientWidth > 0)
+      // 読み上げだけに残して見た目を隠す（clip-path: inset(50%)）要素は、見える文言でない
+      .filter((e) => e.checkVisibility() && e.clientWidth > 0 && getComputedStyle(e).clipPath !== "inset(50%)")
       .filter((e) => getComputedStyle(e).textOverflow !== "ellipsis")
       .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)
       .map((e) => `${e.tagName} ${e.textContent?.trim()} ${e.scrollWidth}x${e.scrollHeight}>${e.clientWidth}x${e.clientHeight}`);

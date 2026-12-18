@@ -415,6 +415,15 @@ describe("sessionsDeleteHandler", () => {
     expect((await commit(table, out.writes)).ok).toBe(true);
   });
 
+  it("確定の後に、そのサインインで開いたセッションのエディターを閉じる", async () => {
+    const table = fakeTable();
+    const closed: unknown[] = [];
+    const out = await sessionsDeleteHandler({ ...deps, closeEditors: async (_db, userId, opener) => closed.push([userId, opener]) })({}, revokeCtx(table));
+    expect(closed).toEqual([]);
+    await out.afterCommit?.();
+    expect(closed).toEqual([[USER_ID, { cognitoSub: "acme-sub-a", sessionId: "acme-jti-a" }]]);
+  });
+
   it("取り消しの行が既にあれば（ctx.sessionRevokedAt）書かずに、その時刻を成功で返す（条件 6）", async () => {
     const table = fakeTable();
     const first = "2026-12-01T00:00:00.000Z";
@@ -1556,9 +1565,9 @@ describe("連携の解除の組み立てと判定", () => {
     };
 
     // 実行ごとの時計・Cognito の網を持つ dispatch への入口（人の主体はサインインしている Google のセッション）
-    function harness(w: World, run: Run, over: { db?: Db; wrap?: (inner: Handler) => Handler } = {}) {
+    function harness(w: World, run: Run, over: { db?: Db; wrap?: (inner: Handler) => Handler; closeEditors?: UserModuleDeps["closeEditors"] } = {}) {
       const runClock = createClock(() => run.ms);
-      const moduleDeps: UserModuleDeps = { cognito: w.pool.admin(run), clock: runClock, config: CONFIG, link: noLink };
+      const moduleDeps: UserModuleDeps = { cognito: w.pool.admin(run), clock: runClock, config: CONFIG, link: noLink, ...(over.closeEditors === undefined ? {} : { closeEditors: over.closeEditors }) };
       const inner = createUserHandlers(moduleDeps)["logins.delete"];
       const op = operationByName("logins.delete");
       if (op === undefined) throw new Error("logins.delete が操作の表に無い");
@@ -1609,6 +1618,21 @@ describe("連携の解除の組み立てと判定", () => {
       expect(w.pool.calls).toEqual([`getUser:${GH.username}`, `globalSignOut:${GH.username}`, `deleteUser:${GH.username}`]);
       expect(w.pool.signedOut.has(GH.cognitoSub)).toBe(true);
       expect(w.pool.subs.has(GH.username)).toBe(false);
+    });
+
+    it("確定の後に、解除したログインの Cognito の主体で開いたセッションのエディターを、どのサインインのものも閉じる", async () => {
+      const w = await world();
+      const closed: unknown[] = [];
+      expect(await first(harness(w, { ms: T0 }, { closeEditors: async (_db, userId, opener) => closed.push([userId, opener]) })(ghItem(K1)))).toEqual(success);
+      expect(closed).toEqual([[w.userId, { cognitoSub: GH.cognitoSub }]]);
+    });
+
+    it("断ったときは、エディターを閉じない", async () => {
+      const { table, userId } = await twoLogins(1);
+      const w = { table, userId, pool: fakePool({ [GH.username]: GH.cognitoSub, [GOOGLE.username]: GOOGLE.sub }) };
+      const closed: unknown[] = [];
+      expect(await first(harness(w, { ms: T0 }, { closeEditors: async (_db, id, opener) => closed.push([id, opener]) })(ghItem(K1)))).toEqual(refused(409, "last_login"));
+      expect(closed).toEqual([]);
     });
 
     it("要求を送ったセッション自身のログインの連携を解除すると確定し、次の要求は 401 session_ended になる（条件 14・68）", async () => {

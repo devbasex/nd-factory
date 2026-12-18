@@ -36,6 +36,7 @@
     "teams": {
       "label": "チーム",
       "all": "すべてのチーム",
+      "allShort": "全チーム",
       "now": "チームを切り替える。今: {{team}}",
       "attention_one": "要対応 {{count}} 件",
       "attention_other": "要対応 {{count}} 件",
@@ -2802,6 +2803,7 @@
       "withdrawn": "メッセージを取り下げました",
       "placeholder": "Claude に返信",
       "placeholderQueued": "返信（区切りで読まれます）",
+      "placeholderQueuedShort": "返信（次の区切りで）",
       "keys": "Enter で送信・Shift+Enter で改行",
       "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
       "image": {
