@@ -22,8 +22,6 @@ covers:
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
-  - "apps/web/test/dummy-client.test.ts"
-  - "apps/web/e2e/support/network.ts"
 ---
 # 画面の土台
 

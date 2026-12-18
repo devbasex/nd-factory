@@ -21,8 +21,6 @@ covers:
   - "apps/web/src/offline/signout-flag.ts"
   - "apps/web/src/offline/unlink-outcome.ts"
   - "apps/web/src/screens/signin.tsx"
-  - "apps/web/test/boot.test.ts"
-  - "apps/web/e2e/signin.spec.ts"
 ---
 # サインインとログイン
 
