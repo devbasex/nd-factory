@@ -28,6 +28,8 @@ const CASES: readonly Case[] = [
   { route: "session_reports/create", body: { reports: [{ ...CONTAINER, kind: "deleted" }] }, reply: '{"results":["closed"],"request_interval_seconds":60}' },
   { route: "session_secrets/list", body: SEALED, reply: '{"sealed":null,"request_interval_seconds":60}', reasons: ["secrets_unavailable"], targets: [idOf("ses")] },
   { route: "cloud_tokens/list", body: SEALED, reply: '{"sealed":null,"request_interval_seconds":60}', reasons: ["cloud_tokens_unavailable"], targets: [idOf("ses")] },
+  { route: "session_handoffs/create", body: { session_id: idOf("ses"), handoffs: [] }, reply: '{"result":"closed","request_interval_seconds":60}', targets: [idOf("ses")] },
+  { route: "session_handoffs/get", body: CONTAINER, reply: '{"handoff":null,"request_interval_seconds":60}', reasons: ["handoff_unavailable"], targets: [idOf("ses")] },
   { route: "auth_logins/list", body: {}, reply: '{"logins":[],"request_interval_seconds":60}' },
   { route: "auth_reports/create", body: { reports: [], statuses: [] }, reply: '{"results":[],"request_interval_seconds":60}' },
   { route: "runtime_updates/create", body: {}, reply: '{"release":null,"wanted":null,"request_interval_seconds":60}' },

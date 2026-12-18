@@ -97,6 +97,7 @@
 | `local_inputs.interrupt` | `/v1/local_inputs/interrupt` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `session_containers.list` | `/v1/session_containers/list` | F30 | ツール | — | 読む（read） |
 | `session_queues.list` | `/v1/session_queues/list` | F31 | ツール | — | 読む（read） |
+| `session_handoffs.list` | `/v1/session_handoffs/list` | F30 | ツール | — | 読む（read） |
 | `session_containers.create` | `/v1/session_containers/create` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -174,6 +175,8 @@
 | `/v1/machine/ndf_setting_results/create` |
 | `/v1/machine/session_secrets/list` |
 | `/v1/machine/cloud_tokens/list` |
+| `/v1/machine/session_handoffs/create` |
+| `/v1/machine/session_handoffs/get` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -206,6 +209,7 @@
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
+| 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
 | F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |

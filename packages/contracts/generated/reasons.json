@@ -2545,6 +2545,21 @@
       }
     ],
 
+    "session_handoffs.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
     "session_containers.create": [
       {
         "code": "item_invalid",
@@ -2596,6 +2611,14 @@
       },
       {
         "code": "session_containers_full",
+        "status": 409
+      },
+      {
+        "code": "handoff_not_found",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
         "status": 409
       }
     ],
@@ -4463,6 +4486,52 @@
     ],
 
     "machine.cloud_tokens.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_handoffs.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_handoffs.get": [
       {
         "code": "item_invalid",
         "status": 400

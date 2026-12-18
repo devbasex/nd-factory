@@ -506,7 +506,7 @@ export const SESSION_CONTAINERS_MAX = 64;
 export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "secrets", "claude", "stop", "delete", "push", "run"]);
+export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -578,7 +578,8 @@ export const dismissedRun = z.strictObject({ issue: z.int().min(1), until: utcDa
 export const dismissedItem = z.strictObject({ repo: queueRepo, name: queueItemName, reason: z.string().max(QUEUE_REASON_MAX).nullable() });
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
-export const branchName = z.string().max(200).regex(/^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/);
+export const BRANCH_NAME_SHAPE = /^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/;
+export const branchName = z.string().max(200).regex(BRANCH_NAME_SHAPE);
 
 // セッションの名前。画面で決め、一覧と会話の見出しに出す
 export const SESSION_NAME_MAX = 64;
@@ -592,6 +593,14 @@ export type RepositoryFacts = z.infer<typeof repositoryFacts>;
 
 // 1 つのセッションに渡せるシークレットの数
 export const SESSION_SECRETS_MAX = 64;
+
+// ---- 前のセッションから続ける（#1162）で、始めるときに選ぶ引継ぎ文書 ----
+
+// 引継ぎ文書の名前（ファイル名から .md を除いたもの）。clone の .ndf/handoff/ の直下に置くので、区切りと「.」で始まる名前を持たない
+export const handoffName = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/);
+// 始めるときに選んだ、前のセッションの引継ぎ文書
+export const continueFrom = z.strictObject({ session_id: idOf("ses"), name: handoffName });
+export type ContinueFrom = z.infer<typeof continueFrom>;
 
 export const sessionContainerRow = overwriteRow(1, {
   machine_id: idOf("mch"),
@@ -619,6 +628,8 @@ export const sessionContainerRow = overwriteRow(1, {
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
+  // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い。始める段階 handoff で、マシンがこの文書を受け取って置く
+  continue_from: continueFrom.optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),
@@ -746,6 +757,40 @@ export const sessionQueueRow = overwriteRow(1, {
 });
 export type SessionQueueRow = z.infer<typeof sessionQueueRow>;
 export const sessionQueueKey = (row: Pick<SessionQueueRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `QUEUE#${row.session_id}` });
+
+// ---- 前のセッションから続ける（#1162。docs/nd-factory/detail/machines.md の「前のセッションから続ける」） ----
+
+// 1 セッションの写しの数と、1 つの本文の大きさ（UTF-8 のバイト）。NDF の引継ぎ文書の上限（16,000 バイト）より大きく取る
+export const SESSION_HANDOFFS_MAX = 16;
+export const SESSION_HANDOFF_BODY_MAX = 64 * 1024;
+export const SESSION_HANDOFF_PURPOSE_MAX = 500;
+// 一覧で返す写しの数
+export const SESSION_HANDOFFS_LIST_MAX = 20;
+// UTF-8 のバイトで数える。画面も読むので node: の組み込みを使わない
+export const handoffBody = z.string().refine((s) => new TextEncoder().encode(s).length <= SESSION_HANDOFF_BODY_MAX, { message: `本文は ${SESSION_HANDOFF_BODY_MAX} バイトまで` });
+// 頭書きの purpose と written_at。読めなければ null
+export const handoffFacts = z.strictObject({
+  repository: githubRepo,
+  name: handoffName,
+  purpose: z.string().min(1).max(SESSION_HANDOFF_PURPOSE_MAX).nullable(),
+  written_at: utcDateTime.nullable(),
+});
+export type HandoffFacts = z.infer<typeof handoffFacts>;
+
+// 引継ぎ文書の写しの行（MACHINE#<マシン> / HANDOFF#<セッションの ID>#<名前>）。セッションと文書ごとに最新の 1 つを丸ごと上書きする。
+// 正本はコンテナの中の文書で、前のコンテナが止まっているか別のマシンにあっても渡すために持つ。最後に届いてから 30 日で消え、セッションを削除すると消す
+export const sessionHandoffRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  ...handoffFacts.shape,
+  body: handoffBody,
+  sha256: sha256Hex,
+  received_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SessionHandoffRow = z.infer<typeof sessionHandoffRow>;
+export const sessionHandoffPrefix = (sessionId: string): string => `HANDOFF#${sessionId}#`;
+export const sessionHandoffKey = (row: Pick<SessionHandoffRow, "machine_id" | "session_id" | "name">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${sessionHandoffPrefix(row.session_id)}${row.name}` });
 
 // ---- ndf設定（#752。detail/ndf-settings.md） ----
 
@@ -1101,6 +1146,7 @@ export const localInputWithImagesCodec = rowCodec({ latest: { version: 2, schema
 export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
 export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });
 export const sessionQueueCodec = rowCodec({ latest: { version: 1, schema: sessionQueueRow }, writeVersion: 1, keyOf: sessionQueueKey });
+export const sessionHandoffCodec = rowCodec({ latest: { version: 1, schema: sessionHandoffRow }, writeVersion: 1, keyOf: sessionHandoffKey });
 export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
 export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
