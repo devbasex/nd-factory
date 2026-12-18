@@ -354,6 +354,44 @@ test("「送りました」の間に会話の発言が届くと、同じ行の�
   await expect(sentRows(page)).toContainText("Claude が読みました");
 });
 
+test("5 回続けて送り、「送りました」の間に会話の発言が届く回があっても、吹き出しはどれも 1 つずつ出る（#1198）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  const idOf = (n: number) => `inp_01935b4e-7c2a-7d10-8f3e-00000000e41${n}`;
+  const textOf = (n: number) => `${n} 回目に送った文です`;
+  // 作成を受けた順に、文の行を足す。状態は回ごとに変える
+  const rows: { input_id: string; question_id: null; answers: string[]; state: string; created_at: string }[] = [];
+  Object.defineProperty(world.replies, "local_inputs.create", { enumerable: true, get: () => ({ ok: true, item: { input_id: idOf(sent(world).length) } }) });
+  Object.defineProperty(world.replies, "local_inputs.list", {
+    enumerable: true,
+    get: () => {
+      for (let n = rows.length + 1; n <= sent(world).length; n += 1) {
+        rows.push({ input_id: idOf(n), question_id: null, answers: [textOf(n)], state: "claimed", created_at: new Date().toISOString() });
+      }
+      return listOf(rows);
+    },
+  });
+  const bubbles = (n: number) => flow(page).locator("li").filter({ hasText: textOf(n) });
+  for (let n = 1; n <= 5; n += 1) {
+    await field(page).fill(textOf(n));
+    await page.keyboard.press("Enter");
+    await expect(bubbles(n).locator('[data-part="sent-state"]')).toContainText("送りました");
+    const row = () => rows.find((r) => r.input_id === idOf(n))!;
+    // 奇数の回は「送りました」の間に発言が届き、偶数の回は読んだと分かってから届く
+    if (n % 2 === 0) {
+      row().state = "delivered";
+      await expect(bubbles(n).locator('[data-part="sent-state"]')).toContainText("Claude が読みました");
+    }
+    pushLines(world, [screenLine(`5-${n}`, `${textOf(n)}\n`, new Date().toISOString())]);
+    // 発言が画面に届いた時点で数える。奇数の回は、まだ「送りました」のまま
+    await expect(bubbles(n).getByRole("button", { name: "元の行を表示" })).toHaveCount(1);
+    await expect(bubbles(n)).toHaveCount(1);
+    row().state = "delivered";
+    await expect(bubbles(n).locator('[data-part="sent-state"]')).toContainText("Claude が読みました");
+  }
+  for (let n = 1; n <= 5; n += 1) await expect(bubbles(n)).toHaveCount(1);
+  await expect(sentRows(page)).toHaveCount(5);
+});
+
 test("送れなかったときは、欄に文が戻り、理由が出る（#1044）", async ({ page }) => {
   const world = await openChat(page, 1);
   world.replies["local_inputs.create"] = { ok: false, status: 409, reason: "question_closed" };
