@@ -423,11 +423,23 @@ describe("承認の詳細（R6）", () => {
   });
 
   it("答えられない人には、資料を出したまま、答えの欄の代わりに答えられる人を出す", async () => {
-    const { host } = screen({ rows: [{ ...DESIGN, can_answer: false }] });
+    const { host } = screen({ rows: [{ ...DESIGN, can_answer: false, cannot_answer_reason: "not_owner" }] });
     await ready(host);
     expect(host.querySelector("[data-material]")).not.toBeNull();
     expect(host.querySelector("[data-answers]")).toBeNull();
-    expect(host.querySelector("[data-owner-only]")?.textContent).toContain("PC を登録した人だけ");
+    expect(host.querySelector('[data-cannot-answer="not_owner"]')?.textContent).toContain("PC を登録した人だけ");
+  });
+
+  it.each([
+    ["not_waiting", "この依頼を出した実行は、もう待っていません"],
+    ["replaced", "同じ承認を別の実行が出し直しました"],
+  ])("依頼を出した実行が待っていなければ、答えの欄の代わりに理由を出し、持ち主かどうかの文にしない（#1181）: %s", async (reason, text) => {
+    const { host } = screen({ rows: [{ ...DESIGN, can_answer: false, cannot_answer_reason: reason }] });
+    await ready(host);
+    expect(host.querySelector("[data-answers]")).toBeNull();
+    const note = host.querySelector(`[data-cannot-answer="${reason}"]`)?.textContent ?? "";
+    expect(note).toContain(text);
+    expect(note).not.toContain("PC を登録した人だけ");
   });
 
   it("起票の依頼は、送信先・公開範囲・題・本文・ラベルを出し、答えは「起票する」と「起票しない」の 2 つだけ", async () => {

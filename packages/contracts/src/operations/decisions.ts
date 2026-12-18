@@ -73,6 +73,9 @@ const approvalDetail = z.strictObject({
   delivery_text: z.string().max(STOP_TEXT_MAX).nullable(),
   // 読んでいる人が答えられるか（マシンの持ち主本人のログインだけ）
   can_answer: z.boolean(),
+  // 待っている依頼に答えられない理由。答えられるときと、待っていない依頼は null（#1181）。
+  // not_waiting は依頼を出した実行がもう待っていない、replaced は同じ承認を別の実行が出し直した、not_owner はマシンの持ち主本人でない
+  cannot_answer_reason: z.enum(["not_waiting", "replaced", "not_owner"]).nullable(),
   material_digest: sha256Hex,
   // 起票の依頼は持たない
   material: approvalMaterial.nullable(),
@@ -201,6 +204,7 @@ const DESIGN: ApprovalDetail = {
   delivery_reason: null,
   delivery_text: null,
   can_answer: true,
+  cannot_answer_reason: null,
   material_digest: DIGEST,
   material: MATERIAL,
   pull_request: null,
@@ -413,6 +417,7 @@ const answered = (d: ApprovalDetail, word: AnswerWord): ApprovalDetail => ({
   waiting_since: null,
   version: d.version + 1,
   can_answer: false,
+  cannot_answer_reason: null,
   // 起票の依頼の答えは、NDF へ渡さない
   delivery: d.gate === "issue_request" ? null : "pending",
   issue_request: d.issue_request === null ? null : { ...d.issue_request, outcome: { created: word === "approved", reason: null } },
@@ -454,7 +459,7 @@ export const DECISION_OPERATIONS = [
     targetId: "approval_id",
     examples: {
       normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL), one(VERIFY)],
-      edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
+      edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, cannot_answer_reason: "not_owner", material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },
   }),

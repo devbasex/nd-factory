@@ -282,6 +282,13 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
   );
 }
 
+// 答えられない理由の文。前の版が端末に残した写しは理由を持たないので、持ち主かどうかの文にする
+const CANNOT_ANSWER_KEYS = {
+  not_waiting: "screens.approvalDetail.items.notWaiting",
+  replaced: "screens.approvalDetail.items.replaced",
+  not_owner: "screens.approvalDetail.items.ownerOnly",
+} as const satisfies Record<NonNullable<Approval["cannot_answer_reason"]>, MessageKey>;
+
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果 */
 function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
   const { t } = useI18n();
@@ -296,8 +303,8 @@ function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; ext
       {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (
         <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} />
       ) : (
-        <p className="nd-note" role="status" data-owner-only="">
-          {t("screens.approvalDetail.items.ownerOnly")}
+        <p className="nd-note" role="status" data-cannot-answer={approval.cannot_answer_reason ?? "not_owner"}>
+          {t(CANNOT_ANSWER_KEYS[approval.cannot_answer_reason ?? "not_owner"])}
         </p>
       )}
     </>
