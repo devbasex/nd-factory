@@ -6,7 +6,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { createHash } from "node:crypto";
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "./quota.ts";
-import { retentionOf } from "./consultations.ts";
+import { retentionOf, type Retention } from "./consultations.ts";
 import { buildAccept, buildStatusWrites, liveFile, readSession, readTail } from "./rows.ts";
 
 // チャンクの受け取り（エンドポイント machine の machine.local_messages.create）。本文の中身は読まない。読むのはメタデータと、本文の長さと SHA-256 だけ（決定 4）。
@@ -77,6 +77,60 @@ const bodyOf = (item: ChunkItem): Uint8Array<ArrayBuffer> | null => ("body" in i
 // 書き込みの大きさの見積もり（本文と末尾のバイト列と、項目ごとの列）
 const sizeOf = (writes: readonly TransactItem[], body: Uint8Array | null): number => writes.length * (ITEM_OVERHEAD_BYTES + TAIL_BYTES) + (body?.length ?? 0);
 
+// 受けたバイト列の長さと SHA-256 が、どのチャンクのメタデータとも合うか（欠落範囲のマーカーは照合しない）
+const bodiesMatch = (chunks: readonly ChunkItem[], bodies: readonly (Uint8Array | null)[]): boolean =>
+  chunks.every((item, i) => {
+    const body = bodies[i] ?? null;
+    return body === null || (body.length === item.length && sha256Of(body) === item.sha256);
+  });
+
+// 受けないと決めたチャンクの結果
+function refusedResult(verdict: Exclude<OffsetVerdict, { readonly kind: "accept" }>): ChunkResultItem {
+  switch (verdict.kind) {
+    case "duplicate":
+      return { result: "duplicate", next_offset: verdict.nextOffset };
+    case "gap":
+      return { result: "offset_gap", expected_offset: verdict.expectedOffset };
+    case "changed":
+      return { result: "log_changed", expected_offset: verdict.expectedOffset };
+  }
+}
+
+// 1 つのトランザクションへ積む書き込みの束。上限を超えるチャンクが来たら、それから後ろは書かない
+type Batch = { readonly writes: TransactItem[]; items: number; bytes: number; deferring: boolean; storedBytes: number };
+
+function newBatch(writes: TransactItem[]): Batch {
+  return { writes, items: RESERVED_ITEMS + writes.length, bytes: sizeOf(writes, null), deferring: false, storedBytes: 0 };
+}
+
+// 受けるチャンクの書き込みを束へ足す。足すと 100 項目か 4 MB を超えるなら足さずに、後ろを書かない印を立てて false を返す
+function addToBatch(batch: Batch, accepted: readonly TransactItem[], body: Uint8Array | null): boolean {
+  const size = sizeOf(accepted, body);
+  if (batch.items + accepted.length > TRANSACT_MAX_ITEMS || batch.bytes + size > TRANSACT_MAX_BYTES) {
+    batch.deferring = true;
+    return false;
+  }
+  batch.writes.push(...accepted);
+  batch.items += accepted.length;
+  batch.bytes += size;
+  if (body !== null) batch.storedBytes += body.length;
+  return true;
+}
+
+type ChunkContext = { readonly db: Db; readonly machineId: Id<"mch">; readonly nowMs: number; readonly retention: Retention };
+
+// 1 つのチャンクを照合し、受けるなら束へ足して結果を返す
+async function acceptChunk(ctx: ChunkContext, batch: Batch, item: ChunkItem, body: Uint8Array<ArrayBuffer> | null): Promise<ChunkResultItem> {
+  if (batch.deferring) return { result: "deferred" };
+  const { db, machineId, nowMs, retention } = ctx;
+  const session = await readSession(db, machineId, item.container_id, item.session_id, item.agent_id ?? null);
+  const tail = await readTail(db, machineId, item.container_id, item.session_id, item.file_id, nowMs);
+  const verdict = judgeOffset(liveFile(session, item.file_id, nowMs, retention(item.container_id)), tail?.tail ?? new Uint8Array(), item, body === null);
+  if (verdict.kind !== "accept") return refusedResult(verdict);
+  const accepted = buildAccept(machineId, session, tail, item, body, nowMs, retention(item.container_id));
+  return addToBatch(batch, accepted, body) ? { result: "stored", next_offset: item.offset + item.length } : { result: "deferred" };
+}
+
 export async function messagesCreate(db: Db, input: MessagesCreateInput): Promise<MessagesCreateResult> {
   const parsed = chunkRequest.safeParse(input.body);
   if (!parsed.success) return { kind: "invalid" };
@@ -92,10 +146,7 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
 
   // 本文の長さと SHA-256 は、受けたバイト列から求めてメタデータと照合する。合わなければ要求の全体を拒む（転送の壊れは全体に及びうる）
   const bodies = chunks.map(bodyOf);
-  for (const [i, item] of chunks.entries()) {
-    const body = bodies[i] ?? null;
-    if (body !== null && (body.length !== item.length || sha256Of(body) !== item.sha256)) return { kind: "invalid" };
-  }
+  if (!bodiesMatch(chunks, bodies)) return { kind: "invalid" };
 
   const retention = await retentionOf(db, machineId);
   const writes: TransactItem[] = [];
@@ -107,40 +158,11 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
     machineSet["status_keys"] = Object.fromEntries(built.statusKeys);
   }
 
-  let items = RESERVED_ITEMS + writes.length;
-  let bytes = sizeOf(writes, null);
-  let deferring = false;
-  let storedBytes = 0;
+  const ctx: ChunkContext = { db, machineId, nowMs, retention };
+  const batch = newBatch(writes);
   const results: ChunkResultItem[] = [];
-  for (const [i, item] of chunks.entries()) {
-    if (deferring) {
-      results.push({ result: "deferred" });
-      continue;
-    }
-    const body = bodies[i] ?? null;
-    const agentId = item.agent_id ?? null;
-    const session = await readSession(db, machineId, item.container_id, item.session_id, agentId);
-    const tail = await readTail(db, machineId, item.container_id, item.session_id, item.file_id, nowMs);
-    const verdict = judgeOffset(liveFile(session, item.file_id, nowMs, retention(item.container_id)), tail?.tail ?? new Uint8Array(), item, body === null);
-    if (verdict.kind === "duplicate") results.push({ result: "duplicate", next_offset: verdict.nextOffset });
-    else if (verdict.kind === "gap") results.push({ result: "offset_gap", expected_offset: verdict.expectedOffset });
-    else if (verdict.kind === "changed") results.push({ result: "log_changed", expected_offset: verdict.expectedOffset });
-    else {
-      const accepted = buildAccept(machineId, session, tail, item, body, nowMs, retention(item.container_id));
-      const size = sizeOf(accepted, body);
-      // 足すと 100 項目か 4 MB を超えるチャンクから後ろは、この要求では書かない
-      if (items + accepted.length > TRANSACT_MAX_ITEMS || bytes + size > TRANSACT_MAX_BYTES) {
-        deferring = true;
-        results.push({ result: "deferred" });
-        continue;
-      }
-      writes.push(...accepted);
-      items += accepted.length;
-      bytes += size;
-      if (body !== null) storedBytes += body.length;
-      results.push({ result: "stored", next_offset: item.offset + item.length });
-    }
-  }
+  for (const [i, item] of chunks.entries()) results.push(await acceptChunk(ctx, batch, item, bodies[i] ?? null));
+  const { storedBytes } = batch;
   if (storedBytes > 0) machineSet["stored_bytes_by_day"] = addStoredBytes(days, storedBytes, nowMs);
 
   const counts = results.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.result]: (acc[r.result] ?? 0) + 1 }), {});

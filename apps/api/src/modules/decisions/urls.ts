@@ -38,27 +38,43 @@ const write = (tree: Root): string => toMarkdown(tree, { extensions: [gfmToMarkd
 const textNode = (value: string): Text => ({ type: "text", value });
 const textOf = (node: Nodes): string => ("value" in node ? node.value : "children" in node ? (node.children as Nodes[]).map(textOf).join("") : "");
 
+// 段落を子に持てる節。生の HTML をこの下で文字に変えるときは段落に包む
+const BLOCK_PARENTS: ReadonlySet<Nodes["type"]> = new Set(["root", "blockquote", "listItem", "footnoteDefinition"]);
+
+const cleanOptional = (value: string | null | undefined): string | null => (value == null ? null : cleanText(value));
+
+// 生の HTML は文字に変える。描くものによって URL と読む属性が違う
+function cleanHtml(value: string, parent: Nodes): Nodes[] {
+  const text = textNode(cleanText(value));
+  return BLOCK_PARENTS.has(parent.type) ? [{ type: "paragraph", children: [text] }] : [text];
+}
+
+// 表示の文字は残す。表示が URL そのものなら、替えた文字だけにする
+function cleanLink(node: Extract<Nodes, { type: "link" }>): Nodes[] {
+  if (isAllowedUrl(node.url)) return [{ ...node, title: null }];
+  const label = textOf(node);
+  return label === "" || label.includes(HIDDEN_URL) ? [textNode(HIDDEN_URL)] : [...(node.children as PhrasingContent[]), textNode(`（${HIDDEN_URL}）`)];
+}
+
+function cleanImage(node: Extract<Nodes, { type: "image" }>): Nodes[] {
+  const alt = cleanText(node.alt ?? "");
+  return isAllowedUrl(node.url) ? [{ ...node, title: null, alt }] : [textNode(`${alt}（${HIDDEN_URL}）`)];
+}
+
 function cleanNode(node: Nodes, parent: Nodes): Nodes[] {
   if ("children" in node) (node as { children: Nodes[] }).children = (node.children as Nodes[]).flatMap((child) => cleanNode(child, node));
   switch (node.type) {
-    case "html": {
-      // 生の HTML は文字に変える。描くものによって URL と読む属性が違う
-      const text = textNode(cleanText(node.value));
-      return parent.type === "root" || parent.type === "blockquote" || parent.type === "listItem" || parent.type === "footnoteDefinition" ? [{ type: "paragraph", children: [text] }] : [text];
-    }
+    case "html":
+      return cleanHtml(node.value, parent);
     case "text":
     case "inlineCode":
       return [{ ...node, value: cleanText(node.value) }];
     case "code":
-      return [{ ...node, value: cleanText(node.value), lang: node.lang == null ? null : cleanText(node.lang), meta: node.meta == null ? null : cleanText(node.meta) }];
-    case "link": {
-      if (isAllowedUrl(node.url)) return [{ ...node, title: null }];
-      // 表示の文字は残す。表示が URL そのものなら、替えた文字だけにする
-      const label = textOf(node);
-      return label === "" || label.includes(HIDDEN_URL) ? [textNode(HIDDEN_URL)] : [...(node.children as PhrasingContent[]), textNode(`（${HIDDEN_URL}）`)];
-    }
+      return [{ ...node, value: cleanText(node.value), lang: cleanOptional(node.lang), meta: cleanOptional(node.meta) }];
+    case "link":
+      return cleanLink(node);
     case "image":
-      return isAllowedUrl(node.url) ? [{ ...node, title: null, alt: cleanText(node.alt ?? "") }] : [textNode(`${cleanText(node.alt ?? "")}（${HIDDEN_URL}）`)];
+      return cleanImage(node);
     case "imageReference":
       return [{ ...node, alt: cleanText(node.alt ?? "") }];
     case "definition":

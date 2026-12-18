@@ -624,32 +624,41 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
 
 const ENDED: Patch = { step: null, problem: null, instruction: null };
 
+// 知らせごとの、当てられる指示の種類。載っていない知らせ（段階と失敗）は、どの指示にも当てる
+const REPORT_INSTRUCTION: Partial<Record<SessionReport["kind"], SessionContainerRow["instruction"]>> = { running: "start", stopped: "stop", deleted: "delete", unsaved: "delete", pushed: "push", run_started: "run" };
+
 // 知らせを行に当てる。指示の種類と合わない知らせは null
 function afterReport(row: SessionContainerRow, report: SessionReport, now: string): Patch | "deleted" | null {
+  const required = REPORT_INSTRUCTION[report.kind];
+  if (required !== undefined && row.instruction !== required) return null;
   switch (report.kind) {
     case "step":
       return { step: report.step };
     case "running":
-      return row.instruction === "start" ? { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }) } : null;
+      return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }) };
     case "stopped":
-      return row.instruction === "stop" ? { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null } : null;
+      return { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null };
     case "deleted":
-      return row.instruction === "delete" ? "deleted" : null;
+      return "deleted";
     case "unsaved":
-      return row.instruction === "delete" ? { ...ENDED, state: report.state, unsaved: report.unsaved } : null;
+      return { ...ENDED, state: report.state, unsaved: report.unsaved };
     case "pushed":
-      return row.instruction === "push" && row.push !== undefined ? { ...ENDED, push: { ...row.push, state: "pushed", problem: null } } : null;
+      return row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "pushed", problem: null } };
     case "run_started":
-      return row.instruction === "run" && row.continued_run !== undefined ? { ...ENDED, continued_run: { ...row.continued_run, state: "started", problem: null, at: now } } : null;
-    case "failed": {
-      const problem = { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) };
-      // push の失敗では、セッションは動いたままである
-      if (row.instruction === "push") return row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "failed", problem } };
-      // 続きを始められなくても、セッションは動いたままである
-      if (row.instruction === "run") return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "failed", problem, at: now } };
-      return { state: "failed", step: report.step, problem, instruction: null };
-    }
+      return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "started", problem: null, at: now } };
+    case "failed":
+      return afterFailed(row, report, now);
   }
+}
+
+// 失敗の知らせを行に当てる。理由の文は伏せ字にして長さを切る
+function afterFailed(row: SessionContainerRow, report: Extract<SessionReport, { kind: "failed" }>, now: string): Patch | null {
+  const problem = { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) };
+  // push の失敗では、セッションは動いたままである
+  if (row.instruction === "push") return row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "failed", problem } };
+  // 続きを始められなくても、セッションは動いたままである
+  if (row.instruction === "run") return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "failed", problem, at: now } };
+  return { state: "failed", step: report.step, problem, instruction: null };
 }
 
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
