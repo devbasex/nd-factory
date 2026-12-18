@@ -1,0 +1,76 @@
+name: leak-check-dispatch
+
+# 非公開の検査の起動の見本（#198）。正本はこのファイルで、持ち主が検査用の非公開リポジトリの .github/workflows/ へ、
+# 呼び出しのワークフロー（leak-check-caller.yml の写し）と並べて写す（手順は docs/operations/ci-checks.md）。
+# 公開のリポジトリの開いた main 向けの Pull Request のうち、同じリポジトリのブランチから出たものを読み、まだ探していない
+# head と世代の組ごとに、呼び出しのワークフローを 6 つの入力で起動する。成否は呼び出しのワークフローの report だけが公開の側へ返す。
+# fork の Pull Request を探さないのは、成否から候補の語を当てる試しを、外の人に許さないため。main へは同じリポジトリの
+# ブランチ（develop からの昇格）だけを入れるので、fork から main 向けの Pull Request はマージされない。
+# 秘密を受けない。公開のリポジトリは読むだけで、書くのはこの非公開リポジトリのワークフローの起動だけ。
+# 固定の SHA（CODE_SHA）は、呼び出しのワークフローの見本と同じ値にする（CI の定義のテストが照合する）。
+# 形は tools/test/ci-definition.test.ts の dispatcherViolations が縛る
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: main 向けの Pull Request ごとに非公開の検査を起動する
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GENERATION: ${{ vars.LEAK_CHECK_GENERATION }}
+          CALLER_WORKFLOW: ${{ vars.LEAK_CHECK_CALLER_WORKFLOW }}
+          CODE_SHA: "cfd49bc15c00e98fcf0a00e6ac2a61391af68c7d"
+        run: |
+          set -euo pipefail
+          repo=devbasex/nd-factory
+          if [[ ! "$GENERATION" =~ ^[1-9][0-9]*$ ]]; then
+            echo "設定の世代が切り替え中か読めないので、起動しない"
+            exit 0
+          fi
+          if [[ -z "$CALLER_WORKFLOW" ]]; then
+            echo "::error::変数 LEAK_CHECK_CALLER_WORKFLOW が空"
+            exit 1
+          fi
+          # 前に起動した実行の表示名（呼び出しのワークフローの run-name）。同じ組を探し直さない。失敗した組を探し直すときは、手で起動する
+          started="$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$CALLER_WORKFLOW" --limit 500 --json displayTitle --jq '.[].displayTitle')"
+          numbers="$(gh api --paginate "repos/$repo/pulls?state=open&base=main&per_page=100" \
+            --jq ".[] | select(.head.repo.full_name == \"$repo\") | .number")"
+          for number in $numbers; do
+            # mergeable が null の間は、GitHub がマージの候補を作り直している
+            pr=""
+            for _ in 1 2 3 4 5 6; do
+              pr="$(gh api "repos/$repo/pulls/$number")"
+              [[ "$(jq -r .mergeable <<<"$pr")" != "null" ]] && break
+              sleep 10
+            done
+            if [[ "$(jq -r .mergeable <<<"$pr")" != "true" ]]; then
+              echo "#$number はマージの候補が無いので、起動しない"
+              continue
+            fi
+            head_sha="$(jq -r .head.sha <<<"$pr")"
+            merge_sha="$(jq -r .merge_commit_sha <<<"$pr")"
+            # base はマージの候補の最初の親。Pull Request の base.sha は古いことがある
+            base_sha="$(gh api "repos/$repo/commits/$merge_sha" --jq '.parents[0].sha')"
+            if grep -qxF "leak-check #$number head $head_sha gen $GENERATION" <<<"$started"; then
+              continue
+            fi
+            gh workflow run "$CALLER_WORKFLOW" -R "$GITHUB_REPOSITORY" \
+              -f pr_number="$number" \
+              -f head_sha="$head_sha" \
+              -f base_sha="$base_sha" \
+              -f merge_sha="$merge_sha" \
+              -f code_sha="$CODE_SHA" \
+              -f generation="$GENERATION"
+            echo "#$number の head $head_sha を世代 $GENERATION で探す"
+          done

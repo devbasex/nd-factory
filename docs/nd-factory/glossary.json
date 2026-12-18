@@ -1366,6 +1366,18 @@
       "source": "docs/nd-factory/detail/leak-check.md"
     },
     {
+      "term": "検査用の GitHub App",
+      "context": "platform",
+      "meaning": "漏れの検査の非公開の検査が成功したときだけ、公開のリポジトリの Pull Request の head に成功のステータス leak-check-secret を付ける GitHub App。持ち主が作り、公開のリポジトリにだけ入れる。main のルールセットは、この App が付けたステータスだけを必須に数える。nd-factory の GitHub App とは別のもの",
+      "source": "docs/nd-factory/detail/leak-check.md"
+    },
+    {
+      "term": "起動のワークフロー",
+      "context": "platform",
+      "meaning": "漏れの検査の非公開リポジトリに写すワークフロー（見本は leak-check-dispatch.yml）。15 分ごとに、同じリポジトリのブランチから出た開いた main 向けの Pull Request を読み、まだ探していない head と世代の組ごとに呼び出しのワークフローを起動する",
+      "source": "docs/nd-factory/detail/leak-check.md"
+    },
+    {
       "term": "対話の言語",
       "context": "identity",
       "meaning": "セッションの AI が応答する言語。利用者が設定の「アカウント」で、画面の表示の言語とは別に選ぶ。選んでいなければ画面の表示の言語に従う。nd-factory の値を正として、セッションを始めるたびに Claude Code の language 設定へ渡し、会話の始まりに「（言語）で応答してください」と伝える",
