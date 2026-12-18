@@ -631,8 +631,10 @@ test("設定に、実行の場所の項目と、サーバーの側の無い項�
   await expect(main(page).locator('[data-item="profile"]')).toBeVisible();
   await expect(main(page).locator('[data-item="delegations"]')).toHaveCount(0);
   await page.goto(usageUrl);
-  // 選べる実行の場所が自分のマシンだけの間は、項目を出さない（web-routes.md の「やめるルート」）
-  await expect(main(page).locator("[data-item]")).toHaveCount(6);
+  // 選べる実行の場所が自分のマシンだけの間は、項目を出さない（web-routes.md の「やめるルート」）。
+  // 持ち主には「チームを消す」（#131）を足した 7 項目を出す
+  await expect(main(page).locator("[data-item]")).toHaveCount(7);
+  await expect(main(page).locator('[data-item="delete"]')).toHaveCount(1);
   await expect(main(page).locator('[data-item="usage"]')).toHaveCount(0);
   await expect(main(page).locator('[data-item="execution"]')).toHaveCount(0);
 });
