@@ -7,7 +7,6 @@ covers:
   - "apps/nd-runtime/session/**"
   - "apps/nd-runtime/src/**"
   - "apps/api/src/modules/local/**"
-  - "apps/api/test/modules/local.test.ts"
   - "apps/api/src/entries/local-purge-fn.ts"
   - "apps/api/src/entries/machine-socket-fn.ts"
   - "apps/api/src/entries/editor-relay-fn.ts"
