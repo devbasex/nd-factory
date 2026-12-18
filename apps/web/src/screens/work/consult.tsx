@@ -26,7 +26,7 @@ type Consulting = ContainerRow & { consultation: NonNullable<ContainerRow["consu
 /** 差分を読み直す間隔。nd ランタイムは 1 分ごとに作業場所を読んで送る */
 const DIFF_POLL_MS = 5000;
 
-/** テーマの相談のセッション。無ければ null */
+/** テーマの相談のセッション。無ければ null @internal */
 export function consultationOf(containers: readonly ContainerRow[], projectId: string, themeId: string): Consulting | null {
   return (containers.find((c) => c.project_id === projectId && c.consultation?.theme_id === themeId) as Consulting | undefined) ?? null;
 }
