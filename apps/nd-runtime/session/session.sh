@@ -361,7 +361,8 @@ logout)
   ! has_auth "${@:2}" || fail 1 "認証を外せませんでした"
   ;;
 
-# 認証ボリュームだけをマウントした一時のコンテナで、NDF の認証の状態を JSON で出す。メールアドレス・組織の名前・token は外へ出さない
+# 認証ボリュームだけをマウントした一時のコンテナで、NDF の認証の状態を JSON で出す。token は外へ出さない。
+# Claude アカウントは ndf relay account list の oauth と API キーの行を、並びを保ち、画面に出す項目だけにして出す（#1238）
 status)
   state() { if has_auth "$1"; then if "${@:2}" > /dev/null 2>&1; then echo ready; else echo relogin; fi; else echo unset; fi; }
   accounts=$(ndf relay account list 2> /dev/null || echo '{"items":[]}')
@@ -372,7 +373,7 @@ status)
     --arg codex "$(state codex codex login status)" \
     --arg kiro "$(state kiro kiro-cli whoami)" \
     --argjson accounts "$accounts" \
-    '{github: $github, github_workflow_missing: $workflow_missing, codex: $codex, kiro: $kiro, accounts: [$accounts.items[]? | select(.kind == "oauth") | {name, error: (.error != null), five_hour, seven_day, five_hour_resets_at, seven_day_resets_at}]}'
+    '{github: $github, github_workflow_missing: $workflow_missing, codex: $codex, kiro: $kiro, accounts: [$accounts.items[]? | select(.kind | IN("oauth", "api_key")) | {name, kind, email, org_name, state, percent, five_hour, seven_day, five_hour_resets_at, seven_day_resets_at, pinned, fetched_at, error}]}'
   ;;
 
 # ネットワークもボリュームも渡さない一時のコンテナで、PC の設定（ユーザーと所有PC）だけが効く NDF の設定を読む（docs/nd-factory/detail/ndf-settings.md）。

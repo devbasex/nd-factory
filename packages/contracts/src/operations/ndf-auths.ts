@@ -72,8 +72,48 @@ const loginOf = (n: number, over: Partial<Login>): Login => ({
 
 const STATUSES: z.infer<typeof ndfAuthStatus>[] = [
   { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
-  { kind: "claude", name: "main", state: "ready", usage_percent: 42, resets_at: "2026-01-03T05:00:00.000Z" },
-  { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null },
+  {
+    kind: "claude",
+    name: "main",
+    state: "ready",
+    usage_percent: 42,
+    resets_at: "2026-01-03T05:00:00.000Z",
+    account: {
+      kind: "oauth",
+      email: "ops@example.com",
+      org_name: "Acme",
+      state: "usable",
+      percent: 42,
+      five_hour: 42,
+      seven_day: 18,
+      five_hour_resets_at: "2026-01-03T05:00:00.000Z",
+      seven_day_resets_at: "2026-01-08T00:00:00.000Z",
+      pinned: true,
+      fetched_at: "2026-01-03T00:00:00.000Z",
+      error: null,
+    },
+  },
+  {
+    kind: "claude",
+    name: "sub",
+    state: "relogin",
+    usage_percent: null,
+    resets_at: null,
+    account: {
+      kind: "oauth",
+      email: "ops@example.com",
+      org_name: null,
+      state: "relogin",
+      percent: null,
+      five_hour: null,
+      seven_day: null,
+      five_hour_resets_at: null,
+      seven_day_resets_at: null,
+      pinned: false,
+      fetched_at: null,
+      error: "token",
+    },
+  },
 ];
 
 const AUTH_FIELDS = z.strictObject({

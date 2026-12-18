@@ -3241,6 +3241,36 @@
         "readyValue_one": "GitHub · {{count}} Claude account",
         "readyValue_other": "GitHub · {{count}} Claude accounts",
         "usage": "Usage {{percent}}%",
+        "account": {
+          "title": "Output of ndf relay account list",
+          "kind": "Kind",
+          "kinds": {
+            "oauth": "OAuth",
+            "api_key": "API key"
+          },
+          "email": "Email",
+          "org": "Organization",
+          "state": "State",
+          "states": {
+            "usable": "Usable",
+            "limited": "At limit",
+            "unknown": "Remaining unknown",
+            "unreadable": "Could not read usage",
+            "relogin": "Needs re-registration",
+            "broken": "Registration unreadable"
+          },
+          "percent": "Used",
+          "fiveHour": "5 hours",
+          "sevenDay": "7 days",
+          "used": "{{percent}}%",
+          "resets": "resets {{at}}",
+          "pinned": "Pinned",
+          "pinnedYes": "Pinned",
+          "pinnedNo": "Not pinned",
+          "fetchedAt": "Read at",
+          "error": "Why it could not be read",
+          "none": "—"
+        },
         "noAccounts": "No Claude accounts yet.",
         "accountName": "Claude account name (lowercase letters, digits, - and _, up to 32)",
         "addAccount": "Add Claude account",

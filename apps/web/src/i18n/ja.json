@@ -3241,6 +3241,36 @@
         "readyValue_one": "GitHub ・ Claude アカウント {{count}} 件",
         "readyValue_other": "GitHub ・ Claude アカウント {{count}} 件",
         "usage": "使用率 {{percent}}%",
+        "account": {
+          "title": "ndf relay account list の内容",
+          "kind": "種類",
+          "kinds": {
+            "oauth": "OAuth",
+            "api_key": "API キー"
+          },
+          "email": "メール",
+          "org": "組織",
+          "state": "状態",
+          "states": {
+            "usable": "使える",
+            "limited": "上限",
+            "unknown": "残量不明",
+            "unreadable": "使用率を取れなかった",
+            "relogin": "再登録が必要",
+            "broken": "登録を読めない"
+          },
+          "percent": "使った割合",
+          "fiveHour": "5 時間",
+          "sevenDay": "7 日",
+          "used": "{{percent}}%",
+          "resets": "{{at}} に戻る",
+          "pinned": "固定",
+          "pinnedYes": "固定している",
+          "pinnedNo": "固定していない",
+          "fetchedAt": "読んだ時刻",
+          "error": "読めなかった理由",
+          "none": "—"
+        },
         "noAccounts": "まだ登録していません。",
         "accountName": "Claude アカウント名（英小文字・数字・- と _ の 32 字まで）",
         "addAccount": "Claude アカウントを追加",

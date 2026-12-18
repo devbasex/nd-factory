@@ -503,26 +503,64 @@ describe("出力の読み取り", () => {
     expect(codeIn("code: WXYZ-9876")).toBe("WXYZ-9876");
   });
 
-  it("状態は名前と使用率だけを残し、メールアドレスと組織の名前を持ち出さない", () => {
+  it("Claude アカウントは ndf relay account list の行を、同じ順と同じ項目で残し、状態の文言を符号にする（#1238）", () => {
     const stdout = JSON.stringify({
       github: "ready",
       codex: "unset",
       kiro: "relogin",
       accounts: [
-        { name: "main", error: false, five_hour: 65, seven_day: 83.4, five_hour_resets_at: "2026-12-14T12:00:00.000+00:00", seven_day_resets_at: "2026-12-18T17:00:00.450379+00:00", email: "ops@example.com", org_name: "acme" },
-        { name: "sub", error: true, five_hour: null, seven_day: null },
-        { name: "Bad Name", error: false },
+        {
+          name: "main",
+          kind: "oauth",
+          email: "ops@example.com",
+          org_name: "acme",
+          state: "使える",
+          percent: 83.4,
+          five_hour: 65,
+          seven_day: 83.4,
+          five_hour_resets_at: "2026-12-14T12:00:00.000+00:00",
+          seven_day_resets_at: "2026-12-18T17:00:00.450379+00:00",
+          pinned: true,
+          fetched_at: "2026-12-14T10:00:00.123456+00:00",
+          error: null,
+        },
+        { name: "sub", kind: "oauth", email: "ops@example.com", org_name: null, state: "使用率を取れなかった（timeout）", percent: null, five_hour: null, seven_day: null, pinned: false, fetched_at: null, error: "timeout" },
+        { name: "old", kind: "oauth", state: "再登録が要る", pinned: false },
+        { name: "key", kind: "api_key", state: "使える" },
+        { name: "Bad Name", kind: "oauth", state: "使える" },
       ],
     });
     const statuses = statusesOf(stdout);
+    const none = { email: null, org_name: null, percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, pinned: false, fetched_at: null, error: null };
     expect(statuses).toEqual([
       { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
       { kind: "codex", name: null, state: "unset", usage_percent: null, resets_at: null },
       { kind: "kiro", name: null, state: "relogin", usage_percent: null, resets_at: null },
-      { kind: "claude", name: "main", state: "ready", usage_percent: 83, resets_at: "2026-12-18T17:00:00.450Z" },
-      { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null },
+      {
+        kind: "claude",
+        name: "main",
+        state: "ready",
+        usage_percent: 83,
+        resets_at: "2026-12-18T17:00:00.450Z",
+        account: {
+          kind: "oauth",
+          email: "ops@example.com",
+          org_name: "acme",
+          state: "usable",
+          percent: 83,
+          five_hour: 65,
+          seven_day: 83,
+          five_hour_resets_at: "2026-12-14T12:00:00.000Z",
+          seven_day_resets_at: "2026-12-18T17:00:00.450Z",
+          pinned: true,
+          fetched_at: "2026-12-14T10:00:00.123Z",
+          error: null,
+        },
+      },
+      { kind: "claude", name: "sub", state: "ready", usage_percent: null, resets_at: null, account: { ...none, kind: "oauth", email: "ops@example.com", state: "unreadable", error: "timeout" } },
+      { kind: "claude", name: "old", state: "relogin", usage_percent: null, resets_at: null, account: { ...none, kind: "oauth", state: "relogin" } },
+      { kind: "claude", name: "key", state: "ready", usage_percent: null, resets_at: null, account: { ...none, kind: "api_key", state: "usable" } },
     ]);
-    expect(JSON.stringify(statuses)).not.toContain("example.com");
     expect(statusesOf("not json")).toEqual([]);
   });
 
