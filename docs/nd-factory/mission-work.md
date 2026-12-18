@@ -354,7 +354,7 @@ nd-factory は、場（一覧・文書・相談の画面）と受け渡し（登
 | 5 | 既存のプロジェクトへ伝える（渡す前の検査と I39 を含む） | [#821](https://github.com/devbasex/nd-factory/issues/821) | 3 |
 | 6 | 新しいプロジェクトにする | [#822](https://github.com/devbasex/nd-factory/issues/822) | 5 |
 | 7 | 説明の資料にする | [#823](https://github.com/devbasex/nd-factory/issues/823) | 3 |
-| 8 | 考える材料の 1 行 | [#824](https://github.com/devbasex/nd-factory/issues/824) | 1・#804。理由 (1) だけは 5 も |
+| 8 | 考える材料の 1 行 | [#824](https://github.com/devbasex/nd-factory/issues/824)（[理由 (2)・(3) はできた](detail/mission-mode.md#考える材料)） | 1・#804。理由 (1) だけは 5 も |
 | — | NDF に足す 3 つ（1 つ目の `theme.md` の形は済み） | [ai-plugins#6296](https://github.com/devbasex/ai-plugins/issues/6296)・[ai-plugins#6297](https://github.com/devbasex/ai-plugins/issues/6297)・[ai-plugins#6298](https://github.com/devbasex/ai-plugins/issues/6298) | 無し |
 
 4〜8 は、待つものが済めば並べて進められる。すべてに共通の受け入れ条件は次のとおりにする。
