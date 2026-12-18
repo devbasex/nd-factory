@@ -1,24 +1,21 @@
-import { type ReactNode, useEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import type { ReactNode } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatDateTime } from "../../i18n/format.ts";
+import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
-import { TimeNote, TimeText } from "../../ui/time-text.tsx";
-import { untilCleanup } from "../shared/until-cleanup.ts";
-import { dataOf, placementLabel, type SessionData, stateAsOf, timeOf } from "./group-sessions.ts";
-import { conversationsOf } from "./session-chain.ts";
+import { TimeText } from "../../ui/time-text.tsx";
+import { dataOf, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
-import { canRename, RenameForm, ShortIdCopy } from "./session-rename.tsx";
+import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
-import { withoutPanel } from "./side-panel.tsx";
 
-// 会話（R17）の見出し。名前・短いセッション ID・状態・置き場・ブランチと、「名前」「過去の会話」「ターミナル」を置く
+// 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
+// 「再開」・「⋯」（表示・ターミナル・停止と削除）・補助パネルの開閉を置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -47,59 +44,8 @@ export function connectCommand(row: Pick<SessionRow, "container_id" | "session_i
 }
 
 // 見出しの名前。届いていなければ起動の時刻
-function SessionName({ data }: { data: SessionData }) {
-  const { locale, timeZone } = useI18n();
-  return data.nameIsStartedAt ? formatDateTime(data.name, { locale, timeZone }) : data.name;
-}
-
-// 同じ置き場の、ほかの終わった会話。開いたときに読む
-async function readPast(client: LocalClient, machine: MachineRow | null, current: SessionRow, container: ContainerRow | null): Promise<readonly SessionData[]> {
-  const rows: SessionRow[] = [];
-  const read = async (cursor: string | null): Promise<string | null> => {
-    const reply = await client.call("local_sessions.list", [{ machine_id: current.machine_id, ...(cursor === null ? {} : { cursor }) }]);
-    const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
-    if (first?.ok !== true) throw new Error("read");
-    rows.push(...first.items);
-    return first.next_cursor;
-  };
-  for (let cursor = await read(null); cursor !== null; cursor = await read(cursor));
-  return conversationsOf(rows)
-    .map(({ row }) => row)
-    .filter((row) => row.container_id === current.container_id && row.session_id !== current.session_id && isSessionStopped(machine, row, container))
-    .sort((a, b) => timeOf(b.last_chunk_at) - timeOf(a.last_chunk_at))
-    .map(dataOfRow);
-}
-
-type PastProps = { client: LocalClient; online: boolean; machine: MachineRow | null; session: SessionRow; container: ContainerRow | null };
-
-function PastList({ client, online, machine, session, container, onPick }: PastProps & { onPick: () => void }) {
-  const { t } = useI18n();
-  const { search } = useLocation();
-  const [found, setFound] = useState<readonly SessionData[] | "loading" | "failed">("loading");
-  // 開いている間に届いた新しい行では読み直さない
-  const [target] = useState({ machine, session, container });
-  useEffect(() => {
-    if (!online) return;
-    return untilCleanup(readPast(client, target.machine, target.session, target.container), setFound, () => setFound("failed"));
-  }, [client, online, target]);
-  if (typeof found === "string") {
-    return <p className="nd-note">{t(!online ? "common.needsConnection" : found === "loading" ? "common.loading" : "local.session.pastFailed")}</p>;
-  }
-  if (found.length === 0) return <p className="nd-note">{t("local.session.pastEmpty")}</p>;
-  return (
-    <ul>
-      {found.map((data) => (
-        <li key={data.key}>
-          <Link to={`${sessionPath(data.row)}${withoutPanel(search)}`} onClick={onPick}>
-            <span>
-              <SessionName data={data} />
-            </span>
-            {data.row.last_chunk_at === null ? null : <TimeNote iso={data.row.last_chunk_at} />}
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
+function nameLabel(data: SessionData, format: FormatOpts): string {
+  return data.nameIsStartedAt ? formatDateTime(data.name, format) : data.name;
 }
 
 function Terminal({ session }: { session: SessionRow }) {
@@ -140,7 +86,7 @@ type HeadProps = {
   reload: () => void;
   // 補助パネルを開閉するボタン
   panelToggle: ReactNode;
-  // 内部の行と思考を出すかの切り替え
+  // 内部の行と思考を出すかの切り替え。「⋯」の中に置く
   detailToggle: ReactNode;
 };
 
@@ -178,32 +124,37 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
 }
 
 export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, teamId, reload, panelToggle, detailToggle }: HeadProps) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const now = useStatusNow(io.clock);
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(session), reload });
   const data = dataOfRow(session);
+  const label = nameLabel(data, i18n);
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
         <StatusBadge {...(ended && state === "stopped" ? ENDED_BADGE : STATE_BADGES[state])} />
-        <h1>
-          <SessionName data={data} />
-        </h1>
+        {container === null || !canRename(container) ? (
+          <h1>{label}</h1>
+        ) : (
+          <HeadName client={client} io={io} container={container} shown={data.nameIsStartedAt ? "" : data.name} label={label} returnTo={sessionPath(session)} reload={reload} />
+        )}
         <ShortIdCopy container={container} />
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
-          {container === null || !canRename(container) ? null : (
-            <Menu label={t("local.rename.menu")}>{() => <RenameForm client={client} io={io} container={container} shown={data.nameIsStartedAt ? "" : data.name} returnTo={sessionPath(session)} reload={reload} />}</Menu>
-          )}
-          <Menu label={t("local.session.past")}>{(close) => <PastList client={client} online={io.online()} machine={machine} session={session} container={container} onPick={close} />}</Menu>
-          <Menu className="nd-terminal-menu" label={t("local.session.terminal")}>{() => <Terminal session={session} />}</Menu>
-          {control === null || control.kinds.length === 0 ? null : (
-            <>
-              <Menu label={t("local.control.menu")}>{() => <ControlButtons control={control} only={["stop", "delete"]} />}</Menu>
-              <ControlButtons control={control} only={["resume"]} />
-            </>
-          )}
-          {detailToggle}
+          {control === null ? null : <ControlButtons control={control} only={["resume"]} />}
+          <Menu className="nd-head-menu" label="⋯" name={t("local.control.menuOf", { name: label })}>
+            {() => (
+              <div className="nd-head-menu-body">
+                {detailToggle}
+                <details className="nd-terminal" data-part="terminal">
+                  <summary>{t("local.session.terminal")}</summary>
+                  <Terminal session={session} />
+                </details>
+                {control === null ? null : <ControlButtons control={control} only={["stop", "delete"]} />}
+              </div>
+            )}
+          </Menu>
           {panelToggle}
         </div>
       </div>
