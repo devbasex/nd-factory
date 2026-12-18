@@ -957,6 +957,13 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "承認の前",
+      "identifier": "approval_held",
+      "context": "execution",
+      "meaning": "キューの Issue が承認の工程まで来たが、PR がマージ先と衝突しているなどで、計画がまだ承認を問わない状態。揃えば承認待ちになる。人が今答えられないので「承認待ち・問い合わせ」に出さず、待ち・済みに置く。キューに無い実行が承認を待っていても、答えられる承認の依頼が無ければ、こちらに出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "続きから実行",
       "context": "execution",
       "meaning": "失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う",

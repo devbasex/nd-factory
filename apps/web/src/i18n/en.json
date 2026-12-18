@@ -2882,6 +2882,7 @@
         "locked": "Running on another machine",
         "answered": "Answer waiting to be sent",
         "asking": "Awaiting approval",
+        "approval_held": "Before approval (waiting for conflicts or other problems to be fixed)",
         "human_work": "Awaiting post-merge checks",
         "waiting_on": "Waiting for start conditions",
         "release": "Awaiting a release decision",
