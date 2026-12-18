@@ -18,6 +18,7 @@ import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import type { ThemeSet } from "../work/theme-list.tsx";
 import { Unread } from "../work/work-notes.tsx";
 import { Anomalies } from "./anomalies.tsx";
+import { MaterialLine } from "./material-line.tsx";
 import { type MissionStatus, missionStatus, visibleQueues } from "./summary.ts";
 
 // ミッションモードの最初の画面（R2。docs/nd-factory/mission-mode.md の「最初の画面」）。主は自分の仕事の続き、従は動いているもの。
@@ -41,7 +42,7 @@ export function MissionHome({ client, io, frame }: MissionHomeProps) {
       <TopBar title={t("screens.mission.title")} />
       <div className="nd-mission" data-state={status.state}>
         <section className="nd-mission-work" aria-label={t("screens.mission.title")} data-section="work">
-          <MyWorkLead client={client} io={io} />
+          <MyWorkLead client={client} io={io} feed={feed} />
           <NewThinking feed={feed} frame={frame} online={io.online()} />
         </section>
         <aside className="nd-mission-side" aria-label={t("screens.mission.side")} data-section="moving">
@@ -60,8 +61,10 @@ export function useMissionStatus(feed: SessionFeed, now: number): MissionStatus 
   );
 }
 
-// 自分の仕事の続き。仕事のリポジトリが無ければ、選ぶか作る案内を出す
-function MyWorkLead({ client, io }: { client: RouteClient<"R2">; io: ScreenIo }) {
+type WorkProps = { client: RouteClient<"R2">; io: ScreenIo; feed: SessionFeed };
+
+// 自分の仕事の続きと考える材料。仕事のリポジトリが無ければ、選ぶか作る案内を出す
+function MyWorkLead({ client, io, feed }: WorkProps) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R2", SelfRow | null> => ({
@@ -83,16 +86,17 @@ function MyWorkLead({ client, io }: { client: RouteClient<"R2">; io: ScreenIo })
         <Link className="nd-link-block" to={myWorkPath}>
           {t("screens.mission.chooseRepository")}
         </Link>
+        <MaterialLine feed={feed} themes={[]} workProjectId={null} now={io.clock.epochMs()} />
       </div>
     );
   }
-  return <Themes client={client} io={io} projectId={self.work_project_id} />;
+  return <Themes client={client} io={io} feed={feed} projectId={self.work_project_id} />;
 }
 
 // 最後に触った新しい順。中身を読めないテーマ（problem のあるもの）は後ろに置く
 const byTouched = (a: Theme, b: Theme): number => Number(a.problem !== null) - Number(b.problem !== null) || (b.updated_at ?? "").localeCompare(a.updated_at ?? "");
 
-function Themes({ client, io, projectId }: { client: RouteClient<"R2">; io: ScreenIo; projectId: string }) {
+function Themes({ client, io, feed, projectId }: WorkProps & { projectId: string }) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R2", ThemeSet | null> => ({
@@ -109,7 +113,15 @@ function Themes({ client, io, projectId }: { client: RouteClient<"R2">; io: Scre
   const set = valueOf(read);
   if (set === null) return <Unread read={read} />;
   const [first, ...rest] = set.themes.filter((theme) => theme.status !== "done").sort(byTouched);
-  if (first === undefined) return <p data-part="no-themes">{t("screens.work.noThemes")}</p>;
+  const material = <MaterialLine feed={feed} themes={set.themes} workProjectId={projectId} now={io.clock.epochMs()} />;
+  if (first === undefined) {
+    return (
+      <>
+        <p data-part="no-themes">{t("screens.work.noThemes")}</p>
+        {material}
+      </>
+    );
+  }
   return (
     <>
       <article className="nd-mission-continue" data-part="continue" data-theme={first.path}>
@@ -141,6 +153,7 @@ function Themes({ client, io, projectId }: { client: RouteClient<"R2">; io: Scre
       <p>
         <Link to={myWorkPath}>{t("screens.mission.allThemes")}</Link>
       </p>
+      {material}
     </>
   );
 }

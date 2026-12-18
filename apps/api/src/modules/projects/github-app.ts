@@ -53,6 +53,11 @@ export type GithubContents = {
 export type ContentsScope = "contents" | "contents_and_pulls";
 const CONTENTS_PERMISSIONS: Readonly<Record<ContentsScope, object>> = { contents: { contents: "read" }, contents_and_pulls: { contents: "read", pull_requests: "read" } };
 
+// 承認のチェック（docs/nd-factory/detail/decisions.md の「承認のないマージを GitHub で止める」）の名前。利用者は、この名前をブランチの必須のチェックにする
+export const MERGE_CHECK_CONTEXT = "nd-factory/approval";
+// コミットに付けるチェックの状態と、GitHub に出す 1 行の説明（GitHub の上限は 140 字）
+export type CommitStatus = { readonly state: "success" | "pending"; readonly description: string };
+
 export type GithubApp = {
   readonly clientId: string;
   readonly slug: string;
@@ -71,6 +76,9 @@ export type GithubApp = {
   pullRequest(installationId: number, repository: string, number: number): Promise<GithubPullRequest | null | Unreadable>;
   // Pull Request のタイトル。1 回の問い合わせで読み、無い番号は入らない
   pullTitles(installationId: number, repository: string, numbers: readonly number[]): Promise<ReadonlyMap<number, string> | Unreadable>;
+  // コミットに承認のチェック（MERGE_CHECK_CONTEXT）を付ける。token は、そのリポジトリの Commit statuses の書き込みだけに絞る。
+  // App に権限が無い・導入の範囲に無いリポジトリは "refused"
+  commitStatus(installationId: number, repository: string, sha: string, status: CommitStatus): Promise<"set" | "refused">;
   // リポジトリの中身の読み手。呼ぶたびに、App が今そのリポジトリを読めるかを token の発行で確かめる（発行した token は控える）
   contents(installationId: number, repository: string, scope: ContentsScope): Promise<GithubContents>;
 };
@@ -272,6 +280,20 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
         },
         get: async (path) => contentsBody(await call("get", `/repos/${repository}${path}`, token, undefined, "http-github-read"), forget),
       };
+    },
+
+    async commitStatus(installationId, repository, sha, { state, description }) {
+      const key = `${installationId}/${repository}/statuses`;
+      const forget = () => void contentsTokens.delete(key);
+      try {
+        const token = await contentsToken(key, installationId, repository, { statuses: "write" });
+        // 同じ先頭に同じ名前で付け直すと、GitHub は最後の状態を使うので、繰り返しても困らない
+        contentsBody(await call("post", `/repos/${repository}/statuses/${sha}`, token, { state, context: MERGE_CHECK_CONTEXT, description }), forget);
+        return "set";
+      } catch (error) {
+        if (error instanceof GithubContentsError && error.cause === "access") return "refused";
+        throw error;
+      }
     },
 
     async exchangeCode(code) {

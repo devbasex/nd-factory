@@ -19,7 +19,7 @@ covers:
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
 | 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts`・`session/session.sh` の `consult-*` | [相談のコンテナ](#相談のコンテナ) の開始・push と、会話を残す長さ |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、画面に返し、push の前に照らす |
-| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24）。相談の欄は `consult.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う |
+| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24）。相談の欄は `consult.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う。「自分の仕事」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。最初の画面ができるまで、入口は設定の項目に置く。
 

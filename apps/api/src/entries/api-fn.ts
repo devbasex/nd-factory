@@ -10,7 +10,7 @@ import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
 import type { OperationDef } from "@nd-factory/contracts/operation";
-import { visibleProjectIds, type ScopeReader, type Target } from "@nd-factory/core/authorize";
+import { confirmationStageOf, visibleProjectIds, type ScopeReader, type Target } from "@nd-factory/core/authorize";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type Db, type TableNames } from "@nd-factory/core/db";
 import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpEvent, type HttpResponse } from "@nd-factory/core/dispatch";
@@ -476,6 +476,8 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     },
     machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,
+    // 人の確定の段階は環境変数だけから決め、無ければ human（docs/nd-factory/detail/api.md の「人の確定の段階」）
+    confirmationStage: confirmationStageOf(env[API_ENV.confirmationStage]),
     auth,
     db,
     clock,
