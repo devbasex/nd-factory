@@ -235,6 +235,21 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
         : stop !== null || stopping
           ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
           : null;
+  // Esc で、停止のボタンと同じ停止を送る（#1163。Claude Code と同じ）。書きかけの文は残す。
+  // window で受けるのは、document と画面の中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
+  const escStop = online && !busy && !stopping ? stop : null;
+  useEffect(() => {
+    if (escStop === null) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      // 変換中の Esc・押し続け・ダイアログやメニューが受けた Esc では止めない
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) return;
+      if (document.querySelector("dialog[open]") !== null) return;
+      event.preventDefault();
+      escStop();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [escStop]);
   const progress: MessageKey | null = busy && withdrawing ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
   const sent = messages.filter((input, i): input is LocalInput & { state: keyof typeof STATES } => input.state !== "withdrawn" && !(input.state === "delivered" && (i < messages.length - 1 || landed.has(input))));
   const failed = sent.find((input) => input.state === "failed");
