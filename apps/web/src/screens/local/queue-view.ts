@@ -286,6 +286,8 @@ export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason
   settled: boolean;
   /** 会話へ自動で対処を頼んだ時刻（API の asked。#1084）。頼んでいなければ null。前の版が端末に残した写しには無い */
   askedAt?: string | null;
+  /** リポジトリの GitHub の owner/name（nd ランタイムが送ったもの）。送られていなければ null。前の版が端末に残した写しには無い（#1307） */
+  github?: string | null;
 };
 
 /**
@@ -312,6 +314,7 @@ export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueR
     waits: entry.waitKinds,
     settled: entry.run?.settled === true,
     askedAt: askedAtOf(entry, asked),
+    github: entry.github,
   }));
 }
 

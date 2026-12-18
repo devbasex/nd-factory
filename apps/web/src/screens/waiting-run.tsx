@@ -47,7 +47,7 @@ export function StoppedWaiting<R extends StoppedRoute>({ client, io, item, onDis
   // 会話へ送る依頼。何が止まり、なぜかを添える
   const why = about.type === "interrupted" ? [t(`screens.approvals.detail.interrupted.${about.cause}`), about.continueProblem ?? ""].filter((text) => text !== "").join("\n") : (about.reason ?? "");
   const ids = { machine_id: place.machine_id, container_id: place.container_id, session_id: place.session_id };
-  const proposed = t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why });
+  const proposed = t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why, record: about.recordAt ?? t("screens.approvals.detail.sessionRepository") });
   // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）。人が直した文は、人の文として出所を付けない
   const send = (text: string) =>
     action.run("local_inputs.create", { question_id: null, answers: [text], ...(text === proposed ? { origin: "ask_conversation" } : {}) }, { ids }, "screens.approvals.detail.asked", () => setWriting(null));
