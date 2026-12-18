@@ -24,6 +24,7 @@ covers:
   - "apps/nd-runtime/src/ndf-setting-changes.ts"
   - "apps/nd-runtime/src/ndf-setting-pulls.ts"
   - "apps/api/src/modules/local/index.ts"
+  - "apps/api/test/modules/local.test.ts"
   - "apps/api/src/modules/local/machine-concurrency.ts"
   - "apps/api/src/modules/local/machine-teams.ts"
   - "apps/api/src/modules/local/ndf-settings.ts"
