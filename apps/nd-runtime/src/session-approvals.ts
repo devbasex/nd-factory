@@ -36,7 +36,7 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
     const waiting = new Set(runs.map(({ issue }) => issue));
     const others = supervised.filter(({ issue }) => issue === null || !waiting.has(issue)).map(({ reply: _reply, ...approval }) => approval);
-    // 質問は Issue を持たないので、PR も無い
+    // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
     out.push({ container_id: place.container_id, repository: clone.repository, approvals: [...runs, ...others, ...asks.map((ask) => ({ ...ask, pr: null }))] });
   }
   return out;

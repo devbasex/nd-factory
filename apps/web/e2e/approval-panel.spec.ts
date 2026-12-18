@@ -59,7 +59,7 @@ const answered = (word: string, reason: string | null = null): Row => ({
   ...MERGE,
   state: "answered",
   delivery: "pending",
-  answer: { word, reason, option: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
+  answer: { word, reason, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
 test("会話の行・キューの承認待ちの行から開く実行の詳細・通知の 3 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {

@@ -46,6 +46,7 @@
       "kinds": {
         "approval": "Approval",
         "question": "Question",
+        "verification": "Verification",
         "failure": "Failed",
         "login": "Log in again",
         "permission": "Permission",
@@ -433,7 +434,8 @@
         "issueRequest": "Issue request",
         "release": "Release confirmation",
         "releasePull": "Release pull request merge approval",
-        "ask": "Question"
+        "ask": "Question",
+        "verify": "Verification request"
       },
       "actions": {
         "filter": "Filter by project",
@@ -448,6 +450,7 @@
         "allProjects": "All",
         "unread": "Unread",
         "waitingFor": "Waiting for {{time}}",
+        "estimate": "Estimate: {{text}}",
         "organizer": "Started by organizer: {{title}}",
         "others": "Waiting for someone else",
         "sent": "Answer sent"
@@ -462,6 +465,7 @@
       "titles": {
         "approval": "Approval request",
         "question": "A question from Claude",
+        "verification": "Verification request",
         "permission": "The terminal on your machine is waiting for a choice",
         "browser": "A command is waiting for approval in a browser",
         "failure": "Failed issue",
@@ -476,6 +480,7 @@
         "other": "The work behind this request does not continue until you answer",
         "issueRequest": "The issue is not created until you answer",
         "ask": "Only the work behind this question is stopped. The conversation can continue",
+        "verify": "The target issue can't be closed until you answer. The conversation can continue",
         "question": "The conversation is stopped until you answer",
         "permission": "The conversation is stopped until you choose in the terminal",
         "browser": "The command and the conversation are stopped until you approve or the code expires",
@@ -623,7 +628,10 @@
         "request_changes": "Reject",
         "drop": "Drop this issue",
         "rejected": "Reject",
-        "reply": "Reply"
+        "reply": "Reply",
+        "as_expected": "As expected",
+        "different": "Not as expected",
+        "cannot": "Can't do / later"
       },
       "actions": {
         "confirmRequestChanges": "Confirm rejection",
@@ -2766,7 +2774,8 @@
       "queue": "Progress",
       "run": "Run details",
       "approval": "Approval material",
-      "question": "Decision material"
+      "question": "Decision material",
+      "verification": "Verification request"
     },
     "sidePanel": {
       "name": "Side panel",
@@ -2935,6 +2944,37 @@
       "note": "Reply text (optional)",
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
       "answeredOption": "Chosen option"
+    },
+    "verify": {
+      "card": "Verification request: {{title}}",
+      "read": "Read the steps",
+      "target": "Target",
+      "targetValue": "{{ref}} {{title}} ({{version}})",
+      "purpose": "Purpose",
+      "whyYou": "Why you",
+      "cost": "Time and impact",
+      "preparation": "Preparation",
+      "steps": "Steps",
+      "progress": "{{done}} of {{total}} steps checked",
+      "mark": "Mark step {{n}} as done",
+      "open": "Where",
+      "do": "What to do",
+      "expect": "Expected result",
+      "rollback": "How to undo",
+      "differentStep": "Step that differed",
+      "stepChoice": "{{n}} {{open}}",
+      "memo": "Note",
+      "happened": "What happened",
+      "reason": "Why you can't",
+      "noSecrets": "Do not write secret values such as passwords, tokens, or keys. What you write is kept in the issue",
+      "later": "Write “later”",
+      "laterText": "Later",
+      "sendDifferent": "Answer not as expected",
+      "sendCannot": "Answer can't do",
+      "stepRequired": "Choose the step that differed",
+      "happenedRequired": "Enter what happened",
+      "reasonRequired": "Enter why you can't. If later, write “later”",
+      "answeredStep": "Step that differed"
     },
     "control": {
       "menu": "Actions",

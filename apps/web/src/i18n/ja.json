@@ -46,6 +46,7 @@
       "kinds": {
         "approval": "承認",
         "question": "質問",
+        "verification": "検証依頼",
         "failure": "失敗",
         "login": "再ログイン",
         "permission": "ツールの許可",
@@ -433,7 +434,8 @@
         "issueRequest": "起票の依頼",
         "release": "リリースの確認",
         "releasePull": "リリースの Pull Request のマージの承認",
-        "ask": "質問"
+        "ask": "質問",
+        "verify": "検証依頼"
       },
       "actions": {
         "filter": "プロジェクトで絞る",
@@ -448,6 +450,7 @@
         "allProjects": "すべて",
         "unread": "未読",
         "waitingFor": "待機 {{time}}",
+        "estimate": "目安 {{text}}",
         "organizer": "始めたオーガナイザー: {{title}}",
         "others": "ほかの人の回答を待っているもの",
         "sent": "回答を送信しました"
@@ -462,6 +465,7 @@
       "titles": {
         "approval": "承認の依頼",
         "question": "Claude からの質問",
+        "verification": "検証依頼",
         "permission": "PC のターミナルが選択を待っています",
         "browser": "コマンドがブラウザーでの承認を待っています",
         "failure": "失敗した Issue",
@@ -476,6 +480,7 @@
         "other": "回答するまで、この依頼の作業が進みません",
         "issueRequest": "回答するまで、Issue は作成されません",
         "ask": "この質問に関わる作業だけが止まっています。会話は続けられます",
+        "verify": "回答するまで、対象の Issue を閉じられません。会話は続けられます",
         "question": "回答するまで、会話が止まります",
         "permission": "ターミナルで選択するまで、会話が止まります",
         "browser": "承認するか期限が切れるまで、コマンドと会話が止まります",
@@ -623,7 +628,10 @@
         "request_changes": "却下",
         "drop": "この Issue を除外する",
         "rejected": "承認しない",
-        "reply": "回答"
+        "reply": "回答",
+        "as_expected": "期待どおり",
+        "different": "期待と違う",
+        "cannot": "できない・後で"
       },
       "actions": {
         "confirmRequestChanges": "却下を確定する",
@@ -2766,7 +2774,8 @@
       "queue": "進捗",
       "run": "実行の詳細",
       "approval": "承認資料",
-      "question": "判断資料"
+      "question": "判断資料",
+      "verification": "検証依頼"
     },
     "sidePanel": {
       "name": "補助パネル",
@@ -2935,6 +2944,37 @@
       "note": "回答の文（任意）",
       "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認の依頼で回答してください",
       "answeredOption": "選んだ選択肢"
+    },
+    "verify": {
+      "card": "検証依頼: {{title}}",
+      "read": "手順を読む",
+      "target": "対象",
+      "targetValue": "{{ref}} {{title}}（{{version}}）",
+      "purpose": "目的",
+      "whyYou": "理由",
+      "cost": "時間と影響",
+      "preparation": "準備",
+      "steps": "手順",
+      "progress": "{{total}} 手順のうち {{done}} 手順に印を付けました",
+      "mark": "手順 {{n}} を済みにする",
+      "open": "開く所",
+      "do": "すること",
+      "expect": "こうなれば正しい",
+      "rollback": "戻し方",
+      "differentStep": "違った手順",
+      "stepChoice": "{{n}} {{open}}",
+      "memo": "メモ",
+      "happened": "起きたこと",
+      "reason": "できない理由",
+      "noSecrets": "パスワード・トークン・鍵などの秘密の値は書かないでください。書いた文は Issue に残ります",
+      "later": "「後で」と入力する",
+      "laterText": "後で",
+      "sendDifferent": "期待と違うと回答する",
+      "sendCannot": "できないと回答する",
+      "stepRequired": "違った手順を選んでください",
+      "happenedRequired": "起きたことを入力してください",
+      "reasonRequired": "できない理由を入力してください。後でなら「後で」と入力してください",
+      "answeredStep": "違った手順"
     },
     "control": {
       "menu": "操作",

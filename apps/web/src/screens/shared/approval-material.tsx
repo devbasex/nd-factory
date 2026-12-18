@@ -9,6 +9,7 @@ import { DetailList } from "../../ui/detail-list.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { AskMaterial } from "./ask-material.tsx";
+import { VerifyMaterial } from "./verify-material.tsx";
 import { DiffText } from "./diff-text.tsx";
 
 // 承認資料の中身（docs/nd-factory/detail/decisions.md の「承認資料」）。承認の詳細（R6）と、会話の横のパネル（R17）が同じものを出す。
@@ -26,6 +27,7 @@ export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
   release: "screens.approvals.kinds.release",
   release_pull: "screens.approvals.kinds.releasePull",
   ask: "screens.approvals.kinds.ask",
+  verify: "screens.approvals.kinds.verify",
 };
 
 const CI_KEYS: Record<NonNullable<NonNullable<Approval["pull_request"]>["github"]>["ci"], MessageKey> = {
@@ -551,7 +553,9 @@ export function Material({ approval }: { approval: Approval }) {
   return (
     <section data-material="" aria-label={t("screens.approvalDetail.items.material")}>
       <h2>{approval.title}</h2>
-      {approval.material?.ask !== undefined ? (
+      {approval.material?.verify !== undefined ? (
+        <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} />
+      ) : approval.material?.ask !== undefined ? (
         <AskMaterial ask={approval.material.ask} />
       ) : request === null ? (
         <RunApprovalMaterial approval={approval} />

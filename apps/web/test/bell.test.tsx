@@ -167,6 +167,22 @@ describe("ベルに並べるもの", () => {
     ]);
   });
 
+  it("`ndf ask` の検証依頼は「検証依頼」の行 1 つにし、手順のパネルを開く。会話の質問の状態とは重ねず、会話も止めない（#1007）", () => {
+    const at = { machine_id: PC, container_id: "dev-1", repository: "acme/web" };
+    const items = bellItems(
+      sourceOf([session("asked", "asking", { container_id: "dev-1", place: { name: "dev" } } as never)], {
+        approvals: [approval("apr_verify", { gate: "verify", issues: ["acme/web#123"], estimate: "約 5 分", place: at } as never)],
+      }),
+    )!;
+    expect(items.map((item) => [item.kind, item.about.type, blocksConversation(item), item.to.includes("panel=verification&id=apr_verify")])).toEqual([["verification", "approval", false, true]]);
+    expect(items[0]?.about).toMatchObject({ gate: "verify", estimate: "約 5 分" });
+  });
+
+  it("目安（estimate）を持たない前の版の行も並べ、目安は無いものとする（#1007）", () => {
+    const [item] = bellItems(sourceOf([session("work", "working")], { approvals: [approval("apr_old", { gate: "verify" } as never)] }))!;
+    expect(item).toMatchObject({ kind: "verification", about: { estimate: null } });
+  });
+
   it("キューで失敗した Issue を、そのセッションの会話に結び付けて並べる（#763）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
     const failure = { machine_id: PC, session_id: "ses_1", repo: "acme/web", name: "#7", title: "絞り込み", issue: 7, reason: "テストが落ちた", interrupted: null, step: null, since: AT, run: { updatedAt: AT, stepId: null, reason: "テストが落ちた" }, item: null, continueProblem: null, waits: [], settled: false } as BellSource["failures"][number];
@@ -383,7 +399,7 @@ const item = (n: number, over: Partial<BellItem> = {}): BellItem => ({
   to: `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_${n}`,
   sessionKey: `${PC}/dev-0/web`,
   place: { machine_id: PC, container_id: "dev-0", session_id: "web" },
-  about: { type: "approval", approvalId: `apr_${n}`, projectId: "prj_a", gate: "design", issues: [], version: 1 },
+  about: { type: "approval", approvalId: `apr_${n}`, projectId: "prj_a", gate: "design", issues: [], version: 1, estimate: null },
   ...over,
 });
 

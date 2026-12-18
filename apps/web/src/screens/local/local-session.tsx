@@ -951,7 +951,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       </div>
       {panel === null ? null : (
         <SidePanel key={panel} kind={panel} stay={stay} width={panelWidth(panel)} onClose={closePanel}>
-          {panel === "approval" || panel === "question" ? (
+          {panel === "approval" || panel === "question" || panel === "verification" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
           ) : panel === "queue" ? (
             <QueuePanel

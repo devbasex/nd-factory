@@ -64,7 +64,7 @@ import {
   wrapperId,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
@@ -376,6 +376,8 @@ export const approvalAnswer = z.discriminatedUnion("kind", [
     note: z.string().min(1).max(ANSWER_REASON_MAX).nullable(),
     // 回答した人の呼び名。NDF が回答に残す
     by: z.string().min(1).max(100),
+    // 検証依頼の「期待と違う」で、違った手順の番号。ほかの回答には無い。検証依頼は、それを読める nd ランタイムだけが送るので、前の版には届かない
+    step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
   }),
 ]);
 export type ApprovalAnswer = z.infer<typeof approvalAnswer>;
