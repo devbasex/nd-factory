@@ -23,10 +23,6 @@ covers:
   - "apps/web/src/screens/me-ndf-auths.tsx"
   - "apps/web/src/screens/shared/runtime-update.tsx"
   - "apps/web/src/screens/shared/dev-container-input.tsx"
-  - "apps/nd-runtime/test/ndf-auths.test.ts"
-  - "apps/nd-runtime/test/session-containers.test.ts"
-  - "apps/web/test/auth-setup.test.tsx"
-  - "apps/web/test/me-machines.test.tsx"
 ---
 # 手元のマシンと nd ランタイム
 
