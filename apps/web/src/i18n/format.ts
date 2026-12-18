@@ -8,29 +8,40 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-// Intl.DateTimeFormat は作るのが重い（1 つで数十マイクロ秒）。会話の数百の単位の時刻を描き直すたびに作ると、
-// 1 回の描画がロングタスクになる（#1144 の表示の速さの e2e）。言語・時刻帯・書式の組ごとに 1 つ作って使い回す
-const dateTimeFormats = new Map<string, Intl.DateTimeFormat>();
+// 書式の部品は作るのが重い（Chromium で 1 つ 0.3 ms ほど）。会話の画面は描き直すたびに数百の単位の時刻を書くので、言語と時刻帯ごとに作り置く（#273）。
+// 時刻帯が正しくなければ、作るときに投げ、作り置かない
+const made = new Map<string, Intl.DateTimeFormat | Intl.RelativeTimeFormat>();
 
-function dateTimeFormatOf(kind: "dateTime" | "date", o: FormatOpts): Intl.DateTimeFormat {
-  const key = `${kind}\u0000${o.locale}\u0000${o.timeZone}`;
-  let format = dateTimeFormats.get(key);
-  if (format === undefined) {
-    const parts: Intl.DateTimeFormatOptions = kind === "dateTime" ? { hour: "2-digit", minute: "2-digit", timeZoneName: "short" } : {};
-    format = new Intl.DateTimeFormat(o.locale, { year: "numeric", month: "2-digit", day: "2-digit", ...parts, timeZone: o.timeZone });
-    dateTimeFormats.set(key, format);
-  }
+function madeOnce<T extends Intl.DateTimeFormat | Intl.RelativeTimeFormat>(key: string, make: () => T): T {
+  const found = made.get(key) as T | undefined;
+  if (found !== undefined) return found;
+  const format = make();
+  made.set(key, format);
   return format;
 }
 
 export function formatDateTime(iso: string, o: FormatOpts): string {
-  return dateTimeFormatOf("dateTime", o).format(new Date(iso));
+  const format = madeOnce(`dateTime/${o.locale}/${o.timeZone}`, () =>
+    new Intl.DateTimeFormat(o.locale, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+      timeZone: o.timeZone,
+    }),
+  );
+  return format.format(new Date(iso));
 }
 
 // 日付だけ（手元の会話を読める最後の日）
 export function formatDate(iso: string, o: FormatOpts): string {
-  return dateTimeFormatOf("date", o).format(new Date(iso));
+  const format = madeOnce(`date/${o.locale}/${o.timeZone}`, () => new Intl.DateTimeFormat(o.locale, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: o.timeZone }));
+  return format.format(new Date(iso));
 }
+
+const relativeOf = (locale: Locale): Intl.RelativeTimeFormat => madeOnce(`relative/${locale}`, () => new Intl.RelativeTimeFormat(locale, { numeric: "always" }));
 
 // 24 時間より前でなければ「3 分前」の形、それより前は日付と時刻
 export function formatRelative(iso: string, nowMs: number, o: FormatOpts): string {
@@ -41,7 +52,7 @@ export function formatRelative(iso: string, nowMs: number, o: FormatOpts): strin
 
 function formatUpToHours(diff: number, o: FormatOpts): string {
   const size = Math.abs(diff);
-  const format = new Intl.RelativeTimeFormat(o.locale, { numeric: "always" });
+  const format = relativeOf(o.locale);
   if (size < MINUTE_MS) return format.format(Math.trunc(diff / 1000), "second");
   if (size < HOUR_MS) return format.format(Math.trunc(diff / MINUTE_MS), "minute");
   return format.format(Math.trunc(diff / HOUR_MS), "hour");
@@ -51,12 +62,12 @@ function formatUpToHours(diff: number, o: FormatOpts): string {
 export function formatAgo(iso: string, nowMs: number, o: FormatOpts): string {
   const diff = Date.parse(iso) - nowMs;
   if (Math.abs(diff) < DAY_MS) return formatUpToHours(diff, o);
-  return new Intl.RelativeTimeFormat(o.locale, { numeric: "always" }).format(Math.trunc(diff / DAY_MS), "day");
+  return relativeOf(o.locale).format(Math.trunc(diff / DAY_MS), "day");
 }
 
 /** formatAgo の、単位ごとの一番長い表示。どれが一番広いかは言語と書体で違うので、全部を返す */
 export function longestAgo(locale: Locale): string[] {
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
+  const format = relativeOf(locale);
   return (["second", "minute", "hour", "day"] as const).map((unit) => format.format(-99, unit));
 }
 
