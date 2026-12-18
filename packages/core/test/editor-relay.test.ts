@@ -182,6 +182,20 @@ describe("createRelayEndpoint", () => {
     expect(got.map((item) => new TextDecoder().decode(item.data))).toEqual(["hello"]);
   });
 
+  it("公開鍵の返し（H）より先に中身の通が届いても、捨てずに待ち、鍵を交わしてから開く", async () => {
+    const p = await pair();
+    opened.push(p);
+    // nd ランタイムの hello がブラウザーに届き、ブラウザーは H と中身を続けて送る。中継が順を入れ替え、中身が先に着く
+    p.browser.send({ channel: 7, kind: RELAY_KINDS.httpRequest, data: text("GET /") });
+    p.runtime.start();
+    await deliver(p.toBrowser, p.browser);
+    await p.browser.flush();
+    const frames = take(p.toRuntime);
+    expect(frames.map((frame) => frame[0])).toEqual(["H", "d"]);
+    await deliver({ frames: frames.reverse() }, p.runtime);
+    expect(p.gotByRuntime).toEqual([{ channel: 7, kind: RELAY_KINDS.httpRequest, data: text("GET /") }]);
+  });
+
   it("書き換えた通と、途中で変わった公開鍵は投げる", async () => {
     const p = await connected();
     p.browser.send({ channel: 1, kind: RELAY_KINDS.text, data: text("hello") });

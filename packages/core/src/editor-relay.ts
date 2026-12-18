@@ -309,11 +309,8 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     }
   };
 
-  const takeData = async (n: number, last: boolean, chunk: string): Promise<void> => {
-    if (n < expected) return;
-    // 送り手は返っていない通を 32 通までしか送らないので、それより先の番号は決まりに反する
-    if (n >= expected + RELAY_LIMITS.windowFrames * 2) throw new RelayProtocolError("番号が先に進みすぎている");
-    early.set(n, { last, chunk });
+  /** 次に待つ番号から続いて届いている通を並べ、包みの終わりまで揃ったら開く */
+  const drain = async (): Promise<void> => {
     for (let frame = early.get(expected); frame !== undefined; frame = early.get(expected)) {
       early.delete(expected);
       expected += 1;
@@ -326,6 +323,15 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     }
   };
 
+  const takeData = async (n: number, last: boolean, chunk: string): Promise<void> => {
+    if (n < expected) return;
+    // 送り手は返っていない通を 32 通までしか送らないので、それより先の番号は決まりに反する
+    if (n >= expected + RELAY_LIMITS.windowFrames * 2) throw new RelayProtocolError("番号が先に進みすぎている");
+    early.set(n, { last, chunk });
+    // 相手の公開鍵の通より先に中身の通が届いたら（中継が順を入れ替えた）、鍵を交わすまで待たせる
+    if (keys !== null) await drain();
+  };
+
   const takeHello = async (kind: string, text: string): Promise<void> => {
     if (peerText !== null) {
       if (text !== peerText) throw new RelayProtocolError("相手の公開鍵が途中で変わった");
@@ -335,6 +341,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     keys = await deriveKeys(side, pair.privateKey, own, fromBase64url(text));
     // 先につないだ側の hello は、相手がまだいなくて中継が捨てている。受けた h には H で返す
     if (kind === "h") transport.send(`H${ownText}`);
+    await drain();
     if (queue.length > 0) await flush();
   };
 
