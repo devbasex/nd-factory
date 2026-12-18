@@ -213,6 +213,20 @@ describe("App", () => {
     expect(rejected.host.querySelector('[role="alert"]')?.textContent).toBe("サインインを完了できませんでした。もう一度サインインしてください");
     rejected.done();
 
+    // 現状固定: IdP の側の誤り・移ってきた知らせ・やり直しの操作は、起動の状態にあるときだけ出す
+    const restart = vi.fn(noop);
+    const full = await draw({ kind: "signin", idps: ["google"], signin: noop, idpError: "denied", moved: true, restart });
+    expect(full.host.querySelector('[data-part="idp-error"]')?.textContent).toContain("Google か GitHub の側でサインインが断られました");
+    expect(full.host.querySelector('[data-part="moved-notice"]')).not.toBeNull();
+    click(full.host.querySelector('[data-part="signin-restart"]'));
+    expect(restart).toHaveBeenCalledOnce();
+    full.done();
+    const bare = await draw({ kind: "signin", idps: ["google"], signin: noop });
+    expect(bare.host.querySelector('[data-part="idp-error"]')).toBeNull();
+    expect(bare.host.querySelector('[data-part="moved-notice"]')).toBeNull();
+    expect(bare.host.querySelector('[data-part="signin-restart"]')).toBeNull();
+    bare.done();
+
     // 初めて見るログインの案内（#720）。「新しく始める」を押したときだけ start を呼び、起動が返した次の状態を出す
     const start = vi.fn(async (): Promise<BootState> => ({ kind: "signin", idps: ["google"], signin: noop }));
     const back = vi.fn(async (): Promise<BootState> => ({ kind: "signin", idps: ["google"], signin: noop }));
