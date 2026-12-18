@@ -87,7 +87,7 @@
       "term": "NDF の結果 JSON",
       "context": "local",
       "meaning": "NDF のコマンドが標準出力へ 1 行で出す結果。成功（`ok`）か止まった（`stopped`）か・要約・項目の一覧を持ち、止まったときは止まった理由（`cause.kind`）を添える。nd ランタイムは画面からの認証で、終了コードでなくこれを読んで進みと失敗の種類を決める",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-auth.md"
     },
     {
       "term": "プロジェクト",
@@ -199,7 +199,7 @@
       "term": "ブラウザーでの承認",
       "context": "local",
       "meaning": "会話のコマンド（`gh auth login`・`gh auth refresh`）が、コードと URL を出して待つ承認。nd ランタイムが見つけて会話の状態に添え、承認されるか期限が切れると消える",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "詳しい内容",
@@ -482,75 +482,75 @@
       "term": "セッションのコンテナ",
       "context": "execution",
       "meaning": "画面の「新しいセッション」ごとに nd ランタイムが手元のマシンに 1 つ作り、Claude Code・ndf supervisor・ndf run を動かす Docker のコンテナ。停止しても作業場所が残り、再開できる。利用者が自分で作る開発コンテナとは別のもの。画面では、設定した開発コンテナと合わせて「ndfコンテナ」と出す",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-containers.md"
     },
     {
       "term": "短いセッション ID",
       "context": "execution",
       "meaning": "画面から始めたセッションに、始めたときに 1 つ付ける持ち主ごとの連番。`S12` の形で書き、一覧と会話の見出しに出る。停止・再開・名前の変更・会話の切り替えで変わらず、削除したセッションの番号は使い回さない。コンテナの名前に使う長い ID（`ses_…`）とは別のもの",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-containers.md"
     },
     {
       "term": "プロジェクトの設定の写し",
       "identifier": "session_project",
       "context": "execution",
       "meaning": "nd-factory の画面で設定したプロジェクトの設定（名前・主リポジトリとサブリポジトリ・セッションに渡すシークレットの名前と種類と説明・クラウドの連携）を、値を含めずにセッションのコンテナへ置いたもの。nd ランタイムが開始と再開のたびと変わったときに置き、session.sh がサブリポジトリの取得と ndf supervisor の計画へ加えることに、hook が会話への案内に使う。端末のキャッシュの「写し」とは別のもの",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-containers.md"
     },
     {
       "term": "開発コンテナ",
       "identifier": "dev_container",
       "context": "execution",
       "meaning": "利用者が自分で作り、中で Claude Code を動かす Docker のコンテナ。devcontainer.json や compose などで作る。nd ランタイムは、持ち主のものと確認できたものだけを画面の一覧に出し、画面で「会話を表示する」を押したものか、定義に表示のラベルを付けたものの会話を集める。nd ランタイムが作る「セッションのコンテナ」とは別のもの。画面ではこの語を使わず、会話を表示して送信と回答も許したものは「ndfコンテナ」、ほか（表示のみのものを含む）は「その他のコンテナ」と出す",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/dev-containers.md"
     },
     {
       "term": "ndfコンテナ",
       "context": "execution",
       "meaning": "画面の表記。nd-factory で会話を読めて、画面から送信と回答もできるコンテナで、「セッションのコンテナ」と、会話を表示し（画面で「会話を表示する」を押したか、表示のラベルを付けた）、PC で送信と回答を許した（マシンの dev_container_input が true）「開発コンテナ」を合わせて指す。許すのをやめると「その他のコンテナ」へ戻る",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/dev-containers.md"
     },
     {
       "term": "その他のコンテナ",
       "context": "execution",
       "meaning": "画面の表記。利用者が自分で作り、「ndfコンテナ」でない「開発コンテナ」。会話を表示していないものと、会話を表示しているが送信と回答を許していないもの（表示のみ）を含む。「会話を表示する」を押し、PC で送信と回答を許すと「ndfコンテナ」になり、「表示を終了する」を押すか許すのをやめると戻る",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/dev-containers.md"
     },
     {
       "term": "Docker のサイドカー",
       "context": "execution",
       "meaning": "docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-images.md"
     },
     {
       "term": "セッションのエディター",
       "context": "execution",
       "meaning": "セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人が画面の補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。画面と別のオリジンに置く",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
       "term": "エディターの中継",
       "context": "execution",
       "meaning": "セッションのエディターのブラウザーと nd ランタイムをつなぐ、API Gateway の WebSocket と Lambda。暗号文を分けて運び、中身を読まない",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
       "term": "接続チケット",
       "context": "execution",
       "meaning": "セッションのエディターを開くたびに API が発行する、ブラウザー用と nd ランタイム用の 2 つの値。60 秒で切れ、エディターの中継へ 1 回だけつなげる。URL に入れない",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
       "term": "エディターのオリジン",
       "context": "execution",
       "meaning": "セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。画面のオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
       "term": "認証ボリューム",
       "context": "execution",
       "meaning": "Claude アカウントの登録簿と、gh・Codex・Kiro のログインを置く、手元のマシンに 1 つの Docker のボリューム。すべてのセッションのコンテナが同じものをマウントする",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-auth.md"
     },
     {
       "term": "シークレット",
@@ -598,7 +598,7 @@
       "term": "ログインの待ちのコンテナ",
       "context": "execution",
       "meaning": "画面からの Claude アカウントの追加で、NDF が 1 段目で残す認証コードの待ちを 2 段目まで生かしておく、認証ボリュームだけをマウントしたコンテナ。ログイン 1 回に 1 つで、2 段とも `docker exec` で打つ。2 段目が済むか・取り消すか・10 分の期限で消え、nd ランタイムを起こし直した後の残りも消す",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-auth.md"
     },
     {
       "term": "登録コード",
@@ -646,13 +646,13 @@
       "term": "使える機能",
       "context": "local",
       "meaning": "nd ランタイムが要求のたびにサービスへ送る、扱える機能の名前。サービスは、バージョンの大小でなくこの有無で、できることを決める",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/runtime-update.md"
     },
     {
       "term": "nd ランタイムの更新",
       "context": "platform",
       "meaning": "nd ランタイムが、配布のマニフェストで検証した新しい版へ自分を入れ替えて起き直すこと。持ち主が画面で求めるか、自動の更新（既定でオン）で始まり、起きられなければ前の版へ戻す",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/runtime-update.md"
     },
     {
       "term": "画面の通信の部品",
@@ -694,13 +694,13 @@
       "term": "引継ぎ文書",
       "context": "local",
       "meaning": "NDF の会話が、新しい会話で続けるために、利用者の指示と決定の経緯・次にやること・再開の文を書く Markdown の文書。clone の `.ndf/handoff/` に置き、Git に入れない。nd-factory は、別のコンテナの新しいセッションへ渡すため、持ち主だけが読める写しを API に持つ。nd ランタイムの hook が写して送り、始める段階 `handoff` で新しいコンテナへ置く",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-handoffs.md"
     },
     {
       "term": "前のセッションから続ける",
       "context": "local",
       "meaning": "新しいセッションのダイアログで前のセッションの引継ぎ文書を選び、新しいコンテナの clone へ置いて、その続きから始める操作。前のセッションが動いていれば停止する。同じコンテナを起こし直す「再開」とは別のもの",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-handoffs.md"
     },
     {
       "term": "中継の指示",
@@ -712,31 +712,31 @@
       "term": "判断開始の値",
       "context": "local",
       "meaning": "NDF が、会話の文脈の量（トークン）がここまで来たら切り替えの切りどころを考え始める値。運用上限を超えない。`ndf relay context resolve` が運用上限と一緒に返す",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "運用上限",
       "context": "local",
       "meaning": "NDF の中継（`ndf relay`）が、引継ぎ文書を書かせて新しい会話へ切り替える文脈の量（トークン）。セッションのコンテナでは、Claude Code の通常の自動要約が動く量より小さくする",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "会話の状態",
       "context": "local",
       "meaning": "手元の会話が今どうなっているか。`asking`（質問への回答を待っている）・作業中・`waiting`（次の指示を待っている）・終わったの 4 つで、nd ランタイムが hook からの通知と Claude Code のプロセスの有無から決める。モデルや使用率を表すセッションの状態とは別のもの。画面の一覧には、この値とコンテナの状態から決めた要対応・実行中・アイドル・停止中を出す。作業中と `waiting` には、端末が選択画面の答えを待っている印を添えることがある。人が話す会話には、コマンドが待つブラウザーでの承認を添えることがある",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "セッションの状態",
       "context": "local",
       "meaning": "手元の会話の、今のモデル・effort・コンテキストの量・利用上限・費用（従量のセッションだけ）など、会話ログの外の値。Claude Code が `statusLine` のコマンドに渡す値を、nd ランタイムの `statusline` が共有ディレクトリに書き、最新の 1 つだけを送る。要対応・実行中などを表す会話の状態とは別のもの",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "従量のセッション",
       "context": "local",
       "meaning": "Claude の使った分だけを払うセッション。API キーか、Bedrock などのクラウドの接続で動く。月額固定（Claude のサブスクリプション）のセッションと分け、費用のドルは従量のセッションにだけ出す。どちらか分からなければ、従量としない",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "トークン量",
@@ -748,13 +748,13 @@
       "term": "裏の作業",
       "context": "local",
       "meaning": "Claude Code が応答を終えた後も動き続ける、背景のコマンドやサブエージェント。nd ランタイムは数と、初めて見つけた時刻だけを会話の状態に添える。画面の「裏で作業中」は、これと、セッションのキューで実行中の実行の両方に出す",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "手元の入力",
       "context": "local",
       "meaning": "画面から手元の会話へ渡す答えか会話か、応答の停止。渡す先は役割がオーガナイザーの手元の会話だけ",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-inputs.md"
     },
     {
       "term": "入力の履歴",
@@ -779,43 +779,43 @@
       "identifier": "origin",
       "context": "local",
       "meaning": "画面から会話へ送る文のうち、人でなく nd-factory の仕組み（エージェント）が組んだ文に付ける、どの操作から送ったかの印。付いた文は、会話では人の見出しでなく「nd-factory からの依頼」と出し、Claude に届く頭の 1 行も人の印と分ける。付いていない文は人が書いた文",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-inputs.md"
     },
     {
       "term": "応答の停止",
       "context": "local",
       "meaning": "画面から、手元の会話の今の応答だけを止める操作。端末の Esc と同じで、会話と裏の作業は続く。Claude セッションのコンテナを止める「停止」とは別のもの",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-inputs.md"
     },
     {
       "term": "ツールの実行の切れ目",
       "context": "local",
       "meaning": "Claude Code の応答の途中で、一度に呼んだツールがすべて終わり、次にモデルを呼ぶ前の時点。画面から応答の途中に送った文を、応答を止めずに会話へ渡す",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-inputs.md"
     },
     {
       "term": "共有ディレクトリ",
       "context": "local",
       "meaning": "名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く。開発コンテナでは、そのコンテナの中の `/opt/nd-runtime/relay/` の下に作り、会話ログは移さない",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "画像の一時置き場",
       "context": "local",
       "meaning": "画面から会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-inputs.md"
     },
     {
       "term": "セッションファイル",
       "context": "local",
       "meaning": "nd ランタイムが入れた Claude Code の hook が共有ディレクトリの `sessions/<会話の ID>.json` に書き、会話が終わると消すファイル。会話の ID・名前・役割・起動の時刻・会話ログの絶対パス・送るかの印などを持ち、会話の中身は持たない",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "会話ログ",
       "context": "local",
       "meaning": "Claude Code が `~/.claude/projects/` の下に書く会話の記録（JSONL）。nd ランタイムは利用者の権限で読むだけで、書かない",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "チャンク",
@@ -869,13 +869,13 @@
       "term": "会話のタイトル",
       "context": "local",
       "meaning": "一覧で会話を見分けるために、nd ランタイムが会話の状態と一緒に送る 1 行。人が会話の中で付けた名前・今の状況のタイトル・Claude Code の付けた要約の順に決める",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "今の状況のタイトル",
       "context": "local",
       "meaning": "nd ランタイムが、直近の発言と返答から一番軽いモデルで作る会話のタイトル。話題が変わると変わる",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
       "term": "アイドル",
@@ -1045,7 +1045,7 @@
       "term": "認証コード",
       "context": "execution",
       "meaning": "Claude アカウントを NDF の認証に登録するとき、Claude の画面で許可した後に出る 1 回だけのコード。画面はマシンが出した公開鍵でブラウザーの中で暗号化して送り、サーバーは暗号文だけを受け取りか 10 分まで置き、マシンだけが復号する",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-auth.md"
     },
     {
       "term": "却下",
@@ -1194,13 +1194,13 @@
       "term": "初回の準備",
       "context": "execution",
       "meaning": "マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを用意すること。セッションのイメージの置き場から取り、取れなければ組み立てる（数分かかる）。2 回目からは要らない",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-images.md"
     },
     {
       "term": "セッションのイメージの置き場",
       "context": "execution",
       "meaning": "反映のパイプラインが版ごとに組み立てたセッションのイメージ（arm64 と x86_64）を置く ECR Public のリポジトリ。設定のファイルで決め、nd ランタイムは版に書いたダイジェストで取る",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/session-images.md"
     },
     {
       "term": "処理中の印",
@@ -1388,6 +1388,12 @@
       "context": "platform",
       "meaning": "データを持つ資源を消す反映の前に、時点を指した復元（PITR）か控えから別の名前の資源へ戻せることを実際に試すこと。戻した資源は試した後に消す。骨組みの古い利用者の表（accounts）は、どの関数も読み書きしないので行わない",
       "source": "docs/operations/retire-accounts-table.md"
+    },
+    {
+      "term": "異常",
+      "context": "judgment",
+      "meaning": "ミッションモードで、人が手を打てば直るのに、放っておくと進まないもの。人が手を打てる止まった実行（失敗・中断）・再ログインが要るコンテナ・動いているものがあるのにつながらない PC の 3 つだけ。待機と前工程待ちは、進まなくても異常にしない。今の値から毎回決めるので、直れば自分で消える",
+      "source": "docs/nd-factory/mission-mode.md"
     },
     {
       "term": "機種の枠",

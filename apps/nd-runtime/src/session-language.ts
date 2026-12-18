@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { conversationLanguage, type ConversationLanguage } from "@nd-factory/contracts/values";
 import { z } from "zod";
 
-// セッションのコンテナの会話に、利用者が nd-factory の画面で選んだ対話の言語を伝える（docs/nd-factory/detail/machines.md の「対話の言語」）。
+// セッションのコンテナの会話に、利用者が nd-factory の画面で選んだ対話の言語を伝える（docs/nd-factory/detail/session-containers.md の「対話の言語」）。
 // 言語は API が始める指示（start）に載せ、nd ランタイムが始めるたびに root でコンテナへ置く（session-containers.ts）。
 // session.sh の `claude` の手順は、人と話す会話の起動に、これを Claude Code の language 設定（--settings）として渡す。
 // hook は、会話の始まり（開始・再開・中継の切り替え）に「（言語）で応答してください」を会話の文脈として渡す

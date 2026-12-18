@@ -1,7 +1,7 @@
 import { DeleteCommand, GetCommand, TransactWriteCommand, UpdateCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { parseId, type Id } from "./ids.ts";
 
-// セッションのエディターの接続チケットの表（docs/nd-factory/detail/machines.md の「接続チケット」）。サービスの表と別の小さな表で、
+// セッションのエディターの接続チケットの表（docs/nd-factory/detail/session-editor.md の「接続チケット」）。サービスの表と別の小さな表で、
 // 中継の Lambda のロールはこの表だけを読み書きする。条件つきの書き込みを持つので、横断の部品に置く（決定 91）
 
 export const EDITOR_TICKET_TTL_MS = 60_000;

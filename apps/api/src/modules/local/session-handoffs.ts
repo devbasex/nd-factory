@@ -12,7 +12,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import { localReadAllowed } from "./visibility.ts";
 
-// 前のセッションから続ける（#1162。docs/nd-factory/detail/machines.md の「前のセッションから続ける」）。
+// 前のセッションから続ける（#1162。docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）。
 // 引継ぎ文書の写しを、持ち主だけが読める行に、セッションと文書ごとに最新の 1 つ持つ。正本はコンテナの中の文書のままで、
 // 前のコンテナが止まっているか別のマシンにあっても、新しいセッションへ渡すために持つ
 

@@ -857,7 +857,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     built.template.resourceCountIs("AWS::S3::Bucket", 3);
   });
 
-  // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machines.md の「画像で守ること」
+  // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machine-inputs.md の「画像で守ること」
   const imagesBucket = () => soleResource(built.template, "InputImagesBucket", (r) => r.Type === "AWS::S3::Bucket" && JSON.stringify(r.Properties).includes("expire-input-images"));
 
   it("画像の一時置き場は公開せず SSE-S3 で暗号化し、バージョニングを使わず、1 日の後に画像と途中の送信を消す", () => {
@@ -973,7 +973,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
   });
 });
 
-// セッションのエディター（#681。docs/nd-factory/detail/machines.md の「要る権限と月額」）
+// セッションのエディター（#681。docs/nd-factory/detail/session-editor.md の「要る権限と月額」）
 describe("AppStack のセッションのエディターの中継", () => {
   const built = buildLocal();
   const relay = () => functionNamed(built.template, "acme-test-editor-relay");

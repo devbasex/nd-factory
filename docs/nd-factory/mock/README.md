@@ -27,7 +27,7 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 | サインイン直後（最初の 1 人） | `?s=first` |
 | サインイン直後（招待された人） | `?s=invited` |
 | ndf設定（[設計](../detail/ndf-settings.md)） | `#ndf`。採らなかった置き場所の案は `?nd=b#ndf` |
-| その他のコンテナ（[設計](../detail/machines.md#開発コンテナを作り直さずに表示する)） | `#devc` |
+| その他のコンテナ（[設計](../detail/dev-containers.md#開発コンテナを作り直さずに表示する)） | `#devc` |
 
 画面の上端の「表示する状態」でも切り替えられる。点線の枠の「モックの操作」は、実際の画面には出さない。
 

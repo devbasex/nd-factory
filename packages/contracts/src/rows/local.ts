@@ -10,7 +10,7 @@ import { secretName } from "./secrets.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
-// ラッパーの ID・コンテナの ID・エージェントの ID の形を縛る（docs/nd-factory/detail/machines.md の「会話が届くまで」）
+// ラッパーの ID・コンテナの ID・エージェントの ID の形を縛る（docs/nd-factory/detail/machine-conversations.md の「会話が届くまで」）
 
 // ラッパーの ID（セッションファイルの名前の元）
 export const WRAPPER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -22,7 +22,7 @@ export const CONTAINER_ID_PATTERN = /^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const containerId = z.string().regex(CONTAINER_ID_PATTERN);
 // nd ランタイムが作るセッションのコンテナの ID か。ほかの会話のコンテナは、利用者の開発コンテナ
 export const isSessionContainer = (id: string): boolean => idOf("ses").safeParse(id).success;
-// 会話へ、画面から送信と回答ができるか。開発コンテナの会話は、持ち主が PC で許したときだけ（machines.md の「開発コンテナへの送信と回答」）。API の断りと、画面の要対応・件数・答える欄が使う
+// 会話へ、画面から送信と回答ができるか。開発コンテナの会話は、持ち主が PC で許したときだけ（dev-containers.md の「開発コンテナへの送信と回答」）。API の断りと、画面の要対応・件数・答える欄が使う
 export const acceptsScreenInput = (machine: { readonly dev_container_input?: boolean | undefined }, containerId: string): boolean => isSessionContainer(containerId) || machine.dev_container_input === true;
 // 保存した行のコンテナの ID。PC のシェルの会話の行（host）が期限で消えるまでは読めるようにする。形に合わない行にすると、行の移行が止まる。
 // 最小の版を 0.3.0 に上げた反映から 30 日たったら containerId に戻し、apps/api の isPcConversation と一緒に HOST_CONTAINER_ID の除外を消す
@@ -43,7 +43,9 @@ export const questionId = z.string().regex(QUESTION_ID_PATTERN);
 // 1 つの会話で同時に開いている問いの数の上限
 export const OPEN_QUESTIONS_MAX = 16;
 // 問いごとの答えの文。問いの並びの順（AskUserQuestion の問いは 1 回に 4 つまで）。複数選択の答えは、画面がコンマでつなぐ
-export const inputAnswers = z.array(z.string().min(1).max(4_000)).max(4);
+// 答えの文 1 つの長さの上限（字）。画面の文の欄も、この値で切る
+export const INPUT_ANSWER_MAX = 4_000;
+export const inputAnswers = z.array(z.string().min(1).max(INPUT_ANSWER_MAX)).max(4);
 export const questionAnswers = inputAnswers.min(1);
 
 // 1 つの要求で送るチャンクの数と、復号した本文の合計の上限
@@ -93,7 +95,7 @@ export const MACHINE_CONCURRENCY_DEFAULT = 20;
 export const CONTAINER_CONCURRENCY_MAX = 64;
 export const MACHINE_CONCURRENCY_MAX = 64;
 
-// nd ランタイムの更新（#700。machines.md の「画面からの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
+// nd ランタイムの更新（#700。runtime-update.md の「画面からの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
 // fetching は取得・verifying は確認・replacing は入れ替え・restarting は起き直しと再接続、succeeded と failed は終わり
 export const runtimeUpdatePhase = z.enum(["requested", "fetching", "verifying", "replacing", "restarting", "succeeded", "failed"]);
 export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;
@@ -112,7 +114,7 @@ export const runtimeUpdate = z.object({
 });
 export type RuntimeUpdate = z.infer<typeof runtimeUpdate>;
 
-// 利用者の開発コンテナ（docs/nd-factory/detail/machines.md の「開発コンテナの一覧」）。nd ランタイムが、自分のものと確かめ、中に Claude Code があるものだけを送る。
+// 利用者の開発コンテナ（docs/nd-factory/detail/dev-containers.md）。nd ランタイムが、自分のものと確かめ、中に Claude Code があるものだけを送る。
 // フォルダのパスと環境変数は持たない
 export const DEV_CONTAINERS_MAX = 64;
 export const DEV_CONTAINER_NAME_MAX = 128;
@@ -219,7 +221,7 @@ export const machineCountRow = overwriteRow(1, {
 export type MachineCountRow = z.infer<typeof machineCountRow>;
 export const machineCountKey = (row: MachineCountRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MACHINE_COUNT" });
 
-// 短いセッション ID（machines.md の「短いセッション ID」）。持ち主ごとの連番で、画面と会話では S<番号> と書く。
+// 短いセッション ID（session-containers.md の「短いセッション ID」）。持ち主ごとの連番で、画面と会話では S<番号> と書く。
 // 一度付けたら変えず、削除したセッションの番号も使い回さない
 export const SESSION_NUMBER_MAX = 999_999_999;
 export const sessionNumber = z.int().min(1).max(SESSION_NUMBER_MAX);
@@ -305,7 +307,7 @@ function sessionSort(row: SessionPart): string {
   return row.agent_id === undefined ? base : `${base}#SUB#${row.agent_id}`;
 }
 
-// 会話の状態（machines.md の「会話の状態」）。asking は返事待ち、working は作業中、waiting は待機中、ended は終わった。
+// 会話の状態（machine-conversations.md の「会話の状態」）。asking は返事待ち、working は作業中、waiting は待機中、ended は終わった。
 // at は、マシンがその状態だと最後に確かめた時刻（ended は、終わったと分かった時刻）
 export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
 export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
@@ -341,7 +343,7 @@ const sessionFile = z.object({
   last_at: utcDateTime,
 });
 
-// 会話のタイトル。nd ランタイムが会話ログから決める（machines.md の「会話のタイトル」）。会話の中身を含むので、会話と同じ人だけに見せる
+// 会話のタイトル。nd ランタイムが会話ログから決める（machine-conversations.md の「会話のタイトル」）。会話の中身を含むので、会話と同じ人だけに見せる
 export const SESSION_TITLE_MAX = 200;
 export const sessionTitle = z.string().min(1).max(SESSION_TITLE_MAX);
 
@@ -448,7 +450,7 @@ export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
 // 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る。応答の停止なら null で、answers は空
 export const inputQuestionId = questionId.nullable();
 
-// 会話の文に添える画像（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。種類と、1 枚・1 回の枚数・1 回の合計の上限。
+// 会話の文に添える画像（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。種類と、1 枚・1 回の枚数・1 回の合計の上限。
 // 種類と 1 枚の上限は Claude の API が受ける範囲に合わせる
 export const INPUT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 export const INPUT_IMAGE_BYTES_MAX = 5 * 1024 * 1024;
@@ -663,7 +665,7 @@ export const givenSecretRow = overwriteRow(1, {
 export type GivenSecretRow = z.infer<typeof givenSecretRow>;
 export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" | "secret_id">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `GIVEN#${row.user_id}#${row.secret_id}` });
 
-// セッションのキュー（docs/nd-factory/detail/machines.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf supervisor --status` と
+// セッションのキュー（docs/nd-factory/detail/session-queues.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf supervisor --status` と
 // `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
 export const QUEUE_ITEMS_MAX = 60;
 export const QUEUE_RUNS_MAX = 30;
@@ -760,7 +762,7 @@ export const sessionQueueRow = overwriteRow(1, {
 export type SessionQueueRow = z.infer<typeof sessionQueueRow>;
 export const sessionQueueKey = (row: Pick<SessionQueueRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `QUEUE#${row.session_id}` });
 
-// ---- 前のセッションから続ける（#1162。docs/nd-factory/detail/machines.md の「前のセッションから続ける」） ----
+// ---- 前のセッションから続ける（#1162。docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」） ----
 
 // 1 セッションの写しの数と、1 つの本文の大きさ（UTF-8 のバイト）。NDF の引継ぎ文書の上限（16,000 バイト）より大きく取る
 export const SESSION_HANDOFFS_MAX = 16;
@@ -794,7 +796,7 @@ export type SessionHandoffRow = z.infer<typeof sessionHandoffRow>;
 export const sessionHandoffPrefix = (sessionId: string): string => `HANDOFF#${sessionId}#`;
 export const sessionHandoffKey = (row: Pick<SessionHandoffRow, "machine_id" | "session_id" | "name">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${sessionHandoffPrefix(row.session_id)}${row.name}` });
 
-// セッションのエディター（docs/nd-factory/detail/machines.md の「セッションのエディター」）を開いた印（MACHINE#<マシン> / EDITOR#<エディターの ID>）。
+// セッションのエディター（docs/nd-factory/detail/session-editor.md の「セッションのエディター」）を開いた印（MACHINE#<マシン> / EDITOR#<エディターの ID>）。
 // 接続チケットと結んだ接続は、別のチケットの表が持つ。この行は、nd ランタイムへチケットを渡す前か後か（runtime_ticket）と、
 // 切るときにマシン・セッション・チーム・開いたログインから開いているエディターを引くためだけに持つ。チケットも接続の ID も置かない。結んだ接続の期限の後に TTL で消える。
 // cognito_sub と login_session_id は開いた人のサインイン（Cognito の主体とそのセッション）で、サインアウトと連携の解除で切る範囲を引く
@@ -1004,7 +1006,7 @@ export const ndfPullRow = overwriteRow(1, {
 export type NdfPullRow = z.infer<typeof ndfPullRow>;
 export const ndfPullKey = (row: Pick<NdfPullRow, "machine_id" | "change_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_PULL#${row.change_id}` });
 
-// ---- NDF の認証（#626。machines.md の「画面からの認証」） ----
+// ---- NDF の認証（#626。machine-auth.md の「画面からの認証」） ----
 
 // 画面から暗号文を戻す種類
 export const SEALED_AUTH_KINDS: readonly NdfAuthKind[] = ["claude"];

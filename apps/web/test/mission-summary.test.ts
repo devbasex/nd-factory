@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
-import type { QueueItem, QueueRow, SessionQueue } from "../src/screens/local/queue-view.ts";
+import { failuresOf, type QueueItem, type QueueRow, type SessionQueue } from "../src/screens/local/queue-view.ts";
 import { frameModeOf, MODE_KEY, savedMode } from "../src/screens/mission/mode.ts";
 import { isUrgent, missionStatus, type MissionSource, progressOf, type QueueProgress, visibleQueues } from "../src/screens/mission/summary.ts";
 
@@ -10,7 +10,7 @@ const NOW = Date.parse("2026-01-02T23:30:00.000Z");
 const RECENT = "2026-01-02T23:29:00.000Z";
 const OLD = "2026-01-02T23:00:00.000Z";
 
-const item = (name: string, result: string): QueueItem => ({ kind: "issue", repo: "acme-app", name, result, reason: null, title: null, position: null, waits: null });
+const item = (name: string, result: string, over: Partial<QueueItem> = {}): QueueItem => ({ kind: "issue", repo: "acme-app", name, result, reason: null, title: null, position: null, waits: null, ...over });
 const queueOf = (items: QueueItem[]): SessionQueue => ({ status_version: "1", state: "running", concurrency: 2, running: null, items, runs: [] });
 const rowOf = (items: QueueItem[], session = "ses_1"): QueueRow => ({ machine_id: "mch_1", session_id: session, queue: queueOf(items), received_at: RECENT }) as unknown as QueueRow;
 
@@ -28,7 +28,7 @@ const bell = (over: Partial<BellItem> = {}): BellItem => ({
   ...over,
 });
 
-const machine = (heartbeat: string | null, state: "online" | "offline" = "online") => ({ machine_id: "mch_1", state, last_heartbeat_at: heartbeat });
+const machine = (heartbeat: string | null, state: "online" | "offline" = "online") => ({ machine_id: "mch_1", name: "acme-pc", state, last_heartbeat_at: heartbeat });
 const source = (over: Partial<MissionSource> = {}): MissionSource => ({ bell: [], queues: [], machines: [machine(RECENT)], rows: [], now: NOW, ...over });
 
 describe("キューの進み", () => {
@@ -82,6 +82,66 @@ describe("任せて大丈夫と言えるか", () => {
     expect(status.waiting.map((i) => i.key)).toEqual(["approval:1"]);
     expect(status.abnormal.map((i) => i.key)).toEqual(["failure:1"]);
     expect(status.urgent.map((i) => i.key).sort()).toEqual(["approval:1", "failure:1"]);
+  });
+});
+
+// 2026-12-16 の運用で「止まった」と続けて知らされた形（#770・#786）。重なる PR のマージの順番を待つ Issue が、20 分を超えて進まなかった
+describe("待機と前工程待ちは異常にしない（#805）", () => {
+  const LONG_AGO = "2026-01-02T23:05:00.000Z";
+  const row = rowOf([
+    item("#770", "queued", { waits: [{ kind: "slot", issues: [] }], position: 1, since: LONG_AGO }),
+    item("#786", "blocked", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/app", number: 770 }] }], since: LONG_AGO }),
+    // NDF が止まったと返しても、先の Issue を待つだけのものは、人が打てる手が無い
+    item("#787", "stuck", { reason: "20 分進んでいません", waits: [{ kind: "blocked_by", issues: [{ repo: "acme/app", number: 786 }] }], since: LONG_AGO }),
+  ]);
+
+  it("待機と前工程待ちは順調に数え、失敗にも異常にも数えない", () => {
+    expect(progressOf(row, false)).toMatchObject({ steady: 2, movable: 1 });
+    expect(failuresOf(row)).toEqual([]);
+  });
+  it("進まない時間が長くても、ほかに異常が無ければ任せて大丈夫と出す", () => {
+    const status = missionStatus(source({ queues: [progressOf(row, false)] }));
+    expect(status).toMatchObject({ state: "calm", steady: 2, abnormal: [], unreachable: [] });
+  });
+});
+
+describe("つながらない PC（#805）", () => {
+  const running = { state: "running" as const, containerStopped: false, machine: {} as never, row: { machine_id: "mch_1" } as never };
+
+  it("動いているものがある PC から 3 分を超えて届かなければ、異常に出し、最後に届いた時刻を添える", () => {
+    const status = missionStatus(source({ machines: [machine(OLD)], rows: [running] }));
+    expect(status.unreachable).toEqual([{ machineId: "mch_1", name: "acme-pc", lastAt: OLD }]);
+  });
+  it("PC から届けば、異常は自分で消える", () => {
+    expect(missionStatus(source({ machines: [machine(RECENT)], rows: [running] })).unreachable).toEqual([]);
+  });
+  it("動いているものが無い PC は、止まっていても異常にしない", () => {
+    expect(missionStatus(source({ machines: [machine(OLD, "offline")] })).unreachable).toEqual([]);
+  });
+  it("つながらない PC は、キューの値が届かず決められないので急ぎにしない", () => {
+    const status = missionStatus(source({ machines: [machine(OLD)], rows: [running], queues: [{ key: "mch_1/ses_1", steady: 1, movable: 0 }] }));
+    expect(status.urgent).toEqual([]);
+  });
+});
+
+describe("急ぎの条件は判断と異常で同じ（#805）", () => {
+  it("答えを待つものと異常の全部に同じ isUrgent を当てて、急ぎを選ぶ", () => {
+    const queues: QueueProgress[] = [
+      { key: "mch_1/ses_1", steady: 0, movable: 0 },
+      { key: "mch_1/ses_2", steady: 2, movable: 1 },
+    ];
+    const at = (container: string) => ({ machine_id: "mch_1", container_id: container, session_id: "s" });
+    const items = [
+      bell({ key: "approval:stuck", place: at("ses_1") }),
+      bell({ key: "approval:moving", place: at("ses_2") }),
+      bell({ kind: "failure", key: "failure:stuck", place: at("ses_1"), about: { type: "failure", reason: "落ちた", run: null, item: null } }),
+      bell({ kind: "failure", key: "failure:moving", place: at("ses_2"), about: { type: "failure", reason: "落ちた", run: null, item: null } }),
+      bell({ kind: "login", key: "login:1", place: null, about: { type: "login" } }),
+    ];
+    const status = missionStatus(source({ bell: items, queues }));
+    expect(status.urgent.map((i) => i.key)).toEqual(items.filter((i) => isUrgent(i, queues)).map((i) => i.key));
+    expect(status.urgent.map((i) => i.key)).toEqual(["approval:stuck", "failure:stuck"]);
+    expect(status.abnormal.map((i) => i.key)).toEqual(["failure:stuck", "failure:moving", "login:1"]);
   });
 });
 

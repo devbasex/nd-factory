@@ -6,7 +6,7 @@ import { at } from "./fields.ts";
 import { ownedBy } from "./marks.ts";
 import { list, uuid } from "./samples.ts";
 
-// F40: 所有PC の開発コンテナを、未設置のものも含めて並べる（#792。machines.md の「開発コンテナの一覧」）。
+// F40: 所有PC の開発コンテナを、未設置のものも含めて並べる（#792。dev-containers.md）。
 // 持ち主が自分のマシンの分だけを読む。ほかの人のものか確かめられないコンテナは、nd ランタイムが名前も数も送らない
 const { read } = ownedBy("#792");
 const { human } = ownedBy("#793");

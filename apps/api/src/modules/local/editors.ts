@@ -17,7 +17,7 @@ import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 import { type ConnectionApi, wakeMachines } from "./wake.ts";
 
-// セッションのエディター（docs/nd-factory/detail/machines.md の「セッションのエディター」）の、API の側。
+// セッションのエディター（docs/nd-factory/detail/session-editor.md の「セッションのエディター」）の、API の側。
 // 開く操作はブラウザー用の接続チケットだけを作って返し、nd ランタイム用のチケットは、nd ランタイムが指示を受け取るときに作って渡す。
 // どちらのチケットも、チケットの表に SHA-256 の要約値だけを置く。表 local の行（MACHINE#<マシン> / EDITOR#<エディター>）は、
 // まだ nd ランタイムへ渡していないかと、切るときにマシン・セッション・チームから開いているエディターを引くためだけに持つ

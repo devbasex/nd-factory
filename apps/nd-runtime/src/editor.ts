@@ -9,7 +9,7 @@ import type { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 import { SCRIPT } from "./session-containers.ts";
 
-// セッションのエディター（docs/nd-factory/detail/machines.md の「コンテナの中」「AI が編集しているファイル」）の、nd ランタイムの側。
+// セッションのエディター（docs/nd-factory/detail/session-editor.md の「コンテナの中」「AI が編集しているファイル」）の、nd ランタイムの側。
 // code-server の起動の引数と、標準入出力とソケットの橋渡しは session.sh の editor にあり、ここは docker の引数を組むことと、中継へのつなぎである
 
 /** 拡張機能を入れる先（Open VSX）。Microsoft の Marketplace は、利用規約で VS Code 以外から使えない */
@@ -51,7 +51,7 @@ export function editorReadonlyArgs(container: string, state: ConversationState):
   return ["exec", container, ...SCRIPT, "editor-readonly", editorReadonly(state) ? "on" : "off"];
 }
 
-// ---- 中継へのつなぎ（docs/nd-factory/detail/machines.md の「開くまでの流れ」「中継の運び方」） ----
+// ---- 中継へのつなぎ（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」「中継の運び方」） ----
 // 指示で受けたエディターごとに、起こす合図の WebSocket とは別に中継へ 1 本つなぐ（登録の token を使わないので、要求を 1 本ずつ送る列に入れない）。
 // ブラウザーが束ねて送る VS Code の接続と HTTP の要求（項目の channel）ごとに docker exec -i を 1 本打ち、その標準入出力の上で code-server へ
 // WebSocket か HTTP を開く。中身は運び方（packages/core の editor-relay）が暗号化するので、中継には暗号文しか見えない。

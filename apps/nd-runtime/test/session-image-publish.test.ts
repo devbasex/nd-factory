@@ -6,7 +6,7 @@ import { publishedImage } from "../scripts/bundle.ts";
 import { buildPublished, type DockerCli, publishedTag, publishManifest } from "../scripts/session-image.ts";
 import { parsePublishedImage, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
 
-// 反映のパイプラインが版ごとのセッションのイメージを置き、束ねる nd ランタイムに名前を書く（#1263。machines.md の「置き場から取る」）
+// 反映のパイプラインが版ごとのセッションのイメージを置き、束ねる nd ランタイムに名前を書く（#1263。session-images.md の「置き場から取る」）
 
 const REPOSITORY = "public.ecr.aws/example/nd-session";
 const DIGEST = `sha256:${"c".repeat(64)}`;

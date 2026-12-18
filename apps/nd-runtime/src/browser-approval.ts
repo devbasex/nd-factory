@@ -2,7 +2,7 @@ import { type BrowserApproval, browserApproval } from "@nd-factory/contracts/row
 import type { CommandRunner } from "./command.ts";
 import { codeIn, urlIn } from "./ndf-auths.ts";
 
-// セッションのコンテナの中のコマンドが、人のブラウザーでの承認を待っているかを見る部分（docs/nd-factory/detail/machines.md の「ブラウザーでの承認」）。
+// セッションのコンテナの中のコマンドが、人のブラウザーでの承認を待っているかを見る部分（docs/nd-factory/detail/machine-conversations.md の「ブラウザーでの承認」）。
 // 会話ログにも hook にも出ないので、承認を待つと分かっているコマンドのプロセスを探し、その出力の行き先のファイルから URL とコードを拾う。
 // 承認されても期限が切れてもコマンドは終わるので、プロセスが無くなれば待っていない。出力の文字は判断にだけ使い、ログに書かない
 

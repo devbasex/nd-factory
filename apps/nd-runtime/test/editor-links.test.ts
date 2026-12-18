@@ -10,7 +10,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import type { CommandRunner } from "../src/command.ts";
 import { createEditorLinks, editorExecArgs, type EditorLinks, organizerStates } from "../src/editor.ts";
 
-// nd ランタイムが中継へつなぎ、VS Code の接続と HTTP の要求を code-server へ運ぶこと（machines.md の「開くまでの流れ」「中継の運び方」「切るとき」「AI が編集しているファイル」）。
+// nd ランタイムが中継へつなぎ、VS Code の接続と HTTP の要求を code-server へ運ぶこと（session-editor.md の「開くまでの流れ」「中継の運び方」「切るとき」「AI が編集しているファイル」）。
 // 偽の code-server は UNIX ソケットで HTTP と WebSocket を受け、docker exec -i の代わりにそのソケットへつなぐ。
 // 偽の中継は、nd ランタイムの接続を ws で受け、通の中身を開かずに、ブラウザーの側（運び方の片端）との間で、届く順を入れ替えながら渡す
 

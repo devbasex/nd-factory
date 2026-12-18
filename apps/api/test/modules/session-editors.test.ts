@@ -16,7 +16,7 @@ import { fakeEditorStore } from "./editor-store-fake.ts";
 import { fakeConnections } from "./machine-harness.ts";
 import { delegation, human, MCH, MEMBER, OWNER, refusal, SES, TEAM, world } from "./world.ts";
 
-// セッションのエディターを開く・閉じる操作と、nd ランタイムへのチケットの受け渡し（machines.md の「開くまでの流れ」「接続チケット」「切るとき」）
+// セッションのエディターを開く・閉じる操作と、nd ランタイムへのチケットの受け渡し（session-editor.md の「開くまでの流れ」「接続チケット」「切るとき」）
 
 const RELAY_URL = "wss://relay.example.com/acme-test-ws";
 const EDITOR_ORIGIN = "https://editor.example.com";

@@ -6,7 +6,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { isErrno, writeFileAtomic } from "./state.ts";
 
 // 会話の文に添えた画像を、一時置き場から取って共有ディレクトリの `images/<入力の ID>/<番号>.<拡張子>` に書く部分
-// （docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。取り出し先の URL と画像の中身はログに出さない
+// （docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。取り出し先の URL と画像の中身はログに出さない
 
 const IMAGES_DIR = "images";
 /** コンテナの中の画像を残す長さ（ミリ秒） */
