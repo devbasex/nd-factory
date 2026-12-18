@@ -1,17 +1,18 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { sealCode } from "@nd-factory/core/sealed-code";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { formatDateTime } from "../i18n/format.ts";
+import { formatDateTime, formatShortDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { useExternalLink } from "../ui/external-link.ts";
-import { StatusBadge } from "../ui/status-badge.tsx";
+import { Menu } from "../ui/menu.tsx";
+import { StatusBadge, type Tone } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import type { ItemState } from "./settings/settings-frame.tsx";
@@ -71,6 +72,8 @@ const RELAY_STATE_KEYS: Record<RelayAccount["state"], MessageKey> = {
   relogin: "settings.machines.auth.account.states.relogin",
   broken: "settings.machines.auth.account.states.broken",
 };
+// 状態の色の点。使える・上限・分からない・登録し直しが要る、を見分ける（#1319）
+const RELAY_STATE_TONES = { usable: "done", limited: "stopped", unknown: "neutral", unreadable: "neutral", relogin: "failed", broken: "failed" } as const satisfies Record<RelayAccount["state"], Tone>;
 
 const REMOVAL_PROBLEM_KEYS: Partial<typeof PROBLEM_KEYS> = { expired: "settings.machines.auth.removalProblems.expired", account_in_use: "settings.machines.auth.removalProblems.account_in_use" };
 
@@ -164,23 +167,21 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
   };
   // ログインのコードを端末に残さないよう、写しに置かない。つながらずに開いたら、その旨を出す
   if (value === null) return <p className="nd-note">{t(online ? "common.loading" : "state.offlineNotCached")}</p>;
-  const row = ({ kind, name }: RowKey) => (
-    <AuthRow
-      key={`${kind}:${name ?? ""}`}
-      kind={kind}
-      name={name}
-      status={value.statuses.find((s) => s.kind === kind && s.name === name) ?? null}
-      logins={value.logins.filter((login) => login.kind === kind && login.name === name)}
-      unused={isUnused(value, { kind, name })}
-      missing={missing.some((auth) => sameAuth(auth, { kind, name }))}
-      busy={action.busy}
-      online={online}
-      onUnused={(unused) => saveUnused(action, machineId, { kind, name }, unused)}
-      onStart={() => start(kind, name ?? undefined)}
-      onRemove={() => setRemoving({ kind, name })}
-      open={{ client, io, machineId, returnTo: routePath("R19"), reload }}
-    />
-  );
+  const rowProps = ({ kind, name }: RowKey): RowProps => ({
+    kind,
+    name,
+    status: value.statuses.find((s) => s.kind === kind && s.name === name) ?? null,
+    logins: value.logins.filter((login) => login.kind === kind && login.name === name),
+    unused: isUnused(value, { kind, name }),
+    missing: missing.some((auth) => sameAuth(auth, { kind, name })),
+    busy: action.busy,
+    online,
+    onUnused: (unused: boolean) => saveUnused(action, machineId, { kind, name }, unused),
+    onStart: () => start(kind, name ?? undefined),
+    onRemove: () => setRemoving({ kind, name }),
+    open: { client, io, machineId, returnTo: routePath("R19"), reload },
+  });
+  const row = (kind: Kind) => <AuthRow key={kind} {...rowProps({ kind, name: null })} />;
   // 登録したアカウント・追加の途中のアカウント・ほかの PC だけにあるアカウント・使わないにしたアカウントを 1 行ずつ並べる
   const accounts = [
     ...new Set([
@@ -194,15 +195,21 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
       <p className="nd-note">{t("settings.machines.auth.lead")}</p>
       <ActionNotes action={action} online={online} />
       <h3>{t("settings.machines.auth.required")}</h3>
-      <ul className="nd-auth-rows">{row({ kind: "github", name: null })}</ul>
+      <ul className="nd-auth-rows">{row("github")}</ul>
       <div data-part="ndf-auth-claude">
         <h4>{t(KIND_KEYS.claude.title)}</h4>
         <p className="nd-note">{t(KIND_KEYS.claude.lead)}</p>
         <p className="nd-note">{t("settings.machines.auth.twoAccounts")}</p>
         <p className="nd-note">{t("settings.machines.auth.separateLogin")}</p>
         {accounts.length === 0 ? <p className="nd-note">{t("settings.machines.auth.noAccounts")}</p> : null}
+        {accounts.length === 0 ? null : (
+          <AccountTable statuses={value.statuses}>
+            {accounts.map((name) => (
+              <AccountRow key={name} {...rowProps({ kind: "claude", name })} name={name} />
+            ))}
+          </AccountTable>
+        )}
         <ul className="nd-auth-rows">
-          {accounts.map((name) => row({ kind: "claude", name }))}
           <AddAccountRow
             busy={action.busy}
             online={online}
@@ -211,7 +218,7 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
         </ul>
       </div>
       <h3>{t("settings.machines.auth.optional")}</h3>
-      <ul className="nd-auth-rows">{OPTIONAL.map((kind) => row({ kind, name: null }))}</ul>
+      <ul className="nd-auth-rows">{OPTIONAL.map((kind) => row(kind))}</ul>
       <h3>{t("settings.machines.auth.perProject")}</h3>
       <p className="nd-note">{t("settings.machines.auth.perProjectLead")}</p>
       <ConfirmDialog
@@ -249,100 +256,222 @@ type RowProps = RowKey & {
   open: Omit<OpenLoginProps<"R19">, "login" | "onRetry">;
 };
 
-// 認証 1 つの行。状態・名前・補足・操作を同じ列に置き、進めている処理はその行の下に続けて出す（#712）
-function AuthRow({ kind, name, status, logins, unused, missing, busy, online, onUnused, onStart, onRemove, open }: RowProps) {
-  const { t } = useI18n();
+// 行の状態を決める値。進めている処理・最後のログイン・状態・「使わない」の印を出すか・workflow の権限の案内を出すか
+function rowView({ status, logins, unused }: Pick<RowProps, "status" | "logins" | "unused">) {
   const working = logins.find((login) => OPEN_STATES.has(login.state)) ?? null;
-  const last = logins[0] ?? null;
   const state = status?.state ?? "unset";
-  // 設定済みの認証には印を出さない。使えているものは足りない認証に入らない
-  const off = unused && working === null && state !== "ready";
-  // 足りなくてもセッションは始められるので、状態は設定済みのまま案内だけを出す（#781）
-  const workflowMissing = working === null && state === "ready" && status?.workflow_missing === true;
+  return {
+    working,
+    last: logins[0] ?? null,
+    state,
+    // 設定済みの認証には印を出さない。使えているものは足りない認証に入らない
+    off: unused && working === null && state !== "ready",
+    // 足りなくてもセッションは始められるので、状態は設定済みのまま案内だけを出す（#781）
+    workflowMissing: working === null && state === "ready" && status?.workflow_missing === true,
+  };
+}
+type RowView = ReturnType<typeof rowView>;
+
+// 行の状態のラベル。Claude アカウントは、進めている処理と「使わない」の印が無ければ ndf relay account list の状態を出す（#1319）
+function RowState({ view, account }: { view: RowView; account?: RelayAccount | undefined }) {
+  if (view.off) return <StatusBadge tone="neutral" labelKey="settings.machines.auth.unused" />;
+  if (view.working !== null) return <StatusBadge tone="running" labelKey={view.working.removal ? "settings.machines.auth.removingValue" : "settings.machines.auth.preparingValue"} />;
+  if (account !== undefined) return <StatusBadge tone={RELAY_STATE_TONES[account.state]} labelKey={RELAY_STATE_KEYS[account.state]} />;
+  return <StatusBadge tone={STATE_TONES[view.state]} labelKey={STATE_KEYS[view.state]} />;
+}
+
+// 行の操作のボタン。押した後に after を呼ぶ（メニューを閉じる）。出す操作が無ければ空
+function rowButtons(
+  { kind, name, status, missing, busy, online, onUnused, onStart, onRemove }: RowProps,
+  { working, off, state, workflowMissing }: RowView,
+  t: ReturnType<typeof useI18n>["t"],
+  after: () => void = () => undefined,
+): ReactNode[] {
+  if (working !== null) return [];
+  const button = (key: MessageKey, onClick: () => void, primary = false) => (
+    <Button key={key} variant={primary ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={() => {
+        onClick();
+        after();
+      }}>
+      {t(key)}
+    </Button>
+  );
+  const main = off
+    ? [button("settings.machines.auth.use", () => onUnused(false))]
+    : state === "unset"
+      ? [button("settings.machines.auth.set", onStart)]
+      : status?.account?.kind === "api_key"
+        ? []
+        : [
+            button(workflowMissing ? "settings.machines.auth.addWorkflow" : "settings.machines.auth.relogin", onStart, state === "relogin" || workflowMissing),
+            button("settings.machines.auth.remove", onRemove),
+          ];
+  return missing && canStopUsing({ kind, name }) ? [...main, button("settings.machines.auth.stopUsing", () => onUnused(true))] : main;
+}
+
+// 行の下に続けて出す、進めている処理（#712）
+function RowProgress({ view, open, onStart }: { view: RowView; open: RowProps["open"]; onStart: () => void }) {
+  const { working } = view;
+  if (working === null) return null;
+  return working.removal ? <OpenRemoval login={working} /> : <OpenLogin login={working} {...open} onRetry={onStart} />;
+}
+
+// 認証 1 つの行。状態・名前・補足・操作を同じ列に置き、進めている処理はその行の下に続けて出す（#712）
+function AuthRow(props: RowProps) {
+  const { kind, status, open, onStart } = props;
+  const { t } = useI18n();
+  const view = rowView(props);
+  const { working, last, off, state, workflowMissing } = view;
   return (
-    <li className="nd-auth-row" data-part={kind === "claude" ? "ndf-auth-account" : `ndf-auth-${kind}`} data-name={name ?? undefined} data-state={working !== null ? "working" : off ? "unused" : state}>
+    <li className="nd-auth-row" data-part={`ndf-auth-${kind}`} data-state={working !== null ? "working" : off ? "unused" : state}>
       <div className="nd-auth-line">
         <span className="nd-auth-state">
-          {off ? (
-            <StatusBadge tone="neutral" labelKey="settings.machines.auth.unused" />
-          ) : working === null ? (
-            <StatusBadge tone={STATE_TONES[state]} labelKey={STATE_KEYS[state]} />
-          ) : (
-            <StatusBadge tone="running" labelKey={working.removal ? "settings.machines.auth.removingValue" : "settings.machines.auth.preparingValue"} />
-          )}
+          <RowState view={view} />
         </span>
-        <strong className="nd-auth-name">{name ?? t(KIND_KEYS[kind].title)}</strong>
+        <strong className="nd-auth-name">{t(KIND_KEYS[kind].title)}</strong>
         <div className="nd-auth-note">
-          {kind === "claude" ? null : <p className="nd-note">{t(KIND_KEYS[kind].lead)}</p>}
+          <p className="nd-note">{t(KIND_KEYS[kind].lead)}</p>
           {kind === "github" ? <p className="nd-note">{t("settings.machines.auth.workflowLead")}</p> : null}
           {workflowMissing ? <p data-part="ndf-auth-workflow-missing">{t("settings.machines.auth.workflowMissing")}</p> : null}
-          {status?.account !== undefined ? (
-            <RelayAccountDetail account={status.account} />
-          ) : status?.usage_percent == null ? null : (
-            <p className="nd-note">{t("settings.machines.auth.usage", { percent: status.usage_percent })}</p>
-          )}
+          {status?.usage_percent == null ? null : <p className="nd-note">{t("settings.machines.auth.usage", { percent: status.usage_percent })}</p>}
           {off ? <p className="nd-note">{t("settings.machines.auth.unusedNote")}</p> : null}
           {working === null && !off && last !== null ? <LoginResult login={last} /> : null}
         </div>
-        <div className="nd-auth-actions">
-          {working !== null ? null : off ? (
-            <Button needsConnection={!online} disabled={busy} onClick={() => onUnused(false)}>
-              {t("settings.machines.auth.use")}
-            </Button>
-          ) : state === "unset" ? (
-            <Button needsConnection={!online} disabled={busy} onClick={onStart}>
-              {t("settings.machines.auth.set")}
-            </Button>
-          ) : status?.account?.kind === "api_key" ? null : (
-            <>
-              <Button variant={state === "relogin" || workflowMissing ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={onStart}>
-                {t(workflowMissing ? "settings.machines.auth.addWorkflow" : "settings.machines.auth.relogin")}
-              </Button>
-              <Button needsConnection={!online} disabled={busy} onClick={onRemove}>
-                {t("settings.machines.auth.remove")}
-              </Button>
-            </>
-          )}
-          {working === null && missing && canStopUsing({ kind, name }) ? (
-            <Button needsConnection={!online} disabled={busy} onClick={() => onUnused(true)}>
-              {t("settings.machines.auth.stopUsing")}
-            </Button>
-          ) : null}
-        </div>
+        <div className="nd-auth-actions">{rowButtons(props, view, t)}</div>
       </div>
-      {working === null ? null : working.removal ? (
-        <OpenRemoval login={working} />
-      ) : (
-        <OpenLogin login={working} {...open} onRetry={onStart} />
-      )}
+      <RowProgress view={view} open={open} onStart={onStart} />
     </li>
   );
 }
 
-// Claude アカウント 1 件の ndf relay account list の行。項目は NDF と同じ順に並べ、読めなかったときは理由を出す（#1238）
-function RelayAccountDetail({ account }: { account: RelayAccount }) {
+// Claude アカウントの表の列の数（名前・メール・状態・5 時間・7 日・固定・操作）
+const ACCOUNT_COLUMNS = 7;
+
+// Claude アカウントの表（#1319）。1 アカウント 1 行で、列は ndf relay account list の 1 行と同じ順に並べる（#1238）。
+// 読んだ時刻はどの行も同じ回に読むので、表の上に 1 つだけ出す。欄が狭いと名前・状態・5 時間・7 日だけを残す（列を隠すのは CSS の container query）
+function AccountTable({ statuses, children }: { statuses: readonly Status[]; children: ReactNode }) {
   const { t, locale, timeZone } = useI18n();
-  const none = t("settings.machines.auth.account.none");
-  const percent = (value: number | null) => (value === null ? none : t("settings.machines.auth.account.used", { percent: value }));
-  const time = (iso: string | null) => (iso === null ? none : formatDateTime(iso, { locale, timeZone }));
-  const windowOf = (value: number | null, resetsAt: string | null) =>
-    resetsAt === null ? percent(value) : `${percent(value)} · ${t("settings.machines.auth.account.resets", { at: time(resetsAt) })}`;
-  const items = [
-    { name: t("settings.machines.auth.account.kind"), value: t(RELAY_KIND_KEYS[account.kind]) },
-    { name: t("settings.machines.auth.account.email"), value: account.email ?? none },
-    { name: t("settings.machines.auth.account.org"), value: account.org_name ?? none },
-    { name: t("settings.machines.auth.account.state"), value: t(RELAY_STATE_KEYS[account.state]) },
-    { name: t("settings.machines.auth.account.percent"), value: percent(account.percent) },
-    { name: t("settings.machines.auth.account.fiveHour"), value: windowOf(account.five_hour, account.five_hour_resets_at) },
-    { name: t("settings.machines.auth.account.sevenDay"), value: windowOf(account.seven_day, account.seven_day_resets_at) },
-    { name: t("settings.machines.auth.account.pinned"), value: t(account.pinned ? "settings.machines.auth.account.pinnedYes" : "settings.machines.auth.account.pinnedNo") },
-    { name: t("settings.machines.auth.account.fetchedAt"), value: time(account.fetched_at) },
-    ...(account.error === null ? [] : [{ name: t("settings.machines.auth.account.error"), value: account.error }]),
-  ];
+  const fetched = statuses.flatMap((s) => (s.account?.fetched_at == null ? [] : [s.account.fetched_at])).sort().at(-1);
+  const head = (key: MessageKey, wide = false) => (
+    <th scope="col" className={wide ? "nd-account-wide" : undefined}>
+      {t(key)}
+    </th>
+  );
   return (
-    <div role="group" data-part="ndf-auth-relay-account" data-state={account.state} aria-label={t("settings.machines.auth.account.title")}>
-      <DetailList items={items} />
-    </div>
+    <>
+      {fetched === undefined ? null : (
+        <p className="nd-note" data-part="ndf-auth-fetched-at">
+          {t("settings.machines.auth.account.fetchedAt")} {formatDateTime(fetched, { locale, timeZone })}
+        </p>
+      )}
+      <table className="nd-account-table" data-part="ndf-auth-accounts">
+        <caption className="nd-visually-hidden">{t("settings.machines.auth.account.title")}</caption>
+        <thead>
+          <tr>
+            {head("settings.machines.auth.account.name")}
+            {head("settings.machines.auth.account.email", true)}
+            {head("settings.machines.auth.account.state")}
+            {head("settings.machines.auth.account.fiveHour")}
+            {head("settings.machines.auth.account.sevenDay")}
+            {head("settings.machines.auth.account.pinned", true)}
+            <th scope="col" className="nd-account-wide">
+              <span className="nd-visually-hidden">{t("settings.machines.auth.account.actions")}</span>
+            </th>
+          </tr>
+        </thead>
+        {children}
+      </table>
+    </>
+  );
+}
+
+// Claude アカウント 1 件の行。操作は「⋯」のメニューに入れる。誤り・ログインの結果・進めている処理は、その行の下に 1 行ずつ続けて出す。
+// 欄が狭いときは、名前を押すと、メールと組織と操作がその行の下に開く
+function AccountRow(props: RowProps & { name: string }) {
+  const { name, status, open, onStart } = props;
+  const { t, locale, timeZone, now } = useI18n();
+  const [more, setMore] = useState(false);
+  const view = rowView(props);
+  const { working, last, off, state } = view;
+  const account = status?.account;
+  const none = t("settings.machines.auth.account.none");
+  const pinned = account?.pinned === true;
+  const windowOf = (value: number | null, resetsAt: string | null) => (
+    <>
+      <span>{value === null ? none : t("settings.machines.auth.account.used", { percent: value })}</span>
+      {resetsAt === null ? null : <span className="nd-account-reset">{t("settings.machines.auth.account.resets", { at: formatShortDateTime(resetsAt, now(), { locale, timeZone }) })}</span>}
+    </>
+  );
+  const note = off ? <p className="nd-note">{t("settings.machines.auth.unusedNote")}</p> : working === null && last !== null ? <LoginResult login={last} /> : null;
+  const below = (part: string, content: ReactNode) => (
+    <tr className="nd-account-below" data-part={part}>
+      <td colSpan={ACCOUNT_COLUMNS}>{content}</td>
+    </tr>
+  );
+  const hasButtons = rowButtons(props, view, t).length > 0;
+  return (
+    <tbody className="nd-account" data-part="ndf-auth-account" data-name={name} data-state={working !== null ? "working" : off ? "unused" : state} data-account-state={account?.state}>
+      <tr className="nd-account-line">
+        <th scope="row" className="nd-account-name">
+          <span className="nd-account-label">{name}</span>
+          <button type="button" className="nd-account-open" aria-expanded={more} aria-label={t("settings.machines.auth.account.more", { name })} onClick={() => setMore(!more)}>
+            {name}
+          </button>
+          {account === undefined ? null : <span className="nd-account-kind nd-note">{t(RELAY_KIND_KEYS[account.kind])}</span>}
+        </th>
+        <td className="nd-account-wide nd-account-email" title={account?.org_name ?? undefined}>
+          {account?.email ?? none}
+        </td>
+        <td className="nd-account-state">
+          <RowState view={view} account={account} />
+        </td>
+        {account === undefined ? (
+          // ndf relay account list を送らない前の版の nd ランタイムは、5 時間と 7 日のうち高い方の使用率だけを送る
+          <td colSpan={2}>{status?.usage_percent == null ? none : t("settings.machines.auth.usage", { percent: status.usage_percent })}</td>
+        ) : (
+          <>
+            <td>{windowOf(account.five_hour, account.five_hour_resets_at)}</td>
+            <td>{windowOf(account.seven_day, account.seven_day_resets_at)}</td>
+          </>
+        )}
+        <td className="nd-account-wide nd-account-pin">
+          {pinned ? <span aria-hidden="true">●</span> : null}
+          <span className="nd-visually-hidden">{t(pinned ? "settings.machines.auth.account.pinnedYes" : "settings.machines.auth.account.pinnedNo")}</span>
+        </td>
+        <td className="nd-account-wide">
+          {hasButtons ? (
+            <Menu label="⋯" name={t("settings.machines.auth.account.menu", { name })} className="nd-account-menu">
+              {(close) => <div className="nd-auth-actions">{rowButtons(props, view, t, close)}</div>}
+            </Menu>
+          ) : null}
+        </td>
+      </tr>
+      {more
+        ? below(
+            "ndf-auth-account-more",
+            <>
+              <DetailList
+                items={[
+                  { name: t("settings.machines.auth.account.email"), value: account?.email ?? none },
+                  { name: t("settings.machines.auth.account.org"), value: account?.org_name ?? none },
+                  ...(account === undefined
+                    ? []
+                    : [
+                        { name: t("settings.machines.auth.account.kind"), value: t(RELAY_KIND_KEYS[account.kind]) },
+                        { name: t("settings.machines.auth.account.fiveHour"), value: windowOf(account.five_hour, account.five_hour_resets_at) },
+                        { name: t("settings.machines.auth.account.sevenDay"), value: windowOf(account.seven_day, account.seven_day_resets_at) },
+                        { name: t("settings.machines.auth.account.pinned"), value: t(pinned ? "settings.machines.auth.account.pinnedYes" : "settings.machines.auth.account.pinnedNo") },
+                      ]),
+                ]}
+              />
+              {hasButtons ? <div className="nd-auth-actions">{rowButtons(props, view, t)}</div> : null}
+            </>,
+          )
+        : null}
+      {account?.error == null ? null : below("ndf-auth-account-error", `${t("settings.machines.auth.account.error")}: ${account.error}`)}
+      {note === null ? null : below("ndf-auth-account-note", note)}
+      {working === null ? null : below("ndf-auth-account-progress", <RowProgress view={view} open={open} onStart={onStart} />)}
+    </tbody>
   );
 }
 

@@ -2602,6 +2602,110 @@ summary.nd-run-line::after {
     grid-column: 1 / -1;
   }
 }
+/* Claude アカウントの表（#1319）。1 アカウント 1 行にし、セルの中で折り返さない。誤り・結果・進めている処理は、その行の下に表の幅いっぱいで出す */
+[data-part="ndf-auth-claude"] {
+  container: accounts / inline-size;
+}
+.nd-account-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  margin-block: var(--space-2) 0;
+}
+.nd-account-table th,
+.nd-account-table td {
+  padding: var(--space-1) var(--space-2);
+  text-align: start;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.nd-account-table thead th {
+  font-size: var(--font-size-note);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.nd-account > tr:first-child > * {
+  border-block-start: 1px solid var(--color-border);
+}
+/* 長い名前は、はみ出さずに名前のセルの中で折り返す */
+.nd-account-table .nd-account-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nd-account-kind {
+  margin-inline-start: var(--space-2);
+  font-weight: 400;
+}
+.nd-account-table td.nd-account-pin {
+  text-align: center;
+}
+/* 操作のメニューは、ボタンの右端にそろえて左へ開く */
+.nd-account-menu .nd-menu-button {
+  min-inline-size: 44px;
+  text-align: center;
+}
+.nd-account-menu .nd-menu-panel {
+  inset-inline-end: 0;
+  inline-size: max-content;
+}
+.nd-account-below > td {
+  white-space: normal;
+  padding-block-start: 0;
+}
+.nd-account-below p {
+  margin: 0;
+}
+.nd-account-below .nd-auth-progress {
+  margin-inline-start: 0;
+}
+.nd-account-below .nd-auth-actions {
+  margin-block: var(--space-2);
+}
+[data-part="ndf-auth-account-error"] > td {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+/* 名前を押してメールと組織を開くボタンは、欄が狭いときだけ出す */
+.nd-account-open,
+.nd-account-table [data-part="ndf-auth-account-more"] {
+  display: none;
+}
+/* 欄が狭い（スマートフォンの幅・タブレットで横に一覧を出したとき）と、名前・状態・5 時間・7 日だけを 1 行に残す */
+@container accounts (max-width: 760px) {
+  .nd-account-label,
+  .nd-account-kind,
+  .nd-account-reset,
+  .nd-account-table .nd-account-wide {
+    display: none;
+  }
+  .nd-account-table [data-part="ndf-auth-account-more"] {
+    display: table-row;
+  }
+  .nd-account-table [data-part="ndf-auth-account-more"] .nd-account-reset {
+    display: inline;
+  }
+  .nd-account-open {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-link);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .nd-account-table th,
+  .nd-account-table td {
+    padding-inline: var(--space-1);
+  }
+  /* 長い状態（使用率を取れなかった など）は、はみ出さずにセルの中で折り返す */
+  .nd-account-table .nd-account-state {
+    white-space: normal;
+  }
+}
 .nd-command {
   max-inline-size: 100%;
   overflow-x: auto;

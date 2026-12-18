@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./local-server.ts";
+import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./local-server.ts";
 import { signIn, stubNetwork } from "./network.ts";
 
 // スマートフォンの機種の枠で調べる主な画面と、その開き方（#1273）。崩れの検査（mobile-layout.spec.ts）と
@@ -116,6 +116,45 @@ async function openRunDetail(page: Page): Promise<void> {
   await row.locator("summary").click();
   await row.getByRole("link", { name: /詳細を開く/ }).click();
   await expect(page.getByRole("complementary", { name: "実行の詳細" })).toContainText("一覧の並び順を直す");
+}
+
+// ndf relay account list の 1 行（#1238）。値はどれも作り物
+const relayAccount = (over: Record<string, unknown> = {}) => ({
+  kind: "oauth",
+  email: "ops@example.com",
+  org_name: "Acme",
+  state: "usable",
+  percent: 84,
+  five_hour: 2,
+  seven_day: 84,
+  five_hour_resets_at: new Date(NOW.getTime() + 2 * 3_600_000).toISOString(),
+  seven_day_resets_at: new Date(NOW.getTime() + 3 * 86_400_000).toISOString(),
+  pinned: false,
+  fetched_at: NOW.toISOString(),
+  error: null,
+  ...over,
+});
+const claude = (name: string, account: Record<string, unknown>) => ({ kind: "claude", name, state: "ready", usage_percent: null, resets_at: null, account: relayAccount(account) });
+
+/** 所有PC の NDF の認証に出す Claude アカウント 3 件（#1319）。error を渡すと、2 件目を使用率を読めなかった行にする */
+export const claudeAccounts = (error: string | null = null) => [
+  claude("g1", { pinned: true }),
+  claude("g2", error === null ? { state: "limited", five_hour: 100 } : { state: "unreadable", five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, error }),
+  claude("key", { kind: "api_key", email: null, org_name: null, percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null }),
+];
+
+/** 所有PC の NDF の認証（R19 の項目）を、Claude アカウントの表が出るまで開く（#1319） */
+export async function openNdfAuths(page: Page, accounts: readonly object[] = claudeAccounts()): Promise<LocalWorld> {
+  await page.clock.setFixedTime(NOW);
+  const world = newWorld();
+  const statuses = [{ kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null }, ...accounts];
+  world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
+  world.replies["ndf_auths.get"] = { ok: true, item: { machine_id: MACHINE, statuses, reported_at: NOW.toISOString(), running_sessions: 0, unused: [], logins: [] } };
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, `/me/machines?machine=${MACHINE}&item=auth`);
+  await expect(page.locator('main [data-part="ndf-auth-account"]')).toHaveCount(accounts.length);
+  return world;
 }
 
 /** 主な画面の名前と開き方 */

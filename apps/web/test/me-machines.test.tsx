@@ -881,6 +881,12 @@ describe("R19 の NDF の認証（#626）", () => {
   const auths = (over: Row = {}): Row => ({ machine_id: MACHINE, statuses: [], reported_at: null, running_sessions: 0, unused: [], logins: [], ...over });
   const login = (over: Row = {}): Row => ({ login_id: LOGIN, kind: "claude", name: "main", removal: false, state: "waiting", url: "https://claude.example.com/oauth/authorize", user_code: null, public_key: null, problem: null, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-03T00:10:00.000Z", ...over });
   const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="ndf-auths"]');
+  // Claude アカウントの行の操作は「⋯」のメニューの中にある（#1319）。開いて、その中身を返す
+  const menuOf = (row: HTMLElement) => {
+    const opener = row.querySelector<HTMLButtonElement>(".nd-account-menu .nd-menu-button")!;
+    if (opener.getAttribute("aria-expanded") !== "true") click(opener);
+    return row.querySelector<HTMLElement>(".nd-account-menu .nd-menu-panel")!;
+  };
   const READY = [
     { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null },
     { kind: "claude", name: "main", state: "ready", usage_percent: 42, resets_at: "2026-01-03T05:00:00.000Z" },
@@ -895,7 +901,7 @@ describe("R19 の NDF の認証（#626）", () => {
     expect(panel(host)!.textContent).toContain("使用率 42%");
   });
 
-  it("Claude アカウントは ndf relay account list と同じ順で、名前・種類・メール・状態・5 時間と 7 日の割合と戻る時刻・固定を出す（#1238）", async () => {
+  it("Claude アカウントは ndf relay account list と同じ順の表で、1 件 1 行に名前・種類・メール・状態・5 時間と 7 日の割合と戻る時刻・固定を出す（#1238・#1319）", async () => {
     const account = (over: Row): Row => ({
       kind: "oauth",
       email: "ops@example.com",
@@ -921,35 +927,63 @@ describe("R19 の NDF の認証（#626）", () => {
     const rows = () => [...panel(host)!.querySelectorAll<HTMLElement>('[data-part="ndf-auth-account"]')];
     await until(() => expect(rows()).toHaveLength(3));
     expect(rows().map((r) => r.getAttribute("data-name"))).toEqual(["g2", "g1", "key"]);
-    const detail = (row: HTMLElement) => [...row.querySelectorAll('[data-part="ndf-auth-relay-account"] dl > div')].map((d) => `${d.querySelector("dt")!.textContent}=${d.querySelector("dd")!.textContent}`);
-    expect(detail(rows()[0]!)).toEqual([
-      "種類=OAuth",
+    const table = panel(host)!.querySelector<HTMLTableElement>('[data-part="ndf-auth-accounts"]')!;
+    // 見出しは scope="col" で、読み上げが列の名前を言える。操作の列の名前は読み上げにだけ出す
+    expect([...table.querySelectorAll("thead th")].map((th) => [th.getAttribute("scope"), th.textContent])).toEqual([
+      ["col", "名前"],
+      ["col", "メール"],
+      ["col", "状態"],
+      ["col", "5 時間"],
+      ["col", "7 日"],
+      ["col", "固定"],
+      ["col", "操作"],
+    ]);
+    expect(table.querySelector("caption")?.textContent).toContain("ndf relay account list");
+    // 1 件は 1 行。名前は行の見出し（scope="row"）で、種類は名前の横の印。組織の名前はメールのセルの title
+    const line = (row: HTMLElement) => row.querySelector<HTMLTableRowElement>("tr.nd-account-line")!;
+    const cells = (row: HTMLElement) => [...line(row).cells].map((c) => (c.classList.contains("nd-account-name") ? `${c.querySelector(".nd-account-label")!.textContent}|${c.querySelector(".nd-account-kind")!.textContent}` : c.textContent));
+    expect(rows().map((row) => row.querySelectorAll("tr").length)).toEqual([1, 1, 1]);
+    expect(cells(rows()[0]!).slice(0, 6)).toEqual(["g2|OAuth", "ops@example.com", "✓使える", "42%（05:00 に戻る）", "18%（01/08 00:00 に戻る）", "●固定している"]);
+    expect(line(rows()[0]!).cells[0]!.getAttribute("scope")).toBe("row");
+    expect(line(rows()[0]!).cells[1]!.getAttribute("title")).toBe("Acme");
+    expect(cells(rows()[1]!).slice(2, 6)).toEqual(["■上限", "42%（05:00 に戻る）", "18%（01/08 00:00 に戻る）", "固定していない"]);
+    expect(cells(rows()[2]!).slice(0, 6)).toEqual(["key|API キー", "—", "✓使える", "—", "—", "固定していない"]);
+    // 読んだ時刻は、どの行も同じ回に読むので、表の上に 1 つだけ出す
+    expect(panel(host)!.querySelectorAll('[data-part="ndf-auth-fetched-at"]')).toHaveLength(1);
+    expect(panel(host)!.querySelector('[data-part="ndf-auth-fetched-at"]')!.textContent).toBe("読んだ時刻 2026/01/03 00:00 UTC");
+    // スマートフォンの幅で名前を押すと、メールと組織がその行の下に開く
+    click(rows()[0]!.querySelector<HTMLButtonElement>(".nd-account-open")!);
+    const more = rows()[0]!.querySelector('[data-part="ndf-auth-account-more"]')!;
+    expect([...more.querySelectorAll("dl > div")].map((d) => `${d.querySelector("dt")!.textContent}=${d.querySelector("dd")!.textContent}`)).toEqual([
       "メール=ops@example.com",
       "組織=Acme",
-      "状態=使える",
-      "使った割合=42%",
-      "5 時間=42% · 2026/01/03 05:00 UTC に戻る",
-      "7 日=18% · 2026/01/08 00:00 UTC に戻る",
+      "種類=OAuth",
+      "5 時間=42%（05:00 に戻る）",
+      "7 日=18%（01/08 00:00 に戻る）",
       "固定=固定している",
-      "読んだ時刻=2026/01/03 00:00 UTC",
     ]);
-    expect(detail(rows()[1]!)).toContain("状態=上限");
-    expect(detail(rows()[1]!)).toContain("固定=固定していない");
-    expect(detail(rows()[2]!).slice(0, 5)).toEqual(["種類=API キー", "メール=—", "組織=—", "状態=使える", "使った割合=—"]);
-    // API キーは画面からログインし直さず、外さない
+    expect(rows()[0]!.querySelector(".nd-account-open")!.getAttribute("aria-expanded")).toBe("true");
+    // API キーは画面からログインし直さず、外さないので、操作のメニューを出さない
+    expect(rows()[2]!.querySelector(".nd-account-menu")).toBeNull();
     expect(buttonNamed(rows()[2]!, "ログインし直す")).toBeUndefined();
     expect(buttonNamed(rows()[2]!, "削除")).toBeUndefined();
+    // ほかの行の操作は「⋯」のメニューで、どのアカウントの操作かを読み上げる
+    expect(rows()[0]!.querySelector(".nd-account-menu .nd-menu-button")!.getAttribute("aria-label")).toBe("g2 の操作");
+    expect([...menuOf(rows()[0]!).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["ログインし直す", "削除"]);
   });
 
   it("使用率を読めなかった Claude アカウントは、理由を出す（#1238）", async () => {
     const unreadable = { kind: "oauth", email: "ops@example.com", org_name: null, state: "unreadable", percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, pinned: false, fetched_at: null, error: "timeout" };
     const statuses = [READY[0], { kind: "claude", name: "main", state: "ready", usage_percent: null, resets_at: null, account: unreadable }];
     const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }) }), at: "/me/machines?item=auth" });
-    const detail = () => panel(host)?.querySelector<HTMLElement>('[data-part="ndf-auth-relay-account"]');
-    await until(() => expect(detail()).not.toBeNull());
-    expect(detail()!.getAttribute("data-state")).toBe("unreadable");
-    expect(detail()!.textContent).toContain("使用率を取れなかった");
-    expect(detail()!.textContent).toContain("読めなかった理由timeout");
+    const row = () => panel(host)?.querySelector<HTMLElement>('[data-part="ndf-auth-account"]');
+    await until(() => expect(row()).not.toBeNull());
+    expect(row()!.getAttribute("data-account-state")).toBe("unreadable");
+    expect(row()!.querySelector("tr.nd-account-line")!.textContent).toContain("使用率を取れなかった");
+    // 理由は、その行の下に表の幅いっぱいの 1 行で出す
+    const error = row()!.querySelector<HTMLTableCellElement>('[data-part="ndf-auth-account-error"] > td')!;
+    expect(error.textContent).toBe("読めなかった理由: timeout");
+    expect(error.colSpan).toBe(7);
   });
 
   it("ほかの PC だけにある認証を「使わない」にでき、「使う」に戻せる。GitHub には出さない（#896）", async () => {
@@ -971,11 +1005,11 @@ describe("R19 の NDF の認証（#626）", () => {
     // GitHub は足りなくても出さず、ほかの PC で使っていない Codex にも出さない
     expect(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-github"]')!, "このPCでは使わない")).toBeUndefined();
     expect(buttonNamed(panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-codex"]')!, "このPCでは使わない")).toBeUndefined();
-    click(buttonNamed(sub(), "このPCでは使わない"));
+    click(buttonNamed(menuOf(sub()), "このPCでは使わない"));
     await until(() => expect(sub().getAttribute("data-state")).toBe("unused"));
     expect(calls.find((c) => c.name === "ndf_auths.update")?.item).toEqual({ machine_id: MACHINE, kind: "claude", name: "sub", unused: true });
-    expect([...sub().querySelectorAll("button")].map((b) => b.textContent)).toEqual(["使う"]);
-    click(buttonNamed(sub(), "使う"));
+    expect([...menuOf(sub()).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["使う"]);
+    click(buttonNamed(menuOf(sub()), "使う"));
     await until(() => expect(sub().getAttribute("data-state")).toBe("unset"));
   });
 
@@ -1063,7 +1097,7 @@ describe("R19 の NDF の認証（#626）", () => {
     await until(() => expect(host.querySelector('[data-part="ndf-auth-user-code"]')?.textContent).toBe("ABCD-1234"));
     expect(buttonNamed(host, "許可の画面を開く")).toBeDefined();
     expect(panel(host)!.textContent).toContain("認証コードが違うか、期限が切れています");
-    expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "ログインし直す")).toBeDefined();
+    expect(buttonNamed(menuOf(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!), "ログインし直す")).toBeDefined();
   });
 
   it("認証を外す前に動いているセッションを知らせ、確かめると、その認証だけを外す指示を送る", async () => {
@@ -1071,7 +1105,7 @@ describe("R19 の NDF の認証（#626）", () => {
     await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-account"]')).not.toBeNull());
     // 未設定の認証には、外すボタンを出さない
     expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-codex"]')!, "削除")).toBeUndefined();
-    click(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!, "削除"));
+    click(buttonNamed(menuOf(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!), "削除"));
     expect(dialog()!.textContent).toContain("Claude アカウント main");
     expect(dialog()!.querySelector('[role="alert"]')?.textContent).toContain("セッションが 2 件動いています");
     expect(calls.some((c) => c.name === "ndf_auths.delete")).toBe(false);
@@ -1191,9 +1225,9 @@ describe("R19 の NDF の認証（#626）", () => {
     const statuses = [...READY, { kind: "claude", name: "sub", state: "relogin", usage_percent: null, resets_at: null }];
     const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses }) }) }), at: "/me/machines?item=auth" });
     await until(() => expect(panel(host)?.querySelectorAll('[data-part="ndf-auth-account"]')).toHaveLength(2));
-    const rows = [...panel(host)!.querySelectorAll<HTMLElement>(".nd-auth-row:not([data-part='ndf-auth-add'])")];
+    const rows = [...panel(host)!.querySelectorAll<HTMLElement>(".nd-auth-row:not([data-part='ndf-auth-add']), [data-part='ndf-auth-account']")];
     expect(rows.map((row) => row.getAttribute("data-part"))).toEqual(["ndf-auth-github", "ndf-auth-account", "ndf-auth-account", "ndf-auth-codex", "ndf-auth-kiro"]);
-    const buttons = (row: HTMLElement) => [...row.querySelectorAll(".nd-auth-actions button")].map((b) => b.textContent);
+    const buttons = (row: HTMLElement) => [...(row.matches("tbody") ? menuOf(row) : row).querySelectorAll(".nd-auth-actions button")].map((b) => b.textContent);
     // 文言の出典: i18n/ja.json の settings.states と settings.machines.auth の set・relogin・remove・reloginNeeded
     expect(rows.map((row) => [row.querySelectorAll(".nd-badge").length, row.querySelector(".nd-badge")!.textContent!.slice(1), buttons(row)])).toEqual([
       [1, "設定済み", ["ログインし直す", "削除"]],
@@ -1202,10 +1236,10 @@ describe("R19 の NDF の認証（#626）", () => {
       [1, "未設定", ["設定する"]],
       [1, "未設定", ["設定する"]],
     ]);
-    // Claude アカウントは見出しの下に、GitHub と同じ深さの行で並び、追加の行が最後に来る
+    // Claude アカウントは見出しの下の表に 1 件 1 行で並び、追加の行が表の後に来る（#1319）
     const claude = panel(host)!.querySelector('[data-part="ndf-auth-claude"]')!;
     expect(claude.querySelector("h4")?.textContent).toBe("Claude アカウント");
-    expect([...claude.querySelectorAll(".nd-auth-rows > li")].map((li) => li.getAttribute("data-name") ?? li.getAttribute("data-part"))).toEqual(["main", "sub", "ndf-auth-add"]);
+    expect([...claude.querySelectorAll('[data-part="ndf-auth-account"], [data-part="ndf-auth-add"]')].map((e) => e.getAttribute("data-name") ?? e.getAttribute("data-part"))).toEqual(["main", "sub", "ndf-auth-add"]);
   });
 
   it("設定の途中は、その認証の行の下に出し、行の状態は処理中の 1 つだけにする。別の場所にカードを出さない（#712）", async () => {
@@ -1224,7 +1258,7 @@ describe("R19 の NDF の認証（#626）", () => {
     const sub = panel(host)!.querySelector<HTMLElement>('[data-part="ndf-auth-account"][data-name="sub"]')!;
     expect(sub.querySelector('[data-part="ndf-auth-login"]')?.getAttribute("aria-label")).toBe("Claude アカウント sub");
     expect(sub.querySelector('[data-part="working"]')?.textContent).toContain("PC に接続しています");
-    expect([...panel(host)!.querySelectorAll('[data-part="ndf-auth-login"]')].every((card) => card.closest(".nd-auth-row") !== null)).toBe(true);
+    expect([...panel(host)!.querySelectorAll('[data-part="ndf-auth-login"]')].every((card) => card.closest(".nd-auth-row, [data-part='ndf-auth-account']") !== null)).toBe(true);
   });
 
   it("外した認証は未設定になり、外せなかったアカウントは理由を出す。外している間は取り消しを出さない", async () => {

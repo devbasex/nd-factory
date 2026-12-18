@@ -3314,7 +3314,11 @@
         "readyValue_other": "GitHub · {{count}} Claude accounts",
         "usage": "Usage {{percent}}%",
         "account": {
-          "title": "Output of ndf relay account list",
+          "title": "Claude accounts (same order as ndf relay account list)",
+          "name": "Name",
+          "actions": "Actions",
+          "more": "Email and organization of {{name}}",
+          "menu": "Actions for {{name}}",
           "kind": "Kind",
           "kinds": {
             "oauth": "OAuth",
@@ -3331,11 +3335,10 @@
             "relogin": "Needs re-registration",
             "broken": "Registration unreadable"
           },
-          "percent": "Used",
           "fiveHour": "5 hours",
           "sevenDay": "7 days",
           "used": "{{percent}}%",
-          "resets": "resets {{at}}",
+          "resets": " (resets {{at}})",
           "pinned": "Pinned",
           "pinnedYes": "Pinned",
           "pinnedNo": "Not pinned",

@@ -3314,7 +3314,11 @@
         "readyValue_other": "GitHub ・ Claude アカウント {{count}} 件",
         "usage": "使用率 {{percent}}%",
         "account": {
-          "title": "ndf relay account list の内容",
+          "title": "Claude アカウントの一覧（ndf relay account list と同じ並び）",
+          "name": "名前",
+          "actions": "操作",
+          "more": "{{name}} のメールと組織",
+          "menu": "{{name}} の操作",
           "kind": "種類",
           "kinds": {
             "oauth": "OAuth",
@@ -3331,11 +3335,10 @@
             "relogin": "再登録が必要",
             "broken": "登録を読めない"
           },
-          "percent": "使った割合",
           "fiveHour": "5 時間",
           "sevenDay": "7 日",
           "used": "{{percent}}%",
-          "resets": "{{at}} に戻る",
+          "resets": "（{{at}} に戻る）",
           "pinned": "固定",
           "pinnedYes": "固定している",
           "pinnedNo": "固定していない",
