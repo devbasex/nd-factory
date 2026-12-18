@@ -135,7 +135,7 @@ function Later({ title, lead, to }: { title: MessageKey; lead: MessageKey; to: s
 
 type BodyProps = Omit<StepsProps, "progress"> & { id: SetupStepId; owned: readonly { team_id: string }[] };
 
-function StepBody({ id, setup, feed, frame, action, online, owned }: BodyProps) {
+function StepBody({ id, setup, feed, action, online, owned }: BodyProps) {
   const { t } = useI18n();
   const [starting, setStarting] = useState(false);
   const go = (to: string, label: MessageKey) => (
@@ -150,7 +150,7 @@ function StepBody({ id, setup, feed, frame, action, online, owned }: BodyProps) 
       return (
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.team.lead")}</p>
-          <CreateTeam frame={frame} action={action} online={online} defaultName={t("screens.team.defaults.name")} onCreated={setup.reload} />
+          <CreateTeam action={action} online={online} defaultName={t("screens.team.defaults.name")} onCreated={setup.reload} />
           <p className="nd-note">{t("screens.setup.steps.team.invited")}</p>
         </div>
       );

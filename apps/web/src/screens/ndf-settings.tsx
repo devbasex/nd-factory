@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useContext, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -17,6 +17,7 @@ import { scopeName } from "./ndf-settings-scope.ts";
 import { BLOCKED_KEYS, ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
 import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { useLastOpened } from "./shared/last-opened.ts";
+import { usePollWhile } from "./shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
@@ -128,14 +129,11 @@ function PlaceSettings({ place, client, io, filter }: { place: NdfPlace; client:
   const [openedAt] = useState(() => io.clock.epochMs());
   const [gaveUp, setGaveUp] = useState(false);
   const waiting = io.online() && place.live && !gaveUp && (value === null || Date.parse(value.read_at) < openedAt - FRESH_MS || value.definitions === null && value.problem === null);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setInterval(() => {
-      if (io.clock.epochMs() - openedAt > WAIT_MAX_MS) setGaveUp(true);
-      else if (document.visibilityState === "visible" && io.online()) reload();
-    }, WAIT_RELOAD_MS);
-    return () => window.clearInterval(timer);
-  }, [waiting, reload, io, openedAt]);
+  const waitTick = useCallback(() => {
+    if (io.clock.epochMs() - openedAt > WAIT_MAX_MS) setGaveUp(true);
+    else reload();
+  }, [reload, io, openedAt]);
+  usePollWhile(waitTick, waiting, WAIT_RELOAD_MS, io);
 
   if (value === null) {
     if (read.kind === "loading") return <Loading />;
