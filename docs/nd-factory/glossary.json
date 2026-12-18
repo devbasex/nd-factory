@@ -1416,7 +1416,7 @@
     {
       "term": "運用の見張り",
       "context": "platform",
-      "meaning": "障害と外からの呼びすぎに気づくための CloudWatch のアラームと、HTTP API の流量の上限。鳴ったら運用の知らせのトピックへ送る",
+      "meaning": "障害と外からの呼びすぎに気づくための CloudWatch のアラームと、HTTP API の流量の上限。鳴ったら、予算と同じ SNS のトピックへ送り、運用者のメールへ届ける",
       "source": "docs/nd-factory/detail/cost.md"
     },
     {
