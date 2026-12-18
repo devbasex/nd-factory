@@ -57,6 +57,24 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.instructions()).toEqual([]);
   });
 
+  it("対話の言語を渡せる nd ランタイムには、始めるときと再開するときの start に持ち主の対話の言語を載せる（#1208）", async () => {
+    const at = setup();
+    const withLanguages = async () => (await sessionInstructions(at.db, at.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withLanguages: true, nowMs: at.now.ms })).instructions;
+    const session = await at.created();
+    // 選んでいなければ画面の表示の言語（既定の ja）。前の版の nd ランタイムには載せない
+    expect(await withLanguages()).toMatchObject([{ kind: "start", language: "ja" }]);
+    expect((await at.instructions())[0]).not.toHaveProperty("language");
+    await at.report(session, { kind: "running" });
+    // 動いている間に画面で選び直した（users.update が書く行）
+    at.table.seed("users", { ...at.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }), conversation_language: "en" });
+    await at.change("stop", session);
+    expect((await withLanguages())[0]).toMatchObject({ kind: "stop" });
+    expect((await withLanguages())[0]).not.toHaveProperty("language");
+    await at.report(session, { kind: "stopped" });
+    await at.change("resume", session);
+    expect(await withLanguages()).toMatchObject([{ kind: "start", language: "en" }]);
+  });
+
   it("付けた名前と、マシンが知らせたリポジトリの値を一覧に返す。再開で知らせが無ければ前の値を残す", async () => {
     const at = setup();
     const named = (await at.create({ name: "ログインの改善" })).item["session_id"] as string;

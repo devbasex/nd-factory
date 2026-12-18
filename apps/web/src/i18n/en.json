@@ -2142,6 +2142,10 @@
         "required": "Choose a language",
         "invalid": "Choose the language again"
       },
+      "conversation_language": {
+        "label": "Conversation language",
+        "invalid": "Choose the conversation language again"
+      },
       "time_zone": {
         "label": "Time zone",
         "required": "Choose a time zone",

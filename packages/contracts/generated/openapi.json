@@ -6569,6 +6569,19 @@
               "en"
             ]
           },
+          "conversation_language": {
+            "type": "string",
+            "enum": [
+              "ja",
+              "en",
+              "zh-Hans",
+              "zh-Hant",
+              "ko",
+              "es",
+              "fr",
+              "de"
+            ]
+          },
           "time_zone": {
             "type": "string",
             "pattern": "^(UTC|[A-Z][A-Za-z_]+(\\/[A-Za-z0-9_+-]+)+)$"
@@ -11503,6 +11516,19 @@
                       "en"
                     ]
                   },
+                  "conversation_language": {
+                    "type": "string",
+                    "enum": [
+                      "ja",
+                      "en",
+                      "zh-Hans",
+                      "zh-Hant",
+                      "ko",
+                      "es",
+                      "fr",
+                      "de"
+                    ]
+                  },
                   "time_zone": {
                     "type": "string",
                     "minLength": 1,
@@ -11574,6 +11600,7 @@
                   "user_id",
                   "display_name",
                   "locale",
+                  "conversation_language",
                   "time_zone",
                   "created_at",
                   "logins",

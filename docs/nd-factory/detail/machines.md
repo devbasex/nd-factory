@@ -44,6 +44,7 @@ covers:
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](#セッションのコンテナ) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
+| 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
 | 引継ぎ文書の写し | `modules/local/session-handoffs.ts`・`modules/local/containers.ts` | [前のセッションから続ける](#前のセッションから続ける) の写しの受け取りと一覧と渡し方。始めるときに前のセッションへ停止の指示を残すのは `containers.ts`。nd ランタイムの側はまだ無い |
@@ -1015,6 +1016,19 @@ nd-factory の画面で設定したプロジェクトの設定を、セッショ
 | hook は、会話の始まりと圧縮の後に、写しの要約（リポジトリと clone の場所・サブリポジトリを問わずに計画へ加えてよいこと・渡したシークレットの名前と用途・クラウドの連携）を文脈（`additionalContext`）として渡す。相談では、計画へ加えないことを伝える。伝えた要約の SHA-256 を会話ごとに残し（`sessions/<会話の ID>.project`）、写しが変わっていれば、次の発言の hook で「設定が変わった」知らせと今の要約を 1 回渡す。まだ伝えていない写し（始めた後に置かれたもの・中継が起動し直した会話）は、次の発言の hook で要約を渡す | 問われずに把握させる。システムプロンプトは会話の間は変わらないので、変更は hook で届ける。毎回の発言には足さない |
 
 ここに含めないもの: Claude アカウントと GitHub のログインの有無、NDF の設定（並列の上限など）。どちらもマシンの側にあり、API の行に無い。前者は `ndf relay account list` と `gh auth status`、後者は `ndf settings` で、AI がコンテナの中で読める。
+
+### 対話の言語
+
+利用者が設定の「アカウント」で選んだ [対話の言語](users-and-teams.md#対話の言語) を、セッションの会話（Claude Code）へ渡す。選ばなければ、Claude Code は前のセッションで利用者が言った言語を覚えておらず、セッションを始めるたびに言い直すことになる。
+
+| 決まり | 理由 |
+| --- | --- |
+| API は、始める指示（`start`。始めるときと再開するとき）に、持ち主の対話の言語を `language` として載せる。指示の要求に `languages: true` を付ける nd ランタイムにだけ載せる | 指示の形は厳しく読むので、知らない項目を前の版へ送ると、指示の全体が読めなくなる。始めるたびに今の値を読むので、画面で選び直した言語は、次の開始か再開から効く |
+| nd ランタイムは、Claude Code を起動する前に、root で `/opt/nd-session/language.json` に置く（言語のコード・Claude Code へ渡す英語の名前・会話へ送る日本語の名前。名前は `Intl.DisplayNames` で引く）。指示に言語が無ければ、前に置いたものを消す。置けなければ記録に `session_language_not_placed` を残し、言語を渡さずに始める | コンテナの中の利用者が書き換えられない所に置く。置けないことで、セッションを始めることを止めない |
+| `session.sh` の `claude` の手順は、人と話す会話（セッションの案内を持つ起動）にだけ、`--settings '{"language":"<英語の名前>"}'` を付けて起動する。中継が会話を切り替えて起動し直すときも、同じ手順を通る。`ndf run` などの裏の起動には付けない | Claude Code の language 設定を、利用者の `settings.json`（同じ PC のセッションで共有する）に書かず、そのセッションの起動だけに効かせる。裏の起動の出力（Pull Request の本文など）の言語は、リポジトリの決まりに従わせる |
+| 同期の向きは、nd-factory から Claude Code への一方だけにする。`--settings` は利用者の設定より強いので、会話の中で Claude Code の言語を手で変えても、次の起動では nd-factory の値に戻る。言語を変えるときは画面で選ぶ | 正を 1 か所に置く（Value 10）。どの PC・どのセッションでも同じ言語になる |
+| hook は、会話の始まり（開始・再開・圧縮の後）に「nd-factory: 利用者が nd-factory の画面で選んだ対話の言語は<日本語の名前>である。<日本語の名前>で応答してください。」を文脈（`additionalContext`）として渡す。中継が切り替えた会話には、[短いセッション ID](#短いセッション-id) の始まりの分と同じく、次の発言の hook で 1 回渡す | 設定に加えて会話の中でも伝え、再開した会話がそれまでの履歴の言語に引きずられないようにする |
+| Codex・Kiro の会話には渡さない | セッションのコンテナが起動する会話は Claude Code だけである。ほかの会話を起動するようになったら、同じ言語を渡す |
 
 ### 指示と知らせ
 

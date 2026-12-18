@@ -15,6 +15,7 @@ import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain, isRelayPrompt } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { changedProjectContext, projectContext, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
+import { languageContext, readSessionLanguage, SESSION_LANGUAGE_FILE } from "./session-language.ts";
 import { backgroundPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
@@ -67,8 +68,8 @@ type QuestionInput = Extract<HookInput, { tool_name: string }>;
 type BatchInput = Extract<HookInput, { hook_event_name: "PostToolBatch" }>;
 type ConversationInput = Exclude<HookInput, QuestionInput | BatchInput>;
 type TurnInput = Extract<HookInput, { background_tasks?: unknown }>;
-/** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）の置き場 */
-type ContextFiles = { readonly numbers: string; readonly project: string };
+/** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）と対話の言語（`language`）の置き場 */
+type ContextFiles = { readonly numbers: string; readonly project: string; readonly language: string };
 /** hook が呼ばれた会話の置き場と、起動のしかた。`startedMs` は、この hook のプロセスが始まった時刻 */
 type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRelay: boolean; readonly interactive: boolean; readonly startedMs: number; readonly files: ContextFiles };
 
@@ -77,7 +78,7 @@ type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRela
  * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、応答の途中に画面の文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
  * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string } = {}): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
@@ -91,7 +92,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       await onQuestion(place.dir, input, io, noRelay, signal);
       return 0;
     }
-    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE };
+    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, language: opts.languageFile ?? SESSION_LANGUAGE_FILE };
     // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない。圧縮で消えた短いセッション ID と設定の写しは伝え直す
     if ("source" in input && input.source === "compact") {
       if (opts.wait !== true) await giveStartContext(place, input.session_id, files, io);
@@ -190,12 +191,15 @@ async function startSession(input: Exclude<ConversationInput, TurnInput>, { plac
 /** 会話の文脈として渡す hook の出力。Claude Code は additionalContext を Claude に渡す */
 const contextOutput = (event: "SessionStart" | "UserPromptSubmit" | "PostToolBatch", text: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
-/** セッションのコンテナの会話の始まりに、自分の短いセッション ID と一覧、プロジェクトの設定の写しの要約を伝える。一覧をまだ受け取っていなければ偽を返す（次の発言で伝える） */
+/**
+ * セッションのコンテナの会話の始まりに、対話の言語と、自分の短いセッション ID と一覧、プロジェクトの設定の写しの要約を伝える。一覧をまだ受け取っていなければ偽を返す（次の発言で伝える）。
+ * 始まりは、開始・再開・圧縮の後。中継が切り替えた会話は、中継が送る文の hook（giveTurnContext）で伝える
+ */
 async function giveStartContext(place: HookPlace, sessionId: string, files: ContextFiles, io: Io): Promise<boolean> {
   if (place.dev === true) return false;
   const numbers = await readSessionNumbers(files.numbers);
   const project = await projectNews(place, sessionId, files, true);
-  const texts = [numbers === null ? null : startContext(numbers), project].filter((text) => text !== null);
+  const texts = [await languageNews(files), numbers === null ? null : startContext(numbers), project].filter((text) => text !== null);
   if (texts.length > 0) io.out(contextOutput("SessionStart", texts.join("\n\n")));
   return numbers !== null;
 }
@@ -207,8 +211,14 @@ async function giveTurnContext(place: HookPlace, input: TurnInput, files: Contex
   const owing = await exists(owed);
   const numbers = await readSessionNumbers(files.numbers);
   if (numbers !== null && owing) await rm(owed, { force: true });
-  const texts = [numbers !== null && owing ? startContext(numbers) : null, numbers === null ? null : mentionContext(numbers, input.prompt ?? ""), await projectNews(place, input.session_id, files, false)].filter((text) => text !== null);
+  const texts = [owing ? await languageNews(files) : null, numbers !== null && owing ? startContext(numbers) : null, numbers === null ? null : mentionContext(numbers, input.prompt ?? ""), await projectNews(place, input.session_id, files, false)].filter((text) => text !== null);
   if (texts.length > 0) io.out(contextOutput("UserPromptSubmit", texts.join("\n\n")));
+}
+
+/** 会話の始まりに送る「（言語）で応答してください」。対話の言語が置かれていなければ null */
+async function languageNews(files: ContextFiles): Promise<string | null> {
+  const language = await readSessionLanguage(files.language);
+  return language === null ? null : languageContext(language);
 }
 
 /**
