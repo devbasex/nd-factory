@@ -15,6 +15,7 @@ covers:
   - "tools/tsconfig.json"
   - "tools/ref-check/**"
   - "tools/docs-pages/**"
+  - "tools/test/ci-definition.test.ts"
 ---
 # CI と手元の検査
 
