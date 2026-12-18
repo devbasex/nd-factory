@@ -318,9 +318,45 @@ describe("承認の詳細（R6）", () => {
     expect(host.querySelector(`[data-part="merge-line"] a[href="https://github.com/acme/api/commit/${merge.head}"]`)?.textContent).toBe(merge.head.slice(0, 7));
     const unsupported = [...host.querySelectorAll('[data-told="unsupported"]')].map((item) => item.getAttribute("data-item"));
     expect(unsupported).toEqual(["user_impact", "level_reason", "rollback"]);
-    click(buttonNamed(host, "含まれる Pull Request 1"));
+    click(buttonNamed(host, "含まれる Pull Request 3"));
     expect(host.querySelector(`[data-tab="pulls"] a[href="${merge.pulls[0]!}"]`)).not.toBeNull();
     expect(host.querySelector('[data-told="unsupported"]')).toBeNull();
+  });
+
+  it("リリースの PR の承認は、先頭にその PR のタイトルとリンク、判断することのすぐ下に推奨を出し、含む PR をタイトルとリンクで出す", async () => {
+    const { host } = screen({ rows: [RELEASE_PULL] });
+    await ready(host);
+    const head = host.querySelector('[data-part="release-pull"] a');
+    expect(head?.getAttribute("href")).toBe("https://github.com/acme/api/pull/40");
+    expect(head?.textContent).toBe("#40 Release: 2.4.0");
+    // 先頭の行・マージ先・判断すること・推奨の順に並ぶ
+    const order = [...host.querySelectorAll('[data-part="release-pull"], [data-part="merge-line"], .nd-decide, [data-part="recommendation"]')].map((e) => e.getAttribute("data-part") ?? "decide");
+    expect(order).toEqual(["release-pull", "merge-line", "decide", "recommendation"]);
+    expect(host.querySelector('[data-part="recommendation"]')?.textContent).toContain((RELEASE_PULL["material"] as Row)["recommendation"] as string);
+    click(buttonNamed(host, "含まれる Pull Request 3"));
+    const links = [...host.querySelectorAll('[data-tab="pulls"] a')].map((a) => [a.getAttribute("href"), a.textContent]);
+    expect(links).toEqual([
+      ["https://github.com/acme/api/pull/36", "#36 請求の一覧を月で絞り込めるようにする"],
+      ["https://github.com/acme/api/pull/37", "#37 請求の CSV に月の列を足す"],
+      // GitHub からタイトルを読めなかった PR は、URL のリンクのまま出す
+      ["https://github.com/acme/api/pull/38", "https://github.com/acme/api/pull/38"],
+    ]);
+  });
+
+  it("同じ文の未検証のリスクは 1 行と件数にまとめ、開けばすべての行を読める", async () => {
+    const { host } = screen({ rows: [RELEASE_PULL] });
+    await ready(host);
+    const { risks } = (RELEASE_PULL["material"] as { merge: { risks: string[] } }).merge;
+    const grouped = host.querySelector('[data-risk-count="3"]')!;
+    expect(grouped.querySelector("summary")?.textContent).toBe("検証環境のデプロイの記録が無い（3 件）");
+    expect([...grouped.querySelectorAll("details li")].map((li) => li.textContent)).toEqual(risks);
+  });
+
+  it("推奨を知らせない NDF の資料には、推奨の欄を出さない", async () => {
+    const { recommendation: _, ...material } = RELEASE_PULL["material"] as Row;
+    const { host } = screen({ rows: [{ ...RELEASE_PULL, material }] });
+    await ready(host);
+    expect(host.querySelector('[data-part="recommendation"]')).toBeNull();
   });
 
   it("リリースの確認とリリースの PR の承認は区分で見分けられ、資料の先頭に承認の種類ごとの固定の文を出さない", async () => {
@@ -357,6 +393,8 @@ describe("承認の詳細（R6）", () => {
     const merge = (MERGE["material"] as Row)["merge"] as { pulls: string[]; head: string; into: string; deploys_checked: string[]; risks: string[] };
     const link = host.querySelector(`[data-material] a[href="${merge.pulls[0]!}"]`);
     expect(link).not.toBeNull();
+    // 含まれる PR は、番号とタイトルのリンクで出す
+    expect([...host.querySelectorAll(`[data-material] a[href="${merge.pulls[0]!}"]`)].map((a) => a.textContent)).toContain("#36 請求の一覧を月で絞り込めるようにする");
     // マージ先のブランチの名前と、7 字に縮めた先頭のコミットを 1 行に出す。枠は付けない
     const line = host.querySelector('[data-part="merge-line"]')!;
     expect(line.textContent).toBe(`main へ · ${merge.head.slice(0, 7)}`);
@@ -366,7 +404,7 @@ describe("承認の詳細（R6）", () => {
     const overview = host.querySelector("[data-material]")!.textContent;
     click(buttonNamed(host, "確認結果"));
     const text = overview + host.querySelector("[data-material]")!.textContent;
-    for (const value of [...merge.pulls, ...merge.deploys_checked, ...merge.risks]) expect(text).toContain(value);
+    for (const value of [...merge.deploys_checked, ...merge.risks]) expect(text).toContain(value);
     expect(text).toContain("変更したファイル 6 個、240 行。 CI は成功しました。");
     click(buttonNamed(host, "却下"));
     expect(host.querySelector("[data-answers]")?.textContent).toContain("却下すると、この Issue はそこで止まります");

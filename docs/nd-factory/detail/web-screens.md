@@ -18,6 +18,7 @@ covers:
   - "apps/web/src/screens/shared/approval-*.tsx"
   - "apps/web/src/screens/shared/ask-material.tsx"
   - "apps/web/src/screens/shared/diff-text.tsx"
+  - "apps/web/src/screens/shared/risk-groups.ts"
   - "apps/web/src/screens/shared/settings-parts.tsx"
   - "apps/web/src/screens/setup/**"
 ---

@@ -149,6 +149,8 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
   const reask = read("reask", text, capped("reask", LINE_MAX));
   const version = read("version", text.max(64), (value) => value);
   const on_github = read("on_github", z.looseObject({ how: text }), ({ how }) => capped("on_github", LINE_MAX)(how));
+  // 推奨（承認してよいか、直すか、直すならどう直すか）。NDF の文のまま送る
+  const recommendation = read("recommendation", text.min(1), capped("recommendation", LINE_MAX));
   const isMerge = [pulls, head, into, deploys, risks, reask].some((value) => value !== null);
 
   const material = approvalMaterial.safeParse({
@@ -158,6 +160,7 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
     merge: isMerge ? { pulls: pulls ?? [], head, into, deploys_checked: deploys ?? [], risks: risks ?? [], reask } : null,
     ...(version === null ? {} : { version }),
     ...(on_github === null ? {} : { on_github }),
+    ...(recommendation === null ? {} : { recommendation }),
     ...told,
     // 形の違う項目も、知らない項目と同じく名前だけを出す
     unknown_fields: [...Object.keys(fields).filter((name) => name !== "" && !known.has(name) && fields[name] !== null), ...broken].slice(0, 50).map((name) => cut(name, 100)),
