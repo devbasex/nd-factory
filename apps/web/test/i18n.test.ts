@@ -102,15 +102,15 @@ describe("ja の文言の言葉（#690）", () => {
   });
 });
 
-// 画面 R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 19 操作が返しうるコード（要求全体の失敗を含む）の
+// 画面 R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 21 操作が返しうるコード（要求全体の失敗を含む）の
 // 文が片方の翻訳ファイルに無いと、その言語では汎用の文になる（#4 の受け入れ条件 81）
-describe("#4 の 19 操作の理由のコードの文", () => {
+describe("#4 の 21 操作の理由のコードの文", () => {
   const operations = OPERATIONS.filter((op) => op.owner === "#4");
   const codes = [...new Set([...REQUEST_REASONS, ...operations.flatMap((op) => itemReasonsOf(op))].map((r) => r.code))];
 
-  it("対象は 19 操作で、操作に固有の理由のコードを含む", () => {
-    expect(operations).toHaveLength(19);
-    expect(codes).toEqual(expect.arrayContaining(["last_owner", "last_login", "invitation_expired", "link_invalid", "session_ended"]));
+  it("対象は 21 操作で、操作に固有の理由のコードを含む", () => {
+    expect(operations).toHaveLength(21);
+    expect(codes).toEqual(expect.arrayContaining(["last_owner", "last_login", "invitation_expired", "link_invalid", "session_ended", "too_many_teams", "team_has_projects"]));
   });
 
   it.each([

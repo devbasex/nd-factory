@@ -77,6 +77,10 @@ describe.each([
     expect(statements(keyId, api)).toEqual(use("kms:Encrypt"));
     expect(statements(keyId, machine)).toEqual(use("kms:Decrypt"));
     expect(statements(tableId, machine).map((s) => s.Action)).toEqual([["dynamodb:GetItem", "dynamodb:Query"]]);
-    expect(statements(tableId, purge).map((s) => s.Action)).toEqual([["dynamodb:Scan", "dynamodb:DeleteItem"]]);
+    // 移したかアーカイブしたプロジェクトの分（Scan）と、消した利用者とチームの置き場の分（Query。#131）
+    expect(statements(tableId, purge).map((s) => s.Action)).toEqual([
+      ["dynamodb:Scan", "dynamodb:DeleteItem"],
+      ["dynamodb:Query", "dynamodb:DeleteItem"],
+    ]);
   });
 });

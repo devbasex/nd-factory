@@ -119,6 +119,8 @@ import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_e
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
+import teamsDelete from "@nd-factory/contracts/generated/dummy/teams.delete.json";
+import usersDelete from "@nd-factory/contracts/generated/dummy/users.delete.json";
 import seatsList from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdate from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import spendCapsUpdate from "@nd-factory/contracts/generated/dummy/spend_caps.update.json";
@@ -177,6 +179,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "seats.update": seatsUpdate as DummyDoc,
   "seats.delete": seatsDelete as DummyDoc,
   "seats.leave": seatsLeave as DummyDoc,
+  "teams.delete": teamsDelete as DummyDoc,
+  "users.delete": usersDelete as DummyDoc,
   "invitations.list": invitationsList as DummyDoc,
   "invitations.create": invitationsCreate as DummyDoc,
   "invitations.accept": invitationsAccept as DummyDoc,

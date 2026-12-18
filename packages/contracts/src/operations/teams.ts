@@ -252,6 +252,15 @@ export const TEAM_OPERATIONS = [
     reasons: LAST_OWNER,
     examples: { normal: [one({ team_id: TEAM_B })], edge: [] },
   }),
+  // チームを消す（#131。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。チームの行と席を消し、残りの行（招待など）は定期ジョブが消す。
+  // 割り当てたプロジェクトが残る間は断る。消したチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
+  human("teams.delete", ["F3"], "teams.get", OWNER_ONLY, {
+    item: z.strictObject({ team_id: idOf("team"), version }),
+    sameTarget: ["team_id"],
+    reasons: [{ code: "team_has_projects", status: 409, when: "always" }],
+    result: okItem(z.strictObject({ team_id: idOf("team") })),
+    examples: { normal: [one({ team_id: TEAM_B })], edge: [] },
+  }),
   read("invitations.list", ["F3"], {
     item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
     result: okList(invitationListRow),

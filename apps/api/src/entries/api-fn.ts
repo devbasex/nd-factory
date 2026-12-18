@@ -42,6 +42,7 @@ import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretHandlers, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
+import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
@@ -318,7 +319,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 18 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+// 利用者の 8 操作・チームの 12 操作・プロジェクトの 18 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer">,
@@ -327,7 +328,8 @@ export function createApiHandlers(
 ): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
-    ...createUserHandlers(deps),
+    // 退会は席を外す件をチームのモジュールに組ませる（modules/users は modules/teams を読まない）
+    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf }),
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers(projects),
@@ -336,6 +338,8 @@ export function createApiHandlers(
     ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,
+      // チームを消す前に、割り当てたプロジェクトを数える（modules/teams は modules/projects を読まない）
+      projectsOf: async (db, teamId) => (await createProjectsOfTeams(db)([teamId])).length,
       ...log,
     }),
   };

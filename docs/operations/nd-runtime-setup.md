@@ -351,44 +351,9 @@ node "<状態ディレクトリ>/nd-runtime.mjs" resume   # 再開する
 
 ## 6. 利用者を消すとき（運用の人）
 
-利用者を消すと、その人のマシンの登録を解除し、手元の会話を消す必要がある。利用者を消す操作（[退会と削除の課題 #131](https://github.com/devbasex/nd-factory/issues/131)）は、まだ無い。#131 の前に利用者を消すときは、運用の人が、テーブル `local` に利用者の削除待ちの行を 1 つ書く。定期ジョブ（10 分ごと）がこの行を拾い、その人のマシンを登録解除し、手元の会話を消した後に、その人のマシンの行と削除待ちの行を消す。
+利用者は、設定の「アカウント」の「退会」から自分で消せる。チームの持ち主は、設定の「チーム」の「チームを消す」からチームを消せる。消すもの・残すものと、断られる条件は [退会とチームの削除](../nd-factory/detail/users-and-teams.md#退会とチームの削除) にある。運用の人が手でテーブルを書き換えることはしない。
 
-**消した会話とマシンの行は元に戻せない。** 打つ前に、利用者の ID とテーブルの名前を確認する。この行が消すのは手元のマシンと手元の会話だけで、利用者のアカウントは消さない。
-
-1. 消す利用者の ID（`usr_` で始まる値）を確認する
-2. 次を打つ。`<利用者の ID>` は 1. の値、テーブルの名前は `<prefix>-<environment>-local`（設置の設定の接頭辞と環境の名前）である
-
-```bash
-USER_ID='<利用者の ID>'
-aws dynamodb put-item --profile <profile の名前> \
-  --table-name <prefix>-<environment>-local \
-  --condition-expression 'attribute_not_exists(pk)' \
-  --item "$(cat <<JSON
-{
-  "pk": {"S": "USER#${USER_ID}"},
-  "sk": {"S": "PURGE_USER"},
-  "schema_version": {"N": "1"},
-  "incarnation": {"S": "$(node -e 'console.log(crypto.randomUUID())')"},
-  "user_id": {"S": "${USER_ID}"},
-  "requested_at": {"S": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"},
-  "purge_pending": {"S": "1"}
-}
-JSON
-)"
-```
-
-`ConditionalCheckFailedException` が出たときは、行はすでにある（定期ジョブが消している途中か、次の回を待っている）。打ち直さない。
-
-3. 次の定期ジョブの回の後に、行が消えたことを確認する。次のコマンドが何も出さなければ、消し終えている
-
-```bash
-aws dynamodb get-item --profile <profile の名前> \
-  --table-name <prefix>-<environment>-local \
-  --consistent-read \
-  --key "{\"pk\": {\"S\": \"USER#${USER_ID}\"}, \"sk\": {\"S\": \"PURGE_USER\"}}"
-```
-
-会話が多いと、数回に分けて消す。依頼から 24 時間を超えても行が残るときは、定期ジョブの関数が error のログ「依頼から 24 時間を超えても削除が終わらない利用者がいる」を出すので、ログの `failures` を確認する。
+退会すると、定期ジョブ（10 分ごと）が、その人のマシンを登録解除し、手元の会話と、利用者の区切りに残る行を消す。依頼から 24 時間を超えても消し終えないときは、定期ジョブの関数が error のログ「依頼から 24 時間を超えても削除が終わらない利用者がいる」（チームでは「…終わらないチームがある」）を出すので、ログの `failures` を確認する。
 
 ## うまくいかないとき
 

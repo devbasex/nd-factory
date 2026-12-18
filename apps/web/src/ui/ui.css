@@ -1199,6 +1199,10 @@ textarea {
   inset-block-end: 100%;
   inset-inline-start: 0;
 }
+/* チームの下に並べるプロジェクト。どのチームのものかが分かるよう、字下げする */
+.nd-account-projects {
+  padding-inline-start: var(--space-4);
+}
 /* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
 .nd-header > .nd-account {
   flex: none;
@@ -1750,6 +1754,13 @@ main > [data-part="signout"] {
   background: var(--color-hover);
   box-shadow: inset 3px 0 0 var(--color-focus);
   padding-inline-start: var(--space-2);
+}
+/* 詳細の先頭の、選んだ行と同じ印と問い。一覧のどの行の詳細かを示す */
+.nd-waiting-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 .nd-waiting-detail {
   min-inline-size: 0;
@@ -2305,6 +2316,12 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-row + .nd-run-row {
   border-block-start: 1px solid var(--color-border);
 }
+/* 隣のタブで詳細を開いている行。「承認待ち・問い合わせ」の選んだ行と同じ印にする */
+.nd-run-row[data-current="true"] {
+  background: var(--color-hover);
+  box-shadow: inset 3px 0 0 var(--color-focus);
+  padding-inline-start: var(--space-2);
+}
 .nd-run-row > .nd-run-fold {
   flex: 1 1 0;
   min-inline-size: 0;
@@ -2799,6 +2816,11 @@ input.nd-head-name {
     position: sticky;
     inset-block-start: var(--nd-column-top);
     z-index: 1;
+  }
+  /* 「⋯」を開いている間は、すぐ下に留めた進捗の帯より上に出し、開いた中身を帯の下に隠さない。
+     閉じている間は上げない。ヘッダーのメニュー（同じ重なりの順）を、留めた行の下に隠さないためである */
+  :root:not(:has(.nd-update)) .nd-chat-head:has(.nd-head-menu > .nd-menu-panel:not([hidden])) {
+    z-index: 2;
   }
   /* 停止中は入力欄の場所に「再開」があるので、留めた行には重ねて出さず、名前の幅を残す */
   :root:not(:has(.nd-update)):has(.nd-composer-resume [data-control="resume"]) .nd-local-actions > .nd-control-buttons {
@@ -3419,4 +3441,112 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-panel-tabs > [role="tab"][aria-selected="true"] {
   background: var(--color-selected);
   font-weight: 700;
+}
+
+/* ミッションモード（docs/nd-factory/mission-mode.md）。切り替えはヘッダーのロゴの右に置き、今の枠の側を塗る */
+.nd-mode-switch {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+}
+.nd-mode-switch > button {
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-header-muted);
+  cursor: pointer;
+}
+.nd-mode-switch > button[aria-pressed="true"] {
+  background: var(--color-header-text);
+  color: var(--color-header-bg);
+}
+/* スマートフォンのチャットモードは幅が足りないので、移る先の「ミッション」だけを出す */
+@media (max-width: 639px) {
+  .nd-mode-switch {
+    gap: 0;
+  }
+  .nd-mode-switch > button {
+    padding-inline: var(--space-1);
+  }
+  .nd-mode-switch[data-mode="chat"] > [data-nav="mode-chat"] {
+    display: none;
+  }
+}
+/* 急ぎの判断の帯。ヘッダーの下に 1 行だけ。360 px でも 60 px を超えない */
+.nd-urgent-band {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-block-size: 60px;
+  padding: var(--space-2) var(--space-4);
+  overflow: hidden;
+  background: var(--color-tone-waiting-bg);
+  color: var(--color-tone-waiting-text);
+}
+.nd-urgent-band > a {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: inherit;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-urgent-band > .nd-note {
+  flex: none;
+  color: inherit;
+}
+/* 最初の画面。主（自分の仕事）と従（動いているもの）。スマートフォンでは従の状態の 1 行を上に置く */
+.nd-mission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.nd-mission-side {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.nd-mission-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-inline-size: 860px;
+}
+.nd-mission-continue {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+}
+.nd-mission-state:empty {
+  display: none;
+}
+.nd-mission-runs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-mission-side h2 {
+  font-size: var(--font-size-body);
+}
+@media (min-width: 640px) {
+  /* 左ペインと下端の帯を置かないので、本文だけの 1 列にする */
+  :root:has(.nd-frame[data-mode="mission"]) {
+    --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  }
+  .nd-frame[data-mode="mission"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nd-mission {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+  .nd-mission-side {
+    order: 0;
+  }
+}
+@media (min-width: 1024px) {
+  .nd-mission {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
 }

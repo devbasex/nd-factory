@@ -16,7 +16,8 @@ for (const [width, narrow] of [
     await page.goto(`${DUMMY}/approvals`);
     const items = page.locator("header [data-nav]:visible");
     await expect(page.locator("main h1")).toBeVisible();
-    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "search", "waiting", "account", "list"] : ["home", "search"]);
+    // ロゴの右にモードの切り替えを置く。スマートフォンのチャットモードでは、移る先の「ミッション」だけを出す（mission-mode.md の「切り替え」）
+    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "mode-mission", "search", "waiting", "account", "list"] : ["home", "mode-mission", "mode-chat", "search"]);
     // 「承認待ち・問い合わせ」の入口は、どの幅でも 1 か所だけにする（#994）
     await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
     const header = (await page.locator("header").first().boundingBox())!;

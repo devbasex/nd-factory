@@ -9,8 +9,10 @@ on:
 permissions:
   contents: read
 
+# Pull Request は新しい push で古い実行を取り消す。main・develop への push はコミットごとのグループにして取り消さない
+# （取り消すと、そのコミットの e2e が失敗に見え、デフォルトブランチの結果が定まらない）
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}
   cancel-in-progress: true
 
 jobs:

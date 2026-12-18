@@ -195,7 +195,7 @@ describe("tableNamesOf", () => {
 
 const ROUTES = routesData as readonly { path: string; operation: string }[];
 
-// #4 が処理を持つ 19 の操作（利用者とログインの 7 つと、チーム・席・招待の 12）
+// #4 が処理を持つ 21 の操作（利用者とログインの 8 つと、チーム・席・招待の 13）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
 // #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793・#752・#818・#865 が処理を持つ、人が呼ぶ 41 の操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、文に添える画像の送り先と、セッションのコンテナの 5 つと、セッションのキューと、止まった実行の 2 つと、NDF の認証の 6 つと、開発コンテナの一覧と表示の 2 つと、相談の 2 つと、ndf設定の 5 つ）
@@ -228,8 +228,8 @@ describe("defaultApiDeps", () => {
     AWS_REGION: "us-west-2",
   };
 
-  it("操作の表で #4 が持つ操作は 19 ある", () => {
-    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(19);
+  it("操作の表で #4 が持つ操作は 21 ある", () => {
+    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(21);
   });
 
   it("操作の表の F4〜F6・F8・F38・F43 の操作は 27 ある", () => {
@@ -388,13 +388,14 @@ describe("defaultApiDeps", () => {
   });
 });
 
-describe("委任の token と 19 の操作（条件 36）", () => {
+describe("委任の token と 21 の操作（条件 36）", () => {
   // 委任の token で人だけの 12 の操作を呼ぶと、要求全体の 403 human_only で断ち、ハンドラーを呼ばない
   const HUMAN_ONLY = [
     "teams.create",
     "seats.update",
     "seats.delete",
     "seats.leave",
+    "teams.delete",
     "invitations.create",
     "invitations.accept",
     "invitations.delete",
@@ -403,6 +404,7 @@ describe("委任の token と 19 の操作（条件 36）", () => {
     "login_links.create",
     "logins.create",
     "logins.delete",
+    "users.delete",
   ];
   const delegation: Principal = {
     kind: "delegation",
@@ -449,7 +451,7 @@ describe("委任の token と 19 の操作（条件 36）", () => {
     return { called, call };
   }
 
-  it("人だけの操作は 12 で、操作の表の delegationKind が無い操作と一致する", () => {
+  it("人だけの操作は 14 で、操作の表の delegationKind が無い操作と一致する", () => {
     const humanOnly = OPERATIONS.filter((op) => op.owner === "#4" && op.delegationKind === null).map((op) => op.name);
     expect([...humanOnly].sort()).toEqual([...HUMAN_ONLY].sort());
   });

@@ -142,6 +142,17 @@ describe("状態の種類ごとの表示", () => {
     expect(host.querySelector('[data-entry="acme-app/minor"] a')?.getAttribute("href")).toBe("/?panel=run&repo=acme-app&name=minor");
     expect(render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="minor" search="" />).host.textContent).toContain("minor で出すか");
   });
+
+  it("隣のタブで実行の詳細を開いている行に印を付け、ほかの行と、タブや根拠だけが違う別の中身には付けない（#1250）", () => {
+    const marked = (opened: string) => {
+      const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" opened={opened} now={NOW} />);
+      return [...host.querySelectorAll('[data-current="true"]')].map((row) => [row.getAttribute("data-entry"), row.querySelector("a[aria-current]")?.getAttribute("aria-current")]);
+    };
+    expect(marked("?panel=run&repo=acme-app&issue=5&tab=diff")).toEqual([["acme-app/#5", "true"]]);
+    expect(marked("?panel=run&repo=acme-app&name=minor")).toEqual([["acme-app/minor", "true"]]);
+    expect(marked("?panel=run&repo=acme-app&issue=999")).toEqual([]);
+    expect(marked("")).toEqual([]);
+  });
 });
 
 describe("同時実行の数と上限", () => {

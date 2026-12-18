@@ -31,6 +31,10 @@ import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
+import { useMissionStatus } from "../screens/mission/mission-home.tsx";
+import { frameModeOf, ModeContext, useMode } from "../screens/mission/mode.ts";
+import { ModeSwitch } from "../screens/mission/mode-switch.tsx";
+import { UrgentBand } from "../screens/mission/urgent-band.tsx";
 import { waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
@@ -318,8 +322,9 @@ function ApprovalsRoute({ deps, state, frame, io, params }: ScreenProps) {
 
 // 最初の画面（R2）。一覧は枠が読む。席を持つチームが 0 件のときに開くチームの作成（teams.create）は、R9 のクライアントで送る
 function HomeRoute({ deps, state, frame, io, online }: ScreenProps) {
+  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const [teamClient] = useState(() => routeClientOf("R9", deps.sender(state.api)));
-  return <HomeScreen teamClient={teamClient} io={io} frame={frame} online={online} />;
+  return <HomeScreen client={client} teamClient={teamClient} io={io} frame={frame} online={online} />;
 }
 
 // 過去のセッション（R25）。一覧は枠が読み、左の列と同じチームで絞る
@@ -368,6 +373,8 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
         linkLogin={linkLogin}
         unlinkCurrent={entry?.unlinkCurrent ?? deps.unlinkCurrent}
         onSettings={onSettings}
+        // 退会した後は、サインアウトの手順で端末のデータを消してサインインの画面へ移る。送っていない操作は消えた利用者のものなので捨てる
+        {...(entry === null ? {} : { onDeleted: () => entry.begin([]) })}
         // 本番の 2 つの入口は、途中の状態の保存先を自分で持つ
         ownStorage={entry !== null}
       />
@@ -502,7 +509,7 @@ function SessionCleanupProvider({ deps, state, children }: { deps: AppDeps; stat
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
   const online = useOnline(deps.connectivity);
   const params = useParams();
-  const { search } = useLocation();
+  const { pathname, search } = useLocation();
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
@@ -517,6 +524,14 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const writer = useMemo(() => ({ client: frameWriterClient, io }), [frameWriterClient, io]);
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
   const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
+  const modeChoice = useContext(ModeContext);
+  const frameMode = frameModeOf(modeChoice.mode, route.id);
+  const mission = frameMode === "mission";
+  const status = useMissionStatus(feed, io.clock.epochMs());
+  // 会話からミッションモードへ戻すときに開く、ミッションモードの枠で最後に開いた画面
+  useEffect(() => {
+    if (mission) modeChoice.lastMission.current = `${pathname}${search}`;
+  }, [mission, modeChoice.lastMission, pathname, search]);
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-routes.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
@@ -536,9 +551,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <AccountMenu
       name={(state.self.kind === "ok" && state.self.user.display_name) || null}
       teams={feed.teams}
+      projects={source.projects}
       attention={attention.length}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
-      place={paned ? "side" : "header"}
+      place={paned && !mission ? "side" : "header"}
     />
   );
   return (
@@ -546,7 +562,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <NewSessionWriterContext value={writer}>
     <AppFrame
       // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
-      view={route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name))) ? "list" : "main"}
+      view={!mission && (route.id === "R2" || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
+      mode={frameMode}
+      modeSwitch={<ModeSwitch frameMode={frameMode} route={route.id} />}
       sidePane={choice.side}
       sideControls={
         <>
@@ -554,8 +572,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           <SideControls open={choice.side.open} toggle={choice.side.toggle} paned={paned} feed={feed} teamId={teamId} owned={owned} />
         </>
       }
+      // ミッションモードはチームで絞らない。判断を待つものを、絞ったまま忘れて見落とさないため
       teams={
-        <TeamSwitch
+        mission ? null : <TeamSwitch
           teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)}
           selected={teamId}
           onSelect={pickTeam}
@@ -573,9 +592,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       // 左ペインを並べない幅では、「承認待ち・問い合わせ」の入口をヘッダーに置く。並べる幅では左ペインだけに置く
-      waiting={paned ? null : <WaitingLink items={feed.bell} place="header" />}
+      // ミッションモードは左ペインを置かないので、どの幅でもヘッダーに置く
+      waiting={paned && !mission ? null : <WaitingLink items={feed.bell} place="header" showUnknown={mission} />}
       // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
-      account={paned ? null : account}
+      account={paned && !mission ? null : account}
       side={
         route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
@@ -588,9 +608,11 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           account={paned ? account : null}
         />
       }
-      bar={<StatusLine online={online} facts={online ? feed.facts : null} />}
+      // ミッションモードは下端の帯を置かない。つながらないことは、最初の画面の右の列が出す
+      bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} />}
       banner={
         <>
+          {mission ? <UrgentBand items={status.urgent} /> : null}
           {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
           {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
           <Banner online={online} />
@@ -636,6 +658,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const marks = useSessionMarks(device?.screen ?? null);
   const side = useSidePane();
+  const modeChoice = useMode();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
@@ -685,6 +708,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>
+                  <ModeContext value={modeChoice}>
                   <AllowedDomainsContext value={allowed.value}>
                     <AllowFailedContext value={allowed}>
                       <SessionCleanupProvider deps={deps} state={state}>
@@ -694,6 +718,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                       </SessionCleanupProvider>
                     </AllowFailedContext>
                   </AllowedDomainsContext>
+                  </ModeContext>
                 </FrameChoiceContext>
               </SetupContext>
             </SessionFeedContext>
