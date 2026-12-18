@@ -221,6 +221,7 @@ describe("承認資料", () => {
       what: "リリースの PR #19（バージョン 2.4.0）を本番へマージするか",
       pr: 19,
       reply: { approved: "#19 を承認する", rejected: "#19 はまだ出さない。理由: " },
+      target: "release",
       digest: release?.digest,
       material: { summary: null, design_review: null, diff: null, version, merge: { ...merge, reask: null }, unknown_fields: [], truncated: [] },
     });
