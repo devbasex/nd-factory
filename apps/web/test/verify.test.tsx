@@ -53,6 +53,7 @@ const APPROVAL = {
   delivery_reason: null,
   delivery_text: null,
   can_answer: true,
+  cannot_answer_reason: null,
   material_digest: "3f9a1c7e".repeat(8),
   material: { summary: null, design_review: null, diff: null, merge: null, verify: VERIFY, unknown_fields: [], truncated: [] },
   pull_request: null,

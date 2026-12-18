@@ -11,6 +11,7 @@ covers:
   - "apps/web/scripts/build-tokens.ts"
   - "apps/web/scripts/check-dummy-free.ts"
   - "apps/web/scripts/module-list-plugin.ts"
+  - "apps/web/scripts/strip-examples-plugin.ts"
   - "apps/web/src/main.tsx"
   - "apps/web/src/runtime-config.ts"
   - "apps/web/src/app/App.tsx"
@@ -39,7 +40,9 @@ covers:
 | サービスのバージョン | `app/service-version.ts` | 組み立てのときに埋めた [バージョンとコミットの番号](repository.md#バージョン) を読む |
 | 言語 | `i18n/` | 日本語と英語の文言、日時と金額の書式 |
 | 見本のデータ | `dummy/` | API の無い画面を操作できるようにする |
-| 生成と検査 | `scripts/` の一部 | 色の CSS・Service Worker を作り、見本の混入を調べる |
+| 生成と検査 | `scripts/` の一部 | 色の CSS・Service Worker を作り、本番の束から操作の定義の見本（`examples`）を外し、見本の混入を調べる |
+
+本番の束は、操作の定義（`packages/contracts/src/operations/`）を読む。定義は生成とテストのための見本を持つので、本番のビルドでは見本の値を `null` に置き換え、見本だけが使う作り物の値を最適化で落とす（`scripts/strip-examples-plugin.ts`）。ビルドの後の検査（`scripts/check-dummy-free.ts`）は、ダミーのモジュール・残った書き出し・目印に加えて、見本の文字列のうち形に特徴のあるもの（空白・`/`・`#`・`:` を含む日時・リポジトリ・URL・文など）が成果物に文字列のまま残っていないかを見る。列挙の値や短い語は、本番のコードと翻訳の文にも現れるので照らさない。
 
 ## 流れ
 

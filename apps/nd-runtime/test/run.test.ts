@@ -1218,13 +1218,11 @@ describe("runCommand: 画面から会話へ送る文", () => {
     return { harness: h, relay: h.fake.relay };
   };
 
-  it("作業中の文は渡す前のまま待たせ、作業が終わると、出所の 1 行を付けて渡し、渡したことを返して片付ける", async () => {
+  it("作業中でも、作業の終わりを待たずに、出所の 1 行を付けて文を置き、hook が受け取るまで待ち、渡したことを返して片付ける（#1023）", async () => {
     const { harness, relay } = await started("busy");
-    await harness.runFor(130_000);
-    expect(states(harness)).toEqual([]);
-    expect(placed(relay)).toBe(false);
-    await become(relay, "idle");
     await harness.runUntil(() => placed(relay));
+    // ツールの実行が長くても、渡せなかったとしない
+    await harness.runFor(130_000);
     expect(states(harness)).toEqual(["claimed"]);
     expect(await take(relay)).toEqual({ input_id: inputId(1), text: "（nd-factory の画面から ops が送った）\nテストも足して" });
     await harness.runUntil(() => harness.server.inputs.length === 0);
@@ -1262,29 +1260,24 @@ describe("runCommand: 画面から会話へ送る文", () => {
     expect(states(harness)).toEqual(["claimed", "failed", "claimed", "delivered"]);
   });
 
-  it("待っている間に取り下げた文は、作業が終わっても渡さない", async () => {
+  it("渡し始める前に取り下げた文は、渡さない", async () => {
     const { harness, relay } = await started("busy");
     await harness.runUntil(() => harness.server.paths.some((p) => p.endsWith("/local_inputs/list")));
     harness.server.inputs = [];
-    await become(relay, "idle");
     await harness.runUntil(() => states(harness).length === 1);
     await harness.runFor(10_000);
     expect(placed(relay)).toBe(false);
   });
 
-  it("置いた文が渡らないまま作業が始まると、渡す前に戻し、次の終わりに渡す", async () => {
+  it("置いた文が渡らないまま作業が始まっても、置いたままにし、1 回だけ渡す", async () => {
     const { harness, relay } = await started("idle");
     await harness.runUntil(() => placed(relay));
     await become(relay, "busy");
-    await rm(fileOf(relay, "message"));
-    await harness.runUntil(() => states(harness).length === 2);
-    expect(states(harness)).toEqual(["claimed", "pending"]);
     await harness.runFor(10_000);
-    await become(relay, "idle");
-    await harness.runUntil(() => placed(relay));
+    expect(placed(relay)).toBe(true);
     await take(relay);
     await harness.runUntil(() => harness.server.inputs.length === 0);
-    expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
+    expect(states(harness)).toEqual(["claimed", "delivered"]);
   });
 
   it("渡した直後に起き直しても、同じ文を二度置かず、渡したことを返す", async () => {
@@ -1321,18 +1314,18 @@ describe("runCommand: 画面から会話へ送る文", () => {
     await writeFile(join(h.dir, "nd-runtime.mjs"), "// bundle");
     const collector = createCollectorContext(docker.run, {}, join(h.dir, "nd-runtime.mjs"));
     h.start({ collector });
-    await h.runFor(60_000);
+    await h.runUntil(() => placed(container.dir));
     // 停止: SessionEnd の hook が、会話と文の印を消す
     docker.ps = ["d9 exited"];
     await rm(join(container.dir, "sessions", "w-org.json"));
-    await rm(fileOf(container.dir, "busy"));
+    for (const kind of ["busy", "message"]) await rm(fileOf(container.dir, kind));
     await h.runFor(330_000);
-    expect(states(h)).toEqual([]);
+    expect(states(h)).toEqual(["claimed", "pending"]);
     // 止まっている間に nd ランタイムが起き直しても、捨てない
     await h.stop();
     h.start({ collector });
     await h.runFor(60_000);
-    expect(states(h)).toEqual([]);
+    expect(states(h)).toEqual(["claimed", "pending"]);
     expect(h.server.inputs).toHaveLength(1);
     // 再開
     docker.ps = ["d9 running"];
@@ -1343,7 +1336,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
     await h.runUntil(() => h!.server.inputs.length === 0);
     await become(container.dir, "idle");
     await h.runFor(130_000);
-    expect(states(h)).toEqual(["claimed", "delivered"]);
+    expect(states(h)).toEqual(["claimed", "pending", "claimed", "delivered"]);
     expect(placed(container.dir)).toBe(false);
     expect(h.server.invalid).toBe(0);
   });
@@ -2304,7 +2297,7 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
-  it("応答の停止を受けると、セッションのコンテナの端末を 1 回だけ止めて結果を返す。待っている文には触れず、ほかの置き場の会話は止めない（#765）", async () => {
+  it("応答の停止を受けると、セッションのコンテナの端末を 1 回だけ止めて結果を返す。待っている文は置いたまま残し、ほかの置き場の会話は止めない（#765）", async () => {
     h = await createHarness();
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const root = await relayRoot(h);
@@ -2329,11 +2322,12 @@ describe("runCommand: 会話の状態", () => {
     const message = { ...inputOf(1, id, "w-org"), answers: ["次はこれ"] };
     h.server.inputs = [message, { ...inputOf(2, id, "w-org"), answers: [], interrupt: true }, { ...inputOf(3, "c1", "w-dev"), answers: [], interrupt: true }];
     await h.runUntil(() => h!.server.inputResults.length > 0);
-    expect(h.server.inputResults).toEqual([{ input_id: "inp_0190a0b0-0000-7000-8000-000000000002", state: "delivered" }]);
+    expect(h.server.inputResults).toEqual([{ input_id: "inp_0190a0b0-0000-7000-8000-000000000002", state: "delivered" }, { input_id: message.input_id, state: "claimed" }]);
     h.server.inputs = h.server.inputs.slice(0, 1);
     await h.runFor(130_000);
     expect(stops).toEqual([`nd-${id}`]);
-    expect(h.server.inputs).toEqual([message]);
+    expect(h.server.inputs).toEqual([{ ...message, state: "claimed" }]);
+    expect(existsSync(join(place.dir, "messages", "w-org.message"))).toBe(true);
     expect(h.server.invalid).toBe(0);
   });
 

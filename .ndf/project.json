@@ -124,6 +124,7 @@
       "version_store": {
         "kind": "none"
       },
+      "version_form": "datetime",
       "tag": null,
       "github_release": false,
       "cd": null,

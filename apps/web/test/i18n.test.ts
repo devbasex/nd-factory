@@ -129,6 +129,14 @@ describe("日時・数・金額", () => {
     expect(formatDateTime(iso, { locale: "ja", timeZone: "UTC" })).toContain("2026/01/02");
     expect(formatDateTime(iso, { locale: "ja", timeZone: "Asia/Tokyo" })).toContain("2026/01/03");
   });
+
+  it("書式を作り置いても、言語と時刻帯ごとに分け、正しくない時刻帯は毎回投げる（#273）", () => {
+    const iso = "2026-01-02T20:00:00.000Z";
+    expect(formatDateTime(iso, { locale: "en", timeZone: "UTC" })).not.toBe(formatDateTime(iso, { locale: "ja", timeZone: "UTC" }));
+    expect(formatDateTime(iso, { locale: "ja", timeZone: "UTC" })).toContain("2026/01/02");
+    expect(() => formatDateTime(iso, { locale: "ja", timeZone: "Not/AZone" })).toThrow(RangeError);
+    expect(() => formatDateTime(iso, { locale: "ja", timeZone: "Not/AZone" })).toThrow(RangeError);
+  });
   it("24 時間以内は相対、ちょうど 24 時間までは相対で、それより前は日時", () => {
     const at = Date.parse(iso);
     const o = { locale: "en", timeZone: "UTC" } as const;

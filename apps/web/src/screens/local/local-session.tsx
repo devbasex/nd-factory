@@ -1,7 +1,7 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -36,7 +36,7 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
-import { panelOf, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
+import { panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { keptDrafts } from "./kept-draft.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
@@ -44,6 +44,7 @@ import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
 import { placeSent, type Sending, type SentMark } from "./sent-rows.ts";
+import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
@@ -58,7 +59,7 @@ import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
-import { ReadImagesContext, UnitView } from "./unit-view.tsx";
+import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx";
 import { TranscriptDetailContext, useTranscriptDetail } from "./transcript-detail.ts";
 import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 
@@ -160,6 +161,26 @@ const bySession = (agents: readonly SessionRow[]): ReadonlyMap<string, readonly 
   new Map(agents.map(({ session_id }) => [session_id, agents.filter((row) => row.session_id === session_id)]));
 
 type ReadStatus = "loading" | "ready" | "notFound";
+
+type UnitRowProps = { unit: DisplayUnit; label: string; images: ImageLoader; sources: SourceLoader | null; subagents: SubagentSource; sent: SentMark | null };
+
+const sameMark = (a: SentMark | null, b: SentMark | null): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+// 会話の 1 単位の行。届くたびや読み直すたびに一覧を作り直しても、中身の変わらない単位は描き直さない。
+// 数百の単位を毎回描き直すと、スクロールの間にフレームが落ちる（#1144）
+const UnitRow = memo(
+  function UnitRow({ unit, label, images, sources, subagents, sent }: UnitRowProps) {
+    return (
+      <li>
+        <article aria-label={label}>
+          <UnitView unit={unit} images={images} {...(sources === null ? {} : { sources })} subagents={subagents} />
+          {sent === null ? null : <SentState mark={sent} />}
+        </article>
+      </li>
+    );
+  },
+  (a, b) => a.unit === b.unit && a.label === b.label && a.images === b.images && a.sources === b.sources && a.subagents === b.subagents && sameMark(a.sent, b.sent),
+);
 
 // rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
 function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null) {
@@ -704,6 +725,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (panel !== null) seenPanel.current = requested === null ? "" : location.search;
   }, [panel, requested, location.search]);
+  // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料）の、URL の後ろの値。見出しのタブで、進捗から戻る
+  const contentPanel = useRef("");
+  const content = requested !== null && requested !== "queue" ? location.search : contentPanel.current;
+  useEffect(() => {
+    contentPanel.current = content;
+  }, [content]);
   const now = useStatusNow(io.clock);
   // 閉じたことを覚えるのは、会話の横に並ぶ幅だけ。狭い幅では、会話へ戻るのに必ず閉じる
   const rememberClosed = (closed: boolean) => {
@@ -719,6 +746,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) }, { state: { stay: !narrow } });
   };
   const stay = requested === null || (location.state as { stay?: unknown } | null)?.stay === true;
+  // 見出しのタブは URL の値だけを変える。ブラウザーの「戻る」で前のタブへ戻れるよう、履歴に積む
+  const tabFocus = (location.state as { tab?: unknown } | null)?.tab === true;
+  const openTab = (search: string) => {
+    void navigate({ pathname: location.pathname, search }, { state: { stay: true, tab: true } });
+  };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
     setPreset((last) => ({ text: t("local.approval.askDraft", { title }), count: (last?.count ?? 0) + 1, mode: "append" }));
@@ -848,17 +880,17 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない
   const placed = placeSent(transcript.units, s.inputs, hasOlder, sending, { now: io.clock.epochMs(), working: session.state?.kind === "working" || session.state?.kind === "asking", stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
   const rowOf = (unit: DisplayUnit, sent: SentMark | null, listed: boolean) => (
-    <li>
-      <article
-        aria-label={t("local.session.unitAria", {
-          kind: t(`local.session.unit.${unitLabelKey(unit)}`),
-          at: "at" in unit && unit.at !== null ? formatDateTime(unit.at, { locale, timeZone }) : "",
-        })}
-      >
-        <UnitView unit={unit} images={transcript.images} {...(listed ? { sources: transcript.sources } : {})} subagents={subagents} />
-        {sent === null ? null : <SentState mark={sent} />}
-      </article>
-    </li>
+    <UnitRow
+      unit={unit}
+      label={t("local.session.unitAria", {
+        kind: t(`local.session.unit.${unitLabelKey(unit)}`),
+        at: "at" in unit && unit.at !== null ? formatDateTime(unit.at, { locale, timeZone }) : "",
+      })}
+      images={transcript.images}
+      sources={listed ? transcript.sources : null}
+      subagents={subagents}
+      sent={sent}
+    />
   );
   const items = [
     ...shown.map((unit) => {
@@ -990,7 +1022,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         </section>
       </div>
       {panel === null ? null : (
-        <SidePanel key={panel} kind={panel} stay={stay} width={panelWidth(panel)} onClose={closePanel}>
+        <SidePanel key={panel} kind={panel} stay={stay} tabFocus={tabFocus} width={panelWidth(panel)} tabs={panelTabs(location.search, content)} onTab={openTab} onClose={closePanel}>
           <KnownReposContext value={knownRepos}>
           {panel === "approval" || panel === "question" || panel === "verification" ? (
             <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />

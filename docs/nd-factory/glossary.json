@@ -770,6 +770,12 @@
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
+      "term": "ツールの実行の切れ目",
+      "context": "local",
+      "meaning": "Claude Code の応答の途中で、一度に呼んだツールがすべて終わり、次にモデルを呼ぶ前の時点。画面から応答の途中に送った文を、応答を止めずに会話へ渡す",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
       "term": "共有ディレクトリ",
       "context": "local",
       "meaning": "名前つきボリューム `nd-relay` の中の、コンテナごとのディレクトリ（`/nd-relay/<コンテナの ID>/`）。会話ログを置き、Claude Code の hook がセッションファイルを書き（`sessions/`）、nd ランタイムが収集コンテナを通して画面からの答え（`questions/`）と文（`messages/`）を置く。開発コンテナでは、そのコンテナの中の `/opt/nd-runtime/relay/` の下に作り、会話ログは移さない",
@@ -954,6 +960,13 @@
       "identifier": "waiting_on",
       "context": "execution",
       "meaning": "キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "承認の前",
+      "identifier": "approval_held",
+      "context": "execution",
+      "meaning": "キューの Issue が承認の工程まで来たが、PR がマージ先と衝突しているなどで、計画がまだ承認を問わない状態。揃えば承認待ちになる。人が今答えられないので「承認待ち・問い合わせ」に出さず、待ち・済みに置く。キューに無い実行が承認を待っていても、答えられる承認の依頼が無ければ、こちらに出す",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ImageLoader } from "../screens/local/image-view.tsx";
 import type { SourceLoader } from "../screens/local/unit-view.tsx";
 import { createRawReporter } from "./fold.ts";
+import { keepSame } from "./keep-same.ts";
 import { createTranscriptEngine, MAIN_STREAM, type TranscriptEngine, type WorkerReply, type WorkerRequest } from "./engine.ts";
 import type { ChunkIn, DisplayUnit } from "./types.ts";
 
@@ -113,7 +114,7 @@ function createTranscriptController(options: TranscriptOptions = {}): Transcript
 
   function deliver(reply: WorkerReply): void {
     if (reply.type === "units") {
-      views.set(reply.stream, { units: reply.units, oldestSeq: reply.oldestSeq, hasOlder: reply.hasOlder, trimmedBefore: reply.trimmedBefore, trimmedAfter: reply.trimmedAfter });
+      views.set(reply.stream, { units: keepSame(views.get(reply.stream)?.units ?? [], reply.units), oldestSeq: reply.oldestSeq, hasOlder: reply.hasOlder, trimmedBefore: reply.trimmedBefore, trimmedAfter: reply.trimmedAfter });
       failed = false;
       reportRaw(reply.units);
       notify();
@@ -291,17 +292,19 @@ export function useTranscript(sessionKey: string, options: TranscriptOptions = {
   const epoch = useSyncExternalStore(subscribe, () => active.epoch());
   const failed = useSyncExternalStore(subscribe, () => active.failed());
 
+  // 画像と元の行の読み手は、単位が届いても作り直さない。描いた単位を描き直さずに済むようにする（#1144）
+  const loaders = useMemo<{ images: ImageLoader; sources: SourceLoader }>(() => ({ images: { load: (ref) => active.image(MAIN_STREAM, ref) }, sources: { load: (ref) => active.source(MAIN_STREAM, ref) } }), [active]);
+
   return useMemo<UseTranscript>(
     () => ({
       ...main,
+      ...loaders,
       epoch,
       failed,
       append: (chunks, caughtUp) => active.append(MAIN_STREAM, chunks, caughtUp),
       prepend: (chunks) => active.prepend(MAIN_STREAM, chunks),
       reset: () => active.reset(MAIN_STREAM),
-      images: { load: (ref) => active.image(MAIN_STREAM, ref) },
       imagesOf: (agentId) => ({ load: (ref) => active.image(agentId, ref) }),
-      sources: { load: (ref) => active.source(MAIN_STREAM, ref) },
       openStream: (agentId) => {
         const listeners = new Set<(units: readonly DisplayUnit[]) => void>();
         const off = active.subscribe(() => {
@@ -330,6 +333,6 @@ export function useTranscript(sessionKey: string, options: TranscriptOptions = {
         };
       },
     }),
-    [active, main, epoch, failed],
+    [active, loaders, main, epoch, failed],
   );
 }

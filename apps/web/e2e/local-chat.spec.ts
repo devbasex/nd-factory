@@ -74,7 +74,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   // 途中まで戻って読む。長い応答の 2 つ目の段落を、読んでいる所にする
   const reading = flow(page).locator("article", { hasText: "応答 10 の段落です" }).locator(".nd-document > p").nth(1);
   const top = () => reading.evaluate((el) => el.getBoundingClientRect().top);
-  // 画面の外の発言は高さを見積もりで置くので、落ち着くまで送り直す
+  // 画像や開閉で高さが変わることがあるので、落ち着くまで送り直す
   await expect
     .poll(async () => {
       await reading.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 200));
@@ -105,10 +105,7 @@ test("補助パネルを開いても閉じても、会話の読んでいた位�
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
 
-  // 画面の外の発言は見積もりの高さで置かれ、中身が隣の発言に重なって見える。実際の高さで置いて測り、終わったら戻す
-  const real = await page.addStyleTag({ content: ".nd-chat-flow > li { content-visibility: visible !important; }" });
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
-  await real.evaluate((style) => (style as Element).remove());
 
   await closePanel(page);
   await expect(panel).toHaveCount(0);
@@ -172,6 +169,60 @@ test("離れて読んでいる間だけ下へ戻るボタンを出し、押す�
   await expect(tool.locator(".nd-code")).toContainText("long-argument-");
   expect(await fits(page)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
+});
+
+// 画面の高さより短い返事。末尾に付いていれば、なめらかに送る距離に収まる
+const shortReply = (n: number): string =>
+  JSON.stringify({ type: "assistant", uuid: `r-${n}`, timestamp: "2026-01-02T00:00:02.000Z", message: { id: `msg-r-${n}`, role: "assistant", model: "example-model", content: [{ type: "text", text: `返事 ${n} です。${"続きの文です。".repeat(8)}` }] } });
+
+// 描画のフレームごとに、ページのスクロールの位置を残す
+const recordScroll = (page: Page) =>
+  page.evaluate(() => {
+    const ys: number[] = [];
+    (window as unknown as { ys: number[] }).ys = ys;
+    const step = () => {
+      ys.push(window.scrollY);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+const recorded = (page: Page) => page.evaluate(() => (window as unknown as { ys: number[] }).ys);
+
+test("末尾に付いている間に返事が届くと、一気に飛ばずに数フレームかけて末尾へ進み、末尾に付いたままになる（#1144）", async ({ page }) => {
+  const world = await openChat(page, 30);
+  const atEnd = () =>
+    page.evaluate(() => {
+      const dock = document.querySelector(".nd-chat-dock")!.getBoundingClientRect();
+      const end = document.querySelector(".nd-chat-flow")!.getBoundingClientRect();
+      return Math.abs(end.bottom - dock.top) <= 48;
+    });
+  await expect.poll(atEnd).toBe(true);
+  await recordScroll(page);
+  pushLines(world, [shortReply(1)]);
+  await expect(flow(page)).toContainText("返事 1 です");
+  await expect.poll(atEnd).toBe(true);
+  await page.waitForTimeout(300);
+  const ys = await recorded(page);
+  const steps = ys.slice(1).map((y, i) => y - ys[i]!).filter((d) => d !== 0);
+  const total = ys.at(-1)! - ys[0]!;
+  expect(total).toBeGreaterThan(0);
+  // 末尾へ戻る向きだけに進み、1 フレームで進んだのは全体の一部
+  expect(steps.every((d) => d > 0)).toBe(true);
+  expect(steps.length).toBeGreaterThanOrEqual(3);
+  expect(Math.max(...steps)).toBeLessThan(total);
+  await expect(page.getByRole("button", { name: "最新の発言へ" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /新しい発言/ })).toHaveCount(0);
+});
+
+test("末尾から離れて読んでいる間は、返事が届いても位置が動かず、届いた数を出す（#1144）", async ({ page }) => {
+  const world = await openChat(page, 30);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  await page.waitForTimeout(400);
+  const before = await page.evaluate(() => window.scrollY);
+  pushLines(world, [shortReply(1)]);
+  await expect(page.getByRole("button", { name: "新しい発言 1 件" })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(2);
 });
 
 test("見出しの「過去の会話」と「ターミナル」が、どの幅でも画面の中に開く", async ({ page }) => {

@@ -17,7 +17,7 @@ import { TopBar } from "../ui/top-bar.tsx";
 import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince, kindOfGate } from "./frame/bell-items.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { usePanelWidth } from "./local/panel-width.ts";
-import { SessionFeedContext } from "./local/session-feed.ts";
+import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
 import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
@@ -139,6 +139,45 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
 
 type Names = ReadonlyMap<string, string>;
 
+// 未読の通知の ID を、通知の対象の ID ごとにまとめる
+function unreadOf(notices: readonly NoticeRow[]): Map<string, string[]> {
+  const unread = new Map<string, string[]>();
+  for (const n of notices) if (n.read_at === null) unread.set(n.target_id, [...(unread.get(n.target_id) ?? []), n.notice_id]);
+  return unread;
+}
+
+const isAnsweredIn = (answered: ReadonlyMap<string, string>, entry: Entry) => answered.get(entry.key) === entry.mark;
+
+type EntryFeed = Pick<SessionFeed, "machines" | "containers">;
+
+// この画面が読んだ承認と枠が読んだ一覧を 1 つの並びにし、自分の答えを待つものとほかの人の答えを待つものに分ける
+function entriesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[], feed: EntryFeed, answered: ReadonlyMap<string, string>) {
+  const itemOf = new Map(items.map((item) => [item.key, item]));
+  const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
+  // 画面から答えられない開発コンテナのものは、入口の件数と同じく並べない
+  const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
+  const rows = approvals.filter((r) => r.state === "waiting" && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
+  const listed = new Set(rows.map((entry) => entry.key));
+  const all = [...rows, ...items.filter((item) => !listed.has(item.key)).map((item) => entryOfItem(item, containerProject))]
+    .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnsweredIn(answered, entry))
+    .sort(bySince);
+  // 置き場は、PC を登録した本人にだけ返る。ほかの人の PC で待つ承認は、読めるが答えられないので、件数に数えず別の節に出す
+  const owned = new Set(approvals.filter((r) => r.place !== null).map((r) => approvalKey(r.approval_id)));
+  const waiting = all.filter((entry) => entry.item !== null || owned.has(entry.key));
+  const others = all.filter((entry) => entry.item === null && !owned.has(entry.key));
+  return { all, waiting, others };
+}
+
+// 絞り込みの選択肢は、行のあるプロジェクトと種類だけにする。読めなかったプロジェクトの名前を出さない
+function filtersOf(all: readonly Entry[], names: Names, only: string, onlyKind: string) {
+  const shownIds = [...new Set(all.flatMap((entry) => entry.projectId ?? []))].filter((id) => names.has(id));
+  const filter = shownIds.includes(only) ? only : "";
+  const kinds = BELL_KINDS.filter((kind) => all.some((entry) => entry.kind === kind));
+  const kind = kinds.find((name) => name === onlyKind) ?? "";
+  const within = (entries: readonly Entry[]) => entries.filter((entry) => (filter === "" || entry.projectId === filter) && (kind === "" || entry.kind === kind));
+  return { shownIds, filter, kinds, kind, within };
+}
+
 // 見られるプロジェクトを読み、名前を覚える。読めるまで names は null。404（denied）は「見つからない」を出すために覚える
 function useProjects(projects: ProjectsSource) {
   const [names, setNames] = useState<Names | null>(null);
@@ -212,9 +251,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   useVisibleReload(noticeRead.reload, io);
   const writer = useWriter(client, io, { returnTo: "/approvals" });
 
-  const notices: readonly NoticeRow[] = valueOf(noticeRead) ?? [];
-  const unread = new Map<string, string[]>();
-  for (const n of notices) if (n.read_at === null) unread.set(n.target_id, [...(unread.get(n.target_id) ?? []), n.notice_id]);
+  const unread = unreadOf(valueOf(noticeRead) ?? []);
   // 既読にした通知。同じ行を押し直しても送り直さない
   const marked = useRef(new Set<string>());
   const open = (targetId: string) => {
@@ -230,22 +267,10 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const navigate = useNavigate();
   const value = valueOf(read);
   const items = feed.bell ?? [];
-  const itemOf = new Map(items.map((item) => [item.key, item]));
-  const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
   // 答えた行。読み直すまでの間、承認と一覧から外した実行は出さず、標準の質問は送ったことを添える
   const [answered, setAnswered] = useState<ReadonlyMap<string, string>>(new Map());
-  const isAnswered = (entry: Entry) => answered.get(entry.key) === entry.mark;
-  // 画面から答えられない開発コンテナのものは、入口の件数と同じく並べない
-  const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
-  const rows = (value ?? []).filter((r) => r.state === "waiting" && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
-  const listed = new Set(rows.map((entry) => entry.key));
-  const all = [...rows, ...items.filter((item) => !listed.has(item.key)).map((item) => entryOfItem(item, containerProject))]
-    .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnswered(entry))
-    .sort(bySince);
-  // 置き場は、PC を登録した本人にだけ返る。ほかの人の PC で待つ承認は、読めるが答えられないので、件数に数えず別の節に出す
-  const owned = new Set((value ?? []).filter((r) => r.place !== null).map((r) => approvalKey(r.approval_id)));
-  const waiting = all.filter((entry) => entry.item !== null || owned.has(entry.key));
-  const others = all.filter((entry) => entry.item === null && !owned.has(entry.key));
+  const isAnswered = (entry: Entry) => isAnsweredIn(answered, entry);
+  const { all, waiting, others } = entriesOf(value ?? [], items, feed, answered);
   const questions = useAskedQuestions(client, io, items);
   const pending = usePendingTargets(io.device, all.map((entry) => entry.key).join());
   const unreadProjects = read.kind === "rows" ? (read.unreadProjects ?? 0) : 0;
@@ -253,12 +278,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const storedNames = useStoredNames(io.device, all.map((entry) => entry.projectId).join());
   const names = listedNames ?? storedNames;
 
-  // 絞り込みの選択肢は、行のあるプロジェクトと種類だけにする。読めなかったプロジェクトの名前を出さない
-  const shownIds = [...new Set(all.flatMap((entry) => entry.projectId ?? []))].filter((id) => names.has(id));
-  const filter = shownIds.includes(only) ? only : "";
-  const kinds = BELL_KINDS.filter((kind) => all.some((entry) => entry.kind === kind));
-  const kind = kinds.find((name) => name === onlyKind) ?? "";
-  const within = (entries: readonly Entry[]) => entries.filter((entry) => (filter === "" || entry.projectId === filter) && (kind === "" || entry.kind === kind));
+  const { shownIds, filter, kinds, kind, within } = filtersOf(all, names, only, onlyKind);
   const shownWaiting = within(waiting);
   const shownOthers = within(others);
 

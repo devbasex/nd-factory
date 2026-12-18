@@ -23,6 +23,8 @@ const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
   SessionEnd: [SHORT],
   PermissionRequest: [{ matcher: QUESTION_TOOL, timeout: WAIT_TIMEOUT_SECONDS }],
   PostToolUse: [{ matcher: QUESTION_TOOL, timeout: HOOK_TIMEOUT_SECONDS }],
+  // 応答の途中の文を渡す。ツールごとに並んで呼ばれる PostToolUse と違い、ひとまとまりに 1 回だけ呼ばれる
+  PostToolBatch: [SHORT],
   UserPromptSubmit: [SHORT, WAIT],
   Stop: [WAIT],
   Interrupt: [SHORT],
