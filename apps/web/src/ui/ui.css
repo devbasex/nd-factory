@@ -2578,9 +2578,6 @@ summary.nd-run-line::after {
   background: var(--color-ground);
   border-block-end: 1px solid var(--color-border);
 }
-.nd-panel-head h2 {
-  margin: 0;
-}
 .nd-panel-body {
   padding: var(--space-3) var(--space-4);
 }

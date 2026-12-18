@@ -2,6 +2,9 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
+  - "apps/web/e2e/approval-panel.spec.ts"
+  - "apps/web/test/local-session.test.tsx"
+  - "apps/web/test/side-panel.test.tsx"
 ---
 # 手元の会話の画面
 
