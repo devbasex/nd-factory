@@ -1,7 +1,6 @@
 ---
 covers:
   - "infra/setup/**"
-  - "infra/test/nd-setup.test.ts"
   - "infra/lib/command-options.ts"
   - "infra/lib/error-name.ts"
   - "infra/lib/settings-file.ts"
