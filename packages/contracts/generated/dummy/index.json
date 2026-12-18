@@ -88,6 +88,7 @@
   "local_inputs.interrupt": "local_inputs.interrupt.json",
   "session_containers.list": "session_containers.list.json",
   "session_queues.list": "session_queues.list.json",
+  "session_handoffs.list": "session_handoffs.list.json",
   "session_containers.create": "session_containers.create.json",
   "session_containers.stop": "session_containers.stop.json",
   "session_containers.resume": "session_containers.resume.json",
@@ -160,5 +161,7 @@
   "machine.ndf_setting_results.create": null,
   "machine.session_secrets.list": null,
   "machine.cloud_tokens.list": null,
+  "machine.session_handoffs.create": null,
+  "machine.session_handoffs.get": null,
   "machine.organizer_wipes.create": null
 }

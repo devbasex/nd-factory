@@ -7,6 +7,7 @@ import { type AfterReadOf, type ResolvedTarget, resolvedTargetsOf, successCandid
 import type { DummyDoc } from "../src/client.ts";
 import { SECRET_SHAPES } from "../src/data.ts";
 import { PREFIX_SHAPE } from "../src/settings.ts";
+import { BRANCH_NAME_SHAPE } from "../src/rows/local.ts";
 import {
   AFTER_ROWS,
   type AfterChange,
@@ -76,6 +77,7 @@ const FAKE_ACCOUNT_ID = "123456789012";
 const FAKE_MAIL_DOMAIN = "example.com";
 const FAKE_MAIL = `ops@${FAKE_MAIL_DOMAIN}`;
 const FAKE_PREFIX = "acme";
+const FAKE_BRANCH = "feature/login";
 // 境目の見本の文字列の元の長さの下限。形に上限がある文字列は、その上限まで伸ばしてから切り詰める
 const EDGE_TEXT_LENGTH = 1024;
 
@@ -316,7 +318,8 @@ function childrenOf(def: z.core.$ZodTypeDef & Record<string, unknown>): z.core.$
 const CHILD_KEYS = ["element", "innerType", "options", "left", "right", "items", "rest", "keyType", "valueType", "in", "out"] as const;
 
 // 作り物の値だけを返す文字列の形。zod-schema-faker の custom は z.custom の形にしか効かず、メールの形は内部の randexp で作るため、
-// 生成の前に形の木を写し、メール・アカウント ID・接頭辞の文字列をそれぞれの作り物の値の literal へ置き換える
+// 生成の前に形の木を写し、メール・アカウント ID・接頭辞の文字列をそれぞれの作り物の値の literal へ置き換える。
+// ブランチの名前は先読みの否定（- で始まらないなど）を持ち、randexp は先読みを守らないので、同じく作り物の値にする
 function fakeValueOf(def: z.core.$ZodTypeDef & Record<string, unknown>): string | null {
   if (def.type !== "string") return null;
   const formats = new Set<string>();
@@ -331,6 +334,7 @@ function fakeValueOf(def: z.core.$ZodTypeDef & Record<string, unknown>): string 
   if (formats.has("email")) return FAKE_MAIL;
   if (patterns.has(AWS_ACCOUNT_ID.source)) return FAKE_ACCOUNT_ID;
   if (patterns.has(PREFIX_SHAPE.source)) return FAKE_PREFIX;
+  if (patterns.has(BRANCH_NAME_SHAPE.source)) return FAKE_BRANCH;
   return null;
 }
 

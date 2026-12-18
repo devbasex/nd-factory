@@ -131,7 +131,7 @@ test("途中を読みながら、見出しのボタンに触れても、文を�
   const before = await place();
   // 見出しを上に留めない狭い幅では、見出しは会話と一緒に送られている
   if (page.viewportSize()!.width >= 640) {
-    await page.getByRole("button", { name: "ターミナル" }).focus();
+    await page.locator(".nd-local-actions").getByRole("button", { name: "操作" }).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
   }
@@ -225,24 +225,23 @@ test("末尾から離れて読んでいる間は、返事が届いても位置�
   expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(2);
 });
 
-test("見出しの「過去の会話」と「ターミナル」が、どの幅でも画面の中に開く", async ({ page }) => {
-  const world = await openChat(page, 1);
-  world.others.push(sessionRow({ session_id: "old-1", name: "acme-old", state: { kind: "ended", at: "2026-01-01T00:00:00.000Z" } }));
-  const box = () => page.locator(".nd-local-actions .nd-menu-panel:visible").boundingBox();
-  for (const [name, shown] of [["過去の会話", "acme-old"], ["ターミナル", "claude --resume organizer-1"]] as const) {
-    await page.locator(".nd-local-actions").getByRole("button", { name }).click();
-    await expect(page.locator(".nd-local-actions .nd-menu-panel:visible")).toContainText(shown);
-    const at = (await box())!;
-    expect(at.x).toBeGreaterThanOrEqual(0);
-    expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-    expect(await fits(page)).toBe(true);
-    await page.keyboard.press("Escape");
-  }
+test("見出しの「⋯」が、どの幅でも画面の中に開き、表示の切り替えとターミナルのコマンドを出す（#1197）", async ({ page }) => {
+  await openChat(page, 1);
+  const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
+  await page.locator(".nd-local-actions").getByRole("button", { name: "操作" }).click();
+  await expect(panel).toContainText("内部の行と思考を表示");
+  await panel.getByText("ターミナル", { exact: true }).click();
+  await expect(panel).toContainText("claude --resume organizer-1");
+  const at = (await panel.boundingBox())!;
+  expect(at.x).toBeGreaterThanOrEqual(0);
+  expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(await fits(page)).toBe(true);
+  await page.keyboard.press("Escape");
 });
 
-for (const [locale, name, shown] of [
-  ["ja", "ターミナル", "F8 を押すと"],
-  ["en", "Terminal", "Press F8"],
+for (const [locale, menu, name, shown] of [
+  ["ja", "操作", "ターミナル", "F8 を押すと"],
+  ["en", "Actions", "Terminal", "Press F8"],
 ] as const) {
   test(`セッションのコンテナの「ターミナル」は、シェルへの出方と戻り方を足しても、どの幅でも画面の中に開く（${locale}・#1071）`, async ({ page }) => {
     const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
@@ -251,7 +250,8 @@ for (const [locale, name, shown] of [
     await serveLocal(page, world);
     await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
     const panel = page.locator(".nd-local-actions .nd-menu-panel:visible");
-    await page.locator(".nd-local-actions").getByRole("button", { name }).click();
+    await page.locator(".nd-local-actions").getByRole("button", { name: menu }).click();
+    await panel.getByText(name, { exact: true }).click();
     await expect(panel).toContainText(shown);
     const at = (await panel.boundingBox())!;
     expect(at.x).toBeGreaterThanOrEqual(0);
@@ -330,6 +330,28 @@ test("押した直後に欄が空になり、末尾に送った文の行が出�
   await expect(sentRows(page)).toHaveCount(1);
   await expect(sentRows(page)).toContainText("Claude が読みました");
   await expect(flow(page).getByText("テストも足して", { exact: true })).toHaveCount(1);
+});
+
+test("「送りました」の間に会話の発言が届くと、同じ行のまま発言の位置で印だけ変わり、二重に出ない（#1198）", async ({ page }) => {
+  const world = await openChat(page, 1);
+  const text = ">該当は 2 件です。どこかで修正してる？";
+  const createdAt = new Date().toISOString();
+  Object.defineProperty(world.replies, "local_inputs.list", {
+    enumerable: true,
+    get: () => listOf(sent(world).length === 0 ? [] : [{ input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: [text], state: "claimed", created_at: createdAt }]),
+  });
+  await field(page).fill(text);
+  await page.keyboard.press("Enter");
+  await expect(sentRows(page)).toContainText("送りました");
+  await sentRows(page).evaluate((el) => el.setAttribute("data-probe", "1"));
+  // PC が載ったと確かめる前に、画面が会話ログの行を読む
+  pushLines(world, [screenLine("1", `${text}\n`, new Date().toISOString())]);
+  // 会話ログの行が画面に届いた（元の行を開ける）のを待ってから数える。末尾の行が残っていると、同じ文の吹き出しが 2 つになる
+  const rows = flow(page).locator("li").filter({ hasText: text });
+  await expect(rows.getByRole("button", { name: "元の行を表示" })).toHaveCount(1);
+  await expect(rows).toHaveCount(1);
+  await expect(flow(page).locator("li").last()).toHaveAttribute("data-probe", "1");
+  await expect(sentRows(page)).toContainText("Claude が読みました");
 });
 
 test("送れなかったときは、欄に文が戻り、理由が出る（#1044）", async ({ page }) => {

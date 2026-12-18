@@ -624,6 +624,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_handoffs/list",
+    "operation": "session_handoffs.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_containers/create",
     "operation": "session_containers.create",
     "endpoint": "user"
@@ -1123,6 +1130,20 @@
     "method": "POST",
     "path": "/v1/machine/cloud_tokens/list",
     "operation": "machine.cloud_tokens.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_handoffs/create",
+    "operation": "machine.session_handoffs.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_handoffs/get",
+    "operation": "machine.session_handoffs.get",
     "endpoint": "machine"
   },
 

@@ -3,11 +3,6 @@ covers:
   - "apps/web/src/screens/ndf-settings*"
   - "packages/contracts/src/operations/ndf-settings.ts"
   - "packages/core/src/ndf-setting.ts"
-  - "packages/core/test/ndf-setting.test.ts"
-  - "apps/api/test/modules/ndf-setting-*.test.ts"
-  - "apps/nd-runtime/test/ndf-setting*.test.ts"
-  - "apps/web/test/ndf-settings-*.test.ts*"
-  - "apps/web/e2e/ndf-settings.spec.ts"
 ---
 # ndf設定
 

@@ -37,6 +37,9 @@ import {
   containerId,
   fileId,
   gapReason,
+  handoffBody,
+  handoffFacts,
+  handoffName,
   INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId,
   keyStorage,
   localRole,
@@ -48,6 +51,7 @@ import {
   questionAnswers,
   questionId,
   SESSION_CONTAINERS_MAX,
+  SESSION_HANDOFFS_MAX,
   SESSION_SECRETS_MAX,
   repositoryFacts,
   runtimeUpdateProblem,
@@ -86,6 +90,7 @@ const { self: selfUpdate } = ownedBy("#700");
 const { self: selfSettings } = ownedBy("#752");
 const { self: selfSecret } = ownedBy("#754");
 const { self: selfCloud } = ownedBy("#1019");
+const { self: selfHandoff } = ownedBy("#1162");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -108,6 +113,9 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // どのセッションへどのシークレットを渡したかを、操作の記録に残す
   selfSecret("machine", "machine.session_secrets.list", "write", { auditKeys: ["machine_id", "session_id", "secret_ids"] }),
   selfCloud("machine", "machine.cloud_tokens.list", "write", { auditKeys: ["machine_id", "session_id", "project_id", "token_ids"] }),
+  selfHandoff("machine", "machine.session_handoffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // どのセッションの引継ぎ文書を、どのセッションへ渡したかを、操作の記録に残す。本文は残さない
+  selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -155,10 +163,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
 // cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始める画面が更新を案内する）。
 // images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
-// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
+// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。
+// handoff は引継ぎ文書の写しと、始める段階 handoff（#1162）。API が先に扱い、nd ランタイムはまだ知らせない。扱えるようにする変更で RUNTIME_FEATURES へ移す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
 export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "handoff";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -403,13 +412,15 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // runs は、止まった実行の続きを流せる nd ランタイムだけが付ける。付けない前の版には run を返さない
 // clis は、クラウドの CLI を入れられる nd ランタイムだけが付ける。付けない前の版には clis を載せず、CLI の無いまま始めさせる
 // cloud_tokens は、クラウドの 1 時間の証明を受け取って入れ替えられる nd ランタイムだけが付ける。付けない前の版には cloud_tokens を載せず、連携を渡さない
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional() });
+// handoffs は、引継ぎ文書を受け取って置ける nd ランタイムだけが付ける。付けない前の版には handoff を載せない
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
 // clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
-// cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), issue: z.int().min(1).optional() });
+// cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
+// handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（machines.md の「置く決まり」）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
@@ -442,6 +453,20 @@ export const sessionSecretsResponse = z.strictObject({ sealed: sealedSecrets.nul
 // 要求と応答はシークレットの受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る
 export const cloudTokensRequest = z.strictObject(sessionSecretsRequest.shape);
 export const cloudTokensResponse = z.strictObject(sessionSecretsResponse.shape);
+// ---- 前のセッションから続ける（#1162。machines.md の「写しの決まり」） ----
+
+// セッション 1 つの引継ぎ文書の写しの、今の全部。同じ SHA-256 のものは書かず、無くなった名前の写しは消す。相談のセッションの分は受けない
+export const sessionHandoffDocument = z.strictObject({ ...handoffFacts.shape, body: handoffBody, sha256: sha256Hex });
+export type SessionHandoffDocument = z.infer<typeof sessionHandoffDocument>;
+export const sessionHandoffsRequest = z.strictObject({ session_id: idOf("ses"), handoffs: z.array(sessionHandoffDocument).max(SESSION_HANDOFFS_MAX) });
+// closed は、このマシンに無いセッションか、写さないセッション（相談）の写し。何も書かない
+export const sessionHandoffsResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
+
+// 始める途中のセッション 1 つの、選ばれた引継ぎ文書の受け取り
+export const sessionHandoffGetRequest = z.strictObject(containerIdent);
+// 渡せなければ null。理由を返さない
+export const sessionHandoffGetResponse = z.strictObject({ handoff: z.strictObject({ repository: githubRepo, name: handoffName, body: handoffBody, sha256: sha256Hex }).nullable(), request_interval_seconds: requestIntervalSeconds });
+
 // 包む前の平文（JSON）。証明はこの中にだけある
 export const cloudTokens = z.strictObject({
   expires_at: utcDateTime,

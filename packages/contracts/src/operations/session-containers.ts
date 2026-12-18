@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -21,6 +21,8 @@ const { human: humanRun } = ownedBy("#865");
 const { human: humanItem } = ownedBy("#974");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
+// F30: 前のセッションから続ける（#1162。machines.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
+const { read: readHandoffs } = ownedBy("#1162");
 
 const sessionContainer = z.strictObject({
   machine_id: idOf("mch"),
@@ -45,6 +47,8 @@ const sessionContainer = z.strictObject({
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: at.optional(),
+  // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い
+  continue_from: continueFrom.optional(),
   // 今進めている段階か、失敗した段階
   step: sessionStep.nullable(),
   // 失敗の種類と、コマンドの出力の末尾
@@ -151,6 +155,21 @@ const QUEUE: SessionQueue = {
   ],
 };
 
+// 引継ぎ文書の写し（#1162）。本文は返さない。session_state は前のセッションの今の状態で、動いていれば始めると停止する
+const sessionHandoff = z.strictObject({
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  short_id: sessionNumber.nullable(),
+  session_name: sessionName.nullable(),
+  session_state: sessionContainerState,
+  ...handoffFacts.shape,
+  received_at: at,
+});
+const HANDOFFS: z.infer<typeof sessionHandoff>[] = [
+  { machine_id: MACHINE, session_id: container(1, {}).session_id, short_id: 0x11, session_name: "ログインの改善", session_state: "running", repository: "acme/web", name: "organizer-acme", purpose: "ログインの改善を続ける", written_at: "2026-01-02T23:50:00.000Z", received_at: "2026-01-02T23:51:00.000Z" },
+  { machine_id: MACHINE, session_id: container(4, {}).session_id, short_id: null, session_name: null, session_state: "stopped", repository: "acme/web", name: "dev-acme", purpose: null, written_at: null, received_at: "2026-01-02T22:00:00.000Z" },
+];
+
 // 渡すシークレット。指定すると、その通りに渡す（渡せないものを含めば state_mismatch）。省くと、非公開のリポジトリの「いつも渡す」だけを渡す
 const secretIds = z.array(idOf("sec")).max(SESSION_SECRETS_MAX);
 // 1 時間の証明を渡すクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。決め方は secret_ids と同じで、指定すると、その通りに渡す（設定の無いクラウドを含めば state_mismatch）。
@@ -165,6 +184,8 @@ const CREATE_FIELDS = z.strictObject({
   name: sessionName.optional(),
   secret_ids: secretIds.optional(),
   clouds: clouds.optional(),
+  // 前のセッションの引継ぎ文書を選んで、その続きから始める。前のセッションが準備の途中か動いていれば、停止の指示を残す
+  continue_from: continueFrom.optional(),
 });
 const NO_FIELDS = z.strictObject({});
 // null で、人の決めた名前を外し、nd ランタイムが決める会話のタイトルへ戻す
@@ -211,12 +232,20 @@ export const SESSION_CONTAINER_OPERATIONS = [
       edge: [list([])],
     },
   }),
+  // 持ち主の引継ぎ文書の写しを、プロジェクトとリポジトリで絞って、最後に書いた時刻の新しい順に返す。本文は返さない
+  readHandoffs("session_handoffs.list", ["F30"], {
+    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo }),
+    result: okList(sessionHandoff),
+    rowId: "session_id",
+    examples: { normal: [list(HANDOFFS)], edge: [list([])] },
+  }),
   human("session_containers.create", ["F30"], "session_containers.list", IDEMPOTENT, {
     fields: CREATE_FIELDS,
     item: itemWith(CREATE_FIELDS, { project_id: idOf("prj"), idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
-    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }],
+    // handoff_not_found: 選んだ引継ぎ文書の写しが無いか、持ち主・プロジェクト・リポジトリが違う。runtime_outdated: 続きから始めるマシンの nd ランタイムが引継ぎ文書を扱えない
+    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, { code: "handoff_not_found", status: 409, when: "always" }, RUNTIME_TOO_OLD],
     after: [{ read: "session_containers.list", target: "result.item.session_id" }],
     examples: { normal: CREATED.map((c) => one({ session_id: c.session_id, state: c.state })), edge: [] },
   }),

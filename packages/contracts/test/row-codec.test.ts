@@ -725,7 +725,7 @@ describe("表の行の種類の RowCodec", () => {
   const NEW_VERSION = ["login", "login_subject", "login_link", "idempotency", "answer", "delegation_used"];
   // U3b より後に足した行の種類。U3b より前の書き手が保存した行が無いため、旧形式の補いを持たない（解除の予約は #106 の詳細設計、手元のマシンと手元の会話は #399 の詳細設計。
   // 手元のマシンの行は teams から db-local へ移した新しい形で、移行も無い）
-  const AFTER_U3B = ["login_delete", "machine", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull", "github_flow", "github_installation", "primary_repository", "approval_ref", "approval_material", "open_approval", "allowed_domain", "secret", "secret_value", "secret_name", "secret_deleted"];
+  const AFTER_U3B = ["login_delete", "machine", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_handoff", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull", "github_flow", "github_installation", "primary_repository", "approval_ref", "approval_material", "open_approval", "allowed_domain", "secret", "secret_value", "secret_name", "secret_deleted"];
   const identityCases = Object.entries(ROW_CASES).filter(([name]) => name !== "audit" && !AFTER_U3B.includes(name));
 
   it.each(AFTER_U3B)("%s: U3b より後に足した行の種類は旧形式の補いを持たない", (name) => {

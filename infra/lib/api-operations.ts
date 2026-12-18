@@ -28,6 +28,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_inputs.interrupt",
   "session_containers.list",
   "session_queues.list",
+  "session_handoffs.list",
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",

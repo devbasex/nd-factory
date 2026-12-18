@@ -192,20 +192,18 @@ test.describe("進捗の帯と見出しが一緒に上に留まる画面（#1069
     await expect(page.locator(".nd-panel")).toHaveCount(0);
   });
 
-  for (const name of ["過去の会話", "ターミナル", "操作", "表示"]) {
-    test(`見出しの「${name}」をマウスで押すとメニューが開き、進捗のパネルは開かない`, async ({ page }) => {
-      await page.locator(".nd-local-actions").getByRole("button", { name, exact: true }).click();
-      const menu = page.locator(".nd-local-actions .nd-menu-panel:visible");
-      await expect(menu).toHaveCount(1);
-      // 下の帯に隠れない
-      expect(await menu.evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-      })).toBe(true);
-      await page.screenshot({ path: test.info().outputPath("menu.png") });
-      await expect(page.locator(".nd-panel")).toHaveCount(0);
-    });
-  }
+  test("見出しの「⋯」をマウスで押すとメニューが開き、進捗のパネルは開かない", async ({ page }) => {
+    await page.locator(".nd-local-actions").getByRole("button", { name: "操作" }).click();
+    const menu = page.locator(".nd-local-actions .nd-menu-panel:visible");
+    await expect(menu).toHaveCount(1);
+    // 下の帯に隠れない
+    expect(await menu.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("menu.png") });
+    await expect(page.locator(".nd-panel")).toHaveCount(0);
+  });
 
   test("「進捗を開く」のリンクの範囲は帯と同じで、帯を押すと進捗のパネルが開く", async ({ page }) => {
     const band = page.locator(".nd-queue-band");
