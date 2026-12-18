@@ -113,7 +113,7 @@ async function openSession(item: unknown, ctx: HandlerContext): Promise<OpenSess
   const session = await readSession(ctx.db, machine.machine_id as Id<"mch">, String(body["container_id"]), String(body["session_id"]), null);
   if (session === null || isExpired(session.expire_at, ctx.clock.epochMs())) return { ok: false, result: NOT_FOUND };
   if (session.role !== "organizer") return refuse(403, "local_readonly");
-  // 開発コンテナは PC の Docker まで操作できることがあるので、持ち主が PC で許すまで受けない（machines.md の「開発コンテナの守り」）
+  // 開発コンテナは PC の Docker まで操作できることがあるので、持ち主が PC で許すまで受けない（dev-containers.md の「開発コンテナの守り」）
   if (!acceptsScreenInput(machine, session.container_id)) return refuse(409, "local_machine_read_only");
   return { ok: true, machine, session };
 }

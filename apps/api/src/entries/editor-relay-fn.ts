@@ -6,7 +6,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { relay, type RelayDeps, type RelayResult } from "../modules/editors/relay.ts";
 import { createConnectionApi, type ConnectionApi } from "../modules/local/wake.ts";
 
-// セッションのエディターの中継の関数（docs/nd-factory/detail/machines.md の「セッションのエディター」）。$connect・$disconnect・$default を受ける。
+// セッションのエディターの中継の関数（docs/nd-factory/detail/session-editor.md の「セッションのエディター」）。$connect・$disconnect・$default を受ける。
 // ロールは、中継の API の接続の管理と、チケットの表の読み書きだけを持つ。操作の記録は書かない（チケットと接続の ID を残さない）
 
 /** 中継の関数の環境変数の名前 */

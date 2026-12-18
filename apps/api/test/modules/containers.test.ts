@@ -11,7 +11,7 @@ import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
-// セッションのコンテナの操作と、マシンとの受け渡し（machines.md の「セッションのコンテナ」）
+// セッションのコンテナの操作と、マシンとの受け渡し（session-containers.md の「セッションのコンテナ」）
 
 const NOT_FOUND = refusal(404, "not_found");
 const OWNED = { machineId: MCH, userId: OWNER };

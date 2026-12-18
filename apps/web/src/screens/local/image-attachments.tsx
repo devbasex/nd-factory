@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { IMAGE_LIMITS, type ImageProblem, pickImages } from "./attached-images.ts";
 
-// 会話の入力欄に添えた画像の縮小と、送れなかった画像の理由（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）
+// 会話の入力欄に添えた画像の縮小と、送れなかった画像の理由（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）
 
 export type Attachments = {
   images: readonly File[];

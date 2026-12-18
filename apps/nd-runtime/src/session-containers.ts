@@ -17,7 +17,7 @@ import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
-// 画面からの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）。
+// 画面からの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。
 // どの手順も「済んでいれば飛ばす」形で、同じ指示を何度受けても、途中で落ちても、コンテナは 1 つのままになる。
 // 登録の token と端末キーは、この部品に渡さない（I29）。触れるのは、自分のラベルの付いたコンテナとボリュームだけ
 
@@ -182,7 +182,7 @@ export type SessionManager = {
   /** このマシンが残した、ログインの待ちのコンテナの名前。Docker を使えなければ null */
   authHolds(): Promise<string[] | null>;
   /**
-   * イメージを裏で用意する（machines.md の「イメージ」）。Docker を使えると分かったら呼ぶ。済んでいるか組み立て中なら何もしない。
+   * イメージを裏で用意する（session-images.md の「イメージ」）。Docker を使えると分かったら呼ぶ。済んでいるか組み立て中なら何もしない。
    * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）。
    * 用意が済んだら、どのコンテナも使っていない前の版のイメージを消す。返す Promise は、この呼び出しで始めた用意と片付けが済むと解け、失敗しても投げない
    */
@@ -199,12 +199,12 @@ export type SessionManager = {
    */
   placeDocuments(places: readonly SessionDocumentPlace[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
-   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/machines.md の「短いセッション ID」）。
+   * 動いているセッションのコンテナに、短いセッション ID の一覧を置く（docs/nd-factory/detail/session-containers.md の「短いセッション ID」）。
    * `lists` に無いセッションからは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
-   * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/machines.md の「プロジェクトの設定の写し」）。
+   * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/session-containers.md の「プロジェクトの設定の写し」）。
    * `projects` に無いセッションからは消す。前に置いたものから変わったときだけ、そのセッションの指示の処理の後に裏で打ち、置いたら session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。
    * 始めるセッションには、覚えた写しを、リポジトリを取得する前に置く。失敗したら次に呼ばれたときに試し直す
    */
@@ -248,7 +248,7 @@ export function sessionNames(sessionId: string, machineId: string) {
   };
 }
 
-/** 認証ボリュームの中の置き場と、コンテナの中の場所（machines.md の「認証情報の置き場」） */
+/** 認証ボリュームの中の置き場と、コンテナの中の場所（machine-auth.md の「認証情報の置き場」） */
 const AUTH_MOUNTS = [
   ["claude-accounts", `${HOME}/.claude/ndf/accounts`],
   ["claude-shared", `${HOME}/.claude/ndf/shared`],
@@ -441,7 +441,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
   const present = async (tag: string): Promise<boolean> => (await run(["image", "inspect", tag])).code === 0;
   /**
-   * 反映のパイプラインが置いたイメージを、ダイジェストで固定して取り、層のタグを付ける（machines.md の「置き場から取る」）。
+   * 反映のパイプラインが置いたイメージを、ダイジェストで固定して取り、層のタグを付ける（session-images.md の「置き場から取る」）。
    * 置き場が無い・中身の要約値が今の層と違う・取れない・取ったもののダイジェストが違うときは偽を返し、呼ぶ側が組み立てに戻る
    */
   const pullPublished = async (session: string): Promise<boolean> => {
@@ -546,7 +546,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /**
-   * 前の版のイメージを片付ける（machines.md の「使われなくなったイメージの片付け」）。消すのは、nd ランタイムの付けた名前（`nd-session` と `nd-session-base`）のタグだけで、
+   * 前の版のイメージを片付ける（session-images.md の「イメージ」）。消すのは、nd ランタイムの付けた名前（`nd-session` と `nd-session-base`）のタグだけで、
    * 今の版のタグ（クラウドの CLI を重ねたものを含む）と、停止中を含むどれかのコンテナが使っているイメージのタグは残す。タグで消すので、ほかの名前の付いた同じイメージには触れない
    */
   const pruneImages = async (): Promise<void> => {
@@ -981,7 +981,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /**
-   * 「前のセッションから続ける」で選ばれた引継ぎ文書を受け取り、同じリポジトリの clone の .ndf/handoff/ に会話の利用者の権限で置く（machines.md の「置く決まり」）。
+   * 「前のセッションから続ける」で選ばれた引継ぎ文書を受け取り、同じリポジトリの clone の .ndf/handoff/ に会話の利用者の権限で置く（session-handoffs.md の「置く決まり」）。
    * 同じ名前のファイルがあれば上書きしない。置けなくてもセッションは始め、記録に残す。本文は引数に載せず、標準入力で渡す
    */
   const placeHandoff = async (i: SessionInstruction, container: string, step: Step): Promise<void> => {

@@ -9,7 +9,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
 
-// 開発コンテナの一覧（#792）と、会話の表示の選び（#793）。machines.md の「開発コンテナの一覧」
+// 開発コンテナの一覧（#792）と、会話の表示の選び（#793）。dev-containers.md
 
 const container = (name: string, state: DevContainer["state"] = "not_installed"): DevContainer => ({ docker_container_id: "a".repeat(64), name, source: { kind: "compose", name: "web" }, state });
 

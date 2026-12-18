@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { editorExecArgs, editorReadonly, editorReadonlyArgs } from "../src/editor.ts";
 import { CODE_SERVER_VERSIONS, SESSION_VERSIONS } from "../src/session-image.ts";
 
-// セッションのエディター（machines.md の「コンテナの中」「配り方とメモリ」「AI が編集しているファイル」）。
+// セッションのエディター（session-editor.md の「コンテナの中」「配り方とメモリ」「AI が編集しているファイル」）。
 // session.sh の editor と editor-readonly を、偽の code-server で打つ。偽は受けた引数を書き、--socket の UNIX ソケットで受けた字をそのまま返す
 
 const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));

@@ -1,4 +1,4 @@
-// 会話の文に添えた画像のパスの行（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。nd ランタイムが文の後ろに 1 枚 1 行で添え、
+// 会話の文に添えた画像のパスの行（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。nd ランタイムが文の後ろに 1 枚 1 行で添え、
 // 画面が会話ログから読み分ける。行の形をここだけに置く
 
 const IMAGE_LINE = /^\[画像 (\d+)\] (\/\S*\/images\/inp_[^/\s]+\/\d+\.(?:png|jpg|gif|webp))$/;

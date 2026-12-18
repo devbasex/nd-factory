@@ -14,7 +14,7 @@ import { ANY } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// 開発コンテナの一覧（#792。machines.md の「開発コンテナの一覧」）。どれが持ち主のものかは nd ランタイムが決め、ここは届いた一覧を残して持ち主に返し、持ち主が選んだ会話の表示を nd ランタイムへ渡す
+// 開発コンテナの一覧（#792。dev-containers.md）。どれが持ち主のものかは nd ランタイムが決め、ここは届いた一覧を残して持ち主に返し、持ち主が選んだ会話の表示を nd ランタイムへ渡す
 
 // マシンの行を丸ごと上書きする書き込み。自分では書かない
 export function buildDevContainersWrite(machineId: Id<"mch">, items: readonly DevContainer[], nowMs: number): TransactItem {

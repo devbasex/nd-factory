@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runtimeFacts, supportsFeature } from "../../src/modules/machines/features.ts";
 
-// nd ランタイムが使える機能の有無（machines.md の「使える機能の知らせ」）
+// nd ランタイムが使える機能の有無（runtime-update.md の「使える機能の知らせ」）
 
 describe("supportsFeature", () => {
   it.each([

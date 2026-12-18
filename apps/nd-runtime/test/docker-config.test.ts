@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createIsolatedDockerRunner, prepareDockerConfig } from "../src/docker-config.ts";
 
-// nd ランタイムがイメージを組み立てて取るときの、専用の Docker の設定（machines.md の「イメージ」）
+// nd ランタイムがイメージを組み立てて取るときの、専用の Docker の設定（session-images.md の「イメージ」）
 
 let root: string;
 let home: string;

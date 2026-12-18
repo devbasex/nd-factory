@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createCommandRunner, type CommandRunner } from "./command.ts";
 import { isErrno } from "./state.ts";
 
-// nd ランタイムがイメージを組み立てて取るときに使う、専用の Docker の設定（docs/nd-factory/detail/machines.md の「イメージ」）。
+// nd ランタイムがイメージを組み立てて取るときに使う、専用の Docker の設定（docs/nd-factory/detail/session-images.md の「イメージ」）。
 // 使うイメージはすべて公開のものなので、利用者の認証情報（credsStore・credHelpers・auths）を読まない。
 // macOS のキーチェーンにある認証情報は、画面のある操作を待って返らないことがあり、組み立てが止まる。
 // 接続先（docker context）とプラグイン（buildx）とプロキシは、利用者の設定から引き継ぐ。利用者の設定のファイルは読むだけで変えない

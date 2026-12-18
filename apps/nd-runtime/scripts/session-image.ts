@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { contentTag, readSessionFiles, sessionBuildArgs, type SessionFiles, sessionImageTags, writeImageContext } from "../src/session-image.ts";
 
 // 反映のパイプライン（infra/lib/pipeline-stack.ts の「セッションのイメージ」の段）が、版ごとのセッションのイメージを組み立てて置き場へ置く
-// （docs/nd-factory/detail/machines.md の「置き場から取る」）。PC の nd ランタイムと同じファイルと同じ要約値でタグを付ける。
+// （docs/nd-factory/detail/session-images.md の「置き場から取る」）。PC の nd ランタイムと同じファイルと同じ要約値でタグを付ける。
 //   build <置き場> <CPU>: その CPU のイメージを組み立てて `<置き場>:<タグ>-<CPU>` へ置く。置き場に既にあれば組み立てない
 //   publish <置き場>: 2 つの CPU のイメージを 1 つのタグ `<置き場>:<タグ>` にまとめ、`<置き場>:<タグ>@sha256:<64 桁>` を標準出力へ出す
 
