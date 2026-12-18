@@ -3,7 +3,7 @@ import type { BodyFaultReason } from "@nd-factory/contracts/request-body";
 import type { AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { AuditChannel } from "../audit.ts";
 import type { AuthEndpoint, AuthSetup, Principal } from "../auth/authenticate.ts";
-import type { ItemAuthz, ScopeReader } from "../authorize.ts";
+import type { ConfirmationStage, ItemAuthz, ScopeReader } from "../authorize.ts";
 import type { Clock } from "../clock.ts";
 import type { TransactItem } from "../conditional-write.ts";
 import type { Db, StoredRow } from "../db.ts";
@@ -126,6 +126,8 @@ export type DispatchDeps = {
   readonly db: Db;
   readonly clock: Clock;
   readonly log: Logger;
+  // 人の確定の段階。無ければ human とみなす（API の起点が環境変数 ND_CONFIRMATION_STAGE から決める）
+  readonly confirmationStage?: ConfirmationStage;
 };
 
 // HTTP API（ペイロードの形式 2.0）の要求のうち、振り分けが読む所

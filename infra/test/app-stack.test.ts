@@ -11,6 +11,8 @@ import routesData from "@nd-factory/contracts/generated/routes.json" with { type
 import { beforeAll, describe, expect, it } from "vitest";
 import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS } from "../lib/api-operations.ts";
 import { AppStack } from "../lib/app-stack.ts";
+import { checkTemplateStage } from "../lib/assembly-check.ts";
+import { confirmationStage } from "../lib/confirmation-stage.ts";
 import { MACHINE_API_ENV } from "../../packages/contracts/test/fixtures/machine-env.ts";
 import { MACHINE_API_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
@@ -182,6 +184,7 @@ describe("AppStack（client_id なし）", () => {
         "LOCAL_MAX_STORED_BYTES",
         "LOCAL_TABLE",
         "MACHINE_SOCKET_ENDPOINT",
+        "ND_CONFIRMATION_STAGE",
         "ND_RUNTIME_DOWNLOAD_URL",
         "ND_RUNTIME_MIN_VERSION",
         "ND_RUNTIME_SHA256",
@@ -1121,5 +1124,26 @@ describe("SIGNIN_TEAM_OPERATIONS", () => {
         "invitations.delete",
       ].sort(),
     );
+  });
+});
+
+// 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」）。合成は設定から段階を決めて関数の環境変数へ入れ、
+// 反映の直前の検査が設定から決め直した段階と照らして通る
+describe("AppStack の人の確定の段階", () => {
+  it.each([
+    ["2 つのキーが無い", BASE_SETTINGS, "human"],
+    ["開発", { ...BASE_SETTINGS, launch_declared: false, environment_kind: "development" }, "ai"],
+    ["宣言していない本番", { ...BASE_SETTINGS, launch_declared: false, environment_kind: "production" }, "ai"],
+    ["商用利用を宣言した本番", { ...BASE_SETTINGS, launch_declared: true, environment_kind: "production" }, "human"],
+  ] as Array<[string, Settings, "ai" | "human"]>)("%sの設定は、API の関数に段階 %s を入れ、反映の側の照合を通る", (_name, settings, stage) => {
+    const template = build(settings).template.toJSON();
+    expect(confirmationStage(settings)).toBe(stage);
+    const api = Object.values(template.Resources as Record<string, { Type: string; Properties: Record<string, unknown> }>).find(
+      (r) => r.Type === "AWS::Lambda::Function" && r.Properties["FunctionName"] === "acme-test-api-fn",
+    );
+    expect((api?.Properties["Environment"] as { Variables: Record<string, unknown> }).Variables["ND_CONFIRMATION_STAGE"]).toBe(stage);
+    expect(checkTemplateStage(template, confirmationStage(settings))).toEqual([]);
+    // 違う段階を期待すると止まる
+    expect(checkTemplateStage(template, stage === "ai" ? "human" : "ai")).not.toEqual([]);
   });
 });

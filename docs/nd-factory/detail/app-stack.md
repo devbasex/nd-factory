@@ -10,6 +10,7 @@ covers:
   - "infra/**/naming*.ts"
   - "infra/lib/network.ts"
   - "infra/lib/node-function.ts"
+  - "packages/contracts/test/fixtures/machine-env.ts"
   - "infra/**/web-rewrite*.ts"
 ---
 # AWS のスタック
@@ -70,6 +71,8 @@ flowchart LR
 ログインの戻り先は、通常のサインイン（`/`）・ログインをつなぐ戻り・サインアウトの確認の戻り（`/signed-out`）の 3 つだけを登録し、サインアウト先は `/signed-out` だけにする。GitHub App の戻り（`/github/return`）は Cognito を通らないので、GitHub の側に登録する。API は時刻（`Date`）と、呼びすぎのときに待つ長さ（`Retry-After`）のヘッダーを画面に公開する。画面が端末の時計に頼らず期限を決め、API が求める長さだけ待つためである。
 
 合成は [サービスのバージョンとコミットの番号](repository.md#バージョン) を決め、画面とマシンの要求を受ける 2 つの API の関数へ、環境変数で渡す。関数が [応答のヘッダーに載せる](api.md#応答に載せるバージョン)。
+
+合成は設定から [人の確定の段階](api.md#人の確定の段階) も決め、アプリの Node の関数の全部へ環境変数 `ND_CONFIRMATION_STAGE` で渡す。API Gateway が呼ぶ関数を選んで入れると、足した関数に漏れて、反映の直前の検査で止まるためである。
 
 名前は `<prefix>-<environment>-<用途>`、秘密と SSM のパラメーターは `/` でつなぐ。すべての資源にタグ `app-prefix` と `app-env` を付け、費用をタグで分けて読む。S3 のバケットは全リージョンで名前が重なりうるので、名前を付けずにタグで見分ける。
 

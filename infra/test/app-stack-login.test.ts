@@ -357,6 +357,7 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
       "GITHUB_IDP_ISSUER",
       "GITHUB_IDP_REDIRECT_URI",
       "GITHUB_SIGNING_KEYS",
+      "ND_CONFIRMATION_STAGE",
       "USERS_TABLE",
     ]);
     expect(vars.GITHUB_CLIENT_ID).toBe(GITHUB_CLIENT_ID);

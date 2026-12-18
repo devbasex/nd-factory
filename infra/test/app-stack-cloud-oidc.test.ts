@@ -119,7 +119,7 @@ describe("AppStack の cloud_federation のある設置", () => {
   it("公開の端点の関数は発行者の URL と枠の鍵の ARN を持ち、権限は全部の枠の kms:GetPublicKey だけ", () => {
     const [, fn] = cloudFunction(b);
     const vars = (fn.Properties?.Environment as { Variables: Record<string, unknown> }).Variables;
-    expect(Object.keys(vars).sort()).toEqual(["CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS"]);
+    expect(Object.keys(vars).sort()).toEqual(["CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", "ND_CONFIRMATION_STAGE"]);
     expect(vars.CLOUD_OIDC_ISSUER).toEqual({ "Fn::Join": ["", [{ "Fn::GetAtt": ["ApiF70053CD", "ApiEndpoint"] }, "/oidc/cloud"]] });
     expect(json(vars.CLOUD_SIGNING_KEYS)).toContain(json({ "Fn::GetAtt": [cloudKey(b, "k1"), "Arn"] }));
     const statements = cloudStatements(b);

@@ -273,9 +273,9 @@ describe("checkTemplateStage", () => {
     expect(checkTemplateStage(t, expected)).not.toEqual([]);
   });
 
-  it("実際のアプリの合成に ai を期待すると、未設定の関数が違反になる", () => {
+  it("2 つのキーの無い設定の実際のアプリの合成は、関数に human を入れ、ai を期待すると違反になる", () => {
     const functions = Object.values(appTemplate().Resources).filter((r) => r.Type === "AWS::Lambda::Function");
-    expect(functions.some((r) => (r.Properties as Env).Environment?.Variables?.ND_CONFIRMATION_STAGE)).toBe(false);
+    expect(functions.some((r) => (r.Properties as Env).Environment?.Variables?.ND_CONFIRMATION_STAGE === "human")).toBe(true);
     expect(checkTemplateStage(appTemplate(), "ai")).not.toEqual([]);
   });
 });
