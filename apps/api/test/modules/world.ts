@@ -19,6 +19,7 @@ import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/i
 import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
+import type { EditorAccess } from "../../src/modules/local/editors.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
@@ -61,7 +62,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -112,7 +113,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
       ...createDecisionHandlers(modules),
       ...createTeamHandlers({ clock, log }),
       ...createAllowedDomainHandlers(),
-      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }), isPrivateRepository }),
+      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
       ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
       ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
     },

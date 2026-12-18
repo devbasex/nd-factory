@@ -1,62 +1,16 @@
 import { createClock } from "@nd-factory/core/clock";
-import { EDITOR_LINK_TTL_MS, EDITOR_SIDES, EDITOR_TICKET_TTL_MS, type EditorLink, type EditorSide, type EditorStore } from "@nd-factory/core/editor-tickets";
+import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS } from "@nd-factory/core/editor-tickets";
 import { createLogger } from "@nd-factory/core/log";
-import type { Id } from "@nd-factory/core/ids";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createEditorRelayHandler, type EditorRelayEvent } from "../../src/entries/editor-relay-fn.ts";
 import { forgetLinkedForTest, presentedTicket } from "../../src/modules/editors/relay.ts";
 import { EDITOR_PROTOCOL, EDITOR_TICKET_HEADER, EDITOR_TICKET_PROTOCOL_PREFIX, newEditorTickets, type NewEditorTickets } from "../../src/modules/editors/tickets.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
+import { fakeEditorStore as fakeStore } from "./editor-store-fake.ts";
 
 // 中継の Lambda（machines.md の「中継の運び方」「接続チケット」）。チケットの表は、同じ条件を持つ手元の偽で置き換える
 
 const EDITOR_ORIGIN = "https://EXAMPLE1.cloudfront.net";
-
-type TicketRow = { editorId: Id<"edt">; side: EditorSide; used: boolean; expiresAtMs: number };
-type EditorRow = { editorId: Id<"edt">; linkExpiresAtMs: number; connections: Partial<Record<EditorSide, string>> };
-
-/** チケットの表の偽。行は要約値でしか引けず、平文のチケットを持たない */
-function fakeStore(): EditorStore & { readonly rows: Map<string, unknown> } {
-  const rows = new Map<string, unknown>();
-  const link = (row: EditorRow): EditorLink => ({ editorId: row.editorId, linkExpiresAtMs: row.linkExpiresAtMs, connections: { ...row.connections } });
-  return {
-    rows,
-    async create(t) {
-      rows.set(`EDITOR#${t.editorId}`, { editorId: t.editorId, linkExpiresAtMs: t.linkExpiresAtMs, connections: {} } satisfies EditorRow);
-      for (const side of EDITOR_SIDES) rows.set(`TICKET#${t.hashes[side]}`, { editorId: t.editorId, side, used: false, expiresAtMs: t.ticketExpiresAtMs } satisfies TicketRow);
-    },
-    async consume({ hash, side, connectionId, nowMs }) {
-      const ticket = rows.get(`TICKET#${hash}`) as TicketRow | undefined;
-      const editor = ticket === undefined ? undefined : (rows.get(`EDITOR#${ticket.editorId}`) as EditorRow | undefined);
-      if (ticket === undefined || editor === undefined || ticket.used || ticket.side !== side || ticket.expiresAtMs <= nowMs) return null;
-      if (editor.connections[side] !== undefined || editor.linkExpiresAtMs <= nowMs) return null;
-      ticket.used = true;
-      editor.connections[side] = connectionId;
-      rows.set(`CONNECTION#${connectionId}`, { editorId: ticket.editorId, side });
-      return { editorId: ticket.editorId };
-    },
-    async connection(connectionId) {
-      return (rows.get(`CONNECTION#${connectionId}`) as { editorId: Id<"edt">; side: EditorSide } | undefined) ?? null;
-    },
-    async editor(editorId) {
-      const row = rows.get(`EDITOR#${editorId}`) as EditorRow | undefined;
-      return row === undefined ? null : link(row);
-    },
-    async extend(editorId, nowMs) {
-      const row = rows.get(`EDITOR#${editorId}`) as EditorRow | undefined;
-      if (row === undefined || row.linkExpiresAtMs <= nowMs) return false;
-      row.linkExpiresAtMs = nowMs + EDITOR_LINK_TTL_MS;
-      return true;
-    },
-    async close(editorId) {
-      const row = rows.get(`EDITOR#${editorId}`) as EditorRow | undefined;
-      if (row === undefined) return null;
-      rows.delete(`EDITOR#${editorId}`);
-      for (const id of Object.values(row.connections)) rows.delete(`CONNECTION#${id}`);
-      return link(row);
-    },
-  };
-}
 
 type World = {
   now: number;

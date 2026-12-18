@@ -3020,6 +3020,72 @@
       }
     ],
 
+    "session_editors.open": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "editors_unavailable",
+        "status": 409
+      },
+      {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      }
+    ],
+
+    "session_editors.close": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
     "ndf_auths.get": [
       {
         "code": "item_invalid",

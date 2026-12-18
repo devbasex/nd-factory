@@ -168,7 +168,7 @@ export class AppStack extends Stack {
 
     // 骨組みの古い利用者の表（accounts）。関数の環境変数と権限からは外してある。#1207 が反映のパイプラインだけで 2 回に分けて消す。
     // 1 回目（この定義）は消す設定へ変えるだけで、表は消えない。2 回目でこの定義を外すと表が消える。
-    // 2 回目は 1 回目の反映が済んでから行う。手順と戻しの予行は docs/operations/retire-accounts-table.md にある
+    // 2 回目は 1 回目の反映が済んでから行う。消す手順と戻す手順は docs/operations/retire-accounts-table.md にある
     new TableV2(this, "UsersTable", {
       tableName: names.accountsTable,
       partitionKey: { name: "pk", type: AttributeType.STRING },
@@ -513,7 +513,8 @@ export class AppStack extends Stack {
     socket.stage.grantManagementApiAccess(userFunction);
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
-    this.addEditorRelay(names);
+    // チケットを出す api-fn とマシンの API の関数、切る定期ジョブの関数に、チケットの表の読み書きと中継の接続の管理を許す
+    this.addEditorRelay(names, [userFunction, apiFunction, purgeFunction]);
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
     if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
@@ -607,8 +608,8 @@ export class AppStack extends Stack {
   // チケットの表（オンデマンド・TTL）・中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理と
   // チケットの表の読み書きだけを持つ。エディターのページは画面の置き場と別の置き場に置く（画面の配信から読めると、エディターのページが
   // 画面のオリジンで開けてしまう）
-  // チケットを出す・切る API の関数と定期ジョブの関数への許可は、それらが表を読み書きするコードと一緒に足す
-  private addEditorRelay(names: AppResourceNames): void {
+  // users は、チケットを出す・切る既存の関数（api-fn・マシンの API の関数・定期ジョブの関数）。チケットの表の読み書きと、中継の API の接続の管理だけを足す
+  private addEditorRelay(names: AppResourceNames, users: readonly NodejsFunction[]): void {
     // 中身は 60 秒のチケットと 15 分の接続だけだが、表の決まり（スタックを消しても残す・PITR）はほかの表と同じにする
     const table = new TableV2(this, "EditorTickets", {
       tableName: names.editorTable,
@@ -639,7 +640,7 @@ export class AppStack extends Stack {
       functionName: names.editorRelayFunction,
       entry: EDITOR_RELAY_ENTRY,
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
-      environment: { EDITOR_TABLE: table.tableName, EDITOR_ORIGIN: editorOrigin },
+      environment: { [API_ENV_NAMES.editorTable]: table.tableName, [API_ENV_NAMES.editorOrigin]: editorOrigin },
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
     const integration = new WebSocketLambdaIntegration("EditorRelayIntegration", fn);
@@ -652,6 +653,14 @@ export class AppStack extends Stack {
     });
     const stage = new WebSocketStage(this, "EditorRelayStage", { webSocketApi: api, stageName: names.machineSocketStage, autoDeploy: true });
     stage.grantManagementApiAccess(fn);
+    for (const user of users) {
+      user.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
+      stage.grantManagementApiAccess(user);
+      user.addEnvironment(API_ENV_NAMES.editorTable, table.tableName);
+      user.addEnvironment(API_ENV_NAMES.editorOrigin, editorOrigin);
+      user.addEnvironment(API_ENV_NAMES.editorRelayUrl, stage.url);
+      user.addEnvironment(API_ENV_NAMES.editorRelayEndpoint, stage.callbackUrl);
+    }
     new CfnOutput(this, "EditorOrigin", { value: editorOrigin });
   }
 

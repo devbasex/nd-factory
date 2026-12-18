@@ -198,6 +198,10 @@ describe("AppStack（client_id なし）", () => {
         "COGNITO_AUTHORIZE_URL",
         "COGNITO_TOKEN_URL",
         "COGNITO_USER_POOL_ID",
+        "EDITOR_ORIGIN",
+        "EDITOR_RELAY_ENDPOINT",
+        "EDITOR_RELAY_URL",
+        "EDITOR_TABLE",
         "ENABLED_IDPS",
         "IDEMPOTENCY_TABLE",
         "IDP_NAMES",
@@ -386,13 +390,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧の 44 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターの 46 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(21 + 44 + 28 + 2 + 4 + 7 + 3 + 7);
+    expect(expected).toHaveLength(21 + 46 + 28 + 2 + 4 + 7 + 3 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -958,8 +962,10 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     );
     expect(variables["LOCAL_TABLE"]).toBe("acme-test-db-local");
     const manage = statementsFor(built.template, fn, "execute-api:ManageConnections");
-    expect(manage).toHaveLength(1);
-    expect(JSON.stringify(manage[0]!["Resource"])).toContain("MachineSocketApi");
+    // 起こす合図の API と、セッションのエディターの中継の API（チケットを渡し、切る）
+    expect(manage).toHaveLength(2);
+    expect(JSON.stringify(manage.map((st) => st["Resource"]))).toContain("MachineSocketApi");
+    expect(JSON.stringify(manage.map((st) => st["Resource"]))).toContain("EditorRelayApi");
   });
 
   it("WebSocket の関数は表 local を読み書きでき、表の名前の環境変数を持つ（URL は循環を避けて持たない）", () => {
@@ -1032,6 +1038,20 @@ describe("AppStack のセッションのエディターの中継", () => {
       } else {
         expect(st.Resource).toEqual({ "Fn::GetAtt": [tableId, "Arn"] });
       }
+    }
+  });
+
+  it("チケットを出し切る api-fn・マシンの API の関数・定期ジョブの関数に、チケットの表の読み書きと中継の API の接続の管理と、中継の値の環境変数を足す", () => {
+    const { id: tableId } = tableNamed(built.template, "acme-test-editor-tickets");
+    for (const name of ["acme-test-api-fn", "acme-test-machine-api", "acme-test-local-purge"]) {
+      const fn = functionNamed(built.template, name);
+      const table = statementsFor(built.template, fn, "dynamodb:ConditionCheckItem").filter((st) => JSON.stringify(st["Resource"]) === JSON.stringify({ "Fn::GetAtt": [tableId, "Arn"] }));
+      expect([name, [table[0]?.["Action"]].flat().sort()]).toEqual([name, ["dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]]);
+      const manage = statementsFor(built.template, fn, "execute-api:ManageConnections").filter((st) => JSON.stringify(st["Resource"]).includes(relayApi().id));
+      expect([name, manage.length]).toEqual([name, 1]);
+      const variables = variablesOf(fn);
+      expect([name, Object.keys(variables).filter((key) => key.startsWith("EDITOR_")).sort()]).toEqual([name, ["EDITOR_ORIGIN", "EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE"]]);
+      expect(variables["EDITOR_TABLE"]).toEqual({ Ref: tableId });
     }
   });
 

@@ -48,4 +48,4 @@ const NO_REASON = "失敗の理由は届いていません。実行の詳細を�
  * 同じ失敗（実行と理由の組）に 1 回だけ頼むのを、会話に送った文が同じかで見分ける
  */
 export const askFixText = (fact: Pick<QueueFailureFact, "repo" | "name" | "title" | "reason">): string =>
-  `「${failureTitle(fact)}」が止まっています。\n理由: ${fact.reason ?? NO_REASON}\n原因を調べて対処してください。`;
+  `「${failureTitle(fact)}」が止まっています。\n理由: ${fact.reason ?? NO_REASON}\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;

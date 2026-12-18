@@ -98,6 +98,7 @@ function scheduledDeps(table: FakeTable, remainingMs = () => 60_000): ScheduledD
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
     closeConnection: async () => {},
+    closeEditors: async () => {},
   };
 }
 

@@ -118,6 +118,7 @@ function scheduledDeps(table: FakeTable): ScheduledDeps {
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
     closeConnection: async () => {},
+    closeEditors: async () => {},
   };
 }
 

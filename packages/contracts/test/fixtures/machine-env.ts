@@ -19,6 +19,11 @@ const required: readonly string[] = [
   API_ENV_NAMES.inputImagesBucket,
   API_ENV_NAMES.secretsKeyId,
   API_ENV_NAMES.webOrigin,
+  // セッションのエディターの中継（#681）。nd ランタイムへチケットを渡し、切る
+  API_ENV_NAMES.editorTable,
+  API_ENV_NAMES.editorOrigin,
+  API_ENV_NAMES.editorRelayUrl,
+  API_ENV_NAMES.editorRelayEndpoint,
 ];
 
 /** 設定か反映の経路によって渡す。無いことが正しい設置がある */

@@ -124,6 +124,8 @@ const GENERATED = [
   `${DUMMY_DIR}/session_queue_items.dismiss.json`,
   `${DUMMY_DIR}/consultations.create.json`,
   `${DUMMY_DIR}/consultations.push.json`,
+  `${DUMMY_DIR}/session_editors.open.json`,
+  `${DUMMY_DIR}/session_editors.close.json`,
   `${DUMMY_DIR}/ndf_auths.get.json`,
   `${DUMMY_DIR}/ndf_auths.delete.json`,
   `${DUMMY_DIR}/ndf_auths.update.json`,
