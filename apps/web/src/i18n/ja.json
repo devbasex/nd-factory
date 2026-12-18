@@ -60,6 +60,7 @@
       "machines": "所有PC",
       "ndf": "ndf設定",
       "teams": "所属チーム",
+      "projectsOf": "{{team}} のプロジェクトの設定",
       "teamCount_one": "{{count}} チームに所属",
       "teamCount_other": "{{count}} チームに所属"
     },

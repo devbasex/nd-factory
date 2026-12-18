@@ -477,8 +477,11 @@ function WaitingDetail({ client, io, frame, entry, text, asked, onAnswered }: Wa
   const { t } = useI18n();
   return (
     <>
-      {/* 承認の依頼は、資料が自分の題を見出しに出す */}
-      {entry.approval === null ? <h2>{text}</h2> : null}
+      {/* 選んだ行と同じ印と問いの 1 文を先頭に出し、一覧のどの行の詳細かが見て分かるようにする。承認の依頼は、この下に資料が自分の題を出す */}
+      <h2 className="nd-waiting-head" data-part="detail-head">
+        <StatusBadge {...entry.badge} />
+        <span>{text}</span>
+      </h2>
       <p className="nd-note">{t(entry.blocks)}</p>
       {entry.approval !== null ? (
         <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} />

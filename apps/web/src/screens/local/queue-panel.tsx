@@ -36,7 +36,7 @@ import {
   type WaitLabel,
 } from "./queue-view.ts";
 import { isAboutIssue } from "./session-place.ts";
-import { panelOfGate, withPanel } from "./side-panel.tsx";
+import { panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
 // 読むだけで、キューと実行を操作する手段は置かない。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
@@ -205,8 +205,13 @@ type RowProps = {
  * 一覧の 1 件。番号・題・今の状態を 1 行に収め、題を省略する。fold があれば行を押すと下に開き（実行中の工程の一覧）、無ければ実行の詳細を開く。
  * action は行の右の、次にすること（回答する・対処する）
  */
+// 進捗の隣のタブで開いている中身（実行の詳細か資料）を開いた URL の後ろの値。無ければ空
+const OpenedContext = createContext("");
+
 function Row({ id, group, name, title, repo, status, to, action, fold, issue = null }: RowProps) {
   const head = [name, title].filter((part) => part !== null).join(" ");
+  // 隣のタブで開いている中身の行。進捗へ戻っても、どの行の詳細かが見て分かるよう印を付ける
+  const current = samePanel(to, useContext(OpenedContext));
   // 番号のリンクは行の押し先（実行の詳細）の外に置き、当たり判定を分ける（a の中に a を置けない）
   const ref =
     issue === null ? null : (
@@ -230,17 +235,17 @@ function Row({ id, group, name, title, repo, status, to, action, fold, issue = n
     </>
   );
   return (
-    <li className="nd-local-row nd-run-row" data-entry={id} data-group={group}>
+    <li className="nd-local-row nd-run-row" data-entry={id} data-group={group} data-current={current ? "true" : undefined}>
       {ref}
       {fold === null ? (
-        <Link className="nd-run-line" to={{ search: to }}>
+        <Link className="nd-run-line" to={{ search: to }} aria-current={current ? "true" : undefined}>
           {line}
         </Link>
       ) : (
         <details className="nd-run-fold">
           <summary className="nd-run-line">{line}</summary>
           {fold}
-          <Link className="nd-note" data-part="row-detail" to={{ search: to }}>
+          <Link className="nd-note" data-part="row-detail" to={{ search: to }} aria-current={current ? "true" : undefined}>
             {head === "" ? null : <span className="nd-visually-hidden">{head} </span>}
             <OpenDetail />
           </Link>
@@ -447,6 +452,7 @@ export function QueuePanelBody({
   now,
   place = null,
   asked = [],
+  opened = "",
 }: {
   queue: SessionQueue | null;
   waiting?: readonly ApprovalRow[];
@@ -457,6 +463,8 @@ export function QueuePanelBody({
   now: number;
   place?: QueuePlace | null;
   asked?: readonly AskedFailure[];
+  // 隣のタブで開いている中身を開いた URL の後ろの値。その行に印を付ける
+  opened?: string;
 }) {
   const { t } = useI18n();
   // そのコンテナの NDF が受ける名前で案内する
@@ -464,14 +472,14 @@ export function QueuePanelBody({
   if (!hasQueue(queue)) {
     const answerable = waiting.filter((row) => row.answerable !== false);
     return (
-      <>
+      <OpenedContext value={opened}>
         {answerable.length === 0 ? null : (
           <Card card="yours" count={answerable.length} kinds={[["approval", answerable.length]]}>
             <ApprovalRows rows={approvalEntries([], answerable)} mixed={false} search={search} now={now} place={place} />
           </Card>
         )}
         <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>
-      </>
+      </OpenedContext>
     );
   }
   const view = queueView(queue, halted || beforeResume, asked, waiting);
@@ -499,6 +507,7 @@ export function QueuePanelBody({
   else if (!halted && beforeResume) note = t("local.queue.beforeResume");
   else if (view.paused) note = t("local.queue.pausedRunning", { command });
   return (
+    <OpenedContext value={opened}>
     <div data-part="queue">
       <p className="nd-local-meta" data-part="queue-slots">
         <span>{slots.limit === null ? t("local.queue.slotsNoLimit", { running: slots.running }) : t("local.queue.slots", { running: slots.running, limit: slots.limit })}</span>
@@ -525,6 +534,7 @@ export function QueuePanelBody({
         {rowsOf(later)}
       </Card>
     </div>
+    </OpenedContext>
   );
 }
 

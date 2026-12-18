@@ -60,6 +60,7 @@
       "machines": "Machines",
       "ndf": "NDF settings",
       "teams": "Your teams",
+      "projectsOf": "Project settings in {{team}}",
       "teamCount_one": "Member of {{count}} team",
       "teamCount_other": "Member of {{count}} teams"
     },
