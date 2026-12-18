@@ -155,6 +155,21 @@ describe("readSessionQueue", () => {
     expect(queue?.runs[0]).toMatchObject({ issue: 11, step: "build", usd: 0.5, steps: null });
   });
 
+  // 現状固定（#1192 のリファクタリングの前に、キューの値の境目を readSessionQueue の入口から固定する）
+  it.each<[string, Record<string, unknown>, unknown[], Record<string, unknown>]>([
+    ["並列の数が 0・動いている数が負なら null", { status_version: 1, state: "running", concurrency: 0, running: -1 }, OLD_QUEUE.items, { concurrency: null, running: null, state: "running" }],
+    ["並列の数が 1・動いている数が 0 ならそのまま", { status_version: 1, state: "running", concurrency: 1, running: 0 }, OLD_QUEUE.items, { concurrency: 1, running: 0 }],
+    ["項目も作業場所も無ければ状態は null", { status_version: 1, state: "running", repos: [] }, [], { state: null, items: [] }],
+    ["作業場所だけあれば状態を返す", { status_version: 1, state: "running", repos: ["/work/acme-app"] }, [], { state: "running", items: [] }],
+    ["状態が無ければ null", { status_version: 1 }, OLD_QUEUE.items, { state: null }],
+    ["版が無ければ形の違いとして、計画の無いキュー", { state: "running" }, OLD_QUEUE.items, { status_version: "none", state: null, items: [] }],
+    ["版は 64 文字で切る", { status_version: "v".repeat(80), state: "running" }, OLD_QUEUE.items, { status_version: `"${"v".repeat(63)}` }],
+  ])("キューの値: %s", async (_name, metrics, items, expected) => {
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, items, metrics }) : ok(RUNS)));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue).toMatchObject(expected);
+  });
+
   it("NDF の質問の文の「版上げ」を、画面の語の「リリース」にそろえる（#1016）", async () => {
     const asking = { kind: "release", name: "minor", repo: "/work/acme-app", result: "asking", reason: "版上げの PR #31 を本番へマージするか" };
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [asking] }) : ok(RUNS)));
