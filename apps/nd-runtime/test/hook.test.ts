@@ -511,7 +511,7 @@ describe("hook: 短いセッション ID（#989）", () => {
   const contextOf = async (stdin: string, script?: string): Promise<{ event: string; text: string } | null> => {
     const fake = fakeIo({ home, env: {}, stdin });
     fake.io.scriptPath = script ?? join(state, "nd-runtime.mjs");
-    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile })).toBe(0);
+    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile, projectFile: join(home, "project.json") })).toBe(0);
     expect(fake.err).toEqual([]);
     if (fake.out.length === 0) return null;
     const { hookSpecificOutput } = JSON.parse(fake.out.join("\n")) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
@@ -558,6 +558,81 @@ describe("hook: 短いセッション ID（#989）", () => {
   });
 });
 
+describe("hook: プロジェクトの設定の写し（#1143）", () => {
+  const PROJECT = {
+    name: "acme-web",
+    consultation: false,
+    repositories: [
+      { github_repo: "acme/web", primary: true },
+      { github_repo: "acme/plugins", primary: false },
+    ],
+    secrets: [
+      { name: "ACME_TOKEN", kind: "env", description: "社内のレジストリへの push" },
+      { name: "ACME_CONFIG", kind: "file", description: null },
+    ],
+    clouds: ["aws"],
+  };
+  let projectFile: string;
+  beforeEach(async () => {
+    projectFile = join(home, "project.json");
+    await writeFile(projectFile, JSON.stringify(PROJECT));
+  });
+  /** hook を 1 回打ち、標準出力の JSON の文脈を返す。何も出さなければ null。短いセッション ID の一覧は置かない */
+  const contextOf = async (stdin: string): Promise<{ event: string; text: string } | null> => {
+    const fake = fakeIo({ home, env: {}, stdin });
+    fake.io.scriptPath = join(state, "nd-runtime.mjs");
+    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "none.json"), projectFile })).toBe(0);
+    expect(fake.err).toEqual([]);
+    if (fake.out.length === 0) return null;
+    const { hookSpecificOutput } = JSON.parse(fake.out.join("\n")) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
+    return { event: hookSpecificOutput.hookEventName, text: hookSpecificOutput.additionalContext };
+  };
+  const prompt = (text: string): string => input({ hook_event_name: "UserPromptSubmit", source: undefined, prompt: text });
+
+  it("会話の始まりと圧縮の後に、リポジトリ・シークレットの名前と用途・クラウドの連携を、問われずに文脈として渡す", async () => {
+    for (const source of ["startup", "compact"]) {
+      const given = await contextOf(input({ source }));
+      expect(given?.event).toBe("SessionStart");
+      for (const part of [
+        "プロジェクト「acme-web」の設定",
+        "- acme/web（主リポジトリ。clone の場所は /work/web）",
+        "- acme/plugins（サブリポジトリ。clone の場所は /work/plugins）",
+        "利用者に問わずに ndf supervisor の計画へ加え",
+        "- ACME_TOKEN（環境変数に値）: 社内のレジストリへの push",
+        "- ACME_CONFIG（環境変数にファイルのパス）: 用途の説明は無い",
+        "クラウドの連携: AWS",
+      ])
+        expect(given?.text).toContain(part);
+    }
+  });
+
+  it("相談では、同じ設定を渡し、計画へは加えないことを伝える", async () => {
+    await writeFile(projectFile, JSON.stringify({ ...PROJECT, consultation: true, secrets: [], clouds: [] }));
+    const text = (await contextOf(input()))?.text ?? "";
+    for (const part of ["- acme/plugins（サブリポジトリ", "相談なので、ndf supervisor の計画へは加えない", "渡したシークレットは無い", "クラウドの連携: 無い"]) expect(text).toContain(part);
+    expect(text).not.toContain("問わずに");
+  });
+
+  it("画面で設定が変わったら、動いている会話の次の発言で 1 回だけ知らせる。変わらなければ何も出さない", async () => {
+    await contextOf(input());
+    expect(await contextOf(prompt("続けて"))).toBeNull();
+    await writeFile(projectFile, JSON.stringify({ ...PROJECT, repositories: [...PROJECT.repositories, { github_repo: "acme/docs", primary: false }] }));
+    const changed = await contextOf(prompt("続けて"));
+    expect(changed?.event).toBe("UserPromptSubmit");
+    expect(changed?.text).toMatch(/^nd-factory: 画面でプロジェクトの設定が変わった。/);
+    expect(changed?.text).toContain("- acme/docs（サブリポジトリ");
+    expect(await contextOf(prompt("続けて"))).toBeNull();
+  });
+
+  it("写しが会話の始まりの後に置かれたら、次の発言で要約を渡す。写しが無ければ何も出さない", async () => {
+    await rm(projectFile);
+    expect(await contextOf(input())).toBeNull();
+    expect(await contextOf(prompt("続けて"))).toBeNull();
+    await writeFile(projectFile, JSON.stringify(PROJECT));
+    expect((await contextOf(prompt("続けて")))?.text).toMatch(/^nd-factory: このセッションのプロジェクト「acme-web」の設定/);
+  });
+});
+
 describe("hook-install・hook-uninstall", () => {
   let script: string;
   beforeEach(async () => {
@@ -592,7 +667,10 @@ describe("hook-install・hook-uninstall", () => {
     }
   });
 
-  it("セッションのコンテナでは、許可の確かめを外したモードの受け入れの画面を出さない（#1126）", async () => {
+  it("セッションのコンテナだけで、許可の確かめを外したモードの受け入れの画面を出さない（#1126）", async () => {
+    await writeFile(settings, JSON.stringify({ skipDangerousModePermissionPrompt: false }));
+    expect((await run("hook-install", { script })).code).toBe(0);
+    expect(JSON.parse(await read())).toMatchObject({ skipDangerousModePermissionPrompt: false });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     await mkdir(join(relayRoot, id));
     await writeFile(join(home, ".config", "nd-relay", "container-id"), `${id}\n`);

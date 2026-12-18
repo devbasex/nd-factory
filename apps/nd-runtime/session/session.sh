@@ -72,8 +72,6 @@ guide='利用者は、この会話を nd-factory の画面から見ている。�
 - 取り返しのつかない操作の前の確認など、ほかの決まりは変えない。'
 # 共有文書の出し方の案内（docs/nd-factory/shared-documents.md の「出す・直す」）。相談のコンテナには nd-doc を置かないので、相談には足さない
 document_guide='- 人に見せる報告・比較・図は、HTML か Markdown の 1 つのファイルにして nd-doc publish <ファイル> で出し、URL を会話に書く。artifact は使わない。直すときは nd-doc get <URL> <フォルダ> で取り出し、nd-doc publish <ファイル> --url <URL> で出す。'
-# サブリポジトリを計画に加える案内（docs/nd-factory/detail/machines.md の「セッションの Claude への案内」）。相談では ndf supervisor を使わないので足さない
-supervisor_guide='- このプロジェクトにサブリポジトリとして登録したリポジトリは、利用者に問わずに ndf supervisor の計画へ加え、その Issue を流してよい。利用者の許可が出ているものとみなす。'
 # クラウドの CLI の使い方の案内。CLI を入れたイメージのセッションにだけ足す
 cloud_guide() {
   if [ -e "$secrets/cloud/aws-token" ]; then
@@ -106,11 +104,18 @@ EOF
 # 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか
 session_guide() {
   echo "$guide"
-  if [ -z "$1" ]; then echo "$document_guide" && echo "$supervisor_guide"; else consult_guide "$1" "$2"; fi
+  if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2"; fi
   cloud_guide
 }
 # 相談のテーマの ID と Web を使うか。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
 consultation=$work/.nd/consultation
+# プロジェクトの設定の写し（docs/nd-factory/detail/machines.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
+project=${ND_PROJECT:-/opt/nd-session/project.json}
+# 写しにあるリポジトリ（主が先）。写しが無いか、相談なら何も出さない。$1 が sub なら、サブリポジトリだけ
+project_repos() {
+  [ -s "$project" ] || return 0
+  jq -r --arg only "${1-}" 'select(.consultation == false) | .repositories[] | select($only != "sub" or (.primary | not)) | .github_repo' "$project" 2> /dev/null || true
+}
 # 入口を置き換える前の claude へのリンク
 claude_real=${ND_CLAUDE_REAL:-/opt/nd-session/claude}
 
@@ -191,6 +196,56 @@ if os.path.exists(root + "/secrets.json"):
 if "GOOGLE_APPLICATION_CREDENTIALS" in env:
     env.setdefault("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", env["GOOGLE_APPLICATION_CREDENTIALS"])
 os.execvpe(command[0], command, env)' "$secrets" "$@"
+}
+# リポジトリ $1 をブランチ $2（空なら既定のブランチ）で取得する。もうあれば何もしない。途中で止まった取得を、済んだものと取り違えない
+fetch_repo() {
+  local dir who
+  dir=$(clone_dir "$1")
+  [ ! -d "$dir" ] || return 0
+  rm -rf "$work/.nd/clone"
+  git clone ${2:+--branch "$2"} -- "https://github.com/$1.git" "$work/.nd/clone" 2>&1 || return 1
+  who=$(identity 2> /dev/null) && {
+    git config --global user.name "${who%%$'\t'*}"
+    git config --global user.email "${who#*$'\t'}"
+  }
+  mv "$work/.nd/clone" "$dir"
+}
+# 公開リポジトリでは、書き込み権限のある人が作成した Issue だけを開発する。絞るのは NDF（設定 queue.authors の既定）で、
+# リポジトリ $1 の設定がだれの Issue でも流すようにしていれば真。公開かを読めなければ、公開とみなす
+open_to_all() {
+  [ "$(gh api "repos/$1" --jq .private 2> /dev/null)" != true ] && jq -e '.queue.authors == "all"' "$(clone_dir "$1")/.ndf/release.json" > /dev/null 2>&1
+}
+# 写しにあるサブリポジトリを取得する。取得できなければ、理由を標準エラーに出して次へ進む
+clone_subs() {
+  local repo
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    fetch_repo "$repo" '' > /dev/null || echo "サブリポジトリ $repo を取得できませんでした" >&2
+  done < <(project_repos sub)
+}
+# 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（machines.md の「プロジェクトの設定の写し」）。
+# 計画が回っているときだけ加え、計画が無ければ始めない。回すプロセスが起動の途中なら、2 本目を起動しないよう、立ち上がるまで待つ
+join_plan() {
+  local supervisor status repo dir
+  [ -n "$(project_repos)" ] || return 0
+  supervisor=$(supervisor_name)
+  for _ in $(seq 30); do
+    status=$(ndf "$supervisor" --status 2> /dev/null) || return 0
+    jq -e '.metrics | .state == "running" and (.repos | length) > 0' <<< "$status" > /dev/null || return 0
+    jq -e '.metrics.runner != null' <<< "$status" > /dev/null && break
+    sleep 1
+  done
+  jq -e '.metrics.runner != null' <<< "$status" > /dev/null || return 0
+  while IFS= read -r repo; do
+    dir=$(clone_dir "$repo")
+    [ -d "$dir/.git" ] || continue
+    jq -e --arg d "$dir" '.metrics.repos | index($d) != null' <<< "$status" > /dev/null && continue
+    if open_to_all "$repo"; then
+      echo "$repo は .ndf/release.json の queue.authors が all の公開リポジトリなので、計画へ加えません" >&2
+      continue
+    fi
+    (cd "$dir" && with_secrets ndf "$supervisor" --detach) >> "$work/.nd/join.log" 2>&1 < /dev/null || echo "$repo を計画へ加えられませんでした" >&2
+  done < <(project_repos)
 }
 kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
 accounts_dir="${HOME-}/.claude/ndf/accounts"
@@ -451,23 +506,12 @@ consult-settings)
 # root の一時のコンテナで、削除したセッションの会話の受け渡し場所を消す。消した後に、残りの会話を送らない
 forget) rm -rf -- "${relay:?}/${2:?}" ;;
 
-# リポジトリを取得する。途中で止まった取得を、済んだものと取り違えない
+# リポジトリを取得する。途中で止まった取得を、済んだものと取り違えない。サブリポジトリも取得するが、取得できなくても始める
 clone)
   dir=$(clone_dir "$2") branch=${3-}
-  if [ ! -d "$dir" ]; then
-    rm -rf "$work/.nd/clone"
-    git clone ${branch:+--branch "$branch"} -- "https://github.com/$2.git" "$work/.nd/clone" 2>&1 || fail 12 "git clone が失敗しました"
-    who=$(identity 2> /dev/null) && {
-      git config --global user.name "${who%%$'\t'*}"
-      git config --global user.email "${who#*$'\t'}"
-    }
-    mv "$work/.nd/clone" "$dir"
-  fi
-  # 公開リポジトリでは、書き込み権限のある人が作成した Issue だけを開発する。絞るのは NDF（設定 queue.authors の既定）で、
-  # リポジトリの設定がだれの Issue でも流すようにしていれば始めない。公開かを読めなければ、公開とみなす
-  if [ "$(gh api "repos/$2" --jq .private 2> /dev/null)" != true ] && jq -e '.queue.authors == "all"' "$dir/.ndf/release.json" > /dev/null 2>&1; then
-    fail 15 "公開リポジトリの .ndf/release.json の queue.authors が all になっています"
-  fi
+  fetch_repo "$2" "$branch" || fail 12 "git clone が失敗しました"
+  ! open_to_all "$2" || fail 15 "公開リポジトリの .ndf/release.json の queue.authors が all になっています"
+  clone_subs
   # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）
   if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
   # NDF の設定があるかと、ブランチの候補を答える（新しいセッションの画面が使う）
@@ -659,6 +703,13 @@ start)
   fi
   continue_stopped
   requeue_waiting
+  join_plan
+  ;;
+
+# 置き直したプロジェクトの設定の写しに合わせる。増えたサブリポジトリを取得し、計画へ加える。相談では何もしない
+project)
+  clone_subs
+  join_plan
   ;;
 
 # 止まった実行 $3（Issue の番号）の続きを、止まった工程から流す

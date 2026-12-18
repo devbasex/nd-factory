@@ -149,8 +149,41 @@ export async function createDeviceKey(store: KeyStoreKind, dir: string, deps: Ke
   return publicOf(jwk as JWK);
 }
 
-/** 保管庫ごとの署名器。どれも、受けたバイト列（JWS の署名入力）の SHA-256 に P-256 の ECDSA で署名し、r と s の 64 バイトを返す */
+/**
+ * 端末キーで署名できない（#1129）。ほかの想定外の失敗と分けて記録し、`status` に直し方を出すために、保管庫の種類と理由を持つ。
+ * `detail` は保管庫の標準エラーの先頭か、失敗の種類だけにする（標準出力は署名や鍵の材料を含み得るので入れない。キーのファイルのパスも入れない）
+ */
+export class SigningError extends Error {
+  readonly keyStorage: KeyStoreKind;
+  readonly detail: string;
+  constructor(keyStorage: KeyStoreKind, detail: string, options?: ErrorOptions) {
+    super(`端末キー（${keyStorage}）で署名できません: ${detail}`, options);
+    this.name = "SigningError";
+    this.keyStorage = keyStorage;
+    this.detail = detail;
+  }
+}
+
+/** 署名の失敗の理由。子プロセスの失敗は終了コードと標準エラーの先頭、ファイルの失敗はその種類（`ENOENT` など。パスを含めない） */
+function failureDetail(error: unknown): string {
+  if (error instanceof CommandFailed) return `終了コード ${error.code}: ${error.stderrHead}`;
+  if (error instanceof Error && "code" in error && typeof error.code === "string") return error.code;
+  return error instanceof Error ? error.message.slice(0, STDERR_HEAD_CHARS) : "unknown";
+}
+
+/** 保管庫ごとの署名器。どれも、受けたバイト列（JWS の署名入力）の SHA-256 に P-256 の ECDSA で署名し、r と s の 64 バイトを返す。失敗は `SigningError` にする */
 export function loadSigner(store: KeyStoreKind, dir: string, deps: KeyDeps = {}): Signer {
+  const sign = storeSigner(store, dir, deps);
+  return async (data) => {
+    try {
+      return await sign(data);
+    } catch (error) {
+      throw new SigningError(store, failureDetail(error), { cause: error });
+    }
+  };
+}
+
+function storeSigner(store: KeyStoreKind, dir: string, deps: KeyDeps): Signer {
   const run = deps.run ?? defaultRunner;
   const keyPath = join(dir, KEY_FILES[store]);
   if (store === "file") {
@@ -204,11 +237,23 @@ function publicOf(jwk: JWK): JWK {
   return { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
 }
 
+/** 標準エラーのうち、失敗の理由として出す長さ */
+const STDERR_HEAD_CHARS = 200;
+
+/** 子プロセスが 0 以外で終わった。標準出力は署名や鍵の材料を含み得るので、標準エラーの先頭だけを持つ */
+class CommandFailed extends Error {
+  readonly code: number;
+  readonly stderrHead: string;
+  constructor(command: string, code: number, stderr: string) {
+    const stderrHead = stderr.trim().slice(0, STDERR_HEAD_CHARS);
+    super(`${command} が終了コード ${code} で失敗しました: ${stderrHead}`);
+    this.code = code;
+    this.stderrHead = stderrHead;
+  }
+}
+
 async function mustRun(run: Runner, command: string, args: readonly string[], input?: Uint8Array): Promise<RunResult> {
   const result = await run(command, args, input);
-  if (result.code !== 0) {
-    // 標準出力は署名や鍵の材料を含み得るので、標準エラーの先頭だけを出す
-    throw new Error(`${command} が終了コード ${result.code} で失敗しました: ${result.stderr.trim().slice(0, 200)}`);
-  }
+  if (result.code !== 0) throw new CommandFailed(command, result.code, result.stderr);
   return result;
 }

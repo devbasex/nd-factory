@@ -463,7 +463,7 @@
     {
       "term": "端末キー",
       "context": "execution",
-      "meaning": "nd ランタイムが初期化（`nd-runtime init`）か、コマンド 1 つの登録（`nd-runtime setup`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないときは状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない",
+      "meaning": "nd ランタイムが初期化（`nd-runtime init`）か、コマンド 1 つの登録（`nd-runtime setup`）のときに作り、手元のマシンの要求に DPoP の proof として署名する P-256 のキーペア。マシンの持ち主は登録の token を発行するときに、そのキーのフィンガープリント（fingerprint）を入れる。秘密鍵は OS の鍵の保管庫（macOS は Secure Enclave、Linux は TPM）に取り出せない形で置き、使えないとき（`--key-storage file` で選んだときを含む）は状態ディレクトリの 0600 のファイルに置く。マシンの外へ出さない",
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
@@ -482,6 +482,13 @@
       "term": "短いセッション ID",
       "context": "execution",
       "meaning": "画面から始めたセッションに、始めたときに 1 つ付ける持ち主ごとの連番。`S12` の形で書き、一覧と会話の見出しに出る。停止・再開・名前の変更・会話の切り替えで変わらず、削除したセッションの番号は使い回さない。コンテナの名前に使う長い ID（`ses_…`）とは別のもの",
+      "source": "docs/nd-factory/detail/machines.md"
+    },
+    {
+      "term": "プロジェクトの設定の写し",
+      "identifier": "session_project",
+      "context": "execution",
+      "meaning": "nd-factory の画面で設定したプロジェクトの設定（名前・主リポジトリとサブリポジトリ・セッションに渡すシークレットの名前と種類と説明・クラウドの連携）を、値を含めずにセッションのコンテナへ置いたもの。nd ランタイムが開始と再開のたびと変わったときに置き、session.sh がサブリポジトリの取得と ndf supervisor の計画へ加えることに、hook が会話への案内に使う。端末のキャッシュの「写し」とは別のもの",
       "source": "docs/nd-factory/detail/machines.md"
     },
     {
@@ -948,6 +955,12 @@
       "context": "execution",
       "meaning": "手元のマシンの持ち主が、そのマシンで開発してよいと決めたチーム。オンのチームのプロジェクトだけでセッションを始められる",
       "source": "docs/nd-factory/detail/web-routes.md"
+    },
+    {
+      "term": "画面ログインの無い常駐",
+      "context": "execution",
+      "meaning": "nd ランタイムを動かす OS ユーザーが画面にログインしていない間も動く常駐（利用者が自分で作った LaunchDaemon や、SSH だけで使うマシンの常駐）。macOS の Secure Enclave の端末キーはこの間は使えないので、端末キーをファイルに置いて（`--key-storage file`）登録する",
+      "source": "docs/nd-factory/detail/machines.md"
     },
     {
       "term": "動作環境",

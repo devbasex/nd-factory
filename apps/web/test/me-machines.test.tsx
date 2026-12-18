@@ -242,6 +242,18 @@ describe("R19 の自分のマシン", () => {
     expect(machines(host).textContent).toContain("会話が出ないときは、PC で `nd-runtime status` を実行すると");
   });
 
+  it.each([
+    ["受信が続いている", { state: "online" }, "done", true],
+    ["受信が途絶えた", { state: "offline", last_heartbeat_at: "2026-01-02T23:44:00.000Z" }, "unknown", false],
+    ["まだ受信が無い", { state: "pending", last_heartbeat_at: null }, "unknown", false],
+  ])("動作環境は、%s PC で「設定済み」を出すかを受信で決める（#1129）", async (_label, over, itemState, showsDone) => {
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow(over)]) });
+    await until(() => expect(host.querySelector('[data-item="environment"]')).not.toBeNull());
+    const item = host.querySelector<HTMLElement>('[data-item="environment"]')!;
+    expect(item.getAttribute("data-item-state")).toBe(itemState);
+    expect(item.textContent!.includes("設定済み")).toBe(showsDone);
+  });
+
   it("キーの保存先がファイルなら理由の候補を出し、収集コンテナ・版・止めたマシンの文言を出す", async () => {
     const { host } = machinesScreen({
       handler: machinesHandler([

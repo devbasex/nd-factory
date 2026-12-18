@@ -65,8 +65,8 @@ import {
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason } from "../rows/decisions.ts";
-import { secretKind, secretName } from "../rows/secrets.ts";
-import { awsRoleArn } from "../cloud-federation.ts";
+import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
+import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
@@ -517,6 +517,22 @@ export type SessionNumbers = z.infer<typeof sessionNumbers>;
 const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
 export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
 
+// セッションのコンテナの中の AI とスクリプトに伝える、プロジェクトの設定の写し（machines.md の「プロジェクトの設定の写し」）。秘密の値は入れない。
+// repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。
+// consultation は相談のセッションか（相談では ndf supervisor の計画へ加えない）。リポジトリの追加には上限が無いので、写しは主から SESSION_PROJECT_REPOSITORIES_MAX 件までにする
+export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
+export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable() });
+export const sessionProject = z.object({
+  name: z.string().min(1).max(100),
+  consultation: z.boolean(),
+  repositories: z.array(z.object({ github_repo: githubRepo, primary: z.boolean() })).min(1).max(SESSION_PROJECT_REPOSITORIES_MAX),
+  secrets: z.array(sessionProjectSecret).max(SESSION_SECRETS_MAX),
+  clouds: z.array(cloudName).max(cloudName.options.length),
+});
+export type SessionProject = z.infer<typeof sessionProject>;
+const sessionProjectOf = z.object({ session_id: idOf("ses"), project: sessionProject });
+export type SessionProjectOf = z.infer<typeof sessionProjectOf>;
+
 export const heartbeatResponse = z.object({
   request_interval_seconds: requestIntervalSeconds,
   // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（machines.md の決定 218）
@@ -552,6 +568,8 @@ export const heartbeatResponse = z.object({
   dev_container_document_places: z.array(projectDocumentPlace).optional(),
   // 動いているセッションごとの、短いセッション ID と一覧の全部。番号の無いセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   session_numbers: z.array(sessionNumbersOf).max(SESSION_CONTAINERS_MAX).optional(),
+  // 始めるか動いているセッションごとの、プロジェクトの設定の写しの全部。nd ランタイムは、開始と再開のたびと、変わったときにコンテナへ置き、載っていないセッションのコンテナから消す
+  session_projects: z.array(sessionProjectOf).max(SESSION_CONTAINERS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

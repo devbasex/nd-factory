@@ -1,0 +1,51 @@
+import { readFile } from "node:fs/promises";
+import type { CloudName } from "@nd-factory/contracts/cloud-federation";
+import { type SessionProject, sessionProject } from "@nd-factory/contracts/machine-endpoint";
+
+// セッションのコンテナの中の AI とスクリプトに、nd-factory の画面で設定したプロジェクトの設定を伝える（docs/nd-factory/detail/machines.md の「プロジェクトの設定の写し」）。
+// 写しは API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-containers.ts）。session.sh はそれを読んでサブリポジトリを取得し、
+// ndf supervisor の計画へ加える。hook はそれを読み、要約を会話の文脈（additionalContext）として渡す。秘密の値は写しにも要約にも入らない
+
+/** 写しを置くファイル。短いセッション ID の一覧と同じく、コンテナの中の利用者は書き換えられない */
+export const SESSION_PROJECT_FILE = "/opt/nd-session/project.json";
+/** リポジトリを取得する場所（session.sh の clone_dir と同じ） */
+const WORK = "/work";
+
+/** 置いた写しを読む。無い・読めない・形が違えば null（開発コンテナと、まだ受け取っていないコンテナ） */
+export async function readSessionProject(path: string = SESSION_PROJECT_FILE): Promise<SessionProject | null> {
+  try {
+    return sessionProject.safeParse(JSON.parse(await readFile(path, "utf8"))).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const CLOUD_LINES: Readonly<Record<CloudName, string>> = {
+  aws: "AWS（nd-factory が 1 時間の証明を渡す。--profile を付けなければ、そのまま使える）",
+  gcp: "Google Cloud（nd-factory が 1 時間の証明を渡す。gcloud と SDK の両方が、そのまま使える）",
+};
+
+const repositoryLine = ({ github_repo, primary }: SessionProject["repositories"][number]): string => `- ${github_repo}（${primary ? "主リポジトリ" : "サブリポジトリ"}。clone の場所は ${WORK}/${github_repo.slice(github_repo.indexOf("/") + 1)}）`;
+
+const secretLine = ({ name, kind, description }: SessionProject["secrets"][number]): string => `- ${name}（${kind === "env" ? "環境変数に値" : "環境変数にファイルのパス"}）: ${description ?? "用途の説明は無い"}`;
+
+/** 写しの要約。会話の始まりと、圧縮の後に渡す */
+export function projectContext(project: SessionProject): string {
+  const subs = project.repositories.some((r) => !r.primary);
+  const plan = project.consultation
+    ? "これは相談なので、ndf supervisor の計画へは加えない。"
+    : subs
+      ? "サブリポジトリは、利用者の許可が出ているものとみなし、利用者に問わずに ndf supervisor の計画へ加え、その Issue を流してよい。計画が回っていれば、開始と再開のときに nd-factory が主リポジトリとサブリポジトリを計画へ加える。"
+      : null;
+  return [
+    `nd-factory: このセッションのプロジェクト「${project.name}」の設定（nd-factory の画面で設定したもの。写しは ${SESSION_PROJECT_FILE}）:`,
+    "リポジトリ:",
+    ...project.repositories.map(repositoryLine),
+    ...(plan === null ? [] : [plan]),
+    ...(project.secrets.length === 0 ? ["このセッションに渡したシークレットは無い。"] : ["このセッションに渡したシークレット（値を会話・ファイル・コミットに書かない）:", ...project.secrets.map(secretLine)]),
+    project.clouds.length === 0 ? "クラウドの連携: 無い。" : `クラウドの連携: ${project.clouds.map((cloud) => CLOUD_LINES[cloud]).join("、")}。`,
+  ].join("\n");
+}
+
+/** 写しが変わったときの知らせ。設定の変更が、動いている会話に届いたことを伝える */
+export const changedProjectContext = (project: SessionProject): string => `nd-factory: 画面でプロジェクトの設定が変わった。今の設定は次のとおり。\n${projectContext(project)}`;

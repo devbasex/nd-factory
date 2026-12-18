@@ -8,7 +8,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
 import type { CloudSigner } from "../cloud-oidc/tokens.ts";
 import { type IssuedCloudTokens, issueCloudTokens } from "./cloud-tokens.ts";
-import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionReportsCreate } from "./containers.ts";
+import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "./containers.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { buildDevContainersWrite, devContainerDocumentPlaces, devContainersListHandler, devContainersUpdateHandler } from "./dev-containers.ts";
@@ -61,6 +61,7 @@ export type LocalMachineRoutes = {
   // 読むだけ
   readonly sessionDocumentPlaces: typeof sessionDocumentPlaces;
   readonly sessionNumberLists: typeof sessionNumberLists;
+  readonly sessionProjects: typeof sessionProjects;
   readonly devContainerDocumentPlaces: typeof devContainerDocumentPlaces;
   readonly sessionInstructions: typeof sessionInstructions;
   readonly sessionReportsCreate: typeof sessionReportsCreate;
@@ -84,7 +85,7 @@ export type LocalMachineRoutes = {
 };
 
 export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionNumberLists, devContainerDocumentPlaces, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList, inputResultsCreate, containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionReportsCreate, deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
