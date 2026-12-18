@@ -9,6 +9,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
+import { type PastKind, usePastSessions, withPast } from "./past-feed.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { askingOf, failuresOf, isInterrupted, type QueueAsking, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
 import { useForgetRemovedMachines } from "./session-cache.ts";
@@ -17,7 +18,7 @@ import { useStatusTick } from "./session-status-view.tsx";
 
 // 枠のセッションの一覧と下端の帯が使うデータの読み出し。画面を移っても読み直さないよう、ログインの間に 1 つだけ置く
 
-/** 読み出しの間隔。会話（R17）は 2 秒で、一覧は 5 秒以内に変わればよい（local-conversation.md の決定 205） */
+/** 読み出しの間隔。会話（R17）は 2 秒で、一覧は 5 秒以内に変わればよい（local-conversation.md の決定 205）。読み直すのは動いている置き場の会話だけ（#1267） */
 const POLL_MS = 5000;
 /** セッションのキューを読む間隔。会話（R17）の進捗の帯と同じ */
 const QUEUE_POLL_MS = 10_000;
@@ -55,10 +56,14 @@ export type SessionFeed = {
   facts: BarFacts | null;
   // 「承認待ち・問い合わせ」に並べ、入口の件数にする、自分の対応を待つもの。読めていなければ null
   bell: readonly BellItem[] | null;
+  // 止まった置き場の会話（過去のセッション）の読み出しの状態。最初の描画と 5 秒ごとの読み直しでは読まない
+  past: PastKind;
+  // 止まった置き場の会話を読みたい間だけ呼び、返す関数で止める（過去のセッション・左の列の下端・一覧に無い会話）
+  watchPast: () => () => void;
   reload: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, reload: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, past: "idle", watchPast: () => () => {}, reload: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初の画面（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -155,11 +160,13 @@ function useTeamPlaces({ client, io, online, teams, projects }: FeedSource, tick
 
 type Parts = Readonly<Record<string, unknown>>;
 
-// select は読んだ値をそのまま返す。描くたびに作り直すと、枠へ渡すたびに描き直しが続くため、行への変換は useMemo で行う
-const SPEC: ReadSpec<"R2", Parts> = {
+// select は読んだ値をそのまま返す。描くたびに作り直すと、枠へ渡すたびに描き直しが続くため、行への変換は useMemo で行う。
+// 会話は動いている置き場のものだけを読む。止まった置き場の会話は、数が多くても最初の描画を待たせないよう usePastSessions が求められたときだけ読む（#1267）
+/** @internal */
+export const SPEC: ReadSpec<"R2", Parts> = {
   reads: [
     { op: "machines.list", item: {}, pages: "all" },
-    { op: "local_sessions.list", item: {}, pages: "all" },
+    { op: "local_sessions.list", item: { state: "active" }, pages: "all" },
     { op: "session_containers.list", item: {}, pages: "all" },
   ],
   snapshot: { kind: "local-sessions", targetId: "list" },
@@ -304,7 +311,10 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const failedAt = failed.current;
 
   const parts = valueOf(read);
-  const value = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
+  const past = usePastSessions(client, io.device, online);
+  const activeOnly = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
+  // 止まった置き場の会話は、読めていれば足す
+  const value = useMemo(() => (activeOnly === null ? null : { ...activeOnly, sessions: withPast(activeOnly.sessions, past.rows) }), [activeOnly, past.rows]);
   useForgetRemovedMachines(io.device, value);
   const { machines, sessions, containers } = value ?? NOTHING;
   const { names, branches } = useLastSeen(io.device, sessions);
@@ -346,7 +356,9 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
       failedAt,
       facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], now }) : null,
       bell,
+      past: past.kind,
+      watchPast: past.watch,
       reload: reloadAll,
     };
-  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, asking, settled, clock, tick, failedAt, live, reloadAll]);
+  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, asking, settled, clock, tick, failedAt, live, past.kind, past.watch, reloadAll]);
 }

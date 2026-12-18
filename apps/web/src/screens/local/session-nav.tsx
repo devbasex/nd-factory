@@ -1,5 +1,5 @@
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
-import { memo, type ReactNode, useContext, useState } from "react";
+import { memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -92,6 +92,7 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
             {t("local.list.past", { title: t(titleKeyOf("R25")), count: pastTotal })}
           </Link>
         )}
+        {feed.kind === "ready" ? <PastEdge watch={feed.watchPast} /> : null}
         {otherAttention === 0 && unassigned === 0 ? null : (
           <div className="nd-sessions-others">
             {otherAttention === 0 ? null : <p data-part="other-attention">{t("local.list.otherAttention", { count: otherAttention })}</p>}
@@ -107,6 +108,22 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
       {account}
     </>
   );
+}
+
+// 一覧の下端。見えている間だけ、止まった置き場の会話を読む（#1267）。読み込み中は一覧が空で下端が見えてしまうので、一覧を描いてから置く。
+// 見えるかを確かめられないブラウザーでは読まない（「過去のセッション」を開けば読む）
+function PastEdge({ watch }: { watch: () => () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (node === null || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => setSeen(entries.some((entry) => entry.isIntersecting)));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => (seen ? watch() : undefined), [seen, watch]);
+  return <div ref={ref} data-part="past-edge" aria-hidden="true" />;
 }
 
 // 読み込み中と、読めなかったとき。下の一覧が空なのを「セッションが無い」と取り違えさせない

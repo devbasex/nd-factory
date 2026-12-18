@@ -147,6 +147,19 @@ const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.li
 
 export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 
+// local_sessions.list の state の絞り込みを API と同じく当てる。セッションのコンテナがあればその状態、無ければ置き場の状態で、止まったか消えたかを決める
+function inState(rows: readonly Row[], state: unknown, world: LocalWorld): Row[] {
+  if (state !== "active" && state !== "ended") return [...rows];
+  const reply = world.replies["session_containers.list"] as { items?: Row[] } | undefined;
+  const containers = new Map((reply?.items ?? []).map((c) => [`${String(c["machine_id"])}/${String(c["session_id"])}`, c]));
+  const ended = (row: Row): boolean => {
+    const container = containers.get(`${String(row["machine_id"])}/${String(row["container_id"])}`);
+    if (container !== undefined) return ["stopped", "failed", "deleting"].includes(String(container["state"]));
+    return row["place_state"] === "stopped" || row["place_state"] === "removed";
+  };
+  return rows.filter((row) => ended(row) === (state === "ended"));
+}
+
 // stubNetwork の後で呼ぶ（後から足した差し替えが先に当たり、ほかの経路は先の差し替えへ渡す）
 export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
   await page.route(`${API}/v1/**`, async (route: Route) => {
@@ -163,7 +176,7 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
       if (name === "machines.list") return listOf([world.machine]);
       if (name === "local_sessions.list") {
         if (world.session === null) return { ok: false, status: 404, reason: "not_found" };
-        return listOf(one["session_id"] === undefined ? [world.session, ...world.others] : [world.others.find((row) => row["session_id"] === one["session_id"]) ?? world.session]);
+        return listOf(one["session_id"] === undefined ? inState([world.session, ...world.others], one["state"], world) : [world.others.find((row) => row["session_id"] === one["session_id"]) ?? world.session]);
       }
       if (name !== "local_messages.list") return listOf([]);
       world.repliedAt.push(Date.now());
