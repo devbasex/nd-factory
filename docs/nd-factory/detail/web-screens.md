@@ -4,7 +4,6 @@ covers:
   - "apps/web/src/screens/approvals.tsx"
   - "apps/web/src/screens/waiting-detail.tsx"
   - "apps/web/src/screens/waiting-run.tsx"
-  - "apps/web/test/waiting-run.test.tsx"
   - "apps/web/src/screens/audit.tsx"
   - "apps/web/src/screens/conversation.tsx"
   - "apps/web/src/screens/project-new.tsx"
