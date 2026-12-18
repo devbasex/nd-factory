@@ -1250,6 +1250,47 @@ describe("会話の文", () => {
     expect(rows(host)).toEqual([]);
   });
 
+  const keydown = (host: HTMLElement, init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+    act(() => void textarea(host)!.dispatchEvent(event));
+    return event;
+  };
+
+  it("PC では Enter で送り、Shift+Enter では送らずに改行を入れさせる（#1164）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000) });
+    const { host } = await openWith(world);
+    typeInto(textarea(host), "1 行目");
+    expect(keydown(host, { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(textarea(host)?.value).toBe("1 行目");
+    expect(keydown(host, {}).defaultPrevented).toBe(true);
+    expect(textarea(host)?.value).toBe("");
+    await press(host, "送る");
+    expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ answers: ["1 行目"] }]);
+  });
+
+  it("タッチの端末では、Enter で送らずに改行を入れさせ、キーボードの Enter を「改行」と出す。送るのはボタンだけ（#1164）", async () => {
+    // jsdom は matchMedia を持たないので、タッチの端末の条件に当たるものを置く
+    const matchMedia = (query: string) => ({ matches: query === "(pointer: coarse) and (hover: none)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    try {
+      const world = worldOf({ main: chunks([human(1)], 1000) });
+      const { host } = await openWith(world);
+      expect(textarea(host)?.getAttribute("enterkeyhint")).toBe("enter");
+      typeInto(textarea(host), "1 行目");
+      expect(keydown(host, {}).defaultPrevented).toBe(false);
+      expect(textarea(host)?.value).toBe("1 行目");
+      // 空の欄で Enter を押しても、送るときの案内を出さない
+      typeInto(textarea(host), "");
+      keydown(host, {});
+      expect(host.querySelector('.nd-composer [role="alert"]')).toBeNull();
+      typeInto(textarea(host), "1 行目\n2 行目");
+      await press(host, "送る");
+      expect(world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toMatchObject([{ answers: ["1 行目\n2 行目"] }]);
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
   it("空の案内は、約 4 秒で消え、文を書き始めるとすぐに消える。読み上げに伝えるのは 1 か所だけ（#771）", async () => {
     const { host } = await openWith(worldOf({ main: chunks([human(1)], 1000) }));
     const alerts = () => [...host.querySelectorAll('.nd-composer [role="alert"]')].map((p) => p.textContent);

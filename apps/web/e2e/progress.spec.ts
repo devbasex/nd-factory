@@ -186,7 +186,7 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   const card = (name: string) => body.locator(`section[data-card="${name}"]`);
   const kinds = card("later").locator('[data-part="card-kinds"]');
   await expect(kinds).toHaveText("マージ後の確認待ち 3 ・ 前工程待ち 1 ・ 完了 22");
-  for (const [name, count] of [["yours", 3], ["moving", 2], ["later", 26]] as const) await expect(card(name).locator("[data-entry]")).toHaveCount(count);
+  for (const [name, count] of [["yours", 3], ["moving", 2], ["waiting", 0], ["later", 26]] as const) await expect(card(name).locator("[data-entry]")).toHaveCount(count);
   // 待ち・済みは、見出しと種類ごとの件数だけで閉じて始まる。リリースの行は、何の行か分かる（#992）
   await expect(card("later").locator("[data-entry]").first()).toBeHidden();
   await expect(card("yours").locator('[data-entry="acme-app/patch"]')).toContainText("リリース（patch）");
@@ -222,7 +222,7 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await info.attach("run-detail", { body: await page.screenshot(), contentType: "image/png" });
 });
 
-test("幅 390 px で、あなたの番と進行中のカードが 1 画面に収まる（#1103）", async ({ page }, info) => {
+test("幅 390 px で、承認待ち・問い合わせと進行中のカードが 1 画面に収まる（#1103）", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const world = await open(page, 2);
   world.replies["session_queues.list"] = listOf([crowded()]);
@@ -234,19 +234,19 @@ test("幅 390 px で、あなたの番と進行中のカードが 1 画面に収
   await info.attach("progress-panel-390", { body: await page.screenshot(), contentType: "image/png" });
 });
 
-test("3 枚のカードが枠と見出しの帯で区切られ、あなたの番だけが左の太い線と塗ったボタンで目立ち、手を打てる失敗に「対処する」があり、ライトとダークの両方の配色で読める（#1103）", async ({ page }, info) => {
+test("4 枚のカードが枠と見出しの帯で区切られ、承認待ち・問い合わせのカードだけが左の太い線と塗ったボタンで目立ち、手を打てる失敗に「対処する」があり、ライトとダークの両方の配色で読める（#1103・#1165）", async ({ page }, info) => {
   const world = await open(page, 2);
   world.replies["session_queues.list"] = listOf([crowded()]);
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
   const body = panel(page).locator(".nd-panel-body");
-  await expect(body.locator("section[data-card]")).toHaveCount(3);
-  expect(await body.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["あなたの番", "進行中", "待ち・済み"]);
+  await expect(body.locator("section[data-card]")).toHaveCount(4);
+  expect(await body.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["承認待ち・問い合わせ", "進行中", "待機中", "待ち・済み"]);
   // 手を打てる失敗の行に、次にすることの入口がある
   await expect(body.locator('[data-entry="acme-app/#29"]').getByRole("link", { name: /^対処する/ })).toHaveAttribute("href", `/approvals?item=${encodeURIComponent(`failure:${MACHINE}/${SES}/acme-app#29`)}`);
   const looks = () =>
     body.evaluate((el) =>
       Object.fromEntries(
-        ["yours", "moving", "later"].map((card) => {
+        ["yours", "moving", "waiting", "later"].map((card) => {
           const section = el.querySelector(`section[data-card="${card}"]`)!;
           const head = section.querySelector(":scope > h3, :scope > details > summary")!;
           const style = getComputedStyle(head);
@@ -260,18 +260,70 @@ test("3 枚のカードが枠と見出しの帯で区切られ、あなたの番
     await page.emulateMedia({ colorScheme });
     const look = await looks();
     // どのカードも枠の線と、塗った見出しの帯で区切る
-    for (const card of ["yours", "moving", "later"]) {
+    for (const card of ["yours", "moving", "waiting", "later"]) {
       expect(look[card]!.frame).toBe("1px");
       expect(look[card]!.band).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
     }
-    // 左の太い線・色の違う帯・塗ったボタンは、あなたの番だけ
+    // 左の太い線・色の違う帯・塗ったボタンは、承認待ち・問い合わせのカードだけ
     expect(Object.entries(look).filter(([, l]) => l.line !== "1px").map(([card]) => card)).toEqual(["yours"]);
     expect(look.yours!.band).not.toBe(look.moving!.band);
     expect(look.yours!.buttons.length).toBeGreaterThanOrEqual(2);
     expect(look.yours!.buttons.every((bg) => !/^rgba\(0, 0, 0, 0\)$|^transparent$/.test(bg))).toBe(true);
-    // 見出しの濃さ: あなたの番は太く、待ち・済みは普通の文字
+    // 見出しの濃さ: 承認待ち・問い合わせは太く、待ち・済みは普通の文字
     expect([look.yours!.weight, look.later!.weight]).toEqual([600, 400]);
     expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
     await info.attach(`progress-panel-${colorScheme}`, { body: await page.screenshot(), contentType: "image/png" });
   }
+});
+
+// GitHub の owner/name を持つ行（今の nd ランタイム）・サブリポジトリの行・owner/name の分からない古い行（#1153）
+function linked() {
+  const base = runOnly(3);
+  const item = (repo: string, n: number, result: string, over = {}) => ({ kind: "issue", repo, name: `#${n}`, result, reason: null, title: `題 ${n}`, position: null, waits: null, ...over });
+  const items = [
+    item("acme-app", 1023, "blocked", { github: "acme/acme-app", reason: "#1004 を先に直す", waits: [{ kind: "blocked_by", issues: [{ repo: "acme/acme-app", number: 1045 }] }] }),
+    item("plugins", 6, "queued", { github: "acme/plugins", position: 1 }),
+    item("legacy", 7, "queued", { position: 2 }),
+  ];
+  const runs = [{ ...base.queue.runs[0]!, repo: "acme-app", github: "acme/acme-app", issue: 1023, result: "stopped", pr: 1029 }];
+  return { ...base, queue: { ...base.queue, status_version: "1", state: "running", concurrency: 2, command: "supervisor", items, runs } };
+}
+
+test("進捗の行・実行の詳細の題と PR・待ちの理由・理由の文の番号が、その行のリポジトリの GitHub へのリンクになり、押しても実行の詳細へ移らない（#1153）", async ({ page, context }) => {
+  const world = await open(page, 2);
+  world.replies["session_queues.list"] = listOf([linked()]);
+  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+  const body = panel(page).locator(".nd-panel-body");
+  const ref = (key: string) => body.locator(`[data-entry="${key}"] a[data-github-ref]`);
+  // サブリポジトリの行は、そのリポジトリを指す。owner/name の分からない古い行は、文字だけで出す
+  await expect(ref("plugins/#6")).toHaveAttribute("href", "https://github.com/acme/plugins/issues/6");
+  await expect(ref("legacy/#7")).toHaveCount(0);
+  await expect(body.locator('[data-entry="legacy/#7"]')).toContainText("#7");
+  await body.locator('section[data-card="later"] summary').first().click();
+  const main = ref("acme-app/#1023");
+  await expect(main).toHaveAttribute("href", "https://github.com/acme/acme-app/issues/1023");
+  await expect(main).toHaveAttribute("target", "_blank");
+  expect(await smallTargets(page)).toEqual([]);
+
+  // 押すと新しいタブで GitHub を開き、行の押し先（実行の詳細）へは移らない
+  await context.route("https://github.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>GitHub</title>" }));
+  const opened = context.waitForEvent("page");
+  await main.click();
+  const tab = await opened;
+  expect(tab.url()).toBe("https://github.com/acme/acme-app/issues/1023");
+  await tab.close();
+  await expect(page).toHaveURL(/panel=queue/);
+  await expect(page.getByRole("complementary", { name: "実行の詳細" })).toHaveCount(0);
+
+  // 行の残りを押すと、実行の詳細を開く。題・PR・待ちの理由・理由の文の番号も、リンクになる
+  await body.locator('[data-entry="acme-app/#1023"] .nd-run-line').click();
+  const detail = page.getByRole("complementary", { name: "実行の詳細" });
+  const hrefs = () => detail.locator("a[data-github-ref]").evaluateAll((all) => all.map((a) => [a.textContent, a.getAttribute("href")]));
+  await expect.poll(hrefs).toEqual([
+    ["#1023", "https://github.com/acme/acme-app/issues/1023"],
+    ["#1045", "https://github.com/acme/acme-app/issues/1045"],
+    ["PR #1029", "https://github.com/acme/acme-app/issues/1029"],
+    ["#1004", "https://github.com/acme/acme-app/issues/1004"],
+  ]);
+  expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 });

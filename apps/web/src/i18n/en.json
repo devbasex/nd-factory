@@ -2926,13 +2926,15 @@
         "skipped": "Skipped"
       },
       "card": {
-        "yours": "Your turn",
+        "yours": "Waiting for you",
         "moving": "In progress",
+        "waiting": "Queued",
         "later": "Waiting and done"
       },
       "cardEmpty": {
         "yours": "Nothing is waiting for you",
-        "moving": "Nothing is running"
+        "moving": "Nothing is running",
+        "waiting": "No Issues are waiting their turn"
       }
     },
     "ask": {

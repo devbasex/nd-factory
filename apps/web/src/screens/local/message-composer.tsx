@@ -8,6 +8,7 @@ import { Button, Icon } from "../../ui/button.tsx";
 import { useDraft, useUnsaved } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { useVisibleHeight } from "../../ui/visible-height.ts";
+import { useMedia } from "../documents/media.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
 import { DockLine } from "./dock-line.tsx";
@@ -94,6 +95,9 @@ export type MessageComposerProps = {
   kept?: KeptDrafts;
 };
 
+/** タッチの端末（指で触り、ポインターを浮かせられない）。ソフトウェアキーボードには Shift+Enter が無いので、Enter を改行にし、送るのはボタンだけにする（#1164） */
+const TOUCH = "(pointer: coarse) and (hover: none)";
+
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
@@ -112,6 +116,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   useUnsaved(images.length > 0);
   const empty = text.trim() === "" && images.length === 0;
   useVisibleHeight();
+  const touch = useMedia(TOUCH);
   const [error, setError] = useState<ReturnType<typeof problemOf>>(null);
   // 履歴をたどっている間だけ持つ
   const [recall, setRecall] = useState<Recall | null>(null);
@@ -191,7 +196,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     if (by === -1 && !caretLine(field).first) field.setSelectionRange(0, 0);
     return true;
   };
-  // Enter で送り、Shift+Enter と Alt+Enter は改行にする。変換を確定する Enter では送らない（Safari は確定の後に届くので、keyCode の 229 でも見分ける）
+  // Enter で送り、Shift+Enter と Alt+Enter は改行にする。タッチの端末では Enter を改行のまま通す。変換を確定する Enter では送らない（Safari は確定の後に届くので、keyCode の 229 でも見分ける）
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -199,7 +204,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
       if (recallBy(event.currentTarget, event.key === "ArrowUp" ? -1 : 1)) event.preventDefault();
       return;
     }
-    if (event.key !== "Enter" || (event.shiftKey && !event.altKey)) return;
+    if (event.key !== "Enter" || touch || (event.shiftKey && !event.altKey)) return;
     event.preventDefault();
     // Alt+Enter で改行を入れないブラウザーがある。値を書き換えると元に戻す操作が効かなくなるので、打ったのと同じ形で入れる
     if (event.altKey) document.execCommand("insertText", false, "\n");
@@ -375,11 +380,12 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
               onChange={(event) => setText(event.target.value)}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
+              enterKeyHint={touch ? "enter" : "send"}
               aria-invalid={error !== null}
               aria-describedby={described.length === 0 ? undefined : described.join(" ")}
             />
             {halt === null ? (
-              <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || attachments.checking || empty} title={t("local.message.keys")}>
+              <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || attachments.checking || empty} title={t(touch ? "local.message.send" : "local.message.keys")}>
                 <Icon>
                   <path d="M12 19V5M6 11l6-6 6 6" />
                 </Icon>

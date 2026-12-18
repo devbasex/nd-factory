@@ -673,6 +673,8 @@ export const queueItem = z.strictObject({
   title: z.string().max(QUEUE_TITLE_MAX).nullable(),
   position: z.int().min(1).nullable(),
   waits: z.array(queueWait).max(8).nullable(),
+  // リポジトリの GitHub の owner/name。nd ランタイムが clone の origin から読む。読めないものと前の nd ランタイムでは無い（画面は repo から引く）
+  github: githubRepo.optional(),
   // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
   since: utcDateTime.optional(),
 });
@@ -691,6 +693,8 @@ export type QueueStep = z.infer<typeof queueStep>;
 // title は、キューの行に題が無いとき（キューに無い実行と、題を返さない前の NDF）に nd ランタイムが GitHub から読んだ題。前の nd ランタイムは送らない
 export const queueRun = z.strictObject({
   repo: queueRepo,
+  // リポジトリの GitHub の owner/name（queueItem の github と同じ）
+  github: githubRepo.optional(),
   issue: z.int().min(1),
   title: z.string().max(QUEUE_TITLE_MAX).nullable().optional(),
   result: queueWord,

@@ -7,7 +7,7 @@ import type { ListRow } from "../../app/operations.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
 import { stateKindOf } from "../local/group-sessions.ts";
-import { isSameApproval, type QueueAsking, type QueueFailure } from "../local/queue-view.ts";
+import { isHanded, isSameApproval, type QueueAsking, type QueueFailure } from "../local/queue-view.ts";
 import { currentConversation, type ListedSession, sortSessions } from "../local/session-list.ts";
 import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
@@ -206,17 +206,11 @@ function conversationOfQueue(
   };
 }
 
-/**
- * 会話が受け持っている失敗か（#1084）。API が会話へ自動で対処を頼み、その会話のコンテナが動いていて、頼んだ後に実行がまた止まっていないもの。
- * 頼める会話が無かった失敗（API は頼まない）と、頼んだ後も同じ理由で止まった失敗は、人に出す
- */
-const isHanded = (askedAt: string | null, stopped: QueueFailure["run"], live: boolean): boolean => askedAt !== null && live && !(stopped !== null && stopped.updatedAt > askedAt);
-
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own, answerable }: BellContext): BellItem[] {
   return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, askedAt = null }): BellItem[] => {
     const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
     if (conversation === null) return [];
-    const handed = isHanded(askedAt, stopped, answerable.some((row) => row.key === conversation.sessionKey));
+    const handed = isHanded(askedAt, stopped?.updatedAt ?? null, answerable.some((row) => row.key === conversation.sessionKey));
     // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・会話が受け持つもの）は出さない。承認と同じ判定を使う
     if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed })) return [];
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
