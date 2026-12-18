@@ -37,6 +37,8 @@ const SNAPSHOT_KINDS = {
   "team-places": { operations: [] },
   // 左ペインに固定したセッションと、外したセッション
   "session-marks": { operations: [] },
+  // 止まった置き場の会話（過去のセッション）の最後に読んだ値。枠の一覧（local-sessions）は動いている置き場の会話だけを持つ（#1267）
+  "past-sessions": { operations: [] },
   section: { operations: [] },
   // セットアップを一度終えたこと（自分のセッションを一度でも読めた）。ステップが済んだかには使わない
   "setup-done": { operations: [] },

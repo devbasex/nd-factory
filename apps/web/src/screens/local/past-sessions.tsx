@@ -1,4 +1,4 @@
-import { useContext, useId, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
@@ -40,11 +40,14 @@ export type PastSessionsProps = { client: RouteClient<"R25">; io: ScreenIo; team
 export function PastSessionsScreen(props: PastSessionsProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
+  // 止まった置き場の会話は、この画面を開いている間だけ読む（#1267）
+  const { watchPast } = feed;
+  useEffect(() => watchPast(), [watchPast]);
   const { rows: sessions, unreachable } = pastListOf(inTeam(sortSessions([...feed.rows, ...feed.withoutSession]), props.teamId));
   let body;
   if (feed.kind === "error") body = <ErrorNotice code="unavailable" onRetry={feed.reload} />;
   else if (feed.kind === "uncached") body = <EmptyState kind="offlineNotCached" nextTo={routePath("R14")} />;
-  else if (feed.kind === "loading") body = <Loading />;
+  else if (feed.kind === "loading" || feed.past === "loading") body = <Loading />;
   else if (sessions.length === 0 && unreachable.length === 0) body = <EmptyState kind="empty" nextTo={routePath("R2")} />;
   else body = <PastList {...props} sessions={sessions} unreachable={unreachable} />;
   return (

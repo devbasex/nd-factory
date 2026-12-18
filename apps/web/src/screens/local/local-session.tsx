@@ -589,6 +589,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 中継が会話を切り替えても、URL は開いたときのまま、1 本の会話の続きを読む
   const linked = useMemo(() => conversationWith(feed.rows, { machine_id: machineId, container_id: containerId, session_id: sessionId }), [feed.rows, machineId, containerId, sessionId]);
   const rows = useMemo(() => (linked === undefined ? [] : [...linked.earlier, linked.row]), [linked]);
+  // 一覧に無い会話（止まった置き場の会話）を開いている間は、前の会話とのつながりを出せるよう止まった置き場の会話も読む（#1267）
+  const { watchPast } = feed;
+  const unlisted = feed.kind === "ready" && linked === undefined;
+  useEffect(() => (unlisted ? watchPast() : undefined), [unlisted, watchPast]);
   const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows);
   const { transcript, machine } = s;
   // 今の会話。送る文・状態・見出しは、どれもこの会話のもの
