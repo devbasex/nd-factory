@@ -23,7 +23,6 @@ covers:
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
-  - "apps/web/test/screens.test.tsx"
 ---
 # 画面の土台
 
