@@ -12,7 +12,7 @@ const WIDTHS = [
 ];
 
 /** 表示の速さの上限を見る spec。ほかのテストと並べず、playwright.speed.config.ts で流す */
-export const SPEED_SPECS = ["**/local-session-large.spec.ts"];
+export const SPEED_SPECS = ["**/local-session-large.spec.ts", "**/local-session-scroll.spec.ts"];
 
 /** 本番の mode の配信物を出すサーバー */
 export const PROD_SERVER = {

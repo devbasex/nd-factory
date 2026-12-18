@@ -1,6 +1,6 @@
-import { approvalCodec, approvalKey, type ApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { approvalCodec, approvalKey, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import type { Db, StoredRow } from "@nd-factory/core/db";
-import { load } from "../projects/rows.ts";
+import { load, type Loaded } from "../projects/rows.ts";
 
 export const loadApproval = (db: Db, projectId: string, approvalId: string) => load(db, approvalCodec, approvalKey({ project_id: projectId, approval_id: approvalId }), "decisions");
 
@@ -18,4 +18,11 @@ export async function waitingApprovals(db: Db, projectId: string): Promise<Appro
     startKey = page.lastKey;
   } while (startKey !== null);
   return out;
+}
+
+/** まだその承認を待っているか。印の行が今も同じ依頼を指している */
+export async function sessionWaits(db: Db, row: ApprovalRow): Promise<Loaded<OpenApprovalRow> | null> {
+  if (row.origin === undefined) return null;
+  const open = await load(db, openApprovalCodec, openApprovalKey({ ...row.origin, digest: row.material_digest }), "decisions");
+  return open?.row.approval_id === row.approval_id ? open : null;
 }

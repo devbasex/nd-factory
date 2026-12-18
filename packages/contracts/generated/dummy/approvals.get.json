@@ -24,6 +24,7 @@
         "delivery_reason": null,
         "delivery_text": null,
         "can_answer": true,
+        "cannot_answer_reason": null,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": {
           "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -72,6 +73,7 @@
         "delivery_reason": null,
         "delivery_text": null,
         "can_answer": true,
+        "cannot_answer_reason": null,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": null,
         "pull_request": null,
@@ -117,6 +119,7 @@
         "delivery_reason": null,
         "delivery_text": null,
         "can_answer": true,
+        "cannot_answer_reason": null,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": {
           "summary": null,
@@ -273,6 +276,7 @@
         "delivery_reason": null,
         "delivery_text": null,
         "can_answer": true,
+        "cannot_answer_reason": null,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": {
           "summary": null,
@@ -338,6 +342,7 @@
         "delivery_reason": null,
         "delivery_text": null,
         "can_answer": true,
+        "cannot_answer_reason": null,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": {
           "summary": null,
@@ -449,6 +454,7 @@
         "delivery_reason": null,
         "delivery_text": null,
         "can_answer": true,
+        "cannot_answer_reason": null,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": {
           "summary": null,
@@ -531,6 +537,7 @@
         "delivery_reason": null,
         "delivery_text": null,
         "can_answer": true,
+        "cannot_answer_reason": null,
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
         "material": {
           "summary": null,
@@ -622,6 +629,8 @@
 
         "can_answer": false,
 
+        "cannot_answer_reason": "not_owner",
+
         "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
 
         "material": {
@@ -699,6 +708,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -754,6 +764,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
@@ -809,6 +820,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -972,6 +984,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -1044,6 +1057,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -1162,6 +1176,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -1251,6 +1266,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -1323,6 +1339,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -1382,6 +1399,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -1437,6 +1455,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
@@ -1492,6 +1511,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -1655,6 +1675,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -1727,6 +1748,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -1845,6 +1867,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -1934,6 +1957,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -2006,6 +2030,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -2065,6 +2090,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -2120,6 +2146,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
@@ -2175,6 +2202,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -2338,6 +2366,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -2410,6 +2439,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -2528,6 +2558,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -2617,6 +2648,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -2689,6 +2721,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -2748,6 +2781,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -2803,6 +2837,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
@@ -2858,6 +2893,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3021,6 +3057,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3093,6 +3130,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3211,6 +3249,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3300,6 +3339,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3372,6 +3412,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -3431,6 +3472,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -3486,6 +3528,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
@@ -3541,6 +3584,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3704,6 +3748,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3776,6 +3821,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3894,6 +3940,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -3983,6 +4030,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -4055,6 +4103,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -4114,6 +4163,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -4169,6 +4219,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
@@ -4224,6 +4275,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -4387,6 +4439,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -4459,6 +4512,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -4577,6 +4631,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -4666,6 +4721,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -4738,6 +4794,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -4797,6 +4854,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",
@@ -4852,6 +4910,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": null,
           "pull_request": null,
@@ -4907,6 +4966,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -5070,6 +5130,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -5142,6 +5203,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -5260,6 +5322,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -5349,6 +5412,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": null,
@@ -5421,6 +5485,7 @@
           "delivery_reason": null,
           "delivery_text": null,
           "can_answer": false,
+          "cannot_answer_reason": null,
           "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
           "material": {
             "summary": "## 目的\n\nログイン画面から、利用者がサインインできるようにします。\n\n## 決めたこと\n\n- サインインは外部の IdP に任せます\n- [課題](https://github.com/acme/web/issues/12)\n\n<script>alert(1)</script>",

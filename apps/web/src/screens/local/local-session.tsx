@@ -1,7 +1,7 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -45,6 +45,7 @@ import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
 import { placeSent, type Sending, type SentMark } from "./sent-rows.ts";
+import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
@@ -59,7 +60,7 @@ import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
-import { ReadImagesContext, UnitView } from "./unit-view.tsx";
+import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx";
 import { TranscriptDetailContext, useTranscriptDetail } from "./transcript-detail.ts";
 import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 
@@ -161,6 +162,32 @@ const bySession = (agents: readonly SessionRow[]): ReadonlyMap<string, readonly 
   new Map(agents.map(({ session_id }) => [session_id, agents.filter((row) => row.session_id === session_id)]));
 
 type ReadStatus = "loading" | "ready" | "notFound";
+
+type UnitRowProps = { unit: DisplayUnit; images: ImageLoader; sources: SourceLoader | null; subagents: SubagentSource; sent: SentMark | null };
+
+const sameMark = (a: SentMark | null, b: SentMark | null): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+// 会話の 1 単位の行。届くたびや読み直すたびに一覧を作り直しても、中身の変わらない単位は描き直さない。
+// 数百の単位を毎回描き直すと、スクロールの間にフレームが落ちる（#1144）。
+// 読み上げの名前（日時の書式）もここで作る。画面を描くたびに全部の単位で作ると、読み出しのたびに数百の書式を作り直し、遅い機械でフレームを落とす
+const UnitRow = memo(
+  function UnitRow({ unit, images, sources, subagents, sent }: UnitRowProps) {
+    const { t, locale, timeZone } = useI18n();
+    const label = t("local.session.unitAria", {
+      kind: t(`local.session.unit.${unitLabelKey(unit)}`),
+      at: "at" in unit && unit.at !== null ? formatDateTime(unit.at, { locale, timeZone }) : "",
+    });
+    return (
+      <li>
+        <article aria-label={label}>
+          <UnitView unit={unit} images={images} {...(sources === null ? {} : { sources })} subagents={subagents} />
+          {sent === null ? null : <SentState mark={sent} />}
+        </article>
+      </li>
+    );
+  },
+  (a, b) => a.unit === b.unit && a.images === b.images && a.sources === b.sources && a.subagents === b.subagents && sameMark(a.sent, b.sent),
+);
 
 // rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
 function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null) {
@@ -541,7 +568,7 @@ type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState;
 
 /** R17。見出し・マシンの状態の文言・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
 export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null }: LocalSessionProps) {
-  const { t, locale, timeZone } = useI18n();
+  const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const requested = panelOf(location.search);
@@ -871,17 +898,13 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない
   const placed = placeSent(transcript.units, s.inputs, hasOlder, sending, { now: io.clock.epochMs(), working: session.state?.kind === "working" || session.state?.kind === "asking", stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
   const rowOf = (unit: DisplayUnit, sent: SentMark | null, listed: boolean) => (
-    <li>
-      <article
-        aria-label={t("local.session.unitAria", {
-          kind: t(`local.session.unit.${unitLabelKey(unit)}`),
-          at: "at" in unit && unit.at !== null ? formatDateTime(unit.at, { locale, timeZone }) : "",
-        })}
-      >
-        <UnitView unit={unit} images={transcript.images} {...(listed ? { sources: transcript.sources } : {})} subagents={subagents} />
-        {sent === null ? null : <SentState mark={sent} />}
-      </article>
-    </li>
+    <UnitRow
+      unit={unit}
+      images={transcript.images}
+      sources={listed ? transcript.sources : null}
+      subagents={subagents}
+      sent={sent}
+    />
   );
   const items = [
     ...shown.map((unit) => {
