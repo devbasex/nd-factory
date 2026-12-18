@@ -2,7 +2,8 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { EditorSide, EditorStore } from "@nd-factory/core/editor-tickets";
 import type { Logger } from "@nd-factory/core/log";
 import type { ConnectionApi } from "../local/wake.ts";
-import { EDITOR_PROTOCOL, EDITOR_TICKET_HEADER, EDITOR_TICKET_PROTOCOL_PREFIX, hashTicket, linkAlive, otherSide } from "./tickets.ts";
+import { EDITOR_PROTOCOL, EDITOR_TICKET_HEADER, EDITOR_TICKET_PROTOCOL_PREFIX } from "@nd-factory/core/editor-relay";
+import { hashTicket, linkAlive, otherSide } from "./tickets.ts";
 
 // 中継の Lambda の中身（docs/nd-factory/detail/machines.md の「中継の運び方」「接続チケット」）。
 // $connect はチケットを使い終えてブラウザーと nd ランタイムの 2 つの接続を結び、$default は通の中身を開かずに相手の接続へ渡し、

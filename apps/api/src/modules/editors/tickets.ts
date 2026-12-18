@@ -9,13 +9,6 @@ import { newId, newTokenSecret } from "@nd-factory/core/ids";
 
 export const otherSide = (side: EditorSide): EditorSide => (side === "browser" ? "runtime" : "browser");
 
-/** ブラウザーが `Sec-WebSocket-Protocol` に載せる、運び方の名前。中継はこれを選んで返す */
-export const EDITOR_PROTOCOL = "nd-editor.v1";
-/** ブラウザーが `Sec-WebSocket-Protocol` に載せるチケットの頭（`nd-ticket.<チケット>`）。URL には入れない */
-export const EDITOR_TICKET_PROTOCOL_PREFIX = "nd-ticket.";
-/** nd ランタイムがチケットを載せるヘッダー */
-export const EDITOR_TICKET_HEADER = "nd-editor-ticket";
-
 /** チケットの要約値（SHA-256 の 16 進）。表と照らしにはこれだけを使う */
 export function hashTicket(ticket: string): string {
   return createHash("sha256").update(ticket).digest("hex");

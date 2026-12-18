@@ -10,6 +10,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { newEditorTicket } from "../editors/tickets.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { stateOf } from "../machines/limits.ts";
+import { readOwnerMachines } from "../machines/rows.ts";
 import { allowedRepository, readContainer } from "./containers.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
@@ -73,6 +74,22 @@ export async function closeEditors(access: EditorAccess | undefined, db: Db, mac
   return closed;
 }
 
+/** 開いたサインイン。session_id を省くと、その Cognito の主体のすべてのセッション（ログインの連携の解除） */
+export type EditorOpener = { readonly cognitoSub: string; readonly sessionId?: string };
+
+/** 持ち主のマシンのうち、そのサインインで開いたエディターを閉じる（サインアウト・ログインの連携の解除）。投げない */
+export async function closeLoginEditors(access: EditorAccess | undefined, db: Db, ownerId: Id<"usr">, opener: EditorOpener, log?: Logger): Promise<number> {
+  if (access === undefined) return 0;
+  const match = (row: SessionEditorRow): boolean => row.cognito_sub === opener.cognitoSub && (opener.sessionId === undefined || row.login_session_id === opener.sessionId);
+  let closed = 0;
+  try {
+    for (const machine of await readOwnerMachines(db, ownerId)) closed += await closeEditors(access, db, machine.machine_id, match, log);
+  } catch (error) {
+    log?.warn("エディターを閉じられない", { error: error instanceof Error ? error.name : "unknown" });
+  }
+  return closed;
+}
+
 /** セッションのエディターを閉じる（セッションの停止と削除） */
 export const closeSessionEditors = (deps: LocalDeps, db: Db, machineId: string, sessionId: string): Promise<number> => closeEditors(deps.editors, db, machineId, (row) => row.session_id === sessionId, deps.log);
 
@@ -82,6 +99,9 @@ type Target = { readonly machine_id: string; readonly session_id: string };
 function openHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
     const item = raw as Target;
+    // human_only なので、人のサインインだけが来る。開いた人のサインインを行に残し、サインアウトと連携の解除で切る
+    const { principal } = ctx;
+    if (principal.kind !== "human") return NOT_FOUND;
     const machine = await ownMachine(ctx, item.machine_id);
     const sessionId = parseId("ses", item.session_id);
     const row = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
@@ -106,6 +126,8 @@ function openHandler(deps: LocalDeps): Handler {
       editor_id: editorId,
       session_id: row.session_id,
       team_id: row.team_id,
+      cognito_sub: principal.cognitoSub,
+      login_session_id: principal.sessionId,
       runtime_ticket: "pending",
       created_at: ctx.clock.iso(),
       expire_at: Math.ceil((nowMs + EDITOR_LINK_TTL_MS) / 1000) + ROW_GRACE_SECONDS,
