@@ -2,7 +2,6 @@
 covers:
   - "apps/nd-runtime/src/session-handoffs.ts"
   - "apps/api/src/modules/local/session-handoffs.ts"
-  - "apps/api/test/modules/session-handoffs.test.ts"
 ---
 # 前のセッションから続ける
 

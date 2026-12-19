@@ -19,8 +19,6 @@ covers:
   - "apps/api/src/modules/local/consultation-diffs.ts"
   - "apps/nd-runtime/src/consultation-diffs.ts"
   - "apps/nd-runtime/src/session-sender.ts"
-  - "apps/api/test/modules/containers.test.ts"
-  - "apps/nd-runtime/test/session-containers.test.ts"
 ---
 # セッションのコンテナ
 

@@ -1,7 +1,6 @@
 ---
 covers:
   - "apps/web/playwright.verify.config.ts"
-  - "apps/web/e2e/verify/**"
 ---
 # 検証環境の画面の確かめ
 
