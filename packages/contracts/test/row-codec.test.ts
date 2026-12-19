@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { type RowCodec, RowCodecError, readRow, repairIdentity, rowCodec, rowReplaceOf, type Stored, writeRow } from "../src/row-codec.ts";
+import { type RowCodec, RowCodecError, readRow, repairIdentity, rowCodec, rowReplaceOf, sameValue, type Stored, writeRow } from "../src/row-codec.ts";
 import { uuid } from "../src/rows/common.ts";
 import { ROW_CODECS, TABLES } from "../src/tables.ts";
 import { id, ROW_CASES } from "./fixtures/rows.ts";
@@ -822,5 +822,39 @@ describe("rowCodec の narrow（版を上げる子の手順の 4a・3b）", () =
     expect(() => rowCodec({ latest: { version: 2, schema: v2t }, previous, writeVersion: 2, downgradable: false, narrow: narrowTags, keyOf })).toThrow(/narrow があれば downgradable/);
     expect(() => rowCodec({ latest: { version: 1, schema: v1 }, writeVersion: 1, narrow: (r: V1) => r, keyOf })).toThrow(RowCodecError);
     expect(() => rowCodec({ latest: { version: 2, schema: v2t }, previous, writeVersion: 2, narrow: 1 as unknown as (r: V2t) => V2t, keyOf })).toThrow(RowCodecError);
+  });
+});
+
+// NOTE: 現状固定（#1350 で sameValue を種類ごとの比べに分ける前に、種類ごとの結果を固定する）
+describe("sameValue", () => {
+  it.each([
+    ["同じ数", 1, 1, true],
+    ["NaN 同士", Number.NaN, Number.NaN, true],
+    ["違う数", 1, 2, false],
+    ["null と空のオブジェクト", null, {}, false],
+    ["文字列とオブジェクト", "a", { a: 1 }, false],
+    ["要素の同じ集合", new Set(["a", "b"]), new Set(["b", "a"]), true],
+    ["中身の同じバイナリを持つ集合", new Set([new Uint8Array([1])]), new Set([new Uint8Array([1])]), true],
+    ["要素の違う集合", new Set(["a"]), new Set(["b"]), false],
+    ["大きさの違う集合", new Set(["a"]), new Set(["a", "b"]), false],
+    ["集合と配列", new Set(["a"]), ["a"], false],
+    ["配列と集合", ["a"], new Set(["a"]), false],
+    ["同じ Map", new Map([["k", { v: 1 }]]), new Map([["k", { v: 1 }]]), true],
+    ["値の違う Map", new Map([["k", 1]]), new Map([["k", 2]]), false],
+    ["キーの違う Map", new Map([["k", 1]]), new Map([["j", 1]]), false],
+    ["Map とオブジェクト", new Map([["k", 1]]), { k: 1 }, false],
+    ["中身の同じ型付きの配列と ArrayBuffer", new Uint8Array([1, 2]), new Uint8Array([1, 2]).buffer, true],
+    ["中身の違うバイナリ", new Uint8Array([1, 2]), new Uint8Array([1, 3]), false],
+    ["長さの違うバイナリ", new Uint8Array([1]), new Uint8Array([1, 2]), false],
+    ["バイナリと配列", new Uint8Array([1]), [1], false],
+    ["同じ配列", [1, { a: [2] }], [1, { a: [2] }], true],
+    ["長さの違う配列", [1], [1, 2], false],
+    ["配列とオブジェクト", [1], { 0: 1 }, false],
+    ["undefined の列を無い列と同じに見る", { a: 1, b: undefined }, { a: 1 }, true],
+    ["値の違う列", { a: 1 }, { a: 2 }, false],
+    ["列の違うオブジェクト", { a: 1 }, { b: 1 }, false],
+  ])("%s", (_, a, b, same) => {
+    expect(sameValue(a, b)).toBe(same);
+    expect(sameValue(b, a)).toBe(same);
   });
 });
