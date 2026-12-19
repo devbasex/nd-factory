@@ -110,7 +110,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     operations: OPERATIONS,
     handlers: {
       ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
-      ...createDecisionHandlers(modules),
+      ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
       ...createTeamHandlers({ clock, log }),
       ...createAllowedDomainHandlers(),
       ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
