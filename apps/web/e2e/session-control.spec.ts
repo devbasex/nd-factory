@@ -95,6 +95,81 @@ test("動いているセッションを停止し、停止中の会話から再�
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
 });
 
+// 動いているセッションへシークレットを後から渡す（#1440。docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）
+const GIVEN = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
+const ASKED = "sec_01935b4e-7c2a-7d10-8f3e-00000000f402";
+const EMPTY = "sec_01935b4e-7c2a-7d10-8f3e-00000000f403";
+const offered = (world: LocalWorld) => {
+  const secret = (secret_id: string, name: string, delivery: "always" | "ask", has_value = true) => ({ secret_id, holder: "team", name, kind: "env", delivery, has_value });
+  world.replies["session_secrets.list"] = listOf([secret(GIVEN, "ACME_REGISTRY_TOKEN", "always"), secret(ASKED, "ACME_API_KEY", "ask"), secret(EMPTY, "ACME_MISSING", "ask", false)]);
+};
+const openGive = async (page: Page): Promise<Locator> => {
+  const head = page.locator(".nd-local-head");
+  await head.getByRole("button", { name: "操作" }).click();
+  await head.getByRole("button", { name: "シークレットを渡す" }).click();
+  return page.getByRole("dialog", { name: "シークレットを渡しますか" });
+};
+const gave = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_secrets.give").map((c) => c.item);
+
+test("動いているセッションに、まだ渡していないシークレットを選んで渡す（#1440）", async ({ page }) => {
+  const world = await openTalk(page, (at) => {
+    become(at, { secret_ids: [GIVEN] });
+    offered(at);
+  });
+  const dialog = await openGive(page);
+  // 渡したものと値の無いものは選ばせない
+  await expect(dialog.locator('[data-part="give-ask"] label')).toHaveText(["ACME_API_KEY ・ チーム"]);
+  await expect(dialog.locator('[data-part="give-risk"]')).toContainText("すべて読めます");
+  const pass = dialog.getByRole("button", { name: "渡す", exact: true });
+  await expect(pass).toBeDisabled();
+  await dialog.getByLabel("ACME_API_KEY").check();
+  expect(await smallTargets(page)).toEqual([]);
+  world.replies["session_secrets.give"] = { ok: true, item: { session_id: SES, state: "running" } };
+  become(world, { secret_ids: [GIVEN, ASKED] });
+  await pass.click();
+  await expect(page.locator('.nd-local-head [role="status"]').filter({ hasText: "このセッションに渡すシークレットに追加しました" })).toBeVisible();
+  expect(gave(world)).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: [ASKED] }]);
+});
+
+test("渡せるものが無ければ、そう出して渡す操作を押させない（#1440）", async ({ page }) => {
+  const world = await openTalk(page, (at) => {
+    become(at, { secret_ids: [GIVEN, ASKED] });
+    offered(at);
+  });
+  const dialog = await openGive(page);
+  await expect(dialog.locator('[data-part="give-none"]')).toContainText("渡せるシークレットがありません");
+  await expect(dialog.getByRole("button", { name: "渡す", exact: true })).toBeDisabled();
+  expect(gave(world)).toEqual([]);
+});
+
+// 席の無い人・ほかのチームへ移したプロジェクトは、サービスが無いときと同じ not_found で断る。画面は理由を出す。
+// AI からの操作（委任）は、画面を通らず API で 403 になる（apps/api/test/modules/session-secrets.test.ts）
+for (const { why, reply, shown } of [
+  { why: "席の無い人・ほかのチームへ移したプロジェクト", reply: { ok: false, status: 404, reason: "not_found" }, shown: "見つからないか、見る権限がありません" },
+  { why: "64 件を超える", reply: { ok: false, status: 409, reason: "too_many_secrets" }, shown: "64 件までです" },
+]) {
+  test(`${why}は断られ、理由を出す（#1440）`, async ({ page }) => {
+    const world = await openTalk(page, offered);
+    const dialog = await openGive(page);
+    await dialog.getByLabel("ACME_API_KEY").check();
+    world.replies["session_secrets.give"] = reply;
+    await dialog.getByRole("button", { name: "渡す", exact: true }).click();
+    await expect(page.locator('.nd-local-head [role="alert"]').filter({ hasText: shown })).toBeVisible();
+    expect(gave(world)).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: [ASKED] }]);
+  });
+}
+
+test("止めたセッションと相談のセッションには、シークレットを渡す操作を出さない（#1440）", async ({ page }) => {
+  const world = await openTalk(page, (at) => become(at, { state: "stopped" }));
+  const head = page.locator(".nd-local-head");
+  await expect(head.locator(".nd-badge").first()).toContainText("停止中", { timeout: 10_000 });
+  await head.getByRole("button", { name: "操作" }).click();
+  await expect(head.getByRole("button", { name: "シークレットを渡す" })).toHaveCount(0);
+  become(world, { consultation: { theme_id: "thm_01935b4e-7c2a-7d10-8f3e-00000000c001", web: false, push: null, handover: null } });
+  await expect(head.getByRole("button", { name: "停止", exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(head.getByRole("button", { name: "シークレットを渡す" })).toHaveCount(0);
+});
+
 // 狭い幅では見出しが本文と流れ、会話は一番下から開くので、停止中の案内の横に「再開」を置く（#1135）
 for (const width of [360, 390]) {
   test(`幅 ${width} px で長い停止中の会話を開くと、スクロールせずに案内の横の「再開」が見え、押すと見出しと同じ確かめを経て再開する（#1135）`, async ({ page }) => {

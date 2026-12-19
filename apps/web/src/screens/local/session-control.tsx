@@ -10,21 +10,22 @@ import { type SettingsAction, useSettingsAction } from "../shared/settings-actio
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
-import { useResume } from "./session-secrets.tsx";
+import { useGive, useResume } from "./session-secrets.tsx";
 
-// セッションの停止・再開・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」）。
+// セッションの停止・再開・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」）と、動いているセッションへシークレットを渡す口
+// （docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。
 // 枠の一覧の行と、会話（R17）の見出しが使う。画面は指示を送るだけで、止める・消すのはマシンの nd ランタイムが行う
 
 type ContainerRow = ListRow<"session_containers.list">;
 type MachineRow = ListRow<"machines.list">;
 type Unsaved = NonNullable<ContainerRow["unsaved"]>;
 
-export type ControlKind = "stop" | "resume" | "delete";
+export type ControlKind = "give" | "stop" | "resume" | "delete";
 
 // 状態ごとに出す操作。停止と削除の途中は、終わるまで何も出さない
 const KINDS: Record<ContainerRow["state"], readonly ControlKind[]> = {
   preparing: ["stop", "delete"],
-  running: ["stop", "delete"],
+  running: ["give", "stop", "delete"],
   resuming: ["stop", "delete"],
   stopping: [],
   stopped: ["resume", "delete"],
@@ -43,6 +44,8 @@ const PROGRESS: Partial<Record<ContainerRow["state"], MessageKey>> = {
 /** 押せない理由の文言。null は押せる。チームでの使用を見るのは再開だけにし、席を外れた後も自分のマシンを片付けられるようにする @internal */
 export function controlBlock(kind: ControlKind, { online, machine, teamId }: { online: boolean; machine: MachineRow | null; teamId: string | null }): MessageKey | null {
   if (!online) return "common.needsConnection";
+  // 渡したシークレットは行に残り、PC がつながったときに届くので、PC の状態では止めない
+  if (kind === "give") return null;
   if (machine === null) return BLOCK_KEYS.offline;
   // NDF の認証の不足では止めない。再開で足りなければ、準備の段階が失敗として出す
   const block = machineBlock(machine, kind === "resume" ? teamId : null, "unknown");
@@ -59,6 +62,9 @@ export type SessionControl = {
   // 再開で渡るシークレットを読んでいる間と、渡るものの確かめ
   resuming: boolean;
   resumeDialog: ReactNode;
+  // シークレットを渡すときに、渡せるものを読んでいる間と、選ぶダイアログ
+  giving: boolean;
+  giveDialog: ReactNode;
   block: (kind: ControlKind) => MessageKey | null;
   press: (kind: ControlKind) => void;
   // 開いている確かめのダイアログ。unsaved は、開いたときに見せた数（送るのもこの数にする）
@@ -84,31 +90,39 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
   const [asking, setAsking] = useState<SessionControl["asking"]>(null);
   const online = io.online();
-  // 指示を送ったときの行の時刻
-  const [sentAt, setSentAt] = useState<string | null>(null);
+  // 指示を送ったときの行の時刻と操作。シークレットを渡したことは、行が変わっても出し続ける（渡すと行の版が上がるため）
+  const [sent, setSent] = useState<{ at: string; kind: ControlKind } | null>(null);
   const ids = { machine_id: container?.machine_id ?? "", session_id: container?.session_id ?? "" };
   // 準備の段階と失敗の直し方は準備の画面が出し、動き始めたら会話へ戻す
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id))));
+  const give = useGive(client, (secret_ids) => {
+    setSent({ at: container?.updated_at ?? "", kind: "give" });
+    action.run("session_secrets.give", { secret_ids }, { ids }, "local.give.sent");
+  });
   if (container === null) return null;
 
   return {
     container,
-    kinds: KINDS[container.state],
+    // 相談のセッションにはシークレットを渡さない
+    kinds: KINDS[container.state].filter((kind) => kind !== "give" || container.consultation === null),
     action,
-    moved: container.updated_at !== sentAt,
+    moved: sent === null || (sent.kind !== "give" && container.updated_at !== sent.at),
     online,
     resuming: resume.reading,
     resumeDialog: resume.dialog,
+    giving: give.reading,
+    giveDialog: give.dialog,
     block: (kind) => controlBlock(kind, { online, machine, teamId }),
     press: (kind) => {
-      if (kind !== "resume") setAsking({ kind, unsaved: kind === "delete" ? container.unsaved : null });
-      else resume.press(container);
+      if (kind === "resume") resume.press(container);
+      else if (kind === "give") give.press(container);
+      else setAsking({ kind, unsaved: kind === "delete" ? container.unsaved : null });
     },
     asking,
     confirm: () => {
       if (asking === null) return;
       setAsking(null);
-      setSentAt(container.updated_at);
+      setSent({ at: container.updated_at, kind: asking.kind });
       if (asking.kind === "stop") action.run("session_containers.stop", {}, { ids }, "local.control.stopSent");
       else action.run("session_containers.delete", asking.unsaved === null ? {} : { confirmed: asking.unsaved }, { ids }, "local.control.deleteSent");
     },
@@ -130,11 +144,11 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
           key={kind}
           variant={kind === "resume" ? "primary" : "normal"}
           data-control={kind}
-          disabled={control.action.busy || control.resuming || control.block(kind) !== null}
+          disabled={control.action.busy || control.resuming || control.giving || control.block(kind) !== null}
           aria-describedby={reasons.length === 0 ? undefined : note}
           onClick={() => control.press(kind)}
         >
-          {t(`local.control.${kind}`)}
+          {t(kind === "give" ? "local.give.open" : `local.control.${kind}`)}
         </Button>
       ))}
       {reasons.length === 0 ? null : (
@@ -188,6 +202,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
         </ConfirmDialog>
       )}
       {control.resumeDialog}
+      {control.giveDialog}
       <AskDialog action={action} />
     </>
   );
