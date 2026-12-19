@@ -8,9 +8,6 @@ covers:
   - "packages/core/src/handover-check.ts"
   - "apps/web/src/screens/work/**"
   - "packages/contracts/src/operations/themes.ts"
-  - "apps/api/test/modules/work-repository.test.ts"
-  - "apps/web/test/work-brief.test.tsx"
-  - "apps/web/e2e/work-brief.spec.ts"
 ---
 # 仕事のリポジトリとテーマ
 
