@@ -114,6 +114,7 @@ import sessionRunsDismiss from "@nd-factory/contracts/generated/dummy/session_ru
 import sessionQueueItemsDismiss from "@nd-factory/contracts/generated/dummy/session_queue_items.dismiss.json";
 import consultationsCreate from "@nd-factory/contracts/generated/dummy/consultations.create.json";
 import consultationsPush from "@nd-factory/contracts/generated/dummy/consultations.push.json";
+import consultationsHand from "@nd-factory/contracts/generated/dummy/consultations.hand.json";
 import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
@@ -258,6 +259,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_queue_items.dismiss": sessionQueueItemsDismiss as DummyDoc,
   "consultations.create": consultationsCreate as DummyDoc,
   "consultations.push": consultationsPush as DummyDoc,
+  "consultations.hand": consultationsHand as DummyDoc,
   "consultation_diffs.list": consultationDiffsList as DummyDoc,
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,

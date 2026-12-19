@@ -49,6 +49,7 @@ import { chooseClouds } from "./session-clouds.ts";
 import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
+import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
 import { materialsFor, materialsVisible } from "./consultation-materials.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
@@ -71,7 +72,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "clouds" | "push" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
 const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
@@ -84,11 +85,14 @@ const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactI
 });
 
 // マシンへの新しい指示。前の世代の知らせは、この後は受けない
-function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "clouds" | "push" | "continued_run" | "resumed_at">, now: string): HandlerOutput {
+function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "clouds" | "push" | "handover" | "continued_run" | "resumed_at">, now: string): HandlerOutput {
   // push の間に別の指示を出すと、push の知らせは受けない。終わっていても、同じコミットの push はやり直せる
   const interrupted = row.instruction === "push" && row.push !== undefined ? { push: { ...row.push, state: "failed" as const, problem: { code: "push_failed" as const, text: "" } } } : {};
   const run = row.instruction === "run" && row.continued_run !== undefined ? { continued_run: { ...row.continued_run, state: "failed" as const, problem: { code: "run_not_started" as const, text: "" }, at: now } } : {};
-  const next = { ...interrupted, ...run, problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
+  // 渡す Issue の間に別の指示を出すと、渡す文を消し、もう渡さない。渡した後なら、作ったかを確かめられないと残す
+  const handed = interruptedHandover(row);
+  const cut = handed === null ? {} : { handover: handed };
+  const next = { ...interrupted, ...run, ...cut, problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
   return accepted({ ...row, ...next }, [patched(row, next, now)]);
 }
 
@@ -143,7 +147,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, state, step, problem, unsaved, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, state, step, problem, unsaved, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -152,7 +156,7 @@ function listHandler(deps: LocalDeps): Handler {
       name: name ?? null,
       short_id: short_id ?? null,
       repository_facts: repository_facts ?? null,
-      consultation: consultation === undefined ? null : { ...consultation, push: push ?? null },
+      consultation: consultation === undefined ? null : { ...consultation, push: push ?? null, handover: handover === undefined ? null : withoutTexts(handover) },
       continued_run: continued_run ?? null,
       ...(continue_from === undefined ? {} : { continue_from }),
       dismissed_runs: dismissed_runs ?? [],
@@ -363,6 +367,15 @@ const push = (deps: LocalDeps): Change => async (row, ctx, machine, { commit }) 
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
+// 人が読んだ文を、既存のプロジェクトの Issue にする指示を残す。動いている相談だけが受ける（work-repository.md の「既存のプロジェクトへ伝える」）
+const hand = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
+  if (row.consultation === undefined) return NOT_FOUND;
+  if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
+  const handover = await handoverOf(deps, ctx, row, machine, item as unknown as HandItem);
+  if ("reason" in handover) return refuse(handover.status, handover.reason);
+  return instruct(row, { state: "running", step: "hand", instruction: "hand", handover }, ctx.clock.iso());
+};
+
 // 画面が見せた実行。その後に動いていれば null。続きを流すのはセッションのリポジトリの中なので、ほかのリポジトリの名前が付いたものは外す
 async function shownRun(ctx: HandlerContext, row: SessionContainerRow, { issue, updated_at }: ChangeItem): Promise<QueueRun | null> {
   const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
@@ -462,6 +475,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_queue_items.dismiss": changeHandler(dismissItem),
   "consultations.create": consultHandler(deps),
   "consultations.push": changeHandler(push(deps)),
+  "consultations.hand": changeHandler(hand(deps)),
 });
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
@@ -627,13 +641,20 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withCloudTokens なら、クラウドの 1 時間の証明を渡すと決めた start に印を付ける。受け取れない前の版には付けず、連携を渡さない
 // withHandoffs なら、「前のセッションから続ける」で始めた最初の start に印を付ける。再開では付けない（置いた文書は、新しい会話が書き直していることがある）
 // withLanguages なら、start に持ち主の対話の言語を載せる（session-containers.md の「対話の言語」）
+// withHandovers なら、まだ渡していない hand を、渡す文を添えて 1 回だけ返す。返す前に行の texts を消し、二度と返さない。消せなければ返さない（次の要求で返す）。
+// 渡した後の hand と、withHandovers でない前の版への hand は返さない
 // withMaterials なら、相談の start に、選んだ材料のうち持ち主に今見えるものを載せる（work-repository.md の「材料を足す」）。consultation には選んだ ID を載せない
-type Supports = { readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly nowMs: number };
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+type Supports = { readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter(startsWithSecrets);
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
-  const handed = all.filter((row) => !unable.includes(row) && (withRuns || row.instruction !== "run") && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
+  const hands = new Map<string, NonNullable<ReturnType<typeof handoverToDeliver>>["instruction"]>();
+  for (const row of withConsultations && withHandovers ? all : []) {
+    const deliver = handoverToDeliver(row);
+    if (deliver !== null && (await write(db, patched(row, { handover: deliver.after }, new Date(nowMs).toISOString())))) hands.set(row.session_id, deliver.instruction);
+  }
+  const handed = all.filter((row) => !unable.includes(row) && (withRuns || row.instruction !== "run") && (row.instruction !== "hand" || hands.has(row.session_id)) && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
   const clis = new Map(
     await Promise.all(
       handed
@@ -649,7 +670,7 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
         .map(async (row) => [row.session_id, await materialsFor(db, machine.user_id, row.project_id, row.consultation?.materials ?? [], nowMs)] as const),
     ),
   );
-  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(hands.has(row.session_id) ? { handover: hands.get(row.session_id) } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);
@@ -660,7 +681,7 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
 const ENDED: Patch = { step: null, problem: null, instruction: null };
 
 // 知らせごとの、当てられる指示の種類。載っていない知らせ（段階と失敗）は、どの指示にも当てる
-const REPORT_INSTRUCTION: Partial<Record<SessionReport["kind"], SessionContainerRow["instruction"]>> = { running: "start", stopped: "stop", deleted: "delete", unsaved: "delete", pushed: "push", run_started: "run" };
+const REPORT_INSTRUCTION: Partial<Record<SessionReport["kind"], SessionContainerRow["instruction"]>> = { running: "start", stopped: "stop", deleted: "delete", unsaved: "delete", pushed: "push", run_started: "run", handed: "hand" };
 
 // 知らせを行に当てる。指示の種類と合わない知らせは null
 function afterReport(row: SessionContainerRow, report: SessionReport, now: string): Patch | "deleted" | null {
@@ -679,6 +700,8 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
       return { ...ENDED, state: report.state, unsaved: report.unsaved };
     case "pushed":
       return row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "pushed", problem: null } };
+    case "handed":
+      return row.handover === undefined ? null : { ...ENDED, handover: { ...withoutTexts(row.handover), state: report.problem === null ? "created" : "failed", urls: report.urls, problem: report.problem === null ? null : { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) } } };
     case "run_started":
       return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "started", problem: null, at: now } };
     case "failed":
@@ -691,6 +714,8 @@ function afterFailed(row: SessionContainerRow, report: Extract<SessionReport, { 
   const problem = { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) };
   // push の失敗では、セッションは動いたままである
   if (row.instruction === "push") return row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "failed", problem } };
+  // 渡せなくても、セッションは動いたままである
+  if (row.instruction === "hand") return row.handover === undefined ? null : { ...ENDED, handover: { ...withoutTexts(row.handover), state: "failed", problem } };
   // 続きを始められなくても、セッションは動いたままである
   if (row.instruction === "run") return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "failed", problem, at: now } };
   return { state: "failed", step: report.step, problem, instruction: null };

@@ -504,7 +504,7 @@ export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。画面の一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run"]);
+export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -535,6 +535,11 @@ export const sessionProblemCode = z.enum([
   "push_failed",
   // 止まった実行の続きを始められなかった
   "run_not_started",
+  // 既存のプロジェクトへ渡す Issue を作れなかった。送信先の公開の範囲が、人が読んだときと変わっていた・ほかの失敗・
+  // 作ったかを確かめられない（渡した後に応答が無いまま、ほかの指示に替わった）
+  "visibility_changed",
+  "hand_failed",
+  "hand_unknown",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -543,8 +548,8 @@ export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
 export type UnsavedWork = z.infer<typeof unsavedWork>;
-// push は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す
-export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run"]);
+// push と hand は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す。hand は、人が読んだ文を既存のプロジェクトの Issue にする
+export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run", "hand"]);
 
 // 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか。
 // folder は、theme.md がまだ無いテーマ（「テーマにする」「新しく考えはじめる」）で、AI が theme.md の案を置くフォルダ。今あるテーマの相談には無い。
@@ -555,6 +560,38 @@ export type Consultation = z.infer<typeof consultation>;
 // 最後に指示した push。problem は失敗の種類で、失敗していなければ null。base は、人が読んだ差分の元のコミット（空のリポジトリなら null）。
 // base を知らない前の版で指示した push には無い
 export const consultationPush = z.strictObject({ commit: commitSha, base: commitSha.nullable().optional(), state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
+
+// ---- 既存のプロジェクトへ伝える（docs/nd-factory/mission-work.md の「開発へ渡す」） ----
+
+// 1 回に渡す Issue の数の上限（方針の見直しの Issue を除く）と、題と本文の長さの上限
+export const HANDOVER_ISSUES_MAX = 5;
+export const HANDOVER_TITLE_MAX = 256;
+export const HANDOVER_BODY_MAX = 8_000;
+// 方針（MVV）の見直しを頼むとき、ほかの Issue の本文の末尾に付ける前提の行。{mvv_issue} は、先に作った見直しの Issue の番号に替わる。
+// 人はこの行も含めて読む。替わるのは番号だけである
+export const MVV_ISSUE_REF = "{mvv_issue}";
+export const MVV_PREREQUISITE = `\n\n## 着手の条件\n\n- after: #${MVV_ISSUE_REF}\n`;
+export const handoverText = z.strictObject({ title: z.string().trim().min(1).max(HANDOVER_TITLE_MAX), body: z.string().min(1).max(HANDOVER_BODY_MAX + MVV_PREREQUISITE.length) });
+export type HandoverText = z.infer<typeof handoverText>;
+// 渡す文。mvv は方針の見直しの Issue で、頼まなければ null。作るのは mvv が先で、issues はその後に並べた順
+export const handoverTexts = z.strictObject({ issues: z.array(handoverText).min(1).max(HANDOVER_ISSUES_MAX), mvv: handoverText.nullable() });
+export type HandoverTexts = z.infer<typeof handoverTexts>;
+// 作った Issue の URL
+export const issueUrl = z.url({ protocol: /^https$/, hostname: /^github\.com$/ }).max(300);
+// 最後に指示した、既存のプロジェクトへ渡す Issue。private は人が読んだときの送信先の公開の範囲、count は作る Issue の数（方針の見直しを含む）。
+// texts は、nd ランタイムへ渡すまでだけ持つ。渡したら消し、もう一度は渡さない（応答が無くても二重に作らない）。
+// waiting は渡す前、creating は渡した後、created は全部を作った、failed は作れなかった（urls は途中までに作ったもの）
+export const consultationHandover = z.strictObject({
+  project_id: idOf("prj"),
+  repository: githubRepo,
+  private: z.boolean(),
+  count: z.int().min(1).max(HANDOVER_ISSUES_MAX + 1),
+  texts: handoverTexts.optional(),
+  state: z.enum(["waiting", "creating", "created", "failed"]),
+  urls: z.array(issueUrl).max(HANDOVER_ISSUES_MAX + 1),
+  problem: sessionProblem.nullable(),
+});
+export type ConsultationHandover = z.infer<typeof consultationHandover>;
 
 // ---- 相談の、push していない差分（docs/nd-factory/detail/work-repository.md の「書く前の差分」） ----
 
@@ -641,6 +678,7 @@ export const sessionContainerRow = overwriteRow(1, {
   // 相談のセッションだけ
   consultation: consultation.optional(),
   push: consultationPush.optional(),
+  handover: consultationHandover.optional(),
   continued_run: continuedRun.optional(),
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),

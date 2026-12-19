@@ -1832,6 +1832,36 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
     expect(docker.volumes.has(NAMES.exchange)).toBe(false);
   });
 
+  // 既存のプロジェクトへ伝える（#821）
+  const HANDOVER = { repository: "acme/web", private: true, texts: { issues: [{ title: "請求の問い合わせ", body: "返事の下書きを AI が作る。" }], mvv: null } };
+
+  it("渡す文は標準入力だけで渡し、GitHub のログインのある一時のコンテナに相談の作業場所を渡さない（#821）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, consulting());
+    docker.scripts["consult-issue"] = ok("issue: https://github.com/acme/web/issues/41\n");
+    expect(await process(m, consulting({ kind: "hand", generation: 2, handover: HANDOVER }))).toEqual([{ ...DONE, generation: 2, kind: "handed", urls: ["https://github.com/acme/web/issues/41"], problem: null }]);
+    const call = docker.calls.find((c) => c.includes("consult-issue")) ?? [];
+    expect(call.slice(-3)).toEqual(["consult-issue", "acme/web", "private"]);
+    expect(call.join(" ")).not.toContain("返事の下書き");
+    expect(mountsOf(call).some((mount) => mount.includes(`src=${NAMES.work},`))).toBe(false);
+    expect(mountsOf(call).some((mount) => LOGIN.test(mount))).toBe(true);
+    expect(docker.inputs.find((i) => i.args.includes("consult-issue"))?.input).toBe(JSON.stringify(HANDOVER.texts));
+    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
+  });
+
+  it.each([
+    [21, "visibility_changed"],
+    [22, "hand_unknown"],
+    [1, "hand_failed"],
+  ])("consult-issue が %i で終わると、作ったものと理由を知らせる（#821）", async (code, problem) => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, consulting());
+    docker.scripts["consult-issue"] = { code, stdout: "issue: https://github.com/acme/web/issues/41\n", stderr: "理由" };
+    expect(await process(m, consulting({ kind: "hand", generation: 2, handover: HANDOVER }))).toEqual([{ ...DONE, generation: 2, kind: "handed", urls: ["https://github.com/acme/web/issues/41"], problem: { code: problem, text: "理由" } }]);
+  });
+
   it.each([
     ["読んだ差分の元", "b".repeat(40), "b".repeat(40)],
     ["空のリポジトリ", null, "none"],

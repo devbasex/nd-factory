@@ -96,6 +96,7 @@
   "session_queue_items.dismiss": "session_queue_items.dismiss.json",
   "consultations.create": "consultations.create.json",
   "consultations.push": "consultations.push.json",
+  "consultations.hand": "consultations.hand.json",
   "consultation_diffs.list": "consultation_diffs.list.json",
   "session_editors.open": "session_editors.open.json",
   "session_editors.close": "session_editors.close.json",
