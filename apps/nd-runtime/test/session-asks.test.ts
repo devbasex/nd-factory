@@ -217,3 +217,28 @@ describe("askOf（検証依頼）", () => {
     ]);
   });
 });
+
+// 現状固定（#1413）: 質問と検証依頼が同じに持つ欄（版・ID・時刻・状態・セッション・リポジトリ）の読み方
+describe("askOf（質問と検証依頼が同じに持つ欄）", () => {
+  const kinds = [
+    ["質問", question],
+    ["検証依頼", verification],
+  ] as const;
+  const rejected = [
+    ["知らない版", { version: 2 }],
+    ["32 桁の 16 進でない ID", { id: "0123456789ABCDEF0123456789ABCDEF" }],
+    ["時刻帯の無い時刻", { asked_at: "2026-12-13T23:00:00" }],
+    ["状態の無いもの", { state: undefined }],
+    ["文字列でないセッション", { session: 1 }],
+    ["文字列でないリポジトリ", { repo: 1 }],
+  ] as const;
+  for (const [kind, make] of kinds) {
+    it.each(rejected)(`${kind}: %s は送らない`, (_name, over) => {
+      expect(askOf(make(over))).toBeNull();
+    });
+
+    it(`${kind}: セッションとリポジトリが無ければ、どちらも null にして送る`, () => {
+      expect(askOf(make({ session: null, repo: undefined }))).toMatchObject({ asker: null, repo: null });
+    });
+  }
+});
