@@ -19,7 +19,7 @@ const record = (type: string, extra: object = {}) => JSON.stringify({ type, uuid
 const system = (subtype: string, level?: string) => JSON.stringify({ type: "system", uuid: id(), subtype, ...(level === undefined ? {} : { level, content: `見本: ${level}` }) });
 const notice = () => JSON.stringify({ type: "user", uuid: id(), origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification><status>completed</status><summary>見本</summary></task-notification>" } });
 
-// Issue の内訳に近い、開発役のセッションの会話ログの見本。1 回の応答ごとに、ツールの呼び出しの間へ記録の行が挟まる
+// Issue の内訳に近い、オーガナイザーのセッションの会話ログの見本。1 回の応答ごとに、ツールの呼び出しの間へ記録の行が挟まる
 function sampleLog(): string[] {
   const lines: string[] = [];
   for (let turn = 0; turn < 14; turn += 1) {

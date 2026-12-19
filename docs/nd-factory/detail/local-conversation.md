@@ -169,7 +169,7 @@ NDF の中継（`ndf relay`）は、文脈が長くなると、同じセッシ�
 
 ### 内部の行と思考
 
-Claude Code は会話ログに、画面に出さない記録の行（内部の行）を多く書く。`attachment`・`data-flow-records`・`api-request` で始まる種類・`mode`・`permission-mode`・`session-owner`・`atis-latch`・`last-prompt`・`queue-operation`・`pr-link`・`isMeta` の人の行・`level` の無い `system` の行（`stop_hook_summary`・`turn_duration`・`away_summary` など）が当たり（`attachment` のうち画面から送った文は[人の発言にする](#決めたことと理由)）、種類の一覧は `transcript/classify.ts` の `INTERNAL_TYPES` にある。ある開発役の会話ログでは、行の約 7 割が内部の行で、思考の 9 割以上は本文が空だった（Claude Code が中身を会話ログに残さない）。
+Claude Code は会話ログに、画面に出さない記録の行（内部の行）を多く書く。`attachment`・`data-flow-records`・`api-request` で始まる種類・`mode`・`permission-mode`・`session-owner`・`atis-latch`・`last-prompt`・`queue-operation`・`pr-link`・`isMeta` の人の行・`level` の無い `system` の行（`stop_hook_summary`・`turn_duration`・`away_summary` など）が当たり（`attachment` のうち画面から送った文は[人の発言にする](#決めたことと理由)）、種類の一覧は `transcript/classify.ts` の `INTERNAL_TYPES` にある。あるオーガナイザーの会話ログでは、行の約 7 割が内部の行で、思考の 9 割以上は本文が空だった（Claude Code が中身を会話ログに残さない）。
 
 | 単位 | 既定 | 見出しの「⋯」で「内部の行と思考を表示」を入れたとき |
 | --- | --- | --- |
