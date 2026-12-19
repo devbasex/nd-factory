@@ -1551,6 +1551,18 @@
       "context": "local",
       "meaning": "相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者は画面でこれを読み、「文書に書く」を押したときだけ、読んだコミットが仕事のリポジトリに書かれる",
       "source": "docs/nd-factory/detail/work-repository.md"
+    },
+    {
+      "term": "版の固定",
+      "context": "platform",
+      "meaning": "CI と開発の道具・イメージ・GitHub Actions・Node.js・NDF の版を、リポジトリの中の値（版・要約値・コミット）で決めること。値は Renovate が最新へ上げ、人は書き換えない。Renovate が上げない固定は、理由を添えた例外だけにする",
+      "source": "docs/nd-factory/detail/ci.md"
+    },
+    {
+      "term": "Renovate",
+      "context": "platform",
+      "meaning": "版の固定の値に新しい版が出たら、値を上げる Pull Request を既定のブランチへ出し、必須の検査がすべて通ればマージする GitHub App。設定は .github/renovate.json",
+      "source": "docs/nd-factory/detail/ci.md"
     }
   ]
 }

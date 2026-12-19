@@ -1,0 +1,102 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "CI と開発の道具の版を、新しい版が出たら Pull Request で上げ、CI が通れば自動でマージする（#1364）。設計は docs/nd-factory/detail/ci.md の「道具とイメージの版」。npm のライブラリは、Playwright のイメージと組で動く @playwright/test と playwright-core のほかは扱わない",
+  "enabledManagers": ["github-actions", "nodenv", "npm", "custom.regex"],
+  "dependencyDashboard": { "enabled": true },
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "packageRules": [
+    {
+      "description": "npm のライブラリは扱わない（Issue #1364 の対象外）",
+      "matchManagers": ["npm"],
+      "enabled": false
+    },
+    {
+      "description": "@playwright/test は、Playwright のイメージと版が合わないと動かないので、イメージと組で上げる。同じ版の playwright-core もそろえる",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@playwright/test", "playwright-core"],
+      "enabled": true
+    },
+    {
+      "description": "ワークフローのイメージは下の customManagers で扱う。github-actions の側でも拾うと、同じ値を 2 つの更新が書き換える",
+      "matchManagers": ["github-actions"],
+      "matchDatasources": ["docker"],
+      "enabled": false
+    },
+    {
+      "description": "Playwright の npm のパッケージ・イメージ・モックのビューアーの playwright-core を 1 つの Pull Request にそろえる",
+      "matchPackageNames": ["@playwright/test", "playwright-core", "mcr.microsoft.com/playwright"],
+      "groupName": "Playwright"
+    },
+    {
+      "description": "Playwright のイメージのタグ（v1.2.3-noble）の版と、OS の名前",
+      "matchPackageNames": ["mcr.microsoft.com/playwright"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<compatibility>[a-z]+)$"
+    },
+    {
+      "description": "PostgreSQL のメジャー版は、本番の Aurora（infra/lib/progress-db.ts）に合わせる。同じタグの新しい要約値だけを上げる",
+      "matchPackageNames": ["public.ecr.aws/docker/library/postgres"],
+      "allowedVersions": "/^16$/"
+    },
+    {
+      "description": "Node.js のメジャー版は、Lambda の実行環境（infra/lib/node-function.ts の Runtime.NODEJS_*）に合わせる",
+      "matchManagers": ["nodenv"],
+      "allowedVersions": "/^24\\./"
+    },
+    {
+      "description": "NDF の配布のタグ（ndf--v1.2.3）",
+      "matchPackageNames": ["devbasex/ai-plugins"],
+      "versioning": "regex:^ndf--v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "gitleaks の版",
+      "managerFilePatterns": ["/^tools/checks/install-gitleaks\\.sh$/"],
+      "matchStrings": ["GITLEAKS_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "gitleaks/gitleaks",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "zizmor の版",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": ["ZIZMOR_VERSION: (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "pypi",
+      "depNameTemplate": "zizmor"
+    },
+    {
+      "customType": "regex",
+      "description": "ワークフローの、要約値で固定したイメージ（services・container・docker run）",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["(?<depName>[a-z0-9.-]+(?:/[a-z0-9._-]+)+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "モックのビューアーの playwright-core",
+      "managerFilePatterns": ["/^tools/mock-viewer/Dockerfile$/"],
+      "matchStrings": ["(?<depName>playwright-core)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "契約を照らす NDF（配布のタグと、それが指すコミット）。コミットは ndf_tag の直前の 40 桁の値で拾う（固定のキーの名前をこの行に書くと、参照の検査が版の比べと見なすため）",
+      "managerFilePatterns": ["/^ndf-pin\\.json$/"],
+      "matchStrings": ["\"(?<currentDigest>[0-9a-f]{40})\",\\s*\"ndf_tag\": \"(?<currentValue>ndf--v[0-9.]+)\""],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "devbasex/ai-plugins"
+    },
+    {
+      "customType": "regex",
+      "description": "HTML を作る NDF（配布のタグが指すコミットと、注のタグ）",
+      "managerFilePatterns": ["/^\\.github/workflows/docs-pages\\.yml$/"],
+      "matchStrings": ["ref: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>ndf--v[0-9.]+)"],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "devbasex/ai-plugins"
+    }
+  ]
+}

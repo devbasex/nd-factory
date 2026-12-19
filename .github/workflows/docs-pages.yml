@@ -23,7 +23,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 契約の照合の固定の点（ndf-pin.json）とは別に、HTML を作る道具として配布のコミットを固定する
+      # 契約の照合の固定の点（ndf-pin.json）とは別に、HTML を作る道具として配布のタグのコミットを固定する。
+      # Renovate が新しい配布のタグの Pull Request で、コミットと注のタグを上げる（.github/renovate.json の customManagers がこの行を読む）
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: devbasex/ai-plugins

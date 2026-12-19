@@ -230,6 +230,20 @@ ref: refs/heads/main
 
 公開をやめるときは、Settings → Pages で公開を取り下げ（Unpublish site）、`docs-pages` のワークフローを無効にする。
 
+## 道具とイメージの版を最新に保つ Renovate の設定
+
+CI と開発の道具とイメージの版は、Renovate が新しい版の Pull Request を `develop` へ出し、必須の検査がすべて通ればマージする（仕組みは [CI の道具とイメージの版](../nd-factory/detail/ci.md#道具とイメージの版)）。設定は `.github/renovate.json` にある。持ち主が初めに 1 度だけ、次を行う。
+
+1. GitHub App の Renovate（Mend が出す、公開のリポジトリは無料のもの）を、このリポジトリだけに入れる。設定のファイルが既定のブランチにあるので、始めの設定の Pull Request（onboarding）は出ない
+2. `develop` のルールセットで、Pull Request の必須の検査（`.ndf/project.json` の `ci.required_checks`）を求める。ルールセットがレビューの承認も求めるなら、Renovate の App をバイパスの一覧に足すか、Renovate の Pull Request を人が承認する運用にするかを決める。承認を求めたままバイパスしないと、Renovate はマージできず、Pull Request が開いたまま溜まる
+3. Renovate が開く課題「Dependency Dashboard」で、出した Pull Request と、検査が落ちてマージされずに残った Pull Request を見られることを確かめる
+
+検査が落ちた Pull Request は、その枝にコミットを足して直す（スクリーンショットの撮り直し・NDF の契約の食い違いの直しなど）。直せば、Renovate が次の実行でマージする。
+
+gitleaks の版を上げる Pull Request は、[漏れの検査](../nd-factory/detail/leak-check.md) の「秘密を受けて動くコードと設定の一覧」の `install-gitleaks.sh` を変える。`main` へ入った後は、ほかの検査のコードの変更と同じく、「[見本の写し直しと固定の SHA の更新](#見本の写し直しと固定の-sha-の更新)」の手順で固定の SHA を上げる。上げるまで、非公開の検査は前の版の gitleaks で探す。
+
+止めるときは、Renovate の App をこのリポジトリから外すか、`.github/renovate.json` に `"enabled": false` を足す。
+
 ## NDF の認証の権限
 
 #198 の後は、非公開の検査の起動と結果の照らし合わせは `<非公開リポジトリ>` の起動のワークフローと報告のジョブが行い、NDF はこの権限を使わない。次の権限は、「手で起動して確かめる」を NDF の認証で行うときにだけ要る。
@@ -296,8 +310,8 @@ NDF の認証は、`<非公開リポジトリ>` に対して次の権限を持�
 | --- | --- |
 | `leak-scan: 当たり <規則> <ファイル>:<行>` の行と、続く `staged-leak-scan: <規則のパス> の探しが終了コード 1 で終わった…` | ステージした内容に当たりがある。当たった値は出ない。出たファイルの出た行を直してステージし直す。正当な当たりは「正当な当たりを規則単位で外す」に従う |
 | `staged-leak-scan: …の探しが終了コード 2 で終わった…` | `.gitleaksignore` をステージしたか、規則のファイルが無い。`.gitleaksignore` は使えないので、ステージから外す |
-| `staged-leak-scan: gitleaks が PATH に無いので、固定のバージョン <固定の版> を <置く先> に置く` | Linux の x86_64 か aarch64 での初めての commit で出る。取得と要約値の照合が通れば、そのまま検査が動く。することは無い |
-| `staged-leak-scan: gitleaks を自動で置けなかった` | 取得か要約値の照合に失敗した。理由は前の行に出る。ネットワークを確かめて commit し直すか、続く入れ方の行に従う。`<置く先> に置けない` と出たら、そのディレクトリを消して commit し直す |
+| `staged-leak-scan: gitleaks が PATH に無いので、固定のバージョン <固定の版> を <置く先> に置く` | Linux の x86_64 か aarch64 での初めての commit で出る。取得とチェックサムの照合が通れば、そのまま検査が動く。することは無い |
+| `staged-leak-scan: gitleaks を自動で置けなかった` | 取得かチェックサムの照合に失敗した。理由は前の行に出る。ネットワークを確かめて commit し直すか、続く入れ方の行に従う。`<置く先> に置けない` と出たら、そのディレクトリを消して commit し直す |
 | `staged-leak-scan: gitleaks が PATH に無い`・`gitleaks の隣（…）に gitleaks.default.toml が無い`・`tomllib を読み込める python3（3.11 以上）が無い` と、`…の入れ方:` の行 | 検査の道具が足りない。足りないものはすべて 1 回で出る。Python の行は、`python3` にも `PATH` の `python3.<番号>` にも 3.11 以上が無いときだけ出る。入れ方の行に従って入れてから commit し直す |
 | `staged-leak-scan: gitleaks <手元の版> は固定のバージョン <固定の版> と違う…` | 警告で、commit は止まらない。当たり方が Pull Request の検査とずれることがあるので、固定の版へそろえる |
 | `staged-leak-scan: 規則のファイルを index から読めない: <規則のパス>` | `.gitleaks.toml` か `tools/checks/gitleaks-default.toml` をステージで消した。戻して commit し直す |
@@ -405,7 +419,7 @@ gitleaks は、Linux の x86_64（WSL2 を含む）と aarch64（arm64）では�
 秘密を渡す前に、秘密を受けて動くスクリプトと設定の一式を読んで確かめ、そのコミットに固定する。探す対象のコミットは、データとして取り込むだけで、そのチェックアウトのコードは動かさない。
 
 1. 1 本目の Pull Request の head の SHA を控える（以後「確かめたコミット」）
-2. 確かめたコミットの `tools/checks/export-tree.sh`・`tools/checks/leak-scan-secret.sh`・`tools/checks/leak-scan.sh`・`tools/checks/install-gitleaks.sh`・`.gitleaks.toml`・`tools/checks/gitleaks-default.toml` の 6 つと、`tools/checks/leak_scan/`（`leak-scan.sh` が起こす検査の本体）のすべてのファイルを、差分だけでなく全体を読む（[漏れの検査](../nd-factory/detail/leak-check.md) の「秘密を受けて動くコードと設定の一覧」から、手元では動かさない `leak-check-secret.yml` を除いたもの）。秘密を外へ送る処理や、ほかのファイルを動かす処理が無いこと、`install-gitleaks.sh` の版と要約値が main の `ci.yml` の `leak-check` の値と同じことを確かめる
+2. 確かめたコミットの `tools/checks/export-tree.sh`・`tools/checks/leak-scan-secret.sh`・`tools/checks/leak-scan.sh`・`tools/checks/install-gitleaks.sh`・`.gitleaks.toml`・`tools/checks/gitleaks-default.toml` の 6 つと、`tools/checks/leak_scan/`（`leak-scan.sh` が起こす検査の本体）のすべてのファイルを、差分だけでなく全体を読む（[漏れの検査](../nd-factory/detail/leak-check.md) の「秘密を受けて動くコードと設定の一覧」から、手元では動かさない `leak-check-secret.yml` を除いたもの）。秘密を外へ送る処理や、ほかのファイルを動かす処理が無いこと、`install-gitleaks.sh` の取得先が gitleaks の公式の配布（`github.com/gitleaks/gitleaks` の Releases とタグ）だけであることを確かめる
 3. 確かめたコミットを、探す対象とは別のディレクトリにチェックアウトする。秘密を渡して動かすのは、このディレクトリのスクリプトと設定だけである。gitleaks は、このディレクトリの `install-gitleaks.sh` で置く（`GITHUB_PATH` を空にして打ち、置いた先を `PATH` に足す）
 4. 探す対象は、`refs/pull/<番号>/head` と `refs/pull/<番号>/merge` を取り込んだ別のリポジトリにする。Pull Request の取得の API の `base.ref` で、マージ先のブランチが main であることを確かめる。取り込んだ head が確かめたコミットと同じで、マージコミットの最初の親が今の main の先頭、2 つ目の親が確かめたコミットであることを確かめる。このときの main の先頭の SHA を「探した base」として控える。どれかが違えば手順 1 からやり直す
 5. 探す対象のリポジトリで、手順 3 のスクリプトを絶対パスで打つ。マージコミットの木を `export-tree.sh <マージコミット> <空のディレクトリ>` で、分岐点（`git merge-base <探した base> <確かめたコミット>`）から head までの履歴の項目を `export-tree.sh --history <分岐点> <確かめたコミット> <別の空のディレクトリ>` で、作業ツリーの外に取り出す。秘密を `LEAK_CHECK_PATTERN` に、`LEAK_CHECK_REQUIRE_PATTERN=1` を渡し、`leak-scan-secret.sh dir <木>`・`leak-scan-secret.sh history <履歴>`・`leak-scan-secret.sh git --range <分岐点>..<確かめたコミット>` を打つ。設定は、スクリプトが手順 3 のチェックアウトから絶対パスで読む
@@ -475,8 +489,8 @@ NDF と同じく、起動した 1 回の実行の初回の試行だけを確か�
 1. 探すコミットの SHA を控える（以後「対象のコミット」）
 2. 新しい空のディレクトリに公開のリポジトリを複製し（`git clone https://github.com/devbasex/nd-factory.git <空のディレクトリ>`）、そこへ移る。対象のコミットが main に無いとき（Pull Request のマージコミット）は、`git fetch origin refs/pull/<番号>/merge` で取り込む
 3. `git checkout --detach <対象のコミット>` でチェックアウトし、`git rev-parse HEAD` が対象のコミットと同じこと、`git status --porcelain` が何も出さないことを確かめる
-4. 対象のコミットがまだ main に無いときは、秘密を渡す前に、「1 本目を手元で探す」の手順 2 に挙げた 6 つのファイルと `tools/checks/leak_scan/` を、差分だけでなく全体を読み、秘密を外へ送る処理や、ほかのファイルを動かす処理が無いことを確かめる。秘密を受けて動くのは、このチェックアウトのスクリプトだからである。`install-gitleaks.sh` を少しでも変えるコミット（版・要約値だけでなく、取得先や取得の処理を変えるものも含む）では、対象のコミットの `install-gitleaks.sh` が取る配布物が gitleaks の公式の配布（`github.com/gitleaks/gitleaks` の Releases）で、要約値がその配布物を自分で取って `sha256sum` で求めた値と同じことも確かめてから打つ。main の `ci.yml` の値とは照らし合わせない（1 本目のマージの後の `ci.yml` は `install-gitleaks.sh` を呼ぶだけで、版と要約値を持たない）
-5. このチェックアウトの `install-gitleaks.sh` で gitleaks を置き、置いた先を `PATH` の先頭に足す。`install-gitleaks.sh` が失敗したら（取得・要約値の確かめ・取り出しの失敗。終了コードが `0` でない）、先へ進まない。続けて、`command -v gitleaks` が今回置いた先の `gitleaks` を指すことと、`gitleaks version` が `install-gitleaks.sh` の `GITLEAKS_VERSION` と同じことを確かめる。版の番号だけでは、前から入っていた同じ版の gitleaks と見分けられないためである
+4. 対象のコミットがまだ main に無いときは、秘密を渡す前に、「1 本目を手元で探す」の手順 2 に挙げた 6 つのファイルと `tools/checks/leak_scan/` を、差分だけでなく全体を読み、秘密を外へ送る処理や、ほかのファイルを動かす処理が無いことを確かめる。秘密を受けて動くのは、このチェックアウトのスクリプトだからである。`install-gitleaks.sh` を少しでも変えるコミット（版だけでなく、取得先や取得の処理を変えるものも含む）では、対象のコミットの `install-gitleaks.sh` が取る配布物とチェックサムのファイルが gitleaks の公式の配布（`github.com/gitleaks/gitleaks` の Releases）の同じ版のもので、取った配布物を照合してから取り出すことも確かめてから打つ。main の `ci.yml` の値とは照らし合わせない（`ci.yml` は `install-gitleaks.sh` を呼ぶだけで、版を持たない）
+5. このチェックアウトの `install-gitleaks.sh` で gitleaks を置き、置いた先を `PATH` の先頭に足す。`install-gitleaks.sh` が失敗したら（取得・チェックサムの確かめ・取り出しの失敗。終了コードが `0` でない）、先へ進まない。続けて、`command -v gitleaks` が今回置いた先の `gitleaks` を指すことと、`gitleaks version` が `install-gitleaks.sh` の `GITLEAKS_VERSION` と同じことを確かめる。版の番号だけでは、前から入っていた同じ版の gitleaks と見分けられないためである
 
    ```bash
    dest="<作業用の空のディレクトリ>/gitleaks"
@@ -733,7 +747,7 @@ NDF と同じく、起動した 1 回の実行の初回の試行だけを確か�
      - 手順 6 で実際の head を決められたときは、`git fetch origin refs/pull/<番号>/head` を打ち、`git cat-file -e '<実際の head>^{commit}'` で実際の head が手元にあることを確かめる。無ければ `git fetch origin '<実際の head>'` で取り込む
      - 実際の head を決められなかったか、取り込めなかったとき、またはできたコミットの親が 1 つでないときは、その旨を作業の記録に残す。7-3・7-4 は打ち、7-5 は打たずに 7-6 に進む
    - **7-3.** 実際にマージされたコミットの規則（`.gitleaks.toml`・`tools/checks/gitleaks-default.toml`）か gitleaks の版（`tools/checks/install-gitleaks.sh`）が、探したマージコミットと違えば、7-1 の検査のコードではそのコミットの規則と版で探せない。この場合は、7-4 の代わりに、実際にマージされたコミットを「main のコミットを手元で探し直す」で探す。7-5 の変更後の設定にも、このチェックアウトを使う
-     - そのコミットが main に入っていても、その手順 4 の 6 つのファイルの読み込みを省かない。その手順 4 は main のコミットを読み込みの対象から外すが、マージの後の探し直しで探すコミットは、この手順のどこでも読んで確かめていないためである。gitleaks を置く（その手順 5）前に、6 つのファイルと `tools/checks/leak_scan/` を全体を読んで確かめ、`install-gitleaks.sh` が探したマージコミットと少しでも違えば、配布物と要約値も確かめる。秘密を渡すのは、そのあとである
+     - そのコミットが main に入っていても、その手順 4 の 6 つのファイルの読み込みを省かない。その手順 4 は main のコミットを読み込みの対象から外すが、マージの後の探し直しで探すコミットは、この手順のどこでも読んで確かめていないためである。gitleaks を置く（その手順 5）前に、6 つのファイルと `tools/checks/leak_scan/` を全体を読んで確かめ、`install-gitleaks.sh` が探したマージコミットと少しでも違えば、配布物とチェックサムのファイルも確かめる。秘密を渡すのは、そのあとである
    - **7-4.** 規則と版が同じなら、7-2 のチェックアウトの中で、7-1 のディレクトリのスクリプトを絶対パスで打つ。打つ前に、7-1 のチェックアウトで gitleaks を置いたディレクトリ（「main のコミットを手元で探し直す」の手順 5 で `install-gitleaks.sh` に渡した `$dest`。実行ファイルではなく、それを入れたディレクトリ）を `PATH` の先頭に足し、`command -v gitleaks` がそのディレクトリの中の `gitleaks` を指すことを確かめる。指さなければ、前から入っていた別の版の gitleaks で探すことになるので、打たない。秘密は `LEAK_CHECK_PATTERN` に、`LEAK_CHECK_REQUIRE_PATTERN=1` を渡す。`dir` の探しは、木の書き出しが成功したときだけ打つ。M2 と同じく、`export-tree.sh` は途中まで書き出してから失敗することがあり、`dir` の検査は書き出しがそろっているかを確かめないためである。書き出しが失敗したら、残りを使わず、新しい空のディレクトリに書き出し直す
 
      ```bash
@@ -750,7 +764,7 @@ NDF と同じく、起動した 1 回の実行の初回の試行だけを確か�
      ```
    - **7-5.** 実際に取り込んだ base と head の組み合わせで、Pull Request の途中のコミットを、変更前と変更後の両方の設定で探す。探すのは、パスの名前と中身を探す `history` と、途中のコミットの差分を探す `git --range` の 2 つで、非公開の検査が探すものと同じである。squash でできたコミットからは途中のコミットをたどれないので、7-4 の `git` の探しでは途中のコミットにだけ現れた秘密を見落とす。実際の base はできたコミットの親（`git rev-parse <コミット>^1`）、実際の head は手順 6 で決めた head である
      - 変更後の設定: 7-3 で規則か版が違ったなら実際にマージされたコミットのチェックアウト、同じなら 7-1 のディレクトリを使う
-     - 変更前の設定: 実際の base を、さらに別の新しい空のディレクトリで「main のコミットを手元で探し直す」の手順 2〜5 のとおりに用意したチェックアウトを使う。実際の base が探した base（探したマージコミットの最初の親）と同じなら、マージの前の main の先頭なので、その手順 4 の読み込みは省いてよい。違うとき（別のブランチにマージされたときなど）は、そのコミットの検査のコードを信頼できるかが分からない。main に入っているかどうかによらず、gitleaks を置く前に、その手順 4 のとおりに 6 つのファイルと `tools/checks/leak_scan/` を全体を読んで確かめる。`install-gitleaks.sh` が探した base と少しでも違えば、配布物と要約値も確かめる。秘密を渡すのは、そのあとである
+     - 変更前の設定: 実際の base を、さらに別の新しい空のディレクトリで「main のコミットを手元で探し直す」の手順 2〜5 のとおりに用意したチェックアウトを使う。実際の base が探した base（探したマージコミットの最初の親）と同じなら、マージの前の main の先頭なので、その手順 4 の読み込みは省いてよい。違うとき（別のブランチにマージされたときなど）は、そのコミットの検査のコードを信頼できるかが分からない。main に入っているかどうかによらず、gitleaks を置く前に、その手順 4 のとおりに 6 つのファイルと `tools/checks/leak_scan/` を全体を読んで確かめる。`install-gitleaks.sh` が探した base と少しでも違えば、配布物とチェックサムのファイルも確かめる。秘密を渡すのは、そのあとである
      - 変更前の設定のチェックアウトの検査のコードが、`nd-real-value` の探しの失敗を報告しないことがある。そのような版の `--count-only` は、当たりと読み飛ばしが同時に起きても、件数の行と終了コード `1` しか出さない。そこで、実際の base の `tools/checks/leak-scan-secret.sh` を読み、`--count-only` で読み飛ばしを見つけて、件数とは別に失敗を報告する処理があるかを確かめる。固定の文字列では検索しない。現行の版では、規則の名前を `${RULE_ID}` で埋めて失敗の行（`FAILED_LINE`）を組み立てるので、出力に出る `nd-real-value の探しが失敗した` という文字列はソースに無いためである。現行の版の処理は次のとおりで、これと同じ働きがあれば、失敗を報告できる版とする
        - `count_failed` が、`nd-real-value` の探しの終了コードと出力から、当たりのほかの失敗を含むかを見分け、含めば `nd_failed` を立てる
        - 最後に、`nd_failed` が立っていれば `FAILED_LINE` を出力する
@@ -979,7 +993,7 @@ M6-6 の「NDF のマージは世代の `0` で止める」は、切り替えの
    | 順 | 使う手順 | すること | 読み替えること |
    | --- | --- | --- | --- |
    | 1 | — | 足されたコミットの範囲（`<実際の before>..<実際の after>`）を作業の記録に残す。実際の `before` か `after` を決められなかったときは、範囲を決められなかったことを残す | なし |
-   | 2 | 「main のコミットを手元で探し直す」の手順 2〜5 | 確認済みの検査のコードを用意する。対象のコミット（実際の `after`。決められなければ送った SHA）とは別の新しい空のディレクトリに、実際の `before`（決められなければ、停止を始めた時点に控えた `main` の先端）をチェックアウトする。秘密を渡すのは、このチェックアウトのスクリプトと、ここで置いた gitleaks だけにする | `before` が `main` に入っていても、その手順 4 の読み込み（6 つのファイルと `tools/checks/leak_scan/` を全体を読む）を省かない。`install-gitleaks.sh` が変わっていなくても、配布物が gitleaks の公式の配布で、要約値が自分で求めた値と同じことを確かめる。`main` にはレビューを経ないコミットが入り得るので、`main` にあることを信頼の根拠にしないためである |
+   | 2 | 「main のコミットを手元で探し直す」の手順 2〜5 | 確認済みの検査のコードを用意する。対象のコミット（実際の `after`。決められなければ送った SHA）とは別の新しい空のディレクトリに、実際の `before`（決められなければ、停止を始めた時点に控えた `main` の先端）をチェックアウトする。秘密を渡すのは、このチェックアウトのスクリプトと、ここで置いた gitleaks だけにする | `before` が `main` に入っていても、その手順 4 の読み込み（6 つのファイルと `tools/checks/leak_scan/` を全体を読む）を省かない。`install-gitleaks.sh` が変わっていなくても、配布物とチェックサムのファイルが gitleaks の公式の配布の同じ版のものであることを確かめる。`main` にはレビューを経ないコミットが入り得るので、`main` にあることを信頼の根拠にしないためである |
    | 3 | 7-4 | 対象のコミットを、7-2 と同じく別の新しい空のディレクトリに `git checkout --detach` でチェックアウトする。このチェックアウトは探す対象として読むだけで、中のスクリプトも `install-gitleaks.sh` も動かさない。その中で、2 のスクリプトを絶対パスで打ち、木（`dir`。2 の `export-tree.sh` で書き出した木）と全履歴（`git`）を探す。全履歴の探しは、足されたコミットの差分も含む | 「7-1 のディレクトリ」を 2 のチェックアウトに読み替える。規則と gitleaks の版も 2 のものを使い、対象のコミットの規則と版では探さない。対象のコミットが規則を緩めていても、その規則に頼らずに探すためである |
    | 4 | 7-5 の `history` | 3 のチェックアウトの中で、2 のスクリプトを絶対パスで打ち、`export-tree.sh --history <実際の before> <実際の after> <新しい空のディレクトリ>` が成功したときだけ `leak-scan-secret.sh history <その出力先> --count-only` を打つ。途中のコミットにだけ現れたパスの名前と中身を探すためである。1 で範囲を決められなければ打たず、探していない範囲として管理者に引き継ぐ | 7-5 の変更前の設定での探しはしない。`main` に足されたコミットは規則を変える Pull Request の候補ではないので、2 の設定だけで探す |
 
