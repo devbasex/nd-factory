@@ -1,5 +1,43 @@
 {
   "version": 1,
+  "organizer": {
+    "commands": {
+      "nd-approvals": {
+        "when": "承認待ち・問い合わせの行が nd-factory の画面に何行出るか、同じ判断が二重に出ていないかを確かめる（セッションのコンテナの中で、作業場所によらず打てる）",
+        "command": "nd-approvals",
+        "avoid": "オーナーの画面に確かめを頼む。読むだけで、承認・回答・取り下げの代わりにしない",
+        "window": "screen",
+        "events": [
+          "approval"
+        ]
+      },
+      "nd-doc-publish": {
+        "when": "人に見せる報告・比較・図を共有文書に出し、返った URL を会話に書く（artifact は使わない）",
+        "command": "nd-doc publish <ファイル>",
+        "avoid": "承認資料を置く（承認資料に載る URL は GitHub のものだけ）",
+        "window": "screen",
+        "events": []
+      },
+      "nd-doc-update": {
+        "when": "出した共有文書を直す。人の作業（human: の行）が増えたら、オーナーの確認の一覧の共有文書を直す（今の版を取り出してから出す。URL は変わらない）",
+        "command": "nd-doc get <URL> <フォルダ> && nd-doc publish <ファイル> --url <URL>",
+        "avoid": "取り出さずに古い版から上書きする",
+        "window": "screen",
+        "events": [
+          "human_work"
+        ]
+      },
+      "update-ndf": {
+        "when": "NDF の新しいバージョンが出て計画が止まったときに、セッションのコンテナの NDF を公開のリポジトリの新しい版にする（続けて ndf supervisor --detach で計画を回し直す）",
+        "command": "bash /opt/nd-session/session.sh update-ndf",
+        "avoid": "セッションのコンテナを作り直して上げる（会話が切れる）",
+        "window": "screen",
+        "events": [
+          "newer_version"
+        ]
+      }
+    }
+  },
   "verify": {
     "environments": {
       "staging-screen": {

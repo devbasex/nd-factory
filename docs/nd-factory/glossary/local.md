@@ -57,3 +57,4 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 相談 | — | テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない | — | — | `docs/nd-factory/mission-work.md` |
 | 検証用の PC | — | 検証用の利用者だけに登録し、ほかの仕事と Docker を共有しない、確認専用の PC（Linux と macOS） | — | — | `docs/nd-factory/verification-machines.md` |
 | 書く前の差分 | — | 相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者は画面でこれを読み、「文書に書く」を押したときだけ、読んだコミットが仕事のリポジトリに書かれる | — | — | `docs/nd-factory/detail/work-repository.md` |
+| オーガナイザーの目録 | — | オーガナイザーが使うコマンドと使う時機・打たない場面の表。NDF の Skill が持ち、セッションの始めに hook が会話へ入れる。nd-factory のセッションにだけある手段は `.ndf/settings.json` の `organizer.commands` で足す | — | — | `docs/operations/develop-with-nd-factory.md` |

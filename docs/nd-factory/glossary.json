@@ -1553,6 +1553,12 @@
       "source": "docs/nd-factory/detail/work-repository.md"
     },
     {
+      "term": "オーガナイザーの目録",
+      "context": "local",
+      "meaning": "オーガナイザーが使うコマンドと使う時機・打たない場面の表。NDF の Skill が持ち、セッションの始めに hook が会話へ入れる。nd-factory のセッションにだけある手段は `.ndf/settings.json` の `organizer.commands` で足す",
+      "source": "docs/operations/develop-with-nd-factory.md"
+    },
+    {
       "term": "ワーカー",
       "context": "judgment",
       "meaning": "NDF の役の 1 つ。`ndf run` の AI で、Issue を実装し、承認の工程で止まる。devbasex/ai-plugins#6479 の 3 つの役（オーガナイザー・ワーカー・レフェリー）の 1 つ",
