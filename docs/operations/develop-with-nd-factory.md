@@ -61,6 +61,8 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 
 オーナーの決定のうち、進める中で毎回効くものである。
 
+使うコマンドと使う時機は、ここに書かず、セッションの始めに hook が会話へ入れるオーガナイザーの目録に従う。目録は NDF が持ち（devbasex/ai-plugins#6510）、nd-factory のセッションにだけある手段（`nd-approvals`・`nd-doc`・`session.sh update-ndf`）は `.ndf/settings.json` の `organizer.commands` で足す（#1373）。承認ゲート・人の作業（`human:` の行）・NDF の新しいバージョンが出ると、hook がその手段を 1 行で添える。
+
 - 承認と判断は `AskUserQuestion` で聞く。会話の途中の文は、オーナーの画面に届かないことがある。承認ゲートの外の判断は、推奨の案で決めて報告に書く
 - 承認はリリースの承認（develop から main へ）の 1 回だけにする。develop へのマージは承認を待たない（反映先は検証環境だけ）。Issue にラベル `ndf: approve-before-merge` を付けない（2026-12-17 のオーナーの決定）
 - 報告は日本語で、Issue と Pull Request の番号には題か URL を添える。使った量はトークンで書き、ドルでは書かない

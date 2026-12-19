@@ -1533,6 +1533,12 @@
       "context": "local",
       "meaning": "相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者は画面でこれを読み、「文書に書く」を押したときだけ、読んだコミットが仕事のリポジトリに書かれる",
       "source": "docs/nd-factory/detail/work-repository.md"
+    },
+    {
+      "term": "オーガナイザーの目録",
+      "context": "local",
+      "meaning": "オーガナイザーが使うコマンドと使う時機・打たない場面の表。NDF の Skill が持ち、セッションの始めに hook が会話へ入れる。nd-factory のセッションにだけある手段は `.ndf/settings.json` の `organizer.commands` で足す",
+      "source": "docs/operations/develop-with-nd-factory.md"
     }
   ]
 }
