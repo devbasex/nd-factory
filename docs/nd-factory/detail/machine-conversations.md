@@ -4,7 +4,6 @@ covers:
   - "apps/nd-runtime/src/hook-settings.ts"
   - "apps/nd-runtime/src/statusline.ts"
   - "apps/nd-runtime/src/relay-chain.ts"
-  - "apps/nd-runtime/test/hook.test.ts"
   - "apps/nd-runtime/src/relay-switch.ts"
   - "apps/nd-runtime/src/processes.ts"
   - "apps/nd-runtime/src/terminal.ts"
