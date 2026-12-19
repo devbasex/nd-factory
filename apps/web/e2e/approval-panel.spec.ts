@@ -223,6 +223,16 @@ test("リリースの確認は、利用者への影響・バージョンの理�
   expect(await overflowingLabels(page)).toEqual([]);
 });
 
+test("サブリポジトリの Issue の承認は、課題と文の `#番号` が、主リポジトリでなくそのサブリポジトリの Issue を指す（#1327）", async ({ page }) => {
+  // nd ランタイムは、サブリポジトリの承認をそのリポジトリ（acme/plugins）で登録する。会話は主リポジトリ（acme/api）のセッション
+  const material = { ...(MERGE["material"] as Row), behavior_change: { state: "known", before: "#7 のとおり", after: "絞り込める" } };
+  const world = worldOf({ ...MERGE, issues: ["acme/plugins#7"], pull_request: null, place: { ...(MERGE["place"] as Row), repository: "acme/plugins" }, material });
+  await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
+  await expect(panel(page).getByRole("link", { name: "acme/plugins#7", exact: true })).toHaveAttribute("href", "https://github.com/acme/plugins/issues/7");
+  await expect(panel(page).getByRole("link", { name: "#7", exact: true })).toHaveAttribute("href", "https://github.com/acme/plugins/issues/7");
+  await expect(panel(page).locator('a[href*="github.com/acme/api/issues/7"]')).toHaveCount(0);
+});
+
 test("承認資料の自由な文の `#番号`・`owner/name#番号` が、GitHub へのリンクになり、新しいタブで開く（#1153）", async ({ page, context }) => {
   const material = { ...(MERGE["material"] as Row), behavior_change: { state: "known", before: "#1004 のとおり", after: "acme/plugins#6 に合わせる" } };
   const world = worldOf({ ...MERGE, material });

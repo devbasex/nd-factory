@@ -50,6 +50,7 @@ const questionSchema = z.looseObject({
   asked_at: z.iso.datetime({ offset: true }),
   state: z.string(),
   session: z.string().nullish(),
+  repo: z.string().nullish(),
 });
 // 検証依頼（NDF 12.4.6 から。ask.schema.json の verification）。書式の欄は request が持つ
 const verificationSchema = z.looseObject({
@@ -69,14 +70,18 @@ const verificationSchema = z.looseObject({
   asked_at: z.iso.datetime({ offset: true }),
   state: z.string(),
   session: z.string().nullish(),
+  repo: z.string().nullish(),
 });
 const listOutput = z.looseObject({ items: z.array(z.unknown()) });
 
 /** 質問の中身。状態と回答は、待つ間に変わるので要約値に入れない */
 const CONTENT = ["id", "source", "question", "blocked", "findings", "evidence", "options", "recommendation", "changes_if", "reversible", "asked_at"] as const;
 
-/** 回答を待つ質問 1 つの依頼の材料。`asker` は質問を出した会話の ID（分からなければ null）で、その会話を要対応に数える */
-export type AskApproval = Approval & { asker: string | null };
+/**
+ * 回答を待つ質問 1 つの依頼の材料。`asker` は質問を出した会話の ID（分からなければ null）で、その会話を要対応に数える。
+ * `repo` は質問を出したリポジトリのメインディレクトリ（分からなければ null）。質問はマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ
+ */
+export type AskApproval = Approval & { asker: string | null; repo: string | null };
 
 /** 回答を待つ検証依頼 1 つの依頼の材料。読めない形なら null。依頼は対象の Issue を指す */
 function verificationOf(raw: unknown): AskApproval | null {
@@ -102,6 +107,7 @@ function verificationOf(raw: unknown): AskApproval | null {
   if (!material.success) return null;
   return {
     asker: read.session ?? null,
+    repo: read.repo ?? null,
     issue: Number(request.target.ref.slice(1)),
     step: VERIFY_STEP,
     what: cut(r.title, 200),
@@ -155,7 +161,7 @@ export function askOf(raw: unknown): AskApproval | null {
     asked_at: new Date(read.asked_at).toISOString(),
   });
   if (!material.success) return null;
-  return { asker: read.session ?? null, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], truncated: [] } };
+  return { asker: read.session ?? null, repo: read.repo ?? null, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], truncated: [] } };
 }
 
 /** クローンの `ndf ask` の質問。`waiting` は回答を待つ質問と検証依頼の依頼の材料、`ids` は回答済みと取り下げたものも含む、残っている質問の ID */

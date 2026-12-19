@@ -476,11 +476,12 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
   const ELSEWHERE = { ...SUB_APPROVAL, name: "#9", repo: "/home/someone/plugins" };
 
   /** 主リポジトリが `main`（`/work/<main>`）のコンテナ。`clones` はコンテナの中のクローン。どの場所で打っても同じ計画を返す。打った場所と引数を残す */
-  function container(containerId: string, main: string, clones: readonly string[], items: unknown[]) {
+  function container(containerId: string, main: string, clones: readonly string[], items: unknown[], asks: unknown[] = []) {
     const calls: { cwd: string | undefined; args: string[] }[] = [];
     const ndf: CommandRunner = async (args, opts) => {
       if (args[0] === "--version") return { code: 0, stdout: "ndf 12.4.4\n", stderr: "" };
       if (args.includes("--status")) return json(0, { items, metrics: { status_version: 1 } });
+      if (args.includes("list")) return json(0, { status: "ok", items: asks, metrics: { ask_version: 1 } });
       calls.push({ cwd: opts?.cwd, args: [...args] });
       return json(0, { status: "ok", items: [], metrics: {} });
     };
@@ -522,6 +523,53 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
       expect(factory.calls).toEqual([{ cwd: SUB, args: ["--output-format=json", "supervisor", ...args] }]);
       await rm(join(dir, APPROVAL_ANSWERS_FILE));
     }
+  });
+
+  describe("`ndf ask` の質問と検証依頼（#1327）", () => {
+    // 質問は計画と同じくマシンに 1 か所に置かれ、`repo` は質問を出したリポジトリ（形は NDF 12.4.14 の ask.schema.json。中身は作り物）
+    const QUESTION = { version: 1, id: "0123456789abcdef0123456789abcdef", source: "ndf-ask:decision", question: "#7 の作り方をどちらにするか", blocked: "#7 が進まない", findings: ["2 つの案がある"], evidence: [{ kind: "issue", ref: "#7", excerpt: "絞り込み", clipped: false, redacted: false }], options: [{ label: "承認", changes: "作る" }, { label: "取り下げ", changes: "作らない" }], recommendation: { option: "承認", reason: "早い" }, repo: SUB, session: null, asked_at: "2026-12-18T09:00:00+09:00", state: "waiting" };
+    const VERIFY = { version: 1, id: "fedcba9876543210fedcba9876543210", kind: "verification", source: "ndf-ask:verification", request: { title: "画面で絞り込めること", target: { ref: "#6479", title: "絞り込み", version: "1.2.0" }, purpose: "済むと #6479 を閉じられる", why_you: "本物の画面が要る", cost: "約 5 分", preparation: "なし", steps: [{ open: "一覧", do: "絞り込む", expect: "1 行になる" }], rollback: "なし" }, repo: SUB, session: null, asked_at: "2026-12-18T09:00:00+09:00", state: "waiting" };
+    const rows = (places: Awaited<ReturnType<typeof readSessionApprovals>>) => places.flatMap(({ approvals }) => approvals.map(({ repository, issue, step }) => [repository, issue, step]));
+
+    it("サブリポジトリで出した質問と検証依頼は、主リポジトリでなく、そのサブリポジトリの名前で依頼にし、回答もそのクローンで渡す", async () => {
+      const factory = container(SESSION, "factory", [MAIN, SUB], [], [QUESTION, VERIFY, { ...QUESTION, id: "0123456789abcdef0123456789abcde0", repo: MAIN }]);
+      const places = await readSessionApprovals([factory.place]);
+      expect(rows(places)).toEqual([
+        ["acme/factory", null, "ask"],
+        ["acme/plugins", null, "ask"],
+        ["acme/plugins", 6479, "ask_verification"],
+      ]);
+      const digest = places[0]!.approvals.find(({ issue }) => issue === 6479)!.digest;
+      const request = sessionApprovalDue([{ container_id: SESSION, digest }], places);
+      expect(approvalRequest.safeParse(request).error?.issues).toBeUndefined();
+      expect(request).toMatchObject({ repository: "acme/plugins", issue: 6479 });
+      expect(request).not.toHaveProperty("repo");
+
+      const runner = createAnswerRunner({ dir, nowMs: () => T0, sessionPlace: async (id) => (id === SESSION ? factory.place : null), onDone: () => undefined, onProblem: () => undefined });
+      runner.accept([{ kind: "ask", container_id: SESSION, repository: "acme/plugins", issue: 6479, answer_id: ANSWER, digest, question_id: VERIFY.id, option: "期待どおり", note: null, by: "acme-dev" }]);
+      await runner.idle();
+      expect(factory.calls.map(({ cwd }) => cwd)).toEqual([SUB]);
+    });
+
+    it("質問を出したリポジトリが読めない（クローンでない・origin を読めない）質問は、主リポジトリで補って登録しない", async () => {
+      const lost = [
+        { ...QUESTION, repo: "/home/someone/plugins" },
+        { ...VERIFY, repo: "/work/gone" },
+      ];
+      expect(rows(await readSessionApprovals([container(SESSION, "factory", [MAIN, SUB], [], lost).place]))).toEqual([]);
+      // 計画の行も同じ
+      expect(rows(await readSessionApprovals([container(SESSION, "factory", [MAIN], [SUB_APPROVAL], []).place]))).toEqual([]);
+    });
+
+    it("サブリポジトリを主リポジトリに持つコンテナがあれば、質問はそちらだけが登録する", async () => {
+      const factory = container(SESSION, "factory", [MAIN, SUB], [], [VERIFY]);
+      const plugins = container(OTHER_SESSION, "plugins", [SUB, MAIN], [], [VERIFY]);
+      const places = await readSessionApprovals([factory.place, plugins.place]);
+      expect(places.map(({ container_id, approvals }) => [container_id, approvals.map(({ repository, issue }) => [repository, issue])])).toEqual([
+        [SESSION, []],
+        [OTHER_SESSION, [["acme/plugins", 6479]]],
+      ]);
+    });
   });
 
   it("同じマシンで同じ計画を読むコンテナが 2 つあっても、サブリポジトリの承認の依頼は 1 つだけ", async () => {
