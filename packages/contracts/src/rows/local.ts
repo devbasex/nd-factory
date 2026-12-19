@@ -612,6 +612,9 @@ export type ConsultationDiff = z.infer<typeof consultationDiff>;
 export const QUEUE_REASON_MAX = 500;
 // キューの項目のリポジトリのディレクトリの名前（パスでない）と、項目の名前
 const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
+// セッションのキューの実行の 1 件を指す値（queueRun の repo と issue）。進捗の画面が詳細を開いた実行を、API を通して nd ランタイムへ伝える（#1371）
+export const queueRunTarget = z.strictObject({ repo: queueRepo, issue: z.int().min(1) });
+export type QueueRunTarget = z.infer<typeof queueRunTarget>;
 const queueItemName = z.string().min(1).max(64);
 
 // 最後に指示した、止まった実行の続き。run_updated_at は、指示したときの実行の最終更新（同じ止まりへの指示かを見分ける）、at は state が変わった時刻。
@@ -780,6 +783,9 @@ export const queueRun = z.strictObject({
   started_at: utcDateTime.nullable(),
   updated_at: utcDateTime,
   steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
+  // steps が null の理由。not_read は nd ランタイムが読まなかった（周期の読み取りの数の上限か、詳細を開いていない）か読めなかった、
+  // unsupported は `ndf run --status <番号>` が工程ごとの経過を返さなかった。steps が null のときだけ付く。前の nd ランタイムは送らない（画面は not_read とみなす。#1371）
+  steps_missing: z.enum(["not_read", "unsupported"]).optional(),
   // セッションの停止で止めた実行にだけ付く。人が `ndf run --stop` で止めたものと見分ける
   interrupted: z.literal(true).optional(),
   // セッションの再開で続きを始められなかった理由（コマンドの出力の末尾）。始められなかった実行にだけ付く。前の nd ランタイムは送らない
@@ -979,6 +985,12 @@ export const ndfSchemaKey = (row: Pick<NdfSchemaRow, "machine_id" | "digest">): 
 export const ndfViewRow = overwriteRow(1, { machine_id: idOf("mch"), place: containerId, viewed_at: utcDateTime, expire_at: expireAt });
 export type NdfViewRow = z.infer<typeof ndfViewRow>;
 export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_VIEW" });
+
+// 持ち主が進捗の画面で詳細を開いている実行と、最後に読んだ時刻の行（MACHINE#<マシン> / QUEUE_VIEW。#1371）。開いている間だけ、nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む。
+// repo と issue は、セッションのキューの実行（queueRun）の値
+export const queueViewRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), ...queueRunTarget.shape, viewed_at: utcDateTime, expire_at: expireAt });
+export type QueueViewRow = z.infer<typeof queueViewRow>;
+export const queueViewKey = (row: Pick<QueueViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "QUEUE_VIEW" });
 
 // PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ。画面から 1 つのキーずつ変える先でもある。
 // コンテナのスコープは NDF が廃止したので（#1196）、ここに無い
@@ -1276,6 +1288,7 @@ export const consultationDiffCodec = rowCodec({ latest: { version: 1, schema: co
 export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
 export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
+export const queueViewCodec = rowCodec({ latest: { version: 1, schema: queueViewRow }, writeVersion: 1, keyOf: queueViewKey });
 export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });

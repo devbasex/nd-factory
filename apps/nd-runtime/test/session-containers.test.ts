@@ -1552,6 +1552,36 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.invalid).toBe(0);
   });
 
+  it("画面が詳細を開いた実行は、周期の読み取りで読まない状態でも、その 1 件の工程ごとの経過を読んで送る（#1371）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    docker.containers.set(NAMES.container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const done = { name: "#40", result: "done", step: "close", reason: null, pr: 41, usd: 0, updated_at: new Date(h.clock.now()).toISOString() };
+    const step_progress = [{ id: "build", label: "コードを書く", state: "done", seconds: 60, retries: 0 }];
+    const read: string[] = [];
+    const runner: CommandRunner = async (args, opts) => {
+      if (args[0] !== "exec" || !args.some((a) => a === "run" || a === "supervisor")) return docker.runner(args, opts);
+      if (args.includes("supervisor")) return ok(JSON.stringify({ items: [{ kind: "issue", name: "#40", repo: "/work/web", result: "done" }], metrics: { status_version: 1, state: "running", repos: ["/work/web"] } }));
+      const issue = args.at(-1) ?? "";
+      if (/^\d+$/.test(issue)) read.push(issue);
+      return ok(JSON.stringify({ items: [/^\d+$/.test(issue) ? { ...done, step_progress } : done] }));
+    };
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const runOf = () => server.heartbeats.flatMap((beat) => beat.queues ?? []).at(-1)?.queue.runs.find((r) => r.issue === 40);
+    await h.runUntil(() => runOf() !== undefined);
+    // 終わった実行は、周期の読み取りでは読まない
+    expect(read).toEqual([]);
+    expect(runOf()).toMatchObject({ steps: null, steps_missing: "not_read" });
+    server.queueRunViewed = { session_id: SES, repo: "web", issue: 40 };
+    await h.runUntil(() => runOf()?.steps != null);
+    expect(read).toContain("40");
+    expect(runOf()).toMatchObject({ steps: [{ id: "build", state: "done" }] });
+    expect(server.invalid).toBe(0);
+  });
+
   it("nd ランタイムを起動すると、動いているサイドカーの上限を合わせ、その後に増えた強制終了をログに残す（#930）", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const docker = fakeDocker();
