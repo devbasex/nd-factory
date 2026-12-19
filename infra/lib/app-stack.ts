@@ -99,6 +99,9 @@ const WAIT_FOR_INVALIDATION = false;
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
+// 行の版を上げるときの表の移しと版の数えの関数の起点
+const MIGRATE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/migrate-fn.ts", import.meta.url));
+const CENSUS_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/census-fn.ts", import.meta.url));
 const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-digest-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
 // 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
@@ -249,7 +252,9 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, editorDistPath: join(props.webDistPath, EDITOR_DIST_DIR), ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const { machineApi, local, localKey } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, editorDistPath: join(props.webDistPath, EDITOR_DIST_DIR), ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+
+    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table], localKey });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
@@ -472,7 +477,7 @@ export class AppStack extends Stack {
     // 通知が急ぎかを決めるために、セッションのキューの行を読むだけの関数（通知を送る関数）
     queueReaders: readonly NodejsFunction[];
     serviceVersion: string | undefined;
-  }): NodejsFunction {
+  }): { machineApi: NodejsFunction; local: ServiceTable; localKey: IKey } {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
     // （apps/api/src/modules/machines の machineAuditItem）
     const { names, settings: s, api, audit, userFunction } = props;
@@ -549,7 +554,42 @@ export class AppStack extends Stack {
     const purged = [props.users, props.shared.notices, props.shared.teams, props.secrets.table].map((t) => t.table.tableArn);
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:DeleteItem"], resources: purged }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
-    return apiFunction;
+    return { machineApi: apiFunction, local, localKey: key };
+  }
+
+  // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）。運用者が表の用途を指して起こす。
+  // どちらも時間切れの前に続きの位置を持って自分を起こし直すので、lambda:InvokeFunction は自分の関数の ARN にだけ許す。
+  // ARN は名前から組む（関数の ARN の参照をロールの方針に入れると、関数とロールの方針が互いを待って合成が循環する）。
+  // 続きの起動は繰り返さない（同じ位置の起動が 2 つ走らないようにし、落ちたら運用者が新しい ID で起こし直す）
+  private addRowVersionFunctions(props: { names: AppResourceNames; settings: Settings; tables: readonly ServiceTable[]; localKey: IKey }): void {
+    const { names, tables } = props;
+    // 起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）
+    const environment = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(props.settings, TABLES[purpose].suffix)]));
+    const arnsOf = (list: readonly ServiceTable[]) => list.map((t) => t.table.tableArn);
+    // 記録の表は追記だけなので、移しも書き直さない（migrate.ts が append_only で拒む）
+    const rewritable = tables.filter((t) => t.spec.purpose !== "audit");
+    const functions = [
+      // 移しは、強整合で読み、読んだ時のままであることを条件に行全体を書き直す
+      {
+        id: "MigrateFunction",
+        functionName: names.migrateFunction,
+        entry: MIGRATE_ENTRY,
+        tableGrants: [
+          { actions: ["Scan", "GetItem"], resources: arnsOf(tables) },
+          { actions: ["PutItem"], resources: arnsOf(rewritable) },
+        ],
+        keyActions: LOCAL_KEY_ACTIONS,
+      },
+      // 数えは読むだけ
+      { id: "CensusFunction", functionName: names.censusFunction, entry: CENSUS_ENTRY, tableGrants: [{ actions: ["Scan"], resources: arnsOf(tables) }], keyActions: ["kms:Decrypt", "kms:DescribeKey"] },
+    ];
+    for (const f of functions) {
+      const fn = nodeFunction(this, f.id, { functionName: f.functionName, entry: f.entry, timeout: Duration.minutes(15), environment, retryAttempts: 0 });
+      for (const g of f.tableGrants) fn.addToRolePolicy(new PolicyStatement({ actions: g.actions.map((a) => `dynamodb:${a}`), resources: g.resources }));
+      props.localKey.grant(fn, ...f.keyActions);
+      const self = this.formatArn({ service: "lambda", resource: "function", resourceName: f.functionName, arnFormat: ArnFormat.COLON_RESOURCE_NAME });
+      fn.addToRolePolicy(new PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [self] }));
+    }
   }
 
   // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。
