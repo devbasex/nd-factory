@@ -12,7 +12,7 @@ import type { Io } from "./io.ts";
 import { closeSessionMessages, endWork, startWork, takeMessage, waitForInterrupt, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
-import { continueChain, isRelayPrompt } from "./relay-chain.ts";
+import { continueChain, isRelayPrompt, sessionRelayed } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
 import { changedProjectContext, projectContext, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
@@ -89,6 +89,8 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     // PC に残った、前の版が入れた hook から呼ばれた
     if (place === null) return 0;
     const input = hookInputSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    // 人が話しかけられない会話は、セッションファイルも印も書かず、問いも文も受け渡さない
+    if (!(await speaksToPerson(place, input.session_id, io.env))) return 0;
     const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
     if ("tool_name" in input) {
       await onQuestion(place.dir, input, io, noRelay, signal);
@@ -250,6 +252,17 @@ async function projectNews(place: HookPlace, sessionId: string, files: ContextFi
   await mkdir(join(place.dir, "sessions"), { recursive: true, mode: 0o700 });
   await writeFileAtomic(told, sha256Hex(summary), 0o600);
   return start || before === null ? summary : changedProjectContext(project);
+}
+
+/**
+ * 会話を、人が話す会話としてセッションの一覧に出すか。セッションのコンテナでは、セッションの中継が起動した会話だけを出す。
+ * 会話の AI が中継の外から始めた Claude Code（`claude -p` も対話の形も）は、同じ名前と短い ID の別のセッションに見え、本物の会話の状態も取り違えるため（#1457）。
+ * 既にセッションファイルのある会話は、中継の見分けを知らない前の版の hook が始めたものなので、出し続ける。開発コンテナでは、端末で始めた会話をみな出す
+ */
+async function speaksToPerson(place: HookPlace, id: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+  if (place.dev === true || !sessionContainerId.safeParse(place.id).success) return true;
+  if (await exists(sessionPath(place.dir, id))) return true;
+  return await sessionRelayed(place.dir, id, await claudeProcess(env), env).catch(() => false);
 }
 
 const sessionPath = (relay: string, id: string): string => join(relay, "sessions", `${id}.json`);
