@@ -1198,6 +1198,14 @@ describe("クラウドの連携（#1019）", () => {
     });
   });
 
+  it("Google Cloud の手順は、要る API を有効にするコマンドから始まる（#1434）", async () => {
+    const { host } = await opened(EMPTY);
+    click(buttonNamed(part(host, "gcp"), "クラウド側の準備の手順"));
+    const first = part(host, "gcp").querySelector('[data-part="cloud-guide"] pre')!.textContent;
+    expect(first).toMatch(/^gcloud services enable /);
+    for (const api of ["iam", "sts", "iamcredentials", "cloudresourcemanager"]) expect(first).toContain(` ${api}.googleapis.com`);
+  });
+
   it("メンバーには値だけを出す", async () => {
     const { host } = await opened(AWS, "member");
     expect(part(host, "aws").textContent).toContain(ROLE);
