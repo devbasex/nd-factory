@@ -655,22 +655,32 @@ export function resolveSameTarget(name: string, access: Access, item: Shape, giv
 
 // 定義の印どうしを照らす。受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び
 type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
-function checkMarks(op: Pick<OperationDef, MarkFields>): void {
-  if (op.endpoint === "user" && op.features.length === 0) fail(op.name, "受け口 user の操作は機能を 1 つ以上持つ");
-  if (op.endpoint !== "user" && op.features.length > 0) fail(op.name, "受け口 user でない操作は機能を持たない");
-  if (op.access === "read" && op.idempotencyKey) fail(op.name, "読む操作は冪等の鍵を持たない");
-  if (op.access === "read" && op.allOrNothing !== null) fail(op.name, "読む操作は全部か無かを持たない");
-  if (op.access === "read" && op.syncOutbound) fail(op.name, "読む操作は外へ働きかける印を持たない");
+type MarkOp = Pick<OperationDef, MarkFields>;
+const needsDelegation = (op: MarkOp): boolean => op.endpoint === "user" && op.humanOnly !== "always";
+
+// 印の決まり。並びの順に照らし、最初に破った決まりで止める
+const MARK_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, message: string])[] = [
+  [(op) => op.endpoint === "user" && op.features.length === 0, "受け口 user の操作は機能を 1 つ以上持つ"],
+  [(op) => op.endpoint !== "user" && op.features.length > 0, "受け口 user でない操作は機能を持たない"],
+  [(op) => op.access === "read" && op.idempotencyKey, "読む操作は冪等の鍵を持たない"],
+  [(op) => op.access === "read" && op.allOrNothing !== null, "読む操作は全部か無かを持たない"],
+  [(op) => op.access === "read" && op.syncOutbound, "読む操作は外へ働きかける印を持たない"],
+];
+const DELEGATION_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, message: string])[] = [
+  [(op) => op.humanOnly === "always" && op.mcpRead === null, "人だけの操作は読み出しの道具を持つ"],
+  [(op) => op.humanOnly === "never" && op.mcpRead !== null, "人だけでない操作は読み出しの道具を持たない"],
+  [(op) => needsDelegation(op) && op.delegationKind === null, "委任から呼べる操作は委任の種類を持つ"],
+  [(op) => !needsDelegation(op) && op.delegationKind !== null, "委任から呼べない操作は委任の種類を持たない"],
+  [(op) => op.verb !== "list" && op.order !== null, "並びは list の操作だけが持つ"],
+];
+
+function checkMarks(op: MarkOp): void {
+  for (const [broken, message] of MARK_RULES) if (broken(op)) fail(op.name, message);
   if (op.allOrNothing !== null) {
     const max = op.allOrNothing.maxItems;
     if (!Number.isInteger(max) || max < 1 || max > MAX_ITEMS) fail(op.name, `全部か無かの上限は 1〜${MAX_ITEMS} の整数: ${max}`);
   }
-  if (op.humanOnly === "always" && op.mcpRead === null) fail(op.name, "人だけの操作は読み出しの道具を持つ");
-  if (op.humanOnly === "never" && op.mcpRead !== null) fail(op.name, "人だけでない操作は読み出しの道具を持たない");
-  const needsDelegation = op.endpoint === "user" && op.humanOnly !== "always";
-  if (needsDelegation && op.delegationKind === null) fail(op.name, "委任から呼べる操作は委任の種類を持つ");
-  if (!needsDelegation && op.delegationKind !== null) fail(op.name, "委任から呼べない操作は委任の種類を持たない");
-  if (op.verb !== "list" && op.order !== null) fail(op.name, "並びは list の操作だけが持つ");
+  for (const [broken, message] of DELEGATION_RULES) if (broken(op)) fail(op.name, message);
 }
 
 // 結果の照会の項目は冪等キーを持つ操作だけが持ち、アイテムの形にある。診断には項目の名前の値を載せない
