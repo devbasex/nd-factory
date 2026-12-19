@@ -187,6 +187,8 @@ export const approvalMaterial = z.strictObject({
   on_github: materialLine.optional(),
   // 推奨（承認してよいか、直すか、直すならどう直すか。NDF の文）。知らせない NDF の資料には無い
   recommendation: materialLine.optional(),
+  // リリースの PR が出すバージョンの残りの確認（まとめの Issue の URL と、残りの件数の NDF の文）。知らせない NDF の資料には無い
+  confirmations: materialLine.optional(),
   ...z.object(toldMaterial).partial().shape,
   // `ndf ask` の質問だけが持つ判断資料
   ask: askMaterial.optional(),

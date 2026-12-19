@@ -326,6 +326,7 @@ const RELEASE_PULL: ApprovalDetail = {
     diff: null,
     version: "2.4.0",
     recommendation: "承認してよい。含む PR はどれも Issue の受け入れ条件を満たしている",
+    confirmations: "v2.4.0 の確認 https://github.com/acme/api/issues/41: 残り 2 件（AI が確かめる 2 件・人の確認 0 件）",
     merge: {
       pulls: ["https://github.com/acme/api/pull/36", "https://github.com/acme/api/pull/37", "https://github.com/acme/api/pull/38"],
       head: HEAD,

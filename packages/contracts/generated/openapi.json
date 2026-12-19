@@ -25876,6 +25876,11 @@
                             "maxLength": 2000
                           },
 
+                          "confirmations": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+
                           "behavior_change": {
                             "oneOf": [
                               {

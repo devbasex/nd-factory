@@ -258,6 +258,19 @@ describe("承認資料", () => {
     expect(release?.material).toMatchObject({ recommendation, unknown_fields: [] });
   });
 
+  // NDF 12.4.14 から、版上げの PR の承認の材料に `confirmations`（まとめの Issue の残りの確認の文）を付ける
+  it("NDF が残りの確認を知らせたリリースの PR の承認は、その文を資料に入れ、未対応の項目に出さない", async () => {
+    const confirmations = "v2.4.0 の確認 https://github.com/acme/app/issues/20: 残り 2 件（AI が確かめる 2 件・人の確認 0 件）";
+    const [release] = await releasePull({ ...RELEASE_PULL, confirmations });
+    expect(release?.material).toMatchObject({ confirmations, unknown_fields: [] });
+  });
+
+  it("残りの確認を知らせない NDF の資料には、残りの確認を入れない", async () => {
+    const [release] = await releasePull(RELEASE_PULL);
+    expect(release?.material).not.toHaveProperty("confirmations");
+    expect(release?.material.unknown_fields).toEqual([]);
+  });
+
   it("知らない選択の推奨は文にせず、項目の名前だけを出す", async () => {
     const [release] = await releasePull({ ...RELEASE_PULL, recommend: { choice: "later", reason: "待つ" } });
     expect(release?.material).not.toHaveProperty("recommendation");
