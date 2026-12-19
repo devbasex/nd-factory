@@ -57,6 +57,8 @@ export type MachineServer = {
   devContainersWanted: NonNullable<HeartbeatResponse["dev_containers_wanted"]>;
   /** 画面で見ている ndf設定の場所（応答の `ndf_settings_viewed`）と、受けた読み取り。定義の本体は、まだ受けていない要約値のときに求める */
   settingsViewed: string | null;
+  /** 画面で詳細を開いている実行（応答の `queue_run_viewed`）。null なら載せない */
+  queueRunViewed: HeartbeatResponse["queue_run_viewed"] | null;
   /** 共有文書の置き場（応答の `shared_document_places`） */
   documentPlaces: NonNullable<HeartbeatResponse["shared_document_places"]>;
   /** 短いセッション ID の一覧（応答の `session_numbers`）。null なら載せない */
@@ -108,6 +110,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     approvals: [],
     wantedApprovals: [],
     settingsViewed: null,
+    queueRunViewed: null,
     documentPlaces: [],
     sessionNumbers: null,
     sessionProjects: null,
@@ -148,7 +151,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }) }, { "DPoP-Nonce": `nonce-${index}` });
     }
     if (req.path.endsWith("/runtime_updates/create")) {
       const { report } = runtimeUpdateRequest.parse(json);

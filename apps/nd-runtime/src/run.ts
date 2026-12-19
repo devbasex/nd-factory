@@ -30,6 +30,7 @@ import {
   type HeartbeatPlace,
   type HeartbeatQueue,
   type HeartbeatRequest,
+  type HeartbeatResponse,
   type HeartbeatSession,
   type InputResult,
   type NdfSettingResultsRequest,
@@ -634,6 +635,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const sentQueues = new Map<string, string>();
   /** GitHub から読めた、Issue の題と、止まった実行が済んだか。前の回に読めなかった理由も持つ（セッションの ID ごと） */
   const issueFacts = new Map<string, IssueFacts>();
+  /** 持ち主が画面で詳細を開いている実行（最後のハートビートの応答。#1371）。そのセッションの読み取りで、その 1 件の工程ごとの経過を先に読む */
+  let queueViewed: HeartbeatResponse["queue_run_viewed"] = undefined;
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
   let concurrencySettings: ConcurrencySettings | null = null;
@@ -649,7 +652,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const known = issueFacts.get(session_id) ?? newIssueFacts();
       issueFacts.set(session_id, known);
       const mask = await sessionContainers.maskOf(session_id);
-      const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, (reason) => log("session_queue_not_read", { session_id, reason }), signal);
+      const viewed = queueViewed?.session_id === session_id ? queueViewed : null;
+      const queue = mask === null ? null : await readSessionQueue(collector.docker, sessionNames(session_id, initial.machine_id ?? "").container, at, known, mask, (reason) => log("session_queue_not_read", { session_id, reason }), signal, viewed);
       read.set(session_id, queue);
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);
@@ -1501,6 +1505,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         settingsPollAtMs = 0;
         waker.wake();
       }
+      // 開いた実行が替わったら、画面の人が待っているので、次の間隔を待たずに読む
+      if (response.queue_run_viewed !== undefined && JSON.stringify(response.queue_run_viewed) !== JSON.stringify(queueViewed)) {
+        ndfPollAtMs = 0;
+        waker.wake();
+      }
+      queueViewed = response.queue_run_viewed;
       wantedApprovals = response.approvals_wanted ?? [];
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
       if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, containers?.sessions ?? []);

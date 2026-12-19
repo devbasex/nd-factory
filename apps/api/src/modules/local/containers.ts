@@ -12,6 +12,7 @@ import {
   type LocalSessionRow,
   type MachineRow,
   type QueueRun,
+  type QueueRunTarget,
   SESSION_CONTAINERS_MAX,
   SESSION_PROBLEM_TEXT_MAX,
   sessionContainerCodec,
@@ -51,6 +52,7 @@ import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
 import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
 import { materialsFor, materialsVisible } from "./consultation-materials.ts";
+import { markQueueViewed } from "./queue-views.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
@@ -180,14 +182,16 @@ async function readQueue(db: Db, machineId: string, sessionId: string, nowMs: nu
 }
 
 // 自分のマシンの 1 つのセッションのキュー。ほかのセッションの行は読まない。まだ届いていないか期限を過ぎていれば空
-const queuesListHandler: Handler = async (raw, ctx) => {
-  const item = raw as { readonly machine_id: string; readonly session_id: string };
+// run は、画面が詳細を開いている実行。人が読んだときだけ残し、nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む（#1371）
+const queuesListHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
+  const item = raw as { readonly machine_id: string; readonly session_id: string; readonly run?: QueueRunTarget };
   const { principal } = ctx;
   if (!readsOwnLocal(principal)) return EMPTY_LIST;
   const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === item.machine_id);
   const sessionId = parseId("ses", item.session_id);
   if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return EMPTY_LIST;
   const nowMs = ctx.clock.epochMs();
+  if (principal.kind === "human" && item.run !== undefined) await markQueueViewed(ctx.db, machine.machine_id, sessionId, item.run, nowMs, deps.log);
   const row = await readQueue(ctx.db, machine.machine_id, sessionId, nowMs);
   if (row === null) return EMPTY_LIST;
   // 会話へ対処を頼んだ失敗。失敗が無ければ、会話への文を読まない
@@ -464,7 +468,7 @@ const closingEditors = (deps: LocalDeps, out: HandlerOutput, row: SessionContain
 
 export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "session_containers.list": listHandler(deps),
-  "session_queues.list": queuesListHandler,
+  "session_queues.list": queuesListHandler(deps),
   "session_containers.create": createHandler(deps),
   "session_containers.stop": changeHandler((row, ctx) => closingEditors(deps, stop(row, ctx.clock.iso()), row, ctx)),
   "session_containers.resume": changeHandler(resume(deps)),

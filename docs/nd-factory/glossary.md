@@ -5,10 +5,10 @@
 | コンテキスト | 意味 | 語の数 | ファイル |
 | --- | --- | ---: | --- |
 | 利用者とチーム（`identity`） | 利用者・ログインの組・チーム・席・委任・利用者の設定 | 23 | `docs/nd-factory/glossary/identity.md` |
-| プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て | 23 | `docs/nd-factory/glossary/project.md` |
+| プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て | 25 | `docs/nd-factory/glossary/project.md` |
 | 実行（`execution`） | キュー・Issue の実行・実行の場所・進捗の事象 | 47 | `docs/nd-factory/glossary/execution.md` |
 | 人の判断（`judgment`） | 承認の依頼・答え・承認資料 | 21 | `docs/nd-factory/glossary/judgment.md` |
-| 通知（`notice`） | 通知・通知先・既読 | 7 | `docs/nd-factory/glossary/notice.md` |
+| 通知（`notice`） | 通知・通知先・既読 | 8 | `docs/nd-factory/glossary/notice.md` |
 | 利用量と費用（`usage`） | 料金プラン・利用量・月間上限額・費用の記録 | 0 | `docs/nd-factory/glossary/usage.md` |
 | 監査ログ（`audit`） | 監査ログ（操作の記録）・実行者（主体）・操作元（入口） | 2 | `docs/nd-factory/glossary/audit.md` |
 | プラットフォーム（`platform`） | 画面・状態の保存先・スキーマの正本など、コンテキストをまたいで使う共通の仕組み | 56 | `docs/nd-factory/glossary/platform.md` |

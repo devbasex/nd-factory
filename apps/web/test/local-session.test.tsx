@@ -1551,6 +1551,11 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(host.querySelector('[data-part="composer-resume"]')).toBeNull();
   });
 
+  it("実行の詳細を開いている間は、開いた実行を添えて読み、nd ランタイムにその 1 件の工程ごとの経過を頼む（#1371）", async () => {
+    const { world } = await openSession([queueRow(SES, "#1", "running")], "/?panel=run&repo=acme-app&issue=40");
+    expect(world.calls.filter((c) => c.name === "session_queues.list").map((c) => c.item)).toContainEqual({ machine_id: MACHINE, session_id: SES, run: { repo: "acme-app", issue: 40 } });
+  });
+
   it("自分のセッションのキューだけを読み、ほかのセッションのキューを混ぜずに帯へ出す", async () => {
     const { host, world } = await openSession([queueRow(OTHER, "#2", "stuck"), queueRow(SES, "#1", "running")]);
     expect(world.calls.filter((c) => c.name === "session_queues.list").map((c) => c.item)).toContainEqual({ machine_id: MACHINE, session_id: SES });
