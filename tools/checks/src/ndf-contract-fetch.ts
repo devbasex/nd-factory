@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { promisify } from "node:util";
 
 /** NDF のリポジトリ（実行の文書の「NDF との契約」） */
@@ -24,7 +24,7 @@ export const PIN_KEY = "ndf_ref";
 /** `ndf run` の引数と、結果 JSON のスキーマ（`C/` からの相対パス） */
 export const ARGS_PATH = "schemas/io/run.args.schema.json";
 export const RESULT_PATH = "schemas/io/run.result.schema.json";
-/** 結果 JSON のスキーマが参照する、承認の材料の形 */
+/** 結果 JSON のスキーマが参照する、承認の材料の形。参照するファイルは $ref を辿って読むので、ここに並べなくても読む */
 export const MATERIAL_PATH = "schemas/approval-material.schema.json";
 
 /** 取るコミット。固定の点はコミットを、先端はリポジトリの既定の枝（`HEAD` が指す枝）を引く */
@@ -61,7 +61,14 @@ async function defaultBranch(workDir: string, repoUrl: string): Promise<string> 
   return head[1];
 }
 
-/** NDF のリポジトリから 1 つのコミットを深さ 1 で取り、契約のファイルを読む */
+/** スキーマの中の、ほかのファイルへの $ref（`#` の前）。同じファイルの中の参照は除く */
+function fileRefs(node: unknown): string[] {
+  if (Array.isArray(node)) return node.flatMap(fileRefs);
+  if (typeof node !== "object" || node === null) return [];
+  return Object.entries(node).flatMap(([key, value]) => (key === "$ref" && typeof value === "string" ? [value.split("#")[0] ?? ""].filter((ref) => ref !== "") : fileRefs(value)));
+}
+
+/** NDF のリポジトリから 1 つのコミットを深さ 1 で取り、契約のファイル（引数と結果のスキーマと、その参照先）を読む */
 export async function fetchContract(rev: ContractRev, repoUrl: string, workDir: string): Promise<ContractFiles> {
   if (rev.kind === "fixed" && !COMMIT.test(rev.commit)) {
     throw new ContractFetchError(`固定の点がコミットの形（40 桁の 16 進）でない: ${rev.commit}`);
@@ -75,7 +82,10 @@ export async function fetchContract(rev: ContractRev, repoUrl: string, workDir: 
     throw new ContractFetchError(`取ったコミット ${commit} が固定の点 ${rev.commit} と違う`);
   }
   const json: Record<string, unknown> = {};
-  for (const path of [ARGS_PATH, RESULT_PATH, MATERIAL_PATH]) {
+  // 引数と結果のスキーマから、ほかのファイルへの $ref を辿って読む。NDF が参照先を足しても、照合を直さずに読める
+  const queue = [ARGS_PATH, RESULT_PATH];
+  for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+    if (path in json) continue;
     const full = `${CONTRACT_DIR}/${path}`;
     let text: string;
     try {
@@ -88,6 +98,7 @@ export async function fetchContract(rev: ContractRev, repoUrl: string, workDir: 
     } catch {
       throw new ContractFetchError(`契約のファイルが JSON でない: ${full}`);
     }
+    queue.push(...fileRefs(json[path]).map((ref) => posix.normalize(posix.join(posix.dirname(path), ref))));
   }
   return { commit, json };
 }

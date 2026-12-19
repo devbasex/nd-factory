@@ -98,6 +98,7 @@ NDF は、コンテナの認証ボリュームの `gh` のログインを使う�
 | `queued` | 待機中。渡したが、スロットが空かずにまだ始めていない | `reason` |
 | `done`・`partial` | 終わった | `pr`・`usd` |
 | `skipped_closed` | 終わった。始める前に Issue が閉じていたので流さなかった | — |
+| `closed_after_stop` | 終わった。AI が何も変えずに止まった後に Issue が閉じた。人の対処は要らない | `reason` |
 | 知らない値 | その行を一覧に入れず、`nd-runtime status` に読めない行として出す | — |
 
 - `metrics.status_version` が知らない値なら、どの行も読まず、`nd-runtime status` に読めないことを出す。止まったと扱うと、動いている Issue をもう一度流せてしまう

@@ -92,6 +92,17 @@ describe("状態の種類ごとの表示", () => {
     expect(textOf(host, "acme-app/#2")).toContain(conditions);
   });
 
+  it.each([
+    ["ja", "止まった後に閉じた"],
+    ["en", "Closed after it stopped"],
+  ] as const)("止まった後に Issue が閉じた実行（closed_after_stop）は、済みの組に訳した語で出す（%s。#1415）", (locale, closed) => {
+    const one = queueOf({ runs: [run(4, "closed_after_stop", { reason: "止まった後に Issue が閉じた" })] });
+    const { host } = render(<QueuePanelBody queue={one} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />, createI18n(locale, "UTC", () => NOW));
+    expect(groupOf(host, "acme-app/#4")).toBe("done");
+    expect(textOf(host, "acme-app/#4")).toContain(closed);
+    expect(textOf(host, "acme-app/#4")).not.toContain("closed_after_stop");
+  });
+
   it("知らない種類は NDF の語をそのまま出し、文は実行の詳細に出す", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />);
     expect(textOf(host, "acme-app/#9")).toContain("brand_new_state");

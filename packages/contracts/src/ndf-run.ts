@@ -41,7 +41,7 @@ export const ndfStatusItem = z.looseObject({
 });
 
 /** 読む側が扱いを決めた `--status` の `result`（runner.md の「結果の訳し方」） */
-export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial", "skipped_closed", "queued"] as const;
+export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial", "skipped_closed", "closed_after_stop", "queued"] as const;
 /** 途中で止まり、同じ番号の `ndf run` で続きから流せる `result` */
 export const NDF_UNFINISHED_RESULTS: ReadonlySet<string> = new Set(["stopped", "stopped_by_user", "lost"]);
 /** キューの実行の `repo`（ディレクトリの名前。分からなければ `-`）が、セッションのリポジトリ（owner/name）のものか */
