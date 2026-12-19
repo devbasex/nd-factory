@@ -131,6 +131,25 @@ test("動いているセッションに、まだ渡していないシークレ�
   expect(gave(world)).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: [ASKED] }]);
 });
 
+for (const { why, live, shown } of [
+  { why: "仕組みの前に始めたセッションでは、渡すと 1 回の再開が要ることを出す", live: {}, shown: 1 },
+  { why: "仕組みのあるセッションには、再開が要ると出さない", live: { live_secrets: true }, shown: 0 },
+]) {
+  test(`${why}（#1440）`, async ({ page }) => {
+    await openTalk(page, (at) => {
+      become(at, live);
+      offered(at);
+    });
+    const dialog = await openGive(page);
+    await expect(dialog.locator('[data-part="give-ask"]')).toBeVisible();
+    await expect(dialog.locator('[data-part="give-resume"]')).toHaveCount(shown);
+    if (shown === 1) await expect(dialog.locator('[data-part="give-resume"]')).toHaveText("この仕組みの前に始めたセッションです。渡したものは、1 回再開すると届きます。");
+    // どちらでも渡す操作は受ける（仕組みの前のセッションでは、次の再開の初期の選択に入る）
+    await dialog.getByLabel("ACME_API_KEY").check();
+    await expect(dialog.getByRole("button", { name: "渡す", exact: true })).toBeEnabled();
+  });
+}
+
 test("渡せるものが無ければ、そう出して渡す操作を押させない（#1440）", async ({ page }) => {
   const world = await openTalk(page, (at) => {
     become(at, { secret_ids: [GIVEN, ASKED] });

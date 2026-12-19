@@ -16,7 +16,7 @@ const CONTEXT_MARKS = { screen: new RegExp(`^${SCREEN_MARK}`), agent: new RegExp
 const HOOK_NOTICE_END = /\n+<\/system-reminder>\s*$/;
 
 // 出所ごとの、頭の 1 行に書く名前。画面のボタンの名前と同じにする
-const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む" };
+const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む", secrets_given: "シークレットを渡す" };
 
 /** エージェントが組んだ文の出所。origin は知らない名前なら null、by は操作した人の呼び名（無ければ null） */
 export type AgentSender = { origin: InputOrigin | null; by: string | null };

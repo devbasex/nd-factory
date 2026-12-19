@@ -3267,7 +3267,8 @@
       "action": "Pass",
       "none": "There are no secrets to pass. Every secret with a value has already been passed.",
       "unread": "The secrets could not be read. Close this and press the button again.",
-      "sent": "Added to the secrets for this session"
+      "sent": "Added to the secrets for this session",
+      "resumeNeeded": "This session started before secrets could be passed later. What you pass arrives after you resume it once."
     },
     "activity": {
       "moving": "Working",

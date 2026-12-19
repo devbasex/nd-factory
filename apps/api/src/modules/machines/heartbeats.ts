@@ -155,6 +155,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 読めなければ載せない。nd ランタイムは、前に置いた一覧と写しを残す
   const sessionNumbers = request.paused ? null : await settle("短いセッション ID の一覧を読めない", null, () => local.sessionNumberLists(deps.db, auth));
   const sessionProjects = request.paused ? null : await settle("プロジェクトの設定の写しを読めない", null, () => local.sessionProjects(deps.db, auth));
+  // 読めなければ載せない。次のハートビートで届ける
+  const secretsWanted = request.paused ? [] : await settle("後から渡すシークレットを読めない", [], () => local.sessionSecretsWanted(deps.db, auth));
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, hasNdfChanges] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
@@ -182,6 +184,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(devDocumentPlaces === null ? {} : { dev_container_document_places: devDocumentPlaces }),
       ...(sessionNumbers === null ? {} : { session_numbers: sessionNumbers }),
       ...(sessionProjects === null ? {} : { session_projects: sessionProjects }),
+      ...(secretsWanted.length === 0 ? {} : { session_secrets_wanted: secretsWanted }),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...(runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),

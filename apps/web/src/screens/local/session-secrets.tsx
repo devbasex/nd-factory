@@ -242,10 +242,11 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
   return { reading, press, dialog };
 }
 
+type GivePlace = Place & { readonly secret_ids?: readonly string[] | undefined; readonly live_secrets?: true | undefined };
 type Give = {
   /** 渡せるシークレットを読んでいる */
   readonly reading: boolean;
-  readonly press: (container: Place & { readonly secret_ids?: readonly string[] | undefined }) => void;
+  readonly press: (container: GivePlace) => void;
   readonly dialog: ReactNode;
 };
 
@@ -257,7 +258,7 @@ const notGiven = (secrets: ReadSecrets, given: readonly string[]): ReadSecrets =
 export function useGive(client: SecretsClient, send: (secretIds: string[]) => void): Give {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
-  const [offer, setOffer] = useState<ReadSecrets | null>(null);
+  const [offer, setOffer] = useState<{ readonly secrets: ReadSecrets; readonly live: boolean } | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const alive = useRef(true);
   useEffect(() => {
@@ -266,24 +267,29 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
       alive.current = false;
     };
   }, []);
-  const press = ({ secret_ids = [], ...place }: Place & { readonly secret_ids?: readonly string[] | undefined }) => {
+  const press = ({ secret_ids = [], live_secrets, ...place }: GivePlace) => {
     setReading(true);
     void readSecrets(client, place).then((secrets) => {
       if (!alive.current) return;
       setReading(false);
       setAsked(new Set());
-      setOffer(notGiven(secrets, secret_ids));
+      setOffer({ secrets: notGiven(secrets, secret_ids), live: live_secrets === true });
     });
   };
   const confirm = () => {
-    if (offer === null || offer === "unread") return;
+    if (offer === null || offer.secrets === "unread") return;
     setOffer(null);
-    send(offer.filter((s) => asked.has(s.secret_id)).map((s) => s.secret_id));
+    send(offer.secrets.filter((s) => asked.has(s.secret_id)).map((s) => s.secret_id));
   };
   const dialog =
     offer === null ? null : (
       <ConfirmDialog open title={t("local.give.title")} body={t("local.give.body")} confirmLabel={t("local.give.action")} confirmDisabled={asked.size === 0} onConfirm={confirm} onClose={() => setOffer(null)}>
-        <GiveChoices secrets={offer} asked={asked} onAsk={setAsked} />
+        <GiveChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} />
+        {offer.live ? null : (
+          <p className="nd-note" data-part="give-resume">
+            {t("local.give.resumeNeeded")}
+          </p>
+        )}
       </ConfirmDialog>
     );
   return { reading, press, dialog };
