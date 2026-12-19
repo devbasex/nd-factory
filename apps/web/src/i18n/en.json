@@ -1570,7 +1570,10 @@
         "beginLead": "Give a short name. A folder with the date and the name is made, and AI writes a draft of theme.md. You read the draft before it is written",
         "name": "Short name",
         "folder": "Folder to make: {{folder}}",
-        "beginStart": "Start talking"
+        "beginStart": "Start talking",
+        "materials": "Add materials",
+        "materialsNote": "Copies of the issues, progress, documents, and MVV of the projects you choose are made readable to the AI (up to {{max}}). Projects you do not choose cannot be read. Nothing is written to those projects",
+        "materialsRead": "Materials: {{names}} (copies read at {{at}}. Restarting the consultation reads them again)"
       },
       "material": "Show one thing to think about a day on the Mission mode home screen (this device)",
       "hand": {

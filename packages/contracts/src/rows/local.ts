@@ -552,8 +552,10 @@ export type UnsavedWork = z.infer<typeof unsavedWork>;
 export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run", "hand"]);
 
 // 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか。
-// folder は、theme.md がまだ無いテーマ（「テーマにする」「新しく考えはじめる」）で、AI が theme.md の案を置くフォルダ。今あるテーマの相談には無い
-export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean(), folder: repoDirectory.optional() });
+// folder は、theme.md がまだ無いテーマ（「テーマにする」「新しく考えはじめる」）で、AI が theme.md の案を置くフォルダ。今あるテーマの相談には無い。
+// materials は、人が「材料を足す」で選んだプロジェクト（docs/nd-factory/mission-work.md の「材料を足す」）。選んでいなければ無い
+export const CONSULTATION_MATERIALS_MAX = 5;
+export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional() });
 export type Consultation = z.infer<typeof consultation>;
 // 最後に指示した push。problem は失敗の種類で、失敗していなければ null。base は、人が読んだ差分の元のコミット（空のリポジトリなら null）。
 // base を知らない前の版で指示した push には無い

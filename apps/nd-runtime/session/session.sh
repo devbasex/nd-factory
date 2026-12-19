@@ -103,6 +103,9 @@ EOF
     [ "$3" != . ] || file=theme.md
     echo "- theme.md はまだ無い。フォルダ $3 の文書を読み、$file に ID $1 の theme.md の案を書いて commit する。形は NDF の theme.md の決まりに従う。今あるファイルは動かさない。"
   fi
+  if [ -s "$work/.nd/materials/README.md" ]; then
+    echo "- 利用者が「材料を足す」で選んだプロジェクトの写しが $work/.nd/materials/ にある。$(sed -n 3p "$work/.nd/materials/README.md") 先に README.md を読む。写しは読むだけにし、選ばれていないプロジェクトの Issue やリポジトリを調べに行かない。"
+  fi
   if [ "$2" = yes ]; then
     echo '- 検索の語と開いた URL は外へ出る。人の名前・社内の名前・金額を入れない。'
   else
@@ -635,6 +638,130 @@ for k in range(0, len(parts) - 1, 2):
             pass
     files.append(entry)
 print(json.dumps({"commit": head, "base": base, "behind": tip is not None and tip != base, "files": files}))' "$(clone_dir "$2")" "${3-}" || fail 1 "差分を作れませんでした"
+  ;;
+
+# ---- 相談の材料の写し（docs/nd-factory/detail/work-repository.md の「材料を足す」）。読むのは GitHub のログインのある一時のコンテナ（consult-material）、
+# 置き換えるのは相談の作業場所をマウントした一時のコンテナ（consult-materials）、案内を書くのは相談のコンテナ（consult-notes）。どれも GitHub に何も書かない ----
+
+# プロジェクト $2 のリポジトリ $3 を読み、受け渡しのボリュームの materials/$2/<リポジトリ>/ に置く。$4 が yes なら主のリポジトリで、Issue（開いているものと、
+# $6 の日から後に閉じたもの。題・本文・状態・ラベル。コメントは入れない。200 件まで）と .ndf/mvv.md も読む。$5 は文書を読むブランチ（空なら既定のブランチ）、
+# $7 から後は文書の置き場（文書ビューアと同じ。「.」は根）。超えた分は黙って落とさず、入れなかった件数を残す
+consult-material)
+  case $2 in prj_*) ;; *) fail 1 "プロジェクトの ID が違います" ;; esac
+  python3 -c '
+import json, os, shutil, subprocess, sys
+root, project, repo, primary, branch, since = sys.argv[1:7]
+places = sys.argv[7:]
+ISSUES_MAX, DOCS_MAX, DOCS_BYTES = 200, 1000, 20 * 1024 * 1024
+SUFFIXES = (".md", ".markdown", ".html", ".htm")
+out = os.path.join(root, project, repo)
+shutil.rmtree(out, ignore_errors=True)
+os.makedirs(out)
+def gh(*args):
+    r = subprocess.run(["gh", *args], capture_output=True)
+    if r.returncode != 0:
+        sys.exit("gh が失敗しました: " + r.stderr.decode("utf-8", "replace")[-300:])
+    return json.loads(r.stdout)
+def search(query, want):
+    found, total, page = [], 0, 1
+    while True:
+        r = gh("api", "-X", "GET", "search/issues", "-f", "q=" + query, "-f", "sort=updated", "-f", "order=desc", "-f", "per_page=" + str(min(max(want, 1), 100)), "-f", "page=" + str(page))
+        total = r["total_count"]
+        found += r["items"]
+        if len(found) >= want or len(r["items"]) == 0 or len(found) >= total:
+            return total, found[:want]
+        page += 1
+def issue(item):
+    return {"number": item["number"], "title": item["title"], "state": item["state"], "labels": [l["name"] for l in item.get("labels", [])], "body": item.get("body") or "", "closed_at": item.get("closed_at")}
+if primary == "yes":
+    open_total, opened = search("repo:" + repo + " is:issue is:open", ISSUES_MAX)
+    closed_total, closed = search("repo:" + repo + " is:issue is:closed closed:>=" + since, ISSUES_MAX - len(opened))
+    issues = [issue(i) for i in opened + closed]
+    with open(os.path.join(out, "issues.json"), "w") as f:
+        json.dump({"issues": issues, "omitted": open_total + closed_total - len(issues)}, f, ensure_ascii=False, indent=1)
+clone = os.path.join(os.environ.get("TMPDIR", "/tmp"), "material-" + project + "-" + repo.replace("/", "-"))
+shutil.rmtree(clone, ignore_errors=True)
+git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+cloned = subprocess.run([*git, "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout", "--single-branch", "--no-tags", *(["--branch", branch] if branch else []), "--", "https://github.com/" + repo + ".git", clone], capture_output=True)
+if cloned.returncode != 0:
+    sys.exit("git clone が失敗しました")
+wanted = [p for p in places if p != "."] + [".ndf/mvv.md"]
+listed = subprocess.run([*git, "-C", clone, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", *([] if "." in places else wanted)], capture_output=True)
+paths = [p.decode("utf-8", "surrogateescape") for p in listed.stdout.split(b"\0") if p]
+inside = lambda p: "." in places or any(p.startswith(place.rstrip("/") + "/") for place in places)
+docs = sorted(p for p in paths if p.lower().endswith(SUFFIXES) and inside(p) and ".." not in p.split("/"))
+picked = docs[:DOCS_MAX]
+mvv = primary == "yes" and ".ndf/mvv.md" in paths
+if picked or mvv:
+    # 選んだファイルだけを、まとめて取り出す。パスは文字のまま扱う（* や [ を模様として読まない）
+    chosen = b"\0".join(p.encode("utf-8", "surrogateescape") for p in picked + ([".ndf/mvv.md"] if mvv else []))
+    subprocess.run([*git, "-C", clone, "checkout", "-q", "HEAD", "--pathspec-from-file=-", "--pathspec-file-nul"], input=chosen, env=dict(os.environ, GIT_LITERAL_PATHSPECS="1"), capture_output=True, check=True)
+size, kept = 0, 0
+for p in picked:
+    src = os.path.join(clone, p)
+    if os.path.islink(src) or not os.path.isfile(src):
+        continue
+    size += os.path.getsize(src)
+    if size > DOCS_BYTES:
+        break
+    dst = os.path.join(out, "docs", p)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copyfile(src, dst)
+    kept += 1
+if mvv and not os.path.islink(os.path.join(clone, ".ndf/mvv.md")):
+    shutil.copyfile(os.path.join(clone, ".ndf/mvv.md"), os.path.join(out, "mvv.md"))
+with open(os.path.join(out, "facts.json"), "w") as f:
+    json.dump({"documents": kept, "documents_omitted": len(docs) - kept}, f)
+shutil.rmtree(clone, ignore_errors=True)' "$exchange/materials" "$2" "$3" "$4" "$5" "$6" "${@:7}" || fail 1 "$3 の材料を読めませんでした"
+  ;;
+
+# 受け渡しのボリュームの材料の写しを、相談の作業場所の外（$work/.nd/materials。clone の外なので commit に入らない）に置き換える。
+# 引数は今回渡すプロジェクトの ID で、ほかのプロジェクト（選ばなくなったか、見えなくなったもの）の写しは残さない
+consult-materials)
+  shift
+  next="$work/.nd/materials.new"
+  rm -rf "$next" && mkdir -p "$next" || fail 1 "材料の置き場を作れません"
+  for id in "$@"; do
+    [[ $id =~ ^prj_[0-9a-f-]+$ ]] || fail 1 "プロジェクトの ID が違います"
+    if [ -d "$exchange/materials/$id" ]; then cp -RP "$exchange/materials/$id" "$next/$id"; else mkdir -p "$next/$id"; fi
+  done
+  rm -rf "$work/.nd/materials" && mv "$next" "$work/.nd/materials" || fail 1 "材料の写しを置き換えられません"
+  ;;
+
+# 材料の写しに、読んだ時刻・プロジェクトの名前・進み・入れなかった件数の案内を書く。標準入力は {read_at, projects: [{project_id, name, repositories, progress, unread}]}
+consult-notes)
+  python3 -c '
+import json, os, sys
+root = sys.argv[1]
+given = json.load(sys.stdin)
+if not os.path.isdir(root):
+    sys.exit(0)
+rows = []
+for p in given["projects"]:
+    folder = os.path.join(root, p["project_id"])
+    if not os.path.isdir(folder):
+        continue
+    with open(os.path.join(folder, "progress.json"), "w") as f:
+        json.dump(p["progress"], f, ensure_ascii=False, indent=1)
+    lines = ["# " + p["name"], "", given["read_at"] + " に読んだ写しである。", "", "- progress.json: 進み（nd-factory の画面の進捗と同じ値）"]
+    for repo in p["repositories"]:
+        base = os.path.join(folder, repo)
+        if repo in p["unread"] or not os.path.isdir(base):
+            lines.append("- " + repo + ": 読めなかった")
+            continue
+        facts = json.load(open(os.path.join(base, "facts.json")))
+        lines.append("- " + repo + "/docs: 文書 " + str(facts["documents"]) + " 件（入れなかった文書 " + str(facts["documents_omitted"]) + " 件）")
+        if os.path.exists(os.path.join(base, "issues.json")):
+            issues = json.load(open(os.path.join(base, "issues.json")))
+            lines.append("- " + repo + "/issues.json: Issue " + str(len(issues["issues"])) + " 件（開いているものと、30 日以内に閉じたもの。入れなかった Issue " + str(issues["omitted"]) + " 件）")
+        if os.path.exists(os.path.join(base, "mvv.md")):
+            lines.append("- " + repo + "/mvv.md: MVV")
+    with open(os.path.join(folder, "README.md"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    rows.append("- " + p["project_id"] + "/: " + p["name"])
+if rows:
+    with open(os.path.join(root, "README.md"), "w") as f:
+        f.write("\n".join(["# 材料の写し", "", given["read_at"] + " に読んだ写しである。相談を再開すると読み直す。", "", *rows]) + "\n")' "$work/.nd/materials" || fail 1 "材料の案内を書けません"
   ;;
 
 # root で打つ。相談の Claude Code に、Claude のアカウントに付いた外部の接続（MCP）とほかの MCP を読み込ませず、アカウントを通して外へ書く道具
