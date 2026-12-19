@@ -210,14 +210,20 @@ export async function boot(deps: BootDeps): Promise<BootState> {
 
   const auth = deps.createAuth(config);
   let here = returnPath({ returnTo: `${url.pathname}${url.search}` });
-  const redirect = (idp?: Idp) =>
+  const redirect = (idp?: Idp, chooseAccount = false) =>
     auth.signinRedirect({
       state: { returnTo: here },
+      ...(chooseAccount ? { prompt: "select_account" } : {}),
       ...(idp === undefined ? {} : { extraQueryParams: { identity_provider: IDP_PROVIDER_NAMES[idp] } }),
     });
   // サインインの流れは、錠を取ってフラグが無いことを確かめてから始める
   const signin = async (idp: Idp) => {
     if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp);
+  };
+  // 専用の戻り先（/signed-out）からのサインイン。Google は前に選んだアカウントを覚え、断ったアカウントでも選択の画面を出さずに
+  // 使い続けるので、アカウントを選ばせる（#1157）
+  const signinAfterSignout = async (idp: Idp) => {
+    if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp, idp === "google");
   };
   // サインインの途中で IdP の側に止められた後に、最初からやり直す。Cognito の /logout が IdP の選択の記憶を消し、
   // 専用の戻り先（/signed-out）がサインインの画面を出す。サインアウトの途中のフラグがあれば、そちらの手順に任せる
@@ -236,7 +242,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   });
   // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（signin.md の「サインアウト」）
   if (port !== undefined && (target === "return:signout" || deps.signoutFlag.present())) {
-    return { kind: "signing_out", port, idps: config.idps, signin };
+    return { kind: "signing_out", port, idps: config.idps, signin: signinAfterSignout };
   }
 
   async function ready(token: string): Promise<BootState> {

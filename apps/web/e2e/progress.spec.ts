@@ -348,3 +348,27 @@ test("進捗の行・実行の詳細の題と PR・待ちの理由・理由の�
   ]);
   expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 });
+
+test("6 件以上の実行があっても、実行の詳細を開いた 1 件は、開いた実行を添えて読み、届いた工程ごとの経過を出す。版のせいにする文は出さない（#1371）", async ({ page }) => {
+  const world = await open(page, 2);
+  const base = runOnly(2);
+  const first = base.queue.runs[0]!;
+  // 動いている 6 件と、工程ごとの経過をまだ読んでいない終わった 1 件
+  const runsWith = (steps: typeof first.steps) => ({
+    ...base,
+    queue: {
+      ...base.queue,
+      runs: [...[1, 2, 3, 4, 5, 6].map((n) => ({ ...first, issue: 600 + n })), { ...first, issue: 569, result: "done", step: "close", steps, ...(steps === null ? { steps_missing: "not_read" } : {}) }],
+    },
+  });
+  world.replies["session_queues.list"] = listOf([runsWith(null)]);
+  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=run&repo=-&issue=569`);
+  const detail = page.getByRole("complementary", { name: "実行の詳細" });
+  await expect(detail.locator('[data-part="run-steps-loading"]')).toBeVisible();
+  await expect(detail.locator('[data-part="run-no-steps"]')).toHaveCount(0);
+  expect(world.calls.filter((c) => c.name === "session_queues.list").map((c) => c.item)).toContainEqual({ machine_id: MACHINE, session_id: SES, run: { repo: "-", issue: 569 } });
+  // nd ランタイムが読んで届いたら、操作なしで工程ごとの経過に替わる
+  world.replies["session_queues.list"] = listOf([runsWith(first.steps)]);
+  await expect(detail.locator('[data-part="run-steps"] [data-step]')).toHaveCount(4, { timeout: 15_000 });
+  await expect(detail.locator('[data-part="run-steps-loading"]')).toHaveCount(0);
+});

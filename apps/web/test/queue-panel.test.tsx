@@ -221,7 +221,19 @@ describe("新しい項目の無い古い NDF", () => {
     expect(text).toContain("今の工程: check");
     expect(text).not.toMatch(/\$|トークン|費用/);
     expect(text).toContain("検査が落ちた");
-    expect(host.querySelector('[data-part="run-no-steps"]')).not.toBeNull();
+  });
+
+  // 読まなかったのか、NDF が返さなかったのかを分ける（#1371）
+  it.each<[string, Partial<QueueRun>, string, string]>([
+    ["NDF が工程ごとの経過を返さなかったときだけ、版のせいにする文を出す", { steps_missing: "unsupported" }, "run-no-steps", "run-steps-loading"],
+    ["nd ランタイムが読まなかったときは、読み込んでいると出す", { steps_missing: "not_read" }, "run-steps-loading", "run-no-steps"],
+    ["理由を送らない前の nd ランタイムでは、読まなかったものとみなす", {}, "run-steps-loading", "run-no-steps"],
+  ])("実行の詳細の工程ごとの経過が無いとき: %s", (_name, over, shown, hidden) => {
+    const queue = { ...old, runs: old.runs.map((r) => (r.issue === 9 ? { ...r, ...over } : r)) };
+    const { host } = render(<RunDetailBody halted={false} queue={queue} repo="acme-app" name="#9" search="?panel=run&repo=acme-app&issue=9" />);
+    expect(host.querySelector(`[data-part="${shown}"]`)).not.toBeNull();
+    expect(host.querySelector(`[data-part="${hidden}"]`)).toBeNull();
+    expect(host.textContent).toContain("今の工程: check");
   });
 
   it("案内するコマンドは、そのコンテナの NDF が受ける名前にする（#854）", () => {

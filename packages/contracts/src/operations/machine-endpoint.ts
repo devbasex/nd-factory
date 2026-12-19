@@ -62,6 +62,7 @@ import {
   QUEUE_RUNS_MAX,
   queueItem,
   queueRun,
+  queueRunTarget,
   consultationDiff,
   diffBytes,
   handoverTexts,
@@ -643,6 +644,8 @@ export const heartbeatResponse = z.object({
   dev_containers_wanted: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
   // 入れる新しい版がある。nd ランタイムは machine.runtime_updates.create を呼ぶ
   has_runtime_update: z.literal(true).optional(),
+  // 持ち主が進捗の画面で詳細を開いている実行。開いている間だけ載せる。nd ランタイムは、そのセッションの周期の読み取りで、その 1 件の工程ごとの経過を先に読む（#1371）
+  queue_run_viewed: queueRunTarget.extend({ session_id: idOf("ses") }).optional(),
   // 持ち主が ndf設定の画面で見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
   ndf_settings_viewed: containerId.optional(),
   // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ

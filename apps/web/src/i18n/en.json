@@ -1623,6 +1623,20 @@
         "created": "Created {{count}} issue(s)",
         "handed": "Ask to add them to the theme's \"handed\" section",
         "handedAsk": "I handed issues to an existing project. Draft an addition of these URLs to the \"handed\" section of theme.md.\n{{urls}}"
+      },
+      "brief": {
+        "title": "Make an explainer",
+        "lead": "Choose who will read it, and the AI drafts an explainer in Markdown from this theme and adds it to the theme's folder. The draft does not enter the documents until you read the diff above and press \"Write to documents\"",
+        "reader": "Reader",
+        "readers": {
+          "boss": "Manager",
+          "team": "Team members",
+          "customer": "Customers",
+          "executive": "Executives"
+        },
+        "draft": "Ask for a draft",
+        "ask": "From this theme, draft an explainer in Markdown for {{reader}}. Put it as a new document in the same folder as theme.md, link it from theme.md, and commit. Rephrase insider terms the reader does not know, write each decision with its reason, and say plainly what is not decided yet. Do not write people's names, amounts, or secrets until it is confirmed they belong in the document. Do not send or put the document anywhere else",
+        "handing": "nd-factory does not send the document to anyone. After it is written, copy the text in the document viewer or get the file from GitHub, and hand it over yourself"
       }
     },
     "secrets": {
@@ -3084,6 +3098,7 @@
         "stoppedStep": "Stopped at step: {{step}}",
         "steps": "Steps",
         "noSteps": "This NDF version does not report progress per step. Only the current step and state are shown",
+        "stepsLoading": "Loading progress per step. It appears at the next read while this is open",
         "output": "End of the failed step's output",
         "truncated": "Earlier output was cut",
         "retries": "Retried {{count}} times",
@@ -3855,7 +3870,8 @@
     "code": "Copy code",
     "command": "Copy command",
     "deviceCode": "Copy code",
-    "url": "Copy URL"
+    "url": "Copy URL",
+    "document": "Copy text"
   },
   "device": {
     "owner": {

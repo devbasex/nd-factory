@@ -9,8 +9,10 @@ import { readAsks } from "./session-asks.ts";
 
 /** 動いているセッションのコンテナ 1 つ。`run` は、コンテナの中でコマンドを打つ実行器を返す */
 export type SessionPlace = { container_id: WaitingPlace["container_id"]; run: (command: string) => CommandRunner };
+/** 承認の行の元。`ndf run` の承認・計画（スーパーバイザー）の行・`ndf ask` の質問か検証依頼。手元だけで使い、サーバーへは送らない */
+type ApprovalSource = "run" | "plan" | "ask";
 /** 待っている承認 1 件と、それを登録するリポジトリ（主リポジトリかサブリポジトリの GitHub の owner/name） */
-type PlaceApproval = Approval & { pr: number | null; repository: string; asker?: string | null };
+type PlaceApproval = Approval & { pr: number | null; repository: string; source: ApprovalSource; asker?: string | null };
 /** コンテナ 1 つの、今待っている承認。repository は主リポジトリ */
 export type PlaceApprovals = { container_id: WaitingPlace["container_id"]; repository: string; approvals: readonly PlaceApproval[] };
 
@@ -65,17 +67,17 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
     const waiting = new Set(runs.map(({ issue }) => issue));
     // 計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない
-    const asked = askings.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || !asks.ids.has(ask) ? [{ repo, approval }] : []));
+    const asked = askings.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || !asks.ids.has(ask) ? [{ repo, approval: { ...approval, source: "plan" as const } }] : []));
     // `ndf ask` の質問も計画と同じくマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
     // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
-    const questions = asks.waiting.map(({ repo, ...ask }) => ({ repo, approval: { ...ask, pr: null } }));
+    const questions = asks.waiting.map(({ repo, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
     const own = (items: typeof asked | typeof questions) => items.flatMap(({ repo, approval }) => (repo === null || repo === clone.path ? [approval] : []));
     const others = own(asked).filter(({ issue }) => issue === null || !waiting.has(issue));
     const subs = await subApprovals(place, clone.path, [...asked, ...questions], signal);
     const mine = subs.filter(({ repository, digest }) => !mains.has(repository.toLowerCase()) && !taken.has(`${repository.toLowerCase()} ${digest}`));
     for (const { repository, digest } of mine) taken.add(`${repository.toLowerCase()} ${digest}`);
     const { repository } = clone;
-    const main = [...runs, ...others, ...own(questions)].map((approval) => ({ ...approval, repository }));
+    const main = [...runs.map((approval) => ({ ...approval, source: "run" as const })), ...others, ...own(questions)].map((approval) => ({ ...approval, repository }));
     out.push({ container_id: place.container_id, repository, approvals: [...main, ...mine] });
   }
   return out;
@@ -117,8 +119,8 @@ export function sessionApprovalDue(wanted: readonly WantedApproval[], places: re
     const place = places.find((p) => p.container_id === container_id);
     const found = place?.approvals.find((a) => a.digest === digest);
     if (place === undefined || found === undefined) continue;
-    // 質問を出した会話は手元だけで使い、サーバーへは送らない
-    const { asker: _asker, ...approval } = found;
+    // 質問を出した会話と行の元は手元だけで使い、サーバーへは送らない
+    const { asker: _asker, source: _source, ...approval } = found;
     return { container_id, ...approval };
   }
   return null;
