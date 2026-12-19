@@ -16,7 +16,7 @@ export const gateOf = (step: string): ApprovalGate => GATES[step] ?? "other";
 
 /** 依頼・引き当て・資料の行を作る書き込み */
 export function approvalItems(
-  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "issue" | "pr" | "notice_pending">,
+  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "issue" | "pr" | "notice_pending" | "issuer" | "triage" | "triage_until" | "triage_reason">,
   request: Pick<ApprovalRequest, "step" | "what" | "digest" | "material">,
   now: string,
 ): TransactItem[] {

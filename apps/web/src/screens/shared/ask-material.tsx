@@ -178,8 +178,8 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
   );
 }
 
-/** 根拠の抜粋と、GitHub で開くリンク。chosen の根拠へ移ってフォーカスを置く */
-function Evidence({ ask, chosen }: { ask: Ask; chosen: number | null }) {
+/** 根拠の抜粋と、GitHub で開くリンク。chosen の根拠へ移ってフォーカスを置く。取り次ぎの資料（relay-material.tsx）の材料も同じ形で出す */
+export function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: number | null }) {
   const { t } = useI18n();
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -190,7 +190,7 @@ function Evidence({ ask, chosen }: { ask: Ask; chosen: number | null }) {
   }, [chosen]);
   return (
     <ol ref={list} data-part="ask-evidence">
-      {ask.evidence.map((e, index) => (
+      {evidence.map((e, index) => (
         <li key={index} data-evidence={index} tabIndex={-1} aria-current={chosen === index ? "true" : undefined}>
           <p>
             <StatusBadge tone="neutral" labelKey={`local.ask.evidenceKinds.${e.kind}`} />{" "}
@@ -245,7 +245,7 @@ export function AskMaterial({ ask }: { ask: Ask }) {
         ))}
       </div>
       <div data-tab={tab}>
-        {tab === "overview" ? <Overview ask={ask} hrefOf={hrefOf} /> : tab === "compare" ? <Compare ask={ask} hrefOf={hrefOf} /> : <Evidence ask={ask} chosen={chosen} />}
+        {tab === "overview" ? <Overview ask={ask} hrefOf={hrefOf} /> : tab === "compare" ? <Compare ask={ask} hrefOf={hrefOf} /> : <Evidence evidence={ask.evidence} chosen={chosen} />}
       </div>
     </>
   );

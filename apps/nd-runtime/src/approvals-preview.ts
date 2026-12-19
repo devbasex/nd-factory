@@ -1,8 +1,14 @@
+import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
+import { TRIAGE_COMMANDS } from "@nd-factory/contracts/triage";
 import { redact } from "@nd-factory/core/redact";
+import { ndApprovalsTriageCommand } from "./approval-triages.ts";
+import { RELAY_ROOT } from "./collect.ts";
 import { createCommandRunner } from "./command.ts";
+import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { ASK_STEP } from "./session-asks.ts";
-import { type PlaceApprovals, readSessionApprovals, type SessionPlace } from "./session-approvals.ts";
+import { issuerOf, type PlaceApprovals, readSessionApprovals, type SessionPlace } from "./session-approvals.ts";
+import { isSkipped, listSessions } from "./sessions.ts";
 
 // セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。
 // nd ランタイムがこのコンテナから画面へ送る承認の行を、同じ読み方（readSessionApprovals）で読み、1 行ずつ出す。
@@ -14,8 +20,12 @@ const THIS_CONTAINER = "this-container";
 export const OVERLAP_MARK = "[重なり]";
 
 const USAGE = `使い方: nd-approvals
-  nd ランタイムがこのコンテナから画面へ送る承認の行を、1 行ずつ出す（種類・リポジトリ・Issue・工程・digest・内容）。
-  同じ Issue に 2 行以上あれば、行の頭に ${OVERLAP_MARK} を付ける`;
+  nd ランタイムがこのコンテナから画面へ送る承認の行を、1 行ずつ出す（種類・出した者・リポジトリ・Issue・工程・digest・内容）。
+  同じ Issue に 2 行以上あれば、行の頭に ${OVERLAP_MARK} を付ける。
+  ワーカーとレフェリーの行は、まずオーガナイザーが nd-approvals answer・escalate・withdraw で捌く（nd-approvals answer --help）`;
+
+/** 出した者の名前（#1385） */
+const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー" };
 
 /** 行の種類。承認の行の元（`ndf run`・計画・`ndf ask` の質問か検証依頼） */
 function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {
@@ -24,8 +34,11 @@ function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {
   return step === ASK_STEP ? "質問" : "検証依頼";
 }
 
-/** 承認の行を 1 行ずつの文にする。同じリポジトリの同じ Issue か同じ digest が 2 行以上あれば、どれにも印を付ける。最後に件数の行を足す */
-export function approvalLines(places: readonly PlaceApprovals[]): string[] {
+/**
+ * 承認の行を 1 行ずつの文にする。同じリポジトリの同じ Issue か同じ digest が 2 行以上あれば、どれにも印を付ける。最後に件数の行を足す。
+ * organizers は、このコンテナの人が話す会話の ID（出した者を見分ける）
+ */
+export function approvalLines(places: readonly PlaceApprovals[], organizers: ReadonlySet<string> = new Set()): string[] {
   const rows = places.flatMap(({ approvals }) => approvals);
   const keys = rows.map(({ repository, issue, digest }) => [issue === null ? null : `${repository.toLowerCase()}#${issue}`, digest] as const);
   const count = new Map<string, number>();
@@ -36,14 +49,33 @@ export function approvalLines(places: readonly PlaceApprovals[]): string[] {
     if (overlap) overlaps += 1;
     // 内容は伏せ字を通す。資料（material）は出さない
     const what = redact(row.what) as string;
-    const fields = [kindOf(row), row.repository, row.issue === null ? "-" : `#${row.issue}`, row.step, row.digest, what];
+    const fields = [kindOf(row), ISSUER_NAMES[issuerOf(row, organizers)], row.repository, row.issue === null ? "-" : `#${row.issue}`, row.step, row.digest, what];
     return `${overlap ? `${OVERLAP_MARK} ` : ""}${fields.join("\t")}`;
   });
   return [...lines, `承認の行: ${rows.length} 行（重なり: ${overlaps} 行）`];
 }
 
-/** `nd-approvals`。今のコンテナで承認の行を読み、出す。読めなければ 1 */
-export async function ndApprovalsCommand(args: readonly string[], io: Io, run: SessionPlace["run"] = (command) => createCommandRunner(command)): Promise<number> {
+/** このコンテナの人が話す会話の ID。hook が共有の場所に書いたセッションファイルから読む。読めなければ空 */
+async function organizersHere(io: Io, relayRoot: string): Promise<ReadonlySet<string>> {
+  try {
+    const place = await containerPlace(io.home, relayRoot);
+    const sessions = place === null ? [] : await listSessions(place.dir, place.id);
+    return new Set(sessions.flatMap((one) => (!isSkipped(one) && one.role === "organizer" ? [one.sessionId] : [])));
+  } catch {
+    // 読めなければ、質問はどれもワーカーのものとして出す
+    return new Set();
+  }
+}
+
+const isTriageCommand = (word: string | undefined): word is (typeof TRIAGE_COMMANDS)[number] => (TRIAGE_COMMANDS as readonly (string | undefined)[]).includes(word);
+
+/**
+ * `nd-approvals`。今のコンテナで承認の行を読み、出す。読めなければ 1。
+ * `nd-approvals answer|escalate|withdraw` は、オーガナイザーが依頼を捌く返し（approval-triages.ts）
+ */
+export async function ndApprovalsCommand(args: readonly string[], io: Io, run: SessionPlace["run"] = (command) => createCommandRunner(command), relayRoot: string = RELAY_ROOT): Promise<number> {
+  const [first, ...rest] = args;
+  if (isTriageCommand(first)) return await ndApprovalsTriageCommand(first, rest, io, { relayRoot });
   if (args.length > 0) {
     io.err(USAGE);
     return 2;
@@ -53,6 +85,6 @@ export async function ndApprovalsCommand(args: readonly string[], io: Io, run: S
     io.err("承認の行を読めませんでした。セッションのコンテナの中で、リポジトリのクローン（/work/<名前>）と ndf があるかを確かめてください");
     return 1;
   }
-  for (const line of approvalLines(places)) io.out(line);
+  for (const line of approvalLines(places, await organizersHere(io, relayRoot))) io.out(line);
   return 0;
 }

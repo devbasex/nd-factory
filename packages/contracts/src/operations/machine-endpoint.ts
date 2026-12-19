@@ -79,7 +79,7 @@ import {
   wrapperId,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, approvalMaterial, askMaterial, askOption, deliveryReason, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
@@ -110,6 +110,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfApproval("machine", "machine.approvals.create", "write"),
   selfApproval("machine", "machine.approval_answers.list", "write"),
   selfApproval("machine", "machine.approval_answer_results.create", "write"),
+  // オーガナイザーが自分で答えた・人へ出した・取り下げた依頼を、操作の記録に残す
+  selfApproval("machine", "machine.approval_triages.create", "write"),
   selfLocal("machine", "machine.local_messages.create", "write"),
   selfInput("machine", "machine.local_inputs.list", "write"),
   selfInput("machine", "machine.local_input_results.create", "write"),
@@ -374,8 +376,9 @@ export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 
 // セッションのコンテナの中の実行を指す。会話のコンテナの ID は、セッションの ID と同じ。issue が null なら、Issue を持たないリリースの確認か質問
 const approvalIdent = { container_id: idOf("ses"), repository: githubRepo, issue: z.int().min(1).nullable() };
-// 承認の依頼 1 件の材料。要約値は、切る前・伏せ字の前の値から nd ランタイムだけが計算する
-export const approvalRequest = z.strictObject({ ...approvalIdent, pr: z.int().min(1).nullable(), step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial });
+// 承認の依頼 1 件の材料。要約値は、切る前・伏せ字の前の値から nd ランタイムだけが計算する。
+// issuer は依頼を出した者（#1385）。送らない前の nd ランタイムの依頼は、オーガナイザーが出したものとして今のとおり人へ出す
+export const approvalRequest = z.strictObject({ ...approvalIdent, pr: z.int().min(1).nullable(), step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial, issuer: approvalIssuer.optional() });
 export type ApprovalRequest = z.infer<typeof approvalRequest>;
 // closed は、その承認をもう待っていない。何も変えない
 export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
@@ -417,6 +420,50 @@ export type ApprovalAnswerResult = z.infer<typeof approvalAnswerResult>;
 export const approvalAnswerResultsRequest = z.strictObject({ results: z.array(approvalAnswerResult).min(1).max(APPROVAL_ANSWERS_MAX) });
 // closed は、もう答えを待っていない依頼の結果。何も変えない
 export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(APPROVAL_ANSWERS_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ---- オーガナイザーが先に捌く（#1385） ----
+// コンテナの中の `nd-approvals answer|escalate|withdraw` の返し。nd ランタイムが、返しを書いたコンテナと依頼の要約値（`nd-approvals` の digest）を添えて送る。
+// サーバーは、そのマシンのそのコンテナの依頼だけを捌かせる（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）
+export const APPROVAL_TRIAGES_MAX = 10;
+// request_id は返し 1 件の ID（UUID）。自分で答えた答えの ID になり、応答を失って送り直しても 2 回答えない
+const triageText = z.string().min(1).max(ANSWER_REASON_MAX);
+const triageShapes = <E extends z.ZodRawShape>(extra: E) => {
+  const ident = { ...extra, request_id: uuid, digest: sha256Hex };
+  return z.discriminatedUnion("action", [
+    // 自分で答える。答えの語と文の決まりは人の答えと同じ
+    z.strictObject({
+      ...ident,
+      action: z.literal("answer"),
+      word: z.enum(["approved", "request_changes", "reply", "as_expected", "different", "cannot"]),
+      option: askOption.shape.label.optional(),
+      text: triageText.optional(),
+      step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
+    }),
+    // 人へ出す。取り次ぎの資料を付ける
+    z.strictObject({ ...ident, action: z.literal("escalate"), relay: relayMaterial }),
+    // 取り下げる。`ndf ask` の質問と検証依頼だけ。受けたら nd ランタイムが NDF で質問を取り下げる
+    z.strictObject({ ...ident, action: z.literal("withdraw"), reason: triageText }),
+  ]);
+};
+// コンテナの中のコマンドが共有の場所へ書く返し。どのコンテナのものかは、書いた場所で nd ランタイムが決める
+export const triageReturn = triageShapes({});
+export type TriageReturn = z.infer<typeof triageReturn>;
+export const approvalTriage = triageShapes({ container_id: idOf("ses") });
+export type ApprovalTriage = z.infer<typeof approvalTriage>;
+export const approvalTriagesRequest = z.strictObject({ triages: z.array(approvalTriage).min(1).max(APPROVAL_TRIAGES_MAX) });
+// 断る理由。not_found はそのコンテナの依頼が無い、state_mismatch はもう待っていない、triage_closed はオーガナイザー待ちでない（期限を過ぎたか人へ出した）、
+// human_only はオーガナイザーが答えられない依頼、cannot_withdraw は取り下げられない依頼、item_invalid は答えか取り次ぎの資料の形が区分に合わない、
+// language_mismatch は取り次ぎの資料の言語が利用者の言語と違う
+export const TRIAGE_REFUSALS = ["not_found", "state_mismatch", "triage_closed", "human_only", "cannot_withdraw", "item_invalid", "language_mismatch"] as const;
+export const triageRefusal = z.enum(TRIAGE_REFUSALS);
+export type TriageRefusal = z.infer<typeof triageRefusal>;
+// recorded は受けた。取り下げなら、nd ランタイムが NDF で取り下げる質問の ID（question_id）を添える
+export const approvalTriageResult = z.discriminatedUnion("result", [
+  z.strictObject({ result: z.literal("recorded"), question_id: askMaterial.shape.question_id.nullable() }),
+  z.strictObject({ result: z.literal("refused"), status: z.int().min(400).max(499), reason: triageRefusal }),
+]);
+export type ApprovalTriageResult = z.infer<typeof approvalTriageResult>;
+export const approvalTriagesResponse = z.strictObject({ results: z.array(approvalTriageResult).max(APPROVAL_TRIAGES_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // ---- セッションのコンテナの指示と知らせ（session-containers.md の「セッションのコンテナ」） ----
 

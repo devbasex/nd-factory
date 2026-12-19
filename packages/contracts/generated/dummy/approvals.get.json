@@ -49,7 +49,9 @@
         "pull_request": null,
         "pull_titles": [],
         "issue_request": null,
-        "answer": null
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
       }
     },
 
@@ -89,7 +91,9 @@
           ],
           "outcome": null
         },
-        "answer": null
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
       }
     },
 
@@ -248,7 +252,9 @@
           }
         ],
         "issue_request": null,
-        "answer": null
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
       }
     },
 
@@ -314,7 +320,9 @@
         "pull_request": null,
         "pull_titles": [],
         "issue_request": null,
-        "answer": null
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
       }
     },
 
@@ -426,7 +434,9 @@
         "pull_request": null,
         "pull_titles": [],
         "issue_request": null,
-        "answer": null
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
       }
     },
 
@@ -507,7 +517,9 @@
           }
         ],
         "issue_request": null,
-        "answer": null
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
       }
     },
 
@@ -577,7 +589,154 @@
         "pull_request": null,
         "pull_titles": [],
         "issue_request": null,
-        "answer": null
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
+      }
+    },
+
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0a2",
+        "gate": "ask",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+        "organizer_id": null,
+        "organizer_title": null,
+        "issues": [],
+        "title": "検証環境の e2e の場所",
+        "estimate": null,
+        "state": "waiting",
+        "waiting_since": "2026-01-02T02:58:00.000Z",
+        "version": 1,
+        "place": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "container_id": "dev-1-a1b2c3",
+          "repository": "acme/api"
+        },
+        "answerable": true,
+        "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
+        "can_answer": true,
+        "cannot_answer_reason": null,
+        "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+        "material": {
+          "summary": null,
+          "design_review": null,
+          "diff": null,
+          "merge": null,
+          "ask": {
+            "question_id": "0123456789abcdef0123456789abcdef",
+            "source": "ndf-ask:environment",
+            "question": "有料の検証環境を足すか",
+            "blocked": "e2e の確かめの場所が決まらず、受け入れ条件の 3 つ目に進めない",
+            "findings": [
+              "今の検証環境は 1 つで、ほかの課題と共有している（src/env.ts:10-12）",
+              "月の費用の上限は決まっていない"
+            ],
+            "evidence": [
+              {
+                "kind": "file",
+                "ref": "src/env.ts:10-12",
+                "command": null,
+                "note": "環境の数を決めている所",
+                "url": null,
+                "excerpt": "export const ENVIRONMENTS = [\n  \"staging\",\n];",
+                "clipped": false,
+                "redacted": false
+              },
+              {
+                "kind": "issue",
+                "ref": "acme/api#34",
+                "command": null,
+                "note": null,
+                "url": "https://github.com/acme/api/issues/34",
+                "excerpt": "請求の一覧を月で絞り込む",
+                "clipped": false,
+                "redacted": false
+              }
+            ],
+            "options": [
+              {
+                "label": "足す",
+                "changes": "e2e を専用の環境で流せる。月の費用が増える",
+                "compare": [
+                  {
+                    "name": "費用",
+                    "value": "月に増える"
+                  },
+                  {
+                    "name": "待ち",
+                    "value": "無い"
+                  }
+                ],
+                "sample": "ENVIRONMENTS = [\"staging\", \"e2e\"]"
+              },
+              {
+                "label": "足さない",
+                "changes": "費用は増えない。共有の環境が空くまで待つ",
+                "compare": [
+                  {
+                    "name": "費用",
+                    "value": "変わらない"
+                  },
+                  {
+                    "name": "待ち",
+                    "value": "ほかの課題の後"
+                  }
+                ],
+                "sample": null
+              }
+            ],
+            "recommendation": {
+              "option": "足さない",
+              "reason": "待ちは 1 日で済み、費用の上限が決まっていない"
+            },
+            "changes_if": "費用の上限が決まれば、足す方を勧める",
+            "reversible": "後から足せる。設定を 1 行変えて反映する（10 分）",
+            "asked_at": "2026-01-02T02:50:00.000Z"
+          },
+          "unknown_fields": [],
+          "truncated": []
+        },
+        "pull_request": null,
+        "pull_titles": [],
+        "issue_request": null,
+        "answer": null,
+        "relay": {
+          "language": "ja",
+          "title": "e2e を流す検証環境を、今月だけ足してよいか",
+          "summary": "ワーカーが e2e の場所を決められず止まっています。共有の検証環境は来週まで埋まっていて、待つと #34 の完了が 1 週間遅れます。",
+          "options": [
+            {
+              "label": "今月だけ足す",
+              "description": "月の費用が増えるが、#34 を今週に終えられる"
+            },
+            {
+              "label": "来週まで待つ",
+              "description": "費用は増えないが、#34 の完了が 1 週間遅れる"
+            }
+          ],
+          "recommendation": {
+            "option": "今月だけ足す",
+            "reason": "#34 は今週の公開に要る"
+          },
+          "free_text": true,
+          "evidence": [
+            {
+              "kind": "issue",
+              "ref": "acme/api#34",
+              "command": null,
+              "note": "今週の公開に含める Issue",
+              "url": "https://github.com/acme/api/issues/34",
+              "excerpt": "請求の一覧を月で絞り込む",
+              "clipped": false,
+              "redacted": false
+            }
+          ]
+        },
+        "triage_reason": "escalated"
       }
     }
   ],
@@ -659,7 +818,11 @@
 
         "issue_request": null,
 
-        "answer": null
+        "answer": null,
+
+        "relay": null,
+
+        "triage_reason": null
       }
     }
   ],
@@ -740,7 +903,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -790,7 +955,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -956,7 +1123,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1029,7 +1198,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1148,7 +1319,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1236,7 +1409,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1313,7 +1488,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1371,7 +1548,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       }
     ],
@@ -1431,7 +1610,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1481,7 +1662,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1647,7 +1830,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1720,7 +1905,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1839,7 +2026,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -1927,7 +2116,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2004,7 +2195,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2062,7 +2255,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       }
     ],
@@ -2122,7 +2317,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2172,7 +2369,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2338,7 +2537,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2411,7 +2612,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2530,7 +2733,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2618,7 +2823,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2695,7 +2902,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2753,7 +2962,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       }
     ],
@@ -2813,7 +3024,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -2863,7 +3076,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3029,7 +3244,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3102,7 +3319,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3221,7 +3440,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3309,7 +3530,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3386,7 +3609,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3444,7 +3669,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       }
     ],
@@ -3504,7 +3731,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3554,7 +3783,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3720,7 +3951,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3793,7 +4026,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -3912,7 +4147,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4000,7 +4237,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4077,7 +4316,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4135,7 +4376,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       }
     ],
@@ -4195,7 +4438,9 @@
             "step": 1,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4245,7 +4490,9 @@
             "step": 1,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4411,7 +4658,9 @@
             "step": 1,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4484,7 +4733,9 @@
             "step": 1,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4603,7 +4854,9 @@
             "step": 1,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4691,7 +4944,9 @@
             "step": 1,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4768,7 +5023,9 @@
             "step": 1,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4826,7 +5083,9 @@
             "step": 1,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       }
     ],
@@ -4886,7 +5145,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -4936,7 +5197,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -5102,7 +5365,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -5175,7 +5440,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -5294,7 +5561,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -5382,7 +5651,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -5459,7 +5730,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       },
 
@@ -5517,7 +5790,9 @@
             "step": null,
             "answered_by_name": "acme",
             "answered_at": "2026-01-02T03:10:00.000Z"
-          }
+          },
+          "relay": null,
+          "triage_reason": null
         }
       }
     ]

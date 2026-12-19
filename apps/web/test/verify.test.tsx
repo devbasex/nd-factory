@@ -60,6 +60,8 @@ const APPROVAL = {
   pull_titles: [],
   issue_request: null,
   answer: null,
+  relay: null,
+  triage_reason: null,
 } satisfies Approval;
 
 describe("手順の印を端末に置く", () => {

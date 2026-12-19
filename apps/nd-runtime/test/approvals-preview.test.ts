@@ -48,11 +48,12 @@ describe("nd-approvals", () => {
     const { code, out } = await run(place);
     expect(code).toBe(0);
     const rows = out.slice(0, -1).map((line) => line.split("\t"));
-    expect(rows.map(([kind, repository, issue, , digest]) => [kind, repository, issue, digest])).toEqual([
-      ["ndf run", "acme/web", "#7", sent[0]?.digest],
-      ["計画", "acme/web", "#8", sent[1]?.digest],
-      ["質問", "acme/web", "-", sent[2]?.digest],
-      ["検証依頼", "acme/web", "#6479", sent[3]?.digest],
+    // 出した者は、`ndf run` がワーカー、計画がレフェリー、会話の分からない質問と検証依頼がワーカー（#1385）
+    expect(rows.map(([kind, issuer, repository, issue, , digest]) => [kind, issuer, repository, issue, digest])).toEqual([
+      ["ndf run", "ワーカー", "acme/web", "#7", sent[0]?.digest],
+      ["計画", "レフェリー", "acme/web", "#8", sent[1]?.digest],
+      ["質問", "ワーカー", "acme/web", "-", sent[2]?.digest],
+      ["検証依頼", "ワーカー", "acme/web", "#6479", sent[3]?.digest],
     ]);
     expect(rows).toHaveLength(sent.length);
     expect(out.at(-1)).toBe("承認の行: 4 行（重なり: 0 行）");
@@ -61,9 +62,18 @@ describe("nd-approvals", () => {
   it("同じ Issue に 2 行あれば、どちらにも重なりの印を付ける", async () => {
     const places = await readSessionApprovals([{ container_id: SESSION, run: inContainer({ plans: [PLAN, PLAN_SAME, { ...PLAN_SAME, reason: "別の問い" }] }) }]);
     const lines = approvalLines(places);
-    expect(lines.filter((line) => line.startsWith(OVERLAP_MARK)).map((line) => line.split("\t")[2])).toEqual(["#7", "#7"]);
-    expect(lines.filter((line) => !line.startsWith(OVERLAP_MARK) && line.includes("\t")).map((line) => line.split("\t")[2])).toEqual(["#8"]);
+    expect(lines.filter((line) => line.startsWith(OVERLAP_MARK)).map((line) => line.split("\t")[3])).toEqual(["#7", "#7"]);
+    expect(lines.filter((line) => !line.startsWith(OVERLAP_MARK) && line.includes("\t")).map((line) => line.split("\t")[3])).toEqual(["#8"]);
     expect(lines.at(-1)).toBe("承認の行: 3 行（重なり: 2 行）");
+  });
+
+  it("そのコンテナの人が話す会話が出した質問は、オーガナイザーが出したものとして出す（#1385）", async () => {
+    const places = await readSessionApprovals([{ container_id: SESSION, run: inContainer({ asks: [{ ...ASK, session: "organizer-1" }, { ...VERIFY, session: "worker-claude" }] }) }]);
+    const lines = approvalLines(places, new Set(["organizer-1"]));
+    expect(lines.slice(0, -1).map((line) => line.split("\t").slice(0, 2))).toEqual([
+      ["質問", "オーガナイザー"],
+      ["検証依頼", "ワーカー"],
+    ]);
   });
 
   it("秘密の形の値（token など）は出さない", async () => {

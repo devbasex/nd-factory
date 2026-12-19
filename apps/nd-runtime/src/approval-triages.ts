@@ -1,0 +1,241 @@
+import { mkdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
+import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
+import { askEvidence, clipAskExcerpt, relayMaterial, type RelayMaterial } from "@nd-factory/contracts/rows/decisions";
+import { createClock } from "@nd-factory/core/clock";
+import { newIdempotencyKey } from "@nd-factory/core/ids";
+import { redact } from "@nd-factory/core/redact";
+import { z } from "zod";
+import { RELAY_ROOT } from "./collect.ts";
+import { containerPlace } from "./hook.ts";
+import type { Io } from "./io.ts";
+import { failureOf } from "./ndf-runs.ts";
+import { readJsonFile } from "./questions.ts";
+import type { SessionPlace } from "./session-approvals.ts";
+import { writeFileAtomic } from "./state.ts";
+
+// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。
+// コンテナの中の `nd-approvals answer|escalate|withdraw` は、サーバーへ直に送らない（コンテナはマシンの鍵を持たない）。
+// hook と同じ共有の場所（`/nd-relay/<コンテナ>/triages/`）へ返しを 1 件書き、nd ランタイムがマシンの鍵で API へ送り、結果を同じ場所へ書き戻す。
+// 名前は `<返しの ID>.request` と `<返しの ID>.result`。コマンドは結果を 60 秒まで待つ
+
+const TRIAGES_DIR = "triages";
+const REQUEST_NAME = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.request$/;
+/** 返しのファイルの大きさの上限（取り次ぎの資料の根拠の抜粋を含む） */
+const FILE_MAX_BYTES = 262_144;
+/** コマンドが結果を待つ長さと、見に行く間隔（ミリ秒） */
+export const TRIAGE_WAIT_MS = 60_000;
+const POLL_MS = 500;
+/** nd ランタイムが、コンテナの返しを見に行く間隔（ミリ秒）。コマンドが待つ 60 秒のうちに届ける */
+export const TRIAGE_POLL_MS = 10_000;
+
+/** 返しのファイル。どのコンテナのものかは、書いた場所で nd ランタイムが決める */
+const requestFile = triageReturn;
+/** 結果のファイル。recorded は受けた、refused はサーバーが断った（理由）、failed は送れなかったか、NDF で取り下げられなかった（文） */
+const resultFile = z.discriminatedUnion("result", [
+  z.strictObject({ result: z.literal("recorded") }),
+  z.strictObject({ result: z.literal("refused"), status: z.int(), reason: z.string().max(100) }),
+  z.strictObject({ result: z.literal("failed"), text: z.string().max(2_000) }),
+]);
+export type TriageOutcome = z.infer<typeof resultFile>;
+
+// ---- コンテナの中のコマンド ----
+
+const USAGE = `使い方:
+  nd-approvals answer <digest> --word <回答の語> [--option <選択肢>] [--text <文>] [--step <番号>]
+      自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）
+  nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>
+      人へ出す。資料は language・title・summary・options（2〜4 個の label と description。承認は word に approved か request_changes、
+      検証依頼は as_expected か cannot）・recommendation（option と reason）・free_text（既定は true）・evidence（kind・ref・note・url・excerpt）
+  nd-approvals withdraw <digest> --reason <文>
+      取り下げる（ndf ask の質問と検証依頼だけ）
+  <digest> は nd-approvals の行の digest か、オーガナイザーへの頼みの文に書かれたもの`;
+
+// 取り次ぎの資料のファイル。根拠は短く書けるようにし、抜粋の切り方と伏せ字は nd ランタイムが判断資料と同じく行う
+const evidenceInput = z.strictObject({
+  kind: askEvidence.shape.kind,
+  ref: askEvidence.shape.ref,
+  command: z.string().min(1).max(2_000).nullish(),
+  note: z.string().min(1).max(2_000).nullish(),
+  url: z.string().min(1).max(500).nullish(),
+  excerpt: z.string().max(65_536).optional(),
+});
+const relayInput = relayMaterial.extend({ free_text: z.boolean().optional(), evidence: z.array(evidenceInput).max(20).optional() });
+
+/** 取り次ぎの資料のファイルを、送る形にする。抜粋は伏せ字を通してから上限で切る */
+export function relayOf(raw: unknown): RelayMaterial | null {
+  const parsed = relayInput.safeParse(raw);
+  if (!parsed.success) return null;
+  const { evidence = [], free_text = true, ...rest } = parsed.data;
+  return {
+    ...rest,
+    free_text,
+    evidence: evidence.map((e) => {
+      const source = e.excerpt ?? "";
+      const hidden = redact(source) as string;
+      const { excerpt, clipped } = clipAskExcerpt(hidden);
+      return { kind: e.kind, ref: e.ref, command: e.command ?? null, note: e.note ?? null, url: e.url ?? null, excerpt, clipped, redacted: hidden !== source };
+    }),
+  };
+}
+
+const ANSWER_WORDS = ["approved", "request_changes", "reply", "as_expected", "different", "cannot"] as const;
+type AnswerWord = (typeof ANSWER_WORDS)[number];
+const isAnswerWord = (word: string): word is AnswerWord => (ANSWER_WORDS as readonly string[]).includes(word);
+
+/** コマンドの引数から返し 1 件を作る。形が違えば、何が違うかの文 */
+async function triageOf(action: string, args: readonly string[]): Promise<TriageReturn | string> {
+  let parsed;
+  try {
+    parsed = parseArgs({ args: [...args], options: { word: { type: "string" }, option: { type: "string" }, text: { type: "string" }, step: { type: "string" }, file: { type: "string" }, reason: { type: "string" } }, allowPositionals: true, strict: true });
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  const { values, positionals } = parsed;
+  const [digest] = positionals;
+  if (positionals.length !== 1 || digest === undefined) return "<digest> を 1 つ指定してください";
+  const base = { request_id: newIdempotencyKey(createClock()), digest };
+  let item: unknown;
+  if (action === "answer") {
+    if (values.word === undefined || !isAnswerWord(values.word)) return `--word は ${ANSWER_WORDS.join("・")} のどれかです`;
+    item = { ...base, action, word: values.word, ...(values.option === undefined ? {} : { option: values.option }), ...(values.text === undefined ? {} : { text: values.text }), ...(values.step === undefined ? {} : { step: Number(values.step) }) };
+  } else if (action === "escalate") {
+    if (values.file === undefined) return "--file で取り次ぎの資料の JSON を指定してください";
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await readFile(values.file, "utf8"));
+    } catch {
+      return `取り次ぎの資料 ${values.file} を JSON として読めません`;
+    }
+    const relay = relayOf(raw);
+    if (relay === null) return "取り次ぎの資料の形が違います（使い方を見てください）";
+    item = { ...base, action, relay };
+  } else {
+    if (values.reason === undefined) return "--reason で取り下げる理由を書いてください";
+    item = { ...base, action, reason: values.reason };
+  }
+  const checked = requestFile.safeParse(item);
+  return checked.success ? checked.data : "返しの形が違います（digest は 64 桁の 16 進数、文は 2,000 文字まで）";
+}
+
+/** 結果を人の読む 1 行にする */
+export function outcomeLine(outcome: TriageOutcome): string {
+  if (outcome.result === "recorded") return "受けました";
+  if (outcome.result === "failed") return `送れませんでした: ${outcome.text}`;
+  return `断られました（${outcome.status} ${outcome.reason}）`;
+}
+
+type TriageDeps = { relayRoot?: string; waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> };
+
+/**
+ * `nd-approvals answer|escalate|withdraw`。共有の場所へ返しを書き、nd ランタイムが書き戻す結果を待って出す。
+ * 終了コード: 0 受けた・1 断られたか届かなかった・2 引数の誤り
+ */
+export async function ndApprovalsTriageCommand(action: string, args: readonly string[], io: Io, deps: TriageDeps = {}): Promise<number> {
+  const item = await triageOf(action, args);
+  if (typeof item === "string") {
+    io.err(item);
+    io.err(USAGE);
+    return 2;
+  }
+  const place = await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT);
+  if (place === null) {
+    io.err("nd-approvals answer・escalate・withdraw は、セッションのコンテナの中で実行します");
+    return 1;
+  }
+  const dir = join(place.dir, TRIAGES_DIR);
+  const path = (kind: "request" | "result"): string => join(dir, `${item.request_id}.${kind}`);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await writeFileAtomic(path("request"), JSON.stringify(item), 0o600);
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const pollMs = deps.pollMs ?? POLL_MS;
+  for (let waited = 0; waited <= (deps.waitMs ?? TRIAGE_WAIT_MS); waited += pollMs) {
+    const outcome = await readJsonFile(path("result"), resultFile);
+    if (outcome !== null) {
+      await rm(path("request"), { force: true });
+      await rm(path("result"), { force: true });
+      io.out(outcomeLine(outcome));
+      return outcome.result === "recorded" ? 0 : 1;
+    }
+    await sleep(pollMs);
+  }
+  // 届かなかった返しは残さない（後から届いて、知らないうちに当たらないようにする）
+  await rm(path("request"), { force: true });
+  io.err(`${TRIAGE_WAIT_MS / 1000} 秒のうちに nd ランタイムから結果が届きませんでした。nd ランタイムが動いているかを確かめて、もう一度打ってください`);
+  return 1;
+}
+
+// ---- nd ランタイムの側 ----
+
+/** コンテナの中の、共有の場所の返しの置き場 */
+const triagesDirOf = (containerId: string): string => `${RELAY_ROOT}/${containerId}/${TRIAGES_DIR}`;
+// 結果の無い返しを 1 行ずつ `<名前>\t<中身>` で出す。中身は 1 行の JSON で、改行を含むものは読まない
+const READ_SCRIPT = 'cd "$1" 2>/dev/null || exit 0; for f in *.request; do [ -f "$f" ] || continue; [ -e "${f%.request}.result" ] && continue; printf "%s\\t" "$f"; head -c 262144 "$f"; printf "\\n"; done';
+const WRITE_SCRIPT = 'umask 077; printf %s "$2" > "$1.tmp" && mv "$1.tmp" "$1"';
+
+/** そのマシンのコンテナの返し 1 件 */
+export type PlacedTriage = ApprovalTriage;
+
+/** コンテナの中の、まだ結果の無い返し。読めなければ空 */
+export async function readTriages(place: SessionPlace, signal?: AbortSignal): Promise<PlacedTriage[]> {
+  const result = await place.run("sh")(["-c", READ_SCRIPT, "sh", triagesDirOf(place.container_id)], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  signal?.throwIfAborted();
+  if (result?.code !== 0) return [];
+  return result.stdout.split("\n").flatMap((line) => {
+    const tab = line.indexOf("\t");
+    const id = REQUEST_NAME.exec(line.slice(0, tab))?.[1];
+    if (tab < 0 || id === undefined || line.length > FILE_MAX_BYTES) return [];
+    try {
+      const item = requestFile.safeParse(JSON.parse(line.slice(tab + 1))).data;
+      return item !== undefined && item.request_id === id ? [{ ...item, container_id: place.container_id as ApprovalTriage["container_id"] }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** 結果をコンテナの中へ書き戻す。書けなければ偽（次に読んだとき、まだ結果の無い返しとしてもう一度送る） */
+export async function writeTriageOutcome(place: SessionPlace, requestId: string, outcome: TriageOutcome, signal?: AbortSignal): Promise<boolean> {
+  const path = `${triagesDirOf(place.container_id)}/${requestId}.result`;
+  const result = await place.run("sh")(["-c", WRITE_SCRIPT, "sh", path, JSON.stringify(outcome)], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  return result?.code === 0;
+}
+
+/** NDF で質問を取り下げる。取り下げたか、もう取り下げてあれば null、できなければ理由の文。path はクローンの場所 */
+export async function retractAsk(place: SessionPlace, path: string, questionId: string, reason: string, signal?: AbortSignal): Promise<string | null> {
+  const result = await place.run("ndf")(ndfAskRetractArgs(questionId, reason), { cwd: path, timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  if (result === null) return "ndf を起動できなかった";
+  return result.code === 0 ? null : failureOf(result).text;
+}
+
+/** 受け取った返しの並びと、送り終えたもの。同じ返しを 2 回送らない */
+export function createTriageQueue() {
+  let queue: PlacedTriage[] = [];
+  const done = new Set<string>();
+  return {
+    /** 読めた返しを足す。新しく足したものがあれば真 */
+    add(found: readonly PlacedTriage[]): boolean {
+      const added = found.filter((item) => !done.has(item.request_id) && !queue.some((q) => q.request_id === item.request_id));
+      queue = [...queue, ...added];
+      return added.length > 0;
+    },
+    /** 次に送るもの */
+    next: (): PlacedTriage[] => queue.slice(0, APPROVAL_TRIAGES_MAX),
+    /** 結果を書き終えた返しを外す */
+    settle(items: readonly PlacedTriage[]): void {
+      for (const item of items) done.add(item.request_id);
+      queue = queue.filter((q) => !done.has(q.request_id));
+    },
+  };
+}
+
+/** サーバーの結果を、コンテナへ書く結果にする。取り下げを受けたら、NDF で取り下げられたかを結果にする */
+export async function outcomeOf(item: PlacedTriage, result: ApprovalTriageResult | undefined, retract: (questionId: string, reason: string) => Promise<string | null>): Promise<TriageOutcome> {
+  if (result === undefined) return { result: "failed", text: "サーバーの応答に結果が無かった" };
+  if (result.result === "refused") return result;
+  if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded" };
+  const problem = await retract(result.question_id, item.reason);
+  return problem === null ? { result: "recorded" } : { result: "failed", text: problem };
+}

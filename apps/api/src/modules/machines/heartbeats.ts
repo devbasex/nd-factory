@@ -122,7 +122,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
   let approvalsReply: ApprovalsHeartbeat = {};
   try {
-    approvalsReply = await approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log });
+    approvalsReply = await approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit } });
   } catch (error) {
     context.log.error("承認の依頼を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }

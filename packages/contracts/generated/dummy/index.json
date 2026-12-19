@@ -137,6 +137,7 @@
   "machine.approvals.create": null,
   "machine.approval_answers.list": null,
   "machine.approval_answer_results.create": null,
+  "machine.approval_triages.create": null,
   "machine.local_messages.create": null,
   "machine.local_inputs.list": null,
   "machine.local_input_results.create": null,

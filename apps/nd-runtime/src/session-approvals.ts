@@ -1,4 +1,5 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
 import type { Approval } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
 import { githubRepoOf, readRunApprovals, readSupervisorAskings } from "./ndf-runs.ts";
@@ -111,8 +112,18 @@ export function keepWaiting(rejected: Set<string>, places: readonly PlaceApprova
   for (const key of rejected) if (!waiting.has(key)) rejected.delete(key);
 }
 
-/** サーバーが求めるセッションの承認のうち、今も待っていて、サーバーに拒まれていないものの最初の 1 件 */
-export function sessionApprovalDue(wanted: readonly WantedApproval[], places: readonly PlaceApprovals[], rejected: ReadonlySet<string> = new Set()): ApprovalRequest | null {
+/**
+ * 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。`ndf run` の承認はワーカー、計画の行はレフェリー、
+ * `ndf ask` の質問と検証依頼は、出した会話がそのコンテナの人が話す会話（organizers）ならオーガナイザー、ほか（分からない・ワーカーやレフェリーの claude）はワーカー
+ */
+export const issuerOf = ({ source, asker }: Pick<PlaceApproval, "source" | "asker">, organizers: ReadonlySet<string>): ApprovalIssuer =>
+  source === "run" ? "worker" : source === "plan" ? "referee" : asker != null && organizers.has(asker) ? "organizer" : "worker";
+
+/** コンテナの人が話す会話の ID。分からなければ空 */
+export type OrganizersOf = (containerId: string) => ReadonlySet<string>;
+
+/** サーバーが求めるセッションの承認のうち、今も待っていて、サーバーに拒まれていないものの最初の 1 件。出した者を添える */
+export function sessionApprovalDue(wanted: readonly WantedApproval[], places: readonly PlaceApprovals[], rejected: ReadonlySet<string> = new Set(), organizersOf: OrganizersOf = () => new Set()): ApprovalRequest | null {
   for (const { container_id, digest } of wanted) {
     // 拒まれた依頼は、資料が変わるまで飛ばし、後ろの依頼を止めない
     if (rejected.has(approvalKey({ container_id, digest }))) continue;
@@ -121,7 +132,7 @@ export function sessionApprovalDue(wanted: readonly WantedApproval[], places: re
     if (place === undefined || found === undefined) continue;
     // 質問を出した会話と行の元は手元だけで使い、サーバーへは送らない
     const { asker: _asker, source: _source, ...approval } = found;
-    return { container_id, ...approval };
+    return { container_id, ...approval, issuer: issuerOf(found, organizersOf(container_id)) };
   }
   return null;
 }

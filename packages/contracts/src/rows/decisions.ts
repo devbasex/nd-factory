@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
+import { conversationLanguage, githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
 import { overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
@@ -197,6 +197,67 @@ export const approvalMaterial = z.strictObject({
 });
 export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 
+// 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。ワーカー（`ndf run` の AI）・レフェリー（`ndf supervisor`）・
+// オーガナイザー（セッションの会話の AI）。ワーカーとレフェリーの依頼は、まずオーガナイザーが捌く
+export const approvalIssuer = z.enum(["worker", "referee", "organizer"]);
+export type ApprovalIssuer = z.infer<typeof approvalIssuer>;
+// 依頼をだれが捌いているか。organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
+export const triageState = z.enum(["organizer", "human"]);
+// 人へ出た理由。オーガナイザーが人へ出した・捌く期限を過ぎた・オーガナイザーがいない
+export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
+export type TriageReason = z.infer<typeof triageReason>;
+// オーガナイザーが捌く期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す
+export const TRIAGE_WINDOW_MS = 20 * 60_000;
+
+/** オーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
+export const isHeld = (row: { readonly triage?: "organizer" | "human" | undefined; readonly triage_until?: string | undefined }, nowMs: number): boolean =>
+  row.triage === "organizer" && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
+
+/** 人へ出た理由。オーガナイザー待ちのまま期限を過ぎたものは timed_out。人へ出していなければ null */
+export const triageReasonOf = (row: { readonly triage?: "organizer" | "human" | undefined; readonly triage_until?: string | undefined; readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
+  if (row.triage === "organizer") return isHeld(row, nowMs) ? null : "timed_out";
+  return row.triage_reason ?? null;
+};
+
+/**
+ * オーガナイザーが代わりに答えてよいか。設計の承認・リリースの承認（承認の区分）・何を問うか分からない承認（other）・取り返しのつかない操作は答えられない。
+ * 取り返しのつかない操作は、NDF が印を付けるまで、`ndf ask` の質問のうち戻し方（reversible）を持たないもので見分ける。`nd-approvals` の行と API が同じものを使う
+ */
+export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask"> | null): boolean {
+  if (APPROVAL_CATEGORIES[gate] !== null || gate === "other" || gate === "issue_request") return false;
+  if (gate === "ask") return material?.ask !== undefined && material.ask.reversible !== null;
+  return true;
+}
+
+// 取り次ぎの資料（オーガナイザーが人へ出すときに付け直すもの）。選択肢は 2〜4 個で、承認と検証依頼の選択肢は、どの答えの語に当たるかを持つ
+export const RELAY_TITLE_MAX = 200;
+export const RELAY_SUMMARY_MAX = 4_000;
+// 承認の依頼に当てられる語と、検証依頼に当てられる語（「期待と違う」は手順の番号が要るので当てない）
+export const RELAY_APPROVAL_WORDS = ["approved", "request_changes"] as const;
+export const RELAY_VERIFY_WORDS = ["as_expected", "cannot"] as const;
+export const relayOption = z.strictObject({
+  label: z.string().min(1).max(ASK_LABEL_MAX),
+  description: askText,
+  word: z.enum([...RELAY_APPROVAL_WORDS, ...RELAY_VERIFY_WORDS]).optional(),
+});
+export const relayMaterial = z.strictObject({
+  language: conversationLanguage,
+  title: z.string().min(1).max(RELAY_TITLE_MAX),
+  summary: z.string().min(1).max(RELAY_SUMMARY_MAX),
+  options: z.array(relayOption).min(2).max(4),
+  recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
+  free_text: z.boolean(),
+  evidence: z.array(askEvidence).max(20),
+});
+export type RelayMaterial = z.infer<typeof relayMaterial>;
+
+/** 取り次ぎの資料の選択肢が、区分の答えに当たるか。質問は語を持たず、検証依頼と承認は区分の語だけを持つ。推す選択肢は選択肢のどれか */
+export function relayFits(gate: ApprovalGate, relay: Pick<RelayMaterial, "options" | "recommendation">): boolean {
+  const words: readonly string[] | null = gate === "ask" ? null : gate === "verify" ? RELAY_VERIFY_WORDS : RELAY_APPROVAL_WORDS;
+  const fits = relay.options.every((o) => (words === null ? o.word === undefined : o.word !== undefined && words.includes(o.word)));
+  return fits && new Set(relay.options.map((o) => o.label)).size === relay.options.length && relay.options.some((o) => o.label === relay.recommendation.option);
+}
+
 // セッションのコンテナの実行から作った依頼の出所。会話のコンテナの ID は、セッションの ID と同じ
 export const approvalOrigin = z.strictObject({ owner_id: idOf("usr"), machine_id: idOf("mch"), container_id: idOf("ses"), repository: githubRepo });
 
@@ -230,6 +291,14 @@ export const approvalRow = overwriteRow(1, {
   // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていない。答えられるようになったら 1 回だけ知らせて消す。
   // この印の無い行（前の版が作った行を含む）は、もう知らせてある
   notice_pending: z.literal(true).optional(),
+  // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う
+  issuer: approvalIssuer.optional(),
+  // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。欄の無い行は人へ出したものと同じ。
+  // triage_until は organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
+  triage: triageState.optional(),
+  triage_until: utcDateTime.optional(),
+  triage_reason: triageReason.optional(),
+  relay: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });
@@ -258,11 +327,14 @@ export const openApprovalKey = (row: Pick<OpenApprovalRow, "machine_id" | "conta
 export const MATERIAL_PART_BYTES = 350_000;
 export const materialPartRow = versionlessRow(1, { approval_id: idOf("apr"), part: z.int().min(0).max(99), body: z.instanceof(Uint8Array) });
 export type MaterialPartRow = z.infer<typeof materialPartRow>;
+// 取り次ぎの資料の切れ端の最初の番号。承認資料の切れ端はこれより前の番号に置く（1 MB の差分を縮めても数個）
+export const RELAY_PART_FIRST = 90;
 export const materialPartKey = (row: Pick<MaterialPartRow, "approval_id" | "part">): RowKey => ({ pk: `APPROVAL#${row.approval_id}`, sk: `MATERIAL#${String(row.part).padStart(2, "0")}` });
 
 // 答えた主体。委任なら委任の ID も持つ
+// organizer は、マシンの持ち主のセッションのオーガナイザーが自分で答えた（user_id はマシンの持ち主）
 export const answeredBy = z.strictObject({
-  kind: z.enum(["human", "delegation"]),
+  kind: z.enum(["human", "delegation", "organizer"]),
   user_id: idOf("usr"),
   delegation_id: idOf("dlg").optional(),
 });

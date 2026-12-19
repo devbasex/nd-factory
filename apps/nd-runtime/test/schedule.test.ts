@@ -26,6 +26,7 @@ function view(over: Partial<SendView> = {}): SendView {
     resultsDue: false,
     answersDue: false,
     answerResultsDue: false,
+    triagesDue: false,
     sessionInstructionsDue: false,
     sessionReportsDue: false,
     sessionSecretsDue: false,
