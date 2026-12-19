@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { layoutFaults, smallTargets } from "./support/measure.ts";
-import { MOBILE_SCREENS, openChat } from "./support/mobile-screens.ts";
+import { MOBILE_SCREENS, openChat, openNdfAuths } from "./support/mobile-screens.ts";
 
 // スマートフォンの機種の枠（playwright.config.ts の mobile）で、主な画面の崩れを一律に調べる（#1273）。
 // 崩れは、文字の省略・画面の幅の外へのはみ出し・押せる要素の重なり・タッチの大きさ・留めた見出しと帯の透けを見る。
@@ -203,3 +203,25 @@ test("崩れが無い画面では、崩れの検査は何も返さない", async
     <main style="padding-top:48px"><h1>nd-factory</h1><p>本文</p><button style="width:48px;height:48px">b</button></main>`);
   expect(await layoutFaults(page)).toEqual([]);
 });
+
+// #1319: 所有PC の Claude アカウントの表。スマートフォンの幅では名前・状態・5 時間・7 日だけを 1 行に残し、名前を押すとメールと組織が開く
+for (const width of WIDTHS) {
+  test(`Claude アカウントの表 ${width ?? "機種の幅"} は、1 件が 1 行に収まり、崩れが無い`, async ({ page }) => {
+    if (width !== null) await page.setViewportSize({ width, height: 780 });
+    await openNdfAuths(page);
+    const table = page.locator('main [data-part="ndf-auth-accounts"]');
+    await expect(table.getByRole("columnheader")).toHaveText(["名前", "状態", "5 時間", "7 日"]);
+    const lines = table.locator("tr.nd-account-line");
+    for (const row of await lines.all()) {
+      // 押せる名前の高さ（44 px）と上下の余白を超えない
+      expect((await row.boundingBox())!.height).toBeLessThanOrEqual(44 + 2 * 8);
+    }
+    expect(await collectFaults(page)).toEqual([]);
+    // 名前を押すと、その行の下にメールと組織が開く
+    const g1 = table.locator('[data-part="ndf-auth-account"][data-name="g1"]');
+    await g1.getByRole("button", { name: /^g1/ }).click();
+    await expect(g1.locator('[data-part="ndf-auth-account-more"]')).toContainText("ops@example.com");
+    await expect(g1.locator('[data-part="ndf-auth-account-more"]')).toContainText("Acme");
+    expect(await collectFaults(page)).toEqual([]);
+  });
+}

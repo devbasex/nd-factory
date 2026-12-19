@@ -4,7 +4,7 @@ import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
 import en from "../src/i18n/en.json";
-import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo } from "../src/i18n/format.ts";
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatShortDateTime } from "../src/i18n/format.ts";
 import ja from "../src/i18n/ja.json";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
@@ -133,6 +133,12 @@ describe("日時・数・金額", () => {
     const o = { locale: "ja", timeZone: "UTC" } as const;
     expect(formatDateTime(iso, o)).toContain("23:30");
     expect(formatDate(iso, o)).toBe("2026/01/02");
+  });
+
+  it("表の欄の短い日時は、利用者の時刻帯で今日なら時刻だけ、ほかの日は月日と時刻にする（#1319）", () => {
+    const now = Date.parse("2026-01-02T12:00:00.000Z");
+    expect(formatShortDateTime(iso, now, { locale: "ja", timeZone: "UTC" })).toBe("23:30");
+    expect(formatShortDateTime(iso, now, { locale: "ja", timeZone: "Asia/Tokyo" })).toBe("01/03 08:30");
   });
 
   it("書式を作り置いても、言語と時刻帯ごとに分け、正しくない時刻帯は毎回投げる（#273）", () => {

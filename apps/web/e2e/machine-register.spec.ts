@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { snapshotCount } from "./support/device-db.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
+import { claudeAccounts, openNdfAuths } from "./support/mobile-screens.ts";
 import { CREATED_AT, goOffline, signIn, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
 
 // マシンの登録（R20）と NDF の認証（R19 の項目）を途中で読み直しても続きから進むことと、つながらないときの R19（#668）。
@@ -183,8 +184,10 @@ test("NDF の認証は、どの行も左端・状態のラベル・操作のボ�
   await serveLocal(page, w);
   await signIn(page, `/me/machines?machine=${MACHINE}&item=auth`);
   const panel = page.locator('main [data-part="ndf-auths"]');
+  // Claude アカウントは表の行で並ぶので（#1319）、列をそろえるのは GitHub・Codex・Kiro の行
   const rows = panel.locator(".nd-auth-row:not([data-part='ndf-auth-add'])");
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(3);
+  await expect(panel.locator('[data-part="ndf-auth-account"]')).toHaveCount(2);
   await expect(panel.locator('[data-name="sub"]')).toContainText("認証コードが違うか");
   const aligned = async (label: string) => {
     for (const part of [".nd-auth-line", ".nd-badge", ".nd-auth-name", ".nd-auth-actions button"]) {
@@ -221,7 +224,8 @@ test("NDF の認証は、どの行も左端・状態のラベル・操作のボ�
   await expect(github.locator(".nd-badge")).toHaveText(["▶準備中"]);
   await expect(github.getByRole("button", { name: "許可の画面を開く" })).toBeVisible();
   await expect(panel.locator('[data-name="third"] [data-part="working"]')).toContainText("PC に接続しています");
-  await expect(rows).toHaveCount(6);
+  await expect(rows).toHaveCount(3);
+  await expect(panel.locator('[data-part="ndf-auth-account"]')).toHaveCount(3);
   for (const part of [".nd-auth-line", ".nd-badge", ".nd-auth-name"]) expect(new Set(await lefts(rows, part)).size, part).toBe(1);
   expect(await fits(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("ndf-auths-in-progress.png"), fullPage: true });
@@ -380,8 +384,19 @@ test("「このPCでは使わない」は、アカウントと所有PC のどち
   const row = panel.locator(`[data-name="${LONG}"]`);
   await expect(row).toContainText("使わない");
   await check("ndf-auths", "machine-unused");
+  // Claude アカウントの行の操作は、広い欄では「⋯」のメニュー、狭い欄では名前を押して開く所にある（#1319）
+  const openActions = async () => {
+    const opener = row.locator(".nd-account-open");
+    if (await opener.isVisible()) {
+      if ((await opener.getAttribute("aria-expanded")) !== "true") await opener.click();
+    } else {
+      await row.getByRole("button", { name: `${LONG} の操作` }).click();
+    }
+  };
+  await openActions();
   w.replies["ndf_auths.get"] = auths({ statuses });
   await row.getByRole("button", { name: "使う" }).click();
+  await openActions();
   await expect(row.getByRole("button", { name: "このPCでは使わない" })).toBeVisible();
   await check("ndf-auths", "machine-choose");
 });
@@ -435,3 +450,50 @@ for (const locale of ["ja", "en"] as const) {
     await check("finished");
   });
 }
+
+// Claude アカウントの表（#1319）。行の高さを、見出しの行の高さを 1 行ぶんとして比べる
+const accountTable = (page: Page) => page.locator('main [data-part="ndf-auth-accounts"]');
+const heightOf = async (locator: Locator) => (await locator.boundingBox())!.height;
+
+test("Claude アカウントは 1 件が表の 1 行に出て、3 件で表全体が見出しと 3 行の 4 行ぶんに収まる。列の名前は読み上げで分かる（#1319）", async ({ page }, testInfo) => {
+  // 欄の狭い幅（スマートフォン・タブレット）の表は mobile-layout.spec.ts で見る
+  test.skip(page.viewportSize()!.width < 1024, "PC の幅だけで見る");
+  await openNdfAuths(page);
+  const table = accountTable(page);
+  const lines = table.locator("tr.nd-account-line");
+  await expect(lines).toHaveCount(3);
+  // 1 行ぶん: 行の高さが、押せるボタンの 1 段ぶん（44 px）と行の上下の余白を超えない
+  const line = Math.max(await heightOf(table.locator("thead tr")), 44 + 2 * 8);
+  for (const row of await lines.all()) expect(await heightOf(row)).toBeLessThanOrEqual(line);
+  expect(await heightOf(table)).toBeLessThanOrEqual(4 * line);
+  // 誤りの無いアカウントには、行の下の理由を出さない
+  await expect(table.locator('[data-part="ndf-auth-account-error"]')).toHaveCount(0);
+  expect(await fits(page)).toBe(true);
+
+  // 見出しは列の名前で、どの見出しにも scope がある。行の見出しはアカウントの名前
+  await expect(table.getByRole("columnheader")).toHaveText(["名前", "メール", "状態", "5 時間", "7 日", "固定", "操作"]);
+  await expect(table.locator("thead th:not([scope='col'])")).toHaveCount(0);
+  await expect(table.getByRole("rowheader")).toHaveText([/^g1/, /^g2/, /^key/]);
+  await expect(table.getByRole("cell", { name: "ops@example.com" }).first()).toHaveAttribute("title", "Acme");
+  // 読んだ時刻は表の上に 1 つだけ
+  await expect(page.locator('main [data-part="ndf-auth-fetched-at"]')).toHaveCount(1);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const { violations } = await new AxeBuilder({ page }).include('main [data-part="ndf-auth-claude"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((v) => v.id), colorScheme).toEqual([]);
+  }
+  await page.screenshot({ path: testInfo.outputPath("ndf-auth-accounts.png"), fullPage: true });
+});
+
+test("使用率を読めなかった Claude アカウントだけ、その行の下に理由が 1 行出る（#1319）", async ({ page }, testInfo) => {
+  await openNdfAuths(page, claudeAccounts("timeout"));
+  const table = accountTable(page);
+  const errors = table.locator('[data-part="ndf-auth-account-error"]');
+  await expect(errors).toHaveCount(1);
+  await expect(errors).toHaveText("読めなかった理由: timeout");
+  // 理由は g2 の行のすぐ下で、1 行に収まる
+  await expect(table.locator('[data-part="ndf-auth-account"][data-name="g2"] [data-part="ndf-auth-account-error"]')).toHaveCount(1);
+  expect(await textLines(errors.locator("td"))).toBe(1);
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("ndf-auth-accounts-error.png"), fullPage: true });
+});
