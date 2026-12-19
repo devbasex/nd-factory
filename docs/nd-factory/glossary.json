@@ -880,14 +880,24 @@
     {
       "term": "会話のタイトル",
       "context": "local",
-      "meaning": "一覧で会話を見分けるために、nd ランタイムが会話の状態と一緒に送る 1 行。人が会話の中で付けた名前・今の状況のタイトル・Claude Code の付けた要約の順に決める",
+      "meaning": "古い nd ランタイムが、会話の状態と一緒に送る 1 行。今の nd ランタイムは作らず、サーバーは受けても読まずに捨てる。会話の行に残っていれば、名前の無いセッションの名前へ一度だけ移す",
       "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
-      "term": "今の状況のタイトル",
+      "term": "セッションの名前",
       "context": "local",
-      "meaning": "nd ランタイムが、直近の発言と返答から一番軽いモデルで作る会話のタイトル。話題が変わると変わる",
-      "source": "docs/nd-factory/detail/machine-conversations.md"
+      "meaning": "画面から始めたセッションがいつも持つ名前。人が決めなければ、始めたときの名前を一度だけ付け、その後は人が変えるまで変わらない。空にはできず、会話の状況では変わらない",
+      "deprecated": [
+        "今の状況のタイトル",
+        "自動のタイトル"
+      ],
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "始めたときの名前",
+      "context": "local",
+      "meaning": "名前を決めずに始めたセッションに API が付ける「<リポジトリの名前> <始めた時刻>」の名前。時刻は持ち主の時刻帯の YYYY-MM-DD HH:mm",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "アイドル",

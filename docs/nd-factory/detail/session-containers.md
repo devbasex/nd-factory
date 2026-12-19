@@ -10,6 +10,7 @@ covers:
   - "apps/api/src/modules/local/containers.ts"
   - "apps/api/src/modules/local/project-sessions.ts"
   - "apps/api/src/modules/local/session-numbers.ts"
+  - "apps/api/src/modules/local/session-names.ts"
   - "apps/api/src/modules/local/session-secrets.ts"
   - "apps/api/src/modules/local/session-clouds.ts"
   - "apps/api/src/modules/local/cloud-tokens.ts"
@@ -48,6 +49,7 @@ flowchart LR
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
+| セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
 | 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 
@@ -63,7 +65,7 @@ flowchart LR
 | `S` と数字で書き、`#` を使わない | Issue と Pull Request の `#12` と見分ける |
 | 短いセッション ID を書いて、別のセッションへ指示を送る操作は作らない | 誰の指示として扱うかと、誤送信を防ぐ確かめを決めてから作る |
 | セッションの中の AI に、自分の短いセッション ID と、指せるセッションの一覧を渡す。API がハートビートの応答の `session_numbers` で動いているセッションごとに渡し、nd ランタイムが root で `/opt/nd-session/session-numbers.json` に置く（変わったときだけ。置けなければ記録に `session_numbers_not_placed` を残し、次のハートビートで試し直す）。読めなければ応答から省き、前に置いたものを残す | 利用者が「S12 の件」と書いたとき、AI がどのセッションか分かる。コンテナの中の利用者が書き換えられない所に置く |
-| 一覧に載せるのは、持ち主のセッション（ほかのマシンの分も含む）のうち、同じチームのものだけにする。相談のセッションには相談のセッションだけを載せる。削除の途中のもの・番号の無いもの・持ち主の席が無いチームのものは載せない。新しい番号から 100 件までで、番号・人が付けた名前・リポジトリ・ブランチ・状態だけを持つ。自動の会話のタイトルは載せない | ほかのチームのプロジェクトの名前と中身を、別のチームのリポジトリで動く AI に見せない。会話のタイトルは会話の中身を含む（[会話のタイトル](machine-conversations.md#会話のタイトル)） |
+| 一覧に載せるのは、持ち主のセッション（ほかのマシンの分も含む）のうち、同じチームのものだけにする。相談のセッションには相談のセッションだけを載せる。削除の途中のもの・番号の無いもの・持ち主の席が無いチームのものは載せない。新しい番号から 100 件までで、番号・セッションの名前・リポジトリ・ブランチ・状態だけを持つ | ほかのチームのプロジェクトの名前と中身を、別のチームのリポジトリで動く AI に見せない |
 | hook は、会話の始まりと圧縮の後に、自分の番号と一覧を文脈（`additionalContext`）として渡す。人の発言に一覧にある `S<番号>` があれば、その発言の hook で、どのセッションかを渡す。一覧に無い番号には何も足さない。中継が起動し直した会話と、始めた直後で一覧がまだ置かれていない会話では、次の発言の hook で始まりの分を 1 回渡す（印 `sessions/<会話の ID>.numbers`） | 毎回の発言に一覧を足さない。`Amazon S3` のような別の語に、セッションの話を足さない。中継の印は 1 行のまま会話ログに残さないと見分けられない（[中継の指示の印](machine-conversations.md#中継の指示の印)） |
 
 ## プロジェクトの設定の写し
@@ -128,7 +130,7 @@ sequenceDiagram
 | --- | --- |
 | `session_containers.create`・`resume` | 持ち主が今席を持つチームの、プロジェクトに登録したリポジトリだけを受ける。外は 404 か 409 `repo_not_in_project`。再開では、止めている間に移ったプロジェクトの、今のチームで判定する。再開を受けた時刻を `resumed_at` に残し、`session_containers.list` で返す。画面は、これより前に届いた [キュー](session-queues.md#セッションのキュー) を止まる前の値とみなす。渡すシークレットは `secret_ids`、[クラウドの 1 時間の証明](secrets.md#渡し方) を渡すクラウドは `clouds` で選び、決めたものを行に残す（[始める画面](secrets.md#始める画面)）。マシンとつながっていないか Docker を使えなければ 409 `containers_unavailable`。[使用するチーム](machine-security.md#開発してよいリポジトリの許可) でなければ 409 `team_not_enabled` |
 | `session_containers.stop`・`delete` | 席を外れた後も受ける。自分のマシンの片付けを止めない |
-| `session_containers.rename` | 名前を変えるか、null で外して [会話のタイトル](machine-conversations.md#会話のタイトル) へ戻す。指示を残さず世代も進めないので、止めたセッションとマシンとつながっていないセッションも受ける。削除の途中は 409 `state_mismatch`。同じ名前の 2 回目は何も書かない |
+| `session_containers.rename` | 名前を変える。名前は外せず、`null` と空の名前は形の誤りで断る（[名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)）。指示を残さず世代も進めないので、止めたセッションとマシンとつながっていないセッションも受ける。削除の途中は 409 `state_mismatch`。同じ名前の 2 回目は何も書かない |
 | `session_runs.continue` | 動いているセッションの、止まった実行 1 つの続きを始める指示を残す。再開と同じ照らしを通す。画面が見せた実行の最終更新（`updated_at`）と今の値が違うか、止まっていなければ 409 `state_mismatch`。[この機能](runtime-update.md#使える機能の知らせ)を知らせない nd ランタイムは扱えないので 409 `runtime_outdated`。相談のセッションでは開発の工程を流さないので 404。結果は `session_containers.list` の `continued_run` で返す。`continued_run` には、指示したときに止まっていた工程と理由（`run_step`・`run_reason`）も残し、画面は続きがまた止まったときに同じ所で止まったかを見分ける。始める途中で停止か削除を指示すると、続きは失敗として残る |
 | `session_runs.dismiss` | 止まった実行を [一覧から外す](web-routes.md#止まった実行の対処)。指示は残さず、コンテナの行の `dismissed_runs` に Issue の番号と時刻を 30 件まで持つ。最終更新がその時刻より後の実行は、また一覧に出る。止まっているセッションでは、止まる間に進んだ最終更新がまだ届いていないので、押した時刻までを外す |
 | `session_queue_items.dismiss` | 実行の無い止まったキューの項目（リリースの失敗など）を [対処済みにする](web-routes.md#止まった実行の対処)。指示は残さず、コンテナの行の `dismissed_items` に項目のリポジトリ・名前・理由を 30 件まで持つ。同じ項目の前の印は置き換える。キューの項目は、リポジトリ・名前・理由のそろうものを指す（NDF は、失敗したリリースと、同じ種別を出すかの質問を、同じリポジトリ・名前で並べる）。画面が見せた理由の項目が今のキューに無ければ 409 `state_mismatch`（画面の出し方は [止まった実行の対処](web-routes.md#止まった実行の対処)）。理由の違う失敗は、また一覧に出る |

@@ -45,11 +45,11 @@ export function conversationsOf(rows: readonly SessionRow[]): readonly Conversat
   });
 }
 
-/** 今の会話に、まだ届いていない値（タイトル・状態の 1 行・最後に受けた時刻）を、前の会話から足す */
-export function withEarlier(row: SessionRow, earlier: readonly SessionRow[]): SessionRow {
-  return [...earlier].reverse().reduce<SessionRow>((held, previous) => {
+/** 今の会話に、まだ届いていない値（状態の 1 行・最後に受けた時刻）を、前の会話から足す */
+export function withEarlier<R extends SessionRow>(row: R, earlier: readonly SessionRow[]): R {
+  return [...earlier].reverse().reduce<R>((held, previous) => {
     const status = held.status === null ? { status: previous.status, status_received_at: previous.status_received_at } : {};
-    return { ...held, title: held.title ?? previous.title ?? null, last_chunk_at: held.last_chunk_at ?? previous.last_chunk_at, ...status };
+    return { ...held, last_chunk_at: held.last_chunk_at ?? previous.last_chunk_at, ...status };
   }, row);
 }
 

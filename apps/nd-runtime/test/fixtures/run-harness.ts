@@ -145,8 +145,6 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
         sleep,
         collector: createCollectorContext(docker.run, {}, join(dir, "nd-runtime.mjs")),
         logger: testLogger(io),
-        // 本物の claude を呼ばない
-        titleEnv: async () => ({ code: 1, stdout: "", stderr: "" }),
         ...deps,
       }).finally(() => {
         busy = false;

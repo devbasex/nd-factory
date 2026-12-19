@@ -34,7 +34,7 @@ const sessionContainer = z.strictObject({
   project_id: idOf("prj"),
   repository: githubRepo,
   branch: branchName.nullable(),
-  // 人が決めた名前（タイトル）。決めていなければ null で、画面は nd ランタイムが決めた会話のタイトルを出す
+  // セッションの名前。人が決めなければ、始めたときに付けた名前（リポジトリの名前と始めた時刻）。付ける前に作ったセッションは、持ち主のマシンの次のハートビートまで null
   name: sessionName.nullable(),
   // 短いセッション ID の番号（画面と会話では S<番号>）。持ち主ごとの連番で変わらない。付ける前に作ったセッションは、持ち主のマシンの次のハートビートまで null
   short_id: sessionNumber.nullable(),
@@ -208,8 +208,8 @@ const CREATE_FIELDS = z.strictObject({
   continue_from: continueFrom.optional(),
 });
 const NO_FIELDS = z.strictObject({});
-// null で、人の決めた名前を外し、nd ランタイムが決める会話のタイトルへ戻す
-const RENAME_FIELDS = z.strictObject({ name: sessionName.nullable() });
+// 名前は外せない（空の名前と、自動で変わる名前を持たない）
+const RENAME_FIELDS = z.strictObject({ name: sessionName });
 const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional(), clouds: clouds.optional() });
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
 const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional() });

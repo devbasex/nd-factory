@@ -207,7 +207,7 @@ test("一覧の行からも、停止・再開・削除ができる", async ({ pa
   expect(["stop", "delete", "resume"].map((name) => sent(world, name).length)).toEqual([1, 1, 1]);
 });
 
-test("見出しの名前を押すとボタンの無い欄になり、Enter・欄の外で確定すると見出しと一覧に出て、Escape で元に戻り、空で確定すると自動に戻る。編集の間も見出しの高さと文字の大きさは変わらない。短いセッション ID は見出しと一覧に出て、検索・コマンドで S12 と入れると移れる（#989・#1197・#1212）", async ({ page }) => {
+test("見出しの名前を押すとボタンの無い欄になり、Enter・欄の外で確定すると見出しと一覧に出て、Escape で元に戻り、空で確定しても名前は変わらない（#1328）。編集の間も見出しの高さと文字の大きさは変わらない。短いセッション ID は見出しと一覧に出て、検索・コマンドで S12 と入れると移れる（#989・#1197・#1212）", async ({ page }) => {
   const world = await openTalk(page);
   become(world, { short_id: 12 });
   const head = page.locator(".nd-local-head");
@@ -269,13 +269,13 @@ test("見出しの名前を押すとボタンの無い欄になり、Enter・欄
   await expect.poll(() => sent(world, "rename").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, name: "請求の一覧" });
   await expect(head.locator("h1")).toHaveText("請求の一覧", { timeout: 10_000 });
 
-  // 空で確定すると、自動の名前に戻る
-  become(world, { short_id: 12, state: "stopped" });
+  // 空で確定しても送らず、名前は変わらない。名前の欄に「自動に戻す」は無い（#1328）
+  const renames = sent(world, "rename").length;
   await name.click();
   await field.fill("");
   await page.keyboard.press("Enter");
-  await expect.poll(() => sent(world, "rename").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, name: null });
-  await expect(head.locator("h1")).not.toHaveText("請求の一覧", { timeout: 10_000 });
+  await expect(head.locator("h1")).toHaveText("請求の一覧");
+  expect(sent(world, "rename")).toHaveLength(renames);
 
   // 検索・コマンドで短いセッション ID を入れると、そのセッションへ移る
   await page.goto("/me");
@@ -286,7 +286,7 @@ test("見出しの名前を押すとボタンの無い欄になり、Enter・欄
   await expect(page).toHaveURL(new RegExp(`${TALK}$`));
 });
 
-test("一覧の行は、短いセッション ID が付いても高さと名前の幅が変わらず、コピーは行の「⋯」から行う（#1083）", async ({ page }) => {
+test("一覧の行は、短いセッション ID が付いても高さと名前の幅が変わらず、コピーは行の「⋯」から行う。名前の欄に「自動に戻す」は無く、空では保存できない（#1083・#1328）", async ({ page }) => {
   // 狭い幅は 390 px で見る。一覧の行の頭は、PC の幅では左ペイン、狭い幅では一覧の画面にある
   if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 390, height: 844 });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -313,6 +313,13 @@ test("一覧の行は、短いセッション ID が付いても高さと名前�
   expect(await size()).toEqual(before);
 
   await row.getByRole("button", { name: `${name} の操作` }).click();
+  // 名前の欄に「自動に戻す」は無く、空にした間は保存できない（#1328）
+  const form = row.locator('[data-part="rename"]');
+  await expect(form.getByLabel("セッションの名前")).toHaveValue(name);
+  await expect(form.getByRole("button", { name: "自動に戻す" })).toHaveCount(0);
+  await form.getByLabel("セッションの名前").fill("");
+  await expect(form.getByRole("button", { name: "名前を保存" })).toBeDisabled();
+  await form.getByLabel("セッションの名前").fill(name);
   await row.getByRole("button", { name: "短いセッション ID S12 をコピー" }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("S12");
 });

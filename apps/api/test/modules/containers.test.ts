@@ -260,7 +260,7 @@ describe("短いセッション ID と名前の変更（#989）", () => {
     expect(await shortIds(at)).toEqual({ [older]: 1, [newer]: 2, [started]: 3 });
   });
 
-  it("名前を変えると一覧に出て、null で外すと nd ランタイムの決めるタイトルへ戻る。同じ名前の 2 回目は何も書かない", async () => {
+  it("名前を変えると一覧に出る。名前は外せず（null は形の誤り）、同じ名前の 2 回目は何も書かない（#1328）", async () => {
     const at = setup();
     const session = (await at.create({ name: "最初の名前" })).item["session_id"] as string;
     expect(await rename(at, session, "ログインの改善")).toMatchObject({ ok: true, item: { session_id: session, state: "preparing" } });
@@ -268,8 +268,8 @@ describe("短いセッション ID と名前の変更（#989）", () => {
     const version = (await at.list())[0]?.["updated_at"];
     expect(await rename(at, session, "ログインの改善")).toMatchObject({ ok: true });
     expect((await at.list())[0]?.["updated_at"]).toBe(version);
-    expect(await rename(at, session, null)).toMatchObject({ ok: true });
-    expect(await at.list()).toMatchObject([{ name: null }]);
+    expect(await rename(at, session, null)).toMatchObject({ ok: false, status: 400 });
+    expect(await at.list()).toMatchObject([{ name: "ログインの改善" }]);
     // マシンへの指示は増やさない
     expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 1 }]);
   });
@@ -291,7 +291,53 @@ describe("短いセッション ID と名前の変更（#989）", () => {
     const session = await at.created();
     expect(await rename(at, session, "ほかの人", human(MEMBER))).toEqual(NOT_FOUND);
     expect(await rename(at, session, "委任", delegation(OWNER) as never)).toMatchObject({ status: 403 });
-    expect(await at.list()).toMatchObject([{ name: null }]);
+    expect(await at.list()).toMatchObject([{ name: "Web 2026-12-10 03:04" }]);
+  });
+});
+
+describe("始めたときの名前（#1328）", () => {
+  const conversation = (at: ReturnType<typeof setup>, session_id: string, started_at: string, title?: string) =>
+    at.table.seed("local", {
+      ...writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: session_id, session_id: `organizer-${Date.parse(started_at) / 1000}`, name: "acme-web", role: "organizer", started_at, files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }),
+      // 前の版の nd ランタイムが書いた会話のタイトル（もう形に無い）
+      ...(title === undefined ? {} : { title }),
+    });
+  const names = async (at: ReturnType<typeof setup>) => Object.fromEntries((await at.list()).map((row) => [row["session_id"], row["name"]]));
+
+  it("名前を決めずに始めると、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にし、決めて始めたらその名前のままにする", async () => {
+    const at = setup();
+    at.table.seed("users", { ...at.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }), time_zone: "Asia/Tokyo" });
+    const unnamed = await at.created();
+    const named = (await at.create({ name: "ログインの改善" })).item["session_id"] as string;
+    expect(await names(at)).toEqual({ [unnamed]: "Web 2026-12-10 12:04", [named]: "ログインの改善" });
+  });
+
+  it("会話の状況が変わっても、セッションの名前は変わらない", async () => {
+    const at = setup();
+    const session = await at.running();
+    const before = await names(at);
+    await at.report(session, { kind: "running", repository: { ndf: true, branches: ["main"] } });
+    at.now.ms += 60 * 60_000;
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session as Id<"ses">, state: "running" }], at.now.ms);
+    expect(await names(at)).toEqual(before);
+  });
+
+  it("名前の無い前からのセッションには、ハートビートで、前の版の会話のタイトルを人が決めた名前としてそのまま付け、無ければ始めたときの名前を付ける。付けた後は変えない", async () => {
+    const at = setup();
+    const titled = `ses_${uuid(0x93)}` as Id<"ses">;
+    const untitled = `ses_${uuid(0x94)}` as Id<"ses">;
+    at.session({ session_id: titled, short_id: 1 });
+    at.session({ session_id: untitled, short_id: 2, created_at: "2026-12-01T09:30:00.000Z" });
+    conversation(at, titled, "2026-12-01T00:00:00.000Z", "前の会話のタイトル");
+    conversation(at, titled, "2026-12-02T00:00:00.000Z", `  ${"検".repeat(80)}  `);
+    conversation(at, untitled, "2026-12-02T00:00:00.000Z");
+    expect(await names(at)).toEqual({ [titled]: null, [untitled]: null });
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
+    // 新しい会話のタイトルを、名前の長さまでで使う
+    expect(await names(at)).toEqual({ [titled]: "検".repeat(64), [untitled]: "Web 2026-12-01 09:30" });
+    conversation(at, untitled, "2026-12-03T00:00:00.000Z", "後から届いたタイトル");
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
+    expect(await names(at)).toEqual({ [titled]: "検".repeat(64), [untitled]: "Web 2026-12-01 09:30" });
   });
 });
 

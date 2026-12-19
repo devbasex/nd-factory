@@ -29,7 +29,6 @@ const basePaths = (over: Partial<InstallPaths> = {}): InstallPaths => ({
   bundlePath: "/tmp/dl/nd-runtime.mjs",
   bundleSha256: "aa",
   xdgStateHome: null,
-  configChanged: false,
   current: {
     stateDirReady: false,
     relayDirPresent: false,
@@ -230,20 +229,6 @@ describe("installPlan", () => {
     expect(execLine(find(restart, "kickstart-service"))).toBe("launchctl kickstart -k gui/501/nd-factory.nd-runtime");
     const replace = installPlan("darwin", { ...paths, current: { ...loaded, serviceFile: "<old/>" } });
     expect(ids(replace)).toEqual(["copy-runtime", "write-service", "bootout-service", "wait-unloaded", "bootstrap-service"]);
-  });
-
-  it("設定を変えた回は、読み込み済みのサービスを起こし直す", () => {
-    const first = installPlan("linux", basePaths());
-    const service = find(first, "write-service");
-    if (service?.kind !== "write") throw new Error("write-service が無い");
-    const steps = installPlan(
-      "linux",
-      basePaths({
-        configChanged: true,
-        current: { stateDirReady: true, relayDirPresent: false, copySha256: "aa", serviceFile: service.content, serviceLoaded: true, serviceRunning: true, outdatedPresent: false, applyPending: false },
-      }),
-    );
-    expect(ids(steps)).toEqual(["restart-service"]);
   });
 
   it("読み込み済みでも動いていなければ、起こすステップを並べる（登録し直しや更新の後に止まったまま）", () => {
@@ -472,20 +457,6 @@ describe("installCommand", () => {
     await stat(join(stateDirOf(), "outdated.json"));
   });
 
-  it("--session-titles off は state.json に残り、指定の無い回では変わらず、on で戻る", async () => {
-    await writeState(stateDirOf(), registered);
-    const titles = async (sessionTitles?: boolean) => {
-      const f = fakeIo();
-      f.enabled.value = true;
-      expect(await installCommand({ yes: true, ...(sessionTitles === undefined ? {} : { sessionTitles }) }, f.io)).toBe(0);
-      return (await readState(stateDirOf()))?.session_titles;
-    };
-    expect(await titles()).toBeUndefined();
-    expect(await titles(false)).toBe(false);
-    expect(await titles()).toBe(false);
-    expect(await titles(true)).toBe(true);
-  });
-
   it("手順の途中で失敗したら、失敗した手順とコマンドの出力を出して終了コード 1 で止まり、済んだステップは残る", async () => {
     await writeState(stateDirOf(), registered);
     const f = fakeIo();
@@ -517,19 +488,6 @@ describe("installCommand", () => {
     third.enabled.value = true;
     await installCommand({ yes: true }, third.io);
     expect(real(third.calls)).toEqual([]);
-  });
-
-  it("--session-titles を保存した後で起こし直しに失敗しても、もう一度打てば起こし直しをやり直す", async () => {
-    await writeState(stateDirOf(), registered);
-    await installCommand({ yes: true }, fakeIo().io);
-    const failed = fakeIo();
-    failed.enabled.value = true;
-    failed.failOn.value = "restart";
-    expect(await installCommand({ yes: true, sessionTitles: false }, failed.io)).toBe(1);
-    const again = fakeIo();
-    again.enabled.value = true;
-    expect(await installCommand({ yes: true, sessionTitles: false }, again.io)).toBe(0);
-    expect(real(again.calls)).toContain("systemctl --user restart nd-runtime.service");
   });
 
   it("macOS: LaunchAgent の plist を書いて launchctl bootstrap を打つ", async () => {
@@ -674,20 +632,9 @@ describe("installCommand", () => {
     });
   });
 
-  it("確認を待つ間に動いているサービスが差し替えた token を、古い値で書き戻さない", async () => {
+  it("やめた --session-titles・--lane-repo・--concurrency・--config-dir・--run-repo・--tool は引数の誤りにする", async () => {
     await writeState(stateDirOf(), registered);
-    const f = fakeIo();
-    f.io.ask = async () => {
-      await writeState(stateDirOf(), { ...registered, token: "rotated" });
-      return "y";
-    };
-    expect(await installCommand({ yes: false, sessionTitles: false }, f.io)).toBe(0);
-    expect(await readState(stateDirOf())).toMatchObject({ token: "rotated", session_titles: false });
-  });
-
-  it("--session-titles は on か off だけを受ける。やめた --lane-repo・--concurrency・--config-dir・--run-repo・--tool は引数の誤りにする", async () => {
-    await writeState(stateDirOf(), registered);
-    for (const args of [["--session-titles", "no"], ["--lane-repo", home], ["--concurrency", "2"], ["--config-dir", home], ["--run-repo", home], ["--tool", "pnpm"]]) {
+    for (const args of [["--session-titles", "off"], ["--lane-repo", home], ["--concurrency", "2"], ["--config-dir", home], ["--run-repo", home], ["--tool", "pnpm"]]) {
       const f = fakeIo();
       expect(await main(["install", "--yes", ...args], {}, { io: f.io, uid: 1000 })).toBe(2);
       expect(real(f.calls)).toEqual([]);
@@ -928,13 +875,12 @@ describe("main", () => {
     await expect(stat(stateDirOf())).rejects.toThrow();
   });
 
-  it("install を振り分け、--yes と --session-titles を受ける。反映の後は常駐から要求が届いたことを確かめる（#1129）", async () => {
+  it("install を振り分け、--yes を受ける。反映の後は常駐から要求が届いたことを確かめる（#1129）", async () => {
     await writeState(stateDirOf(), registered);
     // 反映の後に常駐が受けた形の状態の写し（受けた時刻は、確かめ始める時刻より後）
     await writeFile(join(stateDirOf(), RUNTIME_STATUS_FILE), JSON.stringify({ started_at: "2999-01-01T00:00:00.000Z", last_ok_at: "2999-01-01T00:00:00.000Z" }));
     const f = fakeIo();
-    expect(await main(["install", "--yes", "--session-titles", "off"], {}, { io: f.io, uid: 1000 })).toBe(0);
-    expect((await readState(stateDirOf()))?.session_titles).toBe(false);
+    expect(await main(["install", "--yes"], {}, { io: f.io, uid: 1000 })).toBe(0);
     expect(f.out.join("\n")).toContain("常駐サービスからの要求がサービスに届きました");
   });
 

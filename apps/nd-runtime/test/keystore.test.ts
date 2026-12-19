@@ -355,13 +355,6 @@ describe("initCommand", () => {
     expect((await stat(join(dir, "state.json"))).mode & 0o777).toBe(0o600);
   });
 
-  it("--new-key で作り直しても、会話のタイトルを作らない設定は残る", async () => {
-    await init();
-    await setRegistered({ machine_state: "deleted", session_titles: false });
-    expect((await init({ newKey: true })).code).toBe(0);
-    expect((await readState(dir))?.session_titles).toBe(false);
-  });
-
   it("--new-key を付けない 2 回目の init は終了コード 1 で、キーを変えない", async () => {
     await init();
     const before = await readFile(join(dir, KEY_FILES.file), "utf8");

@@ -40,11 +40,11 @@ describe("会話を 1 本に組む", () => {
     expect(found).toMatchObject({ row: { session_id: "c" }, expired: true });
   });
 
-  it("一覧と集めている置き場では 1 行になり、まだ届いていないタイトルと状態の 1 行を前の会話から足す", () => {
+  it("一覧と集めている置き場では 1 行になり、まだ届いていない状態の 1 行と最後に受けた時刻を前の会話から足す", () => {
     const status = { schema: 1, updated_at: at(0) } as unknown as SessionRow["status"];
-    const sessions = [row("a", 0, null, { title: "請求の直し", status }), row("b", 1, "a", { title: null, last_chunk_at: null })];
+    const sessions = [row("a", 0, null, { status }), row("b", 1, "a", { last_chunk_at: null })];
     const listed = listSessions({ machines: [MACHINE], sessions, now: Date.parse(at(2)) });
-    expect(listed).toMatchObject([{ name: "請求の直し", row: { session_id: "b", last_chunk_at: at(0), status } }]);
+    expect(listed).toMatchObject([{ row: { session_id: "b", last_chunk_at: at(0), status } }]);
     expect(collectedPlaces(MACHINE, sessions).map((place) => place.sessions.length)).toEqual([1]);
   });
 });

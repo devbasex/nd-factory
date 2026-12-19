@@ -40,9 +40,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
   pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
-  install [--yes] [--session-titles <on|off>]
-                                             常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
-                                             （--session-titles は会話の状況を表すタイトルを自動で作成するか。既定は on）
+  install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   dev-containers [add <名前>]                 自分で作成したコンテナのうち画面に出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
                                              （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
@@ -109,15 +107,10 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await collectCommand(root, io.stdin, stdout);
       }
       case "install": {
-        const args = parseOrNull(rest, { yes: { type: "boolean" }, "session-titles": { type: "string" } }, io);
+        const args = parseOrNull(rest, { yes: { type: "boolean" } }, io);
         if (args === null) return EXIT_USAGE;
-        const titles = args["session-titles"];
-        if (titles !== undefined && titles !== "on" && titles !== "off") {
-          io.err("--session-titles は on か off です");
-          return EXIT_USAGE;
-        }
         // 起こし直した常駐から要求が届くまで確かめる（#1129）
-        return await installCommand({ yes: args.yes === true, sessionTitles: titles === undefined ? null : titles === "on" }, io, {
+        return await installCommand({ yes: args.yes === true }, io, {
           confirmReached: (dir, sinceMs) => confirmServiceReached(dir, sinceMs, io),
         });
       }

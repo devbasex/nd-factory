@@ -31,7 +31,7 @@ type RenameProps<R extends "R2" | "R17"> = {
   client: RouteClient<R>;
   io: ScreenIo;
   container: ContainerRow;
-  // 今出している名前。人が決めた名前が無ければ、nd ランタイムの決めたタイトル
+  // 今出している名前。セッションに名前がまだ無ければ（名前を付ける前に作ったもの）、会話から決めた名前
   shown: string;
   returnTo: string;
   reload: () => void;
@@ -45,14 +45,13 @@ function useRename<R extends "R2" | "R17">({ client, io, container, returnTo, re
     action,
     disabled: action.busy || !canRename(container),
     save: (name: string, done?: () => void) => action.run("session_containers.rename", { name }, { ids }, "local.rename.saved", done),
-    automatic: (done: () => void) => action.run("session_containers.rename", { name: null }, { ids }, "local.rename.automatic", done),
   };
 }
 
-/** 名前を変える欄と、「自動に戻す」。自動に戻すのは、人が決めた名前があるときだけ出す */
+/** 名前を変える欄。空では確定できない（空の名前と、自動で変わる名前を持たない） */
 export function RenameForm<R extends "R2" | "R17">({ client, io, container, shown, returnTo, reload }: RenameProps<R>) {
   const { t } = useI18n();
-  const { action, disabled, save, automatic } = useRename({ client, io, container, returnTo, reload });
+  const { action, disabled, save } = useRename({ client, io, container, returnTo, reload });
   // 欄の始めの値。書き換えていなければ送らない
   const [initial] = useState(container.name ?? shown);
   const [name, setName] = useState(initial);
@@ -75,11 +74,6 @@ export function RenameForm<R extends "R2" | "R17">({ client, io, container, show
           <Button type="submit" variant="primary" needsConnection={!online} disabled={disabled || trimmed === "" || trimmed === initial}>
             {t("local.rename.save")}
           </Button>
-          {container.name === null ? null : (
-            <Button type="button" data-part="rename-auto" needsConnection={!online} disabled={disabled} onClick={() => automatic(() => setName(""))}>
-              {t("local.rename.auto")}
-            </Button>
-          )}
         </div>
         <p className="nd-note">{t("local.rename.hint")}</p>
         <ActionNotes action={action} online={online} />
@@ -96,7 +90,7 @@ type HeadNameProps = RenameProps<"R17"> & {
 
 /**
  * 会話（R17）の見出しの名前。押すと同じ位置・同じ大きさの文字のままその場で欄になり、ボタンは出さない。
- * Enter と欄から外れた時に確定し、Escape で元の名前に戻す。空で確定すると自動の名前に戻す。
+ * Enter と欄から外れた時に確定し、Escape で元の名前に戻す。空で確定すると、送らずに元の名前に戻す。
  * 確定と取り消しの後は、名前のボタンへフォーカスを戻す。送った結果の文は、欄を閉じた後も見出しに残す
  */
 export function HeadName({ client, io, container, shown, returnTo, reload, label }: HeadNameProps) {
@@ -118,7 +112,7 @@ export function HeadName({ client, io, container, shown, returnTo, reload, label
     <>
       <h1>
         {editing ? (
-          <NameEditor rename={rename} initial={container.name ?? shown} named={container.name !== null} onClose={close} />
+          <NameEditor rename={rename} initial={container.name ?? shown} onClose={close} />
         ) : (
           <button ref={button} type="button" className="nd-head-name" data-part="head-name" aria-label={t("local.rename.editOf", { name: label })} onClick={() => setEditing(true)}>
             {label}
@@ -133,8 +127,8 @@ export function HeadName({ client, io, container, shown, returnTo, reload, label
   );
 }
 
-// 見出しの名前の欄。書き換えていないか、名前の無いまま空で確定したら、送らずに閉じる。送って確定しなければ、欄を開いたまま文を出す
-function NameEditor({ rename, initial, named, onClose }: { rename: ReturnType<typeof useRename>; initial: string; named: boolean; onClose: () => void }) {
+// 見出しの名前の欄。書き換えていないか、空で確定したら、送らずに閉じる（元の名前に戻る）。送って確定しなければ、欄を開いたまま文を出す
+function NameEditor({ rename, initial, onClose }: { rename: ReturnType<typeof useRename>; initial: string; onClose: () => void }) {
   const { t } = useI18n();
   const [name, setName] = useState(initial);
   useDraft(name, initial);
@@ -150,11 +144,10 @@ function NameEditor({ rename, initial, named, onClose }: { rename: ReturnType<ty
     // 送っている間と、照合できない間の押下を聞いている間は送らない
     if (closed.current || rename.disabled || rename.action.asked !== null) return;
     const trimmed = name.trim();
-    if (trimmed === initial || (trimmed === "" && !named)) return finish();
+    if (trimmed === initial || trimmed === "") return finish();
     if (!again && trimmed === tried.current) return;
     tried.current = trimmed;
-    if (trimmed === "") rename.automatic(finish);
-    else rename.save(trimmed, finish);
+    rename.save(trimmed, finish);
   };
   return (
     <input
