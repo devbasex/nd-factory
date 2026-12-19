@@ -1084,7 +1084,7 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
 
 describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   const ci = () => loadWorkflowFile(ROOT, CI_PATH);
-  const MATRIX = "      matrix:\n        shard: [1, 2, 3, 4, 5]\n";
+  const MATRIX = "      matrix:\n        shard: [1, 2, 3, 4, 5, 6, 7]\n";
   const SHARD_MATRIX_WORKFLOW = [
     "on: pull_request",
     "jobs:",
@@ -1123,7 +1123,7 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   it.each([
     ["今のまま", []],
     ["shard を 2 つにする", [[MATRIX, "      matrix:\n        shard: [1, 2]\n"]]],
-    ["shard を 6 つにする", [[MATRIX, "      matrix:\n        shard: [1, 2, 3, 4, 5, 6]\n"]]],
+    ["shard を 8 つにする", [[MATRIX, "      matrix:\n        shard: [1, 2, 3, 4, 5, 6, 7, 8]\n"]]],
   ] as [string, [string, string][]][])("%s でも、まとめのジョブの組の違反も e2e の組の違反も無い", (_label, replacements) => {
     const changed = replacements.length === 0 ? ci() : ciWith(...replacements);
     expect(shardGroupViolations(changed)).toEqual([]);
