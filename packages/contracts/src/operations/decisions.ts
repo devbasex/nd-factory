@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -111,6 +111,11 @@ const approvalDetail = z.strictObject({
   answer: z
     .strictObject({ word: approvalWord, reason: text.nullable(), option: option.nullable(), step: verifyStepNumber.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at })
     .nullable(),
+  // オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。付けていなければ null
+  relay: relayMaterial.nullable(),
+  // 人へ出た理由。escalated はオーガナイザーが人へ出した、timed_out はオーガナイザーが期限までに捌かなかった、no_organizer はオーガナイザーがいなかった。
+  // オーガナイザー待ちの依頼と、欄の無い前の依頼は null
+  triage_reason: triageReason.nullable(),
 });
 type ApprovalDetail = z.infer<typeof approvalDetail>;
 
@@ -141,6 +146,9 @@ const approval = (id: string, gate: ApprovalListRow["gate"], over: Partial<Appro
 // 一覧では答えを待つのに、答えを送ると今の状態と食い違う見本の依頼。受付が終わった依頼と、資料が変わった依頼
 // （approvals.answer の拒む見本。確定待ちが、つながった後に今の状態と合うものだけ確定することを確かめる）
 const APPROVAL_CLOSED = `apr_${uuid(0xd042)}`;
+// オーガナイザーが先に捌いている依頼と、その置き場（手元の会話の見本に無いコンテナ）
+const HELD_ID = `apr_${uuid(0xd0b2)}`;
+const HELD_PLACE = { ...PLACE, container_id: "dev-3-a7b8c9" };
 const APPROVAL_CHANGED = `apr_${uuid(0xd052)}`;
 
 // 待ち始めた時刻は、API の返す順にせず混ぜる。画面が古い順に並べ直すことを確かめられるようにする
@@ -164,6 +172,8 @@ const APPROVALS: ApprovalListRow[] = [
   approval(`apr_${uuid(0xd092)}`, "verify", { project_id: PROJECT_B, issues: ["acme/api#123"], title: "本物の SSO の設定で、セッションから AWS にログインできること", estimate: "約 5 分。動いているセッションには影響しない", waiting_since: "2026-01-02T02:55:00.000Z", place: VERIFY_PLACE }),
   approval(APPROVAL_CLOSED, "design", { title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
+  // ワーカーが出し、オーガナイザーが先に捌いている質問（#1385）。人が今答えられないので、画面は並べない
+  approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false }),
 ];
 
 const longest = { title: "t".repeat(200), issues: Array.from({ length: 20 }, (_, i) => `acme/web#${i + 1}`) };
@@ -211,6 +221,8 @@ const DESIGN: ApprovalDetail = {
   pull_titles: [],
   issue_request: null,
   answer: null,
+  relay: null,
+  triage_reason: null,
 };
 
 const MERGE: ApprovalDetail = {
@@ -404,6 +416,27 @@ const VERIFY: ApprovalDetail = {
   },
 };
 
+// ワーカーが出した質問を、オーガナイザーが選択肢・材料・利用者の言語の文を付け直して人へ出したもの（#1385）。元の判断資料も持つ
+const RELAYED: ApprovalDetail = {
+  ...ASK,
+  approval_id: `apr_${uuid(0xd0a2)}`,
+  title: "検証環境の e2e の場所",
+  waiting_since: "2026-01-02T02:58:00.000Z",
+  triage_reason: "escalated",
+  relay: {
+    language: "ja",
+    title: "e2e を流す検証環境を、今月だけ足してよいか",
+    summary: "ワーカーが e2e の場所を決められず止まっています。共有の検証環境は来週まで埋まっていて、待つと #34 の完了が 1 週間遅れます。",
+    options: [
+      { label: "今月だけ足す", description: "月の費用が増えるが、#34 を今週に終えられる" },
+      { label: "来週まで待つ", description: "費用は増えないが、#34 の完了が 1 週間遅れる" },
+    ],
+    recommendation: { option: "今月だけ足す", reason: "#34 は今週の公開に要る" },
+    free_text: true,
+    evidence: [{ kind: "issue", ref: "acme/api#34", command: null, note: "今週の公開に含める Issue", url: "https://github.com/acme/api/issues/34", excerpt: "請求の一覧を月で絞り込む", clipped: false, redacted: false }],
+  },
+};
+
 // 一覧の見本のほかの依頼。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
 const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, VERIFY, OTHER];
@@ -458,7 +491,7 @@ export const DECISION_OPERATIONS = [
     result: okItem(approvalDetail),
     targetId: "approval_id",
     examples: {
-      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL), one(VERIFY)],
+      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL), one(VERIFY), one(RELAYED)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, cannot_answer_reason: "not_owner", material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },

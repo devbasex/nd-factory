@@ -10,16 +10,18 @@ import { ARGS_PATH, CONTRACT_DIR, ContractFetchError, fetchContract, MATERIAL_PA
 
 type Json = Record<string, unknown>;
 
-/** 固定の点の 3 つのスキーマから、説明の文の列を除いて写したもの */
-const PINNED_DIR = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "ndf-contract-a0d753c");
+/** 固定の点の、引数と結果のスキーマとその参照先を、説明の文の列を除いて写したもの。パスは契約のディレクトリからの相対 */
+const PINNED_DIR = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "ndf-contract-00509e3");
+/** 結果のスキーマが参照するファイル */
+const REF_PATHS = [MATERIAL_PATH, "schemas/usage.schema.json", "schemas/ask.schema.json", "schemas/result.schema.json"];
 
 /** 固定の点の契約。`edit` で、上流が変えた所を作る */
 function contract(edit: (args: Json, item: Json) => void = () => undefined): Record<string, Json> {
-  const read = (name: string) => JSON.parse(readFileSync(join(PINNED_DIR, name), "utf8"));
-  const args = read("run.args.schema.json");
-  const result = read("run.result.schema.json");
+  const read = (path: string) => JSON.parse(readFileSync(join(PINNED_DIR, path), "utf8"));
+  const args = read(ARGS_PATH);
+  const result = read(RESULT_PATH);
   edit(args.oneOf[0].properties, result.properties.items.items.properties);
-  return { [ARGS_PATH]: args, [RESULT_PATH]: result, [MATERIAL_PATH]: read("approval-material.schema.json") };
+  return { [ARGS_PATH]: args, [RESULT_PATH]: result, ...Object.fromEntries(REF_PATHS.map((path) => [path, read(path)])) };
 }
 
 const addResult = (_args: Json, item: Json) => void (item.result as { enum: string[] }).enum.push("paused");

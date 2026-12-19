@@ -151,6 +151,7 @@
 | `/v1/machine/approvals/create` |
 | `/v1/machine/approval_answers/list` |
 | `/v1/machine/approval_answer_results/create` |
+| `/v1/machine/approval_triages/create` |
 | `/v1/machine/local_messages/create` |
 | `/v1/machine/local_inputs/list` |
 | `/v1/machine/local_input_results/create` |
@@ -204,7 +205,7 @@
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
-| F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`） | #8 |
+| F7・F11・F12（`waiting_counts.get`・`approvals.*`）と、承認資料を送るルート `/v1/machine/approvals/create`、答えを受け渡す 2 つのルート（`/v1/machine/approval_answers/list`・`/v1/machine/approval_answer_results/create`）、オーガナイザーの返しを受けるルート `/v1/machine/approval_triages/create` | #8 |
 | F14・F15（`notices.*`・`notification_targets.*`） | #286 |
 | F16・F20（`delegations.*`・`audit_records.list`） | #11 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |

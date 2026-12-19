@@ -1,4 +1,4 @@
-import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow, isHeld, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
@@ -10,7 +10,7 @@ import { WAKE_WINDOW_MS } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
 import { answerableNow, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
-import { readMaterial } from "./material.ts";
+import { readMaterial, readRelay } from "./material.ts";
 import { loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
 
 // waiting_counts.get・approvals.list・approvals.get
@@ -49,7 +49,7 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
 
 // 一覧の行。どの行も、人が今答えられるかを同じ判定で添える。waiting は行のプロジェクトの待っている依頼で、同じ承認を後から出し直した依頼を探す
 const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly ApprovalRow[], waiting: readonly ApprovalRow[]) =>
-  Promise.all(rows.map(async (row) => listView(ctx, row, await answerableNow(deps.github, ctx.db, row, waiting))));
+  Promise.all(rows.map(async (row) => listView(ctx, row, await answerableNow(deps.github, ctx.db, row, waiting, ctx.clock.epochMs()))));
 
 const waitingOf = async (db: Db, projects: readonly string[]): Promise<ApprovalRow[]> => (await Promise.all(projects.map((id) => waitingApprovals(db, id)))).flat();
 
@@ -58,7 +58,7 @@ export const waitingCountsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (_raw, ctx) => {
     const waiting = await waitingOf(ctx.db, await deps.visibleProjects(ctx.principal));
-    const answerable = await Promise.all(waiting.map((row) => answerableNow(deps.github, ctx.db, row, waiting)));
+    const answerable = await Promise.all(waiting.map((row) => answerableNow(deps.github, ctx.db, row, waiting, ctx.clock.epochMs())));
     return { result: { ok: true, item: { waiting: answerable.filter(Boolean).length, stopped: 0 } }, writes: [] };
   };
 
@@ -115,8 +115,10 @@ export const approvalsGetHandler =
     const repository = repositoryOf(row);
     const place = placeOf(ctx, row);
     const waiting = stateOf(row) === "waiting";
-    const [material, answer, pullRequest, notWaited] = await Promise.all([
+    const nowMs = ctx.clock.epochMs();
+    const [material, relay, answer, pullRequest, notWaited] = await Promise.all([
       readMaterial(ctx.db, approval_id),
+      row.relay === true ? readRelay(ctx.db, approval_id) : null,
       answerOf(ctx.db, row),
       repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
       waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
@@ -126,7 +128,7 @@ export const approvalsGetHandler =
     const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
     // 答えたばかりでまだ PC へ渡していなければ、その PC を起こし、次のハートビートを待たずに答えを取りに来させる（#1343）。
     // 答える操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、画面が答えた直後に読むここで起こす
-    if (place !== null && ctx.principal.kind === "human" && row.state === "answered" && row.delivery === "pending" && answer !== null && ctx.clock.epochMs() - Date.parse(answer.answered_at) < WAKE_WINDOW_MS) {
+    if (place !== null && ctx.principal.kind === "human" && row.state === "answered" && row.delivery === "pending" && answer !== null && nowMs - Date.parse(answer.answered_at) < WAKE_WINDOW_MS) {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "wake", machineId: place.machine_id });
     }
     return {
@@ -134,7 +136,7 @@ export const approvalsGetHandler =
         ok: true,
         item: {
           // 一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う
-          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material, pullRequest?.github ?? null)),
+          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material, pullRequest?.github ?? null, isHeld(row, nowMs))),
           delivery: row.delivery ?? null,
           delivery_reason: row.delivery_reason ?? null,
           // 置き場は、持ち主本人のログインにだけ返る
@@ -147,6 +149,9 @@ export const approvalsGetHandler =
           pull_titles: pullTitles,
           issue_request: null,
           answer,
+          // オーガナイザーが人へ出すときに付け直した取り次ぎの資料と、人へ出た理由（#1385）。画面は取り次ぎの資料を元の資料より先に出す
+          relay,
+          triage_reason: triageReasonOf(row, nowMs),
         },
       },
       writes: [],

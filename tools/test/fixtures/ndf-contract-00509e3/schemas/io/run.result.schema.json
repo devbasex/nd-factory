@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "run.result.schema.json",
+  "title": "ndf run の結果 JSON",
   "allOf": [
     {
       "$ref": "../result.schema.json"
@@ -28,6 +29,15 @@
         },
         "usd": {
           "type": "number"
+        },
+        "usd_metered": {
+          "$ref": "../../schemas/usage.schema.json#/$defs/usd_metered"
+        },
+        "tokens": {
+          "$ref": "../../schemas/usage.schema.json#/$defs/tokens"
+        },
+        "used": {
+          "$ref": "../../schemas/usage.schema.json#/$defs/used"
         },
         "release": {
           "type": "object"
@@ -170,6 +180,7 @@
               "done",
               "partial",
               "skipped_closed",
+              "closed_after_stop",
               "stopped",
               "running",
               "waiting",
@@ -190,6 +201,15 @@
           "usd": {
             "type": "number"
           },
+          "usd_metered": {
+            "$ref": "../../schemas/usage.schema.json#/$defs/usd_metered"
+          },
+          "tokens": {
+            "$ref": "../../schemas/usage.schema.json#/$defs/tokens"
+          },
+          "used": {
+            "$ref": "../../schemas/usage.schema.json#/$defs/used"
+          },
           "mode": {
             "type": [
               "string",
@@ -201,6 +221,47 @@
               "string",
               "null"
             ]
+          },
+          "ci_reruns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "head",
+                "reason",
+                "checks",
+                "runs"
+              ]
+            }
+          },
+          "restarted": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "worktree",
+              "branch",
+              "closed_pr"
+            ],
+            "properties": {
+              "worktree": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "closed_pr": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
           },
           "position": {
             "type": "integer",
@@ -241,6 +302,39 @@
               "string",
               "null"
             ]
+          },
+          "ask": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "window"
+            ],
+            "properties": {
+              "window": {
+                "enum": [
+                  "cli",
+                  "screen"
+                ]
+              },
+              "ask_user_question": {
+                "type": "object"
+              },
+              "link_lines": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "approval_line": {
+                "type": "string"
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "$ref": "../../schemas/ask.schema.json#/$defs/link"
+                }
+              }
+            }
           },
           "approval": {
             "type": "object",
@@ -317,6 +411,26 @@
           "updated_at": {
             "type": "string"
           },
+          "halted_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "pid": {
+                "type": "integer"
+              },
+              "session": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
           "waiting": {
             "type": "object",
             "required": [
@@ -328,7 +442,8 @@
               "kind": {
                 "enum": [
                   "turn",
-                  "base"
+                  "base",
+                  "test_slot"
                 ]
               },
               "issues": {
@@ -431,7 +546,9 @@
                   "relaunch_limit",
                   "check_missing",
                   "ndf_fault",
-                  "foreign_child"
+                  "foreign_child",
+                  "no_change",
+                  "emergency_stop"
                 ]
               },
               "detail": {
@@ -472,6 +589,15 @@
               },
               "host": {
                 "type": "string"
+              },
+              "step": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "by": {
+                "type": "object"
               }
             }
           },

@@ -1,4 +1,4 @@
-import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type ApprovalTriage, type ApprovalTriageResult, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_VERIFY_OPTIONS } from "@nd-factory/contracts/ndf-run";
 import { answerCodec, answerKey, type AnswerRow, approvalCodec, type ApprovalGate, type ApprovalMaterial, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow, VERIFY_WORDS, type VerifyWord } from "@nd-factory/contracts/rows/decisions";
 import { NOTICE_BEHAVIOR_MAX, type NoticeRow } from "@nd-factory/contracts/rows/notices";
@@ -6,7 +6,7 @@ import { type MachineRow, sessionContainerCodec, sessionContainerKey } from "@nd
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import { newId } from "@nd-factory/core/ids";
+import { type Id, newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
@@ -15,6 +15,7 @@ import { answerableNow, pullRequestOf, registeredOf, requestAnswerable } from ".
 import { approvalItems, gateOf, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
+import { applyTriage, askOrganizers, type TriageAsk, triageOnCreate } from "./triage.ts";
 import { cleanText } from "./urls.ts";
 import { loadApproval } from "./waiting.ts";
 
@@ -86,7 +87,7 @@ const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | 
 /** 作ったときに答えられなかった依頼が、答えられるようになったら 1 回だけ知らせる。印を消す書き込みと同じトランザクションで通知の行を作る */
 async function noticeWhenAnswerable(db: Db, github: Github, approval: Loaded<ApprovalRow>, now: string, log: Logger): Promise<void> {
   const { origin, notice_pending: pending, ...rest } = approval.row;
-  if (pending !== true || origin === undefined || !(await answerableNow(github, db, approval.row))) return;
+  if (pending !== true || origin === undefined || !(await answerableNow(github, db, approval.row, [], Date.parse(now)))) return;
   const next: ApprovalRow = { ...rest, origin };
   // 並んだ書き込みに外れたら、次のハートビートが同じ印から続ける
   const material = await readMaterial(db, next.approval_id);
@@ -97,7 +98,7 @@ async function noticeWhenAnswerable(db: Db, github: Github, approval: Loaded<App
 async function approvalsHeartbeat(
   github: Github,
   db: Db,
-  input: { readonly machineId: string; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger },
+  input: { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk },
 ): Promise<ApprovalsHeartbeat> {
   const { machineId, waiting, containers, now, log } = input;
   if (waiting === undefined) return {};
@@ -122,6 +123,14 @@ async function approvalsHeartbeat(
     }
   }
   if (failures.length > 0) log.error("答えられるようになった承認を知らせられない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
+  // オーガナイザー待ちの依頼を、オーガナイザーの会話へ捌くよう頼む（#1385）。頼めなくても、資料の求めは止めない（期限で人へ出る）
+  if (input.ask !== undefined) {
+    try {
+      await askOrganizers(db, machineId, kept.flatMap(({ approval }) => (approval === null ? [] : [approval.row])), input.ask, log);
+    } catch (error) {
+      log.error("オーガナイザーへ依頼を捌くよう頼めない", { machine_id: machineId, error: error instanceof Error ? error.name : "unknown" });
+    }
+  }
   const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
   const answered = kept.some(({ approval }) => approval !== null && undelivered(approval.row));
   return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_approval_answers: true as const } : {}) };
@@ -151,14 +160,16 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
   const pull = request.pr === null ? null : await pullRequestOf(github, db, project_id, repository, request.pr);
   const material = cleanMaterial(request.material);
-  const answerable = requestAnswerable(true, request.pr, material, pull?.github ?? null);
+  // ワーカーとレフェリーの依頼は、オーガナイザーがいればオーガナイザー待ちにし、人へは知らせない（人へ出たときにハートビートが知らせる。#1385）
+  const triage = await triageOnCreate(db, machine_id as Id<"mch">, container.row, request.issuer, clock.epochMs());
+  const answerable = triage.triage !== "organizer" && requestAnswerable(true, request.pr, material, pull?.github ?? null);
   const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }) };
   const written = await writeAtomically(
     db,
     [
       putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" }),
       ...approvalItems(
-        { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }), ...(answerable ? {} : { notice_pending: true as const }) },
+        { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }), ...(answerable ? {} : { notice_pending: true as const }), ...triage },
         request,
         now,
       ),
@@ -245,6 +256,13 @@ async function answerFailed(db: Db, machineId: MachineRow["machine_id"], result:
   return "recorded";
 }
 
+/** オーガナイザーの返し（#1385）。1 件ずつ当て、受けたか断った理由を同じ順に返す */
+async function approvalTriages(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, triages: readonly ApprovalTriage[], clock: Clock, log: Logger): Promise<ApprovalTriageResult[]> {
+  const out: ApprovalTriageResult[] = [];
+  for (const item of triages) out.push(await applyTriage(db, machine, item, clock, log));
+  return out;
+}
+
 /** 登録を解除したマシンの、待っている依頼を取り消す */
 export async function closeMachineApprovals(db: Db, machineId: string, log: Logger): Promise<void> {
   for (const found of await openApprovals(db, machineId)) await close(db, found, false, log);
@@ -256,5 +274,6 @@ export const createApprovalMachineRoutes = ({ github }: { readonly github: Githu
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger) => createApproval(github, db, machine, request, clock, log),
   answers: (db: Db, machineId: string, log: Logger) => approvalAnswers(github, db, machineId, log),
   answerFailed,
+  triages: approvalTriages,
 });
 export type ApprovalMachineRoutes = ReturnType<typeof createApprovalMachineRoutes>;

@@ -41,7 +41,7 @@ export const ndfStatusItem = z.looseObject({
 });
 
 /** 読む側が扱いを決めた `--status` の `result`（runner.md の「結果の訳し方」） */
-export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial", "skipped_closed", "queued"] as const;
+export const NDF_STATUS_RESULTS = ["running", "waiting", "stopped", "stopped_by_user", "lost", "done", "partial", "skipped_closed", "closed_after_stop", "queued"] as const;
 /** 途中で止まり、同じ番号の `ndf run` で続きから流せる `result` */
 export const NDF_UNFINISHED_RESULTS: ReadonlySet<string> = new Set(["stopped", "stopped_by_user", "lost"]);
 /** キューの実行の `repo`（ディレクトリの名前。分からなければ `-`）が、セッションのリポジトリ（owner/name）のものか */
@@ -95,6 +95,9 @@ export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonl
     ...(answer.step === undefined ? [] : [`--step=${answer.step}`]),
   ];
 }
+
+/** 質問を取り下げる引数（`ndf ask retract`。オーガナイザーが先に捌いて取り下げるとき。#1385） */
+export const ndfAskRetractArgs = (questionId: string, reason: string): string[] => ["--output-format=json", "ask", "retract", questionId, `--reason=${reason}`];
 
 /**
  * 検証依頼（`ndf ask` の kind が verification。NDF 12.4.6 から）の答えの語を、NDF の回答の名前（`--option`）へ当てる。

@@ -13,11 +13,11 @@ import { isExpired } from "./rows.ts";
 /** 自動で頼むときに一緒に書く、操作の記録の 1 行を作る */
 export type AskAudit = (targetIds: Readonly<Record<string, unknown>>) => TransactItem;
 
-/** その会話への文が、この失敗の対処の依頼か */
-const isAskFor = (input: LocalInputRow, containerId: string, text: string): boolean => input.container_id === containerId && input.origin === "ask_conversation" && input.question_id === null && input.answers[0] === text;
+/** その会話への文が、この文での頼みか（失敗の対処の依頼と、オーガナイザーが先に捌く依頼） */
+export const isAskFor = (input: LocalInputRow, containerId: string, text: string): boolean => input.container_id === containerId && input.origin === "ask_conversation" && input.question_id === null && input.answers[0] === text;
 
 /** 対処を頼める会話。動いているセッションのコンテナの、人が話す会話のうち最も新しく始まったもの。無ければ null */
-function conversationOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number): LocalSessionRow | null {
+export function conversationOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number): LocalSessionRow | null {
   if (container.state !== "running") return null;
   const found = sessions.filter((row) => row.container_id === container.session_id && row.role === "organizer" && (row.agent_id ?? null) === null && !isExpired(row.expire_at, nowMs));
   return found.reduce<LocalSessionRow | null>((last, row) => (last === null || row.started_at > last.started_at ? row : last), null);
@@ -48,23 +48,26 @@ export function autoAskWrites({ machineId, container, queue, sessions, inputs, c
   const conversation = conversationOf(container, sessions, nowMs);
   if (conversation === null) return [];
   const texts = [...new Set(failures.map(askFixText))].filter((text) => !inputs.some((input) => isAskFor(input, container.session_id, text)));
-  return texts.flatMap((text) => {
-    const input_id = newId("inp", clock);
-    const row = rowToCreate(localInputCodec, {
-      version: 1,
-      machine_id: machineId,
-      input_id,
-      container_id: conversation.container_id,
-      session_id: conversation.session_id,
-      question_id: null,
-      answers: [text],
-      origin: "ask_conversation",
-      state: "pending",
-      created_at: clock.iso(),
-      expire_at: Math.floor(nowMs / 1000) + INPUT_TTL_SECONDS,
-    });
-    return [putIfAbsent({ table: "local", item: row, onConflict: "fail" }), audit({ session_id: container.session_id, input_id })];
+  return texts.flatMap((text) => askConversationWrites({ machineId, conversation, text, clock, audit }));
+}
+
+/** 会話へ仕組みが組んだ文（出所 ask_conversation）を送る、会話への文の行と操作の記録の行 */
+export function askConversationWrites({ machineId, conversation, text, clock, audit }: { readonly machineId: Id<"mch">; readonly conversation: LocalSessionRow; readonly text: string; readonly clock: Clock; readonly audit: AskAudit }): TransactItem[] {
+  const input_id = newId("inp", clock);
+  const row = rowToCreate(localInputCodec, {
+    version: 1,
+    machine_id: machineId,
+    input_id,
+    container_id: conversation.container_id,
+    session_id: conversation.session_id,
+    question_id: null,
+    answers: [text],
+    origin: "ask_conversation",
+    state: "pending",
+    created_at: clock.iso(),
+    expire_at: Math.floor(clock.epochMs() / 1000) + INPUT_TTL_SECONDS,
   });
+  return [putIfAbsent({ table: "local", item: row, onConflict: "fail" }), audit({ session_id: conversation.container_id, input_id })];
 }
 
 /**

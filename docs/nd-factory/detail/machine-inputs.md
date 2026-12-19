@@ -7,6 +7,7 @@ covers:
   - "apps/nd-runtime/src/approvals.ts"
   - "apps/nd-runtime/src/session-approvals.ts"
   - "apps/nd-runtime/src/approval-answers.ts"
+  - "apps/nd-runtime/src/approval-triages.ts"
   - "apps/nd-runtime/src/ndf-runs.ts"
   - "apps/nd-runtime/src/session-asks.ts"
   - "apps/api/src/modules/local/inputs.ts"
@@ -21,9 +22,10 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 問いへの答え | `src/questions.ts`・`modules/local/inputs.ts` | 開いている問いと答えの受け渡し。渡せたかの確かめ |
-| 承認資料 | `src/approvals.ts`・`src/session-approvals.ts` | セッションのコンテナの中で待っている承認の、資料と要約値を作る。計画の行が `ndf ask` の質問を指すときは質問だけを依頼にする（[人に問うもののただ 1 つの元](decisions.md#人に問うもののただ-1-つの元)）。計画の項目も `ndf ask` の質問・検証依頼も、出したリポジトリ（サブリポジトリのクローンなら、その `origin`）の名前で依頼にする。質問はマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶので、主リポジトリの名前にすると画面の Issue のリンクが違う Issue を指す。決まりは [承認と通知](decisions.md#承認資料) にある。同じ読み方で、コンテナの中から送る行を [`nd-approvals`](session-containers.md#承認の行を確かめる) で見られる |
+| 承認資料 | `src/approvals.ts`・`src/session-approvals.ts` | セッションのコンテナの中で待っている承認の、資料と要約値を作る。計画の行が `ndf ask` の質問を指すときは質問だけを依頼にする（[人に問うもののただ 1 つの元](decisions.md#人に問うもののただ-1-つの元)）。計画の項目も `ndf ask` の質問・検証依頼も、出したリポジトリ（サブリポジトリのクローンなら、その `origin`）の名前で依頼にする。質問はマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶので、主リポジトリの名前にすると画面の Issue のリンクが違う Issue を指す。決まりは [承認と通知](decisions.md#承認資料) にある。依頼には出した者（ワーカー・レフェリー・オーガナイザー）を添える（[オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く)）。同じ読み方で、コンテナの中から送る行を [`nd-approvals`](session-containers.md#承認の行を確かめる) で見られる |
 | `ndf` の起動 | `src/ndf-runs.ts` | セッションのコンテナの中の `ndf` を打ち、待っている承認と、答えを渡せる版かを読む。引数と出力の形は contracts の `ndf-run.ts` が持つ |
 | 答えの受け渡し | `src/approval-answers.ts` | 画面からの承認と質問の答えを、コンテナの中の NDF へ渡す。決まりは [ランナー](runner.md) にある |
+| オーガナイザーの返し | `src/approval-triages.ts` | コンテナの中の `nd-approvals answer`・`escalate`・`withdraw` が共有の場所に書いた返しを API へ送り、結果を書き戻す。取り下げは NDF で質問を取り下げてから書き戻す。決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある |
 | 会話へ送る文 | `src/messages.ts`・`src/message-landing.ts`・`modules/local/inputs.ts` | 会話が文を受け取れるかの見分けと、文の受け渡し。会話ログに載ったかの確かめ |
 | 文に添える画像 | `src/message-images.ts`・`modules/local/input-images.ts` | [画像](#会話の文に画像を添える) の送り先と取り出し先の署名・確かめ・消去と、共有ディレクトリへの書き込み |
 

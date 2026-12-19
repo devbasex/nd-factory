@@ -28,6 +28,7 @@ covers:
 | キューだけにある Issue とリリースの PR の承認待ちに答える | `ndf --output-format=json supervisor --approve=<番号か release> --head=<先頭>`、却下は `--reject=<番号か release> --head=<先頭> --reason=<理由>`。先頭は画面が見せた資料の先頭のコミット（`material.merge.head`）。1 回だけ打つ（[キューの承認待ちを依頼にする](decisions.md#キューの承認待ちを依頼にする)） |
 | リリースの確認・スーパーバイザーの質問と、上の形を持たない前の版の NDF で答える | `ndf supervisor --ask=<文>`。1 回だけ打つ（[リリースの確認](decisions.md#リリースの確認)・[キューの承認待ちを依頼にする](decisions.md#キューの承認待ちを依頼にする)） |
 | `ndf ask` の質問を読む・回答する | `ndf --output-format=json ask list --all` と `ask answer <ID>`（[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)）。回答済みと取り下げた質問も読むのは、計画の行が同じ判断を指すかを見分けるためである（[人に問うもののただ 1 つの元](decisions.md#人に問うもののただ-1-つの元)） |
+| 質問を取り下げる | `ndf --output-format=json ask retract <ID> --reason=<理由>`。オーガナイザーが依頼を取り下げたときだけ打つ（[オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く)） |
 | 進みを読む | `ndf run --status`。1 回でリポジトリの全部の Issue を読み、出力は JSON だけである |
 | キューを読む・上限を伝える | `ndf supervisor --status` と `ndf supervisor --concurrency <数> --detach`（[同時実行の上限](#同時実行の上限)） |
 
@@ -97,6 +98,7 @@ NDF は、コンテナの認証ボリュームの `gh` のログインを使う�
 | `queued` | 待機中。渡したが、スロットが空かずにまだ始めていない | `reason` |
 | `done`・`partial` | 終わった | `pr`・`usd` |
 | `skipped_closed` | 終わった。始める前に Issue が閉じていたので流さなかった | — |
+| `closed_after_stop` | 終わった。AI が何も変えずに止まった後に Issue が閉じた。人の対処は要らない | `reason` |
 | 知らない値 | その行を一覧に入れず、`nd-runtime status` に読めない行として出す | — |
 
 - `metrics.status_version` が知らない値なら、どの行も読まず、`nd-runtime status` に読めないことを出す。止まったと扱うと、動いている Issue をもう一度流せてしまう

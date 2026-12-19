@@ -27479,6 +27479,204 @@
                         "type": "null"
                       }
                     ]
+                  },
+
+                  "relay": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "language": {
+                            "type": "string",
+                            "enum": [
+                              "ja",
+                              "en",
+                              "zh-Hans",
+                              "zh-Hant",
+                              "ko",
+                              "es",
+                              "fr",
+                              "de"
+                            ]
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "summary": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000
+                          },
+                          "options": {
+                            "minItems": 2,
+                            "maxItems": 4,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 2000
+                                },
+                                "word": {
+                                  "type": "string",
+                                  "enum": [
+                                    "approved",
+                                    "request_changes",
+                                    "as_expected",
+                                    "cannot"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "description"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "recommendation": {
+                            "type": "object",
+                            "properties": {
+                              "option": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "reason": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000
+                              }
+                            },
+                            "required": [
+                              "option",
+                              "reason"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "free_text": {
+                            "type": "boolean"
+                          },
+                          "evidence": {
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "file",
+                                    "issue",
+                                    "output"
+                                  ]
+                                },
+                                "ref": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "command": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 2000
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "note": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 2000
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "url": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "excerpt": {
+                                  "type": "string",
+                                  "maxLength": 4000
+                                },
+                                "clipped": {
+                                  "type": "boolean"
+                                },
+                                "redacted": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "ref",
+                                "command",
+                                "note",
+                                "url",
+                                "excerpt",
+                                "clipped",
+                                "redacted"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "language",
+                          "title",
+                          "summary",
+                          "options",
+                          "recommendation",
+                          "free_text",
+                          "evidence"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+
+                  "triage_reason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "escalated",
+                          "timed_out",
+                          "no_organizer"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
 
@@ -27506,7 +27704,9 @@
                   "pull_request",
                   "pull_titles",
                   "issue_request",
-                  "answer"
+                  "answer",
+                  "relay",
+                  "triage_reason"
                 ],
 
                 "additionalProperties": false

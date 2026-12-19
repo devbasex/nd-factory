@@ -17,6 +17,12 @@ describe("承認・質問の依頼", () => {
     expect(isAnswerable({ kind: "request", waited: false, pull: { asked_head: HEAD, now: { head_sha: HEAD, ci: "success" } } })).toBe(false);
   });
 
+  it("オーガナイザーが先に捌いている依頼は、PR の今の値によらず答えられない（#1385）", () => {
+    expect(isAnswerable({ kind: "request", waited: true, held: true, pull: null })).toBe(false);
+    expect(isAnswerable({ kind: "request", waited: true, held: true, pull: { asked_head: HEAD, now: { head_sha: HEAD, ci: "success" } } })).toBe(false);
+    expect(isAnswerable({ kind: "request", waited: true, held: false, pull: null })).toBe(true);
+  });
+
   it.each([
     ["全桁が同じ", HEAD],
     ["NDF の短い SHA が今の先頭の頭と同じ", "54f8d991"],

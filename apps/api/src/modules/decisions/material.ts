@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, RELAY_PART_FIRST, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
@@ -21,6 +21,22 @@ export function fitted(text: string, max: number, clean: (text: string) => strin
   return { text: out, cut: size < text.length };
 }
 
+/** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す。before は伏せ字の前の根拠 */
+function cleanEvidence(e: AskMaterial["evidence"][number], before: string | undefined): AskMaterial["evidence"][number] {
+  const orNull = (text: string | null): string | null => (text === null ? null : fitted(text, 2_000, cleanText).text);
+  const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
+  return {
+    ...e,
+    ref: fitted(e.ref, 500, cleanText).text,
+    command: orNull(e.command),
+    note: orNull(e.note),
+    url: e.url !== null && isAllowedUrl(e.url) ? e.url : null,
+    excerpt,
+    clipped: e.clipped || clipped,
+    redacted: e.redacted || e.excerpt !== before,
+  };
+}
+
 /** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す */
 function cleanAsk(raw: AskMaterial): AskMaterial {
   const line = (text: string): string => fitted(text, 2_000, cleanText).text;
@@ -32,24 +48,26 @@ function cleanAsk(raw: AskMaterial): AskMaterial {
     question: line(ask.question),
     blocked: line(ask.blocked),
     findings: ask.findings.map(line),
-    evidence: ask.evidence.map((e, i) => {
-      const before = raw.evidence[i]?.excerpt;
-      const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
-      return {
-        ...e,
-        ref: fitted(e.ref, 500, cleanText).text,
-        command: orNull(e.command),
-        note: orNull(e.note),
-        url: e.url !== null && isAllowedUrl(e.url) ? e.url : null,
-        excerpt,
-        clipped: e.clipped || clipped,
-        redacted: e.redacted || e.excerpt !== before,
-      };
-    }),
+    evidence: ask.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt)),
     options: ask.options.map((o) => ({ ...o, changes: line(o.changes), compare: o.compare.map((c) => ({ name: fitted(c.name, 100, cleanText).text, value: line(c.value) })), sample: o.sample === null ? null : fitted(o.sample, 4_000, cleanText).text })),
     recommendation: { ...ask.recommendation, reason: line(ask.recommendation.reason) },
     changes_if: orNull(ask.changes_if),
     reversible: orNull(ask.reversible),
+  };
+}
+
+/** 取り次ぎの資料の掃除（#1385）。文と選択肢は伏せ字を通し、URL を条件で替える。根拠は判断資料と同じく掃除する */
+export function cleanRelay(raw: RelayMaterial): RelayMaterial {
+  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const label = (text: string): string => fitted(text, 200, cleanText).text;
+  const relay = redact(raw) as RelayMaterial;
+  return {
+    ...relay,
+    title: fitted(relay.title, RELAY_TITLE_MAX, cleanText).text,
+    summary: fitted(relay.summary, RELAY_SUMMARY_MAX, cleanText).text,
+    options: relay.options.map((o) => ({ ...o, label: label(o.label), description: line(o.description) })),
+    recommendation: { option: label(relay.recommendation.option), reason: line(relay.recommendation.reason) },
+    evidence: relay.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt)),
   };
 }
 
@@ -132,17 +150,23 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   };
 }
 
-/** 資料を gzip で縮め、1 行の上限に収まる切れ端にする */
-export function materialParts(approvalId: string, material: ApprovalMaterial): Omit<MaterialPartRow, "incarnation" | "schema_version">[] {
+/** 資料を gzip で縮め、1 行の上限に収まる切れ端にする。first は最初の切れ端の番号（取り次ぎの資料は RELAY_PART_FIRST から） */
+export function materialParts(approvalId: string, material: ApprovalMaterial | RelayMaterial, first = 0): Omit<MaterialPartRow, "incarnation" | "schema_version">[] {
   const bytes = gzipSync(JSON.stringify(material));
   return Array.from({ length: Math.ceil(bytes.length / MATERIAL_PART_BYTES) }, (_, part) => ({
     approval_id: approvalId,
-    part,
+    part: first + part,
     body: new Uint8Array(bytes.subarray(part * MATERIAL_PART_BYTES, (part + 1) * MATERIAL_PART_BYTES)),
   }));
 }
 
-export async function readMaterial(db: Db, approvalId: string): Promise<ApprovalMaterial> {
-  const parts = await loadAll<MaterialPartRow>(db, materialPartCodec, `APPROVAL#${approvalId}`, "MATERIAL#", "decisions");
-  return approvalMaterial.parse(JSON.parse(gunzipSync(Buffer.concat(parts.map((p) => p.row.body))).toString("utf8")));
+/** 切れ端のうち、承認資料のもの（relay が偽）か、取り次ぎの資料のもの（relay が真）をつないで読む */
+async function readParts(db: Db, approvalId: string, relay: boolean): Promise<unknown> {
+  const parts = (await loadAll<MaterialPartRow>(db, materialPartCodec, `APPROVAL#${approvalId}`, "MATERIAL#", "decisions")).filter((p) => p.row.part >= RELAY_PART_FIRST === relay);
+  return JSON.parse(gunzipSync(Buffer.concat(parts.map((p) => p.row.body))).toString("utf8"));
 }
+
+export const readMaterial = async (db: Db, approvalId: string): Promise<ApprovalMaterial> => approvalMaterial.parse(await readParts(db, approvalId, false));
+
+/** オーガナイザーが人へ出すときに付けた取り次ぎの資料（#1385） */
+export const readRelay = async (db: Db, approvalId: string): Promise<RelayMaterial> => relayMaterial.parse(await readParts(db, approvalId, true));

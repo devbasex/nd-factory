@@ -160,7 +160,8 @@ function entriesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[]
   const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
   // 画面から答えられない開発コンテナのものは、入口の件数と同じく並べない
   const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
-  const rows = approvals.filter((r) => r.state === "waiting" && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
+  // 人が今答えても進まない依頼（API の判定 answerable が偽。オーガナイザーが先に捌いている依頼を含む。#1385）は並べない。前の版の写しは answerable を持たない
+  const rows = approvals.filter((r) => r.state === "waiting" && r.answerable !== false && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
   const listed = new Set(rows.map((entry) => entry.key));
   const all = [...rows, ...items.filter((item) => !listed.has(item.key)).map((item) => entryOfItem(item, containerProject))]
     .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnsweredIn(answered, entry))

@@ -545,8 +545,10 @@ const WAITING = allRows(approvalsListDoc).sort(
   (a, b) => Date.parse(a["waiting_since"] as string) - Date.parse(b["waiting_since"] as string),
 );
 const idOfWaiting = (row: Record<string, unknown>) => row["approval_id"] as string;
-// 自分の PC で待つ承認だけが自分の答えを待ち、ほかの人の PC のもの（置き場が返らない）は別の節に並ぶ
-const MINE = WAITING.filter((row) => row["place"] !== null);
+// 自分の PC で待つ承認だけが自分の答えを待ち、ほかの人の PC のもの（置き場が返らない）は別の節に並ぶ。
+// オーガナイザーが先に捌いている依頼（answerable が偽）は、どの節にも並ばない（#1385）
+const HELD = WAITING.filter((row) => row["answerable"] === false);
+const MINE = WAITING.filter((row) => row["place"] !== null && row["answerable"] !== false);
 const OTHERS = WAITING.filter((row) => row["place"] === null);
 
 type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
@@ -605,6 +607,8 @@ describe("承認待ちの一覧（R16）", () => {
     expect(OTHERS.length).toBeGreaterThan(0);
     expect(rowIdsIn(host, "waiting")).toEqual(MINE.map(idOfWaiting));
     expect(rowIdsIn(host, "others")).toEqual(OTHERS.map(idOfWaiting));
+    expect(HELD.length).toBeGreaterThan(0);
+    for (const row of HELD) expect(host.querySelector(`[data-row="${idOfWaiting(row)}"]`)).toBeNull();
     // 節の読み出しは、プロジェクトごとのアイテムで送る
     expect(calls.find((c) => c.name === "approvals.list")?.items).toEqual(
       PROJECT_ROWS.map((p) => ({ state: "waiting", project_ids: [p.project_id] })),
@@ -752,7 +756,7 @@ describe("承認待ちの一覧（R16）", () => {
       select.value = only;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect([...rowIdsIn(host, "waiting"), ...rowIdsIn(host, "others")].sort()).toEqual(WAITING.filter((r) => r["project_id"] === only).map(idOfWaiting).sort());
+    expect([...rowIdsIn(host, "waiting"), ...rowIdsIn(host, "others")].sort()).toEqual(WAITING.filter((r) => r["project_id"] === only && r["answerable"] !== false).map(idOfWaiting).sort());
   });
 
   const PLACE = { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_id: "dev-0", session_id: "organizer-1" };

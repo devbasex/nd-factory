@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -33,6 +33,7 @@ const INPUT_RESULTS_OPERATION = "machine.local_input_results.create";
 const APPROVALS_OPERATION = "machine.approvals.create";
 const ANSWERS_OPERATION = "machine.approval_answers.list";
 const ANSWER_RESULTS_OPERATION = "machine.approval_answer_results.create";
+const TRIAGES_OPERATION = "machine.approval_triages.create";
 const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
 const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
 const SESSION_SECRETS_OPERATION = "machine.session_secrets.list";
@@ -276,6 +277,14 @@ async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResp
   });
 }
 
+// オーガナイザーの返し（#1385）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く
+async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, approvals, auditOf, log } = exchange;
+  const request = approvalTriagesRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, deps.clock, log) }));
+}
+
 // セッションのコンテナの指示と知らせの受け渡し。承認と同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
 async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
@@ -420,6 +429,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [APPROVALS_OPERATION, approvalsCreate],
   [ANSWERS_OPERATION, approvalAnswersList],
   [ANSWER_RESULTS_OPERATION, approvalAnswerResultsCreate],
+  [TRIAGES_OPERATION, approvalTriagesCreate],
   [SESSION_INSTRUCTIONS_OPERATION, sessionInstructionsList],
   [SESSION_REPORTS_OPERATION, sessionReportsCreate],
   [SESSION_SECRETS_OPERATION, sealedExchange],

@@ -1,5 +1,5 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
-import { type ApprovalMaterial, type ApprovalRow, PULL_TITLE_MAX } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, type ApprovalRow, isHeld, PULL_TITLE_MAX } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import type { GithubApp } from "../projects/github-app.ts";
 import { repositoriesOf } from "../projects/rows.ts";
@@ -47,9 +47,12 @@ export async function pullTitlesOf(github: Github, db: Db, projectId: string, na
   }
 }
 
-/** 資料と PR の今の値と、依頼を出した実行が待っているかから決める。PR を持たない依頼は資料を読まずに決まる */
-export const requestAnswerable = (waited: boolean, pr: number | undefined | null, material: Pick<ApprovalMaterial, "merge"> | null, now: PullRequestNow | null): boolean =>
-  isAnswerable({ kind: "request", waited, pull: pr === undefined || pr === null ? null : { asked_head: material?.merge?.head ?? null, now } });
+/**
+ * 資料と PR の今の値と、依頼を出した実行が待っているかと、オーガナイザーが先に捌いているか（held。#1385）から決める。
+ * PR を持たない依頼は資料を読まずに決まる
+ */
+export const requestAnswerable = (waited: boolean, pr: number | undefined | null, material: Pick<ApprovalMaterial, "merge"> | null, now: PullRequestNow | null, held = false): boolean =>
+  isAnswerable({ kind: "request", waited, held, pull: pr === undefined || pr === null ? null : { asked_head: material?.merge?.head ?? null, now } });
 
 /** 同じ承認か。PR を持つ依頼は同じリポジトリの同じ PR の同じ区分、PR を持たない依頼は同じ区分の同じ資料（要約値） */
 const sameRequest = (a: ApprovalRow, b: ApprovalRow): boolean =>
@@ -69,12 +72,16 @@ export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly Ap
   return waits.some((open) => open !== null) ? "replaced" : null;
 }
 
-/** 待っている依頼を、人が今答えられるか。待っていなければ偽。PR を持つ依頼だけ、資料と GitHub を読む。waiting は notWaitedOf と同じ */
-export async function answerableNow(github: Github, db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[] = []): Promise<boolean> {
+/**
+ * 待っている依頼を、人が今答えられるか。待っていなければ偽。PR を持つ依頼だけ、資料と GitHub を読む。waiting は notWaitedOf と同じ。
+ * nowMs は今の時刻で、オーガナイザー待ちの期限と比べる（読むたびに比べるので、期限を過ぎた依頼は見張りなしに人へ出る）
+ */
+export async function answerableNow(github: Github, db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
   if (stateOf(row) !== "waiting") return false;
-  // 待っていない依頼は、GitHub を読まずに決まる
+  const held = isHeld(row, nowMs);
+  // 待っていない依頼と、オーガナイザーが捌いている依頼は、GitHub を読まずに決まる
   if ((await notWaitedOf(db, row, waiting)) !== null) return requestAnswerable(false, row.pr, null, null);
-  if (row.pr === undefined) return requestAnswerable(true, undefined, null, null);
+  if (row.pr === undefined || held) return requestAnswerable(true, undefined, null, null, held);
   const repository = repositoryOf(row);
   const [material, pull] = await Promise.all([readMaterial(db, row.approval_id), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr)]);
   return requestAnswerable(true, row.pr, material, pull?.github ?? null);

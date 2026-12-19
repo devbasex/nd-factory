@@ -129,6 +129,24 @@ describe("readSessionQueue", () => {
     expect(calls.every((c) => c[0] === "exec" && c[1] === "nd-ses_a")).toBe(true);
   });
 
+  it("止まった後に閉じた実行（closed_after_stop）と知らない語の実行は、終わった実行と同じく 7 日を過ぎると送らず、終わっていない実行の後に並べる（#1415）", async () => {
+    const run = (issue: number, result: string, updated_at: string) => ({ kind: "issue", name: `#${issue}`, result, step: "close", reason: null, pr: null, usd: 0, started_at: null, updated_at });
+    const runs = [
+      run(1, "closed_after_stop", "2026-12-14T09:50:00+00:00"),
+      run(2, "closed_after_stop", "2026-12-06T09:00:00+00:00"),
+      run(3, "finished_somehow", "2026-12-14T09:40:00+00:00"),
+      run(4, "finished_somehow", "2026-12-06T09:00:00+00:00"),
+      run(5, "stopped", "2026-12-01T09:00:00+00:00"),
+    ];
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, items: [] }) : ok({ items: runs })));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.runs.map((r) => [r.issue, r.result])).toEqual([
+      [5, "stopped"],
+      [1, "closed_after_stop"],
+      [3, "finished_somehow"],
+    ]);
+  });
+
   it("トークン量と、従量で払った額を送る。量の無い実行・形の違う量・0 では項目を付けない（#884）", async () => {
     // NDF 12.4.1 の `ndf run --status` の形
     const tokens = { input_tokens: 100_000, output_tokens: 700_000, cache_creation_input_tokens: 1_000_000, cache_read_input_tokens: 42_000_000, unread: 0 };

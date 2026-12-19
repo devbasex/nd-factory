@@ -1,0 +1,204 @@
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createTriageQueue, ndApprovalsTriageCommand, outcomeOf, type PlacedTriage, readTriages, relayOf, writeTriageOutcome } from "../src/approval-triages.ts";
+import { ndApprovalsCommand } from "../src/approvals-preview.ts";
+import type { CommandRunner } from "../src/command.ts";
+import type { Io } from "../src/io.ts";
+import { issuerOf, type PlaceApprovals, sessionApprovalDue, type SessionPlace } from "../src/session-approvals.ts";
+
+// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。
+// コンテナの中の `nd-approvals answer|escalate|withdraw` が共有の場所へ返しを書き、nd ランタイムが API へ送って結果を書き戻すまで
+
+const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
+const DIGEST = "a".repeat(64);
+const QUESTION = "0123456789abcdef0123456789abcdef";
+const SECRET = `ghp_${"A1b2".repeat(9)}`;
+const RELAY = {
+  language: "ja",
+  title: "検証環境を今月だけ足してよいか",
+  summary: "共有の環境は来週まで埋まっている",
+  options: [
+    { label: "今月だけ足す", description: "費用が増える" },
+    { label: "待つ", description: "1 週間遅れる" },
+  ],
+  recommendation: { option: "今月だけ足す", reason: "今週の公開に要る" },
+  evidence: [{ kind: "issue", ref: "acme/web#34", note: "今週の公開に含める", excerpt: `鍵 ${SECRET}` }],
+};
+
+let home: string;
+let relayRoot: string;
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "nd-runtime-triage-")));
+  relayRoot = join(home, "relay");
+  await mkdir(join(home, ".config", "nd-relay"), { recursive: true });
+  await writeFile(join(home, ".config", "nd-relay", "container-id"), SESSION);
+  await mkdir(join(relayRoot, SESSION), { recursive: true });
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+function fakeIo() {
+  const out: string[] = [];
+  const err: string[] = [];
+  return { io: { home, out: (line: string) => out.push(line), err: (line: string) => err.push(line) } as unknown as Io, out, err };
+}
+
+const triagesDir = () => join(relayRoot, SESSION, "triages");
+
+/** nd ランタイムの代わりに、置かれた返しを読み、結果を書く。返しの中身を返す */
+function fakeRuntime(outcome: object) {
+  const seen: Record<string, unknown>[] = [];
+  const sleep = async () => {
+    const names = (await readdir(triagesDir()).catch(() => [])).filter((name) => name.endsWith(".request"));
+    for (const name of names) {
+      seen.push(JSON.parse(await readFile(join(triagesDir(), name), "utf8")) as Record<string, unknown>);
+      await writeFile(join(triagesDir(), name.replace(/\.request$/, ".result")), JSON.stringify(outcome));
+    }
+  };
+  return { seen, sleep };
+}
+
+const command = (args: string[], deps: Parameters<typeof ndApprovalsTriageCommand>[3] = {}) => {
+  const { io, out, err } = fakeIo();
+  const [action = "", ...rest] = args;
+  return ndApprovalsTriageCommand(action, rest, io, { relayRoot, pollMs: 1, waitMs: 5, ...deps }).then((code) => ({ code, out, err }));
+};
+
+describe("コンテナの中の nd-approvals answer・escalate・withdraw", () => {
+  it("自分で答える返しを共有の場所に書き、nd ランタイムが書き戻した結果を出して 0 で終わり、ファイルを片付ける", async () => {
+    const runtime = fakeRuntime({ result: "recorded" });
+    const { code, out } = await command(["answer", DIGEST, "--word", "reply", "--option", "足さない", "--text", "待ちは 1 日"], { sleep: runtime.sleep });
+    expect([code, out]).toEqual([0, ["受けました"]]);
+    expect(runtime.seen).toEqual([{ request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string, digest: DIGEST, action: "answer", word: "reply", option: "足さない", text: "待ちは 1 日" }]);
+    expect(await readdir(triagesDir())).toEqual([]);
+  });
+
+  it("人へ出す返しは、取り次ぎの資料のファイルを読み、根拠の抜粋を伏せ字にして送る形にする", async () => {
+    const file = join(home, "relay.json");
+    await writeFile(file, JSON.stringify(RELAY));
+    const runtime = fakeRuntime({ result: "recorded" });
+    expect((await command(["escalate", DIGEST, "--file", file], { sleep: runtime.sleep })).code).toBe(0);
+    const relay = runtime.seen[0]?.["relay"] as { free_text: boolean; evidence: { excerpt: string; redacted: boolean; url: string | null }[] };
+    expect(runtime.seen[0]).toMatchObject({ action: "escalate", digest: DIGEST });
+    expect(relay.free_text).toBe(true);
+    expect(relay.evidence[0]).toMatchObject({ redacted: true, url: null });
+    expect(relay.evidence[0]?.excerpt).not.toContain(SECRET);
+  });
+
+  it("取り下げる返しの結果が断られたら、理由を出して 1 で終わる", async () => {
+    const runtime = fakeRuntime({ result: "refused", status: 409, reason: "cannot_withdraw" });
+    const { code, out } = await command(["withdraw", DIGEST, "--reason", "自分で決めた"], { sleep: runtime.sleep });
+    expect([code, out]).toEqual([1, ["断られました（409 cannot_withdraw）"]]);
+    expect(runtime.seen[0]).toMatchObject({ action: "withdraw", reason: "自分で決めた" });
+  });
+
+  it("決めた時間のうちに結果が届かなければ 1 で終わり、返しを残さない", async () => {
+    const { code, err } = await command(["withdraw", DIGEST, "--reason", "x"], { sleep: async () => undefined });
+    expect(code).toBe(1);
+    expect(err.join("\n")).toContain("結果が届きませんでした");
+    expect(await readdir(triagesDir())).toEqual([]);
+  });
+
+  it.each([
+    [["answer", DIGEST]],
+    [["answer", DIGEST, "--word", "maybe"]],
+    [["answer", "abc", "--word", "approved"]],
+    [["escalate", DIGEST]],
+    [["withdraw", DIGEST]],
+  ])("引数の誤りは、書かずに 2 で終わる: %j", async (args) => {
+    expect((await command(args)).code).toBe(2);
+    expect(await readdir(triagesDir()).catch(() => [])).toEqual([]);
+  });
+
+  it("取り次ぎの資料の形が違えば送らない（選択肢は 2〜4 個、利用者の言語は決めた名前）", () => {
+    expect(relayOf({ ...RELAY, options: RELAY.options.slice(0, 1) })).toBeNull();
+    expect(relayOf({ ...RELAY, language: "klingon" })).toBeNull();
+    expect(relayOf(RELAY)).toMatchObject({ free_text: true, evidence: [{ kind: "issue", ref: "acme/web#34", command: null, url: null }] });
+  });
+
+  it("nd-approvals の下のコマンドとして振り分ける", async () => {
+    const { io } = fakeIo();
+    expect(await ndApprovalsCommand(["answer", DIGEST], io, undefined, relayRoot)).toBe(2);
+  });
+});
+
+describe("nd ランタイムが返しを受け渡す", () => {
+  /** コンテナの中の偽のコマンド。sh の打ち方を残し、決めた出力を返す */
+  function placeWith(stdout: string, ndf: CommandRunner = async () => ({ code: 0, stdout: "{}", stderr: "" })) {
+    const calls: { command: string; args: readonly string[] }[] = [];
+    const place: SessionPlace = {
+      container_id: SESSION as SessionPlace["container_id"],
+      run: (command) => async (args) => {
+        calls.push({ command, args });
+        return command === "ndf" ? await ndf(args) : { code: 0, stdout, stderr: "" };
+      },
+    };
+    return { place, calls };
+  }
+  const REQUEST_ID = "01890a5d-ac96-474b-8cce-000000000001";
+  const line = (item: object, id = REQUEST_ID) => `${id}.request\t${JSON.stringify({ request_id: id, digest: DIGEST, ...item })}`;
+
+  it("コンテナの結果の無い返しを読み、そのコンテナのものとして送る形にする。形の違う行と名前の合わない行は読まない", async () => {
+    const { place, calls } = placeWith([line({ action: "withdraw", reason: "x" }), line({ action: "nope" }, "01890a5d-ac96-474b-8cce-000000000002"), `${REQUEST_ID}.request\t{`, "壊れた行"].join("\n"));
+    expect(await readTriages(place)).toEqual([{ request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "withdraw", reason: "x" }]);
+    expect(calls[0]?.args.at(-1)).toBe(`/nd-relay/${SESSION}/triages`);
+  });
+
+  it("同じ返しを 2 回送らず、結果を書いた返しは読み直しても足さない", () => {
+    const queue = createTriageQueue();
+    const item = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "withdraw", reason: "x" } as PlacedTriage;
+    expect(queue.add([item])).toBe(true);
+    expect(queue.add([item])).toBe(false);
+    expect(queue.next()).toEqual([item]);
+    queue.settle([item]);
+    expect(queue.add([item])).toBe(false);
+    expect(queue.next()).toEqual([]);
+  });
+
+  it("取り下げを受けたら NDF で質問を取り下げてから受けたと書き、取り下げられなければ理由を書く", async () => {
+    const item = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "withdraw", reason: "自分で決めた" } as PlacedTriage;
+    const retracted: string[] = [];
+    expect(await outcomeOf(item, { result: "recorded", question_id: QUESTION }, async (id, reason) => (retracted.push(`${id} ${reason}`), null))).toEqual({ result: "recorded" });
+    expect(retracted).toEqual([`${QUESTION} 自分で決めた`]);
+    expect(await outcomeOf(item, { result: "recorded", question_id: QUESTION }, async () => "回答済みなので受けない")).toEqual({ result: "failed", text: "回答済みなので受けない" });
+    expect(await outcomeOf(item, { result: "refused", status: 403, reason: "human_only" }, async () => null)).toEqual({ result: "refused", status: 403, reason: "human_only" });
+    expect(await outcomeOf(item, undefined, async () => null)).toMatchObject({ result: "failed" });
+  });
+
+  it("結果は、コンテナの中の同じ場所へ書き戻す", async () => {
+    const { place, calls } = placeWith("");
+    expect(await writeTriageOutcome(place, REQUEST_ID, { result: "recorded" })).toBe(true);
+    expect(calls[0]?.args.slice(-2)).toEqual([`/nd-relay/${SESSION}/triages/${REQUEST_ID}.result`, '{"result":"recorded"}']);
+  });
+});
+
+describe("依頼を出した者", () => {
+  const approval = (source: "run" | "plan" | "ask", asker: string | null = null) => ({ source, asker });
+
+  it("`ndf run` はワーカー、計画はレフェリー、質問は出した会話がそのコンテナの人が話す会話ならオーガナイザー、ほかはワーカー", () => {
+    const organizers = new Set(["organizer-1"]);
+    expect(issuerOf(approval("run"), organizers)).toBe("worker");
+    expect(issuerOf(approval("plan"), organizers)).toBe("referee");
+    expect(issuerOf(approval("ask", "organizer-1"), organizers)).toBe("organizer");
+    expect(issuerOf(approval("ask", "worker-claude"), organizers)).toBe("worker");
+    expect(issuerOf(approval("ask"), organizers)).toBe("worker");
+  });
+
+  it("サーバーへ送る依頼に出した者を添え、質問を出した会話と行の元は送らない", () => {
+    const places: PlaceApprovals[] = [
+      {
+        container_id: SESSION as PlaceApprovals["container_id"],
+        repository: "acme/web",
+        approvals: [{ issue: null, pr: null, step: "ask", what: "足すか", digest: DIGEST, material: { summary: null, design_review: null, diff: null, merge: null, unknown_fields: [], truncated: [] }, repository: "acme/web", source: "ask", asker: "organizer-1" }],
+      },
+    ];
+    const request = sessionApprovalDue([{ container_id: SESSION, digest: DIGEST }], places, new Set(), () => new Set(["organizer-1"]));
+    expect(request).toMatchObject({ container_id: SESSION, digest: DIGEST, issuer: "organizer" });
+    expect(request).not.toHaveProperty("asker");
+    expect(request).not.toHaveProperty("source");
+    expect(sessionApprovalDue([{ container_id: SESSION, digest: DIGEST }], places)?.issuer).toBe("worker");
+  });
+});
