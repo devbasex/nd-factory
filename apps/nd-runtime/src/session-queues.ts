@@ -11,6 +11,7 @@ import {
   queueItem,
   type QueueRun,
   queueRun,
+  type QueueRunTarget,
   type QueueStep,
   queueStep,
   type SessionQueue,
@@ -30,7 +31,7 @@ import type { Mask } from "./session-secrets.ts";
 
 /** 1 回の `ndf` を待つ上限（ミリ秒） */
 const READ_TIMEOUT_MS = 30_000;
-/** 工程ごとの経過を読む実行の数の上限。1 件ごとに `ndf` を打つので、動いているものと止まったものだけに絞る */
+/** 工程ごとの経過を読む実行の数の上限。1 件ごとに `ndf` を打つので、画面が詳細を開いている実行と、動いているものと止まったものだけに絞る */
 const DETAILS_MAX = 5;
 /** 終わった実行を出す長さ（ミリ秒） */
 const DONE_KEEP_MS = 7 * 86_400_000;
@@ -365,13 +366,18 @@ async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, now
   return { value: { runs: newestFirst(runs), main: output.main === true } };
 }
 
-/** 1 件の工程ごとの経過。読めないか、項目を持たない版なら null */
-async function readSteps(exec: Exec, repo: Repo, issue: number): Promise<QueueStep[] | null> {
+/** 1 件の工程ごとの経過。読めなければ null。読めて、NDF が項目を返さなければ unsupported */
+async function readSteps(exec: Exec, repo: Repo, issue: number): Promise<QueueStep[] | "unsupported" | null> {
   const read = await readNdfIn(exec, repo, "run", "--status", String(issue));
   if (!read.ok) return null;
   const item = z.looseObject({ items: z.array(z.unknown()) }).safeParse(read.json).data?.items.find((raw) => queueRunOf(repo.name, raw)?.issue === issue);
-  return item === undefined ? null : (queueRunOf(repo.name, item)?.steps ?? null);
+  const run = item === undefined ? null : queueRunOf(repo.name, item);
+  return run === null ? null : (run.steps ?? "unsupported");
 }
+
+/** 送る工程ごとの経過と、無いときの理由。読まなかったか読めなかったものは not_read */
+const stepsOf = (read: QueueStep[] | "unsupported" | null | undefined): Pick<QueueRun, "steps" | "steps_missing"> =>
+  Array.isArray(read) ? { steps: read } : { steps: null, steps_missing: read === "unsupported" ? "unsupported" : "not_read" };
 
 /** リポジトリの GitHub から読めた値。サブリポジトリの分は、初めて読むときに作る */
 function factsOf(facts: IssueFacts, repo: Repo): RepoFacts {
@@ -443,9 +449,19 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
 
 /**
  * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで GitHub から読めた値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
- * `mask` は、このセッションに渡したシークレットの値を伏せる。`onUnread` は、読めなかったもの（supervisor か run。サブリポジトリの実行は run とディレクトリの名前）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない
+ * `mask` は、このセッションに渡したシークレットの値を伏せる。`onUnread` は、読めなかったもの（supervisor か run。サブリポジトリの実行は run とディレクトリの名前）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない。
+ * `viewed` は、持ち主が画面で詳細を開いている、このセッションの実行。状態によらず、工程ごとの経過を先に読む（#1371）
  */
-export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, facts: IssueFacts, mask: Mask, onUnread: (reason: string) => void, signal?: AbortSignal): Promise<SessionQueue | null> {
+export async function readSessionQueue(
+  docker: CommandRunner,
+  container: string,
+  nowMs: number,
+  facts: IssueFacts,
+  mask: Mask,
+  onUnread: (reason: string) => void,
+  signal?: AbortSignal,
+  viewed: QueueRunTarget | null = null,
+): Promise<SessionQueue | null> {
   const run = async (args: readonly string[]): Promise<CommandResult | null> => {
     try {
       return await docker(["exec", container, ...args], { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
@@ -494,9 +510,13 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
   await readTitles(exec, found.filter(({ run }) => !titled.has(`${run.repo}/#${run.issue}`)), facts);
   const unfinished = found.filter(({ run }) => NDF_UNFINISHED_RESULTS.has(run.result));
   await readStates(exec, unfinished, facts, nowMs);
-  // 動いている実行を先に数える。止めた実行が多くても、今の進みを読めるようにする
-  const detailed = found.filter(({ run }) => DETAIL_RESULTS.has(run.result)).sort((a, b) => Number(b.run.result === "running") - Number(a.run.result === "running")).slice(0, DETAILS_MAX);
-  const steps = new Map<RepoRun, QueueStep[] | null>();
+  // 詳細を開いている実行を、状態によらず先に数え、次に動いている実行を数える。止めた実行が多くても、今の進みを読めるようにする。打つ数は合わせて上限まで
+  const isViewed = ({ run }: RepoRun): boolean => viewed !== null && run.repo === viewed.repo && run.issue === viewed.issue;
+  const detailed = [
+    ...found.filter(isViewed),
+    ...found.filter((one) => !isViewed(one) && DETAIL_RESULTS.has(one.run.result)).sort((a, b) => Number(b.run.result === "running") - Number(a.run.result === "running")),
+  ].slice(0, DETAILS_MAX);
+  const steps = new Map<RepoRun, QueueStep[] | "unsupported" | null>();
   for (const one of detailed) steps.set(one, await readSteps(exec, one.repo, one.run.issue));
   // 最後に読む。読む間にコンテナが止まっていれば、ここまでに読めた値も欠けているので送らない
   const marks = await readStopMarks(exec);
@@ -511,7 +531,7 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
       ...run,
       ...githubOf(run.repo),
       title: known.titles.get(run.issue) ?? null,
-      steps: steps.get(one) ?? null,
+      ...stepsOf(steps.get(one)),
       ...(main && marks.interrupted(run) ? { interrupted: true as const } : {}),
       ...(problem === undefined ? {} : { continue_problem: problem }),
       // 読めていない実行には付けない。API は、付いていない止まりを会話へ頼まない（#1307）

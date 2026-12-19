@@ -30,6 +30,8 @@ import {
   ndfValuesRow,
   ndfViewKey,
   ndfViewRow,
+  queueViewKey,
+  queueViewRow,
   ndfChangeKey,
   ndfChangeRow,
   ndfPullKey,
@@ -577,6 +579,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: ndfViewKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), place: "pc", viewed_at: AT, expire_at: 1_900_000_000 },
+  },
+  queue_view: {
+    schema: queueViewRow,
+    keyOf: queueViewKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 9), repo: "acme-app", issue: 42, viewed_at: AT, expire_at: 1_900_000_000 },
   },
   ndf_user_settings: {
     schema: ndfUserSettingsRow,

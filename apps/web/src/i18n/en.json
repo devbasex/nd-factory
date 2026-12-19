@@ -3030,6 +3030,7 @@
         "stoppedStep": "Stopped at step: {{step}}",
         "steps": "Steps",
         "noSteps": "This NDF version does not report progress per step. Only the current step and state are shown",
+        "stepsLoading": "Loading progress per step. It appears at the next read while this is open",
         "output": "End of the failed step's output",
         "truncated": "Earlier output was cut",
         "retries": "Retried {{count}} times",

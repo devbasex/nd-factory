@@ -409,6 +409,70 @@ describe("readSessionQueue", () => {
     expect(read).toContain(11);
   });
 
+  describe("詳細を開いた実行の工程ごとの経過（#1371）", () => {
+    const runOf = (n: number, result: string) => ({ ...RUNS.items[0], name: `#${n}`, result, updated_at: "2026-12-14T09:50:00+00:00" });
+    const step_progress = [{ id: "build", label: "コードを書く", state: "done", seconds: 600, retries: 1 }];
+    /** 一覧は items を返し、1 件を指したら、unsupported に無い番号だけ step_progress を付けて返す */
+    const dockerOf = (items: readonly object[], unsupported: readonly number[] = []) =>
+      fakeDocker((_c, command) => {
+        const issue = detailOf(command);
+        if (isQueue(command)) return ok(OLD_QUEUE);
+        if (issue === null) return ok({ items });
+        const item = items.find((i) => (i as { name: string }).name === `#${issue}`);
+        return ok({ items: item === undefined ? [] : [unsupported.includes(issue) ? item : { ...item, step_progress }] });
+      });
+    const detailed = (calls: Calls) => calls.map((c) => detailOf(c)).filter((n) => n !== null);
+
+    it("動いている実行が 6 件以上あっても、詳細を開いた 1 件の経過を読み、打つ数は上限の 5 件を超えない", async () => {
+      const items = [...[1, 2, 3, 4, 5, 6].map((n) => runOf(n, "running")), runOf(40, "done")];
+      const { docker, calls } = dockerOf(items);
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore, undefined, { repo: "acme-app", issue: 40 });
+      expect(detailed(calls)).toHaveLength(5);
+      expect(detailed(calls)[0]).toBe(40);
+      expect(queue?.runs.find((r) => r.issue === 40)).toMatchObject({ steps: [{ id: "build", retries: 1 }] });
+      expect(queue?.runs.find((r) => r.issue === 40)?.steps_missing).toBeUndefined();
+    });
+
+    it("詳細を開いていなければ、周期の読み取りで打つ数は上限の 5 件のままで、読まなかった実行は not_read にする", async () => {
+      const items = [...[1, 2, 3, 4, 5, 6].map((n) => runOf(n, "running")), runOf(40, "done")];
+      const { docker, calls } = dockerOf(items);
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(detailed(calls)).toHaveLength(5);
+      expect(detailed(calls)).not.toContain(40);
+      expect(queue?.runs.filter((r) => r.steps === null).map((r) => [r.issue, r.steps_missing])).toEqual(expect.arrayContaining([[40, "not_read"]]));
+    });
+
+    it.each(["done", "partial", "verifying", "waiting_on"])("%s の実行も、詳細を開くと経過を読む", async (result) => {
+      const { docker, calls } = dockerOf([runOf(11, "running"), runOf(40, result)]);
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore, undefined, { repo: "acme-app", issue: 40 });
+      expect(detailed(calls)).toEqual([40, 11]);
+      expect(queue?.runs.find((r) => r.issue === 40)).toMatchObject({ result, steps: [{ id: "build" }] });
+    });
+
+    it("1 件を指して読めて step_progress が無いときだけ unsupported にし、読めなかったときは not_read にする", async () => {
+      const items = [runOf(11, "running"), runOf(12, "running")];
+      const { docker } = fakeDocker((_c, command) => {
+        const issue = detailOf(command);
+        if (isQueue(command)) return ok(OLD_QUEUE);
+        if (issue === null) return ok({ items });
+        // #11 は項目を返さない NDF、#12 は打てなかった
+        return issue === 11 ? ok({ items: [items[0]] }) : { code: 1, stdout: "", stderr: "" };
+      });
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(queue?.runs.map((r) => [r.issue, r.steps, r.steps_missing]).sort()).toEqual([
+        [11, null, "unsupported"],
+        [12, null, "not_read"],
+      ]);
+    });
+
+    it("ほかのリポジトリの同じ番号を、詳細を開いた実行と取り違えない", async () => {
+      const items = [...[1, 2, 3, 4, 5].map((n) => runOf(n, "running")), runOf(40, "done")];
+      const { docker, calls } = dockerOf(items);
+      await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore, undefined, { repo: "other-app", issue: 40 });
+      expect(detailed(calls)).not.toContain(40);
+    });
+  });
+
   it("どちらも読めなければ null（送らず、前の値を保つ）", async () => {
     const docker: CommandRunner = async () => {
       throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });

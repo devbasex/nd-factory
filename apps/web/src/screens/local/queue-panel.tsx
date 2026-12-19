@@ -635,7 +635,12 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
       {run?.steps == null ? (
         <>
           {run?.step == null ? null : <p>{t("local.queue.run.step", { step: run.step })}</p>}
-          <p className="nd-note" data-part="run-no-steps">{t("local.queue.run.noSteps")}</p>
+          {/* 版のせいにする文は、NDF が本当に返さなかったときだけ。読まなかったもの（前の nd ランタイムを含む）は、開いている間に読み込む（#1371） */}
+          {run?.steps_missing === "unsupported" ? (
+            <p className="nd-note" data-part="run-no-steps">{t("local.queue.run.noSteps")}</p>
+          ) : run === null ? null : (
+            <p className="nd-note" data-part="run-steps-loading">{t("local.queue.run.stepsLoading")}</p>
+          )}
         </>
       ) : (
         <section aria-label={t("local.queue.run.steps")}>

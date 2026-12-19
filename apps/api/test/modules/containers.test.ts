@@ -6,9 +6,10 @@ import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
+import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-views.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
-import { bodyOf, fakeConnections, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
+import { bodyOf, fakeConnections, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // セッションのコンテナの操作と、マシンとの受け渡し（session-containers.md の「セッションのコンテナ」）
@@ -633,6 +634,46 @@ describe("セッションのキュー", () => {
     expect(await since()).toBe(first);
     await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: release("検査が落ちた") }], at.now.ms);
     expect(await since()).toBe(new Date(at.now.ms).toISOString());
+  });
+
+  describe("詳細を開いた実行（#1371）", () => {
+    const RUN = { repo: "web", issue: 40 };
+    const readOpened = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.read(principal, "session_queues.list", { machine_id: MCH, session_id, run: RUN });
+
+    it("持ち主が詳細を開いて読むと、開いている間だけその実行を返し、読まなくなると返さない", async () => {
+      const at = setup();
+      const a = (await at.running()) as Id<"ses">;
+      const viewed = () => queueRunViewed(at.db, MCH, at.now.ms);
+      await read(at, a);
+      expect(await viewed()).toBeNull();
+      await readOpened(at, a);
+      expect(await viewed()).toEqual({ session_id: a, ...RUN });
+      at.now.ms += 30_000;
+      await readOpened(at, a);
+      at.now.ms += 50_000;
+      expect(await viewed()).toEqual({ session_id: a, ...RUN });
+      at.now.ms += 11_000;
+      expect(await viewed()).toBeNull();
+    });
+
+    it("委任と、持ち主でない人の読み出しでは頼まない", async () => {
+      const at = setup();
+      const a = (await at.running()) as Id<"ses">;
+      await readOpened(at, a, delegation(OWNER));
+      await readOpened(at, a, human(MEMBER));
+      expect(await queueRunViewed(at.db, MCH, at.now.ms)).toBeNull();
+    });
+
+    it("HTTP の経路で、ハートビートの応答に開いている実行を載せる", async () => {
+      const session_id = `ses_${uuid(0x77)}`;
+      const unopened = await newEnv();
+      expect(bodyOf(await send(unopened, { body: heartbeatBody({}, unopened.key) }))["queue_run_viewed"]).toBeUndefined();
+      const e = await newEnv();
+      await markQueueViewed(e.userDb, ENDPOINT_MCH, session_id, RUN, e.clock.ms);
+      const heartbeat = await send(e, { body: heartbeatBody({}, e.key) });
+      expect(heartbeat.statusCode).toBe(200);
+      expect(bodyOf(heartbeat)["queue_run_viewed"]).toEqual({ session_id, ...RUN });
+    });
   });
 
   it("セッションを削除すると、キューも消える", async () => {

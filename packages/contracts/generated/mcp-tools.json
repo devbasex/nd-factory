@@ -14399,6 +14399,27 @@
               "session_id": {
                 "type": "string",
                 "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[^/]+$"
+                  },
+                  "issue": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "repo",
+                  "issue"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -14839,6 +14860,13 @@
                                   {
                                     "type": "null"
                                   }
+                                ]
+                              },
+                              "steps_missing": {
+                                "type": "string",
+                                "enum": [
+                                  "not_read",
+                                  "unsupported"
                                 ]
                               },
                               "interrupted": {

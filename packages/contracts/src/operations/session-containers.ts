@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -260,9 +260,10 @@ export const SESSION_CONTAINER_OPERATIONS = [
     rowId: "session_id",
     examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING])], after: { "session_containers.create": CREATED } },
   }),
-  // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧
+  // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧。run は、画面が詳細を開いている実行で、人が読むと、
+  // nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む（#1371）
   readQueue("session_queues.list", ["F31"], {
-    item: z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses") }),
+    item: z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), run: queueRunTarget.optional() }),
     result: okList(sessionQueueRow),
     rowId: "session_id",
     examples: {
