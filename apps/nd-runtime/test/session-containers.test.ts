@@ -298,6 +298,8 @@ describe("始める・停止・再開・削除", () => {
     m.refreshHooks(running);
     await vi.waitFor(() => expect(replaced).toHaveLength(2));
     expect(replaced[1]).toEqual(expect.arrayContaining(["--user", "0", NAMES.container, expect.stringContaining("claude-entry")]));
+    // 動いているコンテナにも、nd-approvals の入口を置く（#1372）
+    expect(replaced[1]).toEqual(expect.arrayContaining([expect.stringContaining("approvals-entry")]));
     m.refreshHooks(running);
     await m.idle();
     expect(replaced).toHaveLength(2);
@@ -2466,7 +2468,7 @@ esac
     const at = args.indexOf("--append-system-prompt");
     expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
-    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /承認.*画面にどう出るか.*nd-approvals.*オーナーの画面に頼まない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
 
   it.each([
@@ -2675,6 +2677,18 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       await writeFile(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "ndf@ai-plugins": [{ scope: "user", installPath }] } }));
       expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe(`${version} relay ls\n`);
     }
+  });
+
+  it("approvals-entry: nd-approvals は、作業場所によらず、hook と同じ nd ランタイムの写しの nd-approvals を呼ぶ（#1372）", async () => {
+    const entry = join(root, "nd-approvals");
+    const runtime = join(root, ".nd", "home", ".local", "state", "nd-runtime", "nd-runtime.mjs");
+    await mkdir(dirname(runtime), { recursive: true });
+    await writeFile(runtime, 'console.log(process.argv.slice(2).join(" "));\n');
+    const sh = async (args: string[], cwd?: string): Promise<string> =>
+      await new Promise((resolve, reject) => execFile("bash", args, { ...(cwd === undefined ? {} : { cwd }), env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_APPROVALS_ENTRY: entry } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
+    await sh([fileURLToPath(new URL("../session/session.sh", import.meta.url)), "approvals-entry"]);
+    await mkdir(join(root, "elsewhere"));
+    expect(await sh(["-c", '"$ND_APPROVALS_ENTRY"'], join(root, "elsewhere"))).toBe("nd-approvals\n");
   });
 
   it.each([

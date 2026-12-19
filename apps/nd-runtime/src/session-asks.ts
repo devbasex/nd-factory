@@ -13,7 +13,7 @@ import { isErrno } from "./state.ts";
 // 質問は、承認と同じ依頼（区分 ask）に、検証依頼は区分 verify の依頼にして送る。要約値は、伏せ字の前・切る前の質問から計算する
 
 /** 質問の依頼の工程の名前。API は、この名前で区分 ask にする */
-const ASK_STEP = "ask";
+export const ASK_STEP = "ask";
 /** 検証依頼の依頼の工程の名前。API は、この名前で区分 verify にする。`ndf run` の工程の名前（verify など）と重ならない名前にする */
 const VERIFY_STEP = "ask_verification";
 /** 1 回の `ndf ask` を待つ上限（ミリ秒） */
