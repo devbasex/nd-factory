@@ -39,6 +39,7 @@ covers:
   - "apps/api/src/entries/scheduled-fn.ts"
   - "apps/web/src/screens/me-machine-legacy.tsx"
   - "apps/web/src/screens/me-machine-setup.tsx"
+  - "apps/nd-runtime/test/status.test.ts"
 ---
 # 手元のマシンと nd ランタイム
 
