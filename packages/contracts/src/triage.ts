@@ -38,6 +38,9 @@ export type TriageAsk = {
 /** 同じ問いが繰り返されたときに、頼む文へ添える経緯 */
 export const TRIAGE_REPEATED_NOTE = "経緯: 24 時間以内に答えた同じ問いへ、前の答えを 1 回送り直しましたが、また同じ問いが出ました。前の答えでは進まない理由を確かめてから捌いてください。";
 
+/** 頼む文の中で、頼む先の名前（ISSUER_NAMES）の直後に続く語。頼む先を文から見分けるのに使う */
+const TRIAGER_MARK = "の権限で済むものは";
+
 /** 頼む先の会話へ送る、依頼を捌くよう頼む文 */
 export function triageAskText(ask: TriageAsk): string {
   const where = ask.issue ?? ask.repository;
@@ -52,7 +55,7 @@ export function triageAskText(ask: TriageAsk): string {
     `内容: ${ask.title}（${where}・区分 ${ask.gate}）`,
     `期限: ${ask.until}（過ぎると元の形のまま人へ出ます）`,
     ...(ask.repeated === true ? [TRIAGE_REPEATED_NOTE] : []),
-    `${name}の権限で済むものは人に問わずに捌き、人の判断が必要なものだけを、判断に必要な材料を付けて人へ出してください。`,
+    `${name}${TRIAGER_MARK}人に問わずに捌き、人の判断が必要なものだけを、判断に必要な材料を付けて人へ出してください。`,
     ...choices,
   ].join("\n");
 }
@@ -107,4 +110,10 @@ export function triageReportText(reports: readonly TriageReport[]): string | nul
 /** 頼む文（triageAskText）から、依頼の digest を取る。頼む文でなければ null。どの頼む文も、人へ出すコマンドの行を持つ */
 export function triageAskDigest(text: string): string | null {
   return /nd-approvals escalate ([0-9a-f]{64}) --file /.exec(text)?.[1] ?? null;
+}
+
+/** 頼む文（triageAskText）の頼む先。頼む文でないか、頼む先が分からなければ null */
+export function triageAskTriager(text: string): Triager | null {
+  if (triageAskDigest(text) === null) return null;
+  return (["butler", "organizer"] as const).find((triager) => text.includes(`${ISSUER_NAMES[triager]}${TRIAGER_MARK}`)) ?? null;
 }
