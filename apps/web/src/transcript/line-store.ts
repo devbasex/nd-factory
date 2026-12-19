@@ -197,6 +197,68 @@ function bySeq(chunks: readonly ChunkIn[]): ChunkIn[] {
   return [...chunks].sort((a, b) => a.seq - b.seq);
 }
 
+// ページのチャンク（頭は start）を読み、ページの状態にする。ページの中でバイト列が続かなければ、そこまでの末尾を 1 行として出し、続きから読む
+function readPage(start: ChunkIn, clipped: readonly ChunkIn[], out: Draft[]): FileState {
+  const page = newState(start);
+  for (const chunk of clipped) {
+    if (chunk.startOffset !== page.end && chunk !== start) {
+      if (page.pending.length > 0) out.push(textDraft(page, page.pending, { startSeq: page.pendingSeq, endSeq: page.pendingSeq, startOffset: page.pendingStart, endOffset: page.end }));
+      page.pending = EMPTY;
+      page.pendingStart = chunk.startOffset;
+      page.pendingSeq = chunk.seq;
+    }
+    feed(page, chunk, out);
+  }
+  return page;
+}
+
+// 読んだページ（最後のチャンクの seq は lastSeq）を、持っている状態の前につなぐ
+function joinPage(existing: FileState, page: FileState, lastSeq: number, out: Draft[]): void {
+  const contiguous = page.end === existing.start;
+  if (contiguous && existing.head !== null && page.head !== null && !page.headComplete) {
+    // ページに改行が無く、ページ全体が持っている頭の切れ端と同じ行の途中にある。行頭がまだ届いていないので行にせず、
+    // ページのバイト列を切れ端の前につないで持ち越す（1 行が 3 ページ以上にまたがっても途中のバイト列を欠かない）
+    existing.head = concatBytes(page.head, existing.head);
+    existing.start = page.start;
+    existing.headSeq = page.headSeq;
+    existing.trimmedStart = false;
+    return;
+  }
+  if (contiguous) joinTail(existing, page, out);
+  else splitTail(existing, page, lastSeq, out);
+  existing.start = page.start;
+  existing.head = page.head;
+  existing.headComplete = page.headComplete;
+  existing.headEnd = page.headEnd;
+  existing.headSeq = page.headSeq;
+  existing.trimmedStart = false;
+}
+
+// ページの末尾が、持っている頭の切れ端に続く
+function joinTail(existing: FileState, page: FileState, out: Draft[]): void {
+  if (existing.head === null) return;
+  if (existing.headComplete) {
+    // 頭の切れ端を、ページの末尾とつないで 1 行にする
+    const joined = concatBytes(page.pending, existing.head);
+    if (joined.length > 0) {
+      out.push(textDraft(page, joined, { startSeq: page.pendingSeq, endSeq: existing.headSeq, startOffset: page.pendingStart, endOffset: existing.headEnd }));
+    }
+    return;
+  }
+  // 持っているバイト列に改行がまだ無い。ページの末尾と合わせて、まだ行にならないバイト列として持つ
+  existing.pending = concatBytes(concatBytes(page.pending, existing.head), existing.pending);
+  existing.pendingStart = page.pendingStart;
+  existing.pendingSeq = page.pendingSeq;
+}
+
+// 頭の切れ端がつながらない。ページの末尾と切れ端を、それぞれ 1 行として出す（読めない行として見える）
+function splitTail(existing: FileState, page: FileState, lastSeq: number, out: Draft[]): void {
+  if (page.pending.length > 0) out.push(textDraft(page, page.pending, { startSeq: page.pendingSeq, endSeq: lastSeq, startOffset: page.pendingStart, endOffset: page.end }));
+  if (existing.head !== null && existing.head.length > 0) {
+    out.push(textDraft(existing, existing.head, { startSeq: existing.headSeq, endSeq: existing.headSeq, startOffset: existing.start, endOffset: existing.headEnd }));
+  }
+}
+
 export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_STORE_MAX_BYTES }): LineStore {
   const states = new Map<string, FileState>();
   let held: Held[] = [];
@@ -243,56 +305,9 @@ export function createLineStore(limits: { maxBytes: number } = { maxBytes: LINE_
     const clipped = fileChunks.map((chunk) => clipBack(chunk, limit)).filter((chunk): chunk is ChunkIn => chunk !== null);
     const start = clipped[0];
     if (start === undefined) return;
-    const page = newState(start);
-    for (const chunk of clipped) {
-      if (chunk.startOffset !== page.end && chunk !== start) {
-        // ページの中でバイト列が続かない。そこまでの末尾を 1 行として出し、続きから読む
-        if (page.pending.length > 0) out.push(textDraft(page, page.pending, { startSeq: page.pendingSeq, endSeq: page.pendingSeq, startOffset: page.pendingStart, endOffset: page.end }));
-        page.pending = EMPTY;
-        page.pendingStart = chunk.startOffset;
-        page.pendingSeq = chunk.seq;
-      }
-      feed(page, chunk, out);
-    }
-    if (existing === undefined) {
-      states.set(page.fileId, page);
-      return;
-    }
-    const contiguous = page.end === existing.start;
-    const lastSeq = clipped.at(-1)?.seq ?? start.seq;
-    if (contiguous && existing.head !== null && page.head !== null && !page.headComplete) {
-      // ページに改行が無く、ページ全体が持っている頭の切れ端と同じ行の途中にある。行頭がまだ届いていないので行にせず、
-      // ページのバイト列を切れ端の前につないで持ち越す（1 行が 3 ページ以上にまたがっても途中のバイト列を欠かない）
-      existing.head = concatBytes(page.head, existing.head);
-      existing.start = page.start;
-      existing.headSeq = page.headSeq;
-      existing.trimmedStart = false;
-      return;
-    }
-    if (contiguous && existing.head !== null && existing.headComplete) {
-      // 頭の切れ端を、ページの末尾とつないで 1 行にする
-      const joined = concatBytes(page.pending, existing.head);
-      if (joined.length > 0) {
-        out.push(textDraft(page, joined, { startSeq: page.pendingSeq, endSeq: existing.headSeq, startOffset: page.pendingStart, endOffset: existing.headEnd }));
-      }
-    } else if (contiguous && existing.head !== null) {
-      // 持っているバイト列に改行がまだ無い。ページの末尾と合わせて、まだ行にならないバイト列として持つ
-      existing.pending = concatBytes(concatBytes(page.pending, existing.head), existing.pending);
-      existing.pendingStart = page.pendingStart;
-      existing.pendingSeq = page.pendingSeq;
-    } else if (!contiguous) {
-      // 頭の切れ端がつながらない。ページの末尾と切れ端を、それぞれ 1 行として出す（読めない行として見える）
-      if (page.pending.length > 0) out.push(textDraft(page, page.pending, { startSeq: page.pendingSeq, endSeq: lastSeq, startOffset: page.pendingStart, endOffset: page.end }));
-      if (existing.head !== null && existing.head.length > 0) {
-        out.push(textDraft(existing, existing.head, { startSeq: existing.headSeq, endSeq: existing.headSeq, startOffset: existing.start, endOffset: existing.headEnd }));
-      }
-    }
-    existing.start = page.start;
-    existing.head = page.head;
-    existing.headComplete = page.headComplete;
-    existing.headEnd = page.headEnd;
-    existing.headSeq = page.headSeq;
-    existing.trimmedStart = false;
+    const page = readPage(start, clipped, out);
+    if (existing === undefined) states.set(page.fileId, page);
+    else joinPage(existing, page, clipped.at(-1)?.seq ?? start.seq, out);
   }
 
   function prepend(chunks: readonly ChunkIn[]): { added: readonly SourceLine[] } {
