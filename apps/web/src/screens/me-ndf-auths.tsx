@@ -419,19 +419,7 @@ function AccountRow(props: RowProps & { name: string }) {
         <td className="nd-account-state">
           <RowState view={view} account={account} />
         </td>
-        {account === undefined ? (
-          // ndf relay account list を送らない前の版の nd ランタイムは、5 時間と 7 日のうち高い方の使用率だけを送る
-          <td colSpan={2}>{status?.usage_percent == null ? none : t("settings.machines.auth.usage", { percent: status.usage_percent })}</td>
-        ) : (
-          <>
-            <td>
-              <UsageWindow value={account.five_hour} resetsAt={account.five_hour_resets_at} />
-            </td>
-            <td>
-              <UsageWindow value={account.seven_day} resetsAt={account.seven_day_resets_at} />
-            </td>
-          </>
-        )}
+        <AccountUsage status={status} />
         <td className="nd-account-wide nd-account-pin">
           {account?.pinned === true ? <span aria-hidden="true">●</span> : null}
           <span className="nd-visually-hidden">{pinnedLabel}</span>
@@ -448,20 +436,7 @@ function AccountRow(props: RowProps & { name: string }) {
         ? below(
             "ndf-auth-account-more",
             <>
-              <DetailList
-                items={[
-                  { name: t("settings.machines.auth.account.email"), value: account?.email ?? none },
-                  { name: t("settings.machines.auth.account.org"), value: account?.org_name ?? none },
-                  ...(account === undefined
-                    ? []
-                    : [
-                        { name: t("settings.machines.auth.account.kind"), value: t(RELAY_KIND_KEYS[account.kind]) },
-                        { name: t("settings.machines.auth.account.fiveHour"), value: <UsageWindow value={account.five_hour} resetsAt={account.five_hour_resets_at} /> },
-                        { name: t("settings.machines.auth.account.sevenDay"), value: <UsageWindow value={account.seven_day} resetsAt={account.seven_day_resets_at} /> },
-                        { name: t("settings.machines.auth.account.pinned"), value: pinnedLabel },
-                      ]),
-                ]}
-              />
+              <AccountDetails account={account} pinnedLabel={pinnedLabel} />
               {hasButtons ? <div className="nd-auth-actions">{rowButtons(props, view, t)}</div> : null}
             </>,
           )
@@ -474,6 +449,47 @@ function AccountRow(props: RowProps & { name: string }) {
 }
 
 // Claude アカウントの 5 時間か 7 日の使用率と、戻る時刻。読めなければ「—」
+// 行の 5 時間と 7 日の欄。ndf relay account list を送らない前の版の nd ランタイムは、5 時間と 7 日のうち高い方の使用率だけを送るので、2 列にまとめる
+function AccountUsage({ status }: { status: Status | null }) {
+  const { t } = useI18n();
+  const account = status?.account;
+  if (account === undefined) {
+    return <td colSpan={2}>{status?.usage_percent == null ? t("settings.machines.auth.account.none") : t("settings.machines.auth.usage", { percent: status.usage_percent })}</td>;
+  }
+  return (
+    <>
+      <td>
+        <UsageWindow value={account.five_hour} resetsAt={account.five_hour_resets_at} />
+      </td>
+      <td>
+        <UsageWindow value={account.seven_day} resetsAt={account.seven_day_resets_at} />
+      </td>
+    </>
+  );
+}
+
+// 名前を押すと行の下に開く、メールと組織。アカウントを送る版では、種類・5 時間と 7 日・固定も出す
+function AccountDetails({ account, pinnedLabel }: { account: RelayAccount | undefined; pinnedLabel: string }) {
+  const { t } = useI18n();
+  const none = t("settings.machines.auth.account.none");
+  return (
+    <DetailList
+      items={[
+        { name: t("settings.machines.auth.account.email"), value: account?.email ?? none },
+        { name: t("settings.machines.auth.account.org"), value: account?.org_name ?? none },
+        ...(account === undefined
+          ? []
+          : [
+              { name: t("settings.machines.auth.account.kind"), value: t(RELAY_KIND_KEYS[account.kind]) },
+              { name: t("settings.machines.auth.account.fiveHour"), value: <UsageWindow value={account.five_hour} resetsAt={account.five_hour_resets_at} /> },
+              { name: t("settings.machines.auth.account.sevenDay"), value: <UsageWindow value={account.seven_day} resetsAt={account.seven_day_resets_at} /> },
+              { name: t("settings.machines.auth.account.pinned"), value: pinnedLabel },
+            ]),
+      ]}
+    />
+  );
+}
+
 function UsageWindow({ value, resetsAt }: { value: number | null; resetsAt: string | null }) {
   const { t, locale, timeZone, now } = useI18n();
   return (
