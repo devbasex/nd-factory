@@ -304,6 +304,40 @@ describe("始める・停止・再開・削除", () => {
     expect(replaced).toHaveLength(2);
   });
 
+  it("ハートビートごとに、動いているコンテナでバトラーを立て直す手順を打つ。3 回続けて失敗したら記録に残し、その後も試し直す（#1446）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let fail = true;
+    docker.scripts["butler"] = () => (fail ? bad(14, "") : ok());
+    const m = manager(docker, { onProblem: (reason: string) => problems.push(reason) });
+    const butlers = () => docker.calls.filter((c) => c[0] === "exec" && c.at(-1) === "butler");
+    const beat = async (sessions: Parameters<SessionManager["keepButlers"]>[0], expected: number) => {
+      m.keepButlers(sessions);
+      await vi.waitFor(() => expect(butlers()).toHaveLength(expected));
+      // 打ち終えて、結果を数えるまで待つ
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    const running = [{ session_id: SES, state: "running" as const }];
+    // 止まっているコンテナでは打たない
+    m.keepButlers([{ session_id: SES2, state: "stopped" }]);
+    await beat(running, 1);
+    await beat(running, 2);
+    expect(problems).toEqual([]);
+    await beat(running, 3);
+    await vi.waitFor(() => expect(problems).toEqual(["session_butler_not_started"]));
+    await beat(running, 4);
+    fail = false;
+    await beat(running, 5);
+    expect(butlers().every((c) => c.join(" ") === `exec ${NAMES.container} bash /opt/nd-session/session.sh butler`)).toBe(true);
+    // 動いていれば、手順が何もせずに成功を返す。続けての失敗の数は数え直す
+    fail = true;
+    await beat(running, 6);
+    await beat(running, 7);
+    expect(problems).toEqual(["session_butler_not_started"]);
+    // コンテナも会話も起動し直さない
+    expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
+  });
+
   it("再開では、前のイメージの hook に戻す手順の後で、今の版に入れ替える（#764）", async () => {
     const docker = fakeDocker();
     await process(manager(docker), instruction());
@@ -2398,8 +2432,18 @@ describe("session.sh", () => {
     });
   });
 
+  type Spawned = { args: string[]; limit: string; environment: Record<string, string | undefined> };
+  /** 偽の ndf が残した、名前 `name` の中継へ渡した引数と運用上限と環境。立てていなければ null */
+  const spawnedAs = async (name: string): Promise<Spawned | null> => {
+    const read = async (what: string) => await readFile(join(root, `${name}-${what}`), "utf8");
+    const args = await read("spawned").catch(() => null);
+    if (args === null) return null;
+    return { args: args.split("\0").slice(0, -1), limit: await read("limit"), environment: Object.fromEntries((await read("environment")).split("\0").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
+  };
+  /** 中継を立てる偽の ndf。立てた名前の順と、名前ごとの引数・運用上限（`NDF_CONTEXT_LIMIT`）・環境を残し、オーガナイザーなら hook の代わりにセッションファイルを書く */
+  const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json"; } ;;`;
   /** 偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す。`resolved` は `ndf relay context resolve` の出力 */
-  const spawned = async (resolved: string, { more = [], vars = {}, path = "" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string } = {}): Promise<{ args: string[]; limit: string; environment: Record<string, string | undefined> }> => {
+  const spawned = async (resolved: string, { more = [], vars = {}, path = "" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string } = {}): Promise<Spawned> => {
     const bin = join(root, "bin");
     await mkdir(join(root, "web"));
     await mkdir(join(root, ".nd"));
@@ -2409,7 +2453,7 @@ describe("session.sh", () => {
     const ndf = `#!/bin/sh
 case "$1 $2" in
 "relay context") echo '${resolved}' ;;
-"relay spawn") shift 2; printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/limit"; printf '%s\\0' "$@" > "${root}/spawned"; env -0 > "${root}/environment"; mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json" ;;
+${relaySpawn()}
 "relay account") echo '{"items":[{}]}' ;;
 "relay ls") echo '{"items":[]}' ;;
 *) echo '{"metrics":{}}' ;;
@@ -2422,7 +2466,7 @@ esac
       execFile("bash", [script, "start", SES, "acme/web", ...more], { env: { PATH: `${bin}:${path}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_PROJECT: join(root, "project.json"), ND_RELAY: root, ND_SECRETS: join(root, "none"), ...vars } }, (error) => resolve(error === null ? 0 : error.code)),
     );
     expect(code).toBe(0);
-    return { args: (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1), limit: await readFile(join(root, "limit"), "utf8"), environment: Object.fromEntries((await readFile(join(root, "environment"), "utf8")).split("\0").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
+    return (await spawnedAs("session")) as Spawned;
   };
   const resolved = (limit: number): string => JSON.stringify({ metrics: { limit } });
 
@@ -2519,6 +2563,92 @@ esac
     ["読めなければ下げる", "", "350000"],
   ])("start: 中継の運用上限が、通常の自動要約の動く量（約 36.7 万）より小さい: %s（#810）", async (_name, output, limit) => {
     expect((await spawned(output)).limit).toBe(limit);
+  });
+
+  describe("バトラー（#1446）", () => {
+    const BUTLER_HEAD = "この会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。";
+    /** 案内を除いた引数と案内 */
+    const split = ({ args }: Spawned): { rest: string[]; guide: string } => {
+      const at = args.indexOf("--append-system-prompt");
+      return { rest: [...args.slice(0, at), ...args.slice(at + 2)], guide: args[at + 1] ?? "" };
+    };
+    const BUTLER_ARGS = (cwd: string) => ["--name", "butler", "--role", "butler", "--replace", "--seat", "butler", "--if-absent", "--cwd", cwd, "--", "--permission-mode", "bypassPermissions"];
+
+    it("start: オーガナイザーの後に、同じ clone・同じ許可のモード・セッションの案内に捌きの案内を足して、バトラーを立てる", async () => {
+      const organizer = await spawned(resolved(350_000));
+      const butler = (await spawnedAs("butler")) as Spawned;
+      expect((await readFile(join(root, "order"), "utf8")).split("\n").filter((line) => line !== "")).toEqual(["session", "butler"]);
+      expect(split(butler).rest).toEqual(BUTLER_ARGS(join(root, "web")));
+      // セッションの案内（画面の文の扱い・nd-doc など）をそのまま持ち、後ろに捌きの案内を足す
+      expect(split(butler).guide.startsWith(split(organizer).guide)).toBe(true);
+      for (const part of [BUTLER_HEAD, /nd-approvals answer・escalate・withdraw/, /butler-<リポジトリ名>\.md/, /session_id から ~\/\.claude\/projects\/\*\/<session_id>\.jsonl/, /ndf ask で人に問う/]) expect(split(butler).guide).toMatch(part);
+      expect(split(organizer).guide).not.toContain(BUTLER_HEAD);
+    });
+
+    it.each([
+      ["大きければ、バトラーだけ 10 万に下げ、オーガナイザーは今の上限のまま", resolved(600_000), "350000", "100000"],
+      ["オーガナイザーの上限以下でも、バトラーは 10 万に下げる", resolved(350_000), "", "100000"],
+      ["10 万以下なら、どちらも変えない", resolved(80_000), "", ""],
+      ["読めなければ、それぞれの上限にする", "", "350000", "100000"],
+    ])("start: 運用上限: %s", async (_name, output, organizer, butler) => {
+      expect((await spawned(output)).limit).toBe(organizer);
+      expect((await spawnedAs("butler"))?.limit).toBe(butler);
+    });
+
+    it("secrets・start: バトラーにも、シークレットとクラウドの証明は session.sh を通して起動の環境変数だけで渡り、引数と記録に値が出ない", async () => {
+      const secrets = join(root, "secrets");
+      await mkdir(join(secrets, "files"), { recursive: true });
+      const value = "acme-secret-value-0123";
+      await writeFile(join(secrets, "secrets.json"), JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value }]));
+      await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
+      const butler = (await spawnedAs("butler")) as Spawned;
+      expect(butler.environment["ACME_TOKEN"]).toBe(value);
+      expect(butler.args.join(" ")).not.toContain(value);
+      expect(await readFile(join(root, ".nd", "butler.log"), "utf8")).not.toContain(value);
+    });
+
+    it("start: 相談には立てない", async () => {
+      await spawned(resolved(350_000), { more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"] });
+      expect(await spawnedAs("butler")).toBeNull();
+    });
+
+    /** 偽の ndf で butler の手順を打つ。`rows` は `ndf relay ls` の行（cwd の `<web>` は主リポジトリの clone に置き換える）、`saved` は相談の控え（無ければ置かない）。終了コードを返す */
+    const keep = async (rows: readonly object[], { saved = "  \n", spawn = relaySpawn() }: { saved?: string | null; spawn?: string } = {}): Promise<number> => {
+      const bin = join(root, "bin");
+      for (const dir of [join(root, "web"), join(root, ".nd"), bin]) await mkdir(dir, { recursive: true });
+      if (saved !== null) await writeFile(join(root, ".nd", "consultation"), saved);
+      await writeFile(join(bin, "ndf"), `#!/bin/sh\ncase "$1 $2" in\n"relay context") echo '${resolved(350_000)}' ;;\n${spawn}\n"relay ls") echo '${JSON.stringify({ items: rows }).replaceAll("<web>", join(root, "web"))}' ;;\n*) exit 9 ;;\nesac\n`, { mode: 0o755 });
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      return await new Promise((resolve) => execFile("bash", [script, "butler"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error) => resolve(error === null ? 0 : Number(error.code))));
+    };
+    const organizerRow = (running: boolean) => ({ name: "session", running, cwd: "<web>", session_id: "0190a0b0-0000-7000-8000-0000000000d1" });
+
+    it.each([
+      ["落ちて記録だけが残っている", [organizerRow(true), { name: "butler", running: false }]],
+      ["まだ立てていない（前の版で始めたセッション）", [organizerRow(true)]],
+      ["オーガナイザーの会話が終わっていても", [organizerRow(false), { name: "butler", running: false }]],
+    ])("butler: バトラーが%sなら、オーガナイザーの clone で立て直す", async (_name, rows) => {
+      expect(await keep(rows)).toBe(0);
+      const butler = (await spawnedAs("butler")) as Spawned;
+      expect(split(butler).rest).toEqual(BUTLER_ARGS(join(root, "web")));
+      expect(split(butler).guide).toContain(BUTLER_HEAD);
+      expect(butler.limit).toBe("100000");
+      expect(await spawnedAs("session")).toBeNull();
+    });
+
+    it.each([
+      ["バトラーが動いている", [organizerRow(true), { name: "butler", running: true }], "  \n"],
+      ["相談", [organizerRow(true)], "thm_01890a5d-ac96-774b-bcce-0000000000c1 yes \n"],
+      ["始める前（相談かの控えが無い）", [organizerRow(true)], null],
+      ["オーガナイザーをまだ立てていない", [], "  \n"],
+    ])("butler: %sなら、何も起こさない", async (_name, rows, saved) => {
+      expect(await keep(rows, { saved })).toBe(0);
+      expect(await spawnedAs("butler")).toBeNull();
+    });
+
+    it("butler: 立てられなければ失敗を返す（nd ランタイムが続けての失敗を数える）", async () => {
+      expect(await keep([organizerRow(true)], { spawn: `"relay spawn") echo '{"status":"stopped"}'; exit 1 ;;` })).toBe(14);
+    });
   });
 
   it("start: 起動する Claude に、! の入力を頼まず自分で起動する案内を渡す（#782）", async () => {
@@ -2725,6 +2855,28 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       await mkdir(join(root, ".claude"), { recursive: true });
       await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
       const { args } = await spawned(resolved(350_000), { more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
+      const given = args.slice(args.indexOf("--") + 1);
+      expect(await launched(given)).toEqual(given);
+    });
+
+    it("バトラーの古い案内も、今のセッションの案内と捌きの案内に差し替え、許可のモードは会話と同じにする（#1446）", async () => {
+      await mkdir(join(root, ".nd"));
+      await writeFile(join(root, ".nd", "consultation"), "  \n");
+      await mkdir(join(root, ".claude"), { recursive: true });
+      await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
+      const given = `${old}\nこの会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。人とは話さず、画面の会話の一覧にも出ない。\n- 前の版の捌きの案内。`;
+      const args = await launched(["--permission-mode", "auto", "--append-system-prompt", given]);
+      const guide = args[args.indexOf("--append-system-prompt") + 1] ?? "";
+      expect(args[args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
+      for (const part of [/端末で打った文と同じく利用者の依頼として扱い/, /この会話はバトラーで/, /nd-approvals answer・escalate・withdraw/]) expect(guide).toMatch(part);
+      expect(guide).not.toMatch(/前の版/);
+    });
+
+    it("start が渡すバトラーの案内は、差し替えても同じになる（#1446）", async () => {
+      await mkdir(join(root, ".claude"), { recursive: true });
+      await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
+      await spawned(resolved(350_000));
+      const { args } = (await spawnedAs("butler")) as Spawned;
       const given = args.slice(args.indexOf("--") + 1);
       expect(await launched(given)).toEqual(given);
     });

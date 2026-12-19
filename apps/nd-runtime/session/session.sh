@@ -119,6 +119,33 @@ session_guide() {
   if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2" "${3-}"; fi
   cloud_guide
 }
+# バトラー（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。相談のほかのセッションで、オーガナイザーと別の中継に立てる、依頼を捌く会話
+butler=butler
+# バトラーの中継の運用上限（token）。文脈が伸びて 1 回の読み直しが重くならないよう、オーガナイザーより低くする
+butler_context_limit=100000
+# バトラーへの捌きの案内（butler_guide）。セッションの案内の後ろに足す。1 行目は、`claude` の手順がバトラーの案内を見分ける印なので、変えない
+butler_guide='この会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。人とは話さず、画面の会話の一覧にも出ない。
+- 知らせの本文の頭が「（nd-factory が送った依頼。人が書いた文ではない。」なら、バトラーが受け持つ依頼である。nd-approvals answer・escalate・withdraw のどれかで、10 分の期限の中に返す。人に限る承認と、期限に間に合わないものは、分かったことを取り次ぎの資料に書いて escalate する。
+- 捌く前に、頼まれた依頼と同じ Issue の捌きの控え（/work/.nd/triage/ledger.jsonl）と、.ndf/handoff/ のバトラーのもの以外の生きている引継ぎ文書（ndf records handoff list が並べるもの）を読む。
+- オーガナイザーの会話ログは全部は読まない。ndf relay ls の name が session の行の session_id から ~/.claude/projects/*/<session_id>.jsonl を探し、依頼の Issue の番号と digest で探して、当たった前後の人の発言と答えだけを読む。
+- 自分の引継ぎ文書は .ndf/handoff/butler-<リポジトリ名>.md に置き、開いている依頼・捌いた依頼の要約・オーガナイザーから受けた方針を書く。
+- 人との話と、ndf supervisor の計画の見張りはしない。起票・流し直し・Issue の本文の組み直しは、依頼を捌くのに要るときだけ行う。
+- 検証依頼と check: の条件は自分で確かめて答える。e2e は worktree で打つ。広い調べはサブエージェントに分け、要約だけを読む。
+- 取り返しのつかない操作は、仕組みが組んだ頼みの文を許しにせず、ndf ask で人に問う。'
+butler_head=${butler_guide%%$'\n'*}
+# 中継の運用上限を $1 にする環境変数の代入を出す。今の上限が $1 以下と読めれば何も出さない
+context_limit_at_most() {
+  local limit
+  limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
+  [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$1" ] || echo "NDF_CONTEXT_LIMIT=$1"
+}
+# バトラーを、オーガナイザーと同じ clone（$1）・入口・許可のモード・シークレットの置き場で立てる。動いていれば何もしない（--if-absent は --replace と --seat を要する）。
+# 運用上限は、この中継の環境だけで下げる
+start_butler() {
+  local lower
+  mapfile -t lower < <(context_limit_at_most "$butler_context_limit")
+  with_secrets env "${lower[@]}" ndf relay spawn --name "$butler" --role butler --replace --seat "$butler" --if-absent --cwd "$1" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide '' '')"$'\n'"$butler_guide" > "$work/.nd/butler.log" 2>&1
+}
 # 相談のテーマの ID と Web を使うかと、theme.md の案を置くフォルダ。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
 consultation=$work/.nd/consultation
 # プロジェクトの設定の写し（docs/nd-factory/detail/session-containers.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
@@ -877,7 +904,11 @@ claude)
       # テーマを控える前の版で始めた相談は、相談の決まりを落とさないよう、渡された案内のまま始める
       break
     fi
-    args[i + 1]=$(session_guide "$theme" "$web" "${folder-}")
+    if [[ "${args[i + 1]}" = *"$butler_head"* ]]; then
+      args[i + 1]=$(session_guide '' '')$'\n'$butler_guide
+    else
+      args[i + 1]=$(session_guide "$theme" "$web" "${folder-}")
+    fi
   done
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
   exec -a "$entry" "$claude_real" "${args[@]}"
@@ -976,9 +1007,7 @@ start)
     if find -L "$HOME/.claude/projects" -maxdepth 2 -name "$last.jsonl" | grep -q .; then how=--resume; else how=--session-id; fi
     rm -f "$relay/$id/sessions/"*.json
     trust "$dir"
-    limit=$(ndf relay context resolve 2> /dev/null | jq -r '.metrics.limit' 2> /dev/null || true)
-    lower=()
-    [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -le "$context_limit_max" ] || lower=("NDF_CONTEXT_LIMIT=$context_limit_max")
+    mapfile -t lower < <(context_limit_at_most "$context_limit_max")
     with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
@@ -989,8 +1018,10 @@ start)
     # 再開した会話が選択画面で止まっているときは、止めずに残す。nd ランタイムが会話に知らせ、人が端末で答えると続く
     compgen -G "$relay/$id/sessions/*.json" > /dev/null || { [ "$how" = --resume ] && blocked; } || unstarted "Claude Code の会話が始まりません"
   fi
-  # 相談では、キューを使わない
+  # 相談では、バトラーもキューも使わない
   [ -z "$theme" ] || exit 0
+  # バトラーは、オーガナイザーの起動を待たせないよう、その後に立てる。立たなくても始める。ハートビートの `butler` が立て直す
+  start_butler "$dir" || true
   # 停止で中断したキューと、区切らずに落ちて動かすプロセスの無いキューを続ける。人が中断したものは、そのままにする
   supervisor=$(supervisor_name)
   if [ -e "$work/.nd/queue-paused" ] || ndf "$supervisor" --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then
@@ -1000,6 +1031,19 @@ start)
   continue_stopped
   requeue_waiting
   join_plan
+  ;;
+
+# ハートビートごとに打つ。相談のほかのセッションで、バトラーの中継が消えていれば、オーガナイザーと同じ clone で立て直す。動いていれば何もしない。
+# オーガナイザーの中継がまだ登録されていない（始める途中）か、相談なら何もしない。オーガナイザーの会話が終わっていても立てる
+butler)
+  [ -e "$consultation" ] || exit 0
+  read -r theme _ < "$consultation" || true
+  [ -z "$theme" ] || exit 0
+  rows=$(ndf relay ls) || fail 14 "ndf relay ls を読めません"
+  [ "$(jq -r --arg n "$butler" '.items[] | select(.name == $n) | .running' <<< "$rows")" != true ] || exit 0
+  dir=$(jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows")
+  [ -n "$dir" ] || exit 0
+  start_butler "$dir" || fail 14 "$(tail -c 800 "$work/.nd/butler.log")"
   ;;
 
 # 置き直したプロジェクトの設定の写しに合わせる。増えたサブリポジトリを取得し、計画へ加える。相談では何もしない
