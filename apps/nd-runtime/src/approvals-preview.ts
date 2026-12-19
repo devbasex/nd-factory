@@ -9,6 +9,7 @@ import type { Io } from "./io.ts";
 import { ASK_STEP } from "./session-asks.ts";
 import { issuerOf, type PlaceApprovals, readSessionApprovals, type SessionPlace } from "./session-approvals.ts";
 import { isSkipped, listSessions } from "./sessions.ts";
+import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
 
 // セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。
 // nd ランタイムがこのコンテナから画面へ送る承認の行を、同じ読み方（readSessionApprovals）で読み、1 行ずつ出す。
@@ -22,7 +23,9 @@ export const OVERLAP_MARK = "[重なり]";
 const USAGE = `使い方: nd-approvals
   nd ランタイムがこのコンテナから画面へ送る承認の行を、1 行ずつ出す（種類・出した者・リポジトリ・Issue・工程・digest・内容）。
   同じ Issue に 2 行以上あれば、行の頭に ${OVERLAP_MARK} を付ける。
-  ワーカーとレフェリーの行は、まずオーガナイザーが nd-approvals answer・escalate・withdraw で捌く（nd-approvals answer --help）`;
+  ワーカーとレフェリーの行は、まずオーガナイザーが nd-approvals answer・escalate・withdraw で捌く（nd-approvals answer --help）。
+nd-approvals stats [--days <日数>]
+  捌きの控えとバトラーの会話の記録から、直近の日数（既定は 7）の捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す`;
 
 /** 出した者の名前（#1385） */
 const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー" };
@@ -76,6 +79,7 @@ const isTriageCommand = (word: string | undefined): word is (typeof TRIAGE_COMMA
 export async function ndApprovalsCommand(args: readonly string[], io: Io, run: SessionPlace["run"] = (command) => createCommandRunner(command), relayRoot: string = RELAY_ROOT): Promise<number> {
   const [first, ...rest] = args;
   if (isTriageCommand(first)) return await ndApprovalsTriageCommand(first, rest, io, { relayRoot });
+  if (first === "stats") return await ndApprovalsStatsCommand(rest, io, run("ndf"));
   if (args.length > 0) {
     io.err(USAGE);
     return 2;

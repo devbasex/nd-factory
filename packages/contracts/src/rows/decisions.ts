@@ -210,6 +210,8 @@ export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
 export type TriageReason = z.infer<typeof triageReason>;
 // オーガナイザーが捌く期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す
 export const TRIAGE_WINDOW_MS = 20 * 60_000;
+// バトラーが捌く期限の長さ（ミリ秒。decisions.md の「バトラーに替える」）。過ぎたら元の形のまま人へ出す
+export const BUTLER_TRIAGE_WINDOW_MS = 10 * 60_000;
 
 /** オーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
 export const isHeld = (row: { readonly triage?: "organizer" | "human" | undefined; readonly triage_until?: string | undefined }, nowMs: number): boolean =>
