@@ -490,7 +490,9 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
       return origin === undefined ? { code: 128, stdout: "", stderr: "not a git repository" } : { code: 0, stdout: `${origin}\n`, stderr: "" };
     };
     const sh: CommandRunner = async () => ({ code: 0, stdout: main, stderr: "" });
-    return { calls, place: { container_id: containerId, run: (command: string): CommandRunner => (command === "git" ? git : command === "sh" ? sh : ndf) } };
+    // 質問の Issue はどれも開いている（閉じた Issue の質問の取り下げは approvals-preview.test.ts）
+    const gh: CommandRunner = async () => ({ code: 0, stdout: "OPEN\n", stderr: "" });
+    return { calls, place: { container_id: containerId, run: (command: string): CommandRunner => (command === "git" ? git : command === "sh" ? sh : command === "gh" ? gh : ndf) } };
   }
 
   it("主リポジトリのコンテナで、計画の asking の repo がサブリポジトリのクローンなら、そのリポジトリの名前で承認の依頼にし、画面の承認をそのクローンで渡す", async () => {

@@ -97,3 +97,8 @@ export function triageReportText(reports: readonly TriageReport[]): string | nul
   }
   return [head, ...kept].join("\n");
 }
+
+/** 頼む文（triageAskText）から、依頼の digest を取る。頼む文でなければ null。どの頼む文も、人へ出すコマンドの行を持つ */
+export function triageAskDigest(text: string): string | null {
+  return /nd-approvals escalate ([0-9a-f]{64}) --file /.exec(text)?.[1] ?? null;
+}

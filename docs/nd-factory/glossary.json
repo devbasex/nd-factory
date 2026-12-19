@@ -1614,6 +1614,13 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "捌きの控え",
+      "identifier": "triage_ledger",
+      "context": "judgment",
+      "meaning": "オーガナイザーかバトラーが依頼を捌いた（自分で答えた・人へ出した・取り下げた）ときに、時刻・digest・Issue・返し・理由を 1 行ずつ足す、セッションのコンテナの中のファイル。会話を区切っても前の答えと経緯を失わないために読み、nd-approvals stats が集計する",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "版の固定",
       "context": "platform",
       "meaning": "CI と開発の道具・イメージ・GitHub Actions・Node.js・NDF の版を、リポジトリの中の値（版・要約値・コミット）で決めること。値は Renovate が最新へ上げ、人は書き換えない。Renovate が上げない固定は、理由を添えた例外だけにする",
