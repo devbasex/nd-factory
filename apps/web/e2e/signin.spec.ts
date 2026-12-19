@@ -114,6 +114,11 @@ test("IdP の画面で止まった後に画面へ戻り、「最初からやり�
   // 認可コードを交換せず、サインインは自動で始めない
   expect(rec.authorize).toHaveLength(1);
   expect(rec.token).toHaveLength(0);
+
+  // Google は断ったアカウントを覚えているので、やり直した後はアカウントを選ぶ画面を出させる
+  await page.getByRole("button", { name: "Google でサインイン" }).click();
+  await expect.poll(() => rec.authorize.length).toBe(2);
+  expect(rec.authorize.map((url) => url.searchParams.get("prompt"))).toEqual([null, "select_account"]);
 });
 
 test("IdP が断って error 付きで戻ると、理由と、別の方法と最初からやり直す操作を出し、URL から error を消す", async ({ page, baseURL }) => {
