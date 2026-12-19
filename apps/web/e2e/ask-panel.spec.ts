@@ -76,6 +76,15 @@ test("文中の根拠のリンクを押すと、横の判断資料の根拠の�
   await expect(panel(page).locator('[data-evidence="0"]')).toHaveAttribute("aria-current", "true");
 });
 
+test("サブリポジトリで出した質問は、文中の `#番号` が、主リポジトリでなくそのサブリポジトリの Issue を指す（#1327）", async ({ page }) => {
+  // nd ランタイムは、サブリポジトリ（acme/plugins）で出した質問をそのリポジトリで登録する。会話は主リポジトリ（acme/api）のセッション
+  const ask = { ...(ASK["material"] as { ask: Row }).ask, blocked: "#6479 の作り方が決まらない" };
+  const world = worldOf();
+  world.replies["approvals.get"] = { ok: true, item: { ...ASK, place: { ...(ASK["place"] as Row), repository: "acme/plugins" }, material: { ...(ASK["material"] as Row), ask } } };
+  await open(page, world, `${SESSION}?panel=question&id=${ID}`);
+  await expect(panel(page).getByRole("link", { name: "#6479", exact: true })).toHaveAttribute("href", "https://github.com/acme/plugins/issues/6479");
+});
+
 test("選択肢と文で回答する。何も選ばずには送らない", async ({ page }) => {
   const world = worldOf();
   await open(page, world, `${SESSION}?panel=question&id=${ID}`);

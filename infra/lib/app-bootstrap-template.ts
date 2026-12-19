@@ -589,11 +589,10 @@ function restrictDeployStatements(statements: Statement[], appStack: string, exe
           },
           { Sid: "DeployExistingChanges", Effect: "Allow", Action: actions.filter((a) => !conditioned.includes(a)), Resource: appStack },
         ];
+      // スタックの削除と削除保護の変更は通常の反映に要らず、利用者のデータを持つスタックを消せるので外す（#187）。
+      // 要るときは、持ち主の承認を受けて人が打つ
       case "CliPermissions":
-        return [
-          { Sid: key, Effect: "Allow", Action: actions.filter((a) => a.startsWith("cloudformation:")), Resource: appStack },
-          { Sid: "CliIdentity", Effect: "Allow", Action: "sts:GetCallerIdentity", Resource: "*" },
-        ];
+        return [{ Sid: "CliIdentity", Effect: "Allow", Action: "sts:GetCallerIdentity", Resource: "*" }];
       case "PassRole":
         if (!same(s.Resource, { "Fn::Sub": "${CloudFormationExecutionRole.Arn}" })) unexpected("iam:PassRole の対象");
         return [s];

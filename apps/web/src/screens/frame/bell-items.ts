@@ -2,6 +2,7 @@ import { generatePath } from "react-router";
 import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { isSessionRun } from "@nd-factory/contracts/ndf-run";
 import { questionOpenedAt } from "@nd-factory/contracts/local-question";
+import { failurePlace } from "@nd-factory/contracts/queue-failures";
 import type { BrowserApproval } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { routePath } from "../../routes/route-table.ts";
@@ -47,8 +48,9 @@ type BellAbout =
   | { type: "permission" }
   | { type: "browser"; approval: BrowserApproval }
   // run は、続きを流すか一覧から外せる実行。セッションのリポジトリの実行でなければ null。item は、run が無いときに対処済みにできるキューの項目
-  | { type: "failure"; reason: string | null; run: WaitingRun | null; item: WaitingItem | null }
-  | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null; item: WaitingItem | null }
+  // recordAt は、止まった実行の記録があるリポジトリ（failurePlace）。会話に対処を頼む文に書く。分からなければ null か無い（#1307）
+  | { type: "failure"; reason: string | null; run: WaitingRun | null; item: WaitingItem | null; recordAt?: string | null }
+  | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null; item: WaitingItem | null; recordAt?: string | null }
   | { type: "login" };
 
 export type BellItem = {
@@ -212,7 +214,7 @@ function conversationOfQueue(
 }
 
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own, answerable }: BellContext): BellItem[] {
-  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, askedAt = null }): BellItem[] => {
+  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, askedAt = null, github = null }): BellItem[] => {
     const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
     if (conversation === null) return [];
     const handed = isHanded(askedAt, stopped?.updatedAt ?? null, answerable.some((row) => row.key === conversation.sessionKey));
@@ -233,7 +235,7 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
         title: `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
         ...conversation,
         since,
-        about: interrupted === null ? { type: "failure", reason, run, item } : { type: "interrupted", cause: interrupted, continueProblem, run, item },
+        about: { ...(interrupted === null ? { type: "failure", reason } : { type: "interrupted", cause: interrupted, continueProblem }), run, item, recordAt: failurePlace({ repo: repo ?? "-", github }) },
       },
     ];
   });

@@ -406,29 +406,38 @@ export function carryOverContainers(
     if (live.has(slot) || kept.has(slot)) continue;
     // サブエージェントの会話は、本体を送らないなら送らない
     if (quiet.has(conv.path) || (conv.sub !== undefined && quiet.has(conv.sub.parent.path)) || !records.includes(conv.record)) continue;
-    const rec = conv.record;
     const read = reads.find((r) => r.path === conv.path);
-    if (read === undefined) {
-      // 読む量の上限や一時的な失敗で読めなかった。終わった後の大きさがまだ分からないので、終端を決めずに次の回も `cursors` に残す
-      // （前の回の大きさが送信済みの位置以下でも、その後に最後の応答が書き足されているかもしれない）
-      if (conv.drainEnd !== undefined && conv.drainEnd <= rec.sent_offset) continue;
-      kept.set(slot, { ...conv, size: Math.max(conv.size, rec.sent_offset), fetched: null });
-      continue;
-    }
-    // 消えた会話ログ・置き換わった会話ログには、送り切る続きが無い
-    if (read.device === 0 && read.inode === 0 && read.size === 0) continue;
-    const known = rec.dev !== 0 || rec.ino !== 0;
-    if (rec.sent_offset > 0 && known && (rec.dev !== read.device || rec.ino !== read.inode)) continue;
-    const end = conv.drainEnd ?? read.size;
-    const size = Math.min(read.size, end);
-    if (size <= rec.sent_offset) continue;
-    const fetched = { offset: read.offset, bytes: drainBytes(read, end), prevTail: read.prev_tail_sha256 };
-    // 終わった会話ログの、改行の無い末尾は待たない
-    if (read.offset === rec.sent_offset && fetched.bytes.length === 0) continue;
-    if (read.offset === rec.sent_offset && known && read.prev_tail_sha256 !== "") rec.tail_sha256 = read.prev_tail_sha256;
-    kept.set(slot, { ...conv, dev: read.device, ino: read.inode, size, drainEnd: end, fetched });
+    const carried = read === undefined ? carryUnread(conv) : carryRead(conv, read);
+    if (carried !== null) kept.set(slot, carried);
   }
   return [...kept.values()];
+}
+
+/**
+ * 読む量の上限や一時的な失敗で、この回に読めなかった終わった会話ログ。終わった後の大きさがまだ分からないので、終端を決めずに次の回も `cursors` に残す
+ * （前の回の大きさが送信済みの位置以下でも、その後に最後の応答が書き足されているかもしれない）
+ */
+function carryUnread(conv: Conv): Conv | null {
+  const rec = conv.record;
+  if (conv.drainEnd !== undefined && conv.drainEnd <= rec.sent_offset) return null;
+  return { ...conv, size: Math.max(conv.size, rec.sent_offset), fetched: null };
+}
+
+/** この回に読めた終わった会話ログ。送り切る続きが残れば、終端を固定して残す */
+function carryRead(conv: Conv, read: CollectResult["reads"][number]): Conv | null {
+  const rec = conv.record;
+  // 消えた会話ログ・置き換わった会話ログには、送り切る続きが無い
+  if (read.device === 0 && read.inode === 0 && read.size === 0) return null;
+  const known = rec.dev !== 0 || rec.ino !== 0;
+  if (rec.sent_offset > 0 && known && (rec.dev !== read.device || rec.ino !== read.inode)) return null;
+  const end = conv.drainEnd ?? read.size;
+  const size = Math.min(read.size, end);
+  if (size <= rec.sent_offset) return null;
+  const fetched = { offset: read.offset, bytes: drainBytes(read, end), prevTail: read.prev_tail_sha256 };
+  // 終わった会話ログの、改行の無い末尾は待たない
+  if (read.offset === rec.sent_offset && fetched.bytes.length === 0) return null;
+  if (read.offset === rec.sent_offset && known && read.prev_tail_sha256 !== "") rec.tail_sha256 = read.prev_tail_sha256;
+  return { ...conv, dev: read.device, ino: read.inode, size, drainEnd: end, fetched };
 }
 
 /** 収集コンテナが読んだ増えた分を、送る範囲の終端（`drainEnd`）までにし、最後の改行で切る */

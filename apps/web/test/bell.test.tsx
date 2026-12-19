@@ -197,8 +197,10 @@ describe("ベルに並べるもの", () => {
     const failure = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: null, issue: 7, reason: null, interrupted: "lost", step: "検査", since: AT, run: { updatedAt: AT, stepId: "check", reason: null }, item: null, continueProblem: "tmux", waits: [], settled: false } as BellSource["failures"][number];
     const items = (failures: BellSource["failures"], until: string | null) =>
       bellItems(sourceOf([own], { failures, containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_runs: until === null ? [] : [{ issue: 7, until }] })] }))!.map((item) => item.about);
-    expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", continueProblem: "tmux", run: { issue: 7, updatedAt: AT, step: "検査", stepId: "check", reason: null }, item: null }]);
+    expect(items([failure], null)).toEqual([{ type: "interrupted", cause: "lost", continueProblem: "tmux", run: { issue: 7, updatedAt: AT, step: "検査", stepId: "check", reason: null }, item: null, recordAt: "web" }]);
     expect(items([failure], AT)).toEqual([]);
+    // 記録のあるリポジトリは、GitHub の owner/name が届いていればそれを、無ければディレクトリの名前を添える（#1307）
+    expect(items([{ ...failure, github: "acme/web" }], null)).toMatchObject([{ recordAt: "acme/web" }]);
     expect(items([{ ...failure, issue: 8, name: "#8" }], AT)).toHaveLength(1);
     expect(items([{ ...failure, run: { ...failure.run!, updatedAt: "2026-01-02T12:30:00.000Z" } }], AT)).toHaveLength(1);
     expect(items([{ ...failure, repo: "other" }], AT)).toMatchObject([{ run: null }]);
@@ -575,8 +577,9 @@ describe("会話へ自動で対処を頼んだ失敗（#1084）", () => {
 
   it("API が会話へ送る文は、画面の「会話に対処を頼む」が日本語で送る文と同じ", () => {
     const template = ja.screens.approvals.detail.askText;
-    const fact = { repo: "web", name: "#3", title: "絞り込み", reason: "止まった" };
-    expect(askFixText(fact)).toBe(template.replace("{{title}}", failureTitle(fact)).replace("{{reason}}", "止まった"));
-    expect(askFixText({ ...fact, reason: null })).toBe(template.replace("{{title}}", failureTitle(fact)).replace("{{reason}}", ja.screens.approvals.detail.noReason));
+    const fact = { repo: "web", github: "acme/web", name: "#3", title: "絞り込み", reason: "止まった" };
+    const text = (reason: string, record: string) => template.replace("{{title}}", failureTitle(fact)).replace("{{reason}}", reason).replace("{{record}}", record);
+    expect(askFixText(fact)).toBe(text("止まった", "acme/web"));
+    expect(askFixText({ ...fact, repo: "-", github: null, reason: null })).toBe(template.replace("{{title}}", "#3 絞り込み").replace("{{reason}}", ja.screens.approvals.detail.noReason).replace("{{record}}", ja.screens.approvals.detail.sessionRepository));
   });
 });

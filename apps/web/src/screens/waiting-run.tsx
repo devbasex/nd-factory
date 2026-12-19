@@ -47,7 +47,7 @@ export function StoppedWaiting<R extends StoppedRoute>({ client, io, item, onDis
   // 会話へ送る依頼。何が止まり、なぜかを添える
   const why = about.type === "interrupted" ? [t(`screens.approvals.detail.interrupted.${about.cause}`), about.continueProblem ?? ""].filter((text) => text !== "").join("\n") : (about.reason ?? "");
   const ids = { machine_id: place.machine_id, container_id: place.container_id, session_id: place.session_id };
-  const proposed = t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why });
+  const proposed = t("screens.approvals.detail.askText", { title: item.title ?? "", reason: why, record: about.recordAt ?? t("screens.approvals.detail.sessionRepository") });
   // 決まった文は人が書いた文ではないので、出所を付けて人の文と分ける（#1085）。人が直した文は、人の文として出所を付けない
   const send = (text: string) =>
     action.run("local_inputs.create", { question_id: null, answers: [text], ...(text === proposed ? { origin: "ask_conversation" } : {}) }, { ids }, "screens.approvals.detail.asked", () => setWriting(null));
@@ -179,6 +179,35 @@ function isMoving(continued: ContinuedRun | null, nowMs: number): boolean {
   return continued?.state === "starting" || (continued?.state === "started" && nowMs - Date.parse(continued.at) < STARTED_WAIT_MS);
 }
 
+type RunNotesProps = { run: WaitingRun; seen: ReturnType<typeof continuedRunOf>; stopped: boolean; containerState: ListRow<"session_containers.list">["state"]; busy: boolean };
+
+/** 止まった工程・また止まったこと・再開が先なこと・セッションと続きの今の様子・続きを始められなかった理由 */
+function RunNotes({ run, seen: { continued, again, same, moving }, stopped, containerState, busy }: RunNotesProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      {run.step === null ? null : <p className="nd-note">{t("local.queue.run.stoppedStep", { step: run.step })}</p>}
+      {again === null ? null : (
+        <div data-part="stopped-again">
+          <p>
+            {t("screens.approvals.detail.again.stopped")} <TimeText iso={run.updatedAt} mode="absolute" />
+          </p>
+          {same ? <p>{t("screens.approvals.detail.again.same")}</p> : null}
+        </div>
+      )}
+      {stopped ? <p>{t("screens.approvals.detail.resumeFirst")}</p> : null}
+      {containerState === "resuming" || containerState === "stopping" ? <WorkingNote label={t(containerState === "stopping" ? "local.control.progress.stopping" : "local.control.progress.preparing")} /> : null}
+      {moving ? <WorkingNote label={t(`screens.approvals.detail.continued.${continued?.state === "starting" ? "starting" : "started"}`)} /> : null}
+      {continued?.state === "failed" && continued.problem !== null && !busy ? (
+        <div role="alert" data-part="continue-problem">
+          <p>{t(reasonKey(continued.problem.code))}</p>
+          {continued.problem.text === "" ? null : <pre className="nd-plain">{continued.problem.text}</pre>}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 type RunWaitingProps<R extends StoppedRoute> = { client: RouteClient<R>; io: ScreenIo; action: SettingsAction; place: Place; run: WaitingRun; ask: () => void; onDismissed: () => void };
 
 /** 続きから実行・会話に対処を頼む・一覧から削除。セッションが動いていなければ、続きから実行の代わりに再開を出す */
@@ -195,7 +224,8 @@ function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, as
   const online = io.online();
   const machine = feed.machines.find((m) => m.machine_id === ids.machine_id) ?? null;
   const block = controlBlock("resume", { online, machine, teamId: feed.projects.find((p) => p.project_id === container.project_id)?.team_id ?? null });
-  const { continued, again, same, moving } = continuedRunOf(container.continued_run ?? null, run, io.clock.epochMs());
+  const seen = continuedRunOf(container.continued_run ?? null, run, io.clock.epochMs());
+  const { same, moving } = seen;
   const stopped = container.state === "stopped" || container.state === "failed";
   const ready = container.state === "running" && !moving;
   const target = { issue: run.issue, updated_at: run.updatedAt };
@@ -209,24 +239,7 @@ function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, as
   );
   return (
     <div data-part="run-actions">
-      {run.step === null ? null : <p className="nd-note">{t("local.queue.run.stoppedStep", { step: run.step })}</p>}
-      {again === null ? null : (
-        <div data-part="stopped-again">
-          <p>
-            {t("screens.approvals.detail.again.stopped")} <TimeText iso={run.updatedAt} mode="absolute" />
-          </p>
-          {same ? <p>{t("screens.approvals.detail.again.same")}</p> : null}
-        </div>
-      )}
-      {stopped ? <p>{t("screens.approvals.detail.resumeFirst")}</p> : null}
-      {container.state === "resuming" || container.state === "stopping" ? <WorkingNote label={t(container.state === "stopping" ? "local.control.progress.stopping" : "local.control.progress.preparing")} /> : null}
-      {moving ? <WorkingNote label={t(`screens.approvals.detail.continued.${continued?.state === "starting" ? "starting" : "started"}`)} /> : null}
-      {continued?.state === "failed" && continued.problem !== null && !action.busy ? (
-        <div role="alert" data-part="continue-problem">
-          <p>{t(reasonKey(continued.problem.code))}</p>
-          {continued.problem.text === "" ? null : <pre className="nd-plain">{continued.problem.text}</pre>}
-        </div>
-      ) : null}
+      <RunNotes run={run} seen={seen} stopped={stopped} containerState={container.state} busy={action.busy} />
       <div className="nd-control-buttons">
         {askFirst ? askButton : null}
         {stopped ? (

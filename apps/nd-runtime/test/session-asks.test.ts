@@ -37,7 +37,7 @@ const json = (code: number, value: unknown): CommandResult => ({ code, stdout: J
 describe("askOf", () => {
   it("回答を待つ質問から、送れる形の依頼の資料を作る", () => {
     const ask = askOf(question());
-    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", issue: null, step: "ask", what: "有料の検証環境を足すか" });
+    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", repo: "/work/web", issue: null, step: "ask", what: "有料の検証環境を足すか" });
     expect(ask?.material.ask).toMatchObject({
       question_id: "0123456789abcdef0123456789abcdef",
       options: [{ label: "足す", compare: [{ name: "費用", value: "増える" }], sample: "ENVIRONMENTS = 2" }, { label: "足さない", sample: null }],
@@ -46,7 +46,7 @@ describe("askOf", () => {
       reversible: "後から足せる",
       asked_at: "2026-12-13T14:00:00.000Z",
     });
-    const { asker: _asker, ...request } = ask!;
+    const { asker: _asker, repo: _repo, ...request } = ask!;
     expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
   });
 
@@ -77,15 +77,17 @@ describe("askOf", () => {
 });
 
 describe("readAsks", () => {
-  it("ndf ask list の、回答を待つ質問だけを読む", async () => {
+  it("ndf ask list を終わったものも含めて読み、依頼にするのは回答を待つ質問だけで、ID は終わったものも残す", async () => {
     const calls: string[][] = [];
     const ndf: CommandRunner = async (args) => (calls.push([...args]), json(0, { status: "ok", items: [question(), question({ id: "f".repeat(32), state: "retracted" })], metrics: { ask_version: 1 } }));
-    expect((await readAsks(ndf, "/work/web"))?.map((ask) => ask.material.ask?.question_id)).toEqual(["0123456789abcdef0123456789abcdef"]);
-    expect(calls).toEqual([["--output-format=json", "ask", "list"]]);
+    const asks = await readAsks(ndf, "/work/web");
+    expect(asks?.waiting.map((ask) => ask.material.ask?.question_id)).toEqual(["0123456789abcdef0123456789abcdef"]);
+    expect([...(asks?.ids ?? [])]).toEqual(["0123456789abcdef0123456789abcdef", "f".repeat(32)]);
+    expect(calls).toEqual([["--output-format=json", "ask", "list", "--all"]]);
   });
 
   it("ndf ask の無い古い NDF は空（会話は標準の質問で聞く）、読めなければ null", async () => {
-    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual([]);
+    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual({ waiting: [], ids: new Set() });
     expect(await readAsks(async () => json(1, {}), "/work/web")).toBeNull();
     expect(await readAsks(async () => ({ code: 0, stdout: "壊れた出力", stderr: "" }), "/work/web")).toBeNull();
   });
@@ -154,7 +156,7 @@ const verification = (over: Record<string, unknown> = {}) => ({
 describe("askOf（検証依頼）", () => {
   it("回答を待つ検証依頼から、対象の Issue を指す区分 verify の依頼の資料を、書式の欄と手順の順のまま作る", () => {
     const ask = askOf(verification());
-    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", issue: 123, step: "ask_verification", what: "本物の SSO の設定で、セッションから AWS にログインできること" });
+    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", repo: "/work/web", issue: 123, step: "ask_verification", what: "本物の SSO の設定で、セッションから AWS にログインできること" });
     expect(ask?.material.ask).toBeUndefined();
     expect(ask?.material.verify).toEqual({
       question_id: "fedcba9876543210fedcba9876543210",
@@ -171,7 +173,7 @@ describe("askOf（検証依頼）", () => {
       rollback: "設定 → シークレットで、1 の行を削除する",
       asked_at: "2026-12-17T21:00:00.000Z",
     });
-    const { asker: _asker, ...request } = ask!;
+    const { asker: _asker, repo: _repo, ...request } = ask!;
     expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
   });
 
@@ -201,7 +203,7 @@ describe("askOf（検証依頼）", () => {
 
   it("ndf ask list に質問と検証依頼が混ざっても、どちらも読む", async () => {
     const ndf: CommandRunner = async () => json(0, { status: "ok", items: [question(), verification()], metrics: { ask_version: 1 } });
-    expect((await readAsks(ndf, "/work/web"))?.map((ask) => ask.step)).toEqual(["ask", "ask_verification"]);
+    expect((await readAsks(ndf, "/work/web"))?.waiting.map((ask) => ask.step)).toEqual(["ask", "ask_verification"]);
   });
 
   it("検証依頼の「期待と違う」は、違った手順の番号を --step で渡す。ほかの回答には付けない", async () => {

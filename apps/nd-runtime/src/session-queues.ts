@@ -82,8 +82,8 @@ const GITHUB_ORIGIN = /^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|git@github\.com
 /** origin の URL を GitHub の owner/name にする。GitHub でなければ null */
 export const githubOfOrigin = (url: string): string | null => GITHUB_ORIGIN.exec(url.trim())?.[1] ?? null;
 
-/** 1 つのリポジトリで GitHub から読めた値。settled は、Issue が閉じたか PR がマージされたか */
-type RepoFacts = { readonly titles: Map<number, string>; readonly states: Map<number, { readonly at: number; readonly settled: boolean }> };
+/** 1 つのリポジトリで GitHub から読めた値。settled は、Issue が閉じたか PR がマージされたかで、まだ 1 度も読めていなければ null */
+type RepoFacts = { readonly titles: Map<number, string>; readonly states: Map<number, { readonly at: number; readonly settled: boolean | null }> };
 /**
  * セッションごとに覚えておく、GitHub から読めた値と、前の回に読めなかった理由。titles と states は主リポジトリの分で、subs はサブリポジトリの作業場所ごとの分。
  * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない
@@ -395,7 +395,7 @@ async function readTitles(exec: Exec, runs: readonly RepoRun[], facts: IssueFact
   );
 }
 
-/** 止まった実行の Issue が閉じたか PR がマージされたかを、実行のリポジトリの中で間を空けて読み、リポジトリごとの `states` に覚える。読めなければ前の値のまま */
+/** 止まった実行の Issue が閉じたか PR がマージされたかを、実行のリポジトリの中で間を空けて読み、リポジトリごとの `states` に覚える。読めなければ前の値（1 度も読めていなければ null）のまま */
 async function readStates(exec: Exec, runs: readonly RepoRun[], facts: IssueFacts, nowMs: number): Promise<void> {
   const due = runs.filter(({ repo, run }) => nowMs - (factsOf(facts, repo).states.get(run.issue)?.at ?? Number.NEGATIVE_INFINITY) >= STATES_EVERY_MS).slice(0, STATES_MAX);
   await Promise.all(
@@ -403,11 +403,14 @@ async function readStates(exec: Exec, runs: readonly RepoRun[], facts: IssueFact
       const result = await exec.run(shIn(repo, RUN_STATES, SUB_RUN_STATES, String(issue), pr === null ? "" : String(pr)));
       const [issueState, prState] = result?.code === 0 ? result.stdout.trim().split("\n") : [];
       const { states } = factsOf(facts, repo);
-      const known = states.get(issue)?.settled ?? false;
+      const known = states.get(issue)?.settled ?? null;
       states.set(issue, { at: nowMs, settled: issueState === undefined ? known : issueState === "CLOSED" || prState === "MERGED" });
     }),
   );
 }
+
+/** 実行に付ける settled。読めていなければ付けない */
+const settledOf = (settled: boolean | null): { settled?: boolean } => (settled === null ? {} : { settled });
 
 type StopMarks = { readonly interrupted: (run: QueueRun) => boolean; readonly continueProblem: (run: QueueRun) => string | undefined };
 
@@ -511,7 +514,8 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
       steps: steps.get(one) ?? null,
       ...(main && marks.interrupted(run) ? { interrupted: true as const } : {}),
       ...(problem === undefined ? {} : { continue_problem: problem }),
-      ...(unfinished.includes(one) && known.states.get(run.issue)?.settled === true ? { settled: true as const } : {}),
+      // 読めていない実行には付けない。API は、付いていない止まりを会話へ頼まない（#1307）
+      ...settledOf(unfinished.includes(one) ? (known.states.get(run.issue)?.settled ?? null) : null),
     };
   });
   const items = (plan ?? NO_PLAN).items.map((item) => ({ ...item, ...githubOf(item.repo) }));

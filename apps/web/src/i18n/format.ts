@@ -97,3 +97,10 @@ export function formatMoney(amount: number, currency: string | null, locale: Loc
   if (currency === null || !/^[A-Z]{3}$/.test(currency)) return null;
   return numberFormat(locale, { style: "currency", currency }).format(amount);
 }
+
+// 表の欄に収める短い日時。今日なら時刻だけ、ほかの日は月日と時刻にし、年と時刻帯は出さない（#1319）
+export function formatShortDateTime(iso: string, nowMs: number, o: FormatOpts): string {
+  const sameDay = formatDate(iso, o) === formatDate(new Date(nowMs).toISOString(), o);
+  const options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: o.timeZone };
+  return dateTimeFormat(o.locale, sameDay ? options : { month: "2-digit", day: "2-digit", ...options }).format(new Date(iso));
+}

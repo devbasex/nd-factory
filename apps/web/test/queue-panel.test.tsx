@@ -740,6 +740,13 @@ describe("キューが承認を待つもの（#983）", () => {
     const queue = queueOf({ items: [item("#6", "asking"), item("#7", "asking")], runs: [run(6, "running"), run(7, "queued")] });
     expect(askingOf(rowOf(queue))).toEqual([]);
   });
+
+  it("理由が `ndf ask` の質問を指す行は、質問の行に任せて返さない（#1309）", () => {
+    const id = "c6c498f20123456789abcdef01234567";
+    const reason = `決めることを待つ: decide: どちらで作るか（\`ndf ask show ${id}\` で根拠を読み、\`ndf ask answer ${id} --option 承認\` で回答する）`;
+    const queue = queueOf({ items: [item("#6", "asking", { reason }), item("#7", "asking", { reason: "本番へのマージを承認するか" })] });
+    expect(askingOf(rowOf(queue)).map(({ name }) => name)).toEqual(["#7"]);
+  });
 });
 
 describe("マージ後の確認待ち（#984）", () => {

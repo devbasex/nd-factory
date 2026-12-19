@@ -88,6 +88,9 @@ export type EditorLinks = {
 const CHANNELS_MAX = 64;
 /** code-server の HTTP の応答の上限（運び方の 1 つの包みの上限と同じ） */
 const RESPONSE_MAX_BYTES = RELAY_LIMITS.maxPacketBytes;
+
+/** code-server の HTTP の応答をこの大きさ（バイト）まで受けて運ぶか。超えたら 502 を返す */
+export const responseFits = (size: number): boolean => size <= RESPONSE_MAX_BYTES;
 /** ブラウザーから受けても code-server へ渡さないヘッダー（つなぎ方はこちらで決める） */
 const DROPPED_HEADERS = new Set(["host", "connection", "upgrade", "keep-alive", "transfer-encoding", "proxy-connection", "te", "trailer", "origin", "cookie"]);
 
@@ -210,7 +213,7 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
         let size = 0;
         res.on("data", (chunk: Buffer) => {
           size += chunk.length;
-          if (size > RESPONSE_MAX_BYTES) {
+          if (!responseFits(size)) {
             res.destroy();
             reply(502, {}, new Uint8Array());
             return;

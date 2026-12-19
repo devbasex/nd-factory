@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
+import { queueFailures } from "@nd-factory/contracts/queue-failures";
 import { githubOfOrigin, newIssueFacts, readSessionQueue } from "../src/session-queues.ts";
 import { maskOf } from "../src/session-secrets.ts";
 
@@ -315,14 +316,35 @@ describe("readSessionQueue", () => {
       return ok({ items });
     });
     const facts = newIssueFacts();
-    const read = async (nowMs: number) => Object.fromEntries((await readSessionQueue(docker, "nd-ses_a", nowMs, facts, AS_IS, ignore))!.runs.map((r) => [r.issue, [r.interrupted === true, r.settled === true]]));
-    const want = { 1: [false, true], 2: [false, true], 3: [false, false], 4: [true, false], 5: [false, false], 6: [false, false] };
+    const read = async (nowMs: number) => Object.fromEntries((await readSessionQueue(docker, "nd-ses_a", nowMs, facts, AS_IS, ignore))!.runs.map((r) => [r.issue, [r.interrupted === true, r.settled]]));
+    // 済んでいないと読めた実行は false、止まった実行でない #6 は状態を読まないので付けない（#1307）
+    const want = { 1: [false, true], 2: [false, true], 3: [false, false], 4: [true, false], 5: [false, false], 6: [false, undefined] };
     expect(await read(NOW)).toEqual(want);
     expect(asked.splice(0).sort()).toEqual(["1", "2", "3", "4", "5"]);
     expect(await read(NOW + 60_000)).toEqual(want);
     expect(asked).toEqual([]);
     await read(NOW + 5 * 60_000);
     expect(asked).toHaveLength(5);
+  });
+
+  it("再起動した直後は、Issue と PR の状態を読めた実行だけに settled を付け、読めていない実行は会話へ頼む失敗にしない（#1307）", async () => {
+    const at = "2026-12-14T09:30:00+00:00";
+    // 7 件の止まった実行。1 回に読む上限（5 件）を超えた 2 件は次の回に回り、#3 は gh が失敗する。どの Issue も閉じている
+    const items = [1, 2, 3, 4, 5, 6, 7].map((issue) => ({ kind: "issue", name: `#${issue}`, result: "stopped", step: "check", reason: "AI が何も変えなかった", pr: null, usd: 1, started_at: null, updated_at: at }));
+    const { docker } = fakeDocker((_c, command) => {
+      if (isQueue(command)) return ok(OLD_QUEUE);
+      if (command.some((part) => part.includes("--json state"))) return String(command.at(-2)) === "3" ? { code: 1, stdout: "", stderr: "HTTP 502" } : { code: 0, stdout: "CLOSED\n", stderr: "" };
+      if (titleOf(command) !== null) return { code: 1, stdout: "", stderr: "" };
+      return ok({ items });
+    });
+    // 再起動の直後なので、覚えている値は無い
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    const settled = Object.fromEntries(queue!.runs.map((r) => [r.issue, r.settled]));
+    expect(Object.values(settled).filter((value) => value === true)).toHaveLength(4);
+    expect(settled[3]).toBeUndefined();
+    expect(Object.values(settled).filter((value) => value === undefined)).toHaveLength(3);
+    // 閉じた Issue の止まりは、読めたものも読めていないものも、会話へ頼まない
+    expect(queueFailures(queue!)).toEqual([]);
   });
 
   describe("セッションの停止の途中で読む（#886）", () => {
@@ -488,9 +510,9 @@ describe("readSessionQueue", () => {
       const queue = await readSessionQueue(docker, "nd-ses_a", NOW, facts, AS_IS, ignore);
       const byKey = new Map(queue?.runs.map((r) => [`${r.repo}#${r.issue}`, r]));
       expect(["acme-app#12", "acme-tools#12", "acme-tools#13"].map((key) => [byKey.get(key)?.title, byKey.get(key)?.settled])).toEqual([
-        ["主リポジトリの 12", undefined],
+        ["主リポジトリの 12", false],
         ["サブリポジトリの 12", true],
-        ["サブリポジトリの 13", undefined],
+        ["サブリポジトリの 13", false],
       ]);
       // キューに題がある Issue は gh で読まない
       expect(calls.filter((c) => titleOf(c) !== null).map((c) => `${placeOf(c.slice(2)) ?? "main"}#${String(c.at(-1))}`).sort()).toEqual(["/work/acme-tools#12", "/work/acme-tools#13", "main#12"]);

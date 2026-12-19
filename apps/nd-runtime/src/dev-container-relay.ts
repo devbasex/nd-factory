@@ -80,7 +80,7 @@ const newContainerId = (name: string): string => `${name.toLowerCase().replace(/
 type ResponseOf<Op extends CollectRequest["op"]> = Extract<CollectResponse, { op: Op }>;
 
 /** 1 つのコンテナを読んだ結果。`fresh` が偽なら、この回は読めず、会話の一覧は前の回のもの（`reads` は空） */
-type DevRead = { readonly containerId: string; readonly fresh: boolean; readonly result: CollectResult };
+export type DevRead = { readonly containerId: string; readonly fresh: boolean; readonly result: CollectResult };
 
 type Shown = { readonly container_id: string; readonly dockerId: string; readonly name: string };
 

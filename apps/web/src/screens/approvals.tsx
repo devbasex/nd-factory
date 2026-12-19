@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -221,6 +221,58 @@ function usePendingTargets(device: ApprovalsScreenProps["io"]["device"], rows: s
   return targets;
 }
 
+// 既読にする。同じ行を押し直しても送り直さないよう、既読にした通知を覚える
+function useMarkRead(writer: ReturnType<typeof useWriter>, unread: ReadonlyMap<string, readonly string[]>): (targetId: string) => void {
+  const marked = useRef(new Set<string>());
+  return (targetId) => {
+    for (const noticeId of unread.get(targetId) ?? []) {
+      if (marked.current.has(noticeId)) continue;
+      marked.current.add(noticeId);
+      void writer.submit("notices.mark_read", undefined, { ids: { notice_id: noticeId } });
+    }
+  };
+}
+
+// 選んだ行。読み直しで一覧から外れても、書いている途中の答えを消さないよう、承認は開いたままにする
+function useSelected(all: readonly Entry[], search: string): { selectedKey: string | null; selected: Entry | null } {
+  const selectedKey = new URLSearchParams(search).get("item");
+  const found = all.find((entry) => entry.key === selectedKey) ?? null;
+  const last = useRef<Entry | null>(null);
+  if (found !== null) last.current = found;
+  const selected = found ?? (last.current?.key === selectedKey && last.current?.approval !== null ? last.current : null);
+  return { selectedKey, selected };
+}
+
+// 選ぶ行を変えた検索の文字列。前の行の詳細のタブと出来事の指定は外す
+function itemSearch(search: string, key: string | null): string {
+  const params = new URLSearchParams(search);
+  for (const name of ["item", "tab", "ev"]) params.delete(name);
+  if (key !== null) params.set("item", key);
+  return params.size === 0 ? "" : `?${params}`;
+}
+
+type StateBodyInput = {
+  denied: boolean;
+  read: { kind: string; reload: () => void };
+  /** 出す行が 1 つも無い */
+  empty: boolean;
+  /** 読めたか写しがある */
+  cached: boolean;
+  /** 読めていないプロジェクトが無く、枠の一覧を読めて、行を選んでいない */
+  quiet: boolean;
+};
+
+// 行の一覧の代わりに出す様子。一覧を出すなら null
+function stateBodyOf({ denied, read, empty, cached, quiet }: StateBodyInput): ReactNode | null {
+  if (denied) return <EmptyState kind="notFound" nextTo="/" />;
+  if (empty && read.kind === "loading") return <Loading />;
+  if (empty && read.kind === "error") return <ErrorNotice code="unavailable" onRetry={read.reload} />;
+  if (read.kind === "notFound" || read.kind === "held") return <EmptyState kind="notFound" nextTo="/" />;
+  if (empty && !cached) return <EmptyState kind="offlineNotCached" nextTo="/" />;
+  if (empty && quiet) return <EmptyState kind="empty" nextTo="/" />;
+  return null;
+}
+
 export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreenProps) {
   const { t } = useI18n();
   const { names: listedNames, denied, check } = useProjects(projects);
@@ -255,15 +307,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const writer = useWriter(client, io, { returnTo: "/approvals" });
 
   const unread = unreadOf(valueOf(noticeRead) ?? []);
-  // 既読にした通知。同じ行を押し直しても送り直さない
-  const marked = useRef(new Set<string>());
-  const open = (targetId: string) => {
-    for (const noticeId of unread.get(targetId) ?? []) {
-      if (marked.current.has(noticeId)) continue;
-      marked.current.add(noticeId);
-      void writer.submit("notices.mark_read", undefined, { ids: { notice_id: noticeId } });
-    }
-  };
+  const open = useMarkRead(writer, unread);
 
   const feed = useContext(SessionFeedContext);
   const { pathname, search } = useLocation();
@@ -285,18 +329,8 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const shownWaiting = within(waiting);
   const shownOthers = within(others);
 
-  // 選んだ行。読み直しで一覧から外れても、書いている途中の答えを消さないよう、承認は開いたままにする
-  const selectedKey = new URLSearchParams(search).get("item");
-  const found = all.find((entry) => entry.key === selectedKey) ?? null;
-  const last = useRef<Entry | null>(null);
-  if (found !== null) last.current = found;
-  const selected = found ?? (last.current?.key === selectedKey && last.current?.approval !== null ? last.current : null);
-  const hrefOf = (key: string | null): string => {
-    const params = new URLSearchParams(search);
-    for (const name of ["item", "tab", "ev"]) params.delete(name);
-    if (key !== null) params.set("item", key);
-    return params.size === 0 ? "" : `?${params}`;
-  };
+  const { selectedKey, selected } = useSelected(all, search);
+  const hrefOf = (key: string | null): string => itemSearch(search, key);
   const textOf = (entry: Entry): string =>
     entry.title ?? questions.get(entry.key)?.[0]?.questions[0]?.question ?? t(`screens.approvals.titles.${entry.kind}`);
   const [notice, setNotice] = useState<string | null>(null);
@@ -341,15 +375,8 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
     />
   );
 
-  let body;
-  if (denied) body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (all.length === 0 && read.kind === "loading") body = <Loading />;
-  else if (all.length === 0 && read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={read.reload} />;
-  else if (read.kind === "notFound" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
-  else if (all.length === 0 && value === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (all.length === 0 && unreadProjects === 0 && feed.bell !== null && selectedKey === null) {
-    body = <EmptyState kind="empty" nextTo="/" />;
-  } else {
+  let body = stateBodyOf({ denied, read, empty: all.length === 0, cached: value !== null, quiet: unreadProjects === 0 && feed.bell !== null && selectedKey === null });
+  if (body === null) {
     body = (
       <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>
         <div className="nd-waiting-list">

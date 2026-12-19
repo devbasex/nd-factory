@@ -749,8 +749,9 @@ export const queueRun = z.strictObject({
   interrupted: z.literal(true).optional(),
   // セッションの再開で続きを始められなかった理由（コマンドの出力の末尾）。始められなかった実行にだけ付く。前の nd ランタイムは送らない
   continue_problem: z.string().max(QUEUE_REASON_MAX).optional(),
-  // 止まった実行のうち、Issue が閉じたか PR がマージされたものにだけ付く
-  settled: z.literal(true).optional(),
+  // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue が閉じたか PR がマージされたか。nd ランタイムが GitHub から読めたときだけ付き、
+  // 読めていない実行（再起動の直後・読む数の上限で後に回した・読めなかった）と、ほかの結果の実行には無い。前の nd ランタイムは true だけを送る（#1307）
+  settled: z.boolean().optional(),
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
