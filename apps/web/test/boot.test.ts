@@ -774,6 +774,21 @@ describe("サインアウトの途中のフラグと専用の戻り先", () => {
     expect(s.auth.signinRedirect).toHaveBeenCalledWith(expect.objectContaining({ extraQueryParams: { identity_provider: "github" } }));
   });
 
+  // Google は断ったアカウントを覚え、指定が無いと選択の画面を出さずに同じ断りの画面へ送る（#1157）
+  it("/signed-out から Google を選ぶと、アカウントを選ばせる prompt を付け、ふつうのサインインでは付けない", async () => {
+    const returned = setup({ href: "https://app.example.com/signed-out" });
+    withPort(returned);
+    await as(await boot(returned.deps), "signing_out").signin("google");
+    expect(returned.auth.signinRedirect).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: "select_account", extraQueryParams: { identity_provider: "Google" } }),
+    );
+
+    const usual = setup();
+    withPort(usual);
+    await as(await boot(usual.deps), "signin").signin("google");
+    expect(usual.auth.signinRedirect).toHaveBeenCalledWith(expect.not.objectContaining({ prompt: expect.anything() }));
+  });
+
   it("サインインの後の ready は、R14 のサインアウトと今のログインの外しに使う部品を持つ", async () => {
     const s = setup({ href: RETURN });
     withPort(s);

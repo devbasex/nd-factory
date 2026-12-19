@@ -17,6 +17,9 @@ import { DiffText } from "../shared/diff-text.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { BriefPanel } from "./brief.tsx";
+import { HandPanel } from "./hand.tsx";
+import { NewProjectPanel } from "./new-project.tsx";
 
 // テーマの画面（R24）の右の、AI との相談と書く前の差分（docs/nd-factory/detail/work-repository.md の「テーマの画面での相談」）。
 // 相談の AI は GitHub に書けない。差分を読んだ人が「文書に書く」を押したときだけ、nd ランタイムが、読んだコミットを push する
@@ -114,10 +117,11 @@ export function useConsultStart<R extends RouteId>(client: RouteClient<R>, io: S
   return { start, fields, ready: picked !== null && !action.busy, action };
 }
 
-type PaneProps = { client: RouteClient<"R24">; io: ScreenIo; frame: FrameState; self: string | null; projectId: string; themeId: string; onPushed: () => void };
+// work は、既存のプロジェクトへ伝える欄の検査に使う、仕事のリポジトリとテーマのパス。テーマを読めていなければ null で、欄を出さない
+type PaneProps = { client: RouteClient<"R24">; io: ScreenIo; frame: FrameState; self: string | null; projectId: string; themeId: string; onPushed: () => void; work: { repository: string; paths: readonly string[] } | null };
 
 /** 相談の欄。始める前・準備の間・動いている間で出し分ける */
-export function ConsultPane({ client, io, frame, self, projectId, themeId, onPushed }: PaneProps) {
+export function ConsultPane({ client, io, frame, self, projectId, themeId, onPushed, work }: PaneProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
   const consulting = consultationOf(feed.containers, projectId, themeId);
@@ -155,6 +159,7 @@ export function ConsultPane({ client, io, frame, self, projectId, themeId, onPus
     <div data-part="consult" data-consult-state="running">
       <MaterialsNote consulting={consulting} />
       <DiffPanel client={client} io={io} consulting={consulting} onPushed={onPushed} />
+      {work === null ? null : <Hand client={client} io={io} consulting={consulting} conversation={conversation?.session_id ?? null} projectId={projectId} work={work} teams={frame.teams} />}
       {conversation === null ? (
         <WorkingNote label={t("screens.work.consult.opening")} />
       ) : (
@@ -162,6 +167,23 @@ export function ConsultPane({ client, io, frame, self, projectId, themeId, onPus
         <LocalSession client={client as unknown as RouteClient<"R17">} io={io} frame={frame} machineId={consulting.machine_id} containerId={consulting.session_id} sessionId={conversation.session_id} self={self} />
       )}
     </div>
+  );
+}
+
+/** 既存のプロジェクトへ伝える欄・新しいプロジェクトにする欄・説明の資料にする欄。案を頼む文は、相談の会話へ送る */
+function Hand({ client, io, consulting, conversation, projectId, work, teams }: { client: RouteClient<"R24">; io: ScreenIo; consulting: Consulting; conversation: string | null; projectId: string; work: { repository: string; paths: readonly string[] }; teams: FrameState["teams"] }) {
+  const returnTo = useLocation().pathname;
+  const { machine_id, session_id } = consulting;
+  const asking = useSettingsAction(client, io, { returnTo, failed: "screens.work.hand.askFailed" });
+  const ask = conversation === null ? null : (text: string) => asking.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id, container_id: session_id, session_id: conversation } }, "screens.work.hand.asked");
+  return (
+    <>
+      <HandPanel client={client} io={io} machineId={machine_id} sessionId={session_id} workRepository={work.repository} workProjectId={projectId} paths={work.paths} handover={consulting.consultation.handover ?? null} ask={ask} />
+      <NewProjectPanel client={client} io={io} machineId={machine_id} sessionId={session_id} teams={teams} workRepository={work.repository} paths={work.paths} handover={consulting.consultation.handover ?? null} />
+      <BriefPanel ask={ask} busy={asking.busy} />
+      <ActionNotes action={asking} online={io.online()} />
+      <AskDialog action={asking} />
+    </>
   );
 }
 

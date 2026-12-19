@@ -56,7 +56,8 @@ async function open(at: string, { state = "online", row = reading(), repositoryW
     ...NO_FEED,
     kind: "ready",
     machines: [{ machine_id: "mch_a", name: "acme-pc", state, paused: false, places: [] }],
-    containers: sessions.map((session_id) => ({ machine_id: "mch_a", session_id, project_id: "prj_a", repository: "acme/web", name: "画面の直し", state: "running", consultation: null })),
+    // 2 つ目からのセッションは、別のリポジトリ
+    containers: sessions.map((session_id) => ({ machine_id: "mch_a", session_id, project_id: "prj_a", repository: session_id === SES ? "acme/web" : "acme/api", name: "画面の直し", state: "running", consultation: null })),
   } as unknown as SessionFeed;
   const props = { client, io, frame: { deviceOpening } } as unknown as RouteScreenProps<"R23">;
   const { host } = render(
@@ -78,6 +79,8 @@ const settle = () =>
 const keys = (host: HTMLElement) => [...host.querySelectorAll("[data-ndf-key]")].map((e) => e.getAttribute("data-ndf-key")!.replace("flow.", ""));
 const only = (host: HTMLElement) => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 const count = (host: HTMLElement) => host.querySelector('[data-part="ndf-count"]')!.textContent;
+// 表示する場所の 2 つ目の選択（リポジトリ）。1 つ目は所有PC
+const repositoryOf = (host: HTMLElement) => host.querySelectorAll("select")[1]!;
 const search = (host: HTMLElement, text: string) => typeInto([...host.querySelectorAll("input")].find((i) => i.type !== "checkbox"), text);
 
 describe("設定可能な項目だけの絞り込み", () => {
@@ -127,13 +130,13 @@ describe("設定可能な項目だけの絞り込み", () => {
     expect(keys(host)).toHaveLength(DEFINITIONS.length);
     click(buttonNamed(host, "リポジトリ"));
     expect(only(host).checked).toBe(false);
-    const place = host.querySelector("select")!;
+    const place = repositoryOf(host);
     act(() => {
       place.value = "mch_a/pc";
       place.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await settle();
-    expect(host.querySelector("select")!.value).toBe("mch_a/pc");
+    expect(repositoryOf(host).value).toBe("mch_a/pc");
     expect(only(host).checked).toBe(false);
     expect(keys(host)).toHaveLength(DEFINITIONS.length);
   });
@@ -141,7 +144,7 @@ describe("設定可能な項目だけの絞り込み", () => {
   it("設定可能な項目が 1 つも無ければ、理由を 1 行で出す", async () => {
     const noRepository = await open("/me/ndf-settings?scope=repo&place=mch_a/pc");
     expect(keys(noRepository)).toEqual([]);
-    expect(noRepository.querySelector('[data-part="ndf-none-settable"]')!.textContent).toContain("相談でないセッションを選択してください");
+    expect(noRepository.querySelector('[data-part="ndf-none-settable"]')!.textContent).toContain("表示する場所でリポジトリを選び");
     const none = await open("/me/ndf-settings", { row: reading(DEFINITIONS.map((d) => ({ ...d, scopes: ["repo"] }))) });
     expect(none.querySelector('[data-part="ndf-none-settable"]')!.textContent).toBe("ユーザーで設定可能な項目はありません。");
   });
@@ -176,24 +179,24 @@ describe("最初に出す場所", () => {
   const OTHER = "ses_01935b4e-7c2a-7d10-8f3e-00000000c002";
   const sessions = [SES, OTHER];
   const deviceOf = (readSnapshot: () => Promise<unknown>) => ({ readSnapshot }) as unknown as NonNullable<ScreenIo["device"]>;
-  const placeOf = (host: HTMLElement) => host.querySelector("select")?.value;
+  const placeOf = (host: HTMLElement) => host.querySelectorAll("select")[1]?.value;
 
-  it("最後に開いたセッションのコンテナを出す", async () => {
+  it("最後に開いたセッションのリポジトリを出す（#1374）", async () => {
     const device = deviceOf(async () => ({ kind: "value", value: { machine_id: "mch_a", container_id: OTHER, session_id: "organizer-1" } }));
-    expect(placeOf(await open("/me/ndf-settings", { device, sessions }))).toBe(`mch_a/${OTHER}`);
+    expect(placeOf(await open("/me/ndf-settings", { device, sessions }))).toBe("mch_a/acme/api");
   });
 
   it.each([
     ["残していない", async () => ({ kind: "none" })],
     ["前の版の形の値", async () => ({ kind: "value", value: { organizer_id: "org_1" } })],
     ["読めない", async () => Promise.reject(new Error("読めない"))],
-  ])("%s なら、一覧の先頭を出す", async (_name, readSnapshot) => {
-    expect(placeOf(await open("/me/ndf-settings", { device: deviceOf(readSnapshot), sessions }))).toBe(`mch_a/${SES}`);
+  ])("%s なら、動いているセッションのある先頭のリポジトリを出す", async (_name, readSnapshot) => {
+    expect(placeOf(await open("/me/ndf-settings", { device: deviceOf(readSnapshot), sessions }))).toBe("mch_a/acme/api");
   });
 
-  it("端末のデータを開いている間と、読み終わるまでは場所を決めず、使えなければ一覧の先頭を出す", async () => {
-    expect(placeOf(await open("/me/ndf-settings", { deviceOpening: true, sessions }))).not.toBe(`mch_a/${SES}`);
-    expect(placeOf(await open("/me/ndf-settings", { device: deviceOf(() => new Promise(() => {})), sessions }))).not.toBe(`mch_a/${SES}`);
-    expect(placeOf(await open("/me/ndf-settings", { sessions }))).toBe(`mch_a/${SES}`);
+  it("端末のデータを開いている間と、読み終わるまでは場所を決めず、使えなければ動いているセッションのある先頭のリポジトリを出す", async () => {
+    expect(placeOf(await open("/me/ndf-settings", { deviceOpening: true, sessions }))).not.toBe("mch_a/acme/api");
+    expect(placeOf(await open("/me/ndf-settings", { device: deviceOf(() => new Promise(() => {})), sessions }))).not.toBe("mch_a/acme/api");
+    expect(placeOf(await open("/me/ndf-settings", { sessions }))).toBe("mch_a/acme/api");
   });
 });

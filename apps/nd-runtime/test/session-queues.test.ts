@@ -171,6 +171,32 @@ describe("readSessionQueue", () => {
     expect(queue).toMatchObject(expected);
   });
 
+  // 現状固定（#1384 のリファクタリングの前に、項目・実行・工程の数の境目を readSessionQueue の入口から固定する）
+  it("項目の並び順・実行の PR と費用と並び順・工程の秒と再試行の数は、下限より小さいか無ければ、決めた値にする", async () => {
+    const item = (name: string, position: unknown) => ({ kind: "issue", name, repo: "/work/acme-app", result: "queued", reason: null, title: null, position });
+    const run = (issue: number, over: object) => ({ kind: "issue", name: `#${issue}`, result: "running", step: "build", reason: null, pr: null, usd: 0, started_at: null, updated_at: "2026-12-14T09:00:00+00:00", ...over });
+    const step = (id: string, seconds: unknown, retries: unknown) => ({ id, label: id, state: "done", started_at: null, seconds, retries });
+    const runs = [run(1, { pr: 0, usd: -1, position: 0 }), run(2, { pr: 1, usd: 0, position: 1 }), run(3, { pr: null, usd: null, position: null })];
+    const detail = { ...runs[0], step_progress: [step("a", -1, -1), step("b", 0, 0), step("c", null, null)] };
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, items: [item("#1", 0), item("#2", 1), item("#3", null)] }) : ok({ items: detailOf(command) === 1 ? [detail] : runs })));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.items.map((i) => [i.name, i.position])).toEqual([
+      ["#1", null],
+      ["#2", 1],
+      ["#3", null],
+    ]);
+    expect(queue?.runs.map((r) => [r.issue, r.pr, r.usd, "position" in r ? r.position : "none"])).toEqual([
+      [1, null, 0, "none"],
+      [2, 1, 0, 1],
+      [3, null, 0, "none"],
+    ]);
+    expect(queue?.runs.find((r) => r.issue === 1)?.steps?.map((s) => [s.id, s.seconds, s.retries])).toEqual([
+      ["a", null, 0],
+      ["b", 0, 0],
+      ["c", null, 0],
+    ]);
+  });
+
   it("NDF の質問の文の「版上げ」を、画面の語の「リリース」にそろえる（#1016）", async () => {
     const asking = { kind: "release", name: "minor", repo: "/work/acme-app", result: "asking", reason: "版上げの PR #31 を本番へマージするか" };
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [asking] }) : ok(RUNS)));
@@ -407,6 +433,70 @@ describe("readSessionQueue", () => {
     const read = calls.map((c) => detailOf(c)).filter((n) => n !== null);
     expect(read).toHaveLength(5);
     expect(read).toContain(11);
+  });
+
+  describe("詳細を開いた実行の工程ごとの経過（#1371）", () => {
+    const runOf = (n: number, result: string) => ({ ...RUNS.items[0], name: `#${n}`, result, updated_at: "2026-12-14T09:50:00+00:00" });
+    const step_progress = [{ id: "build", label: "コードを書く", state: "done", seconds: 600, retries: 1 }];
+    /** 一覧は items を返し、1 件を指したら、unsupported に無い番号だけ step_progress を付けて返す */
+    const dockerOf = (items: readonly object[], unsupported: readonly number[] = []) =>
+      fakeDocker((_c, command) => {
+        const issue = detailOf(command);
+        if (isQueue(command)) return ok(OLD_QUEUE);
+        if (issue === null) return ok({ items });
+        const item = items.find((i) => (i as { name: string }).name === `#${issue}`);
+        return ok({ items: item === undefined ? [] : [unsupported.includes(issue) ? item : { ...item, step_progress }] });
+      });
+    const detailed = (calls: Calls) => calls.map((c) => detailOf(c)).filter((n) => n !== null);
+
+    it("動いている実行が 6 件以上あっても、詳細を開いた 1 件の経過を読み、打つ数は上限の 5 件を超えない", async () => {
+      const items = [...[1, 2, 3, 4, 5, 6].map((n) => runOf(n, "running")), runOf(40, "done")];
+      const { docker, calls } = dockerOf(items);
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore, undefined, { repo: "acme-app", issue: 40 });
+      expect(detailed(calls)).toHaveLength(5);
+      expect(detailed(calls)[0]).toBe(40);
+      expect(queue?.runs.find((r) => r.issue === 40)).toMatchObject({ steps: [{ id: "build", retries: 1 }] });
+      expect(queue?.runs.find((r) => r.issue === 40)?.steps_missing).toBeUndefined();
+    });
+
+    it("詳細を開いていなければ、周期の読み取りで打つ数は上限の 5 件のままで、読まなかった実行は not_read にする", async () => {
+      const items = [...[1, 2, 3, 4, 5, 6].map((n) => runOf(n, "running")), runOf(40, "done")];
+      const { docker, calls } = dockerOf(items);
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(detailed(calls)).toHaveLength(5);
+      expect(detailed(calls)).not.toContain(40);
+      expect(queue?.runs.filter((r) => r.steps === null).map((r) => [r.issue, r.steps_missing])).toEqual(expect.arrayContaining([[40, "not_read"]]));
+    });
+
+    it.each(["done", "partial", "verifying", "waiting_on"])("%s の実行も、詳細を開くと経過を読む", async (result) => {
+      const { docker, calls } = dockerOf([runOf(11, "running"), runOf(40, result)]);
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore, undefined, { repo: "acme-app", issue: 40 });
+      expect(detailed(calls)).toEqual([40, 11]);
+      expect(queue?.runs.find((r) => r.issue === 40)).toMatchObject({ result, steps: [{ id: "build" }] });
+    });
+
+    it("1 件を指して読めて step_progress が無いときだけ unsupported にし、読めなかったときは not_read にする", async () => {
+      const items = [runOf(11, "running"), runOf(12, "running")];
+      const { docker } = fakeDocker((_c, command) => {
+        const issue = detailOf(command);
+        if (isQueue(command)) return ok(OLD_QUEUE);
+        if (issue === null) return ok({ items });
+        // #11 は項目を返さない NDF、#12 は打てなかった
+        return issue === 11 ? ok({ items: [items[0]] }) : { code: 1, stdout: "", stderr: "" };
+      });
+      const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(queue?.runs.map((r) => [r.issue, r.steps, r.steps_missing]).sort()).toEqual([
+        [11, null, "unsupported"],
+        [12, null, "not_read"],
+      ]);
+    });
+
+    it("ほかのリポジトリの同じ番号を、詳細を開いた実行と取り違えない", async () => {
+      const items = [...[1, 2, 3, 4, 5].map((n) => runOf(n, "running")), runOf(40, "done")];
+      const { docker, calls } = dockerOf(items);
+      await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore, undefined, { repo: "other-app", issue: 40 });
+      expect(detailed(calls)).not.toContain(40);
+    });
   });
 
   it("どちらも読めなければ null（送らず、前の値を保つ）", async () => {

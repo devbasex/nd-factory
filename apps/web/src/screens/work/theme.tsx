@@ -58,6 +58,8 @@ export function ThemeScreen({ client, io, frame, self, params }: RouteScreenProp
   const [side, setSide] = useState<"doc" | "talk">("doc");
   const reload = read.reload;
   const onPushed = useCallback(() => reload(), [reload]);
+  // 既存のプロジェクトへ渡す文に書いてはいけない、仕事のリポジトリとテーマのパス
+  const work = useMemo(() => (theme === null ? null : { repository: theme.repository, paths: [theme.path, theme.path.split("/").slice(0, -1).join("/"), ...theme.documents.map((d) => d.path)] }), [theme]);
   return (
     <>
       <p>
@@ -122,7 +124,7 @@ export function ThemeScreen({ client, io, frame, self, params }: RouteScreenProp
         </div>
         <aside className="nd-theme-talk" aria-label={t("screens.work.consult.title")}>
           <h2>{t("screens.work.consult.title")}</h2>
-          {read.kind === "loading" || read.kind === "error" ? null : <ConsultPane client={client} io={io} frame={frame} self={self} projectId={projectId} themeId={themeId} onPushed={onPushed} />}
+          {read.kind === "loading" || read.kind === "error" ? null : <ConsultPane client={client} io={io} frame={frame} self={self} projectId={projectId} themeId={themeId} onPushed={onPushed} work={work} />}
         </aside>
       </div>
     </>

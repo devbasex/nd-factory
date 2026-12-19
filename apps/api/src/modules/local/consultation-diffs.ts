@@ -3,12 +3,11 @@ import { consultationDiffCodec, consultationDiffKey, type ConsultationDiffRow, t
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
-import { parseId, type Id } from "@nd-factory/core/ids";
+import type { Id } from "@nd-factory/core/ids";
 import type { z } from "zod";
-import { readOwnerMachines } from "../machines/rows.ts";
 import { load } from "../projects/rows.ts";
-import { hiddenContainers } from "./consultations.ts";
-import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
+import { ownSession } from "./inputs.ts";
+import { EMPTY_LIST } from "./visibility.ts";
 
 // 相談の、push していない差分（docs/nd-factory/detail/work-repository.md の「書く前の差分」）。nd ランタイムが相談の作業場所から作って送り、
 // 本人が画面で読んでから「文書に書く」を押す。行は相談 1 つに 1 つで、最新の差分で丸ごと上書きする。本文とパスはログと記録に出さない
@@ -53,11 +52,9 @@ type ListItem = { readonly machine_id: string; readonly session_id: string };
 // 本人のマシンの、相談 1 つの差分。仕事のリポジトリを名指しで選んでいない委任には、無いときと同じに空を返す（I36）
 export const consultationDiffsListHandler: Handler = async (raw, ctx) => {
   const item = raw as ListItem;
-  const { principal } = ctx;
-  if (!readsOwnLocal(principal)) return EMPTY_LIST;
-  const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === item.machine_id);
-  const sessionId = parseId("ses", item.session_id);
-  if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return EMPTY_LIST;
+  const own = await ownSession(ctx, item);
+  if (own === null) return EMPTY_LIST;
+  const { machine, sessionId } = own;
   const session = (await load<SessionContainerRow>(ctx.db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: sessionId }), "local"))?.row;
   const row = session?.consultation === undefined ? null : await readDiff(ctx.db, machine.machine_id, sessionId, ctx.clock.epochMs());
   if (row === null || session?.consultation === undefined) return EMPTY_LIST;

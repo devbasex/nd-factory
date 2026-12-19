@@ -14,7 +14,7 @@
 | `tools/` | 参照の検査と CI の定義のテスト |
 | `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方・シークレットを控えから戻す手順 |
 | `docs/nd-factory/` | 今の nd-factory を読むための文書の一式。入口は [README.md](docs/nd-factory/README.md) で、要求定義書・設計書・機能ごとの詳細設計書と、何をどの順で作るかの [実装計画](docs/nd-factory/plan.md)・用語集（`glossary.json`）を持つ。まだ作っていない部分の設計も、詳細設計書の「これから作るもの」にある（入口は [設計書の主題ごとの設計](docs/nd-factory/design.md#主題ごとの設計)）。ファイルを足したら、受け持つ詳細設計書の `covers:` に当てる（`tools/test/nd-factory-docs.test.ts` が落とす） |
-| `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）。このキーはこのファイルの 1 か所だけに置く |
+| `ndf-pin.json` | NDF の固定の値（キー `ndf_ref`）と、それを指す配布のタグ（キー `ndf_tag`）。`ndf_ref` のキーはこのファイルの 1 か所だけに置く。Renovate が最新の配布のタグへ上げるので、手で書き換えない |
 
 ## 開発の指針
 
@@ -24,6 +24,7 @@
 
 - 言語・画面の組み方・TypeScript の書き方・テストの置き方・NDF の版の扱いの細則は、[CI と手元の検査の言語と書き方の決まり](docs/nd-factory/detail/ci.md#言語と書き方の決まり) に従う
 - 形を変えるときは `packages/contracts/` を直し、`npm run generate` で生成物を作り直してコミットする。CI の `check` が生成物の古さを落とす
+- CI と開発の道具・イメージ・GitHub Actions・Node.js・NDF の版は、常に最新を使う。固定の値は Renovate（`.github/renovate.json`）が Pull Request で上げ、手で書き換えない。版の固定を足すときは Renovate が読む形にするか、理由を添えて例外に足す（[道具とイメージの版](docs/nd-factory/detail/ci.md#道具とイメージの版)。`tools/test/version-pins.test.ts` が落とす）
 - 手元の確かめは `npm run check`（lint・型検査・生成物の差・単体テスト）と `npm run e2e`
 
 ## 反映の経路

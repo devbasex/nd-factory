@@ -842,8 +842,8 @@ describe("check_tools の gitleaks が無いときと隣の設定が無いとき
 const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
 /**
- * gitleaks の無い手元。取得は作り物の配布の資産を写すだけの `curl` に替え、写したリポジトリの install-gitleaks.sh の要約値を資産に合わせる。
- * `tamper` の資産は要約値を合わせない。`onFetch` は資産を写す前に動く bash で、`$url` と `$target`（バージョンごとのディレクトリ）を使える
+ * gitleaks の無い手元。取得は作り物の配布の資産を写すだけの `curl` に替え、チェックサムのファイルは作り物の資産の要約値で作る。
+ * `tamper` が `archive` なら、チェックサムのファイルの値を資産に合わせない。`onFetch` は資産を写す前に動く bash で、`$url` と `$target`（バージョンごとのディレクトリ）を使える
  */
 function machineWithoutGitleaks({ os = "Linux", arch = "x86_64", tamper = "", onFetch = "" } = {}) {
   const root = hookedRepo();
@@ -851,24 +851,19 @@ function machineWithoutGitleaks({ os = "Linux", arch = "x86_64", tamper = "", on
   const home = tempDir("gitleaks-home-");
   const gitleaksCache = join(home, ".cache", "nd-factory", "gitleaks");
   const cache = join(gitleaksCache, arch === "aarch64" || arch === "arm64" ? "linux_arm64" : "linux_x64");
-  const target = join(cache, pinnedVersionOf(root));
+  const version = pinnedVersionOf(root);
+  const target = join(cache, version);
   const fetched = join(assets, "fetched");
   writeFileSync(join(assets, "gitleaks"), `#!/usr/bin/env bash\nexec ${JSON.stringify(join(dirHolding("gitleaks"), "gitleaks"))} "$@"\n`, { mode: 0o755 });
   copyFileSync(join(ROOT, "tools", "checks", "gitleaks-default.toml"), join(assets, "config"));
   expect(spawnSync("tar", ["-czf", join(assets, "archive"), "-C", assets, "gitleaks"]).status).toBe(0);
-
-  const installer = join(root, "tools/checks/install-gitleaks.sh");
-  let body = readFileSync(installer, "utf8");
-  for (const [name, asset] of [["GITLEAKS_SHA256_LINUX_[A-Z0-9]+", "archive"], ["GITLEAKS_CONFIG_SHA256", "config"]] as const) {
-    if (asset !== tamper) body = body.replace(new RegExp(`^(${name})=.*$`, "gm"), `$1=${sha256(join(assets, asset))}`);
-  }
-  writeFileSync(installer, body);
-  commitAll(root, "installer");
+  const sum = tamper === "archive" ? "0".repeat(64) : sha256(join(assets, "archive"));
+  writeFileSync(join(assets, "sums"), ["linux_x64", "linux_arm64"].map((asset) => `${sum}  gitleaks_${version}_${asset}.tar.gz\n`).join(""));
 
   const curl = fakeCurlDir(`url="\${@: -1}"; target=${JSON.stringify(target)}
 echo "$url" >> ${JSON.stringify(fetched)}
 ${onFetch}
-case "$url" in *.tar.gz) asset=archive ;; *) asset=config ;; esac
+case "$url" in *.tar.gz) asset=archive ;; *_checksums.txt) asset=sums ;; *) asset=config ;; esac
 cp ${JSON.stringify(assets)}/"$asset" "$3"`);
   const env = { HOME: home, PATH: [curl, fakeUnameDir(os, arch), pathWithoutGitleaks()].join(delimiter) };
   const fetches = () => (existsSync(fetched) ? readFileSync(fetched, "utf8").trim().split("\n") : []);
@@ -890,20 +885,20 @@ describe("gitleaks の無い Linux x86_64 と aarch64 では、固定の版を�
       expect(blocked.output).toContain("nd-aws-account-id");
       expect(readdirSync(gitleaksCache)).toEqual([asset]);
       expect(readdirSync(cache)).toEqual([basename(target)]);
-      expect(fetches()).toHaveLength(2);
+      expect(fetches()).toHaveLength(3);
       expect(fetches()[0]).toMatch(new RegExp(`/gitleaks_[0-9.]+_${asset}\\.tar\\.gz$`));
+      expect(fetches()[1]).toMatch(/\/gitleaks_[0-9.]+_checksums\.txt$/);
 
       stage(root, { "src/settings.ts": CLEAN_FILE });
       expectCommitted(root, before, commit(root, env));
-      expect(fetches()).toHaveLength(2);
+      expect(fetches()).toHaveLength(3);
     },
     TIMEOUT,
   );
 
   it.each([
     { name: "取得に失敗する", options: { onFetch: "exit 22" } },
-    { name: "実行ファイルの要約値が合わない", options: { tamper: "archive" } },
-    { name: "既定の設定の要約値が合わない", options: { tamper: "config" } },
+    { name: "実行ファイルがチェックサムのファイルの値と合わない", options: { tamper: "archive" } },
   ])(
     "$name と、当たりが無くても commit を止めて入れ方を示し、キャッシュに何も残さない",
     ({ options }) => {
@@ -922,9 +917,9 @@ describe("gitleaks の無い Linux x86_64 と aarch64 では、固定の版を�
   it(
     "取得の間はバージョンごとのディレクトリを作らず、並べて打った commit が先に置き終えたら、それを使う",
     () => {
-      // 2 つ目の取得（既定の設定）のときに、別の commit が置き終えた状態を作る。実行ファイルを取り出した後でも、置く先はまだ無い
+      // 最後の取得（既定の設定）のときに、別の commit が置き終えた状態を作る。実行ファイルを取り出した後でも、置く先はまだ無い
       const onFetch = `[[ -e "$target" ]] && { echo early >&2; exit 1; }
-if [[ "$url" != *.tar.gz ]]; then mkdir "$target"; cp "$(dirname "$3")/gitleaks" "$target/"; cp "$OTHER_CONFIG" "$target/gitleaks.default.toml"; touch "$target/other"; fi`;
+if [[ "$url" == */config/gitleaks.toml ]]; then mkdir "$target"; cp "$(dirname "$3")/gitleaks" "$target/"; cp "$OTHER_CONFIG" "$target/gitleaks.default.toml"; touch "$target/other"; fi`;
       const { root, env, cache, target, assets } = machineWithoutGitleaks({ onFetch });
       const before = head(root);
       stage(root, { "src/clean.ts": CLEAN_FILE });

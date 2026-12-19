@@ -20,39 +20,64 @@ const RETIRED_SCOPE = "container";
 export type Scope = (typeof SCOPES)[number];
 
 export type NdfPlace = {
-  // URL の ?place= の値（<マシンの ID>/<見る場所>）
+  // URL の ?place= の値（<マシンの ID>/<リポジトリ>。リポジトリを選ばないときは <マシンの ID>/pc）
   readonly id: string;
   readonly machineId: string;
   readonly machineName: string;
+  // 値を読む所（セッションのコンテナか「PC だけ」）。利用者には見せない（#1374）
   readonly container: string;
-  readonly kind: "session" | "dev" | "pc";
+  readonly kind: "repository" | "pc";
+  // リポジトリの名前。「PC だけ」は空
   readonly name: string;
-  // リポジトリの変更の宛て先。相談のセッションと、セッションでない場所には無い
+  // repo の値を読むセッションの様子。running は動いている、stopped は止まっている（最後に届いた値を出す）、none は無い
+  readonly session: "running" | "stopped" | "none";
+  // このリポジトリの、このマシンのセッション。最後に開いたセッションから最初の場所を選ぶのに使う
+  readonly sessionIds: readonly string[];
+  // リポジトリの変更の宛て先。相談のセッションしか無いときと、セッションの無いときと、「PC だけ」には無い
   readonly repository: { readonly projectId: string; readonly name: string } | null;
-  // PC がオンラインで、コンテナが動いている（今の値を読める）
+  // PC がオンラインで、読む所が動いている（今の値を読める）
   readonly live: boolean;
 };
 
-/** 選べる見る場所。マシンごとに、セッション・開発コンテナ・「PC だけ」の順に並べる */
-export function placesOf({ machines, containers, rows }: Pick<SessionFeed, "machines" | "containers" | "rows">): readonly NdfPlace[] {
+type FeedContainer = SessionFeed["containers"][number];
+/** repo の値を読むセッションの順。動いているもの、相談でないものを先にする */
+const readerRank = (c: FeedContainer): number => (c.state === "running" ? 0 : 2) + (c.consultation === null ? 0 : 1);
+
+/** 選べる見る場所。マシンごとに、見えるリポジトリと「PC だけ」の順に並べる。コンテナは選ばせず、リポジトリのセッションから裏で読む（#1374） */
+export function placesOf({ machines, containers, repositories }: Pick<SessionFeed, "machines" | "containers" | "repositories">): readonly NdfPlace[] {
+  // 大文字と小文字だけが違う名前は、同じリポジトリ
+  const names = new Map<string, string>();
+  for (const name of [...repositories.map((r) => r.github_repo), ...containers.map((c) => c.repository)]) if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  const sorted = [...names.values()].sort((a, b) => a.localeCompare(b));
   return machines.flatMap((machine) => {
     const online = machine.state === "online" && !machine.paused;
-    const place = (container: string, kind: NdfPlace["kind"], name: string, live: boolean, repository: NdfPlace["repository"] = null): NdfPlace => ({ id: `${machine.machine_id}/${container}`, machineId: machine.machine_id, machineName: machine.name, container, kind, name, repository, live: online && live });
+    const base = { machineId: machine.machine_id, machineName: machine.name };
     const own = containers.filter((c) => c.machine_id === machine.machine_id);
-    const sessions = own.map((c) => {
-      const title = c.name ?? rows.find((row) => row.row.machine_id === c.machine_id && row.row.container_id === c.session_id)?.name;
-      return place(c.session_id, "session", title === undefined ? c.repository : `${title}（${c.repository}）`, c.state === "running", c.consultation === null ? { projectId: c.project_id, name: c.repository } : null);
+    const repos = sorted.map((name): NdfPlace => {
+      const sessions = own.filter((c) => c.repository.toLowerCase() === name.toLowerCase());
+      const reader = [...sessions].sort((a, b) => readerRank(a) - readerRank(b))[0];
+      const session = reader === undefined ? "none" : reader.state === "running" ? "running" : "stopped";
+      return {
+        ...base,
+        id: `${machine.machine_id}/${name}`,
+        // セッションが無ければ、ユーザーと所有PC の値だけを「PC だけ」から読む
+        container: reader?.session_id ?? NDF_PC_PLACE,
+        kind: "repository",
+        name,
+        session,
+        sessionIds: sessions.map((c) => c.session_id),
+        repository: reader === undefined || reader.consultation !== null ? null : { projectId: reader.project_id, name },
+        live: online && session !== "stopped",
+      };
     });
-    const listed = new Set<string>([NDF_PC_PLACE, ...own.map((c) => c.session_id)]);
-    const dev = (machine.places ?? [])
-      .filter((p) => !listed.has(p.container_id) && !p.container_id.startsWith("ses_") && p.state !== "removed")
-      .map((p) => place(p.container_id, "dev", p.container_name ?? p.container_id, p.state === "running"));
-    return [...sessions, ...dev, place(NDF_PC_PLACE, "pc", "", true)];
+    const pc: NdfPlace = { ...base, id: `${machine.machine_id}/${NDF_PC_PLACE}`, container: NDF_PC_PLACE, kind: "pc", name: "", session: "none", sessionIds: [], repository: null, live: online };
+    return [...repos, pc];
   });
 }
 
-/** 最初に出す場所。最後に開いたセッション、無ければ一覧の先頭 */
-export const defaultPlace = (places: readonly NdfPlace[], last: string | null): NdfPlace | null => places.find((p) => p.id === last) ?? places[0] ?? null;
+/** 最初に出す場所。最後に開いたセッションのリポジトリ、無ければ動いているセッションのある場所、それも無ければ一覧の先頭 */
+export const defaultPlace = (places: readonly NdfPlace[], last: { readonly machineId: string; readonly sessionId: string } | null): NdfPlace | null =>
+  places.find((p) => p.machineId === last?.machineId && p.sessionIds.includes(last.sessionId)) ?? places.find((p) => p.session === "running") ?? places[0] ?? null;
 
 export type SettingRow = Value & {
   readonly description: string;

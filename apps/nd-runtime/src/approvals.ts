@@ -45,6 +45,16 @@ const review = z.union([
   z.looseObject({ rounds: z.int().min(0), findings: z.array(z.looseObject({ severity: text, aspect: text, path: text, line: z.int().min(0).nullish(), body: text })) }),
 ]);
 
+/** NDF の推奨（`recommend`）。`fixes` は、直してから承認するときの直す中身 */
+const recommendSchema = z.looseObject({ choice: z.enum(["approve", "fix"]), reason: text.min(1), fixes: lines.nullish() });
+const RECOMMEND_CHOICES = { approve: "承認してよい", fix: "直してから承認する" } as const;
+
+/** NDF の推奨を、画面の「推奨」に出す 1 つの文にする */
+function recommendText({ choice, reason, fixes }: z.infer<typeof recommendSchema>): string {
+  const detail = fixes == null || fixes.length === 0 ? "" : `（${fixes.join(" / ")}）`;
+  return `${RECOMMEND_CHOICES[choice]}。${reason}${detail}`;
+}
+
 type Cap = (max: number) => (value: string) => string;
 
 /** 状態（known・none・unavailable）を持つ項目の形。`cap` は上限で切って切ったことを残し、`over` は並びを切ったことを残す。形の違う項目は読まない */
@@ -149,8 +159,9 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
   const reask = read("reask", text, capped("reask", LINE_MAX));
   const version = read("version", text.max(64), (value) => value);
   const on_github = read("on_github", z.looseObject({ how: text }), ({ how }) => capped("on_github", LINE_MAX)(how));
-  // 推奨（承認してよいか、直すか、直すならどう直すか）。NDF の文のまま送る
-  const recommendation = read("recommendation", text.min(1), capped("recommendation", LINE_MAX));
+  // 推奨（承認してよいか、直すか、直すならどう直すか）。NDF は選択と理由に分けた `recommend` で知らせる。文の `recommendation` があればそのまま送る
+  const recommendation =
+    read("recommendation", text.min(1), capped("recommendation", LINE_MAX)) ?? read("recommend", recommendSchema, (value) => capped("recommendation", LINE_MAX)(recommendText(value)));
   const isMerge = [pulls, head, into, deploys, risks, reask].some((value) => value !== null);
 
   const material = approvalMaterial.safeParse({

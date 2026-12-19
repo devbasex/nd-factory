@@ -298,6 +298,8 @@ describe("始める・停止・再開・削除", () => {
     m.refreshHooks(running);
     await vi.waitFor(() => expect(replaced).toHaveLength(2));
     expect(replaced[1]).toEqual(expect.arrayContaining(["--user", "0", NAMES.container, expect.stringContaining("claude-entry")]));
+    // 動いているコンテナにも、nd-approvals の入口を置く（#1372）
+    expect(replaced[1]).toEqual(expect.arrayContaining([expect.stringContaining("approvals-entry")]));
     m.refreshHooks(running);
     await m.idle();
     expect(replaced).toHaveLength(2);
@@ -1552,6 +1554,36 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.invalid).toBe(0);
   });
 
+  it("画面が詳細を開いた実行は、周期の読み取りで読まない状態でも、その 1 件の工程ごとの経過を読んで送る（#1371）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    docker.containers.set(NAMES.container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const done = { name: "#40", result: "done", step: "close", reason: null, pr: 41, usd: 0, updated_at: new Date(h.clock.now()).toISOString() };
+    const step_progress = [{ id: "build", label: "コードを書く", state: "done", seconds: 60, retries: 0 }];
+    const read: string[] = [];
+    const runner: CommandRunner = async (args, opts) => {
+      if (args[0] !== "exec" || !args.some((a) => a === "run" || a === "supervisor")) return docker.runner(args, opts);
+      if (args.includes("supervisor")) return ok(JSON.stringify({ items: [{ kind: "issue", name: "#40", repo: "/work/web", result: "done" }], metrics: { status_version: 1, state: "running", repos: ["/work/web"] } }));
+      const issue = args.at(-1) ?? "";
+      if (/^\d+$/.test(issue)) read.push(issue);
+      return ok(JSON.stringify({ items: [/^\d+$/.test(issue) ? { ...done, step_progress } : done] }));
+    };
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const runOf = () => server.heartbeats.flatMap((beat) => beat.queues ?? []).at(-1)?.queue.runs.find((r) => r.issue === 40);
+    await h.runUntil(() => runOf() !== undefined);
+    // 終わった実行は、周期の読み取りでは読まない
+    expect(read).toEqual([]);
+    expect(runOf()).toMatchObject({ steps: null, steps_missing: "not_read" });
+    server.queueRunViewed = { session_id: SES, repo: "web", issue: 40 };
+    await h.runUntil(() => runOf()?.steps != null);
+    expect(read).toContain("40");
+    expect(runOf()).toMatchObject({ steps: [{ id: "build", state: "done" }] });
+    expect(server.invalid).toBe(0);
+  });
+
   it("nd ランタイムを起動すると、動いているサイドカーの上限を合わせ、その後に増えた強制終了をログに残す（#930）", async () => {
     h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const docker = fakeDocker();
@@ -1830,6 +1862,36 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
     expect(docker.calls.some((c) => c.includes("consult-pushed"))).toBe(false);
     expect(docker.containers.get(NAMES.container)?.running).toBe(true);
     expect(docker.volumes.has(NAMES.exchange)).toBe(false);
+  });
+
+  // 既存のプロジェクトへ伝える（#821）
+  const HANDOVER = { repository: "acme/web", private: true, texts: { issues: [{ title: "請求の問い合わせ", body: "返事の下書きを AI が作る。" }], mvv: null } };
+
+  it("渡す文は標準入力だけで渡し、GitHub のログインのある一時のコンテナに相談の作業場所を渡さない（#821）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, consulting());
+    docker.scripts["consult-issue"] = ok("issue: https://github.com/acme/web/issues/41\n");
+    expect(await process(m, consulting({ kind: "hand", generation: 2, handover: HANDOVER }))).toEqual([{ ...DONE, generation: 2, kind: "handed", urls: ["https://github.com/acme/web/issues/41"], problem: null }]);
+    const call = docker.calls.find((c) => c.includes("consult-issue")) ?? [];
+    expect(call.slice(-3)).toEqual(["consult-issue", "acme/web", "private"]);
+    expect(call.join(" ")).not.toContain("返事の下書き");
+    expect(mountsOf(call).some((mount) => mount.includes(`src=${NAMES.work},`))).toBe(false);
+    expect(mountsOf(call).some((mount) => LOGIN.test(mount))).toBe(true);
+    expect(docker.inputs.find((i) => i.args.includes("consult-issue"))?.input).toBe(JSON.stringify(HANDOVER.texts));
+    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
+  });
+
+  it.each([
+    [21, "visibility_changed"],
+    [22, "hand_unknown"],
+    [1, "hand_failed"],
+  ])("consult-issue が %i で終わると、作ったものと理由を知らせる（#821）", async (code, problem) => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, consulting());
+    docker.scripts["consult-issue"] = { code, stdout: "issue: https://github.com/acme/web/issues/41\n", stderr: "理由" };
+    expect(await process(m, consulting({ kind: "hand", generation: 2, handover: HANDOVER }))).toEqual([{ ...DONE, generation: 2, kind: "handed", urls: ["https://github.com/acme/web/issues/41"], problem: { code: problem, text: "理由" } }]);
   });
 
   it.each([
@@ -2466,7 +2528,7 @@ esac
     const at = args.indexOf("--append-system-prompt");
     expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
-    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /承認.*画面にどう出るか.*nd-approvals.*オーナーの画面に頼まない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
 
   it.each([
@@ -2675,6 +2737,18 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       await writeFile(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "ndf@ai-plugins": [{ scope: "user", installPath }] } }));
       expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe(`${version} relay ls\n`);
     }
+  });
+
+  it("approvals-entry: nd-approvals は、作業場所によらず、hook と同じ nd ランタイムの写しの nd-approvals を呼ぶ（#1372）", async () => {
+    const entry = join(root, "nd-approvals");
+    const runtime = join(root, ".nd", "home", ".local", "state", "nd-runtime", "nd-runtime.mjs");
+    await mkdir(dirname(runtime), { recursive: true });
+    await writeFile(runtime, 'console.log(process.argv.slice(2).join(" "));\n');
+    const sh = async (args: string[], cwd?: string): Promise<string> =>
+      await new Promise((resolve, reject) => execFile("bash", args, { ...(cwd === undefined ? {} : { cwd }), env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_APPROVALS_ENTRY: entry } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
+    await sh([fileURLToPath(new URL("../session/session.sh", import.meta.url)), "approvals-entry"]);
+    await mkdir(join(root, "elsewhere"));
+    expect(await sh(["-c", '"$ND_APPROVALS_ENTRY"'], join(root, "elsewhere"))).toBe("nd-approvals\n");
   });
 
   it.each([

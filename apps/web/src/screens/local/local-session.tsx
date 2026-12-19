@@ -561,19 +561,28 @@ function openSubagent(
   };
 }
 
-/** セッションのキューを読む。画面から始めたセッションのコンテナでなければ読まず、null のまま */
-function useSessionQueue(client: LocalClient, machineId: string, containerId: string): QueueRow | null {
+/**
+ * セッションのキューを読む。画面から始めたセッションのコンテナでなければ読まず、null のまま。
+ * opened は詳細を開いている実行で、読むたびに添え、nd ランタイムにその 1 件の工程ごとの経過を読ませる。開いたらすぐ読み直す（#1371）
+ */
+function useSessionQueue(client: LocalClient, machineId: string, containerId: string, opened: { repo: string; issue: number } | null): QueueRow | null {
   const [row, setRow] = useState<QueueRow | null>(null);
   const isSession = SESSION_CONTAINER.test(containerId);
   // ほかの会話へ移ったら、前のセッションのキューを出さない
   useEffect(() => setRow(null), [machineId, containerId]);
+  const openedRepo = opened?.repo ?? null;
+  const openedIssue = opened?.issue ?? null;
   const read = useCallback(async () => {
     if (!isSession) return;
-    const page = pageOf<QueueRow>(await client.call("session_queues.list", [{ machine_id: machineId as never, session_id: containerId as never }]));
+    const run = openedRepo === null || openedIssue === null ? {} : { run: { repo: openedRepo, issue: openedIssue } };
+    const page = pageOf<QueueRow>(await client.call("session_queues.list", [{ machine_id: machineId as never, session_id: containerId as never, ...run }]));
     if (page.kind === "error") throw new Error("read");
     setRow(page.kind === "ok" ? (page.items.find((r) => r.session_id === containerId) ?? null) : null);
-  }, [client, machineId, containerId, isSession]);
+  }, [client, machineId, containerId, isSession, openedRepo, openedIssue]);
   useForegroundPolling(read, QUEUE_POLL_MS);
+  useEffect(() => {
+    if (openedIssue !== null) read().catch(() => undefined);
+  }, [read, openedIssue]);
   return row;
 }
 
@@ -582,6 +591,13 @@ function runTarget(search: string): { repo: string | null; name: string | null }
   const params = new URLSearchParams(search);
   const issue = params.get("issue");
   return { repo: params.get("repo"), name: issue === null ? params.get("name") : `#${issue}` };
+}
+
+/** 実行の詳細で開いている実行。Issue の実行でなければ null */
+function openedRun(search: string): { repo: string; issue: number } | null {
+  const { repo, name } = runTarget(search);
+  const issue = /^#(\d+)$/.exec(name ?? "")?.[1];
+  return repo === null || issue === undefined ? null : { repo, issue: Number(issue) };
 }
 
 type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null };
@@ -612,7 +628,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const refused = isInputRefused(machine, containerId);
   // 承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作られない。画面から答えられない会話では読まない
   const approvals = useSessionApprovals({ client, io, frame, session: refused ? null : session });
-  const queueRow = useSessionQueue(client, machineId, containerId);
+  const queueRow = useSessionQueue(client, machineId, containerId, requested === "run" ? openedRun(location.search) : null);
   const isSession = SESSION_CONTAINER.test(containerId);
 
   // 開けた会話を端末に残し、次に最初の画面（R2）を開いたときにこの会話を出す（web-routes.md の「画面マップ」）

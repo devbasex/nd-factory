@@ -135,6 +135,18 @@
                 "code": "push_conflict",
                 "text": ""
               }
+            },
+            "handover": {
+              "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000b002",
+              "repository": "acme/web",
+              "private": true,
+              "count": 2,
+              "state": "created",
+              "urls": [
+                "https://github.com/acme/web/issues/41",
+                "https://github.com/acme/web/issues/42"
+              ],
+              "problem": null
             }
           },
           "continued_run": null,

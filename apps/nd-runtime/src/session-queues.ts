@@ -11,6 +11,7 @@ import {
   queueItem,
   type QueueRun,
   queueRun,
+  type QueueRunTarget,
   type QueueStep,
   queueStep,
   type SessionQueue,
@@ -30,7 +31,7 @@ import type { Mask } from "./session-secrets.ts";
 
 /** 1 回の `ndf` を待つ上限（ミリ秒） */
 const READ_TIMEOUT_MS = 30_000;
-/** 工程ごとの経過を読む実行の数の上限。1 件ごとに `ndf` を打つので、動いているものと止まったものだけに絞る */
+/** 工程ごとの経過を読む実行の数の上限。1 件ごとに `ndf` を打つので、画面が詳細を開いている実行と、動いているものと止まったものだけに絞る */
 const DETAILS_MAX = 5;
 /** 終わった実行を出す長さ（ミリ秒） */
 const DONE_KEEP_MS = 7 * 86_400_000;
@@ -170,6 +171,8 @@ function safeTail(text: string, max: number): { text: string; cut: boolean } {
   return { text: safe.slice(safe.length - max).replace(/^[\uDC00-\uDFFF]/, ""), cut: true };
 }
 
+/** NDF が送った数。下限より小さいか無ければ null */
+const atLeast = (value: number | null | undefined, min: number): number | null => (value != null && value >= min ? value : null);
 const word = (text: string): string => cut(text, 32) || "-";
 const repoName = (path: string): string => cut(posix.basename(path) || "-", 128);
 /** 最後の行の JSON。渡したシークレットの値を、切る前に伏せる */
@@ -188,7 +191,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     // NDF の質問の文の語を、画面の語にそろえる
     reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
-    position: position != null && position >= 1 ? position : null,
+    position: atLeast(position, 1),
     waits:
       waits === undefined
         ? null
@@ -209,8 +212,8 @@ function stepOf(raw: unknown): QueueStep | null {
     id: cut(id, 64),
     label: cut(label ?? id, 128),
     state: word(state),
-    seconds: seconds != null && seconds >= 0 ? seconds : null,
-    retries: retries != null && retries >= 0 ? retries : 0,
+    seconds: atLeast(seconds, 0),
+    retries: atLeast(retries, 0) ?? 0,
     output: tail === null || output == null ? null : { text: tail.text, truncated: output.truncated === true || tail.cut },
   });
   return step.success ? step.data : null;
@@ -237,8 +240,8 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
     step: step == null || step === "" ? null : cut(step, 64),
     reason: reason == null ? null : safeText(reason, QUEUE_REASON_MAX),
     ...(position != null && position >= 1 ? { position } : {}),
-    pr: pr != null && pr >= 1 ? pr : null,
-    usd: usd != null && usd >= 0 ? usd : 0,
+    pr: atLeast(pr, 1),
+    usd: atLeast(usd, 0) ?? 0,
     ...(tokens === undefined ? {} : { tokens }),
     ...(usd_metered != null && usd_metered > 0 ? { usd_metered } : {}),
     started_at: started_at == null ? null : new Date(started_at).toISOString(),
@@ -324,8 +327,8 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     command,
     status_version: cut(JSON.stringify(metrics.status_version ?? null), 64),
     state: empty || metrics.state == null ? null : word(metrics.state),
-    concurrency: metrics.concurrency != null && metrics.concurrency >= 1 ? metrics.concurrency : null,
-    running: metrics.running != null && metrics.running >= 0 ? metrics.running : null,
+    concurrency: atLeast(metrics.concurrency, 1),
+    running: atLeast(metrics.running, 0),
     items: planned,
   };
 }
@@ -365,13 +368,18 @@ async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, now
   return { value: { runs: newestFirst(runs), main: output.main === true } };
 }
 
-/** 1 件の工程ごとの経過。読めないか、項目を持たない版なら null */
-async function readSteps(exec: Exec, repo: Repo, issue: number): Promise<QueueStep[] | null> {
+/** 1 件の工程ごとの経過。読めなければ null。読めて、NDF が項目を返さなければ unsupported */
+async function readSteps(exec: Exec, repo: Repo, issue: number): Promise<QueueStep[] | "unsupported" | null> {
   const read = await readNdfIn(exec, repo, "run", "--status", String(issue));
   if (!read.ok) return null;
   const item = z.looseObject({ items: z.array(z.unknown()) }).safeParse(read.json).data?.items.find((raw) => queueRunOf(repo.name, raw)?.issue === issue);
-  return item === undefined ? null : (queueRunOf(repo.name, item)?.steps ?? null);
+  const run = item === undefined ? null : queueRunOf(repo.name, item);
+  return run === null ? null : (run.steps ?? "unsupported");
 }
+
+/** 送る工程ごとの経過と、無いときの理由。読まなかったか読めなかったものは not_read */
+const stepsOf = (read: QueueStep[] | "unsupported" | null | undefined): Pick<QueueRun, "steps" | "steps_missing"> =>
+  Array.isArray(read) ? { steps: read } : { steps: null, steps_missing: read === "unsupported" ? "unsupported" : "not_read" };
 
 /** リポジトリの GitHub から読めた値。サブリポジトリの分は、初めて読むときに作る */
 function factsOf(facts: IssueFacts, repo: Repo): RepoFacts {
@@ -443,9 +451,19 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
 
 /**
  * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで GitHub から読めた値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
- * `mask` は、このセッションに渡したシークレットの値を伏せる。`onUnread` は、読めなかったもの（supervisor か run。サブリポジトリの実行は run とディレクトリの名前）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない
+ * `mask` は、このセッションに渡したシークレットの値を伏せる。`onUnread` は、読めなかったもの（supervisor か run。サブリポジトリの実行は run とディレクトリの名前）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない。
+ * `viewed` は、持ち主が画面で詳細を開いている、このセッションの実行。状態によらず、工程ごとの経過を先に読む（#1371）
  */
-export async function readSessionQueue(docker: CommandRunner, container: string, nowMs: number, facts: IssueFacts, mask: Mask, onUnread: (reason: string) => void, signal?: AbortSignal): Promise<SessionQueue | null> {
+export async function readSessionQueue(
+  docker: CommandRunner,
+  container: string,
+  nowMs: number,
+  facts: IssueFacts,
+  mask: Mask,
+  onUnread: (reason: string) => void,
+  signal?: AbortSignal,
+  viewed: QueueRunTarget | null = null,
+): Promise<SessionQueue | null> {
   const run = async (args: readonly string[]): Promise<CommandResult | null> => {
     try {
       return await docker(["exec", container, ...args], { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
@@ -494,9 +512,13 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
   await readTitles(exec, found.filter(({ run }) => !titled.has(`${run.repo}/#${run.issue}`)), facts);
   const unfinished = found.filter(({ run }) => NDF_UNFINISHED_RESULTS.has(run.result));
   await readStates(exec, unfinished, facts, nowMs);
-  // 動いている実行を先に数える。止めた実行が多くても、今の進みを読めるようにする
-  const detailed = found.filter(({ run }) => DETAIL_RESULTS.has(run.result)).sort((a, b) => Number(b.run.result === "running") - Number(a.run.result === "running")).slice(0, DETAILS_MAX);
-  const steps = new Map<RepoRun, QueueStep[] | null>();
+  // 詳細を開いている実行を、状態によらず先に数え、次に動いている実行を数える。止めた実行が多くても、今の進みを読めるようにする。打つ数は合わせて上限まで
+  const isViewed = ({ run }: RepoRun): boolean => viewed !== null && run.repo === viewed.repo && run.issue === viewed.issue;
+  const detailed = [
+    ...found.filter(isViewed),
+    ...found.filter((one) => !isViewed(one) && DETAIL_RESULTS.has(one.run.result)).sort((a, b) => Number(b.run.result === "running") - Number(a.run.result === "running")),
+  ].slice(0, DETAILS_MAX);
+  const steps = new Map<RepoRun, QueueStep[] | "unsupported" | null>();
   for (const one of detailed) steps.set(one, await readSteps(exec, one.repo, one.run.issue));
   // 最後に読む。読む間にコンテナが止まっていれば、ここまでに読めた値も欠けているので送らない
   const marks = await readStopMarks(exec);
@@ -511,7 +533,7 @@ export async function readSessionQueue(docker: CommandRunner, container: string,
       ...run,
       ...githubOf(run.repo),
       title: known.titles.get(run.issue) ?? null,
-      steps: steps.get(one) ?? null,
+      ...stepsOf(steps.get(one)),
       ...(main && marks.interrupted(run) ? { interrupted: true as const } : {}),
       ...(problem === undefined ? {} : { continue_problem: problem }),
       // 読めていない実行には付けない。API は、付いていない止まりを会話へ頼まない（#1307）

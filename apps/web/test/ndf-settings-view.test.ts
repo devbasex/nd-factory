@@ -23,33 +23,48 @@ describe("見る場所", () => {
         places: [
           { container_id: SES, container_name: null, state: "running" },
           { container_id: "dev-0", container_name: "acme-dev", state: "running" },
-          { container_id: "dev-1", container_name: null, state: "removed" },
         ],
       },
       { machine_id: "mch_b", name: "acme-note", state: "offline", paused: false, places: [] },
     ],
+    repositories: [
+      { project_id: REPO.projectId, github_repo: "acme/web" },
+      { project_id: REPO.projectId, github_repo: "acme/api" },
+    ],
     containers: [
       { machine_id: "mch_a", session_id: SES, project_id: REPO.projectId, repository: "acme/web", name: "画面の直し", state: "stopped", consultation: null },
-      { machine_id: "mch_b", session_id: "ses_b", project_id: REPO.projectId, repository: "acme/notes", name: "相談", state: "running", consultation: { theme_id: "thm_a", web: false } },
+      { machine_id: "mch_a", session_id: "ses_c", project_id: REPO.projectId, repository: "acme/web", name: "相談", state: "running", consultation: { theme_id: "thm_a", web: false } },
+      { machine_id: "mch_b", session_id: "ses_b", project_id: REPO.projectId, repository: "Acme/Notes", name: "相談", state: "running", consultation: { theme_id: "thm_a", web: false } },
     ],
     rows: [],
   } as unknown as SessionFeed;
 
-  it("マシンごとに、セッション・削除していない開発コンテナ・「PC だけ」を並べ、今の値を読めるかを持つ", () => {
-    expect(placesOf(feed).map((p) => [p.id, p.kind, p.name, p.live])).toEqual([
-      [`mch_a/${SES}`, "session", "画面の直し（acme/web）", false],
-      ["mch_a/dev-0", "dev", "acme-dev", true],
-      ["mch_a/pc", "pc", "", true],
-      ["mch_b/ses_b", "session", "相談（acme/notes）", false],
-      ["mch_b/pc", "pc", "", false],
+  it("マシンごとに、リポジトリと「PC だけ」を並べ、コンテナ（自分で作成したコンテナも）は場所にしない（#1374）", () => {
+    expect(placesOf(feed).map((p) => [p.id, p.kind, p.name, p.session, p.live])).toEqual([
+      ["mch_a/acme/api", "repository", "acme/api", "none", true],
+      ["mch_a/Acme/Notes", "repository", "Acme/Notes", "none", true],
+      ["mch_a/acme/web", "repository", "acme/web", "running", true],
+      ["mch_a/pc", "pc", "", "none", true],
+      ["mch_b/acme/api", "repository", "acme/api", "none", false],
+      ["mch_b/Acme/Notes", "repository", "Acme/Notes", "running", false],
+      ["mch_b/acme/web", "repository", "acme/web", "none", false],
+      ["mch_b/pc", "pc", "", "none", false],
     ]);
-    // リポジトリを変えられるのは、相談でないセッションだけ
-    expect(placesOf(feed).flatMap((p) => (p.repository === null ? [] : [[p.id, p.repository]]))).toEqual([[`mch_a/${SES}`, REPO]]);
+    expect(placesOf(feed).some((p) => p.container === "dev-0")).toBe(false);
   });
-  it("最初は最後に開いたセッションを出し、一覧に無ければ先頭を出す", () => {
+  it("repo の値は、そのリポジトリの動いているセッションから読み、無ければ「PC だけ」から読む", () => {
+    const byId = new Map(placesOf(feed).map((p) => [p.id, p]));
+    // 止まったふつうのセッションより、動いている相談のセッションから読む。変更の宛て先は、ふつうのセッションのときだけ
+    expect(byId.get("mch_a/acme/web")).toMatchObject({ container: "ses_c", repository: null, sessionIds: [SES, "ses_c"] });
+    expect(byId.get("mch_a/acme/api")).toMatchObject({ container: "pc", repository: null });
+    const stopped = placesOf({ ...feed, containers: feed.containers.slice(0, 1) });
+    expect(stopped.find((p) => p.id === "mch_a/acme/web")).toMatchObject({ container: SES, session: "stopped", live: false, repository: REPO });
+  });
+  it("最初は最後に開いたセッションのリポジトリを出し、無ければ動いているセッションのある場所、それも無ければ先頭を出す", () => {
     const places = placesOf(feed);
-    expect(defaultPlace(places, "mch_a/dev-0")?.id).toBe("mch_a/dev-0");
-    expect(defaultPlace(places, "mch_x/ses_x")?.id).toBe(`mch_a/${SES}`);
+    expect(defaultPlace(places, { machineId: "mch_b", sessionId: "ses_b" })?.id).toBe("mch_b/Acme/Notes");
+    expect(defaultPlace(places, { machineId: "mch_x", sessionId: "ses_x" })?.id).toBe("mch_a/acme/web");
+    expect(defaultPlace(placesOf({ ...feed, containers: [] }), null)?.id).toBe("mch_a/acme/api");
     expect(defaultPlace([], null)).toBeNull();
   });
 });

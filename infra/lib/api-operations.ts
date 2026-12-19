@@ -6,7 +6,7 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 // 形の正本の操作の表で #4 が持つ操作から引き、手で書かない。経路は形の正本の生成物 routes.json から作り、手で書かない
 export const SIGNIN_TEAM_OPERATIONS: readonly string[] = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と止まった実行の操作（#865）と、相談の差分の読み出し（#819）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）と、開発コンテナの一覧（#792）
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と止まった実行の操作（#865）と、相談の差分の読み出し（#819）と、既存のプロジェクトへ伝える操作（#821）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）と、開発コンテナの一覧（#792）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
@@ -39,6 +39,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.rename",
   "consultations.create",
   "consultations.push",
+  "consultations.hand",
   "consultation_diffs.list",
   "session_editors.open",
   "session_editors.close",

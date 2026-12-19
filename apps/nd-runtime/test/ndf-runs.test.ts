@@ -249,6 +249,21 @@ describe("承認資料", () => {
     expect(release?.material).toMatchObject({ recommendation, unknown_fields: [] });
   });
 
+  // NDF 12.4.14 の `recommend` の形。`fixes` は `fix` のときだけ持つ
+  it.each([
+    [{ choice: "approve", reason: "直すコードも、確かめていない変更も無い" }, "承認してよい。直すコードも、確かめていない変更も無い"],
+    [{ choice: "fix", reason: "含む PR に直すコードが 2 件ある", fixes: ["#7: 続きを流す", "#8: CI を直す"] }, "直してから承認する。含む PR に直すコードが 2 件ある（#7: 続きを流す / #8: CI を直す）"],
+  ])("NDF が選択と理由に分けて知らせた推奨も、1 つの文にして資料に入れる: %j", async (recommend, recommendation) => {
+    const [release] = await releasePull({ ...RELEASE_PULL, recommend });
+    expect(release?.material).toMatchObject({ recommendation, unknown_fields: [] });
+  });
+
+  it("知らない選択の推奨は文にせず、項目の名前だけを出す", async () => {
+    const [release] = await releasePull({ ...RELEASE_PULL, recommend: { choice: "later", reason: "待つ" } });
+    expect(release?.material).not.toHaveProperty("recommendation");
+    expect(release?.material.unknown_fields).toEqual(["recommend"]);
+  });
+
   it("承認を待っていない課題と、読めない形の承認には付けない", async () => {
     expect(await approvalsOf({ result: "running" })).toEqual({ digest: undefined, approval: undefined });
     expect(await approvalsOf({ approval: "x" })).toEqual({ digest: undefined, approval: undefined });

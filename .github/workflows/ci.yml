@@ -20,7 +20,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
-      # DB の用意の手順を pg の実装で打つテストの相手。イメージは要約値で固定する。
+      # DB の用意の手順を pg の実装で打つテストの相手。イメージは要約値で固定し、Renovate が新しい要約値の Pull Request で上げる。
+      # メジャー版は本番の Aurora と同じにする（infra/lib/progress-db.ts。tools/test/version-pins.test.ts が確かめる）。
       # Docker Hub は共有の実行環境の IP からの匿名の取得を断ることがあるので、同じ要約値を配る public.ecr.aws から取る
       postgres:
         image: public.ecr.aws/docker/library/postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
@@ -89,15 +90,15 @@ jobs:
       - name: 作り物の値で合成する
         run: npm run synth
 
-  # e2e を 5 つのシャードに分けて打つ。必須のチェックは、下のまとめのジョブ `e2e` が報告する。
-  # 3 つでは 1 つが 14 分ほどかかり、遅いランナーで時間切れになった。4 つでもスマートフォンの機種の枠を足して 1 つが 11 分を超え、表示の速さの e2e が時間切れで取り消された（#1306）。足すときは、1 つが時間切れの 3 分の 2 ほどに収まるように分ける
+  # e2e を 7 つのシャードに分けて打つ。必須のチェックは、下のまとめのジョブ `e2e` が報告する。
+  # 3 つでは 1 つが 14 分ほどかかり、遅いランナーで時間切れになった。4 つでもスマートフォンの機種の枠を足して 1 つが 11 分を超え、表示の速さの e2e が時間切れで取り消された（#1306）。5 つでも 1 つが 10.7 分ほどになり、時間切れの 3 分の 2 を超えた（#1404）。足すときは、1 つが時間切れの 3 分の 2 ほどに収まるように分ける
   e2e-shard:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -172,7 +173,7 @@ jobs:
         run: node e2e/support/merge-timings-cli.ts --all --ci-run "$GITHUB_RUN_ID" --dir test-results/shards/*/timings
 
   # 主な画面のスマートフォンの機種の枠でのスクリーンショットの比べ（#1273）。文字の描き方は OS とフォントで変わるので、前のスクリーンショットを撮ったのと同じ
-  # Playwright のイメージ（要約値で固定）の中で打つ。イメージの版は apps/web/package.json の @playwright/test と同じにする。
+  # Playwright のイメージ（要約値で固定）の中で打つ。イメージの版は apps/web/package.json の @playwright/test と同じにし、Renovate が両方を 1 つの Pull Request で上げる。
   # 差が出たら落ち、前と今のスクリーンショットと差の画像を成果物 e2e-screens-diff に残す。スクリーンショットの更新の手順は docs/nd-factory/detail/ci.md の「スクリーンショットの比べ」
   e2e-screens:
     runs-on: ubuntu-24.04
@@ -289,22 +290,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # 版と要約値は手で上げる。要約値は配布の資産を取って sha256sum で求めた値（配布元は要約値のファイルを出さない）
+      # 版は Renovate が新しい版の Pull Request で上げる（.github/renovate.json の customManagers がこの行を読む）。
+      # PyPI から取り、pip が索引の要約値で確かめる（配布元の GitHub のリリースは要約値のファイルを出さない）
       ZIZMOR_VERSION: 1.32.0
-      ZIZMOR_SHA256: bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: zizmor を固定の版と要約値で置く
+      - name: zizmor を固定の版で置く
         run: |
           dir="$RUNNER_TEMP/zizmor"
-          mkdir -p "$dir"
-          curl -fsSL -o "$dir/zizmor.tar.gz" \
-            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
-          echo "${ZIZMOR_SHA256}  $dir/zizmor.tar.gz" | sha256sum --check --strict -
-          tar -xzf "$dir/zizmor.tar.gz" -C "$dir" zizmor
-          echo "$dir" >> "$GITHUB_PATH"
+          PIPX_HOME="$dir/home" PIPX_BIN_DIR="$dir/bin" pipx install "zizmor==${ZIZMOR_VERSION}"
+          echo "$dir/bin" >> "$GITHUB_PATH"
       # tools/test/workflow-audit.integration.test.ts がこの手順の run を読んで同じ引数で打つ
       - name: ワークフローの点検
         run: zizmor --offline --no-ignores --config .github/zizmor.yml .github/workflows

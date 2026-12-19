@@ -168,11 +168,12 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     context.log.error("プロジェクトの設定の写しを読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
 
-  const [interval, hasInputs, hasAuthLogins, settingsViewed, hasNdfChanges] = await Promise.all([
+  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, hasNdfChanges] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
     local.hasInputs(deps.db, auth.machineId, nowMs),
     local.hasAuthLogins(deps.db, auth.machineId, nowMs),
     local.ndfSettingsViewed(deps.db, auth.machineId, nowMs),
+    local.queueRunViewed(deps.db, auth.machineId, nowMs),
     local.hasNdfSettingChanges(deps.db, row, nowMs),
   ]);
   return {
@@ -187,6 +188,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
       ...(hasAuthLogins ? { has_auth_logins: true } : {}),
       ...(settingsViewed === null ? {} : { ndf_settings_viewed: settingsViewed }),
+      ...(queueViewed === null ? {} : { queue_run_viewed: queueViewed }),
       ...(hasNdfChanges ? { has_ndf_setting_changes: true } : {}),
       ...(documentPlaces === null ? {} : { shared_document_places: documentPlaces }),
       ...(devDocumentPlaces === null ? {} : { dev_container_document_places: devDocumentPlaces }),

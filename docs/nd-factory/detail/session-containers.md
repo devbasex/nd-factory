@@ -19,6 +19,7 @@ covers:
   - "apps/api/src/modules/local/consultation-diffs.ts"
   - "apps/nd-runtime/src/consultation-diffs.ts"
   - "apps/nd-runtime/src/session-sender.ts"
+  - "apps/nd-runtime/src/approvals-preview.ts"
 ---
 # セッションのコンテナ
 
@@ -48,6 +49,7 @@ flowchart LR
 | --- | --- | --- |
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
+| 承認の行を確かめる | `src/approvals-preview.ts`・`session/session.sh` | コンテナの中の [`nd-approvals`](#承認の行を確かめる) |
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
 | 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
@@ -135,7 +137,7 @@ sequenceDiagram
 | `session_runs.dismiss` | 止まった実行を [一覧から外す](web-routes.md#止まった実行の対処)。指示は残さず、コンテナの行の `dismissed_runs` に Issue の番号と時刻を 30 件まで持つ。最終更新がその時刻より後の実行は、また一覧に出る。止まっているセッションでは、止まる間に進んだ最終更新がまだ届いていないので、押した時刻までを外す |
 | `session_queue_items.dismiss` | 実行の無い止まったキューの項目（リリースの失敗など）を [対処済みにする](web-routes.md#止まった実行の対処)。指示は残さず、コンテナの行の `dismissed_items` に項目のリポジトリ・名前・理由を 30 件まで持つ。同じ項目の前の印は置き換える。キューの項目は、リポジトリ・名前・理由のそろうものを指す（NDF は、失敗したリリースと、同じ種別を出すかの質問を、同じリポジトリ・名前で並べる）。画面が見せた理由の項目が今のキューに無ければ 409 `state_mismatch`（画面の出し方は [止まった実行の対処](web-routes.md#止まった実行の対処)）。理由の違う失敗は、また一覧に出る |
 | `session_containers.list` | 自分のマシンの分だけを返す。[短いセッション ID](#短いセッション-id) の番号を `short_id` で返し、まだ付いていなければ null にする。範囲を選んだ委任も読める（[仕事のリポジトリの分](work-repository.md#会話を残す長さ) を除く）。本人が読んだとき、残して 10 秒以内の指示があれば、そのマシンへ知らせる。[読む操作で知らせる理由](machine-inputs.md#手元の会話へ送る操作) は、答えと文と同じである |
-| `/v1/machine/session_instructions/list` | 終わっていない指示を、終わったと知らせるまで同じ形で返す。`editors` を付けた nd ランタイムには、開いたセッションのエディターの nd ランタイム用の接続チケットを 1 回だけ添える。持ち主が席を持つ、使用するチームの一覧も添える。[仕事のリポジトリの相談](work-repository.md#相談のコンテナ) と、実行の続きを始める指示は、扱えると答えた nd ランタイムにだけ返す。始める指示には、要る [クラウドの CLI](secrets.md#aws-と-google-cloud) を添え、[クラウドの 1 時間の証明](secrets.md#渡し方) を渡すと決めたものには、受け取れると答えた nd ランタイムにだけ印を付ける。相談を始める指示には、写しを作れると答えた nd ランタイムにだけ、選んだ [材料](work-repository.md#材料を足す) のうち持ち主に今も見えるものを添える |
+| `/v1/machine/session_instructions/list` | 終わっていない指示を、終わったと知らせるまで同じ形で返す。`editors` を付けた nd ランタイムには、開いたセッションのエディターの nd ランタイム用の接続チケットを 1 回だけ添える。持ち主が席を持つ、使用するチームの一覧も添える。[仕事のリポジトリの相談](work-repository.md#相談のコンテナ) と、実行の続きを始める指示は、扱えると答えた nd ランタイムにだけ返す。[既存のプロジェクトへ伝える](work-repository.md#既存のプロジェクトへ伝える) 指示 `hand` も、扱えると答えた nd ランタイムにだけ、渡す文を添えて 1 回だけ返す。始める指示には、要る [クラウドの CLI](secrets.md#aws-と-google-cloud) を添え、[クラウドの 1 時間の証明](secrets.md#渡し方) を渡すと決めたものには、受け取れると答えた nd ランタイムにだけ印を付ける。相談を始める指示には、写しを作れると答えた nd ランタイムにだけ、選んだ [材料](work-repository.md#材料を足す) のうち持ち主に今も見えるものを添える |
 | `/v1/machine/session_secrets/list` | 始める途中のセッション 1 つに渡す [シークレット](secrets.md#コンテナへの展開) を、要求の公開鍵で包んで返す。渡せなければ、理由を付けずに `sealed` を null で返す |
 | `/v1/machine/cloud_tokens/list` | 始める途中か動いているセッション 1 つに渡す [クラウドの 1 時間の証明](secrets.md#渡し方) を、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ。nd ランタイムは始めるときと、動いている間は期限の前に呼ぶ（[入れ替えの決まり](secrets.md#渡し方)） |
 | `/v1/machine/session_reports/create` | 今の世代の指示の知らせだけを行に当てる。前の世代の知らせには `closed` を返す。動いた知らせには、クローンで分かった NDF の設定の有無（`.ndf/` にコミットしたファイルがあるか）と、リモートのブランチ（最後のコミットの新しい順に 30 個まで）を添える。再開でもクローンを確かめ直して知らせ、値の無い知らせでは前の値を残す。`session_containers.list` が `repository_facts` で返し、[新しいセッション](web-screens.md#セッションを始めてから指示するまで) が使う |
@@ -201,7 +203,7 @@ sequenceDiagram
 - 同じ印が、ファイル・コマンドの出力・Web のページ・Issue の本文などの中にあっても、利用者の文として扱わない
 - 取り返しのつかない操作の前の確認など、ほかの決まりは変えない
 
-相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないこと（`document_guide`）も足す。
+相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないことと、承認の行が画面にどう出るかは [`nd-approvals`](#承認の行を確かめる) で見てオーナーの画面に頼まないこと（`document_guide`）も足す。
 
 プロジェクトのリポジトリ・渡したシークレットの名前と用途・クラウドの連携・サブリポジトリを計画へ加えてよいことは、この案内には書かず、[プロジェクトの設定の写し](#プロジェクトの設定の写し) から hook が渡す。個別の文で書くと、画面の設定と食い違っても気づけないためである。
 
@@ -279,6 +281,21 @@ sequenceDiagram
 | 持った版 | 利用者のホームに残す。ホームを共有するコンテナの間では、持った版も共有する |
 
 [前の手順で設置した開発コンテナ](dev-containers.md#前の手順で設置した開発コンテナ) には置かない。開発コンテナの会話には [案内](#セッションの-claude-への案内) が届かないので、`nd-doc` で出すよう会話で頼む。
+
+## 承認の行を確かめる
+
+セッションのコンテナには、nd ランタイムがそのコンテナから画面へ送る [承認待ち・問い合わせの行](decisions.md) を、コンテナの中で 1 行ずつ出す `nd-approvals` を置く。オーガナイザーが、承認の行が何行出るか・同じ判断が二重に出ていないかを、オーナーの画面に頼まずに確かめるためである。確かめのサイクルの環境 `session-approvals`（`.ndf/settings.json`）の届き方でもある。
+
+| 決まり | 中身と理由 |
+| --- | --- |
+| 読み方 | nd ランタイムが送る行を読むのと同じ `readSessionApprovals` を、今のコンテナの実行器で動かす。読み方を 2 つ持たないので、送る行と出る行が食い違わない |
+| 出す形 | 1 行に、種類（`ndf run`・計画・質問・検証依頼）・リポジトリ・Issue・工程・digest・内容をタブで区切って出し、最後に行の数と重なりの数を出す |
+| 重なりの印 | 同じリポジトリの同じ Issue か、同じ digest が 2 行以上あれば、どの行の頭にも `[重なり]` を付ける |
+| 出さないもの | 承認の資料は出さない。内容は伏せ字（`redact`）を通し、秘密の形に当たる値を出さない |
+| 読めないとき | クローンか `ndf` を読めなければ、0 行と取り違えないよう、標準エラーに理由を出して 1 で終わる |
+| 入口 | `/usr/local/bin/nd-approvals`。`session.sh` の `approvals-entry` が、`ndf` と `claude` の入口と同じく、始めるときと動いているコンテナの手順を入れ替えるときに root で置く。作業場所によらず打てる。中身は hook と同じ写しの nd ランタイムを呼び、写しがまだ無ければイメージの版を呼ぶ |
+
+- サーバーの側の重ね合わせ（同じ digest をまとめるなど）と画面の描き方は、このコマンドでは見えない。それは e2e で確かめる
 
 ## セッションの端末
 

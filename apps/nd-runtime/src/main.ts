@@ -5,6 +5,7 @@ import { homedir, hostname } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
+import { ndApprovalsCommand } from "./approvals-preview.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
@@ -50,6 +51,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
   statusline                                 モデル・使用率・料金を端末に 1 行で出し、画面へ送るファイルに書く（Claude Code の statusLine が実行する）
   nd-doc                                     コンテナの中で、共有文書を公開・取得・一覧・削除する（コンテナの中の nd-doc が実行する）
+  nd-approvals                               コンテナの中で、nd ランタイムが画面へ送る承認の行を 1 行ずつ出す（コンテナの中の nd-approvals が実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -195,6 +197,8 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
       }
       case "nd-doc":
         return await ndDocCommand(rest, io);
+      case "nd-approvals":
+        return await ndApprovalsCommand(rest, io);
       case "hook-install":
       case "hook-uninstall": {
         const args = parseOrNull(rest, {}, io);

@@ -30,6 +30,7 @@ const INTERNAL_TYPES: ReadonlySet<string> = new Set([
   "data-flow-records",
   "atis-latch",
   "bridge-session",
+  "call-started",
 ]);
 const INTERNAL_TYPE_PREFIX = "api-request";
 

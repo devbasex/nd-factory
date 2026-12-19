@@ -256,7 +256,7 @@ const NK=[
 {k:'queue.concurrency',d:'同時に流す Issue の数',u:'件',def:5,sc:['pc'],ro:'「同時実行の上限」で決めた数を、nd-factory がコンテナへ割り振っています。'},
 {k:'phase',d:'開発の段階。承認の決まりが変わる',sc:['repo'],ro:'守りの設定です。.ndf/project.json を直し、Pull Request で変更してください。'},
 {k:'test.suites',d:'テストの一覧と、打つコマンド',sc:['repo'],ro:'コマンドを含む設定です。.ndf/project.json を直し、Pull Request で変更してください。値は画面に出しません。'}];
-/* 見る場所。old はその場所の NDF が知らないキー */
+/* 見る場所（所有PC とリポジトリ）。c は値を読むセッションのコンテナで、画面には出さない。old はその場所の NDF が知らないキー */
 const NP=[{m:'dev-server-1',c:'web-app-dev',r:'acme/web-app',v:'12.5.0'},{m:'acme-mbp',c:'web-app-csv',r:'acme/web-app',v:'12.5.0'},{m:'acme-mbp',c:'docs-dev',r:'ops-lab/docs',v:'12.4.0',old:['run.steps.build.effort']},{m:'acme-mbp',c:'',r:'',v:'12.5.0'}];
 /* 廃止したコンテナのスコープに残っている値。NDF は使わず、読むだけで出す */
 const NR={'web-app-csv':{'notify.slack_channel':'#csv-dev'}};
@@ -276,9 +276,9 @@ if(!can)return lad+`<p class="m">${NS[ns]}には置けない設定です。置�
 const inp=x.o?`<select id="nvi" aria-label="値">${x.o.map(o=>`<option ${o==c?'selected':''}>${o}</option>`).join('')}</select>`:`<input id="nvi" aria-label="値" aria-describedby="nvh" ${x.u?'inputmode="numeric"':''} value="${c??''}">`;
 return lad+`<div class="nin">${inp}<span>${x.u||''}</span><button class="pri" data-nact="set">${ns=='repo'?'変更に加える':c==null?'追加':'保存'}</button></div><small id="nvh">${x.u?`${x.min} 以上${x.max?` ${x.max} 以下`:''}の整数 ・ `:''}${x.ap}効きます</small>${ne?`<p class="ner" role="alert">${ne}</p>`:''}<p class="m" id="npv"></p>${pd?`<p class="wr">${pd.v==null?'削除':nF(pd.v)+' への変更'}を待っています。${NP[np].m} がつながったら反映します。<button class="lk" data-nact="undo">取り下げる</button></p>`:''}${pr?`<p class="wr">${pr.v==null?'削除':nF(pr.v)+' への変更'}を、まだ Pull Request にしていません。<button class="lk" data-nact="undo">取り消す</button></p>`:''}${c==null?'':`<div class="nin"><button data-nact="unset">${NS[ns]}の値を削除</button><small>削除すると、${nAft(x,null)}</small></div>`}`};
 const nView=scs=>{if(!MC.length)return'<div class="em"><b>PC を登録すると、NDF の設定を表示できます</b><p class="m">設定の一覧は、PC の NDF から読み取ります。</p><button class="pri" data-k="inst">マシンを登録</button></div>';if(!scs.includes(ns))ns=scs[0];const p=NP[np],prs=Object.keys(nPr),no=!nT(ns);
-const sub={user:'自分のすべての PC',pc:p.m,repo:p.r||'セッションを選ぶと使えます'};
+const sub={user:'自分のすべての PC',pc:p.m,repo:p.r||'リポジトリを選ぶと使えます'};
 const hit=NK.filter(x=>(x.k+x.d).toLowerCase().includes(nq.toLowerCase())),r=hit.filter(x=>!nw||x.sc.includes(ns)&&!x.ro&&!p.old?.includes(x.k)),hid=hit.length-r.length;let g='';
-return`<label class="fld">見る場所<select id="npl">${NP.map((q,i)=>`<option value="${i}" ${i==np?'selected':''}>${q.m}${q.c?` ・ ${q.c}（${q.r}）`:' ・ PC だけ'}</option>`).join('')}</select></label>
+return`<label class="fld">表示する場所（所有PC ・ リポジトリ）<select id="npl">${NP.map((q,i)=>`<option value="${i}" ${i==np?'selected':''}>${q.m} ・ ${q.r||'選ばない（PC だけ）'}</option>`).join('')}</select></label>
 <div class="nsc" role="group" aria-label="変更するスコープ">${scs.map(x=>`<button data-nsc="${x}" aria-pressed="${x==ns}" ${nT(x)?'':'disabled'}><b>${NS[x]}</b><small>${sub[x]}</small></button>`).join('')}</div>
 ${nOff[p.m]?`<p class="wr" role="status"><b>${p.m} はオフラインです。</b>値は 12/16 14:05 に届いたものです。${ns=='user'?'ユーザーの変更はすぐ保存し、この PC にはつながったら反映します。':'変更は、つながったら反映します。'}</p>`:`<p class="m">NDF ${p.v} ・ 最終取得 今${ns=='user'?` ・ 反映済み ${MC.filter(m=>!nOff[m[0]]).length} / ${MC.length} 台`:''}</p>`}
 <div class="nfl"><input type="search" id="nfs" placeholder="設定を検索" aria-label="設定を検索" value="${nq}"><label><input type="checkbox" id="nfw" ${nw?'checked':''}>${NS[ns]}で設定可能な項目だけ</label></div>

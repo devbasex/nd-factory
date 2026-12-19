@@ -66,6 +66,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `editor` | [セッションのエディター](session-editor.md) の、nd ランタイム用の接続チケットの受け取りと中継への接続。知らせないマシンでは、開く操作が `runtime_outdated` で断る | なし |
 | `consultation_diff` | 相談の [書く前の差分](work-repository.md#書く前の差分) の送信と、読んだ差分の元を照らす push。知らせないマシンでは、相談を始めず `runtime_outdated` で断る | なし |
 | `consultation_materials` | 相談の [材料](work-repository.md#材料を足す) の写し。知らせないマシンでは、材料を選んだ相談を始めず `runtime_outdated` で断る | なし |
+| `handover` | 相談から [既存のプロジェクトへ伝える](work-repository.md#既存のプロジェクトへ伝える) 指示 `hand`。知らせないマシンでは、渡さず `runtime_outdated` で断る | なし |
 | `handoff` | [前のセッションから続ける](session-handoffs.md) の、引継ぎ文書の写しと、始める段階 `handoff`。知らせないマシンでは、ダイアログが更新を案内する | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す

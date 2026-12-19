@@ -72,7 +72,7 @@ describe("classifyLine の写しの表", () => {
     expect(classifyLine(sourceLine('{"type":"api-request-example","x":1}'))).toMatchObject({ kind: "internal", type: "api-request-example" });
   });
 
-  it.each(["data-flow-records", "atis-latch", "bridge-session"])("%s は内部の行になる", (type) => {
+  it.each(["data-flow-records", "atis-latch", "bridge-session", "call-started"])("%s は内部の行になる", (type) => {
     expect(classifyLine(sourceLine(JSON.stringify({ type })))).toMatchObject({ kind: "internal", type });
   });
 

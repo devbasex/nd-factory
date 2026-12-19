@@ -504,7 +504,7 @@ export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。画面の一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run"]);
+export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -535,6 +535,11 @@ export const sessionProblemCode = z.enum([
   "push_failed",
   // 止まった実行の続きを始められなかった
   "run_not_started",
+  // 既存のプロジェクトへ渡す Issue を作れなかった。送信先の公開の範囲が、人が読んだときと変わっていた・ほかの失敗・
+  // 作ったかを確かめられない（渡した後に応答が無いまま、ほかの指示に替わった）
+  "visibility_changed",
+  "hand_failed",
+  "hand_unknown",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -543,8 +548,8 @@ export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
 export type UnsavedWork = z.infer<typeof unsavedWork>;
-// push は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す
-export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run"]);
+// push と hand は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す。hand は、人が読んだ文を既存のプロジェクトの Issue にする
+export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run", "hand"]);
 
 // 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか。
 // folder は、theme.md がまだ無いテーマ（「テーマにする」「新しく考えはじめる」）で、AI が theme.md の案を置くフォルダ。今あるテーマの相談には無い。
@@ -555,6 +560,38 @@ export type Consultation = z.infer<typeof consultation>;
 // 最後に指示した push。problem は失敗の種類で、失敗していなければ null。base は、人が読んだ差分の元のコミット（空のリポジトリなら null）。
 // base を知らない前の版で指示した push には無い
 export const consultationPush = z.strictObject({ commit: commitSha, base: commitSha.nullable().optional(), state: z.enum(["pushing", "pushed", "failed"]), problem: sessionProblem.nullable() });
+
+// ---- 既存のプロジェクトへ伝える（docs/nd-factory/mission-work.md の「開発へ渡す」） ----
+
+// 1 回に渡す Issue の数の上限（方針の見直しの Issue を除く）と、題と本文の長さの上限
+export const HANDOVER_ISSUES_MAX = 5;
+export const HANDOVER_TITLE_MAX = 256;
+export const HANDOVER_BODY_MAX = 8_000;
+// 方針（MVV）の見直しを頼むとき、ほかの Issue の本文の末尾に付ける前提の行。{mvv_issue} は、先に作った見直しの Issue の番号に替わる。
+// 人はこの行も含めて読む。替わるのは番号だけである
+export const MVV_ISSUE_REF = "{mvv_issue}";
+export const MVV_PREREQUISITE = `\n\n## 着手の条件\n\n- after: #${MVV_ISSUE_REF}\n`;
+export const handoverText = z.strictObject({ title: z.string().trim().min(1).max(HANDOVER_TITLE_MAX), body: z.string().min(1).max(HANDOVER_BODY_MAX + MVV_PREREQUISITE.length) });
+export type HandoverText = z.infer<typeof handoverText>;
+// 渡す文。mvv は方針の見直しの Issue で、頼まなければ null。作るのは mvv が先で、issues はその後に並べた順
+export const handoverTexts = z.strictObject({ issues: z.array(handoverText).min(1).max(HANDOVER_ISSUES_MAX), mvv: handoverText.nullable() });
+export type HandoverTexts = z.infer<typeof handoverTexts>;
+// 作った Issue の URL
+export const issueUrl = z.url({ protocol: /^https$/, hostname: /^github\.com$/ }).max(300);
+// 最後に指示した、既存のプロジェクトへ渡す Issue。private は人が読んだときの送信先の公開の範囲、count は作る Issue の数（方針の見直しを含む）。
+// texts は、nd ランタイムへ渡すまでだけ持つ。渡したら消し、もう一度は渡さない（応答が無くても二重に作らない）。
+// waiting は渡す前、creating は渡した後、created は全部を作った、failed は作れなかった（urls は途中までに作ったもの）
+export const consultationHandover = z.strictObject({
+  project_id: idOf("prj"),
+  repository: githubRepo,
+  private: z.boolean(),
+  count: z.int().min(1).max(HANDOVER_ISSUES_MAX + 1),
+  texts: handoverTexts.optional(),
+  state: z.enum(["waiting", "creating", "created", "failed"]),
+  urls: z.array(issueUrl).max(HANDOVER_ISSUES_MAX + 1),
+  problem: sessionProblem.nullable(),
+});
+export type ConsultationHandover = z.infer<typeof consultationHandover>;
 
 // ---- 相談の、push していない差分（docs/nd-factory/detail/work-repository.md の「書く前の差分」） ----
 
@@ -575,6 +612,9 @@ export type ConsultationDiff = z.infer<typeof consultationDiff>;
 export const QUEUE_REASON_MAX = 500;
 // キューの項目のリポジトリのディレクトリの名前（パスでない）と、項目の名前
 const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
+// セッションのキューの実行の 1 件を指す値（queueRun の repo と issue）。進捗の画面が詳細を開いた実行を、API を通して nd ランタイムへ伝える（#1371）
+export const queueRunTarget = z.strictObject({ repo: queueRepo, issue: z.int().min(1) });
+export type QueueRunTarget = z.infer<typeof queueRunTarget>;
 const queueItemName = z.string().min(1).max(64);
 
 // 最後に指示した、止まった実行の続き。run_updated_at は、指示したときの実行の最終更新（同じ止まりへの指示かを見分ける）、at は state が変わった時刻。
@@ -641,6 +681,7 @@ export const sessionContainerRow = overwriteRow(1, {
   // 相談のセッションだけ
   consultation: consultation.optional(),
   push: consultationPush.optional(),
+  handover: consultationHandover.optional(),
   continued_run: continuedRun.optional(),
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
@@ -742,6 +783,9 @@ export const queueRun = z.strictObject({
   started_at: utcDateTime.nullable(),
   updated_at: utcDateTime,
   steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
+  // steps が null の理由。not_read は nd ランタイムが読まなかった（周期の読み取りの数の上限か、詳細を開いていない）か読めなかった、
+  // unsupported は `ndf run --status <番号>` が工程ごとの経過を返さなかった。steps が null のときだけ付く。前の nd ランタイムは送らない（画面は not_read とみなす。#1371）
+  steps_missing: z.enum(["not_read", "unsupported"]).optional(),
   // セッションの停止で止めた実行にだけ付く。人が `ndf run --stop` で止めたものと見分ける
   interrupted: z.literal(true).optional(),
   // セッションの再開で続きを始められなかった理由（コマンドの出力の末尾）。始められなかった実行にだけ付く。前の nd ランタイムは送らない
@@ -941,6 +985,12 @@ export const ndfSchemaKey = (row: Pick<NdfSchemaRow, "machine_id" | "digest">): 
 export const ndfViewRow = overwriteRow(1, { machine_id: idOf("mch"), place: containerId, viewed_at: utcDateTime, expire_at: expireAt });
 export type NdfViewRow = z.infer<typeof ndfViewRow>;
 export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "NDF_VIEW" });
+
+// 持ち主が進捗の画面で詳細を開いている実行と、最後に読んだ時刻の行（MACHINE#<マシン> / QUEUE_VIEW。#1371）。開いている間だけ、nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む。
+// repo と issue は、セッションのキューの実行（queueRun）の値
+export const queueViewRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), ...queueRunTarget.shape, viewed_at: utcDateTime, expire_at: expireAt });
+export type QueueViewRow = z.infer<typeof queueViewRow>;
+export const queueViewKey = (row: Pick<QueueViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "QUEUE_VIEW" });
 
 // PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ。画面から 1 つのキーずつ変える先でもある。
 // コンテナのスコープは NDF が廃止したので（#1196）、ここに無い
@@ -1238,6 +1288,7 @@ export const consultationDiffCodec = rowCodec({ latest: { version: 1, schema: co
 export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValuesRow }, writeVersion: 1, keyOf: ndfValuesKey });
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
 export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
+export const queueViewCodec = rowCodec({ latest: { version: 1, schema: queueViewRow }, writeVersion: 1, keyOf: queueViewKey });
 export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
