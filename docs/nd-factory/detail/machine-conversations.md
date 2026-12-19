@@ -14,7 +14,6 @@ covers:
   - "apps/nd-runtime/src/pause-ranges.ts"
   - "apps/nd-runtime/src/sessions.ts"
   - "apps/api/src/modules/local/accept.ts"
-  - "apps/nd-runtime/test/terminal.test.ts"
 ---
 # 会話が届くまで
 
