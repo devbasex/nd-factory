@@ -78,6 +78,8 @@ e2e は、幅を変えるだけの 3 つの枠（`phone` 360 px・`tablet`・`de
 
 `e2e-screens` は、主な画面をスマートフォンの機種の枠で、ライトとダークの両方で撮り、`apps/web/e2e/mobile-screens.spec.ts-snapshots/` の前のスクリーンショットと比べる（`toHaveScreenshot`）。差が出たら落ち、前と今のスクリーンショットと差の画像を成果物 `e2e-screens-diff` に 7 日残す。
 
+`e2e-screens` は `e2e` の shard と並列に動く。CI での所要は、イメージの取得と `npm ci` を含めて 1〜1.5 分（2026-12 の実測で 59〜82 秒）で、`e2e` の shard（1 つ 5〜12 分）より短いので、必須のチェックがそろうまでの時間を延ばさない。
+
 コミットごとに変わる表示（設定の画面のサービスのバージョンとコミットの番号）は、場所を残したまま見えなくして撮る（spec の `VARYING`）。そうした表示を画面に足したら、`VARYING` に足す。
 
 文字の描き方は OS とフォントで変わるので、スクリーンショットの比べは、`ci.yml` の `e2e-screens` の `container` にある Playwright のイメージ（要約値で固定）の中でだけ打つ。`npm run e2e` には入らない。イメージの版は `apps/web/package.json` の `@playwright/test` と同じにし、ずれると CI の定義のテストが落ちる。Renovate が、イメージと `@playwright/test` を 1 つの Pull Request で上げる（[道具とイメージの版](#道具とイメージの版)）。イメージの中の利用者は checkout した置き場の持ち主と違い、git が履歴を読むのを断る（組み立てはバージョンを git の履歴から決める）ので、打つ前に置き場を `safe.directory` に登録する。
