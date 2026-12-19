@@ -23,7 +23,7 @@ const sesOf = (n: number) => `ses_01935b4e-7c2a-7d10-8f3e-00000000e40${n}`;
 const UNSAVED = { changes: 2, commits: 1, stashes: 0, unknown: false };
 
 const talk = (id: string, container_id: string, days: number, over: Row = {}) =>
-  ({ machine_id: MACHINE, container_id, place: { name: "web" }, place_state: "stopped", session_id: id, agent_id: null, name: id, title: null, role: "organizer", started_at: daysAgo(days), last_chunk_at: daysAgo(days), status: null, open_questions: [], state: { kind: "ended", at: daysAgo(days) }, ...over }) as unknown as SessionRow;
+  ({ machine_id: MACHINE, container_id, place: { name: "web" }, place_state: "stopped", session_id: id, agent_id: null, name: id, role: "organizer", started_at: daysAgo(days), last_chunk_at: daysAgo(days), status: null, open_questions: [], state: { kind: "ended", at: daysAgo(days) }, ...over }) as unknown as SessionRow;
 const held = (n: number, days: number, over: Row = {}) =>
   ({ machine_id: MACHINE, session_id: sesOf(n), project_id: "prj_a", repository: "acme/web", branch: null, name: null, state: "stopped", step: null, problem: null, unsaved: null, created_at: daysAgo(days), updated_at: daysAgo(days), ...over }) as unknown as ContainerRow;
 
