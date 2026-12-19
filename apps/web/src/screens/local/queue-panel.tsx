@@ -1,6 +1,6 @@
 import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -18,6 +18,7 @@ import {
   githubOfEntry,
   GROUPS,
   hasQueue,
+  LATER_GROUPS,
   minutesOf,
   type QueueCard,
   type QueueEntry,
@@ -355,51 +356,36 @@ function EntryRow({
 const GROUP_NOTES: Readonly<Partial<Record<QueueGroup, MessageKey>>> = { human_work: "local.queue.groupNote.human_work" };
 
 /**
- * カード 1 枚。「待ち・済み」だけは見出しと件数（種類ごとの件数も）だけを出して閉じておく。人がすぐに動くものでないため。開閉は details が持つので、
- * 値の更新では変わらない。kinds は、そのカードに入る行の種類と件数
+ * カード 1 枚。見出しは名前と件数で、押すと開閉する（#1433）。人が動くもの（進行中・待機中）は開いて始まり、待ち・済みの組は人がすぐに動くものでないため閉じて始まる。
+ * 開閉はカードが持つので、値の更新では変わらない
  */
-function Card({ card, count, kinds, children }: { card: QueueCard; count: number; kinds: readonly (readonly [QueueGroup, number])[]; children: ReactNode }) {
+function Card({ card, count, children }: { card: QueueCard; count: number; children: ReactNode }) {
   const { t } = useI18n();
-  const label = t(`local.queue.card.${card}`);
-  const notes = kinds.flatMap(([group]) => GROUP_NOTES[group] ?? []);
-  const head = (
-    <>
-      <span data-part="card-name">
-        {label} <span className="nd-note">{count}</span>
-      </span>
-      {card === "later" && kinds.length > 0 ? (
-        <span className="nd-note" data-part="card-kinds">
-          {kinds.map(([group, n]) => `${t(`local.queue.group.${group}`)} ${n}`).join(" ・ ")}
-        </span>
-      ) : null}
-    </>
-  );
-  const rows =
-    count === 0 && card !== "later" ? (
-      <p className="nd-note" data-part="card-empty">{t(`local.queue.cardEmpty.${card}`)}</p>
-    ) : (
-      <>
-        {notes.map((note) => (
-          <p key={note} className="nd-note" data-part="group-note">
-            {t(note)}
-          </p>
-        ))}
-        <ul className="nd-local-rows">{children}</ul>
-      </>
-    );
+  const later = card !== "moving" && card !== "waiting";
+  const [open, setOpen] = useState(!later);
+  const label = later ? t(`local.queue.group.${card}`) : t(`local.queue.card.${card}`);
+  const note = later ? GROUP_NOTES[card] : undefined;
   return (
-    <section className="nd-queue-card" data-card={card} aria-label={label}>
-      {card === "later" ? (
-        <details>
-          <summary>{head}</summary>
-          {rows}
-        </details>
-      ) : (
-        <>
-          <h3>{head}</h3>
-          {rows}
-        </>
-      )}
+    <section className="nd-queue-card" data-card={card} data-later={later ? "" : undefined} aria-label={label}>
+      <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary>
+          <span data-part="card-name">
+            {label} <span className="nd-note">{count}</span>
+          </span>
+        </summary>
+        {count === 0 && !later ? (
+          <p className="nd-note" data-part="card-empty">{t(card === "moving" ? "local.queue.cardEmpty.moving" : "local.queue.cardEmpty.waiting")}</p>
+        ) : (
+          <>
+            {note === undefined ? null : (
+              <p className="nd-note" data-part="group-note">
+                {t(note)}
+              </p>
+            )}
+            <ul className="nd-local-rows">{children}</ul>
+          </>
+        )}
+      </details>
     </section>
   );
 }
@@ -441,16 +427,11 @@ export function QueuePanelBody({
   const { slots } = view;
   // 組の並び（GROUPS）のまま、カードごとに分ける
   const inCard = (card: QueueCard): QueueEntry[] => GROUPS.flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
-  const kindsOf = (entries: readonly QueueEntry[]): [QueueGroup, number][] => GROUPS.flatMap((group): [QueueGroup, number][] => {
-    const n = entries.filter((entry) => entry.group === group).length;
-    return n === 0 ? [] : [[group, n]];
-  });
   // リポジトリの名前は、2 つ以上が混ざるときだけ出す
   const mixed = new Set(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => repoLabel(entry) ?? [])).size > 1;
   const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} mixed={mixed} search={search} now={now} place={place} />);
   const moving = inCard("moving");
   const queued = inCard("waiting");
-  const later = inCard("later");
   let note: string | null = null;
   if (halted && (view.paused || queue.state !== null)) note = t("local.queue.pausedStopped");
   else if (!halted && beforeResume) note = t("local.queue.beforeResume");
@@ -469,15 +450,21 @@ export function QueuePanelBody({
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
       {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
       {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
-      <Card card="moving" count={moving.length} kinds={kindsOf(moving)}>
+      <Card key="moving" card="moving" count={moving.length}>
         {rowsOf(moving)}
       </Card>
-      <Card card="waiting" count={queued.length} kinds={kindsOf(queued)}>
+      <Card key="waiting" card="waiting" count={queued.length}>
         {rowsOf(queued)}
       </Card>
-      <Card card="later" count={later.length} kinds={kindsOf(later)}>
-        {rowsOf(later)}
-      </Card>
+      {LATER_GROUPS.map((group) => {
+        // 行の無い組は出さない
+        const rows = inCard(group);
+        return rows.length === 0 ? null : (
+          <Card key={group} card={group} count={rows.length}>
+            {rowsOf(rows)}
+          </Card>
+        );
+      })}
     </div>
     </OpenedContext>
   );

@@ -90,9 +90,9 @@ test("会話の行・進捗の行から開く実行の詳細・通知の 3 つ�
   // 進捗には承認待ち・問い合わせの枠も「回答する」も置かず、計画の行は判断待ちの状態だけを出す（#1432）。行から、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
-  await expect(queue.locator("section[data-card]")).toHaveCount(3);
+  await expect(queue.locator('section[data-card="other"]')).toHaveCount(1);
   await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveCount(0);
-  await queue.locator('section[data-card="later"] summary').first().click();
+  await queue.locator('section[data-card="other"] summary').click();
   await expect(queue.locator('[data-entry="api/#34"] [data-line="state"]')).toHaveText("判断待ち");
   await queue.getByRole("link", { name: /^#34/ }).click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
@@ -116,8 +116,8 @@ test("見出しのタブで、承認資料から進捗へ移り、同じ資料�
   await tab("進捗").click();
   await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=queue$`));
   const queue = page.getByRole("complementary", { name: "進捗" });
-  // 計画が問うている行は、待ち・済みのカードに並ぶ（#1432）
-  const later = queue.locator('section[data-card="later"] > details');
+  // 計画が問うている行は、そのほかの状態のカードに並ぶ（#1432・#1433）
+  const later = queue.locator('section[data-card="other"] > details');
   await expect(later.locator('[data-entry="api/#34"]')).toHaveCount(1);
   await expect(tab("進捗")).toHaveAttribute("aria-selected", "true");
   await expect(tab("進捗")).toBeFocused();

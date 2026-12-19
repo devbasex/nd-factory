@@ -24,10 +24,15 @@ export const GROUPS = ["failed", "running", "human_work", "paused", "waiting", "
 export type QueueGroup = (typeof GROUPS)[number];
 
 /**
- * パネルのカード（#1103・#1432）。moving は実行中だけ、waiting は順番を待つもの（待機中）、later はほかのすべて。前工程待ちは、スロットが空いても始まらないので later に置く。
+ * パネルのカード（#1103・#1432・#1433）。moving は実行中だけ、waiting は順番を待つもの（待機中）。ほかの組（待ち・済み）は組ごとに 1 枚ずつ置く。
+ * 前工程待ちは、スロットが空いても始まらないので待ち・済みに置く。
  * 人が答えるものは「承認待ち・問い合わせ」のパネルだけに置き、進捗のパネルに同じ枠を持たない。2 つの表示は読む周期が違い、食い違うため
  */
-export type QueueCard = "moving" | "waiting" | "later";
+export type LaterGroup = Exclude<QueueGroup, "running" | "waiting">;
+export type QueueCard = "moving" | "waiting" | LaterGroup;
+
+/** 待ち・済みの組。並びは GROUPS のまま */
+export const LATER_GROUPS: readonly LaterGroup[] = GROUPS.filter((group): group is LaterGroup => group !== "running" && group !== "waiting");
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };
@@ -237,10 +242,11 @@ function judgedEntry(entry: QueueEntry, asked: readonly AskedFailure[], live: bo
   return settled ? { ...entry, actionable, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable, group: "other" };
 }
 
-/** 行のカード。実行中は moving、待機中は waiting、ほかは later */
+/** 行のカード。実行中は moving、待機中は waiting、ほかは組の名前のカード */
 export function cardOf(entry: Pick<QueueEntry, "group">): QueueCard {
-  if (entry.group === "running") return "moving";
-  return entry.group === "waiting" ? "waiting" : "later";
+  const { group } = entry;
+  if (group === "running") return "moving";
+  return group;
 }
 
 /**
