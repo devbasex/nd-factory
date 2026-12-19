@@ -68,10 +68,8 @@
 | 3 | [#8]・[#285] | [#6] |
 | 3 | [#29]（[#126] を一緒に作る） | [#6] |
 | 4 | [#286]（[#94]・[#170]・[#293] を一緒に作る） | [#8] |
-| 5 | [#568]（ベンチマーク: carte と carul の開発を画面から流す） | [#576] と、そのリポジトリの準備が終わること |
 
 - 「一緒に作る」は、単独では動くものにならず、その機能を作る時に決めればよい Issue である。`ndf run` には、先に書いた Issue の番号だけを渡し、本文に一緒に作る Issue の受け入れ条件を写してから流す
-- [#568] は、[#576] が動いて、このリポジトリの Issue が 1 件画面から通れば、4 の波を待たずに始めてよい。carte の準備は済んでいる。見つけた不足は、その時の波に足す
 - [#240]（署名つきの自動更新の守り）は、署名つきの自動更新の一部として作るので波に入れない（[起点のブランチの守り](detail/machine-security.md#起点のブランチの守り)）
 - [#576] は、[#6] と [#7] から、NDF の `--detach` を待つ部分だけを分けたものである。ほかの部分は待たずに作れる
 - [#119] は 04 へ移した。2026-12-18 に、サービスが実行の場所を立てる部分を本文から外した。[#258] は商用利用の開始の前に作るので 05 へ移した
@@ -103,8 +101,8 @@
 - 波は、スーパーバイザー（`ndf supervisor`）に Issue の依存として渡す。前の波の全部を待たず、待つものが済んだ Issue から始めてよい
 - [#613] の結果で、[#617]・[#619]・[#620]・[#626]・[#628] の本文が変わりうる。始める前に読み直す
 - [#615] と、反映の権限を変える部分は、AI がマージせずに止め、持ち主の承認を受ける
-- 上の「03 画面から開発を流す」の表のうち、[#29] は [#632] の後に流す。[#568] は、新しい画面で [#627] まで通った後に見直す
-- 開発ループはスーパーバイザー（`ndf supervisor`）が受け持つので作らない。Windows の WSL2 の実機での確かめは [#661] で行う
+- 上の「03 画面から開発を流す」の表のうち、[#29] は [#632] の後に流す
+- 開発ループはスーパーバイザー（`ndf supervisor`）が受け持つので作らない。Windows の WSL2 の実機での確かめは予定しない
 
 ### ミッションモード
 
@@ -175,7 +173,6 @@
 [#557]: https://github.com/devbasex/nd-factory/issues/557
 [#564]: https://github.com/devbasex/nd-factory/issues/564
 [#566]: https://github.com/devbasex/nd-factory/issues/566
-[#568]: https://github.com/devbasex/nd-factory/issues/568
 [#572]: https://github.com/devbasex/nd-factory/issues/572
 [#576]: https://github.com/devbasex/nd-factory/issues/576
 [#612]: https://github.com/devbasex/nd-factory/issues/612
@@ -199,5 +196,4 @@
 [#630]: https://github.com/devbasex/nd-factory/issues/630
 [#631]: https://github.com/devbasex/nd-factory/issues/631
 [#632]: https://github.com/devbasex/nd-factory/issues/632
-[#661]: https://github.com/devbasex/nd-factory/issues/661
 [PR #524]: https://github.com/devbasex/nd-factory/pull/524
