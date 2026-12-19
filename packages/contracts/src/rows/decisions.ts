@@ -2,7 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { conversationLanguage, githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
-import { overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
@@ -199,25 +199,30 @@ export const approvalMaterial = z.strictObject({
 });
 export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 
-// 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。ワーカー（`ndf run` の AI）・レフェリー（`ndf supervisor`）・
-// オーガナイザー（セッションの会話の AI）。ワーカーとレフェリーの依頼は、まずオーガナイザーが捌く
-export const approvalIssuer = z.enum(["worker", "referee", "organizer"]);
+// 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」）。ワーカー（`ndf run` の AI）・レフェリー（`ndf supervisor`）・
+// オーガナイザー（セッションの会話の AI）・バトラー（捌き専用の会話の AI）。ワーカーとレフェリーの依頼は、まずバトラーかオーガナイザーが捌く
+export const approvalIssuer = z.enum(["worker", "referee", "organizer", "butler"]);
 export type ApprovalIssuer = z.infer<typeof approvalIssuer>;
-// 依頼をだれが捌いているか。organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
-export const triageState = z.enum(["organizer", "human"]);
-// 人へ出た理由。オーガナイザーが人へ出した・捌く期限を過ぎた・オーガナイザーがいない
+// 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
+export const triageState = z.enum(["butler", "organizer", "human"]);
+export type TriageState = z.infer<typeof triageState>;
+// 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
 export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
 export type TriageReason = z.infer<typeof triageReason>;
-// オーガナイザーが捌く期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す
-export const TRIAGE_WINDOW_MS = 20 * 60_000;
+// 捌く者ごとの期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す。バトラーは人との話を持たないので、応答の区切りを待たずに短くする
+export const TRIAGE_WINDOW_MS: Readonly<Record<Exclude<TriageState, "human">, number>> = { butler: 10 * 60_000, organizer: 20 * 60_000 };
 
-/** オーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
-export const isHeld = (row: { readonly triage?: "organizer" | "human" | undefined; readonly triage_until?: string | undefined }, nowMs: number): boolean =>
-  row.triage === "organizer" && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
+type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_until?: string | undefined };
 
-/** 人へ出た理由。オーガナイザー待ちのまま期限を過ぎたものは timed_out。人へ出していなければ null */
-export const triageReasonOf = (row: { readonly triage?: "organizer" | "human" | undefined; readonly triage_until?: string | undefined; readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
-  if (row.triage === "organizer") return isHeld(row, nowMs) ? null : "timed_out";
+/** バトラーかオーガナイザーが捌いている（画面に出さない）か。期限の前かは問わない */
+export const isTriaging = (row: TriageFacts): boolean => row.triage === "butler" || row.triage === "organizer";
+
+/** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
+export const isHeld = (row: TriageFacts, nowMs: number): boolean => isTriaging(row) && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
+
+/** 人へ出た理由。捌く者を待ったまま期限を過ぎたものは timed_out。人へ出していなければ null */
+export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
+  if (isTriaging(row)) return isHeld(row, nowMs) ? null : "timed_out";
   return row.triage_reason ?? null;
 };
 
@@ -296,11 +301,13 @@ export const approvalRow = overwriteRow(1, {
   // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う
   issuer: approvalIssuer.optional(),
   // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。欄の無い行は人へ出したものと同じ。
-  // triage_until は organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
+  // triage_until は butler か organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
   triage: triageState.optional(),
   triage_until: utcDateTime.optional(),
   triage_reason: triageReason.optional(),
   relay: z.literal(true).optional(),
+  // 同じ出所と要約値の問いへ前の答えを送り直した後に、また来た依頼（docs/nd-factory/detail/decisions.md の「同じ問いへ前の答えを送り直す」）。捌く者へ頼む文に経緯を添える
+  repeated: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });
@@ -325,6 +332,23 @@ export const openApprovalKey = (row: Pick<OpenApprovalRow, "machine_id" | "conta
   sk: `OPEN#${row.container_id}#${row.digest}`,
 });
 
+// 前に答えた問い（MACHINE#<マシン> / ANSWERED#<セッション>#<要約値>。表 local）。同じ出所と要約値の依頼に、前の答えを送り直すための索引で、
+// 答えを渡し終えて待ちが解けたときに、渡した依頼を指して上書きする。答えた時刻から REPEAT_WINDOW_MS で TTL が消す（消えるまでの遅れは、読むときに答えた時刻で照らす）
+export const REPEAT_WINDOW_MS = 24 * 60 * 60_000;
+export const answeredDigestRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: idOf("ses"),
+  digest: sha256Hex,
+  approval_id: idOf("apr"),
+  project_id: idOf("prj"),
+  expire_at: expireAt,
+});
+export type AnsweredDigestRow = z.infer<typeof answeredDigestRow>;
+export const answeredDigestKey = (row: Pick<AnsweredDigestRow, "machine_id" | "container_id" | "digest">): RowKey => ({
+  pk: `MACHINE#${row.machine_id}`,
+  sk: `ANSWERED#${row.container_id}#${row.digest}`,
+});
+
 // 承認資料の切れ端（APPROVAL#<依頼> / MATERIAL#<番号>）。資料の JSON を gzip で縮め、1 行の上限（400 KB）に収まるように切る
 export const MATERIAL_PART_BYTES = 350_000;
 export const materialPartRow = versionlessRow(1, { approval_id: idOf("apr"), part: z.int().min(0).max(99), body: z.instanceof(Uint8Array) });
@@ -334,9 +358,10 @@ export const RELAY_PART_FIRST = 90;
 export const materialPartKey = (row: Pick<MaterialPartRow, "approval_id" | "part">): RowKey => ({ pk: `APPROVAL#${row.approval_id}`, sk: `MATERIAL#${String(row.part).padStart(2, "0")}` });
 
 // 答えた主体。委任なら委任の ID も持つ
-// organizer は、マシンの持ち主のセッションのオーガナイザーが自分で答えた（user_id はマシンの持ち主）
+// organizer と butler は、マシンの持ち主のセッションのオーガナイザーかバトラーが自分で答えた（user_id はマシンの持ち主）。
+// system は、同じ問いへの前の答えをサーバーが送り直した（user_id はマシンの持ち主）
 export const answeredBy = z.strictObject({
-  kind: z.enum(["human", "delegation", "organizer"]),
+  kind: z.enum(["human", "delegation", "organizer", "butler", "system"]),
   user_id: idOf("usr"),
   delegation_id: idOf("dlg").optional(),
 });
@@ -377,4 +402,5 @@ export const approvalCodec = rowCodec({ latest: { version: 1, schema: approvalRo
 export const approvalRefCodec = rowCodec({ latest: { version: 1, schema: approvalRefRow }, writeVersion: 1, keyOf: approvalRefKey });
 export const openApprovalCodec = rowCodec({ latest: { version: 1, schema: openApprovalRow }, writeVersion: 1, keyOf: openApprovalKey });
 export const materialPartCodec = rowCodec({ latest: { version: 1, schema: materialPartRow }, writeVersion: 1, keyOf: materialPartKey });
+export const answeredDigestCodec = rowCodec({ latest: { version: 1, schema: answeredDigestRow }, writeVersion: 1, keyOf: answeredDigestKey });
 export const answerCodec = rowCodec({ latest: { version: 1, schema: answerRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: answerKey });

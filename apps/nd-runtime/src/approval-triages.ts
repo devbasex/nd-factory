@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
 import { askEvidence, clipAskExcerpt, RELAY_APPROVAL_WORDS, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial } from "@nd-factory/contracts/rows/decisions";
-import { createClock } from "@nd-factory/core/clock";
+import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
@@ -15,6 +15,7 @@ import { failureOf } from "./ndf-runs.ts";
 import { readJsonFile } from "./questions.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
+import { appendLedger, LEDGER_PATH, ledgerEntryOf } from "./triage-ledger.ts";
 
 // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。
 // コンテナの中の `nd-approvals answer|escalate|withdraw` は、サーバーへ直に送らない（コンテナはマシンの鍵を持たない）。
@@ -33,9 +34,12 @@ export const TRIAGE_POLL_MS = 10_000;
 
 /** 返しのファイル。どのコンテナのものかは、書いた場所で nd ランタイムが決める */
 const requestFile = triageReturn;
-/** 結果のファイル。recorded は受けた、refused はサーバーが断った（理由）、failed は送れなかったか、NDF で取り下げられなかった（文） */
+/**
+ * 結果のファイル。recorded は受けた（issue は依頼の Issue の `owner/name#番号`。分からなければ null で、前の版は書かない）、
+ * refused はサーバーが断った（理由）、failed は送れなかったか、NDF で取り下げられなかった（文）
+ */
 const resultFile = z.discriminatedUnion("result", [
-  z.strictObject({ result: z.literal("recorded") }),
+  z.strictObject({ result: z.literal("recorded"), issue: z.string().max(200).nullish() }),
   z.strictObject({ result: z.literal("refused"), status: z.int(), reason: z.string().max(100) }),
   z.strictObject({ result: z.literal("failed"), text: z.string().max(2_000) }),
 ]);
@@ -154,7 +158,7 @@ function outcomeLine(outcome: TriageOutcome): string {
   return `断られました（${outcome.status} ${outcome.reason}）`;
 }
 
-type TriageDeps = { relayRoot?: string; waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> };
+type TriageDeps = { relayRoot?: string; waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; ledgerPath?: string; clock?: Clock };
 
 /**
  * `nd-approvals answer|escalate|withdraw`。共有の場所へ返しを書き、nd ランタイムが書き戻す結果を待って出す。
@@ -184,7 +188,11 @@ export async function ndApprovalsTriageCommand(action: string, args: readonly st
       await rm(path("request"), { force: true });
       await rm(path("result"), { force: true });
       io.out(outcomeLine(outcome));
-      return outcome.result === "recorded" ? 0 : 1;
+      if (outcome.result !== "recorded") return 1;
+      // 控えを書けなくても、捌きはもう受けられている。書けなかったことだけを出す
+      const problem = await appendLedger(deps.ledgerPath ?? LEDGER_PATH, ledgerEntryOf(item, outcome.issue ?? null, (deps.clock ?? createClock()).now()));
+      if (problem !== null) io.err(`捌きの控え（${deps.ledgerPath ?? LEDGER_PATH}）に書けませんでした: ${problem}`);
+      return 0;
     }
     await sleep(pollMs);
   }
@@ -258,11 +266,14 @@ export function createTriageQueue() {
   };
 }
 
-/** サーバーの結果を、コンテナへ書く結果にする。取り下げを受けたら、NDF で取り下げられたかを結果にする */
-export async function outcomeOf(item: PlacedTriage, result: ApprovalTriageResult | undefined, retract: (questionId: string, reason: string) => Promise<string | null>): Promise<TriageOutcome> {
+/**
+ * サーバーの結果を、コンテナへ書く結果にする。取り下げを受けたら、NDF で取り下げられたかを結果にする。
+ * issue は依頼の Issue（`owner/name#番号`。分からなければ null）で、コマンドが捌きの控えに書く
+ */
+export async function outcomeOf(item: PlacedTriage, result: ApprovalTriageResult | undefined, retract: (questionId: string, reason: string) => Promise<string | null>, issue: string | null = null): Promise<TriageOutcome> {
   if (result === undefined) return { result: "failed", text: "サーバーの応答に結果が無かった" };
   if (result.result === "refused") return result;
-  if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded" };
+  if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded", issue };
   const problem = await retract(result.question_id, item.reason);
-  return problem === null ? { result: "recorded" } : { result: "failed", text: problem };
+  return problem === null ? { result: "recorded", issue } : { result: "failed", text: problem };
 }

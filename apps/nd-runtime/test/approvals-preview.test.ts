@@ -69,7 +69,7 @@ describe("nd-approvals", () => {
 
   it("そのコンテナの人が話す会話が出した質問は、オーガナイザーが出したものとして出す（#1385）", async () => {
     const places = await readSessionApprovals([{ container_id: SESSION, run: inContainer({ asks: [{ ...ASK, session: "organizer-1" }, { ...VERIFY, session: "worker-claude" }] }) }]);
-    const lines = approvalLines(places, new Set(["organizer-1"]));
+    const lines = approvalLines(places, new Map([["organizer-1", "organizer"]]));
     expect(lines.slice(0, -1).map((line) => line.split("\t").slice(0, 2))).toEqual([
       ["質問", "オーガナイザー"],
       ["検証依頼", "ワーカー"],
@@ -86,5 +86,65 @@ describe("nd-approvals", () => {
     const place: SessionPlace["run"] = (command) => (command === "sh" ? async () => ({ code: 0, stdout: "", stderr: "" }) : inContainer()(command));
     const { code, out, err } = await run(place);
     expect([code, out, err.length]).toEqual([1, [], 1]);
+  });
+});
+
+describe("閉じた Issue の質問（#1447）", () => {
+  // 質問の Issue は、ndf supervisor が decide: から出した質問は decide.issue、オーガナイザーの受け付けの質問は intake.issue、検証依頼は対象の Issue
+  const DECIDE = { ...ASK, id: "11111111111111111111111111111111", question: "どちらの案で作るか", decide: { issue: 40, condition: "decide: 案を選ぶ" } };
+  const INTAKE = { ...ASK, id: "22222222222222222222222222222222", question: "環境を足すか", intake: { state: "held", issue: 41, gate: false } };
+
+  /** Issue の状態（番号 → gh の出力。null は読めない）を返す偽の gh と、取り下げた質問の ID を控える偽の ndf */
+  function withIssues(states: Record<number, "OPEN" | "CLOSED" | null>, asks: unknown[]) {
+    const retracted: string[] = [];
+    const ghCalls: string[] = [];
+    const base = inContainer({ asks });
+    const place: SessionPlace["run"] = (command) => {
+      if (command === "gh")
+        return async (args, opts) => {
+          const issue = Number(args[2]);
+          ghCalls.push(`${opts?.cwd ?? ""}#${issue}`);
+          const state = states[issue];
+          return state == null ? { code: 1, stdout: "", stderr: "API rate limit exceeded" } : { code: 0, stdout: `${state}\n`, stderr: "" };
+        };
+      if (command === "ndf")
+        return async (args, opts) => {
+          if (args.includes("retract")) {
+            retracted.push(`${String(args[3])} ${String(args[4])}`);
+            return json({ status: "ok", items: [], metrics: {} });
+          }
+          return await base(command)(args, opts);
+        };
+      return base(command);
+    };
+    return { place, retracted, ghCalls };
+  }
+  const questionIds = (places: Awaited<ReturnType<typeof readSessionApprovals>>) => places.flatMap(({ approvals }) => approvals.map(({ material }) => material.ask?.question_id ?? material.verify?.question_id));
+
+  it("閉じた Issue の質問と検証依頼は ndf ask retract で取り下げ、捌く者にも人にも送らない", async () => {
+    const { place, retracted } = withIssues({ 40: "CLOSED", 41: "OPEN", 6479: "CLOSED" }, [DECIDE, INTAKE, VERIFY]);
+    const places = await readSessionApprovals([{ container_id: SESSION, run: place }]);
+    expect(questionIds(places)).toEqual([INTAKE.id]);
+    expect(retracted).toEqual([`${DECIDE.id} --reason=対象の Issue が閉じた`, `${VERIFY.id} --reason=対象の Issue が閉じた`]);
+  });
+
+  it("開いている Issue・状態を読めなかった Issue・Issue を持たない質問は、今までどおり送る", async () => {
+    const { place, retracted, ghCalls } = withIssues({ 40: "OPEN", 6479: null }, [DECIDE, INTAKE, VERIFY, ASK]);
+    const places = await readSessionApprovals([{ container_id: SESSION, run: place }]);
+    expect(questionIds(places)).toEqual([DECIDE.id, INTAKE.id, VERIFY.id, ASK.id]);
+    expect(retracted).toEqual([]);
+    // 状態は質問を出したリポジトリのクローンの中で読む
+    expect(ghCalls).toContain(`${CLONE}#40`);
+  });
+
+  it("開いていると読めた Issue は、間を空けるまで読み直さない（GitHub の呼び出しの上限を使い切らない）", async () => {
+    const { place, ghCalls } = withIssues({ 40: "OPEN" }, [DECIDE]);
+    const open = new Map<string, number>();
+    const at = Date.parse("2026-12-19T00:00:00Z");
+    await readSessionApprovals([{ container_id: SESSION, run: place }], undefined, open, at);
+    await readSessionApprovals([{ container_id: SESSION, run: place }], undefined, open, at + 60_000);
+    expect(ghCalls).toHaveLength(1);
+    await readSessionApprovals([{ container_id: SESSION, run: place }], undefined, open, at + 5 * 60_000);
+    expect(ghCalls).toHaveLength(2);
   });
 });

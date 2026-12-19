@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { type LocalRole, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import { parentProcess, sameProcess, sessionProcess, startedWithEnv, type SessionProcess } from "./processes.ts";
 import { exists, readJsonFile } from "./questions.ts";
@@ -13,8 +13,8 @@ import { writeFileAtomic } from "./state.ts";
 const RELAY_SESSION_ENV = "NDF_RELAY_SESSION";
 /** 中継が子の Claude Code に渡す、その中継の保存先。最後の名前が中継の名前（NDF の `registry.wrapper_dir`） */
 const RELAY_DIR_ENV = "NDF_RELAY_DIR";
-/** セッションを始める手順（session.sh の `wrapper`）が、人が話す会話の中継に付ける名前 */
-const SESSION_RELAY_NAME = "session";
+/** セッションのコンテナの中継の名前（session.sh の `wrapper` と `butler`）と、その会話の役。人が話す会話はオーガナイザー、依頼を捌く会話はバトラー */
+const RELAY_ROLES: Readonly<Record<string, Exclude<LocalRole, "conductor">>> = { session: "organizer", butler: "butler" };
 const RELAYS_DIR = "relays";
 /** 止まった中継を利用者が打ち直すときに付ける環境変数（NDF の `relay/again.py`）。この値なら、中継は同じ会話を開いて自分の文を送る */
 const RELAY_AGAIN_ENV = "NDF_RELAY_AGAIN";
@@ -43,15 +43,22 @@ export async function continueChain(relayDir: string, session: { id: string; sou
 }
 
 /**
- * 会話が、セッションの中継（`ndf relay spawn --name session`）の起動したものか。中継が起動した会話か、同じ中継の会話で `/clear`・`/resume` して始めた会話なら真。
+ * 会話を起動した中継の名前から引いた、会話の役。保存先を渡さない版の中継と、中継の外の会話はオーガナイザー（名前で分けない）。
+ * セッションの中継（`session`・`butler`）のほかの名前なら null
+ */
+export function relayRole(env: NodeJS.ProcessEnv): Exclude<LocalRole, "conductor"> | null {
+  const dir = env[RELAY_DIR_ENV] ?? "";
+  return dir === "" ? "organizer" : (RELAY_ROLES[basename(dir)] ?? null);
+}
+
+/**
+ * 会話が、セッションの中継（`ndf relay spawn --name session` と `--name butler`）の起動したものか。中継が起動した会話か、同じ中継の会話で `/clear`・`/resume` して始めた会話なら真。
  * 会話の中のシェルから始めた Claude Code（`claude -p` も対話の形も）と、ほかの名前の中継の会話は偽。`continueChain` が並びを書く前にも後にも呼べる
  */
 export async function sessionRelayed(relayDir: string, id: string, claude: SessionProcess | null, env: NodeJS.ProcessEnv): Promise<boolean> {
   const launchedBy = env[RELAY_SESSION_ENV] ?? "";
   if (launchedBy === "") return false;
-  // 保存先を渡さない版の中継は、名前で分けない
-  const dir = env[RELAY_DIR_ENV] ?? "";
-  if (dir !== "" && basename(dir) !== SESSION_RELAY_NAME) return false;
+  if (relayRole(env) === null) return false;
   if (launchedBy === id) return true;
   // 会話の中のシェルから始めた Claude Code にも、中継の環境変数は渡る。親が、前に会話を起動した中継のときだけ当てる
   const relay = claude === null ? null : await parentProcess(claude.pid);

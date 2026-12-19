@@ -128,19 +128,24 @@ function subjectOf(row: MachineRow): DpopSubject {
   };
 }
 
-// 操作の記録の 1 行（入口 machine。主体は持ち主のマシン）。本文・token は載せない
-export function machineAuditEntry(deps: Pick<MachineEndpointDeps, "clock">, input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>> }): AuditEntry {
+// 操作の記録の 1 行（入口 machine。主体は持ち主のマシン）。本文・token は載せない。
+// system は、マシンの要求を受けてサーバーが自分で行ったこと（同じ問いへの前の答えの送り直し）の行で、主体を system にし、プロジェクトの区切りに残す
+export function machineAuditEntry(
+  deps: Pick<MachineEndpointDeps, "clock">,
+  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> } },
+): AuditEntry {
+  const principal = input.system === undefined ? { kind: "machine" as const, userId: input.userId, machineId: input.machineId } : { kind: "system" as const };
   return {
     auditId: newId("aud", deps.clock),
     requestId: input.requestId,
     at: deps.clock.iso(),
-    actor: { principal: { kind: "machine", userId: input.userId, machineId: input.machineId }, mcpClientName: null },
+    actor: { principal, mcpClientName: null, ...(input.conversationRole === undefined ? {} : { conversationRole: input.conversationRole }) },
     channel: "machine",
     operation: input.operation,
     targetIds: { machine_id: input.machineId, ...input.targetIds },
-    projectId: null,
+    projectId: input.system?.projectId ?? null,
     result: { outcome: input.outcome, status: input.status, reasons: input.reasons },
-    itemIndex: null,
+    itemIndex: input.itemIndex ?? null,
   };
 }
 

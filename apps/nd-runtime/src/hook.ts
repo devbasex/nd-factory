@@ -12,7 +12,7 @@ import type { Io } from "./io.ts";
 import { closeSessionMessages, endWork, startWork, takeMessage, waitForInterrupt, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
-import { continueChain, isRelayPrompt, sessionRelayed } from "./relay-chain.ts";
+import { continueChain, isRelayPrompt, relayRole, sessionRelayed } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
 import { changedProjectContext, projectContext, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
@@ -279,7 +279,8 @@ async function writeSession(container: HookPlace, input: { session_id: string; t
   const file = {
     session_id: input.session_id,
     name: basename(input.cwd ?? ""),
-    role: "organizer",
+    // 開発コンテナの会話と、中継の外の会話（前の版の hook が始めた会話）は、人が話す会話とする
+    role: container.dev === true ? "organizer" : (relayRole(io.env) ?? "organizer"),
     started_at: createClock().iso(),
     container_id: container.id,
     // 収集コンテナは、ボリュームの中の実パスでないと読めない
