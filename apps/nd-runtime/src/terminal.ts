@@ -10,7 +10,7 @@ import { type SessionNotice, workingPath } from "./sessions.ts";
  * NDF が Claude Code を動かす tmux のセッションの名前を、会話の役ごとに。人が話す会話は session.sh の `wrapper`、依頼を捌く会話は `butler`（#1473）。
  * どちらも同じ tmux のサーバーで動く
  */
-export const TERMINALS = { organizer: "session", butler: "butler" } as const;
+const TERMINALS = { organizer: "session", butler: "butler" } as const;
 export type TerminalRole = keyof typeof TERMINALS;
 /** 会話の役（LocalRole）が動く端末。バトラーのほかはオーガナイザーの端末とする */
 export const terminalRoleOf = (role: string | undefined): TerminalRole => (role === "butler" ? "butler" : "organizer");
