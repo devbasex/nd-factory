@@ -171,6 +171,32 @@ describe("readSessionQueue", () => {
     expect(queue).toMatchObject(expected);
   });
 
+  // 現状固定（#1384 のリファクタリングの前に、項目・実行・工程の数の境目を readSessionQueue の入口から固定する）
+  it("項目の並び順・実行の PR と費用と並び順・工程の秒と再試行の数は、下限より小さいか無ければ、決めた値にする", async () => {
+    const item = (name: string, position: unknown) => ({ kind: "issue", name, repo: "/work/acme-app", result: "queued", reason: null, title: null, position });
+    const run = (issue: number, over: object) => ({ kind: "issue", name: `#${issue}`, result: "running", step: "build", reason: null, pr: null, usd: 0, started_at: null, updated_at: "2026-12-14T09:00:00+00:00", ...over });
+    const step = (id: string, seconds: unknown, retries: unknown) => ({ id, label: id, state: "done", started_at: null, seconds, retries });
+    const runs = [run(1, { pr: 0, usd: -1, position: 0 }), run(2, { pr: 1, usd: 0, position: 1 }), run(3, { pr: null, usd: null, position: null })];
+    const detail = { ...runs[0], step_progress: [step("a", -1, -1), step("b", 0, 0), step("c", null, null)] };
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, items: [item("#1", 0), item("#2", 1), item("#3", null)] }) : ok({ items: detailOf(command) === 1 ? [detail] : runs })));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.items.map((i) => [i.name, i.position])).toEqual([
+      ["#1", null],
+      ["#2", 1],
+      ["#3", null],
+    ]);
+    expect(queue?.runs.map((r) => [r.issue, r.pr, r.usd, "position" in r ? r.position : "none"])).toEqual([
+      [1, null, 0, "none"],
+      [2, 1, 0, 1],
+      [3, null, 0, "none"],
+    ]);
+    expect(queue?.runs.find((r) => r.issue === 1)?.steps?.map((s) => [s.id, s.seconds, s.retries])).toEqual([
+      ["a", null, 0],
+      ["b", 0, 0],
+      ["c", null, 0],
+    ]);
+  });
+
   it("NDF の質問の文の「版上げ」を、画面の語の「リリース」にそろえる（#1016）", async () => {
     const asking = { kind: "release", name: "minor", repo: "/work/acme-app", result: "asking", reason: "版上げの PR #31 を本番へマージするか" };
     const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [asking] }) : ok(RUNS)));
