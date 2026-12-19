@@ -448,7 +448,6 @@ function AccountRow(props: RowProps & { name: string }) {
   );
 }
 
-// Claude アカウントの 5 時間か 7 日の使用率と、戻る時刻。読めなければ「—」
 // 行の 5 時間と 7 日の欄。ndf relay account list を送らない前の版の nd ランタイムは、5 時間と 7 日のうち高い方の使用率だけを送るので、2 列にまとめる
 function AccountUsage({ status }: { status: Status | null }) {
   const { t } = useI18n();
@@ -490,6 +489,7 @@ function AccountDetails({ account, pinnedLabel }: { account: RelayAccount | unde
   );
 }
 
+// Claude アカウントの 5 時間か 7 日の使用率と、戻る時刻。読めなければ「—」
 function UsageWindow({ value, resetsAt }: { value: number | null; resetsAt: string | null }) {
   const { t, locale, timeZone, now } = useI18n();
   return (
