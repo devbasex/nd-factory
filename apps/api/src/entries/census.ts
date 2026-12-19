@@ -5,7 +5,7 @@ import { addToCount, checkStartEvent, rowKindOf, scanTable, type MigrateDeps } f
 
 // 版の数え（docs/nd-factory/detail/database.md の「行の版を上げる」の countRowVersions、版を上げる子の手順の 5）。
 // 行の種類の、ある版の読み手を外してよいかを、保存してある schema_version の値だけで確かめる。readRow も repair も narrow も通さず、
-// writeVersion によらずどの行も数える（記録の表も同じ）。書き込まない。資源（表の読みだけの Lambda）は最初に形の版を上げる子が足す
+// writeVersion によらずどの行も数える（記録の表も同じ）。書き込まない。Lambda の起点は census-fn.ts
 
 // 数える欄。1 以上の整数ならその数、列が無ければ absent、ほかの値（文字列の "1" を含む）は invalid
 type VersionBucket = "absent" | "invalid" | `${number}`;

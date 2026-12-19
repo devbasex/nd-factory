@@ -33,7 +33,7 @@ describe("写しの受け取りと一覧", () => {
   it("送った写しを、本文を除いて一覧に返す。同じ中身は書き直さず、無くなった名前の写しは消す", async () => {
     const at = setup();
     at.session();
-    expect(await at.send([ORGANIZER, doc("dev-acme", "# 開発役\n")])).toBe("recorded");
+    expect(await at.send([ORGANIZER, doc("dev-acme", "# オーガナイザー\n")])).toBe("recorded");
     const first = await at.handoffs();
     expect(first.map((h) => h["name"]).sort()).toEqual(["dev-acme", "organizer-acme"]);
     expect(first[0]).not.toHaveProperty("body");

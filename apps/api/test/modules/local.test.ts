@@ -1750,7 +1750,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     await beat();
     const inputs = (await s.step(INPUTS_PATH, { messages: true, origins: true })).body["inputs"] as Record<string, unknown>[];
     expect(inputs.map(({ container_id, session_id, answers, origin }) => ({ container_id, session_id, answers, origin }))).toEqual([
-      { container_id: container, session_id: "organizer-1", answers: [`「web#7」が止まっています。\n理由: ${GAVE_UP}\n記録: web の ndf run --status\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`], origin: "ask_conversation" },
+      { container_id: container, session_id: "organizer-1", answers: [`「web#7」が止まっています。\n理由: ${GAVE_UP}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`], origin: "ask_conversation" },
     ]);
     expect(s.e.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create")).toMatchObject([{ channel: "machine" }]);
   });

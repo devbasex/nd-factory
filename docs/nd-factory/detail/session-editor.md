@@ -1,7 +1,6 @@
 ---
 covers:
   - "apps/nd-runtime/src/editor.ts"
-  - "apps/nd-runtime/test/editor.test.ts"
   - "apps/api/src/modules/editors/**"
   - "apps/api/src/modules/local/editors.ts"
   - "apps/api/src/entries/editor-relay-fn.ts"

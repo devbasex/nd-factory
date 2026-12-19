@@ -3,7 +3,6 @@ covers:
   - "apps/nd-runtime/scripts/session-image.ts"
   - "apps/nd-runtime/session/**"
   - "apps/nd-runtime/src/session-image.ts"
-  - "apps/nd-runtime/test/session-image-publish.test.ts"
   - "apps/nd-runtime/src/docker-config.ts"
 ---
 # セッションのイメージ
