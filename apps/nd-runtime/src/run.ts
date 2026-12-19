@@ -128,7 +128,7 @@ import { createHandoffReceiver, createHandoffSender, readHandoffNote } from "./s
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
-import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
+import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
   isPaused,
   LOG_DIR,
@@ -261,34 +261,51 @@ const isSettled = (failed: SendFailure | null): boolean => failed === null || fa
 /** サーバーの返事が無かったか。返事があれば、次のハートビートの応答が知らせるまで受け取りに行かない */
 const isUnanswered = (failed: SendFailure): boolean => failed !== UNREADABLE && failed.kind !== "rejected";
 
+/** 登録を終えた状態。送るのに要る値がそろっている */
+type RegisteredState = RuntimeState & Required<Pick<RuntimeState, "api" | "token" | "key_jwk" | "key_storage">>;
+
+const isRegistered = (state: RuntimeState | null): state is RegisteredState =>
+  state?.api !== undefined && state.token !== undefined && state.key_jwk !== undefined && state.key_storage !== undefined;
+
+/**
+ * 起動のときの版の様子。登録し直しが要る印があれば、何も送らずに終わる（stop）。版が足りず、新しい版を確かめられない（updatable でない）ときも同じ
+ * （常駐サービスに起こし直させないため）。版が足りていれば、前に受けた版の不足の印を消す
+ */
+async function startupOf(dir: string, version: string, updatable: boolean): Promise<"stop" | "too_old" | "current"> {
+  if (await exists(join(dir, REREGISTER_FLAG_FILE))) return "stop";
+  const outdated = await readOutdated(dir);
+  const tooOld = outdated !== null && compareVersions(version, outdated) < 0;
+  if (tooOld && !updatable) return "stop";
+  if (outdated !== null && !tooOld) {
+    await rm(join(dir, OUTDATED_FILE), { force: true });
+  }
+  return tooOld ? "too_old" : "current";
+}
+
+/** 既定の待ち。止める合図で、タイマーを残さずに捨てる */
+function sleepFor(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  });
+}
+
 async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   // 書き換えるのは、状態を持つ `run` だけにする（`install` が書くと、差し替え中の token を古い値で戻しうる）
   const initial = await updateState(dir, withoutHostRecords);
-  if (initial?.api === undefined || initial.token === undefined || initial.key_jwk === undefined || initial.key_storage === undefined) {
+  if (!isRegistered(initial)) {
     io.err("登録を終えていません。先に register を実行してください");
     return 1;
   }
   const clock = createClock();
   const now = deps.nowMs ?? clock.epochMs;
 
-  // 起動のとき: 登録し直しが要る印があれば、何も送らずに終わる。版が足りないときも同じ（常駐サービスに起こし直させないため）
-  if (await exists(join(dir, REREGISTER_FLAG_FILE))) return 0;
-  const outdated = await readOutdated(dir);
-  const tooOld = outdated !== null && compareVersions(deps.version, outdated) < 0;
   // 配布キーを固定していなければ、新しい版を確かめられない
   const updatable = initial.response_trust !== undefined;
-  if (tooOld && !updatable) return 0;
-  if (outdated !== null && !tooOld) {
-    await rm(join(dir, OUTDATED_FILE), { force: true });
-  }
+  const startup = await startupOf(dir, deps.version, updatable);
+  if (startup === "stop") return 0;
 
-  const sleep =
-    deps.sleep ??
-    ((ms: number, signal?: AbortSignal) =>
-      new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
-      }));
+  const sleep = deps.sleep ?? sleepFor;
   const signer = deps.signer ?? loadSigner(initial.key_storage, dir, deps);
   const ctx: ClientContext = {
     dir,
@@ -1951,7 +1968,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   // ---- 繰り返し ----
   let exitCode = 0;
   try {
-    if (tooOld) {
+    if (startup === "too_old") {
       stopReason = "outdated";
       exitCode = await updater.awaitUpdate(0);
       return exitCode;
