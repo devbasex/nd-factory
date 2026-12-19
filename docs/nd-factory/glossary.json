@@ -197,6 +197,12 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "承認の行",
+      "context": "notice",
+      "meaning": "nd ランタイムがセッションのコンテナから読み、「承認待ち・問い合わせ」へ送る依頼 1 件（`ndf run` の承認・計画の行・`ndf ask` の質問・検証依頼）。コンテナの中では `nd-approvals` で 1 行ずつ見られ、同じ Issue か同じ digest の行が 2 つ以上あれば「重なり」の印が付く",
+      "source": "docs/nd-factory/detail/session-containers.md"
+    },
+    {
       "term": "承認待ち・問い合わせ",
       "context": "notice",
       "meaning": "自分の答えを待つもの（承認・質問・ツールの許可・ブラウザーでの承認・失敗・再ログイン）を、すべてのセッションとプロジェクトから集め、その場で答える画面。どの幅でも入口は 1 つだけで（640 px 以上は左ペインの上、未満はヘッダー）、印はベル、件数を添える",
