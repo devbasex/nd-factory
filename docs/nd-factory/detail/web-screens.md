@@ -18,6 +18,7 @@ covers:
   - "apps/web/src/screens/shared/approval-*.tsx"
   - "apps/web/src/screens/shared/ask-material.tsx"
   - "apps/web/src/screens/shared/verify-material.tsx"
+  - "apps/web/src/screens/shared/relay-material.tsx"
   - "apps/web/src/screens/shared/verify-marks.ts"
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/risk-groups.ts"
@@ -33,7 +34,7 @@ covers:
 | まとまり | 場所（`screens/`） | 責務 |
 | --- | --- | --- |
 | 会話の枠 | `conversation.tsx` | 会話の項目の並べ方・最新へ送る動き・上端に近づいたときの古い分の読み足し・読んでいた位置の保ち方・下に固定する領域。読み足す量と理由は [手元の会話の画面](local-conversation.md#表示の流れ) にある |
-| 承認 | `approvals.tsx`・`waiting-detail.tsx`・`waiting-run.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx` | 待っているものの一覧、承認資料を読んで決める。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
+| 承認 | `approvals.tsx`・`waiting-detail.tsx`・`waiting-run.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx`・`shared/relay-material.tsx` | 待っているものの一覧、承認資料を読んで決める。オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
 | 設定の枠 | `settings/settings-frame.tsx`・`settings/settings-pane.tsx`・`settings/attention.ts`・`settings/served-items.ts` | 4 つの区分のタブ・次に必要な対応・項目の行・サーバーの側の無い項目を隠す判定・中身を入れ替えて開く欄の戻り方・要対応の数え方 |
 | 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、動作環境（送信の一時停止・[nd ランタイムの更新](runtime-update.md)）・NDF の認証（状態・[Claude アカウントの欄](machine-auth.md#claude-アカウントの欄)・ログインのやり直し・外す・[使わないと決める](machine-auth.md#この-pc-では使わない)）・使用するチーム・同時実行の上限（2 段。マシン全体を空にすると既定に戻す）・登録の解除。登録の画面（R20）は [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) が受け持つ |
 | プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・共有文書の置き場・[クラウドの連携](secrets.md#渡し方)・割り当ての移し・永久にアーカイブ（設定の「チーム」の「プロジェクト」の項目の中） |
@@ -72,6 +73,7 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）・非公開リポ
 - 答えは「承認」「却下」の 2 つにする。起票の依頼だけは「起票する」「起票しない」の 2 つにする
 - 資料の見出しには、依頼の種類と並べて [承認の区分](decisions.md#承認の区分)（設計の承認・リリースの承認）の行を出す。区分に当たらない依頼（質問・検証依頼・起票の依頼・その他の質問）は、区分の行を出さず、種類の名前にも「承認」の語を使わない。何を承認しているのかを一目で分けるためである
 - 検証依頼の答えは「期待どおり」「期待と違う」「できない・後で」の 3 つにする。期待どおりはすぐ確定し、ほかの 2 つは欄を開く。期待と違うは違った手順を選ばせ、起きたことを書かせる。できない・後では理由を書かせ、「後で」を押すと決まった文を入れる。どの欄にも、秘密の値を書かないよう案内を添える（理由は [検証依頼](decisions.md#検証依頼)）
+- オーガナイザーが人へ出した依頼は、[取り次ぎの資料](decisions.md#オーガナイザーが先に捌く)（題・背景・推す選択肢と理由・材料）を先に出し、元の資料は折り畳む。答えは資料の選択肢を 1 つ選び、記述欄（資料が出すと決めたときだけ）を添える。オーガナイザーが期限までに捌かずに出た依頼は、元の資料に、出された形のまま出していることを添える
 - 答えられない待ちの依頼は、資料だけを見せ、答えの欄の代わりに答えられない理由を書く。依頼を出した実行がもう待っていないときと、同じ承認を別の実行が出し直したとき（新しい依頼を開くよう案内する）は、だれが読んでもその理由を書く。マシンの持ち主でない人には、答えられる人を書く。理由は API が返す（[人が今答えられるものだけを出す](decisions.md#人が今答えられるものだけを出す)）。待っていない実行へ答えさせても届かず、持ち主かどうかの文では利用者が次にすることを選べないためである
 - 本番へのマージの承認では、却下するとその課題がそこで止まることを、理由の欄に書き添える
 - 設計のレビューを省いたときは理由を出し、「問題なし」とは書かない。知らない項目と、長くて途中で切った項目は、名前を出す

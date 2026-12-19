@@ -967,6 +967,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/approval_triages/create",
+    "operation": "machine.approval_triages.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/local_messages/create",
     "operation": "machine.local_messages.create",
     "endpoint": "machine"

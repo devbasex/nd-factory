@@ -151,6 +151,27 @@
           "version": 1,
           "place": null,
           "answerable": true
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0b2",
+          "gate": "ask",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/api#40"
+          ],
+          "title": "オーガナイザーが捌いている質問",
+          "estimate": null,
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:58:00.000Z",
+          "version": 1,
+          "place": {
+            "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+            "container_id": "dev-3-a7b8c9",
+            "repository": "acme/api"
+          },
+          "answerable": false
         }
       ],
       "next_cursor": null
@@ -384,6 +405,27 @@
               "repository": "acme/api"
             },
             "answerable": true
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0b2",
+            "gate": "ask",
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/api#40"
+            ],
+            "title": "オーガナイザーが捌いている質問",
+            "estimate": null,
+            "state": "waiting",
+            "waiting_since": "2026-01-02T02:58:00.000Z",
+            "version": 1,
+            "place": {
+              "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+              "container_id": "dev-3-a7b8c9",
+              "repository": "acme/api"
+            },
+            "answerable": false
           }
         ],
         "next_cursor": null

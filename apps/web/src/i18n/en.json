@@ -3183,6 +3183,15 @@
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
       "answeredOption": "Chosen option"
     },
+    "relay": {
+      "from": "The organizer looked into this and summarized what you need to decide",
+      "evidence": "Evidence",
+      "original": "Original material",
+      "options": "Choices",
+      "note": "Notes (optional)",
+      "optionRequired": "Choose one of the choices",
+      "timedOut": "The organizer did not handle this in time, so it is shown as it was asked"
+    },
     "verify": {
       "card": "Verification request: {{title}}",
       "read": "Read the steps",

@@ -19,6 +19,7 @@ import { type Decision, DecisionStatus, projectNameOf, ReasonField, useDecision,
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
+import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
 import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers } from "./verify-material.tsx";
 import { useVisibleReload } from "./visible-reload.ts";
 
@@ -210,6 +211,8 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
   const reasonField = (
     <ReasonField id={reasonId} label={t("fields.approvals_answer.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
   );
+  // オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える（#1385）
+  if (approval.relay !== null) return <RelayAnswers approval={approval} relay={approval.relay} decision={decision} extra={extra} />;
   const verify = approval.material?.verify;
   // 検証依頼は、その 3 つの答えだけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
   if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} />;
@@ -332,7 +335,9 @@ export function ApprovalBody({ open, io, frame, extra }: { open: OpenApproval; i
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       <div data-state="rows">
         <Heading approval={approval} frame={frame} now={io.clock.epochMs()} />
-        <Material approval={approval} />
+        <RelayMaterial approval={approval}>
+          <Material approval={approval} />
+        </RelayMaterial>
         <div className="nd-approval-foot">
           <AnswerPart open={open} io={io} extra={extra} />
         </div>

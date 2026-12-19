@@ -1,4 +1,4 @@
-import type { ApprovalAnswerResult, ApprovalRequest, WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { ApprovalAnswerResult, ApprovalRequest, ApprovalTriage, WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { machineCodec, type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
@@ -26,6 +26,7 @@ import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
 import { createSecretHandlers } from "../../src/modules/secrets/index.ts";
 import { createTeamHandlers } from "../../src/modules/teams/index.ts";
+import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -139,14 +140,18 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const machineDb = grantedDb(db);
   const approvalMachineRoutes = createApprovalMachineRoutes({ github });
   // 待っている承認を載せたハートビート（要求の照合が済んだ後の部分）。sessions は、Docker にあるコンテナ
+  // オーガナイザーの会話へ頼んだことを残す操作の記録の行（#1385）
+  const askAudit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
   const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id)) =>
-    approvalMachineRoutes.heartbeat(machineDb, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log });
+    approvalMachineRoutes.heartbeat(machineDb, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log, ask: { clock, audit: askAudit } });
+  // オーガナイザーの返し（コンテナの中の `nd-approvals answer|escalate|withdraw`）
+  const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, clock, log);
   const answers = () => approvalMachineRoutes.answers(machineDb, MCH, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
   const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log);
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
-  return { waits, requestApproval, answers, answerFailed, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
+  return { waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });

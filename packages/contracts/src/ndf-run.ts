@@ -96,6 +96,9 @@ export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonl
   ];
 }
 
+/** 質問を取り下げる引数（`ndf ask retract`。オーガナイザーが先に捌いて取り下げるとき。#1385） */
+export const ndfAskRetractArgs = (questionId: string, reason: string): string[] => ["--output-format=json", "ask", "retract", questionId, `--reason=${reason}`];
+
 /**
  * 検証依頼（`ndf ask` の kind が verification。NDF 12.4.6 から）の答えの語を、NDF の回答の名前（`--option`）へ当てる。
  * 名前は NDF の Skill `development-workflow` の `references/verification-request.md` の「回答」が決める

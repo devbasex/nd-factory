@@ -5,6 +5,8 @@ import {
   APPROVAL_ANSWERS_MAX,
   approvalAnswerResultsResponse,
   approvalAnswersResponse,
+  approvalTriagesResponse,
+  type ApprovalTriageResult,
   approvalResponse,
   chunkRequest,
   chunkResponse,
@@ -114,7 +116,8 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
-import { approvalKey, keepWaiting, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
+import { approvalKey, cloneFor, keepWaiting, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
+import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
 import { createEditorLinks, type EditorLinkDeps, organizerStates } from "./editor.ts";
@@ -491,6 +494,47 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       .finally(() => {
         ndfPolling = false;
       });
+  };
+  /** オーガナイザーの返し（`nd-approvals answer|escalate|withdraw`。#1385）。コンテナの中のコマンドが結果を待つので、承認の読み取りより短い間隔で見に行く */
+  const triages = createTriageQueue();
+  let triagePollAtMs = 0;
+  let triagePolling = false;
+  const pollTriages = (at: number): void => {
+    if (at < triagePollAtMs || triagePolling || paused) return;
+    triagePollAtMs = at + TRIAGE_POLL_MS;
+    triagePolling = true;
+    void (async () => {
+      const found: PlacedTriage[] = [];
+      for (const place of await sessionPlaces()) found.push(...(await readTriages(place, signal)));
+      if (triages.add(found)) waker.wake();
+    })()
+      .catch(() => {
+        if (signal?.aborted !== true) log("approval_triages_not_read", { reason: "error" });
+      })
+      .finally(() => {
+        triagePolling = false;
+      });
+  };
+  /** サーバーの結果をコンテナへ書き戻す。取り下げは、NDF で質問を取り下げてから書く。終わりは待たず、会話の送信を止めない */
+  const finishTriages = (items: readonly PlacedTriage[], results: readonly ApprovalTriageResult[]): void => {
+    void (async () => {
+      const places = await sessionPlaces();
+      for (const [index, item] of items.entries()) {
+        const place = places.find((p) => p.container_id === item.container_id);
+        if (place === undefined) continue;
+        const retract = async (questionId: string, reason: string): Promise<string | null> => {
+          const repository = placeApprovals?.find((p) => p.container_id === item.container_id)?.approvals.find((a) => a.digest === item.digest)?.repository;
+          const clone = repository === undefined ? null : await cloneFor(place, repository, signal);
+          return clone === null ? "質問を出したリポジトリのクローンが見つからない" : await retractAsk(place, clone.path, questionId, reason, signal);
+        };
+        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract), signal);
+      }
+      // 取り下げた質問は、次の読み取りで待ちから消える
+      ndfPollAtMs = 0;
+      waker.wake();
+    })().catch(() => {
+      if (signal?.aborted !== true) log("approval_triages_not_written", { reason: "error" });
+    });
   };
   /** 画面からの答えの受け渡し。終わりは待たず、会話の送信を止めない */
   const answerRunner = createAnswerRunner({
@@ -1058,7 +1102,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** 次に送る承認資料。サーバーが求めたもののうち、今も待っているもの */
-  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals);
+  /** そのコンテナの人が話す会話（続きを受けた前の会話を含む）。`ndf ask` の質問を出した者を見分ける（#1385） */
+  const organizersOf = (containerId: string): ReadonlySet<string> =>
+    new Set(reportedAll().flatMap((notice) => (notice.containerId === containerId && notice.role === "organizer" ? [...(notice.continues ?? []), notice.sessionId] : [])));
+  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals, organizersOf);
   const buildView = (at: number, quiet: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
@@ -1087,6 +1134,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       // 会話を送らない設定（muted）でも、答えは渡す
       answersDue: !paused && answersDue,
       answerResultsDue: !paused && answerRunner.results().length > 0,
+      triagesDue: !paused && triages.next().length > 0,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       sessionSecretsDue: !paused && secretReceiver.due(),
@@ -1617,6 +1665,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(failed);
   };
 
+  /** オーガナイザーの返しを送り、結果をコンテナへ書き戻す。拒まれた要求は、断られたとしてコマンドへ返す */
+  const doTriages = async (): Promise<Step> => {
+    const items = triages.next();
+    if (items.length === 0) return {};
+    const { data, failed } = await exchange("triages", "approval_triages/create", { triages: items }, approvalTriagesResponse);
+    if (data !== null) finishTriages(items, data.results);
+    else if (failed.kind === "rejected") finishTriages(items, items.map(() => ({ result: "refused" as const, status: failed.status, reason: "item_invalid" as const })));
+    if (data !== null || failed.kind === "rejected") triages.settle(items);
+    return await finish(failed);
+  };
+
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
@@ -1799,6 +1858,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     approval: doApproval,
     answers: doAnswers,
     answer_results: doAnswerResults,
+    triages: doTriages,
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,
@@ -1995,6 +2055,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         await checkPause();
         devInput = (await readDevContainerChoices(dir)).input;
         pollNdf(now());
+        pollTriages(now());
         pollDevContainers(now());
         pollSettings(now());
         await saveSnapshot();
@@ -2008,7 +2069,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
 
         if (decision.kind === "wait") {
-          await waker.wait(Math.max(Math.min(decision.atMs - at, ndfPollAtMs - at, WAIT_CAP_MS), 0));
+          // オーガナイザーの返しは、コンテナの中のコマンドが待っているので、その間隔でも起きて見に行く
+          await waker.wait(Math.max(Math.min(decision.atMs - at, ndfPollAtMs - at, paused ? WAIT_CAP_MS : triagePollAtMs - at, WAIT_CAP_MS), 0));
           continue;
         }
         if (decision.kind === "connect") {

@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -46,6 +46,8 @@ export type SendView = {
   answersDue: boolean;
   /** まだ送っていない、渡せなかった答えの結果がある */
   answerResultsDue: boolean;
+  /** まだ送っていない、オーガナイザーの返し（`nd-approvals answer|escalate|withdraw`）がある。コンテナの中のコマンドが結果を待っている */
+  triagesDue: boolean;
   /** セッションのコンテナの指示があると知らされて、まだ受け取っていない。承認への答えと同じ扱いにする */
   sessionInstructionsDue: boolean;
   /** まだ送っていない、セッションのコンテナの知らせがある */
@@ -93,6 +95,8 @@ type SendOrder = readonly (readonly [DueFlag, RequestKind])[];
 const BEFORE_CONVERSATIONS: SendOrder = [
   ["answerResultsDue", "answer_results"],
   ["answersDue", "answers"],
+  // コンテナの中のコマンドが、結果を 60 秒まで待っている
+  ["triagesDue", "triages"],
   ["sessionReportsDue", "session_reports"],
   ["sessionSecretsDue", "session_secrets"],
   ["cloudTokensDue", "cloud_tokens"],

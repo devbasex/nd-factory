@@ -1,52 +1,25 @@
-import { answerCodec, approvalCodec, type ApprovalGate, type ApprovalRow, openApprovalKey, VERIFY_WORDS, type VerifyWord } from "@nd-factory/contracts/rows/decisions";
+import { answerCodec, approvalCodec, type ApprovalRow, openApprovalKey } from "@nd-factory/contracts/rows/decisions";
 import { checkIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
-import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { personOf } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
+import { type AnswerFields, isVerifyWord, validAnswer } from "./answer-rules.ts";
 import { readMaterial } from "./material.ts";
 import { notWaitedOf } from "./answerable.ts";
 import { loadApproval, sessionWaits, waitingApprovals } from "./waiting.ts";
 
 // approvals.answer。答えと依頼を 1 つのトランザクションで確定し、待っている印が残っていることを条件にする。委任は認可が先に拒む（I4）
 
-type Item = {
+type Item = AnswerFields & {
   readonly approval_id: string;
   readonly version: number;
   readonly material_digest: string;
   readonly idempotency_key: string;
-  readonly answer: "approved" | "request_changes" | "rejected" | "reply" | VerifyWord;
-  readonly reason?: string;
-  readonly option?: string;
-  readonly step?: number;
 };
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
-
-// 回答は、選択肢の名前か文の少なくともどちらかを持ち、選択肢の名前は質問の選択肢のどれか
-async function validReply(ctx: HandlerContext, approvalId: string, item: Item): Promise<boolean> {
-  if (item.option === undefined) return item.reason !== undefined && item.reason.trim() !== "";
-  const ask = (await readMaterial(ctx.db, approvalId)).ask;
-  return ask?.options.some((o) => o.label === item.option) === true;
-}
-
-const isVerifyWord = (word: Item["answer"]): word is VerifyWord => (VERIFY_WORDS as readonly string[]).includes(word);
-
-// 区分ごとに受ける答えの語。`ndf ask` の質問は回答（reply）だけ、検証依頼はその 3 つの答えだけ、ほかは承認の語だけで答える
-const wordFits = (gate: ApprovalGate, word: Item["answer"]): boolean => {
-  if (gate === "ask") return word === "reply";
-  if (gate === "verify") return isVerifyWord(word);
-  return word !== "reply" && !isVerifyWord(word);
-};
-
-// 検証依頼の答え。添える文は空白だけでなく、違った手順の番号は依頼の手順の中にある
-async function validVerify(ctx: HandlerContext, approvalId: string, item: Item): Promise<boolean> {
-  if (item.answer !== "as_expected" && (item.reason === undefined || item.reason.trim() === "")) return false;
-  if (item.answer !== "different") return true;
-  const verify = (await readMaterial(ctx.db, approvalId)).verify;
-  return verify !== undefined && item.step !== undefined && item.step <= verify.steps.length;
-}
 
 export const approvalsAnswerHandler =
   (): Handler =>
@@ -64,9 +37,8 @@ export const approvalsAnswerHandler =
     // 起票しない答えは、起票の依頼だけが持つ
     if (item.answer === "rejected") return refuse(400, "item_invalid");
     // `ndf ask` の質問と検証依頼は、その答えだけで答え、承認の語では答えない。マージとリリースの承認は、回答では受けない
-    if (!wordFits(approval.row.gate, item.answer)) return refuse(400, "item_invalid");
-    if (item.answer === "reply" && !(await validReply(ctx, approval.row.approval_id, item))) return refuse(400, "item_invalid");
-    if (isVerifyWord(item.answer) && !(await validVerify(ctx, approval.row.approval_id, item))) return refuse(400, "item_invalid");
+    const needsMaterial = approval.row.gate === "ask" || approval.row.gate === "verify";
+    if (!validAnswer(approval.row.gate, item, needsMaterial ? await readMaterial(ctx.db, approval.row.approval_id) : {})) return refuse(400, "item_invalid");
     const open = await sessionWaits(ctx.db, approval.row);
     if (approval.row.state !== "waiting" || open === null) return refuse(409, "state_mismatch");
     // 同じ承認を後から別の依頼が出し直したら、前の依頼への答えは待つ実行へ届かない（#1181）
