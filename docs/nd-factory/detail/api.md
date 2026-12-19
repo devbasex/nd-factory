@@ -4,7 +4,6 @@ covers:
   - "apps/api/tsconfig.json"
   - "apps/api/src/entries/api-fn.ts"
   - "apps/api/src/modules/audit/**"
-  - "apps/api/test/modules/world.ts"
   - "packages/core/src/dispatch/**"
   - "packages/core/src/authorize.ts"
   - "packages/core/src/auth/authenticate.ts"

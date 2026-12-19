@@ -31,7 +31,6 @@ covers:
   - "apps/api/src/modules/local/ndf-setting-pulls.ts"
   - "apps/api/src/modules/local/quota.ts"
   - "apps/api/src/modules/local/reads.ts"
-  - "apps/api/test/modules/local.test.ts"
   - "apps/api/src/modules/local/rows.ts"
   - "apps/api/src/modules/local/visibility.ts"
   - "apps/api/src/modules/local/wake.ts"
