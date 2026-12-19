@@ -119,6 +119,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "local_input_images.create": REPEATABLE,
   // テーマごとに 1 つなので、2 回目は今ある相談を返す
   "consultations.create": REPEATABLE,
+  // 渡した結果が届くまで、同じ相談からの次の渡しは断られる（作ったかを確かめられなければ作り直さない）
+  "consultations.hand": REPEATABLE,
   "allowed_domains.create": REPEATABLE,
   "organizers.close": REPEATABLE,
   "organizers.resume": REPEATABLE,

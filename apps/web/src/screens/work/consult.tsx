@@ -153,6 +153,7 @@ function Hand({ client, io, consulting, conversation, projectId, work }: { clien
     <>
       <HandPanel client={client} io={io} machineId={machine_id} sessionId={session_id} workRepository={work.repository} workProjectId={projectId} paths={work.paths} handover={consulting.consultation.handover ?? null} ask={ask} />
       <ActionNotes action={asking} online={io.online()} />
+      <AskDialog action={asking} />
     </>
   );
 }

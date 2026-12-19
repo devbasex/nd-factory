@@ -875,6 +875,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "AI の CLI",
+      "context": "local",
+      "meaning": "セッションのコンテナに入れる、AI のエージェントの CLI（Claude Code・Codex・Kiro）。版を固定せず、nd ランタイムがセッションを始めるときと再開するときに配布元の最新にする",
+      "source": "docs/nd-factory/detail/session-images.md"
+    },
+    {
       "term": "オーガナイザー",
       "context": "local",
       "meaning": "nd-factory の画面から始めた Claude セッションで、計画を見守り、起票し、`ndf run` で Issue を流す AI の役。devbasex/ai-plugins#6479 の 3 つの役（オーガナイザー・ワーカー・レフェリー）の 1 つ。プロジェクトの中で立てる「AI のオーガナイザー」とは別のもの",

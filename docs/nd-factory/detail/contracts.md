@@ -36,11 +36,8 @@ covers:
   - "packages/contracts/src/data.ts"
   - "packages/contracts/src/ids.ts"
   - "packages/contracts/src/operation.ts"
+  - "packages/contracts/src/client.ts"
   - "packages/contracts/src/settings.ts"
-  - "packages/contracts/test/generate.test.ts"
-  - "packages/contracts/test/operations.test.ts"
-  - "packages/contracts/test/screen-operations.test.ts"
-  - "tools/test/contracts-round-trip.test.ts"
 ---
 # スキーマの正本（contracts）
 

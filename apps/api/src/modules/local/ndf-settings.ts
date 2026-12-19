@@ -22,13 +22,13 @@ import {
 } from "@nd-factory/contracts/rows/local";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { ANY } from "./rows.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // ndf設定（#752。detail/ndf-settings.md）。nd ランタイムが読んだ NDF の値と定義を残し、持ち主に返す。効いている値と決めたスコープは NDF の答えのままで、ここでは計算しない
@@ -75,14 +75,13 @@ export function ndfSettingsListHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
     const { machine_id: wanted, place } = raw as { readonly machine_id: string; readonly place: string };
     const { principal } = ctx;
-    const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
-    if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return empty;
+    if (!readsOwnLocal(principal)) return EMPTY_LIST;
     const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === wanted);
-    if (machine === undefined) return empty;
+    if (machine === undefined) return EMPTY_LIST;
     const nowMs = ctx.clock.epochMs();
     if (principal.kind === "human") await markViewed(deps, ctx.db, principal.userId, machine.machine_id, place, nowMs);
     const row = await readValues(ctx.db, machine.machine_id, place);
-    if (row === null || row.expire_at * 1000 <= nowMs) return empty;
+    if (row === null || row.expire_at * 1000 <= nowMs) return EMPTY_LIST;
     const schema = row.definitions_digest === null ? null : await readSchema(ctx.db, machine.machine_id, row.definitions_digest);
     const { machine_id, ndf_version, problem, values, unknown, undelivered, read_at, received_at } = row;
     return { result: { ok: true, items: [{ machine_id, place, ndf_version, definitions: schema?.definitions ?? null, problem, values, unknown, ...(undelivered === undefined ? {} : { undelivered }), read_at, received_at }], next_cursor: null }, writes: [] };

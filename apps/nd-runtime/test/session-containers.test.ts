@@ -1,4 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,7 +16,7 @@ import { makeInstallation } from "../../../packages/core/test/fakes/response-key
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { buildStepIn, buildSteps, createSessionManager, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
-import { CLI_VERSIONS, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
+import { COLLECTOR_IMAGE, readSessionFiles, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
 import { createSecretReceiver, maskOf } from "../src/session-secrets.ts";
 import { readState } from "../src/state.ts";
@@ -59,6 +60,12 @@ function fakeDocker() {
     containers: new Map<string, Made>(),
     volumes: new Map<string, Record<string, string>>([["nd-relay", {}]]),
     images: new Set<string>(),
+    /** 組み立て直して名前の外れた、nd ランタイムのラベルの付いたイメージの ID */
+    dangling: [] as string[],
+    /** イメージを組み立てた時刻（`image inspect` の Created）。無いタグは読めないものとする */
+    created: new Map<string, string>(),
+    /** 公開のイメージを取った後の、手元のイメージの ID */
+    latest: new Map<string, string>(),
     calls: [] as string[][],
     inputs: [] as { args: string[]; input: string }[],
     scripts: { clone: ok("docker: no\n"), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
@@ -80,8 +87,15 @@ function fakeDocker() {
         (fake.containers.get(String(args.at(-1))) as Made).memory = Number(option("--memory")[0]);
         return ok();
       }
+      // 組み立て直して名前の外れたイメージは、偽の Docker では残らない
+      if (first === "image" && second === "ls" && args.includes("dangling=true")) return ok(fake.dangling.join("\n"));
       // 一覧は名前の絞り込みを効かせず、すべてを返す（絞り込みの外のものにも触れないことを、呼ぶ側で確かめる）
       if (first === "image" && second === "ls") return ok([...fake.images].map((tag) => `${tag} ${imageId(tag)}`).join("\n"));
+      if (first === "image" && second === "inspect" && third === "--format") {
+        const tag = String(args.at(-1));
+        const value = args[3] === "{{.Id}}" ? fake.latest.get(tag) : fake.images.has(tag) ? fake.created.get(tag) : undefined;
+        return value === undefined ? bad(1, "No such image") : ok(`${value}\n`);
+      }
       if (first === "image") return fake.images.has(third) ? ok() : bad(1, "No such image");
       if (first === "rmi") {
         for (const tag of args.slice(1)) fake.images.delete(tag);
@@ -91,11 +105,15 @@ function fakeDocker() {
       if (first === "container" && args.includes("{{.Image}}")) return ok(args.slice(4).map((name) => imageId(String(fake.containers.get(name)?.args.at(-1)))).join("\n"));
       if (first === "build") {
         fake.images.add(option("--tag")[0] ?? "");
+        fake.created.set(option("--tag")[0] ?? "", new Date(Date.now() + fake.calls.length).toISOString());
         return ok();
       }
       if (first === "container" && args.includes("--format")) {
         const found = fake.containers.get(String(args.at(-1)));
-        return found === undefined ? bad(1, "Error: No such container") : ok(`${found.running}\n`);
+        if (found === undefined) return bad(1, "Error: No such container");
+        // 収集コンテナは、作ったイメージの名前を `sh` の前に持つ。ID は作った名前ごとに 1 つとする
+        const from = found.args[found.args.indexOf("sh") - 1] ?? "";
+        return ok(args.some((a) => a.includes("{{.Config.Image}}")) ? `${found.running} sha256:${from} ${from}\n` : `${found.running}\n`);
       }
       if (first === "container") {
         const found = fake.containers.get(third);
@@ -293,7 +311,7 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.calls.indexOf(refreshes(docker)[0] as string[])).toBeGreaterThan(started);
   });
 
-  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の tmux の設定と、hook の元になる nd ランタイムと、手順を今の版に入れ替えて NDF を新しくする（#810・#844・#885）", async () => {
+  it("始めるときも再開するときも、会話の起動の前に、コンテナの中の tmux の設定と、hook の元になる nd ランタイムと、手順を今の版に入れ替えて、AI の CLI と NDF を新しくする（#810・#844・#885・#1363）", async () => {
     const docker = fakeDocker();
     const inputs: string[] = [];
     const m = manager(docker, {
@@ -302,16 +320,17 @@ describe("始める・停止・再開・削除", () => {
         return await docker.runner(args, opts);
       }) satisfies CommandRunner,
     });
-    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("/opt/nd-session/language.json") ? ["language"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("/opt/nd-session/language.json") ? ["language"] : c.includes("/opt/nd-session/clis.sh") ? ["clis"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
     await process(m, instruction());
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "language", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "start"]);
     await process(m, instruction({ kind: "stop", generation: 2 }));
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "replace", "update-ndf", "language", "start"]);
-    const [tmuxConf, script] = await Promise.all(["tmux.conf", "session.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
-    // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）
-    expect(inputs).toEqual([tmuxConf, "// runtime", script, script, tmuxConf, "// runtime", script]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "start"]);
+    const [tmuxConf, script, clis] = await Promise.all(["tmux.conf", "session.sh", "clis.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
+    // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）。AI の CLI は、今の版の手順を置いてから root で打つ
+    expect(inputs).toEqual([tmuxConf, "// runtime", clis, "", script, script, tmuxConf, "// runtime", clis, "", script]);
+    expect(docker.calls.filter((c) => c.at(-1) === "/opt/nd-session/clis.sh" && c[1] === "--user")).toEqual([["exec", "--user", "0", NAMES.container, "bash", "/opt/nd-session/clis.sh"]]);
   });
 
   it("tmux の設定を入れ替えられなくても、NDF を新しくして会話を始め、記録に残す（#844）", async () => {
@@ -321,6 +340,24 @@ describe("始める・停止・再開・削除", () => {
     expect(await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
     expect(problems).toEqual(["session_tmux_conf_not_refreshed"]);
     expect(docker.calls.some((c) => c.includes("update-ndf"))).toBe(true);
+  });
+
+  it("AI の CLI を最新にできなくても、今ある版で会話を始め、NDF は新しくし、記録に残す（#1363）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.at(-1) === "/opt/nd-session/clis.sh" && args[1] === "--user" && args[2] === "0" && args.includes("bash") ? bad(1, "最新にできなかった CLI: claude") : await docker.runner(args, opts));
+    expect(await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["session_cli_not_updated"]);
+    expect(docker.calls.some((c) => c.includes("update-ndf"))).toBe(true);
+  });
+
+  it("AI の CLI の手順を置けなければ、前の手順を打たずに今ある版で会話を始め、記録に残す（#1363）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.includes("/opt/nd-session/clis.sh") && args.includes("sh") ? bad(1, "no space left on device") : await docker.runner(args, opts));
+    expect(await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["session_cli_not_updated"]);
+    expect(docker.calls.some((c) => c.at(-1) === "/opt/nd-session/clis.sh" && c.includes("bash"))).toBe(false);
   });
 
   it("NDF を新しくできなくても、今ある版で会話を始め、記録に残す（#810）", async () => {
@@ -656,7 +693,8 @@ describe("反映のパイプラインが置いたイメージを取る（#1263�
   const DIGEST = `sha256:${"a".repeat(64)}`;
   const OTHER_DIGEST = `sha256:${"b".repeat(64)}`;
   const builds = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "build");
-  const pulls = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "pull");
+  /** 置き場のイメージを取った回。収集コンテナとサイドカーの最新を取る回は数えない */
+  const pulls = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "pull" && c[1] !== COLLECTOR_IMAGE && c[1] !== SIDECAR_IMAGE);
   /** 今の層のタグ（`nd-session:<要約値>`）と、それと同じ中身で置いたイメージの名前 */
   const current = async () => {
     const { session } = sessionImageTags(await readSessionFiles());
@@ -669,7 +707,7 @@ describe("反映のパイプラインが置いたイメージを取る（#1263�
   const withRegistry = (docker: FakeDocker, pulled: CommandResult, digests: readonly string[] = [`${REPOSITORY}@${DIGEST}`]): CommandRunner => async (args, opts) => {
     const [first, second, third] = args as [string, string, string];
     docker.calls.push([...args]);
-    if (first === "pull") {
+    if (first === "pull" && second !== COLLECTOR_IMAGE && second !== SIDECAR_IMAGE) {
       if (pulled.code === 0) docker.images.add(second);
       return pulled;
     }
@@ -823,6 +861,145 @@ describe("使われなくなったイメージの片付け（#963）", () => {
     // 更新は busy でなくなるのを待つ
     expect(m.busy()).toBe(false);
     expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+  });
+});
+
+describe("ツールとイメージは版を固定せず、最新を使う（#1363）", () => {
+  const builds = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "build");
+  const DAY = 24 * 60 * 60_000;
+  const NOW = Date.parse("2026-12-19T00:00:00Z");
+  /** 用意の済んだイメージを、`age` だけ前に組み立てたものにする */
+  const prepared = async (docker: FakeDocker, age: number) => {
+    const tags = sessionImageTags(await readSessionFiles());
+    for (const tag of [tags.base, tags.session]) {
+      docker.images.add(tag);
+      docker.created.set(tag, new Date(NOW - age).toISOString());
+    }
+    return tags;
+  };
+
+  it("組み立ててから 1 日が過ぎたセッションのイメージは、裏で土台から最新を取り直し、前の層を使い回さずに組み立て直す", async () => {
+    const docker = fakeDocker();
+    const tags = await prepared(docker, DAY + 1);
+    await manager(docker, { now: () => NOW }).prepareImage();
+    const [base, session] = builds(docker);
+    expect(base).toEqual(expect.arrayContaining(["--tag", tags.base, "--pull", "--no-cache", "--label", "dev.nd-factory.session-image=1"]));
+    expect(session).toEqual(expect.arrayContaining(["--tag", tags.session, "--no-cache", "--label", "dev.nd-factory.session-image=1"]));
+    // 層の FROM は手元の土台なので、置き場へ取りに行かない
+    expect(session).not.toContain("--pull");
+  });
+
+  it("組み立ててから 1 日に満たなければ組み立て直さず、済んだ後は 1 時間ごとに古さを確かめ直す", async () => {
+    const docker = fakeDocker();
+    await prepared(docker, DAY - 60 * 60_000 + 1);
+    let now = NOW;
+    const m = manager(docker, { now: () => now });
+    await m.prepareImage();
+    expect(builds(docker)).toEqual([]);
+    now += 30 * 60_000;
+    await m.prepareImage();
+    expect(builds(docker)).toEqual([]);
+    now += 30 * 60_000;
+    await m.prepareImage();
+    expect(builds(docker)).toHaveLength(2);
+  });
+
+  it("組み立て直す間も、始めるセッションは今のイメージを待たずに使う。組み立て直せなくても記録に残すだけにする", async () => {
+    const docker = fakeDocker();
+    const tags = await prepared(docker, DAY + 1);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const runner: CommandRunner = async (args, opts) => (args[0] === "build" ? (await gate, bad(1, "could not resolve host")) : await docker.runner(args, opts));
+    const problems: string[] = [];
+    const m = manager(docker, { docker: runner, now: () => NOW, onProblem: (reason: string) => problems.push(reason) });
+    const refreshing = m.prepareImage();
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(sessionCreates(docker)[0]?.at(-1)).toBe(tags.session);
+    expect(m.busy()).toBe(true);
+    release();
+    await refreshing;
+    expect(problems).toEqual(["image_refresh_failed"]);
+    expect(m.busy()).toBe(false);
+  });
+
+  it("組み立て直して名前の外れた前のイメージを、ラベルで選んで ID で片付ける（使うコンテナのあるものは Docker が断る）", async () => {
+    const docker = fakeDocker();
+    docker.dangling = ["sha256:old-session", "sha256:old-base"];
+    await manager(docker).prepareImage();
+    expect(docker.calls).toContainEqual(["image", "ls", "--no-trunc", "--quiet", "--filter", "dangling=true", "--filter", "label=dev.nd-factory.session-image"]);
+    expect(docker.calls).toContainEqual(["rmi", "sha256:old-session", "sha256:old-base"]);
+  });
+
+  it("クラウドの CLI の層は、下のセッションのイメージを組み立て直したら、重ね直す", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    const cloud = (over: Partial<SessionInstruction> = {}) => instruction({ secrets: true, clis: ["aws"], ...over });
+    await process(m, cloud());
+    expect(builds(docker)).toHaveLength(3);
+    await process(m, cloud({ generation: 2 }));
+    expect(builds(docker)).toHaveLength(3);
+    const { session } = sessionImageTags(await readSessionFiles());
+    docker.created.set(session, new Date(Date.now() + 60 * 60_000).toISOString());
+    await process(m, cloud({ generation: 3 }));
+    expect(builds(docker)).toHaveLength(4);
+    expect(builds(docker)[3]).toEqual(expect.arrayContaining(["--target", "aws", "--no-cache"]));
+  });
+
+  it("サイドカーは始めるたびに最新を取り、止まっているサイドカーが前のイメージなら作り直す。動いているものは作り直さない", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    const m = manager(docker);
+    await process(m, instruction());
+    expect(docker.calls).toContainEqual(["pull", SIDECAR_IMAGE]);
+    const creates = () => docker.calls.filter((c) => c[0] === "create" && c.includes(NAMES.sidecar));
+    expect(creates()).toHaveLength(1);
+    // 偽の Docker のコンテナは、どれも sha256:made のイメージで動く
+    docker.latest.set(SIDECAR_IMAGE, "sha256:made");
+    await process(m, instruction({ generation: 2 }));
+    expect(creates()).toHaveLength(1);
+    docker.latest.set(SIDECAR_IMAGE, "sha256:newer");
+    await process(m, instruction({ generation: 3 }));
+    expect(creates()).toHaveLength(1);
+    await process(m, instruction({ generation: 4, kind: "stop" }));
+    await process(m, instruction({ generation: 5 }));
+    expect(creates()).toHaveLength(2);
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+    // 中で取ったイメージのボリュームは残す
+    expect(docker.calls.some((c) => c[0] === "volume" && c[1] === "rm")).toBe(false);
+  });
+
+  it("サイドカーの最新を取れなくても、手元のイメージで始め、記録に残す", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args[0] === "pull" ? bad(1, "toomanyrequests") : await docker.runner(args, opts));
+    expect(await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["collector_image_not_pulled", "session_sidecar_image_not_pulled"]);
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+  });
+
+  it.each([
+    ["今の nd ランタイムが作った", COLLECTOR_IMAGE, true],
+    ["前の nd ランタイムと設置の手順が作った", "node:24-alpine", true],
+    ["利用者が別のイメージで作った", "acme/collector:1", false],
+  ])("%s収集コンテナが、取った最新と違うイメージなら作り直す: %s", async (_name, from, replaced) => {
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: ["run", "--detach", "--name", "nd-relay-collector", from, "sh", "-c", "exec sleep infinity"] });
+    docker.latest.set(COLLECTOR_IMAGE, "sha256:newer");
+    expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(docker.calls).toContainEqual(["pull", COLLECTOR_IMAGE]);
+    expect(docker.calls.some((c) => c[0] === "rm" && c.at(-1) === "nd-relay-collector")).toBe(replaced);
+    expect(docker.containers.get("nd-relay-collector")?.args.includes(COLLECTOR_IMAGE)).toBe(replaced || from === COLLECTOR_IMAGE);
+  });
+
+  it("サイドカーと収集コンテナは、版とダイジェストを固定しない", () => {
+    expect([SIDECAR_IMAGE, COLLECTOR_IMAGE]).toEqual(["docker:dind-rootless", "node:alpine"]);
+  });
+
+  it("土台の FROM は、版とダイジェストを固定しない。Debian の版だけを指定する", async () => {
+    const text = await readFile(new URL("../session/base.Dockerfile", import.meta.url), "utf8");
+    expect([...text.matchAll(/^FROM (\S+)/gm)].map((m) => m[1])).toEqual(["docker:cli", "ghcr.io/astral-sh/uv:latest", "node:bookworm-slim"]);
+    expect(text).not.toMatch(/@sha256:/);
   });
 });
 
@@ -1014,7 +1191,7 @@ describe("コンテナに渡すもの（I29）", () => {
 
   it("組み立てるイメージの Dockerfile に、秘密を受け取る所が無い", async () => {
     const text = await readFile(new URL("../session/Dockerfile", import.meta.url), "utf8");
-    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE", "CODE_SERVER_VERSION", "CODE_SERVER_SHA256_AARCH64", "CODE_SERVER_SHA256_X86_64", "CODEX_VERSION", "KIRO_CLI_VERSION", "KIRO_CLI_SHA256_AARCH64", "KIRO_CLI_SHA256_X86_64", "CLAUDE_CODE_VERSION", "NDF_COMMIT"]);
+    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["BASE"]);
   });
 });
 
@@ -1193,12 +1370,14 @@ describe("クラウドの CLI（#872）", () => {
     expect(sessionCreates(docker)).toEqual([]);
   });
 
-  it("cli.Dockerfile は、渡す版と SHA-256 と段の名前を持ち、配布物を照合してから取り出す", async () => {
+  it("cli.Dockerfile は、版と要約値を持たず（#1363）、段の名前を持ち、組み立てた時点の最新の配布物を配布元の署名か要約値と照合してから取り出す", async () => {
     const text = await readFile(new URL("../session/cli.Dockerfile", import.meta.url), "utf8");
-    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["TOOLS", "BASE", ...Object.keys(CLI_VERSIONS)]);
-    for (const [name, value] of Object.entries(CLI_VERSIONS)) expect(value, name).toMatch(name.includes("SHA256") ? /^[0-9a-f]{64}$/ : /^\d+\.\d+\.\d+$/);
+    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["TOOLS", "BASE"]);
+    expect(text).not.toMatch(/[0-9a-f]{64}|_VERSION/);
     expect([...text.matchAll(/^FROM \S+ AS (\S+)/gm)].map((m) => m[1])).toEqual(expect.arrayContaining(["aws", "gcloud", "aws-gcloud"]));
-    for (const run of text.split(/^RUN /m).slice(1)) expect(run).toMatch(/curl[\s\S]+sha256sum -c -[\s\S]+(?:unzip|tar -x)/);
+    const [aws, gcloud] = text.split(/^RUN /m).slice(1);
+    expect(aws).toMatch(/curl[\s\S]+gpgv [\s\S]+VALIDSIG[\s\S]+unzip/);
+    expect(gcloud).toMatch(/curl[\s\S]+md5sum -c -[\s\S]+tar -x/);
   });
 });
 
@@ -2794,5 +2973,82 @@ echo "{\\"status\\":\\"$2\\"}"
     expect(await lines()).toEqual(["branch: feature/login", "branch: main", "docker: no", "ndf: no"]);
     await sh(`cd web && mkdir .ndf && echo '{}' > .ndf/release.json && git add .ndf`);
     expect(await lines()).toContain("ndf: yes");
+  });
+});
+
+// AI の CLI を最新にする手順（session/clis.sh）を、配布元の代わりに手元のファイルを返す curl と、置き場を一時のディレクトリへ替えて打つ
+describe("clis.sh（#1363）", () => {
+  const CLIS = fileURLToPath(new URL("../session/clis.sh", import.meta.url));
+  const KIRO_MANIFEST = "prod.download.cli.kiro.dev_stable_latest_manifest.json";
+  /** 置き場に、指定の版を出すだけの CLI を置く */
+  const tool = async (path: string, output: string): Promise<void> => {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, `#!/bin/sh\necho '${output}'\n`, { mode: 0o755 });
+  };
+  /** 配布元（`site` の中の URL を `_` でつないだ名前のファイル）を返す curl と、届かない npm を置き、前の版の CLI を置く */
+  const setup = async () => {
+    const fake = join(root, "fake");
+    const bin = join(root, "bin");
+    const site = join(root, "site");
+    await mkdir(site, { recursive: true });
+    await mkdir(fake, { recursive: true });
+    await writeFile(join(fake, "curl"), `#!/bin/sh\nprev=; out=; for a; do [ "$prev" = -o ] && out=$a; prev=$a; done\nfile="${site}/$(printf %s "$prev" | sed 's|^https://||; s|[/?&=]|_|g')"\n[ -f "$file" ] || exit 22\nif [ -n "$out" ]; then cp "$file" "$out"; else cat "$file"; fi\n`, { mode: 0o755 });
+    await writeFile(join(fake, "npm"), "#!/bin/sh\necho 'npm error network' >&2\nexit 1\n", { mode: 0o755 });
+    await tool(join(root, "lib", "claude"), "2.1.346 (Claude Code)");
+    await tool(join(bin, "codex"), "codex-cli 0.1.0");
+    await tool(join(bin, "kiro-cli"), "kiro-cli 1.0.0");
+    return { bin, site };
+  };
+  const clis = async (bin: string): Promise<{ code: number; stderr: string }> =>
+    await new Promise((resolve) =>
+      execFile("bash", [CLIS], { env: { PATH: `${bin}:${join(root, "fake")}:${env["PATH"] ?? ""}`, ND_CLAUDE_BIN: join(root, "lib", "claude"), ND_BIN_DIR: bin } }, (error, _stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), stderr })),
+    );
+  /** Kiro の配布元に、版 9.9.9 の配布物と、SHA-256 が `sum`（省くと本物の値）の manifest を置く */
+  const kiroRelease = async (site: string, sum?: string): Promise<void> => {
+    const tree = join(root, "release");
+    await tool(join(tree, "kirocli", "bin", "kiro-cli"), "kiro-cli 9.9.9");
+    const tarball = join(site, "prod.download.cli.kiro.dev_stable_9.9.9_kirocli.tar.gz");
+    spawnSync("tar", ["-czf", tarball, "-C", tree, "kirocli"]);
+    const arch = spawnSync("uname", ["-m"], { encoding: "utf8" }).stdout.trim();
+    const actual = createHash("sha256").update(await readFile(tarball)).digest("hex");
+    const manifest = { version: "9.9.9", packages: [{ targetTriple: `${arch}-unknown-linux-musl`, fileType: "tarGz", download: "9.9.9/kirocli.tar.gz", sha256: sum ?? actual }] };
+    await writeFile(join(site, KIRO_MANIFEST), JSON.stringify(manifest));
+  };
+  const version = (path: string): string => spawnSync(path, ["--version"], { encoding: "utf8" }).stdout.trim();
+
+  it("配布元に届かなければ、どの CLI も前の版のまま残し、最新にできなかった CLI の名前を出して 1 で終わる", async () => {
+    const { bin } = await setup();
+    const result = await clis(bin);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("最新にできなかった CLI: claude codex kiro");
+    expect([version(join(root, "lib", "claude")), version(join(bin, "codex")), version(join(bin, "kiro-cli"))]).toEqual(["2.1.346 (Claude Code)", "codex-cli 0.1.0", "kiro-cli 1.0.0"]);
+  });
+
+  it("配布元の最新の版を、manifest の SHA-256 と合えば入れ替え、ほかの CLI が失敗しても続ける", async () => {
+    const { bin, site } = await setup();
+    await kiroRelease(site);
+    const result = await clis(bin);
+    expect(result.stderr).toContain("最新にできなかった CLI: claude codex\n");
+    expect(version(join(bin, "kiro-cli"))).toBe("kiro-cli 9.9.9");
+  });
+
+  it("SHA-256 が合わなければ、前の版のまま残す", async () => {
+    const { bin, site } = await setup();
+    await kiroRelease(site, "0".repeat(64));
+    expect((await clis(bin)).stderr).toContain("最新にできなかった CLI: claude codex kiro");
+    expect(version(join(bin, "kiro-cli"))).toBe("kiro-cli 1.0.0");
+  });
+
+  it("もう最新なら、取り直さない", async () => {
+    const { bin, site } = await setup();
+    await tool(join(bin, "kiro-cli"), "kiro-cli 9.9.9");
+    await writeFile(join(site, KIRO_MANIFEST), JSON.stringify({ version: "9.9.9", packages: [] }));
+    expect((await clis(bin)).stderr).toContain("最新にできなかった CLI: claude codex\n");
+  });
+
+  it("版と要約値を書かない（Claude Code の署名の鍵のフィンガープリントだけを持つ）", async () => {
+    const text = await readFile(CLIS, "utf8");
+    expect(text).not.toMatch(/[0-9a-f]{64}|\d+\.\d+\.\d+/);
+    expect(text).toMatch(/^CLAUDE_SIGNER=[0-9A-F]{40}$/m);
   });
 });
