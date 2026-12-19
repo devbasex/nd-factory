@@ -195,25 +195,32 @@ const FAILURE_KEYS = ["status", "reason", "fields"] as const;
 // 封筒のキーは docs/nd-factory/detail/contracts.md の「本文は配列」に合わせる。list の操作は ok・items・next_cursor、ほかは ok・item。
 // 受け口 user は封筒をこのキーだけにする。受け口 user でない経路は応答に足す値を文書が持つため、
 // 決まったキーを必ず持ち、失敗の要素のキーを持たないことだけを照らす
+// 封筒が ok: true を持つ strictObject か
+function checkOk(name: string, result: z.ZodObject): void {
+  const ok: unknown = result.shape["ok"];
+  if (!(ok instanceof z.ZodLiteral) || ok.values.size !== 1 || !ok.values.has(true)) fail(name, "成功の結果の封筒は ok を z.literal(true) で持つ");
+  if (!(result.def.catchall instanceof z.ZodNever)) fail(name, "成功の結果の封筒は strictObject で組む");
+}
+
+// 一覧の封筒の items が配列で、next_cursor が文字列か null か
+function checkListBody(name: string, shape: Record<string, unknown>): void {
+  if (!(shape["items"] instanceof z.ZodArray)) fail(name, "一覧の成功の結果の items は配列で持つ");
+  const cursor = shape["next_cursor"];
+  if (!(cursor instanceof z.ZodNullable) || !(cursor.unwrap() instanceof z.ZodString)) fail(name, "一覧の成功の結果の next_cursor は文字列か null で持つ");
+}
+
 function checkResult({ name, verb, endpoint, result }: Pick<OperationDef, "name" | "verb" | "endpoint" | "result">): void {
   if (isPending(result)) return;
   if (!(result instanceof z.ZodObject)) fail(name, "成功の結果は okItem・okList の封筒で書く");
   const shape: Record<string, unknown> = result.shape;
-  const ok = shape["ok"];
-  if (!(ok instanceof z.ZodLiteral) || ok.values.size !== 1 || !ok.values.has(true)) fail(name, "成功の結果の封筒は ok を z.literal(true) で持つ");
-  if (!(result.def.catchall instanceof z.ZodNever)) fail(name, "成功の結果の封筒は strictObject で組む");
-
+  checkOk(name, result);
   const required = verb === "list" ? ["ok", "items", "next_cursor"] : ["ok", "item"];
   for (const key of required) {
     const field = shape[key];
     if (!(field instanceof z.ZodType) || field.safeParse(undefined).success) fail(name, `成功の結果の封筒は ${key} を必ず持つ`);
   }
-  if (verb !== "list" && !isObjectShape(shape["item"])) fail(name, "成功の結果の item はオブジェクトの形（z.object か、オブジェクトだけの和）で持つ");
-  if (verb === "list") {
-    if (!(shape["items"] instanceof z.ZodArray)) fail(name, "一覧の成功の結果の items は配列で持つ");
-    const cursor = shape["next_cursor"];
-    if (!(cursor instanceof z.ZodNullable) || !(cursor.unwrap() instanceof z.ZodString)) fail(name, "一覧の成功の結果の next_cursor は文字列か null で持つ");
-  }
+  if (verb === "list") checkListBody(name, shape);
+  else if (!isObjectShape(shape["item"])) fail(name, "成功の結果の item はオブジェクトの形（z.object か、オブジェクトだけの和）で持つ");
   const keys = Object.keys(shape);
   for (const key of FAILURE_KEYS) if (keys.includes(key)) fail(name, `成功の結果の封筒に失敗の要素のキーを置かない: ${key}`);
   if (endpoint === "user") {
