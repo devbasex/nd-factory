@@ -148,6 +148,7 @@ import {
 import { OPERATIONS, SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import { requestProblem } from "@nd-factory/contracts/reasons";
 import type { Clock } from "@nd-factory/core/clock";
+import { fromBase64, toBase64 } from "@nd-factory/core/editor-relay";
 import type { AppDeps } from "../app/App.tsx";
 import type { AuthClient, BootDeps } from "../app/boot.ts";
 import type { ApiSender } from "../offline/api-transport.ts";
@@ -380,19 +381,6 @@ function isRow(value: unknown): value is Record<string, unknown> {
 }
 
 const keyOf = (item: unknown): string | null => (isRow(item) && typeof item["idempotency_key"] === "string" ? item["idempotency_key"] : null);
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-function fromBase64(text: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(text);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
 
 // seal の IV（Uint8Array）と暗号文（ArrayBuffer）は JSON にすると中身を失うので、どちらも Base64 の文字列にする
 const encodeSealed = (sealed: Sealed) => JSON.stringify({ iv: toBase64(sealed.iv), data: toBase64(new Uint8Array(sealed.data)) });

@@ -41,7 +41,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
-import { ownMachine, ownSession, readInputs } from "./inputs.ts";
+import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askedFailures, autoAskWrites } from "./queue-asks.ts";
 import { readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
@@ -59,9 +59,6 @@ import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.
 
 // セッションのコンテナ（#617）とセッションのキュー（#625）と、仕事のリポジトリの相談（#818）と、止まった実行の操作（#865・#974）と、名前の変更（#989）。持ち主の 12 の操作と、エンドポイント machine が照合の後に呼ぶ 4 つの部品。
 // 操作は行に指示を残すだけで、コンテナはマシンの nd ランタイムが作る（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）
-
-// 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
-const WAKE_WINDOW_MS = 10_000;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");

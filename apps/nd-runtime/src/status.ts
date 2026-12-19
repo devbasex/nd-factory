@@ -6,7 +6,7 @@ import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
 import type { Io } from "./io.ts";
 import type { KeyStoreKind } from "./keystore.ts";
-import { acquireLock, readTextOrNull, lockOwnerAlive, readState, sleep, writeFileAtomic } from "./state.ts";
+import { acquireLock, readTextOrNull, lockOwnerAlive, readState, type RuntimeState, sleep, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
 // どれも `run` のロック（`lock`）を取らず、`run` と別のプロセスで打てる。`run` が回ごとに書く状態の写し（`runtime-status.json`）を読んで出すだけで、
@@ -316,82 +316,126 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
     io.err("まだ登録していません。init と register を実行してください");
     return 1;
   }
+  const report = await statusReport(dir, { ...state, machine_id: state.machine_id });
+  if (opts.json) {
+    io.out(JSON.stringify(report, null, 2));
+    return 0;
+  }
+  printStatus(report, io);
+  return 0;
+}
+
+type StatusReport = Awaited<ReturnType<typeof statusReport>>;
+
+/** status が出す中身。登録した後の状態と、run が書いた状態の写しと、一時停止・更新・送った時刻の記録から作る */
+async function statusReport(dir: string, state: RuntimeState & { machine_id: string }) {
   const running = await lockOwnerAlive(dir);
   // run が動いていなければ写しは古いので、止まった理由のほかは使わない
   const snapshot = await readRuntimeStatus(dir);
   const live = running ? snapshot : null;
-  // 止めているかは `run`（`isPaused`）と同じ規則で決める
-  const pauseRecords = await readPauseLog(dir).catch(() => null);
-  const markedAt = await readPausedAt(dir).catch(() => "");
-  const openRecord = pauseRecords?.find((r) => r.resumed_at === undefined);
-  const paused = markedAt !== null || pauseRecords === null || openRecord !== undefined;
-  const pausedAt = markedAt || (openRecord === undefined ? "" : new Date(openRecord.paused_at).toISOString());
+  const pause = await pauseState(dir);
   const outdated = await readOutdated(dir);
   const sendTimes = (await readSendTimes(dir).catch(() => null)) ?? [];
-  const lastSent = sendTimes.length > 0 ? new Date(sendTimes[sendTimes.length - 1] ?? 0).toISOString() : (live?.last_request_at ?? null);
-  const nowMs = systemClock.epochMs();
-  const limited = live?.limited !== null && live?.limited !== undefined && Date.parse(live.limited.until) > nowMs ? live.limited : null;
-  const report = {
+  const fromLive = liveFields(live, systemClock.epochMs());
+  const lastSent = sendTimes.length > 0 ? new Date(sendTimes[sendTimes.length - 1] ?? 0).toISOString() : fromLive.last_request_at;
+  return {
     registration: {
       machine_id: state.machine_id,
       api: state.api ?? null,
       machine_state: state.machine_state ?? null,
       key_storage: state.key_storage ?? null,
     },
-    runtime: { running, version: live?.version ?? null, started_at: live?.started_at ?? null, stopped: running ? null : (snapshot?.stopped ?? null) },
+    runtime: { running, version: fromLive.version, started_at: fromLive.started_at, stopped: running ? null : (snapshot?.stopped ?? null) },
     send_declined: state.send_declined === true,
-    paused: paused ? { paused_at: pausedAt } : null,
-    pause_log_unreadable: pauseRecords === null ? join(dir, PAUSE_LOG_FILE) : null,
+    paused: pause.paused,
+    pause_log_unreadable: pause.unreadable,
     outdated: outdated === null ? null : { min_version: outdated },
-    limited,
+    limited: fromLive.limited,
     last_request_at: lastSent,
-    last_ok_at: live?.last_ok_at ?? null,
-    signing_failed: live?.signing_failed ?? null,
-    sessions: live?.sessions ?? [],
-    collector: { state: live?.collector ?? null, containers: live?.containers ?? [] },
+    last_ok_at: fromLive.last_ok_at,
+    signing_failed: fromLive.signing_failed,
+    sessions: fromLive.sessions,
+    collector: { state: fromLive.collector, containers: fromLive.containers },
     log_dir: join(dir, LOG_DIR),
-    log_error: live?.log_error ?? false,
+    log_error: fromLive.log_error,
   };
-  if (opts.json) {
-    io.out(JSON.stringify(report, null, 2));
-    return 0;
-  }
+}
 
-  const r = report.registration;
-  io.out(`登録: PC ${r.machine_id}・接続先 ${r.api ?? "（なし）"}・PC の状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（なし）"}`);
-  if (running) {
-    io.out(`常駐: 動いています（バージョン ${displayVersion(report.runtime.version ?? "（不明）")}${report.runtime.started_at === null ? "" : `、起動 ${report.runtime.started_at}`}）`);
-  } else {
-    io.out(`常駐: nd ランタイムが動いていません。常駐サービスを確認してください: ${serviceHint(io)}`);
-    if (report.runtime.stopped !== null) io.out(`  止まった理由: ${report.runtime.stopped.reason}（終了コード ${report.runtime.stopped.exit_code}）`);
-  }
+/** 止めているか。`run`（`isPaused`）と同じ規則で決める。記録を読めなければ、止めているとして記録のパスを返す */
+async function pauseState(dir: string): Promise<{ paused: { paused_at: string } | null; unreadable: string | null }> {
+  const pauseRecords = await readPauseLog(dir).catch(() => null);
+  const markedAt = await readPausedAt(dir).catch(() => "");
+  const openRecord = pauseRecords?.find((r) => r.resumed_at === undefined);
+  const paused = markedAt !== null || pauseRecords === null || openRecord !== undefined;
+  const pausedAt = markedAt || (openRecord === undefined ? "" : new Date(openRecord.paused_at).toISOString());
+  return { paused: paused ? { paused_at: pausedAt } : null, unreadable: pauseRecords === null ? join(dir, PAUSE_LOG_FILE) : null };
+}
+
+/**
+ * 動いている run の写しから出す値。run が動いていなければ（null）、どれも無い値にする。量の上限は再開の時刻の前だけ出す。
+ * 写しは形を照らさずに読むので、欠けた欄も無い値にする
+ */
+function liveFields(live: RuntimeSnapshot | null, nowMs: number) {
+  const l: Partial<RuntimeSnapshot> = live ?? {};
+  return {
+    version: l.version ?? null,
+    started_at: l.started_at ?? null,
+    limited: l.limited !== null && l.limited !== undefined && Date.parse(l.limited.until) > nowMs ? l.limited : null,
+    last_request_at: l.last_request_at ?? null,
+    last_ok_at: l.last_ok_at ?? null,
+    signing_failed: l.signing_failed ?? null,
+    sessions: l.sessions ?? [],
+    collector: l.collector ?? null,
+    containers: l.containers ?? [],
+    log_error: l.log_error ?? false,
+  };
+}
+
+/** status の中身を人が読む行にして出す */
+function printStatus(report: StatusReport, io: Io): void {
+  printRuntime(report, io);
   io.out(report.paused === null ? "一時停止: していません" : `一時停止: 一時停止中（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
   if (report.pause_log_unreadable !== null) io.out(`一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
   if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register をもう一度実行してください）");
   if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要なバージョン ${displayVersion(report.outdated.min_version)}）`);
-  if (limited !== null) io.out(`量の上限: 送る量の上限で待っています（${limited.kind}、再開 ${limited.until}）`);
+  if (report.limited !== null) io.out(`量の上限: 送る量の上限で待っています（${report.limited.kind}、再開 ${report.limited.until}）`);
   io.out(`最終送信: ${report.last_request_at ?? "（まだ無い）"}・サービスの最終受信: ${report.last_ok_at ?? "（まだ無い）"}`);
   if (report.signing_failed !== null) for (const line of signingFailureLines(report.signing_failed)) io.out(line);
-  if (running) {
-    io.out("セッション:");
-    const places = [...new Set(report.sessions.map((s) => s.container_id))];
-    if (places.length === 0) io.out("  （なし）");
-    for (const place of places) {
-      const inPlace = report.sessions.filter((s) => s.container_id === place);
-      const name = inPlace.find((s) => s.container_name !== undefined)?.container_name;
-      io.out(`  コンテナ ${place}${name === undefined ? "" : `（${name}）`}:`);
-      for (const s of inPlace) {
-        const label = s.state === "rejected" ? `${SESSION_STATE_LABEL.rejected}（${s.reason ?? "不明"}）` : SESSION_STATE_LABEL[s.state];
-        const who = [s.name, s.role].filter((v) => v !== undefined && v !== "").join("・");
-        // 開発コンテナの読めない分は、ラッパーの ID が分からないことがある
-        io.out(`    ${s.session_id || "（ID なし）"}${who === "" ? "" : `（${who}）`}: ${label}${s.has_status === true ? "・status あり" : ""}`);
-      }
-    }
-    io.out(`収集コンテナ: ${report.collector.state ?? "（不明）"}`);
-    for (const c of report.collector.containers) {
-      io.out(`  ${c.container_id}${c.container_name === undefined ? "" : `（${c.container_name}）`}: ${CONTAINER_STATE_LABEL[c.state]}（最後に変わった時刻 ${c.changed_at}）`);
+  if (report.runtime.running) printSessions(report, io);
+  io.out(`ログ: ${report.log_dir}${report.log_error ? "（ログを書けません）" : ""}`);
+}
+
+/** 登録と常駐の行。常駐が止まっていれば、確かめ方と止まった理由を出す */
+function printRuntime(report: StatusReport, io: Io): void {
+  const r = report.registration;
+  const { runtime } = report;
+  io.out(`登録: PC ${r.machine_id}・接続先 ${r.api ?? "（なし）"}・PC の状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（なし）"}`);
+  if (runtime.running) {
+    io.out(`常駐: 動いています（バージョン ${displayVersion(runtime.version ?? "（不明）")}${runtime.started_at === null ? "" : `、起動 ${runtime.started_at}`}）`);
+    return;
+  }
+  io.out(`常駐: nd ランタイムが動いていません。常駐サービスを確認してください: ${serviceHint(io)}`);
+  if (runtime.stopped !== null) io.out(`  止まった理由: ${runtime.stopped.reason}（終了コード ${runtime.stopped.exit_code}）`);
+}
+
+/** 置き場ごとのセッションと、収集コンテナが見ているコンテナを出す。run が動いている間だけ出す */
+function printSessions(report: StatusReport, io: Io): void {
+  io.out("セッション:");
+  const places = [...new Set(report.sessions.map((s) => s.container_id))];
+  if (places.length === 0) io.out("  （なし）");
+  for (const place of places) {
+    const inPlace = report.sessions.filter((s) => s.container_id === place);
+    const name = inPlace.find((s) => s.container_name !== undefined)?.container_name;
+    io.out(`  コンテナ ${place}${name === undefined ? "" : `（${name}）`}:`);
+    for (const s of inPlace) {
+      const label = s.state === "rejected" ? `${SESSION_STATE_LABEL.rejected}（${s.reason ?? "不明"}）` : SESSION_STATE_LABEL[s.state];
+      const who = [s.name, s.role].filter((v) => v !== undefined && v !== "").join("・");
+      // 開発コンテナの読めない分は、ラッパーの ID が分からないことがある
+      io.out(`    ${s.session_id || "（ID なし）"}${who === "" ? "" : `（${who}）`}: ${label}${s.has_status === true ? "・status あり" : ""}`);
     }
   }
-  io.out(`ログ: ${report.log_dir}${report.log_error ? "（ログを書けません）" : ""}`);
-  return 0;
+  io.out(`収集コンテナ: ${report.collector.state ?? "（不明）"}`);
+  for (const c of report.collector.containers) {
+    io.out(`  ${c.container_id}${c.container_name === undefined ? "" : `（${c.container_name}）`}: ${CONTAINER_STATE_LABEL[c.state]}（最後に変わった時刻 ${c.changed_at}）`);
+  }
 }

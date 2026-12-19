@@ -9,16 +9,13 @@ import { machineWrite } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { countActiveContainers } from "./containers.ts";
-import { ownMachine } from "./inputs.ts";
+import { ownMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { ANY, isExpired } from "./rows.ts";
 import { wakeMachines } from "./wake.ts";
 
 // NDF の認証（#626。machine-auth.md の「画面からの認証」）。持ち主の 6 つの操作と、エンドポイント machine が照合の後に呼ぶ 3 つの部品。
 // 操作は行に指示を残すだけで、ログインと、認証を外すこと（removal の付いた行）はマシンの nd ランタイムが CLI で行う。認証コードはブラウザーで暗号化した暗号文だけを受け、
 // マシンが受け取るか、閉じるか、10 分の期限を過ぎたら渡さない（行は TTL で消える）。暗号文は応答にもログにも出さない
-
-// 指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる
-const WAKE_WINDOW_MS = 10_000;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
