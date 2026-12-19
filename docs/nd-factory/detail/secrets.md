@@ -652,8 +652,8 @@ sequenceDiagram
 
 - **置き場は今の `/run/nd-secrets` のまま**。`session.sh` の `secrets` は、ファイルの置き場を消してから作り直すのをやめ、新しい組を `files.<版>/` に書いてから、指す先（`secrets.json` と、シェルが読む `env.sh`）を `os.replace` で入れ替え、古い `files.*` は 1 つ前の版まで残して消す。読んでいる途中のファイルは、入れ替えた後も前の中身のまま読み切れる
 - **`env.sh` は、値をシェルの引用の形（`shlex.quote`）で書いた `export` の並びで、置き場（tmpfs）の中にだけ置く**。読み込みは `source` で、置き場の `noexec` に触れない。bash 1 回ごとに Python を起こす試し（約 9 ミリ秒）より軽い
-- **読み込みのスクリプト `/opt/nd-session/secrets-env.sh` は、値を持たず、置き場の `env.sh` の版が前に読んだ版（`ND_SECRETS_REVISION`）と違うときだけ読む**。前の版に有って今の版に無い名前（`ND_SECRET_NAMES` で覚える）は `unset` する。nd ランタイムが、始める・再開するたびに `clis.sh` と同じく root で置く。前のイメージのコンテナにも届く
-- **非対話の bash には `BASH_ENV` で、対話のシェルには `PROMPT_COMMAND` で、同じスクリプトを読ませる**。`BASH_ENV` は、`session.sh` の `with_secrets` が Claude Code とスーパーバイザーを起こすときの環境と、nd ランタイムがターミナル・code-server のために打つ `docker exec` の `-e` に、スクリプトのパスだけを入れる。`PROMPT_COMMAND` は、nd ランタイムが `/etc/profile.d` と `/etc/bash.bashrc` から読ませる 1 行で足す。どちらも値は入れないので、`docker inspect` とコマンドの引数に値は出ない
+- **読み込みのスクリプト `/opt/nd-session/secrets-env.sh` は、値を持たず、置き場の `env.sh` の版が前に読んだ版（`ND_SECRETS_REVISION`）と違うときだけ読む**。版は置き場の `revision` を bash の組み込みの `read` で読み、別のプロセスを起こさない。前の版に有って今の版に無い名前（`ND_SECRET_NAMES` で覚える）は `unset` する。利用者の `set -eux` の下で読まれても止まらず、値をトレースに出さない。nd ランタイムが、始める・再開するたびと、動いているコンテナの手順を入れ替えるたびに、`session.sh` の `secrets-entry` を root で打って置く（`ndf-entry`・`approvals-entry` と同じ道）。前のイメージのコンテナにも届く
+- **非対話の bash には `BASH_ENV` で、対話のシェルには `PROMPT_COMMAND` で、同じスクリプトを読ませる**。`BASH_ENV` は、`session.sh` の `with_secrets` が Claude Code とスーパーバイザーを起こすときの環境と、`claude` の入口が起こす Claude Code（新しい `claude -p` を含む。利用者が自分の `BASH_ENV` を渡したら変えない）と、nd ランタイムがターミナル・code-server のために打つ `docker exec` の `-e` に、スクリプトのパスだけを入れる。`PROMPT_COMMAND` は、`secrets-entry` が `/etc/bash.bashrc` の頭に足す 1 行で入れる。Debian の `bash.bashrc` は非対話なら途中で戻るので頭に置く。標準入力がソケットの `bash -c` は、遠隔のシェルとみなされて `BASH_ENV` の代わりに `bash.bashrc` を読むので、同じ 1 行が、`BASH_ENV` がこのスクリプトを指すときだけ読む。どちらも値は入れないので、`docker inspect` とコマンドの引数に値は出ない
 - **コンテナの設定（`docker create --env`）には `BASH_ENV` を入れない**。パスだけでも、入れるにはコンテナを作り直すことになる。起動の環境で渡せば、次の再開から足りる
 
 届く所と届かない所は次のとおりである。

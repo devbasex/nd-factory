@@ -75,8 +75,8 @@ const TMUX_CONF = "/etc/tmux.conf";
 const CLIS_SCRIPT = "/opt/nd-session/clis.sh";
 /** 前の版の nd ランタイムと設置の手順が、収集コンテナに使っていた版の決まったイメージ。これで作った収集コンテナも最新で作り直す */
 const FORMER_COLLECTOR_IMAGE = "node:24-alpine";
-/** コンテナの中の手順を入れ替え、その手順で `ndf`・`nd-approvals`・`claude` の入口を置く */
-const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && bash "$1" approvals-entry && exec bash "$1" claude-entry`;
+/** コンテナの中の手順を入れ替え、その手順で `ndf`・`nd-approvals`・`claude` の入口と、シークレットの読み込みのスクリプトを置く */
+const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && bash "$1" approvals-entry && bash "$1" secrets-entry && exec bash "$1" claude-entry`;
 
 /** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;

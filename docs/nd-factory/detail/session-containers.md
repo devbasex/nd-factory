@@ -20,6 +20,7 @@ covers:
   - "apps/nd-runtime/src/consultation-diffs.ts"
   - "apps/nd-runtime/src/session-sender.ts"
   - "apps/nd-runtime/src/approvals-preview.ts"
+  - "apps/nd-runtime/test/session-containers.test.ts"
 ---
 # セッションのコンテナ
 
@@ -218,7 +219,7 @@ sequenceDiagram
 中継（`ndf relay`）は最初の起動の引数を覚え、会話を切り替えるたびに使い回す。任せたままだと、nd ランタイムを更新しても、続きの会話には古い案内が渡り続ける。そのため、案内は中継の外で差し替える。
 
 - コンテナの `/usr/local/bin/claude` を、`session.sh` の `claude` を通る短いスクリプトにする（`claude-entry`）。引数の `--append-system-prompt` がセッションの案内なら今の版に差し替え、本物の `claude` に置き換わる。案内かは、どの版でも同じ 1 行目で見分ける。`ndf run` などが渡す別のシステムプロンプトは変えない
-- nd ランタイムは、始めるときと再開するときのほか、起動の後にも、動いているコンテナの `session.sh` と、`ndf` と `claude` の入口を 1 回入れ替える。会話は止めない。できなければ、記録に `session_guide_not_refreshed` を残し、次のハートビートで試し直す。前から続くセッションにも、次に会話が切り替わったときから新しい案内が届く
+- nd ランタイムは、始めるときと再開するときのほか、起動の後にも、動いているコンテナの `session.sh` と、`ndf` と `claude` の入口と、[シークレットの読み込みのスクリプト](secrets.md#コンテナの中の置き場と読み込み) を 1 回入れ替える。会話は止めない。できなければ、記録に `session_guide_not_refreshed` を残し、次のハートビートで試し直す。前から続くセッションにも、次に会話が切り替わったときから新しい案内が届く
 - 相談のテーマの ID と Web を使うかと、`theme.md` の案を置くフォルダは、`start` が `/work/.nd/consultation` に控える。差し替えるときに、相談の決まりも作り直すためである。控えの無い、前の版で始めた相談は、相談の決まりを落とさないよう、次に再開するまで渡された案内のままにする
 - 同じ会話を `--resume` で開き直したときは、Claude Code が最初に記録したシステムプロンプトを、会話を圧縮するまで使い続ける（`--system-prompt-snapshot` の既定）。引数が新しくても、案内が効くのは新しい会話からになる
 
@@ -332,7 +333,7 @@ F8 を押すと、つないだ端末が tmux から離れ、その場で会話�
 **NDF は、始めるときと再開するときに、公開のリポジトリの新しい版にする。** nd ランタイムは、Claude Code の起動の前に次の順で打つ。
 
 1. コンテナの中の `session.sh` を、nd ランタイムが持つ今の版に入れ替える。再開は前のイメージのコンテナを使い続けるので、入れ替えないと新しい手順が届かない
-2. `ndf-entry` で、`/usr/local/bin/ndf` を、入っている NDF のプラグインを呼ぶ短いスクリプトにする。`claude-entry` で、`claude` の入口も [案内を差し替えるもの](#セッションの-claude-への案内) にする。1 と 2 だけを root で打つ
+2. `ndf-entry` で、`/usr/local/bin/ndf` を、入っている NDF のプラグインを呼ぶ短いスクリプトにする。`secrets-entry` で、[シークレットの読み込みのスクリプト](secrets.md#コンテナの中の置き場と読み込み) を置く。`claude-entry` で、`claude` の入口も [案内を差し替えるもの](#セッションの-claude-への案内) にする。1 と 2 だけを root で打つ
 3. `update-ndf` で、プラグインの取得元がイメージの中（`/opt/ai-plugins`）なら公開のリポジトリに替え、プラグインを更新する
 
 | 決まり | 理由 |
