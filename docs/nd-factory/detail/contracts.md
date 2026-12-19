@@ -30,7 +30,6 @@ covers:
   - "packages/contracts/src/rows/common.ts"
   - "packages/contracts/src/rows/idempotency.ts"
   - "packages/contracts/src/rows/local.ts"
-  - "packages/contracts/test/current-conversation.test.ts"
   - "packages/contracts/src/rows/projects.ts"
   - "packages/contracts/src/rows/teams.ts"
   - "packages/contracts/src/rows/users.ts"
