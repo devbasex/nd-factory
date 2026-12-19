@@ -143,7 +143,7 @@ function answerWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRo
 }
 
 /** 返しを当てたことを残す操作の記録の 1 行。by は返した者、index は要求の中の要素の番号 */
-export type TriageAudit = (input: { readonly by: Triager; readonly approvalId: string; readonly index: number }) => TransactItem;
+type TriageAudit = (input: { readonly by: Triager; readonly approvalId: string; readonly index: number }) => TransactItem;
 
 /** 返しを当てるのに要るもの。audit は返しごとの操作の記録、ask はオーガナイザーへ知らせる文の時計と記録 */
 export type TriageContext = { readonly clock: Clock; readonly log: Logger; readonly audit: TriageAudit; readonly ask: TriageAsk };
