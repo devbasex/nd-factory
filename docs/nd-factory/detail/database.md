@@ -4,8 +4,12 @@ covers:
   - "packages/contracts/src/rows/sprints.ts"
   - "apps/api/src/db-prep/**"
   - "apps/api/src/entries/census.ts"
+  - "apps/api/src/entries/census-fn.ts"
   - "apps/api/src/entries/db-prep.ts"
   - "apps/api/src/entries/migrate.ts"
+  - "apps/api/src/entries/migrate-fn.ts"
+  - "apps/api/src/entries/row-version-deps.ts"
+  - "apps/api/test/row-version-deps.test.ts"
   - "infra/lib/db-prep-function.ts"
   - "infra/lib/progress-db.ts"
   - "infra/**/service-table*.ts"
@@ -21,7 +25,7 @@ covers:
 | サービスのテーブル | `infra/lib/service-table.ts` | contracts のテーブルの仕様から、DynamoDB のテーブルを作る |
 | 進行テーブルの DB | `infra/lib/progress-db.ts` | Aurora のクラスタと、管理用の秘密 |
 | 用意の関数 | `apps/api/src/db-prep/`・`infra/lib/db-prep-function.ts` | プロジェクトのデータベースと役割を作る・パスワードを差し替える |
-| 行の版 | `entries/migrate.ts`・`entries/census.ts` | 保存済みの行を新しい版へ移す・残りを数える |
+| 行の版 | `entries/migrate.ts`・`entries/census.ts`・起点の `entries/migrate-fn.ts`・`entries/census-fn.ts`・`entries/row-version-deps.ts` | 保存済みの行を新しい版へ移す・残りを数える。関数はアプリのスタック（`infra/lib/app-stack.ts`）が作る |
 
 ## なぜ 2 つ持つか
 
@@ -132,6 +136,8 @@ covers:
 | 移行は、読んだ時の行の版・エンティティの版・世代のままであることを条件に書く。外れたら読み直す | 移行の間の利用者の更新を、古い中身で戻さない |
 | 移行は、時間切れの前に続きの位置を残して自分を呼び直す。何度動かしても同じ結果になる | 途中で落ちても続けられる |
 | 移行の関数のロールは、対象の表の読みと更新に加えて、呼び出し先を自分自身（その移行の関数の ARN）だけに限った `lambda:InvokeFunction` を持つ。関数を足すスタックのテストで、この許可の対象が自分の ARN だけであることを確かめる | 呼び直しが権限で断られると続きの起動が起きず、大きい表で移しが途中で止まり、`migrate_done` が出ず手順を進められない。ほかの関数を起こせる権限は持たせない |
+| 移行の関数（`row-migrate`）と数え上げの関数（`row-census`）は、運用者が表の用途と新しい ID で起こす。続きの起動は、失敗しても Lambda に繰り返させない | 同じ続きの位置の起動が 2 つ走らない。落ちたら、運用者が新しい ID で起こし直す |
+| 数え上げの関数は表を読むだけで、移行の関数も記録の表（`audit`）を書かない | 記録の表は追記だけ。数え上げは書き込まない |
 | 2 を戻すときは、書き手だけを前の版に戻す。書き換えた行はそのまま残す | 読み手が両方を読める |
 | 1 を戻せるのは、次の版の行が 0 件のときだけ | 読めない行が残る |
 | 古い版の対応を外す前に、全テーブルを強整合で数えて 0 件と確かめる | 移行が途中で止まっていても気づける |
@@ -303,8 +309,6 @@ sequenceDiagram
 | 起きている間の平均が 1 ACU に収まる | [費用の見込み](cost.md#見込み) が外れる |
 
 ## これから作るもの
-
-行の移行と数え上げを動かす Lambda は、移す行がまだ無いので、最初に行の版を上げるときに足す。移行の関数には、自分自身だけを起こせる権限と、それを確かめるスタックのテストを一緒に足す（[行の版を上げる](#行の版を上げる)）。
 
 オーガナイザーのテーブル（`organizers`）は、[オーガナイザー](organizer.md#これから作るもの) を作るときに足す。枠の数と専用の委任は、オーガナイザーの行と同じトランザクションで書く。
 

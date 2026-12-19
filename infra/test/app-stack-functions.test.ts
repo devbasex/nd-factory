@@ -97,6 +97,9 @@ const EXPECTED: Record<string, FunctionShape> = {
   // セッションのエディターの中継（#681）。チケットの表とエディターのオリジンだけを受ける
   EditorRelayFunction4FA7E35B: expected("acme-test-editor-relay", 10, ["EDITOR_ORIGIN", "EDITOR_TABLE"]),
   LocalPurgeFunction959F0E6D: expected("acme-test-local-purge", 300, [...TABLES, ...LIMITS, "SECRETS_TABLE", "USAGE_TABLE", "MACHINE_SOCKET_ENDPOINT", "EDITOR_ORIGIN", "EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE"]),
+  // 行の版を上げるときの表の移しと版の数え（#88）。表の名前だけを受ける
+  MigrateFunction86058513: expected("acme-test-row-migrate", 900, [...TABLES, "SECRETS_TABLE", "USAGE_TABLE"]),
+  CensusFunction43817360: expected("acme-test-row-census", 900, [...TABLES, "SECRETS_TABLE", "USAGE_TABLE"]),
   DbPrepFunctionB84944D3: expected("acme-test-db-prep", 300, ["DB_PREP_ADMIN_SECRET_ARN", "DB_PREP_CLUSTER_ARN", "DB_PREP_SECRET_PREFIX"]),
 };
 

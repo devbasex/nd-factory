@@ -104,6 +104,9 @@ export function appResourceNames(s: Naming) {
     editorHeadersFunction: resourceName(s, "editor-headers"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
+    // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）
+    migrateFunction: resourceName(s, "row-migrate"),
+    censusFunction: resourceName(s, "row-census"),
     vpc: resourceName(s, "vpc"),
     dbSecurityGroup: resourceName(s, "db-sg"),
     progressDb: resourceName(s, "progress-db"),
