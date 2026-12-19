@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -696,6 +697,98 @@ describe("hook: 対話の言語（#1208）", () => {
   it("言語が置かれていなければ（前の版の API）、送らない", async () => {
     await rm(languageFile);
     expect((await contextOf(input()))?.text ?? "").not.toContain("で応答してください");
+  });
+});
+
+describe("hook: セッションのコンテナで、中継の外から始めた会話（#1457）", () => {
+  const CONTAINER = "ses_01890a5d-ac96-774b-bcce-0000000000c1";
+  const [REAL, NEXT, TRIAL, CLEARED] = ["0190a0b0-0000-7000-8000-0000000000d1", "0190a0b0-0000-7000-8000-0000000000d2", "0190a0b0-0000-7000-8000-0000000000d3", "0190a0b0-0000-7000-8000-0000000000d4"];
+  const children: ChildProcess[] = [];
+  let dir: string;
+  beforeEach(async () => {
+    dir = join(relayRoot, CONTAINER);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(home, ".config", "nd-relay", "container-id"), `${CONTAINER}\n`);
+  });
+  afterEach(() => {
+    for (const child of children.splice(0)) child.kill("SIGKILL");
+  });
+  /** このテストのプロセスを中継に見立て、その子を Claude Code に見立てる */
+  const child = (): number => {
+    const one = spawn("sleep", ["600"], { stdio: "ignore" });
+    children.push(one);
+    return one.pid!;
+  };
+  /** NDF の中継が子に渡す環境変数（relay/signals.py の launch_env）。保存先の最後の名前が中継の名前 */
+  const relayEnv = (pid: number, launched: string, name = "session", entrypoint = "cli"): NodeJS.ProcessEnv => ({
+    CLAUDE_PID: String(pid),
+    CLAUDE_CODE_ENTRYPOINT: entrypoint,
+    NDF_RELAY_SESSION: launched,
+    NDF_RELAY_DIR: join(home, ".local", "state", "ndf", "relay-wrappers", name),
+  });
+  const hookOf = async (id: string, event: string, env: NodeJS.ProcessEnv, over: Record<string, unknown> = {}) => {
+    const stdin = JSON.stringify({ session_id: id, transcript_path: join(home, ".claude", "projects", "-work-app", `${id}.jsonl`), cwd: id === TRIAL ? "/tmp/x/work" : "/work/nd-factory", hook_event_name: event, ...(event === "SessionStart" ? { source: "startup" } : {}), ...over });
+    const result = await run("hook", { stdin, env });
+    expect([result.code, result.err]).toEqual([0, []]);
+    return result;
+  };
+  /** 会話を始め、1 回の作業を終える（`claude -p` の 1 回の流れ） */
+  const conversation = async (id: string, env: NodeJS.ProcessEnv): Promise<void> => {
+    await hookOf(id, "SessionStart", env);
+    await hookOf(id, "UserPromptSubmit", env, { prompt: "試す" });
+    await hookOf(id, "PostToolBatch", env);
+  };
+  const listed = async () => (await listSessions(dir, CONTAINER)).map((one) => ("sessionId" in one ? one.sessionId : one));
+  const realEnv = (): NodeJS.ProcessEnv => relayEnv(child(), REAL);
+
+  it("会話の AI や ndf run の担当が打った claude -p は、一覧に出ず、印も残さない", async () => {
+    await hookOf(REAL, "SessionStart", realEnv());
+    // 会話の中のシェルから打つと、中継の変数を受け継ぎ、親は中継でない
+    await conversation(TRIAL, relayEnv(process.pid, REAL, "session", "sdk-cli"));
+    // ndf run の担当（中継の外。中継の変数を持たない）
+    await conversation(NEXT, { CLAUDE_PID: String(child()), CLAUDE_CODE_ENTRYPOINT: "sdk-cli" });
+    expect(await listed()).toEqual([REAL]);
+    const names = await readdir(dir, { recursive: true });
+    expect(names.filter((name) => name.includes(TRIAL) || name.includes(NEXT))).toEqual([]);
+  });
+
+  it("中継の外から対話の形で起動した claude と、ほかの名前の中継が起動した claude も、一覧に出ない", async () => {
+    await hookOf(REAL, "SessionStart", realEnv());
+    // tmux の中などで、会話の AI が起動した対話の形の claude（entrypoint は本物と同じ cli）
+    await conversation(TRIAL, relayEnv(process.pid, REAL));
+    // 試行のために会話の AI が立てた別の中継（ndf relay spawn --name trial）
+    await conversation(NEXT, relayEnv(child(), NEXT, "trial"));
+    expect(await listed()).toEqual([REAL]);
+  });
+
+  it("試行の会話が後から始まっても、本物の会話は一覧に 1 つだけで、作業中・待機中の状態を保つ", async () => {
+    const env = realEnv();
+    await hookOf(REAL, "SessionStart", env);
+    await hookOf(REAL, "UserPromptSubmit", env, { prompt: "進めて" });
+    await conversation(TRIAL, relayEnv(process.pid, REAL));
+    await hookOf(TRIAL, "Stop", relayEnv(process.pid, REAL), { background_tasks: [] });
+    // 試行の会話の文を待つ hook は、待たずに終わる
+    expect((await run("hook", { args: ["wait"], stdin: JSON.stringify({ session_id: TRIAL, transcript_path: join(home, "t.jsonl"), hook_event_name: "Stop", background_tasks: [] }), env: relayEnv(process.pid, REAL) })).code).toBe(0);
+    expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: REAL, name: "nd-factory", working: true }]);
+    expect((await listMessages(dir)).map((one) => one.session_id)).toEqual([REAL]);
+  });
+
+  it("中継の起動した会話と、中継が切り替えた会話・/clear で始め直した会話は、今までどおり出る", async () => {
+    const pid = child();
+    await hookOf(REAL, "SessionStart", relayEnv(pid, REAL));
+    // 同じ Claude Code の /clear。中継が渡した会話の ID とは違う
+    await hookOf(CLEARED, "SessionStart", relayEnv(pid, REAL), { source: "clear" });
+    expect(await listed()).toEqual([REAL, CLEARED]);
+    // 中継が切り替えた会話は、/clear で始め直した会話の続きになる
+    await hookOf(NEXT, "SessionStart", relayEnv(child(), NEXT));
+    expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: REAL }, { sessionId: NEXT, continues: [CLEARED] }]);
+  });
+
+  it("前の版の hook がセッションファイルを書いた会話は、中継の見分けが付かなくても出し続ける", async () => {
+    await hookOf(REAL, "SessionStart", realEnv());
+    const env = { CLAUDE_PID: String(process.pid), CLAUDE_CODE_ENTRYPOINT: "cli" };
+    await hookOf(REAL, "UserPromptSubmit", env, { prompt: "続けて" });
+    expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: REAL, working: true }]);
   });
 });
 
