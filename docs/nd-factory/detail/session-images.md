@@ -4,8 +4,6 @@ covers:
   - "apps/nd-runtime/session/**"
   - "apps/nd-runtime/src/session-image.ts"
   - "apps/nd-runtime/src/docker-config.ts"
-  - "apps/nd-runtime/test/kiro-entry.test.ts"
-  - "apps/nd-runtime/test/session-image-publish.test.ts"
 ---
 # セッションのイメージ
 

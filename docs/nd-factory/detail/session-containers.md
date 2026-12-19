@@ -1,7 +1,6 @@
 ---
 covers:
   - "apps/nd-runtime/src/session-containers.ts"
-  - "apps/nd-runtime/test/session-containers.test.ts"
   - "apps/nd-runtime/src/session-numbers.ts"
   - "apps/nd-runtime/src/session-language.ts"
   - "apps/nd-runtime/src/session-project.ts"
