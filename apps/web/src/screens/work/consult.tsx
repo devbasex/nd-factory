@@ -17,6 +17,7 @@ import { DiffText } from "../shared/diff-text.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { BriefPanel } from "./brief.tsx";
 import { HandPanel } from "./hand.tsx";
 
 // テーマの画面（R24）の右の、AI との相談と書く前の差分（docs/nd-factory/detail/work-repository.md の「テーマの画面での相談」）。
@@ -168,7 +169,7 @@ export function ConsultPane({ client, io, frame, self, projectId, themeId, onPus
   );
 }
 
-/** 既存のプロジェクトへ伝える欄。案を頼む文は、相談の会話へ送る */
+/** 既存のプロジェクトへ伝える欄と、説明の資料にする欄。案を頼む文は、相談の会話へ送る */
 function Hand({ client, io, consulting, conversation, projectId, work }: { client: RouteClient<"R24">; io: ScreenIo; consulting: Consulting; conversation: string | null; projectId: string; work: { repository: string; paths: readonly string[] } }) {
   const returnTo = useLocation().pathname;
   const { machine_id, session_id } = consulting;
@@ -177,6 +178,7 @@ function Hand({ client, io, consulting, conversation, projectId, work }: { clien
   return (
     <>
       <HandPanel client={client} io={io} machineId={machine_id} sessionId={session_id} workRepository={work.repository} workProjectId={projectId} paths={work.paths} handover={consulting.consultation.handover ?? null} ask={ask} />
+      <BriefPanel ask={ask} busy={asking.busy} />
       <ActionNotes action={asking} online={io.online()} />
       <AskDialog action={asking} />
     </>

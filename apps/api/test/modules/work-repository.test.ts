@@ -216,6 +216,10 @@ describe("本人のほかに見せない（I36）", () => {
       }
       expect((await w.read(who, "consultation_diffs.list", { machine_id: MCH, session_id })).items).toEqual([]);
       expect((await w.read(who, "consultations.push", { machine_id: MCH, session_id, commit: COMMIT })).ok).not.toBe(true);
+      // 説明の資料にする（#823）。資料の案を頼む文は相談の会話へ送るので、ほかの人も委任も、本人の相談の会話へ頼めない
+      const askBrief = { ...at, question_id: null, answers: ["お客様に向けた説明の資料の案を作成してください"] };
+      expect((await w.call(who, "local_inputs.create", askBrief)).ok).not.toBe(true);
+      expect((await w.call(me, "local_inputs.create", askBrief)).ok).toBe(true);
       // 既存のプロジェクトへ伝える（#821）。ほかの人も委任も、本人の相談から渡せない
       const texts = { issues: [{ title: "請求の問い合わせ", body: "返事の下書きを AI が作る。" }], mvv: null };
       expect((await w.call(who, "consultations.hand", { machine_id: MCH, session_id, project_id: PRJ, repository: "acme/Web", private: true, texts, read: handoverDigest({ repository: "acme/Web", private: true, texts }) })).ok).not.toBe(true);

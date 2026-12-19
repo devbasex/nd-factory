@@ -8,10 +8,13 @@ covers:
   - "packages/core/src/handover-check.ts"
   - "apps/web/src/screens/work/**"
   - "packages/contracts/src/operations/themes.ts"
+  - "apps/api/test/modules/work-repository.test.ts"
+  - "apps/web/test/work-brief.test.tsx"
+  - "apps/web/e2e/work-brief.spec.ts"
 ---
 # 仕事のリポジトリとテーマ
 
-構想や業務をためる自分のリポジトリ（仕事のリポジトリ）を登録し、その中のテーマの一覧と文書を読む。見られるのは、本人と、本人がこのプロジェクトを名指しで選んだ委任だけである。形と守りを決めた理由・比べた案は [自分の仕事を進める場](../mission-work.md) にある。ここには、できている部分の作りを書く。相談は、テーマの画面の右で行い、人が書く前の差分を読んでから文書に書く。人が選んだほかのプロジェクトの写しを、[材料](#材料を足す) として AI に読ませられる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) ができている。残りは [実装の分け方](../mission-work.md#実装の分け方) にある。
+構想や業務をためる自分のリポジトリ（仕事のリポジトリ）を登録し、その中のテーマの一覧と文書を読む。見られるのは、本人と、本人がこのプロジェクトを名指しで選んだ委任だけである。形と守りを決めた理由・比べた案は [自分の仕事を進める場](../mission-work.md) にある。ここには、できている部分の作りを書く。相談は、テーマの画面の右で行い、人が書く前の差分を読んでから文書に書く。人が選んだほかのプロジェクトの写しを、[材料](#材料を足す) として AI に読ませられる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) と [説明の資料にする](#説明の資料にする) ができている。残りは [実装の分け方](../mission-work.md#実装の分け方) にある。
 
 ## モジュールの構成
 
@@ -24,7 +27,7 @@ covers:
 | 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、画面に返し、push の前に照らす |
 | 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
-| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24）。相談の欄は `consult.tsx`、既存のプロジェクトへ伝える欄は `hand.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う。「自分の仕事」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
+| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24）。相談の欄は `consult.tsx`、既存のプロジェクトへ伝える欄は `hand.tsx`、説明の資料にする欄は `brief.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う。「自分の仕事」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。最初の画面ができるまで、入口は設定の項目に置く。
 
@@ -312,6 +315,19 @@ sequenceDiagram
 | 渡す指示を扱えない前の nd ランタイム（[使える機能](runtime-update.md#使える機能の知らせ) に `handover` が無いもの）には渡させない（409 `runtime_outdated`） | 指示の形を読めない |
 
 結果は `session_containers.list` の `consultation.handover` に出す（文は返さない）。ほかの人と委任は、本人の相談から渡せない（I36）。
+
+## 説明の資料にする
+
+テーマの画面の相談の欄の下で、読む人を選び、AI に資料の案を Markdown で作ってもらう。形と守りを決めた理由は [説明の資料にする](../mission-work.md#説明の資料にする) にある。新しい操作は足さない。
+
+| 決まり | 理由 |
+| --- | --- |
+| 読む人は、候補（上司・チームの人・お客様・経営者）から選ぶか、書く。「資料の案を頼む」は、読む人を入れた頼みの文を相談の会話へ送るだけである（`local_inputs.create`） | 書き方は相談の AI と NDF の Skill に任せ、nd-factory は場と受け渡しだけを持つ |
+| AI は案を `theme.md` と同じフォルダに新しい文書として置き、`theme.md` からリンクしてコミットする。文書に入るのは、ほかの変更と同じく [書く前の差分](#書く前の差分) を読んで「文書に書く」を押したときだけである | 読んでいない資料をテーマの文書に入れない |
+| 頼みの文で、内輪の言葉を言い換え・人の名前と金額と秘密を確かめるまで書かず・ほかの所へ送らないよう案内する。相談の AI はもともと GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)） | 外へ渡す文の検査が NDF にまだ無い（[NDF との分担](../mission-work.md#ndf-との分担)） |
+| nd-factory は資料を人に送らない。人は、文書ビューア（R22）の「本文をコピー」で文字を写すか、版の行のリンクから GitHub のファイルを取って、自分で渡す | Google Drive などの接続を足すと、ログインと公開の範囲の管理が増える |
+
+頼みの文を送れるのは、本人の相談の会話だけである。ほかの人と委任は、ほかの会話と同じく送れない（I36。`work-repository.test.ts`）。欄の振る舞い（読む人が空なら頼めない・候補に無い人も書ける・送る文に読む人が入る）は `work-brief.test.tsx`、画面での流れと「本文をコピー」は `work-brief.spec.ts` で確かめる。
 
 ## これから作るもの
 

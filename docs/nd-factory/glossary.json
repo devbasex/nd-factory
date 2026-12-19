@@ -1367,6 +1367,12 @@
       "source": "docs/nd-factory/mission-work.md"
     },
     {
+      "term": "説明の資料",
+      "context": "project",
+      "meaning": "テーマで決めたことを、利用者が選んだ読む人に向けて AI がまとめた Markdown の文書。書く前の差分を読んで押すまでテーマの文書に入らず、nd-factory は人に送らない。人が写すか GitHub から取って渡す",
+      "source": "docs/nd-factory/detail/work-repository.md"
+    },
+    {
       "term": "渡す文",
       "context": "project",
       "meaning": "相談で決めたことを既存のプロジェクトへ伝えるとき、利用者が画面で読んで Issue にする題と本文。読んだ印を付けた後に文・送信先・公開の範囲のどれかが変わると、印は外れる。仕事のリポジトリとテーマを書かない",
