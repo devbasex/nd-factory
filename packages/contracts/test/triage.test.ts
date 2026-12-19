@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type RelayMaterial, relayFits, TRIAGE_WINDOW_MS, triageReasonOf } from "../src/rows/decisions.ts";
-import { triageAskText } from "../src/triage.ts";
+import { INPUT_ANSWER_MAX } from "../src/rows/local.ts";
+import { triageAskText, triageReportText } from "../src/triage.ts";
 
-// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）
+// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「セクレタリーに替える」、#1385・#1445）
 
 const T0 = Date.parse("2026-12-19T10:00:00.000Z");
-const until = new Date(T0 + TRIAGE_WINDOW_MS).toISOString();
+const WINDOW = TRIAGE_WINDOW_MS.organizer;
+const until = new Date(T0 + WINDOW).toISOString();
 const ask = (reversible: string | null) => ({ ask: { reversible } as AskMaterial });
 
 describe("オーガナイザーが答えてよいか", () => {
@@ -26,8 +28,17 @@ describe("オーガナイザー待ちと期限", () => {
     const row = { triage: "organizer" as const, triage_until: until };
     expect(isHeld(row, T0)).toBe(true);
     expect(triageReasonOf(row, T0)).toBeNull();
-    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS)).toBe(false);
-    expect(triageReasonOf(row, T0 + TRIAGE_WINDOW_MS)).toBe("timed_out");
+    expect(isHeld(row, T0 + WINDOW)).toBe(false);
+    expect(triageReasonOf(row, T0 + WINDOW)).toBe("timed_out");
+  });
+
+  it("セクレタリー待ちの期限は 10 分、オーガナイザー待ちは 20 分で、セクレタリー待ちも期限の前だけ人に出ない", () => {
+    expect(TRIAGE_WINDOW_MS).toEqual({ secretary: 10 * 60_000, organizer: 20 * 60_000 });
+    const row = { triage: "secretary" as const, triage_until: new Date(T0 + TRIAGE_WINDOW_MS.secretary).toISOString() };
+    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.secretary - 1)).toBe(true);
+    expect(triageReasonOf(row, T0)).toBeNull();
+    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.secretary)).toBe(false);
+    expect(triageReasonOf(row, T0 + TRIAGE_WINDOW_MS.secretary)).toBe("timed_out");
   });
 
   it("人へ出した行と、欄の無い前の行は待たない", () => {
@@ -61,7 +72,7 @@ describe("取り次ぎの資料が区分の答えに当たるか", () => {
 });
 
 describe("オーガナイザーの会話へ頼む文", () => {
-  const base = { issuer: "worker" as const, gate: "ask" as const, title: "有料の検証環境を足すか", repository: "acme/web", issue: "acme/web#12", digest: "a".repeat(64), until, answerable: true, withdrawable: true };
+  const base = { issuer: "worker" as const, gate: "ask" as const, title: "有料の検証環境を足すか", repository: "acme/web", issue: "acme/web#12", digest: "a".repeat(64), triager: "organizer" as const, until, answerable: true, withdrawable: true };
 
   it("出した者・内容・期限と、決まったコマンドの 3 つを書く", () => {
     const text = triageAskText(base);
@@ -79,5 +90,26 @@ describe("オーガナイザーの会話へ頼む文", () => {
     expect(text).not.toContain("nd-approvals answer");
     expect(text).not.toContain("nd-approvals withdraw");
     expect(text).toContain("nd-approvals escalate");
+  });
+});
+
+describe("セクレタリーが捌いた結果をオーガナイザーへ知らせる文", () => {
+  const report = { outcome: "answered" as const, title: "有料の検証環境を足すか", repository: "acme/web", issue: "acme/web#12", reason: "待ちは 1 日" };
+
+  it("返しごとに 1 行（Issue・返し・題・理由の要約）を 1 つの文に書き、知らせるものが無ければ文を作らない", () => {
+    const text = triageReportText([report, { ...report, outcome: "timed_out", issue: null, title: "設計の承認", reason: null }]);
+    expect(text?.split("\n")).toEqual([
+      "セクレタリーが、人への問いを次のとおり捌きました（知らせだけで、返事は要りません）。",
+      "- acme/web#12・自分で回答した・有料の検証環境を足すか・待ちは 1 日",
+      "- acme/web・期限までに捌かず人へ出た・設計の承認",
+    ]);
+    expect(triageReportText([])).toBeNull();
+  });
+
+  it("長い理由は切り、会話への文 1 つの長さに収まらない行は件数だけを書く", () => {
+    const text = triageReportText(Array.from({ length: 40 }, () => ({ ...report, reason: "理".repeat(1_000) }))) ?? "";
+    expect([...text].length).toBeLessThanOrEqual(INPUT_ANSWER_MAX);
+    expect(text).toMatch(/- ほか \d+ 件$/);
+    expect(text.split("\n")[1]).toContain(`${"理".repeat(149)}…`);
   });
 });

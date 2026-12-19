@@ -1584,6 +1584,13 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "セクレタリー待ち",
+      "identifier": "triage: secretary",
+      "context": "notice",
+      "meaning": "ワーカーかレフェリーが出した承認・問い合わせを、同じセッションのセクレタリーが捌くまで「承認待ち・問い合わせ」に出さずに置く状態。セクレタリーが人へ出すか、捌く期限（10 分）を過ぎると人へ出る。期限切れはオーガナイザーへ 1 行で知らせる",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "取り次ぎの資料",
       "identifier": "relay",
       "context": "judgment",

@@ -1,5 +1,5 @@
 import { askFixText, type QueueFailureFact, queueFailures } from "@nd-factory/contracts/queue-failures";
-import { localInputCodec, type LocalInputRow, type LocalSessionRow, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { localInputCodec, type LocalInputRow, type LocalRole, type LocalSessionRow, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -16,10 +16,13 @@ export type AskAudit = (targetIds: Readonly<Record<string, unknown>>) => Transac
 /** その会話への文が、この文での頼みか（失敗の対処の依頼と、オーガナイザーが先に捌く依頼） */
 export const isAskFor = (input: LocalInputRow, containerId: string, text: string): boolean => input.container_id === containerId && input.origin === "ask_conversation" && input.question_id === null && input.answers[0] === text;
 
-/** 対処を頼める会話。動いているセッションのコンテナの、人が話す会話のうち最も新しく始まったもの。無ければ null */
-export function conversationOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number): LocalSessionRow | null {
+/**
+ * 対処を頼める会話。動いているセッションのコンテナの、その役の会話（既定は人が話す会話）のうち最も新しく始まったもの。無ければ null。
+ * セクレタリーの会話は role に secretary を渡して引く
+ */
+export function conversationOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number, role: LocalRole = "organizer"): LocalSessionRow | null {
   if (container.state !== "running") return null;
-  const found = sessions.filter((row) => row.container_id === container.session_id && row.role === "organizer" && (row.agent_id ?? null) === null && !isExpired(row.expire_at, nowMs));
+  const found = sessions.filter((row) => row.container_id === container.session_id && row.role === role && (row.agent_id ?? null) === null && !isExpired(row.expire_at, nowMs));
   return found.reduce<LocalSessionRow | null>((last, row) => (last === null || row.started_at > last.started_at ? row : last), null);
 }
 

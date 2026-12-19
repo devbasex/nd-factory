@@ -1,4 +1,4 @@
-import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type ApprovalTriage, type ApprovalTriageResult, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_VERIFY_OPTIONS } from "@nd-factory/contracts/ndf-run";
 import { answerCodec, answerKey, type AnswerRow, approvalCodec, type ApprovalGate, type ApprovalMaterial, type ApprovalRow, openApprovalCodec, openApprovalKey, type OpenApprovalRow, VERIFY_WORDS, type VerifyWord } from "@nd-factory/contracts/rows/decisions";
 import { NOTICE_BEHAVIOR_MAX, type NoticeRow } from "@nd-factory/contracts/rows/notices";
@@ -15,7 +15,7 @@ import { answerableNow, pullRequestOf, registeredOf, requestAnswerable } from ".
 import { approvalItems, gateOf, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
-import { applyTriage, askOrganizers, type TriageAsk, triageOnCreate } from "./triage.ts";
+import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, triageOnCreate } from "./triage.ts";
 import { cleanText } from "./urls.ts";
 import { loadApproval } from "./waiting.ts";
 
@@ -123,12 +123,15 @@ async function approvalsHeartbeat(
     }
   }
   if (failures.length > 0) log.error("答えられるようになった承認を知らせられない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
-  // オーガナイザー待ちの依頼を、オーガナイザーの会話へ捌くよう頼む（#1385）。頼めなくても、資料の求めは止めない（期限で人へ出る）
+  // 捌く者を待つ依頼を、セクレタリーかオーガナイザーの会話へ捌くよう頼み、セクレタリー待ちの期限切れをオーガナイザーへ知らせる（#1385・#1445）。
+  // 頼めなくても、資料の求めは止めない（期限で人へ出る）
   if (input.ask !== undefined) {
+    const rows = kept.flatMap(({ approval }) => (approval === null ? [] : [approval.row]));
     try {
-      await askOrganizers(db, machineId, kept.flatMap(({ approval }) => (approval === null ? [] : [approval.row])), input.ask, log);
+      await askTriagers(db, machineId, rows, input.ask, log);
+      await reportTimedOut(db, machineId, rows, input.ask, log);
     } catch (error) {
-      log.error("オーガナイザーへ依頼を捌くよう頼めない", { machine_id: machineId, error: error instanceof Error ? error.name : "unknown" });
+      log.error("依頼を捌くよう頼めない", { machine_id: machineId, error: error instanceof Error ? error.name : "unknown" });
     }
   }
   const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
@@ -160,9 +163,9 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
   const pull = request.pr === null ? null : await pullRequestOf(github, db, project_id, repository, request.pr);
   const material = cleanMaterial(request.material);
-  // ワーカーとレフェリーの依頼は、オーガナイザーがいればオーガナイザー待ちにし、人へは知らせない（人へ出たときにハートビートが知らせる。#1385）
+  // ワーカーとレフェリーの依頼は、セクレタリーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときにハートビートが知らせる。#1385・#1445）
   const triage = await triageOnCreate(db, machine_id as Id<"mch">, container.row, request.issuer, clock.epochMs());
-  const answerable = triage.triage !== "organizer" && requestAnswerable(true, request.pr, material, pull?.github ?? null);
+  const answerable = triage.triage !== "organizer" && triage.triage !== "secretary" && requestAnswerable(true, request.pr, material, pull?.github ?? null);
   const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }) };
   const written = await writeAtomically(
     db,
@@ -256,12 +259,6 @@ async function answerFailed(db: Db, machineId: MachineRow["machine_id"], result:
   return "recorded";
 }
 
-/** オーガナイザーの返し（#1385）。1 件ずつ当て、受けたか断った理由を同じ順に返す */
-async function approvalTriages(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, triages: readonly ApprovalTriage[], clock: Clock, log: Logger): Promise<ApprovalTriageResult[]> {
-  const out: ApprovalTriageResult[] = [];
-  for (const item of triages) out.push(await applyTriage(db, machine, item, clock, log));
-  return out;
-}
 
 /** 登録を解除したマシンの、待っている依頼を取り消す */
 export async function closeMachineApprovals(db: Db, machineId: string, log: Logger): Promise<void> {
@@ -274,6 +271,7 @@ export const createApprovalMachineRoutes = ({ github }: { readonly github: Githu
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger) => createApproval(github, db, machine, request, clock, log),
   answers: (db: Db, machineId: string, log: Logger) => approvalAnswers(github, db, machineId, log),
   answerFailed,
-  triages: approvalTriages,
+  // セクレタリーかオーガナイザーの返し（#1385・#1445）
+  triages: applyTriages,
 });
 export type ApprovalMachineRoutes = ReturnType<typeof createApprovalMachineRoutes>;

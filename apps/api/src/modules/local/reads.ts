@@ -1,5 +1,5 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, type LocalSessionRow, type MachineRow, type SessionContainerRow, type StatusRow, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, isListedConversation, type LocalSessionRow, type MachineRow, type SessionContainerRow, type StatusRow, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -143,7 +143,7 @@ async function placeFilterOf(db: Db, machine: MachineRow, state: string | null):
 // 読める持ち主のマシンの手元の会話を返す。入力の machine_id があればそのマシンだけ、container_id と session_id があればその本体と
 // 下のサブエージェントの会話だけ、どちらも無ければ本体だけを返す。state があれば、置き場が止まっていない（active）か止まった（ended）会話だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
 // ページ送りは持たず、limit と cursor は読まない（next_cursor は常に null）。
-// TTL を過ぎてまだ消えていない行は出さない
+// TTL を過ぎてまだ消えていない行と、セクレタリーの会話（人が話す会話でない）は出さない
 export function localSessionsListHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const owner = readerOf(ctx.principal);
@@ -160,7 +160,7 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
       const [rows, statuses, inPlace] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs), placeFilterOf(ctx.db, machine, state)]);
-      for (const row of rows) if (!hidden.has(row.container_id) && !isExpired(row.expire_at, nowMs) && inPlace(row.container_id)) items.push(sessionView(machine, row, statuses));
+      for (const row of rows) if (!hidden.has(row.container_id) && isListedConversation(row) && !isExpired(row.expire_at, nowMs) && inPlace(row.container_id)) items.push(sessionView(machine, row, statuses));
     }
     if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };

@@ -60,7 +60,12 @@ export const STORED_DAYS_MAX = 31;
 // マシンの行の status_keys に持つ、セッションの状態の行のキーの数の上限。満ちたら最も前に書いたキーから入れ替える
 export const LOCAL_STATUS_ROWS_MAX = 256;
 
-export const localRole = z.enum(["organizer", "conductor"]);
+// 会話の役。organizer は人が話す会話、conductor は Issue の実行、secretary は依頼を捌く専用の会話（docs/nd-factory/detail/decisions.md の「セクレタリーに替える」）。
+// secretary は人が話す会話に数えず、会話の一覧に出さない
+export const localRole = z.enum(["organizer", "conductor", "secretary"]);
+export type LocalRole = z.infer<typeof localRole>;
+/** 会話の一覧に出す会話か。セクレタリーの会話は出さない（中身はターミナルの接続で見る） */
+export const isListedConversation = (row: { readonly role: LocalRole }): boolean => row.role !== "secretary";
 export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);
 export const collectorState = z.enum(["running", "not_running", "docker_unavailable", "not_used"]);
 export const machineState = z.enum(["pending", "online", "suspended", "deleted"]);

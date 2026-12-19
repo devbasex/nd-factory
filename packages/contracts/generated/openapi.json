@@ -33185,7 +33185,8 @@
                       "type": "string",
                       "enum": [
                         "organizer",
-                        "conductor"
+                        "conductor",
+                        "secretary"
                       ]
                     },
 

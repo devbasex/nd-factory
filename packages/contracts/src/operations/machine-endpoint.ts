@@ -110,8 +110,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfApproval("machine", "machine.approvals.create", "write"),
   selfApproval("machine", "machine.approval_answers.list", "write"),
   selfApproval("machine", "machine.approval_answer_results.create", "write"),
-  // オーガナイザーが自分で答えた・人へ出した・取り下げた依頼を、操作の記録に残す
-  selfApproval("machine", "machine.approval_triages.create", "write"),
+  // セクレタリーかオーガナイザーが自分で答えた・人へ出した・取り下げた依頼を、返した者とともに操作の記録に残す
+  selfApproval("machine", "machine.approval_triages.create", "write", { auditKeys: ["machine_id", "approval_id"] }),
   selfLocal("machine", "machine.local_messages.create", "write"),
   selfInput("machine", "machine.local_inputs.list", "write"),
   selfInput("machine", "machine.local_input_results.create", "write"),
