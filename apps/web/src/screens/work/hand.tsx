@@ -87,6 +87,21 @@ export function FindingList({ findings, labelKey, where }: { findings: readonly 
   );
 }
 
+/** 渡す Issue を読める人。公開のリポジトリなら、だれでも読めると添える。新しいプロジェクトにする欄も使う */
+export function HandReaders({ team, isPrivate }: { team: string; isPrivate: boolean }) {
+  const { t } = useI18n();
+  return (
+    <div data-part="hand-readers">
+      <p>{t("screens.work.hand.readers", { team })}</p>
+      {isPrivate ? null : (
+        <p role="alert" data-part="hand-public">
+          {t("screens.work.hand.public")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** 既存のプロジェクトへ伝える欄 */
 export function HandPanel({ client, io, machineId, sessionId, workRepository, workProjectId, paths, handover, ask }: HandProps) {
   const { t } = useI18n();
@@ -143,14 +158,7 @@ export function HandPanel({ client, io, machineId, sessionId, workRepository, wo
       {destination === null ? null : isPrivate === null ? (
         <p className="nd-note">{t("screens.work.hand.checking")}</p>
       ) : (
-        <div data-part="hand-readers">
-          <p>{t("screens.work.hand.readers", { team: destination.team ?? destination.projectId })}</p>
-          {isPrivate ? null : (
-            <p role="alert" data-part="hand-public">
-              {t("screens.work.hand.public")}
-            </p>
-          )}
-        </div>
+        <HandReaders team={destination.team ?? destination.projectId} isPrivate={isPrivate} />
       )}
       {issues.map((draft, k) => (
         <fieldset key={k} data-part="hand-issue">

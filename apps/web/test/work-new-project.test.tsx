@@ -205,6 +205,14 @@ describe("新しいプロジェクトにする（#822）", () => {
     expect(host.querySelector('[data-part="hand-public"]')?.textContent).toContain("だれでも読めます");
   });
 
+  // 現状固定（#1400 のリファクタリングの前の出力）: 読める人はチームの名前で出し、非公開なら「だれでも読めます」を出さない
+  it("読める人をチームの名前で出し、非公開のリポジトリなら「だれでも読めます」を出さない", async () => {
+    const { host, fill } = await open();
+    await fill();
+    expect(host.querySelector('[data-part="hand-readers"]')?.textContent).toContain("チーム「acme」の人");
+    expect(host.querySelector('[data-part="hand-public"]')).toBeNull();
+  });
+
   it("Issue の作成を断られてもプロジェクトは残り、Issue だけをやり直す。2 回目はプロジェクトを作らない", async () => {
     const { host, fill, mark, button, named } = await open([{ ok: false, status: 409, reason: "visibility_changed" }]);
     await fill();
