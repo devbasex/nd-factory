@@ -2,7 +2,7 @@
 
 nd-factory の画面から始めたセッションが、このリポジトリの Issue を `ndf supervisor` と `ndf run` で流すときに、最初に読む引継ぎ文書である。2026-12-17 に、それまで開発を流していた会話（下の「監視役」）が書いた。
 
-オーナーが決めた進め方は [AGENTS.md](../../AGENTS.md) と、プロジェクト Skill [`nd-factory-dev-guidelines`](../../.claude/skills/nd-factory-dev-guidelines/SKILL.md) にある。この文書は、それらに無い役割の分け方と、始め方だけを書く。
+オーナーが決めた進め方は [AGENTS.md](../../AGENTS.md)・[プロジェクトの指針](../../.ndf/policy.md)・プロジェクト Skill [`nd-factory-dev-guidelines`](../../.claude/skills/nd-factory-dev-guidelines/SKILL.md) にある。この文書は、それらに無い役割の分け方と、始め方だけを書く。
 
 ## 役割
 
@@ -23,7 +23,7 @@ nd-factory の画面から始めたセッションが、このリポジトリの
 
 ## 始め方
 
-1. この文書・`AGENTS.md`・`nd-factory-dev-guidelines` を読む
+1. この文書・`AGENTS.md`・`.ndf/policy.md`・`nd-factory-dev-guidelines` を読む
 2. `git pull --ff-only` で `develop` を最新にし、根で `npm ci` を打つ
 3. 次のコマンドで流し始める
 

@@ -18,7 +18,7 @@
 
 ## 開発の指針
 
-進め方・判断の基準・書き方の指針は、プロジェクト Skill [`nd-factory-dev-guidelines`](.claude/skills/nd-factory-dev-guidelines/SKILL.md) にある。設計・レビュー・承認を求めるとき・文書を書くときに読む。AI のメモリと引継ぎ文書には指針を書かず、この Skill か設計書か `.ndf/` に書く。
+判断の基準とやってよいことは [プロジェクトの指針](.ndf/policy.md)（`.ndf/policy.md`）にあり、NDF がオーガナイザー・ワーカー・レフェリーに渡す。オーガナイザーが使う手順と書き方の指針は、プロジェクト Skill [`nd-factory-dev-guidelines`](.claude/skills/nd-factory-dev-guidelines/SKILL.md) にある。AI のメモリと引継ぎ文書には指針を書かず、指針か Skill か設計書か `.ndf/` に書く。
 
 ## コードの決まり
 
