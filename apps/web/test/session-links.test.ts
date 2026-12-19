@@ -16,10 +16,10 @@ describe("linkParts", () => {
     for (const text of ["C# で書く", "#abc", "&#123;", "#12a", "# 見出し", "x#1", "a/#1", "##2", "#0"]) expect(links(text), text).toEqual([]);
   });
 
-  it("ファイル名:行 を、そのコミットのファイルの行へのリンクにする。範囲も受ける", () => {
+  it("ファイル名:行 を、そのコミットのファイルの行へのリンクにし、エディターのパネルで開くファイルと行を添える。範囲も受ける", () => {
     expect(links("src/invoice/list.ts:42 と .github/workflows/ci.yml:3-5")).toEqual([
-      { text: "src/invoice/list.ts:42", url: "https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42" },
-      { text: ".github/workflows/ci.yml:3-5", url: "https://github.com/acme/web-app/blob/4e1c9a7/.github/workflows/ci.yml#L3-L5" },
+      { text: "src/invoice/list.ts:42", url: "https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42", file: { path: "src/invoice/list.ts", line: 42 } },
+      { text: ".github/workflows/ci.yml:3-5", url: "https://github.com/acme/web-app/blob/4e1c9a7/.github/workflows/ci.yml#L3-L5", file: { path: ".github/workflows/ci.yml", line: 3 } },
     ]);
   });
 

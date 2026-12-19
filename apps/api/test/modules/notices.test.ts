@@ -14,7 +14,7 @@ import type { z } from "zod";
 import { createNotifyHandler } from "../../src/entries/notify-fn.ts";
 import { deliverDigests, digestDue } from "../../src/modules/notices/digest.ts";
 import { createSender } from "../../src/modules/notices/send.ts";
-import { type Message, messageText, slackPlain } from "../../src/modules/notices/text.ts";
+import { type Message, messageText, pushTitle, slackPlain } from "../../src/modules/notices/text.ts";
 import { human, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // 人を待つものができてから、登録した通知先に届くまで。振り分け・本物のハンドラー・送る関数を偽の表の上で動かし、外への要求だけを差し替える
@@ -110,11 +110,13 @@ describe("人を待つものを知らせる（S5-1）", () => {
     expect(notice).toMatchObject({ user_id: OWNER, kind: "approval", project_id: PRJ });
     await s.deliver();
 
-    const url = `${ORIGIN}/p/${PRJ}/approvals/${String(notice?.["target_id"])}?notice=${String(notice?.["notice_id"])}`;
+    // 開く先は「承認待ち・問い合わせ」のその行の詳細（#1329）
+    const url = `${ORIGIN}/approvals?item=approval%3A${String(notice?.["target_id"])}&notice=${String(notice?.["notice_id"])}`;
     const push = s.sent.find((r) => r.url === phone.item.endpoint);
     expect(push?.headers.get("content-encoding")).toBe("aes128gcm");
     expect(push?.headers.get("authorization")).toContain(VAPID.publicKey);
-    expect(phone.open(push?.body as Buffer)).toEqual({ body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: notice?.["notice_id"], kind: "approval" });
+    // 題は「承認: 何を承認するか」。依頼の題は詳しい内容を出さない通知先には載せない。tag は依頼の ID（答えた画面がこれで閉じる）
+    expect(phone.open(push?.body as Buffer)).toEqual({ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: notice?.["target_id"], kind: "approval" });
     // 設定が切なら、本文は何を承認するか・課題の番号・CI の 1 文と ID だけの URL で、名前も Issue の題も持たない
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
     expect(JSON.parse(slack)).toEqual({ text: `設計の承認（#12）。CI は通過し、今承認できます\n${url}` });
@@ -137,23 +139,27 @@ describe("人を待つものを知らせる（S5-1）", () => {
     await s.slack();
     await s.requestApproval();
     await s.deliver();
-    const opened = phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer) as { body: string };
+    const opened = phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer) as { title: string; body: string };
     expect(opened.body).toBe("設計の承認（#12）。CI は通過し、今承認できます\nacme-web");
+    // 通知の題は「承認待ち・問い合わせ」の行の題（依頼の題）にする（#1329）
+    expect(opened.title).toBe(`承認: ${ISSUE_TITLE}`);
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
     expect(slack).not.toContain("acme-web");
     for (const text of [opened.body, slack]) for (const hidden of ["acme/", ISSUE_TITLE]) expect(text).not.toContain(hidden);
+    expect(opened.title).not.toContain("acme/");
   });
 
-  it("廃止したスプリントの、まだ送っていない通知も送れ、一覧で読める。開く先は最初の画面にする（#632）", async () => {
+  it.each(["sprint_stopped", "sprint_finished", "cap_reached"] as const)("依頼でない %s の行は、まだ送っていなくても送らず、一覧では読める（#1329・#632）", async (kind) => {
     const s = setup();
+    await s.add(device().item);
     await s.slack();
     await s.requestApproval();
     const [row] = s.rows();
-    s.w.table.seed("notices", { ...row, kind: "sprint_stopped", target_id: `spr_${uuid(0x77)}` } as never);
+    s.w.table.seed("notices", { ...row, kind, target_id: `spr_${uuid(0x77)}` } as never);
     await s.deliver();
-    expect(JSON.parse(String(s.sent[0]?.body))).toEqual({ text: `Issue が停止しました（#12）。続きから再開するには確認が必要です\n${ORIGIN}/?notice=${String(row?.["notice_id"])}` });
+    expect(s.sent).toEqual([]);
     const list = await s.w.read(human(OWNER), "notices.list", {});
-    expect(list.items).toMatchObject([{ kind: "sprint_stopped", target_id: `spr_${uuid(0x77)}` }]);
+    expect(list.items).toMatchObject([{ kind, target_id: `spr_${uuid(0x77)}` }]);
     expect((OPERATIONS.find((op) => op.name === "notices.list")?.result as z.ZodType).safeParse(list).error).toBeUndefined();
   });
 
@@ -314,6 +320,24 @@ describe("通知の文（#606）", () => {
   it("番号の無い前の版の通知と、題の無い通知でも文が崩れない", () => {
     expect(messageText({ kind: "approval", url: ORIGIN, tag: "t" }, "ja", { show_details: true }, same)).toBe("承認の依頼");
     expect(messageText(message("approval", [1]), "ja", { show_details: true }, same)).toBe("本番へのマージの承認（#1）。CI は通過し、今承認できます\nacme-web");
+  });
+
+  // 通知の題（#1329）。文言は docs/nd-factory/detail/decisions.md の「通知」の表が出典
+  it.each([
+    ["ja", "approval", MERGE, "承認: 依頼の題", "承認: 本番へのマージの承認"],
+    ["ja", "approval", { gate: "other", ci: "passed" }, "質問: 依頼の題", "質問: その他の質問"],
+    ["ja", "question", undefined, "質問: 依頼の題", "質問: nd-factory"],
+    ["ja", "verification", undefined, "検証依頼: 依頼の題", "検証依頼: nd-factory"],
+    ["en", "approval", MERGE, "Approval: 依頼の題", "Approval: Approval to merge to production"],
+    ["en", "question", undefined, "Question: 依頼の題", "Question: nd-factory"],
+  ] as const)("%s の %s の通知の題は、詳しい内容を出す通知先では依頼の題、ほかでは何を決めるかにする", (language, kind, approval, detailed, plain) => {
+    const m: Message = { ...message(kind, [7], ISSUE_TITLE, approval), details: { project: "acme-web", title: ISSUE_TITLE, subject: "依頼の題" } };
+    expect(pushTitle(m, language, { show_details: true })).toBe(detailed);
+    expect(pushTitle(m, language, {})).toBe(plain);
+  });
+
+  it.each(["test", "digest", "sprint_finished", "sprint_stopped", "cap_reached"] as const)("依頼でない %s の通知の題はサービスの名前にする", (kind) => {
+    expect(pushTitle({ ...message(kind, [7]), details: { project: "p", title: "t", subject: "依頼の題" } }, "ja", { show_details: true })).toBe("nd-factory");
   });
 
   it("題の改行と見えない文字は空白にし、Slack では書式・メンション・リンクとして読まれる文字を残さない", () => {
@@ -586,7 +610,7 @@ describe("まとめて受け取る通知先（#814）", () => {
     queue(s, [[12, "asking"], [15, "blocked"]]);
     await s.requestApproval();
     await s.deliver();
-    expect(slackTexts(s)).toEqual([`設計の承認（#12）。CI は通過し、今承認できます\n${ORIGIN}/p/${PRJ}/approvals/${String(s.rows()[0]?.["target_id"])}?notice=${String(s.rows()[0]?.["notice_id"])}`]);
+    expect(slackTexts(s)).toEqual([`設計の承認（#12）。CI は通過し、今承認できます\n${ORIGIN}/approvals?item=approval%3A${String(s.rows()[0]?.["target_id"])}&notice=${String(s.rows()[0]?.["notice_id"])}`]);
     expect(s.rows()[0]?.["digest_pending"]).toBeUndefined();
   });
 

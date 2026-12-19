@@ -155,6 +155,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "レフェリー",
+      "context": "judgment",
+      "meaning": "NDF の役の 1 つ。`ndf supervisor` のスクリプトと判断の AI を合わせ、止まった Issue と決めること（`decide:`）を指針と MVV で捌く。同じ止まりを 2 回捌いても直らなければ、会話へ上げる（項目の結果 `escalated`）",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "承認資料",
       "context": "judgment",
       "meaning": "承認の依頼が添える、承認の判断に要る材料（設計の要約と差分・レビューの結果・リンク）。要約値でバージョンを見分ける",
@@ -175,8 +181,14 @@
     {
       "term": "通知",
       "context": "notice",
-      "meaning": "人を待つものができた・終わった・止まったことを、利用者へ届けるもの。通知先へ送り、画面に並ぶ",
+      "meaning": "人の答えを待つ依頼（承認・質問・検証依頼）が「承認待ち・問い合わせ」に新しく出たことを、利用者へ届けるもの。通知先へ送り、画面に並ぶ。前の版が作った「終わった」「止まった」の通知は、画面で読めるが送らない",
       "source": "docs/nd-factory/design.md"
+    },
+    {
+      "term": "依頼の題",
+      "context": "notice",
+      "meaning": "承認・質問・検証依頼の依頼が持つ、何を求めるかの 1 行（NDF の文）。「承認待ち・問い合わせ」の行の題で、Web Push の通知の題（「承認: 依頼の題」）には「詳しい内容を表示する」を入れた通知先でだけ載せる",
+      "source": "docs/nd-factory/detail/decisions.md"
     },
     {
       "term": "承認待ち・問い合わせ",
@@ -375,6 +387,12 @@
       "context": "platform",
       "meaning": "画面の HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する",
       "source": "docs/nd-factory/detail/web-data.md"
+    },
+    {
+      "term": "アプリの窓",
+      "context": "platform",
+      "meaning": "ブラウザーへインストールした nd-factory を、タブでなくアドレスバーの無い専用の窓で開いたもの。同じプロファイルのタブと保存（IndexedDB・Cookie）を共有し、受け取るのは URL だけ。画面では Chrome の語（「インストール」「アプリで開く」）のままにする",
+      "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
       "term": "招待",
@@ -880,14 +898,24 @@
     {
       "term": "会話のタイトル",
       "context": "local",
-      "meaning": "一覧で会話を見分けるために、nd ランタイムが会話の状態と一緒に送る 1 行。人が会話の中で付けた名前・今の状況のタイトル・Claude Code の付けた要約の順に決める",
+      "meaning": "古い nd ランタイムが、会話の状態と一緒に送る 1 行。今の nd ランタイムは作らず、サーバーは受けても読まずに捨てる。会話の行に残っていれば、名前の無いセッションの名前へ一度だけ移す",
       "source": "docs/nd-factory/detail/machine-conversations.md"
     },
     {
-      "term": "今の状況のタイトル",
+      "term": "セッションの名前",
       "context": "local",
-      "meaning": "nd ランタイムが、直近の発言と返答から一番軽いモデルで作る会話のタイトル。話題が変わると変わる",
-      "source": "docs/nd-factory/detail/machine-conversations.md"
+      "meaning": "画面から始めたセッションがいつも持つ名前。人が決めなければ、始めたときの名前を一度だけ付け、その後は人が変えるまで変わらない。空にはできず、会話の状況では変わらない",
+      "deprecated": [
+        "今の状況のタイトル",
+        "自動のタイトル"
+      ],
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "始めたときの名前",
+      "context": "local",
+      "meaning": "名前を決めずに始めたセッションに API が付ける「<リポジトリの名前> <始めた時刻>」の名前。時刻は持ち主の時刻帯の YYYY-MM-DD HH:mm",
+      "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "アイドル",
@@ -1148,7 +1176,7 @@
     {
       "term": "補助パネル",
       "context": "platform",
-      "meaning": "Claude セッションの会話の横に開く欄。進捗・実行の詳細・承認資料・判断資料のどれか 1 つを出す",
+      "meaning": "Claude セッションの会話の横に開く欄。進捗・実行の詳細・承認資料・判断資料・検証依頼・セッションのエディターのどれか 1 つを出す",
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
@@ -1460,6 +1488,12 @@
       "context": "platform",
       "meaning": "障害と外からの呼びすぎに気づくための CloudWatch のアラームと、HTTP API の流量の上限。鳴ったら、予算と同じ SNS のトピックへ送り、運用者のメールへ届ける",
       "source": "docs/nd-factory/detail/cost.md"
+    },
+    {
+      "term": "反映の止まりの警告",
+      "context": "platform",
+      "meaning": "反映のパイプラインの実行の失敗が 2 回続いたときに、運用者のメールへ届く SNS のトピックへ 1 通だけ送る「反映が止まっている」の警告。実行ごとの失敗のメールとは別に送り、次に成功するまで送り直さない",
+      "source": "docs/nd-factory/detail/pipeline.md"
     },
     {
       "term": "流量の上限",

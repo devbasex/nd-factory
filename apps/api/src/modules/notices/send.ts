@@ -2,7 +2,7 @@ import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { callHttp, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
 import { generateRequestDetails } from "web-push";
-import { type Language, type Message, messageText, slackPlain } from "./text.ts";
+import { type Language, type Message, messageText, pushTitle, slackPlain } from "./text.ts";
 
 // 通知先 1 つへ送る。宛先の値は秘密の器からだけ読み、ログに出さない
 
@@ -27,11 +27,12 @@ export function vapidOf(env: Readonly<Record<string, string | undefined>>): Send
 
 export type Sender = (to: DestinationRow, message: Message, language: string | undefined) => Promise<SendResult>;
 
-// 通知から開く画面の URL。ID だけを持ち、notice は開いた画面が既読にする通知
-export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "project_id" | "target_id" | "notice_id">): string {
+// 通知から開く画面の URL。ID だけを持ち、notice は開いた画面が既読にする通知。
+// 依頼は「承認待ち・問い合わせ」（R16）のその行の詳細を開く。行の鍵は画面の approvalKey（apps/web の bell-items.ts）と同じ形にする
+export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "target_id" | "notice_id">): string {
   // 廃止したスプリントの通知（#632）は、開く画面がもう無いので最初の画面を開く
-  const page = row.target_id.startsWith("apr_") ? `/p/${row.project_id}/approvals/${row.target_id}` : "/";
-  return `${webOrigin}${page}?notice=${row.notice_id}`;
+  if (!row.target_id.startsWith("apr_")) return `${webOrigin}/?notice=${row.notice_id}`;
+  return `${webOrigin}/approvals?${new URLSearchParams({ item: `approval:${row.target_id}`, notice: row.notice_id })}`;
 }
 
 // できてから 60 分を過ぎた通知は送らない。Web Push の配信の側にも同じ時間で捨てさせる
@@ -47,7 +48,7 @@ export function createSender(deps: SenderDeps): Sender {
   const push = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     if (deps.vapid === null) return "unreachable";
     const { endpoint, p256dh, auth } = JSON.parse(await deps.secret(to.secret_name)) as { endpoint: string; p256dh: string; auth: string };
-    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
+    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: pushTitle(message, language, to), body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
       TTL: NOTICE_TTL_MS / 1000,
       urgency: "high",
       vapidDetails: { subject: deps.webOrigin, publicKey: deps.vapid.publicKey, privateKey: await deps.secret(deps.vapid.privateKeyId) },

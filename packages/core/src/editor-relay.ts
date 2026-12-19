@@ -24,8 +24,34 @@ export type RelaySide = "browser" | "runtime";
 /** 運ぶ通信の 1 つ。channel は束ねた中の VS Code の接続か HTTP の要求の番号、kind はその種類（RELAY_KINDS） */
 export type RelayItem = { readonly channel: number; readonly kind: number; readonly data: Uint8Array };
 
-/** 項目の種類。開く（中身は URL の path と query）・中身・閉じる・HTTP の要求と応答 */
-export const RELAY_KINDS = { open: 1, text: 2, binary: 3, close: 4, httpRequest: 5, httpResponse: 6 } as const;
+/**
+ * 項目の種類。開く（中身は URL の path と query）・中身・閉じる・HTTP の要求と応答・ファイルの行を開く。
+ * ファイルの行を開く（openFile）は、画面のファイルの名前から、開いている VS Code にその行を出させる。中身は EditorFileTarget の JSON で、
+ * nd ランタイムは同じ番号の httpResponse で、開いた作業場所（EditorFilePlace）の JSON を返す
+ */
+export const RELAY_KINDS = { open: 1, text: 2, binary: 3, close: 4, httpRequest: 5, httpResponse: 6, openFile: 7 } as const;
+
+/**
+ * 開くファイルと行。path はリポジトリの作業場所からの相対の path、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
+ * 開くファイルと行は URL に入れず、この項目だけで運ぶ（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）
+ */
+export type EditorFileTarget = { readonly path: string; readonly line: number; readonly issue: number | null };
+/** ファイルを開いた作業場所。worktree は実行の作業場所、main はメインの作業場所 */
+export type EditorFilePlace = "worktree" | "main";
+
+const FILE_PATH_MAX = 1_024;
+const LINE_MAX = 9_999_999;
+
+/** 受けた値が、開いてよいファイルと行なら返す。上の階層・絶対の path・制御文字・`-` で始まる名前は受けない */
+export function editorFileTarget(value: unknown): EditorFileTarget | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { path, line, issue } = value as Record<string, unknown>;
+  if (typeof path !== "string" || path.length === 0 || path.length > FILE_PATH_MAX || path.includes("\\") || [...path].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)) return null;
+  if (path.split("/").some((part) => part === "" || part === "." || part === ".." || part.startsWith("-"))) return null;
+  if (typeof line !== "number" || !Number.isInteger(line) || line < 1 || line > LINE_MAX) return null;
+  if (issue !== null && (typeof issue !== "number" || !Number.isInteger(issue) || issue < 1 || issue > LINE_MAX)) return null;
+  return { path, line, issue };
+}
 
 /** ブラウザーが `Sec-WebSocket-Protocol` に載せる、運び方の名前。中継はこれを選んで返す */
 export const EDITOR_PROTOCOL = "nd-editor.v1";

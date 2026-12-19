@@ -24,6 +24,8 @@ const run = (issue: number, result: string, over: Partial<QueueRun> = {}): Queue
   steps: null,
   ...over,
 });
+// レフェリーが同じ止まりを 2 回捌いても直らずに上げた項目の理由（devbasex/ai-plugins#6488 の `ndf supervisor --status` の形）
+const GAVE_UP = "止まりが直らない（build: 検査が 3 回落ちた）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
 const queueOf = (over: Partial<SessionQueue> = {}): SessionQueue => ({ status_version: "1", state: "running", concurrency: 2, running: null, items: [], runs: [], ...over });
 
 const groupOf = (host: HTMLElement, key: string): string | null => host.querySelector(`[data-entry="${key}"]`)?.getAttribute("data-group") ?? null;
@@ -42,7 +44,7 @@ describe("状態の種類ごとの表示", () => {
       item("#2", "queued", { position: 2, waits: [{ kind: "slot", issues: [] }] }),
       item("#3", "blocked", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/app", number: 2 }] }] }),
       item("#4", "locked", { reason: "他のマシン abc が流している" }),
-      item("#5", "stuck", { reason: "検査が 3 回落ちた" }),
+      item("#5", "escalated", { reason: GAVE_UP }),
       item("#6", "asking", { reason: "本番へのマージの承認を待っている" }),
       item("#7", "verifying", { reason: "実機での確かめが残る" }),
       { kind: "release", repo: "acme-app", name: "minor", result: "asking", reason: "minor で出すか", title: null, position: null, waits: null },
@@ -563,6 +565,26 @@ describe("手を打てない止まりを、失敗の組と承認待ち・問い�
     expect(kindsOf(host)).toBe("そのほかの状態 1");
   });
 
+  it("レフェリーが捌いている止まりは、失敗の組に残し、承認待ち・問い合わせのカードと「承認待ち・問い合わせ」の一覧に出さない。理由は実行の詳細で読める（#1330）", () => {
+    const queue = queueOf({ items: [item("#8", "stuck", { reason: "検査が 3 回落ちた" })], runs: [run(8, "stopped", { reason: "検査が 3 回落ちた", settled: false })] });
+    expect(queueView(queue).groups.failed.map((e) => [e.name, e.actionable])).toEqual([["#8", false]]);
+    expect(failuresOf(rowOf(queue)).map((f) => [f.name, f.refereeHeld])).toEqual([["#8", true]]);
+    const host = panel(queue);
+    expect([keysIn(host, "yours"), keysIn(host, "later")]).toEqual([[], ["acme-app/#8"]]);
+    expect(render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="#8" search="" />).host.textContent).toContain("検査が 3 回落ちた");
+  });
+
+  it("レフェリーが直せずに上げた止まりは、失敗の組の手を打てる行に「レフェリーが直せず停止」と出す。決められなかった decide: の行は NDF の語のまま出す（#1330）", () => {
+    const queue = queueOf({ items: [item("#8", "escalated", { reason: GAVE_UP }), item("#9", "escalated", { reason: "レフェリーが決められなかった: 設計の承認" })] });
+    expect(queueView(queue).groups.failed.map((e) => [e.name, e.actionable])).toEqual([["#8", true]]);
+    const host = panel(queue);
+    expect([keysIn(host, "yours"), keysIn(host, "later")]).toEqual([["acme-app/#8"], ["acme-app/#9"]]);
+    expect(textOf(host, "acme-app/#8")).toContain("レフェリーが直せず停止");
+    expect(textOf(render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />, createI18n("en", "UTC", () => NOW)).host, "acme-app/#8")).toContain("Stopped after the referee could not fix it");
+    expect(render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="#8" search="" />).host.textContent).toContain(GAVE_UP);
+    expect(stateOf(host, "acme-app/#9")).toBe("escalated");
+  });
+
   it("先の Issue を待つだけの止まりは、失敗の組に出さない", () => {
     const queue = queueOf({ items: [item("#1007", "stuck", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/plugins", number: 6389 }] }] })] });
     expect(queueView(queue).groups.failed).toEqual([]);
@@ -676,7 +698,7 @@ describe("1 件 1 行の一覧と、詳細の理由（#950・#1103）", () => {
   });
 
   it("待ち・済みのカードだけを見出しと件数で閉じて始め、値の更新で開閉が変わらない（#1103）", () => {
-    const items = ["running", "queued", "blocked", "done", "stuck", "human_work"].map((result, i) => item(`#${i + 1}`, result));
+    const items = ["running", "queued", "blocked", "done", "escalated", "human_work"].map((result, i) => item(`#${i + 1}`, result, result === "escalated" ? { reason: GAVE_UP } : {}));
     const runs = [run(9, "lost")];
     const { host, rerender } = render(body(queueOf({ items, runs })));
     const folds = () => [...host.querySelectorAll("section[data-card] > details")].map((d) => [d.closest("section")?.getAttribute("data-card"), (d as HTMLDetailsElement).open]);

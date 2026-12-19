@@ -3076,9 +3076,21 @@ input.nd-head-name {
     /* --nd-panel-width は、人が変えた幅（side-panel.tsx が入れる） */
     --nd-panel-space: clamp(var(--size-panel-min), var(--nd-panel-width, var(--nd-panel-default)), var(--nd-panel-max));
   }
-  /* 資料は読むものなので、初めは会話 2・資料 3 の幅にする */
-  .nd-frame:has(.nd-panel:is([data-panel="approval"], [data-panel="question"])) {
+  /* 資料とエディターは広く使うので、初めは会話 2・資料 3 の幅にする */
+  .nd-frame:has(.nd-panel:is([data-panel="approval"], [data-panel="question"], [data-panel="editor"])) {
     --nd-panel-default: calc((100vw - var(--nd-side)) * 0.6);
+  }
+  /* エディターを広げた形（&wide=1）。会話を隠し、左ペインの右から画面の幅いっぱいに出す */
+  .nd-panel[data-wide="true"] {
+    inset-inline-start: var(--nd-side);
+    inline-size: auto;
+    max-inline-size: none;
+  }
+  .nd-local-session[data-wide="true"] > .nd-local-main {
+    visibility: hidden;
+  }
+  .nd-frame:has(.nd-panel[data-wide="true"]) .nd-side-divider[data-side="right"] {
+    display: none;
   }
   .nd-body > main:has(.nd-panel-toggle) {
     max-inline-size: none;
@@ -3120,6 +3132,44 @@ input.nd-head-name {
   /* 本文の上の知らせを、補助パネルと開閉のボタンの下に隠さない */
   .nd-body:has(.nd-panel-toggle) > :not(main) {
     margin-inline-end: var(--nd-panel-space);
+  }
+}
+/* セッションのエディターのパネル。VS Code の枠を、見出しの下の高さいっぱいに広げる。
+   「広げる」「戻す」は会話の横に並べられる幅（1024 px 以上）だけに出す。それより狭い幅では、初めから会話を覆う */
+.nd-panel[data-panel="editor"] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.nd-panel[data-panel="editor"] > .nd-panel-body {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+  padding: 0;
+}
+.nd-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+}
+.nd-editor > .nd-note,
+.nd-editor-block {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+}
+.nd-editor-frame {
+  display: block;
+  flex: 1;
+  inline-size: 100%;
+  border: 0;
+}
+.nd-editor-wide {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .nd-editor-wide {
+    display: contents;
   }
 }
 /* 会話に残す承認の行と、承認資料。資料の下端に、質問・却下・承認を留める */

@@ -6,7 +6,7 @@ import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
-import { dataOf, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
+import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { ControlButtons, ControlNotices, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
@@ -15,7 +15,7 @@ import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
 
 // 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
-// 「再開」・「⋯」（表示・ターミナル・停止と削除）・補助パネルの開閉を置く
+// 「再開」・「⋯」（表示・ターミナル・停止と削除）・エディター・補助パネルの開閉を置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -24,7 +24,7 @@ type LocalClient = RouteClient<"R17">;
 
 const ENDED_BADGE = { tone: "neutral", labelKey: "local.list.ended" } as const;
 const NONE: ReadonlyMap<string, string> = new Map();
-const dataOfRow = (row: SessionRow): SessionData => dataOf(row, NONE, NONE);
+const dataOfRow = (row: NamedSessionRow): SessionData => dataOf(row, NONE, NONE);
 
 /** 会話が終わったか、コンテナが止まっているか準備の途中である。文を渡す先が動いていない */
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
@@ -72,7 +72,7 @@ type HeadProps = {
   client: LocalClient;
   io: ScreenIo;
   machine: MachineRow | null;
-  session: SessionRow;
+  session: NamedSessionRow;
   branch: string | null;
   // 一覧と同じ決め方の状態
   state: ListState;
@@ -86,6 +86,8 @@ type HeadProps = {
   reload: () => void;
   // 補助パネルを開閉するボタン
   panelToggle: ReactNode;
+  // セッションのエディターのパネルを開くボタン。開けない会話と、スマートフォンの幅では null
+  editorButton?: ReactNode;
   // 内部の行と思考を出すかの切り替え。「⋯」の中に置く
   detailToggle: ReactNode;
 };
@@ -123,7 +125,7 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, reload, panelToggle, detailToggle }: HeadProps) {
+export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, reload, panelToggle, editorButton = null, detailToggle }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const now = useStatusNow(io.clock);
@@ -158,6 +160,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
               </div>
             )}
           </Menu>
+          {editorButton}
           {panelToggle}
         </div>
       </div>

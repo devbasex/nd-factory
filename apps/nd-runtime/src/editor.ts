@@ -3,7 +3,7 @@ import { type IncomingHttpHeaders, request as httpRequestOf, type RequestOptions
 import type { Duplex } from "node:stream";
 import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionContainer, type localSessionStateKind } from "@nd-factory/contracts/rows/local";
-import { createRelayEndpoint, decodeHttp, EDITOR_TICKET_HEADER, encodeHttp, RELAY_KINDS, RELAY_LIMITS, RelayProtocolError, type RelayEndpoint, type RelayEndpointOptions, type RelayItem } from "@nd-factory/core/editor-relay";
+import { createRelayEndpoint, decodeHttp, EDITOR_TICKET_HEADER, editorFileTarget, type EditorFileTarget, encodeHttp, RELAY_KINDS, RELAY_LIMITS, RelayProtocolError, type RelayEndpoint, type RelayEndpointOptions, type RelayItem } from "@nd-factory/core/editor-relay";
 import WebSocket, { type ClientOptions } from "ws";
 import type { z } from "zod";
 import type { CommandRunner } from "./command.ts";
@@ -25,6 +25,14 @@ const EDITOR_EXTENSIONS_GALLERY = JSON.stringify({
  */
 export function editorExecArgs(container: string, repository: string): string[] {
   return ["exec", "--interactive", "--env", `EXTENSIONS_GALLERY=${EDITOR_EXTENSIONS_GALLERY}`, container, ...SCRIPT, "editor", repository];
+}
+
+/**
+ * 開いている VS Code に、ファイルのその行を出させる docker の引数。issue があれば、実行の作業場所（`.worktrees/run/<番号>/`）に
+ * そのファイルが残っていればそちらを開く。手順は開いた作業場所（worktree か main）を標準出力に書く
+ */
+function editorOpenArgs(container: string, repository: string, target: EditorFileTarget): string[] {
+  return ["exec", container, ...SCRIPT, "editor-open", repository, target.path, String(target.line), ...(target.issue === null ? [] : [String(target.issue)])];
 }
 
 type ConversationState = z.infer<typeof localSessionStateKind>;
@@ -227,6 +235,35 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       req.end(Buffer.from(body));
     };
 
+    // 画面のファイルの名前から、開いている VS Code にその行を出させる。答えは同じ番号の HTTP の応答で返す
+    const openFile = (id: number, data: Uint8Array): void => {
+      const reply = (status: number, place: string | null): void => {
+        if (closed) return;
+        send({ channel: id, kind: RELAY_KINDS.httpResponse, data: encodeHttp({ status, headers: {} }, new TextEncoder().encode(place === null ? "" : JSON.stringify({ place }))) });
+      };
+      let target: EditorFileTarget | null;
+      try {
+        target = editorFileTarget(JSON.parse(utf8(data)));
+      } catch {
+        target = null;
+      }
+      if (target === null) return reply(400, null);
+      void deps.docker(editorOpenArgs(deps.container(editor.session_id), editor.repository, target), { timeoutMs: 30_000 }).then(
+        (result) => {
+          const place = result.stdout.trim();
+          if (result.code === 0 && (place === "worktree" || place === "main")) return reply(200, place);
+          deps.log("editor_open_failed", { reason: `exit_${result.code}` });
+          reply(502, null);
+        },
+        () => {
+          deps.log("editor_open_failed", { reason: "spawn" });
+          reply(502, null);
+        },
+      );
+    };
+    // 答えを返す項目の種類。上限で断るときも、答えの形で返す
+    const answers = (kind: number): boolean => kind === RELAY_KINDS.httpRequest || kind === RELAY_KINDS.openFile;
+
     const onItems = (items: RelayItem[]): void => {
       for (const item of items) {
         const channel = channels.get(item.channel);
@@ -237,12 +274,13 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
           if (channel?.socket?.readyState === WebSocket.OPEN) channel.socket.send(data, { binary });
           else channel?.queue.push({ data, binary });
         } else if (channel !== undefined) continue;
-        else if (channels.size >= CHANNELS_MAX) send({ channel: item.channel, kind: item.kind === RELAY_KINDS.httpRequest ? RELAY_KINDS.httpResponse : RELAY_KINDS.close, data: item.kind === RELAY_KINDS.httpRequest ? encodeHttp({ status: 503, headers: {} }, new Uint8Array()) : new Uint8Array() });
+        else if (channels.size >= CHANNELS_MAX) send({ channel: item.channel, kind: answers(item.kind) ? RELAY_KINDS.httpResponse : RELAY_KINDS.close, data: answers(item.kind) ? encodeHttp({ status: 503, headers: {} }, new Uint8Array()) : new Uint8Array() });
         else if (item.kind === RELAY_KINDS.open) {
           const path = utf8(item.data);
           if (isPath(path)) openSocket(item.channel, path);
           else send({ channel: item.channel, kind: RELAY_KINDS.close, data: new Uint8Array() });
         } else if (item.kind === RELAY_KINDS.httpRequest) httpRequest(item.channel, item.data);
+        else if (item.kind === RELAY_KINDS.openFile) openFile(item.channel, item.data);
       }
     };
 

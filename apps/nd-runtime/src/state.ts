@@ -32,10 +32,6 @@ export type TranscriptRecord = z.infer<typeof transcriptRecordSchema>;
 const statusRecordSchema = z.looseObject({ container_id: z.string(), session_id: z.string(), sha256: z.string() });
 export type StatusRecord = z.infer<typeof statusRecordSchema>;
 
-/** 会話のために作ったタイトルと、材料にした最後の発言の時刻・最後にモデルを呼んだ時刻（ミリ秒）。作れていなければ `title` は null（`run` が書く） */
-const titleRecordSchema = z.object({ container_id: z.string(), session_id: z.string(), title: z.string().nullable(), asked_at: z.number().nullable(), called_at: z.number() });
-export type TitleRecord = z.infer<typeof titleRecordSchema>;
-
 /** ハートビートで最後に知らせた手元の会話と、そのときの手元の様子（`run` が書く） */
 const reportedSessionSchema = z.object({ session: heartbeatSession, signature: z.string() });
 export type ReportedSession = z.infer<typeof reportedSessionSchema>;
@@ -74,15 +70,12 @@ const runtimeStateSchema = z.looseObject({
   paused_ranges: z.array(pausedRangeSchema).optional(),
   /** 別の版が書いた形なら捨てる（登録の値まで読めなくしない） */
   reported_sessions: z.array(reportedSessionSchema).optional().catch(undefined),
-  titles: z.array(titleRecordSchema).optional().catch(undefined),
   /** 一度でも一覧に出た開発コンテナの Docker の ID と、最後に会話を集めていたか（`run` が書く。dev-containers.ts） */
   dev_containers: z.array(z.object({ docker_container_id: z.string(), shown: z.boolean() })).optional().catch(undefined),
   /** 画面で選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
   dev_container_choices: z.array(devContainerChoiceSchema).optional().catch(undefined),
   /** クラウドの 1 時間の証明を入れ替えるセッションと、置いた証明の期限（ミリ秒。空にしたら null）。証明は残さない（`run` が書く。session-cloud-tokens.ts） */
   cloud_tokens: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1), expires_at_ms: z.number().nullable() })).optional().catch(undefined),
-  /** 今の状況のタイトルを作るか（`install --session-titles`）。無ければ作る */
-  session_titles: z.boolean().optional(),
   /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */
   extra_config_dirs: z.array(z.string()).optional(),
   /** 接続先（API の origin。`register --api` の値） */
@@ -111,9 +104,9 @@ const runtimeStateSchema = z.looseObject({
 
 export type RuntimeState = z.infer<typeof runtimeStateSchema>;
 
-/** 0.2 台までが書いた、PC の会話の記録と `install` の設定を除く。`run` が起動のときに使う */
+/** 0.2 台までが書いた、PC の会話の記録と `install` の設定と、会話のタイトルをやめる前の版が書いたタイトルとその設定を除く。`run` が起動のときに使う */
 export function withoutHostRecords(state: RuntimeState): RuntimeState {
-  const { extra_config_dirs: _dirs, run_repos: _repos, tools: _tools, transcripts, status_sent, paused_ranges, reported_sessions, titles, ...rest } = state;
+  const { extra_config_dirs: _dirs, run_repos: _repos, tools: _tools, transcripts, status_sent, paused_ranges, reported_sessions, titles: _titles, session_titles: _sessionTitles, ...rest } = state;
   const inContainer = ({ container_id }: { container_id: string }): boolean => container_id !== HOST_CONTAINER_ID;
   return {
     ...rest,
@@ -121,7 +114,6 @@ export function withoutHostRecords(state: RuntimeState): RuntimeState {
     ...(status_sent === undefined ? {} : { status_sent: status_sent.filter(inContainer) }),
     ...(paused_ranges === undefined ? {} : { paused_ranges: paused_ranges.filter(inContainer) }),
     ...(reported_sessions === undefined ? {} : { reported_sessions: reported_sessions.filter(({ session }) => inContainer(session)) }),
-    ...(titles === undefined ? {} : { titles: titles.filter(inContainer) }),
   };
 }
 

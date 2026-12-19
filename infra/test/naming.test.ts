@@ -58,7 +58,7 @@ describe("settingsParameterName と stackName", () => {
 describe("反映に使う資源の名前", () => {
   it("パイプラインの資源の名前に、承認の方針の名前が無い", () => {
     expect(Object.keys(pipelineResourceNames(BASE_SETTINGS)).sort()).toEqual(
-      ["checkRole", "connection", "deployProject", "failedRule", "imageProjects", "notifyTopic", "pipeline", "prepareProject", "settingsParameter"].sort(),
+      ["checkRole", "connection", "deployProject", "failedRule", "imageProjects", "notifyTopic", "pipeline", "prepareProject", "settingsParameter", "stalledFunction"].sort(),
     );
   });
 

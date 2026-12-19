@@ -36,7 +36,7 @@ describe("画面マップの表", () => {
     expect(documented).toHaveLength(14);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
-  it("R17 は手元の会話の path で、nd ランタイムの更新と、会話を読む 3 つと問いに答える 3 つと、セッションのコンテナの 5 つと、渡すシークレットを読む操作と、セッションのキューを読む操作と、開始の画面が読む Issue の候補と、承認の 4 つの操作を持つ", () => {
+  it("R17 は手元の会話の path で、nd ランタイムの更新と、会話を読む 3 つと問いに答える 3 つと、セッションのコンテナの 5 つと、渡すシークレットを読む操作と、セッションのキューを読む操作と、エディターを開く・閉じる 2 つと、開始の画面が読む Issue の候補と、承認の 4 つの操作を持つ", () => {
     const route = ROUTES.find((r) => r.id === "R17");
     expect(route?.path).toBe("/m/:machineId/c/:containerId/sessions/:sessionId");
     expect(route?.operations).toEqual([
@@ -57,6 +57,8 @@ describe("画面マップの表", () => {
       "session_secrets.list",
       "session_clouds.list",
       "session_queues.list",
+      "session_editors.open",
+      "session_editors.close",
       "issue_candidates.list",
       "approvals.list",
       "approvals.get",
@@ -86,15 +88,11 @@ describe("画面マップの表", () => {
   it("利用者が呼ぶ操作は、どれもどこかの画面にある", () => {
     const used = new Set(ROUTES.flatMap((r) => r.operations));
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
-    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）と、次の 2 組である。
+    // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）と、サービスが立てる AI の操作である。
     // サービスが立てる AI の操作の画面は、AI を動かす課題（#10）がセッションの形で作り直す（web-routes.md の「画面マップ」）。
-    // セッションのエディターを開く・閉じる 2 つは、画面を #682 が作る（session-editor.md の「セッションのエディター」）。
-    const EDITORS = ["session_editors.open", "session_editors.close"];
-    expect(missing).toEqual(expect.arrayContaining(EDITORS));
-    // 相談の操作は、テーマの画面（R24）が呼ぶ（#819）
-    expect(missing.filter((name) => name.startsWith("consultation"))).toEqual([]);
-    const later = [...EDITORS];
-    const outside = missing.filter((name) => name !== "issue_requests.create" && !later.includes(name));
+    // 相談の操作は、テーマの画面（R24）が呼ぶ（#819）。セッションのエディターを開く・閉じる 2 つは、会話の画面（R17・R24）のエディターのパネルが呼ぶ（#682）
+    expect(missing.filter((name) => name.startsWith("consultation") || name.startsWith("session_editors."))).toEqual([]);
+    const outside = missing.filter((name) => name !== "issue_requests.create");
     expect(missing).toContain("issue_requests.create");
     expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
     expect(outside).toHaveLength(8);

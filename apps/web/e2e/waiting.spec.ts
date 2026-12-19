@@ -352,7 +352,7 @@ test("質問の待ち時間はハートビートが届いても質問が出た�
   const question = row(page, "請求書の一覧の並び順は");
   await expect(question).toContainText("待機 1 時間");
   const started = await question.locator("time").getAttribute("datetime");
-  world.others = [second({ open_questions: [asking], title: "次のハートビート", state: { kind: "asking", at: beat() } })];
+  world.others = [second({ open_questions: [asking], name: "次のハートビート", state: { kind: "asking", at: beat() } })];
   await expect(question).toContainText("次のハートビート", { timeout: 15_000 });
   await expect(question).toContainText("待機 1 時間");
   await expect(question.locator("time")).toHaveAttribute("datetime", started!);

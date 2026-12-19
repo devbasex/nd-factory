@@ -120,14 +120,18 @@ describe("見出しの名前", () => {
     expect(sent).toEqual([]);
   });
 
-  it("人が付けた名前を空にして確定すると、名前を外して自動の名前に戻す", async () => {
+  it("名前を空にして確定しても送らずに閉じ、元の名前のまま変わらない（#1328）", async () => {
     const { host, sent } = open();
     click(nameButton(host));
     typeInto(field(host), "   ");
     press(host, "Enter");
     await closed(host);
-    expect(sent).toEqual([{ machine_id: MACHINE, session_id: SES, name: null }]);
-    expect(host.textContent).toContain("自動のタイトルに戻しました");
+    click(nameButton(host));
+    typeInto(field(host), "");
+    act(() => field(host)!.blur());
+    await closed(host);
+    expect(sent).toEqual([]);
+    expect(nameButton(host)!.textContent).toBe("ログインの改善");
   });
 
   it("名前の無いまま空にして確定すると、送らずに閉じる", async () => {

@@ -21,6 +21,7 @@ import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
 import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
+import { useNoticeRead } from "./shared/notice-read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
@@ -305,6 +306,8 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   useVisibleReload(read.reload, io);
   useVisibleReload(noticeRead.reload, io);
   const writer = useWriter(client, io, { returnTo: "/approvals" });
+  // 通知から開いた（?item=…&notice=…）ら、その通知を既読にする
+  useNoticeRead(client, io);
 
   const unread = unreadOf(valueOf(noticeRead) ?? []);
   const open = useMarkRead(writer, unread);

@@ -4,6 +4,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
+import { loadApproval } from "../decisions/waiting.ts";
 import { load, loadAll, type Loaded, loadProject, workProjectOf } from "../projects/rows.ts";
 import { canSee } from "./create.ts";
 import { NOTICE_TTL_MS, noticeUrl, type Sender, type SendResult } from "./send.ts";
@@ -15,6 +16,9 @@ import { isUrgent } from "./urgency.ts";
 export type DeliverDeps = { readonly db: Db; readonly clock: Clock; readonly log: Logger; readonly send: Sender; readonly webOrigin: string };
 
 const ATTEMPTS = 3;
+
+// 通知先へ送る種類。「承認待ち・問い合わせ」に並ぶ依頼（承認・質問・検証依頼）だけ
+const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "question", "verification"]);
 
 export const userPk = (userId: string): string => `USER#${userId}`;
 
@@ -58,14 +62,17 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">,
   // 仕事のリポジトリの通知には、詳しい内容を出す通知先でも名前と題を載せない（I36）
   const hidden = detailed && (await workProjectOf(db, notice.user_id))?.row.project_id === notice.project_id;
   const project = detailed && !hidden ? (await loadProject(db, notice.project_id))?.row.name : undefined;
+  // 依頼の題（「承認待ち・問い合わせ」の行の題）も、詳しい内容を出す通知先にだけ載せる
+  const subject = detailed && !hidden && notice.target_id.startsWith("apr_") ? (await loadApproval(db, notice.project_id, notice.target_id))?.row.title : undefined;
   return {
     kind: notice.kind,
     url: noticeUrl(deps.webOrigin, notice),
-    tag: notice.notice_id,
+    // 依頼の ID を印にする。同じ依頼の通知は端末で 1 つにまとまり、答えた画面がこの印で閉じる
+    tag: notice.target_id,
     issues: hidden ? [] : notice.issue_numbers,
     // 仕事のリポジトリでは、変わる動作の 1 文も載せない
     approval: hidden && notice.approval !== undefined ? { ...notice.approval, behavior: undefined } : notice.approval,
-    details: { project, title: hidden ? undefined : notice.issue_title },
+    details: { project, title: hidden ? undefined : notice.issue_title, subject },
   };
 }
 
@@ -74,6 +81,8 @@ export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<voi
   const notice = (await load(db, noticeCodec, key, "notices"))?.row;
   // 送達の状態がある行は、前の回が送り終えている
   if (notice === undefined || Object.keys(notice.deliveries).length > 0) return;
+  // 送るのは、人の答えを待つ依頼が出たときだけ。前の版の行（終わった・止まった・上限額）は一覧で読めるが、送らない
+  if (!PUSHED_KINDS.has(notice.kind)) return;
   // 行ができた後に席を失った人には送らない（I2）
   if (!(await canSee(db, notice.user_id, notice.project_id))) return;
   const destinations = (await destinationsOf(db, notice.user_id)).filter((d) => d.row.state === "active");

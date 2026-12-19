@@ -123,8 +123,8 @@ describe("セッションのエディターの通し", () => {
     docker(["run", "-d", "--name", CONTAINER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--entrypoint", "sleep", image, "infinity"]);
     docker(["exec", "-u", "0", "-i", CONTAINER, "sh", "-c", "cat > /opt/nd-session/session.sh"], await readFile(SESSION_SCRIPT, "utf8"));
     for (const [path, content] of Object.entries(DEMO_FILES)) docker(["exec", "-i", CONTAINER, "sh", "-c", `mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", `${WORKSPACE}/${path}`], content);
-    // 作業場所の信頼の確かめ（このテストの外の話）を出さない
-    docker(["exec", "-i", CONTAINER, "sh", "-c", "mkdir -p /work/.nd/editor/data/User && cat > /work/.nd/editor/data/User/settings.json"], '{"security.workspace.trust.enabled": false, "telemetry.telemetryLevel": "off", "workbench.startupEditor": "none"}');
+    // 作業場所の信頼の確かめは設定で止めず、session.sh の起動の引数（--disable-workspace-trust）だけで出ないことを確かめる
+    docker(["exec", "-i", CONTAINER, "sh", "-c", "mkdir -p /work/.nd/editor/data/User && cat > /work/.nd/editor/data/User/settings.json"], '{"telemetry.telemetryLevel": "off", "workbench.startupEditor": "none"}');
 
     const tickets = { browser: TICKET(), runtime: TICKET() };
     const editorServer = createServer();
@@ -154,8 +154,12 @@ describe("セッションのエディターの通し", () => {
 <script>
   const frame = document.getElementById("editor");
   window.events = [];
+  window.opened = [];
+  // 画面のファイルの名前から開くのと同じく、開くファイルと行を postMessage で渡す
+  window.openFile = (path, line, issue) => frame.contentWindow.postMessage({ type: "nd-editor.open", path, line, issue }, ${JSON.stringify(editorOrigin)});
   window.addEventListener("message", (event) => {
     window.events.push(event.data && event.data.type);
+    if (event.origin === ${JSON.stringify(editorOrigin)} && event.data.type === "nd-editor.opened") window.opened.push(event.data.place);
     if (event.origin === ${JSON.stringify(editorOrigin)} && event.source === frame.contentWindow && event.data.type === "nd-editor.ready") {
       frame.contentWindow.postMessage({ type: "nd-editor.ticket", ticket: ${JSON.stringify(tickets.browser)} }, ${JSON.stringify(editorOrigin)});
     }
@@ -221,6 +225,12 @@ describe("セッションのエディターの通し", () => {
     await expect(workbench().locator(".explorer-folders-view .monaco-list-row", { hasText: "src" }).count()).resolves.toBe(1);
   }, 180_000);
 
+  it("作業場所を信頼するかを尋ねず、Restricted Mode の帯も出ない", async () => {
+    await expect(workbench().getByText("Restricted Mode", { exact: false }).count()).resolves.toBe(0);
+    await expect(workbench().getByText("Trust this folder", { exact: false }).count()).resolves.toBe(0);
+    await expect(workbench().locator(".monaco-dialog-box").count()).resolves.toBe(0);
+  });
+
   it("ファイルを開いて中身を読み、編集して保存するとコンテナのファイルが変わる", async () => {
     await workbench().locator(".explorer-folders-view .monaco-list-row", { hasText: "notes.txt" }).click();
     await workbench().locator(".monaco-editor .view-lines", { hasText: "needle-in-haystack" }).waitFor();
@@ -231,6 +241,25 @@ describe("セッションのエディターの通し", () => {
     await expect.poll(() => inContainer(`${WORKSPACE}/notes.txt`), { timeout: 30_000 }).toContain("saved through the relay");
   }, 120_000);
 
+  it("画面から渡したファイルの行を、VS Code の画面を読み直さずに開く。実行の作業場所に残っていればそちらを開く", async () => {
+    const frames = page.frames().map((frame) => frame.url());
+    await settle();
+    await page.evaluate('window.openFile("src/lib.ts", 2, null)');
+    await workbench().locator(".tab.active", { hasText: "lib.ts" }).waitFor({ timeout: 60_000 });
+    await workbench().locator("#status\\.editor\\.selection", { hasText: /Ln 2,/ }).waitFor({ timeout: 30_000 });
+    docker(["exec", "-i", CONTAINER, "sh", "-c", `mkdir -p ${WORKSPACE}/.worktrees/run/7 && cat > ${WORKSPACE}/.worktrees/run/7/notes.txt`], "the run's copy\n");
+    await page.evaluate('window.openFile("notes.txt", 1, 7)');
+    await workbench().locator(".monaco-editor .view-lines", { hasText: "the run's copy" }).waitFor({ timeout: 60_000 });
+    await expect.poll(() => page.evaluate("window.opened")).toEqual(["main", "worktree"]);
+    // 枠は開き直さず、開くファイルはどの枠の URL にも入らない
+    expect(page.frames().map((frame) => frame.url())).toEqual(frames);
+    for (const url of frames) expect(url).not.toMatch(/lib\.ts|notes\.txt/);
+    // 後のテストがツリーの notes.txt を 1 つと決めて押すので、実行の作業場所を消し、開いたタブも閉じる
+    docker(["exec", CONTAINER, "rm", "-rf", `${WORKSPACE}/.worktrees`]);
+    await runCommand("View: Close All Editors");
+    await expect.poll(() => workbench().locator(".explorer-folders-view .monaco-list-row", { hasText: "notes.txt" }).count(), { timeout: 30_000 }).toBe(1);
+  }, 150_000);
+
   it("検索で、作業場所のファイルの中の語が見つかる", async () => {
     await runCommand("Search: Find in Files");
     await page.keyboard.type("needle-in-haystack");
@@ -240,6 +269,8 @@ describe("セッションのエディターの通し", () => {
   it("ターミナルで打ったコマンドがコンテナの中で動く", async () => {
     await runCommand("Terminal: Create New Terminal");
     await workbench().locator(".terminal-wrapper.active").waitFor({ timeout: 60_000 });
+    // 信頼の確かめ（「Do you trust the authors of the files in this folder?」）を挟まずにターミナルが開く
+    await expect(workbench().locator(".monaco-dialog-box").count()).resolves.toBe(0);
     // シェルが立ち上がる前に打った文字は捨てられることがあるので、ファイルができるまで打ち直す
     await expect
       .poll(

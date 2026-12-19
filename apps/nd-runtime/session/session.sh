@@ -294,7 +294,7 @@ editor_start() {
     editor_defaults
     rm -f "$editor_socket"
     nohup "$code_server" --socket "$editor_socket" --socket-mode 600 --auth none --disable-telemetry --disable-update-check --disable-proxy \
-      --disable-getting-started-override --idle-timeout-seconds 300 --user-data-dir "$editor_dir/data" --extensions-dir "$editor_dir/extensions" \
+      --disable-getting-started-override --disable-workspace-trust --idle-timeout-seconds 300 --user-data-dir "$editor_dir/data" --extensions-dir "$editor_dir/extensions" \
       "$folder" > "$editor_dir/code-server.log" 2>&1 < /dev/null 9>&- &
     until editor_alive; do
       waited=$((waited + 1))
@@ -913,6 +913,24 @@ editor)
     socket.on("error", () => process.exit(1));
     socket.on("close", () => process.exit(0));
   ' "$editor_socket"
+  ;;
+
+# 開いている VS Code に、リポジトリ $2 の作業場所からの相対の path $3 の、行 $4 を出させる（code-server の --reuse-window）。
+# Issue の番号 $5 があり、その実行の作業場所（.worktrees/run/<番号>/）にファイルが残っていればそちらを開く。開いた作業場所を書く
+editor-open)
+  folder=$(clone_dir "${2:?}")
+  path=${3:?}
+  line=${4:?}
+  case "$path" in /* | ../* | */../* | */.. | ..) fail 2 "作業場所の外の path: $path" ;; esac
+  [[ "$line" =~ ^[1-9][0-9]{0,6}$ ]] || fail 2 "行の番号: $line"
+  file=$folder/$path
+  place=main
+  if [[ "${5-}" =~ ^[1-9][0-9]{0,6}$ ]] && [ -e "$folder/.worktrees/run/$5/$path" ]; then
+    file=$folder/.worktrees/run/$5/$path
+    place=worktree
+  fi
+  "$code_server" --user-data-dir "$editor_dir/data" --reuse-window "$file:$line" > /dev/null 2>&1 < /dev/null || fail 24 "開いている VS Code が見つかりません"
+  echo "$place"
   ;;
 
 # 会話が作業中（working）の間は、エディターを読むだけにする（on）。待機中と要対応に戻ると、編集できるようにする（off）。

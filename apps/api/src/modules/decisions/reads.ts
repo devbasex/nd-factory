@@ -6,6 +6,8 @@ import type { Id } from "@nd-factory/core/ids";
 import { load, parsed, projectPk, projectTargetOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
+import { WAKE_WINDOW_MS } from "../local/inputs.ts";
+import { wakeMachines } from "../local/wake.ts";
 import { answerableNow, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial } from "./material.ts";
@@ -122,6 +124,11 @@ export const approvalsGetHandler =
     // 答えられない理由。待っていない依頼は、だれが読んでも同じ理由にする（#1181）
     const cannotAnswer = !waiting ? null : (notWaited ?? (place === null ? "not_owner" : null));
     const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
+    // 答えたばかりでまだ PC へ渡していなければ、その PC を起こし、次のハートビートを待たずに答えを取りに来させる（#1343）。
+    // 答える操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、画面が答えた直後に読むここで起こす
+    if (place !== null && ctx.principal.kind === "human" && row.state === "answered" && row.delivery === "pending" && answer !== null && ctx.clock.epochMs() - Date.parse(answer.answered_at) < WAKE_WINDOW_MS) {
+      await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "wake", machineId: place.machine_id });
+    }
     return {
       result: {
         ok: true,

@@ -805,7 +805,7 @@
       },
       "targets": {
         "title": "Notification destinations",
-        "help": "We notify you when a request needs your approval and when a question or work is waiting for you",
+        "help": "We notify you only when something new needs your approval or reply in \"Waiting for you\". Tapping it opens that item, and answering closes the notification on this device",
         "empty": "No destinations yet. Nothing is sent until you add one",
         "kinds": {
           "web_push": "Device notification",
@@ -834,7 +834,7 @@
         "showDetails": "Show details",
         "hideDetails": "Hide details",
         "showDetailsTitle": "Show details?",
-        "detailsRisk": "With details on, notifications include the project name, the issue title, and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
+        "detailsRisk": "With details on, notifications include the project name, the issue title, the request title (as the notification title), and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
         "detailsShown": "Details will appear from the next notification",
         "detailsHidden": "Details will be hidden from the next notification",
         "remove": "Remove",
@@ -2899,13 +2899,35 @@
       "run": "Run details",
       "approval": "Approval material",
       "question": "Decision material",
-      "verification": "Verification request"
+      "verification": "Verification request",
+      "editor": "Editor"
     },
     "sidePanel": {
       "name": "Side panel",
       "open": "Open the side panel",
       "close": "Close the side panel",
       "resize": "Side panel width"
+    },
+    "editor": {
+      "readonly": "Claude is working. You can edit once it finishes",
+      "mainPlace": "The run's working folder is gone, so the file in the main working folder was opened. It may differ from the version in the diff",
+      "openFailed": "Could not open this line. Update the nd runtime, or open the file inside the editor",
+      "openHere": "Open in the editor",
+      "github": "GitHub",
+      "wide": "Expand",
+      "narrow": "Restore",
+      "machineSettings": "Machine settings",
+      "openAnyway": "Open anyway",
+      "reconnect": "Reconnect",
+      "blocks": {
+        "stopped": "The session is stopped, so the editor cannot open. Resume it to open the editor",
+        "disconnected": "Your machine is not connected. The editor opens once the machine is connected",
+        "outdated": "The nd runtime on this machine cannot open the editor. Update the nd runtime",
+        "memory": "Your machine has less than 1.5 GB of free memory. Opening the editor may slow the machine down",
+        "dropped": "The connection to the editor was lost and has not come back for 30 seconds",
+        "unavailable": "The editor is not available in this installation",
+        "failed": "Could not open the editor"
+      }
     },
     "approval": {
       "card": "Approval request: {{title}}",
@@ -2971,6 +2993,7 @@
         "stuck": "Failed",
         "repeated": "Stopped after the same failure repeated",
         "auth_stopped": "Stopped because sign-in expired",
+        "escalated": "Stopped after the referee could not fix it",
         "verifying": "Awaiting verification",
         "done": "Done",
         "lost": "Interrupted",
@@ -3191,10 +3214,8 @@
       "label": "Session name",
       "save": "Save name",
       "editOf": "{{name}} (select to rename)",
-      "auto": "Use automatic title",
-      "hint": "A name you set is never replaced by the automatic title. Choose \"Use automatic title\" to go back to the title made from the conversation.",
+      "hint": "The name never changes with the conversation. It can't be empty.",
       "saved": "Name changed",
-      "automatic": "Switched back to the automatic title",
       "copyShortId": "Copy short session ID {{id}}"
     }
   },

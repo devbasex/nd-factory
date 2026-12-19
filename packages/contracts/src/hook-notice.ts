@@ -1,6 +1,6 @@
 // hook が渡した文の行の読み方。裏で待つ hook（asyncRewake）の文は、Claude Code が、知らせの印と「hook blocking error」の語で包んで人の発言の形で会話ログに書く。
 // ツールの実行の切れ目の hook（PostToolBatch）の文は、attachment の行に、包まずに書く
-// 画面（会話の表示）と nd ランタイム（今の状況のタイトルの材料）が同じ読み方をする。頭の 1 行は nd ランタイムが inputMark で付ける
+// 画面（会話の表示）がこの読み方をする。頭の 1 行は nd ランタイムが inputMark で付ける
 import type { InputOrigin } from "./rows/local.ts";
 
 const HOOK_NOTICE = /^<task-notification>\n<summary>[^\n]*<\/summary>\n<\/task-notification>\n<system-reminder>\n\S+ hook blocking error from command "/;

@@ -343,10 +343,6 @@ const sessionFile = z.object({
   last_at: utcDateTime,
 });
 
-// 会話のタイトル。nd ランタイムが会話ログから決める（machine-conversations.md の「会話のタイトル」）。会話の中身を含むので、会話と同じ人だけに見せる
-export const SESSION_TITLE_MAX = 200;
-export const sessionTitle = z.string().min(1).max(SESSION_TITLE_MAX);
-
 export const localSessionRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   container_id: storedContainerId,
@@ -356,8 +352,6 @@ export const localSessionRow = overwriteRow(1, {
   parent_file_id: fileId.optional(),
   tool_use_id: z.string().min(1).max(128).optional(),
   name: z.string().max(128),
-  // 会話のタイトル。タイトルを送らない版の nd ランタイムの会話と、まだタイトルの無い会話には無い
-  title: sessionTitle.optional(),
   role: localRole,
   started_at: utcDateTime,
   ndf_version: z.string().min(1).max(32).optional(),
@@ -631,7 +625,8 @@ export const sessionContainerRow = overwriteRow(1, {
   repository: z.string().min(1).max(141),
   // 始めるブランチ。決めていなければ null（リポジトリの既定のブランチ）
   branch: branchName.nullable(),
-  // 人が決めた名前。決めていなければ無く、nd ランタイムが決めた会話のタイトルを出す
+  // セッションの名前。人が決めなければ、始めたときにリポジトリの名前と始めた時刻を一度だけ付け、その後は自動で変えない。
+  // 名前を付ける前に作った行には、持ち主のマシンの次のハートビートまで無い（containers.ts の名前の補い）
   name: sessionName.optional(),
   // 短いセッション ID の番号。付ける前に作った行には、持ち主のマシンの次のハートビートまで無い
   short_id: sessionNumber.optional(),

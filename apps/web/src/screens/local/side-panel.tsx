@@ -4,15 +4,19 @@ import { Button, Icon } from "../../ui/button.tsx";
 import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
-// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx にある
+// 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
+// セッションのエディターの中身は editor-panel.tsx にある
 
-const KINDS = ["queue", "run", "approval", "question", "verification"] as const;
+const KINDS = ["queue", "run", "approval", "question", "verification", "editor"] as const;
 export type PanelKind = (typeof KINDS)[number];
 /** 依頼の資料を出すパネル */
 export type MaterialPanel = Extract<PanelKind, "approval" | "question" | "verification">;
 
-// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠
-const PARAMS = ["panel", "repo", "issue", "name", "id", "notice", "tab", "ev"];
+// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠、wide はエディターを広げた形
+const PARAMS = ["panel", "repo", "issue", "name", "id", "notice", "tab", "ev", "wide"];
+
+/** エディターを広げた形（`&wide=1`）か */
+export const isWide = (search: string): boolean => panelOf(search) === "editor" && new URLSearchParams(search).get("wide") === "1";
 
 /** 依頼の区分が開くパネル。`ndf ask` の質問は判断資料、検証依頼は検証依頼の手順、ほかは承認資料 */
 export const panelOfGate = (gate: string): MaterialPanel => (gate === "ask" ? "question" : gate === "verify" ? "verification" : "approval");
@@ -107,6 +111,8 @@ export function SidePanel({
   tabs,
   onTab,
   onClose,
+  wide = false,
+  actions = null,
   children,
 }: {
   kind: PanelKind;
@@ -116,6 +122,10 @@ export function SidePanel({
   tabs: readonly PanelTab[];
   onTab: (search: string) => void;
   onClose: () => void;
+  // エディターを広げた形。会話を隠して、画面の幅いっぱいに出す
+  wide?: boolean;
+  // 見出しに置く、種類ごとのボタン（エディターの「広げる」「戻す」）
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -144,7 +154,7 @@ export function SidePanel({
   return (
     <>
       <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" />
-      <aside ref={panel} id={PANEL_ID} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
+      <aside ref={panel} id={PANEL_ID} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind} data-wide={wide}>
         <header className="nd-panel-head">
           <div className="nd-panel-tabs" role="tablist" aria-label={t("local.sidePanel.name")} onKeyDown={onKeyDown}>
             {tabs.map((tab) => (
@@ -165,6 +175,7 @@ export function SidePanel({
               </button>
             ))}
           </div>
+          {actions}
           {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す） */}
           <Button onClick={onClose}>{t("common.close")}</Button>
         </header>

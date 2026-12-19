@@ -36,12 +36,13 @@ import { readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
 import { readSessionSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
-import { conversationLanguageOfUser } from "../users/profile.ts";
+import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, readInputs } from "./inputs.ts";
 import { type AskAudit, askedFailures, autoAskWrites } from "./queue-asks.ts";
 import { readSessions } from "./rows.ts";
+import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
 import { chooseSecrets, clisFor } from "./session-secrets.ts";
@@ -216,12 +217,14 @@ async function continueWrites(ctx: HandlerContext, machine: MachineRow, can: Sta
   return [found.check, ...(isActive(found.session) ? stopWrites(found.session, ctx.clock.iso()) : [])];
 }
 
-// 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）
+// 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）。
+// 名前を決めずに始めたら、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にする
 async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "clouds" | "continue_from">): Promise<HandlerOutput> {
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
   const numbered = await readSessionNumber(ctx.db, machine.user_id);
   const shortId = nextSessionNumber(numbered);
   const now = ctx.clock.iso();
+  const name = over.name ?? startedName(can.repository.github_repo, now, await timeZoneOfUser(ctx.db, machine.user_id));
   const row: Omit<SessionContainerRow, "incarnation" | "schema_version"> = {
     version: 1,
     machine_id: machine.machine_id,
@@ -230,6 +233,7 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
     // GitHub の綴りにそろえる
     repository: can.repository.github_repo,
     ...over,
+    name,
     short_id: shortId,
     state: "preparing",
     step: "image",
@@ -244,8 +248,8 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
   return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), sessionNumberWrite(machine.user_id, numbered, shortId, "rebuild"), ...can.checks]);
 }
 
-// name は、名前の変更では新しい名前（null で外す）、キューの項目の操作では項目の名前
-type ChangeItem = { readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string | null; readonly reason?: string | null };
+// name は、名前の変更では新しい名前、キューの項目の操作では項目の名前
+type ChangeItem = { readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null };
 type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: ChangeItem) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
@@ -399,17 +403,16 @@ const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = nu
 };
 
 // 名前（タイトル）を変える。マシンへの指示を残さず、世代も進めないので、止めたセッションとマシンがつながっていないセッションも変えられる。
-// null は人の決めた名前を外し、nd ランタイムが決める会話のタイトルへ戻す。削除の途中は断る。同じ名前の 2 回目は何も書かない
-const rename: Change = (row, ctx, _machine, { name = null }) => {
+// 名前は外せない（形が空の名前を断る）。削除の途中は断る。同じ名前の 2 回目は何も書かない
+const rename: Change = (row, ctx, _machine, { name }) => {
   if (row.state === "deleting") return STATE_MISMATCH;
-  if ((row.name ?? null) === name) return accepted(row);
-  const update = name === null ? { kind: "remove" as const, path: "name" } : { kind: "set" as const, path: "name", value: name };
+  if (name === undefined || row.name === name) return accepted(row);
   return accepted(row, [
     {
       table: "local",
       op: "update",
       key: sessionContainerKey(row),
-      update: [update, { kind: "set", path: "updated_at", value: ctx.clock.iso() }, { kind: "increment", path: "version", by: 1 }],
+      update: [{ kind: "set", path: "name", value: name }, { kind: "set", path: "updated_at", value: ctx.clock.iso() }, { kind: "increment", path: "version", by: 1 }],
       condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
       onConflict: "state_mismatch",
     },
@@ -464,12 +467,18 @@ async function seatlessSessions(db: Db, userId: Id<"usr">, rows: readonly Sessio
 
 // 持ち主が席を失ったチームのセッションを止め、マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。
 // 短いセッション ID の無い行（付ける前に作ったもの）には番号を付ける。並んだ採番に外れたら、次の回に付ける。
+// 名前の無い行（始めたときの名前を付ける前に作ったもの）には、前の版の会話のタイトルか始めたときの名前を一度だけ付ける。
 // sessions が無ければ（Docker に聞けなかった回）状態を合わせない。返す値は、マシンがまだ終えていない指示があるか
 export async function containersHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessions: HeartbeatContainers["sessions"], nowMs: number, editors?: EditorAccess): Promise<boolean> {
   const unnumbered = await readContainers(db, machineId);
   const backfill = unnumbered.some((row) => row.short_id === undefined) ? backfillWrites(userId, await readSessionNumber(db, userId), unnumbered) : [];
   if (backfill.length > 0) await writeAtomically(db, backfill);
-  const rows = backfill.length === 0 ? unnumbered : await readContainers(db, machineId);
+  const unnamed = (backfill.length === 0 ? unnumbered : await readContainers(db, machineId)).filter((row) => row.name === undefined);
+  if (unnamed.length > 0) {
+    const [conversations, timeZone] = await Promise.all([readSessions(db, machineId), timeZoneOfUser(db, userId)]);
+    for (const row of unnamed) await write(db, nameWrite(row, await legacyName(db, row, conversations, timeZone)));
+  }
+  const rows = backfill.length === 0 && unnamed.length === 0 ? unnumbered : await readContainers(db, machineId);
   const now = new Date(nowMs).toISOString();
   const seatless = await seatlessSessions(db, userId, rows);
   for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
