@@ -41,7 +41,7 @@ export function wakeBackoffMs(failures: number): number {
  * 切れた・つながらなかった理由。`unavailable` はつなぐ前に止めた（接続先・状態・署名が無い）、`rejected` は握手が拒まれた、
  * `pong_timeout` は ping に pong が返らなかった、`error` と `closed` は回線の誤りと、相手か途中からの切断
  */
-export type WakeCloseReason = "unavailable" | "rejected" | "pong_timeout" | "error" | "closed";
+type WakeCloseReason = "unavailable" | "rejected" | "pong_timeout" | "error" | "closed";
 
 export type WakeClosed = {
   /** つながった後に切れた（握手に成功していた） */
