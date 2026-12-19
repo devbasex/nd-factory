@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
-import { smallTargets } from "./support/measure.ts";
+import { LONG_EVIDENCE } from "./support/long-evidence.ts";
+import { smallTargets, spilledText } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // オーガナイザーが先に捌く（#1385。docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。
@@ -77,4 +78,14 @@ test("人へ出した依頼は、取り次ぎの選択肢と記述欄で答え�
   await answers.getByLabel("記述（任意）").fill("来月に見直す");
   await send.click();
   await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", reason: "来週まで待つ\n来月に見直す" })]);
+});
+
+test("取り次ぎの資料で長い 1 行の根拠を開いても、ページが横に広がらず、抜粋の文が枠の内側に収まる（#1449）", async ({ page }) => {
+  const world = worldOf();
+  world.replies["approvals.get"] = { ok: true, item: { ...RELAYED, relay: { ...(RELAYED["relay"] as Row), evidence: LONG_EVIDENCE } } };
+  await open(page, world, `/approvals?item=approval%3A${ID}`);
+  const evidence = main(page).locator('[data-part="relay"] [data-part="ask-evidence"]');
+  await expect(evidence.locator("[data-evidence]")).toHaveCount(LONG_EVIDENCE.length);
+  await expect(evidence.locator('[data-evidence="2"]')).toContainText("a1b2c3d4");
+  expect(await spilledText(page, '[data-part="ask-evidence"] pre, [data-part="ask-evidence"] li > p')).toEqual([]);
 });

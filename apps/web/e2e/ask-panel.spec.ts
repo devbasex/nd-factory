@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
-import { smallTargets } from "./support/measure.ts";
+import { LONG_EVIDENCE } from "./support/long-evidence.ts";
+import { smallTargets, spilledText } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // `ndf ask` の質問の行と、判断資料のパネル（#629）。根拠のリンクが資料の該当する行を開くこと・回答
@@ -96,4 +97,21 @@ test("選択肢と文で回答する。何も選ばずには送らない", async
   await panel(page).getByLabel("回答の文（任意）").fill("来週に見直す");
   await answer.click();
   await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", option: "足さない", reason: "来週に見直す" })]);
+});
+
+test("長い 1 行の根拠と見本を開いても、ページが横に広がらず、抜粋と見本の文が枠の内側に収まる（#1449）", async ({ page }) => {
+  const original = (ASK["material"] as { ask: Row }).ask;
+  const options = (original["options"] as Row[]).map((option, index) => (index === 0 ? { ...option, sample: LONG_EVIDENCE.map((e) => e.excerpt).join("\n") } : option));
+  const ask = { ...original, evidence: LONG_EVIDENCE, options };
+  const world = worldOf();
+  world.replies["approvals.get"] = { ok: true, item: { ...ASK, material: { ...(ASK["material"] as Row), ask } } };
+  await open(page, world, `${SESSION}?panel=question&id=${ID}&tab=evidence`);
+  const evidence = panel(page).locator('[data-part="ask-evidence"]');
+  await expect(evidence.locator("[data-evidence]")).toHaveCount(LONG_EVIDENCE.length);
+  await expect(evidence.locator('[data-evidence="2"]')).toContainText("a1b2c3d4");
+  expect(await spilledText(page, '[data-part="ask-evidence"] pre, [data-part="ask-evidence"] li > p')).toEqual([]);
+
+  await panel(page).getByRole("button", { name: "選択肢の比較" }).click();
+  await expect(panel(page).locator("[data-sample] pre")).toContainText("a1b2c3d4");
+  expect(await spilledText(page, "[data-sample] pre")).toEqual([]);
 });

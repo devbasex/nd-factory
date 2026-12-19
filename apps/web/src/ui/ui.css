@@ -3200,6 +3200,18 @@ input.nd-head-name {
 .nd-ask-compare {
   overflow-x: auto;
 }
+/* 根拠の抜粋と見本は、段落の文も読めるよう枠の幅で折り返し、長い語も途中で折る。それでも超えるものは枠の中だけで横に流す（#1449）。
+   根拠の場所とコマンドも枠の幅で折り返す */
+.nd-excerpt pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-part="ask-evidence"] > li {
+  min-inline-size: 0;
+}
+[data-part="ask-evidence"] > li > p {
+  overflow-wrap: anywhere;
+}
 [data-part="ask-evidence"] > li[aria-current="true"] {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;

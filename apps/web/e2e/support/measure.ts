@@ -295,3 +295,20 @@ export async function layoutFaults(page: Page, allowed: readonly string[] = ELLI
     return faults;
   }, allowed);
 }
+
+/**
+ * 枠の中の文が枠からはみ出した要素（#1449）。selector の要素ごとに、中の文が自分の枠の幅を超えたもの（scrollWidth）と、
+ * 自分の枠が親の枠の外へ出たものを「要素 中身」の形で返す。画面の横幅が広がったものも返す
+ */
+export async function spilledText(page: Page, selector: string): Promise<string[]> {
+  return page.evaluate((selector) => {
+    const found = [...document.querySelectorAll<HTMLElement>(selector)].filter((e) => e.checkVisibility()).flatMap((e) => {
+      const box = e.getBoundingClientRect();
+      const outer = e.parentElement!.getBoundingClientRect();
+      const spilled = e.scrollWidth > e.clientWidth + 1 || box.right > outer.right + 1 || box.right > innerWidth + 1;
+      return spilled ? [`${e.tagName} ${(e.textContent ?? "").trim().slice(0, 30)} ${e.scrollWidth}>${e.clientWidth}`] : [];
+    });
+    if (document.documentElement.scrollWidth > innerWidth) found.push(`画面の横幅 ${document.documentElement.scrollWidth} > ${innerWidth}`);
+    return found;
+  }, selector);
+}
