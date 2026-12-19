@@ -48,7 +48,7 @@ import { chooseClouds } from "./session-clouds.ts";
 import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
 
@@ -133,7 +133,7 @@ function listHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
     const { principal } = ctx;
     const wanted = (raw as { readonly machine_id?: string }).machine_id;
-    if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
+    if (!readsOwnLocal(principal)) return EMPTY_LIST;
     const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted" && (wanted === undefined || m.machine_id === wanted));
     const [read, hidden] = await Promise.all([Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id))), hiddenContainers(ctx, machines.map((m) => m.machine_id))]);
     const rows = read.map((of) => of.filter((row) => !hidden.has(row.session_id)));
@@ -177,14 +177,13 @@ async function readQueue(db: Db, machineId: string, sessionId: string, nowMs: nu
 const queuesListHandler: Handler = async (raw, ctx) => {
   const item = raw as { readonly machine_id: string; readonly session_id: string };
   const { principal } = ctx;
-  const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
-  if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return empty;
+  if (!readsOwnLocal(principal)) return EMPTY_LIST;
   const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === item.machine_id);
   const sessionId = parseId("ses", item.session_id);
-  if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return empty;
+  if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return EMPTY_LIST;
   const nowMs = ctx.clock.epochMs();
   const row = await readQueue(ctx.db, machine.machine_id, sessionId, nowMs);
-  if (row === null) return empty;
+  if (row === null) return EMPTY_LIST;
   // 会話へ対処を頼んだ失敗。失敗が無ければ、会話への文を読まない
   const asked = queueFailures(row.queue).length === 0 ? [] : askedFailures(sessionId, row.queue, await readInputs(ctx.db, machine.machine_id, nowMs));
   return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at, asked }], next_cursor: null }, writes: [] };

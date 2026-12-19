@@ -11,7 +11,7 @@ import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { EMPTY_LIST, localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）、最終閲覧時刻の書き込み。
@@ -46,7 +46,6 @@ const READ_MARK_TTL_SECONDS = 86_400;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const ITEM_INVALID = { ok: false, status: 400, reason: "item_invalid" } as const;
-const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
 
 const textOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
@@ -148,7 +147,7 @@ async function placeFilterOf(db: Db, machine: MachineRow, state: string | null):
 export function localSessionsListHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const owner = readerOf(ctx.principal);
-    if (owner === null) return empty;
+    if (owner === null) return EMPTY_LIST;
     const body = record(item);
     const nowMs = ctx.clock.epochMs();
     const only = textOf(body["machine_id"]);
