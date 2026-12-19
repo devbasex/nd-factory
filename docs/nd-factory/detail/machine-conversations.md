@@ -9,7 +9,6 @@ covers:
   - "apps/nd-runtime/src/terminal.ts"
   - "apps/nd-runtime/src/browser-approval.ts"
   - "apps/nd-runtime/src/collect.ts"
-  - "apps/nd-runtime/test/collect.test.ts"
   - "apps/nd-runtime/src/conversations.ts"
   - "apps/nd-runtime/src/tail.ts"
   - "apps/nd-runtime/src/pause-ranges.ts"
