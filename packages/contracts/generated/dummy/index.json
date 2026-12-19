@@ -118,6 +118,7 @@
   "secrets.update": "secrets.update.json",
   "secrets.delete": "secrets.delete.json",
   "session_secrets.list": "session_secrets.list.json",
+  "session_secrets.give": "session_secrets.give.json",
   "session_clouds.list": "session_clouds.list.json",
   "given_secrets.list": "given_secrets.list.json",
   "usage.get": "usage.get.json",

@@ -159,6 +159,9 @@ project_repos() {
 language=${ND_LANGUAGE:-/opt/nd-session/language.json}
 # 入口を置き換える前の claude へのリンク
 claude_real=${ND_CLAUDE_REAL:-/opt/nd-session/claude}
+# シェルが始まるたびに、置き場の今の組を環境変数にする読み込みのスクリプト（docs/nd-factory/detail/secrets.md の「コンテナの中の置き場と読み込み」）。
+# 値は持たない。`secrets-entry` が root で置き、非対話の bash は BASH_ENV で、対話のシェルは PROMPT_COMMAND で読む
+secrets_loader=${ND_SECRETS_LOADER:-/opt/nd-session/secrets-env.sh}
 
 # 仕事のリポジトリが今も private か（design.md の I38）。確かめられなければ止める
 must_be_private() {
@@ -220,23 +223,25 @@ lacks_workflow() {
   [ -n "$scopes" ] && [[ ",$scopes," != *,workflow,* ]]
 }
 # 渡されたシークレットとクラウドの証明の環境変数を足した環境で、コマンドに置き換わる。値を引数・tmux のコマンド・ボリュームに出さない。
-# ファイルで渡す型は、環境変数にそのパスを入れる。渡されていなければ、そのまま動かす。同じ名前なら、シークレットを優先する。
+# シークレットは、置き場の env.sh を bash が読んで足す（ファイルで渡す型は、環境変数にそのパスが入る）。読み込みのスクリプトがあれば BASH_ENV に
+# パスだけを入れ、起こしたコマンドの中で後から始まる bash も、後から渡された組を読む。渡されていなければ、そのまま動かす。同じ名前なら、シークレットを優先する。
 # gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す
 with_secrets() {
   python3 -c '
 import json, os, sys
-root, command = sys.argv[1], sys.argv[2:]
+root, loader, command = sys.argv[1], sys.argv[2], sys.argv[3:]
 env = dict(os.environ)
 if os.path.exists(root + "/cloud/env.json"):
     with open(root + "/cloud/env.json") as given:
         env.update(json.load(given))
-if os.path.exists(root + "/secrets.json"):
-    with open(root + "/secrets.json") as given:
-        for s in json.load(given):
-            env[s["name"]] = root + "/files/" + s["name"] if s["kind"] == "file" else s["value"]
 if "GOOGLE_APPLICATION_CREDENTIALS" in env:
     env.setdefault("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", env["GOOGLE_APPLICATION_CREDENTIALS"])
-os.execvpe(command[0], command, env)' "$secrets" "$@"
+env["ND_SECRETS"] = root
+if os.access(loader, os.R_OK):
+    env["BASH_ENV"] = loader
+else:
+    env.pop("BASH_ENV", None)
+os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$@"
 }
 # リポジトリ $1 をブランチ $2（空なら既定のブランチ）で取得する。もうあれば何もしない。途中で止まった取得を、済んだものと取り違えない
 fetch_repo() {
@@ -857,6 +862,32 @@ EOF
   chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
   ;;
 
+# root で打つ。シークレットの読み込みのスクリプトを置き、対話のシェルがプロンプトのたびに読むよう /etc/bash.bashrc の頭に 1 行足す。
+# スクリプトは置き場の版が前に読んだ版（ND_SECRETS_REVISION）と違うときだけ env.sh を読み、前の版にだけあった名前（ND_SECRET_NAMES）を消す。
+# 値は持たない。利用者の `set -eux` の下で読まれても止まらず、値を書き出さない
+secrets-entry)
+  bashrc=${ND_BASHRC:-/etc/bash.bashrc}
+  cat > "$secrets_loader.new" << 'EOF'
+# nd-factory が渡したシークレットを読む（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。値は持たない
+case $- in *x*) __nd_x=1 && set +x ;; *) __nd_x= ;; esac
+__nd_root=${ND_SECRETS:-/run/nd-secrets} __nd_rev=
+[ ! -r "$__nd_root/revision" ] || read -r __nd_rev < "$__nd_root/revision" || __nd_rev=
+if [ -n "$__nd_rev" ] && [ "$__nd_rev" != "${ND_SECRETS_REVISION-}" ] && [ -r "$__nd_root/env.sh" ]; then
+  for __nd_name in ${ND_SECRET_NAMES-}; do unset "$__nd_name" 2> /dev/null || true; done
+  . "$__nd_root/env.sh" || true
+fi
+[ -z "$__nd_x" ] || set -x
+unset __nd_root __nd_rev __nd_name __nd_x
+EOF
+  chmod 644 "$secrets_loader.new" && mv -f "$secrets_loader.new" "$secrets_loader"
+  # 頭に置く。Debian の bashrc は非対話なら途中で戻る。標準入力がソケットの bash -c（遠隔のシェルとみなす）は BASH_ENV の代わりに bashrc を読むので、そこでも読む
+  line="if [ -n \"\${PS1-}\" ]; then PROMPT_COMMAND=\". $secrets_loader\${PROMPT_COMMAND:+;\$PROMPT_COMMAND}\"; elif [ \"\${BASH_ENV-}\" = $secrets_loader ]; then . $secrets_loader; fi # nd-secrets"
+  touch "$bashrc"
+  if ! grep -qF '# nd-secrets' "$bashrc"; then
+    { printf '%s\n' "$line" && cat "$bashrc"; } > "$bashrc.new" && chmod 644 "$bashrc.new" && mv -f "$bashrc.new" "$bashrc"
+  fi
+  ;;
+
 # root で打つ。`claude` の入口を、下の `claude` の手順を通すものに置き換える。中継は最初の起動の引数を覚えて使い回すので、
 # 中継の外で差し替えないと、会話が切り替わっても案内が古いまま残る（#1099）。イメージが置いた入口はリンクなので、リンクのときだけ元の場所を控える
 claude-entry)
@@ -911,6 +942,8 @@ claude)
     fi
   done
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
+  # Bash の道具が起こす bash に、後から渡したシークレットも読ませる。利用者の処理が自分の BASH_ENV を渡したら、それを使う
+  if [ -z "${BASH_ENV-}" ] && [ -r "$secrets_loader" ]; then export BASH_ENV=$secrets_loader; fi
   exec -a "$entry" "$claude_real" "${args[@]}"
   ;;
 
@@ -929,22 +962,50 @@ update-ndf)
   timeout 240 ndf --version
   ;;
 
-# このセッションに渡されたシークレットの一覧（JSON）を標準入力で受け、メモリの上の置き場に書く。前に渡された分は残さない
+# このセッションに渡されたシークレットの一覧（JSON）を標準入力で受け、メモリの上の置き場に書く。前に渡された分は残さない。
+# 動いているセッションへ後から渡すときも同じ手順で、読んでいる途中のファイルを壊さないよう、新しい組を files.<版>/ に書いてから、
+# 一覧（secrets.json）とシェルが読む env.sh と版（revision）を置き換えで入れ替える。古い組は 1 つ前の版まで残す（secrets.md の「コンテナの中の置き場と読み込み」）
 secrets)
   python3 -c '
-import json, os, shutil, sys
+import json, os, re, shlex, shutil, sys
 root = sys.argv[1]
 os.umask(0o077)
 given = json.load(sys.stdin)
-shutil.rmtree(root + "/files", ignore_errors=True)
-os.mkdir(root + "/files")
+def put(name, text):
+    with open(root + "/" + name + ".new", "w", newline="") as out:
+        out.write(text)
+    os.replace(root + "/" + name + ".new", root + "/" + name)
+try:
+    with open(root + "/revision") as current:
+        revision = int(current.read().strip() or 0) + 1
+except (OSError, ValueError):
+    revision = 1
+files = root + "/files." + str(revision)
+shutil.rmtree(files, ignore_errors=True)
+os.mkdir(files)
+lines, names = ["ND_SECRETS_REVISION=" + str(revision)], []
 for s in given:
+    if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", s["name"]):
+        continue
+    value = s["value"]
     if s["kind"] == "file":
-        with open(root + "/files/" + s["name"], "w", newline="") as out:
+        value = files + "/" + s["name"]
+        with open(value, "w", newline="") as out:
             out.write(s["value"])
-with open(root + "/secrets.json.new", "w") as out:
-    json.dump(given, out)
-os.replace(root + "/secrets.json.new", root + "/secrets.json")' "$secrets" || fail 1 "シークレットの置き場に書けません"
+    names.append(s["name"])
+    # 読み取りだけの名前（UID など）は bash では代入できないので、飛ばす
+    lines.append("export " + s["name"] + "=" + shlex.quote(value) + " 2> /dev/null || true")
+    if s["name"] == "GOOGLE_APPLICATION_CREDENTIALS":
+        # gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す
+        lines.append("export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=\"${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-$GOOGLE_APPLICATION_CREDENTIALS}\"")
+lines += ["export ND_SECRETS_REVISION", "export ND_SECRET_NAMES=" + shlex.quote(" ".join(names))]
+put("secrets.json", json.dumps(given))
+put("env.sh", "\n".join(lines) + "\n")
+put("revision", str(revision) + "\n")
+keep = {"files." + str(revision), "files." + str(revision - 1)}
+for entry in os.listdir(root):
+    if (entry == "files" or entry.startswith("files.")) and entry not in keep:
+        shutil.rmtree(root + "/" + entry, ignore_errors=True)' "$secrets" || fail 1 "シークレットの置き場に書けません"
   ;;
 
 # クラウドの 1 時間の証明（docs/nd-factory/detail/secrets.md の「渡し方」）を、メモリの上の置き場の cloud/ に置く。$2 が write なら、

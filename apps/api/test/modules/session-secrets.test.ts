@@ -167,6 +167,76 @@ describe("セッションへ渡すシークレット", () => {
   });
 });
 
+describe("動いているセッションへ後から渡す（session_secrets.give、#1440）", () => {
+  const give = (w: ReturnType<typeof setup>, secret_ids: readonly string[], who: Principal = ME) => w.call(who, "session_secrets.give", { machine_id: MCH, session_id: SES, secret_ids }, false);
+  const row = (w: ReturnType<typeof setup>) => w.table.rows("local").find((r) => r["session_id"] === SES && r["generation"] !== undefined);
+
+  it("選んだ ID を行の secret_ids に足して渡す組の版を上げ、もう渡した ID だけなら何も書かない", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "ACME_PROD", "prod-value-1", { kind: "file", delivery: "ask" });
+    w.session({ secret_ids: [first as never] });
+    expect(await give(w, [added])).toEqual({ ok: true, item: { session_id: SES, state: "running" } });
+    expect(row(w)).toMatchObject({ secret_ids: [first, added], secrets_revision: 1, version: 2 });
+    expect(await give(w, [added, first])).toMatchObject({ ok: true });
+    expect(row(w)).toMatchObject({ secrets_revision: 1, version: 2 });
+  });
+
+  it("席の無い人・ほかのチームへ移したプロジェクトは無いときと同じに断り、移している途中は 409 で断る", async () => {
+    const unseated = setup();
+    const a = await unseated.secret("team", "ACME_TOKEN", "team-value-1");
+    unseated.session();
+    await unseated.unseat(TEAM, OWNER);
+    expect(await give(unseated, [a])).toEqual(refusal(404, "not_found"));
+
+    const moved = setup();
+    const b = await moved.secret("project", "ACME_TOKEN", "project-value-1");
+    moved.session();
+    moved.seat(OTHER_TEAM, OWNER, "member");
+    moved.project(PRJ, OTHER_TEAM);
+    expect(await give(moved, [b])).toEqual(refusal(404, "not_found"));
+    moved.project(PRJ, TEAM, { transfer_in_progress: `trf_${uuid(1)}` as never });
+    expect(await give(moved, [b])).toEqual(refusal(409, "project_transfer_in_progress"));
+    expect(row(moved)).not.toHaveProperty("secrets_revision");
+  });
+
+  it("委任（AI のエージェント）からの操作は 403 で断り、行を変えない", async () => {
+    const w = setup();
+    const a = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    w.session();
+    expect(await give(w, [a], delegation(OWNER))).toMatchObject({ kind: "problem", status: 403 });
+    expect(row(w)).not.toHaveProperty("secret_ids");
+  });
+
+  it("ほかの人のシークレット・値の無いもの・ほかの人のセッションは渡せない", async () => {
+    const w = setup();
+    const his = await w.secret("user", "ACME_HIS", "his-value-123", {}, HIM);
+    const empty = await w.secret("project", "ACME_MISSING", undefined);
+    w.session();
+    for (const secret of [his, empty]) expect(await give(w, [secret])).toEqual(refusal(409, "state_mismatch"));
+    const mine = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    expect(await give(w, [mine], HIM)).toEqual(refusal(404, "not_found"));
+  });
+
+  it("動いていないセッションと相談のセッションには渡さず、止めたセッションは再開で選ぶ", async () => {
+    const w = setup();
+    const a = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    for (const state of ["stopped", "preparing", "resuming", "deleting"] as const) {
+      w.session({ state });
+      expect(await give(w, [a]), state).toEqual(refusal(409, "state_mismatch"));
+    }
+    w.session({ consultation: { theme_id: `thm_${uuid(1)}` as never, web: false } as never });
+    expect(await give(w, [a])).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("足した後で 64 件を超えれば断る", async () => {
+    const w = setup();
+    const a = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    w.session({ secret_ids: Array.from({ length: 64 }, (_, k) => `sec_${uuid(0x9000 + k)}` as never) });
+    expect(await give(w, [a])).toEqual(refusal(409, "too_many_secrets"));
+  });
+});
+
 describe("クラウドの CLI の要るセッション（#872）", () => {
   const handed = async (w: ReturnType<typeof setup>, withClis = true) => (await sessionInstructions(w.db, w.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis, nowMs: w.now.ms })).instructions;
 
