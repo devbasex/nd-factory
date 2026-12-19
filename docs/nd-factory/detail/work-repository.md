@@ -4,12 +4,14 @@ covers:
   - "apps/api/src/modules/projects/themes.ts"
   - "apps/api/src/modules/projects/work-repository.ts"
   - "apps/api/src/modules/local/consultation-materials.ts"
+  - "apps/api/src/modules/local/handovers.ts"
+  - "packages/core/src/handover-check.ts"
   - "apps/web/src/screens/work/**"
   - "packages/contracts/src/operations/themes.ts"
 ---
 # 仕事のリポジトリとテーマ
 
-構想や業務をためる自分のリポジトリ（仕事のリポジトリ）を登録し、その中のテーマの一覧と文書を読む。見られるのは、本人と、本人がこのプロジェクトを名指しで選んだ委任だけである。形と守りを決めた理由・比べた案は [自分の仕事を進める場](../mission-work.md) にある。ここには、できている部分の作りを書く。相談は、テーマの画面の右で行い、人が書く前の差分を読んでから文書に書く。人が選んだほかのプロジェクトの写しを、[材料](#材料を足す) として AI に読ませられる。開発へ渡す部分はまだ無い（[実装の分け方](../mission-work.md#実装の分け方)）。
+構想や業務をためる自分のリポジトリ（仕事のリポジトリ）を登録し、その中のテーマの一覧と文書を読む。見られるのは、本人と、本人がこのプロジェクトを名指しで選んだ委任だけである。形と守りを決めた理由・比べた案は [自分の仕事を進める場](../mission-work.md) にある。ここには、できている部分の作りを書く。相談は、テーマの画面の右で行い、人が書く前の差分を読んでから文書に書く。人が選んだほかのプロジェクトの写しを、[材料](#材料を足す) として AI に読ませられる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) ができている。残りは [実装の分け方](../mission-work.md#実装の分け方) にある。
 
 ## モジュールの構成
 
@@ -21,7 +23,8 @@ covers:
 | 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts`・`session/session.sh` の `consult-*` | [相談のコンテナ](#相談のコンテナ) の開始・push と、会話を残す長さ |
 | 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、画面に返し、push の前に照らす |
-| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24）。相談の欄は `consult.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う。「自分の仕事」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
+| 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
+| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24）。相談の欄は `consult.tsx`、既存のプロジェクトへ伝える欄は `hand.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う。「自分の仕事」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。最初の画面ができるまで、入口は設定の項目に置く。
 
@@ -73,6 +76,7 @@ sequenceDiagram
 | I36 | 席が本人の 1 つだけのチームに置くので、ほかの操作は [今の認可](api.md) で 404 になる。`themes.list` と `themes.get` は、さらに本人の `work_project_id` と同じプロジェクトだけに答える。`consultation_diffs.list` は持ち主のマシンの相談だけに答え、委任には空を返す。委任は、このプロジェクトを名指しで選んだものだけが読める。`users.get` は、登録したプロジェクトの ID を人にだけ返し、委任には返さない。選んだ範囲の外に、仕事のリポジトリがあると知らせないためである。セッションと会話は、[さらに絞って返す](#会話を残す長さ)。通知には名前と題を載せない（[通知先](decisions.md#通知先)） | `work-repository.test.ts` |
 | I37 | 印のあるチームでは、招待の作成と、プロジェクトを移す・受け入れる操作を 409 `team_solo` で断る。招待を受ける操作は 404 になる。印はチームの作成でだけ付き、外す操作は無い | 同上 |
 | I38 | 登録のたびに、サーバーが GitHub に公開の範囲を聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める | 同上。相談と push は `consultations.test.ts` |
+| I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。相談の AI は GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)） | `handovers.test.ts`・`consultation-issue.test.ts` |
 
 ## theme.md
 
@@ -260,6 +264,54 @@ sequenceDiagram
 | 材料を選んだ相談は、`consultation_materials` を [使える機能](runtime-update.md#使える機能の知らせ) に入れない nd ランタイムでは始めない（409 `runtime_outdated`） | 選んだ材料が黙って落ちる |
 
 選んだ材料は、相談のセッションの行の `consultation.materials` に持ち、本人だけに見える（[I36](#受け持つ不変条件)）。動いている相談では選び直せず、止めて始め直すときに選び直す。
+
+## 既存のプロジェクトへ伝える
+
+テーマの画面の相談の欄の下で、決めたことを既存のプロジェクトの Issue にする。形と守りを決めた理由は [開発へ渡す](../mission-work.md#開発へ渡す) にある。
+
+```mermaid
+sequenceDiagram
+  actor U as 利用者
+  participant S as 画面
+  participant A as API
+  participant R as nd ランタイム
+  participant G as GitHub（送信先）
+  S->>A: repositories.get（送信先の公開の範囲）
+  U->>S: 渡す文を書き、検査を見て「読みました」に印を付ける
+  S->>A: consultations.hand（文・送信先・公開の範囲・読んだときの要約値）
+  A->>A: 要約値・渡せない文字・公開の範囲を照らし、指示を残す
+  R->>A: 指示を受ける（文はこの 1 回だけ渡り、サーバーから消える）
+  R->>G: consult-issue（公開の範囲を聞き直してから作る）
+  R->>A: 作った Issue の URL を知らせる
+```
+
+| 画面に出すもの | 中身 |
+| --- | --- |
+| 送信先 | 見えるプロジェクトの、登録したリポジトリ。仕事のリポジトリとそのプロジェクトは出さない |
+| 読める人 | 送信先のチームの人と、GitHub でそのリポジトリを読める人。`private` と確かめられなければ「だれでも読めます」と出す |
+| 渡す文 | 題と本文を 5 件まで。「方針（MVV）の見直しも頼む」を選ぶと、見直しの Issue の欄が増え、ほかの本文の末尾に前提の行（`after: #{mvv_issue}`）が付く。この行も含めて、Issue になる文をそのまま並べて見せる |
+| 渡す前の検査 | 下の表 |
+| 読んだ印 | 「人に見せてはいけないことが無いか、読みました」。付けたときの要約値と今の要約値が違えば、印は外れる |
+| 案を頼む | 「AI に渡す文の案を頼む」と、作った後の「テーマの「渡したもの」に追加する案を頼む」は、相談の会話へ文を送るだけである。テーマへの書き込みは、ほかの変更と同じく [書く前の差分](#書く前の差分) を読んでから行う |
+
+| 見つけたもの | 扱い |
+| --- | --- |
+| 仕事のリポジトリの `owner/name` と URL・テーマの ID（`thm_` の形のもの全部）・テーマの `theme.md` とフォルダと文書のパス | 渡せない。API は、テーマのパスを知らないので、相談が `theme.md` を置くフォルダのほかは画面だけが照らす |
+| 秘密の形の文字（漏れの検査と同じ形） | 渡せない |
+| 仕事のリポジトリと同じ名前（`owner` の無い形）・金額・割合・メールアドレス・敬称の付いた名前 | 並べて見せ、人が決める。名前だけの形は、ふつうの語と重なりうるので止めない |
+
+材料に足していないプロジェクトの名前は、[材料を足す](../mission-work.md#材料を足す) ができてから照らす。
+
+| 決まり | 理由 |
+| --- | --- |
+| `consultations.hand` は `human_only` で、委任からは呼べない。動いている相談だけが受ける | 人が読んだことを、委任の AI が代われない |
+| nd ランタイムへは、渡す文を 1 回だけ渡す。渡すときに行の文を消し、状態を `creating` にする。結果が届かないまま停止などの指示に替わると、`hand_unknown` として残し、作り直さない | GitHub の Issue の作成は冪等キーを持たない。応答が無くても二重に作らない |
+| 作るのは、本人の GitHub のログインのある一時のコンテナで、相談の作業場所をマウントしない。文は標準入力で渡し、ログと記録に出さない | Issue の作成者を本人にし、GitHub App に書き込みの権限を足さない。AI が書き換えた作業場所の設定を使わない |
+| 作り始めた後に GitHub が 4xx で断れば `hand_failed`、ほかの失敗と時間切れは `hand_unknown` にする。作る直前に公開の範囲が読んだときと違えば `visibility_changed` で、1 件も作らない | 4xx のほかは、GitHub が作ったかを確かめられない。画面は、自動でやり直さず送信先の GitHub で確かめるよう案内する |
+| 方針の見直しの Issue を先に作り、ほかの本文の `{mvv_issue}` をその番号に替える。途中で断られたら、作ったものの URL と理由を残し、残りを作らない | スーパーバイザーが、見直しを前提に順番を決める |
+| 渡す指示を扱えない前の nd ランタイム（[使える機能](runtime-update.md#使える機能の知らせ) に `handover` が無いもの）には渡させない（409 `runtime_outdated`） | 指示の形を読めない |
+
+結果は `session_containers.list` の `consultation.handover` に出す（文は返さない）。ほかの人と委任は、本人の相談から渡せない（I36）。
 
 ## これから作るもの
 

@@ -1367,6 +1367,12 @@
       "source": "docs/nd-factory/mission-work.md"
     },
     {
+      "term": "渡す文",
+      "context": "project",
+      "meaning": "相談で決めたことを既存のプロジェクトへ伝えるとき、利用者が画面で読んで Issue にする題と本文。読んだ印を付けた後に文・送信先・公開の範囲のどれかが変わると、印は外れる。仕事のリポジトリとテーマを書かない",
+      "source": "docs/nd-factory/detail/work-repository.md"
+    },
+    {
       "term": "考える材料",
       "context": "project",
       "meaning": "ミッションモードの最初の画面に 1 日 1 つまで出す 1 行。AI を使わず決まった規則で選ぶ（開いた Issue があるのに 7 日動いていないプロジェクト、次に考えることがあるのに 14 日変わっていない active のテーマの順）。「今は出さない」で、同じ対象の同じ理由を状態が変わるまで消せる。通知・Slack・チャットモードには出さない",

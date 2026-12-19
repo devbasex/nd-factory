@@ -7,6 +7,7 @@ import { invitationCodec } from "@nd-factory/contracts/rows/teams";
 import { loginCodec } from "@nd-factory/contracts/rows/users";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { handoverDigest } from "@nd-factory/core/handover-check";
 import { describe, expect, it } from "vitest";
 import { deliverNotice } from "../../src/modules/notices/deliver.ts";
 import { messageText, type Message } from "../../src/modules/notices/text.ts";
@@ -215,6 +216,9 @@ describe("本人のほかに見せない（I36）", () => {
       }
       expect((await w.read(who, "consultation_diffs.list", { machine_id: MCH, session_id })).items).toEqual([]);
       expect((await w.read(who, "consultations.push", { machine_id: MCH, session_id, commit: COMMIT })).ok).not.toBe(true);
+      // 既存のプロジェクトへ伝える（#821）。ほかの人も委任も、本人の相談から渡せない
+      const texts = { issues: [{ title: "請求の問い合わせ", body: "返事の下書きを AI が作る。" }], mvv: null };
+      expect((await w.call(who, "consultations.hand", { machine_id: MCH, session_id, project_id: PRJ, repository: "acme/Web", private: true, texts, read: handoverDigest({ repository: "acme/Web", private: true, texts }) })).ok).not.toBe(true);
     }
     for (const operation of ["session_containers.list", "local_sessions.list"]) {
       expect((await w.read(who, operation, {})).items).toEqual([]);
