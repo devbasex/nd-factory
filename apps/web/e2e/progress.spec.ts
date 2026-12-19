@@ -168,7 +168,8 @@ function crowded(doneCount = 22) {
     item(629, "human_work", human(5)),
     item(630, "human_work", human(3)),
     item(631, "human_work", human(1)),
-    item(29, "stuck", { reason: "検査が 3 回落ちた。".repeat(20) }),
+    // 人が手を打てる止まりは、レフェリーが直せずに上げたもの（#1330）
+    item(29, "escalated", { reason: `止まりが直らない（build: ${"検査が 3 回落ちた。".repeat(20)}）: レフェリーが 2 回捌いても同じ止まりが直らなかった` }),
     item(406, "running"),
     item(407, "running"),
     item(88, "blocked", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/acme-app", number: 87 }] }] }),
@@ -274,6 +275,26 @@ test("4 枚のカードが枠と見出しの帯で区切られ、承認待ち・
     expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
     await info.attach(`progress-panel-${colorScheme}`, { body: await page.screenshot(), contentType: "image/png" });
   }
+});
+
+test("レフェリーが捌いている止まりは、承認待ち・問い合わせのカードに出ないが、進捗の待ち・済みに失敗として並び、実行の詳細で理由を読める（#1330）", async ({ page }) => {
+  const world = await open(page, 2);
+  const base = runOnly(3);
+  const reason = "検査が 3 回落ちた: expected 1 / received 2";
+  const items = [{ kind: "issue", repo: "acme-app", name: "#31", result: "stuck", reason, title: "一覧の絞り込みを直す", position: null, waits: null }];
+  const runs = [{ ...base.queue.runs[0]!, repo: "acme-app", issue: 31, result: "stopped", step: "step-3", reason, settled: false }];
+  world.replies["session_queues.list"] = listOf([{ ...base, queue: { ...base.queue, status_version: "1", state: "running", concurrency: 2, command: "supervisor", items, runs } }]);
+  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+  const body = panel(page).locator(".nd-panel-body");
+  const card = (name: string) => body.locator(`section[data-card="${name}"]`);
+  await expect(card("later").locator('[data-part="card-kinds"]')).toHaveText("失敗 1");
+  await expect(card("yours").locator("[data-entry]")).toHaveCount(0);
+  await card("later").locator("summary").first().click();
+  await card("later").getByRole("link", { name: /^#31/ }).click();
+  const detail = page.getByRole("complementary", { name: "実行の詳細" });
+  await expect(detail.locator(".nd-run-reason")).toHaveText(`理由: ${reason}`);
+  // 人が手を打つ入口（会話に対処を頼む・対処済みにする）を出さない
+  await expect(detail.getByRole("button", { name: "会話に対処を頼む" })).toHaveCount(0);
 });
 
 // GitHub の owner/name を持つ行（今の nd ランタイム）・サブリポジトリの行・owner/name の分からない古い行（#1153）

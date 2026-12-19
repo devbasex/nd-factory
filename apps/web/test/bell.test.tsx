@@ -517,6 +517,13 @@ describe("人が今答えればそのまま進むものだけを出す（#1107�
     const items = bellItems(sourceOf([own], { containers, failures: failuresOf(row) }))!;
     expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#3"]]);
   });
+
+  it("レフェリーが捌いている止まりは出さず、レフェリーが直せずに上げた止まりだけを出す（#1330）", () => {
+    const gaveUp = { ...stuck("#2", null), result: "escalated", reason: "止まりが直らない（build: 止まった）: レフェリーが 2 回捌いても同じ止まりが直らなかった" };
+    const row = queueRow([stuck("#1", null), gaveUp], [run(1, "build", { settled: false }), run(2, "build", { settled: false })]);
+    const items = bellItems(sourceOf([own], { containers, failures: failuresOf(row) }))!;
+    expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#2"]]);
+  });
 });
 
 describe("ほかの人の PC の止まった実行（#805）", () => {

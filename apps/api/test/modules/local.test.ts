@@ -1735,21 +1735,22 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(await machine({ messages: true, origins: true })).toEqual([[["見本: 止まっています"], "ask_conversation"]]);
   });
 
-  it("キューの失敗を載せたハートビートを受けると、そのセッションの会話へ対処の依頼を 1 回だけ作り、同じ応答で入力があると知らせる。操作の記録に 1 行残す（#1084）", async () => {
+  it("レフェリーが直せなかった止まりを載せたハートビートを受けると、そのセッションの会話へ対処の依頼を 1 回だけ作り、同じ応答で入力があると知らせる。操作の記録に 1 行残す（#1084・#1330）", async () => {
     const s = await online();
+    const GAVE_UP = "止まりが直らない（build: 検査が落ちた）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
     const container = `ses_01890a5d-ac96-774b-bcce-0000000000a1`;
     const team = `team_01890a5d-ac96-774b-bcce-000000000001`;
     // 席の無いチームのセッションは止める指示になるので、持ち主の席を置く
     s.e.table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: mh.INCARNATION, team_id: team, user_id: mh.OWNER, role: "owner", added_at: "2026-12-01T00:00:00.000Z" } as never));
     s.e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: mh.INCARNATION, machine_id: mh.MCH, session_id: container, project_id: `prj_01890a5d-ac96-774b-bcce-000000000001`, team_id: team, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: "2026-12-11T03:00:00.000Z", updated_at: "2026-12-11T03:00:00.000Z" } as never));
-    const queue = { status_version: "1", state: "running", concurrency: null, running: null, items: [{ kind: "issue", repo: "web", name: "#7", result: "stuck", reason: "検査が落ちた", title: null, position: null, waits: null }], runs: [] };
+    const queue = { status_version: "1", state: "running", concurrency: null, running: null, items: [{ kind: "issue", repo: "web", name: "#7", result: "escalated", reason: GAVE_UP, title: null, position: null, waits: null }], runs: [{ repo: "web", issue: 7, result: "stopped", step: "build", reason: "検査が落ちた", pr: null, usd: 0, started_at: null, updated_at: "2026-12-11T03:00:00.000Z", steps: null, settled: false }] };
     const beat = async () => s.step(mh.HEARTBEAT_PATH, mh.heartbeatBody({ sessions: [{ container_id: container, session_id: "organizer-1", role: "organizer", name: "acme-organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" }], queues: [{ session_id: container, queue }] }));
     const first = await beat();
     expect([first.status, first.body["has_inputs"]]).toEqual([200, true]);
     await beat();
     const inputs = (await s.step(INPUTS_PATH, { messages: true, origins: true })).body["inputs"] as Record<string, unknown>[];
     expect(inputs.map(({ container_id, session_id, answers, origin }) => ({ container_id, session_id, answers, origin }))).toEqual([
-      { container_id: container, session_id: "organizer-1", answers: ["「web#7」が止まっています。\n理由: 検査が落ちた\n記録: web の ndf run --status\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。"], origin: "ask_conversation" },
+      { container_id: container, session_id: "organizer-1", answers: [`「web#7」が止まっています。\n理由: ${GAVE_UP}\n記録: web の ndf run --status\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`], origin: "ask_conversation" },
     ]);
     expect(s.e.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create")).toMatchObject([{ channel: "machine" }]);
   });

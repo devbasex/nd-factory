@@ -788,19 +788,12 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
   });
 });
 
-describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
-  const REASON = "検査が 3 回落ちた";
-  const stuck = (reason: string, over: Partial<HeartbeatQueue["queue"]["items"][number]> = {}): HeartbeatQueue["queue"] => ({
-    status_version: "1",
-    state: "running",
-    concurrency: null,
-    running: null,
-    items: [{ kind: "issue", repo: "web", name: "#102", result: "stuck", reason, title: "一覧の並び順を直す", position: null, waits: null, ...over }],
-    runs: [],
-  });
+describe("レフェリーが直せなかった止まりを会話へ自動で頼む（#1084・#1330）", () => {
+  // レフェリーが同じ止まりを 2 回捌いても直らずに上げた項目の理由（devbasex/ai-plugins#6488 の `ndf supervisor --status` の形）
+  const REASON = "止まりが直らない（build: 検査が 3 回落ちた）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
   const stoppedRun = (over: Partial<HeartbeatQueue["queue"]["runs"][number]>): HeartbeatQueue["queue"]["runs"][number] => ({
-    repo: "-",
-    issue: 985,
+    repo: "web",
+    issue: 102,
     result: "stopped",
     step: "build",
     reason: "AI が何も変えなかった",
@@ -809,7 +802,17 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
     started_at: null,
     updated_at: new Date(T0).toISOString(),
     steps: null,
+    settled: false,
     ...over,
+  });
+  // 上げた止まりの項目と、その実行（Issue と PR の状態を読めて、済んでいないと分かったもの）
+  const stuck = (reason: string, over: Partial<HeartbeatQueue["queue"]["items"][number]> = {}, run: Partial<HeartbeatQueue["queue"]["runs"][number]> = {}): HeartbeatQueue["queue"] => ({
+    status_version: "1",
+    state: "running",
+    concurrency: null,
+    running: null,
+    items: [{ kind: "issue", repo: "web", name: "#102", result: "escalated", reason, title: "一覧の並び順を直す", position: null, waits: null, ...over }],
+    runs: [stoppedRun(run)],
   });
   const asking = async (options: { conversation?: boolean; container?: "running" | "stopped" } = {}) => {
     const w = world();
@@ -826,7 +829,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
   };
   const text = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n記録: web の ndf run --status\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
 
-  it("失敗が届くと、人の操作なしで、そのセッションの会話へ「会話に対処を頼む」と同じ文を 1 回だけ作り、操作の記録に 1 行残す。届き続けても頼み直さない", async () => {
+  it("上げた止まりが届くと、人の操作なしで、そのセッションの会話へ「会話に対処を頼む」と同じ文を 1 回だけ作り、操作の記録に 1 行残す。届き続けても頼み直さない", async () => {
     const at = await asking();
     await at.send(stuck(REASON));
     at.now.ms += 60_000;
@@ -840,8 +843,9 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
   it("理由が変われば、新しい失敗として 1 回頼む", async () => {
     const at = await asking();
     await at.send(stuck(REASON));
-    await at.send(stuck("PR が衝突した"));
-    expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON), text("PR が衝突した")]);
+    const other = "止まりが直らない（pr: PR が衝突した）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
+    await at.send(stuck(other));
+    expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON), text(other)]);
   });
 
   it.each([
@@ -858,21 +862,21 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
   it.each([
     ["人が手を打てない止まり（先に終わるべき Issue を待つ）", stuck(REASON, { waits: [{ kind: "blocked_by", issues: [] }] })],
     ["失敗でない項目", stuck(REASON, { result: "running" })],
-    // nd ランタイムの再起動の直後など、Issue と PR の状態をまだ読めていない止まった実行（#1307）
-    ["Issue の状態をまだ読めていない、キューに無い止まった実行", { ...stuck(REASON), items: [], runs: [stoppedRun({})] }],
-    ["Issue が閉じた、キューに無い止まった実行", { ...stuck(REASON), items: [], runs: [stoppedRun({ settled: true })] }],
+    ["レフェリーが捌いている止まり", stuck("検査が 3 回落ちた", { result: "stuck" })],
+    ["キューに無い止まった実行", { ...stuck(REASON), items: [] }],
+    // nd ランタイムの再起動の直後など、Issue と PR の状態をまだ読めていない止まり（#1307）
+    ["Issue の状態をまだ読めていない、上げた止まり", stuck(REASON, {}, { settled: undefined })],
+    ["Issue が閉じた、上げた止まり", stuck(REASON, {}, { settled: true })],
   ])("%sは頼まない", async (_name, queue) => {
     const at = await asking();
     await at.send(queue);
     expect(await at.asks()).toEqual([]);
   });
 
-  it("Issue の状態を読めて済んでいないと分かった止まった実行は、記録のあるリポジトリを添えて頼む（#1307）", async () => {
+  it("上げた止まりには、記録のあるリポジトリの GitHub の owner/name を添えて頼む（#1307）", async () => {
     const at = await asking();
-    await at.send({ ...stuck(REASON), items: [], runs: [stoppedRun({ settled: false, github: "acme/web" })] });
-    expect((await at.asks()).map((input) => input.answers[0])).toEqual([
-      "「#985」が止まっています。\n理由: AI が何も変えなかった\n記録: acme/web の ndf run --status\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。",
-    ]);
+    await at.send(stuck(REASON, {}, { github: "acme/web" }));
+    expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON).replace("記録: web の", "記録: acme/web の")]);
   });
 
   it("取り下げた文は、頼んだ失敗にしない", async () => {

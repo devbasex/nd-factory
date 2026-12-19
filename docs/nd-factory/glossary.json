@@ -155,6 +155,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "レフェリー",
+      "context": "judgment",
+      "meaning": "NDF の役の 1 つ。`ndf supervisor` のスクリプトと判断の AI を合わせ、止まった Issue と決めること（`decide:`）を指針と MVV で捌く。同じ止まりを 2 回捌いても直らなければ、会話へ上げる（項目の結果 `escalated`）",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "承認資料",
       "context": "judgment",
       "meaning": "承認の依頼が添える、承認の判断に要る材料（設計の要約と差分・レビューの結果・リンク）。要約値でバージョンを見分ける",

@@ -2993,6 +2993,7 @@
         "stuck": "失敗",
         "repeated": "同じ失敗が続いたため停止",
         "auth_stopped": "認証切れで停止",
+        "escalated": "レフェリーが直せず停止",
         "verifying": "確認待ち",
         "done": "完了",
         "lost": "中断",
