@@ -5,7 +5,7 @@ import { givenSecretCodec, type MachineRow, type SealedSecrets, SESSION_SECRETS_
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
-import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { z } from "zod";
@@ -14,6 +14,7 @@ import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, type Sessi
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { clisForClouds } from "./session-clouds.ts";
 import { sessionOfRequest, stillSeated } from "./session-givable.ts";
+import { ANY } from "./rows.ts";
 
 // セッションに渡すシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」「コンテナへの展開」）。
 // 始めるときに渡す ID を決めて行に残し、nd ランタイムが受け取るときに、今の席と割り当てでもう一度照らす
@@ -51,7 +52,6 @@ export type DeliveredSecrets =
   | { readonly ok: false; readonly refusal: string };
 
 const refused = (refusal: string): DeliveredSecrets => ({ ok: false, refusal });
-const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 /** このマシンで始める途中のセッション 1 つに渡す値を復号し、要求の公開鍵で包む。1 つでも渡せなければ、どれも渡さない */
 export async function deliverSecrets(db: Db, machine: MachineRow, request: Request, nowMs: number, decrypt: SecretDecryptor | undefined): Promise<DeliveredSecrets> {

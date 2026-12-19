@@ -1,9 +1,9 @@
 import type { ApprovalTriage, ApprovalTriageResult, TriageRefusal } from "@nd-factory/contracts/machine-endpoint";
-import { answerCodec, approvalCodec, type ApprovalIssuer, type ApprovalRow, isHeld, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
+import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isHeld, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { triageAskText } from "@nd-factory/contracts/triage";
 import type { Clock } from "@nd-factory/core/clock";
-import { checkIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
@@ -12,6 +12,7 @@ import { type AskAudit, askConversationWrites, conversationOf, isAskFor } from "
 import { readSessions } from "../local/rows.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { conversationLanguageOfUser } from "../users/profile.ts";
+import { answeredWrites } from "./answer.ts";
 import { validAnswer } from "./answer-rules.ts";
 import { cleanRelay, materialParts, readMaterial } from "./material.ts";
 import { loadApproval } from "./waiting.ts";
@@ -82,30 +83,15 @@ async function triagedOf(db: Db, machineId: MachineRow["machine_id"], item: Appr
 
 /** オーガナイザーが自分で答えた。人の答えと同じ答えの行・同じ送達の道で届く。答えた者はオーガナイザー（マシンの持ち主のセッション） */
 function answerWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, item: Extract<ApprovalTriage, { action: "answer" }>, answerId: string, now: string): TransactItem[] {
-  const { waiting_since: _waiting, delivery: _delivery, delivery_reason: _reason, delivery_text: _text, ...row } = approval.row;
-  const next: ApprovalRow = { ...row, state: "answered", answer_id: answerId, delivery: "pending" };
-  const owner = row.origin?.owner_id ?? "";
-  return [
-    checkIfVersion({ table: "decisions", key: openApprovalKey(open.row), expect: open.stored, onConflict: "rebuild" }),
-    replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }),
-    putIfAbsent({
-      table: "decisions",
-      item: rowToCreate(answerCodec, {
-        version: 1,
-        answer_id: answerId,
-        project_id: row.project_id,
-        parent_id: row.approval_id,
-        word: item.word,
-        ...(item.text === undefined ? {} : { reason: item.text }),
-        ...(item.option === undefined ? {} : { option: item.option }),
-        ...(item.step === undefined ? {} : { step: item.step }),
-        material_digest: row.material_digest,
-        answered_by: { kind: "organizer", user_id: owner },
-        answered_at: now,
-      }),
-      onConflict: "rebuild",
-    }),
-  ];
+  return answeredWrites(open, approval, {
+    answer_id: answerId,
+    word: item.word,
+    ...(item.text === undefined ? {} : { reason: item.text }),
+    ...(item.option === undefined ? {} : { option: item.option }),
+    ...(item.step === undefined ? {} : { step: item.step }),
+    answered_by: { kind: "organizer", user_id: approval.row.origin?.owner_id ?? "" },
+    answered_at: now,
+  });
 }
 
 /**

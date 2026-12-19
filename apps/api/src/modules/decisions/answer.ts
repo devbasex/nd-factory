@@ -1,8 +1,8 @@
-import { answerCodec, approvalCodec, type ApprovalRow, openApprovalKey } from "@nd-factory/contracts/rows/decisions";
-import { checkIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
+import { answerCodec, approvalCodec, type AnswerRow, type ApprovalRow, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { checkIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { personOf } from "../projects/rows.ts";
+import { type Loaded, personOf } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { type AnswerFields, isVerifyWord, validAnswer } from "./answer-rules.ts";
@@ -18,6 +18,28 @@ type Item = AnswerFields & {
   readonly material_digest: string;
   readonly idempotency_key: string;
 };
+
+/** 答えの行のうち、答えた側が決める欄。依頼を指す欄（project_id・parent_id・material_digest）は依頼の行から取る */
+export type AnswerOf = Omit<AnswerRow, "incarnation" | "schema_version" | "version" | "project_id" | "parent_id" | "material_digest">;
+
+/**
+ * 答えを確定する書き込み。画面の回答とオーガナイザーの答えで同じで、依頼を答えた状態にし（送達は pending）、答えの行を足す。
+ * 待っている印と依頼のどれかが変わっていたら読み直す。先に確定した答えがあれば、読み直しで state_mismatch になる
+ */
+export function answeredWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, answer: AnswerOf): TransactItem[] {
+  const { waiting_since: _waiting, delivery: _delivery, delivery_reason: _reason, delivery_text: _text, ...row } = approval.row;
+  const next: ApprovalRow = { ...row, state: "answered", answer_id: answer.answer_id, delivery: "pending" };
+  return [
+    // 待ちが解けた後の答えを通さない
+    checkIfVersion({ table: "decisions", key: openApprovalKey(open.row), expect: open.stored, onConflict: "rebuild" }),
+    replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }),
+    putIfAbsent({
+      table: "decisions",
+      item: rowToCreate(answerCodec, { ...answer, version: 1, project_id: row.project_id, parent_id: row.approval_id, material_digest: row.material_digest }),
+      onConflict: "rebuild",
+    }),
+  ];
+}
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
@@ -49,33 +71,17 @@ export const approvalsAnswerHandler =
     const now = ctx.clock.iso();
     // 回答した人の呼び名は、NDF が回答に残す（`ndf ask` の質問と検証依頼）
     const name = item.answer === "reply" || isVerifyWord(item.answer) ? await displayNameOf(ctx.db, owner) : "";
-    const { waiting_since: _waiting, delivery: _delivery, delivery_reason: _reason, delivery_text: _text, ...row } = approval.row;
-    const next: ApprovalRow = { ...row, state: "answered", answer_id: item.idempotency_key, delivery: "pending" };
     return {
-      result: { ok: true, item: { approval_id: item.approval_id, state: next.state, version: row.version + 1 } },
-      // どれかが変わっていたら読み直す。先に確定した答えがあれば、読み直しで state_mismatch になる
-      writes: [
-        // 待ちが解けた後の答えを通さない
-        checkIfVersion({ table: "decisions", key: openApprovalKey(open.row), expect: open.stored, onConflict: "rebuild" }),
-        replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }),
-        putIfAbsent({
-          table: "decisions",
-          item: rowToCreate(answerCodec, {
-            version: 1,
-            answer_id: item.idempotency_key,
-            project_id: row.project_id,
-            parent_id: item.approval_id,
-            word: item.answer,
-            ...(item.reason === undefined ? {} : { reason: item.reason }),
-            ...(item.option === undefined ? {} : { option: item.option }),
-            ...(item.step === undefined ? {} : { step: item.step }),
-            material_digest: item.material_digest,
-            answered_by: { kind: "human", user_id: owner },
-            ...(name === "" ? {} : { answered_by_name: name }),
-            answered_at: now,
-          }),
-          onConflict: "rebuild",
-        }),
-      ],
+      result: { ok: true, item: { approval_id: item.approval_id, state: "answered", version: approval.row.version + 1 } },
+      writes: answeredWrites(open, approval, {
+        answer_id: item.idempotency_key,
+        word: item.answer,
+        ...(item.reason === undefined ? {} : { reason: item.reason }),
+        ...(item.option === undefined ? {} : { option: item.option }),
+        ...(item.step === undefined ? {} : { step: item.step }),
+        answered_by: { kind: "human", user_id: owner },
+        ...(name === "" ? {} : { answered_by_name: name }),
+        answered_at: now,
+      }),
     };
   };

@@ -1,6 +1,6 @@
 import type { consultationDiffsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { consultationDiffCodec, consultationDiffKey, type ConsultationDiffRow, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
@@ -8,13 +8,13 @@ import type { z } from "zod";
 import { load } from "../projects/rows.ts";
 import { ownSession } from "./inputs.ts";
 import { EMPTY_LIST } from "./visibility.ts";
+import { ANY } from "./rows.ts";
 
 // 相談の、push していない差分（docs/nd-factory/detail/work-repository.md の「書く前の差分」）。nd ランタイムが相談の作業場所から作って送り、
 // 本人が画面で読んでから「文書に書く」を押す。行は相談 1 つに 1 つで、最新の差分で丸ごと上書きする。本文とパスはログと記録に出さない
 
 /** 差分を残す長さ（秒）。会話と同じく、最後に届いてから 7 日 */
 const DIFF_RETENTION_SECONDS = 7 * 86_400;
-const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 /** 相談 1 つの、最後に届いた差分。無いか期限を過ぎていれば null */
 export async function readDiff(db: Db, machineId: string, sessionId: string, nowMs: number): Promise<ConsultationDiffRow | null> {
