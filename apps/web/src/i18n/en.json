@@ -1624,6 +1624,22 @@
         "handed": "Ask to add them to the theme's \"handed\" section",
         "handedAsk": "I handed issues to an existing project. Draft an addition of these URLs to the \"handed\" section of theme.md.\n{{urls}}"
       },
+      "newProject": {
+        "title": "Turn into a new project",
+        "lead": "Create a new project and its first issue from what you decided. Create the repository on GitHub first and add it to the team's GitHub App. NDF takes the requirements and design from there. The issue does not mention your work repository or the theme",
+        "team": "Team",
+        "noTeam": "There is no team where you can create a project. You need to own the team",
+        "repository": "Main repository",
+        "reading": "Reading the team's repositories",
+        "noRepository": "No repository to choose. Create one on GitHub and add it to the team's GitHub App",
+        "issue": "First issue",
+        "whereName": "(project name)",
+        "send": "Create the project and issue",
+        "retry": "Create only the issue again",
+        "created": "Created the project. Creating the issue",
+        "made": "The project \"{{name}}\" ({{repository}}) exists. The issue result appears under \"Tell an existing project\". If it fails, you can create only the issue again here",
+        "failed": "Could not create it. Wait a while and try again"
+      },
       "brief": {
         "title": "Make an explainer",
         "lead": "Choose who will read it, and the AI drafts an explainer in Markdown from this theme and adds it to the theme's folder. The draft does not enter the documents until you read the diff above and press \"Write to documents\"",
