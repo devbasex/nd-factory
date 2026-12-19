@@ -18,7 +18,6 @@ covers:
   - "apps/api/src/modules/local/consultations.ts"
   - "apps/api/src/modules/local/consultation-diffs.ts"
   - "apps/nd-runtime/src/consultation-diffs.ts"
-  - "apps/nd-runtime/test/approvals-preview.test.ts"
   - "apps/nd-runtime/src/session-sender.ts"
   - "apps/nd-runtime/src/approvals-preview.ts"
 ---
@@ -298,7 +297,7 @@ sequenceDiagram
 
 - サーバーの側の重ね合わせ（同じ digest をまとめるなど）と画面の描き方は、このコマンドでは見えない。それは e2e で確かめる
 - `nd-approvals answer`・`escalate`・`withdraw` は、オーガナイザーがワーカーとレフェリーの依頼を捌く返しである。形と決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある
-- `nd-approvals stats [--days <日数>]` は、[捌きの控え](../glossary.md) とセクレタリーの会話の記録から、捌きの効果の 4 つの数を出す。数え方は [セクレタリーに替える](decisions.md#セクレタリーに替える) の「効果を測る手順」にある
+- `nd-approvals stats [--days <日数>]` は、[捌きの控え](../glossary.md) とバトラーの会話の記録から、捌きの効果の 4 つの数を出す。数え方は [バトラーに替える](decisions.md#バトラーに替える) の「効果を測る手順」にある
 
 ## セッションの端末
 

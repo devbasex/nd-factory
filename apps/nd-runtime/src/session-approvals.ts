@@ -69,7 +69,7 @@ async function isClosed(place: SessionPlace, path: string, issue: number, open: 
 }
 
 /**
- * 閉じた Issue についての質問を `ndf ask retract` で取り下げ、捌く者にも人にも送らない（decisions.md の「機械で決まるものはセクレタリーに回さない」）。
+ * 閉じた Issue についての質問を `ndf ask retract` で取り下げ、捌く者にも人にも送らない（decisions.md の「機械で決まるものはバトラーに回さない」）。
  * 取り下げられなくても送らず、次の回にまた取り下げる。残りの質問を返す
  */
 async function dropClosedAsks(place: SessionPlace, mainPath: string, asks: readonly AskApproval[], open: OpenIssues, nowMs: number, signal?: AbortSignal): Promise<AskApproval[]> {

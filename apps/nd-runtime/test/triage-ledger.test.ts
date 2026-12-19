@@ -8,11 +8,11 @@ import type { CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
 import { ndApprovalsStatsCommand } from "../src/triage-ledger.ts";
 
-// `nd-approvals stats`（docs/nd-factory/detail/decisions.md の「セクレタリーに替える」の効果を測る手順、#1447）。
-// 捌きの控えとセクレタリーの会話の記録から、捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
+// `nd-approvals stats`（docs/nd-factory/detail/decisions.md の「バトラーに替える」の効果を測る手順、#1447）。
+// 捌きの控えとバトラーの会話の記録から、捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
 
 const NOW = new Date("2026-12-19T12:00:00.000Z");
-const TRANSCRIPT = "/work/.nd/home/.claude/projects/-work-web/secretary.jsonl";
+const TRANSCRIPT = "/work/.nd/home/.claude/projects/-work-web/butler.jsonl";
 const digestOf = (n: number): string => n.toString(16).padStart(64, "0");
 
 let dir: string;
@@ -49,7 +49,7 @@ async function stats(args: string[], ndf: CommandRunner, transcript: string | nu
 }
 
 describe("nd-approvals stats", () => {
-  it("控えの直近の日数の行から、返しの種類ごとの捌きの数を出し、セクレタリーの会話がまだ無ければ費用を「まだ無い」と出す", async () => {
+  it("控えの直近の日数の行から、返しの種類ごとの捌きの数を出し、バトラーの会話がまだ無ければ費用を「まだ無い」と出す", async () => {
     const rows = [entry(digestOf(1), "answer", "2026-12-18T00:00:00.000Z"), entry(digestOf(2), "escalate", "2026-12-17T00:00:00.000Z"), entry(digestOf(3), "withdraw", "2026-12-16T00:00:00.000Z"), entry(digestOf(4), "answer", "2026-12-01T00:00:00.000Z")];
     await writeFile(ledgerPath(), `${rows.map((row) => JSON.stringify(row)).join("\n")}\n壊れた行\n`);
     const { code, text } = await stats(["--days", "7"], relayLs([{ name: "organizer", role: "organizer", transcript: "/elsewhere.jsonl" }]));
@@ -60,14 +60,14 @@ describe("nd-approvals stats", () => {
     expect(text).toMatch(/頼み 1 つあたりの費用: まだ無い/);
   });
 
-  it("控えもセクレタリーの会話も無ければ、どれも 0 か「まだ無い」で出す", async () => {
+  it("控えもバトラーの会話も無ければ、どれも 0 か「まだ無い」で出す", async () => {
     const { code, text } = await stats([], async () => ({ code: 1, stdout: "", stderr: "ndf が無い" }));
     expect(code).toBe(0);
     expect(text).toContain("捌いた数: 0");
     expect(text).toMatch(/頼み 1 つあたりの費用: まだ無い/);
   });
 
-  it("セクレタリーの会話の記録から、控えに返しの無い期限切れの頼みを数え、頼み 1 つあたりの使用量の中央値と最大を出す", async () => {
+  it("バトラーの会話の記録から、控えに返しの無い期限切れの頼みを数え、頼み 1 つあたりの使用量の中央値と最大を出す", async () => {
     // 頼み 3 つ: 1 は捌いた、2 は期限（10 分）を過ぎても返しが無い、3 はまだ期限の前
     await writeFile(ledgerPath(), `${JSON.stringify(entry(digestOf(1), "answer", "2026-12-19T10:05:00.000Z"))}\n`);
     const transcript = [
@@ -81,7 +81,7 @@ describe("nd-approvals stats", () => {
       askLine(digestOf(3), "2026-12-19T11:55:00.000Z"),
       replyLine("msg_4", { input_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 500, output_tokens: 10 }),
     ].join("\n");
-    const { code, text } = await stats([], relayLs([{ name: "secretary", role: "secretary", transcript: TRANSCRIPT }]), transcript);
+    const { code, text } = await stats([], relayLs([{ name: "butler", role: "butler", transcript: TRANSCRIPT }]), transcript);
     expect(code).toBe(0);
     expect(text).toContain("捌いた数: 1（自分で回答 1・人へ出した 0・取り下げ 0）");
     expect(text).toContain("人へ出した数: 1（取り次ぎ 0・期限切れ 1）");

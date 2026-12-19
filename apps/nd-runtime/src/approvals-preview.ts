@@ -25,7 +25,7 @@ const USAGE = `使い方: nd-approvals
   同じ Issue に 2 行以上あれば、行の頭に ${OVERLAP_MARK} を付ける。
   ワーカーとレフェリーの行は、まずオーガナイザーが nd-approvals answer・escalate・withdraw で捌く（nd-approvals answer --help）。
 nd-approvals stats [--days <日数>]
-  捌きの控えとセクレタリーの会話の記録から、直近の日数（既定は 7）の捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す`;
+  捌きの控えとバトラーの会話の記録から、直近の日数（既定は 7）の捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す`;
 
 /** 出した者の名前（#1385） */
 const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー" };

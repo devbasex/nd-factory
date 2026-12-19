@@ -2,7 +2,7 @@ import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import type { TriageReturn } from "@nd-factory/contracts/machine-endpoint";
-import { SECRETARY_TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
+import { BUTLER_TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
 import { TRIAGE_COMMANDS, triageAskDigest } from "@nd-factory/contracts/triage";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { redact } from "@nd-factory/core/redact";
@@ -11,9 +11,9 @@ import { cut } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
 import type { Io } from "./io.ts";
 
-// 捌きの控えと、その集計（docs/nd-factory/detail/decisions.md の「セクレタリーに替える」、#1447）。
+// 捌きの控えと、その集計（docs/nd-factory/detail/decisions.md の「バトラーに替える」、#1447）。
 // `nd-approvals answer|escalate|withdraw` が受けられたら、時刻・digest・Issue・返し・理由の 1 行を、コンテナの中の控えに足す。
-// `nd-approvals stats` は、控えとセクレタリーの会話の記録から、捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
+// `nd-approvals stats` は、控えとバトラーの会話の記録から、捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
 
 /** コンテナの中の捌きの控え。会話を区切っても、前の答えと経緯を失わないように、会話の外に置く */
 export const LEDGER_PATH = "/work/.nd/triage/ledger.jsonl";
@@ -76,7 +76,7 @@ async function readLedger(path: string): Promise<LedgerEntry[]> {
   });
 }
 
-// ---- セクレタリーの会話の記録 ----
+// ---- バトラーの会話の記録 ----
 
 const USAGE_KEYS = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"] as const;
 type Usage = Record<(typeof USAGE_KEYS)[number], number>;
@@ -139,13 +139,13 @@ function requestsOf(transcript: string): Request[] {
 
 const relayList = z.looseObject({ items: z.array(z.looseObject({ name: z.string().nullish(), role: z.string().nullish(), transcript: z.string().nullish() }).catch({})) });
 
-/** セクレタリーの会話の記録のパス。`ndf relay ls` の行の名前か役が secretary のもの。まだ無いか読めなければ空 */
-async function secretaryTranscripts(ndf: CommandRunner): Promise<string[]> {
+/** バトラーの会話の記録のパス。`ndf relay ls` の行の名前か役が butler のもの。まだ無いか読めなければ空 */
+async function butlerTranscripts(ndf: CommandRunner): Promise<string[]> {
   try {
     const result = await ndf(["--output-format=json", "relay", "ls"], { timeoutMs: 30_000 });
     if (result.code !== 0) return [];
     const items = relayList.safeParse(JSON.parse(result.stdout)).data?.items ?? [];
-    return items.flatMap(({ name, role, transcript }) => ((name === "secretary" || role === "secretary") && typeof transcript === "string" && transcript !== "" ? [transcript] : []));
+    return items.flatMap(({ name, role, transcript }) => ((name === "butler" || role === "butler") && typeof transcript === "string" && transcript !== "" ? [transcript] : []));
   } catch {
     return [];
   }
@@ -159,7 +159,7 @@ const median = (values: readonly number[]): number => {
   return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 };
 
-/** 集計の材料。requests は、セクレタリーの会話が無ければ null */
+/** 集計の材料。requests は、バトラーの会話が無ければ null */
 type StatsInput = { entries: readonly LedgerEntry[]; requests: readonly Request[] | null; sinceMs: number; nowMs: number };
 
 /** 4 つの数を、人の読む行にする */
@@ -172,15 +172,15 @@ function statsLines({ entries, requests, sinceMs, nowMs }: StatsInput): string[]
     `捌いた数: ${inWindow.length}（自分で回答 ${by("answer")}・人へ出した ${escalated}・取り下げ ${by("withdraw")}）`,
   ];
   if (requests === null) {
-    lines.push(`人へ出した数: ${escalated}（期限切れはまだ数えられない）`, "期限切れの数: まだ無い（セクレタリーの会話がまだ無い）", "頼み 1 つあたりの費用: まだ無い（セクレタリーの会話がまだ無い）");
+    lines.push(`人へ出した数: ${escalated}（期限切れはまだ数えられない）`, "期限切れの数: まだ無い（バトラーの会話がまだ無い）", "頼み 1 つあたりの費用: まだ無い（バトラーの会話がまだ無い）");
   } else {
     // 控えに返しの無い頼みのうち、期限を過ぎたものを期限切れに数える
     const answered = new Set(entries.map(({ digest }) => digest));
     const asked = requests.filter(({ atMs }) => atMs >= sinceMs);
-    const timedOut = new Set(asked.filter(({ digest, atMs }) => !answered.has(digest) && atMs + SECRETARY_TRIAGE_WINDOW_MS <= nowMs).map(({ digest }) => digest)).size;
+    const timedOut = new Set(asked.filter(({ digest, atMs }) => !answered.has(digest) && atMs + BUTLER_TRIAGE_WINDOW_MS <= nowMs).map(({ digest }) => digest)).size;
     lines.push(`人へ出した数: ${escalated + timedOut}（取り次ぎ ${escalated}・期限切れ ${timedOut}）`, `期限切れの数: ${timedOut}`);
     if (asked.length === 0) {
-      lines.push("頼み 1 つあたりの費用: まだ無い（この期間にセクレタリーへの頼みが無い）");
+      lines.push("頼み 1 つあたりの費用: まだ無い（この期間にバトラーへの頼みが無い）");
     } else {
       const part = (pick: (values: number[]) => number): string => USAGE_KEYS.map((key) => `${USAGE_NAMES[key]} ${Math.round(pick(asked.map(({ usage }) => usage[key])))}`).join("・");
       lines.push(`頼み 1 つあたりの費用（トークン。頼み ${asked.length} 件）: 中央値 ${part(median)}／最大 ${part((values) => Math.max(...values))}`);
@@ -207,7 +207,7 @@ export async function ndApprovalsStatsCommand(args: readonly string[], io: Io, n
   }
   const nowMs = (deps.clock ?? createClock()).epochMs();
   const readTranscript = deps.readTranscript ?? ((path: string) => readFile(path, "utf8").catch(() => null));
-  const transcripts = await secretaryTranscripts(ndf);
+  const transcripts = await butlerTranscripts(ndf);
   const texts = (await Promise.all(transcripts.map(readTranscript))).filter((text) => text !== null);
   const requests = texts.length === 0 ? null : texts.flatMap(requestsOf);
   const entries = await readLedger(deps.ledgerPath ?? LEDGER_PATH);
