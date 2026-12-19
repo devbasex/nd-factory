@@ -17,8 +17,9 @@ import {
   CodeStarConnectionsSourceAction,
 } from "aws-cdk-lib/aws-codepipeline-actions";
 import { CfnConnection } from "aws-cdk-lib/aws-codestarconnections";
-import { SnsTopic } from "aws-cdk-lib/aws-events-targets";
+import { LambdaFunction, SnsTopic } from "aws-cdk-lib/aws-events-targets";
 import { Effect, PolicyStatement, Role, ServicePrincipal } from "aws-cdk-lib/aws-iam";
+import { Code, Function as LambdaCode, Runtime } from "aws-cdk-lib/aws-lambda";
 import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3";
 import { Topic } from "aws-cdk-lib/aws-sns";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
@@ -29,6 +30,7 @@ import { buildSync } from "esbuild";
 import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "./app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "./assembly-check.ts";
 import { ASSEMBLY_DIGEST_SHELL } from "./assembly-digest.ts";
+import { DEPLOY_STALL_CODE, STALL_TOPIC_ENV } from "./deploy-stall.ts";
 import { addCheckRole } from "./check-role.ts";
 import {
   appBootstrapArns,
@@ -387,11 +389,23 @@ export class PipelineStack extends Stack {
       ],
     });
 
-    pipeline.onStateChange("FailedNotice", {
+    const failed = pipeline.onStateChange("FailedNotice", {
       target: new SnsTopic(topic),
       ruleName: names.failedRule,
       eventPattern: { detail: { state: ["FAILED"] } },
     });
+    // 失敗が続いたら、1 回ごとの失敗の知らせとは別に「反映が止まっている」を送る（deploy-stall.ts。#1333）
+    const stalled = new LambdaCode(this, "StalledNotice", {
+      functionName: names.stalledFunction,
+      runtime: Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      code: Code.fromInline(DEPLOY_STALL_CODE),
+      timeout: Duration.seconds(30),
+      environment: { [STALL_TOPIC_ENV]: topic.topicArn },
+    });
+    stalled.addToRolePolicy(new PolicyStatement({ actions: ["codepipeline:ListPipelineExecutions"], resources: [pipeline.pipelineArn] }));
+    topic.grantPublish(stalled);
+    failed.addTarget(new LambdaFunction(stalled));
 
     if (p.check_role) addCheckRole(this, s, p.check_role, props.appStackName);
 

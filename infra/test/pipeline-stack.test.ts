@@ -134,6 +134,25 @@ describe("PipelineStack", () => {
     });
   });
 
+  it("実行の失敗の規則は、失敗の知らせに加えて、失敗が続いたら「反映が止まっている」を送る関数を起こす（#1333）", () => {
+    const all = resources(built.template);
+    const [ruleId, rule] = Object.entries(all).find(([, r]) => r.Type === "AWS::Events::Rule" && r.Properties?.Name === "acme-test-pipeline-failed")!;
+    expect(ruleId).toBeDefined();
+    const targets = JSON.stringify(rule.Properties?.Targets);
+    const [fnId, fn] = Object.entries(all).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-pipeline-stalled")!;
+    expect(targets).toContain("NotifyTopic");
+    expect(targets).toContain(fnId);
+    expect(JSON.stringify(fn.Properties?.Code)).toContain("ListPipelineExecutionsCommand");
+    expect(JSON.stringify(fn.Properties?.Environment)).toContain("NotifyTopic");
+    // 権限は、このパイプラインの実行の一覧を読むことと、知らせのトピックへ送ることだけ
+    const roleId = /"Fn::GetAtt":\["([^"]+)"/.exec(JSON.stringify(fn.Properties?.Role))?.[1];
+    const statements = Object.values(all)
+      .filter((r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.Roles).includes(`"${roleId}"`))
+      .flatMap((r) => (r.Properties?.PolicyDocument as { Statement: Array<{ Action: unknown; Resource: unknown }> }).Statement);
+    expect(statements.map((x) => x.Action).sort()).toEqual(["codepipeline:ListPipelineExecutions", "sns:Publish"]);
+    for (const x of statements) expect(JSON.stringify(x.Resource)).toMatch(/Pipeline|NotifyTopic/);
+  });
+
   it("設定のファイルの全文を SSM のパラメーターに持つ", () => {
     const param = Object.values(resources(built.template)).find((r) => r.Type === "AWS::SSM::Parameter");
     expect(param?.Properties?.Name).toBe("/acme/test/settings");

@@ -1462,6 +1462,12 @@
       "source": "docs/nd-factory/detail/cost.md"
     },
     {
+      "term": "反映の止まりの知らせ",
+      "context": "platform",
+      "meaning": "反映のパイプラインの実行の失敗が 2 回続いたときに、運用の知らせのトピックへ 1 通だけ送る「反映が止まっている」の知らせ。1 回ごとの失敗の知らせとは別に送り、次に成功するまで送り直さない",
+      "source": "docs/nd-factory/detail/pipeline.md"
+    },
+    {
       "term": "流量の上限",
       "context": "platform",
       "meaning": "HTTP API が経路ごとに受ける毎秒の要求の数とバーストの上限。超えた要求は API Gateway が 429 で断り、関数を起こさない",
