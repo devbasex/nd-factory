@@ -166,17 +166,23 @@ describe("Service Worker", () => {
     expect(await sw.config("nd-shell-v2")).toBe("page");
   });
 
-  it("届いた通知を出し、押すと承認の画面を直に開く（S5-2）", async () => {
+  it("届いた通知を依頼の題で出し、押すと「承認待ち・問い合わせ」のその行の詳細を開く（S5-2・#1329）", async () => {
     const sw = await load(online("first"));
-    const url = `${ORIGIN}/p/prj_x/approvals/apr_y?notice=ntc_z`;
-    await sw.lifecycle("push", { data: { json: () => ({ body: "スプリントが終わりました（#12）", url, tag: "ntc_z" }) } });
-    expect(sw.shown).toEqual([{ title: "nd-factory", body: "スプリントが終わりました（#12）", tag: "ntc_z", data: url, icon: "/icon.svg" }]);
+    const url = `${ORIGIN}/approvals?item=approval%3Aapr_y&notice=ntc_z`;
+    await sw.lifecycle("push", { data: { json: () => ({ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: "apr_y" }) } });
+    expect(sw.shown).toEqual([{ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", tag: "apr_y", data: url, icon: "/icon.svg" }]);
     const press = (data: unknown) => sw.lifecycle("notificationclick", { notification: { data, close: () => void sw.calls.push("close") } });
     await press(url);
     expect(sw.calls).toEqual(["close", `open ${url}`]);
     // 画面の外の URL は開かない
     await press("https://example.com/");
     expect(sw.calls).toEqual(["close", `open ${url}`, "close"]);
+  });
+
+  it("題を持たない前の版の送り手の通知は、サービスの名前で出す", async () => {
+    const sw = await load(online("first"));
+    await sw.lifecycle("push", { data: { json: () => ({ body: "b", url: ORIGIN, tag: "ntc_z" }) } });
+    expect(sw.shown).toEqual([expect.objectContaining({ title: "nd-factory", tag: "ntc_z" })]);
   });
 
   it("承認の依頼の通知だけを、人が閉じるまで残す", async () => {
