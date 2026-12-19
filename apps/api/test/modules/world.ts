@@ -152,7 +152,10 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const answers = () => approvalMachineRoutes.answers(machineDb, MCH, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
-  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log);
+  // 同じ問いへ前の答えを送り直したことを、主体 system で残す操作の記録の行
+  const resentAudit = ({ approvalId, projectId, reasons }: { readonly approvalId: string; readonly projectId: Id<"prj">; readonly reasons: readonly string[] }) =>
+    machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approvals.create", status: 200, reasons, outcome: "ok", targetIds: { approval_id: approvalId }, system: { projectId } });
+  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log, resentAudit);
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
   return { waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }

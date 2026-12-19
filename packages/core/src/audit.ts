@@ -26,9 +26,12 @@ export type AuditResult = {
   readonly reasons: readonly string[];
 };
 
+// 要求の主体でなく、サーバーが自分で決めて行ったこと（同じ問いへの前の答えを送り直すなど）の主体
+export type SystemActor = { readonly kind: "system" };
+
 export type AuditActor = {
   // 決まらなかった 401 は null
-  readonly principal: Principal | null;
+  readonly principal: Principal | SystemActor | null;
   // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）。行へは MCP_CLIENT_NAME の形の値だけを写す
   readonly mcpClientName: string | null;
   // 手元のマシンの要求を、コンテナの中のどの会話が出したか。バトラーかオーガナイザーが依頼を捌いた返しだけが持つ
@@ -103,6 +106,7 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
     case "newcomer":
     case "github":
     case "patrol":
+    case "system":
       return { kind: p.kind, ...mcp };
   }
 }

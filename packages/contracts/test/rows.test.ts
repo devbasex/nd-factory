@@ -47,7 +47,7 @@ const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
-const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval"];
+const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval", "answered_digest"];
 // シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
 const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
@@ -457,7 +457,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "consultation_diff", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_deleted", "session_editor", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "chunk", "connection", "consultation_diff", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_deleted", "session_editor", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);

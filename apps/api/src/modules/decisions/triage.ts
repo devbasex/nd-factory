@@ -85,6 +85,7 @@ export async function askTriagers(db: Db, machineId: Id<"mch">, approvals: reado
       until: row.triage_until ?? "",
       answerable: organizerMayAnswer(row.gate, material),
       withdrawable: row.gate === "ask" || row.gate === "verify",
+      repeated: row.repeated === true,
     });
     if (inputs.some((input) => isAskFor(input, origin.container_id, text))) continue;
     const written = await writeAtomically(db, askConversationWrites({ machineId, conversation, text, clock: ask.clock, audit: ask.audit }), log);
