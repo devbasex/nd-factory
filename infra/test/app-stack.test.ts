@@ -353,6 +353,8 @@ describe("AppStack（client_id なし）", () => {
     const deploy = soleResource(built.template, "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined && JSON.stringify(r.Properties?.DestinationBucketName).includes("WebBucket"));
     expect(deploy.props.SourceMarkers).toBeDefined();
     expect(deploy.props.DistributionPaths).toEqual(["/*"]);
+    // 消去は頼むが完了を待たない。CloudFront の確かめの遅れで配布と戻しが失敗し、スタックが止まらないように（#1333）
+    expect(deploy.props.WaitForDistributionInvalidation).toBe(false);
     // 開いたままのページが前の版のチャンクを取れるように、旧いファイルを消さない（#12 の決定 2）
     expect(deploy.props.Prune).toBe(false);
   });
@@ -1078,6 +1080,8 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(markers).toContain(webDistribution(built.template).id);
     expect(markers).toContain(relayApi().id);
     expect(props["SystemMetadata"]).toEqual({ "cache-control": "no-cache" });
+    expect(props["DistributionPaths"]).toEqual(["/*"]);
+    expect(props["WaitForDistributionInvalidation"]).toBe(false);
   });
 
   it("画面のアセットには editor/ を入れず、エディターのアセットはそのページだけを持つ", () => {

@@ -141,6 +141,8 @@ export function pipelineResourceNames(s: Naming) {
     imageProjects: { arm64: resourceName(s, "image-arm64"), amd64: resourceName(s, "image-amd64"), publish: resourceName(s, "image-publish") },
     notifyTopic: resourceName(s, "notify"),
     failedRule: resourceName(s, "pipeline-failed"),
+    // 失敗が続いたときに「反映が止まっている」を送る関数（deploy-stall.ts）
+    stalledFunction: resourceName(s, "pipeline-stalled"),
     settingsParameter: settingsParameterName(s),
     checkRole: resourceName(s, "check"),
   };
