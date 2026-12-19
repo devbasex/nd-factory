@@ -181,7 +181,7 @@ async function isProjectRepository(db: Db, container: { readonly project_id: str
 export type ResentAudit = (input: { readonly approvalId: string; readonly projectId: Id<"prj">; readonly reasons: readonly string[] }) => TransactItem;
 
 /** 送り直しの記録の理由（同じ問いへの前の答え） */
-export const REPEATED_QUESTION = "repeated_question";
+const REPEATED_QUESTION = "repeated_question";
 
 /**
  * 同じ出所（マシン・コンテナ・リポジトリ）と要約値の問いへの、24 時間以内に届けた前の答え。無ければ null。
