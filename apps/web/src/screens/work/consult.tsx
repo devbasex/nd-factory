@@ -19,6 +19,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { BriefPanel } from "./brief.tsx";
 import { HandPanel } from "./hand.tsx";
+import { NewProjectPanel } from "./new-project.tsx";
 
 // テーマの画面（R24）の右の、AI との相談と書く前の差分（docs/nd-factory/detail/work-repository.md の「テーマの画面での相談」）。
 // 相談の AI は GitHub に書けない。差分を読んだ人が「文書に書く」を押したときだけ、nd ランタイムが、読んだコミットを push する
@@ -158,7 +159,7 @@ export function ConsultPane({ client, io, frame, self, projectId, themeId, onPus
     <div data-part="consult" data-consult-state="running">
       <MaterialsNote consulting={consulting} />
       <DiffPanel client={client} io={io} consulting={consulting} onPushed={onPushed} />
-      {work === null ? null : <Hand client={client} io={io} consulting={consulting} conversation={conversation?.session_id ?? null} projectId={projectId} work={work} />}
+      {work === null ? null : <Hand client={client} io={io} consulting={consulting} conversation={conversation?.session_id ?? null} projectId={projectId} work={work} teams={frame.teams} />}
       {conversation === null ? (
         <WorkingNote label={t("screens.work.consult.opening")} />
       ) : (
@@ -169,8 +170,8 @@ export function ConsultPane({ client, io, frame, self, projectId, themeId, onPus
   );
 }
 
-/** 既存のプロジェクトへ伝える欄と、説明の資料にする欄。案を頼む文は、相談の会話へ送る */
-function Hand({ client, io, consulting, conversation, projectId, work }: { client: RouteClient<"R24">; io: ScreenIo; consulting: Consulting; conversation: string | null; projectId: string; work: { repository: string; paths: readonly string[] } }) {
+/** 既存のプロジェクトへ伝える欄・新しいプロジェクトにする欄・説明の資料にする欄。案を頼む文は、相談の会話へ送る */
+function Hand({ client, io, consulting, conversation, projectId, work, teams }: { client: RouteClient<"R24">; io: ScreenIo; consulting: Consulting; conversation: string | null; projectId: string; work: { repository: string; paths: readonly string[] }; teams: FrameState["teams"] }) {
   const returnTo = useLocation().pathname;
   const { machine_id, session_id } = consulting;
   const asking = useSettingsAction(client, io, { returnTo, failed: "screens.work.hand.askFailed" });
@@ -178,6 +179,7 @@ function Hand({ client, io, consulting, conversation, projectId, work }: { clien
   return (
     <>
       <HandPanel client={client} io={io} machineId={machine_id} sessionId={session_id} workRepository={work.repository} workProjectId={projectId} paths={work.paths} handover={consulting.consultation.handover ?? null} ask={ask} />
+      <NewProjectPanel client={client} io={io} machineId={machine_id} sessionId={session_id} teams={teams} workRepository={work.repository} paths={work.paths} handover={consulting.consultation.handover ?? null} />
       <BriefPanel ask={ask} busy={asking.busy} />
       <ActionNotes action={asking} online={io.online()} />
       <AskDialog action={asking} />

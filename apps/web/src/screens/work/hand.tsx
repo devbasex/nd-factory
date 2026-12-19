@@ -34,8 +34,8 @@ export function composedTexts(issues: readonly Draft[], mvv: Draft | null): Hand
 
 const filled = ({ issues, mvv }: HandoverTexts): boolean => [...issues, ...(mvv === null ? [] : [mvv])].every((t) => t.title !== "" && t.body.trim() !== "");
 
-/** 送信先の公開の範囲。読んでいる間は null、読めなければ公開とみなす */
-function useRepositoryPrivate(client: RouteClient<"R24">, projectId: string, repository: string, online: boolean): boolean | null {
+/** 送信先の公開の範囲。読んでいる間は null、読めなければ公開とみなす。新しいプロジェクトにする欄も、作った後に使う */
+export function useRepositoryPrivate(client: RouteClient<"R24">, projectId: string, repository: string, online: boolean): boolean | null {
   const [read, setRead] = useState<{ key: string; isPrivate: boolean } | null>(null);
   const key = `${projectId} ${repository}`;
   const asks = online && projectId !== "" && repository !== "";
@@ -67,8 +67,10 @@ type HandProps = {
   ask: ((text: string) => void) | null;
 };
 
-function FindingList({ findings, labelKey }: { findings: readonly HandoverFinding[]; labelKey: "blocked" | "review" }) {
+/** 見つけたものの一覧。where は見つけた所の文言（既定は何件目の文か）。新しいプロジェクトにする欄も使う */
+export function FindingList({ findings, labelKey, where }: { findings: readonly HandoverFinding[]; labelKey: "blocked" | "review"; where?: (f: HandoverFinding) => string }) {
   const { t } = useI18n();
+  const whereOf = where ?? ((f: HandoverFinding) => (f.at === -1 ? t("screens.work.hand.whereMvv") : t("screens.work.hand.where", { n: f.at + 1 })));
   if (findings.length === 0) return null;
   return (
     <div data-part={`hand-${labelKey}`} {...(labelKey === "blocked" ? { role: "alert" } : {})}>
@@ -77,7 +79,7 @@ function FindingList({ findings, labelKey }: { findings: readonly HandoverFindin
         {findings.map((f, k) => (
           <li key={`${f.kind} ${f.at} ${k}`} data-finding={f.kind}>
             {t(`screens.work.hand.finding.${f.kind}`)}
-            {f.text === "" ? null : <code>{` ${f.text}`}</code>} <span className="nd-note">{f.at === -1 ? t("screens.work.hand.whereMvv") : t("screens.work.hand.where", { n: f.at + 1 })}</span>
+            {f.text === "" ? null : <code>{` ${f.text}`}</code>} <span className="nd-note">{whereOf(f)}</span>
           </li>
         ))}
       </ul>
