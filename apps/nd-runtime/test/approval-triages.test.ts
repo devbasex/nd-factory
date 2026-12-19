@@ -114,9 +114,26 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
   });
 
   it("取り次ぎの資料の形が違えば送らない（選択肢は 2〜4 個、利用者の言語は決めた名前）", () => {
-    expect(relayOf({ ...RELAY, options: RELAY.options.slice(0, 1) })).toBeNull();
-    expect(relayOf({ ...RELAY, language: "klingon" })).toBeNull();
-    expect(relayOf(RELAY)).toMatchObject({ free_text: true, evidence: [{ kind: "issue", ref: "acme/web#34", command: null, url: null }] });
+    expect(relayOf({ ...RELAY, options: RELAY.options.slice(0, 1) })).toEqual({ problems: ["options: 2 個以上"] });
+    expect(relayOf({ ...RELAY, language: "klingon" })).toMatchObject({ problems: [expect.stringMatching(/^language: .+ のどれか$/) as string] });
+    expect(relayOf(RELAY)).toMatchObject({ relay: { free_text: true, evidence: [{ kind: "issue", ref: "acme/web#34", command: null, url: null }] } });
+  });
+
+  it("evidence の kind が違う資料は、違う項目と使える値を 1 行ずつ出して 2 で終わり、送らない", async () => {
+    const file = join(home, "relay.json");
+    await writeFile(file, JSON.stringify({ ...RELAY, evidence: [{ kind: "url", ref: "https://github.com/acme/web/pull/1" }] }));
+    const { code, err } = await command(["escalate", DIGEST, "--file", file]);
+    expect(code).toBe(2);
+    expect(err[0]).toBe("取り次ぎの資料の形が違います:\n  evidence[0].kind: file・issue・output のどれか");
+    expect(await readdir(triagesDir()).catch(() => [])).toEqual([]);
+  });
+
+  it("使い方の文に、evidence の kind の値と、選択肢の word の値（承認と検証依頼）を書く", async () => {
+    const { err } = await command(["escalate", DIGEST]);
+    const usage = err.join("\n");
+    expect(usage).toContain("kind は file・issue・output のどれか");
+    expect(usage).toContain("承認は word に approved・request_changes");
+    expect(usage).toContain("検証依頼は as_expected・cannot のどれか");
   });
 
   it("nd-approvals の下のコマンドとして振り分ける", async () => {
