@@ -3612,9 +3612,13 @@
     "ndf": {
       "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change it. Repository values are changed through a pull request.",
       "place": "Place",
-      "pcOnly": "Machine only",
-      "sessionPlace": "ndf container: {{name}}",
-      "devPlace": "Created by you: {{name}}",
+      "pcOnly": "None (machine only)",
+      "machine": "Machine",
+      "repository": "Repository",
+      "noSession": {
+        "none": "Repository values for {{repository}} can't be read because this machine has no session for it. They are read from the repository inside a session. Start a session for this repository to read them.",
+        "stopped": "No session for {{repository}} is running, so the last repository values received are shown. Start a session for this repository to read the current values."
+      },
       "scope": "Scope",
       "scopes": {
         "default": "Default",
@@ -3680,7 +3684,7 @@
       "version": "NDF {{version}}",
       "readAt": "Read",
       "reloading": "Reading again from your machine",
-      "old": "The machine is offline or the container is stopped, so the last received values are shown.",
+      "old": "The machine is offline or the session is stopped, so the last received values are shown.",
       "noMachine": {
         "title": "Register a machine to see NDF settings",
         "body": "The list of settings is read from NDF on your machine.",
@@ -3733,7 +3737,7 @@
         "blocked": {
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
-          "noRepository": "To change {{scope}} values, choose a session that is not a consultation under Place.",
+          "noRepository": "To change {{scope}} values, choose a repository under Place and start a session (not a consultation) for it.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",
