@@ -16,7 +16,6 @@ covers:
   - "tools/tsconfig.json"
   - "tools/ref-check/**"
   - "tools/docs-pages/**"
-  - "apps/web/e2e/support/measure.ts"
 ---
 # CI と手元の検査
 
