@@ -1,8 +1,6 @@
 ---
 covers:
   - "apps/web/src/screens/ndf-settings*"
-  - "apps/web/test/ndf-settings-*"
-  - "apps/web/e2e/ndf-settings.spec.ts"
   - "packages/contracts/src/operations/ndf-settings.ts"
   - "packages/core/src/ndf-setting.ts"
 ---
