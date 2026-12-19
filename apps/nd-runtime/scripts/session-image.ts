@@ -55,7 +55,7 @@ const USE_PROBE = "set -euo pipefail; claude --version; codex --version; ndf --v
  * 置く前の検査（session-images.md の「置く前の検査」）。公開の置き場には再配布を許すものだけを置くので、Kiro の本体が入っておらず（入口だけ）、
  * Claude Code の本体が配布元の manifest の SHA-256 と一致し、Claude Code・Codex・NDF・code-server がすぐ使え、Kiro が初めて使うときに入ることを確かめる。外れれば投げる
  */
-export async function verifyPublished(files: SessionFiles, ref: string, arch: Arch, docker: DockerCli, fetch: FetchText = fetchText): Promise<void> {
+async function verifyPublished(files: SessionFiles, ref: string, arch: Arch, docker: DockerCli, fetch: FetchText = fetchText): Promise<void> {
   const out = must(docker, ["run", "--rm", "--network", "none", "--user", "0", ref, "bash", "-c", CONTENT_PROBE]);
   const values = new Map<string, string[]>();
   for (const [key, ...rest] of out.split("\n").map((line) => line.trim().split(" "))) if (key !== undefined && key !== "") values.set(key, [...(values.get(key) ?? []), rest.join(" ")]);
