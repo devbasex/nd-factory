@@ -16,8 +16,8 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const row = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const inMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).click();
 
-const first = (over: Record<string, unknown> = {}) => sessionRow({ session_id: "first", title: "検索の速度の調査と、その後の見直し", last_chunk_at: ago(5.5 * MINUTE), ...over });
-const second = sessionRow({ session_id: "second", title: "ログイン画面の改善", last_chunk_at: ago(3.5 * DAY) });
+const first = (over: Record<string, unknown> = {}) => sessionRow({ session_id: "first", name: "検索の速度の調査と、その後の見直し", last_chunk_at: ago(5.5 * MINUTE), ...over });
+const second = sessionRow({ session_id: "second", name: "ログイン画面の改善", last_chunk_at: ago(3.5 * DAY) });
 
 const worldOf = (over: Partial<LocalWorld> = {}) =>
   newWorld({

@@ -113,7 +113,6 @@ function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: Readon
     parent_file_id: row.parent_file_id ?? null,
     tool_use_id: row.tool_use_id ?? null,
     name: row.name,
-    title: row.title ?? null,
     role: row.role,
     started_at: row.started_at,
     last_chunk_at: row.last_chunk_at ?? null,

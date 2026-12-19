@@ -191,19 +191,21 @@ describe("会話の名前", () => {
     return [found?.name, found?.folder];
   };
 
-  it("画面で付けた名前・nd ランタイムの決めたタイトル・作業フォルダの名前・最後の人の発言・起動の時刻の順に使い、使わなかったフォルダの名前を残す", () => {
-    const at = { container_id: "ses_1", title: "検索の速度の調査", name: "acme-web" };
+  it("セッションの名前・作業フォルダの名前・最後の人の発言・起動の時刻の順に使い、使わなかったフォルダの名前を残す", () => {
+    const at = { container_id: "ses_1", name: "acme-web" };
     const said = new Map([["pc/ses_2/a", "見本: 最後の発言"]]);
     expect(nameOf(session("a", at))).toEqual(["ログインの改善", "acme-web"]);
-    expect(nameOf(session("a", { ...at, container_id: "ses_2" }), said)).toEqual(["検索の速度の調査", "acme-web"]);
-    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null }), said)).toEqual(["acme-web", null]);
-    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null, name: "" }), said)).toEqual(["見本: 最後の発言", null]);
-    expect(nameOf(session("a", { ...at, container_id: "ses_2", title: null, name: "" }))).toEqual([AT, null]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2" }), said)).toEqual(["acme-web", null]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2", name: "" }), said)).toEqual(["見本: 最後の発言", null]);
+    expect(nameOf(session("a", { ...at, container_id: "ses_2", name: "" }))).toEqual([AT, null]);
   });
 
-  it("タイトルを送らない古い nd ランタイムと、前の形の端末の写しの会話は、今までの名前で出す", () => {
-    expect(nameOf(session("a", { title: null, name: "acme-web" }))).toEqual(["acme-web", null]);
-    expect(nameOf(session("a", { name: "acme-web" }))).toEqual(["acme-web", null]);
+  it("会話の状況が変わっても、セッションの名前は変わらない（#1328）", () => {
+    const working = session("a", { container_id: "ses_1", name: "acme-web", state: { kind: "working", at: AT } });
+    const waiting = session("a", { container_id: "ses_1", name: "acme-web", state: { kind: "waiting", at: AT }, last_chunk_at: AT });
+    const said = new Map([["pc/ses_1/a", "見本: 別の話題の発言"]]);
+    expect(nameOf(working)[0]).toBe("ログインの改善");
+    expect(nameOf(waiting, said)[0]).toBe("ログインの改善");
   });
 
   it("画面で付けた名前は、コンテナの中の `ndf run` の会話には使わない", () => {

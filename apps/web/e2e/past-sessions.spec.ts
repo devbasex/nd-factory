@@ -16,7 +16,7 @@ const container = (n: number, days: number, over: Record<string, unknown> = {}) 
   machine_id: MACHINE, session_id: sesOf(n), project_id: PROJECT, repository: "acme/web", branch: null, name: null, short_id: n, repository_facts: null, consultation: null,
   continued_run: null, dismissed_runs: [], dismissed_items: [], state: "stopped", step: null, problem: null, unsaved: null, created_at: ago(days), updated_at: ago(days), ...over,
 });
-const talk = (id: string, n: number, days: number) => sessionRow({ container_id: sesOf(n), place: { name: "web" }, place_state: "stopped", session_id: id, title: id, started_at: ago(days), last_chunk_at: ago(days) });
+const talk = (id: string, n: number, days: number) => sessionRow({ container_id: sesOf(n), place: { name: "web" }, place_state: "stopped", session_id: id, name: id, started_at: ago(days), last_chunk_at: ago(days) });
 
 test("古いものは過去のセッションにだけ並び、固定すると読み直しても左ペインに残り、まとめて削除できる", async ({ page }) => {
   const world = newWorld({ session: talk("recent", 1, 1), others: [talk("old", 2, 20), talk("dirty", 3, 20), talk("gone", 4, 1)] });
@@ -70,9 +70,9 @@ test("古いものは過去のセッションにだけ並び、固定すると�
 
 test("最初の描画は動いているセッションだけを読み、過去のセッションは一覧の下端まで読み進めたときと開いたときに読む（#1267）", async ({ page }) => {
   // 1 ページの上限（100 件）を超える数の、止まった置き場の会話
-  const ended = Array.from({ length: 120 }, (_, n) => sessionRow({ container_id: `old-place-${n}`, place: { name: `old-place-${n}` }, place_state: "stopped", session_id: `ended-${n}`, title: `ended-${n}`, started_at: ago(20), last_chunk_at: ago(20) }));
+  const ended = Array.from({ length: 120 }, (_, n) => sessionRow({ container_id: `old-place-${n}`, place: { name: `old-place-${n}` }, place_state: "stopped", session_id: `ended-${n}`, name: `ended-${n}`, started_at: ago(20), last_chunk_at: ago(20) }));
   // 左の列の下端が最初は見えないだけの、動いている会話
-  const live = Array.from({ length: 40 }, (_, n) => sessionRow({ container_id: `live-place-${n}`, place: { name: `live-place-${n}` }, place_state: "running", session_id: `live-${n}`, title: `live-${n}`, started_at: ago(0), last_chunk_at: ago(0) }));
+  const live = Array.from({ length: 40 }, (_, n) => sessionRow({ container_id: `live-place-${n}`, place: { name: `live-place-${n}` }, place_state: "running", session_id: `live-${n}`, name: `live-${n}`, started_at: ago(0), last_chunk_at: ago(0) }));
   const world = newWorld({ session: live[0]!, others: [...live.slice(1), ...ended, talk("old", 2, 20)] });
   world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["repositories.list"] = listOf([]);
