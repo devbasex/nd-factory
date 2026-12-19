@@ -60,10 +60,10 @@ describe.each([
     expect(table.Properties).toMatchObject({ TimeToLiveSpecification: { AttributeName: "expire_at", Enabled: true } });
   });
 
-  it("鍵の権限は api-fn とマシンの API の関数だけが持ち、api-fn は暗号化だけ、マシンの API の関数は復号と読み取りだけ、定期の処理はテーブルの読み出しと行の削除だけを許す", () => {
+  it("鍵の権限は api-fn とマシンの API の関数だけが持ち、api-fn は暗号化だけ、マシンの API の関数は復号と読み取りだけ、定期の処理はテーブルの読み出しと行の削除だけ、行の版の移行は読みと書き直しだけ、数え上げは読み出しだけを許す", () => {
     const tableId = all.find(([, r]) => r.Properties?.["TableName"] === "acme-test-db-secrets")![0];
     const roleOf = (name: string) => (all.find(([, r]) => r.Properties?.["FunctionName"] === name)![1].Properties!["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
-    const [api, machine, purge] = [roleOf("acme-test-api-fn"), roleOf("acme-test-machine-api"), roleOf("acme-test-local-purge")];
+    const [api, machine, purge, migrate, census] = [roleOf("acme-test-api-fn"), roleOf("acme-test-machine-api"), roleOf("acme-test-local-purge"), roleOf("acme-test-row-migrate"), roleOf("acme-test-row-census")];
     const granted = (id: string) => all.filter(([, r]) => (r.Type === "AWS::IAM::Policy" || r.Type === "AWS::IAM::ManagedPolicy" || r.Type === "AWS::IAM::Role") && JSON.stringify(r.Properties).includes(id)).map(([, r]) => r);
     const statements = (id: string, role: string) =>
       granted(id)
@@ -72,7 +72,7 @@ describe.each([
         .filter((s) => JSON.stringify(s).includes(id));
     const holders = (id: string) => granted(id).map((r) => (r.Properties!["Roles"] as { Ref: string }[]).map((x) => x.Ref)).flat().sort();
     expect(holders(keyId)).toEqual([api, machine].sort());
-    expect(holders(tableId)).toEqual([api, machine, purge].sort());
+    expect(holders(tableId)).toEqual([api, machine, purge, migrate, census].sort());
     const use = (action: string) => [{ Effect: "Allow", Action: action, Resource: { "Fn::GetAtt": [keyId, "Arn"] }, Condition: { StringEquals: { "kms:EncryptionContext:purpose": "secret" } } }];
     expect(statements(keyId, api)).toEqual(use("kms:Encrypt"));
     expect(statements(keyId, machine)).toEqual(use("kms:Decrypt"));
@@ -82,5 +82,8 @@ describe.each([
       ["dynamodb:Scan", "dynamodb:DeleteItem"],
       ["dynamodb:Query", "dynamodb:DeleteItem"],
     ]);
+    // 行の版を上げるとき（database.md の「行の版を上げる」）。鍵は持たず、暗号文のまま読んで書き直す
+    expect(statements(tableId, migrate).map((s) => s.Action)).toEqual([["dynamodb:Scan", "dynamodb:GetItem"], "dynamodb:PutItem"]);
+    expect(statements(tableId, census).map((s) => s.Action)).toEqual(["dynamodb:Scan"]);
   });
 });

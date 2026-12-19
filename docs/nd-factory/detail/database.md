@@ -9,7 +9,6 @@ covers:
   - "apps/api/src/entries/migrate.ts"
   - "apps/api/src/entries/migrate-fn.ts"
   - "apps/api/src/entries/row-version-deps.ts"
-  - "apps/api/test/row-version-deps.test.ts"
   - "infra/lib/db-prep-function.ts"
   - "infra/lib/progress-db.ts"
   - "infra/**/service-table*.ts"
