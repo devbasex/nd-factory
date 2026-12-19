@@ -374,6 +374,20 @@ export const localSessionRow = overwriteRow(1, {
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
+
+/** 今の会話を選ぶのに見る会話の値。画面の一覧の行（state は null になりうる）と、サーバーの会話の行の両方が当たる */
+type ConversationFacts = { readonly started_at: string; readonly state?: { readonly kind: LocalSessionStateKind } | null | undefined };
+
+/**
+ * セッションのコンテナの今の会話（local-conversation.md の「セッションの一覧」）。渡すのは、そのコンテナの人が話す会話（オーガナイザーの本体）だけにする。
+ * 終わっていない会話があればその中で最も新しく始まったもの、すべて終わっていれば最も新しく始まったものにする。
+ * 状態の届いていない会話（前の版の nd ランタイム）は、終わったと分からないので終わっていない方に数える。画面とサーバーで同じ決め方を使う（#1462）
+ */
+export function currentConversationOf<T extends ConversationFacts>(rows: readonly T[]): T | null {
+  const newest = (candidates: readonly T[]): T | null =>
+    candidates.reduce<T | null>((last, row) => (last === null || Date.parse(row.started_at) > Date.parse(last.started_at) ? row : last), null);
+  return newest(rows.filter((row) => row.state?.kind !== "ended")) ?? newest(rows);
+}
 export const localSessionKey = (row: LocalSessionRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
 
 // チャンクの連番の桁（受けた時刻のミリ秒の値が入る）

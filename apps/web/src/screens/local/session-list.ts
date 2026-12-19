@@ -1,4 +1,4 @@
-import { STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
+import { currentConversationOf, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { byNameOrder, dataOf, isPlaceStopped, type NamedSessionRow, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
 import { type Conversation, conversationsOf, withEarlier } from "./session-chain.ts";
@@ -40,10 +40,9 @@ export const isHalted = (container: Pick<ContainerRow, "state">): boolean => STO
 /** 届いたキューが、最後に再開を指示するより前の値か。止まる前に実行中と届いた実行を、再開の後の値が届くまで動いているとみなさない */
 export const isBeforeResume = ({ resumed_at }: Pick<ContainerRow, "resumed_at">, receivedAt: string | null): boolean => resumed_at !== undefined && receivedAt !== null && Date.parse(receivedAt) < Date.parse(resumed_at);
 
-/** 置き場の今の会話。1 つのコンテナで会話を始め直すことがあるので、最後に始まったものにする。オーガナイザーでない会話とサブエージェントは含めない */
+/** 置き場の今の会話。1 つのコンテナで会話を始め直すことがあるので、終わっていない会話のうち最後に始まったものにする（決め方は currentConversationOf）。オーガナイザーでない会話とサブエージェントは含めない */
 export function currentConversation(rows: readonly SessionRow[], place: { machine_id: string; container_id: string }): SessionRow | null {
-  const found = rows.filter((row) => row.machine_id === place.machine_id && row.container_id === place.container_id && (row.agent_id ?? null) === null && row.role === "organizer");
-  return found.reduce<SessionRow | null>((last, row) => (last === null || timeOf(row.started_at) > timeOf(last.started_at) ? row : last), null);
+  return currentConversationOf(rows.filter((row) => row.machine_id === place.machine_id && row.container_id === place.container_id && (row.agent_id ?? null) === null && row.role === "organizer"));
 }
 
 export type StateFacts = {
@@ -143,7 +142,9 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
     const data = dataOf(row, names, branches);
     const container = containerOfRow(data.row, containers);
     const containerStopped = isContainerStopped(machine, data.row, container);
-    const isCurrent = container !== null && currentConversation(sessions, data.row)?.session_id === row.session_id;
+    // 中継が切り替えた 1 本の会話は、どの会話が今の会話でも 1 行で今の会話にする
+    const currentRow = currentConversation(sessions, data.row);
+    const isCurrent = container !== null && currentRow !== null && [row, ...earlier].some((r) => r.session_id === currentRow.session_id);
     const queueIsRunning = isCurrent && queueRunning.has(containerKey(container));
     return [
       {

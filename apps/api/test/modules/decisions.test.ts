@@ -828,6 +828,18 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(w.table.rows("notices")).toEqual([]);
   });
 
+  it("後から始まって終わった会話が残っていても、捌く依頼は動いている会話へ届く（#1462）", async () => {
+    const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
+    const row = (session_id: string, started_at: string, ended: boolean) =>
+      writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id, name: "", role: "organizer", started_at, files: {}, next_seq: 1, ...(ended ? { state: { kind: "ended" as const, at: started_at } } : {}), expire_at: Math.floor(w.now.ms / 1000) + 86_400 });
+    w.table.seed("local", row("organizer-1", new Date(w.now.ms - 60_000).toISOString(), false));
+    w.table.seed("local", row("trial-1", new Date(w.now.ms).toISOString(), true));
+    await w.waits([place([DIGEST])]);
+    expect(await w.requestApproval({ ...requestOf(), ...asking() })).toBe("recorded");
+    await w.waits([place([DIGEST])]);
+    expect((await readInputs(w.db, MCH, w.now.ms)).map((input) => input.session_id)).toEqual(["organizer-1"]);
+  });
+
   it("人へ出すと、取り次ぎの資料（選択肢・記述欄・材料・利用者の言語の文）と一緒に答えられるようになり、1 回だけ知らせる", async () => {
     const { w, id, counts } = await held();
     const secret = `ghp_${"A1b2".repeat(9)}`;
