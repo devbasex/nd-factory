@@ -15,8 +15,11 @@ import { useExternalLink } from "./external-link.ts";
 // app-or-https-confirm は手元の会話（R17）の決まりで、手元のマシンのホストを外した https: を、押すと許可されたドメインのほかは確認のダイアログを挟んで開く
 type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm";
 
-/** 文の中の語をリンクにする関数が返す、ただの文字かリンクの並び。行き先も resolveLink の決まりを通す */
-export type AutoLinkPart = string | { text: string; url: string };
+/**
+ * 文の中の語をリンクにする関数が返す、ただの文字かリンクの並び。行き先も resolveLink の決まりを通す。
+ * lead があれば、語の代わりに lead を出し、その横に label（無ければ語）でリンクを出す
+ */
+export type AutoLinkPart = string | { text: string; url: string; lead?: ReactNode; label?: string };
 type AutoLink = (text: string) => readonly AutoLinkPart[];
 
 // autolink を渡すと、文の節（コードとリンクの中を除く）の語をリンクにする
@@ -95,7 +98,19 @@ function table(node: Table, key: number, render: Render): ReactNode {
 function linkedText(value: string, key: number, autolink: AutoLink, resolve: (href: string) => ResolvedLink | null, onFollow: (href: string) => void): ReactNode {
   const parts = autolink(value);
   if (parts.length === 1 && typeof parts[0] === "string") return parts[0];
-  return <Fragment key={key}>{parts.map((part, i) => (typeof part === "string" ? part : link(resolve(part.url), part.text, i, onFollow)))}</Fragment>;
+  return (
+    <Fragment key={key}>
+      {parts.map((part, i) => {
+        if (typeof part === "string") return part;
+        if (part.lead === undefined) return link(resolve(part.url), part.text, i, onFollow);
+        return (
+          <Fragment key={i}>
+            {part.lead} {link(resolve(part.url), part.label ?? part.text, 0, onFollow)}
+          </Fragment>
+        );
+      })}
+    </Fragment>
+  );
 }
 
 // 節を要素にする関数。リンクの行き先は resolve で決める

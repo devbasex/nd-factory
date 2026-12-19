@@ -27,6 +27,8 @@ beforeEach(async () => {
 const { appendFileSync, chmodSync } = require("node:fs");
 const args = process.argv.slice(2);
 appendFileSync(${JSON.stringify(join(root, "started"))}, JSON.stringify(args) + "\\n");
+// 開いている窓でファイルを開く（--reuse-window）ときは、引数を書いて終わる
+if (args.includes("--reuse-window")) process.exit(0);
 const socket = args[args.indexOf("--socket") + 1];
 const server = require("node:net").createServer((c) => c.pipe(c));
 server.listen(socket, () => chmodSync(socket, parseInt(args[args.indexOf("--socket-mode") + 1], 8)));
@@ -101,6 +103,31 @@ describe("session.sh の editor", () => {
       "extensions.autoCheckUpdates": false,
       "update.mode": "none",
     });
+  });
+});
+
+describe("session.sh の editor-open", () => {
+  const open = async (...args: string[]): Promise<{ code: number; out: string }> =>
+    await new Promise((resolve) => execFile("bash", [SCRIPT, "editor-open", "acme/web", ...args], { env: scriptEnv() }, (error, stdout) => resolve({ code: error === null ? 0 : Number(error.code), out: stdout.trim() })));
+  const workspace = () => join(root, "work", "web");
+  const reused = async () => (await started()).filter((args) => args.includes("--reuse-window"));
+
+  it("開いている VS Code に、メインの作業場所のファイルのその行を出させ、開いた作業場所を書く", async () => {
+    expect(await open("src/a.ts", "12")).toEqual({ code: 0, out: "main" });
+    expect(await reused()).toEqual([["--user-data-dir", join(root, "work", ".nd", "editor", "data"), "--reuse-window", `${workspace()}/src/a.ts:12`]]);
+  });
+
+  it("Issue の番号があり、その実行の作業場所にファイルが残っていればそちらを開き、無ければメインの作業場所を開く", async () => {
+    await mkdir(join(workspace(), ".worktrees", "run", "7", "src"), { recursive: true });
+    await writeFile(join(workspace(), ".worktrees", "run", "7", "src", "a.ts"), "x");
+    expect(await open("src/a.ts", "3", "7")).toEqual({ code: 0, out: "worktree" });
+    expect(await open("src/a.ts", "3", "8")).toEqual({ code: 0, out: "main" });
+    expect((await reused()).map((args) => args.at(-1))).toEqual([`${workspace()}/.worktrees/run/7/src/a.ts:3`, `${workspace()}/src/a.ts:3`]);
+  });
+
+  it("作業場所の外の path と、数でない行は打たずに断る", async () => {
+    for (const args of [["../secret", "1"], ["/etc/passwd", "1"], ["src/../../x", "1"], ["a.ts", "1;rm"]]) expect((await open(...args)).code, args.join(" ")).toBe(2);
+    expect(await reused()).toEqual([]);
   });
 });
 

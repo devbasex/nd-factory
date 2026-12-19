@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRelayEndpoint, decodeItems, encodeItems, RELAY_KINDS, RELAY_LIMITS, RELAY_MAX_FRAME_BYTES, RelayProtocolError, type RelayEndpoint, type RelayItem } from "../src/editor-relay.ts";
+import { createRelayEndpoint, decodeItems, editorFileTarget, encodeItems, RELAY_KINDS, RELAY_LIMITS, RELAY_MAX_FRAME_BYTES, RelayProtocolError, type RelayEndpoint, type RelayItem } from "../src/editor-relay.ts";
 
 // 中継の運び方（session-editor.md の「中継の運び方」）。偽の中継は、通を中身を開かずに相手へ渡し、渡す順を入れ替えられる
 
@@ -219,5 +219,33 @@ describe("createRelayEndpoint", () => {
     p.browser.send({ channel: 1, kind: RELAY_KINDS.text, data: text("ok") });
     await settle(p);
     expect(p.gotByRuntime.length).toBe(1);
+  });
+});
+
+describe("開くファイルと行（ファイルの行を開く項目の中身）", () => {
+  it("作業場所からの相対の path と 1 以上の行と、実行の Issue の番号か null を受ける", () => {
+    expect(editorFileTarget({ path: "src/a.ts", line: 12, issue: null })).toEqual({ path: "src/a.ts", line: 12, issue: null });
+    expect(editorFileTarget({ path: ".github/workflows/ci.yml", line: 1, issue: 682 })).toEqual({ path: ".github/workflows/ci.yml", line: 1, issue: 682 });
+  });
+
+  it("作業場所の外を指す path・制御文字・オプションに見える名前・範囲の外の行と番号は受けない", () => {
+    const bad = [
+      { path: "../a.ts", line: 1, issue: null },
+      { path: "src/../../a.ts", line: 1, issue: null },
+      { path: "/etc/passwd", line: 1, issue: null },
+      { path: "src//a.ts", line: 1, issue: null },
+      { path: "a\\b.ts", line: 1, issue: null },
+      { path: "a\nb.ts", line: 1, issue: null },
+      { path: "--help", line: 1, issue: null },
+      { path: "", line: 1, issue: null },
+      { path: "a.ts", line: 0, issue: null },
+      { path: "a.ts", line: 1.5, issue: null },
+      { path: "a.ts", line: "3", issue: null },
+      { path: "a.ts", line: 1, issue: 0 },
+      { path: "a.ts", line: 1, issue: "7" },
+      null,
+      "a.ts:1",
+    ];
+    for (const value of bad) expect(editorFileTarget(value), JSON.stringify(value)).toBeNull();
   });
 });

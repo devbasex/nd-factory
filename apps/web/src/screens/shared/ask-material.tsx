@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { EditorFileButton, fileRefOf } from "../local/editor-open.tsx";
 import type { Approval } from "./approval-material.tsx";
 
 // `ndf ask` の質問の、カードの中身と判断資料（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。
@@ -192,7 +193,10 @@ function Evidence({ ask, chosen }: { ask: Ask; chosen: number | null }) {
       {ask.evidence.map((e, index) => (
         <li key={index} data-evidence={index} tabIndex={-1} aria-current={chosen === index ? "true" : undefined}>
           <p>
-            <StatusBadge tone="neutral" labelKey={`local.ask.evidenceKinds.${e.kind}`} /> <code>{e.ref}</code>
+            <StatusBadge tone="neutral" labelKey={`local.ask.evidenceKinds.${e.kind}`} />{" "}
+            <EditorFileButton target={e.kind === "file" ? fileRefOf(e.ref) : null}>
+              <code>{e.ref}</code>
+            </EditorFileButton>
             {e.url === null ? null : (
               <>
                 {" "}
