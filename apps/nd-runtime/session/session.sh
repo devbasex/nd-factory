@@ -294,7 +294,7 @@ editor_start() {
     editor_defaults
     rm -f "$editor_socket"
     nohup "$code_server" --socket "$editor_socket" --socket-mode 600 --auth none --disable-telemetry --disable-update-check --disable-proxy \
-      --disable-getting-started-override --idle-timeout-seconds 300 --user-data-dir "$editor_dir/data" --extensions-dir "$editor_dir/extensions" \
+      --disable-getting-started-override --disable-workspace-trust --idle-timeout-seconds 300 --user-data-dir "$editor_dir/data" --extensions-dir "$editor_dir/extensions" \
       "$folder" > "$editor_dir/code-server.log" 2>&1 < /dev/null 9>&- &
     until editor_alive; do
       waited=$((waited + 1))

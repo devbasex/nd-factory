@@ -9,6 +9,8 @@ covers:
   - "apps/web/src/editor-page/**"
   - "apps/web/scripts/build-editor.ts"
   - "infra/lib/editor-headers.ts"
+  - "apps/nd-runtime/test/editor.test.ts"
+  - "apps/nd-runtime/test/editor-page.integration.test.ts"
 ---
 # セッションのエディター
 
@@ -267,7 +269,8 @@ code-server が自分で入れようとする Service Worker（`_static/out/brow
 - nd ランタイムは、エディターの接続ごとに `docker exec -i` を 1 本打ち、コンテナの中の小さな橋渡し（イメージの `session.sh` に足す）が、標準入出力とソケットの間を運ぶ。試作では、この形で全部の操作が通った
 - ブラウザーが中継の 1 本に束ねる VS Code の接続（開く・中身・閉じる）と HTTP の要求（頭の JSON と本文を 1 つの項目にしたもの）の 1 つごとに、この `docker exec -i` を 1 本打ち、その標準入出力の上で code-server へ WebSocket か HTTP を開く。ブラウザーの `Origin` と `Cookie` は渡さず、`Host` は `localhost` にする。1 つのエディターで同時に開くのは 64 本までで、`/` で始まらない path は開かない
 - code-server は `--auth none` で動かす。ソケットに届くのはコンテナの中の同じ利用者だけで、そのプロセスはもとから作業場所を読み書きできる。パスワードを置いても守りは増えず、秘密が 1 つ増える
-- 起動の引数は `--socket`・`--socket-mode 600`・`--disable-telemetry`・`--disable-update-check`・`--disable-proxy`・`--disable-getting-started-override`・`--idle-timeout-seconds 300`・`--user-data-dir`・`--extensions-dir` に決める。環境変数は `EXTENSIONS_GALLERY`（Open VSX）だけを `docker exec` に渡す
+- 起動の引数は `--socket`・`--socket-mode 600`・`--disable-telemetry`・`--disable-update-check`・`--disable-proxy`・`--disable-getting-started-override`・`--disable-workspace-trust`・`--idle-timeout-seconds 300`・`--user-data-dir`・`--extensions-dir` に決める。環境変数は `EXTENSIONS_GALLERY`（Open VSX）だけを `docker exec` に渡す
+- **作業場所の信頼（Workspace Trust）は `--disable-workspace-trust` で切る**。付けないと、VS Code は作業場所を信頼していないものとして Restricted Mode で開き、タスク・デバッグ・一部の拡張機能と設定を止め、ターミナルを開くときにも信頼するかを尋ねる。エディターではターミナルとデバッグも使えると決めているので、利用者が先に「信頼する」を押す手間になる。開くのは、同じコンテナで AI がもとから動かしているリポジトリで、エディターを開けるのは PC の持ち主本人だけなので、信頼の確かめで守れるものは無い。試作（[測り方](../../operations/editor-relay-measurement.md)）で全部の操作が通ったのも、この引数を付けた状態である
 - 最初の接続のときに、そのリポジトリの作業場所を開く形で起動し、ブラウザーの接続が無くなってから 5 分（code-server の待ち）で止まる。セッションの停止では、コンテナごと止まる
 - 同じセッションの 2 本の接続が同時に起動しないよう、錠を取ってから動いているかを確かめ直す。30 秒でソケットに応えなければ、code-server のログの末尾を添えて失敗にする。ログは `/work/.nd/editor/code-server.log` に置く
 
