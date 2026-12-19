@@ -341,20 +341,28 @@ function applyAfter(
     return sample === undefined ? [] : [{ e, sample }];
   });
   if (found.length === 0) return null;
-  const list = op.verb === "list";
-  if (!list) {
-    const last = found.at(-1);
-    if (last === undefined) return null;
-    const { e, sample } = last;
-    if (!Array.isArray(sample)) {
-      const change = e.kind === "modify" ? sample[e.rowId] : undefined;
-      return isChange(change) ? change.row : null;
-    }
-    const path = writePathOf(ops, e.write, op.name);
-    if (path === null) return sample[0] ?? null;
-    if (afterKindOf(false, path, sample) === "modify") return targetedSampleOf(sample, path, targetId);
-    return e.kind === "create" ? createdSampleOf(sample, e.resultId, createdIdsOf(false, null, path).seen) : null;
+  if (op.verb !== "list") return afterItemOf(found.at(-1), ops, op.name, targetId);
+  return afterListOf(base, found, op, project);
+}
+
+type FoundAfter = { e: AfterEntry; sample: DummyDoc["after"][string] };
+
+// 1 件の読み出しに、見本のある最後の書き込みの見本を当てはめる
+function afterItemOf(last: FoundAfter | undefined, ops: readonly OperationDef[], read: string, targetId: string): unknown | null {
+  if (last === undefined) return null;
+  const { e, sample } = last;
+  if (!Array.isArray(sample)) {
+    const change = e.kind === "modify" ? sample[e.rowId] : undefined;
+    return isChange(change) ? change.row : null;
   }
+  const path = writePathOf(ops, e.write, read);
+  if (path === null) return sample[0] ?? null;
+  if (afterKindOf(false, path, sample) === "modify") return targetedSampleOf(sample, path, targetId);
+  return e.kind === "create" ? createdSampleOf(sample, e.resultId, createdIdsOf(false, null, path).seen) : null;
+}
+
+// 一覧の normal の行に、作った行を足し、変えた行を替えて足す行を足す。project があれば、そのプロジェクトの行だけを足し、替える
+function afterListOf(base: unknown, found: readonly FoundAfter[], op: OperationDef, project: string | null): unknown | null {
   if (!isRow(base) || !Array.isArray(base["items"])) return null;
   const rowField = listRowIdFieldOf(op);
   const belongs = (row: unknown) => project === null || projectOf(row) === project;
