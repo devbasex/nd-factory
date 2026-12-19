@@ -24,6 +24,12 @@ export type AgentSender = { origin: InputOrigin | null; by: string | null };
 /** 画面から送った文。エージェントが組んだ文には agent が付く。人の文として扱わない */
 export type SentText = { text: string; agent?: AgentSender };
 
+/**
+ * 送った文と会話ログに載った文を照らすときの形。Claude Code は、知らせに包む文の中の山かっこの語の前に \ を足して書くことがある（`<status>` が `<\status>` になる、#1418）。
+ * 足す規則は Claude Code の版で変わりうるので写さず、\ を両方から除いて比べる
+ */
+export const landingForm = (text: string): string => text.replaceAll("\\", "");
+
 /** 画面から送った文の頭に付ける 1 行。origin が無ければ人の文の印、あればエージェントの文の印。ownerName は送った（押した）人の呼び名 */
 export function inputMark(ownerName: string | null, origin: InputOrigin | undefined): string {
   if (origin === undefined) return `（nd-factory の画面から${ownerName === null ? "" : ` ${ownerName} が`}送った）`;

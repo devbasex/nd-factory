@@ -993,7 +993,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     if ("unit" in item) {
       const { unit } = item;
       const sent = placed.byUnit.get(unit.key);
-      return { key: sent?.key ?? unit.key, mark: () => markOf(unit), node: rowOf(unit, sent?.mark ?? null, true) };
+      // 会話ログの文が書き換わっていても、打ったとおりの文を出す（#1418）
+      const typed = sent?.text === undefined || unit.kind !== "human" ? unit : { ...unit, text: sent.text };
+      return { key: sent?.key ?? unit.key, mark: () => markOf(unit), node: rowOf(typed, sent?.mark ?? null, true) };
     }
     const { row } = item;
     return {

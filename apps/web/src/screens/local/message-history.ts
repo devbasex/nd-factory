@@ -1,3 +1,4 @@
+import { landingForm } from "@nd-factory/contracts/hook-notice";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
@@ -14,9 +15,9 @@ const CLOCK_SKEW_MS = 300_000;
 
 const textOf = (input: SentInput): string => input.answers.join("\n");
 
-// 照らすときの文の形。改行の形と、行の終わりと文の前後の空白の違いでは外さない
+// 照らすときの文の形。改行の形と、行の終わりと文の前後の空白の違いと、Claude Code が足す \ では外さない（#1418）
 const matchKey = (text: string): string =>
-  text
+  landingForm(text)
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => line.trimEnd())
@@ -31,6 +32,12 @@ const sentOf = (content: string): { text: string; images: number } => {
 
 // PC が受け取った文（claimed）は、渡したことを確かめる前に会話ログに載り、画面に届くことがある（#1198）。渡したとした文（delivered）と同じく照らす
 const HANDED: ReadonlySet<SentInput["state"]> = new Set(["claimed", "delivered"]);
+
+/**
+ * 会話に載った発言の文を、当てた文の打ったとおりの形にする。会話ログの文は Claude Code が書き換えていることがある（#1418）。
+ * 後ろに添えた画像の行は、会話ログのものを残す
+ */
+export const typedTextOf = (unitText: string, input: SentInput): string => textOf(input) + unitText.slice(splitImageLines(unitText).text.length);
 
 /** 画面から送った文か（問いへの答えと、応答の停止を除く） */
 export const isMessage = (input: SentInput): boolean => input.question_id === null && input.interrupt !== true;
@@ -68,11 +75,12 @@ export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[
 /** この会話で人が送った文を、古い順に並べる。続けて同じ文は 1 つにまとめる。画像だけの文は、呼び戻す文が無いので除く。nd-factory の仕組み（エージェント）が組んだ文は人が送った文でないので入れない */
 export function sentTexts(units: readonly DisplayUnit[], inputs: readonly SentInput[], hasOlder: boolean): readonly string[] {
   const sent: { text: string; at: number }[] = [];
-  const { shown } = matchDelivered(units, inputs, hasOlder);
+  const { shown, byUnit } = matchDelivered(units, inputs, hasOlder);
   let at = 0;
   for (const unit of units) {
     if (unit.kind !== "human" || unit.agent !== undefined || unit.text.startsWith(INTERRUPTED)) continue;
-    const text = unit.fromScreen ? splitImageLines(unit.text).text : unit.text;
+    const typed = byUnit.get(unit.key);
+    const text = typed !== undefined ? textOf(typed) : unit.fromScreen ? splitImageLines(unit.text).text : unit.text;
     if (text.trim() === "") continue;
     // 時刻の無い行は、前の行と同じ時刻とみなして並びを保つ
     at = unit.at === null ? at : Date.parse(unit.at);
