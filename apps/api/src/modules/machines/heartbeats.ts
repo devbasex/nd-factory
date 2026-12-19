@@ -63,6 +63,16 @@ export type HeartbeatContext = {
   readonly log: Logger;
 };
 
+// 記録を確定した後の読み書き。投げても応答は返すので、例外の名前だけをエラーのログに残して fallback を返す
+async function afterCommit<T>(log: Logger, machineId: string, message: string, fallback: T, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    log.error(message, { machine_id: machineId, error: error instanceof Error ? error.name : "unknown" });
+    return fallback;
+  }
+}
+
 export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
   const parsed = heartbeatRequest.safeParse(body);
   if (!parsed.success) return { kind: "invalid" };
@@ -120,53 +130,31 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   // 要求の照合と記録が確定した後に、承認の依頼ごとの別のトランザクションで書く。失敗しても差し替えた token は返す
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
-  let approvalsReply: ApprovalsHeartbeat = {};
-  try {
-    approvalsReply = await approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit } });
-  } catch (error) {
-    context.log.error("承認の依頼を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
-  }
-
-  let hasSessionInstructions = false;
-  try {
-    hasSessionInstructions = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs);
+  const settle = <T>(message: string, fallback: T, work: () => Promise<T>): Promise<T> => afterCommit(context.log, auth.machineId, message, fallback, work);
+  const approvalsReply: ApprovalsHeartbeat = await settle("承認の依頼を書けない", {}, () =>
+    approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit } }),
+  );
+  const hasSessionInstructions = await settle("セッションのコンテナの状態を書けない", false, async () => {
+    const has = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs);
     // まだ nd ランタイムのチケットを渡していないエディターがあれば、指示を読ませる
-    if (!hasSessionInstructions && supportsFeature(auth.row, "editor")) hasSessionInstructions = await local.hasPendingEditors(deps.db, auth.machineId, nowMs);
-  } catch (error) {
-    context.log.error("セッションのコンテナの状態を書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
-  }
+    return !has && supportsFeature(auth.row, "editor") ? local.hasPendingEditors(deps.db, auth.machineId, nowMs) : has;
+  });
   // 一時停止の間は載らない（要求の形が断る）
-  try {
-    await local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit });
-  } catch (error) {
-    context.log.error("セッションのキューを書けない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
-  }
+  await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
 
   // 読めなければ載せない。nd ランタイムは、前に受けた置き場を使い続ける
   let documentPlaces: Awaited<ReturnType<typeof local.sessionDocumentPlaces>> | null = null;
   let devDocumentPlaces: Awaited<ReturnType<typeof local.devContainerDocumentPlaces>> = null;
-  try {
-    if (deps.webOrigin !== null && !request.paused) {
-      documentPlaces = await local.sessionDocumentPlaces(deps.db, auth, deps.webOrigin);
-      devDocumentPlaces = await local.devContainerDocumentPlaces(deps.db, row, deps.webOrigin);
-    }
-  } catch (error) {
-    context.log.error("共有文書の置き場を読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  if (deps.webOrigin !== null && !request.paused) {
+    const webOrigin = deps.webOrigin;
+    await settle("共有文書の置き場を読めない", undefined, async () => {
+      documentPlaces = await local.sessionDocumentPlaces(deps.db, auth, webOrigin);
+      devDocumentPlaces = await local.devContainerDocumentPlaces(deps.db, row, webOrigin);
+    });
   }
-  // 読めなければ載せない。nd ランタイムは、前に置いた一覧を残す
-  let sessionNumbers: Awaited<ReturnType<typeof local.sessionNumberLists>> | null = null;
-  try {
-    if (!request.paused) sessionNumbers = await local.sessionNumberLists(deps.db, auth);
-  } catch (error) {
-    context.log.error("短いセッション ID の一覧を読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
-  }
-  // 読めなければ載せない。nd ランタイムは、前に置いた写しを残す
-  let sessionProjects: Awaited<ReturnType<typeof local.sessionProjects>> | null = null;
-  try {
-    if (!request.paused) sessionProjects = await local.sessionProjects(deps.db, auth);
-  } catch (error) {
-    context.log.error("プロジェクトの設定の写しを読めない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
-  }
+  // 読めなければ載せない。nd ランタイムは、前に置いた一覧と写しを残す
+  const sessionNumbers = request.paused ? null : await settle("短いセッション ID の一覧を読めない", null, () => local.sessionNumberLists(deps.db, auth));
+  const sessionProjects = request.paused ? null : await settle("プロジェクトの設定の写しを読めない", null, () => local.sessionProjects(deps.db, auth));
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, hasNdfChanges] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
