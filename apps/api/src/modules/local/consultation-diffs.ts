@@ -2,13 +2,13 @@ import type { consultationDiffsRequest } from "@nd-factory/contracts/machine-end
 import { consultationDiffCodec, consultationDiffKey, type ConsultationDiffRow, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler } from "@nd-factory/core/dispatch";
 import { parseId, type Id } from "@nd-factory/core/ids";
 import type { z } from "zod";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load } from "../projects/rows.ts";
 import { hiddenContainers } from "./consultations.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 
 // 相談の、push していない差分（docs/nd-factory/detail/work-repository.md の「書く前の差分」）。nd ランタイムが相談の作業場所から作って送り、
 // 本人が画面で読んでから「文書に書く」を押す。行は相談 1 つに 1 つで、最新の差分で丸ごと上書きする。本文とパスはログと記録に出さない
@@ -54,13 +54,12 @@ type ListItem = { readonly machine_id: string; readonly session_id: string };
 export const consultationDiffsListHandler: Handler = async (raw, ctx) => {
   const item = raw as ListItem;
   const { principal } = ctx;
-  const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
-  if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return empty;
+  if (!readsOwnLocal(principal)) return EMPTY_LIST;
   const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === item.machine_id);
   const sessionId = parseId("ses", item.session_id);
-  if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return empty;
+  if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return EMPTY_LIST;
   const session = (await load<SessionContainerRow>(ctx.db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: sessionId }), "local"))?.row;
   const row = session?.consultation === undefined ? null : await readDiff(ctx.db, machine.machine_id, sessionId, ctx.clock.epochMs());
-  if (row === null || session?.consultation === undefined) return empty;
+  if (row === null || session?.consultation === undefined) return EMPTY_LIST;
   return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, theme_id: session.consultation.theme_id, ...row.diff, received_at: row.received_at }], next_cursor: null }, writes: [] };
 };

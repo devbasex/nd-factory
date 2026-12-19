@@ -646,6 +646,19 @@ describe("localSessionsListHandler", () => {
     expect((await listSessions(e)).items.map((i) => [i.session_id, i["continues"]])).toEqual([["organizer-1", null], ["organizer-2", "organizer-1"]]);
   });
 
+  // NOTE: 現状固定（#1350 のリファクタリングの前に、行の項目の並びと、無い項目の既定の値を固定する）
+  it("無い項目は null（open_questions は空の配列）で返り、項目は決まった順に並ぶ", async () => {
+    const e = env();
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH)));
+    seedSession(e);
+    const [item] = (await listSessions(e)).items;
+    expect(Object.keys(item ?? {})).toEqual([
+      "machine_id", "container_id", "place", "place_state", "session_id", "agent_id", "parent_file_id", "tool_use_id", "name", "role", "started_at",
+      "last_chunk_at", "status", "status_received_at", "open_questions", "state", "continues",
+    ]);
+    expect(item).toMatchObject({ place: { name: null }, agent_id: null, parent_file_id: null, tool_use_id: null, status: null, status_received_at: null, open_questions: [], state: null, continues: null });
+  });
+
   it("行ごとに place・place_state とセッションの状態が付き、本体だけが返る", async () => {
     const e = env();
     e.table.seed(
@@ -791,7 +804,7 @@ describe("localTargetOf", () => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "consultation_diffs.list", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
   });
 });
 
@@ -1750,7 +1763,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     await beat();
     const inputs = (await s.step(INPUTS_PATH, { messages: true, origins: true })).body["inputs"] as Record<string, unknown>[];
     expect(inputs.map(({ container_id, session_id, answers, origin }) => ({ container_id, session_id, answers, origin }))).toEqual([
-      { container_id: container, session_id: "organizer-1", answers: [`「web#7」が止まっています。\n理由: ${GAVE_UP}\n記録: web の ndf run --status\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`], origin: "ask_conversation" },
+      { container_id: container, session_id: "organizer-1", answers: [`「web#7」が止まっています。\n理由: ${GAVE_UP}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`], origin: "ask_conversation" },
     ]);
     expect(s.e.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create")).toMatchObject([{ channel: "machine" }]);
   });

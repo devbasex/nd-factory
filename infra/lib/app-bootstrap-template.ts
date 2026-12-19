@@ -502,7 +502,7 @@ const APP_BOUNDARY: readonly Grant[] = [
   grant("secretsKey", "kms", "Decrypt Encrypt"),
   // 手元のオーガナイザーの関数: WebSocket の接続へ送る・切る
   grant("socketConnections", "execute-api", "ManageConnections"),
-  // 定期ジョブを呼ぶスケジューラーのロール
+  // 定期ジョブを呼ぶスケジューラーのロールと、自分を起こし直す表の移しと版の数えの関数（#88。各ロールは自分の関数の ARN だけを許す）
   grant("function", "lambda", "InvokeFunction"),
   // DB の用意の関数と、通知先の値の器を作り・消す api-fn（#286）
   grant("dbCluster", "rds-data", "ExecuteStatement BeginTransaction CommitTransaction RollbackTransaction"),

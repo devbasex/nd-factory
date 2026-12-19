@@ -7,6 +7,7 @@ import { invitationCodec } from "@nd-factory/contracts/rows/teams";
 import { loginCodec } from "@nd-factory/contracts/rows/users";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { handoverDigest } from "@nd-factory/core/handover-check";
 import { describe, expect, it } from "vitest";
 import { deliverNotice } from "../../src/modules/notices/deliver.ts";
 import { messageText, type Message } from "../../src/modules/notices/text.ts";
@@ -203,7 +204,7 @@ describe("本人のほかに見せない（I36）", () => {
     const consulting = `ses_${uuid(0x61)}` as const;
     const plain = `ses_${uuid(0x62)}` as const;
     for (const session_id of [consulting, plain]) {
-      w.session({ session_id, project_id: project, team_id: team, repository: "acme/Notes", ...(session_id === consulting ? { consultation: { theme_id: thm(1), web: true } } : {}) });
+      w.session({ session_id, project_id: project, team_id: team, repository: "acme/Notes", ...(session_id === consulting ? { consultation: { theme_id: thm(1), web: true, materials: [PRJ] } } : {}) });
       w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: session_id, session_id: "organizer-1", name: "main", role: "organizer", started_at: AT, files: {}, next_seq: 1, expire_at: 2_000_000_000 }));
       const at = { machine_id: MCH, container_id: session_id, session_id: "organizer-1" };
       for (const operation of ["local_messages.list", "local_inputs.list"]) expect([operation, await w.read(who, operation, at)]).toEqual([operation, refusal(404, "not_found")]);
@@ -215,11 +216,17 @@ describe("本人のほかに見せない（I36）", () => {
       }
       expect((await w.read(who, "consultation_diffs.list", { machine_id: MCH, session_id })).items).toEqual([]);
       expect((await w.read(who, "consultations.push", { machine_id: MCH, session_id, commit: COMMIT })).ok).not.toBe(true);
+      // 既存のプロジェクトへ伝える（#821）。ほかの人も委任も、本人の相談から渡せない
+      const texts = { issues: [{ title: "請求の問い合わせ", body: "返事の下書きを AI が作る。" }], mvv: null };
+      expect((await w.call(who, "consultations.hand", { machine_id: MCH, session_id, project_id: PRJ, repository: "acme/Web", private: true, texts, read: handoverDigest({ repository: "acme/Web", private: true, texts }) })).ok).not.toBe(true);
     }
     for (const operation of ["session_containers.list", "local_sessions.list"]) {
       expect((await w.read(who, operation, {})).items).toEqual([]);
       expect((await w.read(me, operation, {})).items).toHaveLength(2);
     }
+    // 相談に選んだ材料（#820）は本人にだけ見え、材料のプロジェクトのチームの人にも、選ばれたことを出さない
+    expect(JSON.stringify((await w.read(me, "session_containers.list", {})).items)).toContain(PRJ);
+    expect(JSON.stringify(await w.read(who, "session_containers.list", {}))).not.toContain(PRJ);
     expect((await w.call(who, "consultations.create", { project_id: project, theme_id: thm(1), machine_id: MCH, web: true })).ok).not.toBe(true);
   });
 

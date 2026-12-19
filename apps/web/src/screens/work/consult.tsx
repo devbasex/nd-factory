@@ -1,7 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { CONSULTATION_MATERIALS_MAX } from "@nd-factory/contracts/rows/local";
 import { useI18n } from "../../i18n/context.ts";
+import { formatDateTime } from "../../i18n/format.ts";
 import { reasonKey } from "../../i18n/translate.ts";
 import { machineSettingsPath, type RouteId } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
@@ -15,6 +17,7 @@ import { DiffText } from "../shared/diff-text.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { HandPanel } from "./hand.tsx";
 
 // テーマの画面（R24）の右の、AI との相談と書く前の差分（docs/nd-factory/detail/work-repository.md の「テーマの画面での相談」）。
 // 相談の AI は GitHub に書けない。差分を読んだ人が「文書に書く」を押したときだけ、nd ランタイムが、読んだコミットを push する
@@ -44,8 +47,14 @@ export function newThemeFolder(name: string, epochMs: number): string | null {
   return `themes/${date}-${short}`;
 }
 
-/** 相談を始める。マシンと Web を使うかを選ぶ。どのマシンかに同じテーマの相談があれば、API がそれを再開する */
-export function useConsultStart<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, projectId: string) {
+/** 「材料を足す」で選べるプロジェクト。今の自分に見えるもの（一覧に出るもの）のうち、仕事のリポジトリのほか @internal */
+export function materialChoices(projects: readonly { project_id: string; name?: string }[], workProjectId: string): { project_id: string; name: string }[] {
+  return projects.filter((p) => p.project_id !== workProjectId).map((p) => ({ project_id: p.project_id, name: p.name ?? p.project_id }));
+}
+
+/** 相談を始める。マシンと Web を使うかと、材料にするプロジェクトを選ぶ。どのマシンかに同じテーマの相談があれば、API がそれを再開する。
+ * chosen は、止まった相談で前に選んだ材料 */
+export function useConsultStart<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, projectId: string, chosen: readonly string[] = []) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
   const returnTo = useLocation().pathname;
@@ -53,12 +62,17 @@ export function useConsultStart<R extends RouteId>(client: RouteClient<R>, io: S
   // NDF の認証は読まずに選ばせる。足りなければ、準備の段階が失敗として出す
   const choices = useMemo(() => machineChoices(feed.machines, teamId, () => "unknown"), [feed.machines, teamId]);
   const [machineId, setMachineId] = useState("");
-  const chosen = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null) ?? null;
+  const picked = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null) ?? null;
   const [web, setWeb] = useState(false);
+  const projects = materialChoices(feed.projects, projectId);
+  // 見えなくなったプロジェクトは、選んだままにしない
+  const [materials, setMaterials] = useState<readonly string[]>(chosen);
+  const selected = materials.filter((id) => projects.some((p) => p.project_id === id));
+  const toggle = (id: string, on: boolean) => setMaterials(on ? [...selected, id] : selected.filter((m) => m !== id));
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.consult.failed", reload: feed.reload });
   const start = (themeId: string, folder: string | null, onStarted?: () => void) => {
-    if (chosen === null || action.busy) return;
-    const values = { theme_id: themeId, machine_id: chosen.machine.machine_id, web, ...(folder === null ? {} : { folder }) };
+    if (picked === null || action.busy) return;
+    const values = { theme_id: themeId, machine_id: picked.machine.machine_id, web, materials: selected, ...(folder === null ? {} : { folder }) };
     action.run("consultations.create", values, { ids: { project_id: projectId } }, "screens.work.consult.started", () => onStarted?.());
   };
   const fields = (
@@ -70,12 +84,12 @@ export function useConsultStart<R extends RouteId>(client: RouteClient<R>, io: S
       ) : (
         <SelectField
           label={t("screens.work.consult.machine")}
-          value={chosen?.machine.machine_id ?? ""}
+          value={picked?.machine.machine_id ?? ""}
           options={choices.map((c) => ({ value: c.machine.machine_id, label: c.block === null ? c.machine.name : `${c.machine.name}（${t(BLOCK_KEYS[c.block])}）`, disabled: c.block !== null }))}
           onChange={setMachineId}
         />
       )}
-      {choices.length > 0 && chosen === null ? (
+      {choices.length > 0 && picked === null ? (
         <p className="nd-note">
           <Link to={machineSettingsPath(choices[0]?.machine.machine_id)}>{t("screens.work.consult.machines")}</Link>
         </p>
@@ -84,20 +98,32 @@ export function useConsultStart<R extends RouteId>(client: RouteClient<R>, io: S
         <input type="checkbox" checked={web} onChange={(event) => setWeb(event.target.checked)} /> {t("screens.work.consult.web")}
       </label>
       {web ? <p className="nd-note">{t("screens.work.consult.webNote")}</p> : null}
+      {projects.length === 0 ? null : (
+        <fieldset data-part="consult-materials">
+          <legend>{t("screens.work.consult.materials")}</legend>
+          <p className="nd-note">{t("screens.work.consult.materialsNote", { max: String(CONSULTATION_MATERIALS_MAX) })}</p>
+          {projects.map((p) => (
+            <label key={p.project_id}>
+              <input type="checkbox" checked={selected.includes(p.project_id)} disabled={!selected.includes(p.project_id) && selected.length >= CONSULTATION_MATERIALS_MAX} onChange={(event) => toggle(p.project_id, event.target.checked)} /> {p.name}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <p className="nd-note">{t("screens.work.consult.kept")}</p>
     </div>
   );
-  return { start, fields, ready: chosen !== null && !action.busy, action };
+  return { start, fields, ready: picked !== null && !action.busy, action };
 }
 
-type PaneProps = { client: RouteClient<"R24">; io: ScreenIo; frame: FrameState; self: string | null; projectId: string; themeId: string; onPushed: () => void };
+// work は、既存のプロジェクトへ伝える欄の検査に使う、仕事のリポジトリとテーマのパス。テーマを読めていなければ null で、欄を出さない
+type PaneProps = { client: RouteClient<"R24">; io: ScreenIo; frame: FrameState; self: string | null; projectId: string; themeId: string; onPushed: () => void; work: { repository: string; paths: readonly string[] } | null };
 
 /** 相談の欄。始める前・準備の間・動いている間で出し分ける */
-export function ConsultPane({ client, io, frame, self, projectId, themeId, onPushed }: PaneProps) {
+export function ConsultPane({ client, io, frame, self, projectId, themeId, onPushed, work }: PaneProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
   const consulting = consultationOf(feed.containers, projectId, themeId);
-  const starter = useConsultStart(client, io, projectId);
+  const starter = useConsultStart(client, io, projectId, consulting?.consultation.materials ?? []);
   const online = io.online();
   if (consulting === null || consulting.state === "stopped" || consulting.state === "failed") {
     return (
@@ -129,7 +155,9 @@ export function ConsultPane({ client, io, frame, self, projectId, themeId, onPus
   const conversation = currentConversation(feed.rows.map(({ row }) => row), { machine_id: consulting.machine_id, container_id: consulting.session_id });
   return (
     <div data-part="consult" data-consult-state="running">
+      <MaterialsNote consulting={consulting} />
       <DiffPanel client={client} io={io} consulting={consulting} onPushed={onPushed} />
+      {work === null ? null : <Hand client={client} io={io} consulting={consulting} conversation={conversation?.session_id ?? null} projectId={projectId} work={work} />}
       {conversation === null ? (
         <WorkingNote label={t("screens.work.consult.opening")} />
       ) : (
@@ -137,6 +165,36 @@ export function ConsultPane({ client, io, frame, self, projectId, themeId, onPus
         <LocalSession client={client as unknown as RouteClient<"R17">} io={io} frame={frame} machineId={consulting.machine_id} containerId={consulting.session_id} sessionId={conversation.session_id} self={self} />
       )}
     </div>
+  );
+}
+
+/** 既存のプロジェクトへ伝える欄。案を頼む文は、相談の会話へ送る */
+function Hand({ client, io, consulting, conversation, projectId, work }: { client: RouteClient<"R24">; io: ScreenIo; consulting: Consulting; conversation: string | null; projectId: string; work: { repository: string; paths: readonly string[] } }) {
+  const returnTo = useLocation().pathname;
+  const { machine_id, session_id } = consulting;
+  const asking = useSettingsAction(client, io, { returnTo, failed: "screens.work.hand.askFailed" });
+  const ask = conversation === null ? null : (text: string) => asking.run("local_inputs.create", { question_id: null, answers: [text] }, { ids: { machine_id, container_id: session_id, session_id: conversation } }, "screens.work.hand.asked");
+  return (
+    <>
+      <HandPanel client={client} io={io} machineId={machine_id} sessionId={session_id} workRepository={work.repository} workProjectId={projectId} paths={work.paths} handover={consulting.consultation.handover ?? null} ask={ask} />
+      <ActionNotes action={asking} online={io.online()} />
+      <AskDialog action={asking} />
+    </>
+  );
+}
+
+/** 相談に足した材料と、いつの写しか。写しは始めたときと再開したときに読むので、その時刻を出す */
+function MaterialsNote({ consulting }: { consulting: Consulting }) {
+  const { t, locale, timeZone } = useI18n();
+  const feed = useContext(SessionFeedContext);
+  const materials = consulting.consultation.materials ?? [];
+  if (materials.length === 0) return null;
+  const names = materials.map((id) => feed.projects.find((p) => p.project_id === id)?.name ?? id).join("、");
+  const at = formatDateTime(consulting.resumed_at ?? consulting.created_at, { locale, timeZone });
+  return (
+    <p className="nd-note" data-part="consult-materials-read">
+      {t("screens.work.consult.materialsRead", { names, at })}
+    </p>
   );
 }
 

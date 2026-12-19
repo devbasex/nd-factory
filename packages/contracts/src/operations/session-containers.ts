@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -23,6 +23,8 @@ const { human: humanItem } = ownedBy("#974");
 const { human: humanConsult } = ownedBy("#818");
 // F43: テーマの画面での相談と「文書に書く」（#819）。push していない差分を読む
 const { read: readDiff } = ownedBy("#819");
+// F43: 相談から既存のプロジェクトへ伝える（#821）。人が読んだ文だけを、本人の GitHub のログインで Issue にする
+const { human: humanHand } = ownedBy("#821");
 // F30: セッションのエディター（#681。session-editor.md の「セッションのエディター」）。開く・閉じるのは、マシンの持ち主本人のログインだけ
 const { human: humanEditor } = ownedBy("#681");
 // F30: 前のセッションから続ける（#1162。session-handoffs.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
@@ -40,8 +42,8 @@ const sessionContainer = z.strictObject({
   short_id: sessionNumber.nullable(),
   // マシンがクローンして確かめた、NDF の設定の有無とブランチ。まだ知らせていなければ null
   repository_facts: repositoryFacts.nullable(),
-  // 相談のセッションなら、そのテーマと最後の push。ふつうのセッションなら null
-  consultation: z.strictObject({ ...consultation.shape, push: consultationPush.nullable() }).nullable(),
+  // 相談のセッションなら、そのテーマと最後の push と、最後に既存のプロジェクトへ渡した Issue（渡す文は返さない）。ふつうのセッションなら null
+  consultation: z.strictObject({ ...consultation.shape, push: consultationPush.nullable(), handover: consultationHandover.omit({ texts: true }).nullable().optional() }).nullable(),
   state: sessionContainerState,
   // 最後に指示した、止まった実行の続き。まだ無ければ null
   continued_run: continuedRun.nullable(),
@@ -111,7 +113,15 @@ const DIFF: z.infer<typeof consultationDiffView> = {
   ],
   received_at: "2026-01-03T00:00:00.000Z",
 };
-const CONSULTING = container(5, { repository: "acme/notes", consultation: { theme_id: THEME, web: false, push: { commit: COMMIT, state: "failed", problem: { code: "push_conflict", text: "" } } } });
+const CONSULTING = container(5, {
+  repository: "acme/notes",
+  consultation: {
+    theme_id: THEME,
+    web: false,
+    push: { commit: COMMIT, state: "failed", problem: { code: "push_conflict", text: "" } },
+    handover: { project_id: `prj_${uuid(0xb002)}`, repository: "acme/web", private: true, count: 2, state: "created", urls: ["https://github.com/acme/web/issues/41", "https://github.com/acme/web/issues/42"], problem: null },
+  },
+});
 
 // 始めたばかりのコンテナ。成功の結果の k 件目と、一覧の書いた後の見本の k 件目が同じ ID を持つ
 const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) => container(0x10 + k, { state: "preparing", step: "repository", created_at: "2026-01-02T23:59:00.000Z" }));
@@ -341,9 +351,11 @@ export const SESSION_CONTAINER_OPERATIONS = [
     examples: { normal: [target(1, "running")], edge: [] },
   }),
   // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id・web・folder は、新しく作るときだけ使う）。
-  // folder は、theme.md がまだ無いテーマで、AI が theme.md の案を置くフォルダ（「テーマにする」「新しく考えはじめる」）
+  // folder は、theme.md がまだ無いテーマで、AI が theme.md の案を置くフォルダ（「テーマにする」「新しく考えはじめる」）。
+  // materials は「材料を足す」で選んだプロジェクト（#820）。今の自分に見えるプロジェクトだけを選べ、見えないものと仕事のリポジトリは、無いときと同じに 404 で断る。
+  // 止まった相談を再開するときは、選び直した値に置き換える（省くと前の値のまま）
   humanConsult("consultations.create", ["F43"], "session_containers.list", IDEMPOTENT, {
-    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm"), machine_id: idOf("mch"), web: z.boolean(), folder: repoDirectory.optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm"), machine_id: idOf("mch"), web: z.boolean(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
     reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }],
@@ -357,6 +369,25 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: ["session_id"],
     result,
     reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "diff_changed", status: 409, when: "always" }, { code: "diff_behind", status: 409, when: "always" }, { code: "diff_incomplete", status: 409, when: "always" }],
+    examples: { normal: [target(5, "running")], edge: [] },
+  }),
+  // 人が読んだ文を、既存のプロジェクトの Issue にする。結果は list の consultation.handover で知らせる。動いている相談だけが受ける。
+  // read は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値（packages/core の handoverDigest）。今の値と違えば read_changed。
+  // visibility_changed は、送信先の公開の範囲が private と違う（読んだときから変わった）。handover_blocked は、仕事のリポジトリの名前・URL・テーマの ID・パスか、
+  // 秘密の形の文字がある。repository_is_work は、送信先が仕事のリポジトリ。応答が無くても二重に作らないよう、同じ文は nd ランタイムへ 1 回だけ渡す
+  humanHand("consultations.hand", ["F43"], "session_containers.list", IDEMPOTENT, {
+    item: z.strictObject({ ...TARGET, project_id: idOf("prj"), repository: githubRepo, private: z.boolean(), texts: handoverTexts, read: z.string().regex(/^[0-9a-f]{64}$/), idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result,
+    reasons: [
+      REPO_NOT_IN_PROJECT,
+      RUNTIME_TOO_OLD,
+      { code: "read_changed", status: 409, when: "always" },
+      { code: "visibility_changed", status: 409, when: "always" },
+      { code: "handover_blocked", status: 409, when: "always" },
+      { code: "repository_is_work", status: 409, when: "always" },
+      { code: "mvv_prerequisite_missing", status: 409, when: "always" },
+    ],
     examples: { normal: [target(5, "running")], edge: [] },
   }),
   // 相談 1 つの、push していない差分。無ければ空の一覧。本人だけが読め、仕事のリポジトリを名指しで選んでいない委任には空を返す（I36）

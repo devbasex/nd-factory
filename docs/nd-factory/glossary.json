@@ -155,6 +155,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "プロジェクトの指針",
+      "context": "platform",
+      "meaning": "リポジトリの `.ndf/policy.md`。オーナーが決めた、繰り返し当たる判断の基準とやってよいことを持ち、NDF がオーガナイザー・ワーカー・レフェリーに渡す。MVV より下に立ち、コードの書き方は持たない",
+      "source": "docs/nd-factory/detail/repository.md"
+    },
+    {
       "term": "レフェリー",
       "context": "judgment",
       "meaning": "NDF の役の 1 つ。`ndf supervisor` のスクリプトと判断の AI を合わせ、止まった Issue と決めること（`decide:`）を指針と MVV で捌く。同じ止まりを 2 回捌いても直らなければ、会話へ上げる（項目の結果 `escalated`）",
@@ -615,7 +621,7 @@
     {
       "term": "確認のロール",
       "context": "project",
-      "meaning": "開発役のセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ",
+      "meaning": "オーガナイザーのセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ",
       "source": "docs/nd-factory/detail/pipeline.md"
     },
     {
@@ -867,6 +873,21 @@
         "手元のオーガナイザー"
       ],
       "source": "docs/nd-factory/design.md"
+    },
+    {
+      "term": "AI の CLI",
+      "context": "local",
+      "meaning": "セッションのコンテナに入れる、AI のエージェントの CLI（Claude Code・Codex・Kiro）。版を固定せず、nd ランタイムがセッションを始めるときと再開するときに配布元の最新にする",
+      "source": "docs/nd-factory/detail/session-images.md"
+    },
+    {
+      "term": "オーガナイザー",
+      "context": "local",
+      "meaning": "nd-factory の画面から始めた Claude セッションで、計画を見守り、起票し、`ndf run` で Issue を流す AI の役。devbasex/ai-plugins#6479 の 3 つの役（オーガナイザー・ワーカー・レフェリー）の 1 つ。プロジェクトの中で立てる「AI のオーガナイザー」とは別のもの",
+      "deprecated": [
+        "開発役"
+      ],
+      "source": "docs/operations/develop-with-nd-factory.md"
     },
     {
       "term": "新しいセッション",
@@ -1346,6 +1367,12 @@
       "source": "docs/nd-factory/mission-work.md"
     },
     {
+      "term": "渡す文",
+      "context": "project",
+      "meaning": "相談で決めたことを既存のプロジェクトへ伝えるとき、利用者が画面で読んで Issue にする題と本文。読んだ印を付けた後に文・送信先・公開の範囲のどれかが変わると、印は外れる。仕事のリポジトリとテーマを書かない",
+      "source": "docs/nd-factory/detail/work-repository.md"
+    },
+    {
       "term": "考える材料",
       "context": "project",
       "meaning": "ミッションモードの最初の画面に 1 日 1 つまで出す 1 行。AI を使わず決まった規則で選ぶ（開いた Issue があるのに 7 日動いていないプロジェクト、次に考えることがあるのに 14 日変わっていない active のテーマの順）。「今は出さない」で、同じ対象の同じ理由を状態が変わるまで消せる。通知・Slack・チャットモードには出さない",
@@ -1384,7 +1411,7 @@
     {
       "term": "検証用の利用者",
       "context": "identity",
-      "meaning": "開発役が実機の PC での確認にだけ使う、検証環境の利用者。検証用の PC と検証用のリポジトリだけを持ち、ほかのチームに入らない。オーナーの利用者とは別のもの",
+      "meaning": "オーガナイザーが実機の PC での確認にだけ使う、検証環境の利用者。検証用の PC と検証用のリポジトリだけを持ち、ほかのチームに入らない。オーナーの利用者とは別のもの",
       "source": "docs/nd-factory/verification-machines.md"
     },
     {
@@ -1396,7 +1423,7 @@
     {
       "term": "試験用アカウント",
       "context": "identity",
-      "meaning": "開発役が検証環境の画面を確認するためだけに使う、専用の GitHub アカウントと、それでサインインする利用者。実際のチームの席と組織のリポジトリの権限を持たない。利用者の「アカウント」とは別に、nd-factory 自体の開発で使う",
+      "meaning": "オーガナイザーが検証環境の画面を確認するためだけに使う、専用の GitHub アカウントと、それでサインインする利用者。実際のチームの席と組織のリポジトリの権限を持たない。利用者の「アカウント」とは別に、nd-factory 自体の開発で使う",
       "source": "docs/nd-factory/verification-browser.md"
     },
     {

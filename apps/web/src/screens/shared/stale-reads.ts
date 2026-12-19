@@ -26,6 +26,8 @@ export const STALE_READS = {
   // 相談を始めると、テーマの相談のセッションが増える。push の結果は、相談のセッションの行と、書いた後のテーマに出る
   "consultations.create": ["session_containers.list", "local_sessions.list"],
   "consultations.push": ["session_containers.list", "consultation_diffs.list", "themes.get", "themes.list"],
+  // 渡した結果は、相談のセッションの行に出る
+  "consultations.hand": ["session_containers.list"],
   "dev_containers.update": ["dev_containers.list"],
   "github_installations.link": ["github_installations.list"],
   "github_installations.start": [],

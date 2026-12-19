@@ -1,6 +1,6 @@
 import { type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type MachineRow } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, sessionQueueCodec } from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Id } from "@nd-factory/core/ids";
@@ -12,7 +12,7 @@ import { messagesCreate } from "../../src/modules/local/accept.ts";
 import { buildSessionWrites, buildStatusWrites } from "../../src/modules/local/rows.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { createHash } from "node:crypto";
-import { human, id, INC, MCH, MCH2, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
+import { human, id, INC, MCH, MCH2, OTHER_PRJ, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // 仕事のリポジトリの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）
 
@@ -44,7 +44,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
   const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, web: true, ...over });
   const list = async () => (await w.read(ME, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
-  const instructions = async (withConsultations = true) => (await sessionInstructions(w.db, machineRow(), { withTeams: false, withSecrets: true, withConsultations, withRuns: true, withClis: false, nowMs: w.now.ms })).instructions;
+  const instructions = async (withConsultations = true, withMaterials = false) => (await sessionInstructions(w.db, machineRow(), { withTeams: false, withSecrets: true, withConsultations, withRuns: true, withClis: false, withMaterials, nowMs: w.now.ms })).instructions;
   const report = async (over: object) => {
     const { session_id, generation } = (await instructions())[0]!;
     return sessionReportsCreate(w.db, MCH, [{ session_id, generation, ...over } as SessionReport], w.now.ms);
@@ -306,5 +306,101 @@ describe("会話を残す長さ", () => {
     expect(at.conversation(consulting)).toEqual([]);
     expect(at.conversation(plain).length).toBeGreaterThan(0);
     expect(await at.list()).toMatchObject([{ session_id: plain }]);
+  });
+});
+
+describe("材料を足す（#820）", () => {
+  const materialSetup = () => {
+    const at = setup();
+    at.machine({ runtime_features: ["consultation", "consultation_diff", "consultation_materials"] });
+    return at;
+  };
+  // 持ち主のマシンにある、材料のプロジェクトのふつうのセッションと、そのキュー
+  const queueOf = (at: ReturnType<typeof setup>) => {
+    at.session();
+    at.table.seed(
+      "local",
+      writeRow(sessionQueueCodec, {
+        schema_version: 1,
+        version: 1,
+        incarnation: INC,
+        machine_id: MCH,
+        session_id: SES,
+        queue: { status_version: "1", state: "running", concurrency: 2, running: 1, items: [{ kind: "issue", repo: "Web", name: "#12", result: "running", reason: null, title: null, position: null, waits: null, github: "acme/Web" }], runs: [] },
+        received_at: new Date(at.now.ms).toISOString(),
+        expire_at: Math.floor(at.now.ms / 1000) + DAY,
+      }),
+    );
+  };
+
+  it("選んだプロジェクトだけを、リポジトリ・文書の置き場・進みと一緒に、相談の start に添える。consultation には選んだ ID を載せない", async () => {
+    const at = materialSetup();
+    queueOf(at);
+    const session = (await at.consult({ materials: [PRJ] })).item["session_id"] as string;
+    expect((await at.list()).find((c) => c["session_id"] === session)).toMatchObject({ consultation: { materials: [PRJ] } });
+    const [start] = await at.instructions(true, true);
+    expect(start).toMatchObject({ kind: "start", consultation: { theme_id: THEME, web: true } });
+    expect(start?.consultation).not.toHaveProperty("materials");
+    expect(start?.materials).toEqual([
+      {
+        project_id: PRJ,
+        name: "acme-web",
+        repositories: [
+          { github_repo: "acme/Web", primary: true, branch: null, doc_paths: ["docs"] },
+          { github_repo: "acme/api", primary: false, branch: null, doc_paths: ["docs"] },
+          { github_repo: "acme/docs", primary: false, branch: null, doc_paths: ["docs"] },
+        ],
+        progress: { items: [expect.objectContaining({ name: "#12", result: "running" })], runs: [] },
+      },
+    ]);
+    // 写しを作れない前の版には、材料を載せない
+    expect((await at.instructions(true, false))[0]).not.toHaveProperty("materials");
+  });
+
+  it("選べるのは今の自分に見えるプロジェクトだけで、見えないものと仕事のリポジトリは無いときと同じに断る", async () => {
+    const at = materialSetup();
+    expect(await at.consult({ materials: [OTHER_PRJ] })).toEqual(refusal(404, "not_found"));
+    expect(await at.consult({ materials: [WORK] })).toEqual(refusal(404, "not_found"));
+    expect(await at.consult({ materials: [id("prj", 0x99)] })).toEqual(refusal(404, "not_found"));
+    expect(await at.consult({ materials: [PRJ, PRJ] })).toEqual(refusal(404, "not_found"));
+    expect(await at.list()).toEqual([]);
+  });
+
+  it("選ばなければ、start の材料は空で、どのプロジェクトも渡さない", async () => {
+    const at = materialSetup();
+    await at.consult();
+    expect((await at.instructions(true, true))[0]?.materials).toEqual([]);
+  });
+
+  it("見えなくなったプロジェクトは、再開の start に添えない（nd ランタイムが写しを消す）", async () => {
+    const at = materialSetup();
+    const session = (await at.consult({ materials: [PRJ] })).item["session_id"] as string;
+    await at.report({ kind: "running" });
+    await at.change("stop", session);
+    await at.report({ kind: "stopped" });
+    await at.unseat(TEAM, OWNER);
+    // 席を外すと仕事のリポジトリのチームも外れるので、別のチームの席で相談を続ける
+    at.seat(id("team", 0x20), OWNER, "owner");
+    at.project(WORK, id("team", 0x20));
+    at.machine({ runtime_features: ["consultation", "consultation_diff", "consultation_materials"], enabled_team_ids: undefined });
+    expect(await at.change("resume", session)).toMatchObject({ ok: true });
+    expect((await at.instructions(true, true))[0]).toMatchObject({ kind: "start", materials: [] });
+  });
+
+  it("止めた相談を再開するときに、選び直した材料に置き換える", async () => {
+    const at = materialSetup();
+    const session = (await at.consult({ materials: [PRJ] })).item["session_id"] as string;
+    await at.report({ kind: "running" });
+    await at.change("stop", session);
+    await at.report({ kind: "stopped" });
+    expect((await at.consult({ materials: [] })).item).toEqual({ session_id: session, state: "resuming" });
+    expect((await at.list())[0]?.["consultation"]).not.toHaveProperty("materials");
+    expect((await at.instructions(true, true))[0]).toMatchObject({ kind: "start", materials: [] });
+  });
+
+  it("写しを作れない前の版のマシンでは、材料を選んだ相談を始めない", async () => {
+    const at = setup();
+    expect(await at.consult({ materials: [PRJ] })).toEqual(refusal(409, "runtime_outdated"));
+    expect(await at.consult()).toMatchObject({ ok: true });
   });
 });

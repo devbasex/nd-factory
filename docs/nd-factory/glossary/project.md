@@ -18,13 +18,14 @@
 | 1 時間の証明 | — | nd-factory が、連携を設定したプロジェクトのセッションへ出す、期限 1 時間の OIDC の ID token。利用者の AWS アカウントか Google Cloud のプロジェクトが、信頼の設定に従って自分のロールの 1 時間の権限に替える。保管する値は無い | — | — | `docs/nd-factory/detail/secrets.md` |
 | クラウドの連携 | — | 利用者の AWS のロールか Google Cloud のプロバイダを、プロジェクトの設定で nd-factory に結び、長く使えるキーを預けずにセッションから使えるようにする設定。渡すのは 1 時間の証明だけ。決めるのはチームの持ち主 | — | — | `docs/nd-factory/detail/secrets.md` |
 | クラウドの連携の発行者 | — | 1 時間の証明の `iss` になる、設置ごとの公開の URL。発見の文書と公開鍵だけを置き、署名のキーは GitHub のサインインの仲介と分ける。設定のファイルに `cloud_federation` を書いた設置だけが持つ | — | — | `docs/nd-factory/detail/secrets.md` |
-| 確認のロール | — | 開発役のセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ | — | — | `docs/nd-factory/detail/pipeline.md` |
+| 確認のロール | — | オーガナイザーのセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ | — | — | `docs/nd-factory/detail/pipeline.md` |
 | 文書ビューア | — | プロジェクトのリポジトリにある仕様書・設計書（Markdown と HTML）を、GitHub App の導入で読み、nd-factory の画面に出す機能 | — | — | `docs/nd-factory/detail/documents.md` |
 | 文書の置き場 | — | 文書ビューアが文書を探す、リポジトリの中のディレクトリ。リポジトリごとに持ち主が決め、既定は docs | — | — | `docs/nd-factory/detail/documents.md` |
 | 文書の版 | — | 文書ビューアで読むコミット。ブランチ・タグ・Pull Request・コミットのどれかで指し、読み始めたときのコミットに決まる | — | — | `docs/nd-factory/detail/documents.md` |
 | 仕事のリポジトリ | — | 利用者が、雑多な構想や業務をためる自分のリポジトリ。専用の 1 人のチームのプロジェクトとして登録し、nd-factory では本人だけが見られる。1 人に 1 つ | — | — | `docs/nd-factory/mission-work.md` |
 | テーマ | — | 仕事のリポジトリの中の、1 つの考えごと。theme.md のあるフォルダを指し、ねらい・決めたことと理由・まだ決めていないこと・次に考えることを文書に持つ | — | — | `docs/nd-factory/mission-work.md` |
 | 材料 | — | 利用者が選んだプロジェクトの Issue・進み・文書・MVV の写し。相談の AI が読むだけで、元のプロジェクトには書かない | — | — | `docs/nd-factory/mission-work.md` |
+| 渡す文 | — | 相談で決めたことを既存のプロジェクトへ伝えるとき、利用者が画面で読んで Issue にする題と本文。読んだ印を付けた後に文・送信先・公開の範囲のどれかが変わると、印は外れる。仕事のリポジトリとテーマを書かない | — | — | `docs/nd-factory/detail/work-repository.md` |
 | 考える材料 | — | ミッションモードの最初の画面に 1 日 1 つまで出す 1 行。AI を使わず決まった規則で選ぶ（開いた Issue があるのに 7 日動いていないプロジェクト、次に考えることがあるのに 14 日変わっていない active のテーマの順）。「今は出さない」で、同じ対象の同じ理由を状態が変わるまで消せる。通知・Slack・チャットモードには出さない | — | — | `docs/nd-factory/mission-work.md` |
 | 共有文書 | — | AI が作った報告・比較・図・モックのうち、URL でチームに渡し、どの Claude アカウントの会話からも直せるもの。HTML か Markdown の 1 つのファイルで、直しても URL は変わらない | — | — | `docs/nd-factory/shared-documents.md` |
 | 共有文書の置き場 | — | プロジェクトの共有文書を置く、専用の非公開リポジトリの中のフォルダ。プロジェクトの持ち主が決める。文書ビューアの「文書の置き場」とは別のもの | — | — | `docs/nd-factory/shared-documents.md` |

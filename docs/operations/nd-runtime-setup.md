@@ -138,9 +138,11 @@ nd ランタイム 0.1.x が受けていた `--lane-repo` と `--concurrency` �
 ```bash
 docker volume create nd-relay
 docker run -d --name nd-relay-collector --restart unless-stopped --network none \
-  -v nd-relay:/nd-relay node:24-alpine \
+  -v nd-relay:/nd-relay node:alpine \
   sh -c 'chmod 1777 /nd-relay && mkdir -p /opt/nd-runtime && exec sleep infinity'
 ```
+
+イメージは版を固定せず、nd ランタイムがセッションを始めるたびに最新を取る。nd ランタイムが作った収集コンテナ（前の版が作った `node:24-alpine` のものを含む）が、取った最新と違うイメージなら作り直す。最新を取れなければ、ログに `collector_image_not_pulled` を残し、今のもので続ける。
 
 収集コンテナの名前は `nd-relay-collector` にする。別の名前にするときは、nd ランタイムの環境変数 `ND_RUNTIME_COLLECTOR` にその名前を入れる。
 

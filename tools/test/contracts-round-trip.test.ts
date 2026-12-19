@@ -175,6 +175,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.rename",
   "consultations.create",
   "consultations.push",
+  "consultations.hand",
   "consultation_diffs.list",
   "session_editors.open",
   "session_editors.close",

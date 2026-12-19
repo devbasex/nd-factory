@@ -32,7 +32,7 @@
 | `pipeline.repository` | `pipeline` があれば必須 | 起点のリポジトリ（`<組織>/<名前>`） | 同上 |
 | `pipeline.branch` | `pipeline` があれば必須 | 起点のブランチ。英数字と `.` `_` `-` `/` だけを使う | 同上 |
 | `pipeline.notify_emails` | 任意 | 実行の失敗の通知の宛先 | 同上 |
-| `pipeline.check_role` | 任意 | 開発役のセッションが反映の結果を読む[確認のロール](../nd-factory/detail/pipeline.md#確認のロール)を作る。無ければ作らない。本番の環境には書かない。1 時間の証明の発行者が公開されてから書く | 同上 |
+| `pipeline.check_role` | 任意 | オーガナイザーのセッションが反映の結果を読む[確認のロール](../nd-factory/detail/pipeline.md#確認のロール)を作る。無ければ作らない。本番の環境には書かない。1 時間の証明の発行者が公開されてから書く | 同上 |
 | `pipeline.check_role.issuer_url` | `pipeline.check_role` があれば必須 | 1 時間の証明の発行者の URL。`https://` で始まり、末尾に `/` を付けない。同じ URL の ID プロバイダは、アカウントに 1 つしか作れない | 同上 |
 | `pipeline.check_role.subject` | `pipeline.check_role` があれば必須 | 使えるチームとプロジェクト（`<チームの ID>:<プロジェクトの ID>`） | 同上 |
 | `pipeline.session_image` | 任意 | 版ごとのセッションのイメージ（arm64 と x86_64）を反映のパイプラインで組み立てて置き、PC はそれを取るだけにする（[pipeline.md の「セッションのイメージ」](../nd-factory/detail/pipeline.md#セッションのイメージ)）。無ければ置かず、PC が最初のセッションの前に組み立てる | 反映のパイプラインのスタック（イメージの段）・PC へ配る nd ランタイム |

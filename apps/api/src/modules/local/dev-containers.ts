@@ -2,7 +2,7 @@ import type { ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoin
 import { type DevContainer, type DevContainerRequest, devContainersCodec, devContainersKey, type DevContainersRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { machineWrite, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
 import { createProjectsOfTeams, load, loadProject, repositoriesOf } from "../projects/rows.ts";
@@ -11,7 +11,7 @@ import { documentPlaceOf } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { ANY } from "./rows.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 開発コンテナの一覧（#792。dev-containers.md）。どれが持ち主のものかは nd ランタイムが決め、ここは届いた一覧を残して持ち主に返し、持ち主が選んだ会話の表示を nd ランタイムへ渡す
@@ -53,12 +53,11 @@ export function devContainersListHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
     const { machine_id: wanted } = raw as { readonly machine_id: string };
     const { principal } = ctx;
-    const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
-    if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return empty;
+    if (!readsOwnLocal(principal)) return EMPTY_LIST;
     const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === wanted);
-    if (machine === undefined) return empty;
+    if (machine === undefined) return EMPTY_LIST;
     const row = await readList(ctx.db, machine);
-    if (row === undefined) return empty;
+    if (row === undefined) return EMPTY_LIST;
     const requests = new Map((machine.dev_container_requests ?? []).map((r) => [r.docker_container_id, r]));
     const items = row.items.map((container) => ({ ...container, requested: pendingOf(container, requests.get(container.docker_container_id)) }));
     const fresh = items.some((c) => c.requested !== null && ctx.clock.epochMs() - Date.parse(requests.get(c.docker_container_id)?.requested_at ?? "") < WAKE_WINDOW_MS);

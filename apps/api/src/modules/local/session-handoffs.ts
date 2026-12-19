@@ -3,14 +3,14 @@ import type { sessionHandoffGetRequest, SessionHandoffDocument, sessionHandoffsR
 import { type ContinueFrom, type MachineRow, SESSION_HANDOFFS_LIST_MAX, type SessionContainerRow, sessionContainerCodec, sessionContainerKey, sessionHandoffCodec, sessionHandoffKey, sessionHandoffPrefix, type SessionHandoffRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import type { z } from "zod";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll, loadProject, repositoriesOf } from "../projects/rows.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 
 // 前のセッションから続ける（#1162。docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）。
 // 引継ぎ文書の写しを、持ち主だけが読める行に、セッションと文書ごとに最新の 1 つ持つ。正本はコンテナの中の文書のままで、
@@ -68,8 +68,7 @@ type ListItem = { readonly project_id: string; readonly repository: string };
 export const sessionHandoffsListHandler: Handler = async (raw, ctx) => {
   const item = raw as ListItem;
   const { principal } = ctx;
-  const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
-  if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return empty;
+  if (!readsOwnLocal(principal)) return EMPTY_LIST;
   const nowMs = ctx.clock.epochMs();
   const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted");
   const hidden = await hiddenContainers(ctx, machines.map((m) => m.machine_id));

@@ -1,4 +1,5 @@
 import type { Principal } from "@nd-factory/core/auth";
+import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 
 // 手元の会話とマシンを読める主体の判定（machines.md の I30）。手元のマシンと手元の会話のどの読み出しも、この 1 か所を通す。
@@ -17,3 +18,11 @@ export function localReadAllowed(principal: Principal & OrganizerOnlyMark, owner
       return false;
   }
 }
+
+/** 主体が、自分のマシンとその会話を読めるか。読めるのは本人のログインと、範囲に「自分の手元のマシン」を選んだふつうの委任だけ */
+export function readsOwnLocal<P extends Principal & OrganizerOnlyMark>(principal: P): principal is P & Extract<Principal, { kind: "human" | "delegation" }> {
+  return (principal.kind === "human" || principal.kind === "delegation") && localReadAllowed(principal, principal.userId);
+}
+
+/** 読めないときも、無いときと同じに返す空の一覧 */
+export const EMPTY_LIST: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
