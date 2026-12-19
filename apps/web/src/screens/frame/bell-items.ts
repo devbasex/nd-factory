@@ -165,9 +165,10 @@ function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineNam
   });
 }
 
-// 会話そのものが待つもの（標準の質問・端末で選ぶ許可など・ブラウザーでの承認）。asked は `ndf ask` の質問か検証依頼を待つ会話の鍵で、
-// 会話の状態は標準の質問と同じ asking だが、質問と検証依頼は依頼の行で並べる
-function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellContext): BellItem[] {
+// 会話そのものが待つもの（標準の質問・端末で選ぶ許可など・ブラウザーでの承認）。`ndf ask` の質問か検証依頼を待つ会話も、状態は標準の質問と同じ asking だが、
+// 質問と検証依頼は依頼の行で並べる。標準の質問の行は、開いている質問があるときだけ出す。依頼に答えた後、答えがコンテナに届くまでも状態は asking のまま残るので、
+// 状態だけで出すと答える先の無い行になる（#1343）。開いている質問は、状態より前の版の nd ランタイムから送られている
+function sessionItems({ answerable, now }: BellContext): BellItem[] {
   return answerable.flatMap((row): BellItem[] => {
     const state = row.row.state ?? null;
     const base = {
@@ -182,7 +183,7 @@ function sessionItems(asked: ReadonlySet<string>, { answerable, now }: BellConte
     // 待ち始めた時刻は種類ごとに違い、分からなければ null にする。状態の at はハートビートのたびに新しくなるので、代わりに使わない
     const opened = openQuestions.flatMap((id) => questionOpenedAt(id) ?? []).sort()[0] ?? null;
     // 質問のカードは会話の末尾に出る
-    if (stateKindOf(row.row) === "asking" && (openQuestions.length > 0 || !asked.has(row.key))) {
+    if (stateKindOf(row.row) === "asking" && openQuestions.length > 0) {
       items.push({ ...base, kind: "question", key: `question:${row.key}`, title: null, since: opened, about: { type: "question", openQuestions } });
     }
     // 端末の印とブラウザーでの承認は、同じコンテナの `ndf run` の会話にも付くことがあるので、人が話す会話だけに数える
@@ -312,12 +313,9 @@ export function bellItems({ rows, machines, containers, failures, asking, settle
   const answerable = live(own);
   const context: BellContext = { machineName, heldProject, isRefused, answerable, own, now };
   const approvalsOpen = openApprovals(approvals, context);
-  const asked = new Set(
-    approvalsOpen.filter((approval) => approval.gate === "ask" || approval.gate === "verify").flatMap((approval) => answerable.filter(({ row }) => isAtSession(approval.place, row)).map((row) => row.key)),
-  );
   const items = [
     ...approvalItems(approvalsOpen, context),
-    ...sessionItems(asked, context),
+    ...sessionItems(context),
     ...failureItems(failures, containers, context),
     ...queueAskingItems(asking, [...approvals.filter((approval) => approval.state === "waiting"), ...settled], containers, context),
     ...loginItems(containers, context),

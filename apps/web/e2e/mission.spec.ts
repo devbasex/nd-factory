@@ -90,7 +90,16 @@ function worldOf({
 }: Options = {}): LocalWorld {
   const now = new Date().toISOString();
   const first = sessionRow({ container_id: CONTAINER, place: { name: "dev" }, name: "acme-first", state: { kind: "working", at: now } });
-  const second = sessionRow({ machine_id: MACHINE2, container_id: SECOND, place: { name: "dev-9" }, session_id: "second-1", name: "acme-second", state: { kind: asking ? "asking" : "waiting", at: now } });
+  // 標準の質問（AskUserQuestion）で待つ会話は、開いている質問を持つ。開いている質問の無い asking は、答える先が無いので待つものに数えない（#1343）
+  const second = sessionRow({
+    machine_id: MACHINE2,
+    container_id: SECOND,
+    place: { name: "dev-9" },
+    session_id: "second-1",
+    name: "acme-second",
+    ...(asking ? { open_questions: [`${"0".repeat(32)}-1`] } : {}),
+    state: { kind: asking ? "asking" : "waiting", at: now },
+  });
   const world = newWorld({ session: first, others: [second] });
   world.replies = {
     "machines.list": listOf([machineRow({ last_heartbeat_at: heartbeat }), machineRow({ machine_id: MACHINE2, name: "acme-laptop", last_heartbeat_at: laptopHeartbeat })]),

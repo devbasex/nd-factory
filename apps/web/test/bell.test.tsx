@@ -39,6 +39,8 @@ const session = (id: string, kind: NonNullable<SessionRow["state"]>["kind"], ove
     state: { kind, at: AT },
     ...over,
   }) as unknown as SessionRow;
+// 標準の質問（AskUserQuestion）が開いている会話
+const questioning = (id: string, over: Partial<SessionRow> = {}) => session(id, "asking", { open_questions: ["q_1"], ...over } as never);
 const approval = (id: string, over: Partial<ApprovalRow> = {}) =>
   ({
     approval_id: id,
@@ -90,7 +92,7 @@ function sourceOf(sessions: SessionRow[], over: Partial<BellSource> = {}): BellS
 describe("ベルに並べるもの", () => {
   it("承認・質問・失敗・再ログインを、待ち始めた古い順に並べ、それぞれの場所を開く", () => {
     const items = bellItems(
-      sourceOf([session("work", "working"), session("ask", "asking", { container_id: "dev-1", place: { name: "dev-1" } })], {
+      sourceOf([session("work", "working"), questioning("ask", { container_id: "dev-1", place: { name: "dev-1" } } as never)], {
         approvals: [approval("apr_1")],
         containers: [container("ses_1"), container("ses_2", { problem: { code: "clone_failed", text: "" } })],
       }),
@@ -104,7 +106,7 @@ describe("ベルに並べるもの", () => {
 
   it("セッションの名前を出す。承認待ちの一覧も同じ項目を使う（#989）", () => {
     const SES = "ses_00000000-0000-4000-8000-0000000000e1";
-    const asked = session("ask", "asking", { container_id: SES, place: { name: "web" } } as never);
+    const asked = questioning("ask", { container_id: SES, place: { name: "web" } } as never);
     const named = [container(SES, { state: "running", step: null, problem: null, name: "ログインの改善" } as never)];
     const shown = (containers: ContainerRow[]) =>
       bellItems(sourceOf([withGivenName(asked, containers)], { containers, approvals: [approval("apr_1", { place: { machine_id: PC, container_id: SES, repository: "acme/web" } } as never)] }))!.map((item) => [item.kind, item.session]);
@@ -174,6 +176,32 @@ describe("ベルに並べるもの", () => {
     )!;
     expect(items.map((item) => [item.kind, item.about.type, blocksConversation(item), item.to.includes("panel=verification&id=apr_verify")])).toEqual([["verification", "approval", false, true]]);
     expect(items[0]?.about).toMatchObject({ gate: "verify", estimate: "約 5 分" });
+  });
+
+  it.each(["ask", "verify"] as const)("`ndf ask` の依頼（%s）に答えた後、答えがコンテナに届くまで会話が asking のままでも、行を出さず要対応にもしない（#1343）", (gate) => {
+    const at = { machine_id: PC, container_id: "dev-1", repository: "acme/web" };
+    const asked = session("asked", "asking", { container_id: "dev-1", place: { name: "dev" } } as never);
+    const answered = approval("apr_1", { gate, state: "answered", waiting_since: null, place: at } as never);
+    // 答えた依頼は待つ一覧から外れ、この画面で見た後に外れたもの（settled）に移る
+    const source = sourceOf([asked], { approvals: [], settled: [answered] });
+    const items = bellItems(source)!;
+    expect(items).toEqual([]);
+    expect(withAttention(source.rows, items).map((row) => [row.row.session_id, row.state])).toEqual([["asked", "idle"]]);
+    // 前の一覧の写しに答えた依頼が残っていても同じ
+    expect(bellItems(sourceOf([asked], { approvals: [answered] }))).toEqual([]);
+  });
+
+  it("標準の質問が開いている会話は、`ndf ask` の依頼を待つ会話でも、質問の行を出して要対応にする（#1343）", () => {
+    const source = sourceOf([questioning("std", { container_id: "dev-1", place: { name: "dev" } } as never)], {
+      approvals: [approval("apr_ask", { gate: "ask", place: { machine_id: PC, container_id: "dev-1", repository: "acme/web" } } as never)],
+    });
+    const items = bellItems(source)!;
+    expect(items.map((item) => [item.kind, item.about.type, blocksConversation(item)])).toEqual([
+      ["question", "approval", false],
+      ["question", "question", true],
+    ]);
+    expect(items[1]?.about).toEqual({ type: "question", openQuestions: ["q_1"] });
+    expect(withAttention(source.rows, items).map((row) => [row.row.session_id, row.state])).toEqual([["std", "attention"]]);
   });
 
   it("目安（estimate）を持たない前の版の行も並べ、目安は無いものとする（#1007）", () => {
@@ -272,7 +300,7 @@ describe("ベルの行の鍵と結び付け（現状固定）", () => {
 
   it("重ねて読んだ承認は 1 つにし、会話の無い失敗とほかの人のマシンの再ログインは並べない。鍵と結び付く一覧の行を持つ", () => {
     const items = bellItems(
-      sourceOf([session("work", "working"), session("ask", "asking")], {
+      sourceOf([session("work", "working"), questioning("ask")], {
         approvals: [approval("apr_1"), approval("apr_1")],
         failures: [failure(), failure({ session_id: "ses_9" }), failure({ machine_id: OTHER_PC })],
         containers: [container("ses_1"), container("ses_2", { machine_id: OTHER_PC }), container("ses_3", { state: "running" })],
@@ -291,7 +319,7 @@ describe("席を失ったチーム", () => {
   it("席の無いチームの承認・コンテナの再ログイン・コンテナの会話の質問は出さない", () => {
     const lostSession = session("lost", "asking", { container_id: "ses_lost", place: { name: "lost" } } as never);
     const items = bellItems(
-      sourceOf([lostSession, session("mine", "asking")], {
+      sourceOf([lostSession, questioning("mine")], {
         approvals: [approval("apr_lost", { project_id: "prj_x" }), approval("apr_gone", { project_id: "prj_unknown" })],
         containers: [container("ses_lost", { project_id: "prj_x", state: "running", problem: null }), container("ses_x", { project_id: "prj_x" })],
       }),
@@ -362,7 +390,7 @@ describe("画面から答えられない開発コンテナ（#952）", () => {
 describe("一覧の要対応との食い違い", () => {
   it("ベルに並ぶものの会話と、一覧の要対応の会話が一致し、チームの切り替えの件数も同じ値から出る", () => {
     const sessions = [
-      session("ask", "asking"),
+      questioning("ask"),
       // 実行中でも、承認を待っていれば要対応
       session("approve", "working", { container_id: "dev-1", place: { name: "dev" } } as never),
       session("idle", "waiting", { status: { schema: 1, workspace: { repository: "acme/docs" } } as never }),

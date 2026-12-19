@@ -21,15 +21,16 @@ export type FakeSocketServer = {
   open(): number;
   /** 次の握手を、この状態コードで拒む（`undefined` で拒むのをやめる） */
   rejectWith(status: number | undefined, headers?: Record<string, string>): void;
-  /** つながっている接続すべてに `wake` などの JSON のメッセージを送る */
+  /** つながっている接続のうち、黙らせていないものすべてに `wake` などの JSON のメッセージを送る */
   send(message: unknown): void;
   /**
    * `send` の後、クライアントがそのメッセージを処理し終えるまで、本物の時間で待つ（偽の時計を進める前に使う）。
-   * 続けて ping を送り、pong を待つ。クライアントはフレームを届いた順に処理するので、pong が返れば前のメッセージは処理済みである。
+   * 続けて ping を送り、送った接続のそれぞれから pong を待つ。クライアントはフレームを届いた順に処理するので、pong が返れば前のメッセージは処理済みである。
+   * 黙らせた接続には送らず、pong も待たない（途中で捨てられた接続には何も届かない。クライアントが捨てた後の閉じる知らせが遅れても、待ちに数えない）。
    * `delayMs` は、送るのを遅らせる時間（到着の遅れを試すため）
    */
   sendAndWait(message: unknown, delayMs?: number): Promise<void>;
-  /** つながっている接続を、サーバー から切る */
+  /** つながっている接続を、サーバーから切る */
   dropAll(): void;
   /** 今つながっている接続を、切らずに黙らせる（ping に pong を返さない。途中の NAT が接続を捨てた形）。後からつながった接続は黙らせない */
   silenceAll(): void;
@@ -41,7 +42,9 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
   const silenced = new Set<Duplex>();
   const connects: IncomingHttpHeaders[] = [];
   let reject: { status: number; headers: Record<string, string> } | undefined;
-  const state = { pings: 0, pongs: 0, closes: 0 };
+  const state = { pings: 0, closes: 0 };
+  /** 接続ごとの、受けた pong の数 */
+  const pongsBy = new Map<Duplex, number>();
 
   const server = createServer();
   server.on("upgrade", (req, socket: Duplex) => {
@@ -59,26 +62,33 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
     // HTTP のサーバーのソケットは半分だけ閉じた形を許すので、クライアントが切ったら、こちらも閉じる
     socket.on("end", () => socket.destroy());
     socket.on("error", () => undefined);
+    // 1 回の data に、続けて送られたフレームがまとめて届くことも、1 つのフレームが分かれて届くこともある。溜めて、そろったフレームから順に見る
+    let pending = Buffer.alloc(0);
     socket.on("data", (data: Buffer) => {
-      // クライアントのフレームはマスクされている。先頭のフレームの opcode だけを見る
-      const opcode = (data[0] ?? 0) & 0x0f;
-      if (opcode === 0x9) {
-        state.pings += 1;
-        if (!silenced.has(socket)) socket.write(Buffer.from([0x8a, 0x00]));
-      } else if (opcode === 0xa) {
-        state.pongs += 1;
-      } else if (opcode === 0x8) {
-        state.closes += 1;
-        socket.end(Buffer.from([0x88, 0x00]));
+      pending = Buffer.concat([pending, data]);
+      for (let frame = takeFrame(pending); frame !== null; frame = takeFrame(pending)) {
+        pending = pending.subarray(frame.size);
+        if (frame.opcode === 0x9) {
+          state.pings += 1;
+          if (!silenced.has(socket)) socket.write(Buffer.from([0x8a, 0x00]));
+        } else if (frame.opcode === 0xa) {
+          pongsBy.set(socket, (pongsBy.get(socket) ?? 0) + 1);
+        } else if (frame.opcode === 0x8) {
+          state.closes += 1;
+          socket.end(Buffer.from([0x88, 0x00]));
+        }
       }
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
 
+  /** 黙らせていない接続（途中で捨てられていない接続） */
+  const live = (): Duplex[] => [...sockets].filter((socket) => !silenced.has(socket));
+
   const send = (message: unknown): void => {
     const payload = Buffer.from(JSON.stringify(message));
-    for (const socket of sockets) socket.write(Buffer.concat([Buffer.from([0x81, payload.length]), payload]));
+    for (const socket of live()) socket.write(Buffer.concat([Buffer.from([0x81, payload.length]), payload]));
   };
 
   return {
@@ -96,12 +106,12 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
     },
     send,
     sendAndWait: async (message, delayMs = 0) => {
-      const expected = state.pongs + sockets.size;
+      const targets = live().map((socket) => ({ socket, expected: (pongsBy.get(socket) ?? 0) + 1 }));
       setTimeout(() => {
         send(message);
-        for (const socket of sockets) socket.write(Buffer.from([0x89, 0x00]));
+        for (const { socket } of targets) socket.write(Buffer.from([0x89, 0x00]));
       }, delayMs);
-      await waitUntil(() => state.pongs >= expected);
+      await waitUntil(() => targets.every(({ socket, expected }) => (pongsBy.get(socket) ?? 0) >= expected));
     },
     dropAll: () => {
       for (const socket of sockets) socket.destroy();
@@ -116,4 +126,17 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
         server.close(() => resolve());
       }),
   };
+}
+
+/** 先頭のフレームがそろっていれば、その opcode と、ヘッダ・マスク・本文を合わせた長さを返す。そろっていなければ null */
+function takeFrame(buffer: Buffer): { opcode: number; size: number } | null {
+  if (buffer.length < 2) return null;
+  const masked = (buffer[1]! & 0x80) !== 0;
+  const shortLength = buffer[1]! & 0x7f;
+  const lengthBytes = shortLength === 126 ? 2 : shortLength === 127 ? 8 : 0;
+  if (buffer.length < 2 + lengthBytes) return null;
+  const payloadLength = shortLength === 126 ? buffer.readUInt16BE(2) : shortLength === 127 ? Number(buffer.readBigUInt64BE(2)) : shortLength;
+  const size = 2 + lengthBytes + (masked ? 4 : 0) + payloadLength;
+  if (buffer.length < size) return null;
+  return { opcode: buffer[0]! & 0x0f, size };
 }

@@ -7,7 +7,8 @@ import type { z } from "zod";
 import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
-import { bodyOf, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
+import { connectionCodec } from "@nd-factory/contracts/rows/local";
+import { bodyOf, fakeConnections, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
 
 // 承認の依頼を作るところから答えの確定まで。振り分けと本物のハンドラーとマシン側の部品を、偽の表の上で動かす
@@ -246,6 +247,69 @@ describe("承認に答える（F12）", () => {
     expect(await w.requestApproval(requestOf({ digest: CHANGED }))).toBe("recorded");
     expect((await listed(w))[0]?.["approval_id"]).not.toBe(id);
     expect(await detail(w, id)).toMatchObject({ state: "canceled", answer: null });
+  });
+});
+
+describe("答えた直後に PC を起こす（#1343）", () => {
+  const VERIFY_MATERIAL: ApprovalMaterial = {
+    summary: null,
+    design_review: null,
+    diff: null,
+    merge: null,
+    verify: {
+      question_id: QUESTION,
+      title: "ログインできること",
+      target: { ref: "#123", title: "ログインを足す", version: "nd ランタイム 0.14.0" },
+      purpose: "閉じられる",
+      why_you: "本人の認証が要る",
+      cost: "約 5 分",
+      preparation: "設定があること",
+      steps: [{ open: "設定", do: "保存する", expect: "1 行増える" }],
+      rollback: "行を消す",
+      asked_at: "2026-12-17T21:00:00.000Z",
+    },
+    unknown_fields: [],
+    truncated: [],
+  };
+  const ASK_MATERIAL: ApprovalMaterial = { summary: null, design_review: null, diff: null, merge: null, ask: ASK, unknown_fields: [], truncated: [] };
+  // 持ち主のマシンが WebSocket でつながっている世界で、依頼を 1 つ待たせる
+  async function waitingOn(request: ApprovalRequest) {
+    const connections = fakeConnections();
+    const w = sessionWorld({ connections });
+    w.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(w.now.ms).toISOString(), expire_at: Math.floor(w.now.ms / 1000) + 3600 }));
+    await w.waits([place([DIGEST])]);
+    expect(await w.requestApproval(request)).toBe("recorded");
+    const [row] = await listed(w);
+    return { w, connections, id: row?.["approval_id"] };
+  }
+
+  it.each([
+    ["承認", requestOf(), { answer: "approved" }],
+    ["`ndf ask` の質問", requestOf({ issue: null, pr: null, step: "ask", what: ASK.question, material: ASK_MATERIAL }), { answer: "reply", option: "足さない" }],
+    ["検証依頼", requestOf({ issue: 123, pr: null, step: "ask_verification", what: "ログインできること", material: VERIFY_MATERIAL }), { answer: "as_expected" }],
+  ])("%s に答えて直後に読むと、そのマシンへ wake を 1 回送る", async (_name, request, item) => {
+    const { w, connections, id } = await waitingOn(request);
+    await detail(w, id);
+    // 答える前に読んでも起こさない
+    expect(connections.posted).toEqual([]);
+    expect(await answerTo(w, id, item)).toMatchObject({ ok: true });
+    expect(await detail(w, id)).toMatchObject({ state: "answered", delivery: "pending" });
+    expect(connections.posted).toEqual([{ connectionId: "conn-1", data: '{"type":"wake"}' }]);
+  });
+
+  it("答えてから時間が経った後と、PC が受け取った後と、持ち主でない人の読み出しでは起こさない", async () => {
+    const { w, connections, id } = await waitingOn(requestOf());
+    expect(await answerTo(w, id, { answer: "approved" })).toMatchObject({ ok: true });
+    await detail(w, id, human(MEMBER));
+    await detail(w, id, delegation(OWNER));
+    expect(connections.posted).toEqual([]);
+    w.now.ms += 10_000;
+    await detail(w, id);
+    expect(connections.posted).toEqual([]);
+    w.now.ms -= 10_000;
+    await w.answers();
+    expect(await detail(w, id)).toMatchObject({ delivery: "delivering" });
+    expect(connections.posted).toEqual([]);
   });
 });
 

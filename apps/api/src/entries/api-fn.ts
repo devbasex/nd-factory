@@ -21,7 +21,7 @@ import { awsClient, callHttp, type OutboundDeps } from "@nd-factory/core/outboun
 import { readCloudIssuer, readCloudSigningConfig } from "../modules/cloud-oidc/config.ts";
 import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 import { createAuditHandlers } from "../modules/audit/index.ts";
-import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers } from "../modules/decisions/index.ts";
+import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers, type DecisionModuleDeps } from "../modules/decisions/index.ts";
 import { createImageStore } from "../modules/local/input-images.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
@@ -322,7 +322,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
 // 利用者の 8 操作・チームの 12 操作・プロジェクトの 18 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
-  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer">,
+  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections">,
   notices: Pick<NoticeModuleDeps, "send" | "secrets" | "secretPrefix">,
   secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
 ): Readonly<Record<string, Handler>> {
@@ -332,7 +332,7 @@ export function createApiHandlers(
     ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf }),
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
-    ...createDecisionHandlers(projects),
+    ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),
     ...createAllowedDomainHandlers(),
@@ -467,7 +467,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
           log,
           closeEditors: (db, userId, opener) => closeLoginEditors(endpoint.editors, db, userId, opener, log),
         },
-        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...(cloudIssuer === null ? {} : { cloudIssuer }) },
+        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
         notices,
         { encrypt: createSecretEncryptor(secretsKeyId), isPrivateRepository },
       ),
