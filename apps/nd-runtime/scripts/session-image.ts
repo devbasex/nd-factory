@@ -7,7 +7,7 @@ import { contentTag, readSessionFiles, sessionBuildArgs, type SessionFiles, sess
 
 // 反映のパイプライン（infra/lib/pipeline-stack.ts の「セッションのイメージ」の段）が、版ごとのセッションのイメージを組み立てて置き場へ置く
 // （docs/nd-factory/detail/session-images.md の「置き場から取る」）。PC の nd ランタイムと同じファイルと同じ要約値でタグを付ける。
-//   build <置き場> <CPU>: その CPU のイメージを組み立てて `<置き場>:<タグ>-<CPU>` へ置く。置き場に既にあれば組み立てない
+//   build <置き場> <CPU>: その CPU のイメージを、組み立てる時点の最新のツールとイメージで組み立てて `<置き場>:<タグ>-<CPU>` へ置く。置き場に同じタグがあっても置き直す
 //   publish <置き場>: 2 つの CPU のイメージを 1 つのタグ `<置き場>:<タグ>` にまとめ、`<置き場>:<タグ>@sha256:<64 桁>` を標準出力へ出す
 
 /** 置く CPU。CodeBuild の arm64 と x86_64 の環境で、それぞれの CPU のイメージを組み立てる */
@@ -29,8 +29,7 @@ export const publishedTag = (files: SessionFiles): string => contentTag(sessionI
 /** その CPU のイメージを組み立てて置く。置いた名前を返す */
 export async function buildPublished(files: SessionFiles, repository: string, arch: Arch, docker: DockerCli, dir: string): Promise<string> {
   const ref = `${repository}:${publishedTag(files)}-${arch}`;
-  // 同じ中身は版をまたいで同じタグなので、置き場にあれば組み立て直さない（ダイジェストを変えない）
-  if (docker(["manifest", "inspect", ref]).code === 0) return ref;
+  // タグは版を含まないので、置き場に同じタグがあっても、最新のツールとイメージで組み立て直して置き直す（session-images.md の「古くならないようにする」）
   await writeImageContext(dir, files);
   const args = sessionBuildArgs(dir, { ...sessionImageTags(files), session: ref });
   must(docker, ["build", ...args.base]);

@@ -875,6 +875,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "AI の CLI",
+      "context": "local",
+      "meaning": "セッションのコンテナに入れる、AI のエージェントの CLI（Claude Code・Codex・Kiro）。版を固定せず、nd ランタイムがセッションを始めるときと再開するときに配布元の最新にする",
+      "source": "docs/nd-factory/detail/session-images.md"
+    },
+    {
       "term": "新しいセッション",
       "context": "local",
       "meaning": "プロジェクトとマシンを選び、専用のコンテナを用意して Claude セッションを始める操作。画面では「コンテナを起動」と書かない",

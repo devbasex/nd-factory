@@ -45,7 +45,7 @@ flowchart LR
 
 設定のファイルに `pipeline.session_image.repository`（ECR Public の置き場）があれば、取る段と準備の段の間に `SessionImage` の段を置く。版ごとのセッションのイメージを組み立てて置き、PC はそれを取るだけにする（[session-images.md の「置き場から取る」](session-images.md#置き場から取る)）。
 
-1. `Build-arm64` と `Build-amd64` が並んで、それぞれの CPU の CodeBuild（特権あり）で土台と層を組み立て、`<置き場>:<タグ>-<CPU>` へ置く（`apps/nd-runtime/scripts/session-image.ts build`）。タグは PC と同じ中身の要約値で、同じタグが置き場にあれば組み立てない
+1. `Build-arm64` と `Build-amd64` が並んで、それぞれの CPU の CodeBuild（特権あり）で土台と層を組み立て、`<置き場>:<タグ>-<CPU>` へ置く（`apps/nd-runtime/scripts/session-image.ts build`）。タグは PC と同じ中身の要約値で、道具の版を含まない。同じタグが置き場にあっても、最新のツールとイメージで組み立て直して置き直す（[session-images.md の「古くならないようにする」](session-images.md#古くならないようにする)）
 2. 両方が済んだら、`Publish` が 2 つを 1 つのタグ `<置き場>:<タグ>` にまとめ、ダイジェストで固定した名前を変数 `#{SessionImage.SESSION_IMAGE}` で出す
 3. 準備の段が、その名前を `ND_SESSION_IMAGE` で受け、束ねる nd ランタイムに書く
 
@@ -56,7 +56,7 @@ flowchart LR
 | 組み立ての役割は、ECR Public の認証（`ecr-public:GetAuthorizationToken` と、`ecr-public.amazonaws.com` に限った `sts:GetServiceBearerToken`）と、設定の置き場への push の操作だけを持つ | 準備と同じく起点のブランチのコードを動かすので、ほかの資源へ届かせない |
 | 置き場は人が先に同じアカウントの us-east-1 に作り、スタックは作らない | ECR Public は us-east-1 にしか無く、パイプラインのスタックと別のリージョンに資源を作ることになる |
 | 組み立てに失敗したら、パイプラインを止める | 置いていないイメージの名前を、束ねる nd ランタイムに書かない。失敗は運用の知らせに届く |
-| 計算の大きさは SMALL にする | 版の中身が替わったときだけ組み立てる。待つのはパイプラインで、PC ではない |
+| 計算の大きさは SMALL にする | 待つのはパイプラインで、PC ではない |
 
 ### 直前の検査
 

@@ -43,7 +43,7 @@ describe("置き場の名前の形", () => {
     expect(parsePublishedImage(`${REPOSITORY}@${DIGEST}`)).toBeNull();
   });
 
-  it("層のタグは nd ランタイムの配布物によらず、組み立てに使うファイルと版だけで決まる", () => {
+  it("層のタグは nd ランタイムの配布物と道具の版によらず、組み立てに使うファイルだけで決まる", () => {
     const { session } = sessionImageTags(files);
     expect(publishedTag(files)).toBe(session.slice(session.indexOf(":") + 1));
     expect(publishedTag({ ...files, "session.sh": `${files["session.sh"]}\n# 次の版` })).not.toBe(publishedTag(files));
@@ -63,10 +63,14 @@ describe("CPU ごとのイメージを置く", () => {
     expect((await readdir(dir)).sort()).toEqual(Object.keys(files).sort());
   });
 
-  it("同じ中身のイメージが置き場にあれば、組み立て直さない", async () => {
-    const { docker, calls } = fakeDocker(new Set([`${REPOSITORY}:${publishedTag(files)}-arm64`]));
+  it("同じ中身のイメージが置き場にあっても、土台から最新を取り直し、前の層を使い回さずに組み立てて置き直す（#1363）", async () => {
+    const ref = `${REPOSITORY}:${publishedTag(files)}-arm64`;
+    const { docker, calls } = fakeDocker(new Set([ref]));
     await buildPublished(files, REPOSITORY, "arm64", docker, dir);
-    expect(calls.some((c) => c[0] === "build" || c[0] === "push")).toBe(false);
+    const [base, session] = calls.filter((c) => c[0] === "build");
+    expect(base).toEqual(expect.arrayContaining(["--pull", "--no-cache"]));
+    expect(session).toEqual(expect.arrayContaining(["--no-cache"]));
+    expect(calls).toContainEqual(["push", ref]);
   });
 
   it("組み立てに失敗したら、置かずに止める", async () => {
