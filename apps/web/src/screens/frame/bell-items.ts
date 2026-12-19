@@ -214,11 +214,11 @@ function conversationOfQueue(
 }
 
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own, answerable }: BellContext): BellItem[] {
-  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, askedAt = null, github = null }): BellItem[] => {
+  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, askedAt = null, github = null, refereeHeld = false }): BellItem[] => {
     const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
     if (conversation === null) return [];
-    const handed = isHanded(askedAt, stopped?.updatedAt ?? null, answerable.some((row) => row.key === conversation.sessionKey));
-    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・会話が受け持つもの）は出さない。承認と同じ判定を使う
+    const handed = refereeHeld || isHanded(askedAt, stopped?.updatedAt ?? null, answerable.some((row) => row.key === conversation.sessionKey));
+    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・会話かレフェリーが受け持つもの）は出さない。承認と同じ判定を使う
     if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed })) return [];
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
     const run =
