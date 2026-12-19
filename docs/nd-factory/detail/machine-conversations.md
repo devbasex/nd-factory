@@ -12,6 +12,7 @@ covers:
   - "apps/nd-runtime/src/browser-approval.ts"
   - "apps/nd-runtime/src/collect.ts"
   - "apps/nd-runtime/src/conversations.ts"
+  - "apps/nd-runtime/test/carry-over.test.ts"
   - "apps/nd-runtime/src/tail.ts"
   - "apps/nd-runtime/src/pause-ranges.ts"
   - "apps/nd-runtime/src/sessions.ts"
