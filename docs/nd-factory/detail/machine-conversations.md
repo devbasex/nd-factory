@@ -1,7 +1,6 @@
 ---
 covers:
   - "apps/nd-runtime/src/hook.ts"
-  - "apps/nd-runtime/test/hook.test.ts"
   - "apps/nd-runtime/src/hook-settings.ts"
   - "apps/nd-runtime/src/statusline.ts"
   - "apps/nd-runtime/src/relay-chain.ts"
