@@ -467,6 +467,17 @@ describe("開始の画面", () => {
     expect(host.textContent).not.toContain("中断した");
   });
 
+  it("テーマの相談の会話では、別のセッションが同じリポジトリを実行していても、キューの案内と開発の作業の選択肢を出さず、Issue も読まない（#1416）", async () => {
+    const other = "ses_01935b4e-7c2a-7d10-8f3e-00000000e402";
+    const consultation = { theme_id: "thm_01935b4e-7c2a-7d10-8f3e-00000000f001", web: false, push: null };
+    const { host, call } = show(feedOf({ containers: [container(SELF, { consultation }), container(other)] as never }), [{}]);
+    await settle();
+    expect(host.querySelector("[data-part=start]")).toBeNull();
+    expect(host.textContent).not.toContain("別のセッションがキューを実行しています");
+    expect(host.querySelector("[data-other]")).toBeNull();
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it("判定できないときは、分からないと示し、勧める作業を出さない", async () => {
     const { host } = show(feedOf({ containers: [container(SELF)] as never }), null);
     await settle();

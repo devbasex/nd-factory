@@ -1,4 +1,6 @@
 import diffsDoc from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json" with { type: "json" };
+import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json" with { type: "json" };
+import teamsListDoc from "@nd-factory/contracts/generated/dummy/teams.list.json" with { type: "json" };
 import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json" with { type: "json" };
 import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json" with { type: "json" };
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json" with { type: "json" };
@@ -164,4 +166,64 @@ test("「新しく考えはじめる」は、日付と短い名前のフォル�
   const themeId = String(world.calls.find((c) => c.name === "consultations.create")!.item["theme_id"]);
   expect(themeId).toMatch(/^thm_/);
   await expect(page).toHaveURL(new RegExp(encodeURIComponent(themeId)));
+});
+
+// 新しいテーマは、「文書に書く」まで GitHub に theme.md が無い（#1416）
+async function openNewTheme(page: Page, consulting: boolean): Promise<{ world: LocalWorld }> {
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  const container = consultingContainer();
+  const world = newWorld({
+    session: sessionRow({ machine_id: DIFF.machine_id, container_id: SESSION, place: { name: null } }),
+    replies: {
+      "users.get": { ok: true, item: { ...usersGetDoc.normal[0]!.item, user_id: USER_ID, work_project_id: PROJECT } },
+      "themes.list": themesListDoc.normal[0],
+      "themes.get": { ok: false, status: 404, reason: "not_found" },
+      "session_containers.list": listOf(consulting ? [container] : []),
+      "consultation_diffs.list": listOf([DIFF]),
+      // テーマの 404 は、仕事のリポジトリのプロジェクトがまだ見えるかを一覧で確かめさせる
+      "projects.list": projectsListDoc.normal[0],
+      "teams.list": teamsListDoc.normal[0],
+    },
+  });
+  pushLines(world, [humanLine(1)]);
+  Object.defineProperty(world.replies, "consultations.push", {
+    enumerable: true,
+    get: () => {
+      const sent = world.calls.findLast((c) => c.name === "consultations.push")!.item;
+      container["consultation"] = { theme_id: DETAIL.theme_id, web: false, push: { commit: sent["commit"], base: DIFF.base, state: "pushed", problem: null } };
+      world.replies["session_containers.list"] = listOf([container]);
+      world.replies["consultation_diffs.list"] = listOf([]);
+      world.replies["themes.get"] = themesGetDoc.normal[0];
+      return { ok: true, item: container };
+    },
+  });
+  await serveLocal(page, world);
+  await signInSaved(page, "/me?item=work");
+  await expect(page.getByRole("link", { name: DETAIL.name })).toBeVisible();
+  await page.goto(`/p/${PROJECT}/themes/${encodeURIComponent(DETAIL.theme_id)}`);
+  return { world };
+}
+
+test("新しいテーマの相談の間は、見つからないと出さず、まだ theme.md が無いことと「文書に書く」で出ることを示す。書いた後は読み直さずに中身が出る", async ({ page }) => {
+  // テーマの 404 は、プロジェクトがまだ見えるかを一覧で確かめ直させる。確かめ直しが別の書き込みと重なると、次のそろえ方の回（30 秒ごと）まで待つ
+  test.setTimeout(90_000);
+  await openNewTheme(page, true);
+  const unwritten = page.locator('[data-part="theme-unwritten"]');
+  await expect(unwritten).toBeVisible({ timeout: 45_000 });
+  await expect(unwritten).toContainText("theme.md はまだありません");
+  await expect(unwritten).toContainText("「文書に書く」");
+  await expect(page.getByText("見つからないか、見る権限がありません")).toHaveCount(0);
+
+  await showTalk(page);
+  await talk(page).getByRole("button", { name: "文書に書く" }).click();
+  await expect(talk(page).locator('[data-part="consult-pushed"]')).toBeVisible();
+  if (narrow(page)) await page.getByRole("button", { name: "文書", exact: true }).click();
+  await expect(page.locator('[data-section="aim"]')).toContainText("製品を良くする提案");
+  await expect(unwritten).toHaveCount(0);
+});
+
+test("相談が無く theme.md も無いテーマは、今までどおり見つからないと出す", async ({ page }) => {
+  await openNewTheme(page, false);
+  await expect(page.getByText("見つからないか、見る権限がありません")).toBeVisible();
+  await expect(page.locator('[data-part="theme-unwritten"]')).toHaveCount(0);
 });

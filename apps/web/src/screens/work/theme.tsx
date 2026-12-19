@@ -1,5 +1,5 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { OpNamed, RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -12,7 +12,8 @@ import type { OpenDocument } from "../documents/links.ts";
 import { markdownTree } from "../documents/markdown.ts";
 import { MarkdownView } from "../documents/markdown-view.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
-import { ConsultPane } from "./consult.tsx";
+import { SessionFeedContext } from "../local/session-feed.ts";
+import { ConsultPane, consultationOf } from "./consult.tsx";
 import { STATUS_TONES } from "./theme-list.tsx";
 import { Exposed, Unread } from "./work-notes.tsx";
 
@@ -52,6 +53,9 @@ export function ThemeScreen({ client, io, frame, self, params }: RouteScreenProp
     [projectId, themeId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
+  const feed = useContext(SessionFeedContext);
+  // 新しいテーマは、「文書に書く」まで GitHub に theme.md が無い。相談があれば、見つからないとは出さない
+  const unwritten = read.kind === "notFound" && consultationOf(feed.containers, projectId, themeId) !== null;
   const theme = valueOf(read);
   const open = useMemo(() => (theme === null ? null : { repository: theme.repository, commit: theme.commit, path: theme.path, paths: new Set([theme.path, ...theme.documents.map((d) => d.path)]) }), [theme]);
   // 狭い画面で出す側。広い画面では両方を出す
@@ -76,7 +80,11 @@ export function ThemeScreen({ client, io, frame, self, params }: RouteScreenProp
       </p>
       <div className="nd-theme-split" data-side={side}>
         <div className="nd-theme-doc">
-      {theme === null || open === null ? (
+      {unwritten ? (
+        <p className="nd-note" data-part="theme-unwritten">
+          {t("screens.work.consult.unwritten")}
+        </p>
+      ) : theme === null || open === null ? (
         <Unread read={read} />
       ) : (
         <div data-state="rows" data-theme={theme.path}>
