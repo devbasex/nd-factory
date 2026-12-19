@@ -24,9 +24,6 @@ covers:
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
-  - "apps/web/e2e/mobile-layout.spec.ts"
-  - "apps/web/e2e/support/mobile-screens.ts"
-  - "apps/web/test/i18n.test.ts"
 ---
 # 画面の土台
 

@@ -6,8 +6,6 @@ covers:
   - "apps/web/src/screens/me-ndf-auth-add.tsx"
   - "apps/web/src/screens/me-ndf-auth-setup.tsx"
   - "apps/web/src/screens/me-ndf-auth-steps.ts"
-  - "apps/web/e2e/machine-register.spec.ts"
-  - "apps/web/test/me-machines.test.tsx"
 ---
 # 画面からの認証
 
