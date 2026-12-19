@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { writeFileAtomic } from "./state.ts";
+import { createSessionSender } from "./session-sender.ts";
 import { sha256Hex } from "./tail.ts";
 
 // 前のセッションから続ける（docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）の nd ランタイムの側。
@@ -122,35 +123,11 @@ export async function readHandoffNote(docker: CommandRunner, collectorName: stri
   }
 }
 
-type HandoffsRequest = { readonly session_id: string; readonly handoffs: readonly SessionHandoffDocument[] };
-
 /** 送る写しの控え。セッションごとに、最後に読んだ全部と、最後に送り終えた全部を持つ（メモリ。起こし直した後に 1 回は送る。同じ中身はサーバーが書かない） */
 export function createHandoffSender() {
-  const latest = new Map<string, readonly SessionHandoffDocument[]>();
-  const sent = new Map<string, string>();
-  const keyOf = (handoffs: readonly SessionHandoffDocument[]): string => JSON.stringify(handoffs.map(({ repository, name, purpose, written_at, sha256 }) => [repository, name, purpose, written_at, sha256]));
-  return {
-    /** 読んだ写しを覚える。前に読んだものから変わったら真 */
-    update: (sessionId: string, handoffs: readonly SessionHandoffDocument[]): boolean => {
-      const before = latest.get(sessionId);
-      latest.set(sessionId, handoffs);
-      return before === undefined || keyOf(before) !== keyOf(handoffs);
-    },
-    /** 次に送る要求。送っていない変わりが無ければ null。1 回に 1 セッションずつ送る */
-    next: (): HandoffsRequest | null => {
-      for (const [session_id, handoffs] of latest) if (sent.get(session_id) !== keyOf(handoffs)) return { session_id, handoffs };
-      return null;
-    },
-    /** 送り終えた（サーバーが受けたか、閉じたと返した） */
-    sent: (request: HandoffsRequest): void => {
-      sent.set(request.session_id, keyOf(request.handoffs));
-    },
-    /** 無くなったセッションの控えを捨てる */
-    keep: (sessionIds: ReadonlySet<string>): void => {
-      for (const id of [...latest.keys()]) if (!sessionIds.has(id)) latest.delete(id);
-      for (const id of [...sent.keys()]) if (!sessionIds.has(id)) sent.delete(id);
-    },
-  };
+  return createSessionSender("handoffs", (handoffs: readonly SessionHandoffDocument[]): string =>
+    JSON.stringify(handoffs.map(({ repository, name, purpose, written_at, sha256 }) => [repository, name, purpose, written_at, sha256])),
+  );
 }
 
 type Session = Pick<SessionInstruction, "session_id" | "generation">;

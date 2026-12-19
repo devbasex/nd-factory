@@ -105,7 +105,7 @@ import {
   type RangeKey,
 } from "./pause-ranges.ts";
 import { DEV_CONTAINERS_POLL_MS, type DevContainerDeps, type ProbeCache, readDevContainerChoices, scanDevContainers } from "./dev-containers.ts";
-import { createDevContainerRelay } from "./dev-container-relay.ts";
+import { createDevContainerRelay, type DevRead } from "./dev-container-relay.ts";
 import { createAnswerRunner } from "./approval-answers.ts";
 import { readBrowserApproval } from "./browser-approval.ts";
 import { createMessageImages } from "./message-images.ts";
@@ -1288,17 +1288,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       collectOnce(collector, wanted.filter((c) => !devIds.has(c.container_id)), undefined, changedSince),
       devRelay.collect(devAdded, wanted.filter((c) => devIds.has(c.container_id)), changedSince),
     ]);
-    collectorOk = !("unavailable" in result);
-    collectorState = "unavailable" in result ? result.unavailable : "running";
-    if (!("unavailable" in result)) {
-      collectorLast = result;
-    } else if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
-    devUnread = new Set(devReads.flatMap((read) => (read.fresh ? [] : [read.containerId])));
-    // 収集コンテナを読めなかった回は、その分を前の値のままにする
-    const ofCollector = ({ container_id }: { container_id: string }): boolean => !devIds.has(container_id);
-    const collected = "unavailable" in result ? { questions: questions.filter(ofCollector), messages: messageStates.filter(ofCollector) } : result;
-    questions = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.questions ?? []);
-    messageStates = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.messages ?? []);
+    noteCollected(result, devIds, devReads);
     await noteHanded();
     const fresh = [...("unavailable" in result ? [] : [result]), ...devReads.flatMap((read) => (read.fresh ? [read.result] : []))];
     containerChanged = new Map(fresh.flatMap((r) => r.changed_logs ?? []).map((c) => [c.container_id, c.logs]));
@@ -1309,37 +1299,57 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (!collectorOk && devIds.size === 0) {
       for (const conv of previousConvs) conv.fetched = null;
     } else {
-      // 読めなかった所の会話の一覧は、前に読めたもののままにする
-      const sources = [...(collectorLast === null ? [] : [collectorLast]), ...devReads.map((read) => read.result)];
-      containerScan = scanContainers(
-        { op: "collect", containers: sources.flatMap((r) => r.containers), sessions: sources.flatMap((r) => r.sessions), statuses: sources.flatMap((r) => r.statuses), reads },
-        {
-          records,
-          onRecordsChanged: () => {
-            recordsChanged = true;
-          },
+      await rescanContainers(previousConvs, devIds, devReads, reads);
+    }
+    await sweepIfDue();
+  };
+
+  /** 収集コンテナの様子と、この回に読めた質問・発言の状態を持つ。収集コンテナを読めなかった回は、その分を前の値のままにする */
+  const noteCollected = (result: CollectResult | { unavailable: CollectorUnavailable }, devIds: ReadonlySet<string>, devReads: readonly DevRead[]): void => {
+    collectorOk = !("unavailable" in result);
+    collectorState = "unavailable" in result ? result.unavailable : "running";
+    if (!("unavailable" in result)) {
+      collectorLast = result;
+    } else if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
+    devUnread = new Set(devReads.flatMap((read) => (read.fresh ? [] : [read.containerId])));
+    const ofCollector = ({ container_id }: { container_id: string }): boolean => !devIds.has(container_id);
+    const collected = "unavailable" in result ? { questions: questions.filter(ofCollector), messages: messageStates.filter(ofCollector) } : result;
+    questions = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.questions ?? []);
+    messageStates = [collected, ...devReads.map((read) => read.result)].flatMap((r) => r.messages ?? []);
+  };
+
+  /** 読めた所の会話の一覧を読み直し、終わった会話ログの送り切る残りを決める。読めなかった所の会話の一覧は、前に読めたもののままにする */
+  const rescanContainers = async (previousConvs: readonly Conv[], devIds: ReadonlySet<string>, devReads: readonly DevRead[], reads: CollectResult["reads"]): Promise<void> => {
+    const sources = [...(collectorLast === null ? [] : [collectorLast]), ...devReads.map((read) => read.result)];
+    containerScan = scanContainers(
+      { op: "collect", containers: sources.flatMap((r) => r.containers), sessions: sources.flatMap((r) => r.sessions), statuses: sources.flatMap((r) => r.statuses), reads },
+      {
+        records,
+        onRecordsChanged: () => {
+          recordsChanged = true;
         },
-      );
-      relayed.update(containerScan.reported, messageStates, now());
-      // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）。表示をやめた開発コンテナの残りは送らない
-      const active = new Set(devReads.map((read) => read.containerId));
-      const sendable = previousConvs.filter((conv) => !devIds.has(conv.containerId) || active.has(conv.containerId));
-      containerDraining = carryOverContainers(sendable, containerScan.convs, records, reads, containerScan.noRelayPaths);
-      if (recordsChanged) await persist();
-      for (const item of containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
-    }
-    // 1 日に 1 回、消したコンテナのディレクトリを片付ける
+      },
+    );
+    relayed.update(containerScan.reported, messageStates, now());
+    // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）。表示をやめた開発コンテナの残りは送らない
+    const active = new Set(devReads.map((read) => read.containerId));
+    const sendable = previousConvs.filter((conv) => !devIds.has(conv.containerId) || active.has(conv.containerId));
+    containerDraining = carryOverContainers(sendable, containerScan.convs, records, reads, containerScan.noRelayPaths);
+    if (recordsChanged) await persist();
+    for (const item of containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
+  };
+
+  /** 1 日に 1 回、消したコンテナのディレクトリを片付ける */
+  const sweepIfDue = async (): Promise<void> => {
     const sweepRef = Math.max(lastSweptAtMs ?? Number.NEGATIVE_INFINITY, lastSweepTriedAtMs ?? Number.NEGATIVE_INFINITY);
-    if (collectorState === "running" && now() - sweepRef >= SWEEP_EVERY_MS) {
-      lastSweepTriedAtMs = now();
-      const removed = await sweepOnce(collector, now(), null);
-      if (removed !== null) {
-        lastSweptAtMs = now();
-        const sweptAt = lastSweptAtMs;
-        await updateState(dir, (state) => ({ ...state, last_sweep_at: sweptAt }));
-        if (removed.length > 0) log("containers_swept", { count: removed.length });
-      }
-    }
+    if (collectorState !== "running" || now() - sweepRef < SWEEP_EVERY_MS) return;
+    lastSweepTriedAtMs = now();
+    const removed = await sweepOnce(collector, now(), null);
+    if (removed === null) return;
+    lastSweptAtMs = now();
+    const sweptAt = lastSweptAtMs;
+    await updateState(dir, (state) => ({ ...state, last_sweep_at: sweptAt }));
+    if (removed.length > 0) log("containers_swept", { count: removed.length });
   };
 
   /** その置き場に、送らない範囲へ変換し終えていない再開の記録が残るか（残る間は、その置き場のチャンクと status を送らない） */
