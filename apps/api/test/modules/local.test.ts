@@ -646,6 +646,15 @@ describe("localSessionsListHandler", () => {
     expect((await listSessions(e)).items.map((i) => [i.session_id, i["continues"]])).toEqual([["organizer-1", null], ["organizer-2", "organizer-1"]]);
   });
 
+  it("バトラーの会話（role: butler）は人が話す会話でないので、一覧にも、指して読んだ結果にも出さない（#1445）", async () => {
+    const e = env();
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH)));
+    seedSession(e);
+    seedSession(e, { session_id: "butler-1", role: "butler" });
+    expect((await listSessions(e)).items.map((i) => [i.session_id, i["role"]])).toEqual([["organizer-1", "organizer"]]);
+    expect((await listSessions(e, { machine_id: MCH, container_id: "dev-0", session_id: "butler-1" })).items).toEqual([]);
+  });
+
   // NOTE: 現状固定（#1350 のリファクタリングの前に、行の項目の並びと、無い項目の既定の値を固定する）
   it("無い項目は null（open_questions は空の配列）で返り、項目は決まった順に並ぶ", async () => {
     const e = env();
@@ -804,7 +813,7 @@ describe("localTargetOf", () => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "session_secrets.give"].map((name) => [name, { kind: "none" }]));
   });
 });
 

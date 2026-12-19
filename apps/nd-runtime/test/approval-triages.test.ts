@@ -250,13 +250,17 @@ describe("nd ランタイムが返しを受け渡す", () => {
 describe("依頼を出した者", () => {
   const approval = (source: "run" | "plan" | "ask", asker: string | null = null) => ({ source, asker });
 
-  it("`ndf run` はワーカー、計画はレフェリー、質問は出した会話がそのコンテナの人が話す会話ならオーガナイザー、ほかはワーカー", () => {
-    const organizers = new Set(["organizer-1"]);
-    expect(issuerOf(approval("run"), organizers)).toBe("worker");
-    expect(issuerOf(approval("plan"), organizers)).toBe("referee");
-    expect(issuerOf(approval("ask", "organizer-1"), organizers)).toBe("organizer");
-    expect(issuerOf(approval("ask", "worker-claude"), organizers)).toBe("worker");
-    expect(issuerOf(approval("ask"), organizers)).toBe("worker");
+  it("`ndf run` はワーカー、計画はレフェリー、質問は出した会話がそのコンテナのオーガナイザーかバトラーならその役、ほかはワーカー（#1446）", () => {
+    const askers = new Map([
+      ["organizer-1", "organizer"],
+      ["butler-1", "butler"],
+    ] as const);
+    expect(issuerOf(approval("run"), askers)).toBe("worker");
+    expect(issuerOf(approval("plan"), askers)).toBe("referee");
+    expect(issuerOf(approval("ask", "organizer-1"), askers)).toBe("organizer");
+    expect(issuerOf(approval("ask", "butler-1"), askers)).toBe("butler");
+    expect(issuerOf(approval("ask", "worker-claude"), askers)).toBe("worker");
+    expect(issuerOf(approval("ask"), askers)).toBe("worker");
   });
 
   it("サーバーへ送る依頼に出した者を添え、質問を出した会話と行の元は送らない", () => {
@@ -267,7 +271,7 @@ describe("依頼を出した者", () => {
         approvals: [{ issue: null, pr: null, step: "ask", what: "足すか", digest: DIGEST, material: { summary: null, design_review: null, diff: null, merge: null, unknown_fields: [], truncated: [] }, repository: "acme/web", source: "ask", asker: "organizer-1" }],
       },
     ];
-    const request = sessionApprovalDue([{ container_id: SESSION, digest: DIGEST }], places, new Set(), () => new Set(["organizer-1"]));
+    const request = sessionApprovalDue([{ container_id: SESSION, digest: DIGEST }], places, new Set(), () => new Map([["organizer-1", "organizer"]]));
     expect(request).toMatchObject({ container_id: SESSION, digest: DIGEST, issuer: "organizer" });
     expect(request).not.toHaveProperty("asker");
     expect(request).not.toHaveProperty("source");

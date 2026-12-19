@@ -3,6 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
 import { secretDelivery, secretDescription, secretHolderId, secretKind, secretName } from "../rows/secrets.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -111,6 +112,10 @@ const sessionSecret = (n: number, over: Partial<z.infer<typeof sessionSecretItem
   ...over,
 });
 
+// 動いているセッションへ後から足すシークレット（docs/nd-factory/detail/secrets.md の「渡す操作」）。応答は、セッションと今の状態
+const GIVE_FIELDS = z.strictObject({ secret_ids: z.array(idOf("sec")).min(1).max(SESSION_SECRETS_MAX) });
+const givenTo = z.strictObject({ session_id: idOf("ses"), state: sessionContainerState });
+
 // その人のセッションへ渡したことのある、プロジェクトとチームのシークレット
 const givenSecretItem = z.strictObject({ secret_id: idOf("sec"), name: secretName, given_at: at });
 
@@ -152,6 +157,22 @@ export const SECRET_OPERATIONS = [
       normal: [list([sessionSecret(1, {}), sessionSecret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask" }), sessionSecret(3, { name: "ACME_DATABASE_URL", holder: "project", has_value: false })])],
       edge: [list([])],
     },
+  }),
+  // 動いているセッションへ、選んだシークレットを後から足す。行の secret_ids に足して渡す組の版を上げ、nd ランタイムが次のハートビートで受け取る。
+  // 判定は始めるときと同じ（選べないものは state_mismatch、足した後で 64 件を超えれば too_many_secrets）。動いていない・相談のセッションも state_mismatch。
+  // 席が無い・ほかのチームへ移したプロジェクトは not_found
+  human("session_secrets.give", ["F44"], "session_containers.list", { auditKeys: ["machine_id", "session_id", "secret_ids"] }, {
+    fields: GIVE_FIELDS,
+    item: itemWith(GIVE_FIELDS, { machine_id: idOf("mch"), session_id: idOf("ses") }),
+    sameTarget: ["session_id"],
+    result: okItem(givenTo),
+    reasons: [
+      { code: "repo_not_in_project", status: 409, when: "always" },
+      { code: "team_not_enabled", status: 409, when: "always" },
+      { code: "project_transfer_in_progress", status: 409, when: "always" },
+      { code: "too_many_secrets", status: 409, when: "always" },
+    ],
+    examples: { normal: [one({ session_id: `ses_${uuid(0x51)}`, state: "running" })], edge: [] },
   }),
   // 始める・再開するセッションに 1 時間の証明を渡せるクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。プロジェクトに連携の設定があるものだけを返す
   read("session_clouds.list", ["F44"], {

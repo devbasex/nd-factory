@@ -1590,6 +1590,13 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "バトラー待ち",
+      "identifier": "triage: butler",
+      "context": "notice",
+      "meaning": "ワーカーかレフェリーが出した承認・問い合わせを、同じセッションのバトラーが捌くまで「承認待ち・問い合わせ」に出さずに置く状態。バトラーが人へ出すか、捌く期限（10 分）を過ぎると人へ出る。期限切れはオーガナイザーの会話へ 1 行の文で送る",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "取り次ぎの資料",
       "identifier": "relay",
       "context": "judgment",
@@ -1602,8 +1609,7 @@
       "context": "judgment",
       "meaning": "ワーカーとレフェリーが出した承認・問い合わせを、オーガナイザーに代わって捌く、セッションのコンテナに常駐する専用の会話。オーガナイザーがいないときも立ち、ndf relay の下で自身の引継ぎ文書を持つ。頼まれたときだけ起き、自分で答えるか、取り次ぎの資料を付けて人へ出すか、取り下げる",
       "deprecated": [
-        "捌き手",
-        "セクレタリー"
+        "捌き手"
       ],
       "source": "docs/nd-factory/detail/decisions.md"
     },
@@ -1612,6 +1618,13 @@
       "identifier": "triage_ledger",
       "context": "judgment",
       "meaning": "オーガナイザーかバトラーが依頼を捌いた（自分で答えた・人へ出した・取り下げた）ときに、時刻・digest・Issue・返し・理由を 1 行ずつ足す、セッションのコンテナの中のファイル。会話を区切っても前の答えと経緯を失わないために読み、nd-approvals stats が集計する",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "前に答えた問いの索引",
+      "identifier": "answered_digest",
+      "context": "judgment",
+      "meaning": "同じ出所（マシン・コンテナ・リポジトリ）と digest の依頼に、24 時間以内に届けた前の答えを 1 回だけ送り直すために、最後に答えを届けた依頼を指す行。答えを渡し終えたときに上書きし、答えた時刻から 24 時間で TTL が消す",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {

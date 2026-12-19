@@ -784,6 +784,26 @@ describe("hook: セッションのコンテナで、中継の外から始めた�
     expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: REAL }, { sessionId: NEXT, continues: [CLEARED] }]);
   });
 
+  it("バトラーの中継が起動した会話は、役 butler で出し、オーガナイザーの会話が終わっても残って文を受ける（#1446）", async () => {
+    const organizer = realEnv();
+    await hookOf(REAL, "SessionStart", organizer);
+    // バトラーの中継は、オーガナイザーの中継と別のプロセス。その子を Claude Code に見立てる
+    const relay = spawn("sh", ["-c", "sleep 600 & echo $!; wait"], { stdio: ["ignore", "pipe", "ignore"] });
+    children.push(relay);
+    const pid = Number(await new Promise<string>((resolve) => relay.stdout.once("data", (data: Buffer) => resolve(data.toString()))));
+    try {
+      const butler = relayEnv(pid, NEXT, "butler");
+      await hookOf(NEXT, "SessionStart", butler);
+      expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: REAL, role: "organizer" }, { sessionId: NEXT, role: "butler" }]);
+      await hookOf(REAL, "SessionEnd", organizer);
+      await hookOf(NEXT, "UserPromptSubmit", butler, { prompt: "捌いて" });
+      expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: NEXT, role: "butler", working: true }]);
+      expect((await listMessages(dir)).map((one) => one.session_id)).toEqual([NEXT]);
+    } finally {
+      process.kill(pid, "SIGKILL");
+    }
+  });
+
   it("前の版の hook がセッションファイルを書いた会話は、中継の見分けが付かなくても出し続ける", async () => {
     await hookOf(REAL, "SessionStart", realEnv());
     const env = { CLAUDE_PID: String(process.pid), CLAUDE_CODE_ENTRYPOINT: "cli" };

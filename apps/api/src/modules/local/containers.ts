@@ -15,6 +15,7 @@ import {
   type QueueRunTarget,
   SESSION_CONTAINERS_MAX,
   SESSION_PROBLEM_TEXT_MAX,
+  SESSION_SECRETS_MAX,
   sessionContainerCodec,
   sessionContainerKey,
   type SessionContainerRow,
@@ -70,7 +71,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
 const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
@@ -317,6 +318,23 @@ const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
+// 動いているセッションへシークレットを後から足す（docs/nd-factory/detail/secrets.md の「渡す操作」）。判定は始めるときの chooseSecrets をそのまま通す。
+// 始めた後にほかのチームへ移したプロジェクトは、あることを見せないよう、無いときと同じに断る。もう渡している ID だけなら何も書かない
+const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
+  if (row.state !== "running" || row.consultation !== undefined) return STATE_MISMATCH;
+  const allowed = await allowedRepository(ctx.db, machine, row.project_id, row.repository);
+  if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
+  if (allowed.teamId !== row.team_id) return NOT_FOUND;
+  const given = row.secret_ids ?? [];
+  const asked = (item.secret_ids ?? []).filter((id) => !given.includes(id));
+  if (asked.length === 0) return accepted(row);
+  const chosen = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: allowed.teamId }, allowed.repository, asked, deps.isPrivateRepository);
+  if (!chosen.ok) return refuse(409, chosen.reason);
+  const ids = [...given, ...chosen.ids];
+  if (ids.length > SESSION_SECRETS_MAX) return refuse(409, "too_many_secrets");
+  return accepted(row, [patched(row, { secret_ids: ids, secrets_revision: (row.secrets_revision ?? 0) + 1 }, ctx.clock.iso())]);
+};
+
 type ConsultItem = { readonly project_id: string; readonly theme_id: string; readonly machine_id: string; readonly web: boolean; readonly folder?: string; readonly materials?: readonly string[] };
 
 /** 相談の印から、選んだ材料を除いたもの */
@@ -467,6 +485,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_containers.stop": changeHandler((row, ctx) => closingEditors(deps, stop(row, ctx.clock.iso()), row, ctx)),
   "session_containers.resume": changeHandler(resume(deps)),
   "session_containers.rename": changeHandler(rename),
+  "session_secrets.give": changeHandler(give(deps)),
   "session_containers.delete": changeHandler((row, ctx, machine, item) => closingEditors(deps, remove(row, ctx, machine, item) as HandlerOutput, row, ctx)),
   "session_runs.continue": changeHandler(continueRun),
   "session_runs.dismiss": changeHandler(dismissRun),

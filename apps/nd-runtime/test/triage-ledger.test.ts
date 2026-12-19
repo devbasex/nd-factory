@@ -31,7 +31,7 @@ const askLine = (digest: string, at: string) =>
   JSON.stringify({
     type: "user",
     timestamp: at,
-    message: { role: "user", content: triageAskText({ issuer: "worker", gate: "ask", title: "検証環境を足すか", repository: "acme/web", issue: "#34", digest, until: at, answerable: true, withdrawable: true }) },
+    message: { role: "user", content: triageAskText({ issuer: "worker", gate: "ask", title: "検証環境を足すか", repository: "acme/web", issue: "#34", digest, triager: "butler", until: at, answerable: true, withdrawable: true }) },
   });
 const replyLine = (id: string, usage: object) => JSON.stringify({ type: "assistant", timestamp: NOW.toISOString(), message: { id, role: "assistant", content: [], usage } });
 

@@ -8,6 +8,7 @@ import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { connectionCodec, localSessionCodec } from "@nd-factory/contracts/rows/local";
+import { TRIAGE_REPEATED_NOTE } from "@nd-factory/contracts/triage";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { bodyOf, fakeConnections, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
@@ -796,12 +797,29 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
   let ids = 0x7000;
   const triage = <const T extends object>(item: T) => ({ request_id: uuid((ids += 1)), container_id: SES, digest: DIGEST, ...item });
 
-  // オーガナイザーの会話（人が話す会話）があるセッションで、ワーカーが依頼を出す
-  async function held(over: Partial<ApprovalRequest> = asking(), options: { conversation?: boolean } = {}) {
+  /** 会話の行。terminalWaiting が真なら、端末が閉じられない選択画面の答えを待っている */
+  const conversationRow = (w: World, role: "organizer" | "butler", terminalWaiting = false) =>
+    writeRow(localSessionCodec, {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: MCH,
+      container_id: SES,
+      session_id: `${role}-1`,
+      name: "",
+      role,
+      started_at: new Date(w.now.ms).toISOString(),
+      files: {},
+      next_seq: 1,
+      expire_at: Math.floor(w.now.ms / 1000) + 86_400,
+      ...(terminalWaiting ? { state: { kind: "waiting" as const, at: new Date(w.now.ms).toISOString(), terminal_waiting: true as const } } : {}),
+    });
+
+  // オーガナイザーの会話（人が話す会話）があるセッションで、ワーカーが依頼を出す。butler が真なら、バトラーの会話もある。butlerStuck が真なら、その端末が選択画面で止まっている
+  async function held(over: Partial<ApprovalRequest> = asking(), options: { conversation?: boolean; butler?: boolean; butlerStuck?: boolean } = {}) {
     const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
-    if (options.conversation !== false) {
-      w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 }));
-    }
+    if (options.conversation !== false) w.table.seed("local", conversationRow(w, "organizer"));
+    if (options.butler === true) w.table.seed("local", conversationRow(w, "butler", options.butlerStuck === true));
     expect(await w.waits([place([DIGEST])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
     expect(await w.requestApproval({ ...requestOf(), ...over })).toBe("recorded");
     const [row] = await listed(w);
@@ -824,6 +842,18 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(told[0]?.text).toContain("ワーカー（ndf run）");
     expect(w.table.rows("audit").filter((r) => r["operation"] === "local_inputs.create")).toHaveLength(1);
     expect(w.table.rows("notices")).toEqual([]);
+  });
+
+  it("後から始まって終わった会話が残っていても、捌く依頼は動いている会話へ届く（#1462）", async () => {
+    const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
+    const row = (session_id: string, started_at: string, ended: boolean) =>
+      writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id, name: "", role: "organizer", started_at, files: {}, next_seq: 1, ...(ended ? { state: { kind: "ended" as const, at: started_at } } : {}), expire_at: Math.floor(w.now.ms / 1000) + 86_400 });
+    w.table.seed("local", row("organizer-1", new Date(w.now.ms - 60_000).toISOString(), false));
+    w.table.seed("local", row("trial-1", new Date(w.now.ms).toISOString(), true));
+    await w.waits([place([DIGEST])]);
+    expect(await w.requestApproval({ ...requestOf(), ...asking() })).toBe("recorded");
+    await w.waits([place([DIGEST])]);
+    expect((await readInputs(w.db, MCH, w.now.ms)).map((input) => input.session_id)).toEqual(["organizer-1"]);
   });
 
   it("人へ出すと、取り次ぎの資料（選択肢・記述欄・材料・利用者の言語の文）と一緒に答えられるようになり、1 回だけ知らせる", async () => {
@@ -919,9 +949,249 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     }
   });
 
+  // バトラーに替える（#1445。docs/nd-factory/detail/decisions.md の「バトラーに替える」）
+  const approvalRow = (w: World, id: unknown) => w.table.rows("decisions").find((r) => r["approval_id"] === id && String(r["sk"]).startsWith("APPROVAL#") && !String(r["sk"]).includes("#ANSWER#"))!;
+  const toldTo = async (w: World, session: string) => (await readInputs(w.db, MCH, w.now.ms)).filter((r) => r.session_id === session).map((r) => r.answers[0] ?? "");
+
+  it("頼む先は、バトラーがいればバトラー（期限 10 分）、オーガナイザーだけならオーガナイザー（20 分）、どちらもいなければすぐ人へ出す", async () => {
+    const both = await held(asking(), { butler: true });
+    expect(approvalRow(both.w, both.id)).toMatchObject({ issuer: "worker", triage: "butler", triage_until: new Date(both.w.now.ms + 10 * 60_000).toISOString() });
+    expect(both.row).toMatchObject({ answerable: false });
+    await both.w.waits([place([DIGEST])]);
+    expect(await toldTo(both.w, "butler-1")).toEqual([expect.stringContaining(`nd-approvals answer ${DIGEST}`)]);
+    expect((await toldTo(both.w, "butler-1"))[0]).toContain("バトラーの権限で済むものは");
+    expect(await toldTo(both.w, "organizer-1")).toEqual([]);
+
+    const organizer = await held();
+    expect(approvalRow(organizer.w, organizer.id)).toMatchObject({ triage: "organizer", triage_until: new Date(organizer.w.now.ms + 20 * 60_000).toISOString() });
+
+    const butlerOnly = await held(asking(), { conversation: false, butler: true });
+    expect(approvalRow(butlerOnly.w, butlerOnly.id)).toMatchObject({ triage: "butler", triage_until: new Date(butlerOnly.w.now.ms + 10 * 60_000).toISOString() });
+
+    const none = await held(asking(), { conversation: false });
+    expect(approvalRow(none.w, none.id)).toMatchObject({ triage: "human", triage_reason: "no_organizer" });
+    expect(none.row).toMatchObject({ answerable: true });
+  });
+
+  it("バトラーの端末が閉じられない選択画面で止まっている間の依頼は、バトラーへ頼まず、オーガナイザーへ頼むか、いなければすぐ人へ出す（#1473）", async () => {
+    const stuck = await held(asking(), { butler: true, butlerStuck: true });
+    expect(approvalRow(stuck.w, stuck.id)).toMatchObject({ triage: "organizer", triage_until: new Date(stuck.w.now.ms + 20 * 60_000).toISOString() });
+    await stuck.w.waits([place([DIGEST])]);
+    expect(await toldTo(stuck.w, "butler-1")).toEqual([]);
+    expect(await toldTo(stuck.w, "organizer-1")).toEqual([expect.stringContaining(`nd-approvals escalate ${DIGEST}`)]);
+
+    const alone = await held(asking(), { conversation: false, butler: true, butlerStuck: true });
+    expect(approvalRow(alone.w, alone.id)).toMatchObject({ triage: "human", triage_reason: "no_organizer" });
+    expect(alone.row).toMatchObject({ answerable: true });
+    expect(await toldTo(alone.w, "butler-1")).toEqual([]);
+  });
+
+  it("バトラー待ちの依頼は 10 分を過ぎると timed_out で人へ出て 1 回だけ知らせ、オーガナイザーへも 1 回だけ伝え、その後の返しは triage_closed で断る", async () => {
+    const { w, id, counts } = await held(asking(), { butler: true });
+    w.now.ms += 10 * 60_000 - 1;
+    expect(await counts()).toEqual({ waiting: 0, stopped: 0 });
+    w.now.ms += 1;
+    expect(await counts()).toEqual({ waiting: 1, stopped: 0 });
+    expect(await detail(w, id)).toMatchObject({ answerable: true, can_answer: true, triage_reason: "timed_out" });
+    await w.waits([place([DIGEST])]);
+    await w.waits([place([DIGEST])]);
+    expect(approvalRow(w, id)).toMatchObject({ triage: "human", triage_reason: "timed_out" });
+    expect(approvalRow(w, id)["triage_until"]).toBeUndefined();
+    expect(await detail(w, id)).toMatchObject({ answerable: true, triage_reason: "timed_out" });
+    expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
+    expect(await toldTo(w, "organizer-1")).toEqual([expect.stringContaining(`- acme/web・期限までに捌かず人へ出た・${ASK.question}`)]);
+    expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "refused", status: 409, reason: "triage_closed" }]);
+  });
+
+  it("設計の承認など organizerMayAnswer が許さないものは、バトラーが答えても 403 human_only で拒む", async () => {
+    const { w, id } = await held(asking({ step: "approve_design", issue: 12, pr: null, material: MATERIAL, issuer: "referee" }), { butler: true });
+    expect(await w.triages([triage({ action: "answer", word: "approved" as const })])).toEqual([{ result: "refused", status: 403, reason: "human_only" }]);
+    expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: false });
+  });
+
+  it("バトラーの答えは、答えの行と操作の記録に主体 butler で残り、捌いた結果は 1 つの文でオーガナイザーの会話へ届く", async () => {
+    const { w, id } = await held(asking(), { butler: true });
+    const second = await w.requestApproval({ ...asking(), digest: CHANGED });
+    expect(second).toBe("recorded");
+    const answer = triage({ action: "answer", word: "reply" as const, option: "足さない", text: "待ちは 1 日" });
+    expect(await w.triages([answer, { ...triage({ action: "escalate", relay: RELAY }), digest: CHANGED }])).toEqual([
+      { result: "recorded", question_id: null },
+      { result: "recorded", question_id: null },
+    ]);
+    expect(w.table.rows("decisions").find((r) => String(r["sk"]).includes("#ANSWER#"))).toMatchObject({ answered_by: { kind: "butler", user_id: OWNER } });
+    const audits = w.table.rows("audit").filter((r) => r["operation"] === "machine.approval_triages.create");
+    expect(audits.map((r) => [(r["actor"] as Record<string, unknown>)["conversation_role"], r["item_index"]])).toEqual([
+      ["butler", 0],
+      ["butler", 1],
+    ]);
+    expect(audits[0]?.["target_ids"]).toEqual([MCH, id]);
+    const told = await toldTo(w, "organizer-1");
+    expect(told).toHaveLength(1);
+    expect(told[0]?.split("\n").slice(1)).toEqual([`- acme/web・自分で回答した・${ASK.question}・待ちは 1 日`, `- acme/web・人へ出した・${ASK.question}・${RELAY.title}`]);
+    // 応答を失って送り直した返しは、もう一度知らせない
+    expect(await w.triages([answer])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await toldTo(w, "organizer-1")).toHaveLength(1);
+  });
+
+  it("オーガナイザーがいなければ、バトラーが捌いた結果も期限切れも送らない", async () => {
+    const { w } = await held(asking(), { conversation: false, butler: true });
+    expect(await w.triages([triage({ action: "withdraw", reason: "自分で決めた" })])).toEqual([{ result: "recorded", question_id: QUESTION }]);
+    const late = await held(asking(), { conversation: false, butler: true });
+    late.w.now.ms += 10 * 60_000;
+    await late.w.waits([place([DIGEST])]);
+    for (const world of [w, late.w]) expect((await readInputs(world.db, MCH, world.now.ms)).filter((r) => !r.answers[0]?.includes("nd-approvals"))).toEqual([]);
+  });
+
+  it("オーガナイザーの答えは今のとおり主体 organizer で残り、オーガナイザーへ知らせの文を送らない", async () => {
+    const { w } = await held();
+    expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(w.table.rows("audit").filter((r) => r["operation"] === "machine.approval_triages.create").map((r) => (r["actor"] as Record<string, unknown>)["conversation_role"])).toEqual(["organizer"]);
+    expect((await toldTo(w, "organizer-1")).filter((text) => text.startsWith("バトラーが"))).toEqual([]);
+  });
+
+  it("バトラーが出した `ndf ask` は、すぐ人へ出す", async () => {
+    const { w, id, row } = await held(asking({ issuer: "butler" }), { butler: true });
+    expect(row).toMatchObject({ answerable: true });
+    expect(approvalRow(w, id)).toMatchObject({ issuer: "butler" });
+    expect(approvalRow(w, id)["triage"]).toBeUndefined();
+  });
+
   it("ほかのコンテナとほかのマシンからの返しは、依頼が無いものとして 404 で断る", async () => {
     const { w } = await held();
     expect(await w.triages([{ ...triage({ action: "withdraw", reason: "x" }), container_id: `ses_${uuid(0x52)}` }])).toEqual([{ result: "refused", status: 404, reason: "not_found" }]);
     expect(await w.triages([triage({ action: "withdraw", reason: "x" })], MEMBER_MCH, MEMBER)).toEqual([{ result: "refused", status: 404, reason: "not_found" }]);
+  });
+});
+
+describe("同じ問いへ前の答えを送り直す（#1448）", () => {
+  const ASKED = { ...requestOf(), issue: null, pr: null, step: "ask", what: ASK.question, material: { ...MATERIAL, ask: ASK }, issuer: "worker" as const };
+  const SES2 = `ses_${uuid(0x52)}` as const;
+  let ids = 0x7800;
+  const butlerRow = (w: World) =>
+    writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "butler-1", name: "", role: "butler", started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 });
+  const approvals = (w: World) => w.table.rows("decisions").filter((r) => String(r["sk"]).startsWith("APPROVAL#") && !String(r["sk"]).includes("#ANSWER#") && r["state"] !== undefined);
+  const answerOf = (w: World, approvalId: unknown) => w.table.rows("decisions").find((r) => r["parent_id"] === approvalId && String(r["sk"]).includes("#ANSWER#"));
+  const toldButler = async (w: World) => (await readInputs(w.db, MCH, w.now.ms)).filter((r) => r.session_id === "butler-1").map((r) => r.answers[0] ?? "");
+
+  // バトラーのいるセッション。ワーカーが問いを出し、バトラーが答え、nd ランタイムが受け取って待ちが解けるまで
+  function butlerWorld() {
+    const w = sessionWorld();
+    w.table.seed("local", butlerRow(w));
+    return w;
+  }
+  /** 依頼を出す。返すのは作った依頼の行 */
+  async function ask(w: World, over: Partial<ApprovalRequest> = {}) {
+    const request = { ...ASKED, ...over };
+    expect(await w.waits([{ container_id: request.container_id, repository: request.repository, digests: [request.digest] }])).toMatchObject({ approvals_wanted: [{ container_id: request.container_id, digest: request.digest }] });
+    const before = new Set(approvals(w).map((r) => r["approval_id"]));
+    expect(await w.requestApproval(request)).toBe("recorded");
+    return approvals(w).find((r) => !before.has(r["approval_id"]))!;
+  }
+  /** 答えを nd ランタイムが受け取り、待ちが解ける */
+  async function deliver(w: World, over: Partial<ApprovalRequest> = {}) {
+    const request = { ...ASKED, ...over };
+    const answers = await w.answers();
+    await w.waits([{ container_id: request.container_id, repository: request.repository, digests: [] }]);
+    return answers;
+  }
+  const butlerAnswers = (w: World, container_id: string = SES, digest = DIGEST) =>
+    w.triages([{ request_id: uuid((ids += 1)), container_id, digest, action: "answer", word: "reply", option: "足さない", text: "待ちは 1 日" }]);
+
+  it("2 回目の依頼には前の答えを主体 system で 1 回だけ送り直し、3 回目は経緯を添えてバトラーへ回す", async () => {
+    const w = butlerWorld();
+    await ask(w);
+    expect(await butlerAnswers(w)).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await deliver(w)).toEqual([expect.objectContaining({ kind: "ask", option: "足さない", note: "待ちは 1 日" })]);
+
+    w.now.ms += 60 * 60_000;
+    const second = await ask(w);
+    expect(second).toMatchObject({ state: "answered", delivery: "pending" });
+    expect(second["waiting_since"]).toBeUndefined();
+    expect(second["triage"]).toBeUndefined();
+    expect(answerOf(w, second["approval_id"])).toMatchObject({ word: "reply", option: "足さない", reason: "待ちは 1 日", answered_by: { kind: "system", user_id: OWNER }, answered_at: new Date(w.now.ms).toISOString() });
+    // 人には出さず、知らせず、バトラーにも頼まない
+    expect(await listed(w)).toEqual([]);
+    expect(w.table.rows("notices")).toEqual([]);
+    expect(await w.waits([place([DIGEST])])).toEqual({ has_approval_answers: true });
+    expect(await toldButler(w)).toEqual([]);
+    expect(await deliver(w)).toEqual([expect.objectContaining({ kind: "ask", question_id: QUESTION, option: "足さない", note: "待ちは 1 日" })]);
+
+    const third = await ask(w);
+    expect(third).toMatchObject({ state: "waiting", triage: "butler", repeated: true });
+    expect(answerOf(w, third["approval_id"])).toBeUndefined();
+    await w.waits([place([DIGEST])]);
+    expect(await toldButler(w)).toEqual([expect.stringContaining(TRIAGE_REPEATED_NOTE)]);
+  });
+
+  it("送り直したことは、操作の記録に主体 system・理由 repeated_question でプロジェクトの区切りに残る", async () => {
+    const w = butlerWorld();
+    await ask(w);
+    await butlerAnswers(w);
+    await deliver(w);
+    const second = await ask(w);
+    const rows = w.table.rows("audit").filter((r) => (r["actor"] as Record<string, unknown>)["kind"] === "system");
+    expect(rows).toEqual([expect.objectContaining({ pk: `PROJECT#${PRJ}`, operation: "machine.approvals.create", channel: "machine", project_id: PRJ, target_ids: [second["approval_id"]], result: { outcome: "ok", status: 200, reasons: ["repeated_question"] } })]);
+    expect(rows[0]?.["actor"]).toEqual({ kind: "system" });
+  });
+
+  it("人の答えも、送り直す", async () => {
+    const w = sessionWorld();
+    const first = await ask(w);
+    expect(await answerTo(w, first["approval_id"], { answer: "reply", option: "足す", reason: "今月だけ" })).toMatchObject({ ok: true });
+    await deliver(w);
+    const second = await ask(w);
+    expect(answerOf(w, second["approval_id"])).toMatchObject({ word: "reply", option: "足す", reason: "今月だけ", answered_by: { kind: "system" } });
+  });
+
+  it.each([
+    ["24 時間を過ぎた答え", async (w: World) => {
+      w.now.ms += 24 * 60 * 60_000;
+      return ask(w);
+    }],
+    ["digest の違う依頼", async (w: World) => ask(w, { digest: CHANGED })],
+    ["出所（コンテナ）の違う依頼", async (w: World) => {
+      w.session({ session_id: SES2 });
+      return ask(w, { container_id: SES2 });
+    }],
+  ])("%s には送り直さず、ふつうの依頼として捌く者へ回す", async (_name, again) => {
+    const w = butlerWorld();
+    await ask(w);
+    await butlerAnswers(w);
+    await deliver(w);
+    w.now.ms += 1;
+    const next = await again(w);
+    expect(next["state"]).toBe("waiting");
+    expect(next["repeated"]).toBeUndefined();
+    expect(answerOf(w, next["approval_id"])).toBeUndefined();
+    expect(w.table.rows("audit").filter((r) => (r["actor"] as Record<string, unknown>)["kind"] === "system")).toEqual([]);
+  });
+
+  it("答えを渡せずに閉じた依頼と、答える前に取り消した依頼の問いには、送り直さない", async () => {
+    const w = butlerWorld();
+    const first = await ask(w);
+    await butlerAnswers(w);
+    // nd ランタイムが受け取る前に待ちが解けた
+    await w.waits([place([])]);
+    expect(approvals(w).find((r) => r["approval_id"] === first["approval_id"])).toMatchObject({ delivery: "failed" });
+    expect(await ask(w)).toMatchObject({ state: "waiting", triage: "butler" });
+    await w.waits([place([])]);
+    expect(await ask(w)).toMatchObject({ state: "waiting", triage: "butler" });
+  });
+
+  it.each([
+    ["設計の承認", { step: "approve_design", issue: 12, material: MATERIAL, issuer: "referee" as const }, { answer: "approved" }],
+    ["リリースの承認", { step: "approve_merge", issue: 12, material: MATERIAL, issuer: "worker" as const }, { answer: "approved" }],
+    ["取り返しのつかない操作（戻し方の無い質問）", { material: { ...MATERIAL, ask: { ...ASK, reversible: null } } }, { answer: "reply", option: "足す" }],
+  ])("%s は人に限るので送り直さず、人へ出す", async (_name, over, answer) => {
+    // 捌く者のいないセッションでは、依頼はすぐ人へ出る
+    const w = sessionWorld();
+    const first = await ask(w, over);
+    expect(await answerTo(w, first["approval_id"], answer)).toMatchObject({ ok: true });
+    await deliver(w, over);
+    const second = await ask(w, over);
+    expect(second).toMatchObject({ state: "waiting", triage: "human", triage_reason: "no_organizer" });
+    expect(second["repeated"]).toBeUndefined();
+    expect(answerOf(w, second["approval_id"])).toBeUndefined();
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: second["approval_id"], answerable: true })]);
   });
 });

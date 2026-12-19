@@ -116,7 +116,7 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
-import { approvalKey, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
+import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
@@ -147,7 +147,7 @@ import {
   type SnapshotSession,
 } from "./status.ts";
 import { watchFiles } from "./tail.ts";
-import { interruptResponse, settleTerminal, terminalAwaitsChoice } from "./terminal.ts";
+import { interruptResponse, settleTerminal, terminalAwaitsChoice, type TerminalRole, terminalRoleOf } from "./terminal.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
@@ -409,10 +409,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
   const aliveProcesses = new Set<string>();
   const goneProcesses = new Set<string>();
-  /** 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、それを初めて見つけた時刻。起き直した後は、最後に知らせた時刻から続ける */
-  let waitingTerminals: ReadonlyMap<string, string> = new Map(
-    [...reported.values()].flatMap(({ session: { container_id, state } }) => (state?.terminal_waiting_since === undefined ? [] : [[container_id, state.terminal_waiting_since] as const])),
-  );
+  /**
+   * 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、それを初めて見つけた時刻を、端末（オーガナイザーとバトラー）ごとに持つ（#1473）。
+   * 起き直した後は、最後に知らせた時刻から続ける
+   */
+  const lastWaiting = (terminal: TerminalRole): ReadonlyMap<string, string> =>
+    new Map(
+      [...reported.values()].flatMap(({ session: { container_id, role, state } }) =>
+        state?.terminal_waiting_since === undefined || terminalRoleOf(role) !== terminal ? [] : [[container_id, state.terminal_waiting_since] as const],
+      ),
+    );
+  let waitingTerminals: Readonly<Record<TerminalRole, ReadonlyMap<string, string>>> = { organizer: lastWaiting("organizer"), butler: lastWaiting("butler") };
   /** 最後のハートビートの前に、コマンドがブラウザーでの承認を待っていたセッションのコンテナと、その承認 */
   let browserApprovals: ReadonlyMap<string, BrowserApproval> = new Map();
   /** 最後に収集コンテナで読めた、問いの状態 */
@@ -936,9 +943,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
     const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
     // 問いの選択肢も選択画面に見えるので、問いが開いている間の時刻は、次に出る選択画面へ引き継がない
-    const sinceOf = (id: string): string => (questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals.get(id)) ?? new Date(now()).toISOString();
-    const [terminals, approvals] = await Promise.all([
-      Promise.all(running.map(async (id) => ((await settleTerminal(sessionContainers.runnerOf(id, "tmux"))) ? [[id, sinceOf(id)] as const] : []))),
+    const sinceOf = (id: string, role: TerminalRole): string => (questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals[role].get(id)) ?? new Date(now()).toISOString();
+    const settle = (role: TerminalRole) => Promise.all(running.map(async (id) => ((await settleTerminal(sessionContainers.runnerOf(id, "tmux"), role)) ? [[id, sinceOf(id, role)] as const] : [])));
+    const [organizer, butler, approvals] = await Promise.all([
+      settle("organizer"),
+      settle("butler"),
       Promise.all(
         running.map(async (id) => {
           const found = await readBrowserApproval(sessionContainers.runnerOf(id, "sh"), now());
@@ -946,7 +955,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         }),
       ),
     ]);
-    waitingTerminals = new Map(terminals.flat());
+    waitingTerminals = { organizer: new Map(organizer.flat()), butler: new Map(butler.flat()) };
     browserApprovals = new Map(approvals.flat());
   };
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
@@ -961,7 +970,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const approval = notice.role === "organizer" ? browserApprovals.get(notice.containerId) : undefined;
     const browser = approval === undefined ? {} : { browser_approval: approval };
     if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice)) return { kind: "asking", at, ...browser };
-    const choiceSince = waitingTerminals.get(notice.containerId);
+    // 端末は会話の役ごとに分かれるので、バトラーの端末の待ちをオーガナイザーの会話に付けない（#1473）
+    const choiceSince = waitingTerminals[terminalRoleOf(notice.role)].get(notice.containerId);
     const terminal = choiceSince === undefined ? {} : { terminal_waiting: true as const, terminal_waiting_since: choiceSince };
     const { working, workingSince, background } = notice;
     if (working === true) return { kind: "working", at, ...terminal, ...browser, ...(workingSince === undefined ? {} : { since: new Date(workingSince).toISOString() }) };
@@ -987,7 +997,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       .reduce<ReportedSession | undefined>((last, one) => (last === undefined || Date.parse(one.session.started_at) > Date.parse(last.session.started_at) ? one : last), undefined);
   /** 再開したが、会話の始まる前に端末が選択画面（ログイン・フォルダの信頼など）で止まっている会話。セッションファイルはまだ無いか、前のプロセスのもの */
   const blockedSessions = (): ReportedSession[] =>
-    [...waitingTerminals.keys()].flatMap((id) => (reportedAll().some((notice) => notice.containerId === id && notice.role === "organizer" && !isGone(notice)) ? [] : (lastOrganizerOf(id) ?? [])));
+    [...waitingTerminals.organizer.keys()].flatMap((id) => (reportedAll().some((notice) => notice.containerId === id && notice.role === "organizer" && !isGone(notice)) ? [] : (lastOrganizerOf(id) ?? [])));
   const isBlocked = (containerId: string, sessionId: string): boolean => blockedSessions().some(({ session }) => session.container_id === containerId && session.session_id === sessionId);
   /** 終わったことを、もう 1 度だけ知らせる会話 */
   const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended" && !isBlocked(session.container_id, session.session_id));
@@ -1018,13 +1028,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
   /** 読み直した状態で、hook が受け取ったのに会話ログに載らないまま時間の過ぎた文を覚える。端末が選択画面で止まっている間は、答えると載るので数え直す */
   const noteHanded = async (): Promise<void> => {
-    for (const { container_id, handed, landed } of messageStates) {
+    for (const { container_id, session_id, handed, landed } of messageStates) {
       if (handed === null || landed === true || lostMessages.has(handed)) continue;
       const since = handedSince.get(handed) ?? now();
       handedSince.set(handed, since);
       if (now() - since < LANDING_WAIT_MS) continue;
       // 答えた直後でまだ載っていないことがあるので、最後のハートビートの前に止まっていたときも数え直す
-      const blocked = waitingTerminals.has(container_id) || (isSessionContainer(container_id) && (await terminalAwaitsChoice(sessionContainers.runnerOf(container_id, "tmux"))));
+      const role = terminalRoleOf(reportedAll().find((notice) => notice.containerId === container_id && notice.sessionId === session_id)?.role);
+      const blocked = waitingTerminals[role].has(container_id) || (isSessionContainer(container_id) && (await terminalAwaitsChoice(sessionContainers.runnerOf(container_id, "tmux"), role)));
       if (blocked) handedSince.set(handed, now());
       else lostMessages.add(handed);
     }
@@ -1106,10 +1117,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** 次に送る承認資料。サーバーが求めたもののうち、今も待っているもの */
-  /** そのコンテナの人が話す会話（続きを受けた前の会話を含む）。`ndf ask` の質問を出した者を見分ける（#1385） */
-  const organizersOf = (containerId: string): ReadonlySet<string> =>
-    new Set(reportedAll().flatMap((notice) => (notice.containerId === containerId && notice.role === "organizer" ? [...(notice.continues ?? []), notice.sessionId] : [])));
-  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals, organizersOf);
+  /** そのコンテナのオーガナイザーとバトラーの会話（続きを受けた前の会話を含む）。`ndf ask` の質問を出した者を見分ける（#1385） */
+  const askersOf = (containerId: string): Askers =>
+    new Map(reportedAll().flatMap(({ containerId: id, role, continues, sessionId }) => (id === containerId && role !== "conductor" ? [...(continues ?? []), sessionId].map((one) => [one, role] as const) : [])));
+  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals, askersOf);
   const buildView = (at: number, quiet: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
@@ -1272,7 +1283,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const blocked = blockedSessions().map(
       ({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({
         ...session,
-        state: { kind: "waiting", at: readAt, terminal_waiting: true, terminal_waiting_since: waitingTerminals.get(session.container_id) ?? readAt },
+        state: { kind: "waiting", at: readAt, terminal_waiting: true, terminal_waiting_since: waitingTerminals.organizer.get(session.container_id) ?? readAt },
       }),
     );
     const present = listed.map((notice): HeartbeatSession => {
@@ -1514,6 +1525,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       void sessionContainers.prepareImage();
     }
     sessionContainers.refreshHooks(containers?.sessions ?? []);
+    sessionContainers.keepButlers(containers?.sessions ?? []);
     if (!muted) await checkWaits(containers?.sessions ?? []);
     const queues = paused ? [] : changedQueues();
     const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };

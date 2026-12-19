@@ -7,7 +7,7 @@ import { createCommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { ASK_STEP } from "./session-asks.ts";
-import { issuerOf, type PlaceApprovals, readSessionApprovals, type SessionPlace } from "./session-approvals.ts";
+import { type Askers, issuerOf, type PlaceApprovals, readSessionApprovals, type SessionPlace } from "./session-approvals.ts";
 import { isSkipped, listSessions } from "./sessions.ts";
 import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
 
@@ -27,8 +27,8 @@ const USAGE = `使い方: nd-approvals
 nd-approvals stats [--days <日数>]
   捌きの控えとバトラーの会話の記録から、直近の日数（既定は 7）の捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す`;
 
-/** 出した者の名前（#1385） */
-const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー" };
+/** 出した者の名前（#1385・#1445） */
+const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー", butler: "バトラー" };
 
 /** 行の種類。承認の行の元（`ndf run`・計画・`ndf ask` の質問か検証依頼） */
 function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {
@@ -39,9 +39,9 @@ function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {
 
 /**
  * 承認の行を 1 行ずつの文にする。同じリポジトリの同じ Issue か同じ digest が 2 行以上あれば、どれにも印を付ける。最後に件数の行を足す。
- * organizers は、このコンテナの人が話す会話の ID（出した者を見分ける）
+ * askers は、このコンテナのオーガナイザーとバトラーの会話（出した者を見分ける）
  */
-export function approvalLines(places: readonly PlaceApprovals[], organizers: ReadonlySet<string> = new Set()): string[] {
+export function approvalLines(places: readonly PlaceApprovals[], askers: Askers = new Map()): string[] {
   const rows = places.flatMap(({ approvals }) => approvals);
   const keys = rows.map(({ repository, issue, digest }) => [issue === null ? null : `${repository.toLowerCase()}#${issue}`, digest] as const);
   const count = new Map<string, number>();
@@ -52,21 +52,21 @@ export function approvalLines(places: readonly PlaceApprovals[], organizers: Rea
     if (overlap) overlaps += 1;
     // 内容は伏せ字を通す。資料（material）は出さない
     const what = redact(row.what) as string;
-    const fields = [kindOf(row), ISSUER_NAMES[issuerOf(row, organizers)], row.repository, row.issue === null ? "-" : `#${row.issue}`, row.step, row.digest, what];
+    const fields = [kindOf(row), ISSUER_NAMES[issuerOf(row, askers)], row.repository, row.issue === null ? "-" : `#${row.issue}`, row.step, row.digest, what];
     return `${overlap ? `${OVERLAP_MARK} ` : ""}${fields.join("\t")}`;
   });
   return [...lines, `承認の行: ${rows.length} 行（重なり: ${overlaps} 行）`];
 }
 
-/** このコンテナの人が話す会話の ID。hook が共有の場所に書いたセッションファイルから読む。読めなければ空 */
-async function organizersHere(io: Io, relayRoot: string): Promise<ReadonlySet<string>> {
+/** このコンテナのオーガナイザーとバトラーの会話。hook が共有の場所に書いたセッションファイルから読む。読めなければ空 */
+async function askersHere(io: Io, relayRoot: string): Promise<Askers> {
   try {
     const place = await containerPlace(io.home, relayRoot);
     const sessions = place === null ? [] : await listSessions(place.dir, place.id);
-    return new Set(sessions.flatMap((one) => (!isSkipped(one) && one.role === "organizer" ? [one.sessionId] : [])));
+    return new Map(sessions.flatMap((one) => (!isSkipped(one) && one.role !== "conductor" ? [[one.sessionId, one.role] as const] : [])));
   } catch {
     // 読めなければ、質問はどれもワーカーのものとして出す
-    return new Set();
+    return new Map();
   }
 }
 
@@ -89,6 +89,6 @@ export async function ndApprovalsCommand(args: readonly string[], io: Io, run: S
     io.err("承認の行を読めませんでした。セッションのコンテナの中で、リポジトリのクローン（/work/<名前>）と ndf があるかを確かめてください");
     return 1;
   }
-  for (const line of approvalLines(places, await organizersHere(io, relayRoot))) io.out(line);
+  for (const line of approvalLines(places, await askersHere(io, relayRoot))) io.out(line);
   return 0;
 }

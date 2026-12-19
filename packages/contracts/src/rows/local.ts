@@ -60,7 +60,12 @@ export const STORED_DAYS_MAX = 31;
 // マシンの行の status_keys に持つ、セッションの状態の行のキーの数の上限。満ちたら最も前に書いたキーから入れ替える
 export const LOCAL_STATUS_ROWS_MAX = 256;
 
-export const localRole = z.enum(["organizer", "conductor"]);
+// 会話の役。organizer は人が話す会話、conductor は Issue の実行、butler は依頼を捌く専用の会話（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。
+// butler は人が話す会話に数えず、会話の一覧に出さない
+export const localRole = z.enum(["organizer", "conductor", "butler"]);
+export type LocalRole = z.infer<typeof localRole>;
+/** 会話の一覧に出す会話か。バトラーの会話は出さない（中身はターミナルの接続で見る） */
+export const isListedConversation = (row: { readonly role: LocalRole }): boolean => row.role !== "butler";
 export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);
 export const collectorState = z.enum(["running", "not_running", "docker_unavailable", "not_used"]);
 export const machineState = z.enum(["pending", "online", "suspended", "deleted"]);
@@ -369,6 +374,20 @@ export const localSessionRow = overwriteRow(1, {
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
+
+/** 今の会話を選ぶのに見る会話の値。画面の一覧の行（state は null になりうる）と、サーバーの会話の行の両方が当たる */
+type ConversationFacts = { readonly started_at: string; readonly state?: { readonly kind: LocalSessionStateKind } | null | undefined };
+
+/**
+ * セッションのコンテナの今の会話（local-conversation.md の「セッションの一覧」）。渡すのは、そのコンテナの人が話す会話（オーガナイザーの本体）だけにする。
+ * 終わっていない会話があればその中で最も新しく始まったもの、すべて終わっていれば最も新しく始まったものにする。
+ * 状態の届いていない会話（前の版の nd ランタイム）は、終わったと分からないので終わっていない方に数える。画面とサーバーで同じ決め方を使う（#1462）
+ */
+export function currentConversationOf<T extends ConversationFacts>(rows: readonly T[]): T | null {
+  const newest = (candidates: readonly T[]): T | null =>
+    candidates.reduce<T | null>((last, row) => (last === null || Date.parse(row.started_at) > Date.parse(last.started_at) ? row : last), null);
+  return newest(rows.filter((row) => row.state?.kind !== "ended")) ?? newest(rows);
+}
 export const localSessionKey = (row: LocalSessionRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
 
 // チャンクの連番の桁（受けた時刻のミリ秒の値が入る）
@@ -674,6 +693,8 @@ export const sessionContainerRow = overwriteRow(1, {
   short_id: sessionNumber.optional(),
   // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
+  // 動いているセッションへ後から足した回数（渡す組の版）。足していなければ無い。nd ランタイムが置けた版より新しければ、今の組を届け直す
+  secrets_revision: z.int().min(1).optional(),
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
   clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い

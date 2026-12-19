@@ -20,7 +20,6 @@ covers:
   - "apps/nd-runtime/src/consultation-diffs.ts"
   - "apps/nd-runtime/src/session-sender.ts"
   - "apps/nd-runtime/src/approvals-preview.ts"
-  - "apps/nd-runtime/test/session-containers.test.ts"
 ---
 # セッションのコンテナ
 
@@ -51,6 +50,7 @@ flowchart LR
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
 | 承認の行を確かめる | `src/approvals-preview.ts`・`session/session.sh` | コンテナの中の [`nd-approvals`](#承認の行を確かめる) |
+| バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
 | 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
@@ -191,6 +191,10 @@ sequenceDiagram
 
 コンテナは、管理者でない利用者・`--cap-drop ALL`・`no-new-privileges` で動かし、ポートを公開しない。中で `sudo` は使えない。OS のパッケージが足りないリポジトリは、テストを `docker compose` の中で動かす。作る引数は、打つ直前に決まった形か調べ、ホストのフォルダ・ソケット・特権・ポート・決めていない環境変数・シークレットの置き場のほかの `--tmpfs` があれば打たない（[I29](machine-security.md)）。
 
+### バトラーを常駐させる
+
+相談のほかのコンテナには、承認待ちと問い合わせの依頼を捌く会話（[バトラー](decisions.md#バトラーに替える)）を別の中継で常駐させる。決まりと理由は、立て直しも案内も運用上限も [バトラーに替える](decisions.md#バトラーに替える) にある。ここでは、`session.sh` の `start` がオーガナイザーの起動の後に立て（立たなくてもセッションは始める）、nd ランタイムがハートビートごとに `session.sh` の `butler` を裏で打つ。打っている間と、始める・止める手順の途中には重ねない。
+
 ## セッションの Claude への案内
 
 `session.sh` は、Claude Code を起動するときと再開するときに、`--append-system-prompt` で次の案内を足す。文の正本は `session.sh` の `guide` である。
@@ -218,8 +222,8 @@ sequenceDiagram
 
 中継（`ndf relay`）は最初の起動の引数を覚え、会話を切り替えるたびに使い回す。任せたままだと、nd ランタイムを更新しても、続きの会話には古い案内が渡り続ける。そのため、案内は中継の外で差し替える。
 
-- コンテナの `/usr/local/bin/claude` を、`session.sh` の `claude` を通る短いスクリプトにする（`claude-entry`）。引数の `--append-system-prompt` がセッションの案内なら今の版に差し替え、本物の `claude` に置き換わる。案内かは、どの版でも同じ 1 行目で見分ける。`ndf run` などが渡す別のシステムプロンプトは変えない
-- nd ランタイムは、始めるときと再開するときのほか、起動の後にも、動いているコンテナの `session.sh` と、`ndf` と `claude` の入口と、[シークレットの読み込みのスクリプト](secrets.md#コンテナの中の置き場と読み込み) を 1 回入れ替える。会話は止めない。できなければ、記録に `session_guide_not_refreshed` を残し、次のハートビートで試し直す。前から続くセッションにも、次に会話が切り替わったときから新しい案内が届く
+- コンテナの `/usr/local/bin/claude` を、`session.sh` の `claude` を通る短いスクリプトにする（`claude-entry`）。引数の `--append-system-prompt` がセッションの案内なら今の版に差し替え、本物の `claude` に置き換わる。案内かは、どの版でも同じ 1 行目で見分ける。[バトラー](#バトラーを常駐させる) の案内は、後ろに足した捌きの案内 `butler_guide` の 1 行目も含むかで見分け、今の版の両方に差し替える。`ndf run` などが渡す別のシステムプロンプトは変えない
+- nd ランタイムは、始める・再開するときと起動の後に、動くコンテナの `session.sh` と入口（`ndf`・`claude`・シークレットの読み込み）を、会話を止めずに 1 回入れ替える。できなければ記録に `session_guide_not_refreshed` を残し、次のハートビートで試し直す。前から続くセッションにも、次に会話が切り替わったときから新しい案内が届く
 - 相談のテーマの ID と Web を使うかと、`theme.md` の案を置くフォルダは、`start` が `/work/.nd/consultation` に控える。差し替えるときに、相談の決まりも作り直すためである。控えの無い、前の版で始めた相談は、相談の決まりを落とさないよう、次に再開するまで渡された案内のままにする
 - 同じ会話を `--resume` で開き直したときは、Claude Code が最初に記録したシステムプロンプトを、会話を圧縮するまで使い続ける（`--system-prompt-snapshot` の既定）。引数が新しくても、案内が効くのは新しい会話からになる
 
@@ -290,14 +294,14 @@ sequenceDiagram
 | 決まり | 中身と理由 |
 | --- | --- |
 | 読み方 | nd ランタイムが送る行を読むのと同じ `readSessionApprovals` を、今のコンテナの実行器で動かす。読み方を 2 つ持たないので、送る行と出る行が食い違わない。閉じた Issue の質問を [取り下げる](machine-inputs.md#モジュールの構成) のもこの読み方なので、`nd-approvals` を打っても取り下げが起き、その質問は出ない |
-| 出す形 | 1 行に、種類（`ndf run`・計画・質問・検証依頼）・[出した者](decisions.md#オーガナイザーが先に捌く)（ワーカー・レフェリー・オーガナイザー）・リポジトリ・Issue・工程・digest・内容をタブで区切って出し、最後に行の数と重なりの数を出す。出した者は、nd ランタイムがサーバーへ送るのと同じ見分け方で決め、質問を出した会話がそのコンテナの人が話す会話かは、hook が共有の場所に書いた会話の知らせから読む |
+| 出す形 | 1 行に、種類（`ndf run`・計画・質問・検証依頼）・[出した者](decisions.md#オーガナイザーが先に捌く)（ワーカー・レフェリー・オーガナイザー・バトラー）・リポジトリ・Issue・工程・digest・内容をタブで区切って出し、最後に行の数と重なりの数を出す。出した者は、nd ランタイムがサーバーへ送るのと同じ見分け方で決め、質問を出した会話がそのコンテナのオーガナイザーかバトラーの会話かは、hook が共有の場所に書いた会話の知らせの役（[会話の役](machine-conversations.md#セッションの一覧に出す会話)）から読む |
 | 重なりの印 | 同じリポジトリの同じ Issue か、同じ digest が 2 行以上あれば、どの行の頭にも `[重なり]` を付ける |
 | 出さないもの | 承認の資料は出さない。内容は伏せ字（`redact`）を通し、秘密の形に当たる値を出さない |
 | 読めないとき | クローンか `ndf` を読めなければ、0 行と取り違えないよう、標準エラーに理由を出して 1 で終わる |
 | 入口 | `/usr/local/bin/nd-approvals`。`session.sh` の `approvals-entry` が、`ndf` と `claude` の入口と同じく、始めるときと動いているコンテナの手順を入れ替えるときに root で置く。作業場所によらず打てる。中身は hook と同じ写しの nd ランタイムを呼び、写しがまだ無ければイメージの版を呼ぶ |
 
 - サーバーの側の重ね合わせ（同じ digest をまとめるなど）と画面の描き方は、このコマンドでは見えない。それは e2e で確かめる
-- `nd-approvals answer`・`escalate`・`withdraw` は、オーガナイザーがワーカーとレフェリーの依頼を捌く返しである。形と決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある
+- `nd-approvals answer`・`escalate`・`withdraw` は、オーガナイザーか [バトラー](decisions.md#バトラーに替える) がワーカーとレフェリーの依頼を捌く返しである。形と決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある
 - `nd-approvals stats [--days <日数>]` は、[捌きの控え](../glossary.md) とバトラーの会話の記録から、捌きの効果の 4 つの数を出す。数え方は [バトラーに替える](decisions.md#バトラーに替える) の「効果を測る手順」にある
 
 ## セッションの端末
@@ -325,7 +329,7 @@ F8 を押すと、つないだ端末が tmux から離れ、その場で会話�
 | 動くもの | 動く量 | 扱い |
 | --- | --- | --- |
 | 空いている間の自動要約 | 20 万トークンを超え、最後の要求から約 1 時間 | `hook-install` が `settings.json` に `idleCompaction: false` を入れて止める。利用者が書いた値は変えない |
-| 中継の切り替え | NDF の運用上限（12.3.17 は 35 万） | `session.sh` の `start` が `ndf relay context resolve` で読む。35 万より大きいか読めなければ、中継にだけ `NDF_CONTEXT_LIMIT=350000` を渡して下げる |
+| 中継の切り替え | NDF の運用上限（12.3.17 は 35 万） | `session.sh` の `start` が `ndf relay context resolve` で読む。35 万より大きいか読めなければ、中継にだけ `NDF_CONTEXT_LIMIT=350000` を渡して下げる。[バトラー](#バトラーを常駐させる) の中継は 10 万に下げる |
 | 通常の自動要約 | 1M のモデルで約 36.7 万トークン | 止めない。中継が間に合わないときの、最後の安全策にする |
 
 `idleCompaction` を入れるのは、コンテナの ID がセッションの ID の形のときだけである。開発コンテナの設定は利用者のものなので、入れない。PC では `hook-install` が動かない。
@@ -333,7 +337,7 @@ F8 を押すと、つないだ端末が tmux から離れ、その場で会話�
 **NDF は、始めるときと再開するときに、公開のリポジトリの新しい版にする。** nd ランタイムは、Claude Code の起動の前に次の順で打つ。
 
 1. コンテナの中の `session.sh` を、nd ランタイムが持つ今の版に入れ替える。再開は前のイメージのコンテナを使い続けるので、入れ替えないと新しい手順が届かない
-2. `ndf-entry` で、`/usr/local/bin/ndf` を、入っている NDF のプラグインを呼ぶ短いスクリプトにする。`secrets-entry` で、[シークレットの読み込みのスクリプト](secrets.md#コンテナの中の置き場と読み込み) を置く。`claude-entry` で、`claude` の入口も [案内を差し替えるもの](#セッションの-claude-への案内) にする。1 と 2 だけを root で打つ
+2. `ndf-entry` で、`/usr/local/bin/ndf` を、入っている NDF のプラグインを呼ぶ短いスクリプトにする。`claude-entry` で、`claude` の入口も [案内を差し替えるもの](#セッションの-claude-への案内) にする。1 と 2 だけを root で打つ
 3. `update-ndf` で、プラグインの取得元がイメージの中（`/opt/ai-plugins`）なら公開のリポジトリに替え、プラグインを更新する
 
 | 決まり | 理由 |
