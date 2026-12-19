@@ -761,7 +761,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /**
-   * Claude Code・Codex・Kiro の CLI を、配布元の最新の版にする（session-images.md の「AI の CLI を最新にする」）。前のイメージから作ったコンテナにも、今の手順を置いて打つ。
+   * Claude Code・Codex の CLI を、配布元の最新の版にする（session-images.md の「AI の CLI を最新にする」）。Kiro は取らない（使うときに Kiro の入口が入れる）。前のイメージから作ったコンテナにも、今の手順を置いて打つ。
    * 最新にできなかった CLI は前の版のまま残るので、記録に残して、今ある版で始める
    */
   const updateClis = async (container: string): Promise<void> => {

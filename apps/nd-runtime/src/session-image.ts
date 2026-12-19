@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
 
 // セッションのコンテナのイメージの中身（docs/nd-factory/detail/session-images.md の「イメージ」）。
-// 土台（OS と道具）と、その上に重ねる層（Claude Code・Codex・Kiro・NDF・コンテナの中の手順）の 2 段で、どちらもタグに組み立てのファイルの要約値を入れる。
+// 土台（OS と道具）と、その上に重ねる層（Claude Code・Codex・NDF・Kiro の入口・コンテナの中の手順）の 2 段で、どちらもタグに組み立てのファイルの要約値を入れる。
 // クラウドの CLI は、要るセッションにだけ、もう 1 段重ねる。道具とイメージの版は固定せず、組み立てた時点の最新を使う。
 // タグは版を含まないので、反映のパイプラインと PC が同じファイルから同じタグを数え、パイプラインが前もって組み立てて置いたもの（PUBLISHED_SESSION_IMAGE）を取って使える。
 // 古くならないよう、nd ランタイムが古くなったイメージを裏で組み立て直す（session-containers.ts）
@@ -16,6 +16,7 @@ const SESSION_FILES = {
   Dockerfile: "session/Dockerfile",
   "cli.Dockerfile": "session/cli.Dockerfile",
   "clis.sh": "session/clis.sh",
+  "kiro.sh": "session/kiro.sh",
   "session.sh": "session/session.sh",
   "tmux.conf": "session/tmux.conf",
   "nd-relay-container-setup.sh": "../../packages/contracts/data/nd-relay-container-setup.sh",
@@ -67,7 +68,7 @@ export const SESSION_IMAGE_NAMES = { base: "nd-session-base", session: "nd-sessi
 /** 土台と層のタグ。nd ランタイムの配布物と道具の版は入れないので、反映のパイプラインと PC が同じファイルから同じタグを数える */
 export function sessionImageTags(files: SessionFiles): { base: string; session: string } {
   const base = `${SESSION_IMAGE_NAMES.base}:${digest([files["base.Dockerfile"]])}`;
-  return { base, session: `${SESSION_IMAGE_NAMES.session}:${digest([base, files.Dockerfile, files["clis.sh"], files["session.sh"], files["tmux.conf"], files["nd-relay-container-setup.sh"]])}` };
+  return { base, session: `${SESSION_IMAGE_NAMES.session}:${digest([base, files.Dockerfile, files["clis.sh"], files["kiro.sh"], files["session.sh"], files["tmux.conf"], files["nd-relay-container-setup.sh"]])}` };
 }
 
 /** 組み立てを、手元に残った前の版から始めない引数。`--no-cache` で前の層を使い回さず、`pull` なら FROM のイメージも最新を取り直す（置き場にある公開のイメージだけに付ける） */

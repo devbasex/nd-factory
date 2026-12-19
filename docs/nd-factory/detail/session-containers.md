@@ -1,6 +1,7 @@
 ---
 covers:
   - "apps/nd-runtime/src/session-containers.ts"
+  - "apps/nd-runtime/test/session-containers.test.ts"
   - "apps/nd-runtime/src/session-numbers.ts"
   - "apps/nd-runtime/src/session-language.ts"
   - "apps/nd-runtime/src/session-project.ts"
@@ -351,7 +352,7 @@ F8 を押すと、つないだ端末が tmux から離れ、その場で会話�
 
 ## 実機で確かめたこと
 
-2026-12-14 に、macOS の Docker Desktop（Engine 29.4・arm64）と、Ubuntu 24.04 の Docker Engine 29.9（x86_64・AWS の EC2）で、本物の Claude Code 2.1.346 と NDF 12.2.8 を動かした。モデルの API と、`gh` の応答・clone の元だけを偽物にした。イメージに Codex と Kiro の CLI は入れていないので、今の組み立ての時間と大きさは、下の値より増える。
+2026-12-14 に、macOS の Docker Desktop（Engine 29.4・arm64）と、Ubuntu 24.04 の Docker Engine 29.9（x86_64・AWS の EC2）で、本物の Claude Code 2.1.346 と NDF 12.2.8 を動かした。モデルの API と、`gh` の応答・clone の元だけを偽物にした。このときのイメージには Codex の CLI を入れていなかったので、今の組み立ての時間と大きさは、下の値より増える。
 
 | 試したこと | 結果 |
 | --- | --- |
