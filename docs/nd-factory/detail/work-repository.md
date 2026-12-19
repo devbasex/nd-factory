@@ -7,8 +7,6 @@ covers:
   - "apps/api/src/modules/local/handovers.ts"
   - "packages/core/src/handover-check.ts"
   - "apps/web/src/screens/work/**"
-  - "apps/web/test/work-new-project.test.tsx"
-  - "apps/web/e2e/work-new-project.spec.ts"
   - "packages/contracts/src/operations/themes.ts"
 ---
 # 仕事のリポジトリとテーマ
