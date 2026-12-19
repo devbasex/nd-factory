@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 
 export type SessionFileInput = {
   id: string;
-  role?: "organizer" | "conductor";
+  role?: "organizer" | "conductor" | "butler";
   transcriptPath: string;
   configDir?: string;
   relay?: boolean;

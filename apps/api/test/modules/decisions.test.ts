@@ -797,14 +797,29 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
   let ids = 0x7000;
   const triage = <const T extends object>(item: T) => ({ request_id: uuid((ids += 1)), container_id: SES, digest: DIGEST, ...item });
 
-  const conversationRow = (w: World, role: "organizer" | "butler") =>
-    writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: `${role}-1`, name: "", role, started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 });
+  /** 会話の行。terminalWaiting が真なら、端末が閉じられない選択画面の答えを待っている */
+  const conversationRow = (w: World, role: "organizer" | "butler", terminalWaiting = false) =>
+    writeRow(localSessionCodec, {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: MCH,
+      container_id: SES,
+      session_id: `${role}-1`,
+      name: "",
+      role,
+      started_at: new Date(w.now.ms).toISOString(),
+      files: {},
+      next_seq: 1,
+      expire_at: Math.floor(w.now.ms / 1000) + 86_400,
+      ...(terminalWaiting ? { state: { kind: "waiting" as const, at: new Date(w.now.ms).toISOString(), terminal_waiting: true as const } } : {}),
+    });
 
-  // オーガナイザーの会話（人が話す会話）があるセッションで、ワーカーが依頼を出す。butler が真なら、バトラーの会話もある
-  async function held(over: Partial<ApprovalRequest> = asking(), options: { conversation?: boolean; butler?: boolean } = {}) {
+  // オーガナイザーの会話（人が話す会話）があるセッションで、ワーカーが依頼を出す。butler が真なら、バトラーの会話もある。butlerStuck が真なら、その端末が選択画面で止まっている
+  async function held(over: Partial<ApprovalRequest> = asking(), options: { conversation?: boolean; butler?: boolean; butlerStuck?: boolean } = {}) {
     const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
     if (options.conversation !== false) w.table.seed("local", conversationRow(w, "organizer"));
-    if (options.butler === true) w.table.seed("local", conversationRow(w, "butler"));
+    if (options.butler === true) w.table.seed("local", conversationRow(w, "butler", options.butlerStuck === true));
     expect(await w.waits([place([DIGEST])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
     expect(await w.requestApproval({ ...requestOf(), ...over })).toBe("recorded");
     const [row] = await listed(w);
@@ -956,6 +971,19 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const none = await held(asking(), { conversation: false });
     expect(approvalRow(none.w, none.id)).toMatchObject({ triage: "human", triage_reason: "no_organizer" });
     expect(none.row).toMatchObject({ answerable: true });
+  });
+
+  it("バトラーの端末が閉じられない選択画面で止まっている間の依頼は、バトラーへ頼まず、オーガナイザーへ頼むか、いなければすぐ人へ出す（#1473）", async () => {
+    const stuck = await held(asking(), { butler: true, butlerStuck: true });
+    expect(approvalRow(stuck.w, stuck.id)).toMatchObject({ triage: "organizer", triage_until: new Date(stuck.w.now.ms + 20 * 60_000).toISOString() });
+    await stuck.w.waits([place([DIGEST])]);
+    expect(await toldTo(stuck.w, "butler-1")).toEqual([]);
+    expect(await toldTo(stuck.w, "organizer-1")).toEqual([expect.stringContaining(`nd-approvals escalate ${DIGEST}`)]);
+
+    const alone = await held(asking(), { conversation: false, butler: true, butlerStuck: true });
+    expect(approvalRow(alone.w, alone.id)).toMatchObject({ triage: "human", triage_reason: "no_organizer" });
+    expect(alone.row).toMatchObject({ answerable: true });
+    expect(await toldTo(alone.w, "butler-1")).toEqual([]);
   });
 
   it("バトラー待ちの依頼は 10 分を過ぎると timed_out で人へ出て 1 回だけ知らせ、オーガナイザーへも 1 回だけ伝え、その後の返しは triage_closed で断る", async () => {

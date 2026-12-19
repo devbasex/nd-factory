@@ -6,8 +6,15 @@ import { type SessionNotice, workingPath } from "./sessions.ts";
 // セッションのコンテナの端末が、人の選ぶ答えを待っているか（Claude Code のお知らせ・許可の確認など）を見る部分と、閉じてよいお知らせを Esc で閉じる部分と、応答を Esc で止める部分。
 // 画面の文字は端末の中身なので、判断にだけ使い、送らず、ログにも書かない
 
-/** NDF が Claude Code を動かす tmux（session.sh の `wrapper` と同じ名前） */
-const CAPTURE = ["-L", "ndf-lanes", "capture-pane", "-p", "-t", "session"] as const;
+/**
+ * NDF が Claude Code を動かす tmux のセッションの名前を、会話の役ごとに。人が話す会話は session.sh の `wrapper`、依頼を捌く会話は `butler`（#1473）。
+ * どちらも同じ tmux のサーバーで動く
+ */
+export const TERMINALS = { organizer: "session", butler: "butler" } as const;
+export type TerminalRole = keyof typeof TERMINALS;
+/** 会話の役（LocalRole）が動く端末。バトラーのほかはオーガナイザーの端末とする */
+export const terminalRoleOf = (role: string | undefined): TerminalRole => (role === "butler" ? "butler" : "organizer");
+const TMUX = ["-L", "ndf-lanes"] as const;
 const CAPTURE_TIMEOUT_MS = 10_000;
 
 /** 入力欄の下の罫線 */
@@ -49,14 +56,14 @@ export function closableNotice(screen: string): boolean {
   return !lines.slice(top, keys + 1).some((line) => GUARDED.test(line));
 }
 
-const capture = async (tmux: CommandRunner): Promise<string | null> => {
-  const result = await tmux(CAPTURE, { timeoutMs: CAPTURE_TIMEOUT_MS }).catch(() => null);
+const capture = async (tmux: CommandRunner, role: TerminalRole): Promise<string | null> => {
+  const result = await tmux([...TMUX, "capture-pane", "-p", "-t", TERMINALS[role]], { timeoutMs: CAPTURE_TIMEOUT_MS }).catch(() => null);
   return result?.code === 0 ? result.stdout : null;
 };
 
-/** 端末が答えを待っているか。画面を読めなければ偽（分からないのに、待っていると出さない） */
-export async function terminalAwaitsChoice(tmux: CommandRunner): Promise<boolean> {
-  const screen = await capture(tmux);
+/** 役（role）の端末が答えを待っているか。画面を読めなければ偽（分からないのに、待っていると出さない） */
+export async function terminalAwaitsChoice(tmux: CommandRunner, role: TerminalRole): Promise<boolean> {
+  const screen = await capture(tmux, role);
   return screen !== null && awaitsChoice(screen);
 }
 
@@ -65,17 +72,17 @@ const CLOSE_SETTLE_MS = 500;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * 閉じてよい案内（closableNotice）が出ていれば Esc を 1 回送って閉じ、そのうえで端末が人の答えを待っているかを返す（#973）。
- * 閉じられなかった案内は、待っているとして人へ回す。画面を読めなければ偽
+ * 役（role）の端末に、閉じてよい案内（closableNotice）が出ていれば Esc を 1 回送って閉じ、そのうえで端末が人の答えを待っているかを返す（#973）。
+ * オーガナイザーとバトラーの端末に同じ決まりを当てる（#1473）。閉じられなかった案内は、待っているとして人へ回す。画面を読めなければ偽
  */
-export async function settleTerminal(tmux: CommandRunner, wait: (ms: number) => Promise<void> = pause): Promise<boolean> {
-  const screen = await capture(tmux);
+export async function settleTerminal(tmux: CommandRunner, role: TerminalRole, wait: (ms: number) => Promise<void> = pause): Promise<boolean> {
+  const screen = await capture(tmux, role);
   if (screen === null) return false;
   if (!closableNotice(screen)) return awaitsChoice(screen);
-  const sent = await tmux(["-L", "ndf-lanes", "send-keys", "-t", "session", "Escape"], { timeoutMs: CAPTURE_TIMEOUT_MS }).catch(() => null);
+  const sent = await tmux([...TMUX, "send-keys", "-t", TERMINALS[role], "Escape"], { timeoutMs: CAPTURE_TIMEOUT_MS }).catch(() => null);
   if (sent?.code !== 0) return true;
   await wait(CLOSE_SETTLE_MS);
-  const after = await capture(tmux);
+  const after = await capture(tmux, role);
   return after === null || awaitsChoice(after);
 }
 
