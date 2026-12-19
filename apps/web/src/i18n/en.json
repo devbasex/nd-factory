@@ -390,7 +390,13 @@
       "team_has_projects": "The team still has projects. Archive them permanently or move them to another team first",
       "diff_changed": "The diff has changed. Read the new diff before writing",
       "diff_behind": "The documents on GitHub have moved past the base of the diff. Bring the changes in through the talk and read the new diff before writing",
-      "diff_incomplete": "Cannot write because the diff is not shown in full. Ask in the talk to split the changes"
+      "diff_incomplete": "Cannot write because the diff is not shown in full. Ask in the talk to split the changes",
+      "read_changed": "The text, destination, or visibility changed after you read it. Read it again and mark it again",
+      "visibility_changed": "The destination's visibility changed since you read it, so no issue was created. Check who can read it and try again",
+      "handover_blocked": "The text contains the work repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
+      "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
+      "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
+      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub"
     }
   },
   "held": {
@@ -1566,7 +1572,55 @@
         "folder": "Folder to make: {{folder}}",
         "beginStart": "Start talking"
       },
-      "material": "Show one thing to think about a day on the Mission mode home screen (this device)"
+      "material": "Show one thing to think about a day on the Mission mode home screen (this device)",
+      "hand": {
+        "title": "Tell an existing project",
+        "lead": "Turn what you decided into issues in an existing project. Write only what that project needs, and do not copy the theme documents. The issues never mention your work repository or the theme. Only the text you read and send is handed over",
+        "draft": "Ask the AI for a draft",
+        "draftAsk": "From this theme, draft issues to hand to {{project}}. Write only what that project needs. Do not include the work repository name, the theme, folder paths, people's names, or amounts. Give a title and a body for each issue (up to 5). If the project's policy (MVV) needs revising, draft that issue separately",
+        "anyProject": "an existing project",
+        "asked": "Asked in the consultation",
+        "askFailed": "Could not ask in the consultation. Wait a while and try again",
+        "destination": "Destination",
+        "choose": "Choose one",
+        "noDestination": "There is no project to hand to. Register a repository in a team project",
+        "checking": "Checking who can read the destination",
+        "readers": "Readers: people in team \"{{team}}\" and anyone who can read this repository on GitHub",
+        "public": "This repository is public. Anyone can read it",
+        "issue": "Issue {{n}}",
+        "issueTitle": "Title",
+        "issueBody": "Body",
+        "remove": "Remove this issue",
+        "add": "Add an issue",
+        "mvv": "Also ask to revise the policy (MVV)",
+        "mvvLegend": "Policy revision issue",
+        "mvvNote": "This issue is created first, and a line making it a prerequisite is added to the end of the other issues. Only the number in that line is replaced by the created issue number",
+        "blocked": "Some text cannot be handed over. Remove it before sending",
+        "review": "Check these yourself and decide whether to hand them over",
+        "where": "(issue {{n}})",
+        "whereMvv": "(policy revision)",
+        "finding": {
+          "work_repository": "Work repository name",
+          "work_url": "Work repository URL",
+          "theme_id": "Theme ID",
+          "path": "Theme folder or document path",
+          "secret": "Text shaped like a secret",
+          "repository_name": "Same name as the work repository",
+          "amount": "Amount of money",
+          "ratio": "Ratio",
+          "email": "Email address",
+          "honorific": "Name with an honorific"
+        },
+        "preview": "Text to hand over (becomes the issues as is)",
+        "read": "I read it and nothing here should be kept from others",
+        "send": "Create issues",
+        "sent": "Asked your PC to create the issues",
+        "failed": "Could not hand over. Wait a while and try again",
+        "creating": "Creating {{count}} issue(s)",
+        "created": "Created {{count}} issue(s)",
+        "handed": "Ask to add them to the theme's \"handed\" section",
+        "handedAsk": "I handed issues to an existing project. Draft an addition of these URLs to the \"handed\" section of theme.md.\n{{urls}}"
+      }
     },
     "secrets": {
       "nextStart": "Values are passed the next time a session starts or resumes. Values in running sessions do not change.",

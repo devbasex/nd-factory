@@ -13840,7 +13840,10 @@
                                                 "push_conflict",
                                                 "push_refused",
                                                 "push_failed",
-                                                "run_not_started"
+                                                "run_not_started",
+                                                "visibility_changed",
+                                                "hand_failed",
+                                                "hand_unknown"
                                               ]
                                             },
                                             "text": {
@@ -13863,6 +13866,114 @@
                                   "required": [
                                     "commit",
                                     "state",
+                                    "problem"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "handover": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "project_id": {
+                                      "type": "string",
+                                      "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                    },
+                                    "repository": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                                    },
+                                    "private": {
+                                      "type": "boolean"
+                                    },
+                                    "count": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 6
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "waiting",
+                                        "creating",
+                                        "created",
+                                        "failed"
+                                      ]
+                                    },
+                                    "urls": {
+                                      "maxItems": 6,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "maxLength": 300,
+                                        "format": "uri"
+                                      }
+                                    },
+                                    "problem": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "code": {
+                                              "type": "string",
+                                              "enum": [
+                                                "team_not_enabled",
+                                                "docker_unavailable",
+                                                "docker_too_old",
+                                                "image_failed",
+                                                "github_login_required",
+                                                "repo_not_writable",
+                                                "name_taken",
+                                                "container_failed",
+                                                "container_missing",
+                                                "clone_failed",
+                                                "issue_authors_open",
+                                                "secrets_unavailable",
+                                                "runtime_outdated",
+                                                "claude_login_required",
+                                                "claude_failed",
+                                                "stop_failed",
+                                                "delete_failed",
+                                                "repo_not_private",
+                                                "push_changed",
+                                                "push_conflict",
+                                                "push_refused",
+                                                "push_failed",
+                                                "run_not_started",
+                                                "visibility_changed",
+                                                "hand_failed",
+                                                "hand_unknown"
+                                              ]
+                                            },
+                                            "text": {
+                                              "type": "string",
+                                              "maxLength": 1000
+                                            }
+                                          },
+                                          "required": [
+                                            "code",
+                                            "text"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "project_id",
+                                    "repository",
+                                    "private",
+                                    "count",
+                                    "state",
+                                    "urls",
                                     "problem"
                                   ],
                                   "additionalProperties": false
@@ -13974,7 +14085,10 @@
                                         "push_conflict",
                                         "push_refused",
                                         "push_failed",
-                                        "run_not_started"
+                                        "run_not_started",
+                                        "visibility_changed",
+                                        "hand_failed",
+                                        "hand_unknown"
                                       ]
                                     },
                                     "text": {
@@ -14115,7 +14229,8 @@
                             "stop",
                             "delete",
                             "push",
-                            "run"
+                            "run",
+                            "hand"
                           ]
                         },
                         {
@@ -14154,7 +14269,10 @@
                                 "push_conflict",
                                 "push_refused",
                                 "push_failed",
-                                "run_not_started"
+                                "run_not_started",
+                                "visibility_changed",
+                                "hand_failed",
+                                "hand_unknown"
                               ]
                             },
                             "text": {

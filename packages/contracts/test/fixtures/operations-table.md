@@ -105,6 +105,7 @@
 | `session_queue_items.dismiss` | `/v1/session_queue_items/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.create` | `/v1/consultations/create` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.push` | `/v1/consultations/push` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `consultations.hand` | `/v1/consultations/hand` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultation_diffs.list` | `/v1/consultation_diffs/list` | F43 | ツール | — | 読む（read） |
 | `session_editors.open` | `/v1/session_editors/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -182,6 +183,7 @@
 | F38（`documents.*`） | #721 |
 | F43（`work_repositories.*`・`themes.*`） | #813 |
 | F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
+| F43 の既存のプロジェクトへ伝える（`consultations.hand`） | #821 |
 | F43（`consultations.*`） | #818 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |

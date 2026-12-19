@@ -7,6 +7,7 @@
     "./ids": "./src/ids.ts",
     "./document-title": "./src/document-title.ts",
     "./redact": "./src/redact.ts",
+    "./handover-check": "./src/handover-check.ts",
     "./log": "./src/log.ts",
     "./retry": "./src/retry.ts",
     "./outbound": "./src/outbound.ts",

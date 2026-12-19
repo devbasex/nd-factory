@@ -5,6 +5,7 @@ covers:
   - "apps/nd-runtime/helpers/**"
   - "apps/nd-runtime/scripts/bundle.ts"
   - "apps/nd-runtime/src/client.ts"
+  - "apps/nd-runtime/test/client.test.ts"
   - "apps/nd-runtime/src/command.ts"
   - "apps/nd-runtime/src/concurrency.ts"
   - "apps/nd-runtime/src/install.ts"

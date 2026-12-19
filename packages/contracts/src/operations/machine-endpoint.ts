@@ -59,6 +59,9 @@ import {
   CONSULTATION_DIFF_BYTES_MAX,
   consultationDiff,
   diffBytes,
+  handoverTexts,
+  HANDOVER_ISSUES_MAX,
+  issueUrl,
   sessionInstructionKind,
   sessionProblem,
   sessionContainerState,
@@ -171,9 +174,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // handoff は引継ぎ文書の写しと、始める段階 handoff（#1162。知らせない版のマシンでは、「前のセッションから続ける」を選べない）。
 // editor はセッションのエディターの接続チケットの受け取りと中継への接続（知らせない版のマシンでは、エディターを開けない）。
 // consultation_diff は相談の push していない差分の送信と、読んだ差分の元と GitHub の先端を照らす push（#819。知らせない版のマシンでは、相談を始められない）。
+// handover は相談から既存のプロジェクトへ Issue を渡す指示 hand（#821。知らせない版のマシンでは、渡せない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "handover"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -422,7 +426,8 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 // handoffs は、引継ぎ文書を受け取って置ける nd ランタイムだけが付ける。付けない前の版には handoff を載せない
 // languages は、対話の言語を Claude Code へ渡せる nd ランタイムだけが付ける。付けない前の版には language を載せない
 // editors は、セッションのエディターの中継へつなげる nd ランタイムだけが付ける。付けない前の版には editors を載せない
-export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional() });
+// handovers は、既存のプロジェクトへ Issue を渡せる nd ランタイムだけが付ける。付けない前の版には hand を返さない
+export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), handovers: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // base は、人が読んだ差分の元のコミット（push のときだけ。空のリポジトリなら null）。GitHub のブランチの先端がこれと違えば push しない。consultation_diff を知らせた版にだけ載せる。
@@ -430,8 +435,11 @@ export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true
 // clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
 // cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（session-handoffs.md の「置く決まり」）。
-// language は、持ち主の対話の言語（選んでいなければ画面の表示の言語）で、start にだけ付く（session-containers.md の「対話の言語」）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), base: commitSha.nullable().optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional() });
+// language は、持ち主の対話の言語（選んでいなければ画面の表示の言語）で、start にだけ付く（session-containers.md の「対話の言語」）。
+// handover は、人が読んだ文と送信先と、そのときの公開の範囲（hand のときだけ）。同じ指示は 1 回だけ返し、返した後は texts をサーバーに残さない（work-repository.md の「既存のプロジェクトへ伝える」）
+export const handoverInstruction = z.strictObject({ repository: githubRepo, private: z.boolean(), texts: handoverTexts });
+export type HandoverInstruction = z.infer<typeof handoverInstruction>;
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), base: commitSha.nullable().optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional(), handover: handoverInstruction.optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
@@ -453,6 +461,8 @@ export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional() }),
   z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
+  // hand の結果。urls は作った Issue（作った順）、problem は途中で止まった理由で、全部を作れたら null
+  z.strictObject({ ...containerIdent, kind: z.literal("handed"), urls: z.array(issueUrl).max(HANDOVER_ISSUES_MAX + 1), problem: sessionProblem.nullable() }),
   z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: sessionProblem }),
 ]);
 export type SessionReport = z.infer<typeof sessionReport>;

@@ -146,7 +146,7 @@ push がほかの変更とぶつかったら、自動では選ばない。差分
 
 ### 本人のほかに見せない
 
-次をサーバーで守る。表の右が、壊したら落ちるべきテストである。I36〜I38 は [不変条件](design.md#不変条件) にある。I39 は実装のときに足す。
+次をサーバーで守る。表の右が、壊したら落ちるべきテストである。I36〜I39 は [不変条件](design.md#不変条件) にある。
 
 | # | 決まり | 確かめ方 |
 | --- | --- | --- |
@@ -351,7 +351,7 @@ nd-factory は、場（一覧・文書・相談の画面）と受け渡し（登
 | 2 | 相談のコンテナ。GitHub のログインを渡さない起動、別のコンテナでの clone と push、会話の 7 日の期限 | [#818](https://github.com/devbasex/nd-factory/issues/818)（[できた](detail/work-repository.md#相談のコンテナ)。本物の Claude のログインでの確かめが残る） | 1 |
 | 3 | テーマの画面での相談と「文書に書く」、「テーマにする」「新しく考えはじめる」 | [#819](https://github.com/devbasex/nd-factory/issues/819)（[できた](detail/work-repository.md#テーマの画面での相談)。本物の Claude のログインでの確かめが残る） | 2・[#804](https://github.com/devbasex/nd-factory/issues/804) |
 | 4 | 材料を足す | [#820](https://github.com/devbasex/nd-factory/issues/820) | 3 |
-| 5 | 既存のプロジェクトへ伝える（渡す前の検査と I39 を含む） | [#821](https://github.com/devbasex/nd-factory/issues/821) | 3 |
+| 5 | 既存のプロジェクトへ伝える（渡す前の検査と I39 を含む） | [#821](https://github.com/devbasex/nd-factory/issues/821)（[できた](detail/work-repository.md#既存のプロジェクトへ伝える)。本物の GitHub での確かめが残る） | 3 |
 | 6 | 新しいプロジェクトにする | [#822](https://github.com/devbasex/nd-factory/issues/822) | 5 |
 | 7 | 説明の資料にする | [#823](https://github.com/devbasex/nd-factory/issues/823) | 3 |
 | 8 | 考える材料の 1 行 | [#824](https://github.com/devbasex/nd-factory/issues/824)（[理由 (2)・(3) はできた](detail/mission-mode.md#考える材料)） | 1・#804。理由 (1) だけは 5 も |

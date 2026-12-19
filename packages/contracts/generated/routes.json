@@ -680,6 +680,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/consultations/hand",
+    "operation": "consultations.hand",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/consultation_diffs/list",
     "operation": "consultation_diffs.list",
     "endpoint": "user"
