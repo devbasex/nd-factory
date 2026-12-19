@@ -37,7 +37,7 @@ const json = (code: number, value: unknown): CommandResult => ({ code, stdout: J
 describe("askOf", () => {
   it("回答を待つ質問から、送れる形の依頼の資料を作る", () => {
     const ask = askOf(question());
-    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", issue: null, step: "ask", what: "有料の検証環境を足すか" });
+    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", repo: "/work/web", issue: null, step: "ask", what: "有料の検証環境を足すか" });
     expect(ask?.material.ask).toMatchObject({
       question_id: "0123456789abcdef0123456789abcdef",
       options: [{ label: "足す", compare: [{ name: "費用", value: "増える" }], sample: "ENVIRONMENTS = 2" }, { label: "足さない", sample: null }],
@@ -46,7 +46,7 @@ describe("askOf", () => {
       reversible: "後から足せる",
       asked_at: "2026-12-13T14:00:00.000Z",
     });
-    const { asker: _asker, ...request } = ask!;
+    const { asker: _asker, repo: _repo, ...request } = ask!;
     expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
   });
 
@@ -156,7 +156,7 @@ const verification = (over: Record<string, unknown> = {}) => ({
 describe("askOf（検証依頼）", () => {
   it("回答を待つ検証依頼から、対象の Issue を指す区分 verify の依頼の資料を、書式の欄と手順の順のまま作る", () => {
     const ask = askOf(verification());
-    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", issue: 123, step: "ask_verification", what: "本物の SSO の設定で、セッションから AWS にログインできること" });
+    expect(ask).toMatchObject({ asker: "0c1d2e3f-0000-4000-8000-000000000001", repo: "/work/web", issue: 123, step: "ask_verification", what: "本物の SSO の設定で、セッションから AWS にログインできること" });
     expect(ask?.material.ask).toBeUndefined();
     expect(ask?.material.verify).toEqual({
       question_id: "fedcba9876543210fedcba9876543210",
@@ -173,7 +173,7 @@ describe("askOf（検証依頼）", () => {
       rollback: "設定 → シークレットで、1 の行を削除する",
       asked_at: "2026-12-17T21:00:00.000Z",
     });
-    const { asker: _asker, ...request } = ask!;
+    const { asker: _asker, repo: _repo, ...request } = ask!;
     expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
   });
 

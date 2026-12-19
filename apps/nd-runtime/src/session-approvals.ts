@@ -65,32 +65,33 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
     const waiting = new Set(runs.map(({ issue }) => issue));
     // 計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない
-    const asked = askings.filter(({ ask }) => ask === null || !asks.ids.has(ask));
-    const supervised = asked.flatMap(({ repo, approval: { reply: _reply, target: _target, ...approval } }) => (repo === null || repo === clone.path ? [approval] : []));
-    const others = supervised.filter(({ issue }) => issue === null || !waiting.has(issue));
-    const subs = await subApprovals(place, clone.path, asked, signal);
+    const asked = askings.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || !asks.ids.has(ask) ? [{ repo, approval }] : []));
+    // `ndf ask` の質問も計画と同じくマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
+    // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
+    const questions = asks.waiting.map(({ repo, ...ask }) => ({ repo, approval: { ...ask, pr: null } }));
+    const own = (items: typeof asked | typeof questions) => items.flatMap(({ repo, approval }) => (repo === null || repo === clone.path ? [approval] : []));
+    const others = own(asked).filter(({ issue }) => issue === null || !waiting.has(issue));
+    const subs = await subApprovals(place, clone.path, [...asked, ...questions], signal);
     const mine = subs.filter(({ repository, digest }) => !mains.has(repository.toLowerCase()) && !taken.has(`${repository.toLowerCase()} ${digest}`));
     for (const { repository, digest } of mine) taken.add(`${repository.toLowerCase()} ${digest}`);
     const { repository } = clone;
-    // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
-    const main = [...runs, ...others, ...asks.waiting.map((ask) => ({ ...ask, pr: null }))].map((approval) => ({ ...approval, repository }));
+    const main = [...runs, ...others, ...own(questions)].map((approval) => ({ ...approval, repository }));
     out.push({ container_id: place.container_id, repository, approvals: [...main, ...mine] });
   }
   return out;
 }
 
-/** 計画の項目のうち、コンテナの中のサブリポジトリのクローンのもの。クローンの `origin` のリポジトリで登録する。クローンでない場所の項目は載せない */
-async function subApprovals(place: SessionPlace, mainPath: string, askings: NonNullable<Awaited<ReturnType<typeof readSupervisorAskings>>>, signal?: AbortSignal): Promise<PlaceApproval[]> {
-  const paths = [...new Set(askings.flatMap(({ repo }) => (repo !== null && repo !== mainPath && CLONE_PATH.test(repo) ? [repo] : [])))];
+/**
+ * 計画の項目と質問のうち、コンテナの中のサブリポジトリのクローンのもの。クローンの `origin` のリポジトリで登録する。
+ * クローンでない場所と `origin` を読めない場所の項目は、主リポジトリで補わずに載せない（違うリポジトリの Issue を指すリンクにしない）
+ */
+async function subApprovals(place: SessionPlace, mainPath: string, items: readonly { repo: string | null; approval: Omit<PlaceApproval, "repository"> }[], signal?: AbortSignal): Promise<PlaceApproval[]> {
+  const paths = [...new Set(items.flatMap(({ repo }) => (repo !== null && repo !== mainPath && CLONE_PATH.test(repo) ? [repo] : [])))];
   const out: PlaceApproval[] = [];
   for (const path of paths) {
     const repository = await githubRepoOf(place.run("git"), path, signal);
     if (repository === null) continue;
-    for (const { repo, approval } of askings) {
-      if (repo !== path) continue;
-      const { reply: _reply, target: _target, ...rest } = approval;
-      out.push({ ...rest, repository });
-    }
+    for (const { repo, approval } of items) if (repo === path) out.push({ ...approval, repository });
   }
   return out;
 }
