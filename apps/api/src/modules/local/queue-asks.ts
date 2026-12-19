@@ -1,5 +1,5 @@
 import { askFixText, type QueueFailureFact, queueFailures } from "@nd-factory/contracts/queue-failures";
-import { localInputCodec, type LocalInputRow, type LocalSessionRow, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { currentConversationOf, localInputCodec, type LocalInputRow, type LocalSessionRow, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -16,11 +16,10 @@ export type AskAudit = (targetIds: Readonly<Record<string, unknown>>) => Transac
 /** その会話への文が、この文での頼みか（失敗の対処の依頼と、オーガナイザーが先に捌く依頼） */
 export const isAskFor = (input: LocalInputRow, containerId: string, text: string): boolean => input.container_id === containerId && input.origin === "ask_conversation" && input.question_id === null && input.answers[0] === text;
 
-/** 対処を頼める会話。動いているセッションのコンテナの、人が話す会話のうち最も新しく始まったもの。無ければ null */
+/** 対処を頼める会話。動いているセッションのコンテナの、人が話す会話のうちの今の会話（決め方は currentConversationOf で、画面と同じ）。無ければ null */
 export function conversationOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number): LocalSessionRow | null {
   if (container.state !== "running") return null;
-  const found = sessions.filter((row) => row.container_id === container.session_id && row.role === "organizer" && (row.agent_id ?? null) === null && !isExpired(row.expire_at, nowMs));
-  return found.reduce<LocalSessionRow | null>((last, row) => (last === null || row.started_at > last.started_at ? row : last), null);
+  return currentConversationOf(sessions.filter((row) => row.container_id === container.session_id && row.role === "organizer" && (row.agent_id ?? null) === null && !isExpired(row.expire_at, nowMs)));
 }
 
 /** 「承認待ち・問い合わせ」から外した失敗か。外した後にもう一度動いた実行と、理由の変わった項目は外していない */

@@ -904,6 +904,14 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     expect(await at.listed()).toEqual([{ repo: "web", name: "#102", reason: REASON, at: new Date(T0).toISOString() }]);
   });
 
+  it("後から始まって終わった会話が残っていても、動いている会話へ頼む（#1462）", async () => {
+    const at = await asking();
+    const later = new Date(T0 + 60_000).toISOString();
+    at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "trial-1", name: "", role: "organizer", started_at: later, files: {}, next_seq: 1, state: { kind: "ended", at: later }, expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    await at.send(stuck(REASON));
+    expect((await at.asks()).map((input) => input.session_id)).toEqual(["organizer-1"]);
+  });
+
   it("理由が変われば、新しい失敗として 1 回頼む", async () => {
     const at = await asking();
     await at.send(stuck(REASON));
