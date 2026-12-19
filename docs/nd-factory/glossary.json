@@ -1579,10 +1579,13 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
-      "term": "捌き手",
-      "identifier": "triager",
+      "term": "セクレタリー",
+      "identifier": "secretary",
       "context": "judgment",
-      "meaning": "ワーカーとレフェリーが出した承認・問い合わせを、オーガナイザーに代わって捌く、セッションのコンテナに常駐する専用の会話。頼まれたときだけ起き、自分で答えるか、取り次ぎの資料を付けて人へ出すか、取り下げる",
+      "meaning": "ワーカーとレフェリーが出した承認・問い合わせを、オーガナイザーに代わって捌く、セッションのコンテナに常駐する専用の会話。オーガナイザーがいないときも立ち、ndf relay の下で自身の引継ぎ文書を持つ。頼まれたときだけ起き、自分で答えるか、取り次ぎの資料を付けて人へ出すか、取り下げる",
+      "deprecated": [
+        "捌き手"
+      ],
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
