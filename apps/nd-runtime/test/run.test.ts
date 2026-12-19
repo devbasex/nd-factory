@@ -712,6 +712,15 @@ describe("runCommand: 版と上限", () => {
     expect(h.server.paths).toHaveLength(0);
   });
 
+  // NOTE: 現状固定（#1350 で起動の前の確かめを runLocked から分ける前に、登録を終えていないときの終わり方を固定する）
+  it("登録を終えていなければ、何も送らずに登録を促して終了コード 1 で終わる", async () => {
+    h = await createHarness({ state: { token: undefined } });
+    h.start();
+    expect(await h.finished()).toBe(1);
+    expect(h.io.err.join("\n")).toContain("登録を終えていません。先に register を実行してください");
+    expect(h.server.paths).toHaveLength(0);
+  });
+
   it("別の run が動いていれば終了コード 1", async () => {
     h = await createHarness();
     h.start();
