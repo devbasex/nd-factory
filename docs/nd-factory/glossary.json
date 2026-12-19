@@ -377,6 +377,12 @@
       "source": "docs/nd-factory/detail/web-data.md"
     },
     {
+      "term": "アプリの窓",
+      "context": "platform",
+      "meaning": "ブラウザーへインストールした nd-factory を、タブでなくアドレスバーの無い専用の窓で開いたもの。同じプロファイルのタブと保存（IndexedDB・Cookie）を共有し、受け取るのは URL だけ。画面では Chrome の語（「インストール」「アプリで開く」）のままにする",
+      "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
       "term": "招待",
       "context": "identity",
       "meaning": "チームの持ち主が、ある人をチームの席へ招く申し出。受けると席になる。受けた・取り下げた・期限を過ぎた招待からは席を作らない",
