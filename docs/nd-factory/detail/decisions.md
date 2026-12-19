@@ -11,8 +11,6 @@ covers:
   - "packages/contracts/src/rows/decisions.ts"
   - "packages/contracts/src/rows/notices.ts"
   - "packages/contracts/src/triage.ts"
-  - "apps/api/test/modules/decisions.test.ts"
-  - "packages/contracts/test/triage.test.ts"
 ---
 # 承認と通知
 
