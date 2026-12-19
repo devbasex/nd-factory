@@ -24,7 +24,7 @@ function switchOver(world: LocalWorld, from: string, to: string, hour: number, l
   const at = `2026-01-02T0${hour}:00:00.000Z`;
   const ended = { state: { kind: "ended", at } };
   world.session = { ...world.session, ...(world.session?.["session_id"] === from ? ended : {}) };
-  world.others = [...world.others.map((other) => (other["session_id"] === from ? { ...other, ...ended } : other)), sessionRow({ session_id: to, continues: from, started_at: at, last_chunk_at: at, title: null })];
+  world.others = [...world.others.map((other) => (other["session_id"] === from ? { ...other, ...ended } : other)), sessionRow({ session_id: to, name: world.session?.["name"], continues: from, started_at: at, last_chunk_at: at })];
 }
 
 /** 画面から始めたセッションのコンテナ */
@@ -41,7 +41,7 @@ async function open(page: Page, world: LocalWorld, url = urlOf()): Promise<void>
 }
 
 const started = (): LocalWorld => {
-  const world = newWorld({ session: sessionRow({ title: "請求の直し" }) });
+  const world = newWorld({ session: sessionRow({ name: "請求の直し" }) });
   pushLines(world, [humanLine(1), humanLine(2)]);
   return world;
 };

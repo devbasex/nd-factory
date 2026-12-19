@@ -123,8 +123,8 @@ describe("セッションのエディターの通し", () => {
     docker(["run", "-d", "--name", CONTAINER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--entrypoint", "sleep", image, "infinity"]);
     docker(["exec", "-u", "0", "-i", CONTAINER, "sh", "-c", "cat > /opt/nd-session/session.sh"], await readFile(SESSION_SCRIPT, "utf8"));
     for (const [path, content] of Object.entries(DEMO_FILES)) docker(["exec", "-i", CONTAINER, "sh", "-c", `mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", `${WORKSPACE}/${path}`], content);
-    // 作業場所の信頼の確かめ（このテストの外の話）を出さない
-    docker(["exec", "-i", CONTAINER, "sh", "-c", "mkdir -p /work/.nd/editor/data/User && cat > /work/.nd/editor/data/User/settings.json"], '{"security.workspace.trust.enabled": false, "telemetry.telemetryLevel": "off", "workbench.startupEditor": "none"}');
+    // 作業場所の信頼の確かめは設定で止めず、session.sh の起動の引数（--disable-workspace-trust）だけで出ないことを確かめる
+    docker(["exec", "-i", CONTAINER, "sh", "-c", "mkdir -p /work/.nd/editor/data/User && cat > /work/.nd/editor/data/User/settings.json"], '{"telemetry.telemetryLevel": "off", "workbench.startupEditor": "none"}');
 
     const tickets = { browser: TICKET(), runtime: TICKET() };
     const editorServer = createServer();
@@ -225,6 +225,12 @@ describe("セッションのエディターの通し", () => {
     await expect(workbench().locator(".explorer-folders-view .monaco-list-row", { hasText: "src" }).count()).resolves.toBe(1);
   }, 180_000);
 
+  it("作業場所を信頼するかを尋ねず、Restricted Mode の帯も出ない", async () => {
+    await expect(workbench().getByText("Restricted Mode", { exact: false }).count()).resolves.toBe(0);
+    await expect(workbench().getByText("Trust this folder", { exact: false }).count()).resolves.toBe(0);
+    await expect(workbench().locator(".monaco-dialog-box").count()).resolves.toBe(0);
+  });
+
   it("ファイルを開いて中身を読み、編集して保存するとコンテナのファイルが変わる", async () => {
     await workbench().locator(".explorer-folders-view .monaco-list-row", { hasText: "notes.txt" }).click();
     await workbench().locator(".monaco-editor .view-lines", { hasText: "needle-in-haystack" }).waitFor();
@@ -263,6 +269,8 @@ describe("セッションのエディターの通し", () => {
   it("ターミナルで打ったコマンドがコンテナの中で動く", async () => {
     await runCommand("Terminal: Create New Terminal");
     await workbench().locator(".terminal-wrapper.active").waitFor({ timeout: 60_000 });
+    // 信頼の確かめ（「Do you trust the authors of the files in this folder?」）を挟まずにターミナルが開く
+    await expect(workbench().locator(".monaco-dialog-box").count()).resolves.toBe(0);
     // シェルが立ち上がる前に打った文字は捨てられることがあるので、ファイルができるまで打ち直す
     await expect
       .poll(

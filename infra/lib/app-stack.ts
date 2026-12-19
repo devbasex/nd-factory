@@ -89,6 +89,13 @@ const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud
 const EDITOR_RELAY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/editor-relay-fn.ts", import.meta.url));
 // 画面のビルドの出力の中の、エディターのページの置き場（apps/web/scripts/build-editor.ts が作る）
 const EDITOR_DIST_DIR = "editor";
+// 画面とエディターの配布（BucketDeployment）は、CloudFront のキャッシュの消去を頼むが、完了を待たない（#1333）。
+// 待つと、消去の確かめが CloudFront の側で遅れたとき（aws-cdk#15891）に配布が失敗し、戻しでも同じ配布が失敗して、
+// スタックが UPDATE_ROLLBACK_FAILED で止まる。待たなくてよい理由: 画面の /assets/ のファイルは名前に中身の要約値を持ち、
+// 消去が要らない。名前の変わらない index.html と config.json は、消去が失敗しても既定のキャッシュの方針（CachingOptimized）の
+// 既定の 24 時間で入れ替わる。エディターのページは no-cache で載せるので、消去にほぼ頼らない。消去の失敗には、反映の後の確かめ
+// （画面のバージョンが反映したコミットか）で気づく
+const WAIT_FOR_INVALIDATION = false;
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
@@ -265,6 +272,8 @@ export class AppStack extends Stack {
       destinationBucket: webBucket,
       distribution,
       distributionPaths: ["/*"],
+      // 消去は頼むが、完了を待たない（WAIT_FOR_INVALIDATION の理由。#1333）
+      waitForDistributionInvalidation: WAIT_FOR_INVALIDATION,
       // 開いたままのページは前の版のチャンクを後から取るので、反映で旧いファイルを消さない（#12 の決定 2）
       prune: false,
     });
@@ -686,6 +695,7 @@ export class AppStack extends Stack {
       destinationBucket: bucket,
       distribution,
       distributionPaths: ["/*"],
+      waitForDistributionInvalidation: WAIT_FOR_INVALIDATION,
       cacheControl: [CacheControl.noCache()],
       prune: false,
     });

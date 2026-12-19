@@ -102,15 +102,13 @@ describe("ベルに並べるもの", () => {
     ]);
   });
 
-  it("人が変えたセッションの名前を、自動のタイトルより先に出す。承認待ちの一覧も同じ項目を使う（#989）", () => {
+  it("セッションの名前を出す。承認待ちの一覧も同じ項目を使う（#989）", () => {
     const SES = "ses_00000000-0000-4000-8000-0000000000e1";
-    const asked = session("ask", "asking", { container_id: SES, place: { name: "web" }, title: "自動のタイトル" } as never);
+    const asked = session("ask", "asking", { container_id: SES, place: { name: "web" } } as never);
     const named = [container(SES, { state: "running", step: null, problem: null, name: "ログインの改善" } as never)];
     const shown = (containers: ContainerRow[]) =>
       bellItems(sourceOf([withGivenName(asked, containers)], { containers, approvals: [approval("apr_1", { place: { machine_id: PC, container_id: SES, repository: "acme/web" } } as never)] }))!.map((item) => [item.kind, item.session]);
     expect(shown(named)).toEqual([["approval", "ログインの改善"], ["question", "ログインの改善"]]);
-    // 自動に戻すと、nd ランタイムのタイトルに戻る
-    expect(shown([{ ...named[0]!, name: null }])).toEqual([["approval", "自動のタイトル"], ["question", "自動のタイトル"]]);
   });
 
   it("端末の許可とブラウザーでの承認を並べ、期限の切れた承認と `ndf run` の会話の印は並べない（#763）", () => {
@@ -518,6 +516,13 @@ describe("人が今答えればそのまま進むものだけを出す（#1107�
     expect(failuresOf(row).map((failure) => failure.name)).toEqual(["#3"]);
     const items = bellItems(sourceOf([own], { containers, failures: failuresOf(row) }))!;
     expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#3"]]);
+  });
+
+  it("レフェリーが捌いている止まりは出さず、レフェリーが直せずに上げた止まりだけを出す（#1330）", () => {
+    const gaveUp = { ...stuck("#2", null), result: "escalated", reason: "止まりが直らない（build: 止まった）: レフェリーが 2 回捌いても同じ止まりが直らなかった" };
+    const row = queueRow([stuck("#1", null), gaveUp], [run(1, "build", { settled: false }), run(2, "build", { settled: false })]);
+    const items = bellItems(sourceOf([own], { containers, failures: failuresOf(row) }))!;
+    expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#2"]]);
   });
 });
 

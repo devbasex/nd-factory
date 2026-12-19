@@ -85,7 +85,7 @@ describe("session.sh の editor", () => {
     expect(args.slice(args.indexOf("--socket-mode"), args.indexOf("--socket-mode") + 2)).toEqual(["--socket-mode", "600"]);
     expect(args.slice(args.indexOf("--idle-timeout-seconds"), args.indexOf("--idle-timeout-seconds") + 2)).toEqual(["--idle-timeout-seconds", "300"]);
     expect(args.slice(args.indexOf("--auth"), args.indexOf("--auth") + 2)).toEqual(["--auth", "none"]);
-    for (const flag of ["--disable-telemetry", "--disable-update-check", "--disable-proxy", "--disable-getting-started-override"]) expect(args).toContain(flag);
+    for (const flag of ["--disable-telemetry", "--disable-update-check", "--disable-proxy", "--disable-getting-started-override", "--disable-workspace-trust"]) expect(args).toContain(flag);
     for (const flag of ["--bind-addr", "--port", "--host", "--link"]) expect(args.join(" ")).not.toContain(flag);
     expect(args.at(-1)).toBe(join(root, "work", "web"));
     expect((await stat(socket)).mode & 0o777).toBe(0o600);

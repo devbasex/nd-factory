@@ -4,7 +4,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { createClock } from "@nd-factory/core/clock";
 import { hookCalling, removeHook, settingsWithHook } from "./hook-settings.ts";
 import type { ExecResult, Io } from "./io.ts";
-import { orMissing, readState, readTextOrNull, sleep, stateDir, updateState, writeFileAtomic, type RuntimeState } from "./state.ts";
+import { orMissing, readState, readTextOrNull, sleep, stateDir, writeFileAtomic, type RuntimeState } from "./state.ts";
 
 // nd ランタイムを利用者の OS ユーザーの常駐サービスとして入れ、外す。管理者の権限（sudo）は使わない。
 // 何を行うかは `installPlan` が副作用なしに並べ、`installCommand` が表示して確認を受けてから順に行う
@@ -83,8 +83,6 @@ export type InstallPaths = {
   xdgConfigHome: string | null;
   /** Linux で `XDG_STATE_HOME` を使って入れたときの値。サービスにも同じ値を渡す */
   xdgStateHome: string | null;
-  /** この回に `state.json` の設定（`session_titles`）を変える */
-  configChanged: boolean;
   current: InstallCurrent;
 };
 
@@ -112,7 +110,7 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
   if (serviceChanged) {
     steps.push({ id: "write-service", kind: "write", description: `常駐サービスの設定を書く: ${service.path}`, path: service.path, content: service.content });
   }
-  const state: ServiceState = { serviceChanged, restartNeeded: copyReplaced || paths.configChanged || current.applyPending };
+  const state: ServiceState = { serviceChanged, restartNeeded: copyReplaced || current.applyPending };
   steps.push(...(platform === "linux" ? linuxServiceSteps(paths, state) : darwinServiceSteps(paths, service.path, state)));
   // 前の版のサービスが読んでいる間は消さない。待っている hook は、待つ印のファイルが消えると自分で終わる
   if (current.relayDirPresent) {
@@ -293,8 +291,6 @@ export type InstallDeps = {
 };
 type InstallOptions = {
   yes: boolean;
-  /** 今の状況のタイトルを作るか。省くと今の値のまま */
-  sessionTitles?: boolean | null;
 };
 
 /** 状態ディレクトリ。対応していない OS なら、理由を出して null */
@@ -315,7 +311,7 @@ async function proceeds(opts: { yes: boolean }, io: Io): Promise<boolean> {
 }
 
 /** 常駐サービスと hook に書く値を、打った時の環境と状態ディレクトリから集める */
-async function installPaths(io: Io, dir: string, state: RuntimeState, configChanged: boolean): Promise<InstallPaths> {
+async function installPaths(io: Io, dir: string, state: RuntimeState): Promise<InstallPaths> {
   const nodePath = await stableNodePath(io, "install");
   // NDF の中継の端末では CLAUDE_CONFIG_DIR がアカウントのディレクトリを指す。写すと、NDF がどのアカウントも選べない
   const sharedConfigDir = io.env.NDF_SHARED_CONFIG_DIR ?? io.env.CLAUDE_CONFIG_DIR;
@@ -332,27 +328,21 @@ async function installPaths(io: Io, dir: string, state: RuntimeState, configChan
     bundleSha256: await sha256OfFile(io.scriptPath),
     xdgConfigHome: io.env.XDG_CONFIG_HOME !== undefined && isAbsolute(io.env.XDG_CONFIG_HOME) ? io.env.XDG_CONFIG_HOME : null,
     xdgStateHome: io.platform === "linux" && io.env.XDG_STATE_HOME?.startsWith("/") ? io.env.XDG_STATE_HOME : null,
-    configChanged,
     current: await currentStatus(io, dir),
   };
 }
 
 /**
- * 確認を受けた手順を行う。`sessionTitles` が null でなければ（今の値から変えるときだけ渡す）state.json へ残す。
+ * 確認を受けた手順を行う。
  * 手順が失敗したか、常駐からの要求が届いたと確かめられなければ false（理由はもう出してある）
  */
-async function applyInstall(dir: string, steps: readonly InstallStep[], sessionTitles: boolean | null, io: Io, deps: InstallDeps): Promise<boolean> {
+async function applyInstall(dir: string, steps: readonly InstallStep[], io: Io, deps: InstallDeps): Promise<boolean> {
   // 反映のステップを行う回は、先に印を置く。途中で失敗したら印が残り、次の回で読み直しと起こし直しをやり直す
   const pendingPath = join(dir, APPLY_PENDING_FILE);
   const applies = steps.some((step) => step.kind === "exec");
   if (applies) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(pendingPath, "", 0o600);
-  }
-  // 変えた設定は、サービスの手順が途中で失敗しても残す（反映は上の印でやり直す）。
-  // 確認を待つ間にも動いているサービスが token を差し替えるので、読み直した値を変える。古い token を書き戻すと、盗用とみなされて止まる
-  if (sessionTitles !== null) {
-    await updateState(dir, (latest) => ({ ...latest, session_titles: sessionTitles }));
   }
   const appliedFrom = (deps.nowMs ?? systemClock.epochMs)();
   const result = await runSteps(steps, io, deps);
@@ -376,21 +366,17 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     return 1;
   }
 
-  const sessionTitles = opts.sessionTitles ?? null;
-  const configChanged = sessionTitles !== null && sessionTitles !== (state.session_titles ?? true);
+  const steps = installPlan(io.platform, await installPaths(io, dir, state));
 
-  const steps = installPlan(io.platform, await installPaths(io, dir, state, configChanged));
-
-  if (steps.length === 0 && !configChanged) {
+  if (steps.length === 0) {
     io.out("nd ランタイムはすでにインストールされています。やることはありません");
     return 0;
   }
 
   io.out("次を行います（管理者の権限は使いません）:");
   showSteps(io, steps);
-  if (configChanged) io.out(`  - 会話の状況を表すタイトルの自動作成を${sessionTitles ? "開始する" : "停止する"}`);
   if (!(await proceeds(opts, io))) return 1;
-  if (!(await applyInstall(dir, steps, configChanged ? sessionTitles : null, io, deps))) return 1;
+  if (!(await applyInstall(dir, steps, io, deps))) return 1;
 
   io.out("nd ランタイムをインストールしました");
   if (io.platform === "linux") {

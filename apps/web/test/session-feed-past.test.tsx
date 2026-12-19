@@ -28,7 +28,7 @@ const io: ScreenIo = {
 const machine: Row = { machine_id: MACHINE, name: "acme-pc", state: "online", dev_container_input: true, last_heartbeat_at: "2026-01-02T23:59:00.000Z", paused: false, places: [] };
 const talk = (container: string, id: string, placeState: string): Row => ({
   machine_id: MACHINE, container_id: container, place: { name: container }, place_state: placeState, session_id: id, agent_id: null, parent_file_id: null, tool_use_id: null,
-  name: id, title: id, role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: "2026-01-02T23:00:00.000Z", status: null, status_received_at: null, open_questions: [], state: null, continues: null,
+  name: id, role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: "2026-01-02T23:00:00.000Z", status: null, status_received_at: null, open_questions: [], state: null, continues: null,
 });
 
 const ACTIVE = [talk("dev-1", "live-1", "running"), talk("dev-2", "live-2", "running")];

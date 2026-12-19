@@ -2993,6 +2993,7 @@
         "stuck": "Failed",
         "repeated": "Stopped after the same failure repeated",
         "auth_stopped": "Stopped because sign-in expired",
+        "escalated": "Stopped after the referee could not fix it",
         "verifying": "Awaiting verification",
         "done": "Done",
         "lost": "Interrupted",
@@ -3213,10 +3214,8 @@
       "label": "Session name",
       "save": "Save name",
       "editOf": "{{name}} (select to rename)",
-      "auto": "Use automatic title",
-      "hint": "A name you set is never replaced by the automatic title. Choose \"Use automatic title\" to go back to the title made from the conversation.",
+      "hint": "The name never changes with the conversation. It can't be empty.",
       "saved": "Name changed",
-      "automatic": "Switched back to the automatic title",
       "copyShortId": "Copy short session ID {{id}}"
     }
   },
