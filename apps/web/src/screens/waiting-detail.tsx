@@ -17,7 +17,7 @@ import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
-import { QueueWaiting, StoppedWaiting } from "./waiting-run.tsx";
+import { StoppedWaiting } from "./waiting-run.tsx";
 
 // 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。
 // 答えの欄は会話のものをそのまま使い、答えられる人の決まりも同じにする
@@ -195,18 +195,6 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
           <p>
             <Link className="nd-link-block" to={item.to}>
               {t("screens.approvals.detail.openRun")}
-            </Link>
-          </p>
-        </>
-      ) : null}
-      {about.type === "queue" ? (
-        <>
-          {about.reason === null ? null : <p className="nd-plain">{about.reason}</p>}
-          <p className="nd-note">{t("screens.approvals.detail.queue")}</p>
-          {place === null ? null : <QueueWaiting client={client} io={io} item={{ ...item, about, place }} onDismissed={onDismissed} />}
-          <p>
-            <Link className="nd-link-block" to={item.to}>
-              {t(about.release ? "screens.approvals.detail.openQueue" : "screens.approvals.detail.openRun")}
             </Link>
           </p>
         </>

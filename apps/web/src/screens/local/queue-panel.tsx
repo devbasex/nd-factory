@@ -2,6 +2,7 @@ import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import { createContext, type ReactNode, useContext } from "react";
 import { Link } from "react-router";
+import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -10,12 +11,8 @@ import { MoneyText } from "../../ui/money-text.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { approvalKey, failureKey, waitingPath } from "../frame/bell-items.ts";
-import { GATE_KEYS } from "../shared/approval-material.tsx";
 import {
-  approvalEntries,
-  type ApprovalEntry,
   type AskedFailure,
-  type ApprovalRow,
   cardOf,
   findEntry,
   githubOfEntry,
@@ -36,11 +33,12 @@ import {
   type WaitLabel,
 } from "./queue-view.ts";
 import { isAboutIssue } from "./session-place.ts";
-import { panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
+import { samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
 // 読むだけで、キューと実行を操作する手段は置かない。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
+type ApprovalRow = ListRow<"approvals.list">;
 const NONE: readonly ApprovalRow[] = [];
 
 /**
@@ -65,7 +63,7 @@ function Label({ label }: { label: StateLabel }) {
  * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。マージ後の確認待ちは、利用者の回答が要る承認待ちと
  * 見分けられるよう、急ぎでない待ちの印にする
  */
-const TONES: Readonly<Record<QueueGroup, Tone>> = { approval: "waiting", human_work: "pending", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueGroup, Tone>> = { human_work: "pending", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -148,10 +146,10 @@ function useEntryName(): (entry: QueueEntry) => string {
   return ({ release, name }) => (release ? t("local.queue.releaseName", { name }) : name);
 }
 
-/** 行の今の状態。組ごとに決めた 1 つの短い語だけにし、理由の全文は実行の詳細で出す。approval は行に結んだ承認の依頼 */
-function useStatus(): (entry: QueueEntry, approval: ApprovalRow | null) => string {
+/** 行の今の状態。組ごとに決めた 1 つの短い語だけにし、理由の全文は実行の詳細で出す */
+function useStatus(): (entry: QueueEntry) => string {
   const { t } = useI18n();
-  return (entry, approval) => {
+  return (entry) => {
     const { run, waits, state } = entry;
     const label = "key" in state ? t(state.key) : state.text;
     const step = run === null ? null : stepNow(run);
@@ -159,9 +157,6 @@ function useStatus(): (entry: QueueEntry, approval: ApprovalRow | null) => strin
     const stopped = step === null ? null : t("local.queue.summary.stoppedAt", { step: step.label });
     const join = (...parts: (string | null)[]) => parts.filter((part) => part !== null).join(" ・ ");
     switch (entry.group) {
-      case "approval":
-        if (approval !== null) return t(GATE_KEYS[approval.gate]);
-        return entry.issue === null ? label : (step?.label ?? label);
       case "failed":
         return stopped === null ? label : join(stopped, place);
       case "paused":
@@ -313,10 +308,9 @@ function verifyOf({ group, issue, repo }: QueueEntry, waiting: readonly Approval
   return waiting.find((row) => row.gate === "verify" && isAboutIssue(row, repo, issue)) ?? null;
 }
 
-/** 1 件の行。approval は行に結んだ承認の依頼、verify はマージ後の確認待ちの行が開く検証依頼 */
+/** 1 件の行。verify はマージ後の確認待ちの行が開く検証依頼 */
 function EntryRow({
   entry,
-  approval = null,
   verify = null,
   mixed,
   search,
@@ -324,7 +318,6 @@ function EntryRow({
   place,
 }: {
   entry: QueueEntry;
-  approval?: ApprovalRow | null;
   verify?: ApprovalRow | null;
   mixed: boolean;
   search: string;
@@ -336,13 +329,11 @@ function EntryRow({
   const githubOf = useGithubOf();
   const { group, issue } = entry;
   const github = githubOf(entry);
-  const release = issue === null && approval !== null;
-  const name = release ? null : nameOf(entry);
-  const title = entry.title ?? approval?.title ?? null;
+  const name = nameOf(entry);
+  const title = entry.title;
   const head = [name, title].filter((part) => part !== null).join(" ");
   let action: ReactNode = null;
-  if (group === "approval") action = <AnswerLink to={waitingPath(approval === null ? undefined : approvalKey(approval.approval_id))} head={head} />;
-  else if (verify !== null) action = <AnswerLink to={waitingPath(approvalKey(verify.approval_id))} head={head} />;
+  if (verify !== null) action = <AnswerLink to={waitingPath(approvalKey(verify.approval_id))} head={head} />;
   else if (entry.actionable) action = <HandleLink entry={entry} place={place} head={head} />;
   return (
     <Row
@@ -351,36 +342,12 @@ function EntryRow({
       name={name}
       title={title}
       repo={mixed ? repoLabel(entry) : null}
-      status={status(entry, approval)}
-      to={release ? approvalSearch(search, approval) : withPanel(search, { panel: "run", repo: entry.repo, ...(issue === null ? { name: entry.name } : { issue: String(issue) }) })}
+      status={status(entry)}
+      to={withPanel(search, { panel: "run", repo: entry.repo, ...(issue === null ? { name: entry.name } : { issue: String(issue) }) })}
       action={action}
       fold={group === "running" && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
       issue={issue === null || github === null ? null : { github, number: issue }}
     />
-  );
-}
-
-const approvalSearch = (search: string, { gate, approval_id: id }: ApprovalRow): string => withPanel(search, { panel: panelOfGate(gate), id });
-
-function ApprovalRows({ rows, mixed, search, now, place }: { rows: readonly ApprovalEntry[]; mixed: boolean; search: string; now: number; place: QueuePlace | null }) {
-  const { t } = useI18n();
-  return rows.map(({ entry, approval }) =>
-    entry !== null ? (
-      <EntryRow key={entry.key} entry={entry} approval={approval} mixed={mixed} search={search} now={now} place={place} />
-    ) : (
-      <Row
-        key={approval.approval_id}
-        id={approval.approval_id}
-        group="approval"
-        name={null}
-        title={approval.title}
-        repo={mixed ? (approval.place?.repository ?? null) : null}
-        status={t(GATE_KEYS[approval.gate])}
-        to={approvalSearch(search, approval)}
-        action={<AnswerLink to={waitingPath(approvalKey(approval.approval_id))} head={approval.title} />}
-        fold={null}
-      />
-    ),
   );
 }
 
@@ -438,9 +405,9 @@ function Card({ card, count, kinds, children }: { card: QueueCard; count: number
 }
 
 /**
- * 進捗のパネルの中身。waiting はこの会話で答えを待つ承認、halted はセッションのコンテナが止まっているか、beforeResume は再開した後の値がまだ届いていないか（どちらも止まったときの状態を出す）、
+ * 進捗のパネルの中身。人が答えるものの枠は持たず、それは「承認待ち・問い合わせ」のパネルだけに置く（#1432）。waiting はこの会話で答えを待つ承認（マージ後の確認待ちの行に検証依頼を結ぶ）、halted はセッションのコンテナが止まっているか、beforeResume は再開した後の値がまだ届いていないか（どちらも止まったときの状態を出す）、
  * now は経過時間を数える今の時刻、place は会話のコンテナ（「対処する」が「承認待ち・問い合わせ」の行を指す。無ければ一覧を開く）、
- * asked は API が会話へ対処を頼んだ失敗（会話が受け持つ失敗は「承認待ち・問い合わせ」のカードに出さない。#1084）
+ * asked は API が会話へ対処を頼んだ失敗（会話が受け持つ失敗には「対処する」を添えない。#1084）
  */
 export function QueuePanelBody({
   queue,
@@ -469,28 +436,11 @@ export function QueuePanelBody({
   const { t } = useI18n();
   // そのコンテナの NDF が受ける名前で案内する
   const command = queue?.command ?? "supervisor";
-  if (!hasQueue(queue)) {
-    const answerable = waiting.filter((row) => row.answerable !== false);
-    return (
-      <OpenedContext value={opened}>
-        {answerable.length === 0 ? null : (
-          <Card card="yours" count={answerable.length} kinds={[["approval", answerable.length]]}>
-            <ApprovalRows rows={approvalEntries([], answerable)} mixed={false} search={search} now={now} place={place} />
-          </Card>
-        )}
-        <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>
-      </OpenedContext>
-    );
-  }
-  const view = queueView(queue, halted || beforeResume, asked, waiting);
+  if (!hasQueue(queue)) return <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
+  const view = queueView(queue, halted || beforeResume, asked);
   const { slots } = view;
-  // マージ後の確認待ちの行が開く検証依頼は、その行に添え、承認待ちの行には重ねない。人が今答えても進まない依頼（API の answerable が偽）は「承認待ち・問い合わせ」に出さない（#1182）
-  const linked = new Set(view.groups.human_work.flatMap((entry) => verifyOf(entry, waiting)?.approval_id ?? []));
-  const approvals = approvalEntries(view.groups.approval, waiting.filter((row) => !linked.has(row.approval_id) && row.answerable !== false));
   // 組の並び（GROUPS）のまま、カードごとに分ける
-  // 検証依頼を待つマージ後の確認待ちは、人がすぐに手順を進めるものなので「承認待ち・問い合わせ」のカードに置く
-  const cardFor = (entry: QueueEntry): QueueCard => (verifyOf(entry, waiting) === null ? cardOf(entry) : "yours");
-  const inCard = (card: QueueCard): QueueEntry[] => GROUPS.filter((group) => group !== "approval").flatMap((group) => view.groups[group].filter((entry) => cardFor(entry) === card));
+  const inCard = (card: QueueCard): QueueEntry[] => GROUPS.flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
   const kindsOf = (entries: readonly QueueEntry[]): [QueueGroup, number][] => GROUPS.flatMap((group): [QueueGroup, number][] => {
     const n = entries.filter((entry) => entry.group === group).length;
     return n === 0 ? [] : [[group, n]];
@@ -498,7 +448,6 @@ export function QueuePanelBody({
   // リポジトリの名前は、2 つ以上が混ざるときだけ出す
   const mixed = new Set(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => repoLabel(entry) ?? [])).size > 1;
   const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} mixed={mixed} search={search} now={now} place={place} />);
-  const stops = inCard("yours");
   const moving = inCard("moving");
   const queued = inCard("waiting");
   const later = inCard("later");
@@ -520,10 +469,6 @@ export function QueuePanelBody({
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
       {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
       {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
-      <Card card="yours" count={approvals.length + stops.length} kinds={[...(approvals.length === 0 ? [] : [["approval", approvals.length] as const]), ...kindsOf(stops)]}>
-        <ApprovalRows rows={approvals} mixed={mixed} search={search} now={now} place={place} />
-        {rowsOf(stops)}
-      </Card>
       <Card card="moving" count={moving.length} kinds={kindsOf(moving)}>
         {rowsOf(moving)}
       </Card>

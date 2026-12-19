@@ -64,7 +64,7 @@ const answered = (word: string, reason: string | null = null): Row => ({
   answer: { word, reason, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
-test("会話の行・キューの承認待ちの行から開く実行の詳細・通知の 3 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
+test("会話の行・進捗の行から開く実行の詳細・通知の 3 つの入口から、同じ承認資料が会話の横に開く", async ({ page }) => {
   const world = worldOf();
   await open(page, world);
 
@@ -87,11 +87,13 @@ test("会話の行・キューの承認待ちの行から開く実行の詳細�
   await same();
   await closePanel(page);
 
-  // キューの承認待ちの行は、同じ依頼を 1 行にまとめ、答える所と、資料を添えた実行の詳細へ進む
+  // 進捗には承認待ち・問い合わせの枠も「回答する」も置かず、計画の行は判断待ちの状態だけを出す（#1432）。行から、資料を添えた実行の詳細へ進む
   await page.locator('[data-part="queue-band"]').click();
   const queue = page.getByRole("complementary", { name: "進捗" });
-  await expect(queue.locator('section[data-card="yours"] [data-entry][data-group="approval"]')).toHaveCount(1);
-  await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveAttribute("href", `/approvals?item=approval%3A${ID}`);
+  await expect(queue.locator("section[data-card]")).toHaveCount(3);
+  await expect(queue.getByRole("link", { name: /^回答する/ })).toHaveCount(0);
+  await queue.locator('section[data-card="later"] summary').first().click();
+  await expect(queue.locator('[data-entry="api/#34"] [data-line="state"]')).toHaveText("判断待ち");
   await queue.getByRole("link", { name: /^#34/ }).click();
   await page.getByRole("complementary", { name: "実行の詳細" }).getByRole("link", { name: /承認資料を読む/ }).click();
   await same();
@@ -114,7 +116,9 @@ test("見出しのタブで、承認資料から進捗へ移り、同じ資料�
   await tab("進捗").click();
   await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=queue$`));
   const queue = page.getByRole("complementary", { name: "進捗" });
-  await expect(queue.getByRole("link", { name: /^#34/ })).toBeVisible();
+  // 計画が問うている行は、待ち・済みのカードに並ぶ（#1432）
+  const later = queue.locator('section[data-card="later"] > details');
+  await expect(later.locator('[data-entry="api/#34"]')).toHaveCount(1);
   await expect(tab("進捗")).toHaveAttribute("aria-selected", "true");
   await expect(tab("進捗")).toBeFocused();
 
@@ -127,6 +131,7 @@ test("見出しのタブで、承認資料から進捗へ移り、同じ資料�
   await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=queue$`));
 
   // 実行の詳細を開くと、資料のタブは実行の詳細に替わる
+  if ((await later.getAttribute("open")) === null) await later.locator("summary").click();
   await queue.getByRole("link", { name: /^#34/ }).click();
   const runUrl = page.url();
   await expect(tabs.getByRole("tab")).toHaveText(["進捗", "実行の詳細"]);
