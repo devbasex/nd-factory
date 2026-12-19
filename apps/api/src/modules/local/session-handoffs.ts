@@ -11,6 +11,7 @@ import { load, loadAll, loadProject, repositoriesOf } from "../projects/rows.ts"
 import { seatOf } from "../teams/seats-of.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
+import { ANY } from "./rows.ts";
 
 // 前のセッションから続ける（#1162。docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）。
 // 引継ぎ文書の写しを、持ち主だけが読める行に、セッションと文書ごとに最新の 1 つ持つ。正本はコンテナの中の文書のままで、
@@ -18,7 +19,6 @@ import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 
 // 写しを残す長さ（秒）。最後に届いてから 30 日。セッションを削除すると、待たずに消す
 const HANDOFF_RETENTION_SECONDS = 30 * 86_400;
-const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 const sameRepository = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** セッション 1 つの写し。期限を過ぎてまだ消えていない行は除く */

@@ -108,6 +108,54 @@ describe("statusCommand", () => {
     expect(fake.out.join("\n")).toContain("    （ID なし）: 読めない（outside_volume）");
   });
 
+  it("現状固定（#1413）: 動いている間の出力の行を、この順に出す", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot());
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: false }, fake.io)).toBe(0);
+    expect(fake.out).toEqual([
+      `登録: PC ${MACHINE_ID}・接続先 https://api.example.com・PC の状態 online・キーの保存先 file`,
+      "常駐: 動いています（バージョン 0.1.0、起動 2026-12-10T01:00:00.000Z）",
+      "一時停止: していません",
+      "最終送信: 2026-12-10T01:05:00.000Z・サービスの最終受信: 2026-12-10T01:05:00.000Z",
+      "セッション:",
+      "  コンテナ c0-aaaaaa:",
+      "    w-org（オーガナイザー・organizer）: 送っている・status あり",
+      "    w-quiet（秘密の作業・conductor）: 送らない（ND_RUNTIME_NO_RELAY）",
+      "    w-bad: 読めない（outside_volume）",
+      "  コンテナ c1-aaaaaa（開発 1）:",
+      "    w-c1（実装・conductor）: 送っている",
+      "収集コンテナ: running",
+      "  c1-aaaaaa（開発 1）: 動いている（最後に変わった時刻 2026-12-10T01:04:00.000Z）",
+      `ログ: ${join(dir, "logs")}`,
+    ]);
+  });
+
+  it("現状固定（#1413）: --json の欄をこの順に出す", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot());
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: true }, fake.io)).toBe(0);
+    expect(Object.keys(JSON.parse(fake.out.join("\n")) as object)).toEqual([
+      "registration",
+      "runtime",
+      "send_declined",
+      "paused",
+      "pause_log_unreadable",
+      "outdated",
+      "limited",
+      "last_request_at",
+      "last_ok_at",
+      "signing_failed",
+      "sessions",
+      "collector",
+      "log_dir",
+      "log_error",
+    ]);
+  });
+
   it("--json は同じ中身を JSON で出す", async () => {
     await registered();
     await runAlive();

@@ -3,7 +3,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import type { StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { isDelayed } from "./message-delay.ts";
-import { isMessage, matchDelivered } from "./message-history.ts";
+import { isMessage, matchDelivered, typedTextOf } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
 // 会話の流れに出す、画面から送った文の行（docs/nd-factory/detail/local-conversation.md の「送った文の行」）。
@@ -22,8 +22,8 @@ export type SentMark = { badge: StatusBadgeProps; note: MessageKey | null };
 export type SentRow = { key: string; text: string; images: number; at: string; origin?: InputOrigin; inputId: string | null; read: boolean; mark: SentMark };
 
 export type SentPlacement = {
-  /** 会話に載った発言の単位の鍵から、その発言に添える鍵と状態を引く表 */
-  byUnit: ReadonlyMap<string, { key: string; mark: SentMark }>;
+  /** 会話に載った発言の単位の鍵から、その発言に添える鍵と状態を引く表。text は、会話ログの文が打った文と違うときだけ持つ、打ったとおりの文（#1418） */
+  byUnit: ReadonlyMap<string, { key: string; mark: SentMark; text?: string }>;
   tail: readonly SentRow[];
 };
 
@@ -49,6 +49,7 @@ const badgeOf = (input: Listed): StatusBadgeProps =>
  */
 export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalInput[], hasOlder: boolean, sending: Sending | null, context: SentContext): SentPlacement {
   const { byUnit, landed } = matchDelivered(units, inputs, hasOlder);
+  const unitTexts = new Map(units.flatMap((unit) => (unit.kind === "human" ? [[unit.key, unit.text] as const] : [])));
   const keyOf = (inputId: string): string => context.keys.get(inputId) ?? `sent:${inputId}`;
   const messages = inputs.filter(isMessage);
   const listed = messages.filter(
@@ -65,7 +66,13 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
     return context.working ? "local.message.delay.working" : null;
   };
   return {
-    byUnit: new Map([...byUnit].map(([unitKey, input]) => [unitKey, { key: keyOf(input.input_id), mark: { badge: BADGES.delivered, note: null } }])),
+    byUnit: new Map(
+      [...byUnit].map(([unitKey, input]) => {
+        const logged = unitTexts.get(unitKey) ?? "";
+        const typed = typedTextOf(logged, input);
+        return [unitKey, { key: keyOf(input.input_id), mark: { badge: BADGES.delivered, note: null }, ...(typed === logged ? {} : { text: typed }) }];
+      }),
+    ),
     tail: all.map(({ key, text, images, at, input }, i) => ({
       key,
       text,

@@ -162,6 +162,8 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
   // 推奨（承認してよいか、直すか、直すならどう直すか）。NDF は選択と理由に分けた `recommend` で知らせる。文の `recommendation` があればそのまま送る
   const recommendation =
     read("recommendation", text.min(1), capped("recommendation", LINE_MAX)) ?? read("recommend", recommendSchema, (value) => capped("recommendation", LINE_MAX)(recommendText(value)));
+  // 版上げの PR が出すバージョンの残りの確認（まとめの Issue の URL と残りの件数）。NDF の文のまま送る
+  const confirmations = read("confirmations", text.min(1), capped("confirmations", LINE_MAX));
   const isMerge = [pulls, head, into, deploys, risks, reask].some((value) => value !== null);
 
   const material = approvalMaterial.safeParse({
@@ -172,6 +174,7 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
     ...(version === null ? {} : { version }),
     ...(on_github === null ? {} : { on_github }),
     ...(recommendation === null ? {} : { recommendation }),
+    ...(confirmations === null ? {} : { confirmations }),
     ...told,
     // 形の違う項目も、知らない項目と同じく名前だけを出す
     unknown_fields: [...Object.keys(fields).filter((name) => name !== "" && !known.has(name) && fields[name] !== null), ...broken].slice(0, 50).map((name) => cut(name, 100)),

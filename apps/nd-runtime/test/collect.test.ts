@@ -194,6 +194,24 @@ describe("collectCommand", () => {
     expect(await landed()).toBe(false);
   });
 
+  it("Claude Code が山かっこの語の前に \\ を足して会話ログに書いても載ったとし、違う文だけが載ったときは載ったとしない（#1418）", async () => {
+    const container = await makeContainer(root, "c1");
+    const { id, dir } = container;
+    const sent = (body: string) => `（nd-factory の画面から ops が送った）\n「流し始めました: ${body}」の形で答えて`;
+    const rowOf = (text: string) => `${JSON.stringify({ type: "user", message: { role: "user", content: `Stop hook blocking error from command "Stop": ${text}\n` } })}\n`;
+    const log = await addContainerSession(container, "w-org", { content: "" });
+    const fileOf = (kind: string): string => join(dir, "messages", `w-org.${kind}`);
+    await mkdir(join(dir, "messages"));
+    await writeFile(fileOf("idle"), "1");
+    await runCollect({ op: "message", container_id: id, session_id: "w-org", message: { input_id: "inp_0190a0b0-0000-7000-8000-000000000002", text: sent("<status>") } });
+    await rename(fileOf("message"), fileOf("handed"));
+    const landed = async () => (await runCollect({ op: "collect", cursors: [], max_bytes: 1 })).response.messages?.[0]?.landed;
+    await appendFile(log, rowOf(sent("<state>")));
+    expect(await landed()).toBe(false);
+    await appendFile(log, rowOf(sent("<\\status>")));
+    expect(await landed()).toBe(true);
+  });
+
   it("2 つのコンテナの 3 つのセッションファイル・status・cursors の増えた分を、コンテナの ID と container.json の名前を付けて返す", async () => {
     const c1 = await makeContainer(root, "c1-aaaaaa", { name: "開発 1", dockerId: "d1" });
     const c2 = await makeContainer(root, "c2-bbbbbb", { name: "開発 2", dockerId: "d2" });

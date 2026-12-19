@@ -359,6 +359,21 @@ describe("承認の詳細（R6）", () => {
     expect(host.querySelector('[data-part="recommendation"]')).toBeNull();
   });
 
+  it("リリースの PR の承認は、推奨のすぐ下に残りの確認を出し、まとめの Issue の URL をリンクにする", async () => {
+    const { host } = screen({ rows: [RELEASE_PULL] });
+    await ready(host);
+    const section = host.querySelector('[data-part="recommendation"] + [data-part="confirmations"]');
+    expect(section?.textContent).toContain((RELEASE_PULL["material"] as Row)["confirmations"] as string);
+    expect(section?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/api/issues/41");
+  });
+
+  it("残りの確認を知らせない NDF の資料には、残りの確認の欄を出さない", async () => {
+    const { confirmations: _, ...material } = RELEASE_PULL["material"] as Row;
+    const { host } = screen({ rows: [{ ...RELEASE_PULL, material }] });
+    await ready(host);
+    expect(host.querySelector('[data-part="confirmations"]')).toBeNull();
+  });
+
   it("リリースの確認とリリースの PR の承認は区分で見分けられ、資料の先頭に承認の種類ごとの固定の文を出さない", async () => {
     const shown = async (row: Row) => {
       const { host } = screen({ rows: [row] });

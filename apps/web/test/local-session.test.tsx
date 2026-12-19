@@ -997,6 +997,18 @@ describe("会話の文", () => {
     expect(host.querySelector('[data-part="sent-state"]')?.closest("li")).toBe(row);
   });
 
+  it("Claude Code が会話ログで <status> を <\\status> に書き換えても、送った文の行は 1 つだけで、打ったとおりの文を出す（#1418）", async () => {
+    const typed = "「流し始めました: <status>」の形で答えて";
+    // 裏で待つ hook が渡した文を、Claude Code が知らせに包んで書いた行
+    const content = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n「流し始めました: <\\status>」の形で答えて\n</system-reminder>';
+    const logged = JSON.stringify({ type: "user", uuid: "s-1418", timestamp: "2026-01-02T00:00:01.000Z", origin: { kind: "task-notification" }, message: { role: "user", content } });
+    const world = worldOf({ main: chunks([human(1), logged], 1000), inputs: [inputOf(1, "delivered", [typed])] });
+    const { host } = await openWith(world);
+    expect(rows(host)).toEqual([[typed, "Claude が読みました"]]);
+    expect(text(host)).not.toContain("<\\status>");
+    expect(text(host).split(typed).length - 1).toBe(1);
+  });
+
   it("送れなかったときは、欄に文を戻し、理由を出す（#1044）", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000), createRejected: "question_closed" });
     const { host } = await openWith(world);

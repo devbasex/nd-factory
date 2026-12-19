@@ -35,9 +35,19 @@ const evidence = z.looseObject({
   clipped: z.boolean(),
   redacted: z.boolean(),
 });
-const questionSchema = z.looseObject({
+// 質問と検証依頼が同じに持つ欄。版と ID が先頭に、出した時刻・状態・会話・リポジトリが末尾に並ぶ
+const askHead = {
   version: z.literal(ASK_VERSION),
   id: z.string().regex(/^[0-9a-f]{32}$/),
+};
+const askLifecycle = {
+  asked_at: z.iso.datetime({ offset: true }),
+  state: z.string(),
+  session: z.string().nullish(),
+  repo: z.string().nullish(),
+};
+const questionSchema = z.looseObject({
+  ...askHead,
   source: text,
   question: text,
   blocked: text,
@@ -47,15 +57,11 @@ const questionSchema = z.looseObject({
   recommendation: z.looseObject({ option: text, reason: text }),
   changes_if: z.string().nullish(),
   reversible: z.string().nullish(),
-  asked_at: z.iso.datetime({ offset: true }),
-  state: z.string(),
-  session: z.string().nullish(),
-  repo: z.string().nullish(),
+  ...askLifecycle,
 });
 // 検証依頼（NDF 12.4.6 から。ask.schema.json の verification）。書式の欄は request が持つ
 const verificationSchema = z.looseObject({
-  version: z.literal(ASK_VERSION),
-  id: z.string().regex(/^[0-9a-f]{32}$/),
+  ...askHead,
   kind: z.literal("verification"),
   request: z.looseObject({
     title: text,
@@ -67,10 +73,7 @@ const verificationSchema = z.looseObject({
     steps: z.array(z.looseObject({ open: text, do: text, expect: text })).min(1).max(VERIFY_STEPS_MAX),
     rollback: text,
   }),
-  asked_at: z.iso.datetime({ offset: true }),
-  state: z.string(),
-  session: z.string().nullish(),
-  repo: z.string().nullish(),
+  ...askLifecycle,
 });
 const listOutput = z.looseObject({ items: z.array(z.unknown()) });
 

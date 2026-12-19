@@ -82,6 +82,22 @@ describe("matchDelivered", () => {
   });
 });
 
+// Claude Code は、知らせに包む文の中の山かっこの語の前に \\ を足して会話ログに書くことがある（#1418）
+describe("会話ログで書き換わった文", () => {
+  const typed = "「流し始めました: <status>」の形で答えて";
+  const logged = "「流し始めました: <\\status>」の形で答えて";
+
+  it("<status> が <\\status> で載ったときは載ったとし、違う文だけが載ったときは載ったとしない", () => {
+    const sent = [input(typed, 1, "delivered")];
+    expect(matchDelivered([human(logged, 2, true)], sent, false).landed.has(sent[0]!)).toBe(true);
+    expect(matchDelivered([human("「流し始めました: <\\state>」の形で答えて", 2, true)], sent, false).landed.has(sent[0]!)).toBe(false);
+  });
+
+  it("入力欄の履歴には、打ったとおりの文を 1 つだけ入れる", () => {
+    expect(sentTexts([human(logged, 2, true)], [input(typed, 1, "delivered")], false)).toEqual([typed]);
+  });
+});
+
 describe("moveRecall", () => {
   it("前へたどって戻ると、書きかけの文に着く。両端の先へは移らない", () => {
     const start = startRecall(["a", "b"], "書きかけ");

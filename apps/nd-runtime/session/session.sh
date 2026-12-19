@@ -829,6 +829,9 @@ EOF
 claude-entry)
   entry=${ND_CLAUDE_ENTRY:-/usr/local/bin/claude}
   [ ! -L "$entry" ] || ln -sfn "$(readlink -f "$entry")" "$claude_real"
+  # clis.sh が最新にした本体があれば、それを本物にする。npm で入れていた前のイメージのコンテナは、入口がもうリンクでなく、古い本体を指したまま残る（#1363）
+  native=${ND_CLAUDE_BIN:-/usr/local/lib/claude/claude}
+  [ ! -x "$native" ] || ln -sfn "$native" "$claude_real"
   [ -x "$claude_real" ] || fail 1 "claude がありません"
   cat > "$entry.new" << 'EOF'
 #!/bin/sh

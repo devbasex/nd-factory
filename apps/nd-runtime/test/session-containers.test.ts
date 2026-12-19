@@ -2622,7 +2622,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const oldConsult = `${old}\nこれは、仕事のリポジトリのテーマ thm_old の相談である。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
-        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_LANGUAGE: join(root, "language.json") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
       );
     /** 本物の代わりに引数を返す claude を、イメージと同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
     const launched = async (args: string[]): Promise<string[]> => {
@@ -2645,6 +2645,14 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--session-id", "x", 'a b\n"c"']);
       for (const part of parts) expect(args[3]).toMatch(part);
       expect(args[3]).not.toContain("前の版の案内");
+    });
+
+    it("npm の本体を指していた前のコンテナでも、最新にした本体があれば、入口はそれを起動する（#1363）", async () => {
+      expect(await launched(["auth"])).toEqual(["auth"]);
+      await mkdir(join(root, "native"));
+      await writeFile(join(root, "native", "claude"), "#!/bin/bash\necho native\n", { mode: 0o755 });
+      await bash("bash", [script, "claude-entry"]);
+      expect(await bash(join(root, "bin", "claude"), ["auth"])).toBe("native\n");
     });
 
     it("相談の材料の写しがあれば、置き場と読んだ時刻を案内に入れる（#820）", async () => {

@@ -138,6 +138,7 @@ describe("守り", () => {
     await s.create({ changes: [LIMIT, { key: "sample.mode", value: '"high"', expected: null }] });
     const row = s.w.table.rows("audit").find((r) => r["operation"] === "ndf_setting_pulls.create" && r["item_index"] !== undefined);
     expect(row).toMatchObject({ pk: `PROJECT#${PRJ}`, actor: { user_id: OWNER }, settings: [{ scope: "repo", key: "sample.limit", action: "change" }, { scope: "repo", key: "sample.mode", action: "add" }] });
-    expect(JSON.stringify(s.w.table.rows("audit"))).not.toMatch(/31415|27182|high/);
+    // ID は乱数の 16 進なので、値の数字が ID の中に偶然現れても当たらないよう、前後が 16 進の文字でないものだけを値とみなす
+    expect(JSON.stringify(s.w.table.rows("audit"))).not.toMatch(/(?<![0-9a-f])(?:31415|27182)(?![0-9a-f])|high/i);
   });
 });

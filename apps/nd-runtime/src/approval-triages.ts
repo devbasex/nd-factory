@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
-import { askEvidence, clipAskExcerpt, relayMaterial, type RelayMaterial } from "@nd-factory/contracts/rows/decisions";
+import { askEvidence, clipAskExcerpt, RELAY_APPROVAL_WORDS, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial } from "@nd-factory/contracts/rows/decisions";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
@@ -47,8 +47,9 @@ const USAGE = `使い方:
   nd-approvals answer <digest> --word <回答の語> [--option <選択肢>] [--text <文>] [--step <番号>]
       自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）
   nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>
-      人へ出す。資料は language・title・summary・options（2〜4 個の label と description。承認は word に approved か request_changes、
-      検証依頼は as_expected か cannot）・recommendation（option と reason）・free_text（既定は true）・evidence（kind・ref・note・url・excerpt）
+      人へ出す。資料は language・title・summary・options（2〜4 個の label と description。承認は word に ${RELAY_APPROVAL_WORDS.join("・")}、
+      検証依頼は ${RELAY_VERIFY_WORDS.join("・")} のどれか。ndf ask の質問は word を書かない）・recommendation（option と reason）・free_text（既定は true）・
+      evidence（kind・ref・note・url・excerpt。kind は ${askEvidence.shape.kind.options.join("・")} のどれか。リンクは url に書く）
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   <digest> は nd-approvals の行の digest か、オーガナイザーへの頼みの文に書かれたもの`;
@@ -64,12 +65,37 @@ const evidenceInput = z.strictObject({
 });
 const relayInput = relayMaterial.extend({ free_text: z.boolean().optional(), evidence: z.array(evidenceInput).max(20).optional() });
 
-/** 取り次ぎの資料のファイルを、送る形にする。抜粋は伏せ字を通してから上限で切る */
-export function relayOf(raw: unknown): RelayMaterial | null {
+/** 違反の場所（例: `evidence[0].kind`）。根は「資料」 */
+function issuePath(path: readonly PropertyKey[]): string {
+  const text = path.map((key, i) => (typeof key === "number" ? `[${key}]` : `${i === 0 ? "" : "."}${String(key)}`)).join("");
+  return text === "" ? "資料" : text;
+}
+
+/** 違反 1 件を、場所と期待する値の 1 行にする */
+function issueLine(issue: z.core.$ZodIssue): string {
+  const where = issuePath(issue.path);
+  switch (issue.code) {
+    case "invalid_value":
+      return `${where}: ${issue.values.map(String).join("・")} のどれか`;
+    case "invalid_type":
+      return `${where}: ${issue.expected} の値が要ります`;
+    case "unrecognized_keys":
+      return `${where}: 知らない項目 ${issue.keys.join("・")} があります`;
+    case "too_small":
+      return `${where}: ${issue.origin === "array" ? `${String(issue.minimum)} 個以上` : `${String(issue.minimum)} 文字以上`}`;
+    case "too_big":
+      return `${where}: ${issue.origin === "array" ? `${String(issue.maximum)} 個まで` : `${String(issue.maximum)} 文字まで`}`;
+    default:
+      return `${where}: ${issue.message}`;
+  }
+}
+
+/** 取り次ぎの資料のファイルを、送る形にする。抜粋は伏せ字を通してから上限で切る。形が違えば、違反ごとの 1 行 */
+export function relayOf(raw: unknown): { readonly relay: RelayMaterial } | { readonly problems: readonly string[] } {
   const parsed = relayInput.safeParse(raw);
-  if (!parsed.success) return null;
+  if (!parsed.success) return { problems: parsed.error.issues.map(issueLine) };
   const { evidence = [], free_text = true, ...rest } = parsed.data;
-  return {
+  const relay: RelayMaterial = {
     ...rest,
     free_text,
     evidence: evidence.map((e) => {
@@ -79,6 +105,7 @@ export function relayOf(raw: unknown): RelayMaterial | null {
       return { kind: e.kind, ref: e.ref, command: e.command ?? null, note: e.note ?? null, url: e.url ?? null, excerpt, clipped, redacted: hidden !== source };
     }),
   };
+  return { relay };
 }
 
 const ANSWER_WORDS = ["approved", "request_changes", "reply", "as_expected", "different", "cannot"] as const;
@@ -110,8 +137,8 @@ async function triageOf(action: string, args: readonly string[]): Promise<Triage
       return `取り次ぎの資料 ${values.file} を JSON として読めません`;
     }
     const relay = relayOf(raw);
-    if (relay === null) return "取り次ぎの資料の形が違います（使い方を見てください）";
-    item = { ...base, action, relay };
+    if ("problems" in relay) return ["取り次ぎの資料の形が違います:", ...relay.problems.map((line) => `  ${line}`)].join("\n");
+    item = { ...base, action, relay: relay.relay };
   } else {
     if (values.reason === undefined) return "--reason で取り下げる理由を書いてください";
     item = { ...base, action, reason: values.reason };
