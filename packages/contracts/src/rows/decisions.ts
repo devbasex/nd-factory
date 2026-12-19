@@ -2,7 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { conversationLanguage, githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
-import { overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
@@ -306,6 +306,8 @@ export const approvalRow = overwriteRow(1, {
   triage_until: utcDateTime.optional(),
   triage_reason: triageReason.optional(),
   relay: z.literal(true).optional(),
+  // 同じ出所と要約値の問いへ前の答えを送り直した後に、また来た依頼（docs/nd-factory/detail/decisions.md の「同じ問いへ前の答えを送り直す」）。捌く者へ頼む文に経緯を添える
+  repeated: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });
@@ -330,6 +332,23 @@ export const openApprovalKey = (row: Pick<OpenApprovalRow, "machine_id" | "conta
   sk: `OPEN#${row.container_id}#${row.digest}`,
 });
 
+// 前に答えた問い（MACHINE#<マシン> / ANSWERED#<セッション>#<要約値>。表 local）。同じ出所と要約値の依頼に、前の答えを送り直すための索引で、
+// 答えを渡し終えて待ちが解けたときに、渡した依頼を指して上書きする。答えた時刻から REPEAT_WINDOW_MS で TTL が消す（消えるまでの遅れは、読むときに答えた時刻で照らす）
+export const REPEAT_WINDOW_MS = 24 * 60 * 60_000;
+export const answeredDigestRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: idOf("ses"),
+  digest: sha256Hex,
+  approval_id: idOf("apr"),
+  project_id: idOf("prj"),
+  expire_at: expireAt,
+});
+export type AnsweredDigestRow = z.infer<typeof answeredDigestRow>;
+export const answeredDigestKey = (row: Pick<AnsweredDigestRow, "machine_id" | "container_id" | "digest">): RowKey => ({
+  pk: `MACHINE#${row.machine_id}`,
+  sk: `ANSWERED#${row.container_id}#${row.digest}`,
+});
+
 // 承認資料の切れ端（APPROVAL#<依頼> / MATERIAL#<番号>）。資料の JSON を gzip で縮め、1 行の上限（400 KB）に収まるように切る
 export const MATERIAL_PART_BYTES = 350_000;
 export const materialPartRow = versionlessRow(1, { approval_id: idOf("apr"), part: z.int().min(0).max(99), body: z.instanceof(Uint8Array) });
@@ -339,9 +358,10 @@ export const RELAY_PART_FIRST = 90;
 export const materialPartKey = (row: Pick<MaterialPartRow, "approval_id" | "part">): RowKey => ({ pk: `APPROVAL#${row.approval_id}`, sk: `MATERIAL#${String(row.part).padStart(2, "0")}` });
 
 // 答えた主体。委任なら委任の ID も持つ
-// organizer と butler は、マシンの持ち主のセッションのオーガナイザーかバトラーが自分で答えた（user_id はマシンの持ち主）
+// organizer と butler は、マシンの持ち主のセッションのオーガナイザーかバトラーが自分で答えた（user_id はマシンの持ち主）。
+// system は、同じ問いへの前の答えをサーバーが送り直した（user_id はマシンの持ち主）
 export const answeredBy = z.strictObject({
-  kind: z.enum(["human", "delegation", "organizer", "butler"]),
+  kind: z.enum(["human", "delegation", "organizer", "butler", "system"]),
   user_id: idOf("usr"),
   delegation_id: idOf("dlg").optional(),
 });
@@ -382,4 +402,5 @@ export const approvalCodec = rowCodec({ latest: { version: 1, schema: approvalRo
 export const approvalRefCodec = rowCodec({ latest: { version: 1, schema: approvalRefRow }, writeVersion: 1, keyOf: approvalRefKey });
 export const openApprovalCodec = rowCodec({ latest: { version: 1, schema: openApprovalRow }, writeVersion: 1, keyOf: openApprovalKey });
 export const materialPartCodec = rowCodec({ latest: { version: 1, schema: materialPartRow }, writeVersion: 1, keyOf: materialPartKey });
+export const answeredDigestCodec = rowCodec({ latest: { version: 1, schema: answeredDigestRow }, writeVersion: 1, keyOf: answeredDigestKey });
 export const answerCodec = rowCodec({ latest: { version: 1, schema: answerRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: answerKey });

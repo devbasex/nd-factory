@@ -5,7 +5,8 @@ import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { isContentRejected } from "@nd-factory/core/retry";
 import type { LocalMachineRoutes } from "../local/index.ts";
-import type { ApprovalMachineRoutes } from "../decisions/session.ts";
+import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
+import type { Id } from "@nd-factory/core/ids";
 import { heartbeatsCreate } from "./heartbeats.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
@@ -193,8 +194,8 @@ type Exchange = {
   readonly nowMs: number;
 };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
-// conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number };
+// conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> } };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -253,12 +254,13 @@ async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
 }
 
 // 承認資料と答えの受け渡し。要求の照合と記録を先に確定させ、依頼はその後に 1 つずつ別のトランザクションで書く。
-// 途中で投げたら 503 にし、マシンが同じ要求を送り直す
+// 途中で投げたら 503 にし、マシンが同じ要求を送り直す。同じ問いへ前の答えを送り直したら、主体 system の行を依頼と同じトランザクションで残す
 async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, approvals, auditOf, log } = exchange;
   const request = approvalRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [auditOf()], async () => ({ result: await approvals.create(deps.db, auth.row, request.data, deps.clock, log) }));
+  const resent: ResentAudit = ({ approvalId, projectId, reasons }) => auditOf({ system: { projectId }, targetIds: { approval_id: approvalId }, reasons });
+  return commitAndReply(exchange, [auditOf()], async () => ({ result: await approvals.create(deps.db, auth.row, request.data, deps.clock, log, resent) }));
 }
 
 async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {

@@ -38,6 +38,9 @@ covers:
   - "packages/contracts/src/operation.ts"
   - "packages/contracts/src/client.ts"
   - "packages/contracts/src/settings.ts"
+  - "packages/contracts/test/fixtures/rows.ts"
+  - "packages/contracts/test/row-codec.test.ts"
+  - "packages/contracts/test/rows.test.ts"
 ---
 # スキーマの正本（contracts）
 

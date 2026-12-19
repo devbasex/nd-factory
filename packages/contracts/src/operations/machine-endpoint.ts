@@ -107,7 +107,8 @@ const { self: selfDiff } = ownedBy("#819");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
-  selfApproval("machine", "machine.approvals.create", "write"),
+  // 同じ問いへ前の答えを送り直した依頼を、主体 system で操作の記録に残す
+  selfApproval("machine", "machine.approvals.create", "write", { auditKeys: ["approval_id"] }),
   selfApproval("machine", "machine.approval_answers.list", "write"),
   selfApproval("machine", "machine.approval_answer_results.create", "write"),
   // バトラーかオーガナイザーが自分で答えた・人へ出した・取り下げた依頼を、返した者とともに操作の記録に残す

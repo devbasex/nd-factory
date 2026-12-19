@@ -31,7 +31,12 @@ export type TriageAsk = {
   readonly answerable: boolean;
   // 取り下げられるか（`ndf ask` の質問と検証依頼だけ）
   readonly withdrawable: boolean;
+  // 同じ問いへ前の答えを送り直した後に、また来た依頼か
+  readonly repeated?: boolean;
 };
+
+/** 同じ問いが繰り返されたときに、頼む文へ添える経緯 */
+export const TRIAGE_REPEATED_NOTE = "経緯: 24 時間以内に答えた同じ問いへ、前の答えを 1 回送り直しましたが、また同じ問いが出ました。前の答えでは進まない理由を確かめてから捌いてください。";
 
 /** 頼む先の会話へ送る、依頼を捌くよう頼む文 */
 export function triageAskText(ask: TriageAsk): string {
@@ -46,6 +51,7 @@ export function triageAskText(ask: TriageAsk): string {
     `${ISSUER_NAMES[ask.issuer]}が人への問いを出しました。画面にはまだ出していません。`,
     `内容: ${ask.title}（${where}・区分 ${ask.gate}）`,
     `期限: ${ask.until}（過ぎると元の形のまま人へ出ます）`,
+    ...(ask.repeated === true ? [TRIAGE_REPEATED_NOTE] : []),
     `${name}の権限で済むものは人に問わずに捌き、人の判断が必要なものだけを、判断に必要な材料を付けて人へ出してください。`,
     ...choices,
   ].join("\n");
