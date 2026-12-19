@@ -513,6 +513,47 @@ const idsOfTarget = (target: string): Record<string, string> => {
 // 残った件のプロジェクトを見られない。送らずに、サーバーが見られない対象に返すのと同じ理由を出す
 const DENIED: WriteOutcome = { kind: "rejected", status: 404, reason: "not_found", retryAfter: null };
 
+// 送る前の記録。秘密の入力を持つ操作は、項目と入力を残さず、状態だけを読み直す
+function unsentWrite(owner: SessionOwner, def: OperationDef, built: BuiltItem, input: unknown, ids: SubmitContext["ids"], routeProjectId: string | null): UnconfirmedWrite {
+  const projectId = typeof built.item[PROJECT_FIELD] === "string" ? (built.item[PROJECT_FIELD] as string) : routeProjectId;
+  const withBody = built.idempotencyKey !== null && !def.secretInput;
+  return {
+    id: built.localId,
+    operation: def.name,
+    userId: owner.userId,
+    target: targetOf(ids),
+    projectId,
+    item: def.secretInput ? null : built.item,
+    input: def.secretInput ? null : input,
+    idempotencyKey: built.idempotencyKey,
+    resend: withBody ? "with_body" : "state_only",
+    phase: "sending",
+    sentAt: null,
+    sentPerf: null,
+    lastReply: null,
+  };
+}
+
+// 記録を登録できなかったときの結果
+function unclaimedOutcome(got: Exclude<ClaimResult, { kind: "claimed" }>): WriteOutcome {
+  switch (got.kind) {
+    case "busy":
+      return { kind: "busy" };
+    case "session":
+      return { kind: "aborted" };
+    case "denied":
+      return DENIED;
+    case "existing":
+      return { kind: "resume", pending: got.pending };
+  }
+}
+
+// 送った時刻。応答の Date を読めなければ、送る前に読んだ API の時刻（読んでいなければ null）
+function sentAtOf(reply: Exclude<ApiReply, { kind: "aborted" }>, apiNow: number | null): number | null {
+  const date = reply.kind === "response" && reply.date !== null ? Date.parse(reply.date) : Number.NaN;
+  return Number.isNaN(date) ? apiNow : date;
+}
+
 export function createWriter<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: WriterOptions): Writer<R> {
   const ops = options.ops ?? (OPERATIONS as readonly OperationDef[]);
   const call = callerOf(client);
@@ -653,28 +694,9 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     ctx: SubmitContext,
     anew: boolean,
   ): Promise<WriteOutcome> {
-    const projectId = typeof built.item[PROJECT_FIELD] === "string" ? (built.item[PROJECT_FIELD] as string) : (options.routeProjectId ?? null);
-    const withBody = built.idempotencyKey !== null && !def.secretInput;
-    const pending: UnconfirmedWrite = {
-      id: built.localId,
-      operation: def.name,
-      userId: owner.userId,
-      target: targetOf(ctx.ids),
-      projectId,
-      item: def.secretInput ? null : built.item,
-      input: def.secretInput ? null : input,
-      idempotencyKey: built.idempotencyKey,
-      resend: withBody ? "with_body" : "state_only",
-      phase: "sending",
-      sentAt: null,
-      sentPerf: null,
-      lastReply: null,
-    };
+    const pending = unsentWrite(owner, def, built, input, ctx.ids, options.routeProjectId ?? null);
     const got = await store.claim(pending, { anew });
-    if (got.kind === "busy") return { kind: "busy" } as const;
-    if (got.kind === "session") return { kind: "aborted" } as const;
-    if (got.kind === "denied") return DENIED;
-    if (got.kind === "existing") return { kind: "resume", pending: got.pending } as const;
+    if (got.kind !== "claimed") return unclaimedOutcome(got);
     const { claim } = got;
 
     const ticket = io.device === null ? null : await io.device.begin();
@@ -686,13 +708,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       return { kind: "aborted" } as const;
     }
     const verdict = classifyDirect(reply, false);
-    const date = reply.kind === "response" && reply.date !== null ? Date.parse(reply.date) : Number.NaN;
-    const current: UnconfirmedWrite = {
-      ...pending,
-      sentAt: Number.isNaN(date) ? (time?.apiNow ?? null) : date,
-      sentPerf,
-      lastReply: verdict,
-    };
+    const current: UnconfirmedWrite = { ...pending, sentAt: sentAtOf(reply, time?.apiNow ?? null), sentPerf, lastReply: verdict };
     if (verdict.kind === "confirmed") {
       await store.settle(claim);
       return confirmed(def, verdict, false);

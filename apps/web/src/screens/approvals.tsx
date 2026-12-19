@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import type { ListRow, PagesRead, RouteClient, RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
-import type { MessageKey } from "../i18n/translate.ts";
+import type { MessageKey, Translator } from "../i18n/translate.ts";
 import type { PlacesSnapshot } from "../offline/sync.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -20,7 +20,7 @@ import { usePanelWidth } from "./local/panel-width.ts";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
-import type { ProjectsCheck, ReadSpec } from "./shared/read.ts";
+import type { ProjectsCheck, ReadSpec, ReadState } from "./shared/read.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
@@ -274,6 +274,75 @@ function stateBodyOf({ denied, read, empty, cached, quiet }: StateBodyInput): Re
   return null;
 }
 
+type ApprovalsFiltersProps = {
+  kinds: readonly BellKind[];
+  kind: string;
+  onKind: (value: string) => void;
+  projectIds: readonly string[];
+  project: string;
+  names: ReadonlyMap<string, string>;
+  onProject: (value: string) => void;
+};
+
+// 種類とプロジェクトの絞り込み。選べるものが 2 つ以上あるときだけ出す
+function ApprovalsFilters({ kinds, kind, onKind, projectIds, project, names, onProject }: ApprovalsFiltersProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      {kinds.length > 1 ? (
+        <SelectField
+          label={t("screens.approvals.actions.filterKind")}
+          value={kind}
+          options={[{ value: "", label: t("screens.approvals.items.allProjects") }, ...kinds.map((name) => ({ value: name, label: t(KIND_KEYS[name]) }))]}
+          onChange={onKind}
+        />
+      ) : null}
+      {projectIds.length > 1 ? (
+        <SelectField
+          label={t("screens.approvals.actions.filter")}
+          value={project}
+          options={[
+            { value: "", label: t("screens.approvals.items.allProjects") },
+            ...projectIds.map((id) => ({ value: id, label: names.get(id)! })),
+          ]}
+          onChange={onProject}
+        />
+      ) : null}
+    </>
+  );
+}
+
+type ApprovalsNoticesProps = { failedAt: number | null; unreadProjects: number; notice: string | null; onClose: () => void };
+
+// 一覧の上の知らせ。読み直しの失敗・読めないプロジェクトの数・答えた知らせ
+function ApprovalsNotices({ failedAt, unreadProjects, notice, onClose }: ApprovalsNoticesProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      {failedAt !== null ? <ReloadFailedNotice at={failedAt} /> : null}
+      {unreadProjects > 0 ? (
+        <p className="nd-note" role="status" data-unread-projects="">
+          {t("screens.approvals.states.unreadProjects", { count: unreadProjects })}
+        </p>
+      ) : null}
+      {notice === null ? null : (
+        <p className="nd-note" role="status" data-part="answered-notice">
+          {notice}
+          <Button onClick={onClose}>{t("common.close")}</Button>
+        </p>
+      )}
+    </>
+  );
+}
+
+// 行の題。題が無ければ最初の質問の文、それも無ければ種類の既定の題
+function entryTitle(entry: Entry, questions: ReadonlyMap<string, readonly AskedQuestion[]>, t: Translator): string {
+  return entry.title ?? questions.get(entry.key)?.[0]?.questions[0]?.question ?? t(`screens.approvals.titles.${entry.kind}`);
+}
+
+// 読めなかったプロジェクトの数。行を読めていなければ 0
+const unreadProjectsOf = (read: ReadState<ApprovalRow[]>): number => (read.kind === "rows" ? (read.unreadProjects ?? 0) : 0);
+
 export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreenProps) {
   const { t } = useI18n();
   const { names: listedNames, denied, check } = useProjects(projects);
@@ -323,7 +392,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   const { all, waiting, others } = entriesOf(value ?? [], items, feed, answered);
   const questions = useAskedQuestions(client, io, items);
   const pending = usePendingTargets(io.device, all.map((entry) => entry.key).join());
-  const unreadProjects = read.kind === "rows" ? (read.unreadProjects ?? 0) : 0;
+  const unreadProjects = unreadProjectsOf(read);
 
   const storedNames = useStoredNames(io.device, all.map((entry) => entry.projectId).join());
   const names = listedNames ?? storedNames;
@@ -334,8 +403,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
 
   const { selectedKey, selected } = useSelected(all, search);
   const hrefOf = (key: string | null): string => itemSearch(search, key);
-  const textOf = (entry: Entry): string =>
-    entry.title ?? questions.get(entry.key)?.[0]?.questions[0]?.question ?? t(`screens.approvals.titles.${entry.kind}`);
+  const textOf = (entry: Entry): string => entryTitle(entry, questions, t);
   const [notice, setNotice] = useState<string | null>(null);
   // 答えたら、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る
   const advance = (entry: Entry, message: MessageKey) => {
@@ -384,25 +452,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
       <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>
         <div className="nd-waiting-list">
         {read.kind === "error" ? <ErrorNotice code="unavailable" onRetry={read.reload} /> : null}
-        {kinds.length > 1 ? (
-          <SelectField
-            label={t("screens.approvals.actions.filterKind")}
-            value={kind}
-            options={[{ value: "", label: t("screens.approvals.items.allProjects") }, ...kinds.map((name) => ({ value: name, label: t(KIND_KEYS[name]) }))]}
-            onChange={setOnlyKind}
-          />
-        ) : null}
-        {shownIds.length > 1 ? (
-          <SelectField
-            label={t("screens.approvals.actions.filter")}
-            value={filter}
-            options={[
-              { value: "", label: t("screens.approvals.items.allProjects") },
-              ...shownIds.map((id) => ({ value: id, label: names.get(id)! })),
-            ]}
-            onChange={setOnly}
-          />
-        ) : null}
+        <ApprovalsFilters kinds={kinds} kind={kind} onKind={setOnlyKind} projectIds={shownIds} project={filter} names={names} onProject={setOnly} />
         <section aria-label={t("screens.approvals.items.waiting")} data-section="waiting">
           <h2>{t("screens.approvals.items.waiting")}</h2>
           {/* 枠の一覧を読めていない間は、0 件と言わない */}
@@ -444,18 +494,7 @@ export function ApprovalsScreen({ client, io, frame, projects }: ApprovalsScreen
   return (
     <>
       <TopBar title={t("routes.approvals.title")} />
-      {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
-      {unreadProjects > 0 ? (
-        <p className="nd-note" role="status" data-unread-projects="">
-          {t("screens.approvals.states.unreadProjects", { count: unreadProjects })}
-        </p>
-      ) : null}
-      {notice === null ? null : (
-        <p className="nd-note" role="status" data-part="answered-notice">
-          {notice}
-          <Button onClick={() => setNotice(null)}>{t("common.close")}</Button>
-        </p>
-      )}
+      <ApprovalsNotices failedAt={read.kind === "rows" ? read.failedAt : null} unreadProjects={unreadProjects} notice={notice} onClose={() => setNotice(null)} />
       {body}
     </>
   );

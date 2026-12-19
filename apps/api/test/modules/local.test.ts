@@ -646,6 +646,19 @@ describe("localSessionsListHandler", () => {
     expect((await listSessions(e)).items.map((i) => [i.session_id, i["continues"]])).toEqual([["organizer-1", null], ["organizer-2", "organizer-1"]]);
   });
 
+  // NOTE: 現状固定（#1350 のリファクタリングの前に、行の項目の並びと、無い項目の既定の値を固定する）
+  it("無い項目は null（open_questions は空の配列）で返り、項目は決まった順に並ぶ", async () => {
+    const e = env();
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH)));
+    seedSession(e);
+    const [item] = (await listSessions(e)).items;
+    expect(Object.keys(item ?? {})).toEqual([
+      "machine_id", "container_id", "place", "place_state", "session_id", "agent_id", "parent_file_id", "tool_use_id", "name", "role", "started_at",
+      "last_chunk_at", "status", "status_received_at", "open_questions", "state", "continues",
+    ]);
+    expect(item).toMatchObject({ place: { name: null }, agent_id: null, parent_file_id: null, tool_use_id: null, status: null, status_received_at: null, open_questions: [], state: null, continues: null });
+  });
+
   it("行ごとに place・place_state とセッションの状態が付き、本体だけが返る", async () => {
     const e = env();
     e.table.seed(

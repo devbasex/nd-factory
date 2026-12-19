@@ -7,7 +7,6 @@ import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { editorExecArgs, editorReadonly, editorReadonlyArgs } from "../src/editor.ts";
-import { CODE_SERVER_VERSIONS, SESSION_VERSIONS } from "../src/session-image.ts";
 
 // セッションのエディター（session-editor.md の「コンテナの中」「配り方とメモリ」「AI が編集しているファイル」）。
 // session.sh の editor と editor-readonly を、偽の code-server で打つ。偽は受けた引数を書き、--socket の UNIX ソケットで受けた字をそのまま返す
@@ -163,7 +162,7 @@ describe("editorExecArgs", () => {
   });
 });
 
-// イメージの code-server の段の RUN を取り出し、配布元の代わりに手元の tar.gz を返す curl と、置き場を一時のディレクトリへ替えて打つ
+// イメージの code-server の段の RUN を取り出し、配布元の代わりに、最新のリリースの JSON と手元の tar.gz を返す curl と、置き場を一時のディレクトリへ替えて打つ
 describe("イメージの code-server の段", () => {
   async function installStep(): Promise<string> {
     const text = await readFile(DOCKERFILE, "utf8");
@@ -180,8 +179,9 @@ describe("イメージの code-server の段", () => {
     await new Promise((resolve, reject) => execFile("tar", ["-czf", tarball, "-C", join(root, "release"), "code-server-0.0.0-linux-arm64"], (error) => (error === null ? resolve(null) : reject(error))));
     const bin = join(root, "bin");
     await mkdir(bin, { recursive: true });
-    // 渡された URL を書き、-o の先へ手元の tar.gz を写す。uname は aarch64 を返す
-    await writeFile(join(bin, "curl"), `#!/bin/sh\nfor a; do case "$prev" in *o) out=$a ;; esac; prev=$a; done\necho "$prev" > ${join(root, "url")}\ncp ${tarball} "$out"\n`, { mode: 0o755 });
+    // 最新のリリースを聞かれたら、資産の digest に RELEASE_DIGEST を入れた JSON を返す。ほかは渡された URL を書き、-o の先へ手元の tar.gz を写す。uname は aarch64 を返す
+    const latest = JSON.stringify({ tag_name: "v0.0.0", assets: [{ name: "code-server-0.0.0-linux-amd64.tar.gz", digest: `sha256:${"0".repeat(64)}` }, { name: "code-server-0.0.0-linux-arm64.tar.gz", digest: "sha256:DIGEST" }] });
+    await writeFile(join(bin, "curl"), `#!/bin/sh\nfor a; do case "$prev" in *o) out=$a ;; esac; prev=$a; done\ncase "$prev" in *api.github.com*) echo '${latest}' | sed "s/DIGEST/$RELEASE_DIGEST/"; exit 0 ;; esac\necho "$prev" > ${join(root, "url")}\ncp ${tarball} "$out"\n`, { mode: 0o755 });
     await writeFile(join(bin, "uname"), "#!/bin/sh\necho aarch64\n", { mode: 0o755 });
     return createHash("sha256").update(await readFile(tarball)).digest("hex");
   }
@@ -190,15 +190,15 @@ describe("イメージの code-server の段", () => {
     const command = await installStep();
     return await new Promise((resolve) =>
       execFile(
-        "sh",
-        ["-c", command],
-        { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, CODE_SERVER_VERSION: "0.0.0", CODE_SERVER_SHA256_AARCH64: sha256, CODE_SERVER_SHA256_X86_64: "0".repeat(64) } },
+        "bash",
+        ["-euo", "pipefail", "-c", command],
+        { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, RELEASE_DIGEST: sha256 } },
         (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), out: `${stdout}${stderr}` }),
       ),
     );
   }
 
-  it("CPU の SHA-256 と合えば、配布元の linux-arm64 の配布物を入れる", async () => {
+  it("配布元の最新のリリースの linux-arm64 の配布物を、リリースの資産の SHA-256 と合えば入れる", async () => {
     const sha256 = await release();
     const result = await install(sha256);
     expect(result).toMatchObject({ code: 0 });
@@ -207,16 +207,15 @@ describe("イメージの code-server の段", () => {
     expect((await stat(join(root, "opt", "code-server", "bin", "code-server"))).isFile()).toBe(true);
   });
 
-  it("SHA-256 が合わなければ、展開せずに組み立てを止める", async () => {
+  it("リリースの資産の SHA-256 と合わなければ、展開せずに組み立てを止める", async () => {
     await release();
     const result = await install("f".repeat(64));
     expect(result.code).not.toBe(0);
     await expect(stat(join(root, "opt", "code-server"))).rejects.toThrow();
   });
 
-  it("版と CPU ごとの SHA-256 は session-image.ts の 1 か所にあり、イメージの組み立ての引数に渡る", () => {
-    expect(CODE_SERVER_VERSIONS.CODE_SERVER_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-    for (const value of [CODE_SERVER_VERSIONS.CODE_SERVER_SHA256_AARCH64, CODE_SERVER_VERSIONS.CODE_SERVER_SHA256_X86_64]) expect(value).toMatch(/^[0-9a-f]{64}$/);
-    expect(SESSION_VERSIONS).toMatchObject(CODE_SERVER_VERSIONS);
+  it("版と SHA-256 を Dockerfile に書かない（組み立てた時点の最新を使う。#1363）", async () => {
+    const text = await readFile(DOCKERFILE, "utf8");
+    expect(text).not.toMatch(/CODE_SERVER_VERSION|CODE_SERVER_SHA256|[0-9a-f]{64}/);
   });
 });

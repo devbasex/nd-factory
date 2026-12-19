@@ -11,7 +11,7 @@ import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { EMPTY_LIST, localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）、最終閲覧時刻の書き込み。
@@ -46,7 +46,6 @@ const READ_MARK_TTL_SECONDS = 86_400;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 const ITEM_INVALID = { ok: false, status: 400, reason: "item_invalid" } as const;
-const empty: HandlerOutput = { result: { ok: true, items: [], next_cursor: null }, writes: [] };
 
 const textOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
@@ -100,6 +99,11 @@ function placeStateOf(machine: MachineRow, containerId: string): "running" | "st
   return machine.places?.find((place) => place.container_id === containerId)?.state ?? "unknown";
 }
 
+// 行に無い任意の項目は null で返す。keys の順に並べる
+function nullsOf<K extends keyof LocalSessionRow>(row: LocalSessionRow, keys: readonly K[]): Record<K, LocalSessionRow[K] | null> {
+  return Object.fromEntries(keys.map((key) => [key, row[key] ?? null])) as Record<K, LocalSessionRow[K] | null>;
+}
+
 function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>): Record<string, unknown> {
   // サブエージェントの会話は状態を持たない
   const status = row.agent_id === undefined ? statuses.get(`${row.container_id}#${row.session_id}`) : undefined;
@@ -109,18 +113,15 @@ function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: Readon
     place: { name: row.container_name ?? null },
     place_state: placeStateOf(machine, row.container_id),
     session_id: row.session_id,
-    agent_id: row.agent_id ?? null,
-    parent_file_id: row.parent_file_id ?? null,
-    tool_use_id: row.tool_use_id ?? null,
+    ...nullsOf(row, ["agent_id", "parent_file_id", "tool_use_id"]),
     name: row.name,
     role: row.role,
     started_at: row.started_at,
-    last_chunk_at: row.last_chunk_at ?? null,
-    status: status?.status ?? null,
-    status_received_at: status?.received_at ?? null,
+    ...nullsOf(row, ["last_chunk_at"]),
+    status: status === undefined ? null : status.status,
+    status_received_at: status === undefined ? null : status.received_at,
     open_questions: row.open_questions ?? [],
-    state: row.state ?? null,
-    continues: row.continues ?? null,
+    ...nullsOf(row, ["state", "continues"]),
   };
 }
 
@@ -146,7 +147,7 @@ async function placeFilterOf(db: Db, machine: MachineRow, state: string | null):
 export function localSessionsListHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const owner = readerOf(ctx.principal);
-    if (owner === null) return empty;
+    if (owner === null) return EMPTY_LIST;
     const body = record(item);
     const nowMs = ctx.clock.epochMs();
     const only = textOf(body["machine_id"]);

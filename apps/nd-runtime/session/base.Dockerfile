@@ -1,8 +1,9 @@
-# セッションのコンテナの土台のイメージ（docs/nd-factory/detail/session-images.md の「イメージ」）。版の決まったものだけを入れる。
-# Claude Code と NDF は入れない（Dockerfile が重ねる。反映のパイプラインが前もって組み立て、置き場に無ければマシンの上で組み立てる）
-FROM docker:29-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08 AS docker
-FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
-FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+# セッションのコンテナの土台のイメージ（docs/nd-factory/detail/session-images.md の「イメージ」）。版を固定せず、組み立てた時点の最新を使う。
+# Claude Code と NDF は入れない（Dockerfile が重ねる。反映のパイプラインが前もって組み立て、置き場に無ければマシンの上で組み立てる）。
+# Debian の版（bookworm）だけは指定する。下の Chromium のライブラリの名前が Debian の版ごとに違うため（session-images.md の「メジャー版の扱い」）
+FROM docker:cli AS docker
+FROM ghcr.io/astral-sh/uv:latest AS uv
+FROM node:bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends acl ca-certificates curl git jq less locales openssh-client procps python3 tmux unzip xz-utils \
   && curl -fsSLo /usr/share/keyrings/githubcli.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \

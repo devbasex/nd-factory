@@ -214,6 +214,28 @@ function conversationOfQueue(
   };
 }
 
+// 項目の題。リポジトリ・項目の名前・Issue の題（読めていれば）をつなぐ
+function itemTitle(repo: string | null, name: string, title: string | null): string {
+  const suffix = title === null ? "" : ` ${title}`;
+  return `${repo ?? ""}${name}${suffix}`;
+}
+
+// 外した実行か。もう一度動けば最終更新が進むので、また並ぶ。dismissed_runs は、前の版が端末に残した写しには無い
+function isDismissedRun(container: ContainerRow | undefined, run: { issue: number; updatedAt: string }): boolean {
+  return container?.dismissed_runs?.some((d) => d.issue === run.issue && run.updatedAt <= d.until) === true;
+}
+
+// 対処済みにした項目か。理由が変わるまで出さない。dismissed_items は、前の版が端末に残した写しには無い
+function isDismissedItem(container: ContainerRow | undefined, item: { repo: string; name: string; reason: string | null } | null): boolean {
+  return item !== null && container?.dismissed_items?.some((d) => d.repo === item.repo && d.name === item.name && d.reason === item.reason) === true;
+}
+
+// 止まった項目の、セッションのコンテナのリポジトリの実行。コンテナ・Issue・実行が無いか、ほかのリポジトリの実行なら null
+function stoppedRunOf(container: ContainerRow | undefined, { repo, issue, step, run }: Pick<QueueFailure, "repo" | "issue" | "step" | "run">) {
+  if (container === undefined || issue === null || run === null || !isSessionRun(repo ?? "-", container.repository)) return null;
+  return { issue, updatedAt: run.updatedAt, step, stepId: run.stepId, reason: run.reason };
+}
+
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own, answerable }: BellContext): BellItem[] {
   return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, askedAt = null, github = null, refereeHeld = false }): BellItem[] => {
     const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
@@ -222,18 +244,16 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
     // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・会話かレフェリーが受け持つもの）は出さない。承認と同じ判定を使う
     if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed })) return [];
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
-    const run =
-      container === undefined || issue === null || stopped === null || !isSessionRun(repo ?? "-", container.repository) ? null : { issue, updatedAt: stopped.updatedAt, step, stepId: stopped.stepId, reason: stopped.reason };
-    // 外した実行。もう一度動けば最終更新が進むので、また並ぶ。dismissed_runs は、前の版が端末に残した写しには無い
-    if (run !== null && container?.dismissed_runs?.some((d) => d.issue === run.issue && run.updatedAt <= d.until) === true) return [];
-    // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ。dismissed_items は、前の版が端末に残した写しには無い
+    const run = stoppedRunOf(container, { repo, issue, step, run: stopped });
+    if (run !== null && isDismissedRun(container, run)) return [];
+    // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ
     const item = run === null ? planned : null;
-    if (item !== null && container?.dismissed_items?.some((d) => d.repo === item.repo && d.name === item.name && d.reason === item.reason) === true) return [];
+    if (isDismissedItem(container, item)) return [];
     return [
       {
         kind: interrupted === null ? "failure" : "interrupted",
         key: failureKey({ machine_id, session_id, repo, name }),
-        title: `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
+        title: itemTitle(repo, name, title),
         ...conversation,
         since,
         about: { ...(interrupted === null ? { type: "failure", reason } : { type: "interrupted", cause: interrupted, continueProblem }), run, item, recordAt: failurePlace({ repo: repo ?? "-", github }) },
@@ -249,7 +269,7 @@ function queueAskingItems(asking: readonly QueueAsking[], known: readonly Approv
     const entry = { issue, repo: repo ?? "-" };
     if (known.some((row) => row.place?.machine_id === machine_id && row.place.container_id === session_id && isSameApproval(entry, row))) return [];
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
-    if (item !== null && container?.dismissed_items?.some((d) => d.repo === item.repo && d.name === item.name && d.reason === item.reason) === true) return [];
+    if (isDismissedItem(container, item)) return [];
     const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
     if (conversation === null) return [];
     return [
@@ -257,7 +277,7 @@ function queueAskingItems(asking: readonly QueueAsking[], known: readonly Approv
         kind: "approval",
         key: `queue:${machine_id}/${session_id}/${repo ?? ""}${name}`,
         // リリースの確認は Issue を持たないので、リポジトリと出すバージョンの種類を出す
-        title: issue === null ? `${repo ?? ""} ${name}`.trim() : `${repo ?? ""}${name}${title === null ? "" : ` ${title}`}`,
+        title: issue === null ? `${repo ?? ""} ${name}`.trim() : itemTitle(repo, name, title),
         ...conversation,
         since,
         about: { type: "queue", reason, release: issue === null, item },
