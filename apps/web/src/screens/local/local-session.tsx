@@ -24,6 +24,7 @@ import { ConversationFlow } from "../conversation.tsx";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { DevContainerInputNote, isInputRefused } from "../shared/dev-container-input.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
+import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { answerablesOf, ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
@@ -743,10 +744,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
   const { detail, setDetail } = useTranscriptDetail();
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
-  const narrow = window.matchMedia?.("(min-width: 1024px)").matches === false;
+  // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
+  const narrow = useMedia("(max-width: 1023px)");
   // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、画面から始めたセッションのコンテナで、
   // 幅が 640 px 以上のときだけ。スマートフォンの幅では、ツリーと本文とターミナルが詰まって読めない（web-screens.md の「エディターのパネル」）
-  const editorAllowed = isSession && container !== null && machine !== null && window.matchMedia?.("(min-width: 640px)").matches !== false;
+  const phoneWidth = useMedia(NARROW_MEDIA);
+  const editorAllowed = isSession && container !== null && machine !== null && !phoneWidth;
   const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);

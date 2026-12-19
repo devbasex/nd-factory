@@ -324,9 +324,8 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
   become(world, { short_id: 12, state: "stopped", name: "ログイン画面の改善とセッションの期限切れの扱いの見直し" });
   const head = page.locator(".nd-local-head");
   await expect(head.locator("h1")).toHaveText("ログイン画面の改善とセッションの期限切れの扱いの見直し", { timeout: 10_000 });
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 800 });
-    const boxes = await head.locator(".nd-chat-head").evaluate((row) => {
+  const measure = () =>
+    head.locator(".nd-chat-head").evaluate((row) => {
       const box = (el: Element | null) => {
         const r = el!.getBoundingClientRect();
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
@@ -334,6 +333,11 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
       const buttons = [...row.querySelectorAll(".nd-local-actions > * button, .nd-local-actions > button")].filter((el) => el.getClientRects().length > 0).map(box);
       return { name: box(row.querySelector("h1")), actions: box(row.querySelector(".nd-local-actions")), buttons, view: document.documentElement.clientWidth };
     });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    // 幅を変えた直後は、前の幅のボタン（PC の幅だけの「エディター」など）がまだ残っていることがある。描き分けが済むまで待ってから箱を測る（#1351）
+    await expect.poll(async () => (await measure()).buttons.length, { timeout: 10_000 }).toBe(width < 640 ? 2 : 4);
+    const boxes = await measure();
     const overlaps = (a: typeof boxes.name, b: typeof boxes.name) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     // 名前とボタンの列は重ならず、どちらも画面の中にある
     expect(overlaps(boxes.name, boxes.actions)).toBe(false);
