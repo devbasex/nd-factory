@@ -44,14 +44,24 @@ const reading = (over: Row = {}): Row => ({
   ...over,
 });
 
+const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+
 async function serve(page: Page, rows: Row[] = [reading()]): Promise<LocalWorld> {
-  const world = newWorld({ session: sessionRow({ container_id: SES, session_id: SES, name: "acme-web" }), machine: machineRow({ runtime_version: "0.10.0" }) });
+  // 自分で作成したコンテナ（dev-0）もマシンにあるが、表示する場所には出さない（#1374）
+  const world = newWorld({ session: sessionRow({ container_id: SES, session_id: SES, name: "acme-web" }), machine: machineRow({ runtime_version: "0.10.0", places: [{ container_id: "dev-0", container_name: "acme-dev", state: "running", last_seen_at: "2026-01-02T00:00:00.000Z", removed_at: null }] }) });
   world.replies = {
+    "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
+    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]),
+    "repositories.list": listOf([
+      { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] },
+      { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022", project_id: PROJECT, github_repo: "acme/api", primary: false, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] },
+    ]),
     "session_containers.list": listOf([
       {
         machine_id: MACHINE,
         session_id: SES,
-        project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        project_id: PROJECT,
         repository: "acme/web",
         branch: null,
         state: "running",
@@ -83,7 +93,15 @@ test("各行に今効いている値と決めたスコープを出し、開く�
   const world = await serve(page);
   await signIn(page, "/me");
   await page.locator('[data-tab="ndf"]').click();
-  await expect(page.getByLabel("表示する場所")).toHaveValue(`${MACHINE}/${SES}`);
+  // 表示する場所は、マシンとリポジトリを選ぶ。コンテナの名前と種類は出さない（#1374）
+  const placeBox = page.locator('[data-part="ndf-place"]');
+  await expect(page.getByLabel("所有PC", { exact: true })).toHaveValue(MACHINE);
+  await expect(page.getByLabel("リポジトリ", { exact: true })).toHaveValue(`${MACHINE}/acme/web`);
+  await expect(page.getByLabel("リポジトリ", { exact: true }).locator("option")).toHaveText(["acme/api", "acme/web", "選ばない（PC だけ）"]);
+  await expect(placeBox).not.toContainText("コンテナ");
+  await expect(placeBox).not.toContainText("acme-dev");
+  await expect(placeBox).not.toContainText("画面の直し");
+  await expect(page.locator('[data-part="ndf-no-session"]')).toHaveCount(0);
   await expect(effective(page, TURNS)).toHaveText("5 回");
   expect(world.calls.find((call) => call.name === "ndf_settings.list")?.item).toEqual({ machine_id: MACHINE, place: SES });
   await expect(setting(page, TURNS)).toContainText("リポジトリで決定");
@@ -175,8 +193,26 @@ test("NDF が古いときと、まだ値が無いときは、その旨を出す"
   await signIn(page, "/me/ndf-settings");
   await expect(page.locator('[data-problem="unsupported"]')).toContainText("この NDF では設定を表示できません");
   world.replies["ndf_settings.list"] = listOf([]);
-  await page.getByLabel("表示する場所").selectOption(`${MACHINE}/pc`);
+  await page.getByLabel("リポジトリ", { exact: true }).selectOption(`${MACHINE}/pc`);
   await expect(page.locator('[data-part="ndf-missing"]')).toContainText("PC から読み取っています");
+});
+
+test("選んだリポジトリに動いているセッションが無いと、repo の値を読めない理由と読む方法を出し、ユーザーと所有PC の値は読む（#1374）", async ({ page }) => {
+  const world = await serve(page);
+  await signIn(page, "/me/ndf-settings");
+  await expect(effective(page, TURNS)).toHaveText("5 回");
+  world.replies["ndf_settings.list"] = listOf([reading({ place: "pc", values: [value(TURNS, { scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml" })], unknown: [] })]);
+  await page.getByLabel("リポジトリ", { exact: true }).selectOption(`${MACHINE}/acme/api`);
+  const notice = page.locator('[data-part="ndf-no-session"]');
+  await expect(notice).toContainText("acme/api のセッションがこの所有PC にないため、リポジトリの値を読めません");
+  await expect(notice).toContainText("このリポジトリのセッションを始めると読めます");
+  // repo の値はセッションのコンテナから読むので、セッションの無いリポジトリでは「PC だけ」の値を読む
+  await expect(effective(page, TURNS)).toHaveText("3 回");
+  expect(world.calls.filter((call) => call.name === "ndf_settings.list").at(-1)?.item).toEqual({ machine_id: MACHINE, place: "pc" });
+  // 止まったセッションしか無いと、最後に届いた値を出していると添える
+  world.replies["session_containers.list"] = listOf([{ ...(world.replies["session_containers.list"] as { items: Row[] }).items[0], state: "stopped" }]);
+  await page.goto(`/me/ndf-settings?place=${MACHINE}/acme/web`);
+  await expect(page.locator('[data-part="ndf-no-session"]')).toContainText("acme/web の動いているセッションがないため、最後に届いたリポジトリの値を表示しています", { timeout: 15_000 });
 });
 
 test("所有PC の値を追加すると「反映前」と出し、PC が反映すると値が変わる（#752）", async ({ page }) => {
@@ -301,7 +337,7 @@ test("リポジトリの値の変更と削除をためて、1 つの Pull Reques
   const changes = [{ key: TURNS, value: null }, { key: MODE, value: '"high"' }];
   world.replies["ndf_setting_changes.get"] = changesOf([], { pulls: [pull({ changes, state: "handed", number: null })] });
   await bar.getByRole("button", { name: "Pull Request を作成" }).click();
-  await expect.poll(sent).toMatchObject([{ project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011", machine_id: MACHINE, place: SES, changes: [{ key: TURNS, value: null, expected: "5" }, { key: MODE, value: '"high"', expected: null }] }]);
+  await expect.poll(sent).toMatchObject([{ project_id: PROJECT, machine_id: MACHINE, place: SES, changes: [{ key: TURNS, value: null, expected: "5" }, { key: MODE, value: '"high"', expected: null }] }]);
   await expect(bar).not.toContainText("リポジトリの変更 2 件");
   await expect(setting(page, MODE)).toContainText("Pull Request を作成中");
   // PC が作ると、番号を出す
@@ -324,9 +360,9 @@ test("リポジトリの値の行き違いは今の値から選び直せ、作�
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_pulls.create")?.item).toMatchObject({ changes: [{ key: TURNS, value: "8", expected: "6" }] });
   await page.locator('[data-part="ndf-pulls"]').getByRole("button", { name: "変更を取り下げる" }).click();
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.withdraw")?.item).toEqual({ machine_id: MACHINE, change_id: CHANGE.replace("f001", "f002") });
-  // セッションでない場所には、変えるリポジトリが無い
-  await page.getByLabel("表示する場所").selectOption(`${MACHINE}/pc`);
-  await expect(page.locator('[data-part="ndf-none-settable"]')).toContainText("相談でないセッションを選択してください");
+  // リポジトリを選ばなければ、変えるリポジトリが無い
+  await page.getByLabel("リポジトリ", { exact: true }).selectOption(`${MACHINE}/pc`);
+  await expect(page.locator('[data-part="ndf-none-settable"]')).toContainText("表示する場所でリポジトリを選び");
   await page.getByLabel("リポジトリで設定可能な項目だけ").uncheck();
   await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "noRepository");
 });
