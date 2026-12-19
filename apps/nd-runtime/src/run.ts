@@ -188,6 +188,8 @@ export type RunDeps = KeyDeps & {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** WebSocket の ping の間隔（テスト用） */
   pingMs?: number;
+  /** WebSocket の pong を待つ時間（テスト用） */
+  pongTimeoutMs?: number;
   /** 収集コンテナとのやり取り（既定は `docker` のコマンドを打つ。テストは偽の実行器で差し替える） */
   collector?: CollectorContext;
   /** 今の状況のタイトルを作るために、ホストで `env` を打つ実行器（`env` が `claude` を起こす。テストは差し替える） */
@@ -789,6 +791,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let wsRetryAtMs: number | null = socketUrlKnown && !muted ? now() : null;
   let wsFailures = 0;
   let wsNeedsHttp = false;
+  /** 今の接続がつながった時刻。つながっていなければ無し */
+  let wsOpenedAtMs: number | null = null;
+  /** この起動で一度でもつながったか（次につながったときは、つなぎ直しである） */
+  let wsEverOpened = false;
   const onMessage = (type: SocketMessage["type"]): void => {
     if (type === "input") inputsDue = true;
     else if (type === "session") sessionInstructionsDue = true;
@@ -803,13 +809,21 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     wsRetryAtMs = Number.POSITIVE_INFINITY; // つなぐ間は、次を選ばない
     socket.handle = connectWake(ctx, onMessage, {
       ...(deps.pingMs === undefined ? {} : { pingMs: deps.pingMs }),
+      ...(deps.pongTimeoutMs === undefined ? {} : { pongTimeoutMs: deps.pongTimeoutMs }),
       onOpen: () => {
         wsFailures = 0;
+        wsOpenedAtMs = now();
+        logger.info("wake_connected", { reconnect: wsEverOpened });
+        // 切れている間に届いた入力の合図は失われているので、次の間隔を待たずに読む
+        if (wsEverOpened) inputsDue = true;
+        wsEverOpened = true;
         waker.wake();
       },
       onClosed: (info) => {
         socket.handle = null;
         const at = now();
+        logger.info("wake_closed", { reason: info.reason, ...(info.status === undefined ? {} : { status: info.status }), ...(wsOpenedAtMs === null ? {} : { connected_ms: at - wsOpenedAtMs }) });
+        wsOpenedAtMs = null;
         if (info.status === 401) {
           // 要求の nonce が古い。次の HTTP の応答で nonce を受けてからつなぐ
           wsNeedsHttp = true;

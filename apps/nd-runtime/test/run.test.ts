@@ -818,6 +818,54 @@ describe("runCommand: WebSocket と wake", () => {
     expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
   });
 
+  it("ping に pong が返らない接続は、切れたと見てつなぎ直し、つなぎ直した後の wake でも起きる", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    const path = await addSession(h, "w-org", { content: jsonlLine(1) });
+    h.start({ pingMs: 20, pongTimeoutMs: 40 });
+    await h.runUntil(() => chunkCount(h!) >= 1 && ws!.open() === 1);
+    // 途中の NAT が接続を捨てた形。サーバーからは切らない
+    ws.silenceAll();
+    await h.runUntil(() => ws!.connects.length >= 2 && h!.io.err.some((line) => line.includes('"wake_closed"')));
+    await h.runUntil(() => ws!.open() >= 1 && h!.io.err.filter((line) => line.includes('"wake_connected"')).length >= 2);
+    await appendFile(path, jsonlLine(2));
+    h.expectWake();
+    await ws.sendAndWait({ type: "wake" });
+    await h.runUntil(() => chunkCount(h!) >= 2);
+    expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
+  });
+
+  it("つなぎ直したら、60 秒の間隔を待たずに画面からの入力を読む", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1 && ws!.open() === 1);
+    await h.runFor(3_000);
+    const lists = (): number => h!.server.paths.filter((p) => p.endsWith("/local_inputs/list")).length;
+    const before = lists();
+    ws.dropAll();
+    await h.runUntil(() => ws!.connects.length >= 2 && ws!.open() === 1);
+    const at = h.clock.now();
+    await h.runUntil(() => lists() > before);
+    expect(h.clock.now() - at).toBeLessThan(5_000);
+  });
+
+  it("接続の始まりと、終わりの理由・つながっていた長さをログに残す", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1 && ws!.open() === 1);
+    await h.runFor(30_000);
+    ws.dropAll();
+    await h.runUntil(() => ws!.connects.length >= 2 && ws!.open() === 1);
+    const lines = h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines.filter((line) => line["msg"] === "wake_connected").map((line) => line["reconnect"])).toEqual([false, true]);
+    const closed = lines.filter((line) => line["msg"] === "wake_closed");
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toMatchObject({ reason: "closed" });
+    expect(closed[0]!["connected_ms"]).toBeGreaterThanOrEqual(30_000);
+  });
+
   it("握手が 401 のときは、次の HTTP の応答で nonce を受けた後につなぎ直す", async () => {
     ws = await startSocketServer();
     ws.rejectWith(401);

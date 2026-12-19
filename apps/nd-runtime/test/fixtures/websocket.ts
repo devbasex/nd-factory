@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { waitUntil } from "./wait.ts";
 
-// 偽の WebSocket API。握手（101 か、指定した状態コードの拒み）と、`wake` の送信と、クライアントの ping の数え方だけを持つ
+// 偽の WebSocket API。握手（101 か、指定した状態コードの拒み）と、`wake` の送信と、クライアントの ping の数え方と、pong を返さない黙り方だけを持つ
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -29,13 +29,16 @@ export type FakeSocketServer = {
    * `delayMs` は、送るのを遅らせる時間（到着の遅れを試すため）
    */
   sendAndWait(message: unknown, delayMs?: number): Promise<void>;
-  /** つながっている接続を、サーバーから切る */
+  /** つながっている接続を、サーバー から切る */
   dropAll(): void;
+  /** 今つながっている接続を、切らずに黙らせる（ping に pong を返さない。途中の NAT が接続を捨てた形）。後からつながった接続は黙らせない */
+  silenceAll(): void;
   close(): Promise<void>;
 };
 
 export async function startSocketServer(): Promise<FakeSocketServer> {
   const sockets = new Set<Duplex>();
+  const silenced = new Set<Duplex>();
   const connects: IncomingHttpHeaders[] = [];
   let reject: { status: number; headers: Record<string, string> } | undefined;
   const state = { pings: 0, pongs: 0, closes: 0 };
@@ -53,13 +56,15 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
+    // HTTP のサーバーのソケットは半分だけ閉じた形を許すので、クライアントが切ったら、こちらも閉じる
+    socket.on("end", () => socket.destroy());
     socket.on("error", () => undefined);
     socket.on("data", (data: Buffer) => {
       // クライアントのフレームはマスクされている。先頭のフレームの opcode だけを見る
       const opcode = (data[0] ?? 0) & 0x0f;
       if (opcode === 0x9) {
         state.pings += 1;
-        socket.write(Buffer.from([0x8a, 0x00]));
+        if (!silenced.has(socket)) socket.write(Buffer.from([0x8a, 0x00]));
       } else if (opcode === 0xa) {
         state.pongs += 1;
       } else if (opcode === 0x8) {
@@ -100,6 +105,9 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
     },
     dropAll: () => {
       for (const socket of sockets) socket.destroy();
+    },
+    silenceAll: () => {
+      for (const socket of sockets) silenced.add(socket);
     },
     close: () =>
       new Promise<void>((resolve) => {
