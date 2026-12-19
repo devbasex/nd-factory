@@ -155,6 +155,12 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "プロジェクトの指針",
+      "context": "platform",
+      "meaning": "リポジトリの `.ndf/policy.md`。オーナーが決めた、繰り返し当たる判断の基準とやってよいことを持ち、NDF がオーガナイザー・ワーカー・レフェリーに渡す。MVV より下に立ち、コードの書き方は持たない",
+      "source": "docs/nd-factory/detail/repository.md"
+    },
+    {
       "term": "レフェリー",
       "context": "judgment",
       "meaning": "NDF の役の 1 つ。`ndf supervisor` のスクリプトと判断の AI を合わせ、止まった Issue と決めること（`decide:`）を指針と MVV で捌く。同じ止まりを 2 回捌いても直らなければ、会話へ上げる（項目の結果 `escalated`）",
