@@ -55,7 +55,8 @@ covers:
 
 1. 今の版の `clis.sh` を、コンテナの `/opt/nd-session/clis.sh` に root で置く。前のイメージから作ったコンテナにも、今の手順が届く
 2. root で `clis.sh` を打つ。CLI ごとに、配布元の最新の版を読み、入っている版と同じなら何もしない。違えば、取って照合し、新しいファイルが起動する（`--version`）ことを確かめてから入れ替える
-3. NDF を新しくする（`update-ndf`）。NDF のプラグインの更新は Claude Code を使うので、CLI の後にする
+3. `claude-entry` をもう一度打ち、入口が起動する本物を、最新にした本体（`/usr/local/lib/claude/claude`）にする。npm で Claude Code を入れていた前のイメージのコンテナは、入口が npm の古い本体を指しているので、本体を置くだけでは替わらない
+4. NDF を新しくする（`update-ndf`）。NDF のプラグインの更新は Claude Code を使うので、CLI の後にする
 
 | 決めたこと | 理由 |
 | --- | --- |
