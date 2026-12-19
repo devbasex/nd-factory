@@ -1,4 +1,5 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
+import { isGaveUpStop, isRefereeHeld } from "@nd-factory/contracts/queue-failures";
 import { askIdOf, ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -58,6 +59,8 @@ export type QueueEntry = {
   waitKinds: readonly string[];
   /** 失敗か中断で止まり、人が手を打てる（流し直す・会話に頼む・対処済みにする）か。queueView が isAnswerable で決める */
   actionable: boolean;
+  /** レフェリーが捌いている止まりか（#1330）。人が手を打てるものにせず、進捗のパネルで読めるようにだけする */
+  refereeHeld: boolean;
 };
 
 export type QueueView = {
@@ -87,6 +90,9 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
   verifying: { group: "done", key: "local.queue.result.verifying" },
   done: { group: "done", key: "local.queue.result.done" },
 };
+
+/** レフェリーが同じ止まりを 2 回捌いても直らず、オーガナイザーへ上げた項目（`escalated`。#1330）。決められなかった `decide:` の行は NDF の語のまま出す */
+const GAVE_UP: { group: QueueGroup; key: MessageKey } = { group: "failed", key: "local.queue.result.escalated" };
 
 /** 実行の `ndf run --status` の語。キューに無い実行（会話から流したものと、終わったもの）に使う */
 const RUN_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey }>> = {
@@ -127,7 +133,7 @@ function waitOf(wait: NonNullable<QueueItem["waits"]>[number], repo: string): Wa
 function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
   // 止まった Issue の続きを流すと、キューの行より先に実行の方が、待機中か実行中になる
   const resumed = ITEM_RESULTS[item.result]?.group === "failed" && (run?.result === "running" || run?.result === "queued");
-  const known = ITEM_RESULTS[resumed ? run.result : item.result];
+  const known = resumed ? ITEM_RESULTS[run.result] : isGaveUpStop(item) ? GAVE_UP : ITEM_RESULTS[item.result];
   // リリースの判断を問う行は、承認待ちと同じ組で、文言を分ける
   const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
   const running = known?.group === "running";
@@ -151,6 +157,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     planned: true,
     waitKinds: (item.waits ?? []).map((wait) => wait.kind),
     actionable: false,
+    refereeHeld: isRefereeHeld(item),
   };
 }
 
@@ -180,6 +187,7 @@ function runEntry(run: QueueRun, approvals: readonly ApprovalRow[] | null): Queu
     planned: false,
     waitKinds: [],
     actionable: false,
+    refereeHeld: false,
   };
 }
 
@@ -214,7 +222,7 @@ const askedAtOf = (entry: QueueEntry, asked: readonly AskedFailure[]): string | 
 
 /**
  * 止まった行に、人が手を打てるかを付ける。手を打てない失敗（Issue が閉じた・他のマシンの受け持ち・待てば進む）は失敗の組から外し、
- * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）。会話が受け持つ失敗（handed）は、失敗の組に残したまま、手を打てないものにする
+ * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）。会話かレフェリーが受け持つ失敗（handed）は、失敗の組に残したまま、手を打てないものにする
  */
 function judgedEntry(entry: QueueEntry, asked: readonly AskedFailure[], live: boolean): QueueEntry {
   if (!isStop(entry)) return entry;
@@ -222,7 +230,9 @@ function judgedEntry(entry: QueueEntry, asked: readonly AskedFailure[], live: bo
   const handed = isHanded(askedAtOf(entry, asked), entry.run?.updated_at ?? null, live);
   if (handed) return { ...entry, actionable: false };
   const actionable = isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled });
-  if (actionable || entry.group !== "failed") return { ...entry, actionable };
+  // レフェリーが捌いている止まりは、失敗の組に残したまま、会話が受け持つものと同じく人が手を打てるものにしない（#1330）
+  if (actionable) return { ...entry, actionable: !entry.refereeHeld };
+  if (entry.group !== "failed") return { ...entry, actionable };
   return settled ? { ...entry, actionable, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable, group: "other" };
 }
 
@@ -288,6 +298,8 @@ export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason
   askedAt?: string | null;
   /** リポジトリの GitHub の owner/name（nd ランタイムが送ったもの）。送られていなければ null。前の版が端末に残した写しには無い（#1307） */
   github?: string | null;
+  /** レフェリーが捌いている止まりか（#1330）。前の版が端末に残した写しには無い */
+  refereeHeld?: boolean;
 };
 
 /**
@@ -315,6 +327,7 @@ export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueR
     settled: entry.run?.settled === true,
     askedAt: askedAtOf(entry, asked),
     github: entry.github,
+    refereeHeld: entry.refereeHeld,
   }));
 }
 

@@ -55,6 +55,8 @@ function worldOf(): LocalWorld {
     sessionRow({
       session_id: "asker-1",
       name: "acme-asker",
+      // 標準の質問（AskUserQuestion）が開いている
+      open_questions: [`${"0".repeat(32)}-1`],
       state: { kind: "asking", at: new Date().toISOString() },
       status: {
         schema: 1,

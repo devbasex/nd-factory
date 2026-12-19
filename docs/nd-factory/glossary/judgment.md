@@ -7,6 +7,7 @@
 | 語 | 識別子 | 意味 | 廃止した語 | 廃止した識別子 | SSOT |
 | --- | --- | --- | --- | --- | --- |
 | 承認の依頼 | — | ndf run が承認の工程（設計・本番へのマージ）で止まったときと、オーガナイザーが起票を頼んだときに、人の承認を求めるもの | — | — | `docs/nd-factory/design.md` |
+| レフェリー | — | NDF の役の 1 つ。`ndf supervisor` のスクリプトと判断の AI を合わせ、止まった Issue と決めること（`decide:`）を指針と MVV で捌く。同じ止まりを 2 回捌いても直らなければ、会話へ上げる（項目の結果 `escalated`） | — | — | `docs/nd-factory/detail/decisions.md` |
 | 承認資料 | — | 承認の依頼が添える、承認の判断に要る材料（設計の要約と差分・レビューの結果・リンク）。要約値でバージョンを見分ける | — | — | `docs/nd-factory/design.md` |
 | 決まった形の答え | — | スーパーバイザーが待つ Issue とリリースの PR の承認への答えを、文でなく、承認の対象と画面が見せた承認資料の先頭のコミットを持つコマンド（`ndf supervisor --approve`・`--reject`）で渡すもの。NDF は判断の AI を通さずに今の待ちと突き合わせる | — | — | `docs/nd-factory/detail/decisions.md` |
 | 承認のチェック | — | nd-factory の GitHub App が Pull Request の先頭のコミットに付けるステータスチェック（`nd-factory/approval`）。本番へ出す承認の依頼が無い PR と、人が画面で今の先頭を承認した PR だけを成功にする。利用者がブランチの必須のチェックにすると、人の承認の無いマージを GitHub が止める | — | — | `docs/nd-factory/detail/decisions.md` |

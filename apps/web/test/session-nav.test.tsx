@@ -137,7 +137,8 @@ const rowLinks = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElem
 const idsIn = (scope: Element) => [...scope.querySelectorAll("[data-local-session]")].map((row) => row.getAttribute("data-local-session"));
 const groups = (host: HTMLElement) => [...host.querySelectorAll("[data-group]")].map((group) => [group.getAttribute("data-group"), idsIn(group)]);
 const AT = new Date(NOW).toISOString();
-const inState = (kind: string, over: Row = {}) => sessionRow({ session_id: kind, state: { kind, at: AT }, ...over });
+// 標準の質問を待つ会話は、開いている質問を持つ（開いている質問の無い asking は要対応にしない。#1343）
+const inState = (kind: string, over: Row = {}) => sessionRow({ session_id: kind, state: { kind, at: AT }, ...(kind === "asking" ? { open_questions: ["q_1"] } : {}), ...over });
 const ofRepository = (repository: string) => ({ status: { schema: 1, workspace: { repository, branch: "run/7" } } });
 
 beforeEach(() => {
@@ -146,14 +147,13 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe("枠のセッションの一覧", () => {
-  it("同じフォルダの会話をタイトルで見分け、長いタイトルは省略しても全文を読める。フォルダの名前は補助に出す", async () => {
-    const long = `検索の速度の調査${"あ".repeat(180)}`;
-    const { host } = show({ sessions: [sessionRow({ title: "ログイン画面の改善" }), sessionRow({ session_id: "organizer-2", title: long })] });
+  it("会話をフォルダの名前で見分け、長い名前は省略しても全文を読める", async () => {
+    const long = `acme-${"a".repeat(120)}`;
+    const { host } = show({ sessions: [sessionRow({ name: "acme-login" }), sessionRow({ session_id: "organizer-2", name: long })] });
     await until(() => expect(rowLinks(host)).toHaveLength(2));
     const names = [...host.querySelectorAll<HTMLElement>(".nd-session-name")];
-    expect(names.map((name) => name.textContent).sort()).toEqual(["ログイン画面の改善", long].sort());
+    expect(names.map((name) => name.textContent).sort()).toEqual(["acme-login", long].sort());
     expect(names.map((name) => name.title)).toContain(long);
-    expect([...host.querySelectorAll('[data-part="folder"]')].map((e) => e.textContent)).toEqual(["acme-organizer", "acme-organizer"]);
   });
 
   it("状態別は、要対応・実行中・アイドル・状態が分からないの順に出し、停止中は再開できるものを畳んで件数だけを出す（受け入れ条件 1）", async () => {
@@ -219,19 +219,16 @@ describe("枠のセッションの一覧", () => {
   describe("名前と短いセッション ID（#989）", () => {
     const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
     const held = (over: Row = {}): Row => ({ machine_id: MACHINE, session_id: SES, project_id: "prj_a", repository: "acme/web", branch: null, name: "ログインの改善", short_id: 12, state: "running", step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT, ...over });
-    const talk = inContainer(SES, "web", { session_id: "talk", title: "自動のタイトル", state: { kind: "waiting", at: AT } });
+    const talk = inContainer(SES, "web", { session_id: "talk", name: "acme-web", state: { kind: "waiting", at: AT } });
     const row = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-local-session="talk"]')!;
 
-    it("人が付けた名前を自動のタイトルより先に出し、短いセッション ID は補足の行に文字だけで出す（#1083）", async () => {
+    it("セッションの名前を出し、短いセッション ID は補足の行に文字だけで出す（#1083）", async () => {
       const { host } = show({ sessions: [talk], containers: [held()] });
       await until(() => expect(row(host).querySelector(".nd-session-name")?.textContent).toBe("ログインの改善"));
       expect(row(host).querySelector('.nd-session-meta > [data-part="short-id"]')?.textContent).toBe("S12");
       // 行の名前と「⋯」の間に、ボタンの列を置かない。行の外に置くのは「⋯」だけ
       expect(row(host).querySelector(".nd-short-id")).toBeNull();
       expect([...row(host).children].map((child) => child.className)).toEqual(["nd-session", "nd-menu nd-session-menu"]);
-      // 名前を外すと、自動のタイトルに戻る
-      const auto = show({ sessions: [talk], containers: [held({ name: null })] });
-      await until(() => expect(row(auto.host).querySelector(".nd-session-name")?.textContent).toBe("自動のタイトル"));
     });
 
     it("行の「⋯」から短いセッション ID をコピーできる（#1083）", async () => {
@@ -257,24 +254,23 @@ describe("枠のセッションの一覧", () => {
       ["動いているセッション", held(), machineRow()],
       ["止めたセッション", held({ state: "stopped" }), machineRow()],
       ["PC がオフラインのセッション", held({ state: "stopped" }), machineRow({ state: "offline" })],
-    ])("一覧の「⋯」から%sの名前を変え、「自動に戻す」を出す", async (_name, container, machine) => {
+    ])("一覧の「⋯」から%sの名前を変えられ、「自動に戻す」は出さない（#1328）", async (_name, container, machine) => {
       const { host } = show({ machines: [machine], sessions: [talk], containers: [container], writer: true });
       await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(host).querySelector(".nd-session-menu button"));
       const form = row(host).querySelector<HTMLFormElement>('[data-part="rename"]')!;
       expect(form.querySelector("input")!.value).toBe("ログインの改善");
-      const auto = form.querySelector<HTMLButtonElement>('[data-part="rename-auto"]')!;
-      expect([auto.textContent, auto.disabled]).toEqual(["自動に戻す", false]);
-      // 書き換えるまでは保存を押せない
+      expect(buttonNamed(form, "自動に戻す")).toBeUndefined();
+      // 書き換えるまでと、空にした間は保存を押せない
       expect(buttonNamed(form, "名前を保存")!.disabled).toBe(true);
     });
 
-    it("名前を付けていないセッションには「自動に戻す」を出さず、削除の途中は名前を変えさせない", async () => {
-      const auto = show({ sessions: [talk], containers: [held({ name: null })], writer: true });
-      await until(() => expect(row(auto.host).querySelector(".nd-session-menu button")).not.toBeNull());
-      click(row(auto.host).querySelector(".nd-session-menu button"));
-      const form = row(auto.host).querySelector('[data-part="rename"]')!;
-      expect([form.querySelector("input")!.value, form.querySelector('[data-part="rename-auto"]')]).toEqual(["自動のタイトル", null]);
+    it("名前をまだ付けていない前からのセッションは、会話の名前を欄に出し、削除の途中は名前を変えさせない", async () => {
+      const unnamed = show({ sessions: [talk], containers: [held({ name: null })], writer: true });
+      await until(() => expect(row(unnamed.host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(unnamed.host).querySelector(".nd-session-menu button"));
+      const form = row(unnamed.host).querySelector('[data-part="rename"]')!;
+      expect(form.querySelector("input")!.value).toBe("acme-web");
       const deleting = show({ sessions: [talk], containers: [held({ state: "deleting" })], writer: true });
       await until(() => expect(row(deleting.host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(deleting.host).querySelector(".nd-session-menu button"));

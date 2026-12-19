@@ -260,7 +260,7 @@ describe("短いセッション ID と名前の変更（#989）", () => {
     expect(await shortIds(at)).toEqual({ [older]: 1, [newer]: 2, [started]: 3 });
   });
 
-  it("名前を変えると一覧に出て、null で外すと nd ランタイムの決めるタイトルへ戻る。同じ名前の 2 回目は何も書かない", async () => {
+  it("名前を変えると一覧に出る。名前は外せず（null は形の誤り）、同じ名前の 2 回目は何も書かない（#1328）", async () => {
     const at = setup();
     const session = (await at.create({ name: "最初の名前" })).item["session_id"] as string;
     expect(await rename(at, session, "ログインの改善")).toMatchObject({ ok: true, item: { session_id: session, state: "preparing" } });
@@ -268,8 +268,8 @@ describe("短いセッション ID と名前の変更（#989）", () => {
     const version = (await at.list())[0]?.["updated_at"];
     expect(await rename(at, session, "ログインの改善")).toMatchObject({ ok: true });
     expect((await at.list())[0]?.["updated_at"]).toBe(version);
-    expect(await rename(at, session, null)).toMatchObject({ ok: true });
-    expect(await at.list()).toMatchObject([{ name: null }]);
+    expect(await rename(at, session, null)).toMatchObject({ ok: false, status: 400 });
+    expect(await at.list()).toMatchObject([{ name: "ログインの改善" }]);
     // マシンへの指示は増やさない
     expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 1 }]);
   });
@@ -291,7 +291,53 @@ describe("短いセッション ID と名前の変更（#989）", () => {
     const session = await at.created();
     expect(await rename(at, session, "ほかの人", human(MEMBER))).toEqual(NOT_FOUND);
     expect(await rename(at, session, "委任", delegation(OWNER) as never)).toMatchObject({ status: 403 });
-    expect(await at.list()).toMatchObject([{ name: null }]);
+    expect(await at.list()).toMatchObject([{ name: "Web 2026-12-10 03:04" }]);
+  });
+});
+
+describe("始めたときの名前（#1328）", () => {
+  const conversation = (at: ReturnType<typeof setup>, session_id: string, started_at: string, title?: string) =>
+    at.table.seed("local", {
+      ...writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: session_id, session_id: `organizer-${Date.parse(started_at) / 1000}`, name: "acme-web", role: "organizer", started_at, files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }),
+      // 前の版の nd ランタイムが書いた会話のタイトル（もう形に無い）
+      ...(title === undefined ? {} : { title }),
+    });
+  const names = async (at: ReturnType<typeof setup>) => Object.fromEntries((await at.list()).map((row) => [row["session_id"], row["name"]]));
+
+  it("名前を決めずに始めると、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にし、決めて始めたらその名前のままにする", async () => {
+    const at = setup();
+    at.table.seed("users", { ...at.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }), time_zone: "Asia/Tokyo" });
+    const unnamed = await at.created();
+    const named = (await at.create({ name: "ログインの改善" })).item["session_id"] as string;
+    expect(await names(at)).toEqual({ [unnamed]: "Web 2026-12-10 12:04", [named]: "ログインの改善" });
+  });
+
+  it("会話の状況が変わっても、セッションの名前は変わらない", async () => {
+    const at = setup();
+    const session = await at.running();
+    const before = await names(at);
+    await at.report(session, { kind: "running", repository: { ndf: true, branches: ["main"] } });
+    at.now.ms += 60 * 60_000;
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session as Id<"ses">, state: "running" }], at.now.ms);
+    expect(await names(at)).toEqual(before);
+  });
+
+  it("名前の無い前からのセッションには、ハートビートで、前の版の会話のタイトルを人が決めた名前としてそのまま付け、無ければ始めたときの名前を付ける。付けた後は変えない", async () => {
+    const at = setup();
+    const titled = `ses_${uuid(0x93)}` as Id<"ses">;
+    const untitled = `ses_${uuid(0x94)}` as Id<"ses">;
+    at.session({ session_id: titled, short_id: 1 });
+    at.session({ session_id: untitled, short_id: 2, created_at: "2026-12-01T09:30:00.000Z" });
+    conversation(at, titled, "2026-12-01T00:00:00.000Z", "前の会話のタイトル");
+    conversation(at, titled, "2026-12-02T00:00:00.000Z", `  ${"検".repeat(80)}  `);
+    conversation(at, untitled, "2026-12-02T00:00:00.000Z");
+    expect(await names(at)).toEqual({ [titled]: null, [untitled]: null });
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
+    // 新しい会話のタイトルを、名前の長さまでで使う
+    expect(await names(at)).toEqual({ [titled]: "検".repeat(64), [untitled]: "Web 2026-12-01 09:30" });
+    conversation(at, untitled, "2026-12-03T00:00:00.000Z", "後から届いたタイトル");
+    await containersHeartbeat(at.db, OWNED, undefined, T0);
+    expect(await names(at)).toEqual({ [titled]: "検".repeat(64), [untitled]: "Web 2026-12-01 09:30" });
   });
 });
 
@@ -742,19 +788,12 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
   });
 });
 
-describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
-  const REASON = "検査が 3 回落ちた";
-  const stuck = (reason: string, over: Partial<HeartbeatQueue["queue"]["items"][number]> = {}): HeartbeatQueue["queue"] => ({
-    status_version: "1",
-    state: "running",
-    concurrency: null,
-    running: null,
-    items: [{ kind: "issue", repo: "web", name: "#102", result: "stuck", reason, title: "一覧の並び順を直す", position: null, waits: null, ...over }],
-    runs: [],
-  });
+describe("レフェリーが直せなかった止まりを会話へ自動で頼む（#1084・#1330）", () => {
+  // レフェリーが同じ止まりを 2 回捌いても直らずに上げた項目の理由（devbasex/ai-plugins#6488 の `ndf supervisor --status` の形）
+  const REASON = "止まりが直らない（build: 検査が 3 回落ちた）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
   const stoppedRun = (over: Partial<HeartbeatQueue["queue"]["runs"][number]>): HeartbeatQueue["queue"]["runs"][number] => ({
-    repo: "-",
-    issue: 985,
+    repo: "web",
+    issue: 102,
     result: "stopped",
     step: "build",
     reason: "AI が何も変えなかった",
@@ -763,7 +802,17 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
     started_at: null,
     updated_at: new Date(T0).toISOString(),
     steps: null,
+    settled: false,
     ...over,
+  });
+  // 上げた止まりの項目と、その実行（Issue と PR の状態を読めて、済んでいないと分かったもの）
+  const stuck = (reason: string, over: Partial<HeartbeatQueue["queue"]["items"][number]> = {}, run: Partial<HeartbeatQueue["queue"]["runs"][number]> = {}): HeartbeatQueue["queue"] => ({
+    status_version: "1",
+    state: "running",
+    concurrency: null,
+    running: null,
+    items: [{ kind: "issue", repo: "web", name: "#102", result: "escalated", reason, title: "一覧の並び順を直す", position: null, waits: null, ...over }],
+    runs: [stoppedRun(run)],
   });
   const asking = async (options: { conversation?: boolean; container?: "running" | "stopped" } = {}) => {
     const w = world();
@@ -780,7 +829,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
   };
   const text = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
 
-  it("失敗が届くと、人の操作なしで、そのセッションの会話へ「会話に対処を頼む」と同じ文を 1 回だけ作り、操作の記録に 1 行残す。届き続けても頼み直さない", async () => {
+  it("上げた止まりが届くと、人の操作なしで、そのセッションの会話へ「会話に対処を頼む」と同じ文を 1 回だけ作り、操作の記録に 1 行残す。届き続けても頼み直さない", async () => {
     const at = await asking();
     await at.send(stuck(REASON));
     at.now.ms += 60_000;
@@ -794,8 +843,9 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
   it("理由が変われば、新しい失敗として 1 回頼む", async () => {
     const at = await asking();
     await at.send(stuck(REASON));
-    await at.send(stuck("PR が衝突した"));
-    expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON), text("PR が衝突した")]);
+    const other = "止まりが直らない（pr: PR が衝突した）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
+    await at.send(stuck(other));
+    expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON), text(other)]);
   });
 
   it.each([
@@ -812,21 +862,21 @@ describe("キューの失敗を会話へ自動で頼む（#1084）", () => {
   it.each([
     ["人が手を打てない止まり（先に終わるべき Issue を待つ）", stuck(REASON, { waits: [{ kind: "blocked_by", issues: [] }] })],
     ["失敗でない項目", stuck(REASON, { result: "running" })],
-    // nd ランタイムの再起動の直後など、Issue と PR の状態をまだ読めていない止まった実行（#1307）
-    ["Issue の状態をまだ読めていない、キューに無い止まった実行", { ...stuck(REASON), items: [], runs: [stoppedRun({})] }],
-    ["Issue が閉じた、キューに無い止まった実行", { ...stuck(REASON), items: [], runs: [stoppedRun({ settled: true })] }],
+    ["レフェリーが捌いている止まり", stuck("検査が 3 回落ちた", { result: "stuck" })],
+    ["キューに無い止まった実行", { ...stuck(REASON), items: [] }],
+    // nd ランタイムの再起動の直後など、Issue と PR の状態をまだ読めていない止まり（#1307）
+    ["Issue の状態をまだ読めていない、上げた止まり", stuck(REASON, {}, { settled: undefined })],
+    ["Issue が閉じた、上げた止まり", stuck(REASON, {}, { settled: true })],
   ])("%sは頼まない", async (_name, queue) => {
     const at = await asking();
     await at.send(queue);
     expect(await at.asks()).toEqual([]);
   });
 
-  it("Issue の状態を読めて済んでいないと分かった止まった実行は、記録のあるリポジトリを添えて頼む（#1307）", async () => {
+  it("上げた止まりには、記録のあるリポジトリの GitHub の owner/name を添えて頼む（#1307）", async () => {
     const at = await asking();
-    await at.send({ ...stuck(REASON), items: [], runs: [stoppedRun({ settled: false, github: "acme/web" })] });
-    expect((await at.asks()).map((input) => input.answers[0])).toEqual([
-      "「#985」が止まっています。\n理由: AI が何も変えなかった\n記録: acme/web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。",
-    ]);
+    await at.send(stuck(REASON, {}, { github: "acme/web" }));
+    expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON).replace("記録: web の", "記録: acme/web の")]);
   });
 
   it("取り下げた文は、頼んだ失敗にしない", async () => {

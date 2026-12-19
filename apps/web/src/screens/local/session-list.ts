@@ -1,6 +1,6 @@
 import { STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
-import { byNameOrder, dataOf, isPlaceStopped, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
+import { byNameOrder, dataOf, isPlaceStopped, type NamedSessionRow, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
 import { type Conversation, conversationsOf, withEarlier } from "./session-chain.ts";
 import { isStale } from "./session-status.ts";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
@@ -119,7 +119,7 @@ export function teamFinder(
 
 export type ListSource = {
   machines: readonly MachineRow[];
-  sessions: readonly SessionRow[];
+  sessions: readonly NamedSessionRow[];
   names?: ReadonlyMap<string, string>;
   branches?: ReadonlyMap<string, string>;
   teamOf?: (repository: string | undefined) => string | null;
@@ -185,8 +185,6 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       tool_use_id: null,
       // name は、この項目ができる前に端末へ置いた写しには無い
       name: name ?? repository,
-      // 会話がまだ無いので、nd ランタイムの決めたタイトルも無い
-      title: null,
       role: "organizer",
       started_at: created_at,
       last_chunk_at: null,

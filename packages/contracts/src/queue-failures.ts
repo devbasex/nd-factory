@@ -1,16 +1,25 @@
 import { isAnswerable } from "./answerable.ts";
 import { NDF_UNFINISHED_RESULTS } from "./ndf-run.ts";
-import type { QueueRun, SessionQueue } from "./rows/local.ts";
+import type { QueueItem, QueueRun, SessionQueue } from "./rows/local.ts";
 
-// キューの失敗を、人に聞かずにそのセッションの会話へ対処を頼む（#1084。docs/nd-factory/detail/decisions.md の「キューの失敗を会話へ自動で頼む」）。
-// API が頼むかを決めるのと、画面が「承認待ち・問い合わせ」に出すかを決めるのが、同じ失敗の見分け方と同じ文を使う
+// 会話（オーガナイザー）へ対処を頼む止まりを決める（#1084・#1330。docs/nd-factory/detail/decisions.md の「キューの失敗を会話へ自動で頼む」）。
+// 止まりの対処はレフェリー（`ndf supervisor` と判断の AI）が持ち、会話へ頼むのは、レフェリーが同じ止まりを 2 回捌いても直らずに上げたものだけにする。
+// API が頼むかを決めるのと、画面が頼んだ止まりを人に出さないのが、同じ見分け方と同じ文を使う
 
-/** キューの項目（`ndf supervisor --status`）の、失敗の結果。画面の進捗のパネルの「失敗」の組と同じ */
-const FAILED_ITEM_RESULTS: ReadonlySet<string> = new Set(["stuck", "repeated", "auth_stopped"]);
-/** 実行（`ndf run --status`）の、失敗の結果 */
-const FAILED_RUN_RESULT = "stopped";
-/** 止まった Issue の続きが流れ始めた実行の結果。キューの行より先に変わる */
-const RESUMED_RUN_RESULTS: ReadonlySet<string> = new Set(["running", "queued"]);
+/** レフェリーがオーガナイザーへ上げた項目の結果（`ndf supervisor --status`。devbasex/ai-plugins#6488） */
+const ESCALATED_RESULT = "escalated";
+/**
+ * 上げた項目のうち、直らなかった止まりの理由の頭。決められなかった `decide:` の行も同じ結果で上がるが、そちらは `ndf ask` の質問として届くので頼まない。
+ * NDF は種類を項目に載せず、理由の文で分けるので、ここで頭の文を照らす
+ */
+const GAVE_UP_REASON = "止まりが直らない";
+/** レフェリーが捌いている止まりの結果。会話へ頼まず、人にも出さない（進捗のパネルで読める） */
+const REFEREE_HELD_RESULT = "stuck";
+
+/** レフェリーが同じ止まりを 2 回捌いても直らず、オーガナイザーへ上げた項目か */
+export const isGaveUpStop = (item: Pick<QueueItem, "kind" | "result" | "reason">): boolean => item.kind === "issue" && item.result === ESCALATED_RESULT && (item.reason ?? "").startsWith(GAVE_UP_REASON);
+/** レフェリーが捌いている止まりの項目か（まだ上げていない） */
+export const isRefereeHeld = (item: Pick<QueueItem, "kind" | "result">): boolean => item.kind === "issue" && item.result === REFEREE_HELD_RESULT;
 
 /**
  * 失敗 1 つ。repo はリポジトリのディレクトリの名前（キューに無い実行で分からなければ `-`）。github はそのリポジトリの GitHub の owner/name で、
@@ -19,32 +28,26 @@ const RESUMED_RUN_RESULTS: ReadonlySet<string> = new Set(["running", "queued"]);
 export type QueueFailureFact = { readonly repo: string; readonly github: string | null; readonly name: string; readonly title: string | null; readonly reason: string | null; readonly run: QueueRun | null };
 
 /**
- * 止まった実行を、済んだものとして扱うか。止まった実行（NDF_UNFINISHED_RESULTS）は、nd ランタイムが Issue と PR の状態を読めて、済んでいないと
- * 分かったときだけ済んでいないとする。読む前（再起動の直後など）と、状態を送らない前の nd ランタイムの実行は、分からないので頼まない（#1307）
+ * 止まりが済んでいないと分かっているか。nd ランタイムが Issue と PR の状態を読めて、止まった実行（NDF_UNFINISHED_RESULTS）が済んでいない（settled が false）と
+ * 分かったときだけ真。実行が届いていない・読む前（再起動の直後など）・状態を送らない前の nd ランタイムは、閉じた Issue の古い止まりかもしれないので偽（#1307）
  */
-const isSettledOrUnknown = (run: QueueRun | null): boolean => run !== null && NDF_UNFINISHED_RESULTS.has(run.result) && run.settled !== false;
+const isOpenStop = (run: QueueRun | null): run is QueueRun => run !== null && NDF_UNFINISHED_RESULTS.has(run.result) && run.settled === false;
 
 /**
- * キューの失敗のうち、人が手を打てるもの（isAnswerable）。済んだもの・待てば進むもの・他のマシンの受け持ち・続きが流れ始めたものは除く。
- * 途中で中断した実行（セッションの停止・プロセスが消えた）は失敗でないので含めない
+ * 会話へ対処を頼む止まり。レフェリーが直せずに上げた Issue のうち、済んでいないと分かっていて、人が手を打てるもの（isAnswerable）だけ。
+ * レフェリーが捌いている止まり・キューに無い実行・認証切れ・同じ失敗の繰り返しは頼まない（進捗のパネルと「承認待ち・問い合わせ」で読める）
  */
 export function queueFailures(queue: SessionQueue): QueueFailureFact[] {
   const issueOf = (name: string): number | null => (/^#\d+$/.test(name) ? Number(name.slice(1)) : null);
   const runOf = (repo: string, name: string): QueueRun | null => queue.runs.find((run) => run.issue === issueOf(name) && run.repo === repo) ?? null;
-  const fromItems = queue.items.flatMap((item): QueueFailureFact[] => {
-    const run = item.kind === "issue" ? runOf(item.repo, item.name) : null;
-    if (!FAILED_ITEM_RESULTS.has(item.result) || RESUMED_RUN_RESULTS.has(run?.result ?? "")) return [];
+  return queue.items.flatMap((item): QueueFailureFact[] => {
+    if (!isGaveUpStop(item)) return [];
+    const run = runOf(item.repo, item.name);
+    if (!isOpenStop(run)) return [];
     const waits = (item.waits ?? []).map((wait) => wait.kind);
-    if (!isAnswerable({ kind: "stopped", step: run?.step ?? null, waits, settled: isSettledOrUnknown(run) })) return [];
-    return [{ repo: item.repo, github: item.github ?? run?.github ?? null, name: item.name, title: item.title ?? run?.title ?? null, reason: item.reason, run }];
+    if (!isAnswerable({ kind: "stopped", step: run.step, waits, settled: false })) return [];
+    return [{ repo: item.repo, github: item.github ?? run.github ?? null, name: item.name, title: item.title ?? run.title ?? null, reason: item.reason, run }];
   });
-  const listed = new Set(queue.items.map((item) => `${item.repo}/${item.name}`));
-  const fromRuns = queue.runs.flatMap((run): QueueFailureFact[] => {
-    if (listed.has(`${run.repo}/#${run.issue}`) || run.result !== FAILED_RUN_RESULT) return [];
-    if (!isAnswerable({ kind: "stopped", step: run.step, waits: [], settled: isSettledOrUnknown(run) })) return [];
-    return [{ repo: run.repo, github: run.github ?? null, name: `#${run.issue}`, title: run.title ?? null, reason: run.continue_problem ?? run.reason, run }];
-  });
-  return [...fromItems, ...fromRuns];
 }
 
 /** 会話への文と画面の行に出す、何が止まったか。リポジトリが分からなければ名前から */

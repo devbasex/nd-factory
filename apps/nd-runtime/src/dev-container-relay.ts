@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { collectResponse, type CollectRequest, type CollectResponse, type MessageState, type ProjectDocumentPlace, type SessionMessage, type TitleScan } from "@nd-factory/contracts/machine-endpoint";
+import { collectResponse, type CollectRequest, type CollectResponse, type MessageState, type ProjectDocumentPlace, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, type DevContainer, type DevContainerRequest } from "@nd-factory/contracts/rows/local";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { COLLECT_TIMEOUT_MS, type CollectResult, type Cursor, DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR } from "./collect.ts";
@@ -11,7 +11,6 @@ import type { QuestionAnswer } from "./questions.ts";
 import { DEV_DOCUMENT_PLACE_FILE, DOCUMENT_ENTRY, placeDocumentsArgs } from "./shared-documents.ts";
 import type { DevContainerChoice } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
-import type { TitleRequest } from "./titles.ts";
 
 // 開発コンテナを作り直さずに、中の会話を集める部分（docs/nd-factory/detail/dev-containers.md の「開発コンテナを作り直さずに表示する」）。
 // 持ち主が画面かラベルで選んだコンテナにだけ、`docker exec` で配布物と hook を置き、hook が知らせた会話の会話ログを `docker exec` で読む。
@@ -290,20 +289,6 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
         }),
       );
       return reads.flat();
-    },
-    /** 会話ログの続きを読み、タイトルの元になる値をパスごとに返す。読めないコンテナの分は返さない */
-    titles: async (added: ReadonlySet<string>, requests: readonly TitleRequest[]): Promise<ReadonlyMap<string, TitleScan>> => {
-      const targets = shownNow().filter(({ container_id }) => requests.some((r) => r.containerId === container_id));
-      const mine = await confirmed(added, targets);
-      const scans = await Promise.all(
-        targets.map(async (target) => {
-          const { container_id: containerId, dockerId } = target;
-          if (mine?.get(dockerId)?.running !== true) return [];
-          const logs = requests.flatMap((r) => (r.containerId === containerId ? [{ container_id: containerId, path: inside(containerId, r.path), scan: r.scan, skip: [...r.skip] }] : []));
-          return ((await ask(dockerId, { op: "titles", logs }))?.scans ?? []).map(({ path, scan }) => [outside(containerId, path), scan] as const);
-        }),
-      );
-      return new Map(scans.flat());
     },
     /** 会話の問いへ答えを置く（null なら確定した答えを片付ける）。置けなければ偽 */
     answer: async (added: ReadonlySet<string>, { container_id, session_id, question_id }: { container_id: string; session_id: string; question_id: string }, answer: QuestionAnswer | null): Promise<boolean> =>

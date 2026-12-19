@@ -28,6 +28,12 @@ export async function conversationLanguageOfUser(db: Db, userId: string): Promis
   return user === null ? null : conversationLanguageOf(user.row);
 }
 
+// 利用者の時刻帯を読む。利用者の行が無いか、選んでいないか、知らない時刻帯なら UTC（セッションに始めたときの名前を付ける。local-conversation.md の「名前と短いセッション ID」）
+export async function timeZoneOfUser(db: Db, userId: string): Promise<string> {
+  const zone = (await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users"))?.row.time_zone;
+  return zone !== undefined && isKnownTimeZone(zone) ? zone : DEFAULT_TIME_ZONE;
+}
+
 const failure = (status: number, reason: string) => ({ ok: false, status, reason }) as const;
 
 // 呼び手は人か委任の主体。どちらも利用者の ID を持つ（users.update は委任の管理の範囲からも呼べる）

@@ -2,6 +2,7 @@ import { APPROVAL_CATEGORIES } from "@nd-factory/contracts/rows/decisions";
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import { closeNotices } from "../../sw/close-notices.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
@@ -92,6 +93,10 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
     o.onSettled?.();
   };
   const state = approval?.state ?? null;
+  useEffect(() => {
+    // 答えた・取り下げられた依頼の通知は、もう押しても答えられないので閉じる
+    if (state !== null && state !== "waiting") void closeNotices(approvalId);
+  }, [state, approvalId]);
   useEffect(() => {
     if (state === "waiting") settled.current.waited = true;
     else if (state !== null && settled.current.waited) {

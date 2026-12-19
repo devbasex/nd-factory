@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { askFixText, queueFailures } from "../src/queue-failures.ts";
 import type { QueueItem, QueueRun, SessionQueue } from "../src/rows/local.ts";
 
-// キューの失敗の見分け方と、会話へ送る対処の依頼の文（#1084）
+// 会話へ対処を頼む止まりの見分け方と、会話へ送る対処の依頼の文（#1084・#1330）
 
 const AT = "2026-01-02T12:00:00.000Z";
 const item = (name: string, over: Partial<QueueItem> = {}): QueueItem => ({ kind: "issue", repo: "web", name, result: "stuck", reason: "検査が落ちた", title: null, position: null, waits: null, ...over });
@@ -10,40 +10,51 @@ const item = (name: string, over: Partial<QueueItem> = {}): QueueItem => ({ kind
 const run = (issue: number, over: Partial<QueueRun> = {}): QueueRun => ({ repo: "web", issue, result: "stopped", step: "build", reason: "止まった", pr: null, usd: 0, started_at: null, updated_at: AT, steps: null, settled: false, ...over });
 const queue = (items: QueueItem[], runs: QueueRun[]): SessionQueue => ({ status_version: "1", state: "running", concurrency: null, running: null, items, runs });
 
-describe("キューの失敗", () => {
-  it("失敗した項目と、キューに無い止まった実行を返す。項目の題が無ければ実行の題を使う", () => {
-    const found = queueFailures(queue([item("#1", { result: "repeated" }), item("#2", { result: "auth_stopped", title: "題" })], [run(1, { title: "実行の題" }), run(3, { reason: "理由", continue_problem: "続きを始められない" })]));
+// レフェリーが同じ止まりを 2 回捌いても直らずに上げた項目（devbasex/ai-plugins#6488 の `ndf supervisor --status` の形）
+const GAVE_UP = "止まりが直らない（build: 検査が落ちた）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
+const gaveUp = (name: string, over: Partial<QueueItem> = {}): QueueItem => item(name, { result: "escalated", reason: GAVE_UP, ...over });
+
+describe("会話へ対処を頼む止まり（#1330）", () => {
+  it("レフェリーが直せずに上げた止まりだけを返す。項目の題が無ければ実行の題を使う", () => {
+    const found = queueFailures(queue([gaveUp("#1"), gaveUp("#2", { title: "題" })], [run(1, { title: "実行の題" }), run(2)]));
     expect(found.map(({ name, title, reason }) => [name, title, reason])).toEqual([
-      ["#1", "実行の題", "検査が落ちた"],
-      ["#2", "題", "検査が落ちた"],
-      ["#3", null, "続きを始められない"],
+      ["#1", "実行の題", GAVE_UP],
+      ["#2", "題", GAVE_UP],
     ]);
   });
 
   it.each([
-    ["失敗でない項目", queue([item("#1", { result: "running" })], [])],
-    ["続きが流れ始めた項目", queue([item("#1")], [run(1, { result: "running" })])],
-    ["先の Issue を待つだけの項目", queue([item("#1", { waits: [{ kind: "blocked_by", issues: [] }] })], [])],
-    ["Issue が閉じた実行", queue([], [run(1, { settled: true })])],
-    ["Issue と PR の状態をまだ読めていない実行（nd ランタイムの再起動の直後・状態を送らない前の nd ランタイム）", queue([], [run(1, { settled: undefined })])],
-    ["状態をまだ読めていない実行を持つ失敗の項目", queue([item("#1")], [run(1, { settled: undefined })])],
-    ["Issue が閉じた実行を持つ失敗の項目", queue([item("#1")], [run(1, { settled: true })])],
-    ["他のマシンが受け持つ実行", queue([], [run(1, { step: "claim" })])],
-    ["人が止めた実行", queue([], [run(1, { result: "stopped_by_user" })])],
-  ])("%sは失敗にしない", (_name, value) => {
+    ["レフェリーが捌いている止まり", queue([item("#1")], [run(1)])],
+    ["同じ失敗の繰り返し", queue([item("#1", { result: "repeated" })], [run(1)])],
+    ["認証切れ", queue([item("#1", { kind: "auth", name: "claude", result: "auth_stopped" })], [])],
+    ["キューに無い止まった実行", queue([], [run(3, { reason: "理由" })])],
+    ["レフェリーが決められなかった decide: の行", queue([item("#1", { result: "escalated", reason: "レフェリーが決められなかった: 設計の承認" })], [run(1)])],
+  ])("%sは頼まない", (_name, value) => {
     expect(queueFailures(value)).toEqual([]);
   });
 
-  it("状態を読む結果でない実行（終わった実行など）を持つ失敗の項目は、状態を待たずに失敗にする", () => {
-    expect(queueFailures(queue([item("#1")], [run(1, { result: "done", settled: undefined })])).map(({ name }) => name)).toEqual(["#1"]);
+  it.each([
+    ["Issue が閉じたか PR がマージされた", queue([gaveUp("#1")], [run(1, { settled: true })])],
+    ["Issue と PR の状態をまだ読めていない（nd ランタイムの再起動の直後・状態を送らない前の nd ランタイム）", queue([gaveUp("#1")], [run(1, { settled: undefined })])],
+    ["実行が届いていない", queue([gaveUp("#1")], [])],
+    ["実行が終わった", queue([gaveUp("#1")], [run(1, { result: "done", settled: undefined })])],
+    ["続きが流れ始めた", queue([gaveUp("#1")], [run(1, { result: "running", settled: undefined })])],
+  ])("上げた止まりでも、%sものは頼まない（#1307）", (_name, value) => {
+    expect(queueFailures(value)).toEqual([]);
   });
 
-  it("失敗に、記録のあるリポジトリの GitHub の owner/name を添える。項目に無ければ実行から取る", () => {
-    const found = queueFailures(queue([item("#1", { github: "acme/web" }), item("#2")], [run(2, { github: "acme/app" }), run(3, { repo: "-", github: "acme/main" })]));
+  it.each([
+    ["先の Issue を待つだけの項目", queue([gaveUp("#1", { waits: [{ kind: "blocked_by", issues: [] }] })], [run(1)])],
+    ["他のマシンが受け持つ実行", queue([gaveUp("#1")], [run(1, { step: "claim" })])],
+  ])("上げた止まりでも、%sは頼まない", (_name, value) => {
+    expect(queueFailures(value)).toEqual([]);
+  });
+
+  it("止まりに、記録のあるリポジトリの GitHub の owner/name を添える。項目に無ければ実行から取る", () => {
+    const found = queueFailures(queue([gaveUp("#1", { github: "acme/web" }), gaveUp("#2")], [run(1), run(2, { github: "acme/app" })]));
     expect(found.map(({ name, github }) => [name, github])).toEqual([
       ["#1", "acme/web"],
       ["#2", "acme/app"],
-      ["#3", "acme/main"],
     ]);
   });
 
