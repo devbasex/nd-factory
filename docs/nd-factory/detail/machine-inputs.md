@@ -9,7 +9,6 @@ covers:
   - "apps/nd-runtime/src/approval-answers.ts"
   - "apps/nd-runtime/src/approval-triages.ts"
   - "apps/nd-runtime/src/triage-ledger.ts"
-  - "apps/nd-runtime/test/triage-ledger.test.ts"
   - "apps/nd-runtime/src/ndf-runs.ts"
   - "apps/nd-runtime/src/session-asks.ts"
   - "apps/api/src/modules/local/inputs.ts"
