@@ -37,8 +37,12 @@ const DETAILS_MAX = 5;
 const DONE_KEEP_MS = 7 * 86_400_000;
 /** 工程ごとの経過を読む実行の状態（`ndf run --status` の語） */
 const DETAIL_RESULTS = new Set(["running", "stopped", "stopped_by_user", "lost", "waiting"]);
-/** 終わった実行の状態 */
-const DONE_RESULTS = new Set(["done", "partial", "skipped_closed"]);
+/**
+ * 終わっていない実行の状態（動いている・待つ・止まった）。ほかの語（`done`・`partial`・`skipped_closed`・`closed_after_stop` と、知らない語）は
+ * 終わった実行と扱い、7 日で送らない。NDF が終わりの語を足しても、行が溜まり続けないためである（#1415）
+ */
+const UNFINISHED_RESULTS = new Set(["running", "waiting", "queued", "stopped", "stopped_by_user", "lost"]);
+const isFinished = (result: string): boolean => !UNFINISHED_RESULTS.has(result);
 /**
  * セッションのリポジトリの作業場所。コンテナを作るときに、リポジトリの名前を環境変数に渡している（session-containers.ts）。
  * コンテナの既定の場所は git の外で、`ndf` はそこでは読めない。入れないときの sh の終了コードは 2 で、知らない名前を断る `ndf` と同じなので、1 にする
@@ -345,7 +349,7 @@ async function readOrigins(exec: Exec, paths: readonly string[], origins: IssueF
 
 /** 終わっていないものを先に、新しい順に並べ、上限で切る */
 const newestFirst = <T extends { readonly run: QueueRun }>(runs: readonly T[]): T[] =>
-  [...runs].sort((a, b) => Number(DONE_RESULTS.has(a.run.result)) - Number(DONE_RESULTS.has(b.run.result)) || b.run.updated_at.localeCompare(a.run.updated_at)).slice(0, QUEUE_RUNS_MAX);
+  [...runs].sort((a, b) => Number(isFinished(a.run.result)) - Number(isFinished(b.run.result)) || b.run.updated_at.localeCompare(a.run.updated_at)).slice(0, QUEUE_RUNS_MAX);
 
 /** 読んだ実行と、読んだリポジトリ */
 type RepoRun = { readonly repo: Repo; readonly run: QueueRun };
@@ -362,7 +366,7 @@ async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, now
   const runs = output.items.flatMap((raw) => {
     const run = queueRunOf(repo.name, raw);
     if (run === null) return [];
-    const keep = issues.has(run.issue) || !DONE_RESULTS.has(run.result) || nowMs - Date.parse(run.updated_at) <= DONE_KEEP_MS;
+    const keep = issues.has(run.issue) || !isFinished(run.result) || nowMs - Date.parse(run.updated_at) <= DONE_KEEP_MS;
     return keep ? [{ repo, run }] : [];
   });
   return { value: { runs: newestFirst(runs), main: output.main === true } };

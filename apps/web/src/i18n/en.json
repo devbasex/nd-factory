@@ -3086,6 +3086,7 @@
         "lost": "Interrupted",
         "paused": "Paused",
         "skipped_closed": "Skipped because it was closed",
+        "closed_after_stop": "Closed after it stopped",
         "closed": "The issue is closed"
       },
       "wait": {

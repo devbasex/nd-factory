@@ -105,6 +105,7 @@ const RUN_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey 
   done: { group: "done", key: "local.queue.result.done" },
   partial: { group: "done", key: "local.queue.result.verifying" },
   skipped_closed: { group: "done", key: "local.queue.result.skipped_closed" },
+  closed_after_stop: { group: "done", key: "local.queue.result.closed_after_stop" },
 };
 
 /** 実行が承認を待っていても、答えられる承認の依頼が無いとき（計画が承認を問うのを止めているなど）の出し方（#1182） */

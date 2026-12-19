@@ -25,7 +25,6 @@ import {
   ContractFetchError,
   type ContractFiles,
   fetchContract,
-  MATERIAL_PATH,
   NDF_REPO_URL,
   readPinnedCommit,
   RESULT_PATH,
@@ -69,8 +68,8 @@ const schemaId = (path: string): string => `https://ndf.invalid/${CONTRACT_DIR}/
 /** スキーマに通らない所を返す。通れば null。`refs` は、スキーマが参照する契約のファイル */
 function schemaError(schema: Record<string, unknown>, value: unknown, refs: readonly Record<string, unknown>[] = []): string | null {
   try {
-    // 上流だけの語（`x-ndf-positional`）で止めない
-    const ajv = new Ajv2020({ strict: false });
+    // 上流だけの語（`x-ndf-positional`）で止めない。形式（`date-time` など）は見本を読む側（zod）が確かめる
+    const ajv = new Ajv2020({ strict: false, validateFormats: false });
     for (const ref of refs) ajv.addSchema(ref);
     const validate = ajv.compile(schema);
     return validate(value) ? null : ajv.errorsText(validate.errors);
@@ -115,8 +114,11 @@ function checkResult(files: ContractFiles): ContractFinding[] {
   const parsed = resultSchema.safeParse(files.json[RESULT_PATH]);
   if (!parsed.success) return [{ check: 2, path, detail: "契約のファイルの形が読めない" }];
   const { metrics, items } = parsed.data.properties;
-  const material = schemaNode.safeParse(files.json[MATERIAL_PATH]).data;
-  const refs = material === undefined ? [] : [{ ...material, $id: schemaId(MATERIAL_PATH) }];
+  // 結果のスキーマが参照するファイル（承認の材料の形など）。読めたものをすべて渡す
+  const refs = Object.entries(files.json).flatMap(([ref, body]) => {
+    const node = ref === ARGS_PATH || ref === RESULT_PATH ? undefined : schemaNode.safeParse(body).data;
+    return node === undefined ? [] : [{ ...node, $id: schemaId(ref) }];
+  });
   const findings: ContractFinding[] = [];
 
   const read = [

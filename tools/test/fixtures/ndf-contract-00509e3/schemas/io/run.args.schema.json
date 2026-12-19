@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "schemas/io/run.args.schema.json",
+  "title": "ndf run の引数",
   "oneOf": [
     {
       "type": "object",
@@ -40,6 +41,24 @@
           "type": "boolean"
         },
         "--stop": {
+          "type": "boolean"
+        },
+        "--now": {
+          "type": "boolean"
+        },
+        "--fix": {
+          "type": "string"
+        },
+        "--body-file": {
+          "type": "string"
+        },
+        "--title": {
+          "type": "string"
+        },
+        "--to-issue": {
+          "type": "string"
+        },
+        "--restart": {
           "type": "boolean"
         },
         "--detach": {

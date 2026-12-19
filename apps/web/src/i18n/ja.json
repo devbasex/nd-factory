@@ -3086,6 +3086,7 @@
         "lost": "中断",
         "paused": "中断",
         "skipped_closed": "クローズ済みのためスキップ",
+        "closed_after_stop": "止まった後に閉じた",
         "closed": "Issue はクローズ済み"
       },
       "wait": {
