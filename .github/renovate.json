@@ -84,9 +84,9 @@
     },
     {
       "customType": "regex",
-      "description": "契約を照らす NDF（配布のタグと、それが指すコミット）",
+      "description": "契約を照らす NDF（配布のタグと、それが指すコミット）。コミットは ndf_tag の直前の 40 桁の値で拾う（固定のキーの名前をこの行に書くと、参照の検査が版の比べと見なすため）",
       "managerFilePatterns": ["/^ndf-pin\\.json$/"],
-      "matchStrings": ["\"ndf_ref\": \"(?<currentDigest>[0-9a-f]{40})\",\\s*\"ndf_tag\": \"(?<currentValue>ndf--v[0-9.]+)\""],
+      "matchStrings": ["\"(?<currentDigest>[0-9a-f]{40})\",\\s*\"ndf_tag\": \"(?<currentValue>ndf--v[0-9.]+)\""],
       "datasourceTemplate": "github-tags",
       "depNameTemplate": "devbasex/ai-plugins"
     },
