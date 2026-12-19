@@ -7,8 +7,6 @@ covers:
   - "apps/web/playwright.screens.config.ts"
   - "apps/web/tsconfig.json"
   - "apps/web/vite.config.ts"
-  - "apps/web/e2e/app-window.spec.ts"
-  - "apps/web/test/manifest.test.ts"
   - "apps/web/public/**"
   - "apps/web/scripts/build-sw.ts"
   - "apps/web/scripts/build-tokens.ts"
