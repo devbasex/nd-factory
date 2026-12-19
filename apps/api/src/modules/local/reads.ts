@@ -100,6 +100,11 @@ function placeStateOf(machine: MachineRow, containerId: string): "running" | "st
   return machine.places?.find((place) => place.container_id === containerId)?.state ?? "unknown";
 }
 
+// 行に無い任意の項目は null で返す。keys の順に並べる
+function nullsOf<K extends keyof LocalSessionRow>(row: LocalSessionRow, keys: readonly K[]): Record<K, LocalSessionRow[K] | null> {
+  return Object.fromEntries(keys.map((key) => [key, row[key] ?? null])) as Record<K, LocalSessionRow[K] | null>;
+}
+
 function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>): Record<string, unknown> {
   // サブエージェントの会話は状態を持たない
   const status = row.agent_id === undefined ? statuses.get(`${row.container_id}#${row.session_id}`) : undefined;
@@ -109,18 +114,15 @@ function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: Readon
     place: { name: row.container_name ?? null },
     place_state: placeStateOf(machine, row.container_id),
     session_id: row.session_id,
-    agent_id: row.agent_id ?? null,
-    parent_file_id: row.parent_file_id ?? null,
-    tool_use_id: row.tool_use_id ?? null,
+    ...nullsOf(row, ["agent_id", "parent_file_id", "tool_use_id"]),
     name: row.name,
     role: row.role,
     started_at: row.started_at,
-    last_chunk_at: row.last_chunk_at ?? null,
-    status: status?.status ?? null,
-    status_received_at: status?.received_at ?? null,
+    ...nullsOf(row, ["last_chunk_at"]),
+    status: status === undefined ? null : status.status,
+    status_received_at: status === undefined ? null : status.received_at,
     open_questions: row.open_questions ?? [],
-    state: row.state ?? null,
-    continues: row.continues ?? null,
+    ...nullsOf(row, ["state", "continues"]),
   };
 }
 
