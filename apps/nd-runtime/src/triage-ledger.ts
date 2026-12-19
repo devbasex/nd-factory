@@ -163,7 +163,7 @@ async function butlers(ndf: CommandRunner): Promise<Butler[]> {
 }
 
 /** 会話の記録の置き場（`projects`）の候補。既定の `~/.claude`・`CLAUDE_CONFIG_DIR`・`NDF_SHARED_CONFIG_DIR` と、それぞれの下の NDF のアカウント */
-export async function claudeProjectsDirs(home: string, env: NodeJS.ProcessEnv): Promise<string[]> {
+async function claudeProjectsDirs(home: string, env: NodeJS.ProcessEnv): Promise<string[]> {
   const roots = [join(home, ".claude"), env["CLAUDE_CONFIG_DIR"], env["NDF_SHARED_CONFIG_DIR"]].filter((dir): dir is string => dir !== undefined && isAbsolute(dir));
   const dirs: string[] = [];
   for (const root of roots) {
