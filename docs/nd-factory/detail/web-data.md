@@ -39,6 +39,7 @@ covers:
   - "apps/web/src/screens/shared/press-check.ts"
   - "apps/web/src/app/device-problem.tsx"
   - "apps/web/src/screens/shared/reload-failed.tsx"
+  - "apps/web/test/read.test.tsx"
 ---
 # 画面のオフラインとデータ
 
