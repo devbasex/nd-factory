@@ -1,14 +1,19 @@
 import type { ApprovalGate, ApprovalIssuer } from "./rows/decisions.ts";
+import { INPUT_ANSWER_MAX } from "./rows/local.ts";
 
-// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。
-// ワーカーとレフェリーの依頼を、同じセッションのオーガナイザーの会話へ捌くよう頼む文。文は依頼 1 つに 1 回だけ送り、
-// 同じ依頼への頼みかは、文が同じかで見分ける（キューの失敗を会話へ自動で頼むのと同じ）
+// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
+// ワーカーとレフェリーの依頼を、同じセッションのバトラー（いなければオーガナイザー）の会話へ捌くよう頼む文。文は依頼 1 つに 1 回だけ送り、
+// 同じ依頼への頼みかは、文が同じかで見分ける（キューの失敗を会話へ自動で頼むのと同じ）。
+// バトラーが捌いた結果は、オーガナイザーの会話へ 1 つの文（triageReportText）で知らせる
 
 /** オーガナイザーのコマンド。`nd-approvals` に足した 3 つ */
 export const TRIAGE_COMMANDS = ["answer", "escalate", "withdraw"] as const;
 export type TriageCommand = (typeof TRIAGE_COMMANDS)[number];
 
-const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー（ndf run）", referee: "レフェリー（ndf supervisor）", organizer: "オーガナイザー" };
+const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー（ndf run）", referee: "レフェリー（ndf supervisor）", organizer: "オーガナイザー", butler: "バトラー" };
+
+/** 依頼を捌く者。バトラーがいればバトラー、いなければオーガナイザー */
+export type Triager = "butler" | "organizer";
 
 /** 頼む文に書く、依頼の中身 */
 export type TriageAsk = {
@@ -19,6 +24,8 @@ export type TriageAsk = {
   readonly issue: string | null;
   // 依頼を指す値。`nd-approvals` の行の digest と同じ
   readonly digest: string;
+  // 頼む先
+  readonly triager: Triager;
   readonly until: string;
   // オーガナイザーが代わりに答えてよいか（organizerMayAnswer）
   readonly answerable: boolean;
@@ -26,11 +33,12 @@ export type TriageAsk = {
   readonly withdrawable: boolean;
 };
 
-/** オーガナイザーの会話へ送る、依頼を捌くよう頼む文 */
+/** 頼む先の会話へ送る、依頼を捌くよう頼む文 */
 export function triageAskText(ask: TriageAsk): string {
   const where = ask.issue ?? ask.repository;
+  const name = ISSUER_NAMES[ask.triager];
   const choices = [
-    ask.answerable ? `- 自分で回答する: nd-approvals answer ${ask.digest} --word <回答の語> [--text <文>]` : "- この依頼は、設計の承認・リリースの承認・取り返しのつかない操作などで、オーガナイザーは回答できません",
+    ask.answerable ? `- 自分で回答する: nd-approvals answer ${ask.digest} --word <回答の語> [--text <文>]` : `- この依頼は、設計の承認・リリースの承認・取り返しのつかない操作などで、${name}は回答できません`,
     `- 人へ出す: nd-approvals escalate ${ask.digest} --file <取り次ぎの資料の JSON>（利用者の言語で、選択肢 2〜4 個・推す選択肢と理由・材料を付ける）`,
     ...(ask.withdrawable ? [`- 取り下げる: nd-approvals withdraw ${ask.digest} --reason <文>`] : []),
   ];
@@ -38,9 +46,56 @@ export function triageAskText(ask: TriageAsk): string {
     `${ISSUER_NAMES[ask.issuer]}が人への問いを出しました。画面にはまだ出していません。`,
     `内容: ${ask.title}（${where}・区分 ${ask.gate}）`,
     `期限: ${ask.until}（過ぎると元の形のまま人へ出ます）`,
-    "オーガナイザーの権限で済むものは人に問わずに捌き、人の判断が必要なものだけを、判断に必要な材料を付けて人へ出してください。",
+    `${name}の権限で済むものは人に問わずに捌き、人の判断が必要なものだけを、判断に必要な材料を付けて人へ出してください。`,
     ...choices,
   ].join("\n");
+}
+
+/** バトラーが捌いた結果。answered は自分で答えた・escalated は人へ出した・withdrawn は取り下げた・timed_out は期限までに捌かず人へ出た */
+export type TriageOutcome = "answered" | "escalated" | "withdrawn" | "timed_out";
+
+/** オーガナイザーへ知らせる、捌いた依頼 1 件 */
+export type TriageReport = {
+  readonly outcome: TriageOutcome;
+  readonly title: string;
+  readonly repository: string;
+  readonly issue: string | null;
+  // 答えの文・取り次ぎの資料の題・取り下げの理由の要約。無ければ null
+  readonly reason: string | null;
+};
+
+const OUTCOME_NAMES: Readonly<Record<TriageOutcome, string>> = { answered: "自分で回答した", escalated: "人へ出した", withdrawn: "取り下げた", timed_out: "期限までに捌かず人へ出た" };
+// 1 行に書く題と理由の長さの上限（字）。返し 10 件の行が会話への文 1 つ（INPUT_ANSWER_MAX）に収まる長さにする
+export const TRIAGE_REPORT_PART_MAX = 150;
+
+const shortened = (text: string): string => {
+  const line = text.replace(/\s+/g, " ").trim();
+  const chars = [...line];
+  return chars.length <= TRIAGE_REPORT_PART_MAX ? line : `${chars.slice(0, TRIAGE_REPORT_PART_MAX - 1).join("")}…`;
+};
+
+/**
+ * バトラーが捌いた結果を、オーガナイザーの会話へ知らせる 1 つの文。依頼 1 件に 1 行を書く。知らせるものが無ければ null。
+ * 会話への文 1 つの長さ（INPUT_ANSWER_MAX）に収まらない行は、件数だけを書く
+ */
+export function triageReportText(reports: readonly TriageReport[]): string | null {
+  if (reports.length === 0) return null;
+  const head = "バトラーが、人への問いを次のとおり捌きました（知らせだけで、返事は要りません）。";
+  const lines = reports.map((r) => {
+    const reason = r.reason === null || r.reason.trim() === "" ? "" : `・${shortened(r.reason)}`;
+    return `- ${r.issue ?? r.repository}・${OUTCOME_NAMES[r.outcome]}・${shortened(r.title)}${reason}`;
+  });
+  const rest = (n: number): string => `- ほか ${String(n)} 件`;
+  const kept: string[] = [];
+  let length = [...head].length;
+  for (const [i, line] of lines.entries()) {
+    const left = lines.length - i - 1;
+    const tail = left === 0 ? 0 : [...rest(left)].length + 1;
+    if (length + 1 + [...line].length + tail > INPUT_ANSWER_MAX) return [head, ...kept, rest(lines.length - i)].join("\n");
+    kept.push(line);
+    length += 1 + [...line].length;
+  }
+  return [head, ...kept].join("\n");
 }
 
 /** 頼む文（triageAskText）から、依頼の digest を取る。頼む文でなければ null。どの頼む文も、人へ出すコマンドの行を持つ */
