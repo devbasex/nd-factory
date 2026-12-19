@@ -495,6 +495,19 @@ describe("承認の詳細（R6）", () => {
     expect(host.querySelector("[data-answers]")).not.toBeNull();
   });
 
+  it("答えたら、この端末に届いているその依頼の通知だけを閉じる（#1329）", async () => {
+    const closed: string[] = [];
+    const shown = [DESIGN["approval_id"] as string, "apr_other"].map((tag) => ({ tag, close: () => void closed.push(tag) }));
+    const workers = { getRegistration: async () => ({ getNotifications: async ({ tag }: { tag: string }) => shown.filter((n) => n.tag === tag) }) };
+    Object.defineProperty(navigator, "serviceWorker", { value: workers, configurable: true });
+    const { host } = screen({ rows: [DESIGN, { ...DESIGN, state: "answered", answer: { word: "approved", reason: null, ...ANSWERED_BY } }] });
+    await ready(host);
+    expect(closed).toEqual([]);
+    click(buttonNamed(host, "承認"));
+    await until(() => expect(closed).toEqual([DESIGN["approval_id"]]));
+    Reflect.deleteProperty(navigator, "serviceWorker");
+  });
+
   it("取り消した依頼は、もう答えを待っていないことと今の状態を出す", async () => {
     const { host } = screen({ rows: [{ ...DESIGN, state: "canceled" }] });
     await ready(host);

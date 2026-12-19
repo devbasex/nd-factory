@@ -805,7 +805,7 @@
       },
       "targets": {
         "title": "Notification destinations",
-        "help": "We notify you when a request needs your approval and when a question or work is waiting for you",
+        "help": "We notify you only when something new needs your approval or reply in \"Waiting for you\". Tapping it opens that item, and answering closes the notification on this device",
         "empty": "No destinations yet. Nothing is sent until you add one",
         "kinds": {
           "web_push": "Device notification",
@@ -834,7 +834,7 @@
         "showDetails": "Show details",
         "hideDetails": "Hide details",
         "showDetailsTitle": "Show details?",
-        "detailsRisk": "With details on, notifications include the project name, the issue title, and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
+        "detailsRisk": "With details on, notifications include the project name, the issue title, the request title (as the notification title), and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
         "detailsShown": "Details will appear from the next notification",
         "detailsHidden": "Details will be hidden from the next notification",
         "remove": "Remove",

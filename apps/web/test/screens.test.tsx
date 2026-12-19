@@ -653,6 +653,16 @@ describe("承認待ちの一覧（R16）", () => {
     );
   });
 
+  it("通知から開く（?item=…&notice=…）と、その行の詳細を開き、その通知を既読にする（#1329）", async () => {
+    const unread = NOTICES.find((n) => n["read_at"] === null)!;
+    const at = `/approvals?${new URLSearchParams({ item: `approval:${unread["target_id"] as string}`, notice: unread["notice_id"] as string })}`;
+    const { host, calls } = approvalsScreen({ at });
+    await until(() => expect(host.querySelector('[data-part="detail"]')).not.toBeNull());
+    await until(() =>
+      expect(calls.filter((c) => c.name === "notices.mark_read").map((c) => c.items)).toEqual([[{ notice_id: unread["notice_id"] }]]),
+    );
+  });
+
   it("端末のデータを使えるときは、既読を送る列に置き、確定待ちの対象の行にバッジを出す", async () => {
     const pressed: { operation: string; targetId: string }[] = [];
     const unread = NOTICES.find((n) => n["read_at"] === null)!;

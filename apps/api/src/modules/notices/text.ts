@@ -15,7 +15,8 @@ export type Message = {
   readonly issues?: readonly number[] | undefined;
   // 承認の通知の、何を承認するかと CI。前の版の書き手が作った通知には無い
   readonly approval?: NoticeRow["approval"];
-  readonly details?: { readonly project: string | undefined; readonly title: string | undefined };
+  // subject は依頼の題（「承認待ち・問い合わせ」の行の題）。Web Push の通知の題に、詳しい内容を出す通知先でだけ載せる
+  readonly details?: { readonly project: string | undefined; readonly title: string | undefined; readonly subject?: string | undefined };
   // まとめた通知の件数（digest だけが持つ）
   readonly count?: number;
 };
@@ -116,4 +117,24 @@ export function messageText(message: Message, language: Language, to: Pick<Desti
   const { project = "", title = "" } = message.details ?? {};
   const details = [oneLine(project, PROJECT_MAX), oneLine(title, TITLE_MAX), oneLine(message.approval?.behavior ?? "", BEHAVIOR_MAX)].filter((part) => part !== "").map(plain);
   return details.length === 0 ? line : `${line}\n${details.join(" / ")}`;
+}
+
+// Web Push の通知の題の頭。「承認待ち・問い合わせ」に並ぶ依頼の通知だけが持つ。承認の区分に当たらない依頼（起票の依頼・その他の質問）は承認と呼ばない
+const SUBJECT_HEAD: Record<Language, { readonly approval: string; readonly question: string; readonly verification: string }> = {
+  ja: { approval: "承認", question: "質問", verification: "検証依頼" },
+  en: { approval: "Approval", question: "Question", verification: "Verification" },
+};
+
+/**
+ * Web Push の通知の題。依頼の通知は「承認: 依頼の題」の形にし、依頼の題は詳しい内容を出す通知先だけに載せる（ほかは何を承認するか）。
+ * 依頼でない通知（試し・まとめた 1 通）はサービスの名前にする
+ */
+export function pushTitle(message: Message, language: Language, to: Pick<DestinationRow, "show_details">): string {
+  const { kind, approval } = message;
+  if (kind !== "approval" && kind !== "question" && kind !== "verification") return "nd-factory";
+  const heads = SUBJECT_HEAD[language];
+  const head = kind === "approval" && approval !== undefined && APPROVAL_CATEGORIES[approval.gate] === null ? heads.question : heads[kind];
+  const subject = to.show_details === true ? oneLine(message.details?.subject ?? "", TITLE_MAX) : "";
+  const fallback = approval === undefined ? "nd-factory" : GATE[language][approval.gate](oneLine(approval.version ?? "", VERSION_MAX));
+  return `${head}: ${subject === "" ? fallback : subject}`;
 }
