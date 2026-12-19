@@ -751,6 +751,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "セッションの中継",
+      "context": "local",
+      "meaning": "セッションのコンテナでセッションを始める手順が `session` の名前で起動する NDF の中継（`ndf relay`）。人が話す会話はこの中継が起動し、hook はこの中継が起動した会話だけをセッションの一覧に出す。会話の AI が中継の外から始めた Claude Code（`claude -p` も対話の形も）は出さない",
+      "source": "docs/nd-factory/detail/machine-conversations.md"
+    },
+    {
       "term": "判断開始の値",
       "context": "local",
       "meaning": "NDF が、会話の文脈の量（トークン）がここまで来たら切り替えの切りどころを考え始める値。運用上限を超えない。`ndf relay context resolve` が運用上限と一緒に返す",
