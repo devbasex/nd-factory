@@ -134,8 +134,9 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
   useEffect(() => cancel({ machine_id: machineId, session_id: containerId } as Parameters<typeof cancel>[0]), [cancel, machineId, containerId]);
   const projectId = self?.project_id;
   const repository = self?.repository;
+  const consulting = self?.consultation != null;
   useEffect(() => {
-    if (projectId === undefined || repository === undefined) return;
+    if (projectId === undefined || repository === undefined || consulting) return;
     let alive = true;
     void client.call("issue_candidates.list", [{ project_id: projectId as never, repository }]).then(
       (reply) => {
@@ -147,7 +148,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
     return () => {
       alive = false;
     };
-  }, [client, projectId, repository]);
+  }, [client, projectId, repository, consulting]);
 
   const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, containerId), failed: "local.answer.actionFailed", reload: feed.reload });
   // 押したときの元のセッション。確かめている間に一覧が変わっても、押したものを再開する
@@ -165,8 +166,8 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
     if (target !== null) action.run("session_containers.resume", values, { ids: { machine_id: target.machine_id, session_id: target.session_id } }, "local.start.started", onResumed);
   });
 
-  // 画面から始めたセッションでなければ出さない
-  if (self === undefined) return null;
+  // 画面から始めたセッションでなければ出さない。テーマの相談はキューを持たず開発の作業もしないので、開発の作業の案内を出さない
+  if (self === undefined || self.consultation != null) return null;
   // 前の版の nd ランタイムは、NDF の設定の有無を知らせない（null は分からない）
   const situation = repoSituation({ self, containers: feed.kind === "ready" ? feed.containers : null, interrupted: feed.interrupted, ndf: self.repository_facts?.ndf ?? null, openIssues });
   const found = suggestionFor(situation);
