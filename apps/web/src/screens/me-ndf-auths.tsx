@@ -389,19 +389,13 @@ function AccountTable({ statuses, children }: { statuses: readonly Status[]; chi
 // 欄が狭いときは、名前を押すと、メールと組織と操作がその行の下に開く
 function AccountRow(props: RowProps & { name: string }) {
   const { name, status, open, onStart } = props;
-  const { t, locale, timeZone, now } = useI18n();
+  const { t } = useI18n();
   const [more, setMore] = useState(false);
   const view = rowView(props);
   const { working, last, off, state } = view;
   const account = status?.account;
   const none = t("settings.machines.auth.account.none");
-  const pinned = account?.pinned === true;
-  const windowOf = (value: number | null, resetsAt: string | null) => (
-    <>
-      <span>{value === null ? none : t("settings.machines.auth.account.used", { percent: value })}</span>
-      {resetsAt === null ? null : <span className="nd-account-reset">{t("settings.machines.auth.account.resets", { at: formatShortDateTime(resetsAt, now(), { locale, timeZone }) })}</span>}
-    </>
-  );
+  const pinnedLabel = t(account?.pinned === true ? "settings.machines.auth.account.pinnedYes" : "settings.machines.auth.account.pinnedNo");
   const note = off ? <p className="nd-note">{t("settings.machines.auth.unusedNote")}</p> : working === null && last !== null ? <LoginResult login={last} /> : null;
   const below = (part: string, content: ReactNode) => (
     <tr className="nd-account-below" data-part={part}>
@@ -430,13 +424,17 @@ function AccountRow(props: RowProps & { name: string }) {
           <td colSpan={2}>{status?.usage_percent == null ? none : t("settings.machines.auth.usage", { percent: status.usage_percent })}</td>
         ) : (
           <>
-            <td>{windowOf(account.five_hour, account.five_hour_resets_at)}</td>
-            <td>{windowOf(account.seven_day, account.seven_day_resets_at)}</td>
+            <td>
+              <UsageWindow value={account.five_hour} resetsAt={account.five_hour_resets_at} />
+            </td>
+            <td>
+              <UsageWindow value={account.seven_day} resetsAt={account.seven_day_resets_at} />
+            </td>
           </>
         )}
         <td className="nd-account-wide nd-account-pin">
-          {pinned ? <span aria-hidden="true">●</span> : null}
-          <span className="nd-visually-hidden">{t(pinned ? "settings.machines.auth.account.pinnedYes" : "settings.machines.auth.account.pinnedNo")}</span>
+          {account?.pinned === true ? <span aria-hidden="true">●</span> : null}
+          <span className="nd-visually-hidden">{pinnedLabel}</span>
         </td>
         <td className="nd-account-wide">
           {hasButtons ? (
@@ -458,9 +456,9 @@ function AccountRow(props: RowProps & { name: string }) {
                     ? []
                     : [
                         { name: t("settings.machines.auth.account.kind"), value: t(RELAY_KIND_KEYS[account.kind]) },
-                        { name: t("settings.machines.auth.account.fiveHour"), value: windowOf(account.five_hour, account.five_hour_resets_at) },
-                        { name: t("settings.machines.auth.account.sevenDay"), value: windowOf(account.seven_day, account.seven_day_resets_at) },
-                        { name: t("settings.machines.auth.account.pinned"), value: t(pinned ? "settings.machines.auth.account.pinnedYes" : "settings.machines.auth.account.pinnedNo") },
+                        { name: t("settings.machines.auth.account.fiveHour"), value: <UsageWindow value={account.five_hour} resetsAt={account.five_hour_resets_at} /> },
+                        { name: t("settings.machines.auth.account.sevenDay"), value: <UsageWindow value={account.seven_day} resetsAt={account.seven_day_resets_at} /> },
+                        { name: t("settings.machines.auth.account.pinned"), value: pinnedLabel },
                       ]),
                 ]}
               />
@@ -472,6 +470,17 @@ function AccountRow(props: RowProps & { name: string }) {
       {note === null ? null : below("ndf-auth-account-note", note)}
       {working === null ? null : below("ndf-auth-account-progress", <RowProgress view={view} open={open} onStart={onStart} />)}
     </tbody>
+  );
+}
+
+// Claude アカウントの 5 時間か 7 日の使用率と、戻る時刻。読めなければ「—」
+function UsageWindow({ value, resetsAt }: { value: number | null; resetsAt: string | null }) {
+  const { t, locale, timeZone, now } = useI18n();
+  return (
+    <>
+      <span>{value === null ? t("settings.machines.auth.account.none") : t("settings.machines.auth.account.used", { percent: value })}</span>
+      {resetsAt === null ? null : <span className="nd-account-reset">{t("settings.machines.auth.account.resets", { at: formatShortDateTime(resetsAt, now(), { locale, timeZone }) })}</span>}
+    </>
   );
 }
 
