@@ -3133,8 +3133,7 @@
       },
       "card": {
         "moving": "進行中",
-        "waiting": "待機中",
-        "later": "待ち・済み"
+        "waiting": "待機中"
       },
       "cardEmpty": {
         "moving": "動いている実行はありません",

@@ -316,10 +316,10 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   // 進捗のパネルにも、承認待ち・問い合わせの枠と「回答する」を出さず、行の状態だけを出す
   await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
-  await expect(progress.locator("section[data-card]")).toHaveCount(3);
-  expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "待機中", "待ち・済み"]);
+  await expect(progress.locator('section[data-card="other"]')).toHaveCount(1);
+  expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "待機中", "そのほかの状態"]);
   await expect(progress).not.toContainText("承認待ち・問い合わせ");
-  await progress.locator('section[data-card="later"] summary').first().click();
+  await progress.locator('section[data-card="other"] summary').click();
   for (const key of ["api/#34", "-/#8"]) await expect(progress.locator(`[data-entry="${key}"] [data-line="state"]`)).toHaveText("判断待ち");
   await expect(progress.locator('[data-part="answer"]')).toHaveCount(0);
   await expect(page.locator(".nd-queue-band")).not.toContainText("回答待ち");
@@ -335,7 +335,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
   // 進捗のパネルには、人へ出た後も依頼の行と「回答する」を出さない
   await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
-  await expect(progress.locator("section[data-card]")).toHaveCount(3);
+  await expect(progress.locator('section[data-card="other"]')).toHaveCount(1);
   await expect(progress.locator('[data-part="answer"]')).toHaveCount(0);
   await expect(progress).not.toContainText("請求の API の本番へのマージ");
 });

@@ -3133,8 +3133,7 @@
       },
       "card": {
         "moving": "In progress",
-        "waiting": "Queued",
-        "later": "Waiting and done"
+        "waiting": "Queued"
       },
       "cardEmpty": {
         "moving": "Nothing is running",

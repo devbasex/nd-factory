@@ -32,10 +32,14 @@ const groupOf = (host: HTMLElement, key: string): string | null => host.querySel
 const textOf = (host: HTMLElement, key: string): string => host.querySelector(`[data-entry="${key}"]`)?.textContent ?? "";
 /** 行に出す今の状態 */
 const stateOf = (host: HTMLElement, key: string): string | undefined => host.querySelector(`[data-entry="${key}"] [data-line="state"]`)?.textContent?.trim();
+/** カードの選び方。later は待ち・済みの組のカードのすべて */
+const cardsOf = (card: string): string => (card === "later" ? "section[data-later]" : `section[data-card="${card}"]`);
 /** カードの行の鍵を、並んだ順に */
-const keysIn = (host: HTMLElement, card: string): (string | null)[] => [...host.querySelectorAll(`section[data-card="${card}"] [data-entry]`)].map((e) => e.getAttribute("data-entry"));
-/** 「待ち・済み」の見出しの、種類ごとの件数 */
-const kindsOf = (host: HTMLElement): string | undefined => host.querySelector('section[data-card="later"] [data-part="card-kinds"]')?.textContent;
+const keysIn = (host: HTMLElement, card: string): (string | null)[] => [...host.querySelectorAll(`${cardsOf(card)} [data-entry]`)].map((e) => e.getAttribute("data-entry"));
+/** 待ち・済みの組のカードの見出し（名前と件数）を、並んだ順に「・」でつなぐ */
+const kindsOf = (host: HTMLElement): string => [...host.querySelectorAll('section[data-later] [data-part="card-name"]')].map((e) => e.textContent).join(" ・ ");
+/** カードごとの開閉 */
+const folds = (host: HTMLElement): [string | null, boolean][] => [...host.querySelectorAll("section[data-card] > details")].map((d) => [d.closest("section")!.getAttribute("data-card"), (d as HTMLDetailsElement).open]);
 
 describe("状態の種類ごとの表示", () => {
   const queue = queueOf({
@@ -113,12 +117,15 @@ describe("状態の種類ごとの表示", () => {
     expect(detail("#8")).toContain("brand_new_wait");
   });
 
-  it("進行中・待機中・待ち・済みの 3 枚のカードに分け、承認待ち・問い合わせの枠は出さない。進行中は実行中だけ、待機中は並び順に並べる（#1103・#1432）", () => {
+  it("進行中・待機中と、待ち・済みの行のある組ごとのカードに分け、承認待ち・問い合わせの枠は出さない。進行中は実行中だけ、待機中は並び順に並べる（#1103・#1432・#1433）", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />);
     expect([...host.querySelectorAll("section[data-card]")].map((s) => [s.getAttribute("data-card"), s.getAttribute("aria-label")])).toEqual([
       ["moving", "進行中"],
       ["waiting", "待機中"],
-      ["later", "待ち・済み"],
+      ["failed", "失敗"],
+      ["blocked", "前工程待ち"],
+      ["other", "そのほかの状態"],
+      ["done", "完了"],
     ]);
     expect(host.textContent).not.toContain("承認待ち・問い合わせ");
     // 進行中は実行中だけ。待機中は並び順に
@@ -128,8 +135,8 @@ describe("状態の種類ごとの表示", () => {
     // 人が手を打てる失敗と、計画が問うている行も、待ち・済みに状態として並ぶ。答える入口（回答する）は置かない
     expect(keysIn(host, "later")).toEqual(["acme-app/#5", "acme-app/#3", "acme-app/#6", "acme-app/minor", "acme-app/#9", "acme-app/#7"]);
     expect(host.querySelectorAll('[data-part="answer"]')).toHaveLength(0);
-    // 待ち・済みだけが閉じて始まり、見出しに種類ごとの件数を出す
-    expect([...host.querySelectorAll("section[data-card] > details")].map((d) => [d.closest("section")?.getAttribute("data-card"), (d as HTMLDetailsElement).open])).toEqual([["later", false]]);
+    // 進行中・待機中は開いて、待ち・済みの組は閉じて始まり、見出しに組の名前と件数を出す
+    expect(folds(host)).toEqual([["moving", true], ["waiting", true], ["failed", false], ["blocked", false], ["other", false], ["done", false]]);
     expect(kindsOf(host)).toBe("失敗 1 ・ 前工程待ち 1 ・ そのほかの状態 3 ・ 完了 1");
   });
 
@@ -733,18 +740,16 @@ describe("1 件 1 行の一覧と、詳細の理由（#950・#1103）", () => {
     expect(conditions(host)).toEqual([]);
   });
 
-  it("待ち・済みのカードだけを見出しと件数で閉じて始め、値の更新で開閉が変わらない（#1103）", () => {
+  it("どのカードも見出しを押して開閉でき、値の更新で開閉が変わらない。待ち・済みの組だけが閉じて始まる（#1103・#1433）", () => {
     const items = ["running", "queued", "blocked", "done", "escalated", "human_work"].map((result, i) => item(`#${i + 1}`, result, result === "escalated" ? { reason: GAVE_UP } : {}));
     const runs = [run(9, "lost")];
     const { host, rerender } = render(body(queueOf({ items, runs })));
-    const folds = () => [...host.querySelectorAll("section[data-card] > details")].map((d) => [d.closest("section")?.getAttribute("data-card"), (d as HTMLDetailsElement).open]);
-    const name = () => host.querySelector('section[data-card="later"] [data-part="card-name"]')?.textContent;
-    expect(folds()).toEqual([["later", false]]);
-    expect([name(), kindsOf(host)]).toEqual(["待ち・済み 5", "失敗 1 ・ マージ後の確認待ち 1 ・ 中断 1 ・ 前工程待ち 1 ・ 完了 1"]);
-    click(host.querySelector('section[data-card="later"] summary'));
+    expect(folds(host)).toEqual([["moving", true], ["waiting", true], ["failed", false], ["human_work", false], ["paused", false], ["blocked", false], ["done", false]]);
+    expect(kindsOf(host)).toBe("失敗 1 ・ マージ後の確認待ち 1 ・ 中断 1 ・ 前工程待ち 1 ・ 完了 1");
+    for (const card of ["moving", "done"]) click(host.querySelector(`section[data-card="${card}"] summary`));
     rerender(body(queueOf({ items: [...items, item("#7", "done")], runs })));
-    expect(folds()).toEqual([["later", true]]);
-    expect([name(), kindsOf(host)]).toEqual(["待ち・済み 6", "失敗 1 ・ マージ後の確認待ち 1 ・ 中断 1 ・ 前工程待ち 1 ・ 完了 2"]);
+    expect(folds(host)).toEqual([["moving", false], ["waiting", true], ["failed", false], ["human_work", false], ["paused", false], ["blocked", false], ["done", true]]);
+    expect(kindsOf(host)).toBe("失敗 1 ・ マージ後の確認待ち 1 ・ 中断 1 ・ 前工程待ち 1 ・ 完了 2");
   });
 
   it("リポジトリの名前は、2 つ以上が混ざるときだけ出す", () => {
@@ -784,7 +789,7 @@ describe("マージ後の確認待ち（#984）", () => {
   ] as const)("見出しは確認だけが残ると分かる名前で、開くと急ぎでないと 1 行添える（%s）", (locale, heading, note) => {
     const host = panel(locale);
     expect(kindsOf(host)).toBe(heading);
-    expect(host.querySelector('section[data-card="later"] [data-part="group-note"]')?.textContent).toBe(note);
+    expect(host.querySelector('section[data-card="human_work"] [data-part="group-note"]')?.textContent).toBe(note);
   });
 
   it("計画が問うている行とは、組と色の調子で見分けられる", () => {
