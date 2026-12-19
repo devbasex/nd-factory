@@ -62,3 +62,5 @@
 | 反映の止まりの警告 | — | 反映のパイプラインの実行の失敗が 2 回続いたときに、運用者のメールへ届く SNS のトピックへ 1 通だけ送る「反映が止まっている」の警告。実行ごとの失敗のメールとは別に送り、次に成功するまで送り直さない | — | — | `docs/nd-factory/detail/pipeline.md` |
 | 流量の上限 | — | HTTP API が経路ごとに受ける毎秒の要求の数とバーストの上限。超えた要求は API Gateway が 429 で断り、関数を起こさない | — | — | `docs/nd-factory/detail/cost.md` |
 | 秘密を回す | — | サービス自身が使う秘密の値を新しい値へ替え、古い値を無効にすること。漏れたとき・読めた人が役を外れたとき・周期で行う。プロジェクトの DB の役割のパスワードを替える「資格情報の差し替え」と、利用者が登録するシークレットは含まない | — | — | `docs/operations/rotate-secrets.md` |
+| 版の固定 | — | CI と開発の道具・イメージ・GitHub Actions・Node.js・NDF の版を、リポジトリの中の値（版・要約値・コミット）で決めること。値は Renovate が最新へ上げ、人は書き換えない。Renovate が上げない固定は、理由を添えた例外だけにする | — | — | `docs/nd-factory/detail/ci.md` |
+| Renovate | — | 版の固定の値に新しい版が出たら、値を上げる Pull Request を既定のブランチへ出し、必須の検査がすべて通ればマージする GitHub App。設定は .github/renovate.json | — | — | `docs/nd-factory/detail/ci.md` |
