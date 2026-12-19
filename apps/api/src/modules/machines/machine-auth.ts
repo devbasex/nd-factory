@@ -129,18 +129,18 @@ function subjectOf(row: MachineRow): DpopSubject {
 }
 
 // 操作の記録の 1 行（入口 machine。主体は持ち主のマシン）。本文・token は載せない
-export function machineAuditEntry(deps: Pick<MachineEndpointDeps, "clock">, input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>> }): AuditEntry {
+export function machineAuditEntry(deps: Pick<MachineEndpointDeps, "clock">, input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number }): AuditEntry {
   return {
     auditId: newId("aud", deps.clock),
     requestId: input.requestId,
     at: deps.clock.iso(),
-    actor: { principal: { kind: "machine", userId: input.userId, machineId: input.machineId }, mcpClientName: null },
+    actor: { principal: { kind: "machine", userId: input.userId, machineId: input.machineId }, mcpClientName: null, ...(input.conversationRole === undefined ? {} : { conversationRole: input.conversationRole }) },
     channel: "machine",
     operation: input.operation,
     targetIds: { machine_id: input.machineId, ...input.targetIds },
     projectId: null,
     result: { outcome: input.outcome, status: input.status, reasons: input.reasons },
-    itemIndex: null,
+    itemIndex: input.itemIndex ?? null,
   };
 }
 

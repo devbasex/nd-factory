@@ -24348,7 +24348,8 @@
                     "type": "string",
                     "enum": [
                       "organizer",
-                      "conductor"
+                      "conductor",
+                      "butler"
                     ]
                   },
                   "started_at": {

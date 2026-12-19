@@ -1,3 +1,4 @@
+import { isListedConversation } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenDevice } from "../../app/device-view.ts";
@@ -264,7 +265,8 @@ const NOTHING: Listed = { machines: [], sessions: [], containers: [] };
 
 const listedOf = (parts: Parts): Listed => ({
   machines: rowsOf<MachineRow>(parts["machines.list"]),
-  sessions: rowsOf<SessionRow>(parts["local_sessions.list"]),
+  // バトラーの会話は一覧に出さない（API も返さないが、API が絞る前に端末に残した写しにはありうる）
+  sessions: rowsOf<SessionRow>(parts["local_sessions.list"]).filter(isListedConversation),
   // 前の版が端末に残した写しには無い
   containers: rowsOf<ContainerRow>(parts["session_containers.list"]),
 });

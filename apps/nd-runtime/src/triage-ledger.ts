@@ -2,7 +2,7 @@ import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import type { TriageReturn } from "@nd-factory/contracts/machine-endpoint";
-import { BUTLER_TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
+import { TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
 import { TRIAGE_COMMANDS, triageAskDigest } from "@nd-factory/contracts/triage";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { redact } from "@nd-factory/core/redact";
@@ -177,7 +177,7 @@ function statsLines({ entries, requests, sinceMs, nowMs }: StatsInput): string[]
     // 控えに返しの無い頼みのうち、期限を過ぎたものを期限切れに数える
     const answered = new Set(entries.map(({ digest }) => digest));
     const asked = requests.filter(({ atMs }) => atMs >= sinceMs);
-    const timedOut = new Set(asked.filter(({ digest, atMs }) => !answered.has(digest) && atMs + BUTLER_TRIAGE_WINDOW_MS <= nowMs).map(({ digest }) => digest)).size;
+    const timedOut = new Set(asked.filter(({ digest, atMs }) => !answered.has(digest) && atMs + TRIAGE_WINDOW_MS.butler <= nowMs).map(({ digest }) => digest)).size;
     lines.push(`人へ出した数: ${escalated + timedOut}（取り次ぎ ${escalated}・期限切れ ${timedOut}）`, `期限切れの数: ${timedOut}`);
     if (asked.length === 0) {
       lines.push("頼み 1 つあたりの費用: まだ無い（この期間にバトラーへの頼みが無い）");

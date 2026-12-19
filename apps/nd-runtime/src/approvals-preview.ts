@@ -27,8 +27,8 @@ const USAGE = `使い方: nd-approvals
 nd-approvals stats [--days <日数>]
   捌きの控えとバトラーの会話の記録から、直近の日数（既定は 7）の捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す`;
 
-/** 出した者の名前（#1385） */
-const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー" };
+/** 出した者の名前（#1385・#1445） */
+const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー", butler: "バトラー" };
 
 /** 行の種類。承認の行の元（`ndf run`・計画・`ndf ask` の質問か検証依頼） */
 function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {

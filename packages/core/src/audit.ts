@@ -31,6 +31,8 @@ export type AuditActor = {
   readonly principal: Principal | null;
   // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）。行へは MCP_CLIENT_NAME の形の値だけを写す
   readonly mcpClientName: string | null;
+  // 手元のマシンの要求を、コンテナの中のどの会話が出したか。バトラーかオーガナイザーが依頼を捌いた返しだけが持つ
+  readonly conversationRole?: "organizer" | "butler";
 };
 
 export type AuditEntry = {
@@ -94,7 +96,7 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
     case "delegation":
       return { kind: p.kind, user_id: p.userId, delegation_id: p.delegationId, ...mcp };
     case "machine":
-      return { kind: p.kind, user_id: p.userId, machine_id: p.machineId, ...mcp };
+      return { kind: p.kind, user_id: p.userId, machine_id: p.machineId, ...(actor.conversationRole === undefined ? {} : { conversation_role: actor.conversationRole }), ...mcp };
     case "db_prep":
       return { kind: p.kind, project_id: p.projectId, prep_id: p.prepId, ...mcp };
     // まだ利用者へ結んでいない人は種類だけ（Cognito の sub・username・IdP の主体は写さない。作った利用者は actorOfCreatedUser で人の主体にする）

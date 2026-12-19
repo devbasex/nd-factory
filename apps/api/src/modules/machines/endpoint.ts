@@ -193,7 +193,8 @@ type Exchange = {
   readonly nowMs: number;
 };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string };
+// conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -277,12 +278,19 @@ async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResp
   });
 }
 
-// オーガナイザーの返し（#1385）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く
+// バトラーかオーガナイザーの返し（#1385・#1445）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く。
+// 当てた返しは、返した者（バトラーかオーガナイザー）を主体に添えて要素ごとに記録に残し、オーガナイザーへ知らせた文は会話の文を作る操作として残す
 async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, approvals, auditOf, log } = exchange;
   const request = approvalTriagesRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [auditOf()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, deps.clock, log) }));
+  const context = {
+    clock: deps.clock,
+    log,
+    audit: ({ by, approvalId, index }: { readonly by: "organizer" | "butler"; readonly approvalId: string; readonly index: number }) => auditOf({ conversationRole: by, targetIds: { approval_id: approvalId }, itemIndex: index }),
+    ask: { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) },
+  };
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, context) }));
 }
 
 // セッションのコンテナの指示と知らせの受け渡し。承認と同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
