@@ -2,7 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/test/queue-view-rows.test.ts"
 ---
 # 手元の会話の画面
 
