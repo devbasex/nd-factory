@@ -172,6 +172,19 @@ describe("始める・停止・再開・削除", () => {
     await at.list();
     expect(connections.posted).toHaveLength(1);
   });
+
+  it("現状固定（#1413）: 指示を残してから 10 秒未満は読むたびに知らせ、10 秒ちょうどからは知らせない", async () => {
+    const connections = fakeConnections();
+    const at = setup({ connections });
+    at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: 1_900_000_000 }));
+    await at.created();
+    at.now.ms += 9_999;
+    await at.list();
+    expect(connections.posted).toHaveLength(1);
+    at.now.ms += 1;
+    await at.list();
+    expect(connections.posted).toHaveLength(1);
+  });
 });
 
 describe("断る指示", () => {
