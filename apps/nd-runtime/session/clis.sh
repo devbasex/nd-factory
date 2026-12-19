@@ -1,5 +1,6 @@
 #!/bin/bash
-# セッションのコンテナの AI の CLI（Claude Code・Codex・Kiro）を、配布元の最新の版にする（docs/nd-factory/detail/session-images.md の「AI の CLI を最新にする」）。
+# セッションのコンテナの AI の CLI（Claude Code・Codex）を、配布元の最新の版にする（docs/nd-factory/detail/session-images.md の「AI の CLI を最新にする」）。
+# Kiro は再配布を許さないのでイメージに入れず、ここでも取らない。初めて使うときと、使うたびに、入口（kiro.sh）が最新にする。
 # root で打つ。イメージの組み立て（Dockerfile）と、セッションを始めるとき・再開するとき（nd ランタイムがこのファイルを置いて打つ）の両方で使う。
 # 新しい版は、配布元の署名か要約値で照合し、起動することを確かめてから入れ替える。もう最新なら何もしない。
 # 最新にできなかった CLI は前の版のまま残し、名前を標準エラー出力へ出して 1 で終わる。ほかの CLI は続けて最新にする
@@ -11,7 +12,6 @@ CLAUDE_BASE=https://downloads.claude.ai/claude-code-releases
 # 置き場は、テストだけが替える
 CLAUDE_BIN=${ND_CLAUDE_BIN:-/usr/local/lib/claude/claude}
 BIN_DIR=${ND_BIN_DIR:-/usr/local/bin}
-KIRO_BASE=https://prod.download.cli.kiro.dev/stable
 
 tmp=$(mktemp -d) && trap 'rm -rf "$tmp"' EXIT
 # 導入の途中のファイルを、セッションの利用者の HOME に root の持ち物として残さない
@@ -58,21 +58,8 @@ update_codex() {
   npm install -g "@openai/codex@$version" > /dev/null && codex --version > /dev/null
 }
 
-# 土台の glibc の版によらず動く musl の配布物を、配布元の manifest の SHA-256 と照合して入れる
-update_kiro() {
-  local version package sum bin
-  get -o "$tmp/kiro.json" "$KIRO_BASE/latest/manifest.json" && version=$(jq -er .version "$tmp/kiro.json") || return 1
-  [[ "$(kiro-cli --version 2> /dev/null)" != *" $version" ]] || return 0
-  package=$(jq -ec --arg t "$(uname -m)-unknown-linux-musl" 'first(.packages[] | select(.targetTriple == $t and .fileType == "tarGz"))' "$tmp/kiro.json") \
-    && sum=$(jq -er .sha256 <<< "$package") \
-    && get -o "$tmp/kiro.tar.gz" "$KIRO_BASE/$(jq -er .download <<< "$package")" \
-    && echo "$sum  $tmp/kiro.tar.gz" | sha256sum -c --quiet - \
-    && mkdir "$tmp/kiro" && tar -xzf "$tmp/kiro.tar.gz" -C "$tmp/kiro" --no-same-owner || return 1
-  for bin in "$tmp"/kiro/kirocli/bin/*; do replace "$bin" "$BIN_DIR/$(basename "$bin")" || return 1; done
-}
-
 failed=()
-for cli in claude codex kiro; do "update_$cli" || failed+=("$cli"); done
+for cli in claude codex; do "update_$cli" || failed+=("$cli"); done
 [ ${#failed[@]} -eq 0 ] || {
   echo "最新にできなかった CLI: ${failed[*]}" >&2
   exit 1

@@ -1,5 +1,4 @@
 import { execFile, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -3006,6 +3005,29 @@ esac
       expect(await statuses()).toMatchObject({ kiro: "unset" });
     });
 
+    it("Kiro の本体が入っていなくても、入口は取りに行かず、ログインの記録で状態を出し、ログアウトで認証の行を消す（#1442）", async () => {
+      const db = ".local/share/kiro-cli/data.sqlite3";
+      await put(db, "");
+      const sql = new DatabaseSync(join(root, db));
+      sql.exec("CREATE TABLE auth_kv (key TEXT PRIMARY KEY, value TEXT); INSERT INTO auth_kv VALUES ('kirocli:odic:token', 'example-kiro-token')");
+      sql.close();
+      const bin = join(root, "bin");
+      await auth(["status"]);
+      // 本物の入口を置き、配布元へ届いたら印を残す curl を置く
+      await writeFile(join(bin, "kiro-cli"), await readFile(fileURLToPath(new URL("../session/kiro.sh", import.meta.url))), { mode: 0o755 });
+      await writeFile(join(bin, "curl"), `#!/bin/sh\ntouch "${join(root, "fetched")}"\nexit 22\n`, { mode: 0o755 });
+      const { code, stdout } = await new Promise<{ code: number; stdout: string }>((resolve) =>
+        execFile("bash", [fileURLToPath(new URL("../session/session.sh", import.meta.url)), "status"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root } }, (error, out) => resolve({ code: error === null ? 0 : Number(error.code), stdout: out })),
+      );
+      expect([code, (JSON.parse(stdout) as { kiro: string }).kiro]).toEqual([0, "ready"]);
+      const logout = await new Promise<number>((resolve) =>
+        execFile("bash", [fileURLToPath(new URL("../session/session.sh", import.meta.url)), "logout", "kiro"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root } }, (error) => resolve(error === null ? 0 : Number(error.code))),
+      );
+      expect(logout).toBe(0);
+      expect(await readFile(join(root, db), "latin1")).not.toContain("example-kiro-token");
+      expect(await has("fetched")).toBe(false);
+    });
+
     it("Claude アカウントは ndf relay account list の oauth と API キーの行を、同じ順で、画面に出す項目だけにして出す（#1238）", async () => {
       const row = { name: "main", kind: "oauth", email: "ops@example.com", org_name: "acme", state: "使える", percent: 10, five_hour: 10, seven_day: 5, five_hour_resets_at: "2026-12-18T05:00:00+00:00", seven_day_resets_at: null, pinned: true, fetched_at: "2026-12-18T00:00:00+00:00", error: null };
       const list = JSON.stringify({
@@ -3091,71 +3113,42 @@ echo "{\\"status\\":\\"$2\\"}"
 // AI の CLI を最新にする手順（session/clis.sh）を、配布元の代わりに手元のファイルを返す curl と、置き場を一時のディレクトリへ替えて打つ
 describe("clis.sh（#1363）", () => {
   const CLIS = fileURLToPath(new URL("../session/clis.sh", import.meta.url));
-  const KIRO_MANIFEST = "prod.download.cli.kiro.dev_stable_latest_manifest.json";
   /** 置き場に、指定の版を出すだけの CLI を置く */
   const tool = async (path: string, output: string): Promise<void> => {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, `#!/bin/sh\necho '${output}'\n`, { mode: 0o755 });
   };
-  /** 配布元（`site` の中の URL を `_` でつないだ名前のファイル）を返す curl と、届かない npm を置き、前の版の CLI を置く */
+  /** 届かない配布元の curl（呼ばれたら印を残す）と npm を置き、前の版の CLI を置く */
   const setup = async () => {
     const fake = join(root, "fake");
     const bin = join(root, "bin");
-    const site = join(root, "site");
-    await mkdir(site, { recursive: true });
     await mkdir(fake, { recursive: true });
-    await writeFile(join(fake, "curl"), `#!/bin/sh\nprev=; out=; for a; do [ "$prev" = -o ] && out=$a; prev=$a; done\nfile="${site}/$(printf %s "$prev" | sed 's|^https://||; s|[/?&=]|_|g')"\n[ -f "$file" ] || exit 22\nif [ -n "$out" ]; then cp "$file" "$out"; else cat "$file"; fi\n`, { mode: 0o755 });
+    await writeFile(join(fake, "curl"), `#!/bin/sh\necho "$*" >> "${join(root, "fetched")}"\nexit 22\n`, { mode: 0o755 });
     await writeFile(join(fake, "npm"), "#!/bin/sh\necho 'npm error network' >&2\nexit 1\n", { mode: 0o755 });
     await tool(join(root, "lib", "claude"), "2.1.346 (Claude Code)");
     await tool(join(bin, "codex"), "codex-cli 0.1.0");
     await tool(join(bin, "kiro-cli"), "kiro-cli 1.0.0");
-    return { bin, site };
+    return { bin };
   };
   const clis = async (bin: string): Promise<{ code: number; stderr: string }> =>
     await new Promise((resolve) =>
       execFile("bash", [CLIS], { env: { PATH: `${bin}:${join(root, "fake")}:${env["PATH"] ?? ""}`, ND_CLAUDE_BIN: join(root, "lib", "claude"), ND_BIN_DIR: bin } }, (error, _stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), stderr })),
     );
-  /** Kiro の配布元に、版 9.9.9 の配布物と、SHA-256 が `sum`（省くと本物の値）の manifest を置く */
-  const kiroRelease = async (site: string, sum?: string): Promise<void> => {
-    const tree = join(root, "release");
-    await tool(join(tree, "kirocli", "bin", "kiro-cli"), "kiro-cli 9.9.9");
-    const tarball = join(site, "prod.download.cli.kiro.dev_stable_9.9.9_kirocli.tar.gz");
-    spawnSync("tar", ["-czf", tarball, "-C", tree, "kirocli"]);
-    const arch = spawnSync("uname", ["-m"], { encoding: "utf8" }).stdout.trim();
-    const actual = createHash("sha256").update(await readFile(tarball)).digest("hex");
-    const manifest = { version: "9.9.9", packages: [{ targetTriple: `${arch}-unknown-linux-musl`, fileType: "tarGz", download: "9.9.9/kirocli.tar.gz", sha256: sum ?? actual }] };
-    await writeFile(join(site, KIRO_MANIFEST), JSON.stringify(manifest));
-  };
   const version = (path: string): string => spawnSync(path, ["--version"], { encoding: "utf8" }).stdout.trim();
 
   it("配布元に届かなければ、どの CLI も前の版のまま残し、最新にできなかった CLI の名前を出して 1 で終わる", async () => {
     const { bin } = await setup();
     const result = await clis(bin);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("最新にできなかった CLI: claude codex kiro");
-    expect([version(join(root, "lib", "claude")), version(join(bin, "codex")), version(join(bin, "kiro-cli"))]).toEqual(["2.1.346 (Claude Code)", "codex-cli 0.1.0", "kiro-cli 1.0.0"]);
-  });
-
-  it("配布元の最新の版を、manifest の SHA-256 と合えば入れ替え、ほかの CLI が失敗しても続ける", async () => {
-    const { bin, site } = await setup();
-    await kiroRelease(site);
-    const result = await clis(bin);
     expect(result.stderr).toContain("最新にできなかった CLI: claude codex\n");
-    expect(version(join(bin, "kiro-cli"))).toBe("kiro-cli 9.9.9");
+    expect([version(join(root, "lib", "claude")), version(join(bin, "codex"))]).toEqual(["2.1.346 (Claude Code)", "codex-cli 0.1.0"]);
   });
 
-  it("SHA-256 が合わなければ、前の版のまま残す", async () => {
-    const { bin, site } = await setup();
-    await kiroRelease(site, "0".repeat(64));
-    expect((await clis(bin)).stderr).toContain("最新にできなかった CLI: claude codex kiro");
+  it("セッションの開始と再開で、Kiro を取りに行かない（#1442。初めて使うときに入口が入れる）", async () => {
+    const { bin } = await setup();
+    await clis(bin);
+    expect(await readFile(join(root, "fetched"), "utf8")).not.toContain("kiro");
     expect(version(join(bin, "kiro-cli"))).toBe("kiro-cli 1.0.0");
-  });
-
-  it("もう最新なら、取り直さない", async () => {
-    const { bin, site } = await setup();
-    await tool(join(bin, "kiro-cli"), "kiro-cli 9.9.9");
-    await writeFile(join(site, KIRO_MANIFEST), JSON.stringify({ version: "9.9.9", packages: [] }));
-    expect((await clis(bin)).stderr).toContain("最新にできなかった CLI: claude codex\n");
   });
 
   it("版と要約値を書かない（Claude Code の署名の鍵のフィンガープリントだけを持つ）", async () => {
@@ -3164,3 +3157,4 @@ describe("clis.sh（#1363）", () => {
     expect(text).toMatch(/^CLAUDE_SIGNER=[0-9A-F]{40}$/m);
   });
 });
+

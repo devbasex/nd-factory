@@ -4,7 +4,7 @@ import ja from "../src/i18n/ja.json";
 import type { ListRow } from "../src/app/operations.ts";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { withGivenName } from "../src/screens/local/group-sessions.ts";
-import { askingOf, failuresOf, type QueueRow } from "../src/screens/local/queue-view.ts";
+import { failuresOf, type QueueRow } from "../src/screens/local/queue-view.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
 import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
 import { render, unmountAll } from "./support/render.tsx";
@@ -86,7 +86,7 @@ const PROJECTS = [
 const MACHINES = [machine(PC, "acme-pc")];
 
 function sourceOf(sessions: SessionRow[], over: Partial<BellSource> = {}): BellSource {
-  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], asking: [], settled: [], approvals: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
+  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], approvals: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
 }
 
 describe("ベルに並べるもの", () => {
@@ -182,8 +182,8 @@ describe("ベルに並べるもの", () => {
     const at = { machine_id: PC, container_id: "dev-1", repository: "acme/web" };
     const asked = session("asked", "asking", { container_id: "dev-1", place: { name: "dev" } } as never);
     const answered = approval("apr_1", { gate, state: "answered", waiting_since: null, place: at } as never);
-    // 答えた依頼は待つ一覧から外れ、この画面で見た後に外れたもの（settled）に移る
-    const source = sourceOf([asked], { approvals: [], settled: [answered] });
+    // 答えた依頼は待つ一覧から外れる
+    const source = sourceOf([asked], { approvals: [] });
     const items = bellItems(source)!;
     expect(items).toEqual([]);
     expect(withAttention(source.rows, items).map((row) => [row.row.session_id, row.state])).toEqual([["asked", "idle"]]);
@@ -248,19 +248,19 @@ describe("ベルに並べるもの", () => {
     expect(items([next], done)).toHaveLength(1);
   });
 
-  it("NDF 12.4.4 の、別のリポジトリのリリースの失敗を、届いたキューから並べ、送った項目で対処済みにするとベルから外れる。同じ名前の質問は残る（#1042）", () => {
+  it("NDF 12.4.4 の、別のリポジトリのリリースの失敗を、届いたキューから並べ、送った項目で対処済みにするとベルから外れる。計画が問うている同じ名前の行は、ベルに出さない（#1042・#1432）", () => {
     const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
     // `ndf supervisor --status` のリリースの質問（asking）と失敗したリリース（stuck）。どちらもリポジトリと版の種別の名前を持ち、Issue を持たない
     const item = (result: string, reason: string) => ({ kind: "release", repo: "plugins", name: "patch", result, reason, title: null, position: null, waits: null, since: "2026-01-02T09:30:00.000Z" });
     const queue = { status_version: "1", state: "running", concurrency: null, running: null, items: [item("asking", "patch を出すか"), item("stuck", NDF_RELEASE_REASON)], runs: [] };
     const row = { machine_id: PC, session_id: "ses_1", queue, received_at: AT } as unknown as QueueRow;
     const items = (dismissed: { repo: string; name: string; reason: string | null }[]) =>
-      bellItems(sourceOf([own], { failures: failuresOf(row), asking: askingOf(row), containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: dismissed })] }))!;
+      bellItems(sourceOf([own], { failures: failuresOf(row), containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: dismissed })] }))!;
     const failure = items([]).find((found) => found.kind === "failure");
     expect(failure).toMatchObject({ title: "pluginspatch", about: { type: "failure", reason: NDF_RELEASE_REASON, run: null, item: { repo: "plugins", name: "patch", reason: NDF_RELEASE_REASON } } });
     // 対処済みにするが送る項目を、API はそのままコンテナの行に残す（apps/api の containers.test.ts の #1042）
     const sent = (failure!.about as { item: { repo: string; name: string; reason: string | null } }).item;
-    expect(items([sent]).map((found) => found.kind)).toEqual(["approval"]);
+    expect(items([sent])).toEqual([]);
   });
 
   it("止まったコンテナの中断した実行も並べるが、会話の一覧の行は停止中のままにする（#865）", () => {
@@ -458,55 +458,30 @@ describe("「承認待ち・問い合わせ」の入口の描き方（#994）", 
   });
 });
 
-describe("キューが承認を待つもの（#983）", () => {
+describe("計画が問うている行と承認を待つ実行は、人へ出た依頼のときだけ出す（#1432）", () => {
   const own = session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never);
   const containers = [container("ses_1", { repository: "acme/web", state: "running", problem: null })];
-  const asking = (over: Partial<BellSource["asking"][number]> = {}) =>
-    ({ machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: "絞り込み", issue: 7, reason: "本番へのマージを承認するか", since: AT, ...over }) as BellSource["asking"][number];
-  const merge = (id: string, over: Partial<ApprovalRow> = {}) => approval(id, { gate: "merge", issues: ["acme/web#7"], place: { machine_id: PC, container_id: "ses_1", repository: "acme/web" }, ...over });
-  const itemsOf = (over: Partial<BellSource>) => bellItems(sourceOf([own], { containers, ...over }))!;
+  const place = { machine_id: PC, container_id: "ses_1", repository: "acme/web" };
+  // 計画の asking（Issue とリリース）と、キューに無い実行の waiting
+  const release = { kind: "release", repo: "web", name: "minor", result: "asking", reason: "minor で出すか", title: null, position: null, waits: null };
+  const issue = { kind: "issue", repo: "web", name: "#7", result: "asking", reason: "本番へのマージを承認するか", title: "絞り込み", position: null, waits: null };
+  const waitingRun = { repo: "-", issue: 8, result: "waiting", step: "approve_merge", reason: null, pr: null, usd: 0, started_at: AT, updated_at: AT, steps: null };
+  const row = { machine_id: PC, session_id: "ses_1", queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [issue, release], runs: [waitingRun] }, received_at: AT } as unknown as QueueRow;
+  const itemsOf = (approvals: ApprovalRow[]) => bellItems(sourceOf([own], { containers, failures: failuresOf(row), approvals }))!;
 
-  it("承認の依頼の無い Issue とリリースの承認待ちを、承認として並べ、会話を要対応にする", () => {
-    const release = asking({ name: "minor", title: null, issue: null, reason: "minor で出すか", since: null });
-    const source = sourceOf([own], { containers, asking: [asking(), release] });
+  it("オーガナイザーが捌いている間（API の answerable が偽）は、どれも出さず、会話を要対応にしない", () => {
+    const held = [approval("apr_merge", { gate: "merge", issues: ["acme/web#7"], place, answerable: false }), approval("apr_run", { gate: "merge", issues: ["acme/web#8"], place, answerable: false })];
+    const source = sourceOf([own], { containers, failures: failuresOf(row), approvals: held });
     const items = bellItems(source)!;
-    expect(items.map((item) => [item.kind, item.title, item.session, item.about])).toEqual([
-      ["approval", "web#7 絞り込み", "web", { type: "queue", reason: "本番へのマージを承認するか", release: false, item: null }],
-      ["approval", "web minor", "web", { type: "queue", reason: "minor で出すか", release: true, item: null }],
-    ]);
-    expect(items.map((item) => new URLSearchParams(item.to.split("?")[1]).get("panel"))).toEqual(["run", "queue"]);
-    expect(withAttention(source.rows, items).map((row) => row.state)).toEqual(["attention"]);
+    expect(items).toEqual([]);
+    expect(withAttention(source.rows, items).map((found) => found.state)).toEqual(["idle"]);
+    // 依頼がまだ届いていなくても、キューの行から足さない
+    expect(itemsOf([])).toEqual([]);
   });
 
-  it("同じ Issue かリリースの承認の依頼があれば、依頼の行 1 つだけにする", () => {
-    const release = asking({ name: "minor", title: null, issue: null });
-    const items = itemsOf({ asking: [asking(), release], approvals: [merge("apr_merge"), merge("apr_release", { gate: "release", issues: [] })] });
-    expect(items.map((item) => [item.key, item.about.type])).toEqual([
-      ["approval:apr_merge", "approval"],
-      ["approval:apr_release", "approval"],
-    ]);
-  });
-
-  it("ほかのコンテナの依頼とは重ねず、別のものとして数える", () => {
-    const items = itemsOf({ asking: [asking()], approvals: [merge("apr_other", { place: { machine_id: PC, container_id: "ses_2", repository: "acme/web" } })] });
-    expect(items.map((item) => item.about.type).sort()).toEqual(["approval", "queue"]);
-  });
-
-  it("答えたか取り下げられた依頼は、キューの行が変わる前でも出さず、キューの承認待ちが無くなれば消える", () => {
-    expect(itemsOf({ asking: [asking()], settled: [merge("apr_merge")] })).toEqual([]);
-    expect(itemsOf({ asking: [] })).toEqual([]);
-  });
-
-  it("対処済みにしたキューの項目は出さず、NDF の質問の文が変われば、また出す（#1229）", () => {
-    const planned = asking({ item: { repo: "web", name: "#7", reason: "本番へのマージを承認するか" } });
-    const dismissed = [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: [{ repo: "web", name: "#7", reason: "本番へのマージを承認するか" }] } as never)];
-    expect(bellItems(sourceOf([own], { containers: dismissed, asking: [planned] }))).toEqual([]);
-    const changed = asking({ reason: "もう一度承認するか", item: { repo: "web", name: "#7", reason: "もう一度承認するか" } });
-    expect(bellItems(sourceOf([own], { containers: dismissed, asking: [changed] }))!.map((item) => item.about)).toEqual([{ type: "queue", reason: "もう一度承認するか", release: false, item: changed.item }]);
-  });
-
-  it("会話の無いコンテナと、ほかの人のマシンのものは出さない", () => {
-    expect(itemsOf({ asking: [asking({ session_id: "ses_9" }), asking({ machine_id: OTHER_PC })] })).toEqual([]);
+  it("オーガナイザーが人へ出した依頼（answerable が真）は、依頼の行 1 つだけを出し、キューの行から別の行を足さない", () => {
+    const items = itemsOf([approval("apr_merge", { gate: "merge", issues: ["acme/web#7"], place, answerable: true })]);
+    expect(items.map((item) => [item.key, item.kind, item.about.type])).toEqual([["approval:apr_merge", "approval", "approval"]]);
   });
 });
 
@@ -516,12 +491,11 @@ describe("人が今答えればそのまま進むものだけを出す（#1107�
   const place = { machine_id: PC, container_id: "ses_1", repository: "acme/web" };
   const kinds = (over: Partial<BellSource>) => bellItems(sourceOf([own], { containers, ...over }))!.map((item) => [item.kind, item.about.type]);
 
-  it("API が答えられないとした承認（先頭が資料と違う・CI が success でない）は出さず、同じ Issue のキューの承認待ちとしても出さない", () => {
-    const asking = { machine_id: PC, session_id: "ses_1", repo: "web", name: "#7", title: "絞り込み", issue: 7, reason: "本番へのマージを承認するか", since: AT } as BellSource["asking"][number];
+  it("API が答えられないとした承認（先頭が資料と違う・CI が success でない）は出さない", () => {
     const waiting = approval("apr_ci", { gate: "merge", issues: ["acme/web#7"], place, answerable: false });
-    expect(kinds({ approvals: [waiting], asking: [asking] })).toEqual([]);
+    expect(kinds({ approvals: [waiting] })).toEqual([]);
     // 同じ承認が、CI が通ったら出る
-    expect(kinds({ approvals: [{ ...waiting, answerable: true }], asking: [asking] })).toEqual([["approval", "approval"]]);
+    expect(kinds({ approvals: [{ ...waiting, answerable: true }] })).toEqual([["approval", "approval"]]);
   });
 
   it("前の版が端末に残した、答えられるかを持たない承認は出す", () => {

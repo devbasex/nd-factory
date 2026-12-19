@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import { parentProcess, sameProcess, sessionProcess, startedWithEnv, type SessionProcess } from "./processes.ts";
@@ -11,6 +11,10 @@ import { writeFileAtomic } from "./state.ts";
 
 /** 中継が子の Claude Code に渡す、その子の会話の ID */
 const RELAY_SESSION_ENV = "NDF_RELAY_SESSION";
+/** 中継が子の Claude Code に渡す、その中継の保存先。最後の名前が中継の名前（NDF の `registry.wrapper_dir`） */
+const RELAY_DIR_ENV = "NDF_RELAY_DIR";
+/** セッションを始める手順（session.sh の `wrapper`）が、人が話す会話の中継に付ける名前 */
+const SESSION_RELAY_NAME = "session";
 const RELAYS_DIR = "relays";
 /** 止まった中継を利用者が打ち直すときに付ける環境変数（NDF の `relay/again.py`）。この値なら、中継は同じ会話を開いて自分の文を送る */
 const RELAY_AGAIN_ENV = "NDF_RELAY_AGAIN";
@@ -36,6 +40,22 @@ export async function continueChain(relayDir: string, session: { id: string; sou
   await mkdir(join(relayDir, RELAYS_DIR), { recursive: true, mode: 0o700 });
   await writeFileAtomic(chainPath(relayDir, relay), JSON.stringify({ relay, sessions }), 0o600);
   return sessions.slice(0, -1);
+}
+
+/**
+ * 会話が、セッションの中継（`ndf relay spawn --name session`）の起動したものか。中継が起動した会話か、同じ中継の会話で `/clear`・`/resume` して始めた会話なら真。
+ * 会話の中のシェルから始めた Claude Code（`claude -p` も対話の形も）と、ほかの名前の中継の会話は偽。`continueChain` が並びを書く前にも後にも呼べる
+ */
+export async function sessionRelayed(relayDir: string, id: string, claude: SessionProcess | null, env: NodeJS.ProcessEnv): Promise<boolean> {
+  const launchedBy = env[RELAY_SESSION_ENV] ?? "";
+  if (launchedBy === "") return false;
+  // 保存先を渡さない版の中継は、名前で分けない
+  const dir = env[RELAY_DIR_ENV] ?? "";
+  if (dir !== "" && basename(dir) !== SESSION_RELAY_NAME) return false;
+  if (launchedBy === id) return true;
+  // 会話の中のシェルから始めた Claude Code にも、中継の環境変数は渡る。親が、前に会話を起動した中継のときだけ当てる
+  const relay = claude === null ? null : await parentProcess(claude.pid);
+  return relay !== null && (await knownChain(relayDir, relay)) !== null;
 }
 
 const chainPath = (relayDir: string, relay: SessionProcess): string => join(relayDir, RELAYS_DIR, `${relay.pid}.json`);

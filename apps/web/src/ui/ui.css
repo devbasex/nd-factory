@@ -2420,10 +2420,9 @@ summary.nd-run-line::after {
   padding-inline-start: var(--space-3);
 }
 /*
- * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で待機中を分けて 4 枚。#992 の案 A「余白と濃さ」の範囲に収める）。
- * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。
- * 「承認待ち・問い合わせ」だけに左の太い主の色の線と、主の色で塗った「回答する」「対処する」を置く。強い色は、利用者が動く所だけに使う。
- * 「待ち・済み」は閉じて始まり、見出しを薄い普通の文字にする
+ * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で待機中を分け、#1432 で「承認待ち・問い合わせ」を外し、#1433 で待ち・済みを組ごとに分けた。#992 の案 A「余白と濃さ」の範囲に収める）。
+ * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。人が答える所は「承認待ち・問い合わせ」のパネルだけなので、強い色は置かない。
+ * どのカードも見出しを押して開閉する。待ち・済みの組は閉じて始まり、見出しを薄い普通の文字にする
  */
 .nd-queue-card {
   margin-block-start: var(--space-3);
@@ -2431,25 +2430,27 @@ summary.nd-run-line::after {
   border-radius: var(--radius-base);
   background: var(--color-surface);
 }
-.nd-queue-card > h3,
 .nd-queue-card > details > summary {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0 var(--space-2);
+  min-block-size: var(--size-target-min);
   margin: 0;
   padding: var(--space-1) var(--space-3);
-  border-block-end: 1px solid var(--color-border);
   background: var(--color-side);
-  font-size: inherit;
   font-weight: 600;
+  list-style: none;
+  cursor: pointer;
 }
-.nd-queue-card > :is(ul, p),
+.nd-queue-card[data-later] > details > summary {
+  color: var(--color-muted);
+  font-weight: 400;
+}
 .nd-queue-card > details > :is(ul, p) {
   margin: 0;
   padding: var(--space-1) var(--space-3);
 }
-.nd-queue-card > p + ul,
 .nd-queue-card > details > p + ul {
   padding-block-start: 0;
 }
@@ -2458,32 +2459,9 @@ summary.nd-run-line::after {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
-.nd-queue-card[data-card="yours"] {
-  border-inline-start: 4px solid var(--color-primary-bg);
-}
-.nd-queue-card[data-card="yours"] > h3 {
-  background: var(--color-primary-soft);
-}
-.nd-queue-card[data-card="yours"] :is([data-part="answer"], [data-part="handle"]) {
-  padding-inline: var(--space-3);
-  border-radius: var(--radius-base);
-  background: var(--color-primary-bg);
-  color: var(--color-primary-text);
-  font-weight: 600;
-  text-decoration: none;
-}
 .nd-queue-card[data-card="moving"] .nd-run-line strong,
 .nd-queue-card[data-card="moving"] [data-part="row-ref"] {
   font-weight: 400;
-}
-.nd-queue-card > details > summary {
-  min-block-size: var(--size-target-min);
-  align-items: center;
-  border-block-end: 0;
-  color: var(--color-muted);
-  font-weight: 400;
-  list-style: none;
-  cursor: pointer;
 }
 .nd-queue-card > details[open] > summary {
   border-block-end: 1px solid var(--color-border);
@@ -3214,6 +3192,18 @@ input.nd-head-name {
 /* 判断資料。比べる表は横に流し、開いた根拠に印を付ける */
 .nd-ask-compare {
   overflow-x: auto;
+}
+/* 根拠の抜粋と見本は、段落の文も読めるよう枠の幅で折り返し、長い語も途中で折る。それでも超えるものは枠の中だけで横に流す（#1449）。
+   根拠の場所とコマンドも枠の幅で折り返す */
+.nd-excerpt pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-part="ask-evidence"] > li {
+  min-inline-size: 0;
+}
+[data-part="ask-evidence"] > li > p {
+  overflow-wrap: anywhere;
 }
 [data-part="ask-evidence"] > li[aria-current="true"] {
   outline: 2px solid var(--color-focus);

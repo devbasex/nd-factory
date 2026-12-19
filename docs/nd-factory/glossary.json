@@ -751,6 +751,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "セッションの中継",
+      "context": "local",
+      "meaning": "セッションのコンテナでセッションを始める手順が `session` の名前で起動する NDF の中継（`ndf relay`）。人が話す会話はこの中継が起動し、hook はこの中継が起動した会話だけをセッションの一覧に出す。会話の AI が中継の外から始めた Claude Code（`claude -p` も対話の形も）は出さない",
+      "source": "docs/nd-factory/detail/machine-conversations.md"
+    },
+    {
       "term": "判断開始の値",
       "context": "local",
       "meaning": "NDF が、会話の文脈の量（トークン）がここまで来たら切り替えの切りどころを考え始める値。運用上限を超えない。`ndf relay context resolve` が運用上限と一緒に返す",
@@ -1221,7 +1227,7 @@
     {
       "term": "進捗のカード",
       "context": "platform",
-      "meaning": "進捗のパネルの 4 つの区切り。「承認待ち・問い合わせ」は答えられる承認待ちと止まった実行（会話が受け持つ失敗は除く）、「進行中」は実行中だけ、「待機中」は順番を待つ Issue（並び順に並べる）、「待ち・済み」はほかのすべて（前工程待ちを含む。閉じて始まり、見出しに種類ごとの件数を出す）。どれに入れるかは、答えられるかの判定だけで決める",
+      "meaning": "進捗のパネルの区切り。「進行中」は実行中だけ、「待機中」は順番を待つ Issue（並び順に並べる）、ほか（待ち・済み）は組ごとに 1 枚ずつ（失敗・マージ後の確認待ち・中断・前工程待ち・そのほかの状態・完了。行の無い組は出さない）。どのカードも見出し（名前と件数）を押して開閉でき、進行中・待機中は開いて、待ち・済みの組は閉じて始まる。どれに入れるかは、行の組だけで決める",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1267,6 +1273,18 @@
       "term": "セッションのイメージの置き場",
       "context": "execution",
       "meaning": "反映のパイプラインが版ごとに組み立てたセッションのイメージ（arm64 と x86_64）を置く ECR Public のリポジトリ。設定のファイルで決め、nd ランタイムは版に書いたダイジェストで取る",
+      "source": "docs/nd-factory/detail/session-images.md"
+    },
+    {
+      "term": "置く前の検査",
+      "context": "execution",
+      "meaning": "反映のパイプラインが、組み立てたセッションのイメージをセッションのイメージの置き場へ置く前に、Kiro の本体が入っていないこと・Claude Code の本体が配布元の要約値と一致すること・道具がすぐ使えることを確認する検査。外れれば置かずに止める",
+      "source": "docs/nd-factory/detail/session-images.md"
+    },
+    {
+      "term": "Kiro の入口",
+      "context": "execution",
+      "meaning": "セッションのイメージの PATH に置く小さな `kiro-cli`。Kiro は再配布を許さないので本体をイメージに入れず、初めて使うときに配布元から取って照合して入れ、そのまま本体を実行する。操作の記録の「入口」とは別のもの",
       "source": "docs/nd-factory/detail/session-images.md"
     },
     {

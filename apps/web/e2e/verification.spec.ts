@@ -186,6 +186,10 @@ test("期待どおりで答えて NDF に届くと、一覧・会話・件数の
 test("進捗のマージ後の確認待ちの行に検証依頼が出ていれば、そこから開ける", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), `${SESSION}?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
+  // マージ後の確認待ちの行は、承認待ち・問い合わせの枠を持たない進捗では、閉じて始まるマージ後の確認待ちのカードに並ぶ（#1432・#1433）
+  const later = progress.locator('section[data-card="human_work"] > details');
+  await later.locator("summary").click();
+  await expect(later).toHaveAttribute("open", "");
   const row = progress.locator('[data-group="human_work"]').filter({ hasText: "#123" });
   await row.getByRole("link", { name: /回答する/ }).click();
   await expect(page).toHaveURL(ITEM);

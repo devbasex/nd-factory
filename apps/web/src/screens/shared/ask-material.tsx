@@ -168,7 +168,7 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
             <h4>
               {t("local.ask.sample")}: {o.label}
             </h4>
-            <div className="nd-code">
+            <div className="nd-scroll nd-code nd-excerpt">
               <pre>{o.sample}</pre>
             </div>
           </section>
@@ -208,7 +208,7 @@ export function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chos
           </p>
           {e.note === null ? null : <p>{e.note}</p>}
           {e.command === null ? null : <p className="nd-note">{t("local.ask.command", { command: e.command })}</p>}
-          <div className="nd-code">
+          <div className="nd-scroll nd-code nd-excerpt">
             <pre>{e.excerpt}</pre>
           </div>
           {e.clipped ? <p className="nd-note">{t("local.ask.clipped")}</p> : null}

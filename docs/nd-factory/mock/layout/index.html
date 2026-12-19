@@ -69,8 +69,6 @@ main { display: grid; gap: 32px; padding: 16px }
 .rows li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--border) }
 .rows li:first-child { border-top: 0 }
 .rows li.current { background: var(--hover); box-shadow: inset 3px 0 0 var(--focus); padding-left: 8px }
-.card { border: 1px solid var(--border); border-left: 4px solid var(--pri); border-radius: 8px; padding: 0 8px; margin-bottom: 8px }
-.card > h4 { margin: 0; padding: 4px 0; color: var(--pri); font-size: 13px }
 .detail-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 16px; margin: 8px 0 4px }
 
 /* 設定への道 */
@@ -101,9 +99,8 @@ const head = `<div class="head"><span class="badge">要対応</span><strong>${NA
 const band = `<div class="band"><span class="link">回答待ち 1</span><span>実行中 1</span><span class="note">#569 コードを書く</span></div>`;
 const menu = `<div class="menu"><div>☐ 内部の行と思考を表示</div><div>▸ ターミナル</div><div><button class="btn" type="button">停止</button></div></div>`;
 
-const progressRows = (current) => `<div class="card"><h4>承認待ち・問い合わせ</h4><ul class="rows">
-  <li><span class="badge">設計の承認</span><span>#12 ログイン画面の設計</span></li></ul></div>
-  <ul class="rows">
+// 進捗には承認待ち・問い合わせの枠を置かない。答えるものは「承認待ち・問い合わせ」だけに出す
+const progressRows = (current) => `<ul class="rows">
   <li class="${current ? "current" : ""}"><strong>#569</strong><span>一覧の並び順を直す</span><span class="note">コードを書く 2 / 4</span></li>
   <li><strong>#570</strong><span>検索の速度を測る</span><span class="note">待機中 1 番目</span></li></ul>`;
 const runDetail = `<p><span class="link">進捗へ戻る</span></p><h3 class="detail-head"><span class="link">#569</span> 一覧の並び順を直す</h3><p class="note">実行中 ・ コードを書く 2 / 4 ・ 12 分</p>`;

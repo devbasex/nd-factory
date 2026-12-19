@@ -470,6 +470,39 @@ aws iam simulate-principal-policy --profile <profile> --policy-source-arn <実�
 
 反映が失敗してアプリのスタックを人が直すときも、拒否を一時的に外すには持ち主の承認が要る。
 
+## セッションのイメージの置き場を有効にする
+
+版ごとのセッションのイメージを反映のパイプラインで組み立てて ECR Public に置き、PC が組み立てずに取るようにする（[session-images.md の「置き場から取る」](../nd-factory/detail/session-images.md#置き場から取る)）。置くイメージに入れるものの再配布の扱いは [session-images.md の「公開の置き場に入れてよいか」](../nd-factory/detail/session-images.md#公開の置き場に入れてよいか) で確かめ済みで、Kiro の本体は入れない。置き場を作る操作は、反映のパイプラインと設置のコマンドの外で AWS の資源を作るので、持ち主の承認を受けてから行う（[MVV の P1](../../.ndf/mvv.md#必ず人の承認が要る操作)）。パイプラインのスタックの反映と一度に行える。
+
+1. 置き場を作る。ECR Public は us-east-1 にしか無いので、パイプラインのスタックと同じアカウントの us-east-1 に作る
+
+   ```bash
+   aws ecr-public create-repository --repository-name <名前> --region us-east-1 --profile <profile> --query repository.repositoryUri --output text
+   ```
+
+   出た `public.ecr.aws/<登録の別名>/<名前>` が置き場である。もうあれば `aws ecr-public describe-repositories --repository-names <名前> --region us-east-1 --profile <profile> --query 'repositories[0].repositoryUri' --output text` で読む
+
+2. 設定のファイル（リポジトリの外）の `pipeline` に、置き場を書く（[settings.md](settings.md) の `pipeline.session_image.repository`）
+
+   ```json
+   "pipeline": {
+     "repository": "<組織>/<名前>",
+     "branch": "develop",
+     "session_image": { "repository": "public.ecr.aws/<登録の別名>/<名前>" }
+   }
+   ```
+
+3. パイプラインのスタックを反映する。差分に、`SessionImage` の段・CPU ごとの CodeBuild の組み立ての 3 つ（`Build-arm64`・`Build-amd64`・`Publish`）・その役割（ECR Public の認証と、書いた置き場への push だけ）が出ることを読んでから反映する
+
+   ```bash
+   npm run nd-setup -- diff --profile <profile> --settings <設定のファイル> --out <合成の結果の置き場> --stack pipeline
+   npm run nd-setup -- deploy --profile <profile> --assembly <合成の結果の置き場> --confirm <確認の値>
+   ```
+
+4. 確かめる。起点のブランチへの次の push で動いたパイプラインの `SessionImage` の段が成功し（[置く前の検査](../nd-factory/detail/session-images.md#置く前の検査) を含む）、置き場にタグが置かれる（`aws ecr-public describe-images --repository-name <名前> --region us-east-1 --profile <profile>`）。その後に配られた nd ランタイム（`nd-runtime.mjs`）に、`public.ecr.aws/<登録の別名>/<名前>:<タグ>@sha256:` の名前が入っている（`grep -o 'public.ecr.aws/[^"]*@sha256:[0-9a-f]*' nd-runtime.mjs`）。イメージを持たない PC で最初のセッションを始めると、組み立てずに取る
+
+**戻し方**。設定のファイルから `pipeline.session_image` を消し、3 と同じ手順でパイプラインのスタックを反映し直す。次に配られる nd ランタイムは名前を持たず、PC は前のとおり組み立てる。置き場そのものを消すときは、持ち主の承認を受けてから `aws ecr-public delete-repository --repository-name <名前> --force --region us-east-1 --profile <profile>` を打つ。消した後も前の nd ランタイムの PC は名前を持つが、取れなければ組み立てに戻る（`session_image_pull_failed`）。
+
 ## 接続を有効にする
 
 パイプラインのスタックが作る GitHub との接続 `<prefix>-<environment>-github` は、作った直後は `PENDING` で使えないので、有効にする。手順は [idp-and-apps.md](idp-and-apps.md) の「GitHub との接続（反映のパイプライン）」にある。

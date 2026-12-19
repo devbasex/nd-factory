@@ -45,7 +45,7 @@ flowchart LR
 
 設定のファイルに `pipeline.session_image.repository`（ECR Public の置き場）があれば、取る段と準備の段の間に `SessionImage` の段を置く。版ごとのセッションのイメージを組み立てて置き、PC はそれを取るだけにする（[session-images.md の「置き場から取る」](session-images.md#置き場から取る)）。
 
-1. `Build-arm64` と `Build-amd64` が並んで、それぞれの CPU の CodeBuild（特権あり）で土台と層を組み立て、`<置き場>:<タグ>-<CPU>` へ置く（`apps/nd-runtime/scripts/session-image.ts build`）。タグは PC と同じ中身の要約値で、道具の版を含まない。同じタグが置き場にあっても、最新のツールとイメージで組み立て直して置き直す（[session-images.md の「古くならないようにする」](session-images.md#古くならないようにする)）
+1. `Build-arm64` と `Build-amd64` が並んで、それぞれの CPU の CodeBuild（特権あり）で土台と層を組み立て、[置く前の検査](session-images.md#置く前の検査)（Kiro の本体が入っていない・Claude Code の本体が配布元の要約値と一致する・道具がすぐ使える）を通してから、`<置き場>:<タグ>-<CPU>` へ置く（`apps/nd-runtime/scripts/session-image.ts build`）。タグは PC と同じ中身の要約値で、道具の版を含まない。同じタグが置き場にあっても、最新のツールとイメージで組み立て直して置き直す（[session-images.md の「古くならないようにする」](session-images.md#古くならないようにする)）
 2. 両方が済んだら、`Publish` が 2 つを 1 つのタグ `<置き場>:<タグ>` にまとめ、ダイジェストで固定した名前を変数 `#{SessionImage.SESSION_IMAGE}` で出す
 3. 準備の段が、その名前を `ND_SESSION_IMAGE` で受け、束ねる nd ランタイムに書く
 
