@@ -1584,10 +1584,10 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
-      "term": "セクレタリー待ち",
-      "identifier": "triage: secretary",
+      "term": "バトラー待ち",
+      "identifier": "triage: butler",
       "context": "notice",
-      "meaning": "ワーカーかレフェリーが出した承認・問い合わせを、同じセッションのセクレタリーが捌くまで「承認待ち・問い合わせ」に出さずに置く状態。セクレタリーが人へ出すか、捌く期限（10 分）を過ぎると人へ出る。期限切れはオーガナイザーへ 1 行で知らせる",
+      "meaning": "ワーカーかレフェリーが出した承認・問い合わせを、同じセッションのバトラーが捌くまで「承認待ち・問い合わせ」に出さずに置く状態。バトラーが人へ出すか、捌く期限（10 分）を過ぎると人へ出る。期限切れはオーガナイザーの会話へ 1 行の文で送る",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -1598,8 +1598,8 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
-      "term": "セクレタリー",
-      "identifier": "secretary",
+      "term": "バトラー",
+      "identifier": "butler",
       "context": "judgment",
       "meaning": "ワーカーとレフェリーが出した承認・問い合わせを、オーガナイザーに代わって捌く、セッションのコンテナに常駐する専用の会話。オーガナイザーがいないときも立ち、ndf relay の下で自身の引継ぎ文書を持つ。頼まれたときだけ起き、自分で答えるか、取り次ぎの資料を付けて人へ出すか、取り下げる",
       "deprecated": [

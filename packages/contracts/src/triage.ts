@@ -1,19 +1,19 @@
 import type { ApprovalGate, ApprovalIssuer } from "./rows/decisions.ts";
 import { INPUT_ANSWER_MAX } from "./rows/local.ts";
 
-// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「セクレタリーに替える」、#1385・#1445）。
-// ワーカーとレフェリーの依頼を、同じセッションのセクレタリー（いなければオーガナイザー）の会話へ捌くよう頼む文。文は依頼 1 つに 1 回だけ送り、
+// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
+// ワーカーとレフェリーの依頼を、同じセッションのバトラー（いなければオーガナイザー）の会話へ捌くよう頼む文。文は依頼 1 つに 1 回だけ送り、
 // 同じ依頼への頼みかは、文が同じかで見分ける（キューの失敗を会話へ自動で頼むのと同じ）。
-// セクレタリーが捌いた結果は、オーガナイザーの会話へ 1 つの文（triageReportText）で知らせる
+// バトラーが捌いた結果は、オーガナイザーの会話へ 1 つの文（triageReportText）で知らせる
 
 /** オーガナイザーのコマンド。`nd-approvals` に足した 3 つ */
 export const TRIAGE_COMMANDS = ["answer", "escalate", "withdraw"] as const;
 export type TriageCommand = (typeof TRIAGE_COMMANDS)[number];
 
-const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー（ndf run）", referee: "レフェリー（ndf supervisor）", organizer: "オーガナイザー", secretary: "セクレタリー" };
+const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー（ndf run）", referee: "レフェリー（ndf supervisor）", organizer: "オーガナイザー", butler: "バトラー" };
 
-/** 依頼を捌く者。セクレタリーがいればセクレタリー、いなければオーガナイザー */
-export type Triager = "secretary" | "organizer";
+/** 依頼を捌く者。バトラーがいればバトラー、いなければオーガナイザー */
+export type Triager = "butler" | "organizer";
 
 /** 頼む文に書く、依頼の中身 */
 export type TriageAsk = {
@@ -51,7 +51,7 @@ export function triageAskText(ask: TriageAsk): string {
   ].join("\n");
 }
 
-/** セクレタリーが捌いた結果。answered は自分で答えた・escalated は人へ出した・withdrawn は取り下げた・timed_out は期限までに捌かず人へ出た */
+/** バトラーが捌いた結果。answered は自分で答えた・escalated は人へ出した・withdrawn は取り下げた・timed_out は期限までに捌かず人へ出た */
 export type TriageOutcome = "answered" | "escalated" | "withdrawn" | "timed_out";
 
 /** オーガナイザーへ知らせる、捌いた依頼 1 件 */
@@ -75,12 +75,12 @@ const shortened = (text: string): string => {
 };
 
 /**
- * セクレタリーが捌いた結果を、オーガナイザーの会話へ知らせる 1 つの文。依頼 1 件に 1 行を書く。知らせるものが無ければ null。
+ * バトラーが捌いた結果を、オーガナイザーの会話へ知らせる 1 つの文。依頼 1 件に 1 行を書く。知らせるものが無ければ null。
  * 会話への文 1 つの長さ（INPUT_ANSWER_MAX）に収まらない行は、件数だけを書く
  */
 export function triageReportText(reports: readonly TriageReport[]): string | null {
   if (reports.length === 0) return null;
-  const head = "セクレタリーが、人への問いを次のとおり捌きました（知らせだけで、返事は要りません）。";
+  const head = "バトラーが、人への問いを次のとおり捌きました（知らせだけで、返事は要りません）。";
   const lines = reports.map((r) => {
     const reason = r.reason === null || r.reason.trim() === "" ? "" : `・${shortened(r.reason)}`;
     return `- ${r.issue ?? r.repository}・${OUTCOME_NAMES[r.outcome]}・${shortened(r.title)}${reason}`;

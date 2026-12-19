@@ -31,8 +31,8 @@ export type AuditActor = {
   readonly principal: Principal | null;
   // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）。行へは MCP_CLIENT_NAME の形の値だけを写す
   readonly mcpClientName: string | null;
-  // 手元のマシンの要求を、コンテナの中のどの会話が出したか。セクレタリーかオーガナイザーが依頼を捌いた返しだけが持つ
-  readonly conversationRole?: "organizer" | "secretary";
+  // 手元のマシンの要求を、コンテナの中のどの会話が出したか。バトラーかオーガナイザーが依頼を捌いた返しだけが持つ
+  readonly conversationRole?: "organizer" | "butler";
 };
 
 export type AuditEntry = {

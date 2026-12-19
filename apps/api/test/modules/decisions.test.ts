@@ -796,14 +796,14 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
   let ids = 0x7000;
   const triage = <const T extends object>(item: T) => ({ request_id: uuid((ids += 1)), container_id: SES, digest: DIGEST, ...item });
 
-  const conversationRow = (w: World, role: "organizer" | "secretary") =>
+  const conversationRow = (w: World, role: "organizer" | "butler") =>
     writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: `${role}-1`, name: "", role, started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 });
 
-  // オーガナイザーの会話（人が話す会話）があるセッションで、ワーカーが依頼を出す。secretary が真なら、セクレタリーの会話もある
-  async function held(over: Partial<ApprovalRequest> = asking(), options: { conversation?: boolean; secretary?: boolean } = {}) {
+  // オーガナイザーの会話（人が話す会話）があるセッションで、ワーカーが依頼を出す。butler が真なら、バトラーの会話もある
+  async function held(over: Partial<ApprovalRequest> = asking(), options: { conversation?: boolean; butler?: boolean } = {}) {
     const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
     if (options.conversation !== false) w.table.seed("local", conversationRow(w, "organizer"));
-    if (options.secretary === true) w.table.seed("local", conversationRow(w, "secretary"));
+    if (options.butler === true) w.table.seed("local", conversationRow(w, "butler"));
     expect(await w.waits([place([DIGEST])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
     expect(await w.requestApproval({ ...requestOf(), ...over })).toBe("recorded");
     const [row] = await listed(w);
@@ -921,32 +921,32 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     }
   });
 
-  // セクレタリーに替える（#1445。docs/nd-factory/detail/decisions.md の「セクレタリーに替える」）
+  // バトラーに替える（#1445。docs/nd-factory/detail/decisions.md の「バトラーに替える」）
   const approvalRow = (w: World, id: unknown) => w.table.rows("decisions").find((r) => r["approval_id"] === id && String(r["sk"]).startsWith("APPROVAL#") && !String(r["sk"]).includes("#ANSWER#"))!;
   const toldTo = async (w: World, session: string) => (await readInputs(w.db, MCH, w.now.ms)).filter((r) => r.session_id === session).map((r) => r.answers[0] ?? "");
 
-  it("頼む先は、セクレタリーがいればセクレタリー（期限 10 分）、オーガナイザーだけならオーガナイザー（20 分）、どちらもいなければすぐ人へ出す", async () => {
-    const both = await held(asking(), { secretary: true });
-    expect(approvalRow(both.w, both.id)).toMatchObject({ issuer: "worker", triage: "secretary", triage_until: new Date(both.w.now.ms + 10 * 60_000).toISOString() });
+  it("頼む先は、バトラーがいればバトラー（期限 10 分）、オーガナイザーだけならオーガナイザー（20 分）、どちらもいなければすぐ人へ出す", async () => {
+    const both = await held(asking(), { butler: true });
+    expect(approvalRow(both.w, both.id)).toMatchObject({ issuer: "worker", triage: "butler", triage_until: new Date(both.w.now.ms + 10 * 60_000).toISOString() });
     expect(both.row).toMatchObject({ answerable: false });
     await both.w.waits([place([DIGEST])]);
-    expect(await toldTo(both.w, "secretary-1")).toEqual([expect.stringContaining(`nd-approvals answer ${DIGEST}`)]);
-    expect((await toldTo(both.w, "secretary-1"))[0]).toContain("セクレタリーの権限で済むものは");
+    expect(await toldTo(both.w, "butler-1")).toEqual([expect.stringContaining(`nd-approvals answer ${DIGEST}`)]);
+    expect((await toldTo(both.w, "butler-1"))[0]).toContain("バトラーの権限で済むものは");
     expect(await toldTo(both.w, "organizer-1")).toEqual([]);
 
     const organizer = await held();
     expect(approvalRow(organizer.w, organizer.id)).toMatchObject({ triage: "organizer", triage_until: new Date(organizer.w.now.ms + 20 * 60_000).toISOString() });
 
-    const secretaryOnly = await held(asking(), { conversation: false, secretary: true });
-    expect(approvalRow(secretaryOnly.w, secretaryOnly.id)).toMatchObject({ triage: "secretary", triage_until: new Date(secretaryOnly.w.now.ms + 10 * 60_000).toISOString() });
+    const butlerOnly = await held(asking(), { conversation: false, butler: true });
+    expect(approvalRow(butlerOnly.w, butlerOnly.id)).toMatchObject({ triage: "butler", triage_until: new Date(butlerOnly.w.now.ms + 10 * 60_000).toISOString() });
 
     const none = await held(asking(), { conversation: false });
     expect(approvalRow(none.w, none.id)).toMatchObject({ triage: "human", triage_reason: "no_organizer" });
     expect(none.row).toMatchObject({ answerable: true });
   });
 
-  it("セクレタリー待ちの依頼は 10 分を過ぎると timed_out で人へ出て 1 回だけ知らせ、オーガナイザーへも 1 回だけ伝え、その後の返しは triage_closed で断る", async () => {
-    const { w, id, counts } = await held(asking(), { secretary: true });
+  it("バトラー待ちの依頼は 10 分を過ぎると timed_out で人へ出て 1 回だけ知らせ、オーガナイザーへも 1 回だけ伝え、その後の返しは triage_closed で断る", async () => {
+    const { w, id, counts } = await held(asking(), { butler: true });
     w.now.ms += 10 * 60_000 - 1;
     expect(await counts()).toEqual({ waiting: 0, stopped: 0 });
     w.now.ms += 1;
@@ -962,14 +962,14 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "refused", status: 409, reason: "triage_closed" }]);
   });
 
-  it("設計の承認など organizerMayAnswer が許さないものは、セクレタリーが答えても 403 human_only で拒む", async () => {
-    const { w, id } = await held(asking({ step: "approve_design", issue: 12, pr: null, material: MATERIAL, issuer: "referee" }), { secretary: true });
+  it("設計の承認など organizerMayAnswer が許さないものは、バトラーが答えても 403 human_only で拒む", async () => {
+    const { w, id } = await held(asking({ step: "approve_design", issue: 12, pr: null, material: MATERIAL, issuer: "referee" }), { butler: true });
     expect(await w.triages([triage({ action: "answer", word: "approved" as const })])).toEqual([{ result: "refused", status: 403, reason: "human_only" }]);
     expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: false });
   });
 
-  it("セクレタリーの答えは、答えの行と操作の記録に主体 secretary で残り、捌いた結果は 1 つの文でオーガナイザーの会話へ届く", async () => {
-    const { w, id } = await held(asking(), { secretary: true });
+  it("バトラーの答えは、答えの行と操作の記録に主体 butler で残り、捌いた結果は 1 つの文でオーガナイザーの会話へ届く", async () => {
+    const { w, id } = await held(asking(), { butler: true });
     const second = await w.requestApproval({ ...asking(), digest: CHANGED });
     expect(second).toBe("recorded");
     const answer = triage({ action: "answer", word: "reply" as const, option: "足さない", text: "待ちは 1 日" });
@@ -977,11 +977,11 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
       { result: "recorded", question_id: null },
       { result: "recorded", question_id: null },
     ]);
-    expect(w.table.rows("decisions").find((r) => String(r["sk"]).includes("#ANSWER#"))).toMatchObject({ answered_by: { kind: "secretary", user_id: OWNER } });
+    expect(w.table.rows("decisions").find((r) => String(r["sk"]).includes("#ANSWER#"))).toMatchObject({ answered_by: { kind: "butler", user_id: OWNER } });
     const audits = w.table.rows("audit").filter((r) => r["operation"] === "machine.approval_triages.create");
     expect(audits.map((r) => [(r["actor"] as Record<string, unknown>)["conversation_role"], r["item_index"]])).toEqual([
-      ["secretary", 0],
-      ["secretary", 1],
+      ["butler", 0],
+      ["butler", 1],
     ]);
     expect(audits[0]?.["target_ids"]).toEqual([MCH, id]);
     const told = await toldTo(w, "organizer-1");
@@ -992,10 +992,10 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await toldTo(w, "organizer-1")).toHaveLength(1);
   });
 
-  it("オーガナイザーがいなければ、セクレタリーが捌いた結果も期限切れも送らない", async () => {
-    const { w } = await held(asking(), { conversation: false, secretary: true });
+  it("オーガナイザーがいなければ、バトラーが捌いた結果も期限切れも送らない", async () => {
+    const { w } = await held(asking(), { conversation: false, butler: true });
     expect(await w.triages([triage({ action: "withdraw", reason: "自分で決めた" })])).toEqual([{ result: "recorded", question_id: QUESTION }]);
-    const late = await held(asking(), { conversation: false, secretary: true });
+    const late = await held(asking(), { conversation: false, butler: true });
     late.w.now.ms += 10 * 60_000;
     await late.w.waits([place([DIGEST])]);
     for (const world of [w, late.w]) expect((await readInputs(world.db, MCH, world.now.ms)).filter((r) => !r.answers[0]?.includes("nd-approvals"))).toEqual([]);
@@ -1005,13 +1005,13 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const { w } = await held();
     expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "recorded", question_id: null }]);
     expect(w.table.rows("audit").filter((r) => r["operation"] === "machine.approval_triages.create").map((r) => (r["actor"] as Record<string, unknown>)["conversation_role"])).toEqual(["organizer"]);
-    expect((await toldTo(w, "organizer-1")).filter((text) => text.startsWith("セクレタリーが"))).toEqual([]);
+    expect((await toldTo(w, "organizer-1")).filter((text) => text.startsWith("バトラーが"))).toEqual([]);
   });
 
-  it("セクレタリーが出した `ndf ask` は、すぐ人へ出す", async () => {
-    const { w, id, row } = await held(asking({ issuer: "secretary" }), { secretary: true });
+  it("バトラーが出した `ndf ask` は、すぐ人へ出す", async () => {
+    const { w, id, row } = await held(asking({ issuer: "butler" }), { butler: true });
     expect(row).toMatchObject({ answerable: true });
-    expect(approvalRow(w, id)).toMatchObject({ issuer: "secretary" });
+    expect(approvalRow(w, id)).toMatchObject({ issuer: "butler" });
     expect(approvalRow(w, id)["triage"]).toBeUndefined();
   });
 

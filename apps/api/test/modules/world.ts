@@ -144,8 +144,8 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
   const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id)) =>
     approvalMachineRoutes.heartbeat(machineDb, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log, ask: { clock, audit: askAudit } });
-  // セクレタリーかオーガナイザーの返し（コンテナの中の `nd-approvals answer|escalate|withdraw`）。返しごとに、返した者を主体に添えて記録に残す
-  const triageAudit = ({ by, approvalId, index }: { readonly by: "organizer" | "secretary"; readonly approvalId: string; readonly index: number }) =>
+  // バトラーかオーガナイザーの返し（コンテナの中の `nd-approvals answer|escalate|withdraw`）。返しごとに、返した者を主体に添えて記録に残す
+  const triageAudit = ({ by, approvalId, index }: { readonly by: "organizer" | "butler"; readonly approvalId: string; readonly index: number }) =>
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons: [], outcome: "ok", targetIds: { approval_id: approvalId }, conversationRole: by, itemIndex: index });
   const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) =>
     approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, { clock, log, audit: triageAudit, ask: { clock, audit: askAudit } });

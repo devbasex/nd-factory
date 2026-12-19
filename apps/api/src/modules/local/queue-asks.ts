@@ -18,7 +18,7 @@ export const isAskFor = (input: LocalInputRow, containerId: string, text: string
 
 /**
  * 対処を頼める会話。動いているセッションのコンテナの、その役の会話（既定は人が話す会話）のうち最も新しく始まったもの。無ければ null。
- * セクレタリーの会話は role に secretary を渡して引く
+ * バトラーの会話は role に butler を渡して引く
  */
 export function conversationOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number, role: LocalRole = "organizer"): LocalSessionRow | null {
   if (container.state !== "running") return null;

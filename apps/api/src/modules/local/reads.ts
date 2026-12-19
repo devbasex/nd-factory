@@ -143,7 +143,7 @@ async function placeFilterOf(db: Db, machine: MachineRow, state: string | null):
 // 読める持ち主のマシンの手元の会話を返す。入力の machine_id があればそのマシンだけ、container_id と session_id があればその本体と
 // 下のサブエージェントの会話だけ、どちらも無ければ本体だけを返す。state があれば、置き場が止まっていない（active）か止まった（ended）会話だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
 // ページ送りは持たず、limit と cursor は読まない（next_cursor は常に null）。
-// TTL を過ぎてまだ消えていない行と、セクレタリーの会話（人が話す会話でない）は出さない
+// TTL を過ぎてまだ消えていない行と、バトラーの会話（人が話す会話でない）は出さない
 export function localSessionsListHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const owner = readerOf(ctx.principal);

@@ -199,25 +199,25 @@ export const approvalMaterial = z.strictObject({
 });
 export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 
-// 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「セクレタリーに替える」）。ワーカー（`ndf run` の AI）・レフェリー（`ndf supervisor`）・
-// オーガナイザー（セッションの会話の AI）・セクレタリー（捌き専用の会話の AI）。ワーカーとレフェリーの依頼は、まずセクレタリーかオーガナイザーが捌く
-export const approvalIssuer = z.enum(["worker", "referee", "organizer", "secretary"]);
+// 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」）。ワーカー（`ndf run` の AI）・レフェリー（`ndf supervisor`）・
+// オーガナイザー（セッションの会話の AI）・バトラー（捌き専用の会話の AI）。ワーカーとレフェリーの依頼は、まずバトラーかオーガナイザーが捌く
+export const approvalIssuer = z.enum(["worker", "referee", "organizer", "butler"]);
 export type ApprovalIssuer = z.infer<typeof approvalIssuer>;
-// 依頼をだれが捌いているか。secretary はセクレタリー待ち・organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
-export const triageState = z.enum(["secretary", "organizer", "human"]);
+// 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
+export const triageState = z.enum(["butler", "organizer", "human"]);
 export type TriageState = z.infer<typeof triageState>;
-// 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・セクレタリーもオーガナイザーもいない
+// 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
 export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
 export type TriageReason = z.infer<typeof triageReason>;
-// 捌く者ごとの期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す。セクレタリーは人との話を持たないので、応答の区切りを待たずに短くする
-export const TRIAGE_WINDOW_MS: Readonly<Record<Exclude<TriageState, "human">, number>> = { secretary: 10 * 60_000, organizer: 20 * 60_000 };
+// 捌く者ごとの期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す。バトラーは人との話を持たないので、応答の区切りを待たずに短くする
+export const TRIAGE_WINDOW_MS: Readonly<Record<Exclude<TriageState, "human">, number>> = { butler: 10 * 60_000, organizer: 20 * 60_000 };
 
 type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_until?: string | undefined };
 
-/** セクレタリーかオーガナイザーが捌いている（画面に出さない）か。期限の前かは問わない */
-export const isTriaging = (row: TriageFacts): boolean => row.triage === "secretary" || row.triage === "organizer";
+/** バトラーかオーガナイザーが捌いている（画面に出さない）か。期限の前かは問わない */
+export const isTriaging = (row: TriageFacts): boolean => row.triage === "butler" || row.triage === "organizer";
 
-/** セクレタリー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
+/** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
 export const isHeld = (row: TriageFacts, nowMs: number): boolean => isTriaging(row) && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
 
 /** 人へ出た理由。捌く者を待ったまま期限を過ぎたものは timed_out。人へ出していなければ null */
@@ -301,7 +301,7 @@ export const approvalRow = overwriteRow(1, {
   // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う
   issuer: approvalIssuer.optional(),
   // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。欄の無い行は人へ出したものと同じ。
-  // triage_until は secretary か organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
+  // triage_until は butler か organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
   triage: triageState.optional(),
   triage_until: utcDateTime.optional(),
   triage_reason: triageReason.optional(),
@@ -339,9 +339,9 @@ export const RELAY_PART_FIRST = 90;
 export const materialPartKey = (row: Pick<MaterialPartRow, "approval_id" | "part">): RowKey => ({ pk: `APPROVAL#${row.approval_id}`, sk: `MATERIAL#${String(row.part).padStart(2, "0")}` });
 
 // 答えた主体。委任なら委任の ID も持つ
-// organizer と secretary は、マシンの持ち主のセッションのオーガナイザーかセクレタリーが自分で答えた（user_id はマシンの持ち主）
+// organizer と butler は、マシンの持ち主のセッションのオーガナイザーかバトラーが自分で答えた（user_id はマシンの持ち主）
 export const answeredBy = z.strictObject({
-  kind: z.enum(["human", "delegation", "organizer", "secretary"]),
+  kind: z.enum(["human", "delegation", "organizer", "butler"]),
   user_id: idOf("usr"),
   delegation_id: idOf("dlg").optional(),
 });

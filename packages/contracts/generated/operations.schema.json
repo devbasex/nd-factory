@@ -24349,7 +24349,7 @@
                     "enum": [
                       "organizer",
                       "conductor",
-                      "secretary"
+                      "butler"
                     ]
                   },
                   "started_at": {

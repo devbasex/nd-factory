@@ -25,7 +25,7 @@ const USAGE = `使い方: nd-approvals
   ワーカーとレフェリーの行は、まずオーガナイザーが nd-approvals answer・escalate・withdraw で捌く（nd-approvals answer --help）`;
 
 /** 出した者の名前（#1385・#1445） */
-const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー", secretary: "セクレタリー" };
+const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー", butler: "バトラー" };
 
 /** 行の種類。承認の行の元（`ndf run`・計画・`ndf ask` の質問か検証依頼） */
 function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {

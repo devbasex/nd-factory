@@ -123,7 +123,7 @@ async function approvalsHeartbeat(
     }
   }
   if (failures.length > 0) log.error("答えられるようになった承認を知らせられない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
-  // 捌く者を待つ依頼を、セクレタリーかオーガナイザーの会話へ捌くよう頼み、セクレタリー待ちの期限切れをオーガナイザーへ知らせる（#1385・#1445）。
+  // 捌く者を待つ依頼を、バトラーかオーガナイザーの会話へ捌くよう頼み、バトラー待ちの期限切れをオーガナイザーへ知らせる（#1385・#1445）。
   // 頼めなくても、資料の求めは止めない（期限で人へ出る）
   if (input.ask !== undefined) {
     const rows = kept.flatMap(({ approval }) => (approval === null ? [] : [approval.row]));
@@ -163,9 +163,9 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
   const pull = request.pr === null ? null : await pullRequestOf(github, db, project_id, repository, request.pr);
   const material = cleanMaterial(request.material);
-  // ワーカーとレフェリーの依頼は、セクレタリーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときにハートビートが知らせる。#1385・#1445）
+  // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときにハートビートが知らせる。#1385・#1445）
   const triage = await triageOnCreate(db, machine_id as Id<"mch">, container.row, request.issuer, clock.epochMs());
-  const answerable = triage.triage !== "organizer" && triage.triage !== "secretary" && requestAnswerable(true, request.pr, material, pull?.github ?? null);
+  const answerable = triage.triage !== "organizer" && triage.triage !== "butler" && requestAnswerable(true, request.pr, material, pull?.github ?? null);
   const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }) };
   const written = await writeAtomically(
     db,
@@ -271,7 +271,7 @@ export const createApprovalMachineRoutes = ({ github }: { readonly github: Githu
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger) => createApproval(github, db, machine, request, clock, log),
   answers: (db: Db, machineId: string, log: Logger) => approvalAnswers(github, db, machineId, log),
   answerFailed,
-  // セクレタリーかオーガナイザーの返し（#1385・#1445）
+  // バトラーかオーガナイザーの返し（#1385・#1445）
   triages: applyTriages,
 });
 export type ApprovalMachineRoutes = ReturnType<typeof createApprovalMachineRoutes>;

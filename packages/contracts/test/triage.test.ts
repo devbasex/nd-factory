@@ -3,7 +3,7 @@ import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type R
 import { INPUT_ANSWER_MAX } from "../src/rows/local.ts";
 import { triageAskText, triageReportText } from "../src/triage.ts";
 
-// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「セクレタリーに替える」、#1385・#1445）
+// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）
 
 const T0 = Date.parse("2026-12-19T10:00:00.000Z");
 const WINDOW = TRIAGE_WINDOW_MS.organizer;
@@ -32,13 +32,13 @@ describe("オーガナイザー待ちと期限", () => {
     expect(triageReasonOf(row, T0 + WINDOW)).toBe("timed_out");
   });
 
-  it("セクレタリー待ちの期限は 10 分、オーガナイザー待ちは 20 分で、セクレタリー待ちも期限の前だけ人に出ない", () => {
-    expect(TRIAGE_WINDOW_MS).toEqual({ secretary: 10 * 60_000, organizer: 20 * 60_000 });
-    const row = { triage: "secretary" as const, triage_until: new Date(T0 + TRIAGE_WINDOW_MS.secretary).toISOString() };
-    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.secretary - 1)).toBe(true);
+  it("バトラー待ちの期限は 10 分、オーガナイザー待ちは 20 分で、バトラー待ちも期限の前だけ人に出ない", () => {
+    expect(TRIAGE_WINDOW_MS).toEqual({ butler: 10 * 60_000, organizer: 20 * 60_000 });
+    const row = { triage: "butler" as const, triage_until: new Date(T0 + TRIAGE_WINDOW_MS.butler).toISOString() };
+    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.butler - 1)).toBe(true);
     expect(triageReasonOf(row, T0)).toBeNull();
-    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.secretary)).toBe(false);
-    expect(triageReasonOf(row, T0 + TRIAGE_WINDOW_MS.secretary)).toBe("timed_out");
+    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.butler)).toBe(false);
+    expect(triageReasonOf(row, T0 + TRIAGE_WINDOW_MS.butler)).toBe("timed_out");
   });
 
   it("人へ出した行と、欄の無い前の行は待たない", () => {
@@ -93,13 +93,13 @@ describe("オーガナイザーの会話へ頼む文", () => {
   });
 });
 
-describe("セクレタリーが捌いた結果をオーガナイザーへ知らせる文", () => {
+describe("バトラーが捌いた結果をオーガナイザーへ知らせる文", () => {
   const report = { outcome: "answered" as const, title: "有料の検証環境を足すか", repository: "acme/web", issue: "acme/web#12", reason: "待ちは 1 日" };
 
   it("返しごとに 1 行（Issue・返し・題・理由の要約）を 1 つの文に書き、知らせるものが無ければ文を作らない", () => {
     const text = triageReportText([report, { ...report, outcome: "timed_out", issue: null, title: "設計の承認", reason: null }]);
     expect(text?.split("\n")).toEqual([
-      "セクレタリーが、人への問いを次のとおり捌きました（知らせだけで、返事は要りません）。",
+      "バトラーが、人への問いを次のとおり捌きました（知らせだけで、返事は要りません）。",
       "- acme/web#12・自分で回答した・有料の検証環境を足すか・待ちは 1 日",
       "- acme/web・期限までに捌かず人へ出た・設計の承認",
     ]);
