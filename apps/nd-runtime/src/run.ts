@@ -93,11 +93,11 @@ import { loadSigner, SigningError, type KeyDeps } from "./keystore.ts";
 import { openLog, type RuntimeLogger } from "./logs.ts";
 import {
   addRange,
-  closeRange,
+  addWrittenWhilePaused,
   rangeKeyOf,
   sameLog,
   sentUpTo,
-  writtenWhilePaused,
+  settleRange,
   type ChangedLog,
   type LogProbe,
   type RangeKey,
@@ -287,6 +287,18 @@ function sleepFor(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
     signal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  });
+}
+
+/**
+ * 変換した置き場を、再開の記録（targets の止めた時刻のもの）に足す。すべての置き場（allPlaces）を終えた記録は消す。
+ * ロックの中で読み直した並びのうち、変換したその記録だけを変え、ほかはそのまま残す
+ */
+function markConverted(records: readonly PauseRecord[], targets: ReadonlySet<number>, ready: readonly string[], allPlaces: readonly string[] | null): PauseRecord[] {
+  return records.flatMap((r) => {
+    if (!targets.has(r.paused_at) || r.resumed_at === undefined) return [r];
+    const converted = [...new Set([...r.converted, ...ready])];
+    return allPlaces !== null && allPlaces.every((place) => converted.includes(place)) ? [] : [{ ...r, converted }];
   });
 }
 
@@ -1354,27 +1366,37 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return probes;
   };
 
+  /** この回に collect で読めた置き場（会話のコンテナの ID）。読めなかった回は null */
+  const readPlaces = (): string[] | null => (collectorOk || usesDevRelay() ? (containerScan?.containers ?? []).map((c) => c.container_id) : null);
+
   /**
    * 終わりの決まっていない範囲の終わりを決め、後片付けの回には、会話ログの無くなった範囲を消す。collect で読めた回だけ扱う。
    * 終わりを決められない範囲は残し、その会話ログだけを、次に決められる回まで送らない
    */
   const settleRanges = async (): Promise<void> => {
-    if (pausedRanges.length === 0 || !(collectorOk || usesDevRelay())) return;
-    const places = new Set((containerScan?.containers ?? []).map((c) => c.container_id));
+    const read = readPlaces();
+    if (pausedRanges.length === 0 || read === null) return;
+    const places = new Set(read);
     const prune = rangesPruneDue();
     let next: PausedRange[] = [];
     for (const range of pausedRanges) {
       // コンテナのディレクトリごと片付いた。表示をやめた開発コンテナの範囲は、もう一度始めたときのために残す
       if (!places.has(range.container_id) && collectorOk && !devRelay.knows(range.container_id)) continue;
-      const probes = range.end === null || prune ? probeLog(range) : null;
-      if (probes === null) next.push(range);
-      else if (range.end === null) next = addRange(next, closeRange(range, recordsOf(range), probes) ?? range);
-      else if (![...probes.values()].every((probe) => probe.kind === "missing")) next.push(range);
+      next = settleRange(next, range, range.end === null || prune ? probeLog(range) : null, recordsOf);
     }
     if (prune) lastRangePruneAtMs = now();
     if (JSON.stringify(next) === JSON.stringify(pausedRanges)) return;
     pausedRanges = next;
     await persist();
+  };
+
+  /**
+   * 変換を終えたと言える置き場の全体。収集コンテナを使ったことが無く（後片付けの時刻も会話ログの記録も無い）、今も無い（not_used）なら空。
+   * ほかの読めなかった回は決められないので null にし、記録を残す（収集コンテナを消して作り直す間に記録を消すと、止めていた間の会話を後で送ってしまう）
+   */
+  const allPlacesOf = (containers: string[]): string[] | null => {
+    const unused = collectorState === "not_used" && lastSweptAtMs === null && records.every((r) => devRelay.knows(r.container_id));
+    return collectorOk || unused ? containers : null;
   };
 
   /**
@@ -1387,11 +1409,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
    */
   const convertPauses = async (): Promise<void> => {
     if (pendingResumes.length === 0) return;
-    const containers = collectorOk || usesDevRelay() ? (containerScan?.containers ?? []).map((c) => c.container_id) : [];
-    // 変換を終えたと言える置き場の全体。収集コンテナを使ったことが無く（後片付けの時刻も会話ログの記録も無い）、今も無い（not_used）なら空。
-    // ほかの読めなかった回は決められないので記録を残す（収集コンテナを消して作り直す間に記録を消すと、止めていた間の会話を後で送ってしまう）
-    const unused = collectorState === "not_used" && lastSweptAtMs === null && records.every((r) => devRelay.knows(r.container_id));
-    const allPlaces = collectorOk || unused ? containers : null;
+    const containers = readPlaces() ?? [];
+    const allPlaces = allPlacesOf(containers);
     const ready = containers.filter((place) => containerChanged.has(place) && blockedPlace(place));
     // 変換する置き場が無くても、すべて終えていれば記録を消す
     if (ready.length === 0 && (allPlaces === null || allPlaces.some((place) => blockedPlace(place)))) return;
@@ -1408,25 +1427,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     for (const place of ready) {
       const pauses = pendingResumes.filter((r) => !r.converted.includes(place));
-      for (const log of containerChanged.get(place) ?? []) {
-        if (!pauses.some((pause) => writtenWhilePaused(log, pause))) continue;
-        const key = rangeKeyOf(place, log.path);
-        const known = recordsOf(key);
-        const paths = known.some((r) => r.path === log.path) ? {} : { paths: [log.path] };
-        pausedRanges = addRange(pausedRanges, { ...key, start: sentUpTo(known), end: log.size, ...paths });
-      }
+      pausedRanges = addWrittenWhilePaused(pausedRanges, place, containerChanged.get(place) ?? [], pauses, recordsOf);
     }
     await persist();
     const targets = new Set(pendingResumes.map((r) => r.paused_at));
     try {
-      const next = await updatePauseLog(dir, (records) =>
-        records.flatMap((r) => {
-          // ロックの中で読み直した並びのうち、変換したその記録だけを変え、ほかはそのまま残す
-          if (!targets.has(r.paused_at) || r.resumed_at === undefined) return [r];
-          const converted = [...new Set([...r.converted, ...ready])];
-          return allPlaces !== null && allPlaces.every((place) => converted.includes(place)) ? [] : [{ ...r, converted }];
-        }),
-      );
+      const next = await updatePauseLog(dir, (records) => markConverted(records, targets, ready, allPlaces));
       pendingResumes = next.filter((r) => r.resumed_at !== undefined);
     } catch {
       // 記録が残るので、その置き場は送らないまま、次の回に続きを変換する
