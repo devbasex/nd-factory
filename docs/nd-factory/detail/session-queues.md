@@ -2,6 +2,8 @@
 covers:
   - "apps/nd-runtime/src/session-queues.ts"
   - "apps/api/src/modules/local/queue-asks.ts"
+  - "packages/contracts/src/queue-failures.ts"
+  - "packages/contracts/test/queue-failures.test.ts"
 ---
 # ndf run の進み具合とセッションのキュー
 

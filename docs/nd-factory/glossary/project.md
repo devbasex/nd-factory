@@ -18,7 +18,7 @@
 | 1 時間の証明 | — | nd-factory が、連携を設定したプロジェクトのセッションへ出す、期限 1 時間の OIDC の ID token。利用者の AWS アカウントか Google Cloud のプロジェクトが、信頼の設定に従って自分のロールの 1 時間の権限に替える。保管する値は無い | — | — | `docs/nd-factory/detail/secrets.md` |
 | クラウドの連携 | — | 利用者の AWS のロールか Google Cloud のプロバイダを、プロジェクトの設定で nd-factory に結び、長く使えるキーを預けずにセッションから使えるようにする設定。渡すのは 1 時間の証明だけ。決めるのはチームの持ち主 | — | — | `docs/nd-factory/detail/secrets.md` |
 | クラウドの連携の発行者 | — | 1 時間の証明の `iss` になる、設置ごとの公開の URL。発見の文書と公開鍵だけを置き、署名のキーは GitHub のサインインの仲介と分ける。設定のファイルに `cloud_federation` を書いた設置だけが持つ | — | — | `docs/nd-factory/detail/secrets.md` |
-| 確認のロール | — | 開発役のセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ | — | — | `docs/nd-factory/detail/pipeline.md` |
+| 確認のロール | — | オーガナイザーのセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ | — | — | `docs/nd-factory/detail/pipeline.md` |
 | 文書ビューア | — | プロジェクトのリポジトリにある仕様書・設計書（Markdown と HTML）を、GitHub App の導入で読み、nd-factory の画面に出す機能 | — | — | `docs/nd-factory/detail/documents.md` |
 | 文書の置き場 | — | 文書ビューアが文書を探す、リポジトリの中のディレクトリ。リポジトリごとに持ち主が決め、既定は docs | — | — | `docs/nd-factory/detail/documents.md` |
 | 文書の版 | — | 文書ビューアで読むコミット。ブランチ・タグ・Pull Request・コミットのどれかで指し、読み始めたときのコミットに決まる | — | — | `docs/nd-factory/detail/documents.md` |

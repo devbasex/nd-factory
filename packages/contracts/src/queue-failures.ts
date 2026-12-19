@@ -55,7 +55,7 @@ const NO_REASON = "失敗の理由は届いていません。実行の詳細を�
 
 /**
  * 止まった実行の記録がある所（#1307）。GitHub の owner/name が分かればそれ、無ければディレクトリの名前。どちらも分からなければ null で、
- * 文は、頼んだ会話のセッションのリポジトリだと書く。開発役が、どのリポジトリの `ndf run --status` を見ればよいかを知るため
+ * 文は、頼んだ会話のセッションのリポジトリだと書く。オーガナイザーが、どのリポジトリの `ndf run --status` を見ればよいかを知るため
  */
 export const failurePlace = ({ repo, github }: Pick<QueueFailureFact, "repo" | "github">): string | null => github ?? (repo === "-" ? null : repo);
 /** failurePlace が null のときに書く文 */
@@ -66,4 +66,4 @@ const SESSION_REPOSITORY = "このセッションのリポジトリ";
  * 同じ失敗（実行と理由の組）に 1 回だけ頼むのを、会話に送った文が同じかで見分ける
  */
 export const askFixText = (fact: Pick<QueueFailureFact, "repo" | "github" | "name" | "title" | "reason">): string =>
-  `「${failureTitle(fact)}」が止まっています。\n理由: ${fact.reason ?? NO_REASON}\n記録: ${failurePlace(fact) ?? SESSION_REPOSITORY} の ndf run --status\n原因を調べて、人に問わずに開発役の権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
+  `「${failureTitle(fact)}」が止まっています。\n理由: ${fact.reason ?? NO_REASON}\n記録: ${failurePlace(fact) ?? SESSION_REPOSITORY} の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
