@@ -276,14 +276,14 @@ export function queueCounts(queue: SessionQueue | null, halted = false): { faile
   return { failed: groups.failed.length, running: groups.running.length, paused: groups.paused.length, blocked: groups.blocked.length, waiting: unknown ? null : groups.waiting.length };
 }
 
+/** 人に出す行が指す、キューの項目 1 つとそのセッションのコンテナ。失敗・中断の行と承認待ちの行が同じ値で指す */
+type EntryOn = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & { machine_id: string; session_id: string; repo: string | null };
+
 /**
  * 失敗したか中断して人の対処を待つ Issue 1 つと、そのセッションのコンテナ。since は止まった時刻で、実行があればその最終更新、無ければ API が付けた
  * キューの項目の初めて届いた時刻。run は実行の最終更新・止まった工程の ID・実行の理由で、実行が無ければ null
  */
-export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason" | "interrupted"> & {
-  machine_id: string;
-  session_id: string;
-  repo: string | null;
+export type QueueFailure = EntryOn & Pick<QueueEntry, "interrupted"> & {
   step: string | null;
   since: string | null;
   run: { updatedAt: string; stepId: string | null; reason: string | null } | null;
@@ -302,8 +302,7 @@ export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason
   refereeHeld?: boolean;
 };
 
-/** 人に出す行が指す、キューの項目 1 つとそのセッションのコンテナ。失敗・中断の行と承認待ちの行が同じ値で指す */
-type EntryOn = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & { machine_id: string; session_id: string; repo: string | null };
+/** EntryOn をキューの項目から作る */
 const entryOn = (machine_id: string, session_id: string, entry: QueueEntry): EntryOn => ({
   machine_id,
   session_id,
@@ -427,10 +426,7 @@ export function approvalEntries(entries: readonly QueueEntry[], waiting: readonl
 }
 
 /** キューが人の承認か回答を待つ Issue かリリース 1 つと、そのセッションのコンテナ。since は実行の最終更新で、実行が無ければ null */
-export type QueueAsking = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & {
-  machine_id: string;
-  session_id: string;
-  repo: string | null;
+export type QueueAsking = EntryOn & {
   since: string | null;
   /** キューの項目（リポジトリのディレクトリの名前・名前・理由）。対処済みにするときに指す。キューに無い実行は null。前の版が端末に残した写しには無い */
   item?: { repo: string; name: string; reason: string | null } | null;
