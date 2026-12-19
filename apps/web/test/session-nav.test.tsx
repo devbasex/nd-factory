@@ -137,7 +137,8 @@ const rowLinks = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElem
 const idsIn = (scope: Element) => [...scope.querySelectorAll("[data-local-session]")].map((row) => row.getAttribute("data-local-session"));
 const groups = (host: HTMLElement) => [...host.querySelectorAll("[data-group]")].map((group) => [group.getAttribute("data-group"), idsIn(group)]);
 const AT = new Date(NOW).toISOString();
-const inState = (kind: string, over: Row = {}) => sessionRow({ session_id: kind, state: { kind, at: AT }, ...over });
+// 標準の質問を待つ会話は、開いている質問を持つ（開いている質問の無い asking は要対応にしない。#1343）
+const inState = (kind: string, over: Row = {}) => sessionRow({ session_id: kind, state: { kind, at: AT }, ...(kind === "asking" ? { open_questions: ["q_1"] } : {}), ...over });
 const ofRepository = (repository: string) => ({ status: { schema: 1, workspace: { repository, branch: "run/7" } } });
 
 beforeEach(() => {
