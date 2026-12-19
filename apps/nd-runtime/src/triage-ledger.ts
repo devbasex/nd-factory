@@ -1,9 +1,9 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { appendFile, mkdir, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
-import { TRIAGE_COMMANDS, triageAskDigest } from "@nd-factory/contracts/triage";
+import { TRIAGE_COMMANDS, triageAskDigest, triageAskTriager } from "@nd-factory/contracts/triage";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
@@ -110,7 +110,10 @@ function textOf(content: unknown): string {
   return content.map((part) => (typeof part === "object" && part !== null && (part as { type?: unknown }).type === "text" ? String((part as { text?: unknown }).text ?? "") : "")).join("\n");
 }
 
-/** 会話の記録（JSONL）から、頼み 1 つずつと、その応答の使用量。同じ応答が内容のかたまりごとに何行も出るので、応答の ID で 1 回だけ数える */
+/**
+ * 会話の記録（JSONL）から、バトラーへの頼み 1 つずつと、その応答の使用量。同じ応答が内容のかたまりごとに何行も出るので、応答の ID で 1 回だけ数える。
+ * オーガナイザーの会話も同じ作業フォルダに記録されるので、頼む先がバトラーの頼む文だけを数える
+ */
 function requestsOf(transcript: string): Request[] {
   const requests: Request[] = [];
   const seen = new Set<string>();
@@ -123,9 +126,10 @@ function requestsOf(transcript: string): Request[] {
     }
     if (line?.message == null) continue;
     if (line.type === "user") {
-      const digest = triageAskDigest(textOf(line.message.content));
+      const text = textOf(line.message.content);
+      const digest = triageAskDigest(text);
       const atMs = Date.parse(line.timestamp ?? "");
-      if (digest !== null && Number.isFinite(atMs)) requests.push({ digest, atMs, usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 } });
+      if (digest !== null && triageAskTriager(text) === "butler" && Number.isFinite(atMs)) requests.push({ digest, atMs, usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 } });
       continue;
     }
     const current = requests.at(-1);
@@ -137,18 +141,70 @@ function requestsOf(transcript: string): Request[] {
   return requests;
 }
 
-const relayList = z.looseObject({ items: z.array(z.looseObject({ name: z.string().nullish(), role: z.string().nullish(), transcript: z.string().nullish() }).catch({})) });
+const relayList = z.looseObject({ items: z.array(z.looseObject({ name: z.string().nullish(), role: z.string().nullish(), session_id: z.string().nullish(), cwd: z.string().nullish() }).catch({})) });
+/** 会話の ID。パスに使うので、形の違うものは捨てる */
+const SESSION_ID = /^[\w-]+$/;
 
-/** バトラーの会話の記録のパス。`ndf relay ls` の行の名前か役が butler のもの。まだ無いか読めなければ空 */
-async function butlerTranscripts(ndf: CommandRunner): Promise<string[]> {
+/** バトラーの会話。`ndf relay ls` の行の名前か役が butler のもの（今の会話の ID と作業フォルダ） */
+type Butler = { sessionId: string; cwd: string | null };
+
+/** `ndf relay ls` のバトラーの行。まだ無いか読めなければ空 */
+async function butlers(ndf: CommandRunner): Promise<Butler[]> {
   try {
     const result = await ndf(["--output-format=json", "relay", "ls"], { timeoutMs: 30_000 });
     if (result.code !== 0) return [];
     const items = relayList.safeParse(JSON.parse(result.stdout)).data?.items ?? [];
-    return items.flatMap(({ name, role, transcript }) => ((name === "butler" || role === "butler") && typeof transcript === "string" && transcript !== "" ? [transcript] : []));
+    return items.flatMap(({ name, role, session_id, cwd }) =>
+      (name === "butler" || role === "butler") && typeof session_id === "string" && SESSION_ID.test(session_id) ? [{ sessionId: session_id, cwd: typeof cwd === "string" && cwd !== "" ? cwd : null }] : [],
+    );
   } catch {
     return [];
   }
+}
+
+/** 会話の記録の置き場（`projects`）の候補。既定の `~/.claude`・`CLAUDE_CONFIG_DIR`・`NDF_SHARED_CONFIG_DIR` と、それぞれの下の NDF のアカウント */
+export async function claudeProjectsDirs(home: string, env: NodeJS.ProcessEnv): Promise<string[]> {
+  const roots = [join(home, ".claude"), env["CLAUDE_CONFIG_DIR"], env["NDF_SHARED_CONFIG_DIR"]].filter((dir): dir is string => dir !== undefined && isAbsolute(dir));
+  const dirs: string[] = [];
+  for (const root of roots) {
+    dirs.push(join(root, "projects"));
+    const accounts = join(root, "ndf", "accounts");
+    dirs.push(...(await readdir(accounts).catch(() => [])).map((name) => join(accounts, name, "projects")));
+  }
+  return dirs;
+}
+
+/** Claude Code が作業フォルダから作る、会話の記録のフォルダの名前 */
+const folderOf = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, "-");
+
+/**
+ * バトラーの会話の記録のパス。今の会話の ID の記録があるフォルダ（無ければ作業フォルダから作る名前）の記録のうち、期間の中に書かれたものをみな返す。
+ * 中継が新しい会話へ切り替えると `ndf relay ls` は今の会話しか出さないので、同じフォルダの前の会話も読む（オーガナイザーの会話は requestsOf が除く）。
+ * バトラーがいなければ null
+ */
+async function butlerTranscripts(ndf: CommandRunner, projectsDirs: readonly string[], sinceMs: number): Promise<string[] | null> {
+  const found = await butlers(ndf);
+  if (found.length === 0) return null;
+  const folders = new Set(found.flatMap(({ cwd }) => (cwd === null ? [] : [folderOf(cwd)])));
+  for (const projects of projectsDirs) {
+    for (const folder of await readdir(projects).catch(() => [])) {
+      for (const { sessionId } of found) if (await stat(join(projects, folder, `${sessionId}.jsonl`)).catch(() => null)) folders.add(folder);
+    }
+  }
+  const paths = new Set<string>();
+  for (const projects of projectsDirs) {
+    for (const folder of folders) {
+      const dir = join(projects, folder);
+      for (const name of await readdir(dir).catch(() => [])) {
+        if (!name.endsWith(".jsonl")) continue;
+        const info = await stat(join(dir, name)).catch(() => null);
+        if (info === null || !info.isFile() || info.mtimeMs < sinceMs) continue;
+        // 同じ記録へリンクで何通りにも届くので、実パスで 1 つにする
+        paths.add(await realpath(join(dir, name)).catch(() => join(dir, name)));
+      }
+    }
+  }
+  return [...paths].sort();
 }
 
 // ---- 集計 ----
@@ -159,7 +215,7 @@ const median = (values: readonly number[]): number => {
   return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 };
 
-/** 集計の材料。requests は、バトラーの会話が無ければ null */
+/** 集計の材料。requests は、バトラーがいなければ null */
 type StatsInput = { entries: readonly LedgerEntry[]; requests: readonly Request[] | null; sinceMs: number; nowMs: number };
 
 /** 4 つの数を、人の読む行にする */
@@ -172,7 +228,7 @@ function statsLines({ entries, requests, sinceMs, nowMs }: StatsInput): string[]
     `捌いた数: ${inWindow.length}（自分で回答 ${by("answer")}・人へ出した ${escalated}・取り下げ ${by("withdraw")}）`,
   ];
   if (requests === null) {
-    lines.push(`人へ出した数: ${escalated}（期限切れはまだ数えられない）`, "期限切れの数: まだ無い（バトラーの会話がまだ無い）", "頼み 1 つあたりの費用: まだ無い（バトラーの会話がまだ無い）");
+    lines.push(`人へ出した数: ${escalated}（期限切れはまだ数えられない）`, "期限切れの数: まだ無い（バトラーがいない）", "頼み 1 つあたりの費用: まだ無い（バトラーがいない）");
   } else {
     // 控えに返しの無い頼みのうち、期限を過ぎたものを期限切れに数える
     const answered = new Set(entries.map(({ digest }) => digest));
@@ -190,7 +246,7 @@ function statsLines({ entries, requests, sinceMs, nowMs }: StatsInput): string[]
   return lines;
 }
 
-type StatsDeps = { ledgerPath?: string; clock?: Clock; readTranscript?: (path: string) => Promise<string | null> };
+type StatsDeps = { ledgerPath?: string; clock?: Clock; projectsDirs?: readonly string[] };
 
 /** `nd-approvals stats [--days <日数>]`。終了コード: 0 出した・2 引数の誤り */
 export async function ndApprovalsStatsCommand(args: readonly string[], io: Io, ndf: CommandRunner, deps: StatsDeps = {}): Promise<number> {
@@ -206,11 +262,11 @@ export async function ndApprovalsStatsCommand(args: readonly string[], io: Io, n
     return 2;
   }
   const nowMs = (deps.clock ?? createClock()).epochMs();
-  const readTranscript = deps.readTranscript ?? ((path: string) => readFile(path, "utf8").catch(() => null));
-  const transcripts = await butlerTranscripts(ndf);
-  const texts = (await Promise.all(transcripts.map(readTranscript))).filter((text) => text !== null);
-  const requests = texts.length === 0 ? null : texts.flatMap(requestsOf);
+  const sinceMs = nowMs - days * 86_400_000;
+  const transcripts = await butlerTranscripts(ndf, deps.projectsDirs ?? (await claudeProjectsDirs(io.home, io.env)), sinceMs);
+  // バトラーはいるが記録がまだ無い（頼みがまだ届いていない）ときは、頼みが 0 件として出す
+  const requests = transcripts === null ? null : (await Promise.all(transcripts.map((path) => readFile(path, "utf8").catch(() => "")))).flatMap(requestsOf);
   const entries = await readLedger(deps.ledgerPath ?? LEDGER_PATH);
-  for (const line of statsLines({ entries, requests, sinceMs: nowMs - days * 86_400_000, nowMs })) io.out(line);
+  for (const line of statsLines({ entries, requests, sinceMs, nowMs })) io.out(line);
   return 0;
 }

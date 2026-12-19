@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type RelayMaterial, relayFits, TRIAGE_WINDOW_MS, triageReasonOf } from "../src/rows/decisions.ts";
 import { INPUT_ANSWER_MAX } from "../src/rows/local.ts";
-import { TRIAGE_REPEATED_NOTE, triageAskText, triageReportText } from "../src/triage.ts";
+import { TRIAGE_REPEATED_NOTE, triageAskText, triageAskTriager, triageReportText } from "../src/triage.ts";
 
 // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）
 
@@ -95,6 +95,13 @@ describe("オーガナイザーの会話へ頼む文", () => {
   it("前の答えを送り直した後にまた来た依頼にだけ、経緯を添える", () => {
     expect(triageAskText({ ...base, repeated: true })).toContain(TRIAGE_REPEATED_NOTE);
     expect(triageAskText(base)).not.toContain(TRIAGE_REPEATED_NOTE);
+  });
+
+  it("頼む文から頼む先を見分け、頼む文でなければ null を返す", () => {
+    expect(triageAskTriager(triageAskText(base))).toBe("organizer");
+    expect(triageAskTriager(triageAskText({ ...base, triager: "butler" }))).toBe("butler");
+    expect(triageAskTriager(triageAskText({ ...base, issuer: "organizer", triager: "butler", answerable: false }))).toBe("butler");
+    expect(triageAskTriager("バトラーの権限で済むものは捌いてください")).toBeNull();
   });
 });
 
