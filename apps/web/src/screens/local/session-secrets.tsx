@@ -241,3 +241,85 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
     );
   return { reading, press, dialog };
 }
+
+type Give = {
+  /** 渡せるシークレットを読んでいる */
+  readonly reading: boolean;
+  readonly press: (container: Place & { readonly secret_ids?: readonly string[] | undefined }) => void;
+  readonly dialog: ReactNode;
+};
+
+/** 読めた一覧のうち、値があってまだ渡していないもの。読めなければ unread */
+const notGiven = (secrets: ReadSecrets, given: readonly string[]): ReadSecrets => (secrets === "unread" ? secrets : secrets.filter((s) => s.has_value && !given.includes(s.secret_id)));
+
+/** 動いているセッションへシークレットを後から渡す口（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」の「画面」）。
+ *  始める画面と同じ一覧を読み、まだ渡していないものを選ばせる。「いつも渡す」も、ここでは選んだものだけを渡す */
+export function useGive(client: SecretsClient, send: (secretIds: string[]) => void): Give {
+  const { t } = useI18n();
+  const [reading, setReading] = useState(false);
+  const [offer, setOffer] = useState<ReadSecrets | null>(null);
+  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const press = ({ secret_ids = [], ...place }: Place & { readonly secret_ids?: readonly string[] | undefined }) => {
+    setReading(true);
+    void readSecrets(client, place).then((secrets) => {
+      if (!alive.current) return;
+      setReading(false);
+      setAsked(new Set());
+      setOffer(notGiven(secrets, secret_ids));
+    });
+  };
+  const confirm = () => {
+    if (offer === null || offer === "unread") return;
+    setOffer(null);
+    send(offer.filter((s) => asked.has(s.secret_id)).map((s) => s.secret_id));
+  };
+  const dialog =
+    offer === null ? null : (
+      <ConfirmDialog open title={t("local.give.title")} body={t("local.give.body")} confirmLabel={t("local.give.action")} confirmDisabled={asked.size === 0} onConfirm={confirm} onClose={() => setOffer(null)}>
+        <GiveChoices secrets={offer} asked={asked} onAsk={setAsked} />
+      </ConfirmDialog>
+    );
+  return { reading, press, dialog };
+}
+
+/** 渡せるものを選ぶ欄。読めなければその旨を、渡せるものが無ければ無いことを出す */
+function GiveChoices({ secrets, asked, onAsk }: ChoicesProps) {
+  const { t } = useI18n();
+  if (secrets === "unread") {
+    return (
+      <p role="alert" data-part="give-unread">
+        {t("local.give.unread")}
+      </p>
+    );
+  }
+  if (secrets.length === 0) {
+    return (
+      <p className="nd-note" data-part="give-none">
+        {t("local.give.none")}
+      </p>
+    );
+  }
+  return (
+    <>
+      <fieldset className="nd-field" data-part="give-ask">
+        <legend>{t("local.give.ask")}</legend>
+        {secrets.map((s) => (
+          <label key={s.secret_id}>
+            <input type="checkbox" checked={asked.has(s.secret_id)} onChange={() => onAsk(toggled(asked, s.secret_id))} />
+            {`${s.name} ・ ${t(HOLDER_KEYS[s.holder])}`}
+          </label>
+        ))}
+      </fieldset>
+      <p className="nd-note" data-part="give-risk">
+        {t("local.start.secrets.risk")}
+      </p>
+    </>
+  );
+}

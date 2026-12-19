@@ -53,6 +53,8 @@ const sessionContainer = z.strictObject({
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: at.optional(),
+  // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。画面の「シークレットを渡す」が、まだ渡していないものを選ばせる
+  secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い
   continue_from: continueFrom.optional(),
   // 今進めている段階か、失敗した段階
