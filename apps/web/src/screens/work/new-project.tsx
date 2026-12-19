@@ -12,7 +12,7 @@ import { availableRepositories } from "../project-new-github.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
-import { composedTexts, FindingList, useRepositoryPrivate } from "./hand.tsx";
+import { composedTexts, FindingList, HandReaders, useRepositoryPrivate } from "./hand.tsx";
 
 // テーマの画面の「新しいプロジェクトにする」（docs/nd-factory/detail/work-repository.md の「新しいプロジェクトにする」）。
 // 名前・チーム・リポジトリ・最初の Issue の文を 1 つの欄で決める。渡す前の検査と読んだ印は、既存のプロジェクトへ伝える欄と同じもの（handover-check）を使う。
@@ -177,20 +177,7 @@ export function NewProjectPanel({ client, io, machineId, sessionId, teams, workR
           })}
         </p>
       )}
-      {isPrivate === null ? null : (
-        <div data-part="hand-readers">
-          <p>
-            {t("screens.work.hand.readers", {
-              team: ownTeams.find((team) => team.team_id === teamId)?.name ?? teamId,
-            })}
-          </p>
-          {isPrivate ? null : (
-            <p role="alert" data-part="hand-public">
-              {t("screens.work.hand.public")}
-            </p>
-          )}
-        </div>
-      )}
+      {isPrivate === null ? null : <HandReaders team={ownTeams.find((team) => team.team_id === teamId)?.name ?? teamId} isPrivate={isPrivate} />}
       <fieldset data-part="hand-issue">
         <legend>{t("screens.work.newProject.issue")}</legend>
         <TextField label={t("screens.work.hand.issueTitle")} value={draft.title} maxLength={HANDOVER_TITLE_MAX} onChange={(title) => setDraft({ ...draft, title })} />
