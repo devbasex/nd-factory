@@ -3,7 +3,6 @@ covers:
   - "apps/api/src/modules/decisions/**"
   - "apps/api/src/modules/notices/**"
   - "apps/api/src/entries/notify-fn.ts"
-  - "apps/api/test/modules/decisions.test.ts"
   - "apps/api/src/entries/notify-digest-fn.ts"
   - "apps/web/src/screens/me-notifications.tsx"
   - "apps/web/src/screens/shared/notice-read.ts"
