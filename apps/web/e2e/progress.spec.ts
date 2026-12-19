@@ -186,11 +186,12 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   const body = panel(page).locator(".nd-panel-body");
   const card = (name: string) => body.locator(`section[data-card="${name}"]`);
   const kinds = card("later").locator('[data-part="card-kinds"]');
-  await expect(kinds).toHaveText("マージ後の確認待ち 3 ・ 前工程待ち 1 ・ 完了 22");
-  for (const [name, count] of [["yours", 3], ["moving", 2], ["waiting", 0], ["later", 26]] as const) await expect(card(name).locator("[data-entry]")).toHaveCount(count);
-  // 待ち・済みは、見出しと種類ごとの件数だけで閉じて始まる。リリースの行は、何の行か分かる（#992）
+  // 計画が問うリリースの行・手を打てる失敗と中断も、承認待ち・問い合わせの枠を持たず、待ち・済みに並ぶ（#1432）
+  await expect(kinds).toHaveText("失敗 1 ・ マージ後の確認待ち 3 ・ 中断 1 ・ 前工程待ち 1 ・ そのほかの状態 1 ・ 完了 22");
+  await expect(body.locator("section[data-card]")).toHaveCount(3);
+  for (const [name, count] of [["moving", 2], ["waiting", 0], ["later", 29]] as const) await expect(card(name).locator("[data-entry]")).toHaveCount(count);
+  // 待ち・済みは、見出しと種類ごとの件数だけで閉じて始まる
   await expect(card("later").locator("[data-entry]").first()).toBeHidden();
-  await expect(card("yours").locator('[data-entry="acme-app/patch"]')).toContainText("リリース（patch）");
   const fits = () => page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth));
   const size = await body.evaluate((el) => ({ chars: (el as HTMLElement).innerText.replace(/\s/g, "").length, height: el.getBoundingClientRect().height }));
   info.annotations.push({ type: "進捗パネルの大きさ", description: JSON.stringify(size) });
@@ -208,8 +209,11 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await card("later").locator("summary").first().focus();
   await page.keyboard.press("Enter");
   await expect(card("later").locator("[data-entry]").first()).toBeVisible();
+  // リリースの行は、何の行か分かる（#992）。状態は人への承認待ちでなく、判断待ちの語だけ（#1432）
+  await expect(card("later").locator('[data-entry="acme-app/patch"]')).toContainText("リリース（patch）");
+  await expect(card("later").locator('[data-entry="acme-app/patch"] [data-part="answer"]')).toHaveCount(0);
   world.replies["session_queues.list"] = listOf([crowded(23)]);
-  await expect(kinds).toHaveText("マージ後の確認待ち 3 ・ 前工程待ち 1 ・ 完了 23", { timeout: 15_000 });
+  await expect(kinds).toHaveText("失敗 1 ・ マージ後の確認待ち 3 ・ 中断 1 ・ 前工程待ち 1 ・ そのほかの状態 1 ・ 完了 23", { timeout: 15_000 });
   await expect(card("later").locator("[data-entry]").first()).toBeVisible();
   expect(await fits()).toBe(true);
 
@@ -223,61 +227,58 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await info.attach("run-detail", { body: await page.screenshot(), contentType: "image/png" });
 });
 
-test("幅 390 px で、承認待ち・問い合わせと進行中のカードが 1 画面に収まる（#1103）", async ({ page }, info) => {
+test("幅 390 px で、進行中と待機中のカードが 1 画面に収まる（#1103・#1432）", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const world = await open(page, 2);
   world.replies["session_queues.list"] = listOf([crowded()]);
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
   const body = panel(page).locator(".nd-panel-body");
   await expect(body.locator('section[data-card="moving"] [data-entry]')).toHaveCount(2);
-  for (const name of ["yours", "moving"]) await expect(body.locator(`section[data-card="${name}"]`)).toBeInViewport({ ratio: 1 });
+  for (const name of ["moving", "waiting"]) await expect(body.locator(`section[data-card="${name}"]`)).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await info.attach("progress-panel-390", { body: await page.screenshot(), contentType: "image/png" });
 });
 
-test("4 枚のカードが枠と見出しの帯で区切られ、承認待ち・問い合わせのカードだけが左の太い線と塗ったボタンで目立ち、手を打てる失敗に「対処する」があり、ライトとダークの両方の配色で読める（#1103・#1165）", async ({ page }, info) => {
+test("3 枚のカードが枠と見出しの帯で区切られ、承認待ち・問い合わせの枠と強い色を持たず、手を打てる失敗に「対処する」があり、ライトとダークの両方の配色で読める（#1103・#1165・#1432）", async ({ page }, info) => {
   const world = await open(page, 2);
   world.replies["session_queues.list"] = listOf([crowded()]);
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
   const body = panel(page).locator(".nd-panel-body");
-  await expect(body.locator("section[data-card]")).toHaveCount(4);
-  expect(await body.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["承認待ち・問い合わせ", "進行中", "待機中", "待ち・済み"]);
-  // 手を打てる失敗の行に、次にすることの入口がある
+  await expect(body.locator("section[data-card]")).toHaveCount(3);
+  expect(await body.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "待機中", "待ち・済み"]);
+  await expect(body).not.toContainText("承認待ち・問い合わせ");
+  // 手を打てる失敗の行に、「承認待ち・問い合わせ」の同じ行を開く入口がある
+  await body.locator('section[data-card="later"] summary').first().click();
   await expect(body.locator('[data-entry="acme-app/#29"]').getByRole("link", { name: /^対処する/ })).toHaveAttribute("href", `/approvals?item=${encodeURIComponent(`failure:${MACHINE}/${SES}/acme-app#29`)}`);
   const looks = () =>
     body.evaluate((el) =>
       Object.fromEntries(
-        ["yours", "moving", "waiting", "later"].map((card) => {
+        ["moving", "waiting", "later"].map((card) => {
           const section = el.querySelector(`section[data-card="${card}"]`)!;
           const head = section.querySelector(":scope > h3, :scope > details > summary")!;
           const style = getComputedStyle(head);
           const box = getComputedStyle(section);
-          const buttons = [...section.querySelectorAll('[data-part="answer"], [data-part="handle"]')].map((b) => getComputedStyle(b).backgroundColor);
-          return [card, { frame: box.borderTopWidth, line: box.borderInlineStartWidth, band: style.backgroundColor, weight: Number(style.fontWeight), buttons }];
+          return [card, { frame: box.borderTopWidth, line: box.borderInlineStartWidth, band: style.backgroundColor, weight: Number(style.fontWeight) }];
         }),
       ),
     );
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     const look = await looks();
-    // どのカードも枠の線と、塗った見出しの帯で区切る
-    for (const card of ["yours", "moving", "waiting", "later"]) {
+    // どのカードも枠の線と、塗った見出しの帯で区切る。左の太い線はどのカードにも無い
+    for (const card of ["moving", "waiting", "later"]) {
       expect(look[card]!.frame).toBe("1px");
+      expect(look[card]!.line).toBe("1px");
       expect(look[card]!.band).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
     }
-    // 左の太い線・色の違う帯・塗ったボタンは、承認待ち・問い合わせのカードだけ
-    expect(Object.entries(look).filter(([, l]) => l.line !== "1px").map(([card]) => card)).toEqual(["yours"]);
-    expect(look.yours!.band).not.toBe(look.moving!.band);
-    expect(look.yours!.buttons.length).toBeGreaterThanOrEqual(2);
-    expect(look.yours!.buttons.every((bg) => !/^rgba\(0, 0, 0, 0\)$|^transparent$/.test(bg))).toBe(true);
-    // 見出しの濃さ: 承認待ち・問い合わせは太く、待ち・済みは普通の文字
-    expect([look.yours!.weight, look.later!.weight]).toEqual([600, 400]);
+    // 見出しの濃さ: 進行中は太く、待ち・済みは普通の文字
+    expect([look.moving!.weight, look.later!.weight]).toEqual([600, 400]);
     expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
     await info.attach(`progress-panel-${colorScheme}`, { body: await page.screenshot(), contentType: "image/png" });
   }
 });
 
-test("レフェリーが捌いている止まりは、承認待ち・問い合わせのカードに出ないが、進捗の待ち・済みに失敗として並び、実行の詳細で理由を読める（#1330）", async ({ page }) => {
+test("レフェリーが捌いている止まりは、「対処する」を添えず、進捗の待ち・済みに失敗として並び、実行の詳細で理由を読める（#1330）", async ({ page }) => {
   const world = await open(page, 2);
   const base = runOnly(3);
   const reason = "検査が 3 回落ちた: expected 1 / received 2";
@@ -288,7 +289,7 @@ test("レフェリーが捌いている止まりは、承認待ち・問い合�
   const body = panel(page).locator(".nd-panel-body");
   const card = (name: string) => body.locator(`section[data-card="${name}"]`);
   await expect(card("later").locator('[data-part="card-kinds"]')).toHaveText("失敗 1");
-  await expect(card("yours").locator("[data-entry]")).toHaveCount(0);
+  await expect(body.locator('[data-part="handle"]')).toHaveCount(0);
   await card("later").locator("summary").first().click();
   await card("later").getByRole("link", { name: /^#31/ }).click();
   const detail = page.getByRole("complementary", { name: "実行の詳細" });

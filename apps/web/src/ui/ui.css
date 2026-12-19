@@ -2420,9 +2420,8 @@ summary.nd-run-line::after {
   padding-inline-start: var(--space-3);
 }
 /*
- * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で待機中を分けて 4 枚。#992 の案 A「余白と濃さ」の範囲に収める）。
- * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。
- * 「承認待ち・問い合わせ」だけに左の太い主の色の線と、主の色で塗った「回答する」「対処する」を置く。強い色は、利用者が動く所だけに使う。
+ * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で待機中を分け、#1432 で「承認待ち・問い合わせ」を外して 3 枚。#992 の案 A「余白と濃さ」の範囲に収める）。
+ * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。人が答える所は「承認待ち・問い合わせ」のパネルだけなので、強い色は置かない。
  * 「待ち・済み」は閉じて始まり、見出しを薄い普通の文字にする
  */
 .nd-queue-card {
@@ -2457,20 +2456,6 @@ summary.nd-run-line::after {
 .nd-queue-card .nd-local-rows {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
-}
-.nd-queue-card[data-card="yours"] {
-  border-inline-start: 4px solid var(--color-primary-bg);
-}
-.nd-queue-card[data-card="yours"] > h3 {
-  background: var(--color-primary-soft);
-}
-.nd-queue-card[data-card="yours"] :is([data-part="answer"], [data-part="handle"]) {
-  padding-inline: var(--space-3);
-  border-radius: var(--radius-base);
-  background: var(--color-primary-bg);
-  color: var(--color-primary-text);
-  font-weight: 600;
-  text-decoration: none;
 }
 .nd-queue-card[data-card="moving"] .nd-run-line strong,
 .nd-queue-card[data-card="moving"] [data-part="row-ref"] {

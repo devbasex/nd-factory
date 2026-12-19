@@ -12,7 +12,7 @@ import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { type PastKind, usePastSessions, withPast } from "./past-feed.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
-import { askingOf, failuresOf, isInterrupted, type QueueAsking, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
+import { failuresOf, isInterrupted, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
 import { useForgetRemovedMachines } from "./session-cache.ts";
 import { type BarFacts, barFacts, containerKey, containersWithoutSession, isBeforeResume, isHalted, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
 import { useStatusTick } from "./session-status-view.tsx";
@@ -204,22 +204,9 @@ function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: 
   return { approvals: held.key === key ? held.rows : rows, reload };
 }
 
-// 待つ一覧に一度載り、その後に外れた（答えたか取り下げられた）承認。キューは 1 分ごとにしか届かないので、その間に同じものを、登録の無い承認として出さない。
-// 覚えるのは画面を開いている間だけで、読み直す前の古い値を待つ一覧と比べることはしない
-function useSettledApprovals(approvals: readonly ApprovalRow[] | null): readonly ApprovalRow[] {
-  const [memory, setMemory] = useState<{ from: readonly ApprovalRow[] | null; seen: ReadonlyMap<string, ApprovalRow> }>({ from: null, seen: new Map() });
-  const seen = approvals === null || memory.from === approvals ? memory.seen : new Map([...memory.seen, ...approvals.map((row) => [row.approval_id, row] as const)]);
-  if (approvals !== null && memory.from !== approvals) setMemory({ from: approvals, seen });
-  return useMemo(() => {
-    if (approvals === null) return [];
-    const waiting = new Set(approvals.map((row) => row.approval_id));
-    return [...seen.values()].filter((row) => !waiting.has(row.approval_id));
-  }, [approvals, seen]);
-}
+type Queues = { running: ReadonlySet<string>; interrupted: ReadonlySet<string>; failures: readonly QueueFailure[]; progress: readonly QueueProgress[] | null };
 
-type Queues = { running: ReadonlySet<string>; interrupted: ReadonlySet<string>; failures: readonly QueueFailure[]; asking: readonly QueueAsking[]; progress: readonly QueueProgress[] | null };
-
-// キューに実行中の Issue があるセッションの鍵と、中断したキューか実行のある止まったセッションの鍵と、失敗したか中断した Issue と、人の承認か回答を待つ Issue とリリース。止まったコンテナのキューは、最後に届いた値が残っている。読めなければ、前に読めた値のままにする
+// キューに実行中の Issue があるセッションの鍵と、中断したキューか実行のある止まったセッションの鍵と、失敗したか中断した Issue。止まったコンテナのキューは、最後に届いた値が残っている。読めなければ、前に読めた値のままにする
 function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[], online: boolean): Queues {
   // 読み直すたびに枠を描き直さないよう、中身の文字で比べる
   const [held, setHeld] = useState("");
@@ -252,7 +239,7 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
       const interrupted = found.filter((row) => isRowHalted(row) && isInterrupted(row.queue)).map(containerKey).sort();
       const failures = found.flatMap((row) => failuresOf(row, isRowHalted(row)));
       const progress = found.map((row) => progressOf(row, isRowHalted(row)));
-      if (alive) setHeld(JSON.stringify({ running, interrupted, failures, asking: found.flatMap((row) => askingOf(row, isRowHalted(row))), progress }));
+      if (alive) setHeld(JSON.stringify({ running, interrupted, failures, progress }));
     };
     const stop = startForegroundPolling(read, QUEUE_POLL_MS, setReadOk);
     return () => {
@@ -263,14 +250,13 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
   // キューを持ちうるコンテナが無ければ、読まずに 0 件と分かる
   const none = live.length === 0;
   return useMemo(() => {
-    const { running, interrupted, failures, asking, progress } = (held === "" ? { running: [], interrupted: [], failures: [], asking: [], progress: null } : JSON.parse(held)) as {
+    const { running, interrupted, failures, progress } = (held === "" ? { running: [], interrupted: [], failures: [], progress: null } : JSON.parse(held)) as {
       running: string[];
       interrupted: string[];
       failures: QueueFailure[];
-      asking: QueueAsking[];
       progress: QueueProgress[] | null;
     };
-    return { running: new Set(running), interrupted: new Set(interrupted), failures, asking, progress: none ? [] : online && readOk ? progress : null };
+    return { running: new Set(running), interrupted: new Set(interrupted), failures, progress: none ? [] : online && readOk ? progress : null };
   }, [held, none, online, readOk]);
 }
 
@@ -336,16 +322,15 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
-  const settled = useSettledApprovals(approvals);
-  const { running: queueRunning, interrupted, failures, asking, progress } = useQueues(client, containers, online);
-  // 止まったセッションのコンテナのキューが人を待つ（中断・失敗・承認か回答）とき、その会話は動いている置き場の会話に無い。
+  const { running: queueRunning, interrupted, failures, progress } = useQueues(client, containers, online);
+  // 止まったセッションのコンテナのキューが人を待つ（中断・失敗）とき、その会話は動いている置き場の会話に無い。
   // 「承認待ち・問い合わせ」に並べ、入口の件数に数えるため、その間は止まった置き場の会話も読む
   const activeSessions = activeOnly?.sessions ?? null;
   const pastNeeded = useMemo(() => {
     if (activeSessions === null) return false;
     const known = new Set(activeSessions.map((row) => `${row.machine_id}/${row.container_id}`));
-    return [...failures, ...asking].some(({ machine_id, session_id }) => !known.has(`${machine_id}/${session_id}`));
-  }, [activeSessions, failures, asking]);
+    return failures.some(({ machine_id, session_id }) => !known.has(`${machine_id}/${session_id}`));
+  }, [activeSessions, failures]);
   const watchPast = past.watch;
   useEffect(() => (pastNeeded ? watchPast() : undefined), [pastNeeded, watchPast]);
   // 答えた後に、一覧・入口の件数・会話から一度に消えるよう、待っている承認も読み直す
@@ -363,7 +348,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
     const listed = listSessions(source);
     const withoutSession = containersWithoutSession(source);
     const bell =
-      value === null ? null : bellItems({ rows: listed, machines, containers, failures, asking, settled, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
+      value === null ? null : bellItems({ rows: listed, machines, containers, failures, approvals, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
     // 一覧の要対応は、「承認待ち・問い合わせ」に並ぶものと同じ値で決める
     const rows = withAttention(listed, bell);
     return {
@@ -384,5 +369,5 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
       queues: value === null ? null : progress,
       reload: reloadAll,
     };
-  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, asking, progress, settled, clock, tick, failedAt, live, past.kind, past.watch, reloadAll]);
+  }, [kind, value, machines, sessions, containers, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll]);
 }

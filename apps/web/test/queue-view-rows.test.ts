@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  askingOf,
   failuresOf,
   type QueueItem,
   type QueueRow,
@@ -8,7 +7,7 @@ import {
   type SessionQueue,
 } from "../src/screens/local/queue-view.ts";
 
-// 現状固定テスト（#1384 のリファクタリング）: 失敗・中断の行と承認待ちの行が、キューの項目から作る値と鍵の並びを固定する。
+// 現状固定テスト（#1384 のリファクタリング）: 失敗・中断の行が、キューの項目から作る値と鍵の並びを固定する。
 // 期待値は今の実装の出力。仕様のテストは queue-panel.test.tsx と bell.test.tsx にある。値はどれも作り物
 
 const item = (
@@ -123,37 +122,6 @@ describe("キューの項目から作る行（現状固定）", () => {
           askedAt: null,
           github: null,
           refereeHeld: false,
-        },
-      ]),
-    );
-  });
-
-  it("承認待ちの行は、値と鍵の並びが変わらない", () => {
-    const queue = queueOf({
-      items: [
-        item("#6", "asking", {
-          title: "本番へ出す",
-          reason: "本番へのマージの承認を待っている",
-        }),
-      ],
-      runs: [run(7, "asking", { reason: "設計の承認" })],
-    });
-    expect(JSON.stringify(askingOf(rowOf(queue)))).toBe(
-      JSON.stringify([
-        {
-          machine_id: "mch_1",
-          session_id: "ses_1",
-          repo: "acme-app",
-          name: "#6",
-          title: "本番へ出す",
-          issue: 6,
-          reason: "本番へのマージの承認を待っている",
-          since: null,
-          item: {
-            repo: "acme-app",
-            name: "#6",
-            reason: "本番へのマージの承認を待っている",
-          },
         },
       ]),
     );
