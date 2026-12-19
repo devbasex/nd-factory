@@ -42,6 +42,8 @@ const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
 const SHORT_MS = 60_000;
 const START_MS = 5 * 60_000;
 const LONG_MS = 30 * 60_000;
+/** バトラーの立て直しが続けて何回失敗したら、記録に残すか */
+const BUTLER_FAILURES_TO_REPORT = 3;
 /** NDF の更新を待つ長さ。中の手順が自分で打ち切る長さの合計より長くする */
 const NDF_UPDATE_MS = 10 * 60_000;
 /** AI の CLI を最新にするのを待つ長さ。過ぎたら、今ある版で始める */
@@ -214,6 +216,12 @@ export type SessionManager = {
    * コンテナごとに 1 回だけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   refreshHooks(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
+   * 動いているセッションのコンテナで、バトラーの中継が消えていれば立て直す（session.sh の `butler`。docs/nd-factory/detail/decisions.md の「バトラーに替える」）。
+   * 動いていれば何も起こさない。相談と、オーガナイザーをまだ立てていないコンテナでは、手順が何もしない。セッションの指示の処理の後に裏で打ち、
+   * 打っている間は重ねない。続けて `BUTLER_FAILURES_TO_REPORT` 回失敗したら記録に `session_butler_not_started` を残し、次に呼ばれたときも試し直す
+   */
+  keepButlers(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
    * 動いているセッションのコンテナに、共有文書の置き場と `nd-doc` を置く（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。
    * `places` に無いセッション（相談など）からは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
@@ -404,6 +412,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   /** 最後に数えた、サイドカーのメモリ不足の強制終了の数 */
   const memoryKills = new Map<string, number>();
   let checkingSidecars = false;
+  /** バトラーの立て直しを打っている途中のセッション */
+  const keepingButlers = new Set<string>();
+  /** セッションごとの、バトラーの立て直しが続けて失敗した数 */
+  const butlerFailures = new Map<string, number>();
 
   const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
 
@@ -669,6 +681,24 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
     refreshed.delete(sessionId);
     if (signal?.aborted !== true) deps.onProblem("session_hook_not_refreshed");
+  };
+
+  // ---- バトラー ----
+
+  const keepButler = async (sessionId: string): Promise<void> => {
+    keepingButlers.add(sessionId);
+    // 始める・止める途中の手順と重ねない
+    await (tails.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
+    const done = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "butler"], START_MS).then((result) => result.code === 0, () => false);
+    keepingButlers.delete(sessionId);
+    if (done) {
+      butlerFailures.delete(sessionId);
+      return;
+    }
+    if (signal?.aborted === true) return;
+    const failures = (butlerFailures.get(sessionId) ?? 0) + 1;
+    butlerFailures.set(sessionId, failures);
+    if (failures === BUTLER_FAILURES_TO_REPORT) deps.onProblem("session_butler_not_started");
   };
 
   // ---- 共有文書の置き場 ----
@@ -1442,6 +1472,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       for (const { session_id, state } of sessions) {
         if (state !== "running") refreshed.delete(session_id);
         else if (!refreshed.has(session_id)) void refreshRunning(session_id);
+      }
+    },
+    keepButlers: (sessions) => {
+      for (const { session_id, state } of sessions) {
+        if (state !== "running") butlerFailures.delete(session_id);
+        else if (!keepingButlers.has(session_id)) void keepButler(session_id);
       }
     },
     placeDocuments: (places, sessions) => {

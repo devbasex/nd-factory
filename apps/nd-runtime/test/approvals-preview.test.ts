@@ -69,7 +69,7 @@ describe("nd-approvals", () => {
 
   it("そのコンテナの人が話す会話が出した質問は、オーガナイザーが出したものとして出す（#1385）", async () => {
     const places = await readSessionApprovals([{ container_id: SESSION, run: inContainer({ asks: [{ ...ASK, session: "organizer-1" }, { ...VERIFY, session: "worker-claude" }] }) }]);
-    const lines = approvalLines(places, new Set(["organizer-1"]));
+    const lines = approvalLines(places, new Map([["organizer-1", "organizer"]]));
     expect(lines.slice(0, -1).map((line) => line.split("\t").slice(0, 2))).toEqual([
       ["質問", "オーガナイザー"],
       ["検証依頼", "ワーカー"],

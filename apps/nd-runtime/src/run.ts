@@ -116,7 +116,7 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
-import { approvalKey, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
+import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
@@ -1106,10 +1106,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
 
   /** 次に送る承認資料。サーバーが求めたもののうち、今も待っているもの */
-  /** そのコンテナの人が話す会話（続きを受けた前の会話を含む）。`ndf ask` の質問を出した者を見分ける（#1385） */
-  const organizersOf = (containerId: string): ReadonlySet<string> =>
-    new Set(reportedAll().flatMap((notice) => (notice.containerId === containerId && notice.role === "organizer" ? [...(notice.continues ?? []), notice.sessionId] : [])));
-  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals, organizersOf);
+  /** そのコンテナのオーガナイザーとバトラーの会話（続きを受けた前の会話を含む）。`ndf ask` の質問を出した者を見分ける（#1385） */
+  const askersOf = (containerId: string): Askers =>
+    new Map(reportedAll().flatMap(({ containerId: id, role, continues, sessionId }) => (id === containerId && role !== "conductor" ? [...(continues ?? []), sessionId].map((one) => [one, role] as const) : [])));
+  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals, askersOf);
   const buildView = (at: number, quiet: boolean): SendView => {
     const connected = socket.handle?.connected() === true;
     const unreported =
@@ -1514,6 +1514,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       void sessionContainers.prepareImage();
     }
     sessionContainers.refreshHooks(containers?.sessions ?? []);
+    sessionContainers.keepButlers(containers?.sessions ?? []);
     if (!muted) await checkWaits(containers?.sessions ?? []);
     const queues = paused ? [] : changedQueues();
     const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };
