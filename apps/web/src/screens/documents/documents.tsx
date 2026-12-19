@@ -7,6 +7,7 @@ import type { ListRow, OpNamed, RouteScreenProps } from "../../app/operations.ts
 import { useI18n } from "../../i18n/context.ts";
 import { documentsPath, routePath } from "../../routes/route-table.ts";
 import { EmptyState } from "../../ui/empty-state.tsx";
+import { CopyButton } from "../../ui/copy-button.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
@@ -67,6 +68,8 @@ function DocumentPane({ client, io, projectId, set, documentRef, current, chosen
         <code title={commit}>{commit.slice(0, 7)}</code>
         <TimeText iso={set.committed_at} mode="absolute" />
         <a href={githubFileUrl(set, path)} target="_blank" rel="noopener noreferrer">{path}</a>
+        {/* 人へ渡すときは、本文を写すか GitHub から取る。nd-factory は文書を人に送らない */}
+        {body === null ? null : <CopyButton named labelKey="copy.document" text={body.text} />}
       </p>
       {set.pull_request?.from_fork === true ? (
         <p className="nd-note" role="note">

@@ -197,6 +197,12 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "承認の行",
+      "context": "notice",
+      "meaning": "nd ランタイムがセッションのコンテナから読み、「承認待ち・問い合わせ」へ送る依頼 1 件（`ndf run` の承認・計画の行・`ndf ask` の質問・検証依頼）。コンテナの中では `nd-approvals` で 1 行ずつ見られ、同じ Issue か同じ digest の行が 2 つ以上あれば「重なり」の印が付く",
+      "source": "docs/nd-factory/detail/session-containers.md"
+    },
+    {
       "term": "承認待ち・問い合わせ",
       "context": "notice",
       "meaning": "自分の答えを待つもの（承認・質問・ツールの許可・ブラウザーでの承認・失敗・再ログイン）を、すべてのセッションとプロジェクトから集め、その場で答える画面。どの幅でも入口は 1 つだけで（640 px 以上は左ペインの上、未満はヘッダー）、印はベル、件数を添える",
@@ -1314,7 +1320,7 @@
     {
       "term": "見る場所",
       "context": "local",
-      "meaning": "ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッション・開発コンテナ・PC だけのどれかを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ",
+      "meaning": "ndf設定で、効いている値を見る所有PC とリポジトリの組。リポジトリを選ばなければ「PC だけ」になる。値を読むコンテナは画面が裏で決め、利用者には選ばせない。値を書く先の「設定のスコープ」とは別に選ぶ",
       "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
@@ -1365,6 +1371,12 @@
       "context": "project",
       "meaning": "利用者が選んだプロジェクトの Issue・進み・文書・MVV の写し。相談の AI が読むだけで、元のプロジェクトには書かない",
       "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "説明の資料",
+      "context": "project",
+      "meaning": "テーマで決めたことを、利用者が選んだ読む人に向けて AI がまとめた Markdown の文書。書く前の差分を読んで押すまでテーマの文書に入らず、nd-factory は人に送らない。人が写すか GitHub から取って渡す",
+      "source": "docs/nd-factory/detail/work-repository.md"
     },
     {
       "term": "渡す文",

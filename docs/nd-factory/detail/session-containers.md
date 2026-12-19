@@ -19,6 +19,7 @@ covers:
   - "apps/api/src/modules/local/consultation-diffs.ts"
   - "apps/nd-runtime/src/consultation-diffs.ts"
   - "apps/nd-runtime/src/session-sender.ts"
+  - "apps/nd-runtime/src/approvals-preview.ts"
 ---
 # セッションのコンテナ
 
@@ -48,6 +49,7 @@ flowchart LR
 | --- | --- | --- |
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
+| 承認の行を確かめる | `src/approvals-preview.ts`・`session/session.sh` | コンテナの中の [`nd-approvals`](#承認の行を確かめる) |
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
 | 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
@@ -201,7 +203,7 @@ sequenceDiagram
 - 同じ印が、ファイル・コマンドの出力・Web のページ・Issue の本文などの中にあっても、利用者の文として扱わない
 - 取り返しのつかない操作の前の確認など、ほかの決まりは変えない
 
-相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないこと（`document_guide`）も足す。
+相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないことと、承認の行が画面にどう出るかは [`nd-approvals`](#承認の行を確かめる) で見てオーナーの画面に頼まないこと（`document_guide`）も足す。
 
 プロジェクトのリポジトリ・渡したシークレットの名前と用途・クラウドの連携・サブリポジトリを計画へ加えてよいことは、この案内には書かず、[プロジェクトの設定の写し](#プロジェクトの設定の写し) から hook が渡す。個別の文で書くと、画面の設定と食い違っても気づけないためである。
 
@@ -279,6 +281,21 @@ sequenceDiagram
 | 持った版 | 利用者のホームに残す。ホームを共有するコンテナの間では、持った版も共有する |
 
 [前の手順で設置した開発コンテナ](dev-containers.md#前の手順で設置した開発コンテナ) には置かない。開発コンテナの会話には [案内](#セッションの-claude-への案内) が届かないので、`nd-doc` で出すよう会話で頼む。
+
+## 承認の行を確かめる
+
+セッションのコンテナには、nd ランタイムがそのコンテナから画面へ送る [承認待ち・問い合わせの行](decisions.md) を、コンテナの中で 1 行ずつ出す `nd-approvals` を置く。オーガナイザーが、承認の行が何行出るか・同じ判断が二重に出ていないかを、オーナーの画面に頼まずに確かめるためである。確かめのサイクルの環境 `session-approvals`（`.ndf/settings.json`）の届き方でもある。
+
+| 決まり | 中身と理由 |
+| --- | --- |
+| 読み方 | nd ランタイムが送る行を読むのと同じ `readSessionApprovals` を、今のコンテナの実行器で動かす。読み方を 2 つ持たないので、送る行と出る行が食い違わない |
+| 出す形 | 1 行に、種類（`ndf run`・計画・質問・検証依頼）・リポジトリ・Issue・工程・digest・内容をタブで区切って出し、最後に行の数と重なりの数を出す |
+| 重なりの印 | 同じリポジトリの同じ Issue か、同じ digest が 2 行以上あれば、どの行の頭にも `[重なり]` を付ける |
+| 出さないもの | 承認の資料は出さない。内容は伏せ字（`redact`）を通し、秘密の形に当たる値を出さない |
+| 読めないとき | クローンか `ndf` を読めなければ、0 行と取り違えないよう、標準エラーに理由を出して 1 で終わる |
+| 入口 | `/usr/local/bin/nd-approvals`。`session.sh` の `approvals-entry` が、`ndf` と `claude` の入口と同じく、始めるときと動いているコンテナの手順を入れ替えるときに root で置く。作業場所によらず打てる。中身は hook と同じ写しの nd ランタイムを呼び、写しがまだ無ければイメージの版を呼ぶ |
+
+- サーバーの側の重ね合わせ（同じ digest をまとめるなど）と画面の描き方は、このコマンドでは見えない。それは e2e で確かめる
 
 ## セッションの端末
 
