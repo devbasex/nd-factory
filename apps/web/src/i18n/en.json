@@ -624,6 +624,7 @@
         "risks": "Unverified risks",
         "sameRisks": "{{text}} ({{count}} items)",
         "recommendation": "Recommendation",
+        "confirmations": "Confirmations left",
         "reask": "Why approval was requested again",
         "noPullRequest": "None",
         "githubUnread": "The size of the change and the CI result could not be read from GitHub.",

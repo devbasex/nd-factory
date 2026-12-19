@@ -378,6 +378,14 @@ function Overview({ approval }: { approval: Approval }) {
           <p>{material.recommendation}</p>
         </section>
       )}
+      {material?.confirmations === undefined ? null : (
+        <section data-part="confirmations">
+          <h3>{t("screens.approvalDetail.items.confirmations")}</h3>
+          <p>
+            <RefText text={material.confirmations} />
+          </p>
+        </section>
+      )}
       {documents === null ? null : (
         <p>
           <Link className="nd-inline" to={documents}>

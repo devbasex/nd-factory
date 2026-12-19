@@ -624,6 +624,7 @@
         "risks": "未検証のリスク",
         "sameRisks": "{{text}}（{{count}} 件）",
         "recommendation": "推奨",
+        "confirmations": "残りの確認",
         "reask": "もう一度承認を求めた理由",
         "noPullRequest": "なし",
         "githubUnread": "変更量と CI の結果は、GitHub から取得できませんでした。",
