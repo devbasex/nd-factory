@@ -636,6 +636,16 @@ describe("セッションのキュー", () => {
     expect(await since()).toBe(new Date(at.now.ms).toISOString());
   });
 
+  // 現状固定テスト（#1384 のリファクタリング）: 本人のマシンの 1 つのセッションを引けないときは、無いときと同じに空を返す
+  it("マシンを削除していれば、空を返す", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: queueOf("#1") }], at.now.ms);
+    expect((await read(at, a)).items).toHaveLength(1);
+    at.machine(MCH, OWNER, { containers: "ready", state: "deleted" });
+    expect((await read(at, a)).items).toEqual([]);
+  });
+
   describe("詳細を開いた実行（#1371）", () => {
     const RUN = { repo: "web", issue: 40 };
     const readOpened = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.read(principal, "session_queues.list", { machine_id: MCH, session_id, run: RUN });

@@ -1320,7 +1320,7 @@
     {
       "term": "見る場所",
       "context": "local",
-      "meaning": "ndf設定で、効いている値を見る PC とコンテナとリポジトリの組。セッション・開発コンテナ・PC だけのどれかを選ぶ。値を書く先の「設定のスコープ」とは別に選ぶ",
+      "meaning": "ndf設定で、効いている値を見る所有PC とリポジトリの組。リポジトリを選ばなければ「PC だけ」になる。値を読むコンテナは画面が裏で決め、利用者には選ばせない。値を書く先の「設定のスコープ」とは別に選ぶ",
       "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
@@ -1381,7 +1381,7 @@
     {
       "term": "渡す文",
       "context": "project",
-      "meaning": "相談で決めたことを既存のプロジェクトへ伝えるとき、利用者が画面で読んで Issue にする題と本文。読んだ印を付けた後に文・送信先・公開の範囲のどれかが変わると、印は外れる。仕事のリポジトリとテーマを書かない",
+      "meaning": "相談で決めたことを既存のプロジェクトへ伝えるときと、新しいプロジェクトにするとき、利用者が画面で読んで Issue にする題と本文。読んだ印を付けた後に文・送信先・公開の範囲のどれかが変わると、印は外れる。仕事のリポジトリとテーマを書かない",
       "source": "docs/nd-factory/detail/work-repository.md"
     },
     {
@@ -1551,6 +1551,38 @@
       "context": "local",
       "meaning": "相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者は画面でこれを読み、「文書に書く」を押したときだけ、読んだコミットが仕事のリポジトリに書かれる",
       "source": "docs/nd-factory/detail/work-repository.md"
+    },
+    {
+      "term": "ワーカー",
+      "context": "judgment",
+      "meaning": "NDF の役の 1 つ。`ndf run` の AI で、Issue を実装し、承認の工程で止まる。devbasex/ai-plugins#6479 の 3 つの役（オーガナイザー・ワーカー・レフェリー）の 1 つ",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "オーガナイザー待ち",
+      "identifier": "triage: organizer",
+      "context": "notice",
+      "meaning": "ワーカーかレフェリーが出した承認・問い合わせを、同じセッションのオーガナイザーが捌くまで「承認待ち・問い合わせ」に出さずに置く状態。オーガナイザーが人へ出すか、捌く期限を過ぎると人へ出る（これから作る）",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "取り次ぎの資料",
+      "identifier": "relay",
+      "context": "judgment",
+      "meaning": "オーガナイザーがオーガナイザー待ちの依頼を人へ出すときに付け直す、利用者の言語の題・背景・選択肢・記述欄・材料。画面は元の資料より先に出す（これから作る）",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
+      "term": "版の固定",
+      "context": "platform",
+      "meaning": "CI と開発の道具・イメージ・GitHub Actions・Node.js・NDF の版を、リポジトリの中の値（版・要約値・コミット）で決めること。値は Renovate が最新へ上げ、人は書き換えない。Renovate が上げない固定は、理由を添えた例外だけにする",
+      "source": "docs/nd-factory/detail/ci.md"
+    },
+    {
+      "term": "Renovate",
+      "context": "platform",
+      "meaning": "版の固定の値に新しい版が出たら、値を上げる Pull Request を既定のブランチへ出し、必須の検査がすべて通ればマージする GitHub App。設定は .github/renovate.json",
+      "source": "docs/nd-factory/detail/ci.md"
     }
   ]
 }

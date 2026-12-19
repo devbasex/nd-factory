@@ -1624,6 +1624,22 @@
         "handed": "Ask to add them to the theme's \"handed\" section",
         "handedAsk": "I handed issues to an existing project. Draft an addition of these URLs to the \"handed\" section of theme.md.\n{{urls}}"
       },
+      "newProject": {
+        "title": "Turn into a new project",
+        "lead": "Create a new project and its first issue from what you decided. Create the repository on GitHub first and add it to the team's GitHub App. NDF takes the requirements and design from there. The issue does not mention your work repository or the theme",
+        "team": "Team",
+        "noTeam": "There is no team where you can create a project. You need to own the team",
+        "repository": "Main repository",
+        "reading": "Reading the team's repositories",
+        "noRepository": "No repository to choose. Create one on GitHub and add it to the team's GitHub App",
+        "issue": "First issue",
+        "whereName": "(project name)",
+        "send": "Create the project and issue",
+        "retry": "Create only the issue again",
+        "created": "Created the project. Creating the issue",
+        "made": "The project \"{{name}}\" ({{repository}}) exists. The issue result appears under \"Tell an existing project\". If it fails, you can create only the issue again here",
+        "failed": "Could not create it. Wait a while and try again"
+      },
       "brief": {
         "title": "Make an explainer",
         "lead": "Choose who will read it, and the AI drafts an explainer in Markdown from this theme and adds it to the theme's folder. The draft does not enter the documents until you read the diff above and press \"Write to documents\"",
@@ -3627,9 +3643,13 @@
     "ndf": {
       "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change it. Repository values are changed through a pull request.",
       "place": "Place",
-      "pcOnly": "Machine only",
-      "sessionPlace": "ndf container: {{name}}",
-      "devPlace": "Created by you: {{name}}",
+      "pcOnly": "None (machine only)",
+      "machine": "Machine",
+      "repository": "Repository",
+      "noSession": {
+        "none": "Repository values for {{repository}} can't be read because this machine has no session for it. They are read from the repository inside a session. Start a session for this repository to read them.",
+        "stopped": "No session for {{repository}} is running, so the last repository values received are shown. Start a session for this repository to read the current values."
+      },
       "scope": "Scope",
       "scopes": {
         "default": "Default",
@@ -3695,7 +3715,7 @@
       "version": "NDF {{version}}",
       "readAt": "Read",
       "reloading": "Reading again from your machine",
-      "old": "The machine is offline or the container is stopped, so the last received values are shown.",
+      "old": "The machine is offline or the session is stopped, so the last received values are shown.",
       "noMachine": {
         "title": "Register a machine to see NDF settings",
         "body": "The list of settings is read from NDF on your machine.",
@@ -3748,7 +3768,7 @@
         "blocked": {
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
-          "noRepository": "To change {{scope}} values, choose a session that is not a consultation under Place.",
+          "noRepository": "To change {{scope}} values, choose a repository under Place and start a session (not a consultation) for it.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",

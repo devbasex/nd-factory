@@ -221,6 +221,17 @@ describe("書く前の差分（#819）", () => {
     expect(await at.push(session, COMMIT, false)).toEqual(refusal(409, "diff_incomplete"));
   });
 
+  // 現状固定テスト（#1384 のリファクタリング）: 本人のマシンの 1 つのセッションを引けないときは、無いときと同じに空を返す
+  it("マシンを削除していれば、差分を返さない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.diff(session);
+    const read = async (session_id: string) => (await at.read(ME, "consultation_diffs.list", { machine_id: MCH, session_id })).items;
+    expect(await read(session)).toHaveLength(1);
+    at.machine({ state: "deleted" });
+    expect(await read(session)).toEqual([]);
+  });
+
   it("差分が無くなったと知らされたら消し、相談を削除すると差分も消す", async () => {
     const at = setup();
     const session = await at.running();

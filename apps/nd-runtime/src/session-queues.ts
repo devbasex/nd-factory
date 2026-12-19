@@ -171,6 +171,8 @@ function safeTail(text: string, max: number): { text: string; cut: boolean } {
   return { text: safe.slice(safe.length - max).replace(/^[\uDC00-\uDFFF]/, ""), cut: true };
 }
 
+/** NDF が送った数。下限より小さいか無ければ null */
+const atLeast = (value: number | null | undefined, min: number): number | null => (value != null && value >= min ? value : null);
 const word = (text: string): string => cut(text, 32) || "-";
 const repoName = (path: string): string => cut(posix.basename(path) || "-", 128);
 /** 最後の行の JSON。渡したシークレットの値を、切る前に伏せる */
@@ -189,7 +191,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     // NDF の質問の文の語を、画面の語にそろえる
     reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
-    position: position != null && position >= 1 ? position : null,
+    position: atLeast(position, 1),
     waits:
       waits === undefined
         ? null
@@ -210,8 +212,8 @@ function stepOf(raw: unknown): QueueStep | null {
     id: cut(id, 64),
     label: cut(label ?? id, 128),
     state: word(state),
-    seconds: seconds != null && seconds >= 0 ? seconds : null,
-    retries: retries != null && retries >= 0 ? retries : 0,
+    seconds: atLeast(seconds, 0),
+    retries: atLeast(retries, 0) ?? 0,
     output: tail === null || output == null ? null : { text: tail.text, truncated: output.truncated === true || tail.cut },
   });
   return step.success ? step.data : null;
@@ -238,8 +240,8 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
     step: step == null || step === "" ? null : cut(step, 64),
     reason: reason == null ? null : safeText(reason, QUEUE_REASON_MAX),
     ...(position != null && position >= 1 ? { position } : {}),
-    pr: pr != null && pr >= 1 ? pr : null,
-    usd: usd != null && usd >= 0 ? usd : 0,
+    pr: atLeast(pr, 1),
+    usd: atLeast(usd, 0) ?? 0,
     ...(tokens === undefined ? {} : { tokens }),
     ...(usd_metered != null && usd_metered > 0 ? { usd_metered } : {}),
     started_at: started_at == null ? null : new Date(started_at).toISOString(),
@@ -325,8 +327,8 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     command,
     status_version: cut(JSON.stringify(metrics.status_version ?? null), 64),
     state: empty || metrics.state == null ? null : word(metrics.state),
-    concurrency: metrics.concurrency != null && metrics.concurrency >= 1 ? metrics.concurrency : null,
-    running: metrics.running != null && metrics.running >= 0 ? metrics.running : null,
+    concurrency: atLeast(metrics.concurrency, 1),
+    running: atLeast(metrics.running, 0),
     items: planned,
   };
 }

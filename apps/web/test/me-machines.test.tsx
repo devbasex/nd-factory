@@ -972,6 +972,25 @@ describe("R19 の NDF の認証（#626）", () => {
     expect([...menuOf(rows()[0]!).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["ログインし直す", "削除"]);
   });
 
+  // 現状固定（#1393 のリファクタリングの前の出力）: アカウントを送らない前の版の行は、使用率を 2 列にまとめ、名前を押すとメールと組織だけを開く
+  it("アカウントを送らない前の版の Claude の行は、使用率を 2 列にまとめ、開くとメールと組織だけを出す", async () => {
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY }) }) }), at: "/me/machines?item=auth" });
+    const row = () => panel(host)?.querySelector<HTMLElement>('[data-part="ndf-auth-account"]');
+    await until(() => expect(row()).toBeTruthy());
+    const line = row()!.querySelector<HTMLTableRowElement>("tr.nd-account-line")!;
+    expect([...line.cells].map((c) => [c.colSpan, c.textContent])).toEqual([
+      [1, "mainmain"],
+      [1, "—"],
+      [1, "✓設定済み"],
+      [2, "使用率 42%"],
+      [1, "固定していない"],
+      [1, "⋯"],
+    ]);
+    click(row()!.querySelector<HTMLButtonElement>(".nd-account-open")!);
+    const more = row()!.querySelector('[data-part="ndf-auth-account-more"]')!;
+    expect([...more.querySelectorAll("dl > div")].map((d) => `${d.querySelector("dt")!.textContent}=${d.querySelector("dd")!.textContent}`)).toEqual(["メール=—", "組織=—"]);
+  });
+
   it("使用率を読めなかった Claude アカウントは、理由を出す（#1238）", async () => {
     const unreadable = { kind: "oauth", email: "ops@example.com", org_name: null, state: "unreadable", percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, pinned: false, fetched_at: null, error: "timeout" };
     const statuses = [READY[0], { kind: "claude", name: "main", state: "ready", usage_percent: null, resets_at: null, account: unreadable }];

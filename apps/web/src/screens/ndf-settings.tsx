@@ -57,7 +57,7 @@ export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">
   // 設定可能な項目だけに絞るか。場所を切り替えると下の部品は作り直すので、ここで持つ
   const [only, setOnly] = useState(true);
   const places = useMemo(() => placesOf(feed), [feed]);
-  const place = places.find((p) => p.id === search.get("place")) ?? (last === undefined ? null : defaultPlace(places, last === null ? null : `${last.machine_id}/${last.container_id}`));
+  const place = places.find((p) => p.id === search.get("place")) ?? (last === undefined ? null : defaultPlace(places, last === null ? null : { machineId: last.machine_id, sessionId: last.container_id }));
   const choose = (id: string) =>
     setSearch(
       (before) => {
@@ -67,8 +67,12 @@ export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">
       },
       { replace: true },
     );
-  const label = ({ machineName, name, kind }: NdfPlace) =>
-    `${machineName} ・ ${kind === "pc" ? t("settings.ndf.pcOnly") : t(kind === "session" ? "settings.ndf.sessionPlace" : "settings.ndf.devPlace", { name })}`;
+  // マシンを替えたら、同じリポジトリを選んだままにする
+  const chooseMachine = (machineId: string) => {
+    const next = places.find((p) => p.machineId === machineId && p.kind === place?.kind && p.name === place.name) ?? places.find((p) => p.machineId === machineId);
+    if (next !== undefined) choose(next.id);
+  };
+  const machines = [...new Map(places.map((p) => [p.machineId, p.machineName])).entries()];
 
   let body;
   if (feed.kind === "uncached") body = <EmptyState kind="offlineNotCached" nextTo="/" />;
@@ -90,7 +94,17 @@ export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">
     body = (
       <>
         <p className="nd-note">{t("settings.ndf.lead")}</p>
-        <SelectField label={t("settings.ndf.place")} value={place.id} options={places.map((p) => ({ value: p.id, label: label(p) }))} onChange={choose} />
+        {/* 選ぶのはマシンとリポジトリだけで、コンテナは出さない。repo の値はリポジトリのセッションから裏で読む（#1374） */}
+        <fieldset className="nd-field" data-part="ndf-place">
+          <legend>{t("settings.ndf.place")}</legend>
+          <SelectField label={t("settings.ndf.machine")} value={place.machineId} options={machines.map(([value, name]) => ({ value, label: name }))} onChange={chooseMachine} />
+          <SelectField label={t("settings.ndf.repository")} value={place.id} options={places.filter((p) => p.machineId === place.machineId).map((p) => ({ value: p.id, label: p.kind === "pc" ? t("settings.ndf.pcOnly") : p.name }))} onChange={choose} />
+        </fieldset>
+        {place.kind === "repository" && place.session !== "running" ? (
+          <p role="status" data-part="ndf-no-session" data-session={place.session}>
+            {t(place.session === "none" ? "settings.ndf.noSession.none" : "settings.ndf.noSession.stopped", { repository: place.name })}
+          </p>
+        ) : null}
         <PlaceSettings key={place.id} place={place} client={client} io={io} filter={{ only, setOnly }} />
       </>
     );

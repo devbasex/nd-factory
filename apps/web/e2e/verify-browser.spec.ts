@@ -15,6 +15,8 @@ const GITHUB_ID = "4242";
 const LOGIN: VerifyLogin = { url: "http://localhost:4173", username: "acme-verify", password: "pw-example-only", totpSecret: "AAAAAAAAAAAAAAAA" };
 const githubLogin = (subject: string) => ({ idp: "github", subject, account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false });
 const GOOGLE_LOGIN = { ...SELF.logins[0]!, is_current: false };
+// 2 要素認証のコードを作る時刻。部品と偽の GitHub が同じ時刻を使うので、30 秒の区切りをまたいでもコードが食い違わない
+const NOW = Date.UTC(2026, 0, 1, 0, 0, 10);
 
 type Fake = {
   // GitHub の偽の画面の振る舞い
@@ -53,7 +55,7 @@ async function fakeGitHub(target: Page, fake: Fake["github"], seen: Seen): Promi
       );
     }
     if (path === "/sessions/two-factor") {
-      if (form.get("app_otp") !== totp(LOGIN.totpSecret, Date.now())) return route.fulfill(html("<p>Two-factor authentication failed.</p>"));
+      if (form.get("app_otp") !== totp(LOGIN.totpSecret, NOW)) return route.fulfill(html("<p>Two-factor authentication failed.</p>"));
       return route.fulfill(redirect(fake?.extraCheck === true ? "/sessions/verified-device" : "/"));
     }
     return route.fulfill(html("<p>github</p>"));
@@ -88,6 +90,7 @@ function setup(fake: Fake = {}) {
     ...DEFAULT_DEPS,
     readConfig: async () => ({ api_url: API, authority: AUTH }),
     githubUserId: async () => GITHUB_ID,
+    now: () => NOW,
     timeoutMs: 15_000,
     warn: (message) => void warned.push(message),
     prepare: async (target) => {
@@ -164,7 +167,7 @@ test("確かめが失敗しても、その失敗をそのまま返し、サイ�
 });
 
 // 値を出さないことは、失敗の文と知らせに、ユーザー名・パスワード・2 要素認証の種とコードのどれも入らないことで見る
-const leaks = (text: string) => [LOGIN.username, LOGIN.password, LOGIN.totpSecret, totp(LOGIN.totpSecret, Date.now())].filter((value) => text.includes(value));
+const leaks = (text: string) => [LOGIN.username, LOGIN.password, LOGIN.totpSecret, totp(LOGIN.totpSecret, NOW)].filter((value) => text.includes(value));
 
 test("パスワードを受け付けられなければ、やり直さずに決まった文で止め、値を出さない", async () => {
   const { deps, seen, warned } = setup();
