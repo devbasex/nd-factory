@@ -10,6 +10,10 @@ covers:
   - "packages/contracts/src/operations/notices.ts"
   - "packages/contracts/src/rows/decisions.ts"
   - "packages/contracts/src/rows/notices.ts"
+  - "packages/contracts/src/triage.ts"
+  - "packages/contracts/test/triage.test.ts"
+  - "apps/api/test/modules/decisions.test.ts"
+  - "apps/web/e2e/butler.spec.ts"
 ---
 # 承認と通知
 
@@ -732,7 +736,7 @@ sequenceDiagram
 
 | コマンド | 中身 |
 | --- | --- |
-| `nd-approvals` | 承認の行を出す。行の 2 列目に出した者（ワーカー・レフェリー・オーガナイザー）を出す。依頼の ID と期限は出さない（期限はオーガナイザーへ頼む文に書く） |
+| `nd-approvals` | 承認の行を出す。行の 2 列目に出した者（ワーカー・レフェリー・オーガナイザー・バトラー）を出す。依頼の ID と期限は出さない（期限は捌く者へ頼む文に書く） |
 | `nd-approvals answer <digest> --word <答えの語> [--option <選択肢>] [--text <文>] [--step <番号>]` | 自分で答える。答えの語と文の決まりは人の答えと同じ（[答えの語](#答えの語)） |
 | `nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>` | 人へ出す |
 | `nd-approvals withdraw <digest> --reason <文>` | 取り下げる |
