@@ -43,7 +43,7 @@ import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askedFailures, autoAskWrites } from "./queue-asks.ts";
-import { readSessions } from "./rows.ts";
+import { ANY, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
@@ -69,7 +69,6 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
-const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "consultation">>;
 
