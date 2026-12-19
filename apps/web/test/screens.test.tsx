@@ -794,7 +794,8 @@ describe("承認待ちの一覧（R16）", () => {
     expect([...link.querySelectorAll(".nd-note")].map((e) => e.textContent)).toContain(stopped.machine);
     click(link);
     const detail = host.querySelector('[data-part="detail"]')!;
-    expect(detail.querySelector("h2")?.textContent).toBe("0.0.2 のリリース");
+    // 先頭に、一覧の行と同じ印と問いを出す（#1250）
+    expect(detail.querySelector('[data-part="detail-head"]')?.textContent).toBe("✕失敗0.0.2 のリリース");
     expect(detail.querySelector("h2 + .nd-note")?.textContent).toBe(link.querySelector('[data-part="blocks"]')?.textContent);
     click(buttonNamed(host, "対処済み"));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「0.0.2 のリリース」を一覧から削除しました閉じる"));

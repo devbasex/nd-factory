@@ -50,6 +50,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/users/delete",
+    "operation": "users.delete",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/allowed_domains/list",
     "operation": "allowed_domains.list",
     "endpoint": "user"
@@ -122,6 +129,13 @@
     "method": "POST",
     "path": "/v1/seats/leave",
     "operation": "seats.leave",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/teams/delete",
+    "operation": "teams.delete",
     "endpoint": "user"
   },
 
@@ -449,41 +463,6 @@
 
   {
     "method": "POST",
-    "path": "/v1/execution_settings/get",
-    "operation": "execution_settings.get",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/execution_settings/update",
-    "operation": "execution_settings.update",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/model_keys/list",
-    "operation": "model_keys.list",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/model_keys/create",
-    "operation": "model_keys.create",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/model_keys/delete",
-    "operation": "model_keys.delete",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/machines/list",
     "operation": "machines.list",
     "endpoint": "user"
@@ -696,6 +675,13 @@
     "method": "POST",
     "path": "/v1/consultations/push",
     "operation": "consultations.push",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/consultation_diffs/list",
+    "operation": "consultation_diffs.list",
     "endpoint": "user"
   },
 
@@ -1088,6 +1074,13 @@
     "method": "POST",
     "path": "/v1/machine/session_handoffs/get",
     "operation": "machine.session_handoffs.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/consultation_diffs/create",
+    "operation": "machine.consultation_diffs.create",
     "endpoint": "machine"
   },
 

@@ -52,6 +52,18 @@ function anchorsOf(path: string): Set<string> {
   return anchors;
 }
 
+/** 1 本の文書の大きさの目安（バイト）。超えたら主題ごとに分ける（README の「機能の一覧」） */
+const SIZE_LIMIT = 64 * 1024;
+
+/** 目安を超えたまま、分けるのを続きの Issue に回した文書。分けたら外す */
+const OVERSIZED = ["detail/decisions.md", "detail/local-conversation.md", "detail/secrets.md"];
+
+/** 文書の一式の、目安を超えた文書の名前（DOCS からの相対） */
+function oversized(limit: number): string[] {
+  const names = [...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)];
+  return names.filter((name) => Buffer.byteLength(readFileSync(join(DOCS, name), "utf8")) > limit);
+}
+
 type Glossary = { terms: { deprecated?: string[] }[] };
 type GlossarySettings = { source: string; check: { paths: string[]; banned: { words: string[]; paths: string[]; exclude: string[] } } };
 
@@ -105,6 +117,15 @@ describe("文書の一式 docs/nd-factory/", () => {
   it("README の機能の一覧が、すべての詳細設計書を 1 度ずつ指す", () => {
     const rows = [...readFileSync(join(DOCS, "README.md"), "utf8").matchAll(/^\| \d+ \|.*\(detail\/([^)]+)\) \|$/gm)].map((m) => m[1]);
     expect(rows.toSorted()).toEqual(details.toSorted());
+  });
+
+  it("目安の大きさを超えた文書を、分けるのを続きに回したものだけにする", () => {
+    expect(oversized(SIZE_LIMIT).toSorted()).toEqual(OVERSIZED.toSorted());
+  });
+
+  it("目安を超えた文書を見つける", () => {
+    expect(oversized(1)).toContain("detail/machines.md");
+    expect(oversized(Number.MAX_SAFE_INTEGER)).toEqual([]);
   });
 
   it("一式の中の相対リンクが、あるファイルと見出しを指す", () => {

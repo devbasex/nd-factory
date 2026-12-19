@@ -1,3 +1,4 @@
+import { STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { byNameOrder, dataOf, isPlaceStopped, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
 import { type Conversation, conversationsOf, withEarlier } from "./session-chain.ts";
@@ -18,8 +19,8 @@ const STATE_OF = { asking: "attention", working: "running", waiting: "idle", end
 /** 上から並べる順 */
 const ORDER: readonly ListState[] = ["attention", "running", "idle", "unknown", "stopped"];
 
-// セッションのコンテナの状態の分け方。失敗は、再開するまで会話へ何も渡せないので止まったものとして扱う
-const STOPPED_STATES: readonly ContainerRow["state"][] = ["stopped", "failed", "deleting"];
+// セッションのコンテナの状態の分け方。止まったものは、local_sessions.list の state の絞り込みと同じ値で分ける
+const STOPPED_STATES = STOPPED_CONTAINER_STATES;
 const STARTING_STATES: readonly ContainerRow["state"][] = ["preparing", "resuming"];
 
 /** 会話のあるセッションのコンテナ。画面から始めたものでなければ null */

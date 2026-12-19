@@ -958,6 +958,16 @@ textarea {
   inset-block-start: var(--nd-top-space);
   inset-inline-start: var(--space-2);
 }
+/* スマートフォンの幅では、チームの名前の幅だけを取る（「すべてのチーム」は短い名前にする。team-switch.tsx） */
+@media (max-width: 639px) {
+  .nd-teams {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+  }
+  .nd-teams > .nd-menu-button {
+    padding-inline: var(--space-2);
+  }
+}
 /* 「承認待ち・問い合わせ」の入口。ヘッダーでは印と件数だけ、左ペインの上では名前も出す（入口はどの幅でも 1 つだけ） */
 .nd-header > .nd-waiting-link > .nd-waiting-name {
   position: absolute;
@@ -1198,6 +1208,10 @@ textarea {
 .nd-account > .nd-menu-panel {
   inset-block-end: 100%;
   inset-inline-start: 0;
+}
+/* チームの下に並べるプロジェクト。どのチームのものかが分かるよう、字下げする */
+.nd-account-projects {
+  padding-inline-start: var(--space-4);
 }
 /* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
 .nd-header > .nd-account {
@@ -1751,6 +1765,13 @@ main > [data-part="signout"] {
   box-shadow: inset 3px 0 0 var(--color-focus);
   padding-inline-start: var(--space-2);
 }
+/* 詳細の先頭の、選んだ行と同じ印と問い。一覧のどの行の詳細かを示す */
+.nd-waiting-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
 .nd-waiting-detail {
   min-inline-size: 0;
   overflow-wrap: anywhere;
@@ -2077,11 +2098,23 @@ main > [data-part="signout"] {
     flex-direction: column-reverse;
     align-items: stretch;
   }
+  /* 一覧へ戻るボタンと同じ高さの、文の流れの行にする。2 行に折り返しても、開く印は前の文字から離れない（#1270） */
   .nd-status > .nd-status-line {
-    justify-content: flex-end;
-    max-block-size: var(--size-target-min);
+    display: block;
+    align-content: center;
+    block-size: var(--size-target-min);
     overflow: hidden;
     line-height: 1.4;
+    text-align: end;
+  }
+  .nd-status-line > .nd-status-item {
+    overflow-wrap: normal;
+  }
+  .nd-status-line > .nd-status-item + .nd-status-item::before {
+    margin-inline: var(--space-1);
+  }
+  .nd-status-line > .nd-status-more {
+    margin-inline-start: var(--space-1);
   }
   /* 入力欄に触れている間（キーボードが出ている間）は、欄とボタンと、当たるときだけの知らせを残す */
   :root:has(.nd-composer textarea:focus) :is(.nd-activity, .nd-context-limit, .nd-composer .nd-status) {
@@ -2304,6 +2337,12 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 }
 .nd-run-row + .nd-run-row {
   border-block-start: 1px solid var(--color-border);
+}
+/* 隣のタブで詳細を開いている行。「承認待ち・問い合わせ」の選んだ行と同じ印にする */
+.nd-run-row[data-current="true"] {
+  background: var(--color-hover);
+  box-shadow: inset 3px 0 0 var(--color-focus);
+  padding-inline-start: var(--space-2);
 }
 .nd-run-row > .nd-run-fold {
   flex: 1 1 0;
@@ -2800,6 +2839,11 @@ input.nd-head-name {
     inset-block-start: var(--nd-column-top);
     z-index: 1;
   }
+  /* 「⋯」を開いている間は、すぐ下に留めた進捗の帯より上に出し、開いた中身を帯の下に隠さない。
+     閉じている間は上げない。ヘッダーのメニュー（同じ重なりの順）を、留めた行の下に隠さないためである */
+  :root:not(:has(.nd-update)) .nd-chat-head:has(.nd-head-menu > .nd-menu-panel:not([hidden])) {
+    z-index: 2;
+  }
   /* 停止中は入力欄の場所に「再開」があるので、留めた行には重ねて出さず、名前の幅を残す */
   :root:not(:has(.nd-update)):has(.nd-composer-resume [data-control="resume"]) .nd-local-actions > .nd-control-buttons {
     display: none;
@@ -2812,6 +2856,82 @@ input.nd-head-name {
   }
   :root:not(:has(.nd-update)):has(.nd-queue-band[data-empty="false"]) {
     scroll-padding-block-start: calc(var(--nd-column-top) + 2 * var(--size-target-min) + var(--space-4));
+  }
+}
+/* スマートフォンの幅の会話の見出しと進捗の帯（#1270）。名前に 10 字より広い幅を残す。
+   状態は印だけにし（名前は読み上げに残す）、短いセッション ID のコピーは「⋯」の中へ移す。「⋯」と補助パネルの開閉は、同じ大きさの枠の無い正方形にする。
+   見出しの行の中身は押せる高さに収め、行を押せる高さちょうどにして、すぐ下に留めた帯との間に、本文の透ける隙間を作らない */
+.nd-head-menu-id:empty {
+  display: none;
+}
+@media (min-width: 640px) {
+  .nd-head-menu-id {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .nd-chat-head {
+    gap: var(--space-1);
+  }
+  .nd-chat-head > .nd-badge {
+    padding-inline: var(--space-1);
+  }
+  .nd-chat-head > .nd-badge > .nd-badge-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nd-chat-head > .nd-short-id {
+    display: none;
+  }
+  .nd-local-actions {
+    gap: 0;
+  }
+  .nd-local-actions :is(.nd-head-menu > .nd-menu-button, .nd-panel-toggle) {
+    inline-size: var(--size-target-min);
+    block-size: var(--size-target-min);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-base);
+    background: none;
+  }
+  .nd-local-actions .nd-head-menu > .nd-menu-button:hover {
+    background: var(--color-hover);
+  }
+  /* 帯は件数だけにする。今の工程の文は、押して開く進捗のパネルで読む */
+  .nd-queue-band[data-empty="false"] > [data-part="band-step"] {
+    display: none;
+  }
+  /* 留めた見出しとの境目の 1 px に満たない隙間を、帯の地で埋める */
+  .nd-queue-band[data-empty="false"] {
+    box-shadow: 0 -1px 0 var(--color-ground);
+  }
+}
+/* スマートフォンの幅の会話の本文（#1270）。発言の間を詰め、発言ごとの操作（コピー・元の行）は、発言を押したときと、
+   キーボードで操作に来たとき（読み上げとキーボードからは、いつも届く）と、元の行を開いている間だけ出す。時刻は小さく発言の下に残す */
+@media (max-width: 639px) {
+  .nd-chat-flow {
+    gap: var(--space-2);
+  }
+  .nd-unit {
+    gap: var(--space-1);
+  }
+  .nd-unit:not([data-selected="true"], :focus-within, :has(.nd-source > button[aria-expanded="true"])) > .nd-unit-foot :is(.nd-copy, .nd-source > button) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nd-unit[data-selected] > .nd-unit-body {
+    cursor: pointer;
   }
 }
 /* 高さに余裕のある画面では、見出しも上に留める。古い版の知らせが留まる間は、本文の高さを残すため、実行のある帯だけを知らせの下に留める */
@@ -2993,13 +3113,6 @@ input.nd-head-name {
 }
 button.nd-status-line {
   cursor: pointer;
-}
-/* 押すと開く印 */
-button.nd-status-line::after {
-  content: "▾" / "";
-}
-button.nd-status-line[aria-expanded="true"]::after {
-  content: "▴" / "";
 }
 .nd-status-item {
   overflow-wrap: anywhere;
@@ -3419,4 +3532,150 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-panel-tabs > [role="tab"][aria-selected="true"] {
   background: var(--color-selected);
   font-weight: 700;
+}
+
+/* ミッションモード（docs/nd-factory/mission-mode.md）。切り替えはヘッダーのロゴの右に置き、今の枠の側を塗る */
+.nd-mode-switch {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+}
+.nd-mode-switch > button {
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-header-muted);
+  cursor: pointer;
+}
+.nd-mode-switch > button[aria-pressed="true"] {
+  background: var(--color-header-text);
+  color: var(--color-header-bg);
+}
+/* スマートフォンのチャットモードは幅が足りないので、移る先の「ミッション」だけを出す */
+@media (max-width: 639px) {
+  .nd-mode-switch {
+    gap: 0;
+  }
+  .nd-mode-switch > button {
+    padding-inline: var(--space-1);
+  }
+  .nd-mode-switch[data-mode="chat"] > [data-nav="mode-chat"] {
+    display: none;
+  }
+}
+/* 急ぎの判断の帯。ヘッダーの下に 1 行だけ。360 px でも 60 px を超えない */
+.nd-urgent-band {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-block-size: 60px;
+  padding: var(--space-2) var(--space-4);
+  overflow: hidden;
+  background: var(--color-tone-waiting-bg);
+  color: var(--color-tone-waiting-text);
+}
+.nd-urgent-band > a {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: inherit;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-urgent-band > .nd-note {
+  flex: none;
+  color: inherit;
+}
+/* 最初の画面。主（自分の仕事）と従（動いているもの）。スマートフォンでは従の状態の 1 行を上に置く */
+.nd-mission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.nd-mission-side {
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.nd-mission-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-inline-size: 860px;
+}
+.nd-mission-continue {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+}
+.nd-mission-state:empty {
+  display: none;
+}
+.nd-mission-runs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-mission-side h2 {
+  font-size: var(--font-size-body);
+}
+@media (min-width: 640px) {
+  /* 左ペインと下端の帯を置かないので、本文だけの 1 列にする */
+  :root:has(.nd-frame[data-mode="mission"]) {
+    --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  }
+  .nd-frame[data-mode="mission"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nd-mission {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+  .nd-mission-side {
+    order: 0;
+  }
+}
+@media (min-width: 1024px) {
+  .nd-mission {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+
+/* テーマの画面（R24）の、左の文書と右の相談。狭い画面では、文書と相談のどちらかを切り替えて出す */
+.nd-theme-split {
+  display: grid;
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+.nd-theme-doc,
+.nd-theme-talk {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-consult-diff {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-3);
+  margin-block-end: var(--space-4);
+}
+.nd-consult-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (max-width: 1023px) {
+  .nd-theme-split[data-side="doc"] > .nd-theme-talk,
+  .nd-theme-split[data-side="talk"] > .nd-theme-doc {
+    display: none;
+  }
+}
+@media (min-width: 1024px) {
+  .nd-theme-sides {
+    display: none;
+  }
+  .nd-theme-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
 }

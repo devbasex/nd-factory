@@ -130,6 +130,12 @@ export const loginsDeleteHandler =
     const cognito = await deleteCognitoUser(deps.cognito, username, loginRow.row.cognito_sub);
     deps.log?.info("連携の解除を進めた", { result: "deleted", lease: plan.lease, cognito });
 
-    // (4) 確定
-    return { result: { ok: true, item: { idp: input.idp, subject: input.subject } }, writes: buildUnlink(read, ctx.attemptId) };
+    // (4) 確定。消した Cognito の主体で開いたセッションのエディターも、確定の後に切る（切れなくても、結んだ接続の 15 分の期限で中継が止める）
+    const { closeEditors } = deps;
+    const cognitoSub = loginRow.row.cognito_sub;
+    return {
+      result: { ok: true, item: { idp: input.idp, subject: input.subject } },
+      writes: buildUnlink(read, ctx.attemptId),
+      ...(closeEditors === undefined ? {} : { afterCommit: async () => void (await closeEditors(ctx.db, userId, { cognitoSub })) }),
+    };
   };

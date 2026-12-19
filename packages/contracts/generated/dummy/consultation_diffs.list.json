@@ -1,0 +1,111 @@
+{
+  "operation": "consultation_diffs.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e405",
+          "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "base": "89abcdef0123456789abcdef0123456789abcdef",
+          "behind": false,
+          "complete": true,
+          "files": [
+            {
+              "path": "support/theme.md",
+              "change": "modified",
+              "patch": "@@ -8,2 +8,4 @@\n ## 決めたことと理由\n \n+- 2026-01-03 まず請求の問い合わせから始める\n+  - 理由: 件数が最も多く、答えの型が決まっている\n"
+            },
+            {
+              "path": "support/figure.png",
+              "change": "added",
+              "patch": null
+            }
+          ],
+          "received_at": "2026-01-03T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e405",
+          "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "base": "89abcdef0123456789abcdef0123456789abcdef",
+          "behind": true,
+          "complete": true,
+          "files": [
+            {
+              "path": "support/theme.md",
+              "change": "modified",
+              "patch": "@@ -8,2 +8,4 @@\n ## 決めたことと理由\n \n+- 2026-01-03 まず請求の問い合わせから始める\n+  - 理由: 件数が最も多く、答えの型が決まっている\n"
+            },
+            {
+              "path": "support/figure.png",
+              "change": "added",
+              "patch": null
+            }
+          ],
+          "received_at": "2026-01-03T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e405",
+          "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c001",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "base": "89abcdef0123456789abcdef0123456789abcdef",
+          "behind": false,
+          "complete": false,
+          "files": [],
+          "received_at": "2026-01-03T00:00:00.000Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

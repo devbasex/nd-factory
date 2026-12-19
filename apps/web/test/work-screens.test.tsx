@@ -5,6 +5,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
+import { consultationOf, newThemeFolder } from "../src/screens/work/consult.tsx";
 import { MyWork } from "../src/screens/work/my-work.tsx";
 import { ThemeScreen } from "../src/screens/work/theme.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -168,5 +169,21 @@ describe("テーマ", () => {
     const host = await openTheme((themesGetDoc as unknown as { edge: { item: Row }[] }).edge[0]!.item);
     expect([...host.querySelectorAll('[data-section="other"] h2')].map((h) => h.textContent)).toEqual(["メモ", "参考"]);
     expect(host.querySelector('[data-part="exposed"]')).not.toBeNull();
+  });
+});
+
+describe("テーマの相談（#819）", () => {
+  const at = new Date(2026, 0, 2, 9).getTime();
+  it("新しいテーマのフォルダは themes/<日付>-<短い名前> で、空白と区切りはハイフンにし、使える名前が無ければ作らない", () => {
+    expect(newThemeFolder(" 請求の 分け方 ", at)).toBe("themes/2026-01-02-請求の-分け方");
+    expect(newThemeFolder("a/b\\c", at)).toBe("themes/2026-01-02-a-b-c");
+    expect(newThemeFolder("../..", at)).toBeNull();
+    expect(newThemeFolder("   ", at)).toBeNull();
+  });
+  it("テーマの相談は、同じプロジェクトの同じテーマの相談のコンテナだけ", () => {
+    const row = (project_id: string, theme_id: string | null) => ({ project_id, consultation: theme_id === null ? null : { theme_id, web: false, push: null } }) as never;
+    const THEME = "thm_01935b4e-7c2a-7d10-8f3e-00000000c001";
+    expect(consultationOf([row(PROJECT, null), row("prj_other", THEME)], PROJECT, THEME)).toBeNull();
+    expect(consultationOf([row(PROJECT, THEME)], PROJECT, THEME)).toMatchObject({ project_id: PROJECT });
   });
 });

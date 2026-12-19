@@ -107,6 +107,8 @@ export function SessionStatusBar({ status, now }: { status: LocalSessionStatus |
         <button type="button" className="nd-status-line" aria-expanded={open} onClick={() => setOpen(!open)}>
           {line}
           <span className={shown.length === 0 ? undefined : "nd-visually-hidden"}>{t("local.status.details")}</span>
+          {/* 押すと開く印。前の文字との間で行を分けない（U+2060）。印だけが次の行へ離れて残らないようにする */}
+          <span className="nd-status-more" aria-hidden="true">{`\u2060${open ? "▴" : "▾"}`}</span>
         </button>
       )}
       <div className="nd-status-details">{details}</div>

@@ -33,4 +33,7 @@ export const API_ENV_NAMES = Object.freeze({
   // 中継の WebSocket の URL（wss://）と、接続の管理の端点（https://）。中継の関数は要求から組むので持たない
   editorRelayUrl: "EDITOR_RELAY_URL",
   editorRelayEndpoint: "EDITOR_RELAY_ENDPOINT",
+  // 人の確定の段階（ai か human）。アプリのスタックが設定から決めて入れ、反映の直前の検査（infra/lib/assembly-check.ts）が同じ名前で照らす。
+  // 無いか値が違えば human とみなす（docs/nd-factory/detail/api.md の「人の確定の段階」）
+  confirmationStage: "ND_CONFIRMATION_STAGE",
 } as const);

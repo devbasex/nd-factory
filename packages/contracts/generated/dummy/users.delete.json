@@ -1,11 +1,10 @@
 {
-  "operation": "execution_settings.update",
+  "operation": "users.delete",
   "normal": [
     {
       "ok": true,
       "item": {
-        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "version": 2
+        "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001"
       }
     }
   ],
@@ -36,6 +35,31 @@
       "ok": false,
       "status": 409,
       "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 422,
+      "reason": "idempotency_key_reused"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "in_progress"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "last_owner"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "too_many_teams"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "login_delete_in_progress"
     }
   ],
   "byRole": null,

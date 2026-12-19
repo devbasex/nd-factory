@@ -107,6 +107,12 @@ describe("classifyLine の hook の知らせ", () => {
     expect(entryOf(notice(`${mark}\n${text}`, event))).toMatchObject({ kind: "human", text, fromScreen: true });
   });
 
+  it("Claude Code が閉じる前に挟む空の行を外し、文の後ろに添えた画像の行を読み分けられる形にする（#1272）", () => {
+    const image = "[画像 1] /nd-relay/images/inp_0190a0b0-0000-7000-8000-000000000001/1.png";
+    const entry = entryOf(notice(`（nd-factory の画面から ops が送った）\n見本: これを見て\n${image}\n`));
+    expect(entry).toMatchObject({ kind: "human", text: `見本: これを見て\n${image}`, fromScreen: true });
+  });
+
   it.each([
     ["印が無い", "見本: ほかの hook の文"],
     ["印が頭に無い", "見本: ほかの hook の文\n（nd-factory の画面から送った）\n見本: 引用"],

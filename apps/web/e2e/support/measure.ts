@@ -125,14 +125,15 @@ export async function recordTiming(
   await writeFile(file, `${JSON.stringify([...before, record], null, 2)}\n`);
 }
 
-// 幅か高さが下限より小さい押せる要素（文中のリンクと、フォーカスするまで隠すリンクを除く）。下限は、指で触れるものが 1 つも無い
+// 幅か高さが下限より小さい押せる要素（文中のリンクと、フォーカスするまで隠すリンクとボタンを除く）。下限は、指で触れるものが 1 つも無い
 // 640 px 以上の端末では 32 px、ほかは 44 px（web-foundation.md の「画面の大きさの決まり」）
 export async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const min = matchMedia("(min-width: 640px) and (not (any-pointer: coarse))").matches ? 32 : 44;
     const selector = 'a[href], button, input, select, textarea, summary, [role="button"]';
     return [...document.querySelectorAll<HTMLElement>(selector)]
-      .filter((e) => !e.matches(".nd-inline, .nd-skip:not(:focus)") && e.checkVisibility())
+      // 読み上げだけに残して見た目を隠す（clip-path: inset(50%)）要素は、指で押す物でない
+      .filter((e) => !e.matches(".nd-inline, .nd-skip:not(:focus)") && e.checkVisibility() && getComputedStyle(e).clipPath !== "inset(50%)")
       .map((e) => ({ e, box: e.getBoundingClientRect() }))
       .filter(({ box }) => box.width < min || box.height < min)
       .map(({ e, box }) => `${e.tagName} ${e.textContent?.trim()} ${box.width}x${box.height}`);
@@ -162,7 +163,8 @@ export async function overflowingLabels(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const selector = 'button, summary, [role="button"], a.nd-button, h1, h2, h3, h4, h5, h6';
     return [...document.querySelectorAll<HTMLElement>(selector)]
-      .filter((e) => e.checkVisibility() && e.clientWidth > 0)
+      // 読み上げだけに残して見た目を隠す（clip-path: inset(50%)）要素は、見える文言でない
+      .filter((e) => e.checkVisibility() && e.clientWidth > 0 && getComputedStyle(e).clipPath !== "inset(50%)")
       .filter((e) => getComputedStyle(e).textOverflow !== "ellipsis")
       .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)
       .map((e) => `${e.tagName} ${e.textContent?.trim()} ${e.scrollWidth}x${e.scrollHeight}>${e.clientWidth}x${e.clientHeight}`);
@@ -194,4 +196,102 @@ export async function hiddenFocus(page: Page): Promise<string[]> {
     if (found !== null) hidden.push(found);
   }
   return hidden;
+}
+
+/** 省略記号で切ってよいと決めた要素。名指しした所だけを、文字の省略の検査から外す */
+const ELLIPSIS_ALLOWED = [
+  // セッションの一覧の、最後の発言の抜き書き。全文は会話を開いて読む
+  ".nd-session-last",
+  // メニューの項目の補足。項目の名前は省略しない
+  ".nd-menu-text",
+];
+
+/**
+ * スマートフォンの幅の画面の崩れ（#1273）。見つけた崩れを「種類: 要素 中身」の形で並べて返す。
+ * - 省略: 省略記号（text-overflow: ellipsis か行数の切り詰め）で文字が切れた要素。allowed に名指しした要素は除く
+ * - はみ出し: 画面の幅の外へ出た要素。横に送れる枠や、切り取る枠の中にある要素は除く
+ * - 重なり: 押せる要素どうしが重なったもの。片方がもう片方を含むものと、留めた要素の中と流れる本文の中の組は除く
+ * - 透け: 上や下に留めた要素（fixed・sticky）の背景が不透明でなく、その下に流れる本文の中身が見えるもの
+ */
+export async function layoutFaults(page: Page, allowed: readonly string[] = ELLIPSIS_ALLOWED): Promise<string[]> {
+  return page.evaluate((allowed) => {
+    const name = (e: Element) => `${e.tagName}${e.className === "" || typeof e.className !== "string" ? "" : `.${e.className.trim().split(/\s+/).join(".")}`} ${(e.textContent ?? "").trim().slice(0, 30)}`;
+    const visible = (e: Element) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    const all = [...document.querySelectorAll<HTMLElement>("body *")].filter((e) => visible(e) && !e.matches("svg *"));
+    const faults: string[] = [];
+
+    for (const e of all) {
+      if (allowed.some((s) => e.matches(s))) continue;
+      const style = getComputedStyle(e);
+      const ellipsis = style.textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth + 1;
+      const clamped = style.webkitLineClamp !== "none" && style.webkitLineClamp !== "" && e.scrollHeight > e.clientHeight + 1;
+      if (ellipsis || clamped) faults.push(`省略: ${name(e)}`);
+    }
+
+    // 切り取る枠（overflow が visible でない祖先）の中の要素は、その枠が画面の中にあれば外へは出ない
+    const clipped = (e: Element) => {
+      for (let p = e.parentElement; p !== null && p !== document.body; p = p.parentElement) {
+        if (getComputedStyle(p).overflowX !== "visible") return true;
+      }
+      return false;
+    };
+    for (const e of all) {
+      const box = e.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1) continue; // 読み上げだけに残す要素
+      if ((box.right > innerWidth + 1 || box.left < -1) && !clipped(e)) faults.push(`はみ出し: ${name(e)} ${Math.round(box.left)}..${Math.round(box.right)}`);
+    }
+    if (document.documentElement.scrollWidth > innerWidth) faults.push(`はみ出し: 画面の横幅 ${document.documentElement.scrollWidth} > ${innerWidth}`);
+
+    // 上や下に留めた要素（fixed・sticky）。押せる要素の重なりは、留めた要素の中どうしと、流れる本文の中どうしで見る。
+    // 留めた帯と、その下を流れる本文の重なりは、帯の背景が不透明なら見えないので、透けの検査で見る
+    const pinned = all.filter((e) => ["fixed", "sticky"].includes(getComputedStyle(e).position) && e.getBoundingClientRect().height > 1);
+    const layerOf = (e: Element) => pinned.findLast((p) => p.contains(e)) ?? null;
+    const targets = all.filter((e) => e.matches('a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"]') && !e.matches(".nd-inline, .nd-skip:not(:focus)"));
+    for (const [i, a] of targets.entries()) {
+      const x = a.getBoundingClientRect();
+      for (const b of targets.slice(i + 1)) {
+        if (a.contains(b) || b.contains(a) || (layerOf(a) === null) !== (layerOf(b) === null)) continue;
+        const y = b.getBoundingClientRect();
+        const w = Math.min(x.right, y.right) - Math.max(x.left, y.left);
+        const h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top);
+        if (w > 1 && h > 1) faults.push(`重なり: ${name(a)} と ${name(b)}`);
+      }
+    }
+
+    // 背景が不透明でない留めた要素の中の点ごとに、すぐ下に重なる物を上から見る。不透明な留めた要素より先に、流れる本文の中身
+    // （文字・画像・ページの地と違う背景）に当たれば、透けている。根と body と、要素を含む祖先は数えない
+    const opaque = (e: Element) => {
+      const style = getComputedStyle(e);
+      const alpha = /rgba?\(([^)]+)\)/.exec(style.backgroundColor)?.[1]?.split(/[\s,/]+/)[3];
+      return style.backgroundImage !== "none" || (style.backgroundColor !== "transparent" && (alpha === undefined || Number(alpha) >= 1));
+    };
+    const ground = getComputedStyle(document.body).backgroundColor;
+    const content = (e: Element) =>
+      e.matches("img, svg, canvas, video, input, textarea, select") ||
+      [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "") ||
+      (opaque(e) && getComputedStyle(e).backgroundColor !== ground);
+    for (const e of pinned) {
+      if (opaque(e)) continue;
+      const box = e.getBoundingClientRect();
+      const [top, bottom] = [Math.max(box.top, 0), Math.min(box.bottom, innerHeight)];
+      const seen = new Set<Element>();
+      for (const fx of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+        for (const fy of [0.1, 0.5, 0.9]) {
+          const stack = document.elementsFromPoint(box.left + box.width * fx, top + (bottom - top) * fy);
+          const at = stack.indexOf(e);
+          if (at < 0) continue;
+          for (const below of stack.slice(at + 1)) {
+            if (below === document.body || below === document.documentElement || below.contains(e)) continue;
+            if (layerOf(below) !== null && opaque(below)) break;
+            if (layerOf(below) === null && content(below)) {
+              seen.add(below);
+              break;
+            }
+          }
+        }
+      }
+      for (const below of seen) faults.push(`透け: ${name(e)} の下に ${name(below)}`);
+    }
+    return faults;
+  }, allowed);
 }

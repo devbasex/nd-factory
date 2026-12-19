@@ -7,7 +7,7 @@ import type { TitleRecord } from "../src/state.ts";
 import { isShortReply, scanTitle, type SkipRange } from "../src/title-source.ts";
 import { createTitleManager, TITLE_INTERVAL_MS, type TitleLog, type TitleManager } from "../src/titles.ts";
 
-// 会話のタイトルの決め方（machines.md の「会話のタイトル」）。会話ログは一時のファイル、モデルは偽物、時計は手で進める。タイトルは作り物
+// 会話のタイトルの決め方（machine-conversations.md の「会話のタイトル」）。会話ログは一時のファイル、モデルは偽物、時計は手で進める。タイトルは作り物
 
 const START = Date.parse("2026-12-10T01:00:00Z");
 const MINUTE = 60_000;

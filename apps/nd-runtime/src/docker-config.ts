@@ -1,9 +1,12 @@
+import { spawn } from "node:child_process";
 import { lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Duplex } from "node:stream";
 import { createCommandRunner, type CommandRunner } from "./command.ts";
+import type { EditorExec } from "./editor.ts";
 import { isErrno } from "./state.ts";
 
-// nd ランタイムがイメージを組み立てて取るときに使う、専用の Docker の設定（docs/nd-factory/detail/machines.md の「イメージ」）。
+// nd ランタイムがイメージを組み立てて取るときに使う、専用の Docker の設定（docs/nd-factory/detail/session-images.md の「イメージ」）。
 // 使うイメージはすべて公開のものなので、利用者の認証情報（credsStore・credHelpers・auths）を読まない。
 // macOS のキーチェーンにある認証情報は、画面のある操作を待って返らないことがあり、組み立てが止まる。
 // 接続先（docker context）とプラグイン（buildx）とプロキシは、利用者の設定から引き継ぐ。利用者の設定のファイルは読むだけで変えない
@@ -55,12 +58,12 @@ export async function prepareDockerConfig(dir: string, env: NodeJS.ProcessEnv, h
   return target;
 }
 
-/** 専用の設定で `docker` を打つ実行器。設定は初めて打つときに 1 回だけ作る。作れなければ、その回の呼び出しが投げ、次の回に作り直す */
-export function createIsolatedDockerRunner(dir: string, env: NodeJS.ProcessEnv, home: string): CommandRunner {
-  let ready: Promise<CommandRunner> | null = null;
-  const runner = async (): Promise<CommandRunner> => {
+/** 専用の設定で `docker` を打つときの環境変数。設定は初めて使うときに 1 回だけ作る。作れなければ、その回の呼び出しが投げ、次の回に作り直す */
+function isolatedDockerEnv(dir: string, env: NodeJS.ProcessEnv, home: string): () => Promise<NodeJS.ProcessEnv> {
+  let ready: Promise<NodeJS.ProcessEnv> | null = null;
+  return async () => {
     ready ??= prepareDockerConfig(dir, env, home).then(
-      (config) => createCommandRunner("docker", { ...env, DOCKER_CONFIG: config }),
+      (config) => ({ ...env, DOCKER_CONFIG: config }),
       (error: unknown) => {
         ready = null;
         throw error;
@@ -68,5 +71,22 @@ export function createIsolatedDockerRunner(dir: string, env: NodeJS.ProcessEnv, 
     );
     return await ready;
   };
-  return async (args, opts) => await (await runner())(args, opts);
+}
+
+/** 専用の設定で `docker` を打つ実行器 */
+export function createIsolatedDockerRunner(dir: string, env: NodeJS.ProcessEnv, home: string): CommandRunner {
+  const envOf = isolatedDockerEnv(dir, env, home);
+  return async (args, opts) => await createCommandRunner("docker", await envOf())(args, opts);
+}
+
+/** 専用の設定で `docker` を打ち、標準入出力を 1 つの流れとして返す（セッションのエディターの docker exec -i）。標準エラーは読まない */
+export function createIsolatedDockerExec(dir: string, env: NodeJS.ProcessEnv, home: string): (args: readonly string[]) => Promise<EditorExec> {
+  const envOf = isolatedDockerEnv(dir, env, home);
+  return async (args) => {
+    const child = spawn("docker", [...args], { env: await envOf(), stdio: ["pipe", "pipe", "ignore"] });
+    child.stdin.on("error", () => undefined);
+    const stream = Duplex.from({ readable: child.stdout, writable: child.stdin });
+    stream.on("error", () => undefined);
+    return { stream, kill: () => void child.kill("SIGKILL") };
+  };
 }

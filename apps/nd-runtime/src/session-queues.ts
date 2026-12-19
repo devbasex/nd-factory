@@ -24,7 +24,7 @@ import type { CommandResult, CommandRunner } from "./command.ts";
 import type { Mask } from "./session-secrets.ts";
 
 // セッションのコンテナの中のキュー（`ndf supervisor --status`）と実行（`ndf run --status`）を読み、送る形にする
-// （docs/nd-factory/detail/machines.md の「セッションのキュー」）。
+// （docs/nd-factory/detail/session-queues.md の「セッションのキュー」）。
 // 送るのは決めた項目だけで、パス（リポジトリはディレクトリの名前にする）・アカウント・判断の記録は載せない。人の読む文は伏せてから切る。
 // NDF の状態の語は訳さずに送る。項目を持たない前の NDF では、その項目を null にし、読めたものだけで出す
 

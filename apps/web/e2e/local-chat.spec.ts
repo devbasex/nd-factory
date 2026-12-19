@@ -40,7 +40,8 @@ const sent = (world: LocalWorld) => world.calls.filter((c) => c.name === "local_
 
 test("Enter で 1 回だけ送り、Shift+Enter は改行にし、日本語の変換中の Enter では送らない", async ({ page }) => {
   const world = await openChat(page, 1);
-  await expect(field(page)).toHaveAttribute("placeholder", /区切りで読まれます/);
+  // スマートフォンの幅では、送るボタンの下に潜らない短い文にする（#1270）
+  await expect(field(page)).toHaveAttribute("placeholder", page.viewportSize()!.width < 640 ? "返信（次の区切りで）" : /区切りで読まれます/);
   const before = (await field(page).boundingBox())!.height;
   await field(page).focus();
   await page.keyboard.type("one");
@@ -390,6 +391,58 @@ test("5 回続けて送り、「送りました」の間に会話の発言が届
   }
   for (let n = 1; n <= 5; n += 1) await expect(bubbles(n)).toHaveCount(1);
   await expect(sentRows(page)).toHaveCount(5);
+});
+
+// Stop hook の差し戻しで受け取った文の行。Claude Code は文の後ろに空の行を挟んで閉じる（#1272 の会話ログの形）
+const returnedLine = (id: string, text: string, at: string) => screenLine(id, `${text}\n`, at);
+const replyAt = (n: number, at: string): string =>
+  JSON.stringify({ type: "assistant", uuid: `t-${n}`, timestamp: at, message: { id: `msg-t-${n}`, role: "assistant", model: "example-model", content: [{ type: "text", text: `答え ${n} です。` }] } });
+const later = (base: number, seconds: number) => new Date(base + seconds * 1000).toISOString();
+// 流れの行の文を、上から順に、送った文の吹き出しと答えだけ拾う
+const flowOrder = (page: Page, words: readonly string[]) =>
+  flow(page)
+    .locator(":scope > li")
+    .evaluateAll((items, words) => items.flatMap((li) => words.filter((word) => li.textContent?.includes(word))), words);
+
+test("Stop hook の差し戻しで受け取った文は、画像つきでも画像無しでも、受け取った位置に吹き出しが並び、答えはその下に出る（#1272）", async ({ page }) => {
+  const base = Date.now() - 60_000;
+  const imageId = "inp_01935b4e-7c2a-7d10-8f3e-00000000e502";
+  const image = { image_id: "img_01935b4e-7c2a-7d10-8f3e-00000000e503", type: "image/png", bytes: 2048, sha256: "0".repeat(64) };
+  const inputs = [
+    { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e501", question_id: null, answers: ["画像の無い文です"], state: "delivered", created_at: later(base, 0) },
+    { input_id: imageId, question_id: null, answers: ["画像を添えた文です"], images: [image], state: "delivered", created_at: later(base, 10) },
+  ];
+  const world = await openChat(page, 1, inputs);
+  pushLines(world, [
+    returnedLine("plain", "画像の無い文です", later(base, 1)),
+    replyAt(1, later(base, 2)),
+    returnedLine("image", `画像を添えた文です\n[画像 1] /nd-relay/images/${imageId}/1.png`, later(base, 11)),
+    replyAt(2, later(base, 12)),
+  ]);
+  const words = ["画像の無い文です", "答え 1 です", "画像を添えた文です", "答え 2 です"];
+  await expect.poll(() => flowOrder(page, words)).toEqual(words);
+  await expect(flow(page).locator("li").last()).toContainText("答え 2 です");
+  await expect(sentRows(page)).toHaveCount(2);
+  await expect(sentRows(page).last()).toContainText("画像 1");
+  await expect(flow(page).getByText("/nd-relay/images/")).toHaveCount(0);
+});
+
+test("読んだ文を会話ログの発言に当てられなくても、吹き出しを後の答えより下に置かず、送った時刻の位置に出す（#1272）", async ({ page }) => {
+  const base = Date.now() - 60_000;
+  const input = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e511", question_id: null, answers: ["会話ログに見つからない文です"], state: "delivered", created_at: later(base, 0) };
+  const world = await openChat(page, 1, [input]);
+  const warnings: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("当てられず")) warnings.push(message.text());
+  });
+  pushLines(world, [replyAt(1, later(base, 2))]);
+  const words = ["会話ログに見つからない文です", "答え 1 です"];
+  await expect.poll(() => flowOrder(page, words)).toEqual(words);
+  await expect(flow(page).locator("li").last()).toContainText("答え 1 です");
+  await expect(sentRows(page)).toContainText("Claude が読みました");
+  await expect.poll(() => warnings.length).toBe(1);
+  expect(warnings[0]).toContain(input.input_id);
+  expect(warnings[0]).not.toContain("会話ログに見つからない文です");
 });
 
 test("送れなかったときは、欄に文が戻り、理由が出る（#1044）", async ({ page }) => {

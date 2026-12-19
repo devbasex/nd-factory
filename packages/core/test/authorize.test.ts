@@ -1,7 +1,7 @@
 import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS, OPERATIONS, operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticate.ts";
-import { authorize, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
+import { authorize, confirmationStageOf, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
 import { createLogger } from "../src/log.ts";
 import {
   delegationsCreate,
@@ -368,10 +368,10 @@ describe("authorize: チームと本人の対象", () => {
     expect(items(await authorize(human(MEMBER), teamsRename, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "deny", status: 403, reason: "role_insufficient" }]);
   });
 
-  it("使える量と実行の場所の読み出しはチームの ID で指し、席で判定する（席の無いチームと席を持たない人は 404）", async () => {
+  it("使える量の読み出しはチームの ID で指し、席で判定する（席の無いチームと席を持たない人は 404）", async () => {
     const table = world();
     const scope = fakeScope(table);
-    for (const name of ["usage.get", "execution_settings.get"]) {
+    for (const name of ["usage.get"]) {
       const op = operationByName(name)!;
       expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "member" }]);
       expect(items(await authorize(human(MEMBER), op, [{ team_id: TEAM_B }], scope))).toEqual([NOT_FOUND]);
@@ -394,7 +394,7 @@ describe("authorize: チームと本人の対象", () => {
       ],
     });
     const scope = fakeScope(table);
-    for (const name of ["usage.get", "execution_settings.get"]) {
+    for (const name of ["usage.get"]) {
       const op = operationByName(name)!;
       // 1 つのプロジェクトに絞った委任は、範囲の外のプロジェクトも割り当てたチームを読めない
       expect(items(await authorize(delegation(MEMBER, [P_A], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
@@ -416,7 +416,7 @@ describe("authorize: チームと本人の対象", () => {
       projects: [{ projectId: P_B, teamId: TEAM_B }],
     });
     const scope = fakeScope(table);
-    for (const name of ["usage.get", "execution_settings.get"]) {
+    for (const name of ["usage.get"]) {
       const op = operationByName(name)!;
       // チーム B のプロジェクトだけに絞った委任は、プロジェクトが 0 件のチーム A を読めない
       expect(items(await authorize(delegation(MEMBER, [P_B], "read"), op, [{ team_id: TEAM_A }], scope))).toEqual([NOT_FOUND]);
@@ -498,5 +498,36 @@ describe("visibleProjectIds", () => {
   it("読み手の失敗を投げる", async () => {
     const table = world();
     await expect(visibleProjectIds(human(OWNER), fakeScope(table, { fail: new Error("down") }))).rejects.toThrow("down");
+  });
+});
+
+// 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」と「委任に確定を開かない扱い」）
+describe("人の確定の段階", () => {
+  it.each([
+    ["ai", "ai"],
+    ["human", "human"],
+    [undefined, "human"],
+    ["", "human"],
+    ["AI", "human"],
+    ["production", "human"],
+  ] as const)("環境変数の値 %j は段階 %s", (value, stage) => {
+    expect(confirmationStageOf(value)).toBe(stage);
+  });
+
+  it.each(["ai", "human", undefined] as const)("段階 %s でも、委任の人だけの操作は 403 human_only、人は通す", async (stage) => {
+    const table = world();
+    expect(await authorize(delegation(OWNER, [P_A]), delegationsCreate, [{}], fakeScope(table), undefined, stage)).toEqual({ reject: "human_only" });
+    expect(await authorize(human(OWNER), delegationsCreate, [{}], fakeScope(table), undefined, stage)).not.toHaveProperty("reject");
+  });
+
+  it.each(["ai", "human", undefined] as const)("段階 %s でも、委任の人だけの要素は 403 human_only、人は通す", async (stage) => {
+    const table = world();
+    const question = id("qst", 62);
+    table.seed("decisions", { pk: `PROJECT#${P_A}`, sk: `QUESTION#${question}`, schema_version: 1, version: 1, human_only: true });
+    const item = { project_id: P_A, question_id: question };
+    expect(items(await authorize(delegation(MEMBER, [P_A]), questionsAnswer, [item], fakeScope(table), undefined, stage))).toEqual([
+      { decision: "deny", status: 403, reason: "human_only" },
+    ]);
+    expect(items(await authorize(human(MEMBER), questionsAnswer, [item], fakeScope(table), undefined, stage))[0]).toMatchObject({ decision: "allow" });
   });
 });

@@ -85,6 +85,9 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
   const active = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   useUnsaved(true);
+  // 終わった会話もここで探せるよう、開いている間は止まった置き場の会話も読む（#1267）
+  const { watchPast } = feed;
+  useEffect(() => watchPast(), [watchPast]);
   // 選んでいる候補の ID。開いている間に一覧が読み直されても、選んだ行を動かさない
   const [picked, setPicked] = useState<string | null>(null);
 

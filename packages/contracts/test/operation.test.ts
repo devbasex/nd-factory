@@ -401,8 +401,8 @@ describe("外へ働きかける操作の印（syncOutbound）", () => {
     expect(() => defineOperation(reportsGetInput(report, { ...pending, syncOutbound: true }))).toThrow(OperationDefinitionError);
   });
 
-  it("操作の表で印を持つのは、要求の中で外へ働きかける logins.delete と notification_targets.test だけ", () => {
-    expect(OPERATIONS.filter((op) => op.syncOutbound).map((op) => op.name).sort()).toEqual(["logins.delete", "notification_targets.test"]);
+  it("操作の表で印を持つのは、要求の中で外へ働きかける logins.delete と notification_targets.test と users.delete だけ", () => {
+    expect(OPERATIONS.filter((op) => op.syncOutbound).map((op) => op.name).sort()).toEqual(["logins.delete", "notification_targets.test", "users.delete"]);
   });
 
   it("定義の項目の並びで secretInput の次に置く", () => {
@@ -798,7 +798,7 @@ describe("keepsAccessReason", () => {
   });
 
   it("操作が持たない理由・not_found・印の無い 403 で偽", () => {
-    expect(keepsAccessReason(op, "inference_not_allowed")).toBe(false);
+    expect(keepsAccessReason(op, "concurrency_full")).toBe(false);
     expect(keepsAccessReason(op, "not_found")).toBe(false);
     expect(keepsAccessReason(op, "fixture_forbidden")).toBe(false);
   });

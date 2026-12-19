@@ -32,7 +32,7 @@ export const SEND_WINDOW_MS = 600_000;
 const NONCE_RETRY_LIMIT = 3;
 const PROOF_RETRY_LIMIT = 3;
 
-export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "approval_answers/list" | "approval_answer_results/create" | "session_instructions/list" | "session_reports/create" | "session_secrets/list" | "cloud_tokens/list" | "session_handoffs/create" | "session_handoffs/get" | "auth_logins/list" | "auth_reports/create" | "runtime_updates/create" | "ndf_setting_reports/create" | "ndf_settings/list" | "ndf_setting_results/create";
+export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "approval_answers/list" | "approval_answer_results/create" | "session_instructions/list" | "session_reports/create" | "session_secrets/list" | "cloud_tokens/list" | "session_handoffs/create" | "session_handoffs/get" | "consultation_diffs/create" | "auth_logins/list" | "auth_reports/create" | "runtime_updates/create" | "ndf_setting_reports/create" | "ndf_settings/list" | "ndf_setting_results/create";
 
 export type ClientContext = {
   /** 状態ディレクトリ */
@@ -227,11 +227,8 @@ export async function signedHeaders(
   };
 }
 
-/**
- * サービスへ知らせる、この版が扱える機能。editor（セッションのエディターの中継への接続）は、nd ランタイムの側がまだ無いので知らせない。
- * 中継へつなぐ部品を足す変更で、この除外を外す
- */
-const ADVERTISED_FEATURES: readonly string[] = RUNTIME_FEATURES.filter((feature) => feature !== "editor");
+/** サービスへ知らせる、この版が扱える機能 */
+const ADVERTISED_FEATURES: readonly string[] = RUNTIME_FEATURES;
 
 /** 応答の nonce・token・間隔・WebSocket の URL を状態へ書く。2xx の後だけ呼ぶ */
 async function commitSuccess(dir: string, before: RuntimeState, { headers, json }: Received): Promise<void> {

@@ -30,10 +30,20 @@ test("600 の単位の会話を上下にスクロールしても位置が跳ね�
   const flow = page.locator("main .nd-chat-flow").first();
   await expect(flow).toContainText(`応答 ${turns - 1} の段落です`);
   const older = page.getByRole("button", { name: "以前のメッセージを読み込む" });
+  // 上端の近くでは画面が古い分を先に読む。数えてから押すまでの間に先読みが最後の分を読み終えるとボタンが消え、押す操作が時間切れまで待つ。
+  // 押せないときは、ボタンが消えた（全部を読んだ）ことを確かめて抜ける
   while ((await older.count()) > 0) {
     const count = await flow.locator(":scope > li").count();
-    await older.click();
-    await expect.poll(() => flow.locator(":scope > li").count()).toBeGreaterThan(count);
+    const pressed = await older.click({ timeout: 5_000 }).then(
+      () => true,
+      () => false,
+    );
+    if (!pressed) {
+      await expect(older).toHaveCount(0);
+      break;
+    }
+    // 先読みと押した分の読み出しが重なると、押した分が最後の分の後を読んで何も足さないことがある。そのときはボタンが消える
+    await expect.poll(async () => (await older.count()) === 0 || (await flow.locator(":scope > li").count()) > count).toBe(true);
   }
   expect(await flow.locator(":scope > li").count()).toBeGreaterThanOrEqual(600);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

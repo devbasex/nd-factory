@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MessageKey } from "../src/i18n/translate.ts";
 import type { LocalInput } from "../src/screens/local/question-answer.tsx";
-import { placeSent, type SentContext } from "../src/screens/local/sent-rows.ts";
+import { arrangeFlow, placeSent, type SentContext } from "../src/screens/local/sent-rows.ts";
 import type { DisplayUnit } from "../src/transcript/types.ts";
 
 // 会話の流れに出す、送った文の行（#1044）。押した時点から会話に載った後まで、同じ鍵の行で状態だけを移す
@@ -89,5 +89,37 @@ describe("placeSent: 会話に載った文を二重に出さない（#1198）", 
   it("PC へ渡す前の文は、同じ文の前の発言があっても当てず、末尾に出す", () => {
     const placed = placeSent([spoken("続けて", "2026-01-02T00:00:03.000Z")], [sent("続けて", "pending", 4)], false, null, context());
     expect(bubbles(placed)).toEqual({ marked: [], tail: [["続けて", "local.message.pending"]] });
+  });
+});
+
+// 読んだのに会話の発言に当てられない文の吹き出しを、後の答えより下に置かない（#1272）
+describe("arrangeFlow", () => {
+  const sentAt = (n: number, state: string, second: number): LocalInput =>
+    ({ input_id: `inp_${n}`, question_id: null, answers: [`文 ${n}`], state, created_at: `2026-01-02T00:00:${String(second).padStart(2, "0")}.000Z` }) as unknown as LocalInput;
+  const answer = (second: number): DisplayUnit => ({
+    kind: "assistant",
+    key: `a-${second}`,
+    at: `2026-01-02T00:00:${String(second).padStart(2, "0")}.000Z`,
+    lastAt: null,
+    model: null,
+    blocks: [{ type: "text", text: "答え" }],
+    source: { lines: [0] },
+  });
+  const order = (flow: ReturnType<typeof arrangeFlow>) => flow.items.map((item) => ("unit" in item ? item.unit.key : item.row.text));
+
+  it("読んだのに当てられない文は、送った時刻より後の最初の単位の前に置き、その後の答えより上に出す。置き直した行を返す", () => {
+    const units = [answer(1), answer(5), answer(9)];
+    const placed = placeSent(units, [sentAt(1, "delivered", 3)], false, null, context());
+    const flow = arrangeFlow(units, placed.tail);
+    expect(order(flow)).toEqual(["a-1", "文 1", "a-5", "a-9"]);
+    expect(flow.misplaced.map((row) => row.inputId)).toEqual(["inp_1"]);
+  });
+
+  it("後に単位が無い文と、まだ読まれていない文は末尾に置き、置き直した行にしない", () => {
+    const units = [answer(1), answer(5)];
+    const read = arrangeFlow(units, placeSent(units, [sentAt(1, "delivered", 7)], false, null, context()).tail);
+    expect([order(read), read.misplaced]).toEqual([["a-1", "a-5", "文 1"], []]);
+    const claimed = arrangeFlow(units, placeSent(units, [sentAt(1, "claimed", 3)], false, null, context()).tail);
+    expect([order(claimed), claimed.misplaced]).toEqual([["a-1", "a-5", "文 1"], []]);
   });
 });

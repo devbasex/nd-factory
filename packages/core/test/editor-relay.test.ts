@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRelayEndpoint, decodeItems, encodeItems, RELAY_KINDS, RELAY_LIMITS, RELAY_MAX_FRAME_BYTES, RelayProtocolError, type RelayEndpoint, type RelayItem } from "../src/editor-relay.ts";
 
-// 中継の運び方（machines.md の「中継の運び方」）。偽の中継は、通を中身を開かずに相手へ渡し、渡す順を入れ替えられる
+// 中継の運び方（session-editor.md の「中継の運び方」）。偽の中継は、通を中身を開かずに相手へ渡し、渡す順を入れ替えられる
 
 type Wire = { readonly frames: string[] };
 type Pair = { browser: RelayEndpoint; runtime: RelayEndpoint; toRuntime: Wire; toBrowser: Wire; gotByRuntime: RelayItem[]; gotByBrowser: RelayItem[] };

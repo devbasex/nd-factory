@@ -2,7 +2,7 @@ import type { RuntimeFeature } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { compareVersions } from "./version.ts";
 
-// nd ランタイムが使える機能（machines.md の「使える機能の知らせ」）。機能の有無は、バージョンの大小でなく、nd ランタイムが知らせた名前で決める。
+// nd ランタイムが使える機能（runtime-update.md の「使える機能の知らせ」）。機能の有無は、バージョンの大小でなく、nd ランタイムが知らせた名前で決める。
 // 下の表だけは、機能を知らせない 0.x の nd ランタイムのための判定で、それぞれを使える最初のバージョンを持つ。新しい機能は足さない。
 // サーバーが受ける最小のバージョンを 0.x より上げたら、表ごと消す
 

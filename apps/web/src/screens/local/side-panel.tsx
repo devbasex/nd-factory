@@ -37,6 +37,20 @@ export function withPanel(search: string, values: { panel: PanelKind } & Readonl
   return `?${params}`;
 }
 
+// 中身を指す値。タブと根拠（tab・ev）と通知（notice）は、同じ中身の中の見え方なので比べない
+const TARGET_PARAMS = ["panel", "repo", "issue", "name", "id"];
+
+/**
+ * 2 つの URL の後ろの値が、進捗のほかの同じ中身（実行の詳細か資料）を指すか。進捗の行のうち、隣のタブで開いている中身の行に印を付けるのに使う。
+ * どちらかが進捗か、パネルを指さなければ偽
+ */
+export function samePanel(a: string, b: string): boolean {
+  const kind = panelOf(a);
+  if (kind === null || kind === "queue" || kind !== panelOf(b)) return false;
+  const [x, y] = [new URLSearchParams(a), new URLSearchParams(b)];
+  return TARGET_PARAMS.every((name) => x.get(name) === y.get(name));
+}
+
 /** 前に見ていたパネルをもう一度開く URL の後ろの値。seen は、そのときの URL の後ろの値 */
 export function withSeenPanel(search: string, seen: string): string {
   const from = new URLSearchParams(seen);

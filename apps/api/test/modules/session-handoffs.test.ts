@@ -7,7 +7,7 @@ import { sessionInstructions, sessionReportsCreate } from "../../src/modules/loc
 import { handoffsConsistent, sessionHandoffGet, sessionHandoffsCreate } from "../../src/modules/local/session-handoffs.ts";
 import { human, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
-// 前のセッションから続ける（#1162。machines.md の「前のセッションから続ける」）。引継ぎ文書の写しの受け取り・一覧・渡し方と、
+// 前のセッションから続ける（#1162。session-handoffs.md の「前のセッションから続ける」）。引継ぎ文書の写しの受け取り・一覧・渡し方と、
 // 続きから始めるときの前のセッションの停止
 
 const doc = (name: string, body: string, over: Partial<SessionHandoffDocument> = {}): SessionHandoffDocument => ({ repository: "acme/web", name, purpose: `${name} の目的`, written_at: "2026-12-10T03:00:00.000Z", body, sha256: createHash("sha256").update(body).digest("hex"), ...over });

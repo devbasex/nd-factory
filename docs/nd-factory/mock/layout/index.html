@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>承認・進捗の部品の位置関係と、プロジェクトの設定への道のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624); --hover: light-dark(#efede6, #3a3936);
+  --focus: light-dark(#2563eb, #93c5fd); --ok: light-dark(#dcfce7, #1f3a2a); --ng: light-dark(#fee2e2, #4a2424);
+  --header: #2b2a27;
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0 }
+ul, ol { list-style: none }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+
+/* モックの操作。実際の画面には出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: var(--header); color: #f9fafb }
+.tools h1 { font-size: 14px }
+.tools label { display: flex; align-items: center; gap: 6px }
+.tools select { min-height: 32px; font: inherit }
+
+main { display: grid; gap: 32px; padding: 16px }
+.scene > h2 { font-size: 16px }
+.scene > p { margin: 2px 0 8px; color: var(--muted) }
+.pair { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start }
+.plan { width: 390px; max-width: 100% }
+[data-view=pc] .plan { width: 900px }
+.plan > h3 { font-size: 14px }
+.plan > p { margin: 2px 0 6px; color: var(--muted); font-size: 12px }
+.plan.after > h3::before { content: "直した後 "; color: var(--pri) }
+.plan.before > h3::before { content: "今 "; color: var(--muted) }
+.screen { position: relative; border: 1px solid var(--border); background: var(--ground); min-height: 300px; overflow: hidden }
+.bar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; background: var(--header); color: #f9fafb; font-weight: 700 }
+.bar .grow { flex: 1 }
+.panes { display: flex }
+.pane { flex: 1 1 0; padding: 8px 12px; min-height: 256px }
+.pane + .pane { border-left: 1px solid var(--border) }
+/* スマートフォンの幅では、右の欄（パネル・詳細）だけを出す。左の欄は「一覧に戻る」「進捗」のタブで行き来する */
+[data-view=phone] .pane.wide-only { display: none }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--ok); font-size: 12px }
+.badge.ng { background: var(--ng) }
+.note { color: var(--muted); font-size: 12px }
+.link { color: var(--pri); text-decoration: underline }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit }
+
+/* 会話の見出し・「⋯」・進捗の帯 */
+.head { position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; background: var(--ground) }
+.head strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.band { position: relative; display: flex; gap: 12px; align-items: center; min-height: 44px; margin: 0 12px; border-bottom: 1px solid var(--border); background: var(--ground) }
+.menu { position: absolute; top: 44px; right: 12px; display: grid; gap: 4px; width: min(20rem, 90%); padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.menu div { min-height: 44px; align-content: center }
+.before .menu { z-index: 1 }
+.before .band { z-index: 2 }
+.after .menu { z-index: 3 }
+.flow { padding: 8px 12px; color: var(--muted) }
+
+/* 進捗と実行の詳細、承認待ちの一覧と詳細 */
+.tabs { display: flex; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 8px }
+.tabs .btn[aria-selected=true] { background: var(--hover); font-weight: 700 }
+.rows li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--border) }
+.rows li:first-child { border-top: 0 }
+.rows li.current { background: var(--hover); box-shadow: inset 3px 0 0 var(--focus); padding-left: 8px }
+.card { border: 1px solid var(--border); border-left: 4px solid var(--pri); border-radius: 8px; padding: 0 8px; margin-bottom: 8px }
+.card > h4 { margin: 0; padding: 4px 0; color: var(--pri); font-size: 13px }
+.detail-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 16px; margin: 8px 0 4px }
+
+/* 設定への道 */
+.steps { display: grid; gap: 8px; padding: 12px }
+.steps ol { display: grid; gap: 6px; counter-reset: step }
+.steps li { display: flex; gap: 8px; align-items: center }
+.steps li::before { counter-increment: step; content: counter(step); display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--pri); color: var(--onpri); font-size: 12px; flex: none }
+.account { margin: 8px 12px; width: min(20rem, 90%); padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.account li { min-height: 36px; align-content: center }
+.account .sub { padding-left: 16px }
+.account .hit { background: var(--hover); box-shadow: inset 3px 0 0 var(--focus); padding-left: 8px }
+.count { font-size: 20px; font-weight: 700 }
+</style>
+</head>
+<body>
+<header class="tools">
+  <h1>モックの操作</h1>
+  <label>幅 <select name="view"><option value="phone">390 px</option><option value="pc">PC</option></select></label>
+  <label>配色 <select name="color"><option value="auto">端末に合わせる</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label>
+</header>
+<main id="scenes"></main>
+<script>
+// 見本のデータ。どれも作り物
+const NAME = "ログイン画面の改善";
+const bar = `<div class="bar">nd-factory<span class="grow"></span><span>ベル 3</span><span>人</span></div>`;
+
+const head = `<div class="head"><span class="badge">要対応</span><strong>${NAME}</strong><button class="btn" type="button" aria-expanded="true">⋯</button><button class="btn" type="button" aria-label="補助パネル">▯</button></div>`;
+const band = `<div class="band"><span class="link">回答待ち 1</span><span>実行中 1</span><span class="note">#569 コードを書く</span></div>`;
+const menu = `<div class="menu"><div>☐ 内部の行と思考を表示</div><div>▸ ターミナル</div><div><button class="btn" type="button">停止</button></div></div>`;
+
+const progressRows = (current) => `<div class="card"><h4>承認待ち・問い合わせ</h4><ul class="rows">
+  <li><span class="badge">設計の承認</span><span>#12 ログイン画面の設計</span></li></ul></div>
+  <ul class="rows">
+  <li class="${current ? "current" : ""}"><strong>#569</strong><span>一覧の並び順を直す</span><span class="note">コードを書く 2 / 4</span></li>
+  <li><strong>#570</strong><span>検索の速度を測る</span><span class="note">待機中 1 番目</span></li></ul>`;
+const runDetail = `<p><span class="link">進捗へ戻る</span></p><h3 class="detail-head"><span class="link">#569</span> 一覧の並び順を直す</h3><p class="note">実行中 ・ コードを書く 2 / 4 ・ 12 分</p>`;
+
+const waitingRows = `<ul class="rows">
+  <li class="current"><span class="badge">本番へのマージの承認</span><span>請求の API の本番へのマージ</span><span class="note">待機 2 時間</span></li>
+  <li><span class="badge">質問</span><span>有料の検証環境を足すか</span><span class="note">待機 14 分</span></li>
+  <li><span class="badge ng">失敗</span><span>web#12</span><span class="note">待機 9 分</span></li></ul>`;
+const material = `<h3 style="margin-top:8px">請求 API のマージの承認</h3><p class="note">概要 ・ 差分 ・ 確認結果</p><p>目的: 請求の API を本番へ出す</p><p style="margin-top:8px"><button class="btn" type="button">承認</button> <button class="btn" type="button">却下</button></p>`;
+
+const SCENES = [
+  {
+    title: "1. 会話の見出し・「⋯」・進捗の帯",
+    note: "「⋯」は操作する会話の見出しのすぐ下に開く。スマートフォンの幅では見出しと実行のある帯の両方を上に留めるので、重なりの順を決める。",
+    before: { note: "スマートフォンの幅で、開いた「⋯」の上半分が、すぐ下に留めた進捗の帯の下に隠れる", body: `${bar}${head}${band}${menu}<p class="flow">会話の本文</p>` },
+    after: { note: "開いている間だけ見出しを帯より上に出す。中身は見出しのすぐ下から全部見え、閉じると帯はまた押せる", body: `${bar}${head}${band}${menu}<p class="flow">会話の本文</p>` },
+  },
+  {
+    title: "2. 進捗と実行の詳細",
+    note: "補助パネルは、進捗と、進捗の行から開いた中身（実行の詳細・承認資料）を、見出しの 2 つのタブで行き来する。PC では会話の横、スマートフォンでは会話を覆って出す。",
+    before: { note: "進捗のタブへ戻ると、隣のタブがどの行の詳細かが分からない", body: `${bar}<div class="panes"><div class="pane wide-only"><p class="flow">会話</p></div><div class="pane"><div class="tabs"><button class="btn" type="button" aria-selected="true">進捗</button><button class="btn" type="button">実行の詳細</button></div>${progressRows(false)}</div></div>` },
+    after: { note: "隣のタブで詳細を開いている行に、「承認待ち・問い合わせ」の選んだ行と同じ印（左の線と地の色）を付ける", body: `${bar}<div class="panes"><div class="pane wide-only"><p class="flow">会話</p></div><div class="pane"><div class="tabs"><button class="btn" type="button" aria-selected="true">進捗</button><button class="btn" type="button">実行の詳細</button></div>${progressRows(true)}</div></div>` },
+    extra: { note: "実行の詳細のタブ（今と同じ）", body: `${bar}<div class="panes"><div class="pane wide-only"><p class="flow">会話</p></div><div class="pane"><div class="tabs"><button class="btn" type="button">進捗</button><button class="btn" type="button" aria-selected="true">実行の詳細</button></div>${runDetail}</div></div>` },
+  },
+  {
+    title: "3. 承認待ち・問い合わせと、その詳細パネル",
+    note: "PC では一覧の右に詳細を並べ、スマートフォンでは一覧と入れ替える。",
+    before: { note: "詳細の先頭は「止まるもの」の 1 文と資料の題で、選んだ行の問いと違う語のことがある。スマートフォンでは一覧が見えないので、どの行を開いたかが分からない", body: `${bar}<div class="panes"><div class="pane wide-only">${waitingRows}</div><div class="pane"><p class="link">一覧に戻る</p><p class="note">回答するまで、この変更はマージされません</p>${material}</div></div>` },
+    after: { note: "詳細の先頭に、選んだ行と同じ印と問いの 1 文を出す。資料の題はその下に続く", body: `${bar}<div class="panes"><div class="pane wide-only">${waitingRows}</div><div class="pane"><p class="link">一覧に戻る</p><h3 class="detail-head"><span class="badge">本番へのマージの承認</span>請求の API の本番へのマージ</h3><p class="note">回答するまで、この変更はマージされません</p>${material}</div></div>` },
+  },
+  {
+    title: "4. チームのプロジェクトの設定への道",
+    note: "押す回数は、どの画面からも、プロジェクトの設定が開くまでを数える。スマートフォンではアカウント欄はヘッダーの人のマーク、PC では左ペインの下の名前の欄で、どちらも同じ数になる。",
+    before: { note: "4 回", body: `${bar}<div class="steps"><p class="count">4 回</p><ol><li>アカウント欄を開く</li><li>所属チーム「acme-lab」を押す（チームの設定が開く）</li><li>項目「プロジェクト」を開く</li><li>プロジェクト「acme-web」を押す</li></ol></div><ul class="account"><li>設定</li><li>所有PC</li><li>ndf設定</li><li class="note">所属チーム</li><li class="hit">acme-lab</li><li>acme-ops</li></ul>` },
+    after: { note: "2 回", body: `${bar}<div class="steps"><p class="count">2 回</p><ol><li>アカウント欄を開く</li><li>チームの下のプロジェクト「acme-web」を押す（その設定が開く）</li></ol></div><ul class="account"><li>設定</li><li>所有PC</li><li>ndf設定</li><li class="note">所属チーム</li><li>acme-lab</li><li class="sub hit">acme-web</li><li class="sub">acme-api</li><li>acme-ops</li></ul>` },
+  },
+];
+
+const plan = (kind, title, { note, body }) => `<section class="plan ${kind}"><h3>${title}</h3><p>${note}</p><div class="screen">${body}</div></section>`;
+
+function render() {
+  document.getElementById("scenes").innerHTML = SCENES.map((s) => `<section class="scene"><h2>${s.title}</h2><p>${s.note}</p><div class="pair">
+    ${plan("before", "", s.before)}${plan("after", "", s.after)}${s.extra ? plan("", "（参考）", s.extra) : ""}</div></section>`).join("");
+}
+
+const params = new URLSearchParams(location.search);
+for (const select of document.querySelectorAll(".tools select")) {
+  select.value = params.get(select.name) ?? select.value;
+  select.addEventListener("change", () => {
+    params.set(select.name, select.value);
+    history.replaceState(null, "", `?${params}`);
+    apply();
+  });
+}
+function apply() {
+  document.documentElement.dataset.view = params.get("view") ?? "phone";
+  const color = params.get("color") ?? "auto";
+  if (color === "auto") delete document.documentElement.dataset.color;
+  else document.documentElement.dataset.color = color;
+}
+apply();
+render();
+</script>
+</body>
+</html>

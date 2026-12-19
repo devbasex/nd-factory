@@ -82,7 +82,7 @@ describe("auditItem", () => {
     expect(item.item).toMatchObject({ pk: "ANON#2026-11-21", actor: { kind: null }, operation: "", target_ids: [], result: { outcome: "rejected", status: 401, reasons: ["unauthorized"] } });
   });
 
-  it("委任の行は委任の ID とクライアントの名前と MCP の名乗りを持ち、委任の範囲を持たない", () => {
+  it("委任の行は委任の ID と MCP の名乗りを持ち、委任のクライアントの名前と委任の範囲を持たない", () => {
     const delegation: Principal = {
       kind: "delegation",
       userId: USER,
@@ -91,7 +91,30 @@ describe("auditItem", () => {
       clientName: "acme-agent",
     };
     const item = auditItem(entry({ channel: "mcp", actor: { principal: delegation, mcpClientName: "acme-mcp" } }), projectsRename, clock);
-    expect(item.item?.["actor"]).toEqual({ kind: "delegation", user_id: USER, delegation_id: "dlg_01890a5d-ac96-774b-bcce-b302099a805c", client_name: "acme-agent", mcp_client_name: "acme-mcp" });
+    expect(item.item?.["actor"]).toEqual({ kind: "delegation", user_id: USER, delegation_id: "dlg_01890a5d-ac96-774b-bcce-b302099a805c", mcp_client_name: "acme-mcp" });
+  });
+
+  // #150: 自由入力の名前に紛れた個人情報を記録に残さない
+  it("委任のクライアントの名前がメールアドレスの形でも、記録の行に残らない", () => {
+    const delegation: Principal = { kind: "delegation", userId: USER, delegationId: "dlg_01890a5d-ac96-774b-bcce-b302099a805c", scope: { projectIds: [PROJECT], operations: "run" }, clientName: "ops@example.com" };
+    const item = auditItem(entry({ channel: "mcp", actor: { principal: delegation, mcpClientName: null } }), projectsRename, clock);
+    expect(JSON.stringify(item)).not.toContain("ops@example.com");
+  });
+
+  it.each([
+    ["メールアドレス", "ops@example.com"],
+    ["空白を含む呼び名", "Taro Yamada"],
+    ["英数字で始まらない", "-acme"],
+    ["65 字", "a".repeat(65)],
+    ["空", ""],
+  ])("MCP の名乗りが形の外（%s）なら記録の行に写さない", (_label, value) => {
+    const item = auditItem(entry({ channel: "mcp", actor: { principal: human, mcpClientName: value } }), projectsRename, clock);
+    expect(item.item?.["actor"]).toEqual({ kind: "human", user_id: USER });
+  });
+
+  it.each(["acme-mcp", "acme.agent_2", "a".repeat(64)])("MCP の名乗りが形の中（%s）なら記録の行に写す", (value) => {
+    const item = auditItem(entry({ channel: "mcp", actor: { principal: human, mcpClientName: value } }), projectsRename, clock);
+    expect(item.item?.["actor"]).toEqual({ kind: "human", user_id: USER, mcp_client_name: value });
   });
 
   // 受け入れ条件 4（I9）: 秘密の形の値が記録の行に残らない

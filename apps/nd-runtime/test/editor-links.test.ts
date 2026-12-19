@@ -1,0 +1,260 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
+import { createRelayEndpoint, decodeHttp, EDITOR_TICKET_HEADER, encodeHttp, RELAY_KINDS, RELAY_MAX_FRAME_BYTES, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import WebSocket, { WebSocketServer } from "ws";
+import type { CommandRunner } from "../src/command.ts";
+import { createEditorLinks, editorExecArgs, type EditorLinks, organizerStates } from "../src/editor.ts";
+
+// nd ランタイムが中継へつなぎ、VS Code の接続と HTTP の要求を code-server へ運ぶこと（session-editor.md の「開くまでの流れ」「中継の運び方」「切るとき」「AI が編集しているファイル」）。
+// 偽の code-server は UNIX ソケットで HTTP と WebSocket を受け、docker exec -i の代わりにそのソケットへつなぐ。
+// 偽の中継は、nd ランタイムの接続を ws で受け、通の中身を開かずに、ブラウザーの側（運び方の片端）との間で、届く順を入れ替えながら渡す
+
+const TICKET = "T".repeat(43);
+const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000051";
+const EDITOR = "edt_01890a5d-ac96-774b-bcce-000000000001";
+const FIVE_MB = 5 * 1024 * 1024;
+
+let root: string;
+let codeServer: Server;
+let socketPath: string;
+let relay: WebSocketServer;
+let relayUrl: string;
+let links: EditorLinks | null;
+const execs: { args: readonly string[]; socket: Socket }[] = [];
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "nd-editor-links-"));
+  socketPath = join(root, "editor.sock");
+  // 偽の code-server: /big は 5 MB、ほかの HTTP は要求の method・path・本文を返す。WebSocket は受けた通をそのまま返す
+  codeServer = createServer((req, res) => {
+    const parts: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => parts.push(chunk));
+    req.on("end", () => {
+      if (req.url === "/big") {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end(Buffer.alloc(FIVE_MB, "a"));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json", "x-origin": String(req.headers.origin ?? "") });
+      res.end(JSON.stringify({ method: req.method, url: req.url, body: Buffer.concat(parts).toString("utf8"), host: req.headers.host }));
+    });
+  });
+  const vscode = new WebSocketServer({ noServer: true });
+  codeServer.on("upgrade", (req: IncomingMessage, socket, head) => vscode.handleUpgrade(req, socket, head, (ws) => ws.on("message", (data, binary) => ws.send(data, { binary }))));
+  await new Promise<void>((resolve) => codeServer.listen(socketPath, resolve));
+  relay = new WebSocketServer({ port: 0 });
+  await new Promise<void>((resolve) => relay.on("listening", resolve));
+  relayUrl = `ws://127.0.0.1:${(relay.address() as { port: number }).port}/acme-test-ws`;
+  execs.length = 0;
+  links = null;
+});
+
+afterEach(async () => {
+  links?.closeAll();
+  for (const client of relay.clients) client.terminate();
+  await new Promise((resolve) => relay.close(resolve));
+  codeServer.closeAllConnections();
+  await new Promise((resolve) => codeServer.close(resolve));
+  await rm(root, { recursive: true, force: true });
+});
+
+type Browser = {
+  readonly endpoint: RelayEndpoint;
+  readonly got: RelayItem[];
+  /** 中継が受けた nd ランタイムの接続の頭 */
+  readonly upgrade: IncomingMessage;
+  readonly frames: string[];
+  readonly runtime: WebSocket;
+};
+
+/** 偽の中継で nd ランタイムの接続を受け、ブラウザーの側の片端と結ぶ。通は 0〜4 ミリ秒の遅れをばらばらに足して、届く順を入れ替える */
+async function browserSide(): Promise<Browser> {
+  const [runtime, upgrade] = await new Promise<[WebSocket, IncomingMessage]>((resolve) => relay.once("connection", (ws, req) => resolve([ws, req])));
+  const got: RelayItem[] = [];
+  const frames: string[] = [];
+  const later = (run: () => void): void => void setTimeout(run, Math.floor(Math.random() * 5));
+  const endpoint = await createRelayEndpoint("browser", { send: (text) => later(() => runtime.readyState === WebSocket.OPEN && runtime.send(text)) }, (items) => got.push(...items), { retransmitMs: 200 });
+  runtime.on("message", (data: Buffer) => {
+    const text = data.toString("utf8");
+    frames.push(text);
+    later(() => void endpoint.receive(text));
+  });
+  endpoint.start();
+  return { endpoint, got, upgrade, frames, runtime };
+}
+
+function start(over: { docker?: CommandRunner; log?: (kind: string, fields?: Record<string, unknown>) => void } = {}): EditorLinks {
+  links = createEditorLinks({
+    exec: async (args) => {
+      const socket = connect(socketPath);
+      execs.push({ args, socket });
+      return { stream: socket, kill: () => socket.destroy() };
+    },
+    docker: over.docker ?? (async () => ({ code: 0, stdout: "", stderr: "" })),
+    container: (sessionId) => `nd-${sessionId}`,
+    log: over.log ?? (() => undefined),
+    relayOptions: { retransmitMs: 200 },
+  });
+  return links;
+}
+
+const instruction = (): SessionEditorInstruction => ({ session_id: SESSION, editor_id: EDITOR, repository: "acme/web", relay_url: relayUrl, ticket: TICKET }) as SessionEditorInstruction;
+
+async function linked(over: Parameters<typeof start>[0] = {}): Promise<Browser> {
+  const waiting = browserSide();
+  start(over).accept([instruction()]);
+  return await waiting;
+}
+
+const until = (done: () => boolean): Promise<void> => vi.waitFor(() => expect(done()).toBe(true), { timeout: 10_000, interval: 5 });
+
+async function http(browser: Browser, channel: number, head: { method: string; path: string; headers?: Record<string, string> }, body = ""): Promise<{ head: Record<string, unknown>; body: Uint8Array }> {
+  browser.endpoint.send({ channel, kind: RELAY_KINDS.httpRequest, data: encodeHttp({ headers: {}, ...head }, new TextEncoder().encode(body)) });
+  await until(() => browser.got.some((item) => item.channel === channel && item.kind === RELAY_KINDS.httpResponse));
+  const item = browser.got.find((one) => one.channel === channel && one.kind === RELAY_KINDS.httpResponse);
+  return decodeHttp(item?.data ?? new Uint8Array());
+}
+
+describe("中継へのつなぎ", () => {
+  it("チケットはヘッダーだけに載せ、URL にも Origin にも出さない", async () => {
+    const browser = await linked();
+    expect(browser.upgrade.headers[EDITOR_TICKET_HEADER]).toBe(TICKET);
+    expect(browser.upgrade.headers.origin).toBeUndefined();
+    expect(browser.upgrade.url).toBe("/acme-test-ws");
+    expect(browser.upgrade.url).not.toContain(TICKET);
+  });
+
+  it("HTTP の要求を、要求ごとの docker exec の上で code-server へ運び、応答を返す。中継に流れるのは暗号文だけ", async () => {
+    const browser = await linked();
+    const { head, body } = await http(browser, 1, { method: "POST", path: "/stable-1/static/x.js?v=1", headers: { origin: "https://editor.example.com", cookie: "a=b" } }, "secret-body-text");
+    expect(head).toMatchObject({ status: 200 });
+    // ブラウザーの Origin と Cookie は渡さず、Host は localhost にする
+    expect(JSON.parse(new TextDecoder().decode(body))).toEqual({ method: "POST", url: "/stable-1/static/x.js?v=1", body: "secret-body-text", host: "localhost" });
+    expect(execs.map((one) => one.args)).toEqual([editorExecArgs(`nd-${SESSION}`, "acme/web")]);
+    expect(browser.frames.join("\n")).not.toContain("secret-body-text");
+    expect(browser.frames.join("\n")).not.toContain("stable-1");
+  });
+
+  it("5 MB のファイルは 32 KB 以下の通に分けて運ばれ、届く順が入れ替わっても元のとおりに並べ直される", async () => {
+    const browser = await linked();
+    const { head, body } = await http(browser, 7, { method: "GET", path: "/big" });
+    expect(head).toMatchObject({ status: 200 });
+    expect(body.length).toBe(FIVE_MB);
+    expect(body.every((byte) => byte === 0x61)).toBe(true);
+    for (const frame of browser.frames) expect(Buffer.byteLength(frame)).toBeLessThanOrEqual(RELAY_MAX_FRAME_BYTES);
+  });
+
+  it("VS Code の WebSocket を接続ごとの docker exec の上で開き、32 KB を超える通も文字と バイナリーのまま運ぶ", async () => {
+    const browser = await linked();
+    browser.endpoint.send({ channel: 3, kind: RELAY_KINDS.open, data: new TextEncoder().encode("/?reconnectionToken=r&skipWebSocketFrames=false") });
+    const big = new Uint8Array(100_000).map((_, i) => i % 251);
+    browser.endpoint.send({ channel: 3, kind: RELAY_KINDS.text, data: new TextEncoder().encode("hello") });
+    browser.endpoint.send({ channel: 3, kind: RELAY_KINDS.binary, data: big });
+    await until(() => browser.got.filter((item) => item.channel === 3).length >= 2);
+    const [text, binary] = browser.got.filter((item) => item.channel === 3);
+    expect(text).toMatchObject({ kind: RELAY_KINDS.text });
+    expect(new TextDecoder().decode(text?.data)).toBe("hello");
+    expect(binary?.kind).toBe(RELAY_KINDS.binary);
+    expect(binary?.data).toEqual(big);
+    expect(execs).toHaveLength(1);
+    // 閉じると、その接続の docker exec を止める
+    browser.endpoint.send({ channel: 3, kind: RELAY_KINDS.close, data: new Uint8Array() });
+    await until(() => execs[0]?.socket.destroyed === true);
+  });
+
+  it("中継が nd ランタイムの接続を切ると、そのエディターの docker exec をすべて止める", async () => {
+    const browser = await linked();
+    browser.endpoint.send({ channel: 1, kind: RELAY_KINDS.open, data: new TextEncoder().encode("/") });
+    browser.endpoint.send({ channel: 2, kind: RELAY_KINDS.open, data: new TextEncoder().encode("/") });
+    await until(() => execs.length === 2 && execs.every((one) => one.socket.readyState === "open"));
+    expect(links?.size()).toBe(1);
+    browser.runtime.close();
+    await until(() => execs.every((one) => one.socket.destroyed));
+    await until(() => links?.size() === 0);
+  });
+
+  it("中継に断られたら（期限の切れた・使い終えたチケット）、つながずに忘れる。ログにはチケットを書かない", async () => {
+    relay.removeAllListeners("connection");
+    relay.options.verifyClient = (_info: unknown, done: (ok: boolean, code?: number) => void) => done(false, 401);
+    const logs: unknown[] = [];
+    start({ log: (kind, fields) => logs.push([kind, fields]) }).accept([instruction()]);
+    await until(() => logs.some((one) => (one as [string])[0] === "editor_refused"));
+    await until(() => links?.size() === 0);
+    expect(logs).toContainEqual(["editor_refused", { status: 401 }]);
+    expect(JSON.stringify(logs)).not.toContain(TICKET);
+  });
+
+  it("同じエディターを 2 回受けても、つなぐのは 1 本だけ", async () => {
+    const waiting = browserSide();
+    const started = start();
+    started.accept([instruction()]);
+    started.accept([instruction()]);
+    await waiting;
+    expect(relay.clients.size).toBe(1);
+  });
+
+  it("運び方に合わない path の接続は開かず、docker exec も打たない", async () => {
+    const browser = await linked();
+    browser.endpoint.send({ channel: 9, kind: RELAY_KINDS.open, data: new TextEncoder().encode("//evil.example.com/") });
+    await until(() => browser.got.some((item) => item.channel === 9 && item.kind === RELAY_KINDS.close));
+    expect(execs).toEqual([]);
+  });
+});
+
+describe("会話の状態に合わせた読むだけの切り替え", () => {
+  it("つないでいるセッションの会話が作業中になると読むだけにし、待機中・要対応に戻ると編集できるようにする。変わらなければ打たない", async () => {
+    const calls: string[][] = [];
+    const docker: CommandRunner = async (args) => {
+      calls.push([...args]);
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    await linked({ docker });
+    links?.follow(new Map([[SESSION, "working"]]));
+    await until(() => calls.length === 1);
+    links?.follow(new Map([[SESSION, "working"]]));
+    links?.follow(new Map([[SESSION, "waiting"]]));
+    await until(() => calls.length === 2);
+    links?.follow(new Map([[SESSION, "asking"]]));
+    links?.follow(new Map([[SESSION, "working"]]));
+    await until(() => calls.length === 3);
+    expect(calls.map((args) => args.slice(-2))).toEqual([
+      ["editor-readonly", "on"],
+      ["editor-readonly", "off"],
+      ["editor-readonly", "on"],
+    ]);
+    expect(calls[0]?.slice(0, 2)).toEqual(["exec", `nd-${SESSION}`]);
+  });
+
+  it("エディターを開いていないセッションには打たず、開いたときに知っている状態を合わせる", async () => {
+    const calls: string[][] = [];
+    const docker: CommandRunner = async (args) => {
+      calls.push([...args]);
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const waiting = browserSide();
+    const started = start({ docker });
+    started.follow(new Map([[SESSION, "working"]]));
+    expect(calls).toEqual([]);
+    started.accept([instruction()]);
+    await waiting;
+    await until(() => calls.length === 1);
+    expect(calls[0]?.slice(-2)).toEqual(["editor-readonly", "on"]);
+  });
+
+  it("セッションのコンテナの、人の話す会話のうち最後に始まったものの状態を使う", () => {
+    const at = (iso: string) => `2026-12-18T0${iso}:00:00.000Z`;
+    expect(
+      organizerStates([
+        { container_id: SESSION, role: "organizer", started_at: at("1"), state: { kind: "ended" } },
+        { container_id: SESSION, role: "organizer", started_at: at("2"), state: { kind: "working" } },
+        { container_id: SESSION, role: "worker", started_at: at("3"), state: { kind: "waiting" } },
+        { container_id: "abc123", role: "organizer", started_at: at("3"), state: { kind: "working" } },
+      ]),
+    ).toEqual(new Map([[SESSION, "working"]]));
+  });
+});

@@ -1,7 +1,7 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { InputOrigin } from "@nd-factory/contracts/rows/local";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type MouseEvent, type ReactNode, useContext, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
@@ -76,6 +76,64 @@ function Block({ block, images, subagents, asks }: { block: AssistantBlock; imag
   }
 }
 
+// 畳んで、開くと Markdown の文書を出す
+function DocumentDisclosure({ label, markdown }: { label: ReactNode; markdown: string }) {
+  return (
+    <Disclosure label={label}>
+      <DocumentBody markdown={markdown} links="app-or-https-confirm" copyCode />
+    </Disclosure>
+  );
+}
+
+// 会話の区切り（要約・中継の切り替わり）。区切りの線と 1 行を出し、中身があれば畳んで添える
+function Divider({ note, label, markdown }: { note: string; label: string; markdown: string | null }) {
+  return (
+    <>
+      <hr />
+      <p className="nd-note">{note}</p>
+      {markdown === null ? null : <DocumentDisclosure label={label} markdown={markdown} />}
+    </>
+  );
+}
+
+// コマンドの行。1 行で出し、出力は畳む
+function CommandLine({ unit }: { unit: Extract<DisplayUnit, { kind: "command" }> }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <FoldedText text={t("local.render.command", { name: unit.name, args: unit.args })} limit={HUMAN_FOLD} variant="plain" />
+      {unit.output === null ? null : (
+        <Disclosure label={t("local.render.commandOutput")}>
+          <FoldedText text={unit.output} limit={OUTPUT_FOLD} variant="code" />
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+// システムの行。誤りか注意かのバッジを付けて出す
+function SystemLine({ unit }: { unit: Extract<DisplayUnit, { kind: "system" }> }) {
+  const error = unit.level === "error";
+  return (
+    <p className="nd-plain">
+      <StatusBadge tone={error ? "failed" : "stopped"} labelKey={error ? "local.render.systemError" : "local.render.systemWarning"} /> {unit.text}
+    </p>
+  );
+}
+
+// 読めない行・知らない形の行。知らない type の行だけは畳み、ほかは見出しと元の行を出す
+function RawLine({ unit }: { unit: Extract<DisplayUnit, { kind: "raw" }> }) {
+  const { t } = useI18n();
+  const raw = <FoldedText text={unit.text} limit={RAW_FOLD} variant="code" />;
+  if (unit.reason === "unknown_type") return <Disclosure label={t("local.render.rawUnknown", { type: unit.type ?? "-" })}>{raw}</Disclosure>;
+  return (
+    <>
+      <p className="nd-note">{unit.reason === "bad_json" ? t("local.render.rawUnreadable") : t("local.render.rawUnknown", { type: unit.type ?? "-" })}</p>
+      {raw}
+    </>
+  );
+}
+
 // 裏の作業の行。1 行に収めて省略し、全文はマウスを重ねると読める。報告か途中の知らせがあるときだけ開ける
 function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice" }> }) {
   const { t } = useI18n();
@@ -90,9 +148,7 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
       {unit.body === null ? (
         <p>{line}</p>
       ) : (
-        <Disclosure label={line}>
-          <DocumentBody markdown={unit.body} links="app-or-https-confirm" copyCode />
-        </Disclosure>
+        <DocumentDisclosure label={line} markdown={unit.body} />
       )}
     </div>
   );
@@ -172,35 +228,11 @@ function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
     case "tool_result":
       return <ToolOutput result={unit.result} images={images} />;
     case "command":
-      return (
-        <>
-          <FoldedText text={t("local.render.command", { name: unit.name, args: unit.args })} limit={HUMAN_FOLD} variant="plain" />
-          {unit.output === null ? null : (
-            <Disclosure label={t("local.render.commandOutput")}>
-              <FoldedText text={unit.output} limit={OUTPUT_FOLD} variant="code" />
-            </Disclosure>
-          )}
-        </>
-      );
+      return <CommandLine unit={unit} />;
     case "compact":
-      return (
-        <>
-          <hr />
-          <p className="nd-note">{t("local.render.compact")}</p>
-          {unit.summary === null ? null : (
-            <Disclosure label={t("local.render.compactSummary")}>
-              <DocumentBody markdown={unit.summary} links="app-or-https-confirm" copyCode />
-            </Disclosure>
-          )}
-        </>
-      );
+      return <Divider note={t("local.render.compact")} label={t("local.render.compactSummary")} markdown={unit.summary} />;
     case "system":
-      return (
-        <p className="nd-plain">
-          <StatusBadge tone={unit.level === "error" ? "failed" : "stopped"} labelKey={unit.level === "error" ? "local.render.systemError" : "local.render.systemWarning"} />{" "}
-          {unit.text}
-        </p>
-      );
+      return <SystemLine unit={unit} />;
     case "task_notice":
       return <TaskNotice unit={unit} />;
     case "internal":
@@ -216,37 +248,11 @@ function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
         </Disclosure>
       );
     case "raw":
-      if (unit.reason === "unknown_type") {
-        return (
-          <Disclosure label={t("local.render.rawUnknown", { type: unit.type ?? "-" })}>
-            <FoldedText text={unit.text} limit={RAW_FOLD} variant="code" />
-          </Disclosure>
-        );
-      }
-      return (
-        <>
-          <p className="nd-note">{unit.reason === "bad_json" ? t("local.render.rawUnreadable") : t("local.render.rawUnknown", { type: unit.type ?? "-" })}</p>
-          <FoldedText text={unit.text} limit={RAW_FOLD} variant="code" />
-        </>
-      );
+      return <RawLine unit={unit} />;
     case "relay_switch":
-      return (
-        <>
-          <hr />
-          <p className="nd-note">{t("local.render.relaySwitch")}</p>
-          {unit.handover === null ? null : (
-            <Disclosure label={t("local.render.relayHandover")}>
-              <DocumentBody markdown={unit.handover} links="app-or-https-confirm" copyCode />
-            </Disclosure>
-          )}
-        </>
-      );
+      return <Divider note={t("local.render.relaySwitch")} label={t("local.render.relayHandover")} markdown={unit.handover} />;
     case "relay_prompt":
-      return (
-        <Disclosure label={t("local.render.relayPrompt")}>
-          <DocumentBody markdown={unit.text} links="app-or-https-confirm" copyCode />
-        </Disclosure>
-      );
+      return <DocumentDisclosure label={t("local.render.relayPrompt")} markdown={unit.text} />;
     case "file_switch":
       return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
     case "gap":
@@ -276,13 +282,33 @@ function isQuiet(unit: DisplayUnit): boolean {
   return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");
 }
 
+// 押しても発言の操作（コピー・元の行）を開閉しない所。中の押せる要素と、文字を選んだ後の指を離した所
+const PRESSABLE = "a, button, input, select, textarea, summary, label, [role='button']";
+const isPlainPress = (event: MouseEvent<HTMLElement>): boolean =>
+  !(event.target instanceof Element && event.target.closest(PRESSABLE) !== null) && (window.getSelection?.()?.isCollapsed ?? true);
+
 export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Props) {
   const at = "at" in unit ? unit.at : null;
   const source = sourceOf(unit);
   const copyText = copyTextOf(unit);
   const hasSource = source !== null && sources !== undefined;
+  // スマートフォンの幅では、発言の操作を、発言を押したときだけ出す（ui.css の「発言の操作」）。ほかの幅では、この値を見た目に使わない
+  const [selected, setSelected] = useState(false);
+  const hasActions = copyText !== null || hasSource;
   return (
-    <div className="nd-unit" data-kind={unit.kind} data-quiet={isQuiet(unit)}>
+    <div
+      className="nd-unit"
+      data-kind={unit.kind}
+      data-quiet={isQuiet(unit)}
+      data-selected={hasActions ? selected : undefined}
+      onClick={
+        hasActions
+          ? (event) => {
+              if (isPlainPress(event)) setSelected(!selected);
+            }
+          : undefined
+      }
+    >
       <div className="nd-unit-body">
         <Body unit={unit} images={images} subagents={subagents} {...(sources ? { sources } : {})} />
       </div>

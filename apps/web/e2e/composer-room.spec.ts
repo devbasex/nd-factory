@@ -268,7 +268,8 @@ test.describe("幅の狭い画面", () => {
     const world = await open(page);
     world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
     await field(page).focus();
-    await expect(field(page)).toHaveAttribute("placeholder", /区切りで読まれます/);
+    // スマートフォンの幅では、止めるボタンの下に潜らない短い文にする（#1270）
+    await expect(field(page)).toHaveAttribute("placeholder", "返信（次の区切りで）");
     // 幅 360 でも切れない
     await page.setViewportSize({ width: 360, height: 500 });
     const cut = await field(page).evaluate((el: HTMLTextAreaElement) => {

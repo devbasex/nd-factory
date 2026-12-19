@@ -9,8 +9,10 @@ import { App, type CfnElement } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { beforeAll, describe, expect, it } from "vitest";
-import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS, EXECUTION_OPERATIONS } from "../lib/api-operations.ts";
+import { ALLOWED_DOMAIN_OPERATIONS, DECISION_OPERATIONS, LOCAL_USER_OPERATIONS, NOTICE_OPERATIONS, PROJECT_OPERATIONS, SECRET_OPERATIONS, SIGNIN_TEAM_OPERATIONS } from "../lib/api-operations.ts";
 import { AppStack } from "../lib/app-stack.ts";
+import { checkTemplateStage } from "../lib/assembly-check.ts";
+import { confirmationStage } from "../lib/confirmation-stage.ts";
 import { MACHINE_API_ENV } from "../../packages/contracts/test/fixtures/machine-env.ts";
 import { MACHINE_API_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
@@ -182,6 +184,7 @@ describe("AppStack（client_id なし）", () => {
         "LOCAL_MAX_STORED_BYTES",
         "LOCAL_TABLE",
         "MACHINE_SOCKET_ENDPOINT",
+        "ND_CONFIRMATION_STAGE",
         "ND_RUNTIME_DOWNLOAD_URL",
         "ND_RUNTIME_MIN_VERSION",
         "ND_RUNTIME_SHA256",
@@ -347,20 +350,20 @@ describe("AppStack（client_id なし）", () => {
     expect(JSON.stringify(cfg.api_url)).toContain("ApiEndpoint");
     expect(JSON.stringify(cfg.client_id)).toContain("Ref");
     // 画面の配信の置き換え（SourceMarkers に config.json を持つもの）。nd ランタイムの配布物の置き換えは別に 1 つある
-    const deploy = soleResource(built.template, "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined);
+    const deploy = soleResource(built.template, "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined && JSON.stringify(r.Properties?.DestinationBucketName).includes("WebBucket"));
     expect(deploy.props.SourceMarkers).toBeDefined();
     expect(deploy.props.DistributionPaths).toEqual(["/*"]);
     // 開いたままのページが前の版のチャンクを取れるように、旧いファイルを消さない（#12 の決定 2）
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 19 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターの 46 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、実行の場所の 2 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分の 47 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 7 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
-    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(19 + 46 + 28 + 2 + 4 + 7 + 3 + 7);
+    const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
+    expect(expected).toHaveLength(21 + 47 + 28 + 4 + 7 + 3 + 7);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -410,8 +413,7 @@ describe("AppStack（client_id なし）", () => {
   });
 
   it("既定の振る舞いに、書き換えの関数が viewer request でちょうど 1 つ結ばれる（#177 の受け入れ条件 8）", () => {
-    const fn = onlyResource(built.template, "AWS::CloudFront::Function");
-    expect(fn.props.Name).toBe("acme-test-web-rewrite");
+    const fn = soleResource(built.template, "書き換えの関数", (r) => r.Type === "AWS::CloudFront::Function" && r.Properties?.Name === "acme-test-web-rewrite");
     expect(fn.props.AutoPublish).toBe(true);
     expect(fn.props.FunctionCode).toBe(WEB_REWRITE_CODE);
     expect((fn.props.FunctionConfig as { Runtime: string }).Runtime).toBe("cloudfront-js-2.0");
@@ -834,23 +836,30 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(purge.some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(false);
   });
 
-  it("API の関数と定期ジョブの関数は、承認の表（と、使わなくなった sprints・events の表）を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）", () => {
+  it("API の関数と定期ジョブの関数は、承認の表（と、使わなくなった sprints・events の表）を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）。退会とチームの削除の残りを消す定期ジョブだけが、チームの行を消せる（#131）", () => {
     for (const name of ["acme-test-machine-api", "acme-test-local-purge"]) {
       const can = (action: string, table: string) =>
         statementsFor(built.template, functionNamed(built.template, name), `dynamodb:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${tableNamed(built.template, `acme-test-db-${table}`).id}"`));
       for (const table of ["sprints", "events", "decisions"]) for (const action of ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem"]) expect(can(action, table), `${name} ${action} ${table}`).toBe(true);
-      expect(["GetItem", "PutItem", "UpdateItem", "DeleteItem"].map((a) => can(a, "teams"))).toEqual([true, false, false, false]);
+      expect(["GetItem", "PutItem", "UpdateItem", "DeleteItem"].map((a) => can(a, "teams"))).toEqual([true, false, false, name.endsWith("local-purge")]);
       expect(["GetItem", "UpdateItem", "ConditionCheckItem", "PutItem", "DeleteItem"].map((a) => can(a, "projects"))).toEqual([true, true, true, name.endsWith("local-purge"), false]);
       const queries = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:Query").some((st) => JSON.stringify(st["Resource"]).includes("/index/transfers"));
       expect(queries, name).toBe(name.endsWith("local-purge"));
     }
   });
 
+  it("定期ジョブの関数は、退会とチームの削除の残りを消すために、表 users・notices・teams・secrets を引いて行を消せるが、行を書けない（#131）", () => {
+    const purge = functionNamed(built.template, "acme-test-local-purge");
+    const can = (action: string, table: string) => statementsFor(built.template, purge, `dynamodb:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${tableNamed(built.template, `acme-test-db-${table}`).id}"`));
+    for (const table of ["users", "notices", "teams", "secrets"]) expect(["Query", "DeleteItem", "UpdateItem"].map((a) => can(a, table)), table).toEqual([true, true, false]);
+    expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
+  });
+
   it("本文の S3 の保存先を作らない（置き場は画面の配信と、画像の一時置き場と、エディターのページだけ）", () => {
     built.template.resourceCountIs("AWS::S3::Bucket", 3);
   });
 
-  // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machines.md の「画像で守ること」
+  // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machine-inputs.md の「画像で守ること」
   const imagesBucket = () => soleResource(built.template, "InputImagesBucket", (r) => r.Type === "AWS::S3::Bucket" && JSON.stringify(r.Properties).includes("expire-input-images"));
 
   it("画像の一時置き場は公開せず SSE-S3 で暗号化し、バージョニングを使わず、1 日の後に画像と途中の送信を消す", () => {
@@ -948,8 +957,9 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     const out = app.synth().directory;
     const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads")))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
     expect(readFileSync(file, "utf8")).toBe(content);
+    // 画面・nd ランタイムの配布物・エディターのページの 3 つ
     const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
-    expect(deployments).toHaveLength(2);
+    expect(deployments).toHaveLength(3);
     // 古い版のファイルを消さない
     expect(deployments.every((d) => d.Properties?.["Prune"] === false)).toBe(true);
   });
@@ -966,7 +976,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
   });
 });
 
-// セッションのエディター（#681。docs/nd-factory/detail/machines.md の「要る権限と月額」）
+// セッションのエディター（#681。docs/nd-factory/detail/session-editor.md の「要る権限と月額」）
 describe("AppStack のセッションのエディターの中継", () => {
   const built = buildLocal();
   const relay = () => functionNamed(built.template, "acme-test-editor-relay");
@@ -1046,6 +1056,43 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(variablesOf(relay())["EDITOR_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [editor.id, "DomainName"] }]] });
   });
 
+  it("エディターのオリジンの応答には、viewer response の関数が画面のオリジンと中継の URL を入れた CSP を付ける", () => {
+    const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
+    const associations = (editor.props["DistributionConfig"] as { DefaultCacheBehavior: { FunctionAssociations?: { EventType: string; FunctionARN: unknown }[] } }).DefaultCacheBehavior.FunctionAssociations ?? [];
+    const fn = soleResource(built.template, "ヘッダーの関数", (r) => r.Type === "AWS::CloudFront::Function" && r.Properties?.["Name"] === "acme-test-editor-headers");
+    expect(associations).toEqual([{ EventType: "viewer-response", FunctionARN: { "Fn::GetAtt": [fn.id, "FunctionARN"] } }]);
+    const code = JSON.stringify(fn.props["FunctionCode"]);
+    expect(code).toContain("frame-ancestors https://");
+    expect(code).toContain(webDistribution(built.template).id);
+    expect(code).toContain(relayApi().id);
+    expect(code).toContain("https://open-vsx.org");
+  });
+
+  it("エディターのページは画面の置き場に載せず、エディターの置き場へ設定の値（画面のオリジンと中継の URL）とともに載せる", () => {
+    const deployments = Object.values(resources(built.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
+    const editor = deployments.filter((r) => JSON.stringify(r.Properties?.["DestinationBucketName"]).includes("EditorBucket"));
+    expect(editor).toHaveLength(1);
+    const props = editor[0]!.Properties!;
+    expect(JSON.stringify(props["DistributionId"])).toContain("EditorDistribution");
+    const markers = JSON.stringify(props["SourceMarkers"]);
+    expect(markers).toContain(webDistribution(built.template).id);
+    expect(markers).toContain(relayApi().id);
+    expect(props["SystemMetadata"]).toEqual({ "cache-control": "no-cache" });
+  });
+
+  it("画面のアセットには editor/ を入れず、エディターのアセットはそのページだけを持つ", () => {
+    // アセットの写しを見るので、写しを飛ばす newApp は使わない
+    const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
+    new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
+    const out = app.synth().directory;
+    const assets = readdirSync(out).filter((d) => d.startsWith("asset.")).map((d) => join(out, d));
+    const web = assets.filter((dir) => existsSync(join(dir, "index.html")) && readFileSync(join(dir, "index.html"), "utf8").includes("<title>test</title>"));
+    expect(web).toHaveLength(1);
+    expect(existsSync(join(web[0]!, "editor"))).toBe(false);
+    const editor = assets.filter((dir) => existsSync(join(dir, "index.html")) && readFileSync(join(dir, "index.html"), "utf8").includes("<title>editor</title>"));
+    expect(editor).toHaveLength(1);
+  });
+
   it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {
     expect(relay().props["VpcConfig"]).toBeUndefined();
     expect(hourlyCostResources(built.template)).toEqual([]);
@@ -1088,7 +1135,7 @@ describe("AppStack の量の上限と最小の版", () => {
 
 // NOTE: 現状固定。#1092 で、利用者とチームの操作の一覧を手で書く形から、形の正本の操作の表（#4 が持つ操作）から引く形へ寄せる前の一覧を固定する
 describe("SIGNIN_TEAM_OPERATIONS", () => {
-  it("利用者とログインの 7 つと、チーム・席・招待の 12 の操作である", () => {
+  it("利用者とログインの 8 つと、チーム・席・招待の 13 の操作である", () => {
     expect([...SIGNIN_TEAM_OPERATIONS].sort()).toEqual(
       [
         "sessions.create",
@@ -1098,6 +1145,7 @@ describe("SIGNIN_TEAM_OPERATIONS", () => {
         "login_links.create",
         "logins.create",
         "logins.delete",
+        "users.delete",
         "teams.list",
         "teams.get",
         "teams.create",
@@ -1106,11 +1154,33 @@ describe("SIGNIN_TEAM_OPERATIONS", () => {
         "seats.update",
         "seats.delete",
         "seats.leave",
+        "teams.delete",
         "invitations.list",
         "invitations.create",
         "invitations.accept",
         "invitations.delete",
       ].sort(),
     );
+  });
+});
+
+// 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」）。合成は設定から段階を決めて関数の環境変数へ入れ、
+// 反映の直前の検査が設定から決め直した段階と照らして通る
+describe("AppStack の人の確定の段階", () => {
+  it.each([
+    ["2 つのキーが無い", BASE_SETTINGS, "human"],
+    ["開発", { ...BASE_SETTINGS, launch_declared: false, environment_kind: "development" }, "ai"],
+    ["宣言していない本番", { ...BASE_SETTINGS, launch_declared: false, environment_kind: "production" }, "ai"],
+    ["商用利用を宣言した本番", { ...BASE_SETTINGS, launch_declared: true, environment_kind: "production" }, "human"],
+  ] as Array<[string, Settings, "ai" | "human"]>)("%sの設定は、API の関数に段階 %s を入れ、反映の側の照合を通る", (_name, settings, stage) => {
+    const template = build(settings).template.toJSON();
+    expect(confirmationStage(settings)).toBe(stage);
+    const api = Object.values(template.Resources as Record<string, { Type: string; Properties: Record<string, unknown> }>).find(
+      (r) => r.Type === "AWS::Lambda::Function" && r.Properties["FunctionName"] === "acme-test-api-fn",
+    );
+    expect((api?.Properties["Environment"] as { Variables: Record<string, unknown> }).Variables["ND_CONFIRMATION_STAGE"]).toBe(stage);
+    expect(checkTemplateStage(template, confirmationStage(settings))).toEqual([]);
+    // 違う段階を期待すると止まる
+    expect(checkTemplateStage(template, stage === "ai" ? "human" : "ai")).not.toEqual([]);
   });
 });

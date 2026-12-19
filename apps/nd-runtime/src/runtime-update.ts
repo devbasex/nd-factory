@@ -12,7 +12,7 @@ import type { Io } from "./io.ts";
 import { REQUEST_SPACING_MS } from "./schedule.ts";
 import { isErrno, readState, writeFileAtomic } from "./state.ts";
 
-// nd ランタイムが自分を新しい版へ入れ替える（#700。docs/nd-factory/detail/machines.md の「画面からの更新」）。
+// nd ランタイムが自分を新しい版へ入れ替える（#700。docs/nd-factory/detail/runtime-update.md の「画面からの更新」）。
 // サーバーの応答は信じず、固定した配布キー（state.json の response_trust）が署名したマニフェストの版と SHA-256 だけを信じる。
 // 入れ替えたら終了コード 5 で終わり、常駐サービスに起こし直させる。コンテナと ndf run は別のプロセスなので止まらない。
 // 新しい版が起きられなければ、切り離して残した前の版の見張り（watchUpdate）が、前の版へ戻して起こし直す

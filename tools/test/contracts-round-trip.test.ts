@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -126,6 +126,7 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "login_links.create",
   "logins.create",
   "logins.delete",
+  "users.delete",
   "teams.list",
   "teams.get",
   "teams.create",
@@ -134,6 +135,7 @@ const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
   "seats.update",
   "seats.delete",
   "seats.leave",
+  "teams.delete",
   "invitations.list",
   "invitations.create",
   "invitations.accept",
@@ -173,6 +175,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.rename",
   "consultations.create",
   "consultations.push",
+  "consultation_diffs.list",
   "session_editors.open",
   "session_editors.close",
   "ndf_auths.get",
@@ -220,16 +223,16 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list"];
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-/** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・クラウドの連携・実行の場所の 12 の操作。スタックの PROJECT_OPERATIONS の残りと EXECUTION_OPERATIONS と同じ集まり */
-const EXECUTION_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "work_repositories.create", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get", "execution_settings.get", "execution_settings.update"];
+/** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・クラウドの連携の 10 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
+const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "work_repositories.create", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補と実行の場所の 3 の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#754 はシークレットの 4 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#754 はシークレットの 4 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
   { kind: "receiver", receiver: "github", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
@@ -1650,7 +1653,7 @@ describe("リポジトリの形の正本", () => {
       const { views, issues } = operationViews(await loadContracts());
       expect(views.length).toBeGreaterThan(0);
       // やめた機能（docs/nd-factory/design.md の機能一覧）だけは、どの操作にも無い
-      expect([...issues, ...operationIssues(views, loadGenerated())]).toEqual(["F9", "F10", "F13"].map((f) => `どの操作の機能にも無い: ${f}`));
+      expect([...issues, ...operationIssues(views, loadGenerated())]).toEqual(["F9", "F10", "F13", "F17"].map((f) => `どの操作の機能にも無い: ${f}`));
     },
     SYNTH_TIMEOUT,
   );
@@ -1665,6 +1668,9 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
+    // エディターのページ（スタックがエディターの置き場へ載せる）
+    mkdirSync(join(webDist, "editor"));
+    writeFileSync(join(webDist, "editor", "index.html"), "<!doctype html><title>editor</title>\n");
     // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで、1 行目のバージョンと SHA-256 を求める）
     writeFileSync(join(webDist, "nd-runtime.mjs"), "// nd-runtime 2026.1216.2230\nexport const main = () => 0;\n");
     synthRoutes = synthesize(webDist, outDir);

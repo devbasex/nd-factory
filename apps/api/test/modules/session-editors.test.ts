@@ -7,15 +7,16 @@ import type { Id } from "@nd-factory/core/ids";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createEditorRelayHandler } from "../../src/entries/editor-relay-fn.ts";
 import { forgetLinkedForTest } from "../../src/modules/editors/relay.ts";
-import { EDITOR_PROTOCOL, EDITOR_TICKET_HEADER, EDITOR_TICKET_PROTOCOL_PREFIX, hashTicket } from "../../src/modules/editors/tickets.ts";
+import { EDITOR_PROTOCOL, EDITOR_TICKET_HEADER, EDITOR_TICKET_PROTOCOL_PREFIX } from "@nd-factory/core/editor-relay";
+import { hashTicket } from "../../src/modules/editors/tickets.ts";
 import { containersHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
-import { editorInstructions, hasPendingEditors, readEditors, type EditorAccess } from "../../src/modules/local/editors.ts";
+import { closeLoginEditors, editorInstructions, hasPendingEditors, readEditors, type EditorAccess } from "../../src/modules/local/editors.ts";
 import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
 import { fakeConnections } from "./machine-harness.ts";
 import { delegation, human, MCH, MEMBER, OWNER, refusal, SES, TEAM, world } from "./world.ts";
 
-// セッションのエディターを開く・閉じる操作と、nd ランタイムへのチケットの受け渡し（machines.md の「開くまでの流れ」「接続チケット」「切るとき」）
+// セッションのエディターを開く・閉じる操作と、nd ランタイムへのチケットの受け渡し（session-editor.md の「開くまでの流れ」「接続チケット」「切るとき」）
 
 const RELAY_URL = "wss://relay.example.com/acme-test-ws";
 const EDITOR_ORIGIN = "https://editor.example.com";
@@ -184,6 +185,24 @@ describe("切るとき", () => {
     const ctx = { principal: human(OWNER), db: at.db, clock: at.clock } as unknown as Parameters<typeof handler>[1];
     expect((await handler({ machine_id: MCH, removal_kind: "uninstalled" }, ctx)).result).toMatchObject({ ok: true });
     expect(at.relay.deleted.sort()).toEqual([...cut].sort());
+  });
+
+  it("サインアウトでは、そのサインインで開いたものだけを切り、連携の解除ではその主体で開いたものをすべて切る", async () => {
+    const at = setup();
+    const other = { ...human(OWNER), sessionId: "session-2" } as ReturnType<typeof human>;
+    const first = await linked(at);
+    const second = await at.open(other);
+    expect(second).toMatchObject({ ok: true });
+    expect(await readEditors(at.db, MCH)).toEqual(expect.arrayContaining([expect.objectContaining({ editor_id: first, cognito_sub: `sub-${OWNER}`, login_session_id: "session-1" })]));
+
+    expect(await closeLoginEditors(at.access, at.db, OWNER, { cognitoSub: `sub-${OWNER}`, sessionId: "session-1" })).toBe(1);
+    expect(at.relay.deleted.sort()).toEqual([...cut].sort());
+    expect((await readEditors(at.db, MCH)).map((row) => row.editor_id)).toEqual([second.item["editor_id"]]);
+
+    // ほかの主体のものは切らない
+    expect(await closeLoginEditors(at.access, at.db, OWNER, { cognitoSub: "sub-other" })).toBe(0);
+    expect(await closeLoginEditors(at.access, at.db, OWNER, { cognitoSub: `sub-${OWNER}` })).toBe(1);
+    expect(await readEditors(at.db, MCH)).toEqual([]);
   });
 
   it("ほかの人がセッションを止めようとしても、エディターは切れない", async () => {

@@ -354,6 +354,56 @@
       }
     },
 
+    "/v1/users/delete": {
+      "post": {
+        "operationId": "users.delete",
+        "description": "delete users",
+        "x-same-target": [
+          "version"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/users.delete.item"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "results per item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/users.delete.result"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "request error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
     "/v1/allowed_domains/list": {
       "post": {
         "operationId": "allowed_domains.list",
@@ -877,6 +927,56 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/seats.leave.result"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "request error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "/v1/teams/delete": {
+      "post": {
+        "operationId": "teams.delete",
+        "description": "delete teams",
+        "x-same-target": [
+          "team_id"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/teams.delete.item"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "results per item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/teams.delete.result"
                   }
                 }
               }
@@ -3138,250 +3238,6 @@
       }
     },
 
-    "/v1/execution_settings/get": {
-      "post": {
-        "operationId": "execution_settings.get",
-        "description": "get execution_settings",
-        "x-same-target": "item",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "minItems": 1,
-                "maxItems": 100,
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/execution_settings.get.item"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "results per item",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/execution_settings.get.result"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "request error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-
-    "/v1/execution_settings/update": {
-      "post": {
-        "operationId": "execution_settings.update",
-        "description": "update execution_settings",
-        "x-same-target": [
-          "team_id"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "minItems": 1,
-                "maxItems": 100,
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/execution_settings.update.item"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "results per item",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/execution_settings.update.result"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "request error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-
-    "/v1/model_keys/list": {
-      "post": {
-        "operationId": "model_keys.list",
-        "description": "list model_keys",
-        "x-same-target": "item",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "minItems": 1,
-                "maxItems": 100,
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/model_keys.list.item"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "results per item",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/model_keys.list.result"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "request error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-
-    "/v1/model_keys/create": {
-      "post": {
-        "operationId": "model_keys.create",
-        "description": "create model_keys",
-        "x-same-target": "item",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "minItems": 1,
-                "maxItems": 100,
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/model_keys.create.item"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "results per item",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/model_keys.create.result"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "request error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-
-    "/v1/model_keys/delete": {
-      "post": {
-        "operationId": "model_keys.delete",
-        "description": "delete model_keys",
-        "x-same-target": [
-          "model_key_id"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "minItems": 1,
-                "maxItems": 100,
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/model_keys.delete.item"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "results per item",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/model_keys.delete.result"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "request error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-
     "/v1/machines/list": {
       "post": {
         "operationId": "machines.list",
@@ -4886,6 +4742,54 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/consultations.push.result"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "request error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "/v1/consultation_diffs/list": {
+      "post": {
+        "operationId": "consultation_diffs.list",
+        "description": "list consultation_diffs",
+        "x-same-target": "item",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/consultation_diffs.list.item"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "results per item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/consultation_diffs.list.result"
                   }
                 }
               }
@@ -6813,6 +6717,26 @@
         "additionalProperties": false
       },
 
+      "users.delete.item": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "idempotency_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "version",
+          "idempotency_key"
+        ],
+        "additionalProperties": false
+      },
+
       "allowed_domains.list.item": {
         "type": "object",
         "properties": {
@@ -7040,6 +6964,26 @@
         },
         "required": [
           "team_id"
+        ],
+        "additionalProperties": false
+      },
+
+      "teams.delete.item": {
+        "type": "object",
+        "properties": {
+          "team_id": {
+            "type": "string",
+            "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "team_id",
+          "version"
         ],
         "additionalProperties": false
       },
@@ -8677,126 +8621,6 @@
         "additionalProperties": false
       },
 
-      "execution_settings.get.item": {
-        "type": "object",
-        "properties": {
-          "team_id": {
-            "type": "string",
-            "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          }
-        },
-        "required": [
-          "team_id"
-        ],
-        "additionalProperties": false
-      },
-
-      "execution_settings.update.item": {
-        "type": "object",
-        "properties": {
-          "inference": {
-            "type": "string",
-            "enum": [
-              "managed",
-              "byok"
-            ]
-          },
-          "team_id": {
-            "type": "string",
-            "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "inference",
-          "team_id",
-          "version"
-        ],
-        "additionalProperties": false
-      },
-
-      "model_keys.list.item": {
-        "type": "object",
-        "properties": {
-          "team_id": {
-            "type": "string",
-            "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          },
-          "cursor": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "team_id"
-        ],
-        "additionalProperties": false
-      },
-
-      "model_keys.create.item": {
-        "type": "object",
-        "properties": {
-          "provider": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096
-          },
-          "team_id": {
-            "type": "string",
-            "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-          }
-        },
-        "required": [
-          "provider",
-          "key",
-          "team_id",
-          "idempotency_key"
-        ],
-        "additionalProperties": false
-      },
-
-      "model_keys.delete.item": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 10000
-          },
-          "team_id": {
-            "type": "string",
-            "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "model_key_id": {
-            "type": "string",
-            "pattern": "^key_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          }
-        },
-        "required": [
-          "team_id",
-          "model_key_id"
-        ],
-        "additionalProperties": false
-      },
-
       "machines.list.item": {
         "type": "object",
         "properties": {
@@ -9026,6 +8850,13 @@
                 "type": "string",
                 "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
               },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "ended"
+                ]
+              },
               "limit": {
                 "type": "integer",
                 "minimum": 1,
@@ -9056,6 +8887,13 @@
               "machine_id": {
                 "type": "string",
                 "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "ended"
+                ]
               },
               "limit": {
                 "type": "integer",
@@ -9705,6 +9543,10 @@
           "web": {
             "type": "boolean"
           },
+          "folder": {
+            "type": "string",
+            "pattern": "^(?:\\.|\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}(?:\\/\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}){0,31})$"
+          },
           "idempotency_key": {
             "type": "string",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -9740,6 +9582,25 @@
           "machine_id",
           "session_id",
           "commit"
+        ],
+        "additionalProperties": false
+      },
+
+      "consultation_diffs.list.item": {
+        "type": "object",
+        "properties": {
+          "machine_id": {
+            "type": "string",
+            "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "session_id": {
+            "type": "string",
+            "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "machine_id",
+          "session_id"
         ],
         "additionalProperties": false
       },
@@ -13020,6 +12881,332 @@
         ]
       },
 
+      "users.delete.result": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "item": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "user_id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "ok",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "item_invalid"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 404
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "not_found"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 403
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "role_insufficient"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "version_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "state_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 422
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "idempotency_key_reused"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "in_progress"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "last_owner"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "too_many_teams"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "login_delete_in_progress"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        ]
+      },
+
       "allowed_domains.list.result": {
         "oneOf": [
           {
@@ -15147,6 +15334,216 @@
                   "reason": {
                     "type": "string",
                     "const": "last_owner"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        ]
+      },
+
+      "teams.delete.result": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "item": {
+                "type": "object",
+                "properties": {
+                  "team_id": {
+                    "type": "string",
+                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "team_id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "ok",
+              "item"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "item_invalid"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 404
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "not_found"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 403
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "role_insufficient"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "version_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "state_mismatch"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "team_has_projects"
                   },
                   "fields": {
                     "type": "array",
@@ -29467,913 +29864,6 @@
         ]
       },
 
-      "execution_settings.get.result": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "ok": {
-                "type": "boolean",
-                "const": true
-              },
-              "item": {
-                "type": "object",
-                "properties": {
-                  "team_id": {
-                    "type": "string",
-                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  },
-                  "inference": {
-                    "type": "string",
-                    "enum": [
-                      "managed",
-                      "byok"
-                    ]
-                  },
-                  "version": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "team_id",
-                  "inference",
-                  "version"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "ok",
-              "item"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "oneOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 400
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "item_invalid"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "not_found"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 403
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "role_insufficient"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              }
-            ]
-          }
-        ]
-      },
-
-      "execution_settings.update.result": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "ok": {
-                "type": "boolean",
-                "const": true
-              },
-              "item": {
-                "type": "object",
-                "properties": {
-                  "team_id": {
-                    "type": "string",
-                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  },
-                  "version": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "team_id",
-                  "version"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "ok",
-              "item"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "oneOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 400
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "item_invalid"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "not_found"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 403
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "role_insufficient"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 409
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "version_mismatch"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 409
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "state_mismatch"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              }
-            ]
-          }
-        ]
-      },
-
-      "model_keys.list.result": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "ok": {
-                "type": "boolean",
-                "const": true
-              },
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "model_key_id": {
-                      "type": "string",
-                      "pattern": "^key_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                    },
-                    "provider": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 64
-                    },
-                    "created_at": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                    },
-                    "last_used_at": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time",
-                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "model_key_id",
-                    "provider",
-                    "created_at",
-                    "last_used_at"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "next_cursor": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "ok",
-              "items",
-              "next_cursor"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "oneOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 400
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "item_invalid"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "not_found"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 403
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "role_insufficient"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              }
-            ]
-          }
-        ]
-      },
-
-      "model_keys.create.result": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "ok": {
-                "type": "boolean",
-                "const": true
-              },
-              "item": {
-                "type": "object",
-                "properties": {
-                  "model_key_id": {
-                    "type": "string",
-                    "pattern": "^key_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  },
-                  "team_id": {
-                    "type": "string",
-                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  }
-                },
-                "required": [
-                  "model_key_id",
-                  "team_id"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "ok",
-              "item"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "oneOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 400
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "item_invalid"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "not_found"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 403
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "role_insufficient"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 409
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "version_mismatch"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 409
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "state_mismatch"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 422
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "idempotency_key_reused"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 409
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "in_progress"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              }
-            ]
-          }
-        ]
-      },
-
-      "model_keys.delete.result": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "ok": {
-                "type": "boolean",
-                "const": true
-              },
-              "item": {
-                "type": "object",
-                "properties": {
-                  "model_key_id": {
-                    "type": "string",
-                    "pattern": "^key_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  }
-                },
-                "required": [
-                  "model_key_id"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "ok",
-              "item"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "oneOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 400
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "item_invalid"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 404
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "not_found"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 403
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "role_insufficient"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 409
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "version_mismatch"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "ok": {
-                    "type": "boolean",
-                    "const": false
-                  },
-                  "status": {
-                    "type": "number",
-                    "const": 409
-                  },
-                  "reason": {
-                    "type": "string",
-                    "const": "state_mismatch"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "ok",
-                  "status",
-                  "reason"
-                ],
-                "additionalProperties": false
-              }
-            ]
-          }
-        ]
-      },
-
       "machines.list.result": {
         "oneOf": [
           {
@@ -35579,6 +35069,10 @@
                             "web": {
                               "type": "boolean"
                             },
+                            "folder": {
+                              "type": "string",
+                              "pattern": "^(?:\\.|\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}(?:\\/\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}){0,31})$"
+                            },
                             "push": {
                               "anyOf": [
                                 {
@@ -35587,6 +35081,17 @@
                                     "commit": {
                                       "type": "string",
                                       "pattern": "^[0-9a-f]{40}$"
+                                    },
+                                    "base": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^[0-9a-f]{40}$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     },
                                     "state": {
                                       "type": "string",
@@ -40113,6 +39618,302 @@
                   "reason": {
                     "type": "string",
                     "const": "runtime_outdated"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "diff_changed"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "diff_behind"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "diff_incomplete"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        ]
+      },
+
+      "consultation_diffs.list.result": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machine_id": {
+                      "type": "string",
+                      "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "session_id": {
+                      "type": "string",
+                      "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "theme_id": {
+                      "type": "string",
+                      "pattern": "^thm_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "commit": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{40}$"
+                    },
+                    "base": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{40}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "behind": {
+                      "type": "boolean"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    },
+                    "files": {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          "change": {
+                            "type": "string",
+                            "enum": [
+                              "added",
+                              "modified",
+                              "deleted"
+                            ]
+                          },
+                          "patch": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "change",
+                          "patch"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "received_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "machine_id",
+                    "session_id",
+                    "theme_id",
+                    "commit",
+                    "base",
+                    "behind",
+                    "complete",
+                    "files",
+                    "received_at"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "items",
+              "next_cursor"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "item_invalid"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 404
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "not_found"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 403
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "role_insufficient"
                   },
                   "fields": {
                     "type": "array",
@@ -47004,7 +46805,6 @@
                       "enum": [
                         "compute",
                         "inference",
-                        "byok_inference",
                         "machine_time"
                       ]
                     },

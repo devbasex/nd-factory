@@ -10,6 +10,8 @@
 | --- | --- | --- | --- |
 | `prefix` | 必須 | 資源の接頭辞。小文字の英数字とハイフンで 3〜20 文字。`aws` で始めない | すべてのスタック（名前と利用者プールのドメイン） |
 | `environment` | 必須 | 環境の名前。小文字の英数字で 2〜10 文字 | すべてのスタック（名前とタグ） |
+| `launch_declared` | 任意 | 商用利用を宣言したか（`true` か `false`）。`environment_kind` とともに人の確定の段階を決める。2 つのどちらかが無ければ段階は `human`（[api.md の「人の確定の段階」](../nd-factory/detail/api.md#人の確定の段階)）。運用する環境では、この 2 つのキーを含む版の準備と反映が動いてから書く | アプリのスタック（API の関数の環境変数 `ND_CONFIRMATION_STAGE`）・反映のパイプライン（反映の直前の検査） |
+| `environment_kind` | 任意 | 環境の種類（`development` か `production`）。`launch_declared` が `true` で `production` なら段階は `human`、ほかは `ai` | 同上 |
 | `login.google` | 必須 | Google でログインを受ける。`client_id` が無い間は IdP を作らず、画面は「設定の待ち」を示す | アプリのスタック |
 | `login.google.client_id` | 任意 | Google の Web アプリのクライアントの ID。secret は秘密の器 `<prefix>/<environment>/google-oauth` に入れる。値を入れて確かめた後にだけ書く（[idp-and-apps.md](idp-and-apps.md)） | アプリのスタック |
 | `login.github` | 任意 | GitHub でのサインインを受ける。無ければサインインの手段は Google だけで、GitHub の資源を作らない。あっても `client_id` が無い間は、client secret を入れる秘密の器 `<prefix>/<environment>/github-oauth` だけを作る（[idp-and-apps.md の「GitHub の OAuth App」](idp-and-apps.md#github-の-oauth-app)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
@@ -33,6 +35,8 @@
 | `pipeline.check_role` | 任意 | 開発役のセッションが反映の結果を読む[確認のロール](../nd-factory/detail/pipeline.md#確認のロール)を作る。無ければ作らない。本番の環境には書かない。1 時間の証明の発行者が公開されてから書く | 同上 |
 | `pipeline.check_role.issuer_url` | `pipeline.check_role` があれば必須 | 1 時間の証明の発行者の URL。`https://` で始まり、末尾に `/` を付けない。同じ URL の ID プロバイダは、アカウントに 1 つしか作れない | 同上 |
 | `pipeline.check_role.subject` | `pipeline.check_role` があれば必須 | 使えるチームとプロジェクト（`<チームの ID>:<プロジェクトの ID>`） | 同上 |
+| `pipeline.session_image` | 任意 | 版ごとのセッションのイメージ（arm64 と x86_64）を反映のパイプラインで組み立てて置き、PC はそれを取るだけにする（[pipeline.md の「セッションのイメージ」](../nd-factory/detail/pipeline.md#セッションのイメージ)）。無ければ置かず、PC が最初のセッションの前に組み立てる | 反映のパイプラインのスタック（イメージの段）・PC へ配る nd ランタイム |
+| `pipeline.session_image.repository` | `pipeline.session_image` があれば必須 | ECR Public の置き場（`public.ecr.aws/<登録の別名>/<名前>`）。置き場は同じアカウントの us-east-1 に、人が先に作る | 同上 |
 | `network.vpc_cidr` | 任意 | VPC の IPv4 の CIDR。接頭辞の長さは 16〜20 で、ホストの部分を 0 にする。無ければ `10.80.0.0/16` | アプリのスタック（ネットワーク） |
 | `progress_db.max_acu` | 任意 | 進行表の DB（Aurora Serverless v2）の最大 ACU。1〜16 の 0.5 刻み。無ければ `2` | アプリのスタック（進行表の DB） |
 | `budget.monthly_usd` | 任意 | 月の予算の額（ドル）。1〜100,000 の整数。無ければ `30` | アプリのスタック（費用の見張り） |

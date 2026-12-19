@@ -17,6 +17,16 @@
       "type": "string",
       "pattern": "^[a-z0-9]{2,10}$"
     },
+    "launch_declared": {
+      "type": "boolean"
+    },
+    "environment_kind": {
+      "type": "string",
+      "enum": [
+        "development",
+        "production"
+      ]
+    },
     "login": {
       "type": "object",
       "properties": {
@@ -176,6 +186,19 @@
           "required": [
             "issuer_url",
             "subject"
+          ],
+          "additionalProperties": false
+        },
+        "session_image": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "pattern": "^public\\.ecr\\.aws\\/[a-z0-9][a-z0-9_-]{1,49}\\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?:\\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)*$"
+            }
+          },
+          "required": [
+            "repository"
           ],
           "additionalProperties": false
         }

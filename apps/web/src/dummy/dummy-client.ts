@@ -20,8 +20,6 @@ import auditRecordsList from "@nd-factory/contracts/generated/dummy/audit_record
 import delegationsCreate from "@nd-factory/contracts/generated/dummy/delegations.create.json";
 import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
-import executionSettingsGet from "@nd-factory/contracts/generated/dummy/execution_settings.get.json";
-import executionSettingsUpdate from "@nd-factory/contracts/generated/dummy/execution_settings.update.json";
 import githubInstallationsLink from "@nd-factory/contracts/generated/dummy/github_installations.link.json";
 import githubInstallationsList from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
 import githubInstallationsStart from "@nd-factory/contracts/generated/dummy/github_installations.start.json";
@@ -63,9 +61,6 @@ import machineRuntimeUpdate from "@nd-factory/contracts/generated/dummy/machine_
 import machineConcurrencyUpdate from "@nd-factory/contracts/generated/dummy/machine_concurrency.update.json";
 import machineTeamsUpdate from "@nd-factory/contracts/generated/dummy/machine_teams.update.json";
 import machinesList from "@nd-factory/contracts/generated/dummy/machines.list.json";
-import modelKeysCreate from "@nd-factory/contracts/generated/dummy/model_keys.create.json";
-import modelKeysDelete from "@nd-factory/contracts/generated/dummy/model_keys.delete.json";
-import modelKeysList from "@nd-factory/contracts/generated/dummy/model_keys.list.json";
 import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json";
 import allowedDomainsCreate from "@nd-factory/contracts/generated/dummy/allowed_domains.create.json";
 import allowedDomainsDelete from "@nd-factory/contracts/generated/dummy/allowed_domains.delete.json";
@@ -119,11 +114,14 @@ import sessionRunsDismiss from "@nd-factory/contracts/generated/dummy/session_ru
 import sessionQueueItemsDismiss from "@nd-factory/contracts/generated/dummy/session_queue_items.dismiss.json";
 import consultationsCreate from "@nd-factory/contracts/generated/dummy/consultations.create.json";
 import consultationsPush from "@nd-factory/contracts/generated/dummy/consultations.push.json";
+import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
+import teamsDelete from "@nd-factory/contracts/generated/dummy/teams.delete.json";
+import usersDelete from "@nd-factory/contracts/generated/dummy/users.delete.json";
 import seatsList from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdate from "@nd-factory/contracts/generated/dummy/seats.update.json";
 import spendCapsUpdate from "@nd-factory/contracts/generated/dummy/spend_caps.update.json";
@@ -182,6 +180,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "seats.update": seatsUpdate as DummyDoc,
   "seats.delete": seatsDelete as DummyDoc,
   "seats.leave": seatsLeave as DummyDoc,
+  "teams.delete": teamsDelete as DummyDoc,
+  "users.delete": usersDelete as DummyDoc,
   "invitations.list": invitationsList as DummyDoc,
   "invitations.create": invitationsCreate as DummyDoc,
   "invitations.accept": invitationsAccept as DummyDoc,
@@ -244,11 +244,6 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "delegations.create": delegationsCreate as DummyDoc,
   "delegations.revoke": delegationsRevoke as DummyDoc,
   "usage.get": usageGet as DummyDoc,
-  "execution_settings.get": executionSettingsGet as DummyDoc,
-  "execution_settings.update": executionSettingsUpdate as DummyDoc,
-  "model_keys.list": modelKeysList as DummyDoc,
-  "model_keys.create": modelKeysCreate as DummyDoc,
-  "model_keys.delete": modelKeysDelete as DummyDoc,
   "machines.list": machinesList as DummyDoc,
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,
@@ -263,6 +258,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_queue_items.dismiss": sessionQueueItemsDismiss as DummyDoc,
   "consultations.create": consultationsCreate as DummyDoc,
   "consultations.push": consultationsPush as DummyDoc,
+  "consultation_diffs.list": consultationDiffsList as DummyDoc,
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,

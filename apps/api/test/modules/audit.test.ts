@@ -3,7 +3,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type AuditRow, auditCodec } from "@nd-factory/contracts/rows/audit";
 import { projectCodec } from "@nd-factory/contracts/rows/projects";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
-import { cognitoSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { cognitoSubjectCodec, delegationCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
@@ -28,9 +28,10 @@ const [WEB, API, OTHER, NO_PROJECT] = [id("prj", 1), id("prj", 2), id("prj", 3),
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" };
 
 const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId: "session-1", boundAuthTime: AT, authTime: 1 });
-const delegation = (userId: Id<"usr">, projectIds: Id<"prj">[]): Principal => ({ kind: "delegation", userId, delegationId: id("dlg", 9), scope: { projectIds, operations: "manage" }, clientName: "acme-agent" });
+const delegation = (userId: Id<"usr">, projectIds: Id<"prj">[], clientName = "acme-agent"): Principal => ({ kind: "delegation", userId, delegationId: id("dlg", 9), scope: { projectIds, operations: "manage" }, clientName });
 const humanActor = (userId: string) => ({ kind: "human", user_id: userId });
-const delegationActor = (userId: string) => ({ kind: "delegation", user_id: userId, delegation_id: id("dlg", 9), client_name: "acme-agent" });
+// 記録の委任の主体は委任の ID までで、クライアントの名前を持たない（名前は委任の行から引く）
+const delegationActor = (userId: string) => ({ kind: "delegation", user_id: userId, delegation_id: id("dlg", 9) });
 
 type View = { record_id: string; occurred_at: string; actor: Record<string, unknown>; entry: string; operation: string; target: string | null; result: Record<string, unknown> };
 type Reply = { ok: true; items: View[]; next_cursor: string | null };
@@ -57,6 +58,10 @@ function world() {
     table.seed("users", writeRow(userCodec, { ...base, user_id: userId, display_name: `name-${role}`, language: "ja", time_zone: "Asia/Tokyo", login_count: 1, created_at: AT }));
     table.seed("users", writeRow(cognitoSubjectCodec, { ...base, cognito_sub: `sub-${userId}`, cognito_username: `google_${userId}`, idp: "google", subject: userId, user_id: userId, bound_auth_time: AT }));
   }
+  // 委任の行。委任の名前は記録でなくここから引く
+  const seedDelegation = (userId: Id<"usr">, clientName: string) =>
+    table.seed("users", writeRow(delegationCodec, { ...base, delegation_id: id("dlg", 9), user_id: userId, client_name: clientName, scope_project_ids: [WEB, API], scope_kind: "manage", secret_sha256: "0".repeat(64), expires_at: AT, created_at: AT }));
+  for (const userId of [OWNER, MEMBER]) seedDelegation(userId, "acme-agent");
   table.setIndex("teams", "user-seats", table.rows("teams").map(({ user_id, team_id, role }) => ({ user_id, team_id, role })));
   for (const [projectId, teamId] of [[WEB, TEAM], [API, TEAM], [OTHER, OTHER_TEAM]] as const) {
     table.seed(
@@ -99,7 +104,7 @@ function world() {
     return reply as Reply;
   };
   const ids = async (principal: Principal, item: object = {}) => (await list(principal, item)).items.map((r) => r.record_id);
-  return { table, lines, seed, call, list, ids };
+  return { table, lines, seed, seedDelegation, call, list, ids };
 }
 
 describe("操作の記録を読む（S11-1）", () => {
@@ -251,5 +256,24 @@ describe("秘密と個人情報（I9）", () => {
     const reply = await w.list(human(OWNER));
     expect(reply.items).toHaveLength(2);
     expect(JSON.stringify(reply) + w.lines.join("\n")).not.toMatch(/ops@example\.com|example-secret/);
+  });
+
+  it("委任のクライアントの名前と MCP の名乗りがメールアドレスの形でも、記録の行に残さず、名前は委任の行から引いて返す", async () => {
+    const w = world();
+    w.seedDelegation(OWNER, "ops@example.com");
+    expect(await w.call(delegation(OWNER, [WEB], "ops@example.com"), "projects.update", { project_id: WEB, name: "acme-new", version: 1 })).toMatchObject({ ok: true });
+    expect(w.table.rows("audit")).toHaveLength(2);
+    expect(JSON.stringify(w.table.rows("audit"))).not.toContain("ops@example.com");
+    const { items } = await w.list(human(OWNER));
+    expect(items[0]?.actor).toEqual({ kind: "delegation", user_id: OWNER, display_name: "name-owner", delegation_id: id("dlg", 9), client_name: "ops@example.com" });
+  });
+
+  it("委任の行が無いか読めなければ、委任のクライアントの名前の代わりに委任の ID を返す", async () => {
+    const w = world();
+    w.table.seed("users", { pk: `USER#${MEMBER}`, sk: `DELEGATION#${id("dlg", 9)}`, broken: true });
+    w.seed(1, { actor: delegationActor(OUTSIDER) });
+    w.seed(2, { actor: delegationActor(MEMBER) });
+    const { items } = await w.list(human(OWNER));
+    expect(items.map((r) => r.actor["client_name"])).toEqual([id("dlg", 9), id("dlg", 9)]);
   });
 });

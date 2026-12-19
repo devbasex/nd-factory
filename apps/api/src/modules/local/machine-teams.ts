@@ -25,7 +25,7 @@ export const machineTeamsUpdateHandler = (deps: LocalDeps): Handler => async (ra
       ...machineWrite(machine, [{ kind: "set", path: "enabled_team_ids", value: enabled }]),
       ...(item.use === "off_stop" ? await stopTeamContainers(ctx, machine.machine_id, item.team_id) : []),
     ],
-    // 使用するチームから外したら、そのチームのセッションのエディターを閉じる（machines.md の「切るとき」）
+    // 使用するチームから外したら、そのチームのセッションのエディターを閉じる（session-editor.md の「切るとき」）
     ...(item.use === "on"
       ? {}
       : {

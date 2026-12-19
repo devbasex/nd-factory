@@ -6,7 +6,7 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 // 形の正本の操作の表で #4 が持つ操作から引き、手で書かない。経路は形の正本の生成物 routes.json から作り、手で書かない
 export const SIGNIN_TEAM_OPERATIONS: readonly string[] = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と止まった実行の操作（#865）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）と、開発コンテナの一覧（#792）
+// 同じく api-fn へ経路をつなぐ、人が呼ぶ手元のマシンと手元の会話の操作（#399・#400・#402）と、セッションのコンテナの操作（#617）と、セッションのキューの読み出し（#625）と止まった実行の操作（#865）と、相談の差分の読み出し（#819）と、コマンド 1 つの登録（#619）と、NDF の認証（#626）と、開発コンテナの一覧（#792）
 export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
@@ -39,6 +39,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.rename",
   "consultations.create",
   "consultations.push",
+  "consultation_diffs.list",
   "session_editors.open",
   "session_editors.close",
   "ndf_auths.get",
@@ -87,8 +88,6 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "themes.list",
   "themes.get",
 ];
-// 同じく api-fn へ経路をつなぐ、実行の場所の操作（#6）
-export const EXECUTION_OPERATIONS: readonly string[] = ["execution_settings.get", "execution_settings.update"];
 // 同じく api-fn へ経路をつなぐ、人を待つものの数と承認の依頼の操作（#8）
 export const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 同じく api-fn へ経路をつなぐ、通知と通知先の操作（#286）
@@ -105,4 +104,4 @@ export const NOTICE_OPERATIONS: readonly string[] = [
 export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list"];
 // 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
 export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...EXECUTION_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS];

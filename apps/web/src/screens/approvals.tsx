@@ -117,6 +117,9 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
 
 const isRun = (about: BellItem["about"]) => about.type === "failure" || about.type === "interrupted";
 
+/** 一覧の 1 行の印と、答えないと何が止まるかの文。ミッションモードの最初の画面も、同じ行の作りで並べる */
+export const bellLabelOf = (item: BellItem): Pick<Entry, "badge" | "blocks"> => entryOfItem(item, () => null);
+
 function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };
@@ -477,8 +480,11 @@ function WaitingDetail({ client, io, frame, entry, text, asked, onAnswered }: Wa
   const { t } = useI18n();
   return (
     <>
-      {/* 承認の依頼は、資料が自分の題を見出しに出す */}
-      {entry.approval === null ? <h2>{text}</h2> : null}
+      {/* 選んだ行と同じ印と問いの 1 文を先頭に出し、一覧のどの行の詳細かが見て分かるようにする。承認の依頼は、この下に資料が自分の題を出す */}
+      <h2 className="nd-waiting-head" data-part="detail-head">
+        <StatusBadge {...entry.badge} />
+        <span>{text}</span>
+      </h2>
       <p className="nd-note">{t(entry.blocks)}</p>
       {entry.approval !== null ? (
         <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} />

@@ -103,13 +103,13 @@ sequenceDiagram
 
 ### 手元の会話を読み、問いに答え、文を送る流れ
 
-コンテナの中の Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、画面が 2 秒ごとに読んで解釈する。画面の答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、hook へ渡す。手順は [会話が届くまで](detail/machines.md#会話が届くまで)・[画面から問いに答える](detail/machines.md#画面から問いに答える)・[画面から会話へ文を送る](detail/machines.md#画面から会話へ文を送る) にある。
+コンテナの中の Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、画面が 2 秒ごとに読んで解釈する。画面の答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、hook へ渡す。手順は [会話が届くまで](detail/machine-conversations.md#会話が届くまで)・[画面から問いに答える](detail/machine-inputs.md#画面から問いに答える)・[画面から会話へ文を送る](detail/machine-inputs.md#画面から会話へ文を送る) にある。
 
 利用者のマシンへ外から接続しない。家や会社のネットワークに穴を開けずに使えるようにするためである。
 
 ### セッションで Issue を流す流れ
 
-人が画面でプロジェクトと自分のマシンを選ぶと、nd ランタイムがそのマシンにセッションのコンテナを作り、Claude Code の会話を始める。会話で頼んだ Issue は、コンテナの中のスーパーバイザー（`ndf supervisor`）が `ndf run` で順に流す。nd ランタイムが `ndf run --status` と `ndf supervisor --status` を読んで届け、画面が進みと承認待ちを出す。手順は [セッションのコンテナ](detail/machines.md#セッションのコンテナ)・[セッションのキュー](detail/machines.md#セッションのキュー)・[セッションの承認](detail/decisions.md#セッションの承認) にある。
+人が画面でプロジェクトと自分のマシンを選ぶと、nd ランタイムがそのマシンにセッションのコンテナを作り、Claude Code の会話を始める。会話で頼んだ Issue は、コンテナの中のスーパーバイザー（`ndf supervisor`）が `ndf run` で順に流す。nd ランタイムが `ndf run --status` と `ndf supervisor --status` を読んで届け、画面が進みと承認待ちを出す。手順は [セッションのコンテナ](detail/session-containers.md)・[セッションのキュー](detail/session-queues.md#セッションのキュー)・[セッションの承認](detail/decisions.md#セッションの承認) にある。
 
 ### 反映の流れ
 
@@ -120,7 +120,7 @@ sequenceDiagram
 | 保存先 | 何を置くか | なぜそこか |
 | --- | --- | --- |
 | DynamoDB のサービスのテーブル | 利用者・チーム・プロジェクト・承認の依頼・冪等・操作の記録。持ち主のモジュールごとに分ける | 使った分だけの課金で、VPC の外から届く |
-| DynamoDB の `local` | 手元の会話の本文・セッションのキュー・NDF の設定の写しを 30 日（[仕事のリポジトリの相談](detail/work-repository.md#会話を残す長さ) は 7 日）。NDF のユーザーの設定は正本なので、[期限なしで残す](detail/ndf-settings.md#保存するもの) | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
+| DynamoDB の `local` | 手元の会話の本文・セッションのキュー・NDF の設定の写しを 30 日（[仕事のリポジトリの相談](detail/work-repository.md#会話を残す長さ) と、その書く前の差分は 7 日）。NDF のユーザーの設定は正本なので、[期限なしで残す](detail/ndf-settings.md#保存するもの) | 中身が秘密を含みうるので、専用の KMS のキーと権限で分ける |
 | DynamoDB の `secrets` | 利用者が登録するシークレットの暗号文。登録を受ける関数は暗号化だけ、セッションへ渡す関数は復号だけができる | 席とチームの判定を 1 か所のまま使える。値は専用の KMS のキーで暗号化する（[シークレットの管理](detail/secrets.md#保管の場所)） |
 | Aurora PostgreSQL（進行テーブルの DB） | NDF が使う進行テーブル。プロジェクトごとに別のデータベースと役割。今は器だけがあり、使い道は NDF が記録を DB に置く形が決まった後に決める | NDF が PostgreSQL を前提にする。使わない間は計算が止まる |
 | Secrets Manager・SSM | 秘密の値と、設置ごとの設定 | リポジトリとコードに値を置かない |
@@ -147,7 +147,7 @@ sequenceDiagram
 | コンテキスト | 何を持つか | 今あるか |
 | --- | --- | --- |
 | 利用者とチーム（`identity`） | 利用者・ログイン・セッションの取り消し・チーム・席・招待 | ある。委任はこれから |
-| 実行（`execution`） | 手元のマシンと登録・推論の手段 | ある |
+| 実行（`execution`） | 手元のマシンと登録 | ある |
 | 手元の会話（`local`） | 会話ログとその続きの位置、セッションのキュー、画面からの答えと文、NDF の設定の写しとユーザーの設定の正本・変更の結果 | 読み出し・問いへの答え・会話の送信・NDF の設定の変更 |
 | 操作の記録（`audit`） | だれが・いつ・どの入口から・何をしたか。追記だけ | プロジェクトの記録を読める。チームの操作の記録の読み出しはこれから |
 | プラットフォーム（`platform`） | DB の用意・共通のカラム・配布物 | 一部 |
@@ -203,7 +203,7 @@ sequenceDiagram
 | I36 | 仕事のリポジトリの名前・テーマ・文書・件数は、本人と、本人がそのプロジェクトを名指しで選んだ委任だけに見せる | 守る | [仕事のリポジトリとテーマ](detail/work-repository.md#受け持つ不変条件) |
 | I37 | 「1 人だけ」のチームの席は、いつも 1 つ | 守る | 同上 |
 | I38 | 仕事のリポジトリが `private` でなければ、登録・相談・push をしない | 守る | 同上 |
-| I40 | 共有文書は、`private` と確かめた置き場にだけ出す | 守る | [手元のマシン](detail/machines.md#共有文書を出す) |
+| I40 | 共有文書は、`private` と確かめた置き場にだけ出す | 守る | [セッションのコンテナ](detail/session-containers.md#共有文書を出す) |
 | I41 | 同じリポジトリを共有文書の置き場にするほかのプロジェクトの文書は、画面・API・検索・件数に出ない | 守る | [文書ビューア](detail/documents.md#受け持つ不変条件) |
 | I42 | 共有文書のスクリプトは、画面の Cookie・ストレージ・API に届かず、WebRTC のほかでは外へも送れない | 守る | 同上 |
 
@@ -231,7 +231,7 @@ sequenceDiagram
 
 画面を 2 つのモードに分ける。**ミッションモード** は、利用者の自分の仕事の続きを主役にし、動いているプロジェクトは、人の答えが要るときと異常のときだけ割り込ませる。**チャットモード** は、Claude セッションの会話を中心にした今の画面である。当面は、ヘッダーで切り替えて使う。
 
-今動いているのはチャットモードだけで、その開発は続ける。ミッションモードの構成と理由は [ミッションモード](mission-mode.md) にある。
+チャットモードとミッションモードを切り替えられる。既定はチャットモードで、その開発は続ける。ミッションモードの構成と理由は [ミッションモード](mission-mode.md) にある。
 
 会話だけを中心にしないのは、NDF が承認のほかに人を待たず、会話の流れを見続けても、人が決めることが増えないからである。眺めるだけで仕事をした気になり、新しい構想のような、人にしかできない仕事が後回しになる。
 
@@ -255,7 +255,7 @@ sequenceDiagram
 | キューもコンテナごと | キューの Issue を流すスーパーバイザー（`ndf supervisor`）は、そのリポジトリの作業場所で `ndf run` を起動する。流している Issue の会話がどれかも、迷わず決まる |
 | 操作の名前は「新しいセッション」「再開」 | 利用者が始めたいのは会話で、コンテナはその手段である。「コンテナを起動」では、何が始まるかが伝わらない |
 
-「原則」としたのは、利用者が作った開発コンテナでは、1 つのコンテナで複数の会話が動くためである。それは 1 本ずつセッションの一覧に並べる。PC のシェルで始めた会話は扱わない（[理由](detail/machines.md#決めたことと理由)）。コンテナの作り方・認証・登録は [手元のマシン](detail/machines.md#セッションのコンテナ) にある。
+「原則」としたのは、利用者が作った開発コンテナでは、1 つのコンテナで複数の会話が動くためである。それは 1 本ずつセッションの一覧に並べる。PC のシェルで始めた会話は扱わない（[理由](detail/machines.md#決めたことと理由)）。コンテナの作り方は [セッションのコンテナ](detail/session-containers.md)、認証は [画面からの認証](detail/machine-auth.md)、登録は [手元のマシン](detail/machines.md#登録とマシンの確認) にある。
 
 ### 最初の版を狭くする（決定 5）
 
@@ -283,7 +283,7 @@ AWS の資源を変えるのは、反映のパイプラインと設置のコマ�
 
 ### 運用の知らせは 1 つの送信先へ集める（決定 9）
 
-予算・パイプラインの失敗などを 1 つの SNS のトピックへ送る。送る側ごとに宛先を設定すると、設定のキーが送る側の数だけ増える。
+予算・パイプラインの失敗・CloudWatch のアラーム（[運用の見張り](detail/cost.md#運用の見張り)）などを 1 つの SNS のトピックへ送る。送る側ごとに宛先を設定すると、設定のキーが送る側の数だけ増える。
 
 ### 通知は Web Push と Slack にする（決定 10）
 
@@ -307,9 +307,9 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 
 | 主題 | 文書 |
 | --- | --- |
-| ミッションモード（承認済みの設計。画面はまだ作っていない） | [mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
+| ミッションモード（切り替えと最初の画面はできた） | [mission-mode.md](mission-mode.md)・[detail/mission-mode.md](detail/mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | 自分の仕事を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
-| 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/machines.md](detail/machines.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
+| 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
@@ -318,8 +318,14 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | `ndf run` を打ち、進みを訳す部品 | [detail/runner.md](detail/runner.md) |
 | 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
 | ndf設定（NDF の設定を、スコープごとに画面から変える） | [detail/ndf-settings.md](detail/ndf-settings.md) |
+| 手元のマシンと nd ランタイム（常駐と登録・全体で決めたこと） | [detail/machines.md](detail/machines.md) |
+| 会話が届くまで・画面から会話へ届ける | [detail/machine-conversations.md](detail/machine-conversations.md)・[detail/machine-inputs.md](detail/machine-inputs.md) |
+| セッションのコンテナ・イメージ・キュー・前のセッションから続ける | [detail/session-containers.md](detail/session-containers.md)・[detail/session-images.md](detail/session-images.md)・[detail/session-queues.md](detail/session-queues.md)・[detail/session-handoffs.md](detail/session-handoffs.md) |
+| 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
+| 画面からの認証・画面からの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
+| セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
-| 会話の文に画像を添える（できた。[実機の確かめ](detail/machines.md#画像で確かめていないこと) が残る） | [detail/machines.md](detail/machines.md#会話の文に画像を添える) |
+| 会話の文に画像を添える（できた。[実機の確かめ](detail/machine-inputs.md#画像で確かめていないこと) が残る） | [detail/machine-inputs.md](detail/machine-inputs.md#会話の文に画像を添える) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
@@ -333,8 +339,8 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | # | 機能 | 利用者 | 場面 | 今 |
 | --- | --- | --- | --- | --- |
 | F1 | Google か GitHub でサインイン・サインアウトし、ログインをつなぐ・外す | A1〜A3 | 全部 | できる |
-| F2 | 言語・対話の言語・時刻帯・呼び名と、外部のリンクを確認せずに開くドメインを決める | A1〜A3 | S12 | できる |
-| F3 | チームを作り、人を招き、役割を変え、外す。自分で抜ける | A3 | S8 | できる |
+| F2 | 言語・対話の言語・時刻帯・呼び名と、外部のリンクを確認せずに開くドメインを決める。[退会する](detail/users-and-teams.md#退会とチームの削除) | A1〜A3 | S12 | できる |
+| F3 | チームを作り、人を招き、役割を変え、外す。自分で抜ける。[チームを消す](detail/users-and-teams.md#退会とチームの削除)（持ち主だけ） | A3 | S8 | できる |
 | F4 | プロジェクトを作り、チームへ割り当てる | A3 | S7 | できる |
 | F5 | GitHub App を入れ、リポジトリを登録し、外す | A3・A4 | S7 | できる |
 | F6 | 割り当てを移す・受け入れる・取り下げる・プロジェクトを永久にアーカイブする（人だけ） | A3 | S7 | できる。手元のマシンのセッションだけを対象にする |
@@ -345,7 +351,6 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F14 | 通知を読み、既読にする | A1・A2・A4 | S5 | できる。知らせるのは、人が今答えられる承認・質問・検証依頼の依頼（[人が今答えられるものだけを出す](detail/decisions.md#人が今答えられるものだけを出す)） |
 | F15 | 通知先を足す・試す・外す。詳しい内容を出すかと、まとめて受け取るかを選ぶ | A1・A2 | S5 | できる |
 | F16 | 委任を発行し、一覧を読み、取り消す | A1・A2 | S9 | これから |
-| F17 | 推論の手段を決める。実行の場所は 2026-12-18 に外した | A3 | S10 | 操作だけがある |
 | F18 | 自分のセッションを動かす手元のマシンを登録し、解除する | A3 | S10 | できる |
 | F19 | 使える量・上限額・使った額を読み、上限額を変える | A3 | S10 | これから |
 | F20 | 操作の記録を読む | A3 | S11 | できる |
@@ -362,20 +367,20 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F31 | セッションのキューと、実行の詳細を読む。止まった実行を続きから実行し、一覧から外す。実行の無い止まった項目を対処済みにする | 読むのは F27 と同じ。続きから実行・一覧から外す・対処済みにすることは、持ち主本人だけ | S2 | できる（[進捗と実行の詳細](detail/local-conversation.md#進捗と実行の詳細)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | できる（[質問を会話の中で受ける](detail/decisions.md#質問を会話の中で受ける)）。セッションのコンテナの会話だけ |
 | F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R20 で、途中で読み直しても続きが出る。コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
-| F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | GitHub・Claude アカウント・Codex・Kiro のログインと、取り消し、認証を外す操作を作った。画面は R14 と R19 の項目で、R14 では足りない認証を [続けて許可](detail/machines.md#続けて許可) でき、新しい Claude アカウントを、選んだ PC へ [まとめて追加](detail/machines.md#claude-アカウントをまとめて追加する) できる。求めない認証は、どちらの画面でも PC ごとに [使わないと決められる](detail/machines.md#この-pc-では使わない)。実機と本物のアカウントでの確かめ、従量課金の接続はこれから（[画面からの認証](detail/machines.md#画面からの認証)） |
+| F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | GitHub・Claude アカウント・Codex・Kiro のログインと、取り消し、認証を外す操作を作った。画面は R14 と R19 の項目で、R14 では足りない認証を [続けて許可](detail/machine-auth.md#続けて許可) でき、新しい Claude アカウントを、選んだ PC へ [まとめて追加](detail/machine-auth.md#claude-アカウントをまとめて追加する) できる。求めない認証は、どちらの画面でも PC ごとに [使わないと決められる](detail/machine-auth.md#この-pc-では使わない)。実機と本物のアカウントでの確かめ、従量課金の接続はこれから（[画面からの認証](detail/machine-auth.md)） |
 | F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | 動いている。同時実行の上限は [ランナー](detail/runner.md#同時実行の上限) にある |
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
 | F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | 画面は R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
 | F38 | プロジェクトの仕様書・設計書を、版を選んで読み、検索する | A1・A2・A4 | S3 | 版を選んで Markdown と HTML を読み、検索できる（[文書ビューア](detail/documents.md)）。[共有文書](detail/documents.md#共有文書) も読め、その HTML を隔離した枠で動かせる |
 | F39 | NDF の設定を、ユーザー・所有PC・リポジトリのスコープごとに読み、追加・編集・削除する | 本人。読むだけなら、範囲を選んだ委任も | S17 | できる。実機と本物の GitHub での確かめはこれから（[ndf設定](detail/ndf-settings.md)） |
-| F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、画面から送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/machines.md#開発コンテナを作り直さずに表示する)） |
-| F41 | 自分の仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | これから（[ミッションモード](mission-mode.md#最初の画面)） |
+| F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、画面から送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/dev-containers.md#開発コンテナを作り直さずに表示する)） |
+| F41 | 自分の仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | できた（[ミッションモードの最初の画面と切り替え](detail/mission-mode.md)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |
-| F43 | 仕事のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | 登録と、テーマの一覧・文書を読むことはできる（[仕事のリポジトリとテーマ](detail/work-repository.md)）。相談のコンテナと push は API と nd ランタイムまでできた。相談の画面・開発へ渡すはこれから（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[自分の仕事を進める場](mission-work.md)） |
+| F43 | 仕事のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | 登録と、テーマの一覧・文書を読むことはできる（[仕事のリポジトリとテーマ](detail/work-repository.md)）。テーマの画面での相談と、[書く前の差分](detail/work-repository.md#書く前の差分) を読んでから文書に書くこともできる。開発へ渡すはこれから（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[自分の仕事を進める場](mission-work.md)） |
 | F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始める画面で渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始める画面で選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
 
-F9・F10・F13 は欠番で、使い回さない。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは F31 か会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
+F9・F10・F13・F17 は欠番で、使い回さない（F17 は [2026-12-18 に廃した](requirements.md#廃したもの)）。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは F31 か会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 
 ### コンテキストの間の約束
 

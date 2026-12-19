@@ -56,6 +56,9 @@ import {
   repositoryFacts,
   runtimeUpdateProblem,
   consultation,
+  CONSULTATION_DIFF_BYTES_MAX,
+  consultationDiff,
+  diffBytes,
   sessionInstructionKind,
   sessionProblem,
   sessionContainerState,
@@ -78,7 +81,7 @@ import { ownedBy } from "./marks.ts";
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
 // どの行（行の作り手 self）も操作の表の入力と結果の形を決めない。nd ランタイムのリクエストは dispatch を通らず、操作の表の「要素の配列」の決まり（I12）に
 // 当てはまらないので、要求・応答・メタデータ・WebSocket の通知の形は、このファイルの zod の値として別に持つ
-// （docs/nd-factory/detail/machines.md の「会話ログの照合」）
+// （docs/nd-factory/detail/machine-conversations.md の「会話ログの照合」）
 const { self } = ownedBy("#7");
 const { self: selfApproval } = ownedBy("#8");
 const { self: selfLocal } = ownedBy("#399");
@@ -91,6 +94,7 @@ const { self: selfSettings } = ownedBy("#752");
 const { self: selfSecret } = ownedBy("#754");
 const { self: selfCloud } = ownedBy("#1019");
 const { self: selfHandoff } = ownedBy("#1162");
+const { self: selfDiff } = ownedBy("#819");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -116,6 +120,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfHandoff("machine", "machine.session_handoffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // どのセッションの引継ぎ文書を、どのセッションへ渡したかを、操作の記録に残す。本文は残さない
   selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
+  // 相談の push していない差分。本文とパスは記録に残さない
+  selfDiff("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -158,16 +164,17 @@ export const RUNTIME_MIN_VERSION_HEADER = "ND-Runtime-Min-Version";
 // 設置の設定の local.min_runtime_version で上げられる。0.3.0 は、PC のシェルの会話を送る版（0.2 台まで）を受けない最初の版（#744）
 export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 
-// 同じヘッダの並びで、nd ランタイムが使える機能の名前を , でつないで知らせる。サービスは、機能の有無をこれで決める（machines.md の「使える機能の知らせ」）。
+// 同じヘッダの並びで、nd ランタイムが使える機能の名前を , でつないで知らせる。サービスは、機能の有無をこれで決める（runtime-update.md の「使える機能の知らせ」）。
 // runtime_update は画面の操作と自動の更新（#700）、consultation は相談のセッション、continue_run は止まった実行の続き、
 // repository_settings はリポジトリの変更の受け取り（知らせない版は repositories を知らず、応答の全体を読めない）。
 // cloud_tokens はクラウドの 1 時間の証明の受け取りと入れ替え（知らせない版のマシンでは、始める画面が更新を案内する）。
 // images は会話の文に添えた画像の受け取り（知らせない版には、画像を添えた文を返さない）。
 // handoff は引継ぎ文書の写しと、始める段階 handoff（#1162。知らせない版のマシンでは、「前のセッションから続ける」を選べない）。
 // editor はセッションのエディターの接続チケットの受け取りと中継への接続（知らせない版のマシンでは、エディターを開けない）。
+// consultation_diff は相談の push していない差分の送信と、読んだ差分の元と GitHub の先端を照らす push（#819。知らせない版のマシンでは、相談を始められない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -400,7 +407,7 @@ export const approvalAnswerResultsRequest = z.strictObject({ results: z.array(ap
 // closed は、もう答えを待っていない依頼の結果。何も変えない
 export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(APPROVAL_ANSWERS_MAX), request_interval_seconds: requestIntervalSeconds });
 
-// ---- セッションのコンテナの指示と知らせ（machines.md の「セッションのコンテナ」） ----
+// ---- セッションのコンテナの指示と知らせ（session-containers.md の「セッションのコンテナ」） ----
 
 // セッションのコンテナに、要るときだけ入れるクラウドの CLI
 export const sessionCli = z.enum(["aws", "gcloud"]);
@@ -419,14 +426,15 @@ const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 export const sessionInstructionsRequest = z.strictObject({ teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
+// base は、人が読んだ差分の元のコミット（push のときだけ。空のリポジトリなら null）。GitHub のブランチの先端がこれと違えば push しない。consultation_diff を知らせた版にだけ載せる。
 // secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
 // clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
 // cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
-// handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（machines.md の「置く決まり」）。
-// language は、持ち主の対話の言語（選んでいなければ画面の表示の言語）で、start にだけ付く（machines.md の「対話の言語」）
-export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional() });
+// handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（session-handoffs.md の「置く決まり」）。
+// language は、持ち主の対話の言語（選んでいなければ画面の表示の言語）で、start にだけ付く（session-containers.md の「対話の言語」）
+export const sessionInstruction = z.strictObject({ ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), base: commitSha.nullable().optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
-// 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/machines.md の「開くまでの流れ」）。
+// 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
 // repository は、code-server で開くセッションのリポジトリ
 export const EDITOR_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -465,7 +473,16 @@ export const sessionSecretsResponse = z.strictObject({ sealed: sealedSecrets.nul
 // 要求と応答はシークレットの受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る
 export const cloudTokensRequest = z.strictObject(sessionSecretsRequest.shape);
 export const cloudTokensResponse = z.strictObject(sessionSecretsResponse.shape);
-// ---- 前のセッションから続ける（#1162。machines.md の「写しの決まり」） ----
+// ---- 相談の、push していない差分（#819。work-repository.md の「書く前の差分」） ----
+
+// diff が null なら、push していないコミットが無い（サーバーは前の差分を消す）。generation は、送ったときのセッションの世代
+export const consultationDiffsRequest = z
+  .strictObject({ session_id: idOf("ses"), diff: consultationDiff.nullable() })
+  .refine((r) => r.diff === null || diffBytes(r.diff.files) <= CONSULTATION_DIFF_BYTES_MAX, { message: `差分の本文は ${CONSULTATION_DIFF_BYTES_MAX} バイトまで` });
+// closed は、このマシンに無いセッションか、相談でないセッション。何も変えない
+export const consultationDiffsResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
+
+// ---- 前のセッションから続ける（#1162。session-handoffs.md の「写しの決まり」） ----
 
 // セッション 1 つの引継ぎ文書の写しの、今の全部。同じ SHA-256 のものは書かず、無くなった名前の写しは消す。相談のセッションの分は受けない
 export const sessionHandoffDocument = z.strictObject({ ...handoffFacts.shape, body: handoffBody, sha256: sha256Hex });
@@ -546,7 +563,7 @@ export type SessionDocumentPlace = z.infer<typeof sessionDocumentPlace>;
 export const projectDocumentPlace = sharedDocumentPlace.extend({ repositories: z.array(githubRepo) });
 export type ProjectDocumentPlace = z.infer<typeof projectDocumentPlace>;
 
-// セッションのコンテナの中の AI に伝える、短いセッション ID（machines.md の「短いセッション ID」）。sessions は、同じ一覧に載せるほかのセッションで、
+// セッションのコンテナの中の AI に伝える、短いセッション ID（session-containers.md の「短いセッション ID」）。sessions は、同じ一覧に載せるほかのセッションで、
 // 新しい番号から SESSION_NUMBER_ENTRIES_MAX 件まで。name は人が付けた名前で、付けていなければ null
 export const SESSION_NUMBER_ENTRIES_MAX = 100;
 export const sessionNumberEntry = z.object({ short_id: sessionNumber, name: sessionName.nullable(), repository: githubRepo, branch: branchName.nullable(), state: sessionContainerState });
@@ -556,7 +573,7 @@ export type SessionNumbers = z.infer<typeof sessionNumbers>;
 const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
 export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
 
-// セッションのコンテナの中の AI とスクリプトに伝える、プロジェクトの設定の写し（machines.md の「プロジェクトの設定の写し」）。秘密の値は入れない。
+// セッションのコンテナの中の AI とスクリプトに伝える、プロジェクトの設定の写し（session-containers.md の「プロジェクトの設定の写し」）。秘密の値は入れない。
 // repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。
 // consultation は相談のセッションか（相談では ndf supervisor の計画へ加えない）。リポジトリの追加には上限が無いので、写しは主から SESSION_PROJECT_REPOSITORIES_MAX 件までにする
 export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
@@ -612,7 +629,7 @@ export const heartbeatResponse = z.object({
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
-// ---- nd ランタイムの更新（#700。machines.md の「画面からの更新」） ----
+// ---- nd ランタイムの更新（#700。runtime-update.md の「画面からの更新」） ----
 
 // report は、進めている更新の段階か、失敗。省くと、入れる版があるかだけを聞く。
 // このルートだけは、最小の版より古い nd ランタイムからも受ける（古い版が自分を更新できるように）
@@ -682,7 +699,7 @@ export const ndfSettingResultsRequest = z
 export type NdfSettingResultsRequest = z.infer<typeof ndfSettingResultsRequest>;
 export const ndfSettingResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_CHANGE_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
-// ---- NDF の認証のログイン（#626。machines.md の「画面からの認証」） ----
+// ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
 
 // removals は、認証を外す指示と取り消しを受けられる nd ランタイムだけが付ける。付けない前の版には、どちらも返さない
 export const authLoginsRequest = z.strictObject({ removals: z.literal(true).optional() });

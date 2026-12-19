@@ -1,4 +1,4 @@
-// セッションのエディターの中継の運び方（docs/nd-factory/detail/machines.md の「中継の運び方」）。ブラウザーのエディターのページと nd ランタイムが、
+// セッションのエディターの中継の運び方（docs/nd-factory/detail/session-editor.md の「中継の運び方」）。ブラウザーのエディターのページと nd ランタイムが、
 // 中継（API Gateway の WebSocket と Lambda）を挟んで、VS Code の通信を運ぶ。中継は通の中身を開かずに相手へ渡すだけで、ここは両端の部品である。
 // - 8 ミリ秒の間に出た通信（項目）を 1 つの包みに束ね、400 バイトを超えたら縮め（deflate）、暗号化し、base64 にして 32,000 字ずつの通に分ける
 // - 通に番号を付け、受け手が並べ直す。受け取った番号を相手へ返し（ack）、返っていない通は 32 通までしか送らない。返らない通は送り直す
@@ -26,6 +26,37 @@ export type RelayItem = { readonly channel: number; readonly kind: number; reado
 
 /** 項目の種類。開く（中身は URL の path と query）・中身・閉じる・HTTP の要求と応答 */
 export const RELAY_KINDS = { open: 1, text: 2, binary: 3, close: 4, httpRequest: 5, httpResponse: 6 } as const;
+
+/** ブラウザーが `Sec-WebSocket-Protocol` に載せる、運び方の名前。中継はこれを選んで返す */
+export const EDITOR_PROTOCOL = "nd-editor.v1";
+/** ブラウザーが `Sec-WebSocket-Protocol` に載せるチケットの頭（`nd-ticket.<チケット>`）。URL には入れない */
+export const EDITOR_TICKET_PROTOCOL_PREFIX = "nd-ticket.";
+/** nd ランタイムがチケットを載せるヘッダー */
+export const EDITOR_TICKET_HEADER = "nd-editor-ticket";
+
+/** HTTP の要求（RELAY_KINDS.httpRequest）と応答（httpResponse）の頭。path は `/` で始まる URL の path と query */
+export type RelayHttpRequestHead = { readonly method: string; readonly path: string; readonly headers: Readonly<Record<string, string>> };
+export type RelayHttpResponseHead = { readonly status: number; readonly headers: Readonly<Record<string, string>> };
+
+/** HTTP の頭と本文を 1 つの項目の中身にする。頭の長さ（4 バイト）・頭の JSON・本文 */
+export function encodeHttp(head: RelayHttpRequestHead | RelayHttpResponseHead, body: Uint8Array): Uint8Array<ArrayBuffer> {
+  const json = new TextEncoder().encode(JSON.stringify(head));
+  const out = new Uint8Array(4 + json.length + body.length);
+  new DataView(out.buffer).setUint32(0, json.length);
+  out.set(json, 4);
+  out.set(body, 4 + json.length);
+  return out;
+}
+
+/** encodeHttp の逆。頭が欠けているか JSON でなければ投げる */
+export function decodeHttp(data: Uint8Array): { readonly head: Record<string, unknown>; readonly body: Uint8Array } {
+  if (data.length < 4) throw new RelayProtocolError("HTTP の頭が欠けている");
+  const length = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0);
+  if (4 + length > data.length) throw new RelayProtocolError("HTTP の頭が欠けている");
+  const head: unknown = JSON.parse(new TextDecoder().decode(data.subarray(4, 4 + length)));
+  if (typeof head !== "object" || head === null || Array.isArray(head)) throw new RelayProtocolError("HTTP の頭が読めない");
+  return { head: head as Record<string, unknown>, body: data.subarray(4 + length) };
+}
 
 export type RelayTransport = { send(text: string): void };
 

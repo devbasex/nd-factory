@@ -155,7 +155,7 @@ async function onConversation(input: ConversationInput, at: HookContext, wait: b
 }
 
 /**
- * 会話の始まりと終わりと応答の終わりに、clone の引継ぎ文書を共有ディレクトリへ写す（machines.md の「写しの決まり」）。nd ランタイムが変わったものだけを送る。
+ * 会話の始まりと終わりと応答の終わりに、clone の引継ぎ文書を共有ディレクトリへ写す（session-handoffs.md の「写しの決まり」）。nd ランタイムが変わったものだけを送る。
  * セッションのコンテナだけで、開発コンテナでは写さない。写せなくても、会話は止めない
  */
 async function copyHandoffs({ place, files }: HookContext): Promise<void> {

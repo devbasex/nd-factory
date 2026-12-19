@@ -48,10 +48,10 @@ module.exports = {
     },
     {
       name: "web-uses-browser-core-only",
-      comment: "画面が使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting だけ",
+      comment: "画面が使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting・editor-relay だけ",
       severity: "error",
       from: { path: "^apps/web/" },
-      to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code|ndf-setting)([./]|$)" },
+      to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code|ndf-setting|editor-relay)([./]|$)" },
     },
     {
       name: "infra-depends-on-contracts-only",

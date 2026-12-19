@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Settings } from "@nd-factory/contracts/settings";
@@ -40,6 +40,9 @@ export function withClientId(s: Settings): Settings {
 export function tempWebDist(): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-web-dist-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>test</title>\n");
+  // エディターのページ（エディターの置き場へ載せる）
+  mkdirSync(join(dir, "editor"));
+  writeFileSync(join(dir, "editor", "index.html"), "<!doctype html><title>editor</title>\n");
   return dir;
 }
 

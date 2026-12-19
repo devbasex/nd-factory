@@ -1,5 +1,5 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, type LocalSessionRow, type MachineRow, type StatusRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, type LocalSessionRow, type MachineRow, type SessionContainerRow, type StatusRow, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -9,7 +9,7 @@ import { LOCAL_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { record } from "../machines/registry.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers } from "./consultations.ts";
+import { hiddenContainers, readContainers } from "./consultations.ts";
 import { isExpired, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
 import { localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
@@ -125,8 +125,23 @@ function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: Readon
   };
 }
 
+// 会話の置き場が止まったか消えたか。セッションのコンテナならその状態で、ほかの置き場はマシンが届けた置き場の状態で決める（画面の一覧の停止中と同じ分け方）
+function isPlaceEnded(machine: MachineRow, containers: ReadonlyMap<string, SessionContainerRow>, containerId: string): boolean {
+  const container = containers.get(containerId);
+  if (container !== undefined) return STOPPED_CONTAINER_STATES.includes(container.state);
+  const state = placeStateOf(machine, containerId);
+  return state === "stopped" || state === "removed";
+}
+
+// 入力の state に合う置き場か。state が無ければ、どれも合う
+async function placeFilterOf(db: Db, machine: MachineRow, state: string | null): Promise<(containerId: string) => boolean> {
+  if (state !== "active" && state !== "ended") return () => true;
+  const containers = new Map((await readContainers(db, machine.machine_id)).map((row) => [row.session_id as string, row]));
+  return (containerId) => isPlaceEnded(machine, containers, containerId) === (state === "ended");
+}
+
 // 読める持ち主のマシンの手元の会話を返す。入力の machine_id があればそのマシンだけ、container_id と session_id があればその本体と
-// 下のサブエージェントの会話だけ、どちらも無ければ本体だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
+// 下のサブエージェントの会話だけ、どちらも無ければ本体だけを返す。state があれば、置き場が止まっていない（active）か止まった（ended）会話だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
 // ページ送りは持たず、limit と cursor は読まない（next_cursor は常に null）。
 // TTL を過ぎてまだ消えていない行は出さない
 export function localSessionsListHandler(deps: LocalDeps): Handler {
@@ -138,13 +153,14 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     const only = textOf(body["machine_id"]);
     const containerId = textOf(body["container_id"]);
     const sessionId = textOf(body["session_id"]);
+    const state = textOf(body["state"]);
     const machines = (await readOwnerMachines(ctx.db, owner)).filter((m) => only === null || m.machine_id === only).sort((a, b) => (a.machine_id < b.machine_id ? -1 : a.machine_id > b.machine_id ? 1 : 0));
     const hidden = await hiddenContainers(ctx, machines.map((m) => m.machine_id));
     const items: Record<string, unknown>[] = [];
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
-      const [rows, statuses] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs)]);
-      for (const row of rows) if (!hidden.has(row.container_id) && !isExpired(row.expire_at, nowMs)) items.push(sessionView(machine, row, statuses));
+      const [rows, statuses, inPlace] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs), placeFilterOf(ctx.db, machine, state)]);
+      for (const row of rows) if (!hidden.has(row.container_id) && !isExpired(row.expire_at, nowMs) && inPlace(row.container_id)) items.push(sessionView(machine, row, statuses));
     }
     if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };

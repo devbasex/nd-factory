@@ -43,7 +43,7 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "consultation_diff", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
@@ -383,10 +383,18 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(seatRole.options).toEqual(["owner", "member"]);
     expect(idp.options).toEqual(["google", "github"]);
     expect(destinationKind.options).toEqual(["web_push", "slack"]);
-    expect(usageKind.options).toEqual(["compute", "inference", "byok_inference", "machine_time"]);
+    expect(usageKind.options).toEqual(["compute", "inference", "machine_time"]);
     expect(noticeKind.options).toEqual(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification"]);
     const lane = ROW_CASES["lane"];
     expect(lane?.schema.safeParse({ ...lane.sample, state: "動いている" }).success).toBe(false);
+  });
+
+  it("廃した推論の列は、前の版が書いた値（managed・byok）でも落とさずに読む（#1226）", () => {
+    for (const name of ["team", "sprint"] as const) {
+      const c = ROW_CASES[name];
+      const column = name === "team" ? "default_inference" : "inference";
+      for (const v of ["managed", "byok"]) expect(c?.schema.safeParse({ ...c.sample, [column]: v }).success, `${name} ${v}`).toBe(true);
+    }
   });
 
   it("鍵は行の列から組む", () => {
@@ -449,7 +457,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "read_mark", "registration", "runs", "secret_deleted", "session_editor", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["audit", "auth_login", "chunk", "connection", "consultation_diff", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "read_mark", "registration", "runs", "secret_deleted", "session_editor", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);

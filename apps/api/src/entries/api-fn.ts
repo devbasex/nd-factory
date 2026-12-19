@@ -10,7 +10,7 @@ import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
 import type { OperationDef } from "@nd-factory/contracts/operation";
-import { visibleProjectIds, type ScopeReader, type Target } from "@nd-factory/core/authorize";
+import { confirmationStageOf, visibleProjectIds, type ScopeReader, type Target } from "@nd-factory/core/authorize";
 import { createClock, type Clock } from "@nd-factory/core/clock";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type Db, type TableNames } from "@nd-factory/core/db";
 import { dispatch, readHttpCall, writeHttpResponse, type DispatchDeps, type Handler, type HttpEvent, type HttpResponse } from "@nd-factory/core/dispatch";
@@ -25,7 +25,7 @@ import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers }
 import { createImageStore } from "../modules/local/input-images.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
-import type { EditorAccess } from "../modules/local/editors.ts";
+import { closeLoginEditors, type EditorAccess } from "../modules/local/editors.ts";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
@@ -42,6 +42,7 @@ import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretHandlers, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
+import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
@@ -49,7 +50,7 @@ import { createAuthReaders } from "../modules/users/readers.ts";
 
 // HTTP の振り分けの起点（docs/nd-factory/detail/api.md の「流れ」）。readHttpCall → dispatch → writeHttpResponse を通す。
 // ハンドラーの表は、#4 の利用者とログインの 7 操作と、チーム・席・招待の 11 操作（#4 の詳細設計「API の起点の配線」）、
-// プロジェクト・GitHub App の導入・リポジトリ・Issue の候補の 12 操作（#5）、割り当てを移す・プロジェクトを永久にアーカイブする 5 操作（#285）、実行の場所の 2 操作（#6）、待ちの数と承認の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）、シークレットの 6 操作（#754）
+// プロジェクト・GitHub App の導入・リポジトリ・Issue の候補の 12 操作（#5）、割り当てを移す・プロジェクトを永久にアーカイブする 5 操作（#285）、待ちの数と承認の 4 操作（#8）、通知と通知先の 6 操作（#286）、操作の記録の読み出し（#287）、シークレットの 6 操作（#754）
 
 // 関数の名前（ログの文脈の fn）
 const FN = "api-fn";
@@ -318,7 +319,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
   };
 }
 
-// 利用者の 7 操作・チームの 11 操作・プロジェクトの 18 操作・実行の場所の 2 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
+// 利用者の 8 操作・チームの 12 操作・プロジェクトの 18 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
   projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer">,
@@ -327,7 +328,8 @@ export function createApiHandlers(
 ): Readonly<Record<string, Handler>> {
   const log = deps.log === undefined ? {} : { log: deps.log };
   return {
-    ...createUserHandlers(deps),
+    // 退会は席を外す件をチームのモジュールに組ませる（modules/users は modules/teams を読まない）
+    ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf }),
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers(projects),
@@ -336,6 +338,8 @@ export function createApiHandlers(
     ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,
+      // チームを消す前に、割り当てたプロジェクトを数える（modules/teams は modules/projects を読まない）
+      projectsOf: async (db, teamId) => (await createProjectsOfTeams(db)([teamId])).length,
       ...log,
     }),
   };
@@ -461,6 +465,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
           config: settings?.config ?? CLOSED_CONFIG,
           link,
           log,
+          closeEditors: (db, userId, opener) => closeLoginEditors(endpoint.editors, db, userId, opener, log),
         },
         { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...(cloudIssuer === null ? {} : { cloudIssuer }) },
         notices,
@@ -471,6 +476,8 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     },
     machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,
+    // 人の確定の段階は環境変数だけから決め、無ければ human（docs/nd-factory/detail/api.md の「人の確定の段階」）
+    confirmationStage: confirmationStageOf(env[API_ENV.confirmationStage]),
     auth,
     db,
     clock,

@@ -34,6 +34,7 @@ export type Job = {
   steps?: Step[] | null;
   env?: Record<string, unknown> | null;
   "continue-on-error"?: unknown;
+  container?: { image?: unknown } | null;
 };
 
 /** ワークフローの解いた値のうち、このテストが読む鍵 */
@@ -279,13 +280,16 @@ export function judgeStatus(run: string, result: string): number | null {
   return spawnSync("bash", ["-e", "-c", run], { env: { PATH: process.env.PATH ?? "", SHARD_RESULT: result }, encoding: "utf8" }).status;
 }
 
-/** 新しい push で古い実行を取り消す形かを確認し、外れた所を `concurrency#<印>` で返す */
+/** Pull Request は ref ごと、push は ref とコミットごとのグループ */
+const CONCURRENCY_GROUP = "ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}";
+
+/** Pull Request は新しい push で古い実行を取り消し、main・develop への push はコミットごとに分けて取り消さない形かを確認し、外れた所を `concurrency#<印>` で返す */
 export function concurrencyViolations(workflow: LoadedWorkflow): string[] {
   const concurrency = workflow.doc.concurrency;
   const { group, "cancel-in-progress": cancel } =
     concurrency !== null && typeof concurrency === "object" ? (concurrency as Record<string, unknown>) : {};
   const found: string[] = [];
-  if (group !== "ci-${{ github.ref }}") found.push("concurrency#group");
+  if (group !== CONCURRENCY_GROUP) found.push("concurrency#group");
   if (cancel !== true) found.push("concurrency#cancel");
   return found;
 }
@@ -573,7 +577,57 @@ export function callerViolations(caller: LoadedWorkflow): string[] {
     marks.push("code-sha");
   }
   if (!isReadOnly(doc.permissions)) marks.push("permissions");
+  marks.push(...reportViolations(doc.jobs?.report));
   return marks.map((mark) => `${caller.path}#${mark}`);
+}
+
+/**
+ * 成功のステータスを付ける報告のジョブ（#198）が外れた所の印。探しと世代の確かめの両方が成功したときだけ動き（条件を付けない）、
+ * 秘密の規則を受けず、付けるのは `leak-check-secret` の成功だけで、公開の側に失敗も当たりも返さない
+ */
+function reportViolations(report: Job | null | undefined): string[] {
+  if (!report) return ["report"];
+  const marks: string[] = [];
+  const needs = needsOf(report);
+  if (!needs.includes("scan") || !needs.includes("generation")) marks.push("report-needs");
+  if (hasConditions(report) || (report.steps ?? []).some((step) => hasConditions(step))) marks.push("report-conditions");
+  const text = JSON.stringify(report);
+  if (text.includes("LEAK_CHECK_PATTERN") || report.secrets !== undefined) marks.push("report-secrets");
+  const posts = text.match(/state=[a-z]+/g) ?? [];
+  if (JSON.stringify(posts) !== JSON.stringify(["state=success"]) || !text.includes("context=leak-check-secret") || text.includes("target_url")) {
+    marks.push("report-status");
+  }
+  if (report.permissions !== undefined) marks.push("report-permissions");
+  return marks;
+}
+
+/** 報告のジョブが、秘密を受けて動くコードと設定の一覧の変更を見る正規表現（環境変数 `RULE_FILES`）を返す */
+export function reportRuleFiles(caller: LoadedWorkflow): RegExp {
+  const step = (caller.doc.jobs?.report?.steps ?? []).find((item) => typeof item.env?.RULE_FILES === "string");
+  if (!step) throw new Error("報告のジョブに RULE_FILES が無い");
+  return new RegExp(String(step.env?.RULE_FILES));
+}
+
+/** 起動の見本。非公開リポジトリへ呼び出しのワークフローと並べて写す（#198） */
+export const DISPATCHER_PATH = join("docs", "operations", "leak-check-dispatch.yml");
+
+/** 起動の見本が、秘密を受けずに同じリポジトリのブランチからの main 向けの Pull Request だけを起動する形を外れた所を返す */
+export function dispatcherViolations(dispatcher: LoadedWorkflow, caller: LoadedWorkflow): string[] {
+  const marks: string[] = [];
+  const doc = dispatcher.doc;
+  if (JSON.stringify(triggerNames(doc).sort()) !== JSON.stringify(["schedule", "workflow_dispatch"])) marks.push("on");
+  if (!isReadOnly(doc.permissions)) marks.push("permissions");
+  const jobs = Object.entries(doc.jobs ?? {});
+  const [only] = jobs;
+  if (jobs.length !== 1 || JSON.stringify(only?.[1]?.permissions) !== JSON.stringify({ actions: "write", contents: "read" })) {
+    marks.push("job-permissions");
+  }
+  if (dispatcher.text.includes("secrets.")) marks.push("secrets");
+  const text = JSON.stringify(doc.jobs ?? {});
+  if (!text.includes("base=main") || !dispatcher.text.includes('select(.head.repo.full_name == \\"$repo\\")')) marks.push("select");
+  const pinned = typeof caller.doc.jobs?.scan?.uses === "string" ? CALLER_USES.exec(caller.doc.jobs.scan.uses)?.[1] : undefined;
+  if (!pinned || !text.includes(`"CODE_SHA":"${pinned}"`)) marks.push("code-sha");
+  return marks.map((mark) => `${dispatcher.path}#${mark}`);
 }
 
 /** 起動した人で分ける条件の語。漏れの検査のワークフローと見本は持たない（#96 #101 の決定 2） */
@@ -890,8 +944,48 @@ describe("secretWorkflowViolations・callerViolations", () => {
     ["code_sha を固定の SHA と照らさない", "          INPUT_CODE_SHA: ${{ inputs.code_sha }}\n", "", "code-sha"],
     ["世代の確かめを外す", "    needs: generation\n", "", "needs"],
     ["世代の変数を読まない", "${{ vars.LEAK_CHECK_GENERATION }}", "1", "generation"],
+    ["報告を探しの成功に結ばない", "    needs: [generation, scan]\n", "    needs: [generation]\n", "report-needs"],
+    ["報告を失敗でも動かす", "    needs: [generation, scan]\n", "    needs: [generation, scan]\n    if: ${{ always() }}\n", "report-conditions"],
+    ["報告に秘密の規則を渡す", "          GH_TOKEN: ${{ steps.token.outputs.token }}\n", "          GH_TOKEN: ${{ steps.token.outputs.token }}\n          LEAK_CHECK_PATTERN: ${{ secrets.LEAK_CHECK_PATTERN }}\n", "report-secrets"],
+    ["失敗のステータスを付ける", "-f state=success", "-f state=failure", "report-status"],
+    ["ステータスに実行の場所を付ける", "-f state=success", "-f state=success -f target_url=x", "report-status"],
+    ["報告に GITHUB_TOKEN の権限を足す", "    needs: [generation, scan]\n", "    needs: [generation, scan]\n    permissions:\n      statuses: write\n", "report-permissions"],
   ])("見本で %s と当たる", (_label, from, to, mark) => {
     expect(callerViolations(replacedWorkflow(caller(), [from, to]))).toContain(`${CALLER_PATH}#${mark}`);
+  });
+
+  it("報告のジョブが無ければ report と当たる", () => {
+    expect(callerViolations(replacedWorkflow(caller(), [/\n {2}report:\n[\s\S]*$/, "\n"]))).toContain(`${CALLER_PATH}#report`);
+  });
+
+  it("報告のジョブの RULE_FILES は、秘密を受けて動くコードと設定の一覧のパスに当たり、ほかに当たらない", () => {
+    const rule = reportRuleFiles(caller());
+    const listed = [
+      ".github/workflows/leak-check-secret.yml",
+      "tools/checks/export-tree.sh",
+      "tools/checks/leak-scan-secret.sh",
+      "tools/checks/leak-scan.sh",
+      "tools/checks/install-gitleaks.sh",
+      "tools/checks/leak_scan/scan.py",
+      "tools/checks/leak_scan/sub/new.py",
+      ".gitleaks.toml",
+      "tools/checks/gitleaks-default.toml",
+    ];
+    const others = [".github/workflows/ci.yml", "tools/checks/staged-leak-scan.sh", "docs/operations/leak-check-caller.yml", "x/.gitleaks.toml", "tools/checks/leak_scan"];
+    expect(listed.filter((path) => !rule.test(path))).toEqual([]);
+    expect(others.filter((path) => rule.test(path))).toEqual([]);
+  });
+
+  const dispatcher = () => loadWorkflowFile(ROOT, DISPATCHER_PATH);
+  it.each<[string, string | RegExp, string, string]>([
+    ["pull_request_target を足す", "\non:\n", "\non:\n  pull_request_target:\n", "on"],
+    ["秘密を受ける", "          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ github.token }}\n          P: ${{ secrets.LEAK_CHECK_PATTERN }}\n", "secrets"],
+    ["fork の Pull Request も起動する", ' | select(.head.repo.full_name == \\"$repo\\")', "", "select"],
+    ["main 以外へ向けた Pull Request も起動する", "&base=main", "", "select"],
+    ["呼び出しの見本と違う SHA を渡す", /CODE_SHA: "[0-9a-f]{40}"/, `CODE_SHA: "${"a".repeat(40)}"`, "code-sha"],
+    ["ジョブに書き込みの権限を足す", "      actions: write\n", "      actions: write\n      statuses: write\n", "job-permissions"],
+  ])("起動の見本で %s と当たる", (_label, from, to, mark) => {
+    expect(dispatcherViolations(replacedWorkflow(dispatcher(), [from, to]), caller())).toEqual([`${DISPATCHER_PATH}#${mark}`]);
   });
 });
 
@@ -1128,7 +1222,8 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
 
   it.each<[string, [string | RegExp, string][], string[]]>([
     ["cancel-in-progress を消す", [["  cancel-in-progress: true\n", ""]], ["concurrency#cancel"]],
-    ["グループに github.run_id を足す", [["group: ci-${{ github.ref }}", "group: ci-${{ github.ref }}-${{ github.run_id }}"]], ["concurrency#group"]],
+    ["グループを実行ごとにする（Pull Request でも取り消さない）", [[/group: .*\n/, "group: ci-${{ github.ref }}-${{ github.run_id }}\n"]], ["concurrency#group"]],
+    ["グループを ref だけにする（develop への push も取り消す）", [[/group: .*\n/, "group: ci-${{ github.ref }}\n"]], ["concurrency#group"]],
     ["concurrency を消す", [[/concurrency:\n {2}group: .*\n {2}cancel-in-progress: true\n\n/, ""]], ["concurrency#group", "concurrency#cancel"]],
   ])("%s と当たる", (_label, replacements, expected) => {
     expect(concurrencyViolations(ciWith(...replacements))).toEqual(expected);
@@ -1223,7 +1318,7 @@ describe("CI の定義", () => {
     expect(checks).toHaveLength(declared.ci.required_checks.length);
   });
 
-  it("まとめのジョブの組と e2e の組が、失敗・取り消し・スキップを成功にしない形で、concurrency は新しい push で古い実行を取り消す", () => {
+  it("まとめのジョブの組と e2e の組が、失敗・取り消し・スキップを成功にしない形で、concurrency は Pull Request の古い実行だけを取り消す", () => {
     if (!ci) throw new Error("ci.yml を読めない");
     expect(workflows.flatMap((workflow) => shardGroupViolations(workflow).map((mark) => `${workflow.path}#${mark}`))).toEqual([]);
     expect(e2eGateViolations(ci)).toEqual([]);
@@ -1242,6 +1337,22 @@ describe("CI の定義", () => {
     expect(images.length).toBeGreaterThan(0);
     expect(new Set(images).size).toBe(1);
     expect(images[0]).toMatch(/^public\.ecr\.aws\/docker\/library\/postgres:/);
+  });
+
+  it("スクリーンショットの比べ（e2e-screens）は、要約値で固定した Playwright のイメージの中で、@playwright/test と同じ版で打ち、差が出たら差を上げる", () => {
+    if (!ci) throw new Error("ci.yml を読めない");
+    const job = ci.doc.jobs?.["e2e-screens"];
+    const pkg = JSON.parse(readFileSync(join(ROOT, "apps", "web", "package.json"), "utf8")) as { devDependencies: Record<string, string> };
+    const version = pkg.devDependencies["@playwright/test"];
+    expect(job?.container?.image).toMatch(new RegExp(`^mcr\\.microsoft\\.com/playwright:v${String(version).replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`));
+    const runs = (job?.steps ?? []).map((step) => step.run);
+    // イメージの中では置き場の持ち主が違うので、組み立てが git の履歴を読む前に置き場を安全と登録する
+    const safe = runs.indexOf('git config --global --add safe.directory "$GITHUB_WORKSPACE"');
+    expect(safe).toBeGreaterThanOrEqual(0);
+    expect(runs.indexOf("npm run e2e:screens -w apps/web")).toBeGreaterThan(safe);
+    expect((job?.steps ?? []).some((step) => step.run === "npm run e2e:screens -w apps/web" && step.if === undefined)).toBe(true);
+    const upload = (job?.steps ?? []).find((step) => typeof step.uses === "string" && step.uses.startsWith("actions/upload-artifact@"));
+    expect([upload?.if, upload?.with?.["path"]]).toEqual(["${{ failure() }}", "apps/web/test-results/screens/"]);
   });
 
   it("ジョブの名前がワークフローの間で重ならない", () => {
@@ -1301,6 +1412,13 @@ describe("CI の定義", () => {
     expect(callerViolations(caller)).toEqual([]);
     expect(permissionViolations(caller.doc)).toEqual([]);
     expect(credentialWords(caller.text)).toEqual([]);
+  });
+
+  it("起動の見本が #198 の形を外れず、起動した人で分けず、AWS の資格情報を持たない", () => {
+    const dispatcher = loadWorkflowFile(ROOT, DISPATCHER_PATH);
+    expect(dispatcherViolations(dispatcher, caller)).toEqual([]);
+    expect(actorConditions([dispatcher])).toEqual([]);
+    expect(credentialWords(dispatcher.text)).toEqual([]);
   });
 
   it("最上位の permissions が { contents: read } だけで、ジョブの permissions は、Pages の公開のジョブのほかは持たないか同じ", () => {

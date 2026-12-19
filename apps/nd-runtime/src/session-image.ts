@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
 
-// セッションのコンテナのイメージの中身（docs/nd-factory/detail/machines.md の「イメージ」）。
+// セッションのコンテナのイメージの中身（docs/nd-factory/detail/session-images.md の「イメージ」）。
 // 土台（版の決まった道具）と、その上に重ねる層（Claude Code・Codex・Kiro・NDF・コンテナの中の手順）の 2 段で、どちらもタグに中身の要約値を入れる。
-// クラウドの CLI は、要るセッションにだけ、もう 1 段重ねる
+// クラウドの CLI は、要るセッションにだけ、もう 1 段重ねる。
+// 層は nd ランタイムの配布物を持たない（コンテナを起動するたびに今の版を置く）ので、同じ中身なら版をまたいで同じタグになり、
+// 反映のパイプラインが前もって組み立てて置いたもの（PUBLISHED_SESSION_IMAGE）を取って使える
 
 /** イメージの組み立てに使うファイル（`session/` と、会話ログの置き場を用意する手順）。束ねるときに文字列として埋める */
 const SESSION_FILES = {
@@ -54,6 +56,24 @@ export const SIDECAR_IMAGE = "docker:29-dind-rootless@sha256:050be9f76fef6484506
 export const COLLECTOR_IMAGE = "node:24-alpine";
 
 declare const __ND_SESSION_FILES__: SessionFiles | undefined;
+declare const __ND_SESSION_IMAGE__: string | undefined;
+
+/** 反映のパイプラインが置いたセッションのイメージ。束ねるときに入れる（`<置き場>:<タグ>@sha256:<64 桁>`）。置き場を持たない設置と、束ねる前は null */
+export const PUBLISHED_SESSION_IMAGE: string | null = typeof __ND_SESSION_IMAGE__ === "string" && __ND_SESSION_IMAGE__ !== "" ? __ND_SESSION_IMAGE__ : null;
+
+/** 置いたイメージの置き場・タグ（層のタグの `:` の後と同じ中身の要約値）・ダイジェスト */
+export type PublishedImage = { readonly repository: string; readonly tag: string; readonly digest: string };
+
+const PUBLISHED_SHAPE = /^([a-z0-9][a-z0-9.-]*(?::\d+)?(?:\/[a-z0-9][a-z0-9._-]*)+):([0-9a-f]{12})@(sha256:[0-9a-f]{64})$/;
+
+/** `<置き場>:<タグ>@sha256:<64 桁>` を読む。形が違えば null */
+export function parsePublishedImage(ref: string): PublishedImage | null {
+  const m = PUBLISHED_SHAPE.exec(ref);
+  return m === null ? null : { repository: m[1]!, tag: m[2]!, digest: m[3]! };
+}
+
+/** 層のタグ（`nd-session:<要約値>`）の要約値 */
+export const contentTag = (session: string): string => session.slice(session.lastIndexOf(":") + 1);
 
 /** 束ねる前だけ、`root`（apps/nd-runtime）の下のファイルを読む */
 export async function readSessionFiles(root = join(dirname(fileURLToPath(import.meta.url)), "..")): Promise<SessionFiles> {
@@ -70,10 +90,28 @@ const digest = (parts: readonly (string | Uint8Array)[]): string => {
 /** 土台と層のイメージの名前（タグの `:` の前）。nd ランタイムだけが付け、前の版を片付けるときに、この名前のものだけを消す */
 export const SESSION_IMAGE_NAMES = { base: "nd-session-base", session: "nd-session" } as const;
 
-/** 土台と層のタグ。`runtime` は、コンテナの中の hook が使う配布物 */
-export function sessionImageTags(files: SessionFiles, runtime: Uint8Array): { base: string; session: string } {
+/** 土台と層のタグ。nd ランタイムの配布物は入れないので、反映のパイプラインと PC が同じファイルから同じタグを数える */
+export function sessionImageTags(files: SessionFiles): { base: string; session: string } {
   const base = `${SESSION_IMAGE_NAMES.base}:${digest([files["base.Dockerfile"]])}`;
-  return { base, session: `${SESSION_IMAGE_NAMES.session}:${digest([base, files.Dockerfile, files["session.sh"], files["tmux.conf"], files["nd-relay-container-setup.sh"], ...Object.values(SESSION_VERSIONS), runtime])}` };
+  return { base, session: `${SESSION_IMAGE_NAMES.session}:${digest([base, files.Dockerfile, files["session.sh"], files["tmux.conf"], files["nd-relay-container-setup.sh"], ...Object.values(SESSION_VERSIONS)])}` };
+}
+
+/** `docker build` に渡す `--build-arg` の並び */
+export const buildArgs = (values: Readonly<Record<string, string>>): string[] => Object.entries(values).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]);
+
+/** 組み立ての文脈の置き場 `dir` を空から作り、組み立てに使うファイルを置く */
+export async function writeImageContext(dir: string, files: SessionFiles): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), text, { mode: 0o644 });
+}
+
+/** 文脈の置き場 `context` で、土台と層を組み立てる `docker build` の引数。`tags.session` は層に付けるタグ */
+export function sessionBuildArgs(context: string, tags: { readonly base: string; readonly session: string }): { base: string[]; session: string[] } {
+  return {
+    base: ["--tag", tags.base, "--file", join(context, "base.Dockerfile"), context],
+    session: ["--tag", tags.session, ...buildArgs({ BASE: tags.base, ...SESSION_VERSIONS }), "--file", join(context, "Dockerfile"), context],
+  };
 }
 
 /** セッションのイメージ `session` にクラウドの CLI を重ねたイメージのタグと、組み立てる段の名前（cli.Dockerfile の最後の 3 つの段） */

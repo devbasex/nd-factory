@@ -8,7 +8,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 全体の組み立てと、その理由 | [設計書](design.md) |
 | 機能ごとの作りと、その理由 | [詳細設計書](#機能の一覧) |
 | これから作るもの | [実装計画](plan.md) |
-| 自分の仕事から始まる画面（承認済みの設計。画面はまだ作っていない） | [ミッションモード](mission-mode.md) |
+| 自分の仕事から始まる画面（切り替えと最初の画面はできた） | [ミッションモード](mission-mode.md) |
 | テーマ・仕事のリポジトリ・開発への渡し方 | [自分の仕事を進める場](mission-work.md) |
 | AI が作った文書を URL で渡す（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [共有文書](shared-documents.md) |
 | PC ごとの NDF の認証を 1 つの画面で続けて許可し、使わない認証を決める | [NDF の認証を続けて許可する](account-auth.md) |
@@ -17,7 +17,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 
 ## 機能の一覧
 
-機能ごとの詳細設計書が、先頭の `covers:` で受け持つファイルのパス（リポジトリの根からの glob）を持つ。1 行に 1 つのパスを書き、`{a,b}` のような波括弧でまとめない。変更から書き直す文書を選ぶ NDF は Git の glob で照らし、波括弧を展開しないので、受け持ちが無いことになる。テスト（`test/`・`e2e/` の下）・`README.md`・`docs/`・`issues/`・`package-lock.json` を除く Git の管理下のすべてのファイルが、ちょうど 1 本の詳細設計書に当たる。`tools/test/nd-factory-docs.test.ts` がこれを検査するので、ファイルを足したら、受け持つ詳細設計書の `covers:` に当たるかを見る。
+機能ごとの詳細設計書が、先頭の `covers:` で受け持つファイルのパス（リポジトリの根からの glob）を持つ。1 行に 1 つのパスを書き、`{a,b}` のような波括弧でまとめない。変更から書き直す文書を選ぶ NDF は Git の glob で照らし、波括弧を展開しないので、受け持ちが無いことになる。テスト（`test/`・`e2e/` の下）・`README.md`・`docs/`・`issues/`・`package-lock.json` を除く Git の管理下のすべてのファイルが、ちょうど 1 本の詳細設計書に当たる。`tools/test/nd-factory-docs.test.ts` がこれを検査するので、ファイルを足したら、受け持つ詳細設計書の `covers:` に当たるかを見る。1 本の文書の大きさの目安は 64 KiB（65,536 バイト）である。超えたら主題ごとの文書に分け、経緯は Git の履歴と Issue に任せて今の決まりだけを残す。同じテストが、目安を超えた文書を知らせる。
 
 | # | 機能 | 詳細設計書 |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 4 | サインインとログイン | [detail/signin.md](detail/signin.md) |
 | 5 | 利用者とチーム | [detail/users-and-teams.md](detail/users-and-teams.md) |
 | 6 | データベース | [detail/database.md](detail/database.md) |
-| 7 | 手元のマシンと nd ランタイム | [detail/machines.md](detail/machines.md) |
+| 7 | 手元のマシンと nd ランタイム（常駐と登録） | [detail/machines.md](detail/machines.md) |
 | 8 | 手元の会話の画面 | [detail/local-conversation.md](detail/local-conversation.md) |
 | 9 | 画面の土台 | [detail/web-foundation.md](detail/web-foundation.md) |
 | 10 | 画面のルートと操作 | [detail/web-routes.md](detail/web-routes.md) |
@@ -53,8 +53,19 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 30 | 仕事のリポジトリとテーマ | [detail/work-repository.md](detail/work-repository.md) |
 | 31 | ndf設定 | [detail/ndf-settings.md](detail/ndf-settings.md) |
 | 32 | 検証環境の画面の確かめ | [detail/verify-browser.md](detail/verify-browser.md) |
+| 33 | ミッションモードの最初の画面と切り替え | [detail/mission-mode.md](detail/mission-mode.md) |
+| 34 | 会話が届くまで | [detail/machine-conversations.md](detail/machine-conversations.md) |
+| 35 | 画面から会話へ届ける | [detail/machine-inputs.md](detail/machine-inputs.md) |
+| 36 | セッションのコンテナ | [detail/session-containers.md](detail/session-containers.md) |
+| 37 | セッションのイメージ | [detail/session-images.md](detail/session-images.md) |
+| 38 | ndf run の進み具合とセッションのキュー | [detail/session-queues.md](detail/session-queues.md) |
+| 39 | 前のセッションから続ける | [detail/session-handoffs.md](detail/session-handoffs.md) |
+| 40 | 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
+| 41 | 画面からの認証 | [detail/machine-auth.md](detail/machine-auth.md) |
+| 42 | 画面からの更新 | [detail/runtime-update.md](detail/runtime-update.md) |
+| 43 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 
-まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[開発役が実機の PC で確かめる](verification-machines.md) も、受け持つコードが無いので同じである。[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md)・[検証環境の画面をブラウザーで確かめる](verification-browser.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/machines.md#共有文書を出す)・[続けて許可](detail/machines.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[自分の仕事を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[開発役が実機の PC で確かめる](verification-machines.md) も、受け持つコードが無いので同じである。[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md)・[検証環境の画面をブラウザーで確かめる](verification-browser.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[仕事のリポジトリとテーマ](detail/work-repository.md)・[ミッションモードの最初の画面と切り替え](detail/mission-mode.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/session-containers.md#共有文書を出す)・[続けて許可](detail/machine-auth.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
 
 画面の見た目の手本は [mock/](mock/README.md) にある。新しい画面の手本は、チャットモードが `ui-v12/`、ミッションモードが `mission/`、共有文書が `documents/` である。
 

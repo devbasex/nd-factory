@@ -23,8 +23,10 @@ export const STALE_READS = {
   "cloud_federations.update": ["projects.get"],
   "delegations.create": ["delegations.list"],
   "delegations.revoke": ["delegations.list"],
+  // 相談を始めると、テーマの相談のセッションが増える。push の結果は、相談のセッションの行と、書いた後のテーマに出る
+  "consultations.create": ["session_containers.list", "local_sessions.list"],
+  "consultations.push": ["session_containers.list", "consultation_diffs.list", "themes.get", "themes.list"],
   "dev_containers.update": ["dev_containers.list"],
-  "execution_settings.update": ["execution_settings.get"],
   "github_installations.link": ["github_installations.list"],
   "github_installations.start": [],
   "github_installations.verify": ["github_installations.list"],
@@ -47,8 +49,6 @@ export const STALE_READS = {
   "machine_teams.update": ["machines.list"],
   "machines.create": ["machines.list"],
   "machines.delete": ["machines.list", "ndf_auths.get", "dev_containers.list"],
-  "model_keys.create": ["model_keys.list"],
-  "model_keys.delete": ["model_keys.list"],
   "ndf_auth_logins.cancel": ["ndf_auths.get"],
   "ndf_auth_logins.code": ["ndf_auths.get"],
   "ndf_auth_logins.create": ["ndf_auths.get"],
@@ -92,7 +92,10 @@ export const STALE_READS = {
   "spend_caps.update": ["usage.get"],
   "teams.create": ["teams.list", "teams.get"],
   "teams.update": ["teams.list", "teams.get"],
+  "teams.delete": ["teams.list", "teams.get", "seats.list"],
   "users.update": ["users.get"],
+  // 退会。この後にサインアウトの手順へ移るので、読み直す画面は残らない
+  "users.delete": [],
   "work_repositories.create": ["teams.list", "projects.list"],
 } as const satisfies Record<WriteName, readonly ReadName[]>;
 

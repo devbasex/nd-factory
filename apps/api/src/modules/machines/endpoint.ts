@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -38,6 +38,7 @@ const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
 const SESSION_SECRETS_OPERATION = "machine.session_secrets.list";
 const CLOUD_TOKENS_OPERATION = "machine.cloud_tokens.list";
 const SESSION_HANDOFFS_OPERATION = "machine.session_handoffs.create";
+const CONSULTATION_DIFFS_OPERATION = "machine.consultation_diffs.create";
 const SESSION_HANDOFF_GET_OPERATION = "machine.session_handoffs.get";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
@@ -333,6 +334,14 @@ async function sessionHandoffsCreate(exchange: Exchange): Promise<HttpResponse> 
   return commitAndReply(exchange, [auditOf({ targetIds: { session_id: request.data.session_id } })], async () => ({ result: await local.sessionHandoffsCreate(deps.db, auth.machineId, request.data, nowMs) }));
 }
 
+// 相談の push していない差分の受け取り（#819）。要求の照合と記録を先に確定させ、差分はその後に書く。本文とパスはログと記録に出さない
+async function consultationDiffsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const request = consultationDiffsRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id: request.data.session_id } })], async () => ({ result: await local.consultationDiffsCreate(deps.db, auth.machineId, request.data, nowMs) }));
+}
+
 // 始める途中のセッションへ、選ばれた引継ぎ文書を渡す。どのセッションの文書をどのセッションへ渡したかを記録に残し、本文は残さない。
 // 渡せなければ、理由を返さずに null を返す
 async function sessionHandoffGet(exchange: Exchange): Promise<HttpResponse> {
@@ -416,6 +425,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SESSION_SECRETS_OPERATION, sealedExchange],
   [CLOUD_TOKENS_OPERATION, sealedExchange],
   [SESSION_HANDOFFS_OPERATION, sessionHandoffsCreate],
+  [CONSULTATION_DIFFS_OPERATION, consultationDiffsCreate],
   [SESSION_HANDOFF_GET_OPERATION, sessionHandoffGet],
   [AUTH_LOGINS_OPERATION, authLoginsList],
   [AUTH_REPORTS_OPERATION, authReportsCreate],

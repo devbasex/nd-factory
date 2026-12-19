@@ -1,14 +1,20 @@
-import { useMemo } from "react";
-import { Link, useLocation } from "react-router";
+import { newId } from "@nd-factory/core/ids";
+import { useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { documentsPath, themePath } from "../../routes/route-table.ts";
+import { Button } from "../../ui/button.tsx";
+import { TextField } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { newThemeFolder, useConsultStart } from "./consult.tsx";
 import { Exposed, Unread } from "./work-notes.tsx";
 
-// 仕事のリポジトリのテーマの一覧と、まだテーマにしていないフォルダ。つながらない間は、最後に受け取った一覧を出す
+// 仕事のリポジトリのテーマの一覧と、まだテーマにしていないフォルダ。つながらない間は、最後に受け取った一覧を出す。
+// 「テーマにする」と「新しく考えはじめる」は、新しいテーマの ID で相談を始め、AI が書いた theme.md の案を人がテーマの画面で読んでから文書に書く
 
 export type ThemeSet = ListRow<"themes.list">;
 type Theme = ThemeSet["themes"][number];
@@ -55,6 +61,16 @@ export function ThemeList({ client, io, projectId }: { client: RouteClient<"R14"
   );
   const read = useScreenRead(spec, client, io);
   const set = valueOf(read);
+  const starter = useConsultStart(client, io, projectId);
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const online = io.online();
+  // 新しいテーマの ID で相談を始め、テーマの画面へ移る
+  const begin = (folder: string) => {
+    const themeId = newId("thm", io.clock);
+    starter.start(themeId, folder, () => navigate(themePath(projectId, themeId)));
+  };
+  const newFolder = newThemeFolder(name, io.clock.epochMs());
   if (set === null) return <Unread read={read} />;
   return (
     <div data-section="work-themes">
@@ -83,6 +99,9 @@ export function ThemeList({ client, io, projectId }: { client: RouteClient<"R14"
                   {folder.path === "." ? t("screens.work.folderRoot") : folder.path}
                 </Link>
                 <span className="nd-note">{t("screens.work.folderDocuments", { documents: folder.documents })}</span>
+                <Button needsConnection={!online} disabled={!starter.ready} onClick={() => begin(folder.path)}>
+                  {t("screens.work.consult.makeTheme")}
+                </Button>
               </li>
             ))}
           </ul>
@@ -90,6 +109,20 @@ export function ThemeList({ client, io, projectId }: { client: RouteClient<"R14"
         </section>
       )}
       {set.truncated ? <p className="nd-note">{t("screens.work.truncated")}</p> : null}
+      <section aria-label={t("screens.work.consult.begin")} data-section="work-begin">
+        <h2>{t("screens.work.consult.begin")}</h2>
+        <p className="nd-note">{t("screens.work.consult.beginLead")}</p>
+        <TextField label={t("screens.work.consult.name")} value={name} onChange={setName} />
+        {newFolder === null ? null : <p className="nd-note">{t("screens.work.consult.folder", { folder: newFolder })}</p>}
+        {starter.fields}
+        <p>
+          <Button variant="primary" needsConnection={!online} disabled={!starter.ready || newFolder === null} onClick={() => newFolder !== null && begin(newFolder)}>
+            {t("screens.work.consult.beginStart")}
+          </Button>
+        </p>
+      </section>
+      <ActionNotes action={starter.action} online={online} />
+      <AskDialog action={starter.action} />
     </div>
   );
 }

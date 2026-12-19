@@ -7,6 +7,9 @@ covers:
   - "packages/contracts/scripts/**"
   - "packages/contracts/*/!(ndf-run).ts"
   - "packages/contracts/src/api-env.ts"
+  - "packages/contracts/src/hook-notice.ts"
+  - "packages/contracts/src/image-lines.ts"
+  - "packages/contracts/src/local-question.ts"
   - "packages/contracts/src/tables.ts"
   - "packages/contracts/src/operations/delegations.ts"
   - "packages/contracts/src/operations/dev-containers.ts"
@@ -14,8 +17,6 @@ covers:
   - "packages/contracts/src/operations/index.ts"
   - "packages/contracts/src/operations/local.ts"
   - "packages/contracts/src/operations/machine-endpoint.ts"
-  - "packages/contracts/src/operations/machine-registrations.ts"
-  - "packages/contracts/src/operations/machines.ts"
   - "packages/contracts/src/operations/marks.ts"
   - "packages/contracts/src/operations/ndf-auths.ts"
   - "packages/contracts/src/operations/paging.ts"
@@ -32,6 +33,10 @@ covers:
   - "packages/contracts/src/rows/projects.ts"
   - "packages/contracts/src/rows/teams.ts"
   - "packages/contracts/src/rows/users.ts"
+  - "packages/contracts/src/data.ts"
+  - "packages/contracts/src/ids.ts"
+  - "packages/contracts/src/operation.ts"
+  - "packages/contracts/src/settings.ts"
 ---
 # スキーマの正本（contracts）
 
@@ -45,14 +50,14 @@ nd-factory の部品の間でやり取りする形を、1 か所で決める。A
 | 行とテーブル | `src/rows/`・`src/tables.ts` | テーブルの行の形と、キー・索引・期限 |
 | 値の形 | `src/` の下の部品 | 日時・金額・ID・エラーの形 |
 | 手元の問いの読み方 | `src/local-question.ts` | 問いの読み方と中身の要約値、問いの ID から読む開いた時刻。nd ランタイムと画面が同じ計算を使い、同じ問いだと見分ける。選択肢の説明・見本と問いの見出しは読むが、要約値には入れない。入れると、それらを読まない版の nd ランタイムと同じ問いに違う値が出る |
-| 文に添えた画像のパスの行 | `src/image-lines.ts` | 文の後ろに 1 枚 1 行で添える [画像のパスの行](machines.md#会話の文に画像を添える) の書き方と読み分け方。nd ランタイムが書き、画面と会話のタイトルの材料が、文と分けて読む |
-| 画面から送った文の読み方 | `src/hook-notice.ts` | 画面から送った文の[頭の 1 行](machines.md#画面から会話へ文を送る)の付け方と、会話ログの中の hook が渡した文（応答の終わりに渡した知らせの包みと、応答の途中に渡した追加の文脈の行）と頭の 1 行の読み方。付ける nd ランタイムと読む側が同じ形を使い、画面の表示と、nd ランタイムが作る[会話のタイトル](machines.md#会話のタイトル)の材料が、同じ文を人の発言とみなし、入力の出所の付いた文を人の発言から外す |
-| 中継の指示の印 | `src/relay-prompt.ts` | nd ランタイムの hook が会話ログに残す、[中継の指示の印](machines.md#中継の指示の印)の形と見分け方 |
+| 文に添えた画像のパスの行 | `src/image-lines.ts` | 文の後ろに 1 枚 1 行で添える [画像のパスの行](machine-inputs.md#会話の文に画像を添える) の書き方と読み分け方。nd ランタイムが書き、画面と会話のタイトルの材料が、文と分けて読む |
+| 画面から送った文の読み方 | `src/hook-notice.ts` | 画面から送った文の[頭の 1 行](machine-inputs.md#画面から会話へ文を送る)の付け方と、会話ログの中の hook が渡した文（応答の終わりに渡した知らせの包みと、応答の途中に渡した追加の文脈の行）と頭の 1 行の読み方。付ける nd ランタイムと読む側が同じ形を使い、画面の表示と、nd ランタイムが作る[会話のタイトル](machine-conversations.md#会話のタイトル)の材料が、同じ文を人の発言とみなし、入力の出所の付いた文を人の発言から外す |
+| 中継の指示の印 | `src/relay-prompt.ts` | nd ランタイムの hook が会話ログに残す、[中継の指示の印](machine-conversations.md#中継の指示の印)の形と見分け方 |
 | 許可されたドメインの形と照合 | `src/allowed-domain.ts` | 登録できるドメインの形と、リンクが[許可されたドメイン](users-and-teams.md#許可されたドメイン)に当たるかの判定。API の登録と画面の照合が同じ形を使い、登録したのに効かないドメインを作らない |
-| セッションの状態 | `src/local-session-status.ts` | [セッションの状態](machines.md#セッションの状態)の形と、使用率を注意（80% 以上）・警告（95% 以上）に分けるしきい値と、token の量の表し方（コンテキストの量と、実行のトークン量）と、コンテキストの量が NDF の判断開始の値・運用上限に達したかの判定。画面と端末の 1 行が同じ関数を使い、同じ値に違う文字や印を付けない |
-| 文書の決まり | `src/document-outline.ts` | 目次のファイルの形・文書の大きさの上限・共有文書のパスの形。[文書ビューア](documents.md) と [`nd-doc`](machines.md#共有文書を出す) が同じものを使い、出せたのに開けない文書を作らない |
+| セッションの状態 | `src/local-session-status.ts` | [セッションの状態](machine-conversations.md#セッションの状態)の形と、使用率を注意（80% 以上）・警告（95% 以上）に分けるしきい値と、token の量の表し方（コンテキストの量と、実行のトークン量）と、コンテキストの量が NDF の判断開始の値・運用上限に達したかの判定。画面と端末の 1 行が同じ関数を使い、同じ値に違う文字や印を付けない |
+| 文書の決まり | `src/document-outline.ts` | 目次のファイルの形・文書の大きさの上限・共有文書のパスの形。[文書ビューア](documents.md) と [`nd-doc`](session-containers.md#共有文書を出す) が同じものを使い、出せたのに開けない文書を作らない |
 | バージョンの形 | `src/version.ts`・`scripts/git-version.ts` | [日付と時刻のバージョン](repository.md#バージョン) の、比べる値と見せる形の作り方と、Git の履歴からの決め方。画面・nd ランタイム・インフラが同じ決め方を使う。履歴を読む部品は組み立てのときだけ使うので、`src/` に置かない |
-| nd ランタイムが使える機能 | `src/operations/machine-endpoint.ts` | 要求のヘッダーで知らせる [機能の名前](machines.md#使える機能の知らせ) の一覧。nd ランタイムが知らせる名前と、API が見る名前が食い違わない |
+| nd ランタイムが使える機能 | `src/operations/machine-endpoint.ts` | 要求のヘッダーで知らせる [機能の名前](runtime-update.md#使える機能の知らせ) の一覧。nd ランタイムが知らせる名前と、API が見る名前が食い違わない |
 | 言い換えた前の語 | `src/wording.ts` | 利用者に見える文で使わない語と、代わりの語の一覧。画面の文言・通知の文・nd ランタイムの出力のテストが読む（[語](web-foundation.md#語)） |
 | 呼び出す側 | `src/client.ts` | 操作の表から作る API のクライアント。送り方は外から差し替える |
 | 書き込みの後の見本の選び方 | `src/after-pool.ts` | 書き込みの要素から、どの見本を読み出しに反映するかと、返せる成功の結果を決める。見本の送り手・画面の[見本のデータ](web-foundation.md#見本で作り切る)・生成の検査が同じ規則を使い、検査を通った見本が画面で当たらないことを防ぐ |
@@ -179,7 +184,7 @@ API の操作は画面に合わせて切らず、エンティティと動詞か�
 | 生成物が古い | `generate:check` が落とし、作り直すコマンドを示す |
 | `data/*.json` の値が形に合わない | 読み込んだ時点で落ちる。誤った値のまま動かない |
 | 保存済みの行が 1 つ前の版 | 読むときに今の形へ直す。それより古い版は移行が要る |
-| 書き手が 1 つ前の版のままの間に、その版で表せない値（次の版で足した項目）を持つ行を書く | 書かずに落とす。値を黙って捨てた行を残さない。次の版で足した値を書く処理は、書き手を次の版に上げる反映に入れる（[行の版を上げる](database.md#行の版を上げる)）。その値を持つ行だけを次の版で書く書き手を別に置く行もある（[会話の文に添えた画像](machines.md#会話の文に画像を添える)） |
+| 書き手が 1 つ前の版のままの間に、その版で表せない値（次の版で足した項目）を持つ行を書く | 書かずに落とす。値を黙って捨てた行を残さない。次の版で足した値を書く処理は、書き手を次の版に上げる反映に入れる（[行の版を上げる](database.md#行の版を上げる)）。その値を持つ行だけを次の版で書く書き手を別に置く行もある（[会話の文に添えた画像](machine-inputs.md#会話の文に画像を添える)） |
 | 知らないキーのある要求 | 形の検証が拒む。書き間違いを黙って捨てない |
 | 知らない項目のある応答 | 画面は、その項目を落として読む（[応答を読む側](#応答を読む側)） |
 

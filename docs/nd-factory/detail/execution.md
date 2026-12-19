@@ -1,6 +1,7 @@
 ---
 covers:
-  - "packages/contracts/src/operations/execution.ts"
+  - "packages/contracts/src/operations/machine-registrations.ts"
+  - "packages/contracts/src/operations/machines.ts"
 ---
 # 実行の場所
 
@@ -10,15 +11,15 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 実行の設定 | `operations/execution.ts` | チームの推論の手段・持ち込みのキーの形。処理は `modules/projects/execution-settings.ts` |
+| 手元のマシンと登録 | `operations/machines.ts`・`operations/machine-registrations.ts` | マシンの一覧・登録・解除と、登録の流れの操作の形。処理と画面は [手元のマシン](machines.md) |
 
-実行の場所は選ばないので、実行の設定は場所を持たない。画面は項目を出さない。
+実行の場所も推論のしかたも選ばないので、チームは実行の設定を持たない。推論は、所有PC に登録したマシンで、持ち主の Claude のログインを使う（[要求定義書の「廃したもの」](../requirements.md#廃したもの)）。
 
 ## 手元のマシン
 
 | | 手元のマシン |
 | --- | --- |
-| 動かし方 | [セッションのコンテナ](machines.md#セッションのコンテナ) の中の `ndf supervisor` が `ndf run` を起動する |
+| 動かし方 | [セッションのコンテナ](session-containers.md) の中の `ndf supervisor` が `ndf run` を起動する |
 | 始められる人 | マシンの持ち主本人 |
 | 推論 | 持ち主の Claude のログイン。サービスは資格情報を見ない |
 | GitHub | 持ち主の `gh` のログイン |

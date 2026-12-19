@@ -15,6 +15,7 @@
 | `login_links.create` | `/v1/login_links/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.create` | `/v1/logins/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.delete` | `/v1/logins/delete` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `users.delete` | `/v1/users/delete` | F2 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `allowed_domains.list` | `/v1/allowed_domains/list` | F2 | ツール | — | 読む（read） |
 | `allowed_domains.create` | `/v1/allowed_domains/create` | F2 | 依頼と材料の読み出しだけ（`allowed_domains.list`） | `human_only` | 書く |
 | `allowed_domains.delete` | `/v1/allowed_domains/delete` | F2 | ツール | — | 書く（manage） |
@@ -26,6 +27,7 @@
 | `seats.update` | `/v1/seats/update` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
 | `seats.delete` | `/v1/seats/delete` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
 | `seats.leave` | `/v1/seats/leave` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
+| `teams.delete` | `/v1/teams/delete` | F3 | 依頼と材料の読み出しだけ（`teams.get`） | `human_only` | 書く |
 | `invitations.list` | `/v1/invitations/list` | F3 | ツール | — | 読む（read） |
 | `invitations.create` | `/v1/invitations/create` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
 | `invitations.accept` | `/v1/invitations/accept` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
@@ -72,11 +74,6 @@
 | `delegations.list` | `/v1/delegations/list` | F16 | ツール | — | 読む（read） |
 | `delegations.create` | `/v1/delegations/create` | F16 | 依頼と材料の読み出しだけ（`delegations.list`） | `human_only` | 書く |
 | `delegations.revoke` | `/v1/delegations/revoke` | F16 | 依頼と材料の読み出しだけ（`delegations.list`） | `human_only` | 書く |
-| `execution_settings.get` | `/v1/execution_settings/get` | F17 | ツール | — | 読む（read） |
-| `execution_settings.update` | `/v1/execution_settings/update` | F17 | 依頼と材料の読み出しだけ（`execution_settings.get`） | `human_only` | 書く |
-| `model_keys.list` | `/v1/model_keys/list` | F17 | ツール | — | 読む（read） |
-| `model_keys.create` | `/v1/model_keys/create` | F17 | 依頼と材料の読み出しだけ（`model_keys.list`） | `human_only` | 書く |
-| `model_keys.delete` | `/v1/model_keys/delete` | F17 | 依頼と材料の読み出しだけ（`model_keys.list`） | `human_only` | 書く |
 | `machines.list` | `/v1/machines/list` | F18 | ツール | — | 読む（read） |
 | `machines.create` | `/v1/machines/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machines.delete` | `/v1/machines/delete` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
@@ -108,6 +105,7 @@
 | `session_queue_items.dismiss` | `/v1/session_queue_items/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.create` | `/v1/consultations/create` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.push` | `/v1/consultations/push` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `consultation_diffs.list` | `/v1/consultation_diffs/list` | F43 | ツール | — | 読む（read） |
 | `session_editors.open` | `/v1/session_editors/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
@@ -169,6 +167,7 @@
 | `/v1/machine/cloud_tokens/list` |
 | `/v1/machine/session_handoffs/create` |
 | `/v1/machine/session_handoffs/get` |
+| `/v1/machine/consultation_diffs/create` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -182,8 +181,8 @@
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
 | F43（`work_repositories.*`・`themes.*`） | #813 |
+| F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
 | F43（`consultations.*`） | #818 |
-| F17（`execution_settings.*`・`model_keys.*`） | #6 |
 | F18（`machines.*`）と手元のマシンのハートビートのルート（`/v1/machine/heartbeats/create`） | #7 |
 | F18 の配布物と F27（`machine_downloads.list`・`local_sessions.*`・`local_messages.*`）と手元の会話を送るルート `/v1/machine/local_messages/create` | #399 |
 | F28（`local_inputs.*`・`local_input_images.create`）と手元の入力を受け渡す 2 つのルート（`/v1/machine/local_inputs/list`・`/v1/machine/local_input_results/create`） | #400 |
@@ -221,3 +220,4 @@
 | `delegations.create` |
 | `machines.create` |
 | `logins.delete` |
+| `users.delete` |

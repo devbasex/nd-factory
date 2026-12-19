@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
@@ -8,7 +9,7 @@ import { infraValues, localValues, type Settings } from "@nd-factory/contracts/s
 import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
 import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
-import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
+import { type EditorPageConfig, IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
 import { ArnFormat, CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
@@ -43,7 +44,7 @@ import { FilterCriteria, FilterRule, type IFunction, StartingPosition } from "aw
 import { AaaaRecord, ARecord, HostedZone, type IHostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
 import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import { DynamoEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
-import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
+import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, type IBucket } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
 import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
@@ -53,6 +54,7 @@ import type { Construct } from "constructs";
 import { API_FN_OPERATIONS } from "./api-operations.ts";
 import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
+import { type Stage, confirmationStage } from "./confirmation-stage.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
 import {
   type AppResourceNames,
@@ -73,6 +75,7 @@ import { RELEASE_METADATA } from "./runtime-release.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
+import { editorHeadersCode } from "./editor-headers.ts";
 
 // アプリのスタック: 利用者プール・画面の配信・API・サービスの表・画面の設定の値と、GitHub のサインインの仲介と、
 // ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
@@ -84,6 +87,8 @@ const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/githu
 const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
 const EDITOR_RELAY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/editor-relay-fn.ts", import.meta.url));
+// 画面のビルドの出力の中の、エディターのページの置き場（apps/web/scripts/build-editor.ts が作る）
+const EDITOR_DIST_DIR = "editor";
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
@@ -142,7 +147,7 @@ function grantSecrets(fn: NodejsFunction, secrets: readonly Secret[]): void {
 
 export type AppStackProps = StackProps & {
   settings: Settings;
-  // 画面のビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す
+  // 画面のビルドの出力（apps/web/dist）。テストは一時のディレクトリを渡す。下の editor/ はエディターのページで、画面の置き場には載せない
   webDistPath: string;
   // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
   ndRuntimeBundlePath?: string;
@@ -237,7 +242,7 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const machineApi = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, editorDistPath: join(props.webDistPath, EDITOR_DIST_DIR), ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
@@ -255,7 +260,8 @@ export class AppStack extends Stack {
     };
 
     new BucketDeployment(this, "WebDeployment", {
-      sources: [Source.asset(props.webDistPath), Source.jsonData("config.json", this.webConfig)],
+      // エディターのページ（editor/）は画面のオリジンで開けないよう、エディターの置き場だけに載せる
+      sources: [Source.asset(props.webDistPath, { exclude: [`${EDITOR_DIST_DIR}/**`, EDITOR_DIST_DIR] }), Source.jsonData("config.json", this.webConfig)],
       destinationBucket: webBucket,
       distribution,
       distributionPaths: ["/*"],
@@ -281,7 +287,17 @@ export class AppStack extends Stack {
     new CfnOutput(this, "WebUrl", { value: webRoot });
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
 
+    this.setConfirmationStage(confirmationStage(s));
     applyTags(this, s);
+  }
+
+  // 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」）を、設定から決めて関数の環境変数へ入れる。
+  // 反映の直前の検査（assembly-check.ts の checkTemplateStage）は、API Gateway が呼ぶ関数の全部が段階を持ち、
+  // テンプレートのどの値も設定から決め直した段階と同じことを求める。呼ばれる関数を漏らさないよう、アプリの Node の関数の全部へ入れる
+  private setConfirmationStage(stage: Stage): void {
+    for (const c of this.node.findAll()) {
+      if (c instanceof NodejsFunction) c.addEnvironment(API_ENV_NAMES.confirmationStage, stage);
+    }
   }
 
   // API の起点の関数（api-fn）と、その実行のロールの権限を作る
@@ -413,7 +429,7 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 36 の操作・実行の場所の 2 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作・シークレットの 4 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
+  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 36 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作・シークレットの 4 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
     const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
@@ -432,11 +448,13 @@ export class AppStack extends Stack {
     api: HttpApi;
     webBucket: IBucket;
     webOrigin: string;
+    // エディターのページ（apps/web/dist/editor）
+    editorDistPath: string;
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
     shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
-    // 始める指示に載せる持ち主の対話の言語を読む利用者の表（#1265）
+    // 始める指示に載せる持ち主の対話の言語を読む利用者の表（#1265）。退会の後に定期ジョブが利用者の区切りを消す表でもある（#131）
     users: ServiceTable;
     // セッションへ渡すシークレット（#754）
     secrets: SecretStore;
@@ -502,7 +520,7 @@ export class AppStack extends Stack {
     const purgeFunction = this.addLocalPurgeSchedule({ table: local, names, socketEndpoint: socket.managementEndpoint, environment, key, stage: socket.stage });
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
     // チケットを出す api-fn とマシンの API の関数、切る定期ジョブの関数に、チケットの表の読み書きと中継の接続の管理を許す
-    this.addEditorRelay(names, [userFunction, apiFunction, purgeFunction]);
+    this.addEditorRelay({ names, webOrigin: props.webOrigin, editorDistPath: props.editorDistPath }, [userFunction, apiFunction, purgeFunction]);
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
     if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
@@ -517,6 +535,10 @@ export class AppStack extends Stack {
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
     // 移したかアーカイブしたプロジェクトのシークレットの行を消す（apps/api/src/modules/secrets の purgeMovedProjectSecrets）
     grantSecretPurge(purgeFunction, props.secrets);
+    // 退会とチームの削除の残りの行を消す（scheduled-fn の purgeUser・purgeTeam。#131）。表 users と notices の利用者の区切り、表 teams のチームの区切り、
+    // 表 secrets の利用者とチームの置き場の区切りを読んで消すだけ（値は復号しない）
+    const purged = [props.users, props.shared.notices, props.shared.teams, props.secrets.table].map((t) => t.table.tableArn);
+    purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:DeleteItem"], resources: purged }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
     return apiFunction;
   }
@@ -590,12 +612,13 @@ export class AppStack extends Stack {
     return { url: stage.url, managementEndpoint: stage.callbackUrl, stage };
   }
 
-  // セッションのエディターの中継（docs/nd-factory/detail/machines.md の「要る権限と月額」）。エディターのオリジンの配信（既定のドメイン）・
+  // セッションのエディターの中継（docs/nd-factory/detail/session-editor.md の「要る権限と月額」）。エディターのオリジンの配信（既定のドメイン）・
   // チケットの表（オンデマンド・TTL）・中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理と
   // チケットの表の読み書きだけを持つ。エディターのページは画面の置き場と別の置き場に置く（画面の配信から読めると、エディターのページが
-  // 画面のオリジンで開けてしまう）
+  // 画面のオリジンで開けてしまう）。エディターのオリジンの応答には、CloudFront の関数が CSP（接続先は中継と Open VSX、枠は画面のオリジンだけ）を付ける
   // users は、チケットを出す・切る既存の関数（api-fn・マシンの API の関数・定期ジョブの関数）。チケットの表の読み書きと、中継の API の接続の管理だけを足す
-  private addEditorRelay(names: AppResourceNames, users: readonly NodejsFunction[]): void {
+  private addEditorRelay(props: { names: AppResourceNames; webOrigin: string; editorDistPath: string }, users: readonly NodejsFunction[]): void {
+    const { names } = props;
     // 中身は 60 秒のチケットと 15 分の接続だけだが、表の決まり（スタックを消しても残す・PITR）はほかの表と同じにする
     const table = new TableV2(this, "EditorTickets", {
       tableName: names.editorTable,
@@ -605,28 +628,11 @@ export class AppStack extends Stack {
       timeToLiveAttribute: TTL_ATTRIBUTE,
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    const bucket = new Bucket(this, "EditorBucket", {
-      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
-      encryption: BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      removalPolicy: RemovalPolicy.RETAIN,
-    });
-    const oac = new S3OriginAccessControl(this, "EditorOriginAccess", { originAccessControlName: names.editorOriginAccess });
-    const distribution = new Distribution(this, "EditorDistribution", {
-      comment: names.editorDistributionComment,
-      defaultRootObject: "index.html",
-      priceClass: PriceClass.PRICE_CLASS_100,
-      defaultBehavior: {
-        origin: S3BucketOrigin.withOriginAccessControl(bucket, { originAccessControl: oac }),
-        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-      },
-    });
-    const editorOrigin = `https://${distribution.distributionDomainName}`;
     const fn = nodeFunction(this, "EditorRelayFunction", {
       functionName: names.editorRelayFunction,
       entry: EDITOR_RELAY_ENTRY,
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
-      environment: { [API_ENV_NAMES.editorTable]: table.tableName, [API_ENV_NAMES.editorOrigin]: editorOrigin },
+      environment: { [API_ENV_NAMES.editorTable]: table.tableName },
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
     const integration = new WebSocketLambdaIntegration("EditorRelayIntegration", fn);
@@ -639,6 +645,32 @@ export class AppStack extends Stack {
     });
     const stage = new WebSocketStage(this, "EditorRelayStage", { webSocketApi: api, stageName: names.machineSocketStage, autoDeploy: true });
     stage.grantManagementApiAccess(fn);
+
+    const bucket = new Bucket(this, "EditorBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const oac = new S3OriginAccessControl(this, "EditorOriginAccess", { originAccessControlName: names.editorOriginAccess });
+    const headers = new CloudFrontFunction(this, "EditorHeaders", {
+      functionName: names.editorHeadersFunction,
+      code: FunctionCode.fromInline(editorHeadersCode({ appOrigin: props.webOrigin, relayUrl: stage.url })),
+      runtime: FunctionRuntime.JS_2_0,
+      autoPublish: true,
+    });
+    const distribution = new Distribution(this, "EditorDistribution", {
+      comment: names.editorDistributionComment,
+      defaultRootObject: "index.html",
+      priceClass: PriceClass.PRICE_CLASS_100,
+      defaultBehavior: {
+        origin: S3BucketOrigin.withOriginAccessControl(bucket, { originAccessControl: oac }),
+        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [{ function: headers, eventType: FunctionEventType.VIEWER_RESPONSE }],
+      },
+    });
+    const editorOrigin = `https://${distribution.distributionDomainName}`;
+    fn.addEnvironment(API_ENV_NAMES.editorOrigin, editorOrigin);
     for (const user of users) {
       user.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
       stage.grantManagementApiAccess(user);
@@ -647,6 +679,16 @@ export class AppStack extends Stack {
       user.addEnvironment(API_ENV_NAMES.editorRelayUrl, stage.url);
       user.addEnvironment(API_ENV_NAMES.editorRelayEndpoint, stage.callbackUrl);
     }
+    // エディターのページ（版によらない小さな読み込むページ・スクリプト・Service Worker）と、その設定の値。名前が版で変わらないので、毎回読み直させる
+    const config: EditorPageConfig = { app_origin: props.webOrigin, relay_url: stage.url };
+    new BucketDeployment(this, "EditorDeployment", {
+      sources: [Source.asset(props.editorDistPath), Source.jsonData("config.json", config)],
+      destinationBucket: bucket,
+      distribution,
+      distributionPaths: ["/*"],
+      cacheControl: [CacheControl.noCache()],
+      prune: false,
+    });
     new CfnOutput(this, "EditorOrigin", { value: editorOrigin });
   }
 
@@ -702,7 +744,7 @@ export class AppStack extends Stack {
     return { url: `${props.webOrigin}/${name}`, sha256 };
   }
 
-  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machines.md の「会話の文に画像を添える」）。画面は期限付きの送り先へ直に送り、
+  // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。画面は期限付きの送り先へ直に送り、
   // nd ランタイムは期限付きの取り出し先から取る。届けたときに API が消し、消しそこねたものと入力を作らずに残ったものは 1 日の後にライフサイクルが消す。
   // 消したものが残らないようバージョニングは使わない。CORS は画面のオリジンからの POST（期限付きの送り先への送信）だけを許す。
   // 名前は CloudFormation に任せる（実際の値をリポジトリに書かない）。ほかの置き場と同じく、スタックを消しても残す

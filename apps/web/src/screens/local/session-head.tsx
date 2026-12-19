@@ -30,7 +30,7 @@ const dataOfRow = (row: SessionRow): SessionData => dataOf(row, NONE, NONE);
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
   isContainerStopped({ places: machine?.places ?? [] }, row, container) || isStarting(container) || row.state?.kind === "ended";
 
-// 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（machines.md の「セッションのコンテナ」）
+// 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（session-containers.md の「セッションのコンテナ」）
 const SESSION_CONTAINER = /^ses_/;
 
 // セッションのコンテナの中で、会話の端末へ入るコマンド。F8 でシェルに出た後に、会話へ戻るときにも打つ
@@ -145,6 +145,10 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
           <Menu className="nd-head-menu" label="⋯" name={t("local.control.menuOf", { name: label })}>
             {() => (
               <div className="nd-head-menu-body">
+                {/* スマートフォンの幅では、見出しの名前の幅を残すため、短いセッション ID のコピーをここへ移す */}
+                <div className="nd-head-menu-id">
+                  <ShortIdCopy container={container} inMenu />
+                </div>
                 {detailToggle}
                 <details className="nd-terminal" data-part="terminal">
                   <summary>{t("local.session.terminal")}</summary>

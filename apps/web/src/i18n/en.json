@@ -19,7 +19,12 @@
     "list": "Session list",
     "listShort": "List",
     "waitingList": "Waiting for you",
-    "team": "Manage team {{name}}"
+    "team": "Manage team {{name}}",
+    "mode": {
+      "label": "Screen mode",
+      "mission": "Mission",
+      "chat": "Chat"
+    }
   },
   "frame": {
     "side": {
@@ -31,6 +36,7 @@
     "teams": {
       "label": "Teams",
       "all": "All teams",
+      "allShort": "All",
       "now": "Switch team. Current: {{team}}",
       "attention_one": "{{count}} needs attention",
       "attention_other": "{{count}} need attention",
@@ -60,6 +66,7 @@
       "machines": "Machines",
       "ndf": "NDF settings",
       "teams": "Your teams",
+      "projectsOf": "Project settings in {{team}}",
       "teamCount_one": "Member of {{count}} team",
       "teamCount_other": "Member of {{count}} teams"
     },
@@ -295,7 +302,6 @@
       "project_transfer_in_progress": "The project is being transferred",
       "credential_rotation_in_progress": "Credentials are being rotated",
       "monthly_cap_reached": "The monthly spending cap is reached",
-      "inference_not_allowed": "This inference option is not available",
       "currency_mismatch": "The spend and the cap are in different currencies",
       "local_readonly": "Issue run conversations are read-only",
       "local_machine_read_only": "Conversations in this container are view only. Run `nd-runtime dev-containers input on` on the machine to send and answer",
@@ -379,7 +385,12 @@
       "run_not_started": "Could not continue the run. Read the output, fix the cause, then press \"Continue the run\" again",
       "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use",
       "shared_document_place_unset": "No shared document repository has been set for this project yet",
-      "shared_document_deleted": "This document was deleted"
+      "shared_document_deleted": "This document was deleted",
+      "too_many_teams": "You belong to too many teams to delete your account at once. Leave some teams first",
+      "team_has_projects": "The team still has projects. Archive them permanently or move them to another team first",
+      "diff_changed": "The diff has changed. Read the new diff before writing",
+      "diff_behind": "The documents on GitHub have moved past the base of the diff. Bring the changes in through the talk and read the new diff before writing",
+      "diff_incomplete": "Cannot write because the diff is not shown in full. Ask in the talk to split the changes"
     }
   },
   "held": {
@@ -416,7 +427,9 @@
     "project_transfers_accept": "Accept an assignment",
     "project_transfers_delete": "Withdraw a move",
     "projects_archive": "Archive a project permanently",
-    "unknown": "Operation"
+    "unknown": "Operation",
+    "users_delete": "Delete account",
+    "teams_delete": "Delete a team"
   },
   "result": {
     "confirmed": "Confirmed",
@@ -437,12 +450,16 @@
       "kinds": {
         "design": "Design approval",
         "merge": "Production merge approval",
-        "other": "Approval",
+        "other": "Other question",
         "issueRequest": "Issue request",
         "release": "Release confirmation",
         "releasePull": "Release pull request merge approval",
         "ask": "Question",
         "verify": "Verification request"
+      },
+      "categories": {
+        "design": "Design approval",
+        "release": "Release approval"
       },
       "actions": {
         "filter": "Filter by project",
@@ -450,7 +467,9 @@
         "continueRun": "Continue the run",
         "dismissRun": "Remove from list",
         "askConversation": "Ask the conversation to fix it",
-        "markDone": "Mark as handled"
+        "markDone": "Mark as handled",
+        "sendAsk": "Send this request",
+        "cancelAsk": "Cancel the request"
       },
       "items": {
         "waiting": "Waiting for you",
@@ -545,7 +564,8 @@
         "again": {
           "stopped": "You continued the run, but it stopped again. Stopped at:",
           "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
-        }
+        },
+        "askDraft": "Message to the conversation (you can edit it before sending)"
       }
     },
     "decision": {
@@ -634,7 +654,8 @@
         "githubNow": "GitHub now:",
         "review": "Review findings",
         "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
-        "readDocuments": "Read the documents in this pull request"
+        "readDocuments": "Read the documents in this pull request",
+        "category": "Approval category"
       },
       "words": {
         "approved": "Approve",
@@ -1188,48 +1209,12 @@
         "created": "Created the team",
         "joined": "Joined the team",
         "linkCopied": "Link copied",
-        "failed": "Could not process"
+        "failed": "Could not process",
+        "deleted": "The team was deleted"
       },
       "defaults": {
         "name": "My team"
       }
-    },
-    "execution": {
-      "sections": {
-        "settings": "Default place and inference",
-        "keys": "Your own keys"
-      },
-      "actions": {
-        "change": "Change",
-        "addKey": "Add a key",
-        "add": "Add",
-        "remove": "Remove",
-        "machines": "Open \"Account\" in the settings"
-      },
-      "items": {
-        "addedAt": "Added",
-        "lastUsed": "Last used",
-        "neverUsed": "Not used yet"
-      },
-      "addKey": {
-        "title": "Add your own key",
-        "body": "The key is not shown after you send it. Once saved, no one can read it back"
-      },
-      "removeKey": {
-        "title": "Remove this key?",
-        "body": "The {{provider}} key will be removed and can no longer be used"
-      },
-      "empty": {
-        "keys": "No keys yet"
-      },
-      "states": {
-        "changed": "Changed the place and inference",
-        "keyAdded": "Added the key",
-        "keyRemoved": "Removed the key",
-        "failed": "Could not save",
-        "keysUnread": "Your keys could not be loaded"
-      },
-      "machinesNote": "Local machines are registered to you, not to the team. Register them, or remove a suspended machine, in your settings"
     },
     "usage": {
       "sections": {
@@ -1534,7 +1519,53 @@
       "noHeading": "Notes",
       "documents": "Documents",
       "noDocuments": "This theme has no documents yet",
-      "documentsOmitted": "There are {{omitted}} more documents"
+      "documentsOmitted": "There are {{omitted}} more documents",
+      "consult": {
+        "title": "Talk with AI",
+        "sides": "Shown side",
+        "sideDoc": "Documents",
+        "sideTalk": "Talk",
+        "lead": "Talk about this theme with AI. AI reads theme.md and the documents first, and prepares what you decide as changes to the documents. Nothing is written to GitHub until you read the diff and press Write to documents",
+        "stopped": "The talk has stopped. When you start again, AI rereads theme.md and the documents and continues",
+        "machine": "Machine for the talk",
+        "machines": "Open machine settings",
+        "noMachine": "No machine can be used for the talk.",
+        "web": "Use web search and browsing in the talk",
+        "webNote": "Search words and opened URLs leave this machine. AI is told not to include names of people, internal names, or amounts",
+        "kept": "The conversation stays only on the machine. Decisions are written to theme.md, so you can continue even after the conversation is gone",
+        "start": "Start talking",
+        "resume": "Start the talk again",
+        "started": "Started preparing the talk",
+        "failed": "Could not start the talk. Wait a while and try again",
+        "preparing": "Preparing the talk",
+        "opening": "Opening the conversation",
+        "diff": "Diff before writing",
+        "diffLead": "Diff before writing to documents",
+        "noDiff": "Nothing to write to the documents yet",
+        "behind": "The documents on GitHub have moved past the base of this diff. Ask in the talk to bring in the changes from GitHub, and read the new diff before writing",
+        "incomplete": "The diff is too large to show in full. Ask in the talk to split the changes before writing",
+        "binary": "This file cannot be shown as text",
+        "cut": "The diff is too large; the rest is not shown",
+        "change": {
+          "added": "New file",
+          "modified": "Changed",
+          "deleted": "Deleted"
+        },
+        "write": "Write to documents",
+        "notYet": "Not yet",
+        "held": "This diff is not written yet. When you keep talking, a new diff appears",
+        "readAgain": "Read the diff again",
+        "pushSent": "Asked the machine to write to the documents",
+        "pushing": "Writing to GitHub",
+        "pushed": "Written to the documents",
+        "makeTheme": "Make a theme",
+        "begin": "Start thinking about something new",
+        "beginLead": "Give a short name. A folder with the date and the name is made, and AI writes a draft of theme.md. You read the draft before it is written",
+        "name": "Short name",
+        "folder": "Folder to make: {{folder}}",
+        "beginStart": "Start talking"
+      },
+      "material": "Show one thing to think about a day on the Mission mode home screen (this device)"
     },
     "secrets": {
       "nextStart": "Values are passed the next time a session starts or resumes. Values in running sessions do not change.",
@@ -1770,6 +1801,63 @@
       "removed": "Removed the cloud federation",
       "removeNote": "Removing this keeps the role and trust settings in your cloud. Delete them there if you no longer need them",
       "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain"
+    },
+    "mission": {
+      "title": "My work",
+      "continue": "Pick up where you left off",
+      "open": "Continue",
+      "others": "Other themes",
+      "allThemes": "All themes",
+      "noRepository": "Choose or create a work repository, and your work will continue here",
+      "chooseRepository": "Choose a work repository",
+      "newTitle": "Start thinking about something new",
+      "newLead": "Until theme consultations are available, start a new session",
+      "newAction": "Start a new session",
+      "side": "In progress",
+      "calm": "You can leave things to run for now",
+      "nothing": "Nothing is running",
+      "unknown": "The current state is unknown",
+      "lastReceived": "Last received: {{time}}",
+      "neverReceived": "Nothing has been received yet",
+      "lastContact": "Last contact: {{time}}",
+      "abnormal": "Problems",
+      "urgent": "Urgent",
+      "later": "Can be answered together",
+      "steady_one": "{{count}} on track",
+      "steady_other": "{{count}} on track",
+      "runs": "Handed-off work",
+      "openRuns": "Open",
+      "closeRuns": "Close",
+      "noRuns": "Nothing has been handed off",
+      "band": "Urgent decision: {{title}}",
+      "bandMore": "{{count}} more",
+      "unknownBlocks": "It is not known what this blocks",
+      "anomaly": {
+        "happened": "What happened",
+        "ifLeft": "If left alone",
+        "recommend": "Recommended action",
+        "openDetail": "Open details",
+        "recommends": {
+          "failure": "Read the reason, and continue the run if the cause is fixed. If the cause is unclear, ask the conversation to investigate and fix it",
+          "interrupted": "Continue the run. If the session is stopped, resume it first",
+          "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
+          "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects"
+        },
+        "unreachable": {
+          "title": "Cannot reach {{machine}}",
+          "happened": "Something is running, but nothing has arrived from {{machine}} for more than 3 minutes",
+          "blocks": "It is not known whether the runs on this PC are progressing. If it has stopped, none of them progress",
+          "open": "Open your machines"
+        }
+      },
+      "material": {
+        "title": "Something to think about",
+        "projectIdle": "\"{{name}}\" has open issues, but nothing has moved for 7 days or more.",
+        "themeIdle": "The next question in \"{{name}}\" has not changed for 14 days or more: {{next}}",
+        "openProject": "Open progress",
+        "openTheme": "Open theme",
+        "dismiss": "Not now"
+      }
     }
   },
   "fields": {
@@ -2018,40 +2106,6 @@
     "invitations_delete": {
       "reason": {
         "label": "Reason for withdrawing (optional)",
-        "required": "Write a reason",
-        "tooLong": "The reason is too long",
-        "invalid": "Rewrite the reason"
-      }
-    },
-    "execution_settings_update": {
-      "place": {
-        "label": "Where to run",
-        "required": "Choose where to run",
-        "invalid": "Choose where to run again"
-      },
-      "inference": {
-        "label": "Inference",
-        "required": "Choose the inference",
-        "invalid": "Choose the inference again"
-      }
-    },
-    "model_keys_create": {
-      "provider": {
-        "label": "Provider",
-        "required": "Write the provider",
-        "tooLong": "The provider is too long",
-        "invalid": "Rewrite the provider"
-      },
-      "key": {
-        "label": "Key",
-        "required": "Write the key",
-        "tooLong": "The key is too long",
-        "invalid": "Rewrite the key"
-      }
-    },
-    "model_keys_delete": {
-      "reason": {
-        "label": "Reason for removing (optional)",
         "required": "Write a reason",
         "tooLong": "The reason is too long",
         "invalid": "Rewrite the reason"
@@ -2360,7 +2414,6 @@
         "notification_targets_create": "If you pressed this before, the same notification target will be added twice. Send?",
         "notification_targets_test": "If you pressed this before, the test notification will arrive twice. Send?",
         "delegations_create": "If you pressed this before, the same personal access token will be created twice. Send?",
-        "model_keys_create": "If you pressed this before, the same key will be registered twice. Send?",
         "machines_create": "If you pressed this before, the same machine will be registered twice. Send?",
         "machine_registrations_create": "If you pressed this before, two registration codes will be issued. Use the new one. Send?",
         "local_inputs_create": "If you pressed this before, the same answer will be sent twice. Send?",
@@ -2807,6 +2860,7 @@
       "withdrawn": "Message withdrawn",
       "placeholder": "Reply to Claude",
       "placeholderQueued": "Reply (read at a break)",
+      "placeholderQueuedShort": "Reply (next break)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "image": {
@@ -3205,7 +3259,24 @@
       "left": "You left the team",
       "work": "My work",
       "workNone": "Not registered",
-      "workRegistered": "Registered"
+      "workRegistered": "Registered",
+      "deleteAccount": "Delete account",
+      "deleteAccountValue": "Delete your account and personal data",
+      "deleteLead": "Deleting your account removes the following. This cannot be undone.",
+      "deleteItems": {
+        "profile": "Your display name, language, time zone, and other settings",
+        "logins": "Your sign-in methods and the email addresses they provided ({{labels}})",
+        "teams": "Your memberships in your teams ({{names}})",
+        "noTeams": "Your memberships in your teams (none)",
+        "machines": "Your registered PCs and their conversation records",
+        "others": "Notification targets, allowed domains, and secrets"
+      },
+      "deleteKept": "Your teams' projects and the audit log remain. The audit log can no longer be traced to your name or email address.",
+      "deleteOwned": "You cannot delete your account while you are the only owner of a team. For {{names}}, make someone else an owner or delete the team first.",
+      "deleteAction": "Delete account",
+      "deleteTitle": "Delete your account",
+      "deleteBody": "The following will be deleted. This cannot be undone. If you sign in again with the same account, you start as a new user and cannot see your previous teams or PCs.",
+      "deleted": "Your account was deleted. Signing out."
     },
     "machines": {
       "choose": "Machine to set up",
@@ -3434,7 +3505,21 @@
       "auditMember": "Records of your own operations",
       "solo": "Just you",
       "soloMembers": "This team is for one person only. To keep your work repository out of other people's sight, you cannot invite anyone or transfer projects",
-      "backToWork": "Go back to My work and choose a repository"
+      "backToWork": "Go back to My work and choose a repository",
+      "delete": "Delete team",
+      "deleteValue": "Delete the team and its memberships",
+      "deleteLead": "Deleting {{name}} removes the following. This cannot be undone.",
+      "deleteItems": {
+        "seats": "Memberships ({{count}})",
+        "invitations": "Invitations ({{count}})",
+        "github": "GitHub connections ({{count}})",
+        "others": "The team's secrets and usage records"
+      },
+      "deleteKept": "The audit log remains.",
+      "deleteBlocked": "You cannot delete the team while it has projects. Archive {{names}} permanently or move them to another team first.",
+      "deleteAction": "Delete team",
+      "deleteTitle": "Delete the team",
+      "deleteBody": "{{name}} and the following will be deleted. This cannot be undone. No member will be able to see this team."
     },
     "secrets": {
       "title": "Secrets",

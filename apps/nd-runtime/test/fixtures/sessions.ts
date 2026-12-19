@@ -1,7 +1,7 @@
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-// 偽の共有ディレクトリ（machines.md の「会話が届くまで」のセッションファイルの形）と、偽のホームの会話ログを一時のディレクトリに作る。
+// 偽の共有ディレクトリ（machine-conversations.md の「会話が届くまで」のセッションファイルの形）と、偽のホームの会話ログを一時のディレクトリに作る。
 // 置き換えは、ラッパーと同じく一時ファイルからの名前の変更で行う
 
 export type SessionFileInput = {

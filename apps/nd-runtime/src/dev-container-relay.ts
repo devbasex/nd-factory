@@ -13,7 +13,7 @@ import type { DevContainerChoice } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 import type { TitleRequest } from "./titles.ts";
 
-// 開発コンテナを作り直さずに、中の会話を集める部分（docs/nd-factory/detail/machines.md の「開発コンテナを作り直さずに表示する」）。
+// 開発コンテナを作り直さずに、中の会話を集める部分（docs/nd-factory/detail/dev-containers.md の「開発コンテナを作り直さずに表示する」）。
 // 持ち主が画面かラベルで選んだコンテナにだけ、`docker exec` で配布物と hook を置き、hook が知らせた会話の会話ログを `docker exec` で読む。
 // 共有文書の置き場と `nd-doc` も、同じように置く。
 // 置くのはコンテナの中だけの場所で、利用者の settings.json と、ほかのコンテナと共有しうるホームとボリュームには書かない。

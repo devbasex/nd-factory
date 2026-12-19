@@ -166,6 +166,14 @@ describe("teardown", () => {
     expect(await merged()).toHaveLength(27);
   });
 
+  it("手数の目標の場面を打たない枠（metadata.budgetScenes が false）は、組を求めない", async () => {
+    await put(dir, RUN_FILE, runInfo());
+    await putWorkers(dir, SCENES);
+    const withMobile = { shard: null, projects: [...PROJECTS.map((name) => ({ name })), { name: "mobile", metadata: { budgetScenes: false } }] } as unknown as FullConfig;
+    await teardownIn(withMobile, { dir, out });
+    expect(await merged()).toHaveLength(27);
+  });
+
   it("full のまま config.shard があると、範囲の指定の誤りとして例外を投げる", async () => {
     await put(dir, RUN_FILE, runInfo({ shard: { current: 1, total: 2 } }));
     await putWorkers(dir, SCENES);

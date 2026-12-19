@@ -672,6 +672,35 @@ describe("localSessionsListHandler", () => {
     expect(out.next_cursor).toBeNull();
   });
 
+  it("state で、置き場の止まっていない会話（active）と止まったか消えた置き場の会話（ended）に分け、省けば両方を返す（#1267）", async () => {
+    const e = env();
+    e.table.seed(
+      "local",
+      writeRow(machineCodec, machineOf(OWNER, MCH, { places: [
+        { container_id: "dev-1", container_name: "dev-1", state: "running", last_seen_at: "2026-12-11T03:00:00.000Z" },
+        { container_id: "dev-2", container_name: null, state: "removed", last_seen_at: "2026-12-01T03:00:00.000Z", removed_at: "2026-12-02T00:00:00.000Z" },
+        { container_id: "dev-3", container_name: null, state: "stopped", last_seen_at: "2026-12-10T03:00:00.000Z" },
+      ] })),
+    );
+    const sesOf = (n: number) => id("ses", n);
+    // セッションのコンテナは、マシンが届けた置き場の状態でなくコンテナの状態で分ける
+    const containerOf = (n: number, state: string) =>
+      writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, session_id: sesOf(n), project_id: PRJ, team_id: id("team", 1), repository: "acme/web", branch: null, state, step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: "2026-12-11T03:00:00.000Z", updated_at: "2026-12-11T03:00:00.000Z" } as never);
+    for (const [n, state] of [[1, "running"], [2, "stopped"], [3, "failed"], [4, "deleting"]] as const) e.table.seed("local", containerOf(n, state));
+    seedSession(e, { container_id: "dev-1", session_id: "run-1" });
+    seedSession(e, { container_id: "dev-1", session_id: "run-0" });
+    seedSession(e, { container_id: "dev-2", session_id: "run-2" });
+    seedSession(e, { container_id: "dev-3", session_id: "run-3" });
+    seedSession(e, { container_id: "dev-9", session_id: "run-9" });
+    for (const n of [1, 2, 3, 4]) seedSession(e, { container_id: sesOf(n), session_id: `org-${n}` });
+    const keys = async (item: Record<string, unknown>) => (await listSessions(e, item)).items.map(keyOf).sort();
+    expect(await keys({ state: "active" })).toEqual(["dev-1/run-0", "dev-1/run-1", "dev-9/run-9", `${sesOf(1)}/org-1`].sort());
+    expect(await keys({ state: "ended" })).toEqual(["dev-2/run-2", "dev-3/run-3", `${sesOf(2)}/org-2`, `${sesOf(3)}/org-3`, `${sesOf(4)}/org-4`].sort());
+    expect(await keys({})).toHaveLength(9);
+    expect(await keys({ state: "active", machine_id: MCH, container_id: "dev-3", session_id: "run-3" })).toEqual([]);
+    expect(firstOf(await dispatch(callOf("local_sessions.list", { state: "stopped" }, human(OWNER)), e.deps))).toMatchObject({ ok: false, status: 400 });
+  });
+
   // 0.2 台までの nd ランタイムが届けた PC のシェルの会話の行は、期限で消えるまで残る
   it("期限の前の PC の会話があっても一覧に出さず、1 件を指す読み出しは受けない。行は消さない（#744）", async () => {
     const e = env();
@@ -762,7 +791,7 @@ describe("localTargetOf", () => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "consultation_diffs.list", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"].map((name) => [name, { kind: "none" }]));
   });
 });
 

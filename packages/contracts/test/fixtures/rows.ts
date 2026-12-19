@@ -41,7 +41,7 @@ import {
   sessionQueueKey,
   sessionQueueRow,
   sessionHandoffKey,
-  sessionEditorKey, sessionEditorRow, sessionHandoffRow,
+  sessionEditorKey, sessionEditorRow, sessionHandoffRow, consultationDiffKey, consultationDiffRow,
   localSessionKey,
   localSessionRow,
   machineCountKey,
@@ -66,6 +66,8 @@ import {
   tailRow,
   userPurgeMarkKey,
   userPurgeMarkRow,
+  teamPurgeMarkKey,
+  teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
 import {
@@ -302,6 +304,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, user_id: USR, requested_at: AT, purge_pending: "1" },
   },
+  team_purge_mark: {
+    schema: teamPurgeMarkRow,
+    keyOf: teamPurgeMarkKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, team_id: id("team", 9), requested_at: AT, purge_pending: "1" },
+  },
   purge_mark: {
     schema: purgeMarkRow,
     keyOf: purgeMarkKey,
@@ -439,6 +447,8 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       editor_id: id("edt", 1),
       session_id: id("ses", 1),
       team_id: id("team", 1),
+      cognito_sub: "11111111-2222-3333-4444-555555555555",
+      login_session_id: "origin-jti-1",
       runtime_ticket: "pending",
       created_at: AT,
       expire_at: 1_900_000_000,
@@ -460,6 +470,21 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       written_at: AT,
       body: "# 引継ぎ\n",
       sha256: "0".repeat(64),
+      received_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  consultation_diff: {
+    schema: consultationDiffRow,
+    keyOf: consultationDiffKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      session_id: id("ses", 1),
+      diff: { commit: "a".repeat(40), base: null, behind: false, complete: true, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n" }] },
       received_at: AT,
       expire_at: 1_900_000_000,
     },

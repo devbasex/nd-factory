@@ -182,6 +182,28 @@ test("R14 の所属チームから、確認の後に自分で抜ける。最後�
   expect(await smallTargets(page)).toEqual([]);
 });
 
+test("R14 の退会は、消すものの一覧と確認のダイアログを出してから消す。オーナーが自分だけのチームがあれば断られ、理由を出す（#131）", async ({ page }) => {
+  for (const [query, text] of [
+    ["", "退会しました"],
+    ["&failure=last_owner", "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください"],
+  ] as const) {
+    await page.goto(`${DUMMY}/me?item=delete${query}`);
+    const section = main(page).locator('[data-section="delete-account"]');
+    await expect(section.locator('[data-part="delete-list"]')).toContainText("登録した PC と、PC の会話の記録");
+    await section.getByRole("button", { name: "退会する", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("元に戻せません");
+    await expect(dialog.locator('[data-part="delete-list"]')).toContainText("サインイン方法と、受け取ったメールアドレス");
+    // やめれば何も送らない
+    await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await section.getByRole("button", { name: "退会する", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "退会する", exact: true }).click();
+    await expect(section).toContainText(text);
+  }
+  expect(await smallTargets(page)).toEqual([]);
+});
+
 // 設定の「チーム」の「プロジェクト」の項目の、プロジェクトの設定と作る欄（旧 R8・R10。#28 の受け入れ条件 20）。
 // 見本のプロジェクトとチーム（packages/contracts/src/operations/projects.ts・teams.ts）
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
@@ -512,8 +534,8 @@ test("R9 は 2 つのチームを設定の中で切り替え、開いている�
   await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_B}?item=members`);
   await expect(picker(page).locator(".nd-menu-button")).toHaveText("acme-labオーナー");
   await expect(main(page).locator('[data-item="members"] > button')).toHaveAttribute("aria-expanded", "true");
-  // ヘッダーは「すべてのチーム」のまま
-  await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText("すべてのチーム");
+  // ヘッダーは「すべてのチーム」のまま。スマートフォンの幅では短い名前で出す（#1270）
+  await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText(page.viewportSize()!.width < 640 ? "全チーム" : "すべてのチーム");
 
   // ヘッダーで選ぶと、設定もそのチームへ移る
   await headerTeams(page).locator(".nd-menu-button").click();
@@ -609,8 +631,10 @@ test("設定に、実行の場所の項目と、サーバーの側の無い項�
   await expect(main(page).locator('[data-item="profile"]')).toBeVisible();
   await expect(main(page).locator('[data-item="delegations"]')).toHaveCount(0);
   await page.goto(usageUrl);
-  // 選べる実行の場所が自分のマシンだけの間は、項目を出さない（web-routes.md の「やめるルート」）
-  await expect(main(page).locator("[data-item]")).toHaveCount(6);
+  // 選べる実行の場所が自分のマシンだけの間は、項目を出さない（web-routes.md の「やめるルート」）。
+  // 持ち主には「チームを消す」（#131）を足した 7 項目を出す
+  await expect(main(page).locator("[data-item]")).toHaveCount(7);
+  await expect(main(page).locator('[data-item="delete"]')).toHaveCount(1);
   await expect(main(page).locator('[data-item="usage"]')).toHaveCount(0);
   await expect(main(page).locator('[data-item="execution"]')).toHaveCount(0);
 });
@@ -905,4 +929,18 @@ test("共有文書の置き場は、作成とサブの追加で選べず、断�
   const add = main(page).locator('[data-section="repositories"] [data-part="add"]');
   await expect(add.locator(`option[value="${long}"]`)).toBeDisabled();
   await fits();
+});
+
+test("R9 の持ち主は、プロジェクトが残るチームを消せず、残るプロジェクトと先にすることを出す（#131）", async ({ page }) => {
+  await page.goto(`${DUMMY}/t/${TEAM_B}?item=delete`);
+  const section = main(page).locator('[data-section="delete-team"]');
+  await expect(section.locator('[data-part="delete-blocked"]')).toContainText("先に永久にアーカイブするか、別のチームへ移管してください");
+  await expect(section.getByRole("button", { name: "チームを消す", exact: true })).toBeDisabled();
+});
+
+test("R9 のメンバーには、チームを消す項目を出さない（#131）", async ({ page }) => {
+  await page.goto(`${DUMMY}/t/${TEAM_B}?item=delete&role=member`);
+  await expect(main(page).locator('[data-item="audit"]')).toBeVisible();
+  await expect(main(page).locator('[data-item="delete"]')).toHaveCount(0);
+  await expect(main(page).locator('[data-section="delete-team"]')).toHaveCount(0);
 });

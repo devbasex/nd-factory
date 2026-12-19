@@ -137,6 +137,14 @@ const webDomain = z.strictObject({
 const ISSUER_URL_SHAPE = /^https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9._~-]+)*$/;
 const FEDERATION_SUBJECT_SHAPE = new RegExp(`^team_${UUID_V7_PATTERN}:prj_${UUID_V7_PATTERN}$`);
 
+// 反映のパイプラインが組み立てたセッションのイメージを置く ECR Public の置き場（docs/nd-factory/detail/pipeline.md の「セッションのイメージ」）。
+// public.ecr.aws/<登録の別名>/<名前> の形で、PC はここから匿名で取る
+const ECR_PUBLIC_REPOSITORY_SHAPE = /^public\.ecr\.aws\/[a-z0-9][a-z0-9_-]{1,49}\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)*$/;
+
+const sessionImage = z.strictObject({
+  repository: z.string().regex(ECR_PUBLIC_REPOSITORY_SHAPE, "public.ecr.aws/<登録の別名>/<名前> の形にする"),
+});
+
 const checkRole = z.strictObject({
   issuer_url: z.string().regex(ISSUER_URL_SHAPE, "https:// で始まり、末尾の / とクエリの無い URL にする"),
   subject: z.string().regex(FEDERATION_SUBJECT_SHAPE, "<チームの ID>:<プロジェクトの ID> にする"),
@@ -148,6 +156,10 @@ export const settingsSchema = z.strictObject({
     .regex(PREFIX_SHAPE, "小文字の英数字とハイフンで 3〜20 文字にし、ハイフンで始めも終えもしない")
     .regex(PREFIX_NOT_AWS, "aws で始められない"),
   environment: z.string().regex(ENVIRONMENT_SHAPE, "小文字の英数字で 2〜10 文字にする"),
+  // 人の確定の段階を決める 2 つのキー（docs/nd-factory/detail/api.md の「人の確定の段階」、決定 156）。
+  // どちらかが無ければ段階は human。変えられるのは設置を運用する人が設置のコマンドを打つときだけ
+  launch_declared: z.boolean("true か false にする").optional(),
+  environment_kind: z.enum(["development", "production"], "development か production にする").optional(),
   login: z.strictObject({
     // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間は画面が設定の待ちを示す
     google: z.strictObject({
@@ -171,6 +183,8 @@ export const settingsSchema = z.strictObject({
       notify_emails: z.array(email).optional(),
       // 無ければ確認のロールを作らない。本番の環境には書かない
       check_role: checkRole.optional(),
+      // 無ければセッションのイメージを置かず、PC が組み立てる
+      session_image: sessionImage.optional(),
     })
     .optional(),
   // ここから下はインフラの資源が読むキー。どれも任意で、無ければ INFRA_DEFAULTS を使う（infraValues）

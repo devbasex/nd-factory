@@ -532,3 +532,74 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
     ]);
   });
 });
+
+describe("セッションのイメージの段（#1263）", () => {
+  const REPOSITORY = "public.ecr.aws/example/nd-session";
+  let built: Built;
+  beforeAll(() => {
+    built = build({ ...PIPELINE_SETTINGS, pipeline: { ...PIPELINE_SETTINGS.pipeline!, session_image: { repository: REPOSITORY } } });
+  });
+  const project = (name: string) => Object.values(resources(built.template)).find((r) => r.Type === "AWS::CodeBuild::Project" && r.Properties?.Name === name)?.Properties ?? {};
+
+  it("置き場が無い設定では段を作らず、準備に置いたイメージを渡さない", () => {
+    const plain = build(PIPELINE_SETTINGS);
+    expect(stages(plain.template).map((x) => x.Name)).toEqual(["Source", "Prepare", "Deploy"]);
+    expect(stages(plain.template)[1]?.Actions[0]?.Configuration).not.toHaveProperty("EnvironmentVariables");
+  });
+
+  it("取る段と準備の間に段を置き、arm64 と x86_64 を並べて組み立ててから、2 つをまとめる", () => {
+    const s = stages(built.template);
+    expect(s.map((x) => x.Name)).toEqual(["Source", "SessionImage", "Prepare", "Deploy"]);
+    const actions = s[1]!.Actions.map((a) => [a.Name, a.RunOrder, (a.Configuration as { ProjectName: unknown }).ProjectName]);
+    expect(actions).toEqual([
+      ["Build-arm64", 1, { Ref: expect.stringMatching(/^SessionImageArm64Project/) }],
+      ["Build-amd64", 1, { Ref: expect.stringMatching(/^SessionImageAmd64Project/) }],
+      ["Publish", 2, { Ref: expect.stringMatching(/^SessionImagePublishProject/) }],
+    ]);
+    expect(s[1]!.Actions.every((a) => JSON.stringify(a.InputArtifacts) === JSON.stringify([{ Name: "Source" }]))).toBe(true);
+  });
+
+  it("CPU ごとの組み立ては、その CPU の環境で docker を使い、置き場の名前を環境変数で受けて手順のスクリプトを打つ", () => {
+    for (const [arch, type, image] of [
+      ["arm64", "ARM_CONTAINER", "aws/codebuild/amazonlinux-aarch64-standard:3.0"],
+      ["amd64", "LINUX_CONTAINER", "aws/codebuild/standard:7.0"],
+    ] as const) {
+      const p = project(`acme-test-image-${arch}`);
+      expect(p.Environment).toMatchObject({ Type: type, Image: image, PrivilegedMode: true, EnvironmentVariables: [{ Name: "SESSION_IMAGE_REPOSITORY", Value: REPOSITORY, Type: "PLAINTEXT" }] });
+      const spec = projectBuildSpec(built.template, `acme-test-image-${arch}`);
+      expect(spec).toContain(`node apps/nd-runtime/scripts/session-image.ts build \\"$SESSION_IMAGE_REPOSITORY\\" ${arch}`);
+      expect(spec).toContain("aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws");
+      expect(spec).not.toContain(REPOSITORY);
+    }
+  });
+
+  it("まとめた名前（ダイジェストで固定）を変数で出し、準備が束ねる nd ランタイムへ渡す", () => {
+    const spec = projectBuildSpec(built.template, "acme-test-image-publish");
+    expect(spec).toContain('SESSION_IMAGE=\\"$(node apps/nd-runtime/scripts/session-image.ts publish \\"$SESSION_IMAGE_REPOSITORY\\")\\"');
+    expect(JSON.parse(spec)).toMatchObject({ env: { "exported-variables": ["SESSION_IMAGE"] } });
+    const s = stages(built.template);
+    expect(s[1]!.Actions.find((a) => a.Name === "Publish")?.Namespace).toBe("SessionImage");
+    const prepare = s[2]!.Actions[0]!.Configuration as { EnvironmentVariables: string };
+    expect(JSON.parse(prepare.EnvironmentVariables)).toEqual([{ name: "ND_SESSION_IMAGE", type: "PLAINTEXT", value: "#{SessionImage.SESSION_IMAGE}" }]);
+  });
+
+  it("組み立ての役割は、ECR Public の認証と、設定の置き場へ置くことだけを持つ", () => {
+    for (const step of ["arm64", "amd64", "publish"]) {
+      const statements = (JSON.parse(rolePolicyFor(built.template, `acme-test-image-${step}`)) as { Statement: { Action: string | string[]; Resource: unknown; Condition?: unknown }[] }[]).flatMap((d) => d.Statement);
+      const own = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith("ecr-public:") || a.startsWith("sts:")));
+      expect(own).toEqual([
+        expect.objectContaining({ Action: "ecr-public:GetAuthorizationToken", Resource: "*" }),
+        expect.objectContaining({ Action: "sts:GetServiceBearerToken", Resource: "*", Condition: { StringEquals: { "sts:AWSServiceName": "ecr-public.amazonaws.com" } } }),
+        expect.objectContaining({
+          Action: ["ecr-public:BatchCheckLayerAvailability", "ecr-public:InitiateLayerUpload", "ecr-public:UploadLayerPart", "ecr-public:CompleteLayerUpload", "ecr-public:PutImage"],
+          Resource: { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, ":ecr-public::123456789012:repository/nd-session"]] },
+        }),
+      ]);
+    }
+  });
+
+  it("名前を持つ資源はすべて <prefix>-<environment>- で始まり、時間で費用が掛かる資源を足さない", () => {
+    expect(nameViolations(built.template, PIPELINE_SETTINGS)).toEqual([]);
+    expect(hourlyCostResources(built.template)).toEqual([]);
+  });
+});

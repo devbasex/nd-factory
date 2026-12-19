@@ -10,7 +10,9 @@ test("英語のブラウザーでは英語の文を出し、日時は利用者�
   await page.goto(`${DUMMY}/me`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
   expect(await page.getAttribute("html", "lang")).toBe("en");
-  await expect(page.locator(".nd-teams > button")).toHaveAccessibleName("Switch team. Current: All teams");
+  // スマートフォンの幅のヘッダーは短い名前で出し、読み上げの名前も同じ文字にする（#1270）
+  const allTeams = page.viewportSize()!.width < 640 ? "All" : "All teams";
+  await expect(page.locator(".nd-teams > button")).toHaveAccessibleName(`Switch team. Current: ${allTeams}`);
   await expect(page.locator(".nd-settings-tabs a")).toHaveText([/^Account/, /^Your machines/, /^Team/, /^NDF settings/]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   // 2026-01-02T03:04 UTC は、ロサンゼルスでは前の日

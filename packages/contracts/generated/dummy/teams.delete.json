@@ -1,10 +1,10 @@
 {
-  "operation": "model_keys.delete",
+  "operation": "teams.delete",
   "normal": [
     {
       "ok": true,
       "item": {
-        "model_key_id": "key_01935b4e-7c2a-7d10-8f3e-00000000e101"
+        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002"
       }
     }
   ],
@@ -35,6 +35,11 @@
       "ok": false,
       "status": 409,
       "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_has_projects"
     }
   ],
   "byRole": null,

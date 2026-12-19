@@ -1,5 +1,5 @@
 #!/bin/bash
-# セッションのコンテナの中の手順（docs/nd-factory/detail/machines.md の「セッションのコンテナ」）。nd ランタイムが docker exec か、
+# セッションのコンテナの中の手順（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。nd ランタイムが docker exec か、
 # 一時のコンテナで打つ。どれも、2 回打っても同じ結果になる。失敗の種類は終了コードで返す（session-containers.ts の EXIT_CODES）
 set -euo pipefail
 
@@ -88,36 +88,43 @@ cloud_guide() {
     echo '- Google Cloud は、環境変数 GOOGLE_APPLICATION_CREDENTIALS があれば、gcloud と SDK の両方がその ADC で認証される。gcloud auth login は要らない。'
   fi
 }
-# 仕事のリポジトリの相談への案内（docs/nd-factory/mission-work.md の「相談のコンテナ」）。$1 はテーマの ID、$2 は Web を使うか（yes か no）
+# 仕事のリポジトリの相談への案内（docs/nd-factory/mission-work.md の「相談のコンテナ」）。$1 はテーマの ID、$2 は Web を使うか（yes か no）、
+# $3 は theme.md がまだ無いテーマで theme.md の案を置くフォルダ（「.」は根。今あるテーマなら空）
 consult_guide() {
   cat << EOF
 これは、仕事のリポジトリのテーマ $1 の相談である。ID の一致する theme.md を読んでから始める。無ければ、利用者とねらいを決めてから作る。
 - 1 回に問うのは 1 つにする。決まったことと理由を theme.md に書き、調べたことは同じフォルダの文書に書く。
-- 区切りごとに git commit する。push はできない（GitHub のログインを渡していない）。利用者が画面で差分を確かめてから push する。
+- 区切りごとに git commit する。push はできない（GitHub のログインを渡していない）。利用者が画面で差分を読み、「文書に書く」を押したときだけ push される。
+- 利用者が「GitHub の変更を取り込んで」と頼んだら、git rebase で origin の同じブランチへ載せ直す。ぶつかった所は自分で選ばず、両方を見せて利用者に聞いてから commit する。
 - Issue の作成・開発の工程・ndf supervisor は使わない。
 EOF
+  if [ -n "${3-}" ]; then
+    local file="$3/theme.md"
+    [ "$3" != . ] || file=theme.md
+    echo "- theme.md はまだ無い。フォルダ $3 の文書を読み、$file に ID $1 の theme.md の案を書いて commit する。形は NDF の theme.md の決まりに従う。今あるファイルは動かさない。"
+  fi
   if [ "$2" = yes ]; then
     echo '- 検索の語と開いた URL は外へ出る。人の名前・社内の名前・金額を入れない。'
   else
     echo '- この相談では Web を使わない。curl などのほかのコマンドでも、検索や閲覧をしない。'
   fi
 }
-# 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか
+# 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか、$3 は theme.md の案を置くフォルダ
 session_guide() {
   echo "$guide"
-  if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2"; fi
+  if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2" "${3-}"; fi
   cloud_guide
 }
-# 相談のテーマの ID と Web を使うか。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
+# 相談のテーマの ID と Web を使うかと、theme.md の案を置くフォルダ。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
 consultation=$work/.nd/consultation
-# プロジェクトの設定の写し（docs/nd-factory/detail/machines.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
+# プロジェクトの設定の写し（docs/nd-factory/detail/session-containers.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
 project=${ND_PROJECT:-/opt/nd-session/project.json}
 # 写しにあるリポジトリ（主が先）。写しが無いか、相談なら何も出さない。$1 が sub なら、サブリポジトリだけ
 project_repos() {
   [ -s "$project" ] || return 0
   jq -r --arg only "${1-}" 'select(.consultation == false) | .repositories[] | select($only != "sub" or (.primary | not)) | .github_repo' "$project" 2> /dev/null || true
 }
-# 対話の言語（docs/nd-factory/detail/machines.md の「対話の言語」）。nd ランタイムが始めるたびに root で置く。`claude` の手順が、人と話す会話の language 設定にする
+# 対話の言語（docs/nd-factory/detail/session-containers.md の「対話の言語」）。nd ランタイムが始めるたびに root で置く。`claude` の手順が、人と話す会話の language 設定にする
 language=${ND_LANGUAGE:-/opt/nd-session/language.json}
 # 入口を置き換える前の claude へのリンク
 claude_real=${ND_CLAUDE_REAL:-/opt/nd-session/claude}
@@ -229,7 +236,7 @@ clone_subs() {
 # サブリポジトリを計画へ加えるときの、流してよい Issue の範囲（ndf supervisor --scope）。新しい clone には個人設定の queue.scope が無く、
 # 付けないと、そのリポジトリの Issue がすべて流れる（#1161）
 sub_scope=label:nd-factory-needs
-# 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（machines.md の「プロジェクトの設定の写し」）。
+# 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（session-containers.md の「プロジェクトの設定の写し」）。
 # 計画が回っているときだけ加え、計画が無ければ始めない。回すプロセスが起動の途中なら、2 本目を起動しないよう、立ち上がるまで待つ
 join_plan() {
   local supervisor status repo dir subs scope
@@ -260,7 +267,7 @@ join_plan() {
 kiro_db="${HOME-}/.local/share/kiro-cli/data.sqlite3"
 accounts_dir="${HOME-}/.claude/ndf/accounts"
 
-# セッションのエディター（docs/nd-factory/detail/machines.md の「コンテナの中」）。code-server は UNIX ソケット（モード 600）だけで待ち、
+# セッションのエディター（docs/nd-factory/detail/session-editor.md の「コンテナの中」）。code-server は UNIX ソケット（モード 600）だけで待ち、
 # TCP のポートを開かない。入れた拡張機能・設定・開いていたタブは、セッションのボリュームの $editor_dir に置く
 editor_dir=$work/.nd/editor
 editor_socket=${ND_EDITOR_SOCKET:-$work/.nd/run/editor.sock}
@@ -318,7 +325,7 @@ init | auth-init)
 # 1 段目と 2 段目は docker exec でこのコンテナへ打つ。$2 秒（ログインの期限）で終わり、コンテナごと待ちを消す
 hold) exec sleep "$2" ;;
 
-# 認証ボリュームだけをマウントした一時のコンテナで、NDF の認証のログインの CLI を動かす（machines.md の「画面からの認証」）。
+# 認証ボリュームだけをマウントした一時のコンテナで、NDF の認証のログインの CLI を動かす（machine-auth.md の「画面からの認証」）。
 # URL とコードは出力へ出す。Claude アカウントの認証コードは標準入力の 1 行で受け、引数・環境変数・ファイルに置かない。CLI が無ければ 127
 login)
   case "$2" in
@@ -521,7 +528,8 @@ consult-export)
   [ "$(quiet_git -C "$dir" rev-list --count HEAD --not --remotes=origin)" = 0 ] || quiet_git -C "$dir" bundle create -q "$exchange/push.bundle" HEAD --not --remotes=origin 2>&1 || fail 1 "git bundle が失敗しました"
   ;;
 
-# 束を新しい clone に取り込み、コミット $3 を $4（空なら既定のブランチ）へ push する。進んでいるブランチを上書きしない。push したブランチを答える
+# 束を新しい clone に取り込み、コミット $3 を $4（空なら既定のブランチ）へ push する。進んでいるブランチを上書きしない。push したブランチを答える。
+# $5 は人が読んだ差分の元のコミット（空のリポジトリなら none、照らさない前の指示なら空）。GitHub のブランチの先端がこれと違えば、読んだ差分と違うものを書くので止める
 consult-push)
   must_be_private "$2"
   fresh=$(mktemp -d)/push.git
@@ -534,6 +542,9 @@ consult-push)
   if tip=$(git -C "$fresh" rev-parse -q --verify "refs/heads/$branch"); then
     git -C "$fresh" merge-base --is-ancestor "$tip" "$3" || git -C "$fresh" merge-base --is-ancestor "$3" "$tip" || fail 19 "GitHub の $branch が、先に進んでいます"
   fi
+  if [ -n "${5-}" ] && [ "${tip:-none}" != "$5" ] && ! { [ -n "$tip" ] && git -C "$fresh" merge-base --is-ancestor "$3" "$tip"; }; then
+    fail 19 "GitHub の $branch が、読んだ差分の元から変わっています"
+  fi
   if [ -z "$tip" ] || ! git -C "$fresh" merge-base --is-ancestor "$3" "$tip"; then
     push_to "$fresh" "$3" "$branch" 1
   fi
@@ -542,6 +553,66 @@ consult-push)
 
 # push が済んだことを相談の作業場所に記す。削除のときに、push したコミットを未保存と数えない
 consult-pushed) quiet_git -C "$(clone_dir "$2")" update-ref "refs/remotes/origin/$3" "$4" ;;
+
+# 相談の作業場所の、push していない差分を JSON で出す（docs/nd-factory/detail/work-repository.md の「書く前の差分」）。$3 は相談するブランチ（空なら
+# 取得したときの既定のブランチ）。作業場所の Git の設定・フック・置き換え・属性による変換と外の差分のコマンドを使わずに読む。
+# push していないコミットが無ければ null。base は GitHub から最後に取り込んだブランチとの共通の祖先、behind はそのブランチが base より先にあるか。
+# 文字でないファイルの patch は null、1 つが大きすぎるファイルは cut を真にする（上限で切るのは nd ランタイム）
+consult-diff)
+  python3 -c '
+import json, os, subprocess, sys
+work, branch = sys.argv[1], sys.argv[2]
+env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0")
+fixed = ["-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "-c", "core.attributesFile=/dev/null", "-c", "color.ui=never", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.relative=false", "-c", "diff.renames=false"]
+FILE_MAX = 256 * 1024
+def git(*args):
+    return subprocess.run(["git", "-C", work, *fixed, *args], env=env, capture_output=True)
+def rev(ref):
+    r = git("rev-parse", "-q", "--verify", ref + "^{commit}")
+    return r.stdout.decode().strip() if r.returncode == 0 and r.stdout.strip() else None
+head = rev("HEAD")
+if head is None:
+    print("null")
+    sys.exit(0)
+upstream = "refs/remotes/origin/" + branch if branch else None
+if upstream is None:
+    r = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    upstream = r.stdout.decode().strip() if r.returncode == 0 else None
+if upstream is None:
+    refs = [line for line in git("for-each-ref", "--format=%(refname)", "refs/remotes/origin/").stdout.decode().split("\n") if line and not line.endswith("/HEAD")]
+    upstream = refs[0] if len(refs) == 1 else None
+tip = rev(upstream) if upstream else None
+if tip is not None and git("merge-base", "--is-ancestor", head, tip).returncode == 0:
+    print("null")
+    sys.exit(0)
+base = None
+if tip is not None:
+    r = git("merge-base", tip, head)
+    base = r.stdout.decode().strip() or None if r.returncode == 0 else None
+left = base or git("hash-object", "-t", "tree", "/dev/null").stdout.decode().strip()
+listed = git("diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", left, head)
+if listed.returncode != 0:
+    sys.exit("git diff が失敗しました")
+parts = listed.stdout.split(b"\0")
+CHANGES = {"A": "added", "D": "deleted"}
+files = []
+for k in range(0, len(parts) - 1, 2):
+    status, path = parts[k].decode(), parts[k + 1].decode("utf-8", "replace")
+    # 属性で文字でないと記しても中身を隠せないよう、どのファイルも文字として比べ、文字でないかは中身で決める
+    out = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--text", left, head, "--", ":(literal)" + parts[k + 1].decode("utf-8", "surrogateescape")).stdout
+    entry = {"path": path, "change": CHANGES.get(status[:1], "modified"), "patch": None, "cut": False}
+    if len(out) > FILE_MAX:
+        entry["cut"] = True
+    elif b"\0" not in out:
+        try:
+            text = out.decode("utf-8")
+            at = text.find("\n@@")
+            entry["patch"] = text[at + 1:] if at >= 0 else ""
+        except UnicodeDecodeError:
+            pass
+    files.append(entry)
+print(json.dumps({"commit": head, "base": base, "behind": tip is not None and tip != base, "files": files}))' "$(clone_dir "$2")" "${3-}" || fail 1 "差分を作れませんでした"
+  ;;
 
 # root で打つ。相談の Claude Code に、Claude のアカウントに付いた外部の接続（MCP）とほかの MCP を読み込ませず、アカウントを通して外へ書く道具
 # （claude.ai のページと Design・外で動かすエージェント）も渡さない。会話の利用者（node）には変えられない。$2 が no なら、Web の検索と閲覧の道具も渡さない
@@ -568,7 +639,7 @@ clone)
   git -C "$dir" for-each-ref --sort=-committerdate --count=31 --format='branch: %(refname:lstrip=3)' refs/remotes/origin | grep -vx 'branch: HEAD' || true
   ;;
 
-# root の一時のコンテナで、作業場所をサイドカーの中の 1000 番の利用者にも読み書きできるようにする（machines.md の「中の利用者の番号」）。
+# root の一時のコンテナで、作業場所をサイドカーの中の 1000 番の利用者にも読み書きできるようにする（session-images.md の「中の利用者の番号」）。
 # rootless の Docker は、中の 1000 番を外の 100999 番（subuid の始まり 100000 + 1000 - 1）にする。後から作るファイルにも効くよう、ディレクトリに既定の ACL を付ける。
 # グループの権限が無いもの（600 の鍵など）は、持ち主だけのものとみなして変えない。認証情報のある .nd にも付けない
 share)
@@ -590,7 +661,7 @@ EOF
   ;;
 
 # root で打つ。`claude` の入口を、下の `claude` の手順を通すものに置き換える。中継は最初の起動の引数を覚えて使い回すので、
-# 中継の外で差し替えないと、会話が切り替わっても案内が古いまま残る（#1099）。npm が置いた入口はリンクなので、リンクのときだけ元の場所を控える
+# 中継の外で差し替えないと、会話が切り替わっても案内が古いまま残る（#1099）。イメージが置いた入口はリンクなので、リンクのときだけ元の場所を控える
 claude-entry)
   entry=${ND_CLAUDE_ENTRY:-/usr/local/bin/claude}
   [ ! -L "$entry" ] || ln -sfn "$(readlink -f "$entry")" "$claude_real"
@@ -628,12 +699,12 @@ claude)
   for ((i = 0; i + 1 < $#; i++)); do
     [ "${args[i]}" = --append-system-prompt ] && [[ "${args[i + 1]}" = "$head"* ]] || continue
     if [ -e "$consultation" ]; then
-      read -r theme web < "$consultation" || true
+      read -r theme web folder < "$consultation" || true
     elif [[ "${args[i + 1]}" = *の相談である。* ]]; then
       # テーマを控える前の版で始めた相談は、相談の決まりを落とさないよう、渡された案内のまま始める
       break
     fi
-    args[i + 1]=$(session_guide "$theme" "$web")
+    args[i + 1]=$(session_guide "$theme" "$web" "${folder-}")
   done
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
   exec -a "$entry" "$claude_real" "${args[@]}"
@@ -704,11 +775,12 @@ if "gcp" in given:
 put("env.json", json.dumps(env))' "$secrets" "$2" || fail 1 "クラウドの証明の置き場に書けません"
   ;;
 
-# Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、$5 は Web を使うか
+# Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、$5 は Web を使うか、
+# $6 は theme.md の案を置くフォルダ（今あるテーマなら無い）
 start)
   id=$2 dir=$(clone_dir "$3") theme=${4-}
   cd "$dir"
-  echo "$theme ${5-}" > "$consultation"
+  echo "$theme ${5-} ${6-}" > "$consultation"
   settle_stopping
   # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
@@ -763,7 +835,7 @@ project)
   join_plan
   ;;
 
-# 前のセッションの引継ぎ文書（標準入力）を、リポジトリ $2 の clone の .ndf/handoff/$3.md に置く（machines.md の「置く決まり」）。
+# 前のセッションの引継ぎ文書（標準入力）を、リポジトリ $2 の clone の .ndf/handoff/$3.md に置く（session-handoffs.md の「置く決まり」）。
 # 会話の利用者の権限で打つ。同じ名前のファイルがあれば上書きしない。始める段階はやり直すことがあり、新しい会話が書き直した文書を消さないため
 handoff)
   case $3 in '' | .* | */*) fail 1 "引継ぎ文書の名前が違います" ;; esac
