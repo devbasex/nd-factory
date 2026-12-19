@@ -196,7 +196,7 @@ flowchart LR
 | 共通 | 要約 | `approval.summary` |
 | 共通 | 未確認のこと・元に戻す方法 | `approval` の `unverified`・`rollback` |
 | 共通 | GitHub ですること（GitHub の上の承認かマージを待つとき） | `approval.on_github.how` |
-| 共通 | 推奨（承認してよいか、直すか、直すならどう直すか） | `approval.recommendation`（NDF の文）。知らせない NDF の資料には無く、画面は欄を出さない |
+| 共通 | 推奨（承認してよいか、直すか、直すならどう直すか） | `approval.recommend`（選択 `choice`・理由 `reason`・直す中身 `fixes`）を nd ランタイムが 1 つの文にする。文の `approval.recommendation` があればそれを使う。知らせない NDF の資料には無く、画面は欄を出さない |
 | 共通 | 依頼の Pull Request と含む Pull Request のタイトル | 読むたびに GitHub の API へ、まとめて 1 回の問い合わせで聞く。含む Pull Request が数十あっても、開くたびの待ちと問い合わせの数を増やさないためである。依頼と同じリポジトリの Pull Request だけを聞く。読めなかったものは URL のまま出し、資料は止めない。要約値には入れない。読むたびに変わりうる値だからである |
 | 共通 | 要約値 | 課題の番号・`step`・`approval` の全体を、決まった順に並べた JSON の SHA-256 |
 | 設計の承認・本番へのマージの承認 | 設計のレビューの結果（省いたときは理由） | `approval.design_review` |
