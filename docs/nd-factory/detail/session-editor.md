@@ -9,8 +9,6 @@ covers:
   - "apps/web/src/editor-page/**"
   - "apps/web/scripts/build-editor.ts"
   - "infra/lib/editor-headers.ts"
-  - "apps/nd-runtime/test/editor.test.ts"
-  - "apps/nd-runtime/test/editor-page.integration.test.ts"
 ---
 # セッションのエディター
 
