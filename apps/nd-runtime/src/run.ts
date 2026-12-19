@@ -38,7 +38,6 @@ import {
   type QuestionState,
   type SessionMessage,
   type SocketMessage,
-  type TitleScan,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, NDF_PC_PLACE, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
@@ -70,13 +69,12 @@ import {
   splitProbes,
   sweepOnce,
   SWEEP_EVERY_MS,
-  titlesOnce,
   type CollectorContext,
   type CollectResult,
   type CollectorUnavailable,
   type Cursor,
 } from "./collect.ts";
-import { createCommandRunner, createStreamRunner, type CommandRunner, type StreamRunner } from "./command.ts";
+import { createStreamRunner, type CommandRunner, type StreamRunner } from "./command.ts";
 import {
   applyOutcome,
   carryOverContainers,
@@ -146,7 +144,6 @@ import {
 } from "./status.ts";
 import { watchFiles } from "./tail.ts";
 import { interruptResponse, settleTerminal, terminalAwaitsChoice } from "./terminal.ts";
-import { createTitleManager, type TitleLog } from "./titles.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
@@ -192,8 +189,6 @@ export type RunDeps = KeyDeps & {
   pongTimeoutMs?: number;
   /** 収集コンテナとのやり取り（既定は `docker` のコマンドを打つ。テストは偽の実行器で差し替える） */
   collector?: CollectorContext;
-  /** 今の状況のタイトルを作るために、ホストで `env` を打つ実行器（`env` が `claude` を起こす。テストは差し替える） */
-  titleEnv?: CommandRunner;
   /** ログの書き手（既定は状態ディレクトリの `logs/` へ書く `openLog`） */
   logger?: RuntimeLogger;
   /** NDF の認証のデバイスの形のログインで、出力を読みながら `docker` を打つ実行器（テストは差し替える） */
@@ -346,7 +341,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const persist = async (): Promise<void> => {
     recordsChanged = false;
     cloudTokensChanged = false;
-    await updateState(dir, (state) => ({ ...state, cloud_tokens: cloudTokenKeeper.records(), transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], titles: [...titles.records()], dev_containers: seenDevContainers, dev_container_choices: [...devRelay.choices()] }));
+    await updateState(dir, (state) => ({ ...state, cloud_tokens: cloudTokenKeeper.records(), transcripts: records, status_sent: sentStatuses, paused_ranges: pausedRanges, reported_sessions: [...reported.values()], dev_containers: seenDevContainers, dev_container_choices: [...devRelay.choices()] }));
   };
 
   // ---- 送る側の状態（メモリ） ----
@@ -737,50 +732,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         settingsPolling = false;
       });
   };
-  /** 会話のタイトル。決め方と、モデルを呼ぶ条件は titles.ts にある */
-  const titleEnv = deps.titleEnv ?? createCommandRunner("env");
-  const titles = createTitleManager({
-    records: initial.titles ?? [],
-    now,
-    scan: async (requests) => {
-      const relayed = requests.filter((r) => devRelay.knows(r.containerId));
-      const others = requests.filter((r) => !devRelay.knows(r.containerId));
-      const [own, rest] = await Promise.all([devRelay.titles(devAdded, relayed), others.length === 0 ? new Map<string, TitleScan>() : titlesOnce(collector, others)]);
-      return new Map([...own, ...rest]);
-    },
-    // セッションのコンテナの会話は、その中のログインで呼ぶ。開発コンテナの会話は、PC の既定のログインで呼ぶ
-    runnerOf: ({ containerId }) => (isSessionContainer(containerId) ? sessionContainers.runnerOf(containerId, "env") : titleEnv),
-    signal,
-    onChange: () => waker.wake(),
-    onProblem: (reason) => log("session_title_not_made", { reason }),
-  });
-  const pollTitles = async (): Promise<void> => {
-    const logs = (containerScan?.convs ?? []).flatMap((conv): TitleLog[] => {
-      if (conv.sub !== undefined) return [];
-      const ranges = pausedRanges.filter((range) => sameLog(range, rangeKeyOf(conv.containerId, conv.record.path)));
-      const skip = ranges.flatMap(({ start, end }) => (end === null ? [] : [{ start, end }]));
-      // 一時停止で送らない範囲が決まるまでは読まない
-      if (blockedPlace(conv.containerId) || skip.length < ranges.length) return [];
-      return [
-        {
-          containerId: conv.containerId,
-          sessionId: conv.sessionId,
-          configDir: isSessionContainer(conv.containerId) ? conv.notice.configDir : undefined,
-          path: conv.path,
-          size: conv.size,
-          working: conv.notice.working === true,
-          usage: containerScan?.usage.get(conv.key) ?? null,
-          skip,
-        },
-      ];
-    });
-    titles.poll(logs, (await readState(dir))?.session_titles !== false);
-  };
-  /** 会話のタイトル。起き直した後、読み終えるまでは、最後に知らせたものを使う */
-  const titleOf = (notice: SessionNotice): string | null => {
-    const title = titles.titleOf(notice.containerId, notice.sessionId, notice.continues);
-    return title === undefined ? (reported.get(noticeKey(notice))?.session.title ?? null) : title;
-  };
   /** この回で送るものが残っている会話ログ（`slotOf`）。会話ログごとの回の頭の大きさを持つ */
   let roundTargets = new Map<string, number>();
   let roundRemaining = false;
@@ -874,7 +825,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     notice.process !== undefined && (goneProcesses.has(processKeyOf(notice)) || reported.get(noticeKey(notice))?.signature === endedSignature(notice));
   /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
   const signatureOf = (notice: SessionNotice): string =>
-    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice), titleOf(notice)]);
+    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice)]);
   const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
 
   /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れない */
@@ -1243,14 +1194,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const questions = isGone(notice) ? [] : openQuestions(notice.containerId, notice.sessionId);
       const containerName = names.get(noticeKey(notice));
       const state = sessionStateOf(notice, readAt);
-      const title = titleOf(notice);
       const previous = notice.continues?.at(-1);
       return {
         container_id: notice.containerId,
         ...(containerName === undefined ? {} : { container_name: containerName }),
         session_id: notice.sessionId,
         name: notice.name,
-        ...(title === null ? {} : { title }),
         role: notice.role,
         started_at: notice.startedAt,
         ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
@@ -2015,7 +1964,6 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         pollNdf(now());
         pollDevContainers(now());
         pollSettings(now());
-        if (!muted && !paused) await pollTitles();
         await saveSnapshot();
         await interruptResponses();
         if (!muted && !paused) await placeInputs();

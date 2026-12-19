@@ -316,13 +316,14 @@ describe("LocalSession", () => {
   });
 
   // NOTE: 現状固定（#801 のリファクタリングの前に、見出しの置き場の行を固定する）。根拠は仕様でなく今の出力。時刻の文は伏せて比べる
+  // 会話のタイトルを外した（#1328）ので、名前の無い会話の見出しは作業フォルダの名前になり、置き場の行に作業フォルダの名前を重ねて出さない
   it("見出しの置き場の行に、マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻を出す（現状固定）", async () => {
     const noteOf = (host: HTMLElement): string => {
       const note = host.querySelector<HTMLElement>(".nd-local-head > p.nd-note")!.cloneNode(true) as HTMLElement;
       for (const time of note.querySelectorAll("time")) time.textContent = "<time>";
       return note.textContent ?? "";
     };
-    const plain = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ title: "直す" }) }));
+    const plain = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow() }));
     const plainNote = noteOf(plain.host);
     unmountAll();
     const stale = { kind: "waiting", at: "2026-01-01T00:00:00.000Z" };
@@ -331,14 +332,14 @@ describe("LocalSession", () => {
       worldOf({
         main: chunks([human(1)], 1),
         machine: machineRow({ state: "offline" }),
-        session: sessionRow({ title: "直す", name: "web", place: { name: "dev-box" }, last_chunk_at: null, state: stale, status }),
+        session: sessionRow({ name: "web", place: { name: "dev-box" }, last_chunk_at: null, state: stale, status }),
       }),
     );
     const busyNote = noteOf(busy.host);
     unmountAll();
     const unnamed = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ place: { name: null }, container_id: "dev-container-a1b2c3" }) }));
     expect([plainNote, busyNote, noteOf(unnamed.host)]).toEqual([
-      "acme-pc › dev-0 ・ acme-organizer ・ 最終受信 <time>",
+      "acme-pc › dev-0 ・ 最終受信 <time>",
       "acme-pc › dev-box ・ web・run/7 ・ 状態を確認した時刻 <time>",
       "acme-pc › dev-containe ・ 最終受信 <time>",
     ]);

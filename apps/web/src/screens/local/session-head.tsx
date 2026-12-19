@@ -6,7 +6,7 @@ import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
-import { dataOf, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
+import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { ControlButtons, ControlNotices, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
@@ -24,7 +24,7 @@ type LocalClient = RouteClient<"R17">;
 
 const ENDED_BADGE = { tone: "neutral", labelKey: "local.list.ended" } as const;
 const NONE: ReadonlyMap<string, string> = new Map();
-const dataOfRow = (row: SessionRow): SessionData => dataOf(row, NONE, NONE);
+const dataOfRow = (row: NamedSessionRow): SessionData => dataOf(row, NONE, NONE);
 
 /** 会話が終わったか、コンテナが止まっているか準備の途中である。文を渡す先が動いていない */
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
@@ -72,7 +72,7 @@ type HeadProps = {
   client: LocalClient;
   io: ScreenIo;
   machine: MachineRow | null;
-  session: SessionRow;
+  session: NamedSessionRow;
   branch: string | null;
   // 一覧と同じ決め方の状態
   state: ListState;

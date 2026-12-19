@@ -197,28 +197,28 @@ test("R19 で「更新する」を押すと、段階が進み、新しい版に�
   expect(world.calls.filter((c) => c.name === "machine_runtime.update").map((c) => c.item)).toEqual([{ machine_id: world.machine["machine_id"] }]);
 });
 
-test("同じフォルダの 2 つのセッションが、それぞれのタイトルで並び、話題が変わると名前も変わる", async ({ page }) => {
+test("2 つのセッションが、それぞれの名前で並び、会話の状況が変わっても名前は変わらない（#1328）", async ({ page }) => {
   const at = new Date().toISOString();
-  const long = `検索の速度の調査${"あ".repeat(180)}`;
-  const second = sessionRow({ session_id: "organizer-2", title: "ログイン画面の改善", state: { kind: "working", at } });
+  const long = `acme-search-${"a".repeat(110)}`;
+  const second = sessionRow({ session_id: "organizer-2", name: "acme-login", state: { kind: "working", at } });
   const world = threePlaces();
-  world.session = sessionRow({ title: long, state: { kind: "working", at } });
+  world.session = sessionRow({ name: long, state: { kind: "working", at } });
   world.others = [second];
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);
   await signIn(page, "/");
   const name = (id: string) => listed(page, id).locator(".nd-session-name");
-  await expect(name("organizer-2")).toHaveText("ログイン画面の改善");
+  await expect(name("organizer-2")).toHaveText("acme-login");
   await expect(name("organizer-1")).toHaveText(long);
   await expect(name("organizer-1")).toHaveAttribute("title", long);
-  for (const id of ["organizer-1", "organizer-2"]) await expect(listed(page, id).locator('[data-part="folder"]')).toHaveText("acme-organizer");
-  // 長いタイトルは 1 行に収めて省略する
+  // 長い名前は 1 行に収めて省略する
   expect(await name("organizer-1").evaluate((e) => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow])).toEqual([true, "ellipsis"]);
   const height = async (id: string) => (await name(id).boundingBox())?.height;
   expect(await height("organizer-2")).toBe(await height("organizer-1"));
   expect(await fits(page)).toBe(true);
-  world.others = [{ ...second, title: "通知の文の見直し" }];
-  await expect(name("organizer-2")).toHaveText("通知の文の見直し", { timeout: 15_000 });
+  world.others = [{ ...second, state: { kind: "waiting", at: new Date().toISOString() } }];
+  await expect(listed(page, "organizer-2")).toHaveAttribute("data-state", "idle", { timeout: 15_000 });
+  await expect(name("organizer-2")).toHaveText("acme-login");
   await listed(page, "organizer-1").getByRole("link").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(long);
   expect(await fits(page)).toBe(true);
