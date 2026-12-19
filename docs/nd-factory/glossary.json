@@ -1579,6 +1579,13 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "捌き手",
+      "identifier": "triager",
+      "context": "judgment",
+      "meaning": "ワーカーとレフェリーが出した承認・問い合わせを、オーガナイザーに代わって捌く、セッションのコンテナに常駐する専用の会話。頼まれたときだけ起き、自分で答えるか、取り次ぎの資料を付けて人へ出すか、取り下げる",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "版の固定",
       "context": "platform",
       "meaning": "CI と開発の道具・イメージ・GitHub Actions・Node.js・NDF の版を、リポジトリの中の値（版・要約値・コミット）で決めること。値は Renovate が最新へ上げ、人は書き換えない。Renovate が上げない固定は、理由を添えた例外だけにする",
