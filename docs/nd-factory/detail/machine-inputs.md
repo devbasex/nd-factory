@@ -12,7 +12,6 @@ covers:
   - "apps/nd-runtime/src/session-asks.ts"
   - "apps/api/src/modules/local/inputs.ts"
   - "apps/api/src/modules/local/input-images.ts"
-  - "apps/nd-runtime/test/session-asks.test.ts"
 ---
 # 画面から会話へ届ける
 

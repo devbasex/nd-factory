@@ -6,7 +6,6 @@ covers:
   - "apps/web/src/screens/me-ndf-auth-add.tsx"
   - "apps/web/src/screens/me-ndf-auth-setup.tsx"
   - "apps/web/src/screens/me-ndf-auth-steps.ts"
-  - "apps/api/test/modules/ndf-auths.test.ts"
 ---
 # 画面からの認証
 

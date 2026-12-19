@@ -20,7 +20,6 @@ covers:
   - "apps/nd-runtime/src/consultation-diffs.ts"
   - "apps/nd-runtime/src/session-sender.ts"
   - "apps/nd-runtime/src/approvals-preview.ts"
-  - "apps/api/test/modules/containers.test.ts"
 ---
 # セッションのコンテナ
 
