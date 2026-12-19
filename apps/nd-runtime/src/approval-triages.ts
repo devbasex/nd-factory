@@ -26,7 +26,7 @@ const REQUEST_NAME = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 /** 返しのファイルの大きさの上限（取り次ぎの資料の根拠の抜粋を含む） */
 const FILE_MAX_BYTES = 262_144;
 /** コマンドが結果を待つ長さと、見に行く間隔（ミリ秒） */
-export const TRIAGE_WAIT_MS = 60_000;
+const TRIAGE_WAIT_MS = 60_000;
 const POLL_MS = 500;
 /** nd ランタイムが、コンテナの返しを見に行く間隔（ミリ秒）。コマンドが待つ 60 秒のうちに届ける */
 export const TRIAGE_POLL_MS = 10_000;
@@ -121,7 +121,7 @@ async function triageOf(action: string, args: readonly string[]): Promise<Triage
 }
 
 /** 結果を人の読む 1 行にする */
-export function outcomeLine(outcome: TriageOutcome): string {
+function outcomeLine(outcome: TriageOutcome): string {
   if (outcome.result === "recorded") return "受けました";
   if (outcome.result === "failed") return `送れませんでした: ${outcome.text}`;
   return `断られました（${outcome.status} ${outcome.reason}）`;
