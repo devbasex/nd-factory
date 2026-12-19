@@ -46,7 +46,7 @@ describe("askOf", () => {
       reversible: "後から足せる",
       asked_at: "2026-12-13T14:00:00.000Z",
     });
-    const { asker: _asker, repo: _repo, ...request } = ask!;
+    const { asker: _asker, repo: _repo, about: _about, ...request } = ask!;
     expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
   });
 
@@ -173,7 +173,7 @@ describe("askOf（検証依頼）", () => {
       rollback: "設定 → シークレットで、1 の行を削除する",
       asked_at: "2026-12-17T21:00:00.000Z",
     });
-    const { asker: _asker, repo: _repo, ...request } = ask!;
+    const { asker: _asker, repo: _repo, about: _about, ...request } = ask!;
     expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
   });
 

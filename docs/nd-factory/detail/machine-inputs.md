@@ -8,10 +8,15 @@ covers:
   - "apps/nd-runtime/src/session-approvals.ts"
   - "apps/nd-runtime/src/approval-answers.ts"
   - "apps/nd-runtime/src/approval-triages.ts"
+  - "apps/nd-runtime/src/triage-ledger.ts"
   - "apps/nd-runtime/src/ndf-runs.ts"
   - "apps/nd-runtime/src/session-asks.ts"
   - "apps/api/src/modules/local/inputs.ts"
   - "apps/api/src/modules/local/input-images.ts"
+  - "apps/nd-runtime/test/approval-answers.test.ts"
+  - "apps/nd-runtime/test/approval-triages.test.ts"
+  - "apps/nd-runtime/test/session-asks.test.ts"
+  - "apps/nd-runtime/test/triage-ledger.test.ts"
 ---
 # 画面から会話へ届ける
 
@@ -26,6 +31,8 @@ covers:
 | `ndf` の起動 | `src/ndf-runs.ts` | セッションのコンテナの中の `ndf` を打ち、待っている承認と、答えを渡せる版かを読む。引数と出力の形は contracts の `ndf-run.ts` が持つ |
 | 答えの受け渡し | `src/approval-answers.ts` | 画面からの承認と質問の答えを、コンテナの中の NDF へ渡す。決まりは [ランナー](runner.md) にある |
 | オーガナイザーの返し | `src/approval-triages.ts` | コンテナの中の `nd-approvals answer`・`escalate`・`withdraw` が共有の場所に書いた返しを API へ送り、結果を書き戻す。取り下げは NDF で質問を取り下げてから書き戻す。`escalate` の取り次ぎの資料の形が違えば送らず、違う項目の場所と使える値（例: `evidence[0].kind: file・issue・output のどれか`）を 1 行ずつ出して引数の誤りで終わる。使い方の文にも、材料の種類と選択肢の語の値を、資料の形の定義から出して書く。形が違うとだけ返すと、オーガナイザーがどこを直すか分からず人へ出せないまま期限を待つためである。決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある |
+| 捌きの控え | `src/triage-ledger.ts` | `nd-approvals answer`・`escalate`・`withdraw` が受けられたときだけ、時刻・digest・Issue・返し・理由の 1 行をコンテナの中の [捌きの控え](decisions.md#セクレタリーに替える)（`/work/.nd/triage/ledger.jsonl`）に足す。理由は伏せ字を通してから切る。Issue は nd ランタイムが結果と一緒に書き戻す。控えを書けなくても捌きは成功で終わり、書けなかったことを出す。`nd-approvals stats` は、控えと、`ndf relay ls` の名前か役が `secretary` の行の会話の記録を読んで集計する。同じ応答が内容のかたまりごとに何行も出るので、使用量は応答の ID で 1 回だけ数える。何を数えるかは [効果を測る手順](decisions.md#セクレタリーに替える) にある |
+| 閉じた Issue の質問 | `src/session-approvals.ts` | `ndf ask` の質問と検証依頼のうち、Issue を持つもの（`decide.issue`・`intake.issue`・検証依頼の対象）は、出したリポジトリのクローンの中の `gh issue view` で状態を読み、閉じていれば `ndf ask retract` で取り下げて送らない。開いていると読めた Issue は 5 分は読み直さない（GitHub の呼び出しの上限を使い切らない。覚えるのはメモリの中だけ）。状態を読めなければ今までどおり送る。取り下げられなくても送らず、次の回にまた取り下げる（[機械で決まるものはセクレタリーに回さない](decisions.md#セクレタリーに替える)） |
 | 会話へ送る文 | `src/messages.ts`・`src/message-landing.ts`・`modules/local/inputs.ts` | 会話が文を受け取れるかの見分けと、文の受け渡し。会話ログに載ったかの確かめ |
 | 文に添える画像 | `src/message-images.ts`・`modules/local/input-images.ts` | [画像](#会話の文に画像を添える) の送り先と取り出し先の署名・確かめ・消去と、共有ディレクトリへの書き込み |
 

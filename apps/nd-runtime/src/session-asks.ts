@@ -57,6 +57,9 @@ const questionSchema = z.looseObject({
   recommendation: z.looseObject({ option: text, reason: text }),
   changes_if: z.string().nullish(),
   reversible: z.string().nullish(),
+  // ndf supervisor が着手の条件の decide: から出した質問と、オーガナイザーの受け付けに置いた質問は、どの Issue についてかを持つ
+  decide: z.looseObject({ issue: z.int().min(1) }).nullish().catch(null),
+  intake: z.looseObject({ issue: z.int().min(1).nullish() }).nullish().catch(null),
   ...askLifecycle,
 });
 // 検証依頼（NDF 12.4.6 から。ask.schema.json の verification）。書式の欄は request が持つ
@@ -82,9 +85,10 @@ const CONTENT = ["id", "source", "question", "blocked", "findings", "evidence", 
 
 /**
  * 回答を待つ質問 1 つの依頼の材料。`asker` は質問を出した会話の ID（分からなければ null）で、その会話を要対応に数える。
- * `repo` は質問を出したリポジトリのメインディレクトリ（分からなければ null）。質問はマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ
+ * `repo` は質問を出したリポジトリのメインディレクトリ（分からなければ null）。質問はマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。
+ * `about` は質問がどの Issue についてか（`repo` のリポジトリの番号。分からなければ null）。閉じていれば取り下げる。手元だけで使い、サーバーへは送らない
  */
-export type AskApproval = Approval & { asker: string | null; repo: string | null };
+export type AskApproval = Approval & { asker: string | null; repo: string | null; about: number | null };
 
 /** 回答を待つ検証依頼 1 つの依頼の材料。読めない形なら null。依頼は対象の Issue を指す */
 function verificationOf(raw: unknown): AskApproval | null {
@@ -108,10 +112,12 @@ function verificationOf(raw: unknown): AskApproval | null {
     asked_at: new Date(read.asked_at).toISOString(),
   });
   if (!material.success) return null;
+  const issue = Number(request.target.ref.slice(1));
   return {
     asker: read.session ?? null,
     repo: read.repo ?? null,
-    issue: Number(request.target.ref.slice(1)),
+    about: issue,
+    issue,
     step: VERIFY_STEP,
     what: cut(r.title, 200),
     digest,
@@ -164,7 +170,8 @@ export function askOf(raw: unknown): AskApproval | null {
     asked_at: new Date(read.asked_at).toISOString(),
   });
   if (!material.success) return null;
-  return { asker: read.session ?? null, repo: read.repo ?? null, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], truncated: [] } };
+  const about = read.decide?.issue ?? read.intake?.issue ?? null;
+  return { asker: read.session ?? null, repo: read.repo ?? null, about, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], truncated: [] } };
 }
 
 /** クローンの `ndf ask` の質問。`waiting` は回答を待つ質問と検証依頼の依頼の材料、`ids` は回答済みと取り下げたものも含む、残っている質問の ID */

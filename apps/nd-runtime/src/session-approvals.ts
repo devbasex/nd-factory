@@ -1,9 +1,11 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
+import { createClock } from "@nd-factory/core/clock";
+import { retractAsk } from "./approval-triages.ts";
 import type { Approval } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
 import { githubRepoOf, readRunApprovals, readSupervisorAskings } from "./ndf-runs.ts";
-import { readAsks } from "./session-asks.ts";
+import { type AskApproval, readAsks } from "./session-asks.ts";
 
 // セッションのコンテナの中で流した `ndf run` と `ndf supervisor` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
 // （docs/nd-factory/detail/decisions.md の「セッションの承認」「質問を会話の中で受ける」）
@@ -45,12 +47,51 @@ export async function cloneFor(place: SessionPlace, repository: string, signal?:
   return found !== null && found.toLowerCase() === repository.toLowerCase() ? { path, repository: found } : null;
 }
 
+/** 閉じた Issue の質問を取り下げるときの理由 */
+const CLOSED_ASK_REASON = "対象の Issue が閉じた";
+/** 開いていると読めた Issue を読み直すまでの長さ（ミリ秒）。キューの settled と同じく、GitHub の呼び出しの上限を使い切らないため */
+const OPEN_RECHECK_MS = 5 * 60_000;
+/** 開いていると読めた Issue（`<コンテナ> <クローンの場所>#<番号>`）と、読んだ時刻。nd ランタイムが回をまたいで持つ */
+export type OpenIssues = Map<string, number>;
+
+/**
+ * 質問の Issue が閉じたか。キューの settled と同じく、質問を出したリポジトリのクローンの中の `gh issue view` で読む。
+ * 閉じていれば真、開いているか読めなければ偽（読めない Issue の質問は今までどおり送る）
+ */
+async function isClosed(place: SessionPlace, path: string, issue: number, open: OpenIssues, nowMs: number, signal?: AbortSignal): Promise<boolean> {
+  const key = `${place.container_id} ${path}#${issue}`;
+  if (nowMs - (open.get(key) ?? Number.NEGATIVE_INFINITY) < OPEN_RECHECK_MS) return false;
+  const result = await place.run("gh")(["issue", "view", String(issue), "--json", "state", "--jq", ".state"], { cwd: path, timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  signal?.throwIfAborted();
+  const state = result?.code === 0 ? result.stdout.trim() : null;
+  if (state === "OPEN") open.set(key, nowMs);
+  return state === "CLOSED";
+}
+
+/**
+ * 閉じた Issue についての質問を `ndf ask retract` で取り下げ、捌く者にも人にも送らない（decisions.md の「機械で決まるものはセクレタリーに回さない」）。
+ * 取り下げられなくても送らず、次の回にまた取り下げる。残りの質問を返す
+ */
+async function dropClosedAsks(place: SessionPlace, mainPath: string, asks: readonly AskApproval[], open: OpenIssues, nowMs: number, signal?: AbortSignal): Promise<AskApproval[]> {
+  const kept: AskApproval[] = [];
+  for (const ask of asks) {
+    const path = ask.repo ?? mainPath;
+    const questionId = ask.material.ask?.question_id ?? ask.material.verify?.question_id;
+    if (ask.about === null || questionId === undefined || !(path === mainPath || CLONE_PATH.test(path)) || !(await isClosed(place, path, ask.about, open, nowMs, signal))) {
+      kept.push(ask);
+      continue;
+    }
+    await retractAsk(place, path, questionId, CLOSED_ASK_REASON, signal);
+  }
+  return kept;
+}
+
 /**
  * 動いているコンテナの承認。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。
  * 計画はマシンに 1 つで、同じマシンのコンテナは同じ計画を読む。サブリポジトリ（コンテナの中の、主リポジトリでないクローン）の項目は、
  * そのリポジトリを主リポジトリに持つコンテナがあればそちらに任せ、無ければ最初に読んだコンテナだけが登録する。同じ承認の依頼を 2 つにしない
  */
-export async function readSessionApprovals(places: readonly SessionPlace[], signal?: AbortSignal): Promise<PlaceApprovals[]> {
+export async function readSessionApprovals(places: readonly SessionPlace[], signal?: AbortSignal, open: OpenIssues = new Map(), nowMs: number = createClock().epochMs()): Promise<PlaceApprovals[]> {
   const clones: { place: SessionPlace; clone: { path: string; repository: string } }[] = [];
   for (const place of places) {
     const clone = await cloneOf(place, signal);
@@ -71,7 +112,8 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
     const asked = askings.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || !asks.ids.has(ask) ? [{ repo, approval: { ...approval, source: "plan" as const } }] : []));
     // `ndf ask` の質問も計画と同じくマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
     // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
-    const questions = asks.waiting.map(({ repo, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
+    const waitingAsks = await dropClosedAsks(place, clone.path, asks.waiting, open, nowMs, signal);
+    const questions = waitingAsks.map(({ repo, about: _about, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
     const own = (items: typeof asked | typeof questions) => items.flatMap(({ repo, approval }) => (repo === null || repo === clone.path ? [approval] : []));
     const others = own(asked).filter(({ issue }) => issue === null || !waiting.has(issue));
     const subs = await subApprovals(place, clone.path, [...asked, ...questions], signal);
