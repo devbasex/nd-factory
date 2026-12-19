@@ -13,7 +13,6 @@ covers:
   - "packages/core/src/redact.ts"
   - "packages/core/src/retry.ts"
   - "packages/core/src/usage-limit.ts"
-  - "packages/contracts/src/row-codec.ts"
 ---
 # 横断の部品（core）
 
