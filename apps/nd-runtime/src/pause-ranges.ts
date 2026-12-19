@@ -102,3 +102,35 @@ export async function listChangedLogs(roots: readonly string[], since: number): 
 /** 止めてから後に書かれ、再開の前からある会話ログか。止めている間の会話を含みうる（作られた時刻が分からなければ、含みうる側に倒す） */
 export const writtenWhilePaused = (log: ChangedLog, pause: { paused_at: number; resumed_at?: number | undefined }): boolean =>
   log.modified_at >= pause.paused_at && log.created_at < (pause.resumed_at ?? Number.POSITIVE_INFINITY);
+
+/** 同じ会話ログ（置き場とファイル名の組）の記録を引く */
+type RecordsOf = (key: RangeKey) => TranscriptRecord[];
+
+/**
+ * 1 つの範囲を、その会話ログのパスごとに見た結果（probes）で片付け、next に足す。大きさを見ていなければ（null）そのまま残す。
+ * 終わりの決まっていない範囲は終わりを決め（決められなければそのまま）、終わりの決まった範囲は、会話ログがどこにも無ければ落とす
+ */
+export function settleRange(next: readonly PausedRange[], range: PausedRange, probes: ReadonlyMap<string, LogProbe> | null, recordsOf: RecordsOf): PausedRange[] {
+  if (probes === null) return [...next, range];
+  if (range.end === null) return addRange(next, closeRange(range, recordsOf(range), probes) ?? range);
+  return [...probes.values()].every((probe) => probe.kind === "missing") ? [...next] : [...next, range];
+}
+
+/** 置き場の、止めている間（pauses のどれか）に書かれた会話ログを、送信済みのオフセットから今の大きさまで送らない範囲にする。記録に無いパスは範囲に添える */
+export function addWrittenWhilePaused(
+  ranges: readonly PausedRange[],
+  place: string,
+  logs: readonly ChangedLog[],
+  pauses: readonly { paused_at: number; resumed_at?: number | undefined }[],
+  recordsOf: RecordsOf,
+): PausedRange[] {
+  let next = [...ranges];
+  for (const log of logs) {
+    if (!pauses.some((pause) => writtenWhilePaused(log, pause))) continue;
+    const key = rangeKeyOf(place, log.path);
+    const known = recordsOf(key);
+    const paths = known.some((r) => r.path === log.path) ? {} : { paths: [log.path] };
+    next = addRange(next, { ...key, start: sentUpTo(known), end: log.size, ...paths });
+  }
+  return next;
+}

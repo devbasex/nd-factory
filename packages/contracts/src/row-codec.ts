@@ -158,30 +158,48 @@ function bytesOf(v: object): Uint8Array | null {
 export function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (a instanceof Set || b instanceof Set) {
-    if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
-    const covers = (x: Set<unknown>, y: Set<unknown>) => [...x].every((v) => y.has(v) || [...y].some((w) => sameValue(v, w)));
-    return covers(a, b) && covers(b, a);
-  }
-  if (a instanceof Map || b instanceof Map) {
-    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
-    return [...a].every(([k, v]) => b.has(k) && sameValue(v, b.get(k)));
-  }
-  // バイナリ（型付きの配列・DataView と ArrayBuffer 本体。DynamoDB SDK はどちらもバイナリとして書く）は中身のバイトまで比べる
-  const ba = bytesOf(a);
-  const bb = bytesOf(b);
-  if (ba !== null || bb !== null) {
-    if (ba === null || bb === null || ba.byteLength !== bb.byteLength) return false;
-    return ba.every((v, i) => v === bb[i]);
-  }
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => sameValue(v, b[i]));
-  }
-  const entries = (o: object) => Object.entries(o).filter(([, v]) => v !== undefined);
-  const ea = entries(a);
-  const eb = new Map(entries(b));
-  return ea.length === eb.size && ea.every(([k, v]) => eb.has(k) && sameValue(v, eb.get(k)));
+  const kind = kindOf(a);
+  return kind === kindOf(b) && SAME_OF_KIND[kind](a, b);
+}
+
+// 比べ方の決まる値の種類。集合と Map を先に、バイナリ（型付きの配列・DataView と ArrayBuffer 本体）を配列より先に見る
+type ValueKind = "set" | "map" | "bytes" | "array" | "object";
+
+function kindOf(v: object): ValueKind {
+  if (v instanceof Set) return "set";
+  if (v instanceof Map) return "map";
+  if (bytesOf(v) !== null) return "bytes";
+  return Array.isArray(v) ? "array" : "object";
+}
+
+// 種類ごとの比べ。どちらも kindOf がその種類と言った値だけを受ける
+const SAME_OF_KIND: Readonly<Record<ValueKind, (a: object, b: object) => boolean>> = {
+  set: (a, b) => sameSet(a as Set<unknown>, b as Set<unknown>),
+  map: (a, b) => {
+    const [ma, mb] = [a as Map<unknown, unknown>, b as Map<unknown, unknown>];
+    return ma.size === mb.size && [...ma].every(([k, v]) => mb.has(k) && sameValue(v, mb.get(k)));
+  },
+  // DynamoDB SDK はどちらもバイナリとして書くので、中身のバイトまで比べる
+  bytes: (a, b) => {
+    const [ba, bb] = [bytesOf(a)!, bytesOf(b)!];
+    return ba.byteLength === bb.byteLength && ba.every((v, i) => v === bb[i]);
+  },
+  array: (a, b) => {
+    const [aa, ab] = [a as unknown[], b as unknown[]];
+    return aa.length === ab.length && aa.every((v, i) => sameValue(v, ab[i]));
+  },
+  object: (a, b) => {
+    const entries = (o: object) => Object.entries(o).filter(([, v]) => v !== undefined);
+    const ea = entries(a);
+    const eb = new Map(entries(b));
+    return ea.length === eb.size && ea.every(([k, v]) => eb.has(k) && sameValue(v, eb.get(k)));
+  },
+};
+
+function sameSet(a: Set<unknown>, b: Set<unknown>): boolean {
+  if (a.size !== b.size) return false;
+  const covers = (x: Set<unknown>, y: Set<unknown>) => [...x].every((v) => y.has(v) || [...y].some((w) => sameValue(v, w)));
+  return covers(a, b) && covers(b, a);
 }
 
 function isShared(v: unknown): boolean {

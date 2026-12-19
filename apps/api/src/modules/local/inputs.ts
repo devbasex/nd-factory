@@ -12,7 +12,7 @@ import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, readContainers } from "./consultations.ts";
 import { type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { isExpired, isPcConversation, readSession } from "./rows.ts";
-import { localReadAllowed } from "./visibility.ts";
+import { readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 手元の入力（画面からの、問いへの答え #400・会話の文 #401・応答の停止 #765）。持ち主の 4 つの操作と、エンドポイント machine の 2 つの経路の部品。
@@ -35,7 +35,7 @@ const keyOf = (machineId: string, inputId: string): { pk: string; sk: string } =
 // 呼んだ人のマシン。ほかの人のマシン・無いマシン・登録を解除したマシンは null
 export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
   const { principal } = ctx;
-  if ((principal.kind !== "human" && principal.kind !== "delegation") || !localReadAllowed(principal, principal.userId)) return null;
+  if (!readsOwnLocal(principal)) return null;
   const machineId = parseId("mch", String(value));
   const machine = machineId === null ? null : await readMachine(ctx.db, principal.userId, machineId);
   return machine === null || machine.state === "deleted" ? null : machine;
