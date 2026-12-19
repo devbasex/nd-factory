@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -341,9 +341,11 @@ export const SESSION_CONTAINER_OPERATIONS = [
     examples: { normal: [target(1, "running")], edge: [] },
   }),
   // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id・web・folder は、新しく作るときだけ使う）。
-  // folder は、theme.md がまだ無いテーマで、AI が theme.md の案を置くフォルダ（「テーマにする」「新しく考えはじめる」）
+  // folder は、theme.md がまだ無いテーマで、AI が theme.md の案を置くフォルダ（「テーマにする」「新しく考えはじめる」）。
+  // materials は「材料を足す」で選んだプロジェクト（#820）。今の自分に見えるプロジェクトだけを選べ、見えないものと仕事のリポジトリは、無いときと同じに 404 で断る。
+  // 止まった相談を再開するときは、選び直した値に置き換える（省くと前の値のまま）
   humanConsult("consultations.create", ["F43"], "session_containers.list", IDEMPOTENT, {
-    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm"), machine_id: idOf("mch"), web: z.boolean(), folder: repoDirectory.optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm"), machine_id: idOf("mch"), web: z.boolean(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
     reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }],

@@ -281,9 +281,9 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
-  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors } = asked.data;
+  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, materials } = asked.data;
   return commitAndReply(exchange, [auditOf()], async () => {
-    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, nowMs });
+    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withMaterials: materials === true, nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
     return editors === true ? { ...instructions, editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : instructions;
   });

@@ -3,12 +3,13 @@ covers:
   - "apps/api/src/modules/projects/theme-file.ts"
   - "apps/api/src/modules/projects/themes.ts"
   - "apps/api/src/modules/projects/work-repository.ts"
+  - "apps/api/src/modules/local/consultation-materials.ts"
   - "apps/web/src/screens/work/**"
   - "packages/contracts/src/operations/themes.ts"
 ---
 # 仕事のリポジトリとテーマ
 
-構想や業務をためる自分のリポジトリ（仕事のリポジトリ）を登録し、その中のテーマの一覧と文書を読む。見られるのは、本人と、本人がこのプロジェクトを名指しで選んだ委任だけである。形と守りを決めた理由・比べた案は [自分の仕事を進める場](../mission-work.md) にある。ここには、できている部分の作りを書く。相談は、テーマの画面の右で行い、人が書く前の差分を読んでから文書に書く。開発へ渡す部分はまだ無い（[実装の分け方](../mission-work.md#実装の分け方)）。
+構想や業務をためる自分のリポジトリ（仕事のリポジトリ）を登録し、その中のテーマの一覧と文書を読む。見られるのは、本人と、本人がこのプロジェクトを名指しで選んだ委任だけである。形と守りを決めた理由・比べた案は [自分の仕事を進める場](../mission-work.md) にある。ここには、できている部分の作りを書く。相談は、テーマの画面の右で行い、人が書く前の差分を読んでから文書に書く。人が選んだほかのプロジェクトの写しを、[材料](#材料を足す) として AI に読ませられる。開発へ渡す部分はまだ無い（[実装の分け方](../mission-work.md#実装の分け方)）。
 
 ## モジュールの構成
 
@@ -18,6 +19,7 @@ covers:
 | 登録 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
 | 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts`・`session/session.sh` の `consult-*` | [相談のコンテナ](#相談のコンテナ) の開始・push と、会話を残す長さ |
+| 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、画面に返し、push の前に照らす |
 | 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「自分の仕事」と、テーマの画面（R24）。相談の欄は `consult.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う。「自分の仕事」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
@@ -224,6 +226,40 @@ sequenceDiagram
 | 差分の行は、相談ごとに 1 つを上書きし、7 日で消える。相談を削除すれば消す | 会話と同じ長さだけ残す |
 
 `consultation_diff` を [使える機能](runtime-update.md#使える機能の知らせ) に入れない nd ランタイムには、相談を始めさせない（409 `runtime_outdated`）。差分を送れず、画面が書く前に読めないためである。
+
+### 材料を足す
+
+形と守りを決めた理由は [材料を足す](../mission-work.md#材料を足す) にある。相談を始める欄で、ほかのプロジェクトを 5 件まで選ぶ（`consultations.create` の `materials`）。
+
+```mermaid
+sequenceDiagram
+  participant S as 画面
+  participant A as API
+  participant R as nd ランタイム
+  participant G as consult-material<br/>GitHub のログインあり
+  participant W as consult-materials<br/>ログインもネットワークも無い
+  S->>A: consultations.create（materials）
+  A->>A: どれも今の自分に見えるか
+  R->>A: machine.session_instructions.list
+  A-->>R: start と、今も見える材料（リポジトリ・文書の置き場・進み）
+  R->>G: リポジトリごとに読む（読むだけ）
+  G-->>R: 受け渡しのボリュームに置く
+  R->>W: 渡したプロジェクトの分だけで、前の写しを置き換える
+  R->>R: consult-notes で読んだ時刻と件数の案内を書く
+```
+
+| 決まり | 理由 |
+| --- | --- |
+| 選べるのは、持ち主が席を持つチームに割り当てられたプロジェクトだけ。見えないもの・重なり・仕事のリポジトリ自身は、無いときと同じに 404 で断る | 見えないプロジェクトがあることを知らせない |
+| 見えるかは、選ぶときと、nd ランタイムへ相談の start を渡すたびに照らす。見えなくなったものは start に載せない | 再開のときに読み直し、見えなくなったプロジェクトの写しを消す |
+| 写しは、相談の作業場所の clone の外（`/work/.nd/materials/<プロジェクトの ID>/`）に置く。始めるたびに、渡したプロジェクトの分だけで丸ごと置き換え、置き換えられなければ相談を始めない | commit に入らない。選ばなくなったか見えなくなった写しを、AI に読ませない |
+| 読むのは、GitHub のログインのある一時のコンテナで、`gh api -X GET` と `git clone` だけ。相談のコンテナには、ログインを渡さないまま | 渡す文を人が読むまで、ほかのプロジェクトへ何も出ない。AI は選ばれていないプロジェクトを読めない |
+| Issue は主のリポジトリの、開いているものと 30 日以内に閉じたもの（題・本文・状態・ラベル）。200 件までで、入れなかった件数を `issues.json` と案内に残す。文書はリポジトリごとの文書ビューアと同じ版と置き場の Markdown と HTML（1,000 件・20 MB まで、入れなかった件数を残す）、MVV は主の `.ndf/mvv.md`、進みは持ち主のマシンのそのプロジェクトのセッションのキュー（工程の細目を除く） | 黙って落とさない |
+| 読めなかったリポジトリがあっても始め、案内に「読めなかった」と書き、記録に残す（`consultation_material_not_read`） | 1 つのリポジトリの不調で相談を止めない |
+| 画面は、相談の欄に選んだプロジェクトと、始めたか再開した時刻を「いつの写しか」として出す。AI には、案内とフォルダの `README.md` で読んだ時刻を伝える | 古い写しで話していると分かるようにする |
+| 材料を選んだ相談は、`consultation_materials` を [使える機能](runtime-update.md#使える機能の知らせ) に入れない nd ランタイムでは始めない（409 `runtime_outdated`） | 選んだ材料が黙って落ちる |
+
+選んだ材料は、相談のセッションの行の `consultation.materials` に持ち、本人だけに見える（[I36](#受け持つ不変条件)）。動いている相談では選び直せず、止めて始め直すときに選び直す。
 
 ## これから作るもの
 

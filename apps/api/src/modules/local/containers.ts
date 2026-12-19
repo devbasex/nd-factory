@@ -5,6 +5,7 @@ import { queueFailures } from "@nd-factory/contracts/queue-failures";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
   branchName,
+  type Consultation,
   type ContinueFrom,
   DISMISSED_RUNS_MAX,
   type LocalInputRow,
@@ -48,6 +49,7 @@ import { chooseClouds } from "./session-clouds.ts";
 import { chooseSecrets, clisFor } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
+import { materialsFor, materialsVisible } from "./consultation-materials.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
@@ -69,7 +71,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "clouds" | "push" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "clouds" | "push" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
 const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
@@ -248,7 +250,7 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
 }
 
 // name は、名前の変更では新しい名前、キューの項目の操作では項目の名前
-type ChangeItem = { readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null };
+type ChangeItem = { readonly materials?: readonly string[]; readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null };
 type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: ChangeItem) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
@@ -284,8 +286,10 @@ export async function stopTeamContainers(ctx: HandlerContext, machineId: string,
 
 // 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう。
 // 差分を送らない版では、人が差分を読めず、読んだ差分の元と GitHub の先端を照らさずに push してしまう
-async function consultationRefused(deps: LocalDeps, ctx: HandlerContext, machine: MachineRow, projectId: string): Promise<HandlerOutput | null> {
+// 材料を選んだ相談は、写しを作れない版では始めない（選んだ材料が黙って落ちる）
+async function consultationRefused(deps: LocalDeps, ctx: HandlerContext, machine: MachineRow, projectId: string, materials: readonly string[] = []): Promise<HandlerOutput | null> {
   if (!supportsFeature(machine, "consultation") || !supportsFeature(machine, "consultation_diff")) return refuse(409, "runtime_outdated");
+  if (materials.length > 0 && !supportsFeature(machine, "consultation_materials")) return refuse(409, "runtime_outdated");
   return (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, projectId)) ? null : refuse(409, "repository_not_private");
 }
 
@@ -294,7 +298,8 @@ const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   if (row.state !== "stopped" && row.state !== "failed") return accepted(row);
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
-  const refused = row.consultation === undefined ? null : await consultationRefused(deps, ctx, machine, row.project_id);
+  const materials = item.materials ?? row.consultation?.materials ?? [];
+  const refused = row.consultation === undefined ? null : await consultationRefused(deps, ctx, machine, row.project_id, materials);
   if (refused !== null) return refused;
   // 相談には渡さない。画面が見せた値が黙って落ちないよう、選んで送ったものは断る
   if (row.consultation !== undefined && ((item.secret_ids?.length ?? 0) > 0 || (item.clouds?.length ?? 0) > 0)) return STATE_MISMATCH;
@@ -304,11 +309,16 @@ const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   if (!clouds.ok) return refuse(409, clouds.reason);
   // 止めている間にプロジェクトのチームが移ることがある
   const now = ctx.clock.iso();
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: secrets.ids, clouds: clouds.clouds, resumed_at: now }, now);
+  // 相談を再開するときに選び直した材料
+  const consultation = row.consultation === undefined || item.materials === undefined ? {} : { consultation: { ...withoutMaterials(row.consultation), ...(item.materials.length === 0 ? {} : { materials: [...item.materials] }) } };
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: secrets.ids, clouds: clouds.clouds, resumed_at: now, ...consultation }, now);
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
-type ConsultItem = { readonly project_id: string; readonly theme_id: string; readonly machine_id: string; readonly web: boolean; readonly folder?: string };
+type ConsultItem = { readonly project_id: string; readonly theme_id: string; readonly machine_id: string; readonly web: boolean; readonly folder?: string; readonly materials?: readonly string[] };
+
+/** 相談の印から、選んだ材料を除いたもの */
+const withoutMaterials = ({ materials: _materials, ...rest }: Consultation): Consultation => rest;
 
 // テーマの相談を始める。どのマシンかにあれば、それを再開して返す。仕事のリポジトリでないプロジェクトは、無いときと同じに断る
 const consultHandler =
@@ -319,9 +329,11 @@ const consultHandler =
     // 先に版を読む。並んで始まった相談があれば、確定の条件に外れて読み直す
     const work = machine === null ? null : await workProjectOf(ctx.db, machine.user_id);
     if (machine === null || work?.row.project_id !== item.project_id) return NOT_FOUND;
+    // 見えないプロジェクトは、あることを知らせないよう、無いときと同じに断る
+    if (item.materials !== undefined && !(await materialsVisible(ctx.db, machine.user_id, item.project_id, item.materials))) return NOT_FOUND;
     for (const own of (await readOwnerMachines(ctx.db, machine.user_id as Id<"usr">)).filter((m) => m.state !== "deleted")) {
       const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === item.theme_id && r.project_id === item.project_id);
-      if (row !== undefined) return resume(deps)(row, ctx, own, {});
+      if (row !== undefined) return resume(deps)(row, ctx, own, item.materials === undefined ? {} : { materials: item.materials });
     }
     const primary = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.primary);
     if (primary === undefined) return refuse(409, "repo_not_in_project");
@@ -330,7 +342,8 @@ const consultHandler =
     if (!branch.success) return refuse(409, "version_not_found");
     const can = await startable(ctx, machine, item.project_id, primary.row.github_repo, work.row.version);
     if ("result" in can) return can;
-    return (await consultationRefused(deps, ctx, machine, item.project_id)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, consultation: { theme_id: item.theme_id, web: item.web, ...(item.folder === undefined ? {} : { folder: item.folder }) } });
+    const materials = item.materials ?? [];
+    return (await consultationRefused(deps, ctx, machine, item.project_id, materials)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, consultation: { theme_id: item.theme_id, web: item.web, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
   };
 
 // 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける。人が読んだのは最後に届いた差分なので、そのコミットと違えば読み直しを求め、
@@ -614,8 +627,9 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withCloudTokens なら、クラウドの 1 時間の証明を渡すと決めた start に印を付ける。受け取れない前の版には付けず、連携を渡さない
 // withHandoffs なら、「前のセッションから続ける」で始めた最初の start に印を付ける。再開では付けない（置いた文書は、新しい会話が書き直していることがある）
 // withLanguages なら、start に持ち主の対話の言語を載せる（session-containers.md の「対話の言語」）
-type Supports = { readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly nowMs: number };
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+// withMaterials なら、相談の start に、選んだ材料のうち持ち主に今見えるものを載せる（work-repository.md の「材料を足す」）。consultation には選んだ ID を載せない
+type Supports = { readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly nowMs: number };
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter(startsWithSecrets);
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
@@ -628,7 +642,14 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
     ),
   );
   const language = withLanguages && handed.some((row) => row.instruction === "start") ? await conversationLanguageOfUser(db, machine.user_id) : null;
-  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: row.consultation, ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
+  const materials = new Map(
+    await Promise.all(
+      handed
+        .filter((row) => withMaterials && withConsultations && row.instruction === "start" && row.consultation !== undefined)
+        .map(async (row) => [row.session_id, await materialsFor(db, machine.user_id, row.project_id, row.consultation?.materials ?? [], nowMs)] as const),
+    ),
+  );
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);

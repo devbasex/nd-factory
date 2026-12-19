@@ -5,7 +5,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
-import { consultationOf, newThemeFolder } from "../src/screens/work/consult.tsx";
+import { consultationOf, materialChoices, newThemeFolder } from "../src/screens/work/consult.tsx";
 import { MyWork } from "../src/screens/work/my-work.tsx";
 import { ThemeScreen } from "../src/screens/work/theme.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -180,6 +180,13 @@ describe("テーマの相談（#819）", () => {
     expect(newThemeFolder("../..", at)).toBeNull();
     expect(newThemeFolder("   ", at)).toBeNull();
   });
+  it("「材料を足す」で選べるのは、一覧に出る（今の自分に見える）プロジェクトのうち、仕事のリポジトリのほかだけ（#820）", () => {
+    expect(materialChoices([{ project_id: PROJECT, name: "自分の仕事" }, { project_id: "prj_web", name: "acme-web" }, { project_id: "prj_api" }], PROJECT)).toEqual([
+      { project_id: "prj_web", name: "acme-web" },
+      { project_id: "prj_api", name: "prj_api" },
+    ]);
+  });
+
   it("テーマの相談は、同じプロジェクトの同じテーマの相談のコンテナだけ", () => {
     const row = (project_id: string, theme_id: string | null) => ({ project_id, consultation: theme_id === null ? null : { theme_id, web: false, push: null } }) as never;
     const THEME = "thm_01935b4e-7c2a-7d10-8f3e-00000000c001";

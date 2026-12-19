@@ -109,6 +109,11 @@ export function sidecarMemory(dockerMemory: number | null): number {
   if (dockerMemory === null) return SIDECAR_MEMORY_MIN;
   return Math.min(dockerMemory, Math.max(SIDECAR_MEMORY_MIN, Math.floor(dockerMemory / 2)));
 }
+/** 相談の受け渡しの一時のコンテナで、session.sh の手順を 1 つ打つ */
+type ExchangeStep = (command: readonly string[], otherwise: SessionProblemCode) => Promise<string>;
+/** 相談の材料に入れる、閉じた Issue の日数（work-repository.md の「材料を足す」） */
+const MATERIAL_CLOSED_DAYS = 30;
+
 /** `docker create` と `docker update` に渡すメモリの上限。スワップは、メモリと同じ量を足す */
 const memoryArgs = (memory: number): string[] => ["--memory", String(memory), "--memory-swap", String(memory * 2)];
 
@@ -943,7 +948,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
    * 相談の作業場所と GitHub の間を、受け渡しのボリュームで渡す。GitHub のログインを渡す一時のコンテナには、相談の作業場所をマウントしない。
    * 作業場所をマウントする一時のコンテナは、ログインもネットワークも持たない
    */
-  const withExchange = async <T>(i: SessionInstruction, tag: string, work: (steps: { github: (command: readonly string[], otherwise: SessionProblemCode) => Promise<string>; workplace: (command: readonly string[], otherwise: SessionProblemCode) => Promise<string> }) => Promise<T>): Promise<T> => {
+  const withExchange = async <T>(i: SessionInstruction, tag: string, work: (steps: { github: ExchangeStep; workplace: ExchangeStep }) => Promise<T>): Promise<T> => {
     const names = sessionNames(i.session_id, machineId);
     const clear = async (): Promise<void> => {
       if ((await inspect("volume", names.exchange, i.session_id)) !== null) await must("container_failed", ["volume", "rm", names.exchange]);
@@ -962,7 +967,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /** GitHub の今の先端を、相談の作業場所の origin へ取り込む。手元のコミットと書きかけは変えない */
-  const refreshUpstream = async (github: (command: readonly string[], otherwise: SessionProblemCode) => Promise<string>, workplace: (command: readonly string[], otherwise: SessionProblemCode) => Promise<string>, i: SessionInstruction): Promise<void> => {
+  const refreshUpstream = async (github: ExchangeStep, workplace: ExchangeStep, i: SessionInstruction): Promise<void> => {
     await github(["consult-fetch", i.repository, i.branch ?? ""], "clone_failed");
     await workplace(["consult-import", i.repository], "clone_failed");
   };
@@ -1084,11 +1089,48 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (!(await writeRootFile(container, SESSION_LANGUAGE_FILE, sessionLanguageText(i.language))) && signal?.aborted !== true) deps.onProblem("session_language_not_placed");
   };
 
-  /** 相談のセッション。作業場所へ持ち込むのは GitHub から取った中身だけで、サイドカーもシークレットも付けない */
+  /**
+   * 人が選んだプロジェクトの材料の写しを、相談の作業場所の外（clone の外）に置き換える（work-repository.md の「材料を足す」）。始めるたびと再開するたびに読み直し、
+   * 渡されなかったプロジェクト（選ばなくなったか、見えなくなったもの）の写しは消す。読めなかったリポジトリを返し、そのリポジトリの写しが無くても始める
+   */
+  const copyMaterials = async (i: SessionInstruction, github: ExchangeStep, workplace: ExchangeStep): Promise<string[]> => {
+    const materials = i.materials ?? [];
+    const since = new Date(now() - MATERIAL_CLOSED_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const unread: string[] = [];
+    for (const { project_id, repositories } of materials) {
+      for (const r of repositories) {
+        await github(["consult-material", project_id, r.github_repo, r.primary ? "yes" : "no", r.branch ?? "", since, ...r.doc_paths], "clone_failed").catch((error: unknown) => {
+          if (error instanceof Superseded) throw error;
+          unread.push(`${project_id}/${r.github_repo}`);
+        });
+      }
+    }
+    // 消せなければ始めない。見えなくなったプロジェクトの写しを、AI に読ませない
+    await workplace(["consult-materials", ...materials.map((m) => m.project_id)], "clone_failed");
+    if (unread.length > 0) deps.onProblem("consultation_material_not_read");
+    return unread;
+  };
+
+  /** 写しに、いつ読んだか・進み・入れなかった件数の案内を、会話の利用者の権限で書く。本文は引数に載せず、標準入力で渡す。書けなくても始める */
+  const noteMaterials = async (i: SessionInstruction, container: string, unread: readonly string[]): Promise<void> => {
+    const materials = i.materials ?? [];
+    if (materials.length === 0) return;
+    const projects = materials.map(({ project_id, name, repositories, progress }) => ({ project_id, name, repositories: repositories.map((r) => r.github_repo), progress, unread: repositories.map((r) => r.github_repo).filter((repo) => unread.includes(`${project_id}/${repo}`)) }));
+    const input = JSON.stringify({ read_at: new Date(now()).toISOString(), projects });
+    const noted = await docker(["exec", "--interactive", container, ...SCRIPT, "consult-notes"], { input, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    if (signal?.aborted === true) throw new Superseded();
+    if (noted?.code !== 0) deps.onProblem("consultation_materials_not_noted");
+  };
+
+  /** 相談のセッション。作業場所へ持ち込むのは GitHub から取った中身と、人が選んだ材料の写しだけで、サイドカーもシークレットも付けない */
   const startConsultation = async (i: SessionInstruction, { theme_id, web, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, step: Step): Promise<SessionReport> => {
-    await withExchange(i, tag, async ({ github, workplace }) => await refreshUpstream(github, workplace, i));
+    const unread = await withExchange(i, tag, async ({ github, workplace }) => {
+      await refreshUpstream(github, workplace, i);
+      return await copyMaterials(i, github, workplace);
+    });
     step("claude");
     await refreshContainer(i, names.container);
+    await noteMaterials(i, names.container, unread);
     // Claude Code の起動の前に置く。置けなければ始めない
     await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
     await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...(folder === undefined ? [] : [folder])], START_MS), "claude_failed");

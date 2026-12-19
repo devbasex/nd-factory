@@ -1749,7 +1749,7 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
     await process(m, consulting());
     expect(await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT }))).toEqual([{ ...DONE, generation: 2, kind: "pushed" }]);
     const steps = oneOffs(docker);
-    expect(steps.map((s) => s.step)).toEqual(["init", "access", "consult-fetch", "consult-import", "consult-export", "consult-push", "consult-pushed"]);
+    expect(steps.map((s) => s.step)).toEqual(["init", "access", "consult-fetch", "consult-import", "consult-materials", "consult-export", "consult-push", "consult-pushed"]);
     const work = (mounts: readonly string[]) => mounts.some((m) => m.includes(`src=${NAMES.work},`));
     for (const { step, mounts, offline } of steps) {
       const login = mounts.some((m) => LOGIN.test(m));
@@ -1761,6 +1761,58 @@ describe("仕事のリポジトリの相談（#818・I39）", () => {
     expect(docker.calls.find((c) => c.includes("consult-pushed"))?.slice(-3)).toEqual(["acme/notes", "main", COMMIT]);
     // 受け渡しのボリュームは残さない
     expect(docker.volumes.has(NAMES.exchange)).toBe(false);
+  });
+
+  describe("材料を足す（#820）", () => {
+    const PRJ = "prj_01890a5d-ac96-774b-bcce-000000000001";
+    const material = { project_id: PRJ, name: "acme-web", repositories: [{ github_repo: "acme/web", primary: true, branch: null, doc_paths: ["docs"] }, { github_repo: "acme/api", primary: false, branch: "notes", doc_paths: ["docs", "spec"] }], progress: { items: [], runs: [] } };
+
+    it("選んだプロジェクトのリポジトリを GitHub のログインのある側で読み、作業場所の外へ置き換えてから、案内を書いて起動する", async () => {
+      const docker = fakeDocker();
+      const m = manager(docker, { now: () => Date.parse("2026-12-19T03:04:05.000Z") });
+      expect(await process(m, consulting({ materials: [material] }))).toEqual([{ ...DONE, kind: "running" }]);
+      const steps = oneOffs(docker);
+      expect(steps.map((s) => s.step)).toEqual(["init", "access", "consult-fetch", "consult-import", "consult-material", "consult-material", "consult-materials"]);
+      const work = (mounts: readonly string[]) => mounts.some((mount) => mount.includes(`src=${NAMES.work},`));
+      for (const { step, mounts, offline } of steps.filter((s) => s.step.startsWith("consult-material"))) {
+        expect([step, mounts.some((mount) => LOGIN.test(mount)) && work(mounts)]).toEqual([step, false]);
+        if (work(mounts)) expect([step, offline]).toEqual([step, true]);
+      }
+      const reads = docker.calls.filter((c) => c.includes("consult-material"));
+      expect(reads.map((c) => c.slice(c.indexOf("consult-material") + 1))).toEqual([
+        [PRJ, "acme/web", "yes", "", "2026-11-19", "docs"],
+        [PRJ, "acme/api", "no", "notes", "2026-11-19", "docs", "spec"],
+      ]);
+      expect(docker.calls.find((c) => c.includes("consult-materials"))?.slice(-1)).toEqual([PRJ]);
+      const noted = docker.inputs.find((c) => c.args.includes("consult-notes"));
+      expect(JSON.parse(noted?.input ?? "null")).toEqual({ read_at: "2026-12-19T03:04:05.000Z", projects: [{ project_id: PRJ, name: "acme-web", repositories: ["acme/web", "acme/api"], progress: { items: [], runs: [] }, unread: [] }] });
+      // 案内は起動の前に書く
+      expect(docker.calls.findIndex((c) => c.includes("consult-notes"))).toBeLessThan(docker.calls.findIndex((c) => c.includes("start") && c.includes("thm_01890a5d-ac96-774b-bcce-0000000000c1")));
+    });
+
+    it("読めなかったリポジトリがあっても始め、案内と記録に残す", async () => {
+      const docker = fakeDocker();
+      const problems: string[] = [];
+      docker.scripts["consult-material"] = bad(1, "gh が失敗しました");
+      const m = manager(docker, { onProblem: (code: string) => problems.push(code) });
+      expect(await process(m, consulting({ materials: [material] }))).toEqual([{ ...DONE, kind: "running" }]);
+      expect(JSON.parse(docker.inputs.find((c) => c.args.includes("consult-notes"))?.input ?? "null").projects[0].unread).toEqual(["acme/web", "acme/api"]);
+      expect(problems).toContain("consultation_material_not_read");
+    });
+
+    it("前の写しを消せなければ、見えなくなったプロジェクトの写しを読ませないよう始めない", async () => {
+      const docker = fakeDocker();
+      docker.scripts["consult-materials"] = bad(1, "材料の写しを置き換えられません");
+      expect(await process(manager(docker), consulting())).toMatchObject([{ kind: "failed", problem: { code: "clone_failed" } }]);
+    });
+
+    it("材料を選ばなければ、何も読まずに前の写しだけを消し、案内を書かない", async () => {
+      const docker = fakeDocker();
+      await process(manager(docker), consulting());
+      expect(docker.calls.filter((c) => c.includes("consult-material"))).toEqual([]);
+      expect(docker.calls.find((c) => c.includes("consult-materials"))?.at(-1)).toBe("consult-materials");
+      expect(docker.inputs.filter((c) => c.args.includes("consult-notes"))).toEqual([]);
+    });
   });
 
   it.each([
@@ -2531,6 +2583,14 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--session-id", "x", 'a b\n"c"']);
       for (const part of parts) expect(args[3]).toMatch(part);
       expect(args[3]).not.toContain("前の版の案内");
+    });
+
+    it("相談の材料の写しがあれば、置き場と読んだ時刻を案内に入れる（#820）", async () => {
+      await mkdir(join(root, ".nd", "materials"), { recursive: true });
+      await writeFile(join(root, ".nd", "consultation"), "thm_new no\n");
+      await writeFile(join(root, ".nd", "materials", "README.md"), "# 材料の写し\n\n2026-12-19T03:04:05.000Z に読んだ写しである。相談を再開すると読み直す。\n");
+      const args = await launched(["--append-system-prompt", oldConsult]);
+      expect(args[1]).toContain(`${root}/.nd/materials/ にある。2026-12-19T03:04:05.000Z に読んだ写しである。相談を再開すると読み直す。 先に README.md を読む。`);
     });
 
     it.each([
