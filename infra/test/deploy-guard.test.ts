@@ -672,8 +672,9 @@ function expectedTable(config: GuardConfig, otherQualifier: string): Row[] {
     ["UpdateStack", undefined, "拒否"],
     ["CreateChangeSet", undefined, "拒否"],
     ["ExecuteChangeSet", undefined, "許可"],
-    ["DeleteStack", executionRole, "許可"],
-    ["DeleteStack", undefined, "許可"],
+    ["DeleteStack", executionRole, "拒否"],
+    ["DeleteStack", undefined, "拒否"],
+    ["UpdateTerminationProtection", undefined, "拒否"],
   ];
   const stackRows = writes.flatMap(([action, roleArn, app]) =>
     stacks.map(([name, label], i): Row => [
@@ -764,7 +765,7 @@ describe("checkSimulations の期待の表", () => {
     const table = expectedTable(config, otherQualifier);
     const fake = answering(table);
     await expect(checkSimulations({ ...config, qualifier }, fake.aws)).resolves.toBeUndefined();
-    expect(table).toHaveLength(46);
+    expect(table).toHaveLength(50);
     expect(fake.calls).toEqual(table.map(argsOf));
   });
 

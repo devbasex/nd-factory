@@ -646,7 +646,7 @@ describe("restrictBootstrapTemplate", () => {
     }
   });
 
-  it("反映のロールの CloudFormation の書き込みは 9 つで、対象はアプリのスタックだけ", () => {
+  it("反映のロールの CloudFormation の書き込みは 7 つで、対象はアプリのスタックだけ。スタックの削除と削除保護の変更は持たない", () => {
     const writes = deploy.Statement.filter((s) => list(s.Action).some((a) => a.startsWith("cloudformation:")));
     expect(writes.flatMap((s) => list(s.Action)).sort()).toEqual(
       [
@@ -657,14 +657,12 @@ describe("restrictBootstrapTemplate", () => {
         "UpdateStack",
         "RollbackStack",
         "ContinueUpdateRollback",
-        "DeleteStack",
-        "UpdateTerminationProtection",
       ]
         .map((a) => `cloudformation:${a}`)
         .sort(),
     );
     for (const s of writes) expect(list(s.Resource)).toEqual([APP_STACK]);
-    expect(JSON.stringify(deploy)).not.toMatch(/SetStackPolicy|StackRefactor/);
+    expect(JSON.stringify(deploy)).not.toMatch(/SetStackPolicy|StackRefactor|DeleteStack|UpdateTerminationProtection/);
   });
 
   it("作成・更新・変更セットの作成にだけ、アプリ専用の実行のロールの条件を付ける", () => {

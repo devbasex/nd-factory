@@ -30,8 +30,9 @@ const STACK_SIMULATION_CASES: ReadonlyArray<{ actions: string[]; withRole: boole
   { actions: ["UpdateStack", "CreateChangeSet"], withRole: true, app: "allowed" },
   { actions: ["UpdateStack", "CreateChangeSet"], withRole: false, app: "denied" },
   { actions: ["ExecuteChangeSet"], withRole: false, app: "allowed" },
-  { actions: ["DeleteStack"], withRole: true, app: "allowed" },
-  { actions: ["DeleteStack"], withRole: false, app: "allowed" },
+  // スタックの削除と削除保護の変更は、アプリのスタックにも許さない（#187）
+  { actions: ["DeleteStack"], withRole: true, app: "denied" },
+  { actions: ["DeleteStack", "UpdateTerminationProtection"], withRole: false, app: "denied" },
 ];
 
 // AWS CLI の失敗はエラーの種類だけを出す。応答の全文は記録へ出さない
