@@ -26,9 +26,13 @@ import { loadApproval } from "./waiting.ts";
 
 type Triage = Pick<ApprovalRow, "issuer" | "triage" | "triage_until" | "triage_reason">;
 
-/** 頼む先。バトラーの会話があればバトラー、無くオーガナイザーの会話があればオーガナイザー、どちらも無ければ null */
+/**
+ * 頼む先。バトラーの会話があればバトラー、無くオーガナイザーの会話があればオーガナイザー、どちらも無ければ null。
+ * バトラーの端末が閉じられない選択画面（許可・信頼の確認など）で止まっている間は、バトラーがいないものとする（#1473）
+ */
 function triagerOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number): Triager | null {
-  if (conversationOf(container, sessions, nowMs, "butler") !== null) return "butler";
+  const butler = conversationOf(container, sessions, nowMs, "butler");
+  if (butler !== null && butler.state?.terminal_waiting !== true) return "butler";
   return conversationOf(container, sessions, nowMs) === null ? null : "organizer";
 }
 
