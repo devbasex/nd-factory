@@ -41,6 +41,14 @@ export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<M
   return machine === null || machine.state === "deleted" ? null : machine;
 }
 
+// 呼んだ人のマシンの、この主体に見せてよいセッション 1 つ。ownMachine が null のときと、ID の形が違うか見せないセッションは null（I36）
+export async function ownSession(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }): Promise<{ machine: MachineRow; sessionId: Id<"ses"> } | null> {
+  const machine = await ownMachine(ctx, item.machine_id);
+  const sessionId = parseId("ses", item.session_id);
+  if (machine === null || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return null;
+  return { machine, sessionId };
+}
+
 // マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除く
 export async function readInputs(db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> {
   const rows: LocalInputRow[] = [];
