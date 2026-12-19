@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createClock } from "@nd-factory/core/clock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTriageQueue, ndApprovalsTriageCommand, outcomeOf, type PlacedTriage, readTriages, relayOf, writeTriageOutcome } from "../src/approval-triages.ts";
 import { ndApprovalsCommand } from "../src/approvals-preview.ts";
@@ -64,7 +65,8 @@ function fakeRuntime(outcome: object) {
 const command = (args: string[], deps: Parameters<typeof ndApprovalsTriageCommand>[3] = {}) => {
   const { io, out, err } = fakeIo();
   const [action = "", ...rest] = args;
-  return ndApprovalsTriageCommand(action, rest, io, { relayRoot, pollMs: 1, waitMs: 5, ...deps }).then((code) => ({ code, out, err }));
+  // 控えはテストの置き場に書く（コンテナの中の本物の置き場に書かない）
+  return ndApprovalsTriageCommand(action, rest, io, { relayRoot, pollMs: 1, waitMs: 5, ledgerPath: join(home, "ledger.jsonl"), ...deps }).then((code) => ({ code, out, err }));
 };
 
 describe("コンテナの中の nd-approvals answer・escalate・withdraw", () => {
@@ -142,6 +144,59 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
   });
 });
 
+describe("捌きの控え（#1447）", () => {
+  const AT = new Date("2026-12-19T03:00:00.000Z");
+  const ledger = () => join(home, "triage", "ledger.jsonl");
+  const lines = async () => (await readFile(ledger(), "utf8").catch(() => "")).split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Record<string, unknown>);
+  const withLedger = (outcome: object, path = ledger()) => ({ sleep: fakeRuntime(outcome).sleep, ledgerPath: path, clock: createClock(() => AT.getTime()) });
+
+  it.each([
+    [["answer", DIGEST, "--word", "reply", "--option", "足さない", "--text", `待ちは 1 日。鍵 ${SECRET}`], { action: "answer", word: "reply" }],
+    [["withdraw", DIGEST, "--reason", `自分で決めた ${SECRET}`], { action: "withdraw", word: null }],
+  ])("受けられたら、時刻・digest・Issue・返し・理由の 1 行を足し、秘密らしい値は伏せる: %j", async (args, expected) => {
+    const { code } = await command(args, withLedger({ result: "recorded", issue: "acme/web#34" }));
+    expect(code).toBe(0);
+    const written = await lines();
+    expect(written).toEqual([{ at: AT.toISOString(), digest: DIGEST, issue: "acme/web#34", ...expected, reason: expect.any(String) as string }]);
+    expect(written[0]?.["reason"]).not.toContain(SECRET);
+  });
+
+  it("人へ出したら、取り次ぎの資料の要約を理由にする。前の版の nd ランタイムが Issue を返さなければ null にする", async () => {
+    const file = join(home, "relay.json");
+    await writeFile(file, JSON.stringify(RELAY));
+    expect((await command(["escalate", DIGEST, "--file", file], withLedger({ result: "recorded" }))).code).toBe(0);
+    expect(await lines()).toEqual([{ at: AT.toISOString(), digest: DIGEST, issue: null, action: "escalate", word: null, reason: RELAY.summary }]);
+  });
+
+  it("続けて捌くと、控えに行が足されていく", async () => {
+    await command(["withdraw", DIGEST, "--reason", "1 つめ"], withLedger({ result: "recorded" }));
+    await command(["withdraw", DIGEST, "--reason", "2 つめ"], withLedger({ result: "recorded" }));
+    expect((await lines()).map(({ reason }) => reason)).toEqual(["1 つめ", "2 つめ"]);
+  });
+
+  it.each([
+    ["断られた", { result: "refused", status: 409, reason: "cannot_withdraw" }],
+    ["送れなかった", { result: "failed", text: "サーバーへ届かない" }],
+  ])("%s返しは、控えに書かない", async (_name, outcome) => {
+    expect((await command(["withdraw", DIGEST, "--reason", "x"], withLedger(outcome))).code).toBe(1);
+    expect(await lines()).toEqual([]);
+  });
+
+  it("結果が届かなかった返しは、控えに書かない", async () => {
+    expect((await command(["withdraw", DIGEST, "--reason", "x"], { sleep: async () => undefined, ledgerPath: ledger() })).code).toBe(1);
+    expect(await lines()).toEqual([]);
+  });
+
+  it("控えを書けなくても捌きは成功で終わり、書けなかったことを出す", async () => {
+    // 控えの置き場の親がファイルなので、書けない
+    const blocker = join(home, "blocker");
+    await writeFile(blocker, "");
+    const { code, out, err } = await command(["withdraw", DIGEST, "--reason", "x"], withLedger({ result: "recorded" }, join(blocker, "ledger.jsonl")));
+    expect([code, out]).toEqual([0, ["受けました"]]);
+    expect(err.join("\n")).toContain("捌きの控え");
+  });
+});
+
 describe("nd ランタイムが返しを受け渡す", () => {
   /** コンテナの中の偽のコマンド。sh の打ち方を残し、決めた出力を返す */
   function placeWith(stdout: string, ndf: CommandRunner = async () => ({ code: 0, stdout: "{}", stderr: "" })) {
@@ -178,7 +233,7 @@ describe("nd ランタイムが返しを受け渡す", () => {
   it("取り下げを受けたら NDF で質問を取り下げてから受けたと書き、取り下げられなければ理由を書く", async () => {
     const item = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "withdraw", reason: "自分で決めた" } as PlacedTriage;
     const retracted: string[] = [];
-    expect(await outcomeOf(item, { result: "recorded", question_id: QUESTION }, async (id, reason) => (retracted.push(`${id} ${reason}`), null))).toEqual({ result: "recorded" });
+    expect(await outcomeOf(item, { result: "recorded", question_id: QUESTION }, async (id, reason) => (retracted.push(`${id} ${reason}`), null), "acme/web#34")).toEqual({ result: "recorded", issue: "acme/web#34" });
     expect(retracted).toEqual([`${QUESTION} 自分で決めた`]);
     expect(await outcomeOf(item, { result: "recorded", question_id: QUESTION }, async () => "回答済みなので受けない")).toEqual({ result: "failed", text: "回答済みなので受けない" });
     expect(await outcomeOf(item, { result: "refused", status: 403, reason: "human_only" }, async () => null)).toEqual({ result: "refused", status: 403, reason: "human_only" });

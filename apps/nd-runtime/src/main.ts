@@ -53,6 +53,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-doc                                     コンテナの中で、共有文書を公開・取得・一覧・削除する（コンテナの中の nd-doc が実行する）
   nd-approvals                               コンテナの中で、nd ランタイムが画面へ送る承認の行を 1 行ずつ出す（コンテナの中の nd-approvals が実行する）
   nd-approvals answer|escalate|withdraw      コンテナの中で、オーガナイザーがワーカーとレフェリーの依頼を捌く（自分で回答する・人へ出す・取り下げる）
+  nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 

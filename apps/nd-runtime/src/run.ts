@@ -116,7 +116,7 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
-import { approvalKey, cloneFor, keepWaiting, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
+import { approvalKey, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
@@ -468,6 +468,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** サーバーが拒んだ承認（approvalKey）。資料が変わるか待たなくなるまで送らない（メモリ） */
   const rejectedApprovals = new Set<string>();
   const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
+  /** 質問の Issue のうち、開いていると読めたもの（メモリ）。閉じた Issue の質問は取り下げる */
+  const openAskIssues: OpenIssues = new Map();
   let ndfPollAtMs = 0;
   let ndfPolling = false;
   /** 間隔が来ていれば、セッションのコンテナの中の `ndf` の様子を読み始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
@@ -478,7 +480,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     ndfPolling = true;
     void sessionContainers.checkSidecars();
     void (async () => {
-      const waiting = await readSessionApprovals(await sessionPlaces(), signal);
+      const waiting = await readSessionApprovals(await sessionPlaces(), signal, openAskIssues, at);
       if (signal?.aborted === true) return;
       const changed = JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       placeApprovals = waiting;
@@ -522,12 +524,14 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       for (const [index, item] of items.entries()) {
         const place = places.find((p) => p.container_id === item.container_id);
         if (place === undefined) continue;
+        const found = placeApprovals?.find((p) => p.container_id === item.container_id)?.approvals.find((a) => a.digest === item.digest);
         const retract = async (questionId: string, reason: string): Promise<string | null> => {
-          const repository = placeApprovals?.find((p) => p.container_id === item.container_id)?.approvals.find((a) => a.digest === item.digest)?.repository;
-          const clone = repository === undefined ? null : await cloneFor(place, repository, signal);
+          const clone = found === undefined ? null : await cloneFor(place, found.repository, signal);
           return clone === null ? "質問を出したリポジトリのクローンが見つからない" : await retractAsk(place, clone.path, questionId, reason, signal);
         };
-        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract), signal);
+        // 捌きの控えに書く Issue（#1447）
+        const issue = found === undefined || found.issue === null ? null : `${found.repository}#${found.issue}`;
+        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue), signal);
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       ndfPollAtMs = 0;
