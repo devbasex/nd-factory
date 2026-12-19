@@ -8,6 +8,7 @@ covers:
   - "apps/web/src/screens/conversation.tsx"
   - "apps/web/src/screens/project-new.tsx"
   - "apps/web/src/screens/project-settings.tsx"
+  - "apps/web/test/project-settings.test.tsx"
   - "apps/web/src/screens/usage.tsx"
   - "apps/web/src/screens/me-machines.tsx"
   - "apps/web/src/screens/settings/**"

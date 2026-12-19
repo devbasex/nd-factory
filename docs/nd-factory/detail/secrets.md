@@ -464,7 +464,13 @@ AWS（IAM の OIDC の ID プロバイダとロール）:
 
 Google Cloud（Workload Identity Federation）:
 
-1. プールと OIDC のプロバイダを作る。`sub` を条件にする
+1. 要る API（`iam`・`sts`・`iamcredentials`・`cloudresourcemanager`）を有効にする。`sts` は信頼の設定を作るときには使わず、セッションの中で証明を替えるときに初めて使うので、`gcloud` が有効にするかを聞く機会が無い。`iamcredentials` はサービスアカウントを使うときだけ要る
+
+   ```sh
+   gcloud services enable iam.googleapis.com sts.googleapis.com iamcredentials.googleapis.com cloudresourcemanager.googleapis.com --project=<プロジェクトの ID>
+   ```
+
+2. プールと OIDC のプロバイダを作る。`sub` を条件にする
 
    ```sh
    gcloud iam workload-identity-pools create <プール> --location=global
@@ -475,8 +481,8 @@ Google Cloud（Workload Identity Federation）:
      --attribute-condition="assertion.sub == '<チームの ID>:<プロジェクトの ID>'"
    ```
 
-2. 権限を付ける。資源に直に付けるなら主体 `principal://iam.googleapis.com/projects/<番号>/locations/global/workloadIdentityPools/<プール>/subject/<チームの ID>:<プロジェクトの ID>` に、サービスアカウントを使うなら、その主体にサービスアカウントの `roles/iam.workloadIdentityUser` を付ける。まず読み取りだけ（`roles/viewer` など）を勧める
-3. nd-factory のプロジェクトの設定に、プロバイダの名前（と、使うならサービスアカウントのメールアドレス）を入れる
+3. 権限を付ける。資源に直に付けるなら主体 `principal://iam.googleapis.com/projects/<番号>/locations/global/workloadIdentityPools/<プール>/subject/<チームの ID>:<プロジェクトの ID>` に、サービスアカウントを使うなら、その主体にサービスアカウントの `roles/iam.workloadIdentityUser` を付ける。まず読み取りだけ（`roles/viewer` など）を勧める
+4. nd-factory のプロジェクトの設定に、プロバイダの名前（と、使うならサービスアカウントのメールアドレス）を入れる
 
 通るかは、セッションの中で `aws sts get-caller-identity` と `gcloud auth print-access-token` を打って見る。
 

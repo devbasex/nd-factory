@@ -8,6 +8,10 @@ type Trust = { readonly issuer: string; readonly subject: string };
 // プール・プロバイダ・ロールに付ける名前の例
 const NAME = "nd-factory";
 
+// Google Cloud で連携に要る API。sts はセッションの中で証明を替えるときに初めて使うので、gcloud が有効にするかを聞く機会が無い。
+// iamcredentials はサービスアカウントを使うときだけ要る
+const GCP_SERVICES = ["iam", "sts", "iamcredentials", "cloudresourcemanager"].map((name) => `${name}.googleapis.com`);
+
 function awsCommands({ issuer, subject }: Trust): string[] {
   const provider = issuer.replace("https://", "");
   const policy = {
@@ -31,6 +35,7 @@ function awsCommands({ issuer, subject }: Trust): string[] {
 function gcpCommands({ issuer, subject }: Trust): string[] {
   const place = `--location=global --workload-identity-pool=${NAME}`;
   return [
+    `gcloud services enable ${GCP_SERVICES.join(" ")} --project=<PROJECT_ID>`,
     `gcloud iam workload-identity-pools create ${NAME} --location=global`,
     [
       `gcloud iam workload-identity-pools providers create-oidc ${NAME} ${place}`,
