@@ -302,6 +302,18 @@ export type QueueFailure = Pick<QueueEntry, "name" | "title" | "issue" | "reason
   refereeHeld?: boolean;
 };
 
+/** 人に出す行が指す、キューの項目 1 つとそのセッションのコンテナ。失敗・中断の行と承認待ちの行が同じ値で指す */
+type EntryOn = Pick<QueueEntry, "name" | "title" | "issue" | "reason"> & { machine_id: string; session_id: string; repo: string | null };
+const entryOn = (machine_id: string, session_id: string, entry: QueueEntry): EntryOn => ({
+  machine_id,
+  session_id,
+  repo: repoLabel(entry),
+  name: entry.name,
+  title: entry.title,
+  issue: entry.issue,
+  reason: entry.reason,
+});
+
 /**
  * そのキューの、失敗したか中断した Issue。halted は queueView と同じ。手を打てない失敗は queueView が失敗の組から外してある。
  * 中断の行に人が手を打てるかと、会話へ頼んだ失敗を人に出すかは、「承認待ち・問い合わせ」が同じ isAnswerable で決める
@@ -310,13 +322,7 @@ export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueR
   const { groups } = queueView(queue, halted);
   const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)];
   return waiting.map((entry) => ({
-    machine_id,
-    session_id,
-    repo: repoLabel(entry),
-    name: entry.name,
-    title: entry.title,
-    issue: entry.issue,
-    reason: entry.reason,
+    ...entryOn(machine_id, session_id, entry),
     interrupted: entry.interrupted,
     step: entry.run === null ? null : (stepNow(entry.run)?.label ?? null),
     since: entry.run?.updated_at ?? entry.since,
@@ -440,13 +446,7 @@ export function askingOf({ machine_id, session_id, queue }: QueueRow, halted = f
   return groups.approval
     .filter((entry) => entry.run?.result !== "running" && entry.run?.result !== "queued" && askIdOf(entry.reason) === null)
     .map((entry) => ({
-      machine_id,
-      session_id,
-      repo: repoLabel(entry),
-      name: entry.name,
-      title: entry.title,
-      issue: entry.issue,
-      reason: entry.reason,
+      ...entryOn(machine_id, session_id, entry),
       since: entry.run?.updated_at ?? null,
       item: entry.planned ? { repo: entry.repo, name: entry.name, reason: entry.reason } : null,
     }));

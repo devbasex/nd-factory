@@ -41,7 +41,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
-import { ownMachine, readInputs } from "./inputs.ts";
+import { ownMachine, ownSession, readInputs } from "./inputs.ts";
 import { type AskAudit, askedFailures, autoAskWrites } from "./queue-asks.ts";
 import { readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
@@ -185,13 +185,11 @@ async function readQueue(db: Db, machineId: string, sessionId: string, nowMs: nu
 // run は、画面が詳細を開いている実行。人が読んだときだけ残し、nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む（#1371）
 const queuesListHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as { readonly machine_id: string; readonly session_id: string; readonly run?: QueueRunTarget };
-  const { principal } = ctx;
-  if (!readsOwnLocal(principal)) return EMPTY_LIST;
-  const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === item.machine_id);
-  const sessionId = parseId("ses", item.session_id);
-  if (machine === undefined || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return EMPTY_LIST;
+  const own = await ownSession(ctx, item);
+  if (own === null) return EMPTY_LIST;
+  const { machine, sessionId } = own;
   const nowMs = ctx.clock.epochMs();
-  if (principal.kind === "human" && item.run !== undefined) await markQueueViewed(ctx.db, machine.machine_id, sessionId, item.run, nowMs, deps.log);
+  if (ctx.principal.kind === "human" && item.run !== undefined) await markQueueViewed(ctx.db, machine.machine_id, sessionId, item.run, nowMs, deps.log);
   const row = await readQueue(ctx.db, machine.machine_id, sessionId, nowMs);
   if (row === null) return EMPTY_LIST;
   // 会話へ対処を頼んだ失敗。失敗が無ければ、会話への文を読まない
