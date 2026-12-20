@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { conversationLanguage, timeZone } from "../values.ts";
+import { colorTheme, conversationLanguage, timeZone } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
@@ -34,6 +34,8 @@ const selfRow = z.strictObject({
   // 対話の言語。選んでいなければ画面の表示の言語（locale）を返す
   conversation_language: conversationLanguage,
   time_zone: z.string().min(1).max(64),
+  // フロントの配色テーマ。選んでいなければ standard を返す
+  color_theme: colorTheme,
   created_at: at,
   logins: z.array(loginRow).min(1).max(2),
   // 仕事のリポジトリのプロジェクト。登録していなければ（アーカイブした後も）持たない。本人の読み出しだけが返す
@@ -46,12 +48,13 @@ type SelfRow = z.infer<typeof selfRow>;
 const LINK_ID = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
 
 // アカウントの設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）。
-// 対話の言語は、渡さなければ今の値のまま変えない（この欄を知らない呼び手の更新で、選んだ言語を消さない）
+// 対話の言語と配色テーマは、渡さなければ今の値のまま変えない（この欄を知らない呼び手の更新で、選んだ値を消さない）
 const UPDATE_FIELDS = z.strictObject({
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),
   conversation_language: conversationLanguage.optional(),
   time_zone: timeZone,
+  color_theme: colorTheme.optional(),
 });
 
 // 外すログインを持たない流れの理由。流れの行が無い・期限切れ・別のセッションの流れ・IdP の主体を引けないなど、始め直すしかない外れ
@@ -87,6 +90,7 @@ const self = (over: Partial<SelfRow>): { ok: true; item: SelfRow } => ({
     locale: "ja",
     conversation_language: "ja",
     time_zone: "Asia/Tokyo",
+    color_theme: "standard",
     created_at: "2026-01-02T03:04:05.000Z",
     logins: [GOOGLE, GITHUB],
     version: 1,
@@ -132,7 +136,7 @@ export const USER_OPERATIONS = [
       empty: self({ display_name: "", logins: [GOOGLE] }),
     },
   }),
-  // 呼び名・言語・対話の言語・時刻帯を、読んだ版を条件に置き換える。古い版は 409 version_mismatch
+  // 呼び名・言語・対話の言語・時刻帯・配色テーマを、読んだ版を条件に置き換える。古い版は 409 version_mismatch
   write("users.update", ["F2"], "manage", {}, {
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { version }),

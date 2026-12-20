@@ -809,6 +809,19 @@
         "save": "設定を保存する",
         "saved": "設定を保存しました"
       },
+      "theme": {
+        "names": {
+          "standard": "標準（OS の明暗に合わせる）",
+          "light-modern": "Light Modern（ライト）",
+          "quiet-light": "Quiet Light（ライト）",
+          "solarized-light": "Solarized Light（ライト）",
+          "dark-modern": "Dark Modern（ダーク）",
+          "monokai": "Monokai（ダーク）",
+          "solarized-dark": "Solarized Dark（ダーク）"
+        },
+        "saved": "配色テーマを保存しました",
+        "reverted": "配色テーマを保存できなかったので、前の配色テーマに戻しました。{{reason}}"
+      },
       "locales": {
         "ja": "日本語",
         "en": "English"
@@ -1074,7 +1087,28 @@
         "failed": "処理できませんでした",
         "documentPlacesSaved": "文書の場所を保存しました"
       },
-      "lostSecrets": "このプロジェクトに登録した次のシークレットは引き継がれず、使えなくなります"
+      "lostSecrets": "このプロジェクトに登録した次のシークレットは引き継がれず、使えなくなります",
+      "sessionImage": {
+        "title": "セッションのイメージ",
+        "lead": "このプロジェクトのセッションに必要なツールを、{{repository}} の {{path}} に Dockerfile で書きます。FROM は ${ND_SESSION_IMAGE}（共通のイメージ）に限ります。Pull Request をマージすると、新しいセッションと次の再開から効きます。",
+        "noSession": "{{repository}} のセッション（相談でないもの）を始めると、そのセッションの PC から Pull Request を作成できます。",
+        "field": "{{path}} の中身",
+        "blankNote": "リポジトリに Dockerfile があるときは Pull Request を作成せず、今の中身を表示します。今の中身から編集してください。",
+        "removeNote": "欄を空にして作成すると、Dockerfile を削除します。",
+        "conflict": "リポジトリの Dockerfile が、編集のもとにした中身と違うため、Pull Request を作成しませんでした。今の中身:",
+        "conflictNone": "リポジトリに Dockerfile が無いため、Pull Request を作成しませんでした。",
+        "startFrom": "今の中身から編集する",
+        "violation": "{{line}} 行目: {{rule}}",
+        "rules": {
+          "from": "FROM は ${ND_SESSION_IMAGE} か、前の段の名前にしてください",
+          "copy_from": "COPY --from は前の段の名前にしてください",
+          "mount_from": "RUN --mount の from は前の段の名前にしてください",
+          "syntax": "# syntax= の指示は使えません",
+          "onbuild": "ONBUILD は使えません",
+          "secret": "秘密の値の形の文字があります。秘密の値は Dockerfile に書けません",
+          "too_large": "Dockerfile が 64 KiB を超えています"
+        }
+      }
     },
     "projectNew": {
       "sections": {
@@ -2389,6 +2423,10 @@
         "required": "タイムゾーンを選んでください",
         "tooLong": "タイムゾーンの名前が長すぎます",
         "invalid": "タイムゾーンを選び直してください"
+      },
+      "color_theme": {
+        "label": "配色テーマ",
+        "invalid": "配色テーマを選び直してください"
       }
     },
     "machines_create": {
@@ -4117,7 +4155,9 @@
           "push_refused": "GitHub がブランチへの push を断りました。リポジトリのルールを確認してください。",
           "setting_refused": "NDF が変更を断りました。",
           "pull_request_failed": "GitHub で Pull Request を作成できませんでした。"
-        }
+        },
+        "dockerfile": "{{path}} を変更",
+        "dockerfileRemove": "{{path}} を削除"
       }
     },
     "authSetup": {

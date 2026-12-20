@@ -1,5 +1,6 @@
 import type { NdfPcFileScope, NdfSettingRule } from "@nd-factory/contracts/rows/local";
 import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
+import { SESSION_DOCKERFILE_PATH } from "@nd-factory/core/session-dockerfile";
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
@@ -129,7 +130,7 @@ export function RepositoryBadge({ editing, settingKey }: { editing: Editing; set
   return pull === undefined || PULL_OVER.has(pullStatusOf(pull)) ? null : <PullBadge pull={pull} />;
 }
 
-function PullBadge({ pull }: { pull: Pull }) {
+export function PullBadge({ pull }: { pull: Pull }) {
   const { tone, key } = PULL_STATUS[pullStatusOf(pull)];
   return <StatusBadge tone={tone} labelKey={key} />;
 }
@@ -323,14 +324,14 @@ export function DraftBar({ editing }: { editing: Editing }) {
   );
 }
 
-const PullLink = ({ pull: { number, repository } }: { pull: Pull }) =>
+export const PullLink = ({ pull: { number, repository } }: { pull: Pull }) =>
   number === null ? null : (
     <a href={`https://github.com/${repository}/pull/${number}`} target="_blank" rel="noopener noreferrer">
       {`#${number}`}
     </a>
   );
 
-function PullProblem({ pull: { problem, text } }: { pull: Pull }) {
+export function PullProblem({ pull: { problem, text } }: { pull: Pull }) {
   const { t } = useI18n();
   return (
     <>
@@ -443,6 +444,7 @@ export function RecentChanges({ changes, editing, rows }: { changes: Changes; ed
                   {pull.changes.map(({ key, value }) => (
                     <li key={key}>{value === null ? t("settings.ndf.pulls.remove", { key }) : t("settings.ndf.pulls.set", { key, value: valueText(t, { value }, unitOf.get(key) ?? null) })}</li>
                   ))}
+                  {pull.dockerfile === undefined ? null : <li>{t(pull.dockerfile === "write" ? "settings.ndf.pulls.dockerfile" : "settings.ndf.pulls.dockerfileRemove", { path: SESSION_DOCKERFILE_PATH })}</li>}
                 </ul>
                 <PullProblem pull={pull} />
                 {pull.state === "pending" ? (

@@ -35,8 +35,9 @@ import { useWriter } from "./shared/use-writer.ts";
 import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
+import { ThemePicker } from "./frame/theme-choice.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（画面の名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（画面の名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -550,6 +551,8 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
         </Button>
       </p>
       <AskDialog action={action} />
+      {/* 配色テーマは選んだらすぐ出して保存するので、上の「設定を保存する」に含めない */}
+      <ThemePicker />
     </section>
   );
 }

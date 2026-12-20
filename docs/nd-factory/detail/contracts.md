@@ -38,6 +38,7 @@ covers:
   - "packages/contracts/src/operation.ts"
   - "packages/contracts/src/client.ts"
   - "packages/contracts/src/settings.ts"
+  - "packages/contracts/src/values.ts"
 ---
 # スキーマの正本（contracts）
 

@@ -6,6 +6,8 @@ covers:
   - "apps/nd-runtime/src/docker-config.ts"
   - "apps/nd-runtime/src/session-dockerfile-check.ts"
   - "packages/core/src/session-dockerfile.ts"
+  - "apps/web/src/screens/project-session-image.tsx"
+  - "apps/web/src/app/node-buffer.ts"
 ---
 # セッションのイメージ
 
@@ -405,7 +407,7 @@ sequenceDiagram
 
 ### 守り
 
-検査は `packages/core/src/session-dockerfile.ts` の 1 か所にあり、nd ランタイムが組み立ての前に、コンテナの中の AI が Pull Request の前に、同じものを打つ。
+検査は `packages/core/src/session-dockerfile.ts` の 1 か所にあり、nd ランタイムが組み立ての前に、コンテナの中の AI が Pull Request の前に、同じものを打つ。フロントから変えるときは、フロント・API・nd ランタイムも同じものを打つ（[編集のしかた](#編集のしかた)）。
 
 | 守ること | しかた |
 | --- | --- |
@@ -422,11 +424,24 @@ sequenceDiagram
 
 普通のリポジトリのファイルなので、オーガナイザーが Issue から `ndf run` で変え、宛て先のブランチへのマージで効く。相談のほかのセッションの Claude への案内に、置き場所と守りの決まりと、検査の打ち方を足している。コンテナに置く nd ランタイムの `session-dockerfile`（`node "$HOME/.local/state/nd-runtime/nd-runtime.mjs" session-dockerfile [<ファイル>]`）が、外れた行と決まりを出し、外れがあれば 1 で終わる。
 
+人は、[プロジェクトの設定](web-screens.md)（`project-settings.tsx`）の「セッションのイメージ」の項目（`project-session-image.tsx`。プロジェクトのオーナーにだけ出す）から変える。保存すると、[ndf設定のリポジトリの変更](ndf-settings.md#リポジトリの変更) と同じ `ndf_setting_pulls.create` で、`.ndf/session.Dockerfile` を書く Pull Request になる（Value 13）。API と MCP からも同じ操作で行える（Value 4）。戻せる操作なので、確かめのモーダルは出さない。
+
+- **Pull Request を作るのは、持ち主の主リポジトリのセッション（相談でないもの）がある PC である**。最も新しく動いたセッションを使う。無ければ、セッションを始めるよう案内する。リポジトリの変更は、持ち主の GitHub のログインで PC が出すためである
+- **保存の前に、同じ [守り](#守り) の検査をフロントで掛け**、外れた行と決まりを出して送らない。API（主リポジトリのセッションか・検査）と nd ランタイム（検査）も、受けたときにもう一度掛ける。検査の部品（`dockerfile-ast`）は読むときに Node.js の `Buffer` を使うので、フロントは広く使われる互換の部品（`buffer`）を置いてから打つ
+- **送る中身は、書く中身（空なら消す）と、編集のもとにした中身の SHA-256（無いと見ていたか、まだ読んでいなければ null）である**。PC は宛て先のブランチ（開いた nd-factory の Pull Request があればそのブランチ）の中身と照らし、違えば書かずに「未作成」とし、今の中身を返す。フロントはそれを出し、「今の中身から編集する」でそこから書き直させる。今の中身は、リポジトリごとに最も新しい変更にだけ付ける（大きいため）。フロントは今の中身を別に読まないので、Dockerfile のあるリポジトリでの最初の保存は、いつもこの照らしで今の中身を受け取る
+- ndf設定の値の変更と同じ Pull Request に入り、ブランチの名前・開いた Pull Request への足し方・失敗の扱いも同じである。操作の記録には、キーの代わりに `.ndf/session.Dockerfile` と追加・変更・削除だけを残し、中身は残さない
+- Dockerfile の変更を受けられるのは、機能 `session_dockerfile` を知らせる nd ランタイムだけで、ほかは `runtime_outdated` で断る
+
+| 案 | 選ばない理由 |
+| --- | --- |
+| API が GitHub App でリポジトリの中身を読み、今の中身をはじめから出す | 宛て先のブランチ（`.ndf/` の `project.branch_strategy`）を API が読むことになり、ndf設定のリポジトリの変更が GitHub App の中身の権限を使わない決まりとも食い違う |
+| 照らさずに上書きする | ほかの人が先にマージした変更を、気づかずに消す |
+
 ### まだ作っていないもの
 
 | 中身 | 理由 |
 | --- | --- |
-| 設定のページの「セッションのイメージ」の項目。今の Dockerfile と PC ごとの組み立ての状態を出し、編集を [ndf設定のリポジトリの変更](ndf-settings.md#リポジトリの変更) と同じ経路で `.ndf/session.Dockerfile` を書く Pull Request にする。保存の前に同じ守りの検査をフロントでも掛ける（検査の部品は `node:` を読まないのでブラウザーでも動く）。API と MCP からも同じ操作で行える | 人がオーガナイザーに頼まずに直せるようにする（Value 4・13）。戻せる操作なので、確かめのモーダルは出さない |
+| 設定のページの「セッションのイメージ」の項目に、PC ごとの組み立ての状態（済み・組み立て中・失敗と理由）を出す | PC ごとの状態を PC から送る口がまだ無い。今は、失敗をセッションの知らせで読む |
 | 組み立ての段の番号（「3 / 7」）をフロントへ渡す | 今は段階の名前だけを出す。[初回の準備](#全画面の表示とイメージの用意) と同じく、2 回の組み立ての段の数を足した全体の中の位置を出す |
 
 ### NDF に求めること

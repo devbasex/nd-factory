@@ -24,13 +24,13 @@ import { wakeMachines } from "./wake.ts";
 const NOT_FOUND: HandlerOutput = { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
 
 const readScans = async (db: Db, machineId: string): Promise<SecretScanRow[]> => (await loadAll<SecretScanRow>(db, secretScanCodec, `MACHINE#${machineId}`, "SECRET_SCAN#", "local")).map((l) => l.row);
-const readScan = async (db: Db, machineId: string, scanId: string): Promise<SecretScanRow | null> => (await load<SecretScanRow>(db, secretScanCodec, secretScanKey({ machine_id: machineId, scan_id: scanId }), "local"))?.row ?? null;
+export const readScan = async (db: Db, machineId: string, scanId: string): Promise<SecretScanRow | null> => (await load<SecretScanRow>(db, secretScanCodec, secretScanKey({ machine_id: machineId, scan_id: scanId }), "local"))?.row ?? null;
 
 // マシンが候補を返すのを待っている、期限の内の依頼
 const isDue = (row: SecretScanRow, nowMs: number): boolean => row.state === "requested" && !isExpired(row.expire_at, nowMs);
 
 // 持ち主本人のログインのマシン。委任（AI の道具）からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
-async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
   return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
 }
 
