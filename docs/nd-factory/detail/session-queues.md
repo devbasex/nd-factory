@@ -5,7 +5,6 @@ covers:
   - "packages/contracts/src/queue-order.ts"
   - "apps/api/src/modules/local/queue-views.ts"
   - "apps/api/src/modules/local/queue-asks.ts"
-  - "apps/nd-runtime/test/session-queues.test.ts"
 ---
 # ndf run の進み具合とセッションのキュー
 
