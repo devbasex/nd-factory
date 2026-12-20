@@ -7,6 +7,8 @@ import type { Locator } from "@playwright/test";
 export const ACTION_TASKS = [
   { name: "A5 通知に詳しい内容を出す", actions: 5 },
   { name: "T3 プロジェクトを作成する", actions: 5 },
+  { name: "S5 セッションを停止する", actions: 2 },
+  { name: "S6 停止中のセッションを再開する（いつも渡すシークレットだけ）", actions: 1 },
 ] as const satisfies readonly { name: string; actions: number }[];
 
 export type ActionTaskName = (typeof ACTION_TASKS)[number]["name"];

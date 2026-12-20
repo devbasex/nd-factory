@@ -37,7 +37,6 @@ const KEPT = [
 const RETIRING: Record<string, readonly number[]> = {
   "app/App.tsx signout.confirmTitle": [1546],
   "app/device-problem.tsx device.owner.action": [1546],
-  "screens/local/session-secrets.tsx local.start.secrets.resumeTitle": [1539],
   "screens/me-machines.tsx screens.me.machines.teams.offTitle": [1543],
   "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle": [1543],
   "screens/me-notifications.tsx screens.me.targets.removeTitle": [1546],

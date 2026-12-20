@@ -2835,8 +2835,8 @@
           "project": "Project",
           "team": "Team"
         },
-        "resumeTitle": "Resume the session?",
-        "resumeBody": "These secrets are passed with their current values."
+        "resumeTitle": "What to pass to the resumed session",
+        "resumeBody": "Choose what to pass on this resume. The chosen items and the items set to \"Always pass\" are passed with their current values."
       },
       "clouds": {
         "title": "One-hour cloud credentials to pass",

@@ -96,6 +96,18 @@ describe("停止・再開・削除のボタン", () => {
     expect(send.mock.calls).toEqual([[{ clouds: ["aws"] }]]);
   });
 
+  it.each([
+    ["いつも渡すものだけ", [{ secret_id: "sec_1", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }], [{ cloud: "aws", delivery: "always" }], [{ secret_ids: ["sec_1"], clouds: ["aws"] }]],
+    ["選ぶものに値が無い", [{ secret_id: "sec_2", holder: "team", name: "ACME_API_KEY", kind: "env", delivery: "ask", has_value: false }], [], [{ secret_ids: [] }]],
+    ["当たるものが無い", [], [], [{}]],
+  ])("再開: 選ぶもの（開始時に選んだ回だけ渡すもの）が無ければ、ダイアログを出さずに送る（%s。#1539）", async (_name, secrets, clouds, expected) => {
+    const call = vi.fn(async (name: string) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: name === "session_clouds.list" ? clouds : secrets, next_cursor: null }] } }));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
+    await act(async () => click(host.querySelector("button")));
+    expect([document.querySelector("dialog"), send.mock.calls]).toEqual([null, [expected]]);
+  });
+
   it("停止と再起動は確かめずに送り（#1494）、未保存の変更があるものの削除では数を示す", () => {
     for (const kind of ["stop", "restart"]) {
       const running = show(container());
