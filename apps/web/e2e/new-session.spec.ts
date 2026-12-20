@@ -92,7 +92,7 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   world.session = sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
   await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/claude-1`), { timeout: 10_000 });
 
-  // 開始の画面が、未着手の Issue の開発を勧める。押すと入力欄に入るだけで、送らない
+  // 開始のページが、未着手の Issue の開発を勧める。押すと入力欄に入るだけで、送らない
   const start = page.locator('[data-part="start"]');
   await expect(start).toHaveAttribute("data-situation", "openIssues");
   await start.locator("[data-suggestion]").click();
@@ -104,7 +104,7 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   expect(world.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
 });
 
-test("前のセッションの引継ぎ文書を選んで始めると、前のセッションの停止を知らせ、準備で文書を置き、開始の画面で続きから始める文を入力欄へ入れるだけで送らない（#1162）", async ({ page }) => {
+test("前のセッションの引継ぎ文書を選んで始めると、前のセッションの停止を知らせ、準備で文書を置き、開始のページで続きから始める文を入力欄へ入れるだけで送らない（#1162）", async ({ page }) => {
   const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e409";
   const world = projectWorld();
   world.replies["session_containers.create"] = { ok: true, item: { session_id: SES, state: "preparing" } };
@@ -252,7 +252,7 @@ test("同じリポジトリの停止中のセッションをダイアログで�
 
 const resumed = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item);
 
-// 停止中の元のセッションがあるときに、空のセッションの開始の画面を開く
+// 停止中の元のセッションがあるときに、空のセッションの開始のページを開く
 async function openStart(page: Page, queues: unknown[] = []): Promise<LocalWorld> {
   const world = projectWorld();
   world.replies["issue_candidates.list"] = listOf([]);

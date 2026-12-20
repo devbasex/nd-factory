@@ -12,7 +12,9 @@ covers:
   - "infra/**/secret-store*.ts"
   - "packages/contracts/src/operations/secrets.ts"
   - "packages/contracts/src/rows/secrets.ts"
+  - "apps/nd-runtime/src/secret-scan.ts"
   - "packages/contracts/src/secret-rules.ts"
+  - "packages/contracts/src/secret-sources.ts"
 ---
 # シークレットの管理
 
@@ -27,7 +29,9 @@ API キー・npm などのレジストリの token・DB の接続情報を、利
 | 鍵とテーブル | `infra/lib/secret-store.ts` | 値を暗号化する KMS の鍵と、テーブル `secrets` を作る |
 | 控えから戻すコマンド | `infra/bin/secret-store-restore.ts`・`infra/lib/secret-store-restore.ts` | 時点の控えを別のテーブルへ復元し、今に無い行だけを暗号文のまま写す。後のファイルが、AWS を呼ばずに戻す行を決める |
 | 行の形 | `packages/contracts/src/rows/secrets.ts` | シークレット・暗号文・名前・消した記録の 4 つの行と、暗号化の文脈・値の上限 |
-| 断る名前と値 | `packages/contracts/src/secret-rules.ts` | [断る名前と値](#登録する操作) の判定。画面からの登録と [PC から転送](../secret-transfer.md) が同じものを使い、API と nd ランタイムが読む |
+| 断る名前と値 | `packages/contracts/src/secret-rules.ts` | [断る名前と値](#登録する操作) の判定。フロントからの登録と [PC から転送](../secret-transfer.md) が同じものを使い、API と nd ランタイムが読む |
+| PC から転送の探す場所と推す扱い | `packages/contracts/data/secret-sources.json`・`packages/contracts/src/secret-sources.ts` | [PC から転送](../secret-transfer.md#見つける場所) で探す場所の一覧・転送の候補の形・候補ごとの推す扱いの判定。値の欄を持たない |
+| 転送の候補を探す読み手 | `apps/nd-runtime/src/secret-scan.ts` | 決めた場所だけを読み、名前・種類・場所・大きさ・推す扱いだけの候補を作る。読んだ中身はその場で捨てる。API とのやりとりはまだ無い |
 | 操作の形 | `packages/contracts/src/operations/secrets.ts` | 操作の入力・応答・理由のコード |
 | 操作の処理 | `apps/api/src/modules/secrets/` | 置き場ごとの見せ方と書ける人・暗号化と復号（4 KB を超える値は AWS Encryption SDK で包む）・セッションに当たる行の選び方 |
 | 移したプロジェクトの行を消す | `apps/api/src/modules/secrets/purge.ts` | [移したかアーカイブしたプロジェクトの行](#移したかアーカイブしたプロジェクトの行を消す) を、定期ジョブ（`apps/api/src/entries/scheduled-fn.ts`）の仕事の 1 つとして消す |
@@ -356,7 +360,7 @@ DynamoDB に KMS で暗号化して置く。比べた基準は、作る量・続
 
 ## これから作るもの
 
-残るのは、[AWS と Google Cloud の 1 時間の証明](#1-時間の証明oidc) と、[動いているセッションへ後から渡す](#動いているセッションへ後から渡す) ことのうちの、値の変更と削除を届ける所と、画面の届いたかの 1 行である。PC の認証情報をまとめて登録する [PC から転送](../secret-transfer.md) は、設計の承認を受け、値の上限と大きい値の暗号化までを作った。
+残るのは、[AWS と Google Cloud の 1 時間の証明](#1-時間の証明oidc) と、[動いているセッションへ後から渡す](#動いているセッションへ後から渡す) ことのうちの、値の変更と削除を届ける所と、画面の届いたかの 1 行である。PC の認証情報をまとめて登録する [PC から転送](../secret-transfer.md) は、設計の承認を受け、値の上限と大きい値の暗号化、探す場所の一覧・推す扱いの判定・nd ランタイムが候補を探す読み手までを作った。読み手を API とハートビートへつなぐ所から先はまだ無い。
 
 ### 1 時間の証明（OIDC）
 

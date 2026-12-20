@@ -662,7 +662,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const container = session === null ? null : containerOfRow(session, feed.containers);
   const stopped = session !== null && isSessionStopped(machine, session, container);
-  // 質問のカードと開始の画面から会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
+  // 質問のカードと開始のページから会話の入力欄へ入れる下書き。同じ文を続けて入れても届くよう、入れた回数を添える
   const [preset, setPreset] = useState<ComposerPreset | null>(null);
   // 最後に送った応答の停止。一覧に出るまでの間も、止めている途中とする
   const [stopId, setStopId] = useState<string | null>(null);
@@ -671,7 +671,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (stopListed) setStopId(null);
   }, [stopListed]);
-  // 開始の画面で選び直したら、前に選んだ指示の文と入れ替える
+  // 開始のページで選び直したら、前に選んだ指示の文と入れ替える
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   // 書きかけは、開いた URL の会話ごとに、このタブに残す（#1040）
   const kept = useMemo(() => keptDrafts(window.sessionStorage, self, `${machineId}/${containerId}/${sessionId}`), [self, machineId, containerId, sessionId]);
@@ -858,7 +858,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     const fresh = misplacedIds.split(" ").filter((id) => id !== "" && !reportedMisplaced.current.has(id));
     if (fresh.length === 0) return;
     for (const id of fresh) reportedMisplaced.current.add(id);
-    sentLog.warn("画面から送った文を会話ログの発言に当てられず、送った時刻の位置に並べた", { input_ids: fresh });
+    sentLog.warn("フロントから送った文を会話ログの発言に当てられず、送った時刻の位置に並べた", { input_ids: fresh });
   }, [misplacedIds]);
 
   const head = <TopBar title={t("routes.localSession.title")} />;
@@ -1006,7 +1006,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   });
   const tailKeys = placed.tail.map((row) => row.key).join(" ");
   const expiredNote = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
-  // 人がまだ何も頼んでいない会話には、開始の画面を出す
+  // 人がまだ何も頼んでいない会話には、開始のページを出す
   const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !isAsked(units);
 
   return (

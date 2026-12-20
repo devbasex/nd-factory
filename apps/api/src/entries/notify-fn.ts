@@ -20,7 +20,7 @@ export function defaultDeliverDeps(env: Readonly<Record<string, string | undefin
   const clock = createClock();
   const log = createLogger({ request_id: "-", fn: FN, endpoint: "scheduled" });
   const webOrigin = env[API_ENV_NAMES.webOrigin];
-  if (webOrigin === undefined || webOrigin === "") throw new Error("画面の URL の環境変数が無い");
+  if (webOrigin === undefined || webOrigin === "") throw new Error("フロントの URL の環境変数が無い");
   const secret = secretReader(clients.secrets ?? awsClient(SecretsManagerClient, "aws-control"), clock);
   const outbound = { log, clock, ...(clients.fetch === undefined ? {} : { fetch: clients.fetch }) };
   return { db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)), clock, log, webOrigin, send: createSender({ secret, vapid: vapidOf(env), webOrigin, outbound }) };

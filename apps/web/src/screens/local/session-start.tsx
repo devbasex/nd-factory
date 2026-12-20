@@ -19,7 +19,7 @@ import { currentConversation } from "./session-list.ts";
 import { SessionCleanupContext } from "./session-cleanup.tsx";
 import { containerPath, sessionPath } from "./session-nav.tsx";
 
-// 新しいセッションの準備の段階（R17 の会話の場所）と、準備が終わった後の開始の画面
+// 新しいセッションの準備の段階（R17 の会話の場所）と、準備が終わった後の開始のページ
 // （docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）
 
 type LocalClient = RouteClient<"R17">;
@@ -122,7 +122,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
 
 type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void };
 
-/** 開始の画面。会話にまだ人の発言が無い、画面から始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める */
+/** 開始のページ。会話にまだ人の発言が無い、画面から始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める */
 export function SessionStartPanel({ client, io, machineId, containerId, onFill }: StartProps) {
   const { t } = useI18n();
   const navigate = useNavigate();

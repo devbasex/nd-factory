@@ -9,7 +9,7 @@ import { SessionStartPanel } from "../src/screens/local/session-start.tsx";
 import { useLocation } from "react-router";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 新しいセッションのダイアログと開始の画面（#627）
+// 新しいセッションのダイアログと開始のページ（#627）
 
 const TEAM = "team_a";
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a101";
@@ -390,7 +390,7 @@ describe("新しいセッションのダイアログ", () => {
   });
 });
 
-describe("開始の画面", () => {
+describe("開始のページ", () => {
   const reply = (items: unknown[]) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items, next_cursor: null }] } });
   const show = (feed: SessionFeed, issues: unknown[] | null, cleanup: Partial<SessionCleanup> = {}) => {
     const call = vi.fn(async () => (issues === null ? { kind: "network" } : reply(issues)));
