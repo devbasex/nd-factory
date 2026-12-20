@@ -94,10 +94,10 @@ export function documentsPath(projectId: string, query: { readonly repo?: string
 /** 設定の「チーム」で、プロジェクトの設定を開く path */
 export const projectSettingsPath = (teamId: string, projectId: string): string => teamSettingsPath(teamId, { item: "projects", project: projectId }, "");
 
-/** 設定の「自分の仕事」を開く path */
+/** 設定の「ndf-home」を開く path */
 export const myWorkPath = `${routePath("R14")}?item=work`;
 
-/** 仕事のリポジトリのテーマを開く path */
+/** ndf-home のリポジトリのテーマを開く path */
 export const themePath = (projectId: string, themeId: string): string => routePath("R24").replace(":projectId", encodeURIComponent(projectId)).replace(":themeId", encodeURIComponent(themeId));
 
 export function isMapPath(pathname: string): boolean {

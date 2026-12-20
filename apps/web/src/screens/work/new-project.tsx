@@ -55,7 +55,7 @@ type NewProjectProps = {
   sessionId: string;
   // 自分が席を持つチーム（枠が読んだもの）。作れるのは持ち主のチームだけ
   teams: FrameState["teams"];
-  // 相談の仕事のリポジトリ（owner/name）と、テーマの theme.md・フォルダ・文書のパス。渡す文とプロジェクトの名前に書いてあれば渡せない
+  // 相談の ndf-home のリポジトリ（owner/name）と、テーマの theme.md・フォルダ・文書のパス。渡す文とプロジェクトの名前に書いてあれば渡せない
   workRepository: string;
   paths: readonly string[];
   // 相談から最後に渡したもの。結果は既存のプロジェクトへ伝える欄に出る
@@ -78,7 +78,7 @@ export function NewProjectPanel({ client, io, machineId, sessionId, teams, workR
   // 作ったプロジェクト。あれば、名前・チーム・リポジトリは変えず、Issue だけをやり直す
   const [created, setCreated] = useState<Created | null>(null);
   const installations = useInstallations(client, created === null ? teamId : "", online);
-  // 選べるのは、チームの導入で読めるリポジトリのうち、仕事のリポジトリと、見えるプロジェクトのメインでないもの
+  // 選べるのは、チームの導入で読めるリポジトリのうち、ndf-home のリポジトリと、見えるプロジェクトのメインでないもの
   const primaries = new Set(feed.repositories.filter((r) => r.primary === true).map((r) => r.github_repo.toLowerCase()));
   const candidates = (installations === null ? [] : availableRepositories(installations)).filter((repo) => repo.toLowerCase() !== workRepository.toLowerCase() && !primaries.has(repo.toLowerCase()));
   const chosen = created?.repository ?? (candidates.includes(repository) ? repository : "");

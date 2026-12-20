@@ -1,12 +1,17 @@
-import type { SecretScanResultsRequest } from "@nd-factory/contracts/machine-endpoint";
+import type { SecretScanResultsRequest, SecretTransferPlanOutcome, SecretTransferPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { SECRET_SCAN_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
-import { SECRET_SCAN_TTL_SECONDS, secretScanCodec, secretScanKey, type SecretScanRow } from "@nd-factory/contracts/rows/local";
+import { SECRET_SCAN_TTL_SECONDS, secretScanCodec, secretScanKey, type SecretScanRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import type { Clock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { load, loadAll } from "../projects/rows.ts";
+import { isSolo } from "../teams/teams.ts";
+import { readContainer } from "./containers.ts";
+import { type AskAudit, askConversationWrites, conversationOf } from "./queue-asks.ts";
+import { readSessions } from "./rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 import { isExpired } from "./rows.ts";
@@ -37,6 +42,7 @@ function scanView(row: Omit<SecretScanRow, "incarnation" | "schema_version">) {
     state: row.state,
     candidates: row.candidates,
     scanned_at: row.scanned_at,
+    plan: row.plan ?? null,
     created_at: row.created_at,
     expires_at: new Date(row.expire_at * 1000).toISOString(),
   };
@@ -126,4 +132,50 @@ export async function secretScansUpdate(db: Db, machineId: Id<"mch">, request: S
     results.push("recorded");
   }
   return results;
+}
+
+// ---- 相談しながら送る転送の案（secret-transfer.md の「相談しながら送る」） ----
+
+/** 案を受けたことを会話へ知らせるのに要るもの。clock は会話への文の ID と時刻、audit は知らせたことを残す操作の記録の行、webOrigin はフロントの URL（無ければリンクを添えない） */
+export type PlanNotice = { readonly clock: Clock; readonly audit: AskAudit; readonly webOrigin: string | null };
+
+/** 会話へ送る 1 行。名前・場所・値を含めず、フロントで案を読んで確定するよう頼み、「PC から転送」を開くリンクを添える */
+export const planNoticeText = (webOrigin: string | null): string =>
+  `PC の認証情報の転送の案を受けました。値は会話に書かず、ブラウザーの「設定 > アカウント > シークレット > PC から転送」で案を読んで確定してください。確定するまで何も送りません。${webOrigin === null ? "" : ` ${webOrigin.replace(/\/+$/, "")}/me?item=secrets`}`;
+
+/** 案の渡すプロジェクトに書けるのは、セッションのプロジェクトと、人が材料に選んだプロジェクトだけ。ほかは外し、フロントで人が選ぶ */
+const allowedProjects = (row: SessionContainerRow): ReadonlySet<string> => new Set([row.project_id, ...(row.consultation?.materials ?? [])]);
+
+/**
+ * 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を、探した結果の行として残す。案の行は「写す」で名前のある候補だけを指せる。
+ * 案があれば、そのセッションの会話へ、フロントで読んで確定するよう 1 行を送る。案は何も送らず、確定はフロントの secret_transfers.create だけが行う
+ */
+export async function secretTransferPlansCreate(db: Db, machine: Pick<MachineRow, "machine_id">, request: SecretTransferPlanRequest, nowMs: number, notice: PlanNotice): Promise<SecretTransferPlanOutcome> {
+  const row = await readContainer(db, machine.machine_id, request.session_id);
+  if (row === null || row.state !== "running") return { result: "refused", reason: "not_found" };
+  if (!(await isSolo(db, row.team_id as Id<"team">))) return { result: "refused", reason: "not_solo" };
+  const copyable = request.entries.every((entry) => {
+    const candidate = request.candidates[entry.candidate];
+    return candidate !== undefined && candidate.advice === "copy" && candidate.name !== null;
+  });
+  if (!copyable) return { result: "refused", reason: "not_copyable" };
+  const allowed = allowedProjects(row);
+  const now = new Date(nowMs).toISOString();
+  const scan: Omit<SecretScanRow, "incarnation" | "schema_version"> = {
+    version: 1,
+    machine_id: machine.machine_id,
+    scan_id: newId("scn", notice.clock),
+    state: "scanned",
+    candidates: request.candidates,
+    scanned_at: now,
+    ...(request.entries.length === 0 ? {} : { plan: { session_id: request.session_id, entries: request.entries.map((entry) => ({ ...entry, project_ids: entry.project_ids.filter((id) => allowed.has(id)) })), created_at: now } }),
+    created_at: now,
+    updated_at: now,
+    expire_at: Math.floor(nowMs / 1000) + SECRET_SCAN_TTL_SECONDS,
+  };
+  const writes: TransactItem[] = [putIfAbsent({ table: "local", item: rowToCreate(secretScanCodec, scan), onConflict: "fail" })];
+  const conversation = request.entries.length === 0 ? null : conversationOf(row, await readSessions(db, machine.machine_id as Id<"mch">), nowMs);
+  if (conversation !== null) writes.push(...askConversationWrites({ machineId: machine.machine_id as Id<"mch">, conversation, text: planNoticeText(notice.webOrigin), origin: "secret_transfer_plan", clock: notice.clock, audit: notice.audit }));
+  if (!(await writeAtomically(db, writes)).ok) throw new Error("PC の認証情報の転送の案の行の書き込みが外れた");
+  return { result: "recorded", scan_id: scan.scan_id };
 }

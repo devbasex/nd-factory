@@ -17,7 +17,8 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // 設定の「アカウント」と「チーム」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」）。PC を選んで探すよう頼み、
 // PC が返した候補の名前・種類・見つけた場所・大きさ・推す扱いを並べ、選んだ候補の登録先（名前・渡すプロジェクト・渡し方）を決めて確定する。
-// 値は受け取らず、値の欄も持たない。値は確定の後に PC が読み、暗号化だけができる受け取りの関数へ送る。結果は候補ごとに出す
+// 値は受け取らず、値の欄も持たない。値は確定の後に PC が読み、暗号化だけができる受け取りの関数へ送る。結果は候補ごとに出す。
+// 「ndf-home」の会話で AI が作った案（secret-transfer.md の「相談しながら送る」）があれば、一覧の上に出し、選択と登録先の初期値にする。案だけでは何も送らない
 
 type Scan = ListRow<"secret_scans.list">;
 type Candidate = Scan["candidates"][number];
@@ -26,6 +27,7 @@ type Transfer = ListRow<"secret_transfers.list">;
 type Entry = Transfer["entries"][number];
 type Secret = ListRow<"secrets.list">;
 type Delivery = Candidate["delivery"];
+type PlanEntry = NonNullable<Scan["plan"]>["entries"][number];
 type TransferRoute = "R9" | "R14";
 /** 登録先の置き場。開いたページの置き場（アカウントかチーム） */
 type TransferHolder = { holder: "user" } | { holder: "team"; team_id: string };
@@ -144,17 +146,35 @@ function ScanPanel<R extends TransferRoute>({ client, io, frame, holder, returnT
   );
 }
 
-// 選んだ候補の登録先。名前は候補の名前が初期値で、同じ名前を 2 つ以上選んだときだけ欄を開く
-type Draft = { selected: boolean; name: string; delivery: Delivery };
+// 選んだ候補の登録先。名前は候補の名前が初期値で、同じ名前を 2 つ以上選んだときだけ欄を開く。
+// projects は AI の案が行ごとに決めた渡すプロジェクトで、null なら共通の欄の選択を使う
+type Draft = { selected: boolean; name: string; delivery: Delivery; projects: readonly string[] | null };
+
+/** 開いたページの置き場に当たる、AI の案の行（候補の番号ごと） */
+function planFor(scan: Scan, holder: TransferHolder): ReadonlyMap<number, PlanEntry> {
+  const entries = (scan.plan?.entries ?? []).filter((entry) => entry.holder === holder.holder && (holder.holder === "user" || entry.team_id === holder.team_id));
+  return new Map(entries.map((entry) => [entry.candidate, entry]));
+}
 
 type CandidatesProps = { scan: Scan; registered: readonly Secret[]; frame: FrameState; holder: TransferHolder; online: boolean; busy: boolean; onConfirm: (fields: { scan_id: string; entries: unknown[] }) => void };
 
 function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }: CandidatesProps) {
   const { t } = useI18n();
   const taken = new Set(registered.map((secret) => secret.name));
-  // 登録済みの名前は、置き換えを選ばなければ送らないので、はじめは選ばない
+  // 渡す先に選べるプロジェクト。チームの置き場は、そのチームのものだけ
+  const projects = [...(frame.projectTeams ?? [])].flatMap(([id, teamId]) => (holder.holder === "team" && teamId !== holder.team_id ? [] : [id]));
+  const plan = planFor(scan, holder);
+  // 登録済みの名前は、置き換えを選ばなければ送らないので、はじめは選ばない。AI の案があれば、案の行だけを選び、案の名前・渡し方・渡すプロジェクトにする
   const [drafts, setDrafts] = useState<ReadonlyMap<number, Draft>>(
-    () => new Map(scan.candidates.flatMap((c, index) => (c.advice === "copy" && c.name !== null ? [[index, { selected: c.selected && !taken.has(c.name), name: c.name, delivery: c.delivery }] as const] : []))),
+    () =>
+      new Map(
+        scan.candidates.flatMap((c, index): (readonly [number, Draft])[] => {
+          if (c.advice !== "copy" || c.name === null) return [];
+          const planned = plan.get(index);
+          if (plan.size === 0 || planned === undefined) return [[index, { selected: plan.size === 0 && c.selected && !taken.has(c.name), name: c.name, delivery: c.delivery, projects: null }]];
+          return [[index, { selected: true, name: planned.name, delivery: planned.delivery, projects: planned.project_ids.filter((id) => projects.includes(id)) }]];
+        }),
+      ),
   );
   const [chosen, setChosen] = useState<readonly string[]>([]);
   if (scan.candidates.length === 0) return <p className="nd-note">{t("screens.secretTransfer.none")}</p>;
@@ -162,8 +182,6 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
   const selected = [...drafts].filter(([, draft]) => draft.selected);
   const names = selected.map(([, draft]) => draft.name.trim());
   const duplicated = new Set(names.filter((name, i) => names.indexOf(name) !== i));
-  // 渡す先に選べるプロジェクト。チームの置き場は、そのチームのものだけ
-  const projects = [...(frame.projectTeams ?? [])].flatMap(([id, teamId]) => (holder.holder === "team" && teamId !== holder.team_id ? [] : [id]));
   const toggle = (id: string, on: boolean) => setChosen((before) => (on ? [...before, id] : before.filter((other) => other !== id)));
   const confirm = () =>
     onConfirm({
@@ -173,7 +191,7 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
         holder: holder.holder,
         team_id: holder.holder === "team" ? holder.team_id : null,
         name: draft.name.trim(),
-        project_ids: [...chosen],
+        project_ids: [...(draft.projects ?? chosen)],
         delivery: draft.delivery,
         replace: taken.has(draft.name.trim()),
       })),
@@ -181,6 +199,7 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
   return (
     <>
       <p className="nd-note">{t("screens.secrets.risk")}</p>
+      {plan.size === 0 ? null : <PlanNote plan={[...plan.values()]} />}
       {ADVICES.map(({ advice, title }) => {
         const rows = scan.candidates.flatMap((c, index) => (c.advice === advice ? [{ c, index }] : []));
         if (rows.length === 0) return null;
@@ -191,7 +210,7 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
               return (
                 <CandidateRow key={index} candidate={c}>
                   {draft === undefined ? null : (
-                    <Choice draft={draft} taken={taken.has(draft.name.trim())} duplicated={draft.selected && duplicated.has(draft.name.trim())} label={c.name ?? ""} onChange={(next) => change(index, next)} />
+                    <Choice draft={draft} taken={taken.has(draft.name.trim())} duplicated={draft.selected && duplicated.has(draft.name.trim())} label={c.name ?? ""} frame={frame} projects={projects} onChange={(next) => change(index, next)} />
                   )}
                 </CandidateRow>
               );
@@ -241,9 +260,30 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
   );
 }
 
-// 「写す」候補の選択と登録先。値の欄は持たない
-function Choice({ draft, taken, duplicated, label, onChange }: { draft: Draft; taken: boolean; duplicated: boolean; label: string; onChange: (next: Partial<Draft>) => void }) {
+// AI の案の行と理由。案は初期値にしただけで、送るのは人が「登録する」を押したときだけ
+function PlanNote({ plan }: { plan: readonly PlanEntry[] }) {
   const { t } = useI18n();
+  return (
+    <div className="nd-secret-plan" data-part="transfer-plan">
+      <h3>{t("screens.secretTransfer.planTitle")}</h3>
+      <p className="nd-note">{t("screens.secretTransfer.planLead")}</p>
+      <ul>
+        {plan.map((entry) => (
+          <li key={entry.candidate} data-plan={entry.name}>
+            {t("screens.secretTransfer.planEntry", { name: entry.name, note: entry.note })}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// 「写す」候補の選択と登録先。値の欄は持たない
+type ChoiceProps = { draft: Draft; taken: boolean; duplicated: boolean; label: string; frame: FrameState; projects: readonly string[]; onChange: (next: Partial<Draft>) => void };
+
+function Choice({ draft, taken, duplicated, label, frame, projects, onChange }: ChoiceProps) {
+  const { t } = useI18n();
+  const own = draft.projects;
   return (
     <div className="nd-secret-choice" data-part="choice">
       <label>
@@ -259,6 +299,17 @@ function Choice({ draft, taken, duplicated, label, onChange }: { draft: Draft; t
           options={(["always", "ask"] as const).map((d) => ({ value: d, label: t(DELIVERY_KEYS[d]) }))}
           onChange={(next) => onChange({ delivery: next as Delivery })}
         />
+      ) : null}
+      {draft.selected && own !== null ? (
+        <fieldset className="nd-choices" data-part="entry-projects">
+          <legend>{t("screens.secretTransfer.projectsOf", { name: label })}</legend>
+          {projects.map((id) => (
+            <label key={id}>
+              <input type="checkbox" checked={own.includes(id)} onChange={(event) => onChange({ projects: event.target.checked ? [...own, id] : own.filter((other) => other !== id) })} />
+              <span>{projectNameOf(frame, id)}</span>
+            </label>
+          ))}
+        </fieldset>
       ) : null}
     </div>
   );

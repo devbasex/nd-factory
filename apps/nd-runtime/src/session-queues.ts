@@ -112,8 +112,6 @@ const statusOutput = z.looseObject({
     concurrency: looseInt,
     running: looseInt,
     repos: z.array(z.unknown()).nullish().catch(null),
-    // 待機中の並び順を受けるか（#1580）
-    order: z.unknown().optional(),
   }),
   items: z.array(z.unknown()),
 });
@@ -318,7 +316,17 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
       return path === null || path === "" ? [] : [[repoName(path), path] as const];
     }),
   );
-  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: planOf(command, metrics, planned) } };
+  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: planOf(command, metrics, planned, await takesOrder(exec, command, planned)) } };
+}
+
+/**
+ * 待機中の並び順を受ける版か。`--status` は受けることを知らせないので `ndf --version` で見分ける（#1580）。
+ * 受けるのは今の名前（supervisor）を受ける版だけなので、前の名前で読んだときと、動かす待機中の項目が無いときは打たない
+ */
+async function takesOrder(exec: Exec, command: NdfSupervisorName, planned: Plan["items"]): Promise<boolean> {
+  if (command !== "supervisor" || !planned.some((item) => item.result === "queued")) return false;
+  const result = await exec.run(["ndf", "--version"]);
+  return result?.code === 0 && ndfTakesOrder(result.stdout);
 }
 
 /** `ndf supervisor --status` を読む。今の名前を知らない版なら、前の名前で読み直す。読んだ名前を添える */
@@ -330,7 +338,7 @@ async function readSupervisor(exec: Exec): Promise<{ command: NdfSupervisorName;
 }
 
 /** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
-function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"]): Plan {
+function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean): Plan {
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   return {
     command,
@@ -339,8 +347,7 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     concurrency: atLeast(metrics.concurrency, 1),
     running: atLeast(metrics.running, 0),
     items: planned,
-    // 並び順を受けるのは、今の名前（supervisor）を受ける版だけ
-    ...(command === "supervisor" && ndfTakesOrder(metrics) ? { order: true as const } : {}),
+    ...(order ? { order: true as const } : {}),
   };
 }
 

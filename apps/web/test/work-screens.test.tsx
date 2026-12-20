@@ -11,7 +11,7 @@ import { ThemeScreen } from "../src/screens/work/theme.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 import { installLocks } from "./support/signout-env.ts";
 
-// 仕事のリポジトリの登録とテーマ（docs/nd-factory/detail/work-repository.md）。読み出しの値は生成した見本
+// ndf-home のリポジトリの登録とテーマ（docs/nd-factory/detail/work-repository.md）。読み出しの値は生成した見本
 
 type Row = Record<string, unknown>;
 type Doc = { normal: Row[]; edge: Row[] };
@@ -84,7 +84,7 @@ async function openTheme(item: Row) {
 beforeEach(() => installLocks());
 afterEach(unmountAll);
 
-describe("仕事のリポジトリの登録", () => {
+describe("ndf-home のリポジトリの登録", () => {
   it("1 人だけのチームが無ければ、ほかのチームがあっても、まずそれを作り、枠の一覧を読み直させる", async () => {
     const reloadPlaces = vi.fn();
     const stop = onStaleReads(["teams.list", "projects.list"], reloadPlaces);
@@ -92,7 +92,7 @@ describe("仕事のリポジトリの登録", () => {
     expect(calls).toEqual([]);
     click(buttonNamed(host, "登録を始める"));
     await settle();
-    expect(calls[0]).toMatchObject({ name: "teams.create", item: { name: "自分の仕事", solo: true } });
+    expect(calls[0]).toMatchObject({ name: "teams.create", item: { name: "ndf-home", solo: true } });
     expect(reloadPlaces).toHaveBeenCalled();
     stop();
   });
@@ -180,8 +180,8 @@ describe("テーマの相談（#819）", () => {
     expect(newThemeFolder("../..", at)).toBeNull();
     expect(newThemeFolder("   ", at)).toBeNull();
   });
-  it("「材料を足す」で選べるのは、一覧に出る（今の自分に見える）プロジェクトのうち、仕事のリポジトリのほかだけ（#820）", () => {
-    expect(materialChoices([{ project_id: PROJECT, name: "自分の仕事" }, { project_id: "prj_web", name: "acme-web" }, { project_id: "prj_api" }], PROJECT)).toEqual([
+  it("「材料を足す」で選べるのは、一覧に出る（今の自分に見える）プロジェクトのうち、ndf-home のリポジトリのほかだけ（#820）", () => {
+    expect(materialChoices([{ project_id: PROJECT, name: "ndf-home" }, { project_id: "prj_web", name: "acme-web" }, { project_id: "prj_api" }], PROJECT)).toEqual([
       { project_id: "prj_web", name: "acme-web" },
       { project_id: "prj_api", name: "prj_api" },
     ]);
