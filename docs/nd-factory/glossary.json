@@ -1264,6 +1264,12 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "実行の会話",
+      "context": "platform",
+      "meaning": "`ndf run` と `ndf supervisor` が工程の中で呼ぶ AI の会話のうち、NDF が会話の対応（`talks`）に出すもの（`claude -p --resume` で続ける会話と、tmux に常駐する対話の会話）。人が話す手元の会話と別のもので、進捗のパネルから読むだけの形で開け、セッションの一覧・検索・通知・承認待ちには出さない",
+      "source": "docs/nd-factory/detail/session-queues.md"
+    },
+    {
       "term": "進捗",
       "context": "platform",
       "meaning": "補助パネルの 1 つ。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる",
