@@ -140,6 +140,21 @@ export async function smallTargets(page: Page): Promise<string[]> {
   });
 }
 
+/** 「⋯」の中の項目（ui/menu.tsx）の高さ・絵と名前の左端・文字の大きさ。項目どうしでそろっていれば、どれも 1 種類になる（#1496） */
+export async function menuShape(panel: Locator): Promise<{ items: number; heights: number[]; icons: number[]; names: number[]; fonts: string[] }> {
+  return panel.evaluate((el) => {
+    const items = [...el.querySelectorAll(".nd-menu-item")];
+    const left = (part: string) => [...new Set(items.map((item) => Math.round(item.querySelector(part)!.getBoundingClientRect().left)))];
+    return {
+      items: items.length,
+      heights: [...new Set(items.map((item) => Math.round(item.getBoundingClientRect().height)))],
+      icons: left(".nd-icon"),
+      names: left(".nd-menu-name"),
+      fonts: [...new Set(items.map((item) => getComputedStyle(item.querySelector(".nd-menu-name")!).fontSize))],
+    };
+  });
+}
+
 // 見える印が 20 px でないか、名前の文字と縦の中央がずれたチェックボックスとラジオボタン（#928）。1 つも無ければ、それも返す
 export async function oddChoices(page: Page): Promise<string[]> {
   return page.evaluate(() => {

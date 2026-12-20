@@ -2,7 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { conversationLanguage, githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
-import { overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
@@ -99,12 +99,17 @@ export const ASK_EXCERPT_MAX = 4_000;
 export const ASK_LABEL_MAX = 200;
 const ASK_TEXT_MAX = 2_000;
 
-/** 抜粋を行（ASK_EXCERPT_LINES）と字（ASK_EXCERPT_MAX）の上限で切る。切ったら clipped が真。nd ランタイムと API が同じ切り方をする */
-export function clipAskExcerpt(text: string): { readonly excerpt: string; readonly clipped: boolean } {
-  let excerpt = text.split("\n").slice(0, ASK_EXCERPT_LINES).join("\n");
-  if (excerpt.length > ASK_EXCERPT_MAX) excerpt = excerpt.slice(0, ASK_EXCERPT_MAX).replace(/[\uD800-\uDBFF]$/, "");
+type Clipped = { readonly excerpt: string; readonly clipped: boolean };
+
+/** 抜粋を行と字の上限で切る。切ったら clipped が真 */
+function clipExcerpt(text: string, lines: number, max: number): Clipped {
+  let excerpt = text.split("\n").slice(0, lines).join("\n");
+  if (excerpt.length > max) excerpt = excerpt.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
   return { excerpt, clipped: excerpt.length < text.length };
 }
+
+/** 判断資料の抜粋を上限（ASK_EXCERPT_LINES・ASK_EXCERPT_MAX）で切る。nd ランタイムと API が同じ切り方をする */
+export const clipAskExcerpt = (text: string): Clipped => clipExcerpt(text, ASK_EXCERPT_LINES, ASK_EXCERPT_MAX);
 const ASK_LONG_MAX = 4_000;
 const askText = z.string().min(1).max(ASK_TEXT_MAX);
 export const askEvidence = z.strictObject({
@@ -199,25 +204,29 @@ export const approvalMaterial = z.strictObject({
 });
 export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 
-// 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。ワーカー（`ndf run` の AI）・レフェリー（`ndf supervisor`）・
-// オーガナイザー（セッションの会話の AI）。ワーカーとレフェリーの依頼は、まずオーガナイザーが捌く
-export const approvalIssuer = z.enum(["worker", "referee", "organizer"]);
+// 依頼を出した者（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」）。ワーカー（`ndf run` の AI）・レフェリー（`ndf supervisor`）・
+// オーガナイザー（セッションの会話の AI）・バトラー（捌き専用の会話の AI）。ワーカーとレフェリーの依頼は、まずバトラーかオーガナイザーが捌く
+export const approvalIssuer = z.enum(["worker", "referee", "organizer", "butler"]);
 export type ApprovalIssuer = z.infer<typeof approvalIssuer>;
-// 依頼をだれが捌いているか。organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
-export const triageState = z.enum(["organizer", "human"]);
-// 人へ出た理由。オーガナイザーが人へ出した・捌く期限を過ぎた・オーガナイザーがいない
+// 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
+export const triageState = z.enum(["butler", "organizer", "human"]);
+export type TriageState = z.infer<typeof triageState>;
+// 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
 export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
 export type TriageReason = z.infer<typeof triageReason>;
-// オーガナイザーが捌く期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す
-export const TRIAGE_WINDOW_MS = 20 * 60_000;
+export { TRIAGE_WINDOW_MS } from "../triage-window.ts";
 
-/** オーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
-export const isHeld = (row: { readonly triage?: "organizer" | "human" | undefined; readonly triage_until?: string | undefined }, nowMs: number): boolean =>
-  row.triage === "organizer" && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
+type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_until?: string | undefined };
 
-/** 人へ出た理由。オーガナイザー待ちのまま期限を過ぎたものは timed_out。人へ出していなければ null */
-export const triageReasonOf = (row: { readonly triage?: "organizer" | "human" | undefined; readonly triage_until?: string | undefined; readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
-  if (row.triage === "organizer") return isHeld(row, nowMs) ? null : "timed_out";
+/** バトラーかオーガナイザーが捌いている（画面に出さない）か。期限の前かは問わない */
+export const isTriaging = (row: TriageFacts): boolean => row.triage === "butler" || row.triage === "organizer";
+
+/** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
+export const isHeld = (row: TriageFacts, nowMs: number): boolean => isTriaging(row) && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
+
+/** 人へ出た理由。捌く者を待ったまま期限を過ぎたものは timed_out。人へ出していなければ null */
+export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
+  if (isTriaging(row)) return isHeld(row, nowMs) ? null : "timed_out";
   return row.triage_reason ?? null;
 };
 
@@ -231,9 +240,63 @@ export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMa
   return true;
 }
 
-// 取り次ぎの資料（オーガナイザーが人へ出すときに付け直すもの）。選択肢は 2〜4 個で、承認と検証依頼の選択肢は、どの答えの語に当たるかを持つ
+// 取り次ぎの資料（オーガナイザーが人へ出すときに付け直すもの）。選択肢は 2〜4 個で、承認と検証依頼の選択肢は、どの答えの語に当たるかを持つ。
+// `ndf ask` の質問の選択肢は、元の質問の選択肢のどれに当たるか（option）を持つ。名前が元の選択肢と同じなら省ける（前の版が作った資料も同じに読む。#1489）
 export const RELAY_TITLE_MAX = 200;
 export const RELAY_SUMMARY_MAX = 4_000;
+// 取り次ぎの資料を、人が上から読むだけで判断できる並び（決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料）にする長さと数の上限（#1488）。
+// 文の数は句点（。．！？!?、英文は後ろに空白か終わりの続く . も）で数える。上限は `nd-approvals escalate` が relayProblems（relay-rules.ts）で当てる
+export const RELAY_DECIDE_MAX = 120;
+export const RELAY_REASON_MAX = 300;
+export const RELAY_REASON_SENTENCES = 2;
+export const RELAY_POINTS_MAX = 5;
+export const RELAY_POINT_MAX = 150;
+export const RELAY_DESCRIPTION_MAX = 200;
+export const RELAY_DOCUMENT_TITLE_MAX = 80;
+export const RELAY_DOCUMENT_NOTE_MAX = 120;
+// 読む資料が指せるもの。どれも GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
+export const RELAY_DOCUMENT_KINDS = ["file", "issue", "commit"] as const;
+// 読む資料に出す中身の上限（#1506）。抜粋の行と字、変わるファイルの数とパスの字。超えた分は、画面のリンクで開いて読む
+export const RELAY_EXCERPT_LINES = 24;
+export const RELAY_EXCERPT_MAX = 1_500;
+export const RELAY_FILES_MAX = 10;
+export const RELAY_PATH_MAX = 200;
+
+/** 読む資料の抜粋を上限（RELAY_EXCERPT_LINES・RELAY_EXCERPT_MAX）で切る */
+export const clipRelayExcerpt = (text: string): Clipped => clipExcerpt(text, RELAY_EXCERPT_LINES, RELAY_EXCERPT_MAX);
+
+const count = z.int().min(0);
+// 変わるファイルと行数。files は先頭から RELAY_FILES_MAX 件で、total は全部の数
+const relayChanges = z.strictObject({
+  files: z.array(z.strictObject({ path: z.string().max(RELAY_PATH_MAX), additions: count, deletions: count })).max(RELAY_FILES_MAX),
+  total: count,
+  additions: count,
+  deletions: count,
+});
+export type RelayChanges = z.infer<typeof relayChanges>;
+// 読む資料の中身（#1506）。`nd-approvals escalate` が実物（gh と git）から取り、捌く AI は書かない。ファイルの行と Issue の節は、根拠と同じ excerpt に持つ。
+// CI はチェックの数と、取った時点（as_of）。どの数も 0 なら、まだ結果が出ていない。取れなかった資料は unavailable
+export const relayContent = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("pull"),
+    title: z.string().max(PULL_TITLE_MAX),
+    changes: relayChanges,
+    ci: z.strictObject({ passed: count, failed: count, running: count, as_of: utcDateTime }),
+    reviews: z.strictObject({ approved: count, changes_requested: count, commented: count }),
+  }),
+  z.strictObject({ kind: z.literal("issue"), title: z.string().max(PULL_TITLE_MAX) }),
+  z.strictObject({ kind: z.literal("commit"), title: z.string().max(PULL_TITLE_MAX), changes: relayChanges }),
+  z.strictObject({ kind: z.literal("file") }),
+  z.strictObject({ kind: z.literal("unavailable") }),
+]);
+export type RelayContent = z.infer<typeof relayContent>;
+// 読む資料。根拠（askEvidence）の形に、題（title）と中身（content）と、指せるものにコミットを足した。前の版が作った資料は題と中身を持たない
+export const relayEvidence = askEvidence.extend({
+  kind: z.enum([...askEvidence.shape.kind.options, "commit"]),
+  title: z.string().min(1).max(RELAY_DOCUMENT_TITLE_MAX).optional(),
+  content: relayContent.optional(),
+});
+export type RelayEvidence = z.infer<typeof relayEvidence>;
 // 承認の依頼に当てられる語と、検証依頼に当てられる語（「期待と違う」は手順の番号が要るので当てない）
 export const RELAY_APPROVAL_WORDS = ["approved", "request_changes"] as const;
 export const RELAY_VERIFY_WORDS = ["as_expected", "cannot"] as const;
@@ -241,22 +304,38 @@ export const relayOption = z.strictObject({
   label: z.string().min(1).max(ASK_LABEL_MAX),
   description: askText,
   word: z.enum([...RELAY_APPROVAL_WORDS, ...RELAY_VERIFY_WORDS]).optional(),
+  option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
+export type RelayOption = z.infer<typeof relayOption>;
+// decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),
-  summary: z.string().min(1).max(RELAY_SUMMARY_MAX),
+  decide: z.string().min(1).max(RELAY_DECIDE_MAX).optional(),
+  points: z.array(z.string().min(1).max(RELAY_POINT_MAX)).min(1).max(RELAY_POINTS_MAX).optional(),
+  summary: z.string().min(1).max(RELAY_SUMMARY_MAX).optional(),
   options: z.array(relayOption).min(2).max(4),
   recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
   free_text: z.boolean(),
-  evidence: z.array(askEvidence).max(20),
+  evidence: z.array(relayEvidence).max(20),
 });
 export type RelayMaterial = z.infer<typeof relayMaterial>;
 
-/** 取り次ぎの資料の選択肢が、区分の答えに当たるか。質問は語を持たず、検証依頼と承認は区分の語だけを持つ。推す選択肢は選択肢のどれか */
-export function relayFits(gate: ApprovalGate, relay: Pick<RelayMaterial, "options" | "recommendation">): boolean {
+/** 取り次ぎの資料の選択肢が当たる、元の質問の選択肢の名前。当たる先を書いていなければ、選択肢の名前そのもの */
+export const relayTargetOf = (option: Pick<RelayOption, "label" | "option">): string => option.option ?? option.label;
+
+/** 元の質問の選択肢（askLabels）に当たらない、取り次ぎの資料の選択肢の名前 */
+export const relayUnmatched = (options: readonly Pick<RelayOption, "label" | "option">[], askLabels: readonly string[]): string[] =>
+  options.filter((o) => !askLabels.includes(relayTargetOf(o))).map((o) => o.label);
+
+/**
+ * 取り次ぎの資料の選択肢が、区分の答えに当たるか。質問は語を持たず、検証依頼と承認は区分の語だけを持つ。推す選択肢は選択肢のどれか。
+ * 質問の選択肢は、元の質問の選択肢（askLabels。資料が無ければ null で確かめない）のどれかに当たり、ほかの区分は当たる先を持たない
+ */
+export function relayFits(gate: ApprovalGate, relay: Pick<RelayMaterial, "options" | "recommendation">, askLabels: readonly string[] | null = null): boolean {
   const words: readonly string[] | null = gate === "ask" ? null : gate === "verify" ? RELAY_VERIFY_WORDS : RELAY_APPROVAL_WORDS;
-  const fits = relay.options.every((o) => (words === null ? o.word === undefined : o.word !== undefined && words.includes(o.word)));
+  const fits = relay.options.every((o) => (words === null ? o.word === undefined : o.word !== undefined && words.includes(o.word) && o.option === undefined));
+  if (words === null && askLabels !== null && relayUnmatched(relay.options, askLabels).length > 0) return false;
   return fits && new Set(relay.options.map((o) => o.label)).size === relay.options.length && relay.options.some((o) => o.label === relay.recommendation.option);
 }
 
@@ -296,11 +375,13 @@ export const approvalRow = overwriteRow(1, {
   // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う
   issuer: approvalIssuer.optional(),
   // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。欄の無い行は人へ出したものと同じ。
-  // triage_until は organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
+  // triage_until は butler か organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
   triage: triageState.optional(),
   triage_until: utcDateTime.optional(),
   triage_reason: triageReason.optional(),
   relay: z.literal(true).optional(),
+  // 同じ出所と要約値の問いへ前の答えを送り直した後に、また来た依頼（docs/nd-factory/detail/decisions.md の「同じ問いへ前の答えを送り直す」）。捌く者へ頼む文に経緯を添える
+  repeated: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });
@@ -325,6 +406,23 @@ export const openApprovalKey = (row: Pick<OpenApprovalRow, "machine_id" | "conta
   sk: `OPEN#${row.container_id}#${row.digest}`,
 });
 
+// 前に答えた問い（MACHINE#<マシン> / ANSWERED#<セッション>#<要約値>。表 local）。同じ出所と要約値の依頼に、前の答えを送り直すための索引で、
+// 答えを渡し終えて待ちが解けたときに、渡した依頼を指して上書きする。答えた時刻から REPEAT_WINDOW_MS で TTL が消す（消えるまでの遅れは、読むときに答えた時刻で照らす）
+export const REPEAT_WINDOW_MS = 24 * 60 * 60_000;
+export const answeredDigestRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: idOf("ses"),
+  digest: sha256Hex,
+  approval_id: idOf("apr"),
+  project_id: idOf("prj"),
+  expire_at: expireAt,
+});
+export type AnsweredDigestRow = z.infer<typeof answeredDigestRow>;
+export const answeredDigestKey = (row: Pick<AnsweredDigestRow, "machine_id" | "container_id" | "digest">): RowKey => ({
+  pk: `MACHINE#${row.machine_id}`,
+  sk: `ANSWERED#${row.container_id}#${row.digest}`,
+});
+
 // 承認資料の切れ端（APPROVAL#<依頼> / MATERIAL#<番号>）。資料の JSON を gzip で縮め、1 行の上限（400 KB）に収まるように切る
 export const MATERIAL_PART_BYTES = 350_000;
 export const materialPartRow = versionlessRow(1, { approval_id: idOf("apr"), part: z.int().min(0).max(99), body: z.instanceof(Uint8Array) });
@@ -334,9 +432,10 @@ export const RELAY_PART_FIRST = 90;
 export const materialPartKey = (row: Pick<MaterialPartRow, "approval_id" | "part">): RowKey => ({ pk: `APPROVAL#${row.approval_id}`, sk: `MATERIAL#${String(row.part).padStart(2, "0")}` });
 
 // 答えた主体。委任なら委任の ID も持つ
-// organizer は、マシンの持ち主のセッションのオーガナイザーが自分で答えた（user_id はマシンの持ち主）
+// organizer と butler は、マシンの持ち主のセッションのオーガナイザーかバトラーが自分で答えた（user_id はマシンの持ち主）。
+// system は、同じ問いへの前の答えをサーバーが送り直した（user_id はマシンの持ち主）
 export const answeredBy = z.strictObject({
-  kind: z.enum(["human", "delegation", "organizer"]),
+  kind: z.enum(["human", "delegation", "organizer", "butler", "system"]),
   user_id: idOf("usr"),
   delegation_id: idOf("dlg").optional(),
 });
@@ -377,4 +476,5 @@ export const approvalCodec = rowCodec({ latest: { version: 1, schema: approvalRo
 export const approvalRefCodec = rowCodec({ latest: { version: 1, schema: approvalRefRow }, writeVersion: 1, keyOf: approvalRefKey });
 export const openApprovalCodec = rowCodec({ latest: { version: 1, schema: openApprovalRow }, writeVersion: 1, keyOf: openApprovalKey });
 export const materialPartCodec = rowCodec({ latest: { version: 1, schema: materialPartRow }, writeVersion: 1, keyOf: materialPartKey });
+export const answeredDigestCodec = rowCodec({ latest: { version: 1, schema: answeredDigestRow }, writeVersion: 1, keyOf: answeredDigestKey });
 export const answerCodec = rowCodec({ latest: { version: 1, schema: answerRow }, writeVersion: 1, repair: repairIdentity({ version: true }), keyOf: answerKey });

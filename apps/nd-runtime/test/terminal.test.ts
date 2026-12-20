@@ -33,9 +33,9 @@ describe("端末が選択画面の答えを待っているか", () => {
   });
 
   it("端末を読めなければ、待っているとしない", async () => {
-    expect(await terminalAwaitsChoice(async () => ({ code: 0, stdout: DIALOG, stderr: "" }))).toBe(true);
-    expect(await terminalAwaitsChoice(async () => ({ code: 1, stdout: DIALOG, stderr: "" }))).toBe(false);
-    expect(await terminalAwaitsChoice(async () => Promise.reject(new Error("ETIMEDOUT")))).toBe(false);
+    expect(await terminalAwaitsChoice(async () => ({ code: 0, stdout: DIALOG, stderr: "" }), "organizer")).toBe(true);
+    expect(await terminalAwaitsChoice(async () => ({ code: 1, stdout: DIALOG, stderr: "" }), "organizer")).toBe(false);
+    expect(await terminalAwaitsChoice(async () => Promise.reject(new Error("ETIMEDOUT")), "organizer")).toBe(false);
   });
 });
 
@@ -54,10 +54,12 @@ describe("閉じてよいお知らせを Esc で閉じる（#973）", () => {
     expect(closableNotice(`${PROMPT}\n  esc to close`)).toBe(false);
   });
 
-  /** 端末の画面を持ち、Esc を送ると `closed` の画面に変わる tmux */
+  /** 端末の画面を持ち、Esc を送ると `closed` の画面に変わる tmux。targets は、読むか送った tmux のセッションの名前 */
   const terminalOf = (screen: string, closed: string | null, sendCode = 0) => {
     const keys: string[] = [];
+    const targets: string[] = [];
     const tmux: CommandRunner = async (args) => {
+      targets.push(args[args.indexOf("-t") + 1]!);
       if (args.includes("send-keys")) {
         keys.push(args.at(-1)!);
         if (sendCode === 0 && closed !== null) screen = closed;
@@ -65,26 +67,47 @@ describe("閉じてよいお知らせを Esc で閉じる（#973）", () => {
       }
       return { code: 0, stdout: screen, stderr: "" };
     };
-    return { tmux, keys };
+    return { tmux, keys, targets };
   };
   const noWait = async (): Promise<void> => {};
 
   it("お知らせは Esc を 1 回送って閉じ、入力欄に変われば、答えを待っていないとする", async () => {
     const { tmux, keys } = terminalOf(AUTOCOMPACT, PROMPT);
-    expect(await settleTerminal(tmux, noWait)).toBe(false);
+    expect(await settleTerminal(tmux, "organizer", noWait)).toBe(false);
     expect(keys).toEqual(["Escape"]);
   });
 
   it("閉じても閉じきれなかったときと、Esc を送れなかったときは、答えを待っているとして人へ回す", async () => {
-    expect(await settleTerminal(terminalOf(AUTOCOMPACT, null).tmux, noWait)).toBe(true);
-    expect(await settleTerminal(terminalOf(AUTOCOMPACT, PROMPT, 1).tmux, noWait)).toBe(true);
+    expect(await settleTerminal(terminalOf(AUTOCOMPACT, null).tmux, "organizer", noWait)).toBe(true);
+    expect(await settleTerminal(terminalOf(AUTOCOMPACT, PROMPT, 1).tmux, "organizer", noWait)).toBe(true);
   });
 
   it("許可と信頼の確認には何も送らず、答えを待っているとする", async () => {
     for (const screen of [PERMISSION, TRUST, DIALOG]) {
       const { tmux, keys } = terminalOf(screen, PROMPT);
-      expect(await settleTerminal(tmux, noWait)).toBe(true);
+      expect(await settleTerminal(tmux, "organizer", noWait)).toBe(true);
       expect(keys).toEqual([]);
+    }
+  });
+
+  // 2026-12-19 にバトラーの端末で止まっていた案内（Claude Code 2.1.353）
+  const CLOUD_MEMORY = ["Turn on cloud memory for local sessions?", "❯ Turn on", "  Not now", "enter to select · esc to close"].join("\n");
+
+  it("バトラーの端末も、オーガナイザーと同じ決まりで、esc to close の案内は Esc を 1 回送って閉じる（#1473）", async () => {
+    expect(closableNotice(CLOUD_MEMORY)).toBe(true);
+    const { tmux, keys, targets } = terminalOf(CLOUD_MEMORY, PROMPT);
+    expect(await settleTerminal(tmux, "butler", noWait)).toBe(false);
+    expect(keys).toEqual(["Escape"]);
+    expect(new Set(targets)).toEqual(new Set(["butler"]));
+  });
+
+  it("バトラーの端末の許可と信頼の確認には何も送らず、答えを待っているとする（#1473）", async () => {
+    for (const screen of [PERMISSION, TRUST]) {
+      const { tmux, keys, targets } = terminalOf(screen, PROMPT);
+      expect(await settleTerminal(tmux, "butler", noWait)).toBe(true);
+      expect(await terminalAwaitsChoice(tmux, "butler")).toBe(true);
+      expect(keys).toEqual([]);
+      expect(new Set(targets)).toEqual(new Set(["butler"]));
     }
   });
 });

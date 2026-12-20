@@ -1,13 +1,14 @@
 // hook が渡した文の行の読み方。裏で待つ hook（asyncRewake）の文は、Claude Code が、知らせの印と「hook blocking error」の語で包んで人の発言の形で会話ログに書く。
 // ツールの実行の切れ目の hook（PostToolBatch）の文は、attachment の行に、包まずに書く
-// 画面（会話の表示）がこの読み方をする。頭の 1 行は nd ランタイムが inputMark で付ける
+// フロント（会話の表示）がこの読み方をする。頭の 1 行は nd ランタイムが inputMark で付ける
 import type { InputOrigin } from "./rows/local.ts";
 
 const HOOK_NOTICE = /^<task-notification>\n<summary>[^\n]*<\/summary>\n<\/task-notification>\n<system-reminder>\n\S+ hook blocking error from command "/;
 // 知らせの行で、頭の 1 行の前に Claude Code が書く hook のコマンド
 const NOTICE_HEAD = '^[^\\n]*?": ';
-// 人（入力欄に打った文）が画面から送った文の頭の 1 行。hook の出力の頭にあるときだけ当てる
-const SCREEN_MARK = "（nd-factory の画面から(?: [^\\n]* が)?送った）\\n";
+// 人（入力欄に打った文）がフロントから送った文の頭の 1 行。hook の出力の頭にあるときだけ当てる。
+// 前の印「（nd-factory の画面から送った）」も受け続ける。前の印で送られた文と、前の印を書く更新前の nd ランタイムが残るため（#1508）
+const SCREEN_MARK = "（nd-factory の(?:フロント|画面)から(?: [^\\n]* が)?送った）\\n";
 // nd-factory の仕組み（エージェント）が組んだ文の頭の 1 行。人の印と同じ語で始めず、Claude が人の依頼と取り違えないようにする（#1085）
 const AGENT_MARK = "（nd-factory が送った依頼。人が書いた文ではない。出所: 「([^」\\n]+)」(?:を ([^\\n]*) が押した)?）\\n";
 const NOTICE_MARKS = { screen: new RegExp(NOTICE_HEAD + SCREEN_MARK), agent: new RegExp(NOTICE_HEAD + AGENT_MARK) };
@@ -15,13 +16,13 @@ const CONTEXT_MARKS = { screen: new RegExp(`^${SCREEN_MARK}`), agent: new RegExp
 // Claude Code は hook の出力の後ろに空の行を挟んで閉じる。空の行を残すと、文の後ろに添えた画像の行を読み分けられない（#1272）
 const HOOK_NOTICE_END = /\n+<\/system-reminder>\s*$/;
 
-// 出所ごとの、頭の 1 行に書く名前。画面のボタンの名前と同じにする
-const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む" };
+// 出所ごとの、頭の 1 行に書く名前。フロントのボタンの名前と同じにする
+const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む", secrets_given: "シークレットを渡す" };
 
 /** エージェントが組んだ文の出所。origin は知らない名前なら null、by は操作した人の呼び名（無ければ null） */
 export type AgentSender = { origin: InputOrigin | null; by: string | null };
 
-/** 画面から送った文。エージェントが組んだ文には agent が付く。人の文として扱わない */
+/** フロントから送った文。エージェントが組んだ文には agent が付く。人の文として扱わない */
 export type SentText = { text: string; agent?: AgentSender };
 
 /**
@@ -30,9 +31,9 @@ export type SentText = { text: string; agent?: AgentSender };
  */
 export const landingForm = (text: string): string => text.replaceAll("\\", "");
 
-/** 画面から送った文の頭に付ける 1 行。origin が無ければ人の文の印、あればエージェントの文の印。ownerName は送った（押した）人の呼び名 */
+/** フロントから送った文の頭に付ける 1 行。origin が無ければ人の文の印、あればエージェントの文の印。ownerName は送った（押した）人の呼び名 */
 export function inputMark(ownerName: string | null, origin: InputOrigin | undefined): string {
-  if (origin === undefined) return `（nd-factory の画面から${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
+  if (origin === undefined) return `（nd-factory のフロントから${ownerName === null ? "" : ` ${ownerName} が`}送った）`;
   return `（nd-factory が送った依頼。人が書いた文ではない。出所: 「${ORIGIN_LABELS[origin]}」${ownerName === null ? "" : `を ${ownerName} が押した`}）`;
 }
 
@@ -48,7 +49,7 @@ function readMarked(body: string, marks: { screen: RegExp; agent: RegExp }): Sen
 }
 
 /**
- * 画面から送った文だけを取り出す。印の無い知らせは text が null。知らせの行でなければ null。
+ * フロントから送った文だけを取り出す。印の無い知らせは text が null。知らせの行でなければ null。
  * エージェントが組んだ文には agent が付く。人の文として扱わない
  */
 export function readHookNotice(content: string): { text: string | null; agent?: AgentSender } | null {
@@ -59,7 +60,7 @@ export function readHookNotice(content: string): { text: string | null; agent?: 
   return { ...sent, text: sent.text.replace(HOOK_NOTICE_END, "") };
 }
 
-/** 応答の途中に、画面から送った文だけを取り出す。会話ログの attachment が、その行でなければ null */
+/** 応答の途中に、フロントから送った文だけを取り出す。会話ログの attachment が、その行でなければ null */
 export function readHookContext(attachment: unknown): SentText | null {
   if (typeof attachment !== "object" || attachment === null) return null;
   const { type, hookEvent, content } = attachment as { type?: unknown; hookEvent?: unknown; content?: unknown };

@@ -1281,7 +1281,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
     // ツールの実行が長くても、渡せなかったとしない
     await harness.runFor(130_000);
     expect(states(harness)).toEqual(["claimed"]);
-    expect(await take(relay)).toEqual({ input_id: inputId(1), text: "（nd-factory の画面から ops が送った）\nテストも足して" });
+    expect(await take(relay)).toEqual({ input_id: inputId(1), text: "（nd-factory のフロントから ops が送った）\nテストも足して" });
     await harness.runUntil(() => harness.server.inputs.length === 0);
     await harness.settle();
     expect(states(harness)).toEqual(["claimed", "delivered"]);
@@ -1294,7 +1294,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
     await harness.runUntil(() => placed(relay));
     const { text } = (await take(relay)) as { text: string };
     expect(text).toBe("（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）\n見本: 止まっています");
-    expect(text).not.toContain("nd-factory の画面から");
+    expect(text).not.toMatch(/nd-factory の(フロント|画面)から/);
   });
 
   it("hook が受け取っても会話ログに載らない文は、渡したとせず、待つ長さを過ぎたら渡せなかったと返し、次の文を渡せる（#841）", async () => {
@@ -1431,7 +1431,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
       await harness.runUntil(() => placed(relay));
       expect(await readFile(pathOf(relay, "1.png"))).toEqual(PNG);
       expect(await readFile(pathOf(relay, "2.gif"))).toEqual(GIF);
-      const text = `（nd-factory の画面から ops が送った）\nテストも足して\n[画像 1] ${pathOf(relay, "1.png")}\n[画像 2] ${pathOf(relay, "2.gif")}`;
+      const text = `（nd-factory のフロントから ops が送った）\nテストも足して\n[画像 1] ${pathOf(relay, "1.png")}\n[画像 2] ${pathOf(relay, "2.gif")}`;
       expect(await take(relay)).toEqual({ input_id: inputId(1), text });
       expect(splitImageLines(text).paths).toEqual([pathOf(relay, "1.png"), pathOf(relay, "2.gif")]);
       await harness.runUntil(() => harness.server.inputs.length === 0);
@@ -2163,11 +2163,12 @@ describe("runCommand: 会話の状態", () => {
     const fake = fakeDocker(root, { ps: ["d9 running"] });
     const alive = (pid: number, started: string): void => void fake.processes.set("d9", [`${pid} (claude) S ${"0 ".repeat(18)}${started} 0`]);
     alive(CLAUDE.pid, CLAUDE.started);
-    // Esc を送ると、閉じてよいお知らせだけが入力欄に変わる
+    // オーガナイザーの端末（tmux のセッション session）だけがある。Esc を送ると、閉じてよいお知らせだけが入力欄に変わる
     const terminal = { screen: "❯ ", keys: [] as string[] };
     const sessionDocker: CommandRunner = async (args) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${SES_ID} running`, stderr: "" };
+      if (args.includes("-t") && args[args.indexOf("-t") + 1] !== "session") return { code: 1, stdout: "", stderr: "" };
       if (args.includes("send-keys")) {
         terminal.keys.push(args.at(-1)!);
         if (terminal.screen.includes("esc to close")) terminal.screen = "❯ ";
@@ -2191,6 +2192,45 @@ describe("runCommand: 会話の状態", () => {
     await harness.runUntil(() => isWaitingTerminal(harness));
     expect(terminal.keys).toEqual(["Escape"]);
     expect(harness.server.invalid).toBe(0);
+  });
+
+  it("バトラーの端末の esc to close の案内は閉じ、閉じられない画面ではバトラーの会話にだけ待っている印を付け、オーガナイザーの会話には付けない（#1473）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, SES_ID, { dockerId: "d9" });
+    const BUTLER = { pid: 4343, started: "200" };
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    await addContainerSession(place, "w-but", { role: "butler", content: jsonlLine(1), process: BUTLER });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    fake.processes.set("d9", [CLAUDE, BUTLER].map(({ pid, started }) => `${pid} (claude) S ${"0 ".repeat(18)}${started} 0`));
+    // tmux のセッションごとの画面。Esc を送ると、閉じてよい案内だけが入力欄に変わる
+    const screens: Record<string, string> = { session: "❯ ", butler: ["Turn on cloud memory for local sessions?", "❯ Turn on", "  Not now", "enter to select · esc to close"].join("\n") };
+    const keys: string[] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${SES_ID} running`, stderr: "" };
+      const target = args[args.indexOf("-t") + 1] ?? "";
+      if (args.includes("send-keys")) {
+        keys.push(`${target}:${args.at(-1)}`);
+        if (screens[target]?.includes("esc to close")) screens[target] = "❯ ";
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return args.includes("capture-pane") && screens[target] !== undefined ? { code: 0, stdout: screens[target], stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    const waitingOf = (id: string): boolean => (statesOf(h!, id).at(-1) as { terminal_waiting?: true } | undefined)?.terminal_waiting === true;
+    await h.runUntil(() => kind(h!, "w-but") === "waiting" && screens.butler === "❯ ");
+    await h.runFor(130_000);
+    expect(keys).toEqual(["butler:Escape"]);
+    expect(JSON.stringify(h.server.heartbeats)).not.toContain("terminal_waiting");
+    // 許可の確認には何も送らず、バトラーの会話にだけ印を付ける
+    screens.butler = ["│ Bash command", "│ Do you want to proceed?", "│ ❯ 1. Yes", "│   2. No", "", " Esc to cancel"].join("\n");
+    await h.runUntil(() => waitingOf("w-but"));
+    await h.runFor(130_000);
+    expect(waitingOf("w-but")).toBe(true);
+    expect(waitingOf("w-org")).toBe(false);
+    expect(keys).toEqual(["butler:Escape"]);
+    expect(h.server.invalid).toBe(0);
   });
 
   it("再開した会話が始まる前に選択画面で止まったら、終わった会話を、端末の答えを待っている会話として知らせ直す。解けると元の決まりに戻る（#903）", async () => {

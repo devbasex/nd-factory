@@ -71,14 +71,14 @@ describe("裏の作業の行の読み方", () => {
 describe("裏の作業の行と人の発言の見分け", () => {
   it("origin が人の行は、通知を貼り付けただけでも人の発言のまま", () => {
     expect(entryOf(command, "human")).toMatchObject({ kind: "human", text: command });
-    const hook = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n見本\n</system-reminder>';
+    const hook = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n見本\n</system-reminder>';
     const pasted = entryOf(hook, "human");
     expect(pasted).toMatchObject({ kind: "human", text: hook });
     expect(pasted).not.toHaveProperty("fromScreen");
   });
 
   it("origin が通知の hook の知らせは、今までどおり画面から送った文だけの発言になる", () => {
-    const hook = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n見本の文\n</system-reminder>';
+    const hook = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n見本の文\n</system-reminder>';
     expect(entryOf(hook, "task-notification")).toMatchObject({ kind: "human", text: "見本の文", fromScreen: true });
   });
 

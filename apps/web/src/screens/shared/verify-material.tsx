@@ -28,8 +28,11 @@ export const VERIFY_WORD_KEYS = {
 /** 答えに添えた文の名前。期待どおりはメモ、期待と違うは起きたこと、できないは理由 */
 export const VERIFY_NOTE_KEYS = { as_expected: "local.verify.memo", different: "local.verify.happened", cannot: "local.verify.reason" } as const satisfies Record<VerifyWord, MessageKey>;
 
-/** 検証依頼の材料。approvalId は手順の印を置く鍵 */
-export function VerifyMaterial({ approvalId, verify }: { approvalId: string; verify: Verify }) {
+/**
+ * 検証依頼の材料。approvalId は手順の印を置く鍵。取り次ぎの資料が無ければ、対象・目的・理由・時間と影響は先に出す 5 つの並び（decision-outline.tsx）が持つので、
+ * ここでは準備・手順・戻し方だけを出す（#1488）
+ */
+export function VerifyMaterial({ approvalId, verify, relayed = false }: { approvalId: string; verify: Verify; relayed?: boolean }) {
   const { t } = useI18n();
   const { marks, toggle } = useStepMarks(approvalId);
   const { target } = verify;
@@ -37,10 +40,14 @@ export function VerifyMaterial({ approvalId, verify }: { approvalId: string; ver
     <div data-part="verify">
       <DetailList
         items={[
-          { name: t("local.verify.target"), value: t("local.verify.targetValue", { ref: target.ref, title: target.title, version: target.version }) },
-          { name: t("local.verify.purpose"), value: verify.purpose },
-          { name: t("local.verify.whyYou"), value: verify.why_you },
-          { name: t("local.verify.cost"), value: verify.cost },
+          ...(relayed
+            ? [
+                { name: t("local.verify.target"), value: t("local.verify.targetValue", { ref: target.ref, title: target.title, version: target.version }) },
+                { name: t("local.verify.purpose"), value: verify.purpose },
+                { name: t("local.verify.whyYou"), value: verify.why_you },
+                { name: t("local.verify.cost"), value: verify.cost },
+              ]
+            : []),
           { name: t("local.verify.preparation"), value: verify.preparation },
         ]}
       />

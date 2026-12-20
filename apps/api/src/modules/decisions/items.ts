@@ -14,13 +14,17 @@ const TITLE_MAX = 200;
 /** 止まった工程の名前の区分 */
 export const gateOf = (step: string): ApprovalGate => GATES[step] ?? "other";
 
-/** 依頼・引き当て・資料の行を作る書き込み */
+/**
+ * 依頼・引き当て・資料の行を作る書き込み。answer_id があれば、答えを持って作る（同じ問いへの前の答えを送り直す依頼。待ちに載せず、送達を待つ）。
+ * 答えの行は呼び手が足す
+ */
 export function approvalItems(
-  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "issue" | "pr" | "notice_pending" | "issuer" | "triage" | "triage_until" | "triage_reason">,
+  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "issue" | "pr" | "notice_pending" | "issuer" | "triage" | "triage_until" | "triage_reason" | "repeated" | "answer_id">,
   request: Pick<ApprovalRequest, "step" | "what" | "digest" | "material">,
   now: string,
 ): TransactItem[] {
   const { approval_id, project_id } = about;
+  const state = about.answer_id === undefined ? ({ state: "waiting", waiting_since: now } as const) : ({ state: "answered", delivery: "pending" } as const);
   const create = (item: NonNullable<TransactItem["item"]>): TransactItem => putIfAbsent({ table: "decisions", item, onConflict: "fail" });
   return [
     create(
@@ -31,8 +35,7 @@ export function approvalItems(
         title: fitted(redact(request.what) as string, TITLE_MAX, cleanText).text,
         ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX, cleanText).text }),
         material_digest: request.digest,
-        state: "waiting",
-        waiting_since: now,
+        ...state,
       }),
     ),
     create(rowToCreate(approvalRefCodec, { approval_id, project_id })),

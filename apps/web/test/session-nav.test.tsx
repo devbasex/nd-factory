@@ -237,7 +237,8 @@ describe("枠のセッションの一覧", () => {
       const { host } = show({ sessions: [talk], containers: [held()] });
       await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(host).querySelector(".nd-session-menu button"));
-      const copy = buttonNamed(row(host).querySelector<HTMLElement>(".nd-session-menu")!, "短いセッション ID S12 をコピー")!;
+      const copy = buttonNamed(row(host).querySelector<HTMLElement>(".nd-session-menu")!, "ID S12 をコピー")!;
+      expect(copy.getAttribute("aria-label")).toBe("短いセッション ID S12 をコピー");
       click(copy);
       await until(() => expect(written).toEqual(["S12"]));
     });
@@ -258,7 +259,8 @@ describe("枠のセッションの一覧", () => {
       const { host } = show({ machines: [machine], sessions: [talk], containers: [container], writer: true });
       await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(host).querySelector(".nd-session-menu button"));
-      const form = row(host).querySelector<HTMLFormElement>('[data-part="rename"]')!;
+      click(buttonNamed(row(host), "名前を変更"));
+      const form = row(host).querySelector<HTMLElement>("dialog")!;
       expect(form.querySelector("input")!.value).toBe("ログインの改善");
       expect(buttonNamed(form, "自動に戻す")).toBeUndefined();
       // 書き換えるまでと、空にした間は保存を押せない
@@ -269,12 +271,14 @@ describe("枠のセッションの一覧", () => {
       const unnamed = show({ sessions: [talk], containers: [held({ name: null })], writer: true });
       await until(() => expect(row(unnamed.host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(unnamed.host).querySelector(".nd-session-menu button"));
+      click(buttonNamed(row(unnamed.host), "名前を変更"));
       const form = row(unnamed.host).querySelector('[data-part="rename"]')!;
       expect(form.querySelector("input")!.value).toBe("acme-web");
       const deleting = show({ sessions: [talk], containers: [held({ state: "deleting" })], writer: true });
       await until(() => expect(row(deleting.host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(deleting.host).querySelector(".nd-session-menu button"));
-      expect(row(deleting.host).querySelector('[data-part="rename"]')).toBeNull();
+      expect(buttonNamed(row(deleting.host), "左ペインに固定")).toBeDefined();
+      expect(buttonNamed(row(deleting.host), "名前を変更")).toBeUndefined();
     });
   });
 

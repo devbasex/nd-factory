@@ -5,32 +5,37 @@ import { useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { MenuGroup, type MenuIcon, MenuItem, MenuToggle } from "../../ui/menu.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
-import { useResume } from "./session-secrets.tsx";
+import { useGive, useResume } from "./session-secrets.tsx";
 
-// セッションの停止・再開・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」）。
+// セッションの停止・再開・再起動・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」と session-containers.md の「再起動」）と、動いているセッションへシークレットを渡す口
+// （docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。
 // 枠の一覧の行と、会話（R17）の見出しが使う。画面は指示を送るだけで、止める・消すのはマシンの nd ランタイムが行う
 
 type ContainerRow = ListRow<"session_containers.list">;
 type MachineRow = ListRow<"machines.list">;
 type Unsaved = NonNullable<ContainerRow["unsaved"]>;
 
-export type ControlKind = "stop" | "resume" | "delete";
+export type ControlKind = "give" | "restart" | "stop" | "resume" | "delete";
 
-// 状態ごとに出す操作。停止と削除の途中は、終わるまで何も出さない
+// 状態ごとに出す操作。停止と削除の途中は、終わるまで何も出さない（再起動の途中は、停止と削除で再開を取りやめられる）
 const KINDS: Record<ContainerRow["state"], readonly ControlKind[]> = {
   preparing: ["stop", "delete"],
-  running: ["stop", "delete"],
+  running: ["give", "restart", "stop", "delete"],
   resuming: ["stop", "delete"],
   stopping: [],
   stopped: ["resume", "delete"],
   failed: ["resume", "delete"],
   deleting: [],
 };
+
+// 再起動の途中（停止の後にサーバーが再開を指示する）に出す操作。停止か削除を押すと、再開しない
+const RESTARTING_KINDS: readonly ControlKind[] = ["stop", "delete"];
 
 // 途中であることの文言
 const PROGRESS: Partial<Record<ContainerRow["state"], MessageKey>> = {
@@ -43,6 +48,8 @@ const PROGRESS: Partial<Record<ContainerRow["state"], MessageKey>> = {
 /** 押せない理由の文言。null は押せる。チームでの使用を見るのは再開だけにし、席を外れた後も自分のマシンを片付けられるようにする @internal */
 export function controlBlock(kind: ControlKind, { online, machine, teamId }: { online: boolean; machine: MachineRow | null; teamId: string | null }): MessageKey | null {
   if (!online) return "common.needsConnection";
+  // 渡したシークレットは行に残り、PC がつながったときに届くので、PC の状態では止めない
+  if (kind === "give") return null;
   if (machine === null) return BLOCK_KEYS.offline;
   // NDF の認証の不足では止めない。再開で足りなければ、準備の段階が失敗として出す
   const block = machineBlock(machine, kind === "resume" ? teamId : null, "unknown");
@@ -59,10 +66,14 @@ export type SessionControl = {
   // 再開で渡るシークレットを読んでいる間と、渡るものの確かめ
   resuming: boolean;
   resumeDialog: ReactNode;
+  // シークレットを渡すときに、渡せるものを読んでいる間と、選ぶダイアログ
+  giving: boolean;
+  giveDialog: ReactNode;
   block: (kind: ControlKind) => MessageKey | null;
-  press: (kind: ControlKind) => void;
-  // 開いている確かめのダイアログ。unsaved は、開いたときに見せた数（送るのもこの数にする）
-  asking: { kind: "stop" | "delete"; unsaved: Unsaved | null } | null;
+  // force は強制（強制再起動・強制停止・強制削除。session-restarts.md の「止める前の支度と強制」）
+  press: (kind: ControlKind, force?: boolean) => void;
+  // 開いている削除の確かめのダイアログ。unsaved は、開いたときに見せた数（送るのもこの数にする）。force は強制削除
+  asking: { kind: "delete"; unsaved: Unsaved | null; force: boolean } | null;
   confirm: () => void;
   close: () => void;
 };
@@ -84,43 +95,139 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
   const [asking, setAsking] = useState<SessionControl["asking"]>(null);
   const online = io.online();
-  // 指示を送ったときの行の時刻
-  const [sentAt, setSentAt] = useState<string | null>(null);
+  // 指示を送ったときの行の時刻と操作。シークレットを渡したことは、行が変わっても出し続ける（渡すと行の版が上がるため）
+  const [sent, setSent] = useState<{ at: string; kind: ControlKind } | null>(null);
   const ids = { machine_id: container?.machine_id ?? "", session_id: container?.session_id ?? "" };
   // 準備の段階と失敗の直し方は準備の画面が出し、動き始めたら会話へ戻す
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id))));
+  // 再起動と停止は、強制でも再開すれば続けられるので、確かめずにすぐ送る
+  const send = (kind: "restart" | "stop", force = false) => {
+    setSent({ at: container?.updated_at ?? "", kind });
+    action.run(kind === "restart" ? "session_containers.restart" : "session_containers.stop", force ? { force: true } : {}, { ids }, SENT[kind][force ? 1 : 0]);
+  };
+  const give = useGive(
+    client,
+    (secret_ids) => {
+      setSent({ at: container?.updated_at ?? "", kind: "give" });
+      action.run("session_secrets.give", { secret_ids }, { ids }, "local.give.sent");
+    },
+    () => send("restart"),
+  );
   if (container === null) return null;
+  const restarting = container.state === "stopping" && container.restarting === true;
 
   return {
     container,
-    kinds: KINDS[container.state],
+    // 相談のセッションにはシークレットを渡さない
+    kinds: (restarting ? RESTARTING_KINDS : KINDS[container.state]).filter((kind) => kind !== "give" || container.consultation === null),
     action,
-    moved: container.updated_at !== sentAt,
+    moved: sent === null || (sent.kind !== "give" && container.updated_at !== sent.at),
     online,
     resuming: resume.reading,
     resumeDialog: resume.dialog,
+    giving: give.reading,
+    giveDialog: give.dialog,
     block: (kind) => controlBlock(kind, { online, machine, teamId }),
-    press: (kind) => {
-      if (kind !== "resume") setAsking({ kind, unsaved: kind === "delete" ? container.unsaved : null });
-      else resume.press(container);
+    press: (kind, force = false) => {
+      if (kind === "resume") resume.press(container);
+      else if (kind === "give") give.press(container);
+      else if (kind === "delete") setAsking({ kind, unsaved: container.unsaved, force });
+      else send(kind, force);
     },
     asking,
     confirm: () => {
       if (asking === null) return;
       setAsking(null);
-      setSentAt(container.updated_at);
-      if (asking.kind === "stop") action.run("session_containers.stop", {}, { ids }, "local.control.stopSent");
-      else action.run("session_containers.delete", asking.unsaved === null ? {} : { confirmed: asking.unsaved }, { ids }, "local.control.deleteSent");
+      setSent({ at: container.updated_at, kind: asking.kind });
+      action.run("session_containers.delete", { ...(asking.unsaved === null ? {} : { confirmed: asking.unsaved }), ...(asking.force ? { force: true as const } : {}) }, { ids }, "local.control.deleteSent");
     },
     close: () => setAsking(null),
   };
 }
 
-/** 操作のボタンと、押せない理由 */
+// 送ったときの文。[ふだん, 強制]
+const SENT: Record<"restart" | "stop", readonly [MessageKey, MessageKey]> = { restart: ["local.control.restartSent", "local.control.forceRestartSent"], stop: ["local.control.stopSent", "local.control.forceStopSent"] };
+const LABELS: Record<ControlKind, MessageKey> = { give: "local.give.open", restart: "local.control.restart", stop: "local.control.stop", resume: "local.control.resume", delete: "local.control.delete" };
+// 削除の確かめの文言。[ふだん, 強制] の [数を知らない, 未保存の数を見せる]
+const CONFIRMS = [
+  ["delete", "deleteUnsaved"],
+  ["forceDelete", "forceDeleteUnsaved"],
+] as const;
+// 強制モードで名前が替わる項目
+const FORCE_LABELS: Partial<Record<ControlKind, MessageKey>> = { restart: "local.control.forceRestart", stop: "local.control.forceStop", delete: "local.control.forceDelete" };
+const ICONS: Record<ControlKind, MenuIcon> = { give: "key", restart: "restart", stop: "stop", resume: "resume", delete: "trash" };
+
+// 今の状態で出す操作のうち、その場所に置くもの
+const kindsOf = (control: SessionControl, only: readonly ControlKind[]) => control.kinds.filter((kind) => only.includes(kind));
+const isBusy = (control: SessionControl): boolean => control.action.busy || control.resuming || control.giving;
+
+type ControlItemsProps = {
+  control: SessionControl;
+  only: readonly ControlKind[];
+  // 押した後に呼ぶ（メニューを閉じる）
+  after?: () => void;
+  // 強制モード（ForceMode）のチェックが入っているか
+  force?: boolean;
+};
+
+/** 「⋯」の中の、操作の項目。押せない理由は項目ごとに、すぐ下に出す */
+export function ControlItems({ control, only, after, force = false }: ControlItemsProps) {
+  const { t } = useI18n();
+  return kindsOf(control, only).map((kind) => {
+    const block = control.block(kind);
+    const forced = force ? FORCE_LABELS[kind] : undefined;
+    return (
+      <MenuItem
+        key={kind}
+        icon={ICONS[kind]}
+        data-control={kind}
+        danger={kind === "delete"}
+        disabled={isBusy(control)}
+        reason={block === null ? null : t(block)}
+        onSelect={() => {
+          // 開くダイアログが、閉じた後に戻すフォーカスを消える項目に覚えないよう、先に閉じる
+          after?.();
+          control.press(kind, forced !== undefined);
+        }}
+      >
+        {t(forced ?? LABELS[kind])}
+      </MenuItem>
+    );
+  });
+}
+
+/** 操作の項目だけのまとまり。出す操作が無ければ、まとまりごと出さない。tail は項目の後に置くもの（強制モードのチェック） */
+export function ControlGroup({ labelKey, tail = null, ...items }: ControlItemsProps & { labelKey?: MessageKey; tail?: ReactNode }) {
+  return kindsOf(items.control, items.only).length === 0 ? null : (
+    <MenuGroup {...(labelKey === undefined ? {} : { labelKey })}>
+      <ControlItems {...items} />
+      {tail}
+    </MenuGroup>
+  );
+}
+
+/**
+ * 「⋯」の中の「強制モード」のチェック（toggle。「セッション」のまとまりの末尾に置く）と、それに従う項目。メニューを開くたびに外れた状態にする
+ * （メニューは開いている間だけ中身を描くので、ここに状態を置けば前の選択を覚えない）。入れると、メニューを閉じずに再起動・停止・削除の名前が強制の名前に替わる。
+ * 止める操作（再起動・停止）が無い状態（止めたセッション）と、再起動の途中（停止と削除は再開を取りやめるだけ）には、チェックを出さない
+ */
+export function ForceMode({ control, children }: { control: SessionControl; children: (force: boolean, toggle: ReactNode) => ReactNode }) {
+  const { t } = useI18n();
+  const [force, setForce] = useState(false);
+  const forceable = control.container.restarting !== true && control.kinds.some((kind) => kind === "restart" || kind === "stop");
+  const toggle = forceable ? (
+    <MenuToggle icon="stop" checked={force} onChange={setForce}>
+      {t("local.control.forceMode")}
+    </MenuToggle>
+  ) : null;
+  return children(forceable && force, toggle);
+}
+
+/** 「⋯」の外に置く操作のボタンと、押せない理由 */
 export function ControlButtons({ control, only }: { control: SessionControl; only: readonly ControlKind[] }) {
   const { t } = useI18n();
   const note = useId();
-  const kinds = control.kinds.filter((kind) => only.includes(kind));
+  const kinds = kindsOf(control, only);
   if (kinds.length === 0) return null;
   const reasons = [...new Set(kinds.flatMap((kind) => control.block(kind) ?? []))];
   return (
@@ -130,11 +237,11 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
           key={kind}
           variant={kind === "resume" ? "primary" : "normal"}
           data-control={kind}
-          disabled={control.action.busy || control.resuming || control.block(kind) !== null}
+          disabled={isBusy(control) || control.block(kind) !== null}
           aria-describedby={reasons.length === 0 ? undefined : note}
           onClick={() => control.press(kind)}
         >
-          {t(`local.control.${kind}`)}
+          {t(LABELS[kind])}
         </Button>
       ))}
       {reasons.length === 0 ? null : (
@@ -152,12 +259,40 @@ export function UnsavedCounts({ unsaved }: { unsaved: Unsaved }) {
   return <>{t("local.control.unsaved.counts", { changes: String(unsaved.changes), commits: String(unsaved.commits), stashes: String(unsaved.stashes) })}</>;
 }
 
-/** 途中であること・失敗の直し方・残っている変更の数・操作の結果と、確かめのダイアログ */
+type StopLeft = NonNullable<ContainerRow["stop_left"]>;
+
+/** 止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行。session-restarts.md の「止める前の支度と強制」） */
+function StopLeftNotes({ left }: { left: StopLeft }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {left.unpushed.length === 0 ? null : (
+        <div role="status" data-part="control-unpushed">
+          <p>{t("local.control.left.unpushed")}</p>
+          <ul>
+            {left.unpushed.map(({ repository, branch, reason }) => (
+              <li key={`${repository}/${branch}`} data-reason={reason}>
+                {t("local.control.left.branch", { repository, branch, reason: t(`local.control.left.reason.${reason}`) })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {left.runs.length === 0 ? null : (
+        <p role="status" data-part="control-left-runs">
+          {t("local.control.left.runs", { runs: left.runs.map((issue) => `#${issue}`).join(" ・ ") })}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** 途中であること・失敗の直し方・残っている変更の数・支度で済まなかったもの・操作の結果と、確かめのダイアログ */
 export function ControlNotices({ control }: { control: SessionControl }) {
   const { t } = useI18n();
   const { container, asking, action } = control;
-  const progress = PROGRESS[container.state];
-  const title = asking === null ? null : asking.kind === "stop" ? "stop" : asking.unsaved === null ? "delete" : "deleteUnsaved";
+  const progress = container.state === "stopping" && container.restarting === true ? "local.control.progress.restarting" : PROGRESS[container.state];
+  const title = asking === null ? null : CONFIRMS[asking.force ? 1 : 0][asking.unsaved === null ? 0 : 1];
   return (
     <>
       {progress === undefined ? null : (
@@ -165,7 +300,8 @@ export function ControlNotices({ control }: { control: SessionControl }) {
           <WorkingNote label={t(progress)} />
         </div>
       )}
-      {container.state === "failed" && container.problem !== null ? (
+      {/* 再起動の停止の後に再開を断られたときは、停止中のまま理由を出す */}
+      {(container.state === "failed" || container.state === "stopped") && container.problem !== null ? (
         <p role="alert" data-part="control-problem">
           {t(reasonKey(container.problem.code))}
         </p>
@@ -175,9 +311,10 @@ export function ControlNotices({ control }: { control: SessionControl }) {
           {t("local.control.unsaved.kept")} <UnsavedCounts unsaved={container.unsaved} />
         </p>
       )}
+      {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {title === null ? null : (
-        <ConfirmDialog open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} onConfirm={control.confirm} onClose={control.close}>
+        <ConfirmDialog open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={control.confirm} onClose={control.close}>
           {asking === null || asking.unsaved === null ? null : (
             <p data-part="confirm-unsaved">
               <strong>
@@ -188,6 +325,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
         </ConfirmDialog>
       )}
       {control.resumeDialog}
+      {control.giveDialog}
       <AskDialog action={action} />
     </>
   );

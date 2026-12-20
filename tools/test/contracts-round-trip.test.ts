@@ -168,6 +168,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
+  "session_containers.restart",
   "session_containers.delete",
   "session_runs.continue",
   "session_runs.dismiss",
@@ -220,8 +221,8 @@ const PROJECT_OPERATIONS: readonly string[] = [
 const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-// シークレットの 7 つの操作（#754・#1008）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_clouds.list", "given_secrets.list"];
+// シークレットの 8 つの操作（#754・#1008・#1440）
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 /** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・クラウドの連携の 10 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */

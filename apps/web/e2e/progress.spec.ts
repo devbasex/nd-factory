@@ -288,11 +288,11 @@ test("カードが枠と見出しの帯で区切られ、承認待ち・問い�
   }
 });
 
-test("レフェリーが捌いている止まりは、「対処する」を添えず、進捗の待ち・済みに失敗として並び、実行の詳細で理由を読める（#1330）", async ({ page }) => {
+test("レフェリーが捌いている止まりは、「対処する」を添えず、進捗の待ち・済みに失敗として並び、実行の詳細で理由と受け持つ者を読める（#1330・#1507）", async ({ page }) => {
   const world = await open(page, 2);
   const base = runOnly(3);
   const reason = "検査が 3 回落ちた: expected 1 / received 2";
-  const items = [{ kind: "issue", repo: "acme-app", name: "#31", result: "stuck", reason, title: "一覧の絞り込みを直す", position: null, waits: null }];
+  const items = [{ kind: "issue", repo: "acme-app", name: "#31", result: "stuck", reason, title: "一覧の絞り込みを直す", position: null, waits: null, since: new Date().toISOString() }];
   const runs = [{ ...base.queue.runs[0]!, repo: "acme-app", issue: 31, result: "stopped", step: "step-3", reason, settled: false }];
   world.replies["session_queues.list"] = listOf([{ ...base, queue: { ...base.queue, status_version: "1", state: "running", concurrency: 2, command: "supervisor", items, runs } }]);
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
@@ -301,9 +301,11 @@ test("レフェリーが捌いている止まりは、「対処する」を添�
   await expect(body.locator('section[data-later] [data-part="card-name"]')).toHaveText(["失敗 1"]);
   await expect(body.locator('[data-part="handle"]')).toHaveCount(0);
   await card("failed").locator(":scope > details > summary").click();
+  await expect(card("failed").locator('[data-entry="acme-app/#31"]')).toContainText("レフェリーが対応中");
   await card("failed").getByRole("link", { name: /^#31/ }).click();
   const detail = page.getByRole("complementary", { name: "実行の詳細" });
   await expect(detail.locator(".nd-run-reason")).toHaveText(`理由: ${reason}`);
+  await expect(detail.locator('[data-part="run-holder"]')).toContainText("受け持ち: レフェリー");
   // 人が手を打つ入口（会話に対処を頼む・対処済みにする）を出さない
   await expect(detail.getByRole("button", { name: "会話に対処を頼む" })).toHaveCount(0);
 });

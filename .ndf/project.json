@@ -133,7 +133,7 @@
         {
           "target": "本番のリリース（main へのマージ。本番の環境ができるまで反映先は無い）",
           "kind": "auto",
-          "trigger": "develop から main への Pull Request のマージを本番のリリースとする。本番の環境ができるまで、実際に反映される先は無い。反映のパイプラインの起点を develop へ切り替えるまでは、main への push でパイプラインが起動する（反映の段への遷移は止めてある）。この行は main へのマージの前にリリース承認ゲートを通すために置くので、消さず、手で反映の行にしない（https://github.com/devbasex/nd-factory/issues/205）",
+          "trigger": "develop から main への Pull Request のマージを本番のリリースとする。本番の環境ができるまで、実際に反映される先は無い。反映のパイプラインの起点を develop へ切り替えるまでは、main への push でパイプラインが起動する（反映の段への遷移は止めてある）。この行は main へのマージの前にリリース承認ゲートを通すために置くので、消さず、手で反映の行にしない",
           "channel": "production",
           "versioned": false
         },

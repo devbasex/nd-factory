@@ -10,7 +10,7 @@ const inProject = { holder: "project", project_id: PRJ };
 
 function purgeWorld() {
   const lines: string[] = [];
-  const w = world({ encrypt: async () => new Uint8Array([1]), logSink: (line) => lines.push(line) });
+  const w = world({ encrypt: async () => ({ ciphertext: new Uint8Array([1]) }), logSink: (line) => lines.push(line) });
   const purge = (outOfTime: () => boolean = () => false) => purgeMovedProjectSecrets({ db: w.db, log: w.log }, outOfTime);
   // 表 secrets の行を、区切りと種類（SECRET・VALUE・NAME・DELETED）で並べる
   const rows = () => w.table.rows("secrets").map((r) => `${String(r["pk"])} ${String(r["sk"]).split("#")[0]} ${String(r["team_id"] ?? "-")}`).sort();

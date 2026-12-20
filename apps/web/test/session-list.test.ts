@@ -100,6 +100,32 @@ describe("セッションのコンテナの状態", () => {
     expect(stateOf([past, talk("waiting")], "running", true)).toEqual({ talk: "running", past: "stopped" });
   });
 
+  it("後から始まって終わった会話が残っていても、動いている会話を今の会話にし、計画が動く間は実行中、終わった会話は停止中にする（#1462）", () => {
+    const live = talk("waiting", { session_id: "live", started_at: "2026-01-02T11:00:00.000Z" });
+    const trial = talk("ended", { session_id: "trial", started_at: "2026-01-02T11:30:00.000Z" });
+    expect(stateOf([live, trial], "running", true)).toEqual({ live: "running", trial: "stopped" });
+    expect(stateOf([trial, live], "running")).toEqual({ live: "idle", trial: "stopped" });
+    expect(listed([live, trial], { containers: held("running") }).map((row) => [row.row.session_id, row.isCurrent])).toEqual([
+      ["live", true],
+      ["trial", false],
+    ]);
+    // 状態の届いていない会話（前の版の nd ランタイム）は、終わったと分からないので終わっていない方に数える
+    const old = talk("ended", { session_id: "old", started_at: "2026-01-02T11:30:00.000Z" });
+    expect(stateOf([session("unknown", { container_id: SES, started_at: "2026-01-02T11:00:00.000Z" }), old], "running", true)).toEqual({ unknown: "running", old: "stopped" });
+  });
+
+  it("すべて終わった会話だけのコンテナと、中継が切り替えた会話は、今までどおり 1 行で出る（#1462）", () => {
+    const first = talk("ended", { session_id: "first", started_at: "2026-01-02T10:00:00.000Z" });
+    const last = talk("ended", { session_id: "last", started_at: "2026-01-02T11:00:00.000Z" });
+    const ended = listed([first, last], { containers: held("running"), queueRunning: new Set([`pc/${SES}`]) });
+    expect(ended.filter((row) => row.isCurrent).map((row) => [row.row.session_id, row.state])).toEqual([["last", "running"]]);
+    // 切り替える前の会話の終わりがまだ届いていなくても、1 本の会話の 1 行が今の会話になる
+    const before = talk("working", { session_id: "before", started_at: "2026-01-02T10:00:00.000Z" });
+    const after = talk("ended", { session_id: "after", started_at: "2026-01-02T11:00:00.000Z", continues: "before" });
+    const relayed = listed([before, after], { containers: held("running"), queueRunning: new Set([`pc/${SES}`]) });
+    expect(relayed.map((row) => [row.row.session_id, row.earlier.map((e) => e.session_id), row.isCurrent, row.state])).toEqual([["after", ["before"], true, "running"]]);
+  });
+
   it("会話のまだ無いセッションは、準備の途中なら実行中、失敗なら停止中の行にし、会話ができたら出さない", () => {
     const bare = (state: ContainerRow["state"], sessions: SessionRow[] = []) => containersWithoutSession({ machines: [machine("pc")], sessions, containers: held(state) });
     expect(bare("preparing").map((row) => [row.row.container_id, row.row.session_id, row.name, row.branch, row.state])).toEqual([[SES, SES, "acme/web", "run/7", "running"]]);

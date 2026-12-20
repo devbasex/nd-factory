@@ -5,7 +5,8 @@ import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { isContentRejected } from "@nd-factory/core/retry";
 import type { LocalMachineRoutes } from "../local/index.ts";
-import type { ApprovalMachineRoutes } from "../decisions/session.ts";
+import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
+import type { Id } from "@nd-factory/core/ids";
 import { heartbeatsCreate } from "./heartbeats.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
@@ -89,7 +90,7 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
     const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
     if (!webOriginReported) {
       webOriginReported = true;
-      log.error("画面の URL の環境変数が無いか形が違うので、共有文書の置き場を伝えられない", { env: API_ENV_NAMES.webOrigin });
+      log.error("フロントの URL の環境変数が無いか形が違うので、共有文書の置き場を伝えられない", { env: API_ENV_NAMES.webOrigin });
     }
     const response = await handle(event, deps, local, approvals, log).catch((error: unknown) => {
       const cause = error instanceof Error && error.cause instanceof Error ? { cause: error.cause.name } : {};
@@ -193,7 +194,8 @@ type Exchange = {
   readonly nowMs: number;
 };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string };
+// conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> } };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -252,12 +254,13 @@ async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
 }
 
 // 承認資料と答えの受け渡し。要求の照合と記録を先に確定させ、依頼はその後に 1 つずつ別のトランザクションで書く。
-// 途中で投げたら 503 にし、マシンが同じ要求を送り直す
+// 途中で投げたら 503 にし、マシンが同じ要求を送り直す。同じ問いへ前の答えを送り直したら、主体 system の行を依頼と同じトランザクションで残す
 async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, approvals, auditOf, log } = exchange;
   const request = approvalRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [auditOf()], async () => ({ result: await approvals.create(deps.db, auth.row, request.data, deps.clock, log) }));
+  const resent: ResentAudit = ({ approvalId, projectId, reasons }) => auditOf({ system: { projectId }, targetIds: { approval_id: approvalId }, reasons });
+  return commitAndReply(exchange, [auditOf()], async () => ({ result: await approvals.create(deps.db, auth.row, request.data, deps.clock, log, resent) }));
 }
 
 async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {
@@ -277,12 +280,19 @@ async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResp
   });
 }
 
-// オーガナイザーの返し（#1385）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く
+// バトラーかオーガナイザーの返し（#1385・#1445）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く。
+// 当てた返しは、返した者（バトラーかオーガナイザー）を主体に添えて要素ごとに記録に残し、オーガナイザーへ知らせた文は会話の文を作る操作として残す
 async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, approvals, auditOf, log } = exchange;
   const request = approvalTriagesRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [auditOf()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, deps.clock, log) }));
+  const context = {
+    clock: deps.clock,
+    log,
+    audit: ({ by, targetIds, index }: { readonly by: "organizer" | "butler"; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => auditOf({ conversationRole: by, targetIds, itemIndex: index }),
+    ask: { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) },
+  };
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, context) }));
 }
 
 // セッションのコンテナの指示と知らせの受け渡し。承認と同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
@@ -290,9 +300,9 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
-  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, handovers, materials } = asked.data;
+  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, handovers, materials, forces } = asked.data;
   return commitAndReply(exchange, [auditOf()], async () => {
-    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, nowMs });
+    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
     return editors === true ? { ...instructions, editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : instructions;
   });
@@ -302,14 +312,16 @@ async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
   const reports = sessionReportsRequest.safeParse(json);
   if (!reports.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs) }));
+  // 後から渡したシークレットを会話へ知らせた文は、会話の文を作る操作として 1 行ずつ残す（ハートビートの自動の依頼と同じ）
+  const notice = { userId: auth.userId, clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
+  return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice) }));
 }
 
 // セッションに渡すシークレットと、クラウドの 1 時間の証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
 // 渡せないときは、理由を返さずに null を返す。本文はログに出さない
 type Sealed = { readonly ok: true; readonly sealed: SealedSecrets; readonly auditIds: Readonly<Record<string, unknown>>; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly refusal: string };
 
-async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange): Promise<{ readonly sessionId: string; readonly sealed: Sealed } | null> {
+async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange): Promise<{ readonly sessionId: string; readonly sealed: Sealed; readonly revision?: number } | null> {
   if (operation === CLOUD_TOKENS_OPERATION) {
     const request = cloudTokensRequest.safeParse(json);
     if (!request.success) return null;
@@ -319,7 +331,7 @@ async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange):
   const request = sessionSecretsRequest.safeParse(json);
   if (!request.success) return null;
   const delivered = await local.deliverSecrets(deps.db, auth.row, request.data, nowMs);
-  return { sessionId: request.data.session_id, sealed: delivered.ok ? { ...delivered, auditIds: { secret_ids: delivered.secretIds } } : delivered };
+  return { sessionId: request.data.session_id, sealed: delivered.ok ? { ...delivered, auditIds: { secret_ids: delivered.secretIds } } : delivered, ...(delivered.ok ? { revision: delivered.revision } : {}) };
 }
 
 async function sealedExchange(exchange: Exchange): Promise<HttpResponse> {
@@ -331,7 +343,7 @@ async function sealedExchange(exchange: Exchange): Promise<HttpResponse> {
   const audit = auditOf(sealed.ok ? { targetIds: { session_id, ...sealed.auditIds } } : { targetIds: { session_id }, reasons: [isCloud ? "cloud_tokens_unavailable" : "secrets_unavailable"] });
   return commitAndReply(exchange, [...(sealed.ok ? sealed.writes : []), audit], async () => {
     if (!sealed.ok) log.warn(isCloud ? "クラウドの証明を渡さない" : "シークレットを渡さない", { machine_id: auth.machineId, session_id, reason: sealed.refusal });
-    return { sealed: sealed.ok ? sealed.sealed : null };
+    return { sealed: sealed.ok ? sealed.sealed : null, ...(answer.revision === undefined ? {} : { revision: answer.revision }) };
   });
 }
 

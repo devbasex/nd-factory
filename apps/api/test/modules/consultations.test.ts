@@ -34,7 +34,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
       },
     }),
   } as unknown as GithubApp;
-  const w = world({ github: app, encrypt: async (value) => new Uint8Array(Buffer.from(value)) });
+  const w = world({ github: app, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
   w.project(WORK, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/Notes", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z" }));
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: "2026-12-01T00:00:00.000Z", work_project_id: WORK }));

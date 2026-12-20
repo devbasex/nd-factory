@@ -655,7 +655,7 @@ describe("repairIdentity（旧形式の補い）", () => {
 
 describe("表の行の種類の RowCodec", () => {
   // 版を上げる途中の行の種類（読み手だけが次の版を読み、書き手は前の版で書く 1 回目の反映）
-  const RAISING = ["local_input"];
+  const RAISING = ["local_input", "secret_value"];
 
   it("版を上げる途中の行のほかは、どの行の種類も版 1 だけを読み書きする", () => {
     for (const spec of Object.values(TABLES)) {
@@ -667,6 +667,11 @@ describe("表の行の種類の RowCodec", () => {
         expect(ROW_CODECS[row.name]).toBe(row.codec);
       }
     }
+  });
+
+  it("secret_value: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く。包んだ暗号文だけを版 2 の書き手が書く（#1505）", () => {
+    const codec = ROW_CODECS["secret_value"]!;
+    expect([codec.latest.version, codec.previous?.version, codec.writeVersion, codec.downgradable]).toEqual([2, 1, 1, true]);
   });
 
   it("local_input: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く（画像を添える #1045 の 1 回目の反映）", () => {
@@ -725,7 +730,7 @@ describe("表の行の種類の RowCodec", () => {
   const NEW_VERSION = ["login", "login_subject", "login_link", "idempotency", "answer", "delegation_used"];
   // U3b より後に足した行の種類。U3b より前の書き手が保存した行が無いため、旧形式の補いを持たない（解除の予約は #106 の詳細設計、手元のマシンと手元の会話は #399 の詳細設計、相談の差分は #819。
   // 手元のマシンの行は teams から db-local へ移した新しい形で、移行も無い）
-  const AFTER_U3B = ["login_delete", "machine", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "consultation_diff", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull", "github_flow", "github_installation", "primary_repository", "approval_ref", "approval_material", "open_approval", "allowed_domain", "secret", "secret_value", "secret_name", "secret_deleted"];
+  const AFTER_U3B = ["login_delete", "machine", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "consultation_diff", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull", "github_flow", "github_installation", "primary_repository", "approval_ref", "approval_material", "open_approval", "answered_digest", "allowed_domain", "secret", "secret_value", "secret_name", "secret_deleted"];
   const identityCases = Object.entries(ROW_CASES).filter(([name]) => name !== "audit" && !AFTER_U3B.includes(name));
 
   it.each(AFTER_U3B)("%s: U3b より後に足した行の種類は旧形式の補いを持たない", (name) => {

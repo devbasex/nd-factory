@@ -952,7 +952,7 @@ describe("項目の行の状態と今の値（現状固定。#1067）", () => {
   const unread = () => ({ ok: false, status: 503, reason: "unavailable" });
   const every = (answer: () => unknown) => ({ "notification_targets.list": answer, "allowed_domains.list": answer, "secrets.list": answer });
   it.each<[string, Partial<Record<string, () => unknown>>, FrameState["teams"], unknown[]]>([
-    ["0 件", every(() => list([])), [], [["unset", "画面を開いていないときも、承認の依頼などを受け取れます"], ["unset", "外部のリンクは、開く前に毎回行き先を確認します"], ["unset", "API キーや接続情報を登録できます"], ["unset", "チームの作成が必要です"]]],
+    ["0 件", every(() => list([])), [], [["unset", "フロントを開いていないときも、承認の依頼などを受け取れます"], ["unset", "外部のリンクは、開く前に毎回行き先を確認します"], ["unset", "API キーや接続情報を登録できます"], ["unset", "チームの作成が必要です"]]],
     ["読めない", every(unread), null, [["unknown", null], ["unknown", null], ["unknown", null], ["unknown", null]]],
     [
       "1 件以上",

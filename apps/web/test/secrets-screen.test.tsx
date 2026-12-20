@@ -341,10 +341,10 @@ describe("登録で選ぶツール", () => {
   it("ファイルの大きさをバイトで示し、上限を超えたら減らすよう案内して送らない", async () => {
     const { host, sent } = screen(PROJECT, [[]]);
     await openNew(host, "AWS（SSO の設定）");
-    typeInto(field(host, "値"), "あ".repeat(1_365));
-    expect(host.textContent).toContain("値の大きさ: 4,095 / 4,096 バイト");
+    typeInto(field(host, "値"), "あ".repeat(10_922));
+    expect(host.textContent).toContain("値の大きさ: 32,766 / 32,768 バイト");
     expect(host.querySelector('[data-part="too-big"]')).toBeNull();
-    typeInto(field(host, "値"), "あ".repeat(1_366));
+    typeInto(field(host, "値"), "あ".repeat(10_923));
     expect(host.querySelector('[data-part="too-big"]')!.textContent).toContain("使う profile だけ");
     click(exact(host, "登録"));
     expect(field(host, "値")!.getAttribute("aria-invalid")).toBe("true");

@@ -2,9 +2,10 @@ import { SESSION_NAME_MAX, shortSessionId } from "@nd-factory/contracts/rows/loc
 import { useEffect, useRef, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { Button } from "../../ui/button.tsx";
+import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { useDraft } from "../../ui/draft.ts";
+import { MenuCopy, MenuItem } from "../../ui/menu.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
@@ -19,12 +20,12 @@ export const canRename = (container: ContainerRow): boolean => container.state !
 
 /**
  * 短いセッション ID のボタン。押すと S12 の形の文字をコピーする。まだ付いていなければ何も出さない。
- * 見出しは S12 だけを出す。inMenu なら一覧の行の「⋯」の中に置くので、何をコピーするかを文字で出す
+ * 見出しは S12 だけを出す。inMenu なら「⋯」の中の項目にし、何をコピーするかを文字で出す
  */
 export function ShortIdCopy({ container, inMenu = false }: { container: Pick<ContainerRow, "short_id"> | null; inMenu?: boolean }) {
   if (container === null || container.short_id === null) return null;
   const id = shortSessionId(container.short_id);
-  return inMenu ? <CopyButton text={id} named labelKey="local.rename.copyShortId" values={{ id }} /> : <CopyButton text={id} shown={id} labelKey="local.rename.copyShortId" values={{ id }} className="nd-short-id" />;
+  return inMenu ? <MenuCopy text={id} labelKey="local.rename.copyShortId" shownKey="local.rename.copyShortIdItem" values={{ id }} /> : <CopyButton text={id} shown={id} labelKey="local.rename.copyShortId" values={{ id }} className="nd-short-id" />;
 }
 
 type RenameProps<R extends "R2" | "R17"> = {
@@ -48,38 +49,47 @@ function useRename<R extends "R2" | "R17">({ client, io, container, returnTo, re
   };
 }
 
-/** 名前を変える欄。空では確定できない（空の名前と、自動で変わる名前を持たない） */
-export function RenameForm<R extends "R2" | "R17">({ client, io, container, shown, returnTo, reload }: RenameProps<R>) {
+/** 一覧の行の「⋯」の「名前を変更」。押すと欄のダイアログを開き、確定したら閉じる。結果の文は、項目の下に残す */
+export function RenameItem<R extends "R2" | "R17">({ client, io, container, shown, returnTo, reload }: RenameProps<R>) {
   const { t } = useI18n();
-  const { action, disabled, save } = useRename({ client, io, container, returnTo, reload });
-  // 欄の始めの値。書き換えていなければ送らない
-  const [initial] = useState(container.name ?? shown);
-  const [name, setName] = useState(initial);
+  const rename = useRename({ client, io, container, returnTo, reload });
+  const [open, setOpen] = useState(false);
   const online = io.online();
-  const trimmed = name.trim();
-  // 照合できない間の押下を聞くダイアログは、欄の送信に巻き込まないよう form の外に置く
   return (
     <>
+      <MenuItem icon="edit" disabled={rename.disabled} reason={online ? null : t("common.needsConnection")} onSelect={() => setOpen(true)}>
+        {t("local.rename.open")}
+      </MenuItem>
+      {open ? <RenameDialog rename={rename} initial={container.name ?? shown} online={online} onClose={() => setOpen(false)} /> : <ActionNotes action={rename.action} online={online} />}
+      <AskDialog action={rename.action} />
+    </>
+  );
+}
+
+// 名前を変える欄のダイアログ。空では確定できない（空の名前と、自動で変わる名前を持たない）。書き換えていなければ送らない
+function RenameDialog({ rename, initial, online, onClose }: { rename: ReturnType<typeof useRename>; initial: string; online: boolean; onClose: () => void }) {
+  const { t } = useI18n();
+  // 開いたときの名前。開いている間に一覧を読み直しても、比べる元を変えない
+  const [saved] = useState(initial);
+  const [name, setName] = useState(saved);
+  const trimmed = name.trim();
+  const blocked = rename.disabled || !online || trimmed === "" || trimmed === saved;
+  const save = () => {
+    if (!blocked) rename.save(trimmed, onClose);
+  };
+  return (
+    <ConfirmDialog open title={t("local.rename.open")} body={t("local.rename.hint")} confirmLabel={t("local.rename.save")} confirmDisabled={blocked} onConfirm={save} onClose={onClose}>
       <form
-        className="nd-rename"
         data-part="rename"
         onSubmit={(event) => {
           event.preventDefault();
-          if (trimmed === "" || trimmed === initial) return;
-          save(trimmed);
+          save();
         }}
       >
-        <TextField label={t("local.rename.label")} value={name} onChange={setName} saved={initial} maxLength={SESSION_NAME_MAX} />
-        <div className="nd-control-buttons">
-          <Button type="submit" variant="primary" needsConnection={!online} disabled={disabled || trimmed === "" || trimmed === initial}>
-            {t("local.rename.save")}
-          </Button>
-        </div>
-        <p className="nd-note">{t("local.rename.hint")}</p>
-        <ActionNotes action={action} online={online} />
+        <TextField label={t("local.rename.label")} value={name} onChange={setName} saved={saved} maxLength={SESSION_NAME_MAX} />
       </form>
-      <AskDialog action={action} />
-    </>
+      <ActionNotes action={rename.action} online={online} />
+    </ConfirmDialog>
   );
 }
 

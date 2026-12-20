@@ -25,7 +25,10 @@ const CLOUD_LINES: Readonly<Record<CloudName, string>> = {
   gcp: "Google Cloud（nd-factory が 1 時間の証明を渡す。gcloud と SDK の両方が、そのまま使える）",
 };
 
-const repositoryLine = ({ github_repo, primary }: SessionProject["repositories"][number]): string => `- ${github_repo}（${primary ? "主リポジトリ" : "サブリポジトリ"}。clone の場所は ${WORK}/${github_repo.slice(github_repo.indexOf("/") + 1)}）`;
+/** リポジトリ（owner/name）の、セッションのコンテナの中の clone の場所 */
+export const clonePathOf = (githubRepo: string): string => `${WORK}/${githubRepo.slice(githubRepo.indexOf("/") + 1)}`;
+
+const repositoryLine = ({ github_repo, primary }: SessionProject["repositories"][number]): string => `- ${github_repo}（${primary ? "主リポジトリ" : "サブリポジトリ"}。clone の場所は ${clonePathOf(github_repo)}）`;
 
 const secretLine = ({ name, kind, description }: SessionProject["secrets"][number]): string => `- ${name}（${kind === "env" ? "環境変数に値" : "環境変数にファイルのパス"}）: ${description ?? "用途の説明は無い"}`;
 
@@ -38,7 +41,7 @@ export function projectContext(project: SessionProject): string {
       ? "サブリポジトリは、利用者の許可が出ているものとみなし、利用者に問わずに ndf supervisor の計画へ加え、その Issue を流してよい。計画が回っていれば、開始と再開のときに nd-factory が主リポジトリとサブリポジトリを計画へ加える。"
       : null;
   return [
-    `nd-factory: このセッションのプロジェクト「${project.name}」の設定（nd-factory の画面で設定したもの。写しは ${SESSION_PROJECT_FILE}）:`,
+    `nd-factory: このセッションのプロジェクト「${project.name}」の設定（nd-factory のフロントで設定したもの。写しは ${SESSION_PROJECT_FILE}）:`,
     "リポジトリ:",
     ...project.repositories.map(repositoryLine),
     ...(plan === null ? [] : [plan]),
@@ -48,4 +51,4 @@ export function projectContext(project: SessionProject): string {
 }
 
 /** 写しが変わったときの知らせ。設定の変更が、動いている会話に届いたことを伝える */
-export const changedProjectContext = (project: SessionProject): string => `nd-factory: 画面でプロジェクトの設定が変わった。今の設定は次のとおり。\n${projectContext(project)}`;
+export const changedProjectContext = (project: SessionProject): string => `nd-factory: フロントでプロジェクトの設定が変わった。今の設定は次のとおり。\n${projectContext(project)}`;

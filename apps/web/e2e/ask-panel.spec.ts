@@ -45,9 +45,10 @@ test("会話には質問の行を 1 行だけ残し、判断資料で、何を�
   await expect(card(page).locator("[data-option]")).toHaveCount(0);
   await card(page).getByRole("link", { name: "判断資料を読む" }).click();
   await expect(panel(page)).toContainText("e2e の確かめの場所が決まらず");
-  await expect(panel(page).locator('[data-option="足す"]')).toContainText("月の費用が増える");
-  await expect(panel(page).locator('[data-option="足さない"]')).toContainText("推奨");
-  await expect(panel(page).locator('[data-part="ask-recommendation"]')).toContainText("待ちは 1 日で済み");
+  // 決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つの並びで出す（#1488）
+  await expect(panel(page).locator('[data-outline-option="足す"]')).toContainText("月の費用が増える");
+  await expect(panel(page).locator('[data-outline-option="足さない"]')).toContainText("推奨");
+  await expect(panel(page).locator('[data-outline="recommendation"]')).toContainText("待ちは 1 日で済み");
   expect(await smallTargets(page)).toEqual([]);
   const tags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
   expect((await new AxeBuilder({ page }).include("[data-approval]").withTags(tags).analyze()).violations.map((v) => v.id)).toEqual([]);
@@ -65,15 +66,15 @@ test("文中の根拠のリンクを押すと、横の判断資料の根拠の�
   await expect(opened).toContainText("ENVIRONMENTS");
   await expect(panel(page).locator('[data-evidence="1"]').getByRole("link", { name: "GitHub で開く" })).toHaveAttribute("href", "https://github.com/acme/api/issues/34");
 
-  // 判断資料の概要の文中のリンクも、同じ根拠を開く
+  // 判断資料の概要には、5 つの並びに無い欄だけを出す
   await panel(page).getByRole("button", { name: "概要" }).click();
   await expect(panel(page).locator('[data-tab="overview"]')).toContainText("推奨が変わる場合");
   await expect(panel(page).locator('[data-tab="overview"]')).toContainText("後から足せる");
   await panel(page).getByRole("button", { name: "選択肢の比較" }).click();
   await expect(panel(page).locator('[data-part="ask-compare"]')).toContainText("費用");
   await expect(panel(page).locator('[data-sample="足す"]')).toContainText("e2e");
-  await panel(page).getByRole("button", { name: "概要" }).click();
-  await panel(page).locator('[data-tab="overview"] [data-evidence-link="0"]').first().click();
+  // 5 つの並びの要点の文中のリンクも、同じ根拠を開く
+  await panel(page).locator('[data-outline="points"] [data-evidence-link="0"]').first().click();
   await expect(panel(page).locator('[data-evidence="0"]')).toHaveAttribute("aria-current", "true");
 });
 

@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { RowKey } from "../../src/rows/common.ts";
 import { auditKey, auditRow } from "../../src/rows/audit.ts";
-import { answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, approvalRow, materialPartKey, materialPartRow, openApprovalKey, openApprovalRow } from "../../src/rows/decisions.ts";
+import { answeredDigestKey, answeredDigestRow, answerKey, answerRow, approvalKey, approvalRefKey, approvalRefRow, approvalRow, materialPartKey, materialPartRow, openApprovalKey, openApprovalRow } from "../../src/rows/decisions.ts";
 import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
@@ -422,6 +422,22 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       updated_at: AT,
     },
   },
+  answered_digest: {
+    schema: answeredDigestRow,
+    keyOf: answeredDigestKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      container_id: id("ses", 1),
+      digest: "a".repeat(64),
+      approval_id: id("apr", 1),
+      project_id: id("prj", 1),
+      expire_at: 1_900_000_000,
+    },
+  },
   session_queue: {
     schema: sessionQueueRow,
     keyOf: sessionQueueKey,
@@ -755,7 +771,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: USR, updated_at: AT },
   },
-  secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
+  secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 2, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
   secret_name: { schema: secretNameRow, keyOf: secretNameKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN" } },
   secret_deleted: { schema: secretDeletedRow, keyOf: secretDeletedKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", deleted_by: USR, deleted_at: AT, expire_at: 1795000000 } },
   approval_material: {

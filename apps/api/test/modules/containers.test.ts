@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { HeartbeatQueue, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
@@ -147,6 +148,17 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.list()).toMatchObject([{ state: "resuming", unsaved: null }]);
   });
 
+  it("止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）を一覧で返し、次の指示で消す（#1494）", async () => {
+    const at = setup();
+    const session = await at.running();
+    const left = { unpushed: [{ repository: "web", branch: "feature/login", reason: "rejected" as const }], runs: [12] };
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped", left });
+    expect(await at.list()).toMatchObject([{ state: "stopped", stop_left: left }]);
+    await at.change("resume", session);
+    expect((await at.list())[0]).not.toHaveProperty("stop_left");
+  });
+
   it("未保存の変更を知らされたら消さず、人が確かめた中身を添えた削除だけを渡す。消し終えたら行も消す", async () => {
     const at = setup();
     const session = await at.running();
@@ -184,6 +196,159 @@ describe("始める・停止・再開・削除", () => {
     at.now.ms += 1;
     await at.list();
     expect(connections.posted).toHaveLength(1);
+  });
+});
+
+describe("再起動（#1494）", () => {
+  // nd ランタイムの知らせ。エンドポイントと同じく持ち主を添える（再開の照らしに使う）
+  const reportAs = async (at: ReturnType<typeof setup>, session_id: string, over: object) => {
+    const generation = (await at.instructions()).find((i) => i.session_id === session_id)?.generation ?? 1;
+    const notice = { userId: OWNER, clock: at.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(at, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds }) };
+    return sessionReportsCreate(at.db, MCH, [{ session_id, generation, ...over } as SessionReport], at.now.ms, undefined, notice);
+  };
+  const restart = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.call(principal, "session_containers.restart", { machine_id: MCH, session_id }, false);
+
+  it("1 回の操作で止めて、止まった知らせを受けたら API が再開を指示する。画面を読まなくても進み、同じ指示の 2 回目は何も書かない", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await restart(at, session)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await restart(at, session)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await at.list()).toMatchObject([{ state: "stopping", restarting: true }]);
+    // nd ランタイムが起き直しても、終わっていない指示は同じ形でもう一度渡る
+    expect(await at.instructions()).toMatchObject([{ kind: "stop", generation: 2 }]);
+    expect(await at.instructions()).toMatchObject([{ kind: "stop", generation: 2 }]);
+    expect(await reportAs(at, session, { kind: "stopped" })).toEqual(["recorded"]);
+    expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 3 }]);
+    const [row] = await at.list();
+    expect(row).toMatchObject({ state: "resuming", step: "image", problem: null, resumed_at: new Date(at.now.ms).toISOString() });
+    expect(row).not.toHaveProperty("restarting");
+    await reportAs(at, session, { kind: "running" });
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+
+  it("再起動で止めたときの支度の残りは、再開した後も一覧に残す（#1494）", async () => {
+    const at = setup();
+    const session = await at.running();
+    const left = { unpushed: [{ repository: "web", branch: "main", reason: "protected" as const }], runs: [] };
+    await restart(at, session);
+    await reportAs(at, session, { kind: "stopped", left });
+    await reportAs(at, session, { kind: "running" });
+    expect(await at.list()).toMatchObject([{ state: "running", stop_left: left }]);
+  });
+
+  it("再起動の途中で停止か削除を押すと、止まった後に再開しない", async () => {
+    const at = setup();
+    const stopped = await at.running();
+    await restart(at, stopped);
+    expect(await at.change("stop", stopped)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await at.list()).toMatchObject([{ state: "stopping" }]);
+    expect((await at.list())[0]).not.toHaveProperty("restarting");
+    await reportAs(at, stopped, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
+    expect(await at.instructions()).toEqual([]);
+
+    const deleted = await at.running();
+    await restart(at, deleted);
+    expect(await at.change("delete", deleted)).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${deleted}` })).not.toHaveProperty("restart_at");
+  });
+
+  it("止める段で失敗したら、再開せずに失敗の段階と理由を残す", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await reportAs(at, session, { kind: "failed", step: "stop", problem: { code: "stop_failed", text: "docker stop" } });
+    expect(await at.list()).toMatchObject([{ state: "failed", step: "stop", problem: { code: "stop_failed" } }]);
+    expect((await at.list())[0]).not.toHaveProperty("restarting");
+    expect(await at.instructions()).toEqual([]);
+  });
+
+  it("止めた後に再開を断られたら、停止中のまま理由を残す。「再開」で続けられる", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    // 止めている間に、このマシンでチームを使わなくした
+    await at.use(TEAM, "off_keep");
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } }]);
+    expect(await at.instructions()).toEqual([]);
+    await at.use(TEAM, "on");
+    expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await at.list()).toMatchObject([{ state: "resuming", problem: null }]);
+  });
+
+  it("止める前に分かる断りは、止めずに断る。動いていないセッションは受けない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.use(TEAM, "off_keep");
+    expect(await restart(at, session)).toEqual(refusal(409, "team_not_enabled"));
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+    await at.use(TEAM, "on");
+    await at.change("stop", session);
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await restart(at, session)).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("持ち主のほか、委任（AI のエージェント）とほかの人からの再起動は断る", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await restart(at, session, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await restart(at, session, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+});
+
+describe("強制再起動・強制停止・強制削除（#1494）", () => {
+  const forces = (at: ReturnType<typeof setup>, withForces = true) => sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withForces, nowMs: at.now.ms });
+
+  it("強制停止は stop に印を付けて渡し、受けられない前の版には付けない。強制でない指示を出すと印を消す", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.change("stop", session, { force: true })).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect((await forces(at)).instructions).toMatchObject([{ kind: "stop", force: true }]);
+    expect((await forces(at, false)).instructions[0]).not.toHaveProperty("force");
+    await at.report(session, { kind: "stopped" });
+    expect(await at.change("resume", session)).toMatchObject({ ok: true });
+    expect((await forces(at)).instructions[0]).not.toHaveProperty("force");
+    expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${session}` })).not.toHaveProperty("force");
+  });
+
+  it("強制再起動は強制で止め、止まった知らせの後は同じ会話のまま再開を指示する", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.call(human(OWNER), "session_containers.restart", { machine_id: MCH, session_id: session, force: true }, false)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect((await forces(at)).instructions).toMatchObject([{ kind: "stop", force: true }]);
+    const notice = { userId: OWNER, clock: at.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(at, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds }) };
+    await sessionReportsCreate(at.db, MCH, [{ session_id: session, generation: 2, kind: "stopped" } as SessionReport], at.now.ms, undefined, notice);
+    const [start] = (await forces(at)).instructions;
+    expect(start).toMatchObject({ kind: "start", generation: 3 });
+    expect(start).not.toHaveProperty("force");
+  });
+
+  it("強制削除も、失われるものの確かめを通らなければ消さない。確かめた数を添えて強制で送り直すと消す", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.change("delete", session, { force: true })).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect((await forces(at)).instructions).toMatchObject([{ kind: "delete", force: true, confirmed: null }]);
+    await at.report(session, { kind: "unsaved", state: "running", unsaved: UNSAVED });
+    expect(await at.list()).toMatchObject([{ state: "running", unsaved: UNSAVED }]);
+    expect(await at.change("delete", session, { force: true, confirmed: UNSAVED })).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect((await forces(at)).instructions).toMatchObject([{ kind: "delete", force: true, confirmed: UNSAVED }]);
+    // 同じ確かめの 2 回目は何も書かず、強制でない削除に替えると新しい指示にする
+    const generation = (await forces(at)).instructions[0]?.generation;
+    await at.change("delete", session, { force: true, confirmed: UNSAVED });
+    expect((await forces(at)).instructions[0]?.generation).toBe(generation);
+    await at.change("delete", session, { confirmed: UNSAVED });
+    expect((await forces(at)).instructions[0]).not.toHaveProperty("force");
+    await at.report(session, { kind: "deleted" });
+    expect(await at.list()).toEqual([]);
+  });
+
+  it("委任（AI のエージェント）からの強制停止は断る", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.change("stop", session, { force: true }, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
   });
 });
 
@@ -497,7 +662,7 @@ describe("ハートビート", () => {
   });
 
   it("動いているセッションに、値を含まないプロジェクトの設定の写しを返す。シークレットとクラウドは、そのセッションに渡すものだけ（#1143）", async () => {
-    const at = setup({ encrypt: async (value) => new Uint8Array(Buffer.from(value)) });
+    const at = setup({ encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
     const secret = async (name: string, value: string) => (await at.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "env", delivery: "ask", value, description: "社内のレジストリ" })).item["secret_id"] as never;
     const given = await secret("ACME_TOKEN", "acme-secret-value-1");
     await secret("ACME_OTHER", "acme-secret-value-2");
@@ -852,7 +1017,7 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
   });
 });
 
-describe("レフェリーが直せなかった止まりを会話へ自動で頼む（#1084・#1330）", () => {
+describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507）", () => {
   // レフェリーが同じ止まりを 2 回捌いても直らずに上げた項目の理由（devbasex/ai-plugins#6488 の `ndf supervisor --status` の形）
   const REASON = "止まりが直らない（build: 検査が 3 回落ちた）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
   const stoppedRun = (over: Partial<HeartbeatQueue["queue"]["runs"][number]>): HeartbeatQueue["queue"]["runs"][number] => ({
@@ -878,11 +1043,14 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     items: [{ kind: "issue", repo: "web", name: "#102", result: "escalated", reason, title: "一覧の並び順を直す", position: null, waits: null, ...over }],
     runs: [stoppedRun(run)],
   });
-  const asking = async (options: { conversation?: boolean; container?: "running" | "stopped" } = {}) => {
+  const asking = async (options: { conversation?: boolean; butler?: boolean; container?: "running" | "stopped" } = {}) => {
     const w = world();
     w.session({ state: options.container ?? "running" });
     if (options.conversation !== false) {
       w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    }
+    if (options.butler === true) {
+      w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "butler-1", name: "", role: "butler", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
     }
     const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
     const send = (queue: HeartbeatQueue["queue"]) => queuesHeartbeat(w.db, MCH, [{ session_id: SES, queue }], w.now.ms, { clock: w.clock, audit });
@@ -891,7 +1059,9 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     const listed = async () => (await w.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0]!["asked"];
     return { ...w, send, asks, audits, listed };
   };
-  const text = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
+  const text = (reason: string, digest = digestOf("#102", reason)) => `${ask(reason)}\n画面にはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
+  const digestOf = (name: string, reason: string | null) => createHash("sha256").update(JSON.stringify(["web", name, reason])).digest("hex");
+  const ask = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
 
   it("上げた止まりが届くと、人の操作なしで、そのセッションの会話へ「会話に対処を頼む」と同じ文を 1 回だけ作り、操作の記録に 1 行残す。届き続けても頼み直さない", async () => {
     const at = await asking();
@@ -901,7 +1071,17 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     expect(await at.asks()).toEqual([{ container_id: SES, session_id: "organizer-1", question_id: null, answers: [text(REASON)], origin: "ask_conversation", state: "pending" }]);
     expect(at.audits()).toHaveLength(1);
     expect(at.audits()[0]).toMatchObject({ channel: "machine", operation: "local_inputs.create" });
-    expect(await at.listed()).toEqual([{ repo: "web", name: "#102", reason: REASON, at: new Date(T0).toISOString() }]);
+    expect(await at.listed()).toEqual([{ repo: "web", name: "#102", reason: REASON, at: new Date(T0).toISOString(), by: "organizer" }]);
+    // 失敗は通知の行も作らない
+    expect(at.table.rows("notices")).toEqual([]);
+  });
+
+  it("後から始まって終わった会話が残っていても、動いている会話へ頼む（#1462）", async () => {
+    const at = await asking();
+    const later = new Date(T0 + 60_000).toISOString();
+    at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "trial-1", name: "", role: "organizer", started_at: later, files: {}, next_seq: 1, state: { kind: "ended", at: later }, expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    await at.send(stuck(REASON));
+    expect((await at.asks()).map((input) => input.session_id)).toEqual(["organizer-1"]);
   });
 
   it("理由が変われば、新しい失敗として 1 回頼む", async () => {
@@ -925,9 +1105,9 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
 
   it.each([
     ["人が手を打てない止まり（先に終わるべき Issue を待つ）", stuck(REASON, { waits: [{ kind: "blocked_by", issues: [] }] })],
-    ["失敗でない項目", stuck(REASON, { result: "running" })],
+    ["失敗でない項目", stuck(REASON, { result: "running" }, { result: "running", settled: undefined })],
     ["レフェリーが捌いている止まり", stuck("検査が 3 回落ちた", { result: "stuck" })],
-    ["キューに無い止まった実行", { ...stuck(REASON), items: [] }],
+    ["止まった直後の、計画に載っていない実行", { ...stuck(REASON), items: [] }],
     // nd ランタイムの再起動の直後など、Issue と PR の状態をまだ読めていない止まり（#1307）
     ["Issue の状態をまだ読めていない、上げた止まり", stuck(REASON, {}, { settled: undefined })],
     ["Issue が閉じた、上げた止まり", stuck(REASON, {}, { settled: true })],
@@ -941,6 +1121,76 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     const at = await asking();
     await at.send(stuck(REASON, {}, { github: "acme/web" }));
     expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON).replace("記録: web の", "記録: acme/web の")]);
+  });
+
+  // 計画に載っていない止まった実行だけのキュー
+  const stray = (over: Partial<HeartbeatQueue["queue"]["runs"][number]> = {}): HeartbeatQueue["queue"] => ({ ...stuck(REASON, {}, over), items: [] });
+  const release = (reason: string): HeartbeatQueue["queue"] => ({ ...stuck(reason, { kind: "release", name: "patch", result: "stuck", title: null }), runs: [] });
+  const row = async (at: Awaited<ReturnType<typeof asking>>) => (await at.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0] as Record<string, unknown>;
+  const targets = async (at: Awaited<ReturnType<typeof asking>>) => (await at.asks()).map((input) => input.session_id);
+
+  it("リリースの失敗はバトラーへ、レフェリーが直せずに上げた止まりはオーガナイザーへ頼む。バトラーがいなければオーガナイザーへ頼む", async () => {
+    const at = await asking({ butler: true });
+    await at.send(release("衝突した"));
+    expect(await targets(at)).toEqual(["butler-1"]);
+    expect((await at.asks())[0]!.answers[0]).toContain("10 分のうちに直らなければ");
+    expect(await row(at)).toMatchObject({ triager: "butler", asked: [{ name: "patch", by: "butler" }], escalated: [] });
+    const gaveUp = await asking({ butler: true });
+    await gaveUp.send(stuck(REASON));
+    expect(await targets(gaveUp)).toEqual(["organizer-1"]);
+    const alone = await asking();
+    await alone.send(release("衝突した"));
+    expect(await targets(alone)).toEqual(["organizer-1"]);
+  });
+
+  it("捌ける会話が無いセッションでは、捌く者がいないと返す（画面はすぐ人に出す）", async () => {
+    const at = await asking({ conversation: false });
+    await at.send(release("衝突した"));
+    expect(await row(at)).toMatchObject({ triager: null, asked: [] });
+  });
+
+  it("計画に載っていない止まった実行は、少し待っても載らなければ頼む。後で載ってレフェリーが直せずに上げても、同じ会話へ頼む（1 つの失敗を 2 つの会話へ頼まない）", async () => {
+    const at = await asking({ butler: true });
+    await at.send(stray());
+    expect(await targets(at)).toEqual([]);
+    const first = ((await row(at))["queue"] as HeartbeatQueue["queue"]).runs[0]!.since;
+    at.now.ms += 3 * 60_000;
+    await at.send(stray());
+    await at.send(stray());
+    expect(await targets(at)).toEqual(["butler-1"]);
+    // 初めて届いた時刻は、同じ止まりの間は変わらない
+    expect(((await row(at))["queue"] as HeartbeatQueue["queue"]).runs[0]!.since).toBe(first);
+    await at.send(stuck("検査が落ちた", { result: "stuck" }));
+    expect(await targets(at)).toEqual(["butler-1"]);
+    await at.send(stuck(REASON));
+    expect(await targets(at)).toEqual(["butler-1", "butler-1"]);
+  });
+
+  it("捌く者が人へ回すと、わけと人がすることを伏せ字を通して残し、キューの行に添える。バトラーが回したらオーガナイザーへ知らせ、返した者を記録に残す", async () => {
+    const at = await asking({ butler: true });
+    await at.send(release("衝突した"));
+    const secret = `ghp_${"a".repeat(36)}`;
+    const item = { action: "escalate-failure" as const, request_id: uuid(0x91), container_id: SES, digest: digestOf("patch", "衝突した"), reason: `鍵は ${secret}`, todo: "権限を付ける" };
+    at.now.ms += 60_000;
+    expect(await at.triages([item])).toEqual([{ result: "recorded", question_id: null }]);
+    const found = (await row(at))["escalated"] as Record<string, unknown>[];
+    expect(found).toMatchObject([{ repo: "web", name: "patch", reason: "衝突した", todo: "権限を付ける", at: new Date(at.now.ms).toISOString() }]);
+    expect(String(found[0]!["why"])).not.toContain(secret);
+    expect(await targets(at)).toEqual(["butler-1", "organizer-1"]);
+    expect((await at.asks())[1]!.answers[0]).toContain("人へ出した");
+    const audits = at.table.rows("audit").filter((r) => r["operation"] === "machine.approval_triages.create");
+    expect(audits.map((r) => (r["actor"] as Record<string, unknown>)["conversation_role"])).toEqual(["butler"]);
+    // 理由が変われば別の失敗なので、印を返さない
+    await at.send(release("検査が落ちた"));
+    expect(await row(at)).toMatchObject({ escalated: [] });
+  });
+
+  it("今のキューに無い失敗と、ほかのマシンの失敗は、人へ回せない", async () => {
+    const at = await asking({ butler: true });
+    await at.send(release("衝突した"));
+    const item = { action: "escalate-failure" as const, request_id: uuid(0x92), container_id: SES, digest: digestOf("patch", "別の理由"), reason: "わけ", todo: "すること" };
+    expect(await at.triages([item])).toEqual([{ result: "refused", status: 404, reason: "not_found" }]);
+    expect(await at.triages([{ ...item, digest: digestOf("patch", "衝突した") }], MEMBER_MCH, MEMBER)).toEqual([{ result: "refused", status: 404, reason: "not_found" }]);
   });
 
   it("取り下げた文は、頼んだ失敗にしない", async () => {

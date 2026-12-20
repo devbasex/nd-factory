@@ -506,6 +506,36 @@ describe("useScreenRead（写しの値から組む行ありの状態）", () => 
     expect(shownOf(host)).toBe("rows:1 件目");
   });
 
+  it("読み足した続きのページは、端末の写しへ置いてから前の行の後ろに出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const { client, calls } = clientOf<"R17">((_name, items) =>
+      (items[0] as { cursor?: string }).cursor === undefined ? ok([list([row("1 件目")], "c1")]) : ok([list([row("2 件目")])]),
+    );
+    const { io } = ioOf({ device: d.device });
+    function LoadMoreProbe() {
+      const view = useScreenRead(LIST_SPEC, client, io, { generation: g.generation });
+      const text = "value" in view && view.value !== null ? view.value : "";
+      return (
+        <>
+          <p>
+            {view.kind}:{text}
+            {view.loadMore !== null ? " more" : ""}
+          </p>
+          <button onClick={() => view.loadMore?.()}>more</button>
+        </>
+      );
+    }
+    const { host } = render(<LoadMoreProbe />);
+    await settle();
+    expect(shownOf(host)).toBe("rows:1 件目 more");
+    click(host.querySelector("button"));
+    await settle();
+    expect(calls.map((c) => c.items)).toEqual([[{}], [{ cursor: "c1" }]]);
+    expect(shownOf(host)).toBe("rows:1 件目,2 件目");
+    expect(d.snapshots.get("approval/apr_1")?.value).toEqual([row("1 件目"), row("2 件目")]);
+  });
+
   it("送る列の件を重ねた写しの値は、古い印を付けず、読み直した続きを残して出す", async () => {
     const g = generationOf();
     const d = deviceOf(g.generation);
@@ -852,6 +882,36 @@ describe("useScreenRead（R16 のプロジェクトごとの読み分け）", ()
     );
     await settle();
     expect(shownOf(host)).toMatch(/^rows:apr_9/);
+  });
+
+  // 現状固定（#1475）。run と runPerProject の応答の出し方をまとめる前に、端末のデータの有無で分かれる経路を固定する
+  it("端末のデータを使えないとき、404 のプロジェクトをメモリの保留へ渡し、読めた行を出す", async () => {
+    const g = generationOf();
+    const { client } = clientOf<"R16">(() => ok([list([{ id: "apr_1", project_id: "prj_1" }]), missing]));
+    const { io } = ioOf();
+    const hold = { hold: vi.fn(async () => {}), verdict: () => "show" as const, subscribe: () => () => {}, recheck: async () => {}, start: () => () => {} };
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] }))} client={client} io={io} options={{ generation: g.generation, hold }} />,
+    );
+    await settle();
+    expect(shownOf(host)).toBe("rows:apr_1 unread=0");
+    expect(hold.hold.mock.calls).toEqual([["prj_2"]]);
+  });
+
+  // 現状固定（#1475）。端末のデータを使う経路では、404 のプロジェクトをメモリの保留へ渡さない
+  it("端末のデータが応答を保留したら保留の表示にし、404 のプロジェクトをメモリの保留へ渡さない", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    d.device.apply = async () => "held";
+    const { client } = clientOf<"R16">(() => ok([list([{ id: "apr_1", project_id: "prj_1" }]), missing]));
+    const { io } = ioOf({ device: d.device });
+    const hold = { hold: vi.fn(async () => {}), verdict: () => "show" as const, subscribe: () => () => {}, recheck: async () => {}, start: () => () => {} };
+    const { host } = render(
+      <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] }))} client={client} io={io} options={{ generation: g.generation, hold }} />,
+    );
+    await settle();
+    expect(shownOf(host)).toBe("held:");
+    expect(hold.hold).not.toHaveBeenCalled();
   });
 
   it("projects.list を読み切れないと、数を出さずにエラーにする", async () => {

@@ -98,6 +98,7 @@
 | `session_containers.create` | `/v1/session_containers/create` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_containers.restart` | `/v1/session_containers/restart` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.rename` | `/v1/session_containers/rename` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_runs.continue` | `/v1/session_runs/continue` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -127,6 +128,7 @@
 | `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.delete` | `/v1/secrets/delete` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `session_secrets.list` | `/v1/session_secrets/list` | F44 | ツール | — | 読む（read） |
+| `session_secrets.give` | `/v1/session_secrets/give` | F44 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_clouds.list` | `/v1/session_clouds/list` | F44 | ツール | — | 読む（read） |
 | `given_secrets.list` | `/v1/given_secrets/list` | F44 | ツール | — | 読む（read） |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |

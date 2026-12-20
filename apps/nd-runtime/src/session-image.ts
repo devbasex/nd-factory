@@ -2,11 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
 
 // セッションのコンテナのイメージの中身（docs/nd-factory/detail/session-images.md の「イメージ」）。
 // 土台（OS と道具）と、その上に重ねる層（Claude Code・Codex・NDF・Kiro の入口・コンテナの中の手順）の 2 段で、どちらもタグに組み立てのファイルの要約値を入れる。
-// クラウドの CLI は、要るセッションにだけ、もう 1 段重ねる。道具とイメージの版は固定せず、組み立てた時点の最新を使う。
+// クラウドの CLI はイメージに入れず、要るセッションのコンテナへ clis.sh で入れる。道具とイメージの版は固定せず、組み立てた時点の最新を使う。
 // タグは版を含まないので、反映のパイプラインと PC が同じファイルから同じタグを数え、パイプラインが前もって組み立てて置いたもの（PUBLISHED_SESSION_IMAGE）を取って使える。
 // 古くならないよう、nd ランタイムが古くなったイメージを裏で組み立て直す（session-containers.ts）
 
@@ -14,7 +13,6 @@ import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
 const SESSION_FILES = {
   "base.Dockerfile": "session/base.Dockerfile",
   Dockerfile: "session/Dockerfile",
-  "cli.Dockerfile": "session/cli.Dockerfile",
   "clis.sh": "session/clis.sh",
   "kiro.sh": "session/kiro.sh",
   "session.sh": "session/session.sh",
@@ -91,12 +89,3 @@ export function sessionBuildArgs(context: string, tags: { readonly base: string;
     session: ["--tag", tags.session, ...freshArgs(false), ...buildArgs({ BASE: tags.base }), "--file", join(context, "Dockerfile"), context],
   };
 }
-
-/** セッションのイメージ `session` にクラウドの CLI を重ねたイメージのタグと、組み立てる段の名前（cli.Dockerfile の最後の 3 つの段） */
-export function cliImage(files: SessionFiles, session: string, clis: readonly SessionCli[]): { tag: string; target: string } {
-  const target = clis.join("-");
-  return { tag: `${session}-${target}-${digest([files["cli.Dockerfile"]])}`, target };
-}
-
-/** 文脈の置き場 `context` で、イメージ `tools` から取り出し `session` に重ねるクラウドの CLI のイメージ `tag` の、`docker build` の引数 */
-export const cliBuildArgs = (context: string, tools: string, session: string, image: { readonly tag: string; readonly target: string }): string[] => ["--tag", image.tag, "--target", image.target, ...freshArgs(false), ...buildArgs({ TOOLS: tools, BASE: session }), "--file", join(context, "cli.Dockerfile"), context];

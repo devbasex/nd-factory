@@ -13,7 +13,7 @@ const PROJECT_KEY = { pk: `PROJECT#${PRJ}`, sk: "PROJECT" };
 const ME = human(OWNER);
 
 function setup(options: { isPrivate?: () => boolean; configured?: boolean } = {}) {
-  const w = world({ ...(options.configured === false ? {} : { cloudIssuer: ISSUER }), encrypt: async (value) => new Uint8Array(Buffer.from(value)), ...(options.isPrivate === undefined ? {} : { isPrivate: options.isPrivate }) });
+  const w = world({ ...(options.configured === false ? {} : { cloudIssuer: ISSUER }), encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }), ...(options.isPrivate === undefined ? {} : { isPrivate: options.isPrivate }) });
   w.machine(MCH, OWNER, { containers: "ready", runtime_features: ["cloud_tokens"] });
   // AWS は「いつも渡す」、Google Cloud は「選んだ回だけ」
   const federate = async () => {

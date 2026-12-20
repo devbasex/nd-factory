@@ -1,0 +1,94 @@
+import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
+import { describe, expect, it } from "vitest";
+import { createTranslator } from "../src/i18n/translate.ts";
+import type { Approval } from "../src/screens/shared/approval-material.tsx";
+import { splitExcerpt } from "../src/screens/shared/document-content.tsx";
+import { outlineOf, plainText, refHref } from "../src/screens/shared/decision-outline.tsx";
+
+// 承認と問い合わせの 5 つの並び（決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料）を、取り次ぎの資料か元の資料から組む（#1488）
+
+const t = createTranslator("ja");
+const SAMPLES = (approvalsGetDoc as unknown as { normal: { item: Approval }[] }).normal.map((s) => s.item);
+const of = (gate: Approval["gate"], relayed = false): Approval => SAMPLES.find((a) => a.gate === gate && (a.relay !== null) === relayed)!;
+
+describe("文の中の Markdown の記号", () => {
+  it("コードの印・強調・見出し・リンクの記号を除き、文字だけにする", () => {
+    expect(plainText("`src/env.ts` の **環境の一覧** を [読む](https://example.com)")).toBe("src/env.ts の 環境の一覧 を 読む");
+    expect(plainText("## 目的\n__大事__")).toBe("目的\n大事");
+  });
+});
+
+describe("根拠の ref のリンク", () => {
+  it("Issue・PR・ファイル・コミットは ref から GitHub の URL にし、リポジトリが無ければ置き場のリポジトリを使う。読めない ref と出力はリンクにしない", () => {
+    expect(refHref("issue", "#34", "acme/api")).toBe("https://github.com/acme/api/issues/34");
+    expect(refHref("file", "src/env.ts:10-12", "acme/api")).toBe("https://github.com/acme/api/blob/HEAD/src/env.ts#L10-L12");
+    expect(refHref("file", "acme/plugins:docs/a.md", "acme/api")).toBe("https://github.com/acme/plugins/blob/HEAD/docs/a.md");
+    expect(refHref("output", "npm test", "acme/api")).toBeNull();
+    expect(refHref("issue", "#34", null)).toBeNull();
+  });
+});
+
+describe("5 つの並び", () => {
+  it("取り次ぎの資料からは、決めること・推す回答・要点・選択肢・タイトルつきの読む資料を組み、見出しは決めることと違うときだけ出す", () => {
+    const outline = outlineOf(of("ask", true), t);
+    expect(outline.decide).toBe("e2e を流す検証環境を、今月だけ足すか。");
+    expect(outline.heading).toBe("e2e を流す検証環境を、今月だけ足してよいか");
+    expect(outline.recommendation?.option).toBe("今月だけ足す");
+    expect(outline.points).toHaveLength(3);
+    expect(outline.options.map((o) => o.label)).toEqual(["今月だけ足す", "来週まで待つ"]);
+    expect(outline.documents.map((d) => [d.title, d.href])).toEqual([
+      ["Issue #34", "https://github.com/acme/api/issues/34"],
+      ["環境の一覧", expect.stringMatching(/^https:\/\/github\.com\/acme\/api\/blob\/[0-9a-f]{40}\/src\/env\.ts#L10-L12$/) as string],
+    ]);
+  });
+
+  it("前の版の取り次ぎの資料（決めることと要点が無い）は、決めることにタイトルを、要点に要約を出し、タイトルを 2 回出さない", () => {
+    const approval = of("ask", true);
+    const { decide: _d, points: _p, ...relay } = approval.relay!;
+    const outline = outlineOf({ ...approval, relay: { ...relay, summary: "共有の環境は来週まで埋まっている" } }, t);
+    expect(outline.decide).toBe(relay.title);
+    expect(outline.heading).toBe(approval.title);
+    expect(outline.points).toEqual(["共有の環境は来週まで埋まっている"]);
+  });
+
+  it("取り次ぎの資料が無い質問は、元の質問から組み、ファイルの根拠も GitHub のリンクにする", () => {
+    const ask = of("ask");
+    const outline = outlineOf(ask, t);
+    expect(outline.decide).toBe(ask.material!.ask!.question);
+    expect(outline.heading).toBeNull();
+    expect(outline.documents.map((d) => d.href)).toEqual(["https://github.com/acme/api/blob/HEAD/src/env.ts#L10-L12", "https://github.com/acme/api/issues/34"]);
+  });
+
+  it("枠の見出しが依頼のタイトルを出す所では、同じ文の見出しと決めることを繰り返さない", () => {
+    const ask = of("ask");
+    expect(ask.title).toBe(ask.material!.ask!.question);
+    expect(outlineOf(ask, t, true)).toMatchObject({ heading: null, decide: null });
+    expect(outlineOf(of("design"), t, true)).toMatchObject({ heading: null, decide: "この設計で実装を始めてよいか" });
+    expect(outlineOf(of("design"), t).heading).toBe("ログイン画面の設計の承認");
+  });
+
+  it("検証依頼は推す回答を持たず、3 つの回答と対象の Issue へのリンクを出す", () => {
+    const outline = outlineOf(of("verify"), t);
+    expect(outline.recommendation).toBeNull();
+    expect(outline.options.map((o) => o.label)).toEqual(["期待どおり", "期待と違う", "できない・後で"]);
+    expect(outline.documents[0]?.href).toBe("https://github.com/acme/api/issues/123");
+  });
+
+  it("設計の承認とリリースの確認は、区分ごとの決めることと、回答のボタンと同じ名前の選択肢を出す", () => {
+    expect(outlineOf(of("design"), t).decide).toBe("この設計で実装を始めてよいか");
+    const release = outlineOf(of("release"), t);
+    expect(release.decide).toBe("このバージョンをリリースしてよいか");
+    expect(release.options.map((o) => o.label)).toEqual(["承認", "却下"]);
+    expect(release.points).toContain("新しい機能が 1 件あります");
+  });
+});
+
+describe("読む資料の抜粋", () => {
+  it("初めの 6 行を先に出し、残りを続きにする。改行の無い長い文は字の数で分け、文字を落とさない（#1506）", () => {
+    expect(splitExcerpt("1\n2")).toEqual({ head: "1\n2", rest: "" });
+    expect(splitExcerpt("1\n2\n3\n4\n5\n6\n7\n8")).toEqual({ head: "1\n2\n3\n4\n5\n6", rest: "7\n8" });
+    const { head, rest } = splitExcerpt("😀".repeat(400));
+    expect(head).toBe("😀".repeat(300));
+    expect(head + rest).toBe("😀".repeat(400));
+  });
+});

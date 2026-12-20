@@ -1,29 +1,36 @@
 import { createHash } from "node:crypto";
 import type { DecryptCommand } from "@aws-sdk/client-kms";
 import { sessionSecrets, sessionSecretsResponse } from "@nd-factory/contracts/machine-endpoint";
-import { type MachineRow } from "@nd-factory/contracts/rows/local";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { KMS_DIRECT_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
 import { SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
 import type { Principal } from "@nd-factory/core/auth";
 import { createLogger } from "@nd-factory/core/log";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
-import { sessionInstructions } from "../../src/modules/local/containers.ts";
+import { sessionInstructions, sessionReportsCreate, sessionSecretsWanted } from "../../src/modules/local/containers.ts";
+import { readInputs } from "../../src/modules/local/inputs.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { deliverSecrets } from "../../src/modules/local/session-secrets.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
+import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { createSecretDecryptor } from "../../src/modules/secrets/encrypt.ts";
 import { bodyOf, newEnv, register, send } from "./machine-harness.ts";
-import { delegation, human, id, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, id, INC, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // セッションへのシークレットの受け渡し（#754）。登録・始める操作と受け渡しを、偽の表と、平文をそのまま持つ偽の暗号化の上で動かす
 
 const [ME, HIM, OUT] = [human(OWNER), human(MEMBER), human(OUTSIDER)];
-const decrypt = async (ciphertext: Uint8Array) => Buffer.from(ciphertext).toString("utf8");
+const decrypt = async ({ ciphertext }: { ciphertext: Uint8Array }) => Buffer.from(ciphertext).toString("utf8");
 type Holder = "user" | "project" | "team";
 
+// 本物と同じく、4 KB を超える値だけを包んだ暗号文として置く
+const envelopeOf = (value: string) => (Buffer.byteLength(value) > KMS_DIRECT_MAX_BYTES ? { envelope: "esdk" as const } : {});
+
 function setup(options: { isPrivate?: () => boolean } = {}) {
-  const w = world({ encrypt: async (value) => new Uint8Array(Buffer.from(value)), ...options });
+  const w = world({ encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)), ...envelopeOf(value) }), ...options });
   w.machine(MCH, OWNER, { containers: "ready" });
   const secret = async (holder: Holder, name: string, value: string | undefined, over: object = {}, who: Principal = ME): Promise<string> => {
     const place = { user: { holder, project_ids: [PRJ] }, project: { holder, project_id: PRJ }, team: { holder, team_id: TEAM, project_ids: [PRJ] } }[holder];
@@ -142,6 +149,15 @@ describe("セッションへ渡すシークレット", () => {
     expect(await w.receive(session)).toEqual({ refusal: "secret_gone" });
   });
 
+  it("値の合計が 256 KB を超える組は 1 つも渡さず、ちょうどなら 4 KB を超える値も渡す", async () => {
+    const w = setup();
+    const ids: string[] = [];
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) ids.push(await w.secret("user", `ACME_FILE_${n}`, String(n).repeat(32_768)));
+    expect(await w.receive(await w.started({ secret_ids: ids }))).toMatchObject({ secretIds: ids, secrets: expect.arrayContaining([{ name: "ACME_FILE_8", kind: "env", value: "8".repeat(32_768) }]) });
+    const over = await w.secret("user", "ACME_FILE_9", "x");
+    expect(await w.receive(await w.started({ secret_ids: [...ids, over] }))).toEqual({ refusal: "secrets_too_large" });
+  });
+
   it("再開すると選び直した分を渡し、選ばなければいつも渡す分に戻る", async () => {
     const w = setup();
     const always = await w.secret("team", "ACME_TOKEN", "team-value-1");
@@ -155,6 +171,16 @@ describe("セッションへ渡すシークレット", () => {
     expect(await w.receive(SES, 2)).toEqual({ refusal: "nothing_chosen" });
   });
 
+  it("再起動（#1494）は選び直させず、今渡している組をそのまま再開へ渡す", async () => {
+    const w = setup();
+    await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const asked = await w.secret("team", "ACME_PROD", "prod-value-1", { delivery: "ask" });
+    w.session({ session_id: SES, repository: "acme/Web", state: "running", secret_ids: [asked as never] });
+    expect(await w.call(ME, "session_containers.restart", { machine_id: MCH, session_id: SES }, false)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation: 2, kind: "stopped" }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: () => [] as never })).toEqual(["recorded"]);
+    expect(await w.receive(SES, 3)).toMatchObject({ secretIds: [asked] });
+  });
+
   it("受け取れない前の版の nd ランタイムには始めさせず、更新を案内する失敗にする", async () => {
     const w = setup();
     const plain = await w.started();
@@ -164,6 +190,200 @@ describe("セッションへ渡すシークレット", () => {
     expect((await handed(true)).instructions).toMatchObject([{ session_id: plain }, { session_id: session, secrets: true }]);
     expect((await handed(false)).instructions.map((i) => i.session_id)).toEqual([plain]);
     expect((await w.read(ME, "session_containers.list", {})).items.find((s) => s["session_id"] === session)).toMatchObject({ state: "failed", step: "secrets", problem: { code: "runtime_outdated" } });
+  });
+});
+
+describe("動いているセッションへ後から渡す（session_secrets.give、#1440）", () => {
+  const give = (w: ReturnType<typeof setup>, secret_ids: readonly string[], who: Principal = ME) => w.call(who, "session_secrets.give", { machine_id: MCH, session_id: SES, secret_ids }, false);
+  const row = (w: ReturnType<typeof setup>) => w.table.rows("local").find((r) => r["session_id"] === SES && r["generation"] !== undefined);
+
+  it("選んだ ID を行の secret_ids に足して渡す組の版を上げ、もう渡した ID だけなら何も書かない", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "ACME_PROD", "prod-value-1", { kind: "file", delivery: "ask" });
+    w.session({ secret_ids: [first as never] });
+    expect(await give(w, [added])).toEqual({ ok: true, item: { session_id: SES, state: "running" } });
+    expect(row(w)).toMatchObject({ secret_ids: [first, added], secrets_revision: 1, version: 2 });
+    // 画面は、一覧の secret_ids から、まだ渡していないものだけを選ばせる
+    expect((await w.read(ME, "session_containers.list", {})).items.find((s) => s["session_id"] === SES)).toMatchObject({ secret_ids: [first, added] });
+    expect(await give(w, [added, first])).toMatchObject({ ok: true });
+    expect(row(w)).toMatchObject({ secrets_revision: 1, version: 2 });
+  });
+
+  it("席の無い人・ほかのチームへ移したプロジェクトは無いときと同じに断り、移している途中は 409 で断る", async () => {
+    const unseated = setup();
+    const a = await unseated.secret("team", "ACME_TOKEN", "team-value-1");
+    unseated.session();
+    await unseated.unseat(TEAM, OWNER);
+    expect(await give(unseated, [a])).toEqual(refusal(404, "not_found"));
+
+    const moved = setup();
+    const b = await moved.secret("project", "ACME_TOKEN", "project-value-1");
+    moved.session();
+    moved.seat(OTHER_TEAM, OWNER, "member");
+    moved.project(PRJ, OTHER_TEAM);
+    expect(await give(moved, [b])).toEqual(refusal(404, "not_found"));
+    moved.project(PRJ, TEAM, { transfer_in_progress: `trf_${uuid(1)}` as never });
+    expect(await give(moved, [b])).toEqual(refusal(409, "project_transfer_in_progress"));
+    expect(row(moved)).not.toHaveProperty("secrets_revision");
+  });
+
+  it("委任（AI のエージェント）からの操作は 403 で断り、行を変えない", async () => {
+    const w = setup();
+    const a = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    w.session();
+    expect(await give(w, [a], delegation(OWNER))).toMatchObject({ kind: "problem", status: 403 });
+    expect(row(w)).not.toHaveProperty("secret_ids");
+  });
+
+  it("ほかの人のシークレット・値の無いもの・ほかの人のセッションは渡せない", async () => {
+    const w = setup();
+    const his = await w.secret("user", "ACME_HIS", "his-value-123", {}, HIM);
+    const empty = await w.secret("project", "ACME_MISSING", undefined);
+    w.session();
+    for (const secret of [his, empty]) expect(await give(w, [secret])).toEqual(refusal(409, "state_mismatch"));
+    const mine = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    expect(await give(w, [mine], HIM)).toEqual(refusal(404, "not_found"));
+  });
+
+  it("動いていないセッションと相談のセッションには渡さず、止めたセッションは再開で選ぶ", async () => {
+    const w = setup();
+    const a = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    for (const state of ["stopped", "preparing", "resuming", "deleting"] as const) {
+      w.session({ state });
+      expect(await give(w, [a]), state).toEqual(refusal(409, "state_mismatch"));
+    }
+    w.session({ consultation: { theme_id: `thm_${uuid(1)}` as never, web: false } as never });
+    expect(await give(w, [a])).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("足した後で 64 件を超えれば断る", async () => {
+    const w = setup();
+    const a = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    w.session({ secret_ids: Array.from({ length: 64 }, (_, k) => `sec_${uuid(0x9000 + k)}` as never) });
+    expect(await give(w, [a])).toEqual(refusal(409, "too_many_secrets"));
+  });
+});
+
+describe("動いているセッションへ届ける（届ける道と会話への知らせ、#1440）", () => {
+  const give = (w: ReturnType<typeof setup>, secret_ids: readonly string[]) => w.call(ME, "session_secrets.give", { machine_id: MCH, session_id: SES, secret_ids }, false);
+  const row = (w: ReturnType<typeof setup>) => w.table.rows("local").find((r) => r["session_id"] === SES && r["generation"] !== undefined);
+  const wanted = (w: ReturnType<typeof setup>) => sessionSecretsWanted(w.db, { machineId: MCH, userId: OWNER });
+  const conversation = (w: ReturnType<typeof setup>, role: "organizer" | "butler") =>
+    w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: `${role}-1`, name: "", role, started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 }));
+  const audit = (w: ReturnType<typeof setup>) => (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
+  const audits = (w: ReturnType<typeof setup>) => w.table.rows("audit").filter((r) => r["operation"] === "local_inputs.create");
+  const placed = (w: ReturnType<typeof setup>, revision: number, generation = 1, missing?: ("aws" | "gcloud")[]) =>
+    sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation, kind: "secrets_placed", revision, ...(missing === undefined ? {} : { missing_clis: missing }) }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: audit(w) });
+  const notices = async (w: ReturnType<typeof setup>) => (await readInputs(w.db, MCH, w.now.ms)).map(({ session_id, answers, origin }) => ({ session_id, text: answers[0] ?? "", origin }));
+  // 始めた組を置いて動いている、読み込みの仕組みのあるセッション
+  const live = (w: ReturnType<typeof setup>, first: string) => w.session({ secret_ids: [first as never], live_secrets: true, secrets_placed: { revision: 0, secret_ids: [first as never] } });
+
+  it("足した組の版をハートビートで知らせ、動いているセッションへ今の組のすべてを版と包んで渡す", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "ACME_PROD", "prod-value-1", { kind: "file", delivery: "ask" });
+    live(w, first);
+    expect(await wanted(w)).toEqual([]);
+    expect(await w.receive(SES)).toEqual({ refusal: "not_starting" });
+    await give(w, [added]);
+    expect(await wanted(w)).toEqual([{ session_id: SES, generation: 1, revision: 1 }]);
+    expect(await w.receive(SES)).toMatchObject({ revision: 1, secretIds: [first, added], secrets: [{ name: "ACME_TOKEN", value: "team-value-1" }, { name: "ACME_PROD", kind: "file", value: "prod-value-1" }] });
+    // 前の世代と、席を外した人には渡さない
+    expect(await w.receive(SES, 2)).toEqual({ refusal: "not_starting" });
+    await w.unseat(TEAM, OWNER);
+    expect([await wanted(w), await w.receive(SES)]).toEqual([[], { refusal: "no_seat" }]);
+  });
+
+  it("読み込みの仕組みの無い前のセッションと、相談のセッションには届けない", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "ACME_PROD", "prod-value-1");
+    w.session({ secret_ids: [first as never] });
+    await give(w, [added]);
+    expect(row(w)).toMatchObject({ secrets_revision: 1 });
+    expect([await wanted(w), await w.receive(SES)]).toEqual([[], { refusal: "not_starting" }]);
+  });
+
+  it("置けた知らせで版を残し、足した名前・種類・用途をオーガナイザーとバトラーの会話へ送る。値は会話にも記録にも出ない", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "ACME_PROD", "prod-value-1", { kind: "file", delivery: "ask", description: "本番の読み取り用" });
+    live(w, first);
+    conversation(w, "organizer");
+    conversation(w, "butler");
+    await give(w, [added]);
+    expect(await placed(w, 1)).toEqual(["recorded"]);
+    expect(row(w)).toMatchObject({ secrets_placed: { revision: 1, secret_ids: [first, added] } });
+    expect(await wanted(w)).toEqual([]);
+    const sent = await notices(w);
+    expect(sent.map(({ session_id, origin }) => [session_id, origin]).sort()).toEqual([
+      ["butler-1", "secrets_given"],
+      ["organizer-1", "secrets_given"],
+    ]);
+    expect(sent[0]!.text).toContain("ACME_PROD（ファイル（環境変数がパスを持つ））: 本番の読み取り用");
+    // 前から渡していたものは、足したものとして知らせない
+    expect(sent[0]!.text).not.toContain("ACME_TOKEN");
+    expect(JSON.stringify([w.table.rows("local"), audits(w)])).not.toContain("prod-value-1");
+    expect(audits(w)).toHaveLength(2);
+    // 同じ知らせが届き直しても、二度は送らない
+    expect(await placed(w, 1)).toEqual(["closed"]);
+    expect(await notices(w)).toHaveLength(2);
+  });
+
+  it("入れられなかったクラウドの CLI があれば、知らせにその名前と次の再開で入れ直すことを添える。入ったときは書かない（#1440）", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "AWS_CONFIG_FILE", "[profile acme]", { kind: "file" });
+    live(w, first);
+    conversation(w, "organizer");
+    await give(w, [added]);
+    expect(await placed(w, 1, 1, ["aws"])).toEqual(["recorded"]);
+    const [sent] = await notices(w);
+    expect(sent?.text).toContain("AWS_CONFIG_FILE（ファイル（環境変数がパスを持つ））");
+    expect(sent?.text).toContain("`aws` を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。");
+    expect(sent?.text).not.toContain("[profile acme]");
+
+    const v = setup();
+    const before = await v.secret("team", "ACME_TOKEN", "team-value-1");
+    const config = await v.secret("project", "AWS_CONFIG_FILE", "[profile acme]", { kind: "file" });
+    live(v, before);
+    conversation(v, "organizer");
+    await give(v, [config]);
+    await placed(v, 1);
+    expect((await notices(v))[0]?.text).not.toContain("入れられませんでした");
+  });
+
+  it("置いた後にまた足していれば、その知らせは受けず、次に届けた組で足したものをまとめて知らせる。バトラーのいないセッションはオーガナイザーだけ", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const second = await w.secret("project", "ACME_SECOND", "second-value-1");
+    const third = await w.secret("project", "ACME_THIRD", "third-value-1");
+    live(w, first);
+    conversation(w, "organizer");
+    await give(w, [second]);
+    await give(w, [third]);
+    expect(await placed(w, 1)).toEqual(["closed"]);
+    expect(await wanted(w)).toEqual([{ session_id: SES, generation: 1, revision: 2 }]);
+    expect(await placed(w, 2)).toEqual(["recorded"]);
+    const [notice, ...rest] = await notices(w);
+    expect([notice?.session_id, rest]).toEqual(["organizer-1", []]);
+    expect(notice?.text).toContain("ACME_SECOND");
+    expect(notice?.text).toContain("ACME_THIRD");
+  });
+
+  it("始めるか再開して動いたら、置いた組と読み込みの仕組みの有無を行に残し、一覧に出す", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    w.session({ state: "resuming", instruction: "start", secret_ids: [first as never], secrets_revision: 2, live_secrets: true });
+    expect(await sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation: 1, kind: "running" }], w.now.ms)).toEqual(["recorded"]);
+    expect(row(w)).toMatchObject({ state: "running", secrets_placed: { revision: 2, secret_ids: [first] } });
+    expect(row(w)).not.toHaveProperty("live_secrets");
+    const listed = async () => (await w.read(ME, "session_containers.list", {})).items.find((s) => s["session_id"] === SES);
+    expect(await listed()).not.toHaveProperty("live_secrets");
+    w.session({ state: "resuming", instruction: "start", generation: 2 });
+    expect(await sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation: 2, kind: "running", live_secrets: true }], w.now.ms)).toEqual(["recorded"]);
+    expect(await listed()).toMatchObject({ live_secrets: true });
   });
 });
 
@@ -223,7 +443,9 @@ describe("HTTP の経路", () => {
     const { w, e, lines, key, session, secret, mine, ask, audits } = await exchange();
     const response = await ask(1);
     expect(response.statusCode).toBe(200);
-    const { sealed } = sessionSecretsResponse.parse(bodyOf(response));
+    const { sealed, revision } = sessionSecretsResponse.parse(bodyOf(response));
+    // 始めるときの組は、後から足していないので版 0
+    expect(revision).toBe(0);
     expect(JSON.parse(await key.open(sealed!))).toContainEqual({ name: "ACME_TOKEN", kind: "env", value: VALUE });
     expect(audits()).toHaveLength(1);
     expect(audits()[0]).toMatchObject({ target_ids: expect.arrayContaining([session, secret, mine]), result: { outcome: "ok" } });
@@ -252,6 +474,6 @@ it("暗号文を、登録したときと同じ文脈と専用の鍵で復号す�
   const sent: DecryptCommand["input"][] = [];
   const client = { send: async (command: DecryptCommand) => (sent.push(command.input), { Plaintext: Buffer.from("acme-value") }) };
   const ref = { holder_id: id("team", 1), secret_id: `sec_${uuid(1)}` };
-  expect(await createSecretDecryptor("acme-key", client as never)(new Uint8Array([9]), ref)).toBe("acme-value");
+  expect(await createSecretDecryptor("acme-key", client as never)({ ciphertext: new Uint8Array([9]) }, ref)).toBe("acme-value");
   expect(sent).toEqual([{ KeyId: "acme-key", CiphertextBlob: new Uint8Array([9]), EncryptionContext: { purpose: "secret", ...ref } }]);
 });

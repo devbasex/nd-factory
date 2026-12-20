@@ -144,12 +144,18 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
   const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id)) =>
     approvalMachineRoutes.heartbeat(machineDb, { machineId: MCH, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log, ask: { clock, audit: askAudit } });
-  // オーガナイザーの返し（コンテナの中の `nd-approvals answer|escalate|withdraw`）
-  const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, clock, log);
+  // バトラーかオーガナイザーの返し（コンテナの中の `nd-approvals answer|escalate|withdraw`）。返しごとに、返した者を主体に添えて記録に残す
+  const triageAudit = ({ by, targetIds, index }: { readonly by: "organizer" | "butler"; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) =>
+    machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons: [], outcome: "ok", targetIds, conversationRole: by, itemIndex: index });
+  const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) =>
+    approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, { clock, log, audit: triageAudit, ask: { clock, audit: askAudit } });
   const answers = () => approvalMachineRoutes.answers(machineDb, MCH, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
-  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log);
+  // 同じ問いへ前の答えを送り直したことを、主体 system で残す操作の記録の行
+  const resentAudit = ({ approvalId, projectId, reasons }: { readonly approvalId: string; readonly projectId: Id<"prj">; readonly reasons: readonly string[] }) =>
+    machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approvals.create", status: 200, reasons, outcome: "ok", targetIds: { approval_id: approvalId }, system: { projectId } });
+  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log, resentAudit);
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
   return { waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }

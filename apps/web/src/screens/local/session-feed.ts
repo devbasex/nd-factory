@@ -1,3 +1,4 @@
+import { isListedConversation } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenDevice } from "../../app/device-view.ts";
@@ -207,7 +208,7 @@ function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: 
 type Queues = { running: ReadonlySet<string>; interrupted: ReadonlySet<string>; failures: readonly QueueFailure[]; progress: readonly QueueProgress[] | null };
 
 // キューに実行中の Issue があるセッションの鍵と、中断したキューか実行のある止まったセッションの鍵と、失敗したか中断した Issue。止まったコンテナのキューは、最後に届いた値が残っている。読めなければ、前に読めた値のままにする
-function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[], online: boolean): Queues {
+function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[], online: boolean, clock: ScreenIo["clock"]): Queues {
   // 読み直すたびに枠を描き直さないよう、中身の文字で比べる
   const [held, setHeld] = useState("");
   // 直近の読み出しが成功したか。失敗している間は、キューの進みを分からないものにする
@@ -237,7 +238,7 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
       };
       const running = [...new Set(found.filter((row) => (queueCounts(row.queue, isRowHalted(row))?.running ?? 0) > 0).map(containerKey))].sort();
       const interrupted = found.filter((row) => isRowHalted(row) && isInterrupted(row.queue)).map(containerKey).sort();
-      const failures = found.flatMap((row) => failuresOf(row, isRowHalted(row)));
+      const failures = found.flatMap((row) => failuresOf(row, isRowHalted(row), clock.epochMs()));
       const progress = found.map((row) => progressOf(row, isRowHalted(row)));
       if (alive) setHeld(JSON.stringify({ running, interrupted, failures, progress }));
     };
@@ -246,7 +247,7 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
       alive = false;
       stop();
     };
-  }, [client, targets, online]);
+  }, [client, targets, online, clock]);
   // キューを持ちうるコンテナが無ければ、読まずに 0 件と分かる
   const none = live.length === 0;
   return useMemo(() => {
@@ -264,7 +265,8 @@ const NOTHING: Listed = { machines: [], sessions: [], containers: [] };
 
 const listedOf = (parts: Parts): Listed => ({
   machines: rowsOf<MachineRow>(parts["machines.list"]),
-  sessions: rowsOf<SessionRow>(parts["local_sessions.list"]),
+  // バトラーの会話は一覧に出さない（API も返さないが、API が絞る前に端末に残した写しにはありうる）
+  sessions: rowsOf<SessionRow>(parts["local_sessions.list"]).filter(isListedConversation),
   // 前の版が端末に残した写しには無い
   containers: rowsOf<ContainerRow>(parts["session_containers.list"]),
 });
@@ -322,7 +324,7 @@ export function useSessionFeed({ client, io, online, teams, projects }: FeedSour
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null));
-  const { running: queueRunning, interrupted, failures, progress } = useQueues(client, containers, online);
+  const { running: queueRunning, interrupted, failures, progress } = useQueues(client, containers, online, io.clock);
   // 止まったセッションのコンテナのキューが人を待つ（中断・失敗）とき、その会話は動いている置き場の会話に無い。
   // 「承認待ち・問い合わせ」に並べ、入口の件数に数えるため、その間は止まった置き場の会話も読む
   const activeSessions = activeOnly?.sessions ?? null;

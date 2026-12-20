@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, RELAY_PART_FIRST, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, PULL_TITLE_MAX, RELAY_DECIDE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_PART_FIRST, RELAY_PATH_MAX, RELAY_POINT_MAX, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayContent, type RelayEvidence, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
@@ -22,7 +22,7 @@ export function fitted(text: string, max: number, clean: (text: string) => strin
 }
 
 /** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す。before は伏せ字の前の根拠 */
-function cleanEvidence(e: AskMaterial["evidence"][number], before: string | undefined): AskMaterial["evidence"][number] {
+function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence>(e: E, before: string | undefined): E {
   const orNull = (text: string | null): string | null => (text === null ? null : fitted(text, 2_000, cleanText).text);
   const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
   return {
@@ -56,18 +56,37 @@ function cleanAsk(raw: AskMaterial): AskMaterial {
   };
 }
 
+/** 読む資料の中身の掃除（#1506）。題とパスの URL を条件で替える（伏せ字は資料の全体に通してある） */
+function cleanContent(content: RelayContent): RelayContent {
+  if (content.kind === "file" || content.kind === "unavailable") return content;
+  const title = fitted(content.title, PULL_TITLE_MAX, cleanText).text;
+  if (content.kind === "issue") return { ...content, title };
+  const files = content.changes.files.map((file) => ({ ...file, path: fitted(file.path, RELAY_PATH_MAX, cleanText).text }));
+  return { ...content, title, changes: { ...content.changes, files } };
+}
+
 /** 取り次ぎの資料の掃除（#1385）。文と選択肢は伏せ字を通し、URL を条件で替える。根拠は判断資料と同じく掃除する */
 export function cleanRelay(raw: RelayMaterial): RelayMaterial {
   const line = (text: string): string => fitted(text, 2_000, cleanText).text;
   const label = (text: string): string => fitted(text, 200, cleanText).text;
   const relay = redact(raw) as RelayMaterial;
+  const { decide, points, summary } = relay;
   return {
     ...relay,
     title: fitted(relay.title, RELAY_TITLE_MAX, cleanText).text,
-    summary: fitted(relay.summary, RELAY_SUMMARY_MAX, cleanText).text,
+    ...(decide === undefined ? {} : { decide: fitted(decide, RELAY_DECIDE_MAX, cleanText).text }),
+    ...(points === undefined ? {} : { points: points.map((point) => fitted(point, RELAY_POINT_MAX, cleanText).text) }),
+    ...(summary === undefined ? {} : { summary: fitted(summary, RELAY_SUMMARY_MAX, cleanText).text }),
     options: relay.options.map((o) => ({ ...o, label: label(o.label), description: line(o.description) })),
     recommendation: { option: label(relay.recommendation.option), reason: line(relay.recommendation.reason) },
-    evidence: relay.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt)),
+    evidence: relay.evidence.map((e, i) => {
+      const cleaned = cleanEvidence(e, raw.evidence[i]?.excerpt);
+      return {
+        ...cleaned,
+        ...(e.title === undefined ? {} : { title: fitted(e.title, RELAY_DOCUMENT_TITLE_MAX, cleanText).text }),
+        ...(e.content === undefined ? {} : { content: cleanContent(e.content) }),
+      };
+    }),
   };
 }
 

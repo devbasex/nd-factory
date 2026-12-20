@@ -329,7 +329,7 @@ describe("hook: Claude Code の問い", () => {
 
 describe("hook: 画面から会話へ送る文", () => {
   const CLI = { CLAUDE_CODE_ENTRYPOINT: "cli" };
-  const MESSAGE = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000b1", text: "（nd-factory の画面から ops が送った）\nテストも足して" };
+  const MESSAGE = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000b1", text: "（nd-factory のフロントから ops が送った）\nテストも足して" };
   const event = (name: string, over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, transcript_path: transcript(), hook_event_name: name, ...over });
   const waitHook = (stdin = event("Stop", { background_tasks: [] }), env: NodeJS.ProcessEnv = CLI) => run("hook", { args: ["wait"], stdin, env });
   const background = () => event("Stop", { background_tasks: [{ id: "b1" }] });
@@ -401,7 +401,7 @@ describe("hook: 画面から会話へ送る文", () => {
   it("! や / で始まる文も、シェルでも命令としても実行せず、送った文のまま会話へ渡す（#782）", async () => {
     const made = join(home, "made-by-shell");
     for (const [i, line] of [`! touch ${made}`, `!touch ${made}`, `$(touch ${made})`, "/clear"].entries()) {
-      const message = { input_id: `inp_0190a0b0-0000-7000-8000-0000000000c${i}`, text: `（nd-factory の画面から ops が送った）\n${line}` };
+      const message = { input_id: `inp_0190a0b0-0000-7000-8000-0000000000c${i}`, text: `（nd-factory のフロントから ops が送った）\n${line}` };
       const waiting = waitHook();
       await idle();
       await put(message);
@@ -638,7 +638,7 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     await writeFile(projectFile, JSON.stringify({ ...PROJECT, repositories: [...PROJECT.repositories, { github_repo: "acme/docs", primary: false }] }));
     const changed = await contextOf(prompt("続けて"));
     expect(changed?.event).toBe("UserPromptSubmit");
-    expect(changed?.text).toMatch(/^nd-factory: 画面でプロジェクトの設定が変わった。/);
+    expect(changed?.text).toMatch(/^nd-factory: フロントでプロジェクトの設定が変わった。/);
     expect(changed?.text).toContain("- acme/docs（サブリポジトリ");
     expect(await contextOf(prompt("続けて"))).toBeNull();
   });
@@ -677,7 +677,7 @@ describe("hook: 対話の言語（#1208）", () => {
     for (const source of ["startup", "resume", "compact"]) {
       const given = await contextOf(input({ source }));
       expect(given?.event).toBe("SessionStart");
-      expect(given?.text).toMatch(/^nd-factory: 利用者が nd-factory の画面で選んだ対話の言語は日本語である。日本語で応答してください。/);
+      expect(given?.text).toMatch(/^nd-factory: 利用者が nd-factory のフロントで選んだ対話の言語は日本語である。日本語で応答してください。/);
     }
   });
 
@@ -782,6 +782,26 @@ describe("hook: セッションのコンテナで、中継の外から始めた�
     // 中継が切り替えた会話は、/clear で始め直した会話の続きになる
     await hookOf(NEXT, "SessionStart", relayEnv(child(), NEXT));
     expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: REAL }, { sessionId: NEXT, continues: [CLEARED] }]);
+  });
+
+  it("バトラーの中継が起動した会話は、役 butler で出し、オーガナイザーの会話が終わっても残って文を受ける（#1446）", async () => {
+    const organizer = realEnv();
+    await hookOf(REAL, "SessionStart", organizer);
+    // バトラーの中継は、オーガナイザーの中継と別のプロセス。その子を Claude Code に見立てる
+    const relay = spawn("sh", ["-c", "sleep 600 & echo $!; wait"], { stdio: ["ignore", "pipe", "ignore"] });
+    children.push(relay);
+    const pid = Number(await new Promise<string>((resolve) => relay.stdout.once("data", (data: Buffer) => resolve(data.toString()))));
+    try {
+      const butler = relayEnv(pid, NEXT, "butler");
+      await hookOf(NEXT, "SessionStart", butler);
+      expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: REAL, role: "organizer" }, { sessionId: NEXT, role: "butler" }]);
+      await hookOf(REAL, "SessionEnd", organizer);
+      await hookOf(NEXT, "UserPromptSubmit", butler, { prompt: "捌いて" });
+      expect(await listSessions(dir, CONTAINER)).toMatchObject([{ sessionId: NEXT, role: "butler", working: true }]);
+      expect((await listMessages(dir)).map((one) => one.session_id)).toEqual([NEXT]);
+    } finally {
+      process.kill(pid, "SIGKILL");
+    }
   });
 
   it("前の版の hook がセッションファイルを書いた会話は、中継の見分けが付かなくても出し続ける", async () => {

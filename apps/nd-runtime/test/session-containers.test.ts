@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { env } from "node:process";
@@ -67,6 +67,8 @@ function fakeDocker() {
     latest: new Map<string, string>(),
     calls: [] as string[][],
     inputs: [] as { args: string[]; input: string }[],
+    /** コンテナに、後から渡した値を読む読み込みのスクリプトがあるか。無いものは、この仕組みの前のコンテナとみなす */
+    loader: false,
     scripts: { clone: ok("docker: no\n"), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
     runner: (async (args, opts): Promise<CommandResult> => {
       fake.calls.push([...args]);
@@ -81,6 +83,7 @@ function fakeDocker() {
       }
       if (first === "version") return ok(`${fake.version}\n`);
       if (first === "info") return ok(`${fake.memTotal}\n`);
+      if (first === "exec" && args.at(-1) === "/opt/nd-session/secrets-env.sh") return fake.loader ? ok() : bad(1, "");
       if (first === "exec" && args.at(-1) === "/sys/fs/cgroup/memory.events") return ok(`max 9\noom 1\noom_kill ${fake.memoryKills}\noom_group_kill 0\n`);
       if (first === "update") {
         (fake.containers.get(String(args.at(-1))) as Made).memory = Number(option("--memory")[0]);
@@ -234,6 +237,20 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.volumes.has(NAMES.work)).toBe(true);
   });
 
+  it("強制で止めると、session.sh の stop に force を渡し、区切れなくてもコンテナを止める（#1494）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const m = manager(docker, { onProblem: (code: string) => problems.push(code) });
+    await process(m, instruction());
+    docker.calls.length = 0;
+    docker.scripts["stop"] = { code: 124, stdout: "", stderr: "" };
+    expect(await process(m, instruction({ kind: "stop", generation: 2, force: true }))).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+    const order = docker.calls.map((c) => c.join(" "));
+    expect(order.some((c) => c.endsWith("session.sh stop acme/web 120 force"))).toBe(true);
+    expect(order).toContain(`stop ${NAMES.container}`);
+    expect(problems).toEqual(["session_stop_not_clean"]);
+  });
+
   it("続きを流す指示は、手順を今の版にしてから、指した Issue だけを流す。始められなければ出力を添えて知らせ、セッションは動いたままにする（#865）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -302,6 +319,40 @@ describe("始める・停止・再開・削除", () => {
     m.refreshHooks(running);
     await m.idle();
     expect(replaced).toHaveLength(2);
+  });
+
+  it("ハートビートごとに、動いているコンテナでバトラーを立て直す手順を打つ。3 回続けて失敗したら記録に残し、その後も試し直す（#1446）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let fail = true;
+    docker.scripts["butler"] = () => (fail ? bad(14, "") : ok());
+    const m = manager(docker, { onProblem: (reason: string) => problems.push(reason) });
+    const butlers = () => docker.calls.filter((c) => c[0] === "exec" && c.at(-1) === "butler");
+    const beat = async (sessions: Parameters<SessionManager["keepButlers"]>[0], expected: number) => {
+      m.keepButlers(sessions);
+      await vi.waitFor(() => expect(butlers()).toHaveLength(expected));
+      // 打ち終えて、結果を数えるまで待つ
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    const running = [{ session_id: SES, state: "running" as const }];
+    // 止まっているコンテナでは打たない
+    m.keepButlers([{ session_id: SES2, state: "stopped" }]);
+    await beat(running, 1);
+    await beat(running, 2);
+    expect(problems).toEqual([]);
+    await beat(running, 3);
+    await vi.waitFor(() => expect(problems).toEqual(["session_butler_not_started"]));
+    await beat(running, 4);
+    fail = false;
+    await beat(running, 5);
+    expect(butlers().every((c) => c.join(" ") === `exec ${NAMES.container} bash /opt/nd-session/session.sh butler`)).toBe(true);
+    // 動いていれば、手順が何もせずに成功を返す。続けての失敗の数は数え直す
+    fail = true;
+    await beat(running, 6);
+    await beat(running, 7);
+    expect(problems).toEqual(["session_butler_not_started"]);
+    // コンテナも会話も起動し直さない
+    expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
   });
 
   it("再開では、前のイメージの hook に戻す手順の後で、今の版に入れ替える（#764）", async () => {
@@ -799,13 +850,13 @@ describe("反映のパイプラインが置いたイメージを取る（#1263�
     expect(problems).toEqual([]);
   });
 
-  it("置き場から取った層に CLI を重ねるときは、土台を組み立てず、取り出す段も層から作る", async () => {
+  it("クラウドの CLI の要るセッションも、置き場から取った層のままコンテナを作り、何も組み立てない（#1440）", async () => {
     const docker = fakeDocker();
     const { session, published } = await current();
     const m = manager(docker, { docker: withRegistry(docker, ok()), published });
     expect(await process(m, instruction({ secrets: true, clis: ["aws"] }))).toEqual([{ ...DONE, kind: "running" }]);
-    expect(builds(docker)).toHaveLength(1);
-    expect(builds(docker)[0]).toEqual(expect.arrayContaining([`TOOLS=${session}`, `BASE=${session}`]));
+    expect(builds(docker)).toEqual([]);
+    expect(sessionCreates(docker)[0]?.at(-1)).toBe(session);
   });
 });
 
@@ -819,7 +870,7 @@ describe("使われなくなったイメージの片付け（#963）", () => {
     return { ...files, "session.sh": `${files["session.sh"]}\n# 次の版` };
   };
 
-  it("用意が済んだら、前の版の nd-session と nd-session-base（CLI を重ねたものを含む）を消し、今の版は残す", async () => {
+  it("用意が済んだら、前の版の nd-session と nd-session-base（前の版が CLI を重ねたものを含む）を消し、今の版は残す", async () => {
     const docker = fakeDocker();
     for (const tag of OLD) docker.images.add(tag);
     await manager(docker).prepareImage();
@@ -836,8 +887,8 @@ describe("使われなくなったイメージの片付け（#963）", () => {
     const after = manager(docker, { files: await update() });
     await after.prepareImage();
     expect(docker.images.has(used)).toBe(true);
-    // CLI を重ねたイメージだけを使っているので、前の版の重ねる前のイメージは消える。土台は今の版と同じなので残る
-    expect(rmis(docker)).toEqual([expect.stringMatching(/^nd-session:[0-9a-f]{12}$/)]);
+    // 土台は今の版と同じなので残る
+    expect(rmis(docker)).toEqual([]);
     expect(await process(after, instruction({ generation: 3, clis: ["aws"], secrets: true }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
     expect(sessionCreates(docker)).toHaveLength(1);
     expect(docker.containers.get(NAMES.container)?.running).toBe(true);
@@ -929,21 +980,6 @@ describe("ツールとイメージは版を固定せず、最新を使う（#136
     await manager(docker).prepareImage();
     expect(docker.calls).toContainEqual(["image", "ls", "--no-trunc", "--quiet", "--filter", "dangling=true", "--filter", "label=dev.nd-factory.session-image"]);
     expect(docker.calls).toContainEqual(["rmi", "sha256:old-session", "sha256:old-base"]);
-  });
-
-  it("クラウドの CLI の層は、下のセッションのイメージを組み立て直したら、重ね直す", async () => {
-    const docker = fakeDocker();
-    const m = manager(docker);
-    const cloud = (over: Partial<SessionInstruction> = {}) => instruction({ secrets: true, clis: ["aws"], ...over });
-    await process(m, cloud());
-    expect(builds(docker)).toHaveLength(3);
-    await process(m, cloud({ generation: 2 }));
-    expect(builds(docker)).toHaveLength(3);
-    const { session } = sessionImageTags(await readSessionFiles());
-    docker.created.set(session, new Date(Date.now() + 60 * 60_000).toISOString());
-    await process(m, cloud({ generation: 3 }));
-    expect(builds(docker)).toHaveLength(4);
-    expect(builds(docker)[3]).toEqual(expect.arrayContaining(["--target", "aws", "--no-cache"]));
   });
 
   it("サイドカーは始めるたびに最新を取り、止まっているサイドカーが前のイメージなら作り直す。動いているものは作り直さない", async () => {
@@ -1090,6 +1126,22 @@ describe("停止したときの未保存の変更（#991）", () => {
     const m = manager(docker);
     await process(m, instruction());
     docker.scripts["unsaved"] = counted;
+    expect(await process(m, instruction({ kind: "stop", generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "stopped", ...added }]);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(false);
+  });
+});
+
+describe("止める前の支度で済まなかったもの（#1494）", () => {
+  const LEFT = { unpushed: [{ repository: "web", branch: "main", reason: "protected" as const }], runs: [12] };
+  it.each([
+    ["止める手順が出した残りを、止まった知らせに添える", ok(`left: ${JSON.stringify(LEFT)}\n`), { left: LEFT }],
+    ["残りが空なら何も添えない", ok(`left: ${JSON.stringify({ unpushed: [], runs: [] })}\n`), {}],
+    ["読めない行は添えず、止めることは続ける", ok("left: {broken\n"), {}],
+  ])("%s", async (_name, ended, added) => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    docker.scripts["stop"] = ended;
     expect(await process(m, instruction({ kind: "stop", generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "stopped", ...added }]);
     expect(docker.containers.get(NAMES.container)?.running).toBe(false);
   });
@@ -1308,77 +1360,142 @@ describe("シークレット", () => {
     expect(await manager(docker, { docker: runner(bad(1, "")) }).maskOf(SES)).toBeNull();
   });
 
+  it("読み込みのスクリプトを置けたコンテナで始めたら、後から渡した値を読めると知らせる（#1440）", async () => {
+    const docker = fakeDocker();
+    docker.loader = true;
+    expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "running", live_secrets: true }]);
+  });
+
+  describe("動いているセッションへ後から渡す（#1440）", () => {
+    const ADDED = "acme-added-value-2";
+    const NOW: SessionSecrets = [...GIVEN, { name: "ACME_FILE", kind: "file", value: ADDED }];
+    const RUNNING = [{ session_id: SES, state: "running" as const }];
+    const wanted = (revision: number) => [{ session_id: SES, generation: 1, revision }];
+    const giving = async (over: object = {}) => {
+      const docker = fakeDocker();
+      const problems: string[] = [];
+      const asked: unknown[] = [];
+      const m = manager(docker, { receiveSecrets: async () => GIVEN, receiveGivenSecrets: async (s: unknown) => (asked.push(s), { secrets: NOW, revision: 2 }), onProblem: (reason: string) => problems.push(reason), ...over });
+      await process(m, given());
+      return { docker, m, problems, asked };
+    };
+    const give = async (m: SessionManager, revision: number, sessions: { session_id: string; state: "running" | "stopped" }[] = RUNNING) => {
+      m.giveSecrets(wanted(revision), sessions);
+      await m.idle();
+      const reports = [...m.reports()];
+      for (const report of reports) sessionReport.parse(report);
+      m.sent(reports);
+      return reports;
+    };
+
+    it("今の組のすべてを受け取り、標準入力だけで置き場を入れ替えて、置けた版を知らせる。どのコマンドの引数にも値を載せない", async () => {
+      const { docker, m, asked } = await giving();
+      expect(await give(m, 2)).toEqual([{ ...DONE, kind: "secrets_placed", revision: 2 }]);
+      expect(asked).toEqual([{ session_id: SES, generation: 1 }]);
+      expect(placed(docker)).toEqual([GIVEN, NOW]);
+      expect(docker.calls.flat().join(" ")).not.toContain(ADDED);
+    });
+
+    it("置いた時点から、足した値も前に渡した値も出力から伏せる", async () => {
+      const { m } = await giving({ receiveGivenSecrets: async () => ({ secrets: [{ name: "ACME_FILE", kind: "file", value: ADDED }], revision: 2 }) });
+      await give(m, 2);
+      expect((await m.maskOf(SES))?.(`${VALUE} ${ADDED}`)).toBe("[redacted] [redacted]");
+    });
+
+    it("AWS と Google Cloud の設定を含む組は、置く前に、動いているコンテナへ今の clis.sh を置いて root で CLI を 1 つずつ入れる。コンテナは作り直さない", async () => {
+      const cloudy: SessionSecrets = [...NOW, { name: "AWS_CONFIG_FILE", kind: "file", value: "[profile acme]" }, { name: "GOOGLE_APPLICATION_CREDENTIALS", kind: "file", value: "{}" }];
+      const { docker, m } = await giving({ receiveGivenSecrets: async () => ({ secrets: cloudy, revision: 2 }) });
+      const before = docker.calls.length;
+      expect(await give(m, 2)).toEqual([{ ...DONE, kind: "secrets_placed", revision: 2 }]);
+      const after = docker.calls.slice(before);
+      const steps = after.flatMap((c) => (c.at(-1) === "secrets" ? ["secrets"] : c.includes("bash") && c.includes("/opt/nd-session/clis.sh") ? [c.slice(c.indexOf("bash")).join(" ")] : c.includes("/opt/nd-session/clis.sh") ? ["clis.sh"] : []));
+      expect(steps).toEqual(["clis.sh", "bash /opt/nd-session/clis.sh aws", "bash /opt/nd-session/clis.sh gcloud", "secrets"]);
+      expect(after.filter((c) => c.includes("/opt/nd-session/clis.sh")).every((c) => c.includes("--user") && c.includes("0"))).toBe(true);
+      expect(after.some((c) => ["create", "rm", "stop", "build"].includes(c[0] ?? ""))).toBe(false);
+    });
+
+    it("要らない組では CLI を入れに行かない", async () => {
+      const { docker, m } = await giving();
+      const before = docker.calls.length;
+      await give(m, 2);
+      expect(docker.calls.slice(before).some((c) => c.includes("/opt/nd-session/clis.sh"))).toBe(false);
+    });
+
+    it("CLI を入れられなければ、値は置いて、入れられなかった CLI を知らせに添え、記録に残す", async () => {
+      const cloudy: SessionSecrets = [...NOW, { name: "AWS_CONFIG_FILE", kind: "file", value: "[profile acme]" }];
+      const docker = fakeDocker();
+      const problems: string[] = [];
+      const runner: CommandRunner = async (args, opts) => (args.at(-1) === "aws" && args.includes("/opt/nd-session/clis.sh") ? bad(1, "用意できなかった CLI: aws") : await docker.runner(args, opts));
+      const m = manager(docker, { docker: runner, receiveSecrets: async () => GIVEN, receiveGivenSecrets: async () => ({ secrets: cloudy, revision: 2 }), onProblem: (reason: string) => problems.push(reason) });
+      await process(m, given());
+      expect(await give(m, 2)).toEqual([{ ...DONE, kind: "secrets_placed", revision: 2, missing_clis: ["aws"] }]);
+      expect(placed(docker).at(-1)).toEqual(cloudy);
+      expect(problems).toEqual(["session_cli_not_updated"]);
+    });
+
+    it("同じ版は打ち直さず、動いていないセッションには打たない", async () => {
+      const { m, asked } = await giving();
+      await give(m, 2);
+      expect(await give(m, 2)).toEqual([]);
+      expect(await give(m, 3, [{ session_id: SES, state: "stopped" }])).toEqual([]);
+      expect(asked).toHaveLength(1);
+    });
+
+    it("受け取れないか置けなければ、知らせずに記録に残し、その版は打ち直さない。値は記録に出ない", async () => {
+      for (const over of [{ receiveGivenSecrets: async () => Promise.reject(new Error("x")) }, { broken: true }]) {
+        const { docker, m, problems, asked } = await giving("broken" in over ? {} : over);
+        if ("broken" in over) docker.scripts["secrets"] = bad(1, `書けません ${ADDED}`);
+        expect(await give(m, 2)).toEqual([]);
+        expect(problems).toEqual(["session_secrets_not_given"]);
+        expect(await give(m, 2)).toEqual([]);
+        expect(asked.length).toBeLessThanOrEqual(1);
+      }
+    });
+  });
+
   it("短い値は伏せず、複数行の値は行ごとにも伏せる", () => {
     const mask = maskOf(["short", "line-one-of-key\nline-two-of-key"]);
     expect(mask("short line-two-of-key")).toBe("short [redacted]");
   });
 });
 
-describe("クラウドの CLI（#872）", () => {
+describe("クラウドの CLI（#872・#1440）", () => {
   const builds = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "build");
-  const valueOf = (args: readonly string[] | undefined, name: string) => args?.[args.indexOf(name) + 1];
   const cloud = (over: Partial<SessionInstruction> = {}) => instruction({ secrets: true, clis: ["aws"], ...over });
+  const clisRuns = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "exec" && c.includes("bash") && c.includes("/opt/nd-session/clis.sh"));
 
-  it("要るセッションだけを、CLI を重ねた別のイメージから作る。要らないセッションのイメージは変えず、重ねる層も組み立てない", async () => {
+  it("要るセッションも同じイメージから作り、Claude Code を起こす前に、root で clis.sh に AI の CLI と要るクラウドの CLI を渡して入れる。重ねる層は組み立てない", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
     await process(m, instruction({ session_id: SES2 }));
-    expect(builds(docker)).toHaveLength(2);
-    const plain = valueOf(builds(docker)[1], "--tag");
-    expect(docker.calls.find((c) => c[0] === "create" && c.includes(sessionNames(SES2, MACHINE_ID).container))?.at(-1)).toBe(plain);
+    const plain = docker.calls.find((c) => c[0] === "create" && c.includes(sessionNames(SES2, MACHINE_ID).container))?.at(-1);
 
     expect(await process(m, cloud({ clis: ["aws", "gcloud"] }))).toEqual([{ ...DONE, kind: "running" }]);
-    expect(builds(docker)).toHaveLength(3);
-    const layered = builds(docker)[2];
-    expect([valueOf(layered, "--target"), layered?.includes(`BASE=${plain}`)]).toEqual(["aws-gcloud", true]);
+    expect(builds(docker)).toHaveLength(2);
     const [made] = sessionCreates(docker);
-    expect(made?.at(-1)).toBe(valueOf(layered, "--tag"));
-    expect(made?.at(-1)).not.toBe(plain);
+    expect(made?.at(-1)).toBe(plain);
+    expect(made?.some((arg) => arg.includes(".clis"))).toBe(false);
+    expect(clisRuns(docker).at(-1)).toEqual(["exec", "--user", "0", NAMES.container, "bash", "/opt/nd-session/clis.sh", "claude", "codex", "aws", "gcloud"]);
     // コンテナの権限は、CLI の無いセッションと同じ
     expect(made).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "no-new-privileges"]));
     expect(made).not.toContain("--cap-add");
   });
 
-  it("CLI の無い前のコンテナは、要るようになった再開で、作業のボリュームを残して作り直す。足りていれば使い続ける", async () => {
+  it("CLI の要るようになった再開でも、コンテナを作り直さない", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
     await process(m, instruction({ secrets: true }));
-    for (const [generation, clis, creates] of [
-      [2, ["aws"], 2],
-      [3, ["aws"], 2],
-      [4, ["aws", "gcloud"], 3],
-      [5, ["gcloud"], 3],
-      [6, undefined, 3],
-    ] as const) {
-      const { clis: _none, ...rest } = cloud({ generation });
-      expect(await process(m, clis === undefined ? rest : { ...rest, clis: [...clis] })).toMatchObject([{ kind: "running" }]);
-      expect(sessionCreates(docker), `世代 ${generation}`).toHaveLength(creates);
-    }
-    expect(docker.volumes.has(NAMES.work)).toBe(true);
-    expect(docker.calls.some((c) => c[0] === "volume" && c[1] === "rm")).toBe(false);
+    for (const generation of [2, 3]) expect(await process(m, cloud({ generation, clis: ["aws", "gcloud"] }))).toMatchObject([{ kind: "running" }]);
+    expect(sessionCreates(docker)).toHaveLength(1);
+    expect(docker.calls.some((c) => c[0] === "rm")).toBe(false);
   });
 
-  it("同じ CLI の要る 2 つのセッションが同時に始まっても、重ねる層を 1 回だけ組み立てる", async () => {
+  it("クラウドの CLI を入れられなくても、記録に残して始める", async () => {
     const docker = fakeDocker();
-    await process(manager(docker), cloud(), cloud({ session_id: SES2 }));
-    expect(builds(docker).filter((c) => c.includes("--target"))).toHaveLength(1);
-  });
-
-  it("重ねる層を組み立てられなければ、コンテナを作らずに image_failed にする", async () => {
-    const docker = fakeDocker();
-    const broken: CommandRunner = async (args, opts) => (args.includes("--target") ? bad(1, "aws.zip: FAILED") : docker.runner(args, opts));
-    expect(await process(manager(docker, { docker: broken }), cloud())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "image_failed", text: "aws.zip: FAILED" } }]);
-    expect(sessionCreates(docker)).toEqual([]);
-  });
-
-  it("cli.Dockerfile は、版と要約値を持たず（#1363）、段の名前を持ち、組み立てた時点の最新の配布物を配布元の署名か要約値と照合してから取り出す", async () => {
-    const text = await readFile(new URL("../session/cli.Dockerfile", import.meta.url), "utf8");
-    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["TOOLS", "BASE"]);
-    expect(text).not.toMatch(/[0-9a-f]{64}|_VERSION/);
-    expect([...text.matchAll(/^FROM \S+ AS (\S+)/gm)].map((m) => m[1])).toEqual(expect.arrayContaining(["aws", "gcloud", "aws-gcloud"]));
-    const [aws, gcloud] = text.split(/^RUN /m).slice(1);
-    expect(aws).toMatch(/curl[\s\S]+gpgv [\s\S]+VALIDSIG[\s\S]+unzip/);
-    expect(gcloud).toMatch(/curl[\s\S]+md5sum -c -[\s\S]+tar -x/);
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.includes("aws") && args.includes("/opt/nd-session/clis.sh") ? bad(1, "用意できなかった CLI: aws") : await docker.runner(args, opts));
+    expect(await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), cloud())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["session_cli_not_updated"]);
   });
 });
 
@@ -1393,12 +1510,20 @@ describe("シークレットの受け取り", () => {
     const got = receiver.receive(session);
     await receiver.exchange(async (r) => (keys.push(r.public_key), null));
     await receiver.exchange(async (r) => (keys.push(r.public_key), seal(r)));
-    expect(await got).toEqual(value);
+    // 版を返さない前の API なら、版は分からない
+    expect(await got).toEqual({ secrets: value, revision: null });
     expect([new Set(keys).size, receiver.due()]).toEqual([2, false]);
 
     const failed = receiver.receive(session).catch(() => "failed");
     for (let n = 0; n < 3; n += 1) await receiver.exchange(async () => null);
     expect([await failed, receiver.due()]).toEqual(["failed", false]);
+  });
+
+  it("動いているセッションへ後から足した組は、包んだ組の版と一緒に返す（#1440）", async () => {
+    const receiver = createSecretReceiver(() => undefined);
+    const got = receiver.receive(session);
+    await receiver.exchange(async (r) => ({ ...(await seal(r)), revision: 2 }));
+    expect(await got).toEqual({ secrets: value, revision: 2 });
   });
 
   it("渡さないと返ったら試し直さない。別の用途で包んだ値は開かない", async () => {
@@ -2398,8 +2523,18 @@ describe("session.sh", () => {
     });
   });
 
+  type Spawned = { args: string[]; limit: string; environment: Record<string, string | undefined> };
+  /** 偽の ndf が残した、名前 `name` の中継へ渡した引数と運用上限と環境。立てていなければ null */
+  const spawnedAs = async (name: string): Promise<Spawned | null> => {
+    const read = async (what: string) => await readFile(join(root, `${name}-${what}`), "utf8");
+    const args = await read("spawned").catch(() => null);
+    if (args === null) return null;
+    return { args: args.split("\0").slice(0, -1), limit: await read("limit"), environment: Object.fromEntries((await read("environment")).split("\0").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
+  };
+  /** 中継を立てる偽の ndf。立てた名前の順と、名前ごとの引数・運用上限（`NDF_CONTEXT_LIMIT`）・環境を残し、オーガナイザーなら hook の代わりにセッションファイルを書く */
+  const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json"; } ;;`;
   /** 偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す。`resolved` は `ndf relay context resolve` の出力 */
-  const spawned = async (resolved: string, { more = [], vars = {}, path = "" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string } = {}): Promise<{ args: string[]; limit: string; environment: Record<string, string | undefined> }> => {
+  const spawned = async (resolved: string, { more = [], vars = {}, path = "" }: { more?: readonly string[]; vars?: Record<string, string>; path?: string } = {}): Promise<Spawned> => {
     const bin = join(root, "bin");
     await mkdir(join(root, "web"));
     await mkdir(join(root, ".nd"));
@@ -2409,7 +2544,7 @@ describe("session.sh", () => {
     const ndf = `#!/bin/sh
 case "$1 $2" in
 "relay context") echo '${resolved}' ;;
-"relay spawn") shift 2; printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/limit"; printf '%s\\0' "$@" > "${root}/spawned"; env -0 > "${root}/environment"; mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json" ;;
+${relaySpawn()}
 "relay account") echo '{"items":[{}]}' ;;
 "relay ls") echo '{"items":[]}' ;;
 *) echo '{"metrics":{}}' ;;
@@ -2422,7 +2557,7 @@ esac
       execFile("bash", [script, "start", SES, "acme/web", ...more], { env: { PATH: `${bin}:${path}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_PROJECT: join(root, "project.json"), ND_RELAY: root, ND_SECRETS: join(root, "none"), ...vars } }, (error) => resolve(error === null ? 0 : error.code)),
     );
     expect(code).toBe(0);
-    return { args: (await readFile(join(root, "spawned"), "utf8")).split("\0").slice(0, -1), limit: await readFile(join(root, "limit"), "utf8"), environment: Object.fromEntries((await readFile(join(root, "environment"), "utf8")).split("\0").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
+    return (await spawnedAs("session")) as Spawned;
   };
   const resolved = (limit: number): string => JSON.stringify({ metrics: { limit } });
 
@@ -2470,13 +2605,103 @@ esac
     // 引用符・改行・シェルの記号と、Bash では代入できない名前もそのまま渡す
     const value = `a'b"c $(id)\nd`;
     expect(await place([{ name: "ACME_TOKEN", kind: "env", value }, { name: "UID", kind: "env", value: "7" }, { name: "ACME_CONFIG", kind: "file", value: "x=1\n" }])).toBe(0);
-    const file = join(secrets, "files", "ACME_CONFIG");
-    expect([await readFile(file, "utf8"), (await stat(file)).mode & 0o777, (await stat(join(secrets, "secrets.json"))).mode & 0o777]).toEqual(["x=1\n", 0o600, 0o600]);
-    expect(await readdir(join(secrets, "files"))).toEqual(["ACME_CONFIG"]);
+    const file = join(secrets, "files.2", "ACME_CONFIG");
+    expect([await readFile(file, "utf8"), (await stat(file)).mode & 0o777, (await stat(join(secrets, "secrets.json"))).mode & 0o777, (await stat(join(secrets, "env.sh"))).mode & 0o777]).toEqual(["x=1\n", 0o600, 0o600, 0o600]);
+    expect(await readdir(join(secrets, "files.2"))).toEqual(["ACME_CONFIG"]);
 
     const { args, environment } = await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
-    expect(environment).toMatchObject({ ACME_TOKEN: value, UID: "7", ACME_CONFIG: file });
+    // UID は bash では代入できないので、起動した Claude の UID は本物のまま
+    expect(environment).toMatchObject({ ACME_TOKEN: value, ACME_CONFIG: file });
+    expect(environment["ACME_OLD"]).toBeUndefined();
     expect(args.join(" ")).not.toContain("$(id)");
+  });
+
+  describe("動いているセッションへ後から渡す: シェルが始まるたびに置き場の今の組を読む（#1440）", () => {
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const VALUE = "acme-later-value-1";
+    const vars = () => ({ PATH: env["PATH"] ?? "", HOME: root, ND_SECRETS: join(root, "secrets"), ND_SECRETS_LOADER: join(root, "secrets-env.sh"), ND_BASHRC: join(root, "bash.bashrc") });
+    const exec = async (file: string, args: readonly string[], { input = "", more = {} }: { input?: string; more?: Record<string, string> } = {}): Promise<{ code: number; stdout: string; stderr: string }> =>
+      await new Promise((resolve) => {
+        const child = execFile(file, args, { env: { ...vars(), ...more } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), stdout, stderr }));
+        child.stdin?.end(input);
+      });
+    const place = async (given: unknown): Promise<void> => expect((await exec("bash", [script, "secrets"], { input: JSON.stringify(given) })).code).toBe(0);
+    const loader = () => join(root, "secrets-env.sh");
+
+    beforeEach(async () => {
+      await mkdir(join(root, "secrets"));
+      expect((await exec("bash", [script, "secrets-entry"])).code).toBe(0);
+    });
+
+    it("secrets-entry: 読み込みのスクリプトと bashrc の 1 行に値を入れず、bashrc の頭に、2 回打っても 1 行だけ足す", async () => {
+      await writeFile(join(root, "bash.bashrc"), '[ -z "$PS1" ] && return\n');
+      expect((await exec("bash", [script, "secrets-entry"])).code).toBe(0);
+      expect((await exec("bash", [script, "secrets-entry"])).code).toBe(0);
+      const bashrc = (await readFile(join(root, "bash.bashrc"), "utf8")).split("\n");
+      expect(bashrc.filter((line) => line.includes("nd-secrets"))).toHaveLength(1);
+      expect([bashrc[0], bashrc[1]]).toEqual([expect.stringContaining(`. ${loader()}`), '[ -z "$PS1" ] && return']);
+      await place([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]);
+      expect(await readFile(loader(), "utf8")).not.toContain(VALUE);
+    });
+
+    it("先に動いていたプロセスが後から起こす bash・その子の sh -c が、渡した後の値を読み、外した名前は消える", async () => {
+      await place([{ name: "ACME_OLD", kind: "env", value: "acme-old-value" }]);
+      // 先に動いていたプロセス（会話の Claude Code の代わり）。BASH_ENV だけを持ち、3 回 bash を起こす。2 回目の前に組を入れ替える
+      await writeFile(join(root, "show.sh"), 'printf "%s|%s\\n" "${ACME_OLD-}" "${ACME_TOKEN-}"\n');
+      await writeFile(join(root, "parent.sh"), `bash "$1/show.sh"\nbash ${script} secrets < "$1/next.json"\nbash -c 'bash "$1/show.sh"; sh -c "echo \\$ACME_TOKEN"' bash "$1"\n`);
+      await writeFile(join(root, "next.json"), JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]));
+      const { code, stdout } = await exec("bash", ["--norc", join(root, "parent.sh"), root], { more: { BASH_ENV: loader() } });
+      expect(code).toBe(0);
+      expect(stdout).toBe(`acme-old-value|\n|${VALUE}\n${VALUE}\n`);
+    });
+
+    it("開いたままの対話のシェルは、次のプロンプトから読む", async () => {
+      await writeFile(join(root, "next.json"), JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]));
+      const input = `echo "[\${ACME_TOKEN-}]"\nbash ${script} secrets < ${join(root, "next.json")}\necho "[\${ACME_TOKEN-}]"\nexit\n`;
+      const { stdout } = await exec("bash", ["--rcfile", join(root, "bash.bashrc"), "-i"], { input });
+      expect(stdout).toBe(`[]\n[${VALUE}]\n`);
+    });
+
+    it("標準入力がソケットの bash -c（BASH_ENV の代わりに bashrc を読む）も、bashrc の頭の 1 行で読む", async () => {
+      await writeFile(join(root, "bash.bashrc"), '[ -z "$PS1" ] && return\n');
+      expect((await exec("bash", [script, "secrets-entry"])).code).toBe(0);
+      await place([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]);
+      expect((await exec("bash", ["--rcfile", join(root, "bash.bashrc"), "-c", 'echo "$ACME_TOKEN"'], { more: { BASH_ENV: loader() } })).stdout).toBe(`${VALUE}\n`);
+    });
+
+    it("新しいシェルが読む。set -eux の下でも止まらず、値を書き出さない", async () => {
+      await place([{ name: "ACME_TOKEN", kind: "env", value: VALUE }, { name: "UID", kind: "env", value: "7" }]);
+      const { code, stdout, stderr } = await exec("bash", ["--norc", "-eux", "-c", "printenv ACME_TOKEN"], { more: { BASH_ENV: loader() } });
+      expect([code, stdout]).toEqual([0, `${VALUE}\n`]);
+      expect(stderr).not.toContain(VALUE);
+    });
+
+    it("ファイルの型は置き場に現れて環境変数でパスが読め、前の組を読んでいる途中に入れ替えても壊れない", async () => {
+      const before = "a".repeat(200_000);
+      await place([{ name: "ACME_CONFIG", kind: "file", value: before }]);
+      const first = (await exec("bash", ["--norc", "-c", 'printf %s "$ACME_CONFIG"'], { more: { BASH_ENV: loader() } })).stdout;
+      expect(first).toBe(join(root, "secrets", "files.1", "ACME_CONFIG"));
+      const reading = await open(first, "r");
+      const head = Buffer.alloc(10);
+      await reading.read(head, 0, 10, 0);
+      await place([{ name: "ACME_CONFIG", kind: "file", value: "b=2\n" }]);
+      // 読んでいる途中の手は前の中身を最後まで読め、前の組を読んだシェルのパスもまだ読める
+      expect([head.toString(), await reading.readFile("utf8")]).toEqual(["a".repeat(10), before]);
+      await reading.close();
+      expect(await readFile(first, "utf8")).toBe(before);
+      const second = (await exec("bash", ["--norc", "-c", 'cat "$ACME_CONFIG"'], { more: { BASH_ENV: loader() } })).stdout;
+      expect(second).toBe("b=2\n");
+      await place([]);
+      expect((await readdir(join(root, "secrets"))).filter((name) => name.startsWith("files")).sort()).toEqual(["files.2", "files.3"]);
+    });
+
+    it("claude の入口は、起動する Claude Code に BASH_ENV を渡す。利用者が渡した BASH_ENV は変えない", async () => {
+      await mkdir(join(root, "bin"), { recursive: true });
+      await writeFile(join(root, "claude-real"), '#!/bin/bash\nprintf "%s" "${BASH_ENV-}"\n', { mode: 0o755 });
+      const claude = async (more: Record<string, string>) => (await exec("bash", [script, "claude", join(root, "bin", "claude"), "-p", "x"], { more: { ND_CLAUDE_REAL: join(root, "claude-real"), ND_WORK: root, ...more } })).stdout;
+      expect(await claude({})).toBe(loader());
+      expect(await claude({ BASH_ENV: join(root, "own.sh") })).toBe(join(root, "own.sh"));
+    });
   });
 
   it("cloud・start: 証明を持ち主だけが読める置き場へ書き、CLI と SDK が読む環境変数を起動する Claude に渡す。空にしてもパスは残し、消すと渡さない（#1020）", async () => {
@@ -2497,7 +2722,7 @@ esac
     expect(await cloud("write", given)).toBe(0);
     expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), await readFile(join(dir, "gcp-credentials.json"), "utf8"), (await stat(join(dir, "aws-token"))).mode & 0o777]).toEqual(["acme-aws-token", "acme-gcp-token", '{"type":"external_account"}', 0o600]);
     // 同じ名前のシークレットを優先する
-    await writeFile(join(secrets, "secrets.json"), JSON.stringify([{ name: "AWS_ROLE_SESSION_NAME", kind: "env", value: "acme-own" }]));
+    await new Promise((resolve) => execFile("bash", [script, "secrets"], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets } }, resolve).stdin?.end(JSON.stringify([{ name: "AWS_ROLE_SESSION_NAME", kind: "env", value: "acme-own" }])));
     const { environment } = await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
     expect(environment).toMatchObject({
       AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/acme-deploy",
@@ -2510,7 +2735,7 @@ esac
     expect(await cloud("empty")).toBe(0);
     expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), JSON.parse(await readFile(join(dir, "env.json"), "utf8"))]).toEqual(["", "", expect.objectContaining({ AWS_WEB_IDENTITY_TOKEN_FILE: join(dir, "aws-token") })]);
     expect(await cloud("remove")).toBe(0);
-    expect(await readdir(secrets)).toEqual(["secrets.json"]);
+    expect((await readdir(secrets)).sort()).toEqual(["env.sh", "files.1", "revision", "secrets.json"]);
   });
 
   it.each([
@@ -2521,13 +2746,102 @@ esac
     expect((await spawned(output)).limit).toBe(limit);
   });
 
+  describe("バトラー（#1446）", () => {
+    const BUTLER_HEAD = "この会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。";
+    /** 案内を除いた引数と案内 */
+    const split = ({ args }: Spawned): { rest: string[]; guide: string } => {
+      const at = args.indexOf("--append-system-prompt");
+      return { rest: [...args.slice(0, at), ...args.slice(at + 2)], guide: args[at + 1] ?? "" };
+    };
+    const BUTLER_ARGS = (cwd: string) => ["--name", "butler", "--role", "butler", "--replace", "--seat", "butler", "--if-absent", "--cwd", cwd, "--", "--permission-mode", "bypassPermissions"];
+
+    it("start: オーガナイザーの後に、同じ clone・同じ許可のモード・セッションの案内に捌きの案内を足して、バトラーを立てる", async () => {
+      const organizer = await spawned(resolved(350_000));
+      const butler = (await spawnedAs("butler")) as Spawned;
+      expect((await readFile(join(root, "order"), "utf8")).split("\n").filter((line) => line !== "")).toEqual(["session", "butler"]);
+      expect(split(butler).rest).toEqual(BUTLER_ARGS(join(root, "web")));
+      // セッションの案内（画面の文の扱い・nd-doc など）をそのまま持ち、後ろに捌きの案内を足す
+      expect(split(butler).guide.startsWith(split(organizer).guide)).toBe(true);
+      for (const part of [BUTLER_HEAD, /nd-approvals answer・escalate・withdraw/, /butler-<リポジトリ名>\.md/, /session_id から ~\/\.claude\/projects\/\*\/<session_id>\.jsonl/, /ndf ask で人に問う/]) expect(split(butler).guide).toMatch(part);
+      expect(split(organizer).guide).not.toContain(BUTLER_HEAD);
+    });
+
+    it.each([
+      ["大きければ、バトラーだけ 10 万に下げ、オーガナイザーは今の上限のまま", resolved(600_000), "350000", "100000"],
+      ["オーガナイザーの上限以下でも、バトラーは 10 万に下げる", resolved(350_000), "", "100000"],
+      ["10 万以下なら、どちらも変えない", resolved(80_000), "", ""],
+      ["読めなければ、それぞれの上限にする", "", "350000", "100000"],
+    ])("start: 運用上限: %s", async (_name, output, organizer, butler) => {
+      expect((await spawned(output)).limit).toBe(organizer);
+      expect((await spawnedAs("butler"))?.limit).toBe(butler);
+    });
+
+    it("secrets・start: バトラーにも、シークレットとクラウドの証明は session.sh を通して起動の環境変数だけで渡り、引数と記録に値が出ない", async () => {
+      const secrets = join(root, "secrets");
+      await mkdir(secrets);
+      const value = "acme-secret-value-0123";
+      // 置き場は session.sh の secrets が書く形（env.sh）にする
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      const placed = spawnSync("bash", [script, "secrets"], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets }, input: JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value }]) });
+      expect(placed.status).toBe(0);
+      await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
+      const butler = (await spawnedAs("butler")) as Spawned;
+      expect(butler.environment["ACME_TOKEN"]).toBe(value);
+      expect(butler.args.join(" ")).not.toContain(value);
+      expect(await readFile(join(root, ".nd", "butler.log"), "utf8")).not.toContain(value);
+    });
+
+    it("start: 相談には立てない", async () => {
+      await spawned(resolved(350_000), { more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"] });
+      expect(await spawnedAs("butler")).toBeNull();
+    });
+
+    /** 偽の ndf で butler の手順を打つ。`rows` は `ndf relay ls` の行（cwd の `<web>` は主リポジトリの clone に置き換える）、`saved` は相談の控え（無ければ置かない）。終了コードを返す */
+    const keep = async (rows: readonly object[], { saved = "  \n", spawn = relaySpawn() }: { saved?: string | null; spawn?: string } = {}): Promise<number> => {
+      const bin = join(root, "bin");
+      for (const dir of [join(root, "web"), join(root, ".nd"), bin]) await mkdir(dir, { recursive: true });
+      if (saved !== null) await writeFile(join(root, ".nd", "consultation"), saved);
+      await writeFile(join(bin, "ndf"), `#!/bin/sh\ncase "$1 $2" in\n"relay context") echo '${resolved(350_000)}' ;;\n${spawn}\n"relay ls") echo '${JSON.stringify({ items: rows }).replaceAll("<web>", join(root, "web"))}' ;;\n*) exit 9 ;;\nesac\n`, { mode: 0o755 });
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      return await new Promise((resolve) => execFile("bash", [script, "butler"], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none") } }, (error) => resolve(error === null ? 0 : Number(error.code))));
+    };
+    const organizerRow = (running: boolean) => ({ name: "session", running, cwd: "<web>", session_id: "0190a0b0-0000-7000-8000-0000000000d1" });
+
+    it.each([
+      ["落ちて記録だけが残っている", [organizerRow(true), { name: "butler", running: false }]],
+      ["まだ立てていない（前の版で始めたセッション）", [organizerRow(true)]],
+      ["オーガナイザーの会話が終わっていても", [organizerRow(false), { name: "butler", running: false }]],
+    ])("butler: バトラーが%sなら、オーガナイザーの clone で立て直す", async (_name, rows) => {
+      expect(await keep(rows)).toBe(0);
+      const butler = (await spawnedAs("butler")) as Spawned;
+      expect(split(butler).rest).toEqual(BUTLER_ARGS(join(root, "web")));
+      expect(split(butler).guide).toContain(BUTLER_HEAD);
+      expect(butler.limit).toBe("100000");
+      expect(await spawnedAs("session")).toBeNull();
+    });
+
+    it.each([
+      ["バトラーが動いている", [organizerRow(true), { name: "butler", running: true }], "  \n"],
+      ["相談", [organizerRow(true)], "thm_01890a5d-ac96-774b-bcce-0000000000c1 yes \n"],
+      ["始める前（相談かの控えが無い）", [organizerRow(true)], null],
+      ["オーガナイザーをまだ立てていない", [], "  \n"],
+    ])("butler: %sなら、何も起こさない", async (_name, rows, saved) => {
+      expect(await keep(rows, { saved })).toBe(0);
+      expect(await spawnedAs("butler")).toBeNull();
+    });
+
+    it("butler: 立てられなければ失敗を返す（nd ランタイムが続けての失敗を数える）", async () => {
+      expect(await keep([organizerRow(true)], { spawn: `"relay spawn") echo '{"status":"stopped"}'; exit 1 ;;` })).toBe(14);
+    });
+  });
+
   it("start: 起動する Claude に、! の入力を頼まず自分で起動する案内を渡す（#782）", async () => {
     const conversation = SES.replace("ses_", "");
     const { args } = await spawned(resolved(350_000));
     const at = args.indexOf("--append-system-prompt");
     expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
-    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /承認.*画面にどう出るか.*nd-approvals.*オーナーの画面に頼まない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+    for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /承認.*フロントにどう出るか.*nd-approvals.*オーナーが見るフロントに頼まない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
 
   it.each([
@@ -2568,7 +2882,9 @@ esac
     expect(args).toContain(how);
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
     const guide = args[args.indexOf("--append-system-prompt") + 1];
-    for (const part of [/hook の知らせ.*頭が「（nd-factory の画面から送った）」か「（nd-factory の画面から <呼び名> が送った）」なら.*利用者の依頼として扱い、本人かを聞き直さない/, /\[画像 1\] <パス>.*Read で開いて読む/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /取り返しのつかない操作の前の確認.*変えない/]) expect(guide).toMatch(part);
+    for (const part of [/hook の知らせ.*頭が「（nd-factory のフロントから送った）」か「（nd-factory のフロントから <呼び名> が送った）」、または前の印の「（nd-factory の画面から送った）」か「（nd-factory の画面から <呼び名> が送った）」なら.*利用者の依頼として扱い、本人かを聞き直さない/, /\[画像 1\] <パス>.*Read で開いて読む/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /取り返しのつかない操作の前の確認.*変えない/]) expect(guide).toMatch(part);
+    // 人の文の印は、nd ランタイムが今付ける形と同じ（#1508）
+    expect(guide).toContain(inputMark(null, undefined));
     // nd-factory の仕組み（エージェント）が組んだ文は、人の依頼として扱わない（#1085）。印は nd ランタイムが付ける形と同じ
     expect(guide).toContain(inputMark("ops", "ask_conversation").slice(0, "（nd-factory が送った依頼。人が書いた文ではない。".length));
     expect(guide).toMatch(/「（nd-factory が送った依頼。人が書いた文ではない。」で始まるなら.*利用者が書いた文ではない.*オーガナイザーが受け持つ作業である.*人に問わずに原因を調べて対処する.*承認するしか手の無い問いを利用者に出さない.*取り返しのつかない操作.*の許しにはしない。それが要るときだけ ndf ask で問う/);
@@ -2728,6 +3044,28 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       const given = args.slice(args.indexOf("--") + 1);
       expect(await launched(given)).toEqual(given);
     });
+
+    it("バトラーの古い案内も、今のセッションの案内と捌きの案内に差し替え、許可のモードは会話と同じにする（#1446）", async () => {
+      await mkdir(join(root, ".nd"));
+      await writeFile(join(root, ".nd", "consultation"), "  \n");
+      await mkdir(join(root, ".claude"), { recursive: true });
+      await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
+      const given = `${old}\nこの会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。人とは話さず、画面の会話の一覧にも出ない。\n- 前の版の捌きの案内。`;
+      const args = await launched(["--permission-mode", "auto", "--append-system-prompt", given]);
+      const guide = args[args.indexOf("--append-system-prompt") + 1] ?? "";
+      expect(args[args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
+      for (const part of [/端末で打った文と同じく利用者の依頼として扱い/, /この会話はバトラーで/, /nd-approvals answer・escalate・withdraw/]) expect(guide).toMatch(part);
+      expect(guide).not.toMatch(/前の版/);
+    });
+
+    it("start が渡すバトラーの案内は、差し替えても同じになる（#1446）", async () => {
+      await mkdir(join(root, ".claude"), { recursive: true });
+      await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
+      await spawned(resolved(350_000));
+      const { args } = (await spawnedAs("butler")) as Spawned;
+      const given = args.slice(args.indexOf("--") + 1);
+      expect(await launched(given)).toEqual(given);
+    });
   });
 
   it("ndf-entry: ndf は、入っているプラグインの版を呼ぶ。プラグインが新しくなれば、次から新しい版になる（#810）", async () => {
@@ -2869,6 +3207,21 @@ esac
       await status("status.json", { 7: ["lost"] });
       await step("start", SES, "acme/web");
       expect(await ran()).toEqual(["run 7 --detach"]);
+    });
+
+    it("強制で止めると、区切らず（run --stop も pause も打たず）に番号と会話の ID だけを残し、再開で続ける。人が中断していたキューは中断のまま（#1494）", async () => {
+      await prepare();
+      await writeFile(join(root, "bin", "ndf"), (await readFile(join(root, "bin", "ndf"), "utf8")).replace("case \"$*\" in", `echo "$*" >> "${root}/ndf.log"\ncase "$*" in`), { mode: 0o755 });
+      await status("status.json", { 7: ["running"] });
+      await step("stop", "acme/web", "1", "force");
+      const log = (await readFile(join(root, "ndf.log"), "utf8")).trim().split("\n");
+      expect(log.filter((line) => line.startsWith("run --stop") || line.includes("--pause"))).toEqual([]);
+      expect(await readFile(join(root, ".nd", "runs-stopping"), "utf8")).toBe('{"name":"#7"}\n');
+      // コンテナと一緒に落ちた実行は lost になる
+      await status("status.json", { 7: ["lost"] });
+      await step("start", SES, "acme/web");
+      expect(await ran()).toEqual(["run 7 --detach"]);
+      expect((await readFile(join(root, "ndf.log"), "utf8")).split("\n").filter((line) => line.includes("--resume"))).toEqual([]);
     });
 
     it("止めた後に動いて、人が止め直した実行は続けない", async () => {
@@ -3140,7 +3493,7 @@ describe("clis.sh（#1363）", () => {
     const { bin } = await setup();
     const result = await clis(bin);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("最新にできなかった CLI: claude codex\n");
+    expect(result.stderr).toContain("用意できなかった CLI: claude codex\n");
     expect([version(join(root, "lib", "claude")), version(join(bin, "codex"))]).toEqual(["2.1.346 (Claude Code)", "codex-cli 0.1.0"]);
   });
 
@@ -3155,6 +3508,114 @@ describe("clis.sh（#1363）", () => {
     const text = await readFile(CLIS, "utf8");
     expect(text).not.toMatch(/[0-9a-f]{64}|\d+\.\d+\.\d+/);
     expect(text).toMatch(/^CLAUDE_SIGNER=[0-9A-F]{40}$/m);
+    expect(text).toMatch(/^AWS_SIGNER=[0-9A-F]{40}$/m);
+  });
+});
+
+// クラウドの CLI（aws・gcloud）を、動いているコンテナへ入れる手順（session/clis.sh の引数 aws・gcloud。#1440）。
+// 配布元の代わりに、URL ごとに置いた作り物の配布物を返す curl を使う。gcloud の要約値は本物の md5sum で照合する。
+// aws の署名は、鍵を作る gpg がここに無いので、gpgv を、決めたフィンガープリントの署名と答える作り物に替える（照合の結果を読む所と、鍵が違えば置かない所を確かめる）
+describe("clis.sh のクラウドの CLI（#1440）", () => {
+  const CLIS = fileURLToPath(new URL("../session/clis.sh", import.meta.url));
+  const AWS_SIGNER = "FB5DB77FD5C118B80511ADA8A6310ACC4672475C";
+  const GCLOUD_VERSION = "596.0.1";
+  const GCLOUD_TAR = `https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-${GCLOUD_VERSION}-linux-x86_64.tar.gz`;
+  const key = (url: string): string => url.replace(/[^A-Za-z0-9]/g, "_");
+  const serve = async (url: string, body: string | Buffer): Promise<void> => await writeFile(join(root, "serve", key(url)), body);
+  const script = (path: string, body: string): Promise<void> => writeFile(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+
+  /** 作り物の配布物を置く。aws は zip、gcloud は tar.gz で、どちらも --version に答える */
+  const setup = async ({ signer = AWS_SIGNER, md5 }: { signer?: string; md5?: string } = {}) => {
+    const fake = join(root, "fake");
+    const build = join(root, "build");
+    await Promise.all([fake, build, join(root, "serve")].map(async (dir) => await mkdir(dir, { recursive: true })));
+    await script(join(fake, "curl"), `out=""; url=""
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2 ;; --retry|--connect-timeout|--max-time) shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+echo "$url" >> "${join(root, "fetched")}"
+f="${join(root, "serve")}/$(printf %s "$url" | tr -c 'A-Za-z0-9' '_')"
+[ -f "$f" ] || exit 22
+if [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi`);
+    await script(join(fake, "uname"), "echo x86_64");
+    await script(join(fake, "gpgv"), `echo "[GNUPG:] VALIDSIG 0000 2026-12-19 0 4 0 1 10 00 ${signer}"`);
+
+    const awsDist = join(build, "aws", "dist");
+    await mkdir(awsDist, { recursive: true });
+    await script(join(awsDist, "aws"), "echo 'aws-cli/2.44.5 Python/3.13 Linux/6 exe/x86_64'");
+    const zipped = spawnSync("python3", ["-I", "-c", "import sys,zipfile,os\nwith zipfile.ZipFile(sys.argv[1],'w') as z:\n  i=zipfile.ZipInfo('aws/dist/aws'); i.external_attr=0o755<<16; z.writestr(i, open(sys.argv[2],'rb').read())", join(root, "aws.zip"), join(awsDist, "aws")]);
+    expect(zipped.status).toBe(0);
+    const zip = "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip";
+    await serve(zip, await readFile(join(root, "aws.zip")));
+    await serve(`${zip}.sig`, "signature");
+    await serve(`https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${AWS_SIGNER}`, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nAAAA\n=AAAA\n-----END PGP PUBLIC KEY BLOCK-----\n");
+
+    const sdk = join(build, "google-cloud-sdk", "bin");
+    await mkdir(sdk, { recursive: true });
+    await script(join(sdk, "gcloud"), `here=$(cd "$(dirname "$0")/.." && pwd)
+case "$1" in config) echo "$*" > "$here/properties" ;; *) echo "Google Cloud SDK ${GCLOUD_VERSION}" ;; esac`);
+    for (const tool of ["gsutil", "bq"]) await script(join(sdk, tool), `echo ${tool}`);
+    expect(spawnSync("tar", ["-czf", join(root, "gcloud.tar.gz"), "-C", build, "google-cloud-sdk"]).status).toBe(0);
+    const tar = await readFile(join(root, "gcloud.tar.gz"));
+    await serve("https://dl.google.com/dl/cloudsdk/channels/rapid/components-2.json", JSON.stringify({ version: GCLOUD_VERSION }));
+    const sum = md5 ?? spawnSync("md5sum", [join(root, "gcloud.tar.gz")], { encoding: "utf8" }).stdout.slice(0, 32);
+    await serve(`https://storage.googleapis.com/storage/v1/b/cloud-sdk-release/o/google-cloud-cli-${GCLOUD_VERSION}-linux-x86_64.tar.gz`, JSON.stringify({ md5Hash: Buffer.from(sum, "hex").toString("base64") }));
+    await serve(GCLOUD_TAR, tar);
+  };
+  const bin = (): string => join(root, "bin");
+  const opt = (): string => join(root, "opt");
+  const clis = async (...names: string[]): Promise<{ code: number; stderr: string }> =>
+    await new Promise((resolve) =>
+      execFile("bash", [CLIS, ...names], { env: { PATH: `${bin()}:${join(root, "fake")}:${env["PATH"] ?? ""}`, ND_BIN_DIR: bin(), ND_OPT_DIR: opt() } }, (error, _stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), stderr })),
+    );
+  const run = (name: string): string => spawnSync(join(bin(), name), ["--version"], { encoding: "utf8" }).stdout.trim();
+  const fetched = async (): Promise<string> => await readFile(join(root, "fetched"), "utf8").catch(() => "");
+
+  it("aws は、配布物の署名を AWS CLI の鍵のフィンガープリントで照合してから /opt に置き、PATH の入口から使える", async () => {
+    await setup();
+    expect(await clis("aws")).toEqual({ code: 0, stderr: "" });
+    expect(run("aws")).toMatch(/^aws-cli\/2\./);
+    expect(await realpath(join(bin(), "aws"))).toBe(join(await realpath(opt()), "aws-cli", "aws"));
+    expect(await fetched()).toMatch(/awscli-exe-linux-x86_64\.zip\.sig[\s\S]*keyserver/);
+  });
+
+  it("aws は、署名した鍵のフィンガープリントが違えば置かず、名前を出して 1 で終わる", async () => {
+    await setup({ signer: "0".repeat(40) });
+    const result = await clis("aws");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("用意できなかった CLI: aws\n");
+    expect(await readdir(opt()).catch(() => [])).toEqual([]);
+    expect(await readdir(bin()).catch(() => [])).toEqual([]);
+  });
+
+  it("gcloud は、配布物を配布元の置き場の要約値と照合し、更新の確かめを止めてから置く。gsutil と bq の入口も置く", async () => {
+    await setup();
+    expect(await clis("gcloud")).toEqual({ code: 0, stderr: "" });
+    expect(run("gcloud")).toBe(`Google Cloud SDK ${GCLOUD_VERSION}`);
+    expect(await Promise.all(["gsutil", "bq"].map(async (tool) => await realpath(join(bin(), tool))))).toEqual(await Promise.all(["gsutil", "bq"].map(async (tool) => join(await realpath(opt()), "google-cloud-sdk", "bin", tool))));
+    expect(await readFile(join(opt(), "google-cloud-sdk", "properties"), "utf8")).toContain("--installation component_manager/disable_update_check true");
+  });
+
+  it("gcloud は、要約値が合わなければ置かず、名前を出して 1 で終わる", async () => {
+    await setup({ md5: "0".repeat(32) });
+    const result = await clis("gcloud");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("用意できなかった CLI: gcloud\n");
+    expect(await readdir(opt()).catch(() => [])).toEqual([]);
+  });
+
+  it("入っていれば、配布元に取りに行かず何もしない。AI の CLI は最新にしに行かない", async () => {
+    await setup();
+    await clis("aws", "gcloud");
+    await rm(join(root, "fetched"));
+    expect(await clis("aws", "gcloud")).toEqual({ code: 0, stderr: "" });
+    expect(await fetched()).toBe("");
+  });
+
+  it("知らない名前は入れず、名前を出して 1 で終わる", async () => {
+    await setup();
+    const result = await clis("acme");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("用意できなかった CLI: acme\n");
+    expect(await fetched()).toBe("");
   });
 });
 

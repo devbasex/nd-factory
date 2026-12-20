@@ -60,7 +60,12 @@ export const STORED_DAYS_MAX = 31;
 // マシンの行の status_keys に持つ、セッションの状態の行のキーの数の上限。満ちたら最も前に書いたキーから入れ替える
 export const LOCAL_STATUS_ROWS_MAX = 256;
 
-export const localRole = z.enum(["organizer", "conductor"]);
+// 会話の役。organizer は人が話す会話、conductor は Issue の実行、butler は依頼を捌く専用の会話（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。
+// butler は人が話す会話に数えず、会話の一覧に出さない
+export const localRole = z.enum(["organizer", "conductor", "butler"]);
+export type LocalRole = z.infer<typeof localRole>;
+/** 会話の一覧に出す会話か。バトラーの会話は出さない（中身はターミナルの接続で見る） */
+export const isListedConversation = (row: { readonly role: LocalRole }): boolean => row.role !== "butler";
 export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);
 export const collectorState = z.enum(["running", "not_running", "docker_unavailable", "not_used"]);
 export const machineState = z.enum(["pending", "online", "suspended", "deleted"]);
@@ -369,6 +374,20 @@ export const localSessionRow = overwriteRow(1, {
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
+
+/** 今の会話を選ぶのに見る会話の値。画面の一覧の行（state は null になりうる）と、サーバーの会話の行の両方が当たる */
+type ConversationFacts = { readonly started_at: string; readonly state?: { readonly kind: LocalSessionStateKind } | null | undefined };
+
+/**
+ * セッションのコンテナの今の会話（local-conversation.md の「セッションの一覧」）。渡すのは、そのコンテナの人が話す会話（オーガナイザーの本体）だけにする。
+ * 終わっていない会話があればその中で最も新しく始まったもの、すべて終わっていれば最も新しく始まったものにする。
+ * 状態の届いていない会話（前の版の nd ランタイム）は、終わったと分からないので終わっていない方に数える。画面とサーバーで同じ決め方を使う（#1462）
+ */
+export function currentConversationOf<T extends ConversationFacts>(rows: readonly T[]): T | null {
+  const newest = (candidates: readonly T[]): T | null =>
+    candidates.reduce<T | null>((last, row) => (last === null || Date.parse(row.started_at) > Date.parse(last.started_at) ? row : last), null);
+  return newest(rows.filter((row) => row.state?.kind !== "ended")) ?? newest(rows);
+}
 export const localSessionKey = (row: LocalSessionRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row) });
 
 // チャンクの連番の桁（受けた時刻のミリ秒の値が入る）
@@ -464,8 +483,9 @@ const inputImages = z
   .refine(isWithinImagesTotal, { message: "画像の合計が上限を超える" });
 
 // 会話の文の出所。無ければ人が書いた文（入力欄に打った文）。あれば、人でなく nd-factory の仕組み（エージェント）が組んだ文で、
-// 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文
-export const INPUT_ORIGINS = ["ask_conversation"] as const;
+// 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文、
+// secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）
+export const INPUT_ORIGINS = ["ask_conversation", "secrets_given"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
 
@@ -540,6 +560,8 @@ export const sessionProblemCode = z.enum([
   "visibility_changed",
   "hand_failed",
   "hand_unknown",
+  // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
+  "resume_refused",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -633,10 +655,26 @@ export const DISMISSED_RUNS_MAX = 30;
 export const dismissedRun = z.strictObject({ issue: z.int().min(1), until: utcDateTime });
 // 「承認待ち・問い合わせ」で対処済みにした、実行の無いキューの項目（リリースの失敗など）。理由が違えば新しい失敗として、また出す
 export const dismissedItem = z.strictObject({ repo: queueRepo, name: queueItemName, reason: z.string().max(QUEUE_REASON_MAX).nullable() });
+// 捌く者が人へ回した失敗（#1507）。項目と理由で失敗を指し、why は人へ回すわけ、todo は人がすること、at は回した時刻
+export const FAILURE_TEXT_MAX = 1_000;
+export const failureText = z.string().min(1).max(FAILURE_TEXT_MAX);
+export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime });
+export type EscalatedFailure = z.infer<typeof escalatedFailure>;
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const BRANCH_NAME_SHAPE = /^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/;
 export const branchName = z.string().max(200).regex(BRANCH_NAME_SHAPE);
+
+// 止める前の支度で済まなかったもの（#1494。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）。unsaved は push できなかったブランチで、
+// コミットはボリュームに残る。repository は作業場所の中のリポジトリのフォルダの名前、reason は protected 保護されたブランチ（develop・main・既定のブランチ）で
+// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号
+export const STOP_LEFT_MAX = 32;
+export const unpushedReason = z.enum(["protected", "rejected", "failed"]);
+export const stopLeft = z.strictObject({
+  unpushed: z.array(z.strictObject({ repository: z.string().regex(/^[\w.-]{1,100}$/), branch: branchName, reason: unpushedReason })).max(STOP_LEFT_MAX),
+  runs: z.array(z.int().min(1)).max(STOP_LEFT_MAX),
+});
+export type StopLeft = z.infer<typeof stopLeft>;
 
 // セッションの名前。画面で決め、一覧と会話の見出しに出す
 export const SESSION_NAME_MAX = 64;
@@ -674,6 +712,13 @@ export const sessionContainerRow = overwriteRow(1, {
   short_id: sessionNumber.optional(),
   // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
+  // 動いているセッションへ後から足した回数（渡す組の版）。足していなければ無い。nd ランタイムが置けた版より新しければ、今の組を届け直す
+  secrets_revision: z.int().min(1).optional(),
+  // nd ランタイムがコンテナの置き場へ置けた組の版（secrets_revision。後から足していなければ 0）と、その組の ID。始めるか再開して動いたときと、後から渡した組を置けたときに書く。
+  // 次に置けたときに、ここに無い ID を「足した」として会話へ知らせる。この欄を書く前に始めたセッションには無い
+  secrets_placed: z.strictObject({ revision: z.int().min(0), secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX) }).optional(),
+  // 後から渡した値を、シェルが始まるたびに読む仕組み（読み込みのスクリプト）を、始めるか再開したときに置けた。無ければ、後から渡すと 1 回の再開が要る
+  live_secrets: z.literal(true).optional(),
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
   clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い
@@ -685,8 +730,15 @@ export const sessionContainerRow = overwriteRow(1, {
   continued_run: continuedRun.optional(),
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
+  escalated_failures: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
+  // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
+  restart_at: utcDateTime.optional(),
+  // 強制で止める指示（#1494。強制再起動・強制停止・強制削除）。区切りを待たずに止める。強制でない指示を出したときに消す
+  force: z.literal(true).optional(),
+  // 最後に止めたときの、支度で済まなかったもの（#1494）。無ければ無い。次の指示を出したときに消す（再起動で再開しても、再開の後に残す）
+  stop_left: stopLeft.optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い。始める段階 handoff で、マシンがこの文書を受け取って置く
   continue_from: continueFrom.optional(),
   state: sessionContainerState,
@@ -793,6 +845,8 @@ export const queueRun = z.strictObject({
   // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue が閉じたか PR がマージされたか。nd ランタイムが GitHub から読めたときだけ付き、
   // 読めていない実行（再起動の直後・読む数の上限で後に回した・読めなかった）と、ほかの結果の実行には無い。前の nd ランタイムは true だけを送る（#1307）
   settled: z.boolean().optional(),
+  // 止まったまま計画に載っていない実行が、今の結果と理由で初めて届いた時刻。queueItem の since と同じく API が付ける（#1507）
+  since: utcDateTime.optional(),
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、

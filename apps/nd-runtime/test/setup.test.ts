@@ -120,7 +120,7 @@ describe("setupCommand", () => {
     expect(state.send_declined).toBeUndefined();
     expect(result.installs).toHaveLength(1);
     expect(result.shown).toContain("acme-owner さんのアカウントに登録します");
-    expect(result.shown).toContain("画面に出ている 6 桁の確認コード");
+    expect(result.shown).toContain("フロントに出ている 6 桁の確認コード");
     expect(result.shown).toContain("Claude Code の設定には何も追加しません");
     // 登録コード・確認コード・token の値は端末に出さない
     expect(result.shown).not.toContain(CODE_SECRET);
@@ -160,9 +160,9 @@ describe("setupCommand", () => {
 
   // 現状固定: 引数の形の違いは、何も作らず何も送らずに終了コード 2
   it.each([
-    ["接続先", { api: "http://example.test" }, "接続先は https の URL で指定してください（--api）。画面のコマンドをそのままコピーしてください"],
-    ["登録コード", { code: "ndfr_x" }, "登録コードの形が違います（--code）。画面のコマンドをそのままコピーしてください"],
-    ["配布キー", { distributionKey: "short" }, "配布キーのフィンガープリントの形が違います（--distribution-key）。画面のコマンドをそのままコピーしてください"],
+    ["接続先", { api: "http://example.test" }, "接続先は https の URL で指定してください（--api）。フロントのコマンドをそのままコピーしてください"],
+    ["登録コード", { code: "ndfr_x" }, "登録コードの形が違います（--code）。フロントのコマンドをそのままコピーしてください"],
+    ["配布キー", { distributionKey: "short" }, "配布キーのフィンガープリントの形が違います（--distribution-key）。フロントのコマンドをそのままコピーしてください"],
   ])("%s の形が違えば、理由を出して止まる", async (_name, setup, text) => {
     const result = await run({ answers: [CONFIRM], setup });
     expect(result.code).toBe(2);
@@ -180,9 +180,9 @@ describe("setupCommand", () => {
 
   // 現状固定: 確認コードを送った後に進めなければ、理由を出し、作ったものを消す
   it.each([
-    ["期限切れの登録", { status: 410, body: { type: "about:blank", status: 410, reason: "registration_closed" } }, "この登録コードは使えません（期限切れか使用済み）。画面で「再発行」を押し、新しいコマンドを実行してください"],
-    ["形の違う応答", { status: 200, body: { result: "unknown" } }, "接続先の応答の形が違います。画面で登録をやり直してください"],
-    ["断られた応答", { status: 200, body: { result: "declined" } }, "接続先の応答の形が違います。画面で登録をやり直してください"],
+    ["期限切れの登録", { status: 410, body: { type: "about:blank", status: 410, reason: "registration_closed" } }, "この登録コードは使えません（期限切れか使用済み）。フロントで「再発行」を押し、新しいコマンドを実行してください"],
+    ["形の違う応答", { status: 200, body: { result: "unknown" } }, "接続先の応答の形が違います。フロントで登録をやり直してください"],
+    ["断られた応答", { status: 200, body: { result: "declined" } }, "接続先の応答の形が違います。フロントで登録をやり直してください"],
   ])("確認の後の %s で止まる", async (_name, confirm, text) => {
     await registrationServer({ confirm });
     const result = await run({ answers: [CONFIRM] });

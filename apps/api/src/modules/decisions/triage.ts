@@ -1,14 +1,16 @@
 import type { ApprovalTriage, ApprovalTriageResult, TriageRefusal } from "@nd-factory/contracts/machine-endpoint";
 import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isHeld, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
-import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { triageAskText } from "@nd-factory/contracts/triage";
+import { type LocalSessionRow, type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { type Triager, triageAskText, type TriageReport, triageReportText } from "@nd-factory/contracts/triage";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
+import { redact } from "@nd-factory/core/redact";
 import { readInputs } from "../local/inputs.ts";
-import { type AskAudit, askConversationWrites, conversationOf, isAskFor } from "../local/queue-asks.ts";
+import { escalateFailure } from "../local/containers.ts";
+import { type AskAudit, askConversationWrites, conversationOf, isAskFor, triagerOf } from "../local/queue-asks.ts";
 import { readSessions } from "../local/rows.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { conversationLanguageOfUser } from "../users/profile.ts";
@@ -17,41 +19,54 @@ import { validAnswer } from "./answer-rules.ts";
 import { cleanRelay, materialParts, readMaterial } from "./material.ts";
 import { loadApproval } from "./waiting.ts";
 
-// オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。
-// ワーカーとレフェリーの依頼は、同じセッションにオーガナイザーの会話があれば「オーガナイザー待ち」で作り、画面に出さない。
-// オーガナイザーはコンテナの中の `nd-approvals` で、自分で答える・人へ出す・取り下げるを返す。期限を過ぎたものは、読むたびの判定（isHeld）で人へ出る
+// 依頼を先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
+// ワーカーとレフェリーの依頼は、同じセッションにバトラーの会話があればバトラー待ち（期限 10 分）、無くオーガナイザーの会話があれば
+// オーガナイザー待ち（期限 20 分）で作り、画面に出さない。どちらも無ければすぐ人へ出す。捌く者はコンテナの中の `nd-approvals` で、
+// 自分で答える・人へ出す・取り下げるを返す。期限を過ぎたものは、読むたびの判定（isHeld）で人へ出る。
+// バトラーが捌いた結果と期限切れは、オーガナイザーの会話があれば、1 つの文で知らせる
 
 type Triage = Pick<ApprovalRow, "issuer" | "triage" | "triage_until" | "triage_reason">;
 
 /**
- * 依頼を作るときの、だれが捌くか。ワーカーとレフェリーの依頼は、コンテナが動いていて人が話す会話があればオーガナイザー待ち、無ければ人へ出す（no_organizer）。
- * オーガナイザーが出した依頼と、出した者を送らない前の nd ランタイムの依頼は、今のとおり人へ出す（欄を書かない）
+ * 依頼を作るときの、だれが捌くか。ワーカーとレフェリーの依頼は、バトラーがいればバトラー待ち、いなくてオーガナイザーがいればオーガナイザー待ち、
+ * どちらもいなければ人へ出す（no_organizer）。オーガナイザーかバトラーが出した依頼と、出した者を送らない前の nd ランタイムの依頼は、今のとおり人へ出す（欄を書かない）
  */
 export async function triageOnCreate(db: Db, machineId: Id<"mch">, container: SessionContainerRow, issuer: ApprovalIssuer | undefined, nowMs: number): Promise<Triage> {
   if (issuer === undefined) return {};
-  if (issuer === "organizer") return { issuer };
-  const conversation = conversationOf(container, await readSessions(db, machineId), nowMs);
-  if (conversation === null) return { issuer, triage: "human", triage_reason: "no_organizer" };
-  return { issuer, triage: "organizer", triage_until: new Date(nowMs + TRIAGE_WINDOW_MS).toISOString() };
+  if (issuer === "organizer" || issuer === "butler") return { issuer };
+  const triager = triagerOf(container, await readSessions(db, machineId), nowMs);
+  if (triager === null) return { issuer, triage: "human", triage_reason: "no_organizer" };
+  return { issuer, triage: triager, triage_until: new Date(nowMs + TRIAGE_WINDOW_MS[triager]).toISOString() };
 }
 
-/** オーガナイザーの会話へ捌くよう頼むのに要るもの。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */
+/** 捌く者の会話へ頼むのに要るもの。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */
 export type TriageAsk = { readonly clock: Clock; readonly audit: AskAudit };
 
+const containerOf = async (db: Db, machineId: Id<"mch">, containerId: string) =>
+  (await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: containerId }), "local"))?.row ?? null;
+
+/** オーガナイザーの会話へ、バトラーが捌いた結果を 1 つの文で知らせる書き込み。オーガナイザーがいないか、知らせるものが無ければ空 */
+function reportWrites(machineId: Id<"mch">, container: SessionContainerRow | null, sessions: readonly LocalSessionRow[], reports: readonly TriageReport[], ask: TriageAsk): TransactItem[] {
+  const text = triageReportText(reports);
+  const organizer = container === null ? null : conversationOf(container, sessions, ask.clock.epochMs());
+  return text === null || organizer === null ? [] : askConversationWrites({ machineId, conversation: organizer, text, clock: ask.clock, audit: ask.audit });
+}
+
 /**
- * オーガナイザー待ちの依頼のうち、まだ頼んでいないものを、そのセッションのオーガナイザーの会話へ頼む。文は依頼 1 つに 1 回だけで、同じ文の行があれば頼まない。
+ * 捌く者を待つ依頼のうち、まだ頼んでいないものを、そのセッションの捌く者（バトラーかオーガナイザー）の会話へ頼む。文は依頼 1 つに 1 回だけで、同じ文の行があれば頼まない。
  * 頼める会話が無くなっていれば頼まない（期限で人へ出る）。書けなければ、次のハートビートでまた頼む
  */
-export async function askOrganizers(db: Db, machineId: Id<"mch">, approvals: readonly ApprovalRow[], ask: TriageAsk, log: Logger): Promise<void> {
+export async function askTriagers(db: Db, machineId: Id<"mch">, approvals: readonly ApprovalRow[], ask: TriageAsk, log: Logger): Promise<void> {
   const nowMs = ask.clock.epochMs();
   const held = approvals.filter((row) => row.origin !== undefined && row.state === "waiting" && isHeld(row, nowMs));
   if (held.length === 0) return;
   const [sessions, inputs] = await Promise.all([readSessions(db, machineId), readInputs(db, machineId, nowMs)]);
   for (const row of held) {
     const origin = row.origin;
-    if (origin === undefined) continue;
-    const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: origin.container_id }), "local");
-    const conversation = container === null ? null : conversationOf(container.row, sessions, nowMs);
+    const triager = row.triage;
+    if (origin === undefined || (triager !== "butler" && triager !== "organizer")) continue;
+    const container = await containerOf(db, machineId, origin.container_id);
+    const conversation = container === null ? null : conversationOf(container, sessions, nowMs, triager);
     if (conversation === null) continue;
     const material = row.gate === "ask" ? await readMaterial(db, row.approval_id) : null;
     const text = triageAskText({
@@ -61,13 +76,42 @@ export async function askOrganizers(db: Db, machineId: Id<"mch">, approvals: rea
       repository: origin.repository,
       issue: row.issue ?? null,
       digest: row.material_digest,
+      triager,
       until: row.triage_until ?? "",
       answerable: organizerMayAnswer(row.gate, material),
       withdrawable: row.gate === "ask" || row.gate === "verify",
+      repeated: row.repeated === true,
     });
     if (inputs.some((input) => isAskFor(input, origin.container_id, text))) continue;
     const written = await writeAtomically(db, askConversationWrites({ machineId, conversation, text, clock: ask.clock, audit: ask.audit }), log);
-    if (!written.ok) log.warn("オーガナイザーへ依頼を捌くよう頼めない", { machine_id: machineId, approval_id: row.approval_id });
+    if (!written.ok) log.warn("依頼を捌くよう頼めない", { machine_id: machineId, approval_id: row.approval_id, triager });
+  }
+}
+
+/**
+ * バトラー待ちのまま期限を過ぎた依頼を、人へ出した行（timed_out）に書き換え、オーガナイザーの会話があれば、コンテナごとに 1 つの文で知らせる。
+ * 書き換えた行は次から拾わないので、知らせは 1 回だけになる。人への見え方は書き換えの前から変わらない（読むたびの判定で timed_out）。
+ * 書けなければ、次のハートビートでまた試す
+ */
+export async function reportTimedOut(db: Db, machineId: Id<"mch">, approvals: readonly ApprovalRow[], ask: TriageAsk, log: Logger): Promise<void> {
+  const nowMs = ask.clock.epochMs();
+  const expired = approvals.filter((row) => row.origin !== undefined && row.state === "waiting" && row.triage === "butler" && !isHeld(row, nowMs));
+  if (expired.length === 0) return;
+  const sessions = await readSessions(db, machineId);
+  for (const containerId of new Set(expired.map((row) => row.origin?.container_id ?? ""))) {
+    const writes: TransactItem[] = [];
+    const reports: TriageReport[] = [];
+    for (const row of expired.filter((r) => r.origin?.container_id === containerId)) {
+      // 同じハートビートで答えられるようになった知らせが先に書いていることがあるので、読み直してから書き換える
+      const fresh = await loadApproval(db, row.project_id, row.approval_id);
+      if (fresh === null || fresh.row.state !== "waiting" || fresh.row.triage !== "butler" || isHeld(fresh.row, nowMs)) continue;
+      const { triage_until: _until, ...rest } = fresh.row;
+      writes.push(replaceRead({ table: "decisions", codec: approvalCodec, read: fresh, next: { ...rest, triage: "human", triage_reason: "timed_out" }, onConflict: "rebuild" }));
+      reports.push({ outcome: "timed_out", title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: null });
+    }
+    if (writes.length === 0) continue;
+    const written = await writeAtomically(db, [...writes, ...reportWrites(machineId, await containerOf(db, machineId, containerId), sessions, reports, ask)], log);
+    if (!written.ok) log.warn("期限を過ぎたバトラー待ちの依頼を人へ出せない", { machine_id: machineId, count: writes.length });
   }
 }
 
@@ -81,55 +125,114 @@ async function triagedOf(db: Db, machineId: MachineRow["machine_id"], item: Appr
   return open === null || approval === null || approval.row.origin?.machine_id !== machineId || approval.row.origin.container_id !== item.container_id ? null : { open, approval };
 }
 
-/** オーガナイザーが自分で答えた。人の答えと同じ答えの行・同じ送達の道で届く。答えた者はオーガナイザー（マシンの持ち主のセッション） */
-function answerWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, item: Extract<ApprovalTriage, { action: "answer" }>, answerId: string, now: string): TransactItem[] {
+/** 捌く者が自分で答えた。人の答えと同じ答えの行・同じ送達の道で届く。答えた者はバトラーかオーガナイザー（マシンの持ち主のセッション） */
+function answerWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, item: Extract<ApprovalTriage, { action: "answer" }>, by: Triager, now: string): TransactItem[] {
   return answeredWrites(open, approval, {
-    answer_id: answerId,
+    answer_id: item.request_id,
     word: item.word,
     ...(item.text === undefined ? {} : { reason: item.text }),
     ...(item.option === undefined ? {} : { option: item.option }),
     ...(item.step === undefined ? {} : { step: item.step }),
-    answered_by: { kind: "organizer", user_id: approval.row.origin?.owner_id ?? "" },
+    answered_by: { kind: by, user_id: approval.row.origin?.owner_id ?? "" },
     answered_at: now,
   });
 }
 
+/** 返しを当てたことを残す操作の記録の 1 行。by は返した者、targetIds は捌いた依頼か失敗のセッション、index は要求の中の要素の番号 */
+type TriageAudit = (input: { readonly by: Triager; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => TransactItem;
+
+/** 返しを当てるのに要るもの。audit は返しごとの操作の記録、ask はオーガナイザーへ知らせる文の時計と記録 */
+export type TriageContext = { readonly clock: Clock; readonly log: Logger; readonly audit: TriageAudit; readonly ask: TriageAsk };
+
+/** 当てた返し 1 件の結果と、オーガナイザーへ知らせる 1 行（バトラーが捌いたときだけ） */
+type Applied = { readonly result: ApprovalTriageResult; readonly report: TriageReport | null };
+
+const plain = (result: ApprovalTriageResult): Applied => ({ result, report: null });
+
+/** 知らせる理由の要約。伏せ字を通す */
+const reasonOf = (item: ApprovalTriage): string | null => {
+  const text = item.action === "answer" ? (item.text ?? item.option ?? item.word) : item.action === "escalate" ? item.relay.title : item.reason;
+  return redact(text) as string;
+};
+
 /**
- * オーガナイザーの返し 1 件を当てる。依頼はオーガナイザー待ちで期限の前のものだけを受ける（期限を過ぎたか人へ出したものは triage_closed）。
- * 答えるのは organizerMayAnswer が許すものだけ（設計・リリースの承認・取り返しのつかない操作は human_only）。取り下げは `ndf ask` の質問と検証依頼だけで、
- * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）
+ * 捌く者の返し 1 件を当てる。依頼は捌く者を待っていて期限の前のものだけを受ける（期限を過ぎたか人へ出したものは triage_closed）。返した者は、依頼が待っていた者（バトラーかオーガナイザー）とする。
+ * 答えるのは organizerMayAnswer が許すものだけ（設計・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
+ * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）。
+ * キューの失敗を人へ回す返しは、依頼を持たないので、セッションの行に残す（escalateFailure）
  */
-export async function applyTriage(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, item: ApprovalTriage, clock: Clock, log: Logger): Promise<ApprovalTriageResult> {
+async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, item: ApprovalTriage, index: number, { clock, log, audit }: TriageContext): Promise<Applied> {
+  if (item.action === "escalate-failure") {
+    const escalated = await escalateFailure(db, machine.machine_id as Id<"mch">, item, clock.epochMs(), (by) => audit({ by, targetIds: { session_id: item.container_id }, index }));
+    if (escalated === null) return plain(refused(404, "not_found"));
+    if (!escalated.written) return plain(refused(409, "state_mismatch"));
+    const { by, title, repository } = escalated;
+    return { result: RECORDED, report: by === "butler" ? { outcome: "escalated", title, repository, issue: null, reason: reasonOf(item) } : null };
+  }
   const found = await triagedOf(db, machine.machine_id, item);
-  if (found === null) return refused(404, "not_found");
+  if (found === null) return plain(refused(404, "not_found"));
   const { open, approval } = found;
   const { row } = approval;
   // 応答を失って送り直した返しは、もう当たっていれば受けたと返す
-  if (item.action === "answer" && row.state === "answered" && row.answer_id === item.request_id) return RECORDED;
-  if (item.action === "escalate" && row.state === "waiting" && row.triage === "human" && row.triage_reason === "escalated") return RECORDED;
-  if (row.state !== "waiting") return refused(409, "state_mismatch");
-  if (!isHeld(row, clock.epochMs())) return refused(409, "triage_closed");
+  if (item.action === "answer" && row.state === "answered" && row.answer_id === item.request_id) return plain(RECORDED);
+  if (item.action === "escalate" && row.state === "waiting" && row.triage === "human" && row.triage_reason === "escalated") return plain(RECORDED);
+  if (row.state !== "waiting") return plain(refused(409, "state_mismatch"));
+  if (!isHeld(row, clock.epochMs())) return plain(refused(409, "triage_closed"));
+  const by: Triager = row.triage === "butler" ? "butler" : "organizer";
+  const recorded = audit({ by, targetIds: { approval_id: row.approval_id }, index });
+  const applied = (result: ApprovalTriageResult, outcome: TriageReport["outcome"]): Applied => ({
+    result,
+    report: by === "butler" && result.result === "recorded" ? { outcome, title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: reasonOf(item) } : null,
+  });
   if (item.action === "withdraw") {
-    if (row.gate !== "ask" && row.gate !== "verify") return refused(409, "cannot_withdraw");
+    if (row.gate !== "ask" && row.gate !== "verify") return plain(refused(409, "cannot_withdraw"));
     const material = await readMaterial(db, row.approval_id);
     const question = material.ask?.question_id ?? material.verify?.question_id ?? null;
-    return question === null ? refused(409, "cannot_withdraw") : { result: "recorded", question_id: question };
+    if (question === null) return plain(refused(409, "cannot_withdraw"));
+    // 依頼の行は書かない（NDF で取り下げると待ちが解ける）。だれが取り下げたかだけを記録に残す
+    await writeAtomically(db, [recorded], log);
+    return applied({ result: "recorded", question_id: question }, "withdrawn");
   }
   if (item.action === "answer") {
     const material = await readMaterial(db, row.approval_id);
-    if (!organizerMayAnswer(row.gate, material)) return refused(403, "human_only");
+    if (!organizerMayAnswer(row.gate, material)) return plain(refused(403, "human_only"));
     const fields = { answer: item.word, ...(item.text === undefined ? {} : { reason: item.text }), ...(item.option === undefined ? {} : { option: item.option }), ...(item.step === undefined ? {} : { step: item.step }) };
     // 差し戻しは、人の答えと同じく理由が要る
-    if (!validAnswer(row.gate, fields, material) || (item.word === "request_changes" && item.text === undefined)) return refused(400, "item_invalid");
-    const written = await writeAtomically(db, answerWrites(open, approval, item, item.request_id, clock.iso()), log);
-    return written.ok ? RECORDED : refused(409, "state_mismatch");
+    if (!validAnswer(row.gate, fields, material) || (item.word === "request_changes" && item.text === undefined)) return plain(refused(400, "item_invalid"));
+    const written = await writeAtomically(db, [...answerWrites(open, approval, item, by, clock.iso()), recorded], log);
+    return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "answered");
   }
-  if (!relayFits(row.gate, item.relay)) return refused(400, "item_invalid");
+  // 質問の取り次ぎの選択肢は、元の質問の選択肢のどれかに当たる（選んだものを元の選択肢の名前で NDF へ渡すため。#1489）
+  const askLabels = row.gate === "ask" ? ((await readMaterial(db, row.approval_id)).ask?.options.map((o) => o.label) ?? null) : null;
+  if (!relayFits(row.gate, item.relay, askLabels)) return plain(refused(400, "item_invalid"));
   const language = await conversationLanguageOfUser(db, machine.user_id);
-  if (language !== null && language !== item.relay.language) return refused(400, "language_mismatch");
+  if (language !== null && language !== item.relay.language) return plain(refused(400, "language_mismatch"));
   const { triage_until: _until, ...rest } = row;
   const next: ApprovalRow = { ...rest, triage: "human", triage_reason: "escalated", relay: true };
   const parts = materialParts(row.approval_id, cleanRelay(item.relay), RELAY_PART_FIRST).map((part) => putIfAbsent({ table: "decisions", item: rowToCreate(materialPartCodec, part), onConflict: "fail" }));
-  const written = await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...parts], log);
-  return written.ok ? RECORDED : refused(409, "state_mismatch");
+  const written = await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...parts, recorded], log);
+  return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "escalated");
+}
+
+/**
+ * 捌く者の返し（1 回の要求に 10 件まで）を 1 件ずつ当て、受けたか断った理由を同じ順に返す。バトラーが捌いたものは、
+ * オーガナイザーの会話があれば、コンテナごとに 1 つの文で知らせる（同じ要求の返しをまとめる）。知らせを書けなくても、返しの結果は変えない
+ */
+export async function applyTriages(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, items: readonly ApprovalTriage[], context: TriageContext): Promise<ApprovalTriageResult[]> {
+  const applied: Applied[] = [];
+  for (const [index, item] of items.entries()) applied.push(await applyOne(db, machine, item, index, context));
+  const machineId = machine.machine_id as Id<"mch">;
+  const reported = items.flatMap((item, i) => {
+    const report = applied[i]?.report ?? null;
+    return report === null ? [] : [{ containerId: item.container_id, report }];
+  });
+  if (reported.length > 0) {
+    const sessions = await readSessions(db, machineId);
+    for (const containerId of new Set(reported.map((r) => r.containerId))) {
+      const reports = reported.filter((r) => r.containerId === containerId).map((r) => r.report);
+      const writes = reportWrites(machineId, await containerOf(db, machineId, containerId), sessions, reports, context.ask);
+      if (writes.length > 0 && !(await writeAtomically(db, writes, context.log)).ok) context.log.warn("バトラーが捌いた結果をオーガナイザーへ知らせられない", { machine_id: machineId, count: reports.length });
+    }
+  }
+  return applied.map((a) => a.result);
 }

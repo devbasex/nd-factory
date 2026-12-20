@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import type { ScreenDevice } from "../../app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 import { AUTHZ_GENERATION_KEY, bumpGeneration, type GenerationStore, localGeneration } from "../../offline/authz-generation.ts";
@@ -739,25 +740,41 @@ async function run<R extends RouteId, T>(
     cursors,
   });
 
-  if (device !== null && "fetchSeq" in ticket) {
-    const result = await device.apply(ticket, read, projects.map((project) => ({ project })), () => {
-      const gen = generation.read();
-      if (gen !== null) set(next(gen), true);
-    });
-    if (!alive()) return;
-    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
-    // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねる画面は、重ねた写しの値を出す
-    if (result === "dropped") await showStored(spec, io, ops, set, again);
-    else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
-    return;
-  }
+  const result = await present(io, ticket, read, projects, generation, hold, sent, order, next, set, alive, again);
+  // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねる画面は、重ねた写しの値を出す
+  if (result === "dropped") await showStored(spec, io, ops, set, again);
+  else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
+}
 
-  // 端末のデータを使えないとき。世代とセッションが送る前と同じで、後に送った応答を反映していなければ出す
+// 読み直した値を出す。端末のデータを使えれば応答を置いてから出し、置いた結果を返す（保留なら保留の表示にする）。
+// 使えなければ、世代とセッションが送る前と同じで、後に送った応答を反映していないときだけ出して "applied" を返す。
+// どちらも、出さずに止めたら null
+async function present(
+  io: ScreenIo,
+  ticket: ReadTicket | { generation: number | null; owner: SessionOwner },
+  read: OkRead,
+  projects: readonly string[],
+  generation: AuthzGeneration,
+  hold: MemoryHold | undefined,
+  sent: number,
+  order: { sent: number; applied: number },
+  next: (gen: number) => Inner,
+  set: Setter,
+  alive: () => boolean,
+  again: () => void,
+): Promise<Awaited<ReturnType<ScreenDevice["apply"]>> | "applied" | null> {
+  if (io.device !== null && "fetchSeq" in ticket) {
+    const result = await applyShown(io.device, ticket, read, projects, generation, (gen) => set(next(gen), true));
+    if (!alive()) return null;
+    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
+    return result;
+  }
+  // 前のセッションの応答は捨てる。世代が進んでいれば保留の表示にして確かめ直し、読み直す
   const gen = await checkUnstored(io, generation, hold, ticket, set, alive, again);
-  if (gen === null) return;
-  if (sent <= order.applied) return;
+  if (gen === null || sent <= order.applied) return null;
   order.applied = sent;
   set(next(gen), true);
+  return "applied";
 }
 
 // 端末のデータを使えないときの応答の照合。前のセッションの応答は捨てる。送った後に世代が進んだか世代を読めなければ、
@@ -779,6 +796,21 @@ async function checkUnstored(
   // 世代を読めないままなら、読めるようになって世代の知らせが届くまで保留の表示を続ける
   if (alive() && generation.read() !== null) again();
   return null;
+}
+
+// 応答を端末のデータへ置く。置けたら、今の世代の値を出す（世代を読めなければ出さない）
+function applyShown(
+  device: ScreenDevice,
+  ticket: ReadTicket,
+  read: Parameters<ScreenDevice["apply"]>[1],
+  projects: readonly string[],
+  generation: AuthzGeneration,
+  show: (gen: number) => void,
+): ReturnType<ScreenDevice["apply"]> {
+  return device.apply(ticket, read, projects.map((project) => ({ project })), () => {
+    const gen = generation.read();
+    if (gen !== null) show(gen);
+  });
 }
 
 async function ticketOf(io: ScreenIo, generation: AuthzGeneration): Promise<ReadTicket | { generation: number | null; owner: SessionOwner } | null> {
@@ -1142,29 +1174,17 @@ async function runPerProject<R extends RouteId, T>(
     cursors: {},
   });
 
-  if (io.device !== null && "fetchSeq" in ticket) {
-    const result = await io.device.apply(ticket, read, [...new Set(shownProjects)].map((project) => ({ project })), () => {
-      const gen = generation.read();
-      if (gen !== null) set(next(gen), true);
-    });
+  const result = await present(io, ticket, read, [...new Set(shownProjects)], generation, hold, sent, order, next, set, alive, again);
+  // 後に読んだ写し（そろえ方の回など）がこの応答を退けた。run の showStored と同じく、置かれた写しを出す。
+  // 写しをつなげなければ読み直す（新しい番号で送るので、同じ理由では退けられない）（#449）
+  if (result === "dropped") {
+    const stored = await storedPerProject(spec, io.device!);
     if (!alive()) return;
-    if (result === "held") set({ ...LOADING, state: { kind: "held" } });
-    // 後に読んだ写し（そろえ方の回など）がこの応答を退けた。run の showStored と同じく、置かれた写しを出す。
-    // 写しをつなげなければ読み直す（新しい番号で送るので、同じ理由では退けられない）（#449）
-    if (result === "dropped") {
-      const stored = await storedPerProject(spec, io.device);
-      if (!alive()) return;
-      if (stored !== null) set(stored);
-      else again();
-    }
-    return;
+    if (stored !== null) set(stored);
+    else again();
   }
-  // 前のセッションの応答だけを捨てる。世代が進んでいれば run と同じく保留の表示にして確かめ直し、読み直す
-  const gen = await checkUnstored(io, generation, hold, ticket, set, alive, again);
-  if (gen === null || sent <= order.applied) return;
-  order.applied = sent;
-  set(next(gen), true);
-  for (const p of notFound) await hold?.hold(p);
+  // 端末のデータを使えないときは、見つからないプロジェクトをメモリの保留へ渡す
+  if (result === "applied") for (const p of notFound) await hold?.hold(p);
 }
 
 // ---- 読み足し ----
@@ -1209,10 +1229,7 @@ function useMore<R extends RouteId, T>(
         const ops = opsOf(spec);
         if (io.device !== null && "fetchSeq" in ticket && spec.snapshot !== undefined) {
           const ok: OkRead = { kind: "ok", snapshots: [{ ...spec.snapshot, value: snapshotValueOf(ops, value) }], missing: [] };
-          await io.device.apply(ticket, ok, inner.projects.map((project) => ({ project })), () => {
-            const gen = generation.read();
-            if (gen !== null) flushSync(() => setInner(next(gen)));
-          });
+          await applyShown(io.device, ticket, ok, inner.projects, generation, (gen) => flushSync(() => setInner(next(gen))));
           return;
         }
         const gen = generation.read();

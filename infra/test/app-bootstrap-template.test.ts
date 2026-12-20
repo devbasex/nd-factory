@@ -552,8 +552,8 @@ describe("appPermissionsBoundary", () => {
     },
   );
 
-  // シークレットの値の鍵は、関数が直に呼ぶ（#754）。設置の外の鍵と、用途の文脈の無い呼び出しは許さない
-  it.each(["kms:Encrypt", "kms:Decrypt"])("直の %s は、この設置のタグの鍵を、用途がシークレットの文脈で使うときだけ許す", (action) => {
+  // シークレットの値の鍵は、関数が直に呼ぶ（#754）。4 KB を超える値はデータキーに包む（#1505）。設置の外の鍵と、用途の文脈の無い呼び出しは許さない
+  it.each(["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"])("直の %s は、この設置のタグの鍵を、用途がシークレットの文脈で使うときだけ許す", (action) => {
     const secret = { "kms:EncryptionContext:purpose": "secret" };
     expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), ...secret })).toBe(true);
     expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:EncryptionContext:purpose": "other" })).toBe(false);
@@ -562,7 +562,7 @@ describe("appPermissionsBoundary", () => {
     expect(allows(doc, action, KEY, secret)).toBe(false);
   });
 
-  it.each(["kms:GenerateDataKey", "kms:ReEncryptFrom", "kms:DescribeKey"])("%s は、用途がシークレットの文脈があっても直には許さない", (action) => {
+  it.each(["kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:DescribeKey"])("%s は、用途がシークレットの文脈があっても直には許さない", (action) => {
     expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:EncryptionContext:purpose": "secret" })).toBe(false);
   });
 

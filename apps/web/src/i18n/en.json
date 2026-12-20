@@ -376,7 +376,7 @@
       "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
-      "value_too_long": "The value is too long. Keep it within 4,096 bytes",
+      "value_too_long": "The value is too long. Keep it within 32,768 bytes",
       "ndf_setting_not_allowed": "This setting cannot be changed in the selected scope",
       "ndf_setting_invalid": "This value cannot be set. Check the range and format",
       "ndf_setting_changed": "The value was changed elsewhere. Check the current value and save again",
@@ -396,7 +396,8 @@
       "handover_blocked": "The text contains the work repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
-      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub"
+      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
+      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused"
     }
   },
   "held": {
@@ -518,6 +519,7 @@
         "browser": "The command and the conversation are stopped until you approve or the code expires",
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
+        "loginExpired": "The plan does not start new work until you log in again",
         "interrupted": "This issue does not continue until you act. The conversation can continue"
       },
       "notes": {
@@ -542,6 +544,9 @@
         "noReason": "No reason was received. Check the run details",
         "sessionRepository": "this session's repository",
         "openRun": "Open the run details",
+        "noConversation": "This session has no conversation that can handle this. Resume the session, or handle it in a new session",
+        "loginExpired": "The sign-in used by the plan has expired. Read the reason below and log in again",
+        "openAuth": "Open NDF sign-ins",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
         "openLogin": "Open the preparation screen",
         "interrupted": {
@@ -1926,6 +1931,7 @@
           "failure": "Read the reason, and continue the run if the cause is fixed. If the cause is unclear, ask the conversation to investigate and fix it",
           "interrupted": "Continue the run. If the session is stopped, resume it first",
           "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
+          "loginExpired": "Log in again from NDF sign-ins, or follow the steps in the reason",
           "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects"
         },
         "unreachable": {
@@ -2384,7 +2390,7 @@
       "value": {
         "label": "Value",
         "required": "Enter a value",
-        "tooLong": "The value is too long. Keep it within 4,096 bytes",
+        "tooLong": "The value is too long. Keep it within 32,768 bytes",
         "invalid": "The value has characters that cannot be used. Enter it again"
       }
     },
@@ -2414,7 +2420,7 @@
       "value": {
         "label": "New value",
         "required": "Enter a value",
-        "tooLong": "The value is too long. Keep it within 4,096 bytes",
+        "tooLong": "The value is too long. Keep it within 32,768 bytes",
         "invalid": "The value has characters that cannot be used. Enter it again"
       }
     },
@@ -2624,11 +2630,17 @@
       "stateAsOf": "State as of",
       "toEnd": "Go to the latest message",
       "showDetail": "Show internal lines and thinking",
-      "terminal": "Terminal",
+      "terminal": "Connect to the terminal",
       "terminalAttach": "Run this command in a terminal on the machine to attach to this session",
       "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
       "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
       "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
+      "terminalChoose": "Run one of these commands in a terminal on the machine",
+      "terminalOpenShell": "Open a shell",
+      "terminalOpenShellNote": "Opens bash in the working folder of the conversation, separate from the conversation. The secrets you gave are available, and the conversation keeps running after you exit. Enter anything that should not stay in the conversation, such as passwords, here",
+      "terminalEnter": "Enter the conversation",
+      "copyShell": "Copy the command to open a shell",
+      "copyAttach": "Copy the command to enter the conversation",
       "stopped": "Stopped"
     },
     "notices": {
@@ -3093,6 +3105,22 @@
         "paused": "Paused",
         "other_machine": "Running on another machine"
       },
+      "holder": {
+        "plan": "Waiting to join the plan",
+        "referee": "The referee is handling it",
+        "butler": "The butler is handling it",
+        "organizer": "The organizer is handling it"
+      },
+      "holderName": {
+        "plan": "the plan",
+        "referee": "the referee",
+        "butler": "the butler",
+        "organizer": "the organizer"
+      },
+      "escalated": {
+        "todo": "What you need to do",
+        "why": "Why it was passed to you"
+      },
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
@@ -3102,6 +3130,7 @@
         "handle": "Handle"
       },
       "run": {
+        "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
         "back": "Back to progress",
         "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",
@@ -3177,6 +3206,71 @@
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
       "answeredOption": "Chosen option"
     },
+    "outline": {
+      "decide": "What to decide",
+      "recommendation": "Recommended answer and why",
+      "options": "What each choice does",
+      "points": {
+        "title": "Key points",
+        "features": "{{count}} new features",
+        "fixes": "{{count}} bug fixes",
+        "criteria": "Meets {{met}} of {{total}} acceptance criteria",
+        "ci": {
+          "passed": "CI passed",
+          "failed": "CI failed",
+          "running": "CI is running"
+        },
+        "review": "The design was reviewed {{rounds}} times with {{count}} findings",
+        "reviewSkipped": "The design review was skipped",
+        "unverified": "{{count}} things are not verified",
+        "risks": "{{count}} unverified risks",
+        "rollback": "Rolling back takes about {{minutes}} minutes"
+      },
+      "documents": {
+        "title": "Documents to read",
+        "pull": "Pull Request #{{number}}",
+        "issue": "Issue {{ref}}",
+        "excerpt": "View the excerpt"
+      },
+      "content": {
+        "changes": "Changed files: {{count}} (+{{additions}} −{{deletions}})",
+        "lines": "+{{additions}} −{{deletions}}",
+        "moreFiles": "Open the link to see {{count}} more files",
+        "ci": "CI: {{passed}} passed, {{failed}} failed, {{running}} running (as of {{time}})",
+        "ciNone": "CI: no results yet (as of {{time}})",
+        "reviews": "Reviews: {{approved}} approved, {{requested}} requested changes, {{commented}} commented",
+        "reviewsNone": "Reviews: none yet",
+        "rest": "Show the rest",
+        "clipped": "This is a partial excerpt. Open the link to see the rest",
+        "unavailable": "The content could not be loaded. Open the link to check it"
+      },
+      "decideBy": {
+        "design": "Start implementing with this design?",
+        "merge": "Merge this change into production?",
+        "release": "Release this version?",
+        "releasePull": "Merge the release Pull Request into production?",
+        "other": "Let this step proceed?",
+        "issueRequest": "Create this issue?",
+        "verify": "Follow the steps and answer whether it works as expected"
+      },
+      "effects": {
+        "designApprove": "Implementation starts",
+        "designReject": "Rejects it with a reason. You are asked again after the design is fixed",
+        "mergeApprove": "It is merged into main and may reach production",
+        "mergeReject": "Rejects it with a reason. Nothing is merged",
+        "releaseApprove": "This version is published",
+        "releaseReject": "Rejects it with a reason. Nothing is published",
+        "otherApprove": "The waiting step proceeds",
+        "otherReject": "Rejects it with a reason",
+        "issueCreate": "The issue is created",
+        "issueSkip": "No issue is created",
+        "verify": {
+          "as_expected": "The check is done and the target issue can be closed",
+          "different": "Enter the step that differed and what happened. The AI looks into the cause and fixes it",
+          "cannot": "Enter why you cannot. Choose this also when you will check later"
+        }
+      }
+    },
     "relay": {
       "from": "The organizer looked into this and summarized what you need to decide",
       "evidence": "Evidence",
@@ -3219,11 +3313,24 @@
     },
     "control": {
       "menuOf": "Actions for {{name}}",
+      "group": {
+        "view": "View",
+        "tools": "Tools",
+        "session": "Session"
+      },
       "stop": "Stop",
       "resume": "Resume",
+      "restart": "Restart",
       "delete": "Delete",
+      "forceMode": "Force mode",
+      "forceRestart": "Force restart",
+      "forceStop": "Force stop",
+      "forceDelete": "Force delete",
       "stopSent": "Stop requested",
+      "restartSent": "Restart requested. The session will stop and then resume",
       "deleteSent": "Delete requested",
+      "forceStopSent": "Force stop requested. The session stops without waiting for the work to reach a good point",
+      "forceRestartSent": "Force restart requested. The session stops without waiting for the work to reach a good point, then resumes",
       "state": {
         "preparing": "Preparing",
         "stopping": "Stopping",
@@ -3234,6 +3341,7 @@
       "progress": {
         "preparing": "Preparing the session",
         "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
+        "restarting": "Restarting. The session resumes right after it stops",
         "deleting": "Checking for unsaved changes and deleting"
       },
       "unsaved": {
@@ -3241,12 +3349,17 @@
         "counts": "Uncommitted changes: {{changes}} ・ Unpushed commits: {{commits}} ・ Stashes: {{stashes}}",
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
-      "confirm": {
-        "stop": {
-          "title": "Stop this session?",
-          "body": "The work is paused at a good point before stopping. This takes up to 120 seconds; after that, the current step is discarded. The conversation and the work are kept, and you can resume later.",
-          "action": "Stop session"
+      "left": {
+        "unpushed": "Some branches could not be pushed before stopping. The commits remain in the session's workspace.",
+        "branch": "{{branch}} in {{repository}} ({{reason}})",
+        "reason": {
+          "protected": "protected branches are not pushed",
+          "rejected": "GitHub refused the push",
+          "failed": "the push failed"
         },
+        "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume."
+      },
+      "confirm": {
         "delete": {
           "title": "Delete this session?",
           "body": "This deletes the container and the work in it, and cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
@@ -3256,8 +3369,29 @@
           "title": "Delete unsaved changes too?",
           "body": "The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
           "action": "Delete including changes"
+        },
+        "forceDelete": {
+          "title": "Force delete this session?",
+          "body": "This stops the session without waiting for the work to reach a good point, then deletes the container and the work in it. This cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
+          "action": "Force delete session"
+        },
+        "forceDeleteUnsaved": {
+          "title": "Force delete unsaved changes too?",
+          "body": "This stops the session without waiting for the work to reach a good point, then deletes it. The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
+          "action": "Force delete including changes"
         }
       }
+    },
+    "give": {
+      "open": "Pass secrets",
+      "title": "Pass secrets to this session?",
+      "body": "The secrets you choose are added to this running session. They are also passed when you resume it.",
+      "ask": "Choose what to pass",
+      "action": "Pass",
+      "none": "There are no secrets to pass. Every secret with a value has already been passed.",
+      "unread": "The secrets could not be read. Close this and press the button again.",
+      "sent": "Added to the secrets for this session",
+      "resumeNeeded": "This session started before secrets could be passed later. What you pass arrives after you resume it once."
     },
     "activity": {
       "moving": "Working",
@@ -3303,11 +3437,13 @@
     },
     "rename": {
       "label": "Session name",
+      "open": "Rename",
       "save": "Save name",
       "editOf": "{{name}} (select to rename)",
       "hint": "The name never changes with the conversation. It can't be empty.",
       "saved": "Name changed",
-      "copyShortId": "Copy short session ID {{id}}"
+      "copyShortId": "Copy short session ID {{id}}",
+      "copyShortIdItem": "Session ID {{id}}"
     }
   },
   "externalLink": {

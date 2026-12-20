@@ -48,14 +48,14 @@ test("オーガナイザーが先に捌いている依頼は、同じコンテ�
   await expect(main(page)).not.toContainText(String(HELD["title"]));
 });
 
-test("人へ出した依頼は、取り次ぎの文・推奨・材料を元の資料より先に出し、元の資料は折り畳む", async ({ page }) => {
+test("人へ出した依頼は、取り次ぎの文・推奨・読む資料を元の資料より先に出し、元の資料は折り畳む", async ({ page }) => {
   await open(page, worldOf(), `/approvals?item=approval%3A${ID}`);
-  const relay = main(page).locator('[data-part="relay"]');
+  const relay = main(page).locator('[data-part="outline"][data-relay]');
   await expect(relay).toContainText("e2e を流す検証環境を、今月だけ足してよいか");
   await expect(relay).toContainText("共有の検証環境は来週まで埋まっていて");
   await expect(relay).toHaveAttribute("lang", "ja");
-  await expect(relay.locator('[data-part="relay-recommendation"]')).toContainText("#34 は今週の公開に要る");
-  await expect(relay.locator('[data-evidence="0"]')).toContainText("acme/api#34");
+  await expect(relay.locator('[data-outline="recommendation"]')).toContainText("#34 は今週の公開に要る");
+  await expect(relay.locator('[data-outline="documents"] a').first()).toHaveAttribute("href", "https://github.com/acme/api/issues/34");
   const original = main(page).locator('details[data-part="relay-original"]');
   await expect(original).not.toHaveAttribute("open");
   await original.locator("summary").click();
@@ -63,13 +63,15 @@ test("人へ出した依頼は、取り次ぎの文・推奨・材料を元の�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("人へ出した依頼は、取り次ぎの選択肢と記述欄で答え、選ばずには送らない。質問への回答は選択肢と記述を 1 つの文にする", async ({ page }) => {
+test("人へ出した依頼は、取り次ぎの選択肢と記述欄で答え、選ばずには送らない。質問への回答は、当たる元の選択肢の名前と人の記述を分けて渡す（#1489）", async ({ page }) => {
   const world = worldOf();
   await open(page, world, `/approvals?item=approval%3A${ID}`);
   const answers = main(page).locator("[data-relay-answer]");
   await expect(answers.locator("[data-relay-option]")).toHaveCount(2);
   await expect(answers.locator('[data-relay-option="今月だけ足す"]')).toContainText("推奨");
-  await expect(answers.locator('[data-relay-option="来週まで待つ"]')).toContainText("#34 の完了が 1 週間遅れる");
+  // 選ぶとどうなるかは 5 つの並びに出し、回答の欄には選択肢の名前だけを出す（#1488）
+  await expect(main(page).locator('[data-outline-option="来週まで待つ"]')).toContainText("#34 の完了が 1 週間遅れる");
+  await expect(answers.locator('[data-relay-option="来週まで待つ"]')).not.toContainText("#34 の完了が 1 週間遅れる");
   const send = answers.getByRole("button", { name: "回答する", exact: true });
   await send.click();
   await expect(answers).toContainText("選択肢を選んでください");
@@ -77,15 +79,40 @@ test("人へ出した依頼は、取り次ぎの選択肢と記述欄で答え�
   await answers.getByRole("radio", { name: /来週まで待つ/ }).check();
   await answers.getByLabel("記述（任意）").fill("来月に見直す");
   await send.click();
-  await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", reason: "来週まで待つ\n来月に見直す" })]);
+  await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", option: "足さない", reason: "来月に見直す" })]);
 });
 
-test("取り次ぎの資料で長い 1 行の根拠を開いても、ページが横に広がらず、抜粋の文が枠の内側に収まる（#1449）", async ({ page }) => {
+test("取り次ぎの選択肢を選び記述を空にした質問の回答は、元の選択肢の名前だけを渡し、記述を渡さない（#1489）", async ({ page }) => {
   const world = worldOf();
-  world.replies["approvals.get"] = { ok: true, item: { ...RELAYED, relay: { ...(RELAYED["relay"] as Row), evidence: LONG_EVIDENCE } } };
   await open(page, world, `/approvals?item=approval%3A${ID}`);
-  const evidence = main(page).locator('[data-part="relay"] [data-part="ask-evidence"]');
-  await expect(evidence.locator("[data-evidence]")).toHaveCount(LONG_EVIDENCE.length);
-  await expect(evidence.locator('[data-evidence="2"]')).toContainText("a1b2c3d4");
-  expect(await spilledText(page, '[data-part="ask-evidence"] pre, [data-part="ask-evidence"] li > p')).toEqual([]);
+  const answers = main(page).locator("[data-relay-answer]");
+  await answers.getByRole("radio", { name: /今月だけ足す/ }).check();
+  await answers.getByRole("button", { name: "回答する", exact: true }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", option: "足す" })]);
+  expect(world.calls.find((c) => c.name === "approvals.answer")?.item).not.toHaveProperty("reason");
+});
+
+test("前の版が作った、当たる先の無い取り次ぎの資料でも、名前が元の選択肢と同じなら、その名前を選択肢として渡す（#1489）", async ({ page }) => {
+  const world = worldOf();
+  const relay = RELAYED["relay"] as Row;
+  const options = [{ label: "足す", description: "月の費用が増える" }, { label: "足さない", description: "1 週間遅れる" }];
+  world.replies["approvals.get"] = { ok: true, item: { ...RELAYED, relay: { ...relay, options, recommendation: { option: "足す", reason: "今週に要る" } } } };
+  await open(page, world, `/approvals?item=approval%3A${ID}`);
+  const answers = main(page).locator("[data-relay-answer]");
+  await answers.getByRole("radio", { name: /足さない/ }).check();
+  await answers.getByRole("button", { name: "回答する", exact: true }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", option: "足さない" })]);
+});
+
+test("前の版の取り次ぎの資料（要約だけで、読む資料が抜粋を持つ）も、同じ並びで出し、長い 1 行の抜粋を開いてもページが横に広がらない（#1449・#1488）", async ({ page }) => {
+  const world = worldOf();
+  const { decide: _decide, points: _points, ...relay } = RELAYED["relay"] as Row;
+  world.replies["approvals.get"] = { ok: true, item: { ...RELAYED, relay: { ...relay, summary: "共有の検証環境は来週まで埋まっていて、待つと #34 の完了が 1 週間遅れます。", evidence: LONG_EVIDENCE } } };
+  await open(page, world, `/approvals?item=approval%3A${ID}`);
+  const outline = main(page).locator('[data-part="outline"]');
+  await expect(outline.locator('[data-outline="decide"]')).toContainText(String(relay["title"]));
+  expect(await outline.locator("[data-outline]").evaluateAll((all) => all.map((e) => e.getAttribute("data-outline")))).toEqual(["decide", "recommendation", "points", "options", "documents"]);
+  await expect(outline.locator('[data-outline="points"]')).toContainText("共有の検証環境は来週まで埋まっていて");
+  await expect(outline.locator("[data-document]")).toHaveCount(LONG_EVIDENCE.length);
+  expect(await spilledText(page, '[data-part="outline"] li')).toEqual([]);
 });

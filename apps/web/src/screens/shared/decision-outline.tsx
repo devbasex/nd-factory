@@ -1,0 +1,467 @@
+import {
+  documentTargetOf,
+  documentUrl,
+} from "@nd-factory/contracts/relay-rules";
+import { Link } from "react-router";
+import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey, Translator } from "../../i18n/translate.ts";
+import { GithubRepoContext, RefText } from "../../ui/github-ref.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
+import {
+  type Approval,
+  issueOf,
+  pullDocumentsPath,
+  repositoryOf,
+} from "./approval-material.tsx";
+import { type Ask, AskText, EvidenceLink } from "./ask-material.tsx";
+import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
+
+// 承認と問い合わせを、人が上から読むだけで判断できる同じ並びで出す（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
+// 並びは、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つ。取り次ぎの資料があればそれから、無ければ元の資料から組む。
+// 元の資料の残り（変わる動作・確認結果・差分など）は、この 5 つと重なるものを除いて後に出す
+
+/** 読む資料 1 件。href は GitHub で開く URL、to はこの画面の中の行き先。どちらも無ければリンクにしない（コマンドの出力など）。
+ * content は取り次ぎの資料が持つ中身（#1506）、excerptAt は元の質問の根拠のうち、抜粋を持つものの位置（「根拠」のタブで開く） */
+type OutlineDocument = {
+  readonly title: string;
+  readonly note: string | null;
+  readonly href: string | null;
+  readonly to: string | null;
+  readonly content?: DocumentEvidence;
+  readonly excerptAt?: number;
+};
+
+/** 5 つの並び。heading は決めることと違うときだけ出す見出し。decide は、枠の見出しが同じ文を出しているときだけ null（同じ文を 2 回出さない） */
+export type Outline = {
+  readonly heading: string | null;
+  readonly decide: string | null;
+  readonly recommendation: {
+    readonly option: string | null;
+    readonly reason: string;
+  } | null;
+  readonly points: readonly string[];
+  readonly options: readonly {
+    readonly label: string;
+    readonly description: string;
+  }[];
+  readonly documents: readonly OutlineDocument[];
+};
+
+/**
+ * 文の中の Markdown の記号を除く。コードの印（`）・強調（** と __）・見出しの #・リンクの [文](URL) は文だけにする。
+ * 人が読む所に記号をそのまま出さないため @internal
+ */
+export function plainText(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
+    .replace(/`+/g, "")
+    .replace(/\*\*|__/g, "")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .trim();
+}
+
+/** 根拠か読む資料の ref を、GitHub で開く URL にする。リポジトリは ref に無ければ repo。ファイルは既定のブランチの今の版を指す @internal */
+export function refHref(
+  kind: string,
+  ref: string,
+  repo: string | null,
+): string | null {
+  const target = documentTargetOf(kind, ref);
+  const owner = target?.repo ?? repo;
+  return target === null || owner === null ? null : documentUrl(target, owner);
+}
+
+const DECIDE_KEYS: Record<Approval["gate"], MessageKey> = {
+  design: "local.outline.decideBy.design",
+  merge: "local.outline.decideBy.merge",
+  release: "local.outline.decideBy.release",
+  release_pull: "local.outline.decideBy.releasePull",
+  other: "local.outline.decideBy.other",
+  issue_request: "local.outline.decideBy.issueRequest",
+  ask: "local.outline.decideBy.other",
+  verify: "local.outline.decideBy.verify",
+};
+
+type Material = NonNullable<Approval["material"]>;
+
+/** 承認の要点。確認結果を数で短く言い、詳しい中身は後の資料に任せる */
+function runPoints(material: Material | null, t: Translator): string[] {
+  if (material === null) return [];
+  const {
+    criteria,
+    ci,
+    design_review: review,
+    unverified,
+    rollback,
+    user_impact: impact,
+  } = material;
+  return [
+    ...(impact?.state === "known" && impact.features.length > 0
+      ? [t("local.outline.points.features", { count: impact.features.length })]
+      : []),
+    ...(impact?.state === "known" && impact.fixes.length > 0
+      ? [t("local.outline.points.fixes", { count: impact.fixes.length })]
+      : []),
+    ...(criteria?.state === "known" && criteria.items.length > 0
+      ? [
+          t("local.outline.points.criteria", {
+            met: criteria.items.filter((c) => c.met).length,
+            total: criteria.items.length,
+          }),
+        ]
+      : []),
+    ...(ci?.state === "known"
+      ? [t(`local.outline.points.ci.${ci.result}`)]
+      : []),
+    ...(review === null || review === undefined
+      ? []
+      : [
+          review.skipped === null
+            ? t("local.outline.points.review", {
+                rounds: review.rounds ?? 0,
+                count: review.findings.length,
+              })
+            : t("local.outline.points.reviewSkipped"),
+        ]),
+    ...(unverified !== undefined &&
+    unverified.state !== "none" &&
+    unverified.items.length > 0
+      ? [
+          t("local.outline.points.unverified", {
+            count: unverified.items.length,
+          }),
+        ]
+      : []),
+    ...(material.merge !== null && material.merge.risks.length > 0
+      ? [
+          t("local.outline.points.risks", {
+            count: material.merge.risks.length,
+          }),
+        ]
+      : []),
+    ...(rollback?.state === "known"
+      ? [t("local.outline.points.rollback", { minutes: rollback.minutes })]
+      : []),
+  ].slice(0, 5);
+}
+
+/** 承認の読む資料。Pull Request・その版の文書・Issue の順 */
+function runDocuments(approval: Approval, t: Translator): OutlineDocument[] {
+  const pr = approval.pull_request;
+  const [, number] = /\/pull\/(\d+)$/.exec(pr?.url ?? "") ?? [];
+  const title = approval.pull_titles.find(
+    (p) => String(p.number) === number,
+  )?.title;
+  const documents = pullDocumentsPath(approval);
+  return [
+    ...(pr === null || number === undefined
+      ? []
+      : [
+          {
+            title: t("local.outline.documents.pull", { number }),
+            note: title ?? null,
+            href: pr.url,
+            to: null,
+          },
+        ]),
+    ...(documents === null
+      ? []
+      : [
+          {
+            title: t("screens.approvalDetail.items.readDocuments"),
+            note: null,
+            href: null,
+            to: documents,
+          },
+        ]),
+    ...approval.issues.map((ref) => ({
+      title: t("local.outline.documents.issue", { ref }),
+      note: null,
+      href: issueOf(ref).href,
+      to: null,
+    })),
+  ];
+}
+
+/** 承認の選択肢。回答のボタンと同じ名前で、選ぶと起きることを添える */
+function runOptions(approval: Approval, t: Translator): Outline["options"] {
+  if (approval.gate === "issue_request") {
+    return [
+      {
+        label: t("screens.approvalDetail.actions.createIssue"),
+        description: t("local.outline.effects.issueCreate"),
+      },
+      {
+        label: t("screens.approvalDetail.actions.skipIssue"),
+        description: t("local.outline.effects.issueSkip"),
+      },
+    ];
+  }
+  const kind =
+    approval.gate === "design"
+      ? "design"
+      : approval.gate === "release"
+        ? "release"
+        : approval.gate === "merge" || approval.gate === "release_pull"
+          ? "merge"
+          : "other";
+  return [
+    {
+      label: t("screens.approvalDetail.words.approved"),
+      description: t(`local.outline.effects.${kind}Approve`),
+    },
+    {
+      label: t("screens.approvalDetail.words.request_changes"),
+      description: t(`local.outline.effects.${kind}Reject`),
+    },
+  ];
+}
+
+/** 元の資料から組む 5 つ。取り次ぎの資料が無いときに使う */
+function originalOutline(
+  approval: Approval,
+  t: Translator,
+  repo: string | null,
+): Omit<Outline, "heading"> {
+  const { material } = approval;
+  const ask = material?.ask;
+  if (ask !== undefined) {
+    return {
+      decide: ask.question,
+      recommendation: ask.recommendation,
+      points: [ask.blocked, ...ask.findings],
+      options: ask.options.map((o) => ({
+        label: o.label,
+        description: o.changes,
+      })),
+      documents: ask.evidence.map((e, index) => ({
+        title: e.ref,
+        note: e.note,
+        href: e.url ?? refHref(e.kind, e.ref, repo),
+        to: null,
+        ...(e.excerpt === "" ? {} : { excerptAt: index }),
+      })),
+    };
+  }
+  const verify = material?.verify;
+  if (verify !== undefined) {
+    return {
+      decide: t(DECIDE_KEYS.verify),
+      recommendation: null,
+      points: [verify.purpose, verify.why_you, verify.cost],
+      options: (["as_expected", "different", "cannot"] as const).map(
+        (word) => ({
+          label: t(`screens.approvalDetail.words.${word}`),
+          description: t(`local.outline.effects.verify.${word}`),
+        }),
+      ),
+      documents: [
+        {
+          title: `${verify.target.ref} ${verify.target.title}`,
+          note: verify.target.version,
+          href: refHref("issue", verify.target.ref, repo),
+          to: null,
+        },
+      ],
+    };
+  }
+  return {
+    decide: t(DECIDE_KEYS[approval.gate]),
+    recommendation:
+      material?.recommendation === undefined
+        ? null
+        : { option: null, reason: material.recommendation },
+    points: runPoints(material, t),
+    options: runOptions(approval, t),
+    documents: runDocuments(approval, t),
+  };
+}
+
+/**
+ * 依頼 1 件の 5 つの並び。取り次ぎの資料があればそれから組み、前の版の資料（決めることと要点が無い）はタイトルと要約で埋める。
+ * titled は、画面の枠が依頼のタイトルをもう出しているか（「承認待ち・問い合わせ」の詳細）。出していれば、見出しに依頼のタイトルを繰り返さない @internal
+ */
+export function outlineOf(
+  approval: Approval,
+  t: Translator,
+  titled = false,
+): Outline {
+  const repo = repositoryOf(approval) ?? approval.place?.repository ?? null;
+  const { relay } = approval;
+  const body: Omit<Outline, "heading"> =
+    relay === null
+      ? originalOutline(approval, t, repo)
+      : {
+          decide: relay.decide ?? relay.title,
+          recommendation: relay.recommendation,
+          points:
+            relay.points ??
+            (relay.summary === undefined ? [] : [relay.summary]),
+          options: relay.options,
+          documents: relay.evidence.map((e) => ({
+            title: e.title ?? e.ref,
+            note: e.note,
+            href: e.url ?? refHref(e.kind, e.ref, repo),
+            to: null,
+            content: e,
+          })),
+        };
+  // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つの画面に 2 回出さない）
+  const shown = [body.decide ?? "", ...(titled ? [approval.title] : [])].map(
+    plainText,
+  );
+  const heading =
+    [relay?.title, titled ? undefined : approval.title].find(
+      (text) => text !== undefined && !shown.includes(plainText(text)),
+    ) ?? null;
+  const decide =
+    titled &&
+    body.decide !== null &&
+    plainText(body.decide) === plainText(approval.title)
+      ? null
+      : body.decide;
+  return { ...body, decide, heading };
+}
+
+/** 読む資料 1 行。リンクは文中のリンクと違い、押せる大きさにする（並んだリンクを押し分けられるように） */
+function DocumentLine({ document }: { document: OutlineDocument }) {
+  const { t } = useI18n();
+  const title = plainText(document.title);
+  const link =
+    document.href !== null ? (
+      <a
+        href={document.href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {title}
+      </a>
+    ) : document.to !== null ? (
+      <Link to={document.to}>
+        {title}
+      </Link>
+    ) : (
+      <span>{title}</span>
+    );
+  return (
+    <li data-document="">
+      {link}
+      {document.note === null ? null : (
+        <span className="nd-note">（{plainText(document.note)}）</span>
+      )}
+      {document.excerptAt === undefined ? null : (
+        <p>
+          <EvidenceLink index={document.excerptAt}>
+            {t("local.outline.documents.excerpt")}
+          </EvidenceLink>
+        </p>
+      )}
+      {document.content === undefined ? null : (
+        <DocumentContent evidence={document.content} />
+      )}
+    </li>
+  );
+}
+
+/** 文。記号を除き、PR と Issue の参照をリンクにする。元の質問の文は、根拠の場所も根拠を開くリンクにする（#1153） */
+function Text({ text, ask }: { text: string; ask: Ask | null }) {
+  const plain = plainText(text);
+  return ask === null ? (
+    <RefText text={plain} />
+  ) : (
+    <AskText text={plain} ask={ask} />
+  );
+}
+
+/** 5 つの並び。中身の無い節（推す回答の無い検証依頼・要点や読む資料の無いもの）は節ごと出さない */
+export function DecisionOutline({
+  approval,
+  titled = false,
+}: {
+  approval: Approval;
+  titled?: boolean;
+}) {
+  const { t } = useI18n();
+  const outline = outlineOf(approval, t, titled);
+  const { relay } = approval;
+  const recommended = outline.recommendation?.option ?? null;
+  const ask = relay === null ? (approval.material?.ask ?? null) : null;
+  return (
+    <GithubRepoContext
+      value={repositoryOf(approval) ?? approval.place?.repository ?? null}
+    >
+      <section
+        data-part="outline"
+        {...(relay === null ? {} : { "data-relay": "", lang: relay.language })}
+      >
+        {relay === null ? null : (
+          <p className="nd-note">{t("local.relay.from")}</p>
+        )}
+        {outline.heading === null ? null : (
+          <h2>{plainText(outline.heading)}</h2>
+        )}
+        {outline.decide === null ? null : (
+          <section data-outline="decide">
+            <h3>{t("local.outline.decide")}</h3>
+            <p>
+              <Text text={outline.decide} ask={ask} />
+            </p>
+          </section>
+        )}
+        {outline.recommendation === null ? null : (
+          <section data-outline="recommendation">
+            <h3>{t("local.outline.recommendation")}</h3>
+            <p>
+              {recommended === null ? null : (
+                <>
+                  <strong>{plainText(recommended)}</strong>{" "}
+                </>
+              )}
+              <Text text={outline.recommendation.reason} ask={ask} />
+            </p>
+          </section>
+        )}
+        {outline.points.length === 0 ? null : (
+          <section data-outline="points">
+            <h3>{t("local.outline.points.title")}</h3>
+            <ul>
+              {outline.points.map((point, index) => (
+                <li key={index}>
+                  <Text text={point} ask={ask} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section data-outline="options">
+          <h3>{t("local.outline.options")}</h3>
+          <ul>
+            {outline.options.map((option) => (
+              <li key={option.label} data-outline-option={option.label}>
+                <strong>{plainText(option.label)}</strong>
+                {option.label === recommended ? (
+                  <>
+                    {" "}
+                    <StatusBadge tone="done" labelKey="local.ask.recommended" />
+                  </>
+                ) : null}
+                <br />
+                <Text text={option.description} ask={ask} />
+              </li>
+            ))}
+          </ul>
+        </section>
+        {outline.documents.length === 0 ? null : (
+          <section data-outline="documents">
+            <h3>{t("local.outline.documents.title")}</h3>
+            <ol>
+              {outline.documents.map((document, index) => (
+                <DocumentLine key={index} document={document} />
+              ))}
+            </ol>
+          </section>
+        )}
+      </section>
+    </GithubRepoContext>
+  );
+}

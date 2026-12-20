@@ -47,9 +47,9 @@ const USAGE = `使い方: nd-doc <コマンド>
 
 /** 画面の枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」）。見つけても公開は止めない */
 const NOT_RUNNING: readonly { readonly pattern: RegExp; readonly text: string }[] = [
-  { pattern: /\bsrc\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の画像・スクリプトは画面で読み込めません。ファイルの中に埋め込んでください" },
-  { pattern: /<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の CSS は画面で読み込めません。ファイルの中に埋め込んでください" },
-  { pattern: /\blocalStorage\b/, text: "localStorage は画面で動きません" },
+  { pattern: /\bsrc\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の画像・スクリプトはフロントで読み込めません。ファイルの中に埋め込んでください" },
+  { pattern: /<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の CSS はフロントで読み込めません。ファイルの中に埋め込んでください" },
+  { pattern: /\blocalStorage\b/, text: "localStorage はフロントで動きません" },
 ];
 
 /** 理由のコードと、次にすることを添えて止める */
@@ -149,7 +149,7 @@ async function deskOf({ dev, project }: Scope, io: Io, deps: NdDocDeps): Promise
   if (project !== undefined && project !== place.project_id) throw new Refusal("project_not_found", `このセッションのプロジェクトは ${place.project_id} です。--project を付けずに実行してください`);
   if (place.github_repo === null) {
     const settings = `${place.web_origin}/t/${place.team_id}?item=projects&project=${place.project_id}`;
-    throw new Refusal("shared_document_place_unset", `共有文書の保存先が決まっていません。プロジェクトのオーナーがこの画面で決めると公開できます: ${settings}`);
+    throw new Refusal("shared_document_place_unset", `共有文書の保存先が決まっていません。プロジェクトのオーナーがこのページで決めると公開できます: ${settings}`);
   }
   return { place, repository: place.github_repo, git: (args, opts) => run([...GH_CREDENTIAL, ...args], opts), gh: deps.gh ?? createCommandRunner("gh", env), held: join(io.home, ".local", "state", "nd-doc") };
 }

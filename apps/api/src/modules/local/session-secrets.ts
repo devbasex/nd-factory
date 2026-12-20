@@ -1,9 +1,9 @@
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
-import { sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { clisOfSecretNames, sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { givenSecretCodec, type MachineRow, type SealedSecrets, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
+import { givenSecretCodec, type MachineRow, type SealedSecrets, type SessionContainerRow, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
-import { secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
+import { SESSION_SECRET_VALUES_MAX_BYTES, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -35,29 +35,30 @@ export async function chooseSecrets(db: Db, owner: SessionOwner, repository: Rep
   return ids.length > SESSION_SECRETS_MAX ? { ok: false, reason: "too_many_secrets" } : { ok: true, ids };
 }
 
-// 渡すと、その設定を読む CLI が要るシークレットの名前
-const CLI_OF: Readonly<Record<string, SessionCli>> = { AWS_CONFIG_FILE: "aws", GOOGLE_APPLICATION_CREDENTIALS: "gcloud" };
-
 /** 渡すと決めたシークレットと、証明を渡すクラウドを使うのに要る、クラウドの CLI。要らなければ空 */
 export async function clisFor(db: Db, owner: SessionOwner, ids: readonly string[], clouds: readonly CloudName[] = []): Promise<SessionCli[]> {
-  const ofSecrets = ids.length === 0 ? [] : (await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [CLI_OF[row.name]] : []));
+  const ofSecrets = ids.length === 0 ? [] : clisOfSecretNames((await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [row.name] : [])));
   const needed = new Set([...ofSecrets, ...clisForClouds(clouds)]);
   return sessionCli.options.filter((cli) => needed.has(cli));
 }
 
 type Request = z.infer<typeof sessionSecretsRequest>;
-// secretIds と writes は、渡した記録（操作の記録の対象と、渡したことのあるシークレットの行）。refusal はログにだけ出す理由
+// secretIds と writes は、渡した記録（操作の記録の対象と、渡したことのあるシークレットの行）。revision は包んだ組の版。refusal はログにだけ出す理由
 export type DeliveredSecrets =
-  | { readonly ok: true; readonly sealed: SealedSecrets; readonly secretIds: readonly string[]; readonly writes: readonly TransactItem[] }
+  | { readonly ok: true; readonly sealed: SealedSecrets; readonly revision: number; readonly secretIds: readonly string[]; readonly writes: readonly TransactItem[] }
   | { readonly ok: false; readonly refusal: string };
 
 const refused = (refusal: string): DeliveredSecrets => ({ ok: false, refusal });
 
-/** このマシンで始める途中のセッション 1 つに渡す値を復号し、要求の公開鍵で包む。1 つでも渡せなければ、どれも渡さない */
+/** 動いているセッションのうち、後から足した組をまだ置いていないもの（secrets.md の「届ける道」）。読み込みの仕組みの無いセッションには届けない（次の再開で渡る） */
+export const wantsSecrets = (row: SessionContainerRow): boolean =>
+  row.state === "running" && row.instruction !== "start" && row.consultation === undefined && row.live_secrets === true && (row.secrets_revision ?? 0) > (row.secrets_placed?.revision ?? 0);
+
+/** このマシンで始める途中のセッションか、後から足した組を待つ動いているセッション 1 つに渡す値を復号し、要求の公開鍵で包む。1 つでも渡せなければ、どれも渡さない */
 export async function deliverSecrets(db: Db, machine: MachineRow, request: Request, nowMs: number, decrypt: SecretDecryptor | undefined): Promise<DeliveredSecrets> {
   if (decrypt === undefined) return refused("not_configured");
   const session = await sessionOfRequest(db, machine, request);
-  if (session === null || session.instruction !== "start") return refused("not_starting");
+  if (session === null || (session.instruction !== "start" && !wantsSecrets(session))) return refused("not_starting");
   const ids = session.secret_ids ?? [];
   if (ids.length === 0) return refused("nothing_chosen");
   const seated = await stillSeated(db, machine, session);
@@ -69,10 +70,13 @@ export async function deliverSecrets(db: Db, machine: MachineRow, request: Reque
   const values = await Promise.all(chosen.map(({ row }) => load(db, secretValueCodec, secretValueKey(row), "secrets")));
   if (chosen.length !== ids.length || values.includes(null)) return refused("secret_gone");
 
-  const plain: SessionSecrets = await Promise.all(chosen.map(async ({ row }, k) => ({ name: row.name, kind: row.kind, value: await decrypt(values[k]!.row.ciphertext, row) })));
+  const plain: SessionSecrets = await Promise.all(chosen.map(async ({ row }, k) => ({ name: row.name, kind: row.kind, value: await decrypt(values[k]!.row, row) })));
+  // 合計の上限は、値を読んで初めて分かる。超えたら、どれも渡さない（docs/nd-factory/secret-transfer.md の「上限」）
+  if (plain.reduce((sum, { value }) => sum + Buffer.byteLength(value), 0) > SESSION_SECRET_VALUES_MAX_BYTES) return refused("secrets_too_large");
   return {
     ok: true,
     sealed: await sealCode(request.public_key, JSON.stringify(plain), "session-secrets"),
+    revision: session.secrets_revision ?? 0,
     secretIds: ids,
     writes: givenWrites(chosen, teamId, machine.user_id, nowMs),
   };
@@ -86,3 +90,23 @@ const givenWrites = (chosen: readonly SessionSecret[], teamId: string, userId: s
       const given = { version: 1, team_id: teamId, user_id: userId, secret_id: row.secret_id, name: row.name, given_at: new Date(nowMs).toISOString(), expire_at: expireAtSeconds(nowMs + AUDIT_RETENTION_DAYS * 86_400_000) };
       return { ...putIfAbsent({ table: "local", item: rowToCreate(givenSecretCodec, given), onConflict: "fail" }), condition: ANY };
     });
+
+const KIND_WORDS: Readonly<Record<SessionSecret["row"]["kind"], string>> = { env: "環境変数", file: "ファイル（環境変数がパスを持つ）" };
+
+/**
+ * 動いているセッションへ後から渡したシークレットを、オーガナイザーとバトラーの会話へ知らせる文（secrets.md の「会話への知らせ」）。
+ * 名前・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない。
+ * missing は、要るのに入れられなかったクラウドの CLI で、次の再開で入れ直すことを添える（secrets.md の「クラウドの CLI」）
+ */
+export async function secretsGivenText(db: Db, owner: SessionOwner, added: readonly string[], missing: readonly SessionCli[] = []): Promise<string | null> {
+  if (added.length === 0) return null;
+  const rows = (await readSessionSecrets(db, owner)).filter(({ row }) => added.includes(row.secret_id));
+  if (rows.length === 0) return null;
+  const lines = rows.map(({ row }) => `- ${row.name}（${KIND_WORDS[row.kind]}）${row.description === undefined ? "" : `: ${row.description}`}`);
+  return [
+    "このセッションにシークレットが追加されました。値はここに書きません。",
+    ...lines,
+    "次の Bash の呼び出しと、新しいシェル・ターミナルから環境変数として使えます。動いているサーバーとスーパーバイザーは、起動し直すと読みます。",
+    ...(missing.length === 0 ? [] : [`${missing.map((cli) => `\`${cli}\``).join("・")} を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。`]),
+  ].join("\n");
+}
