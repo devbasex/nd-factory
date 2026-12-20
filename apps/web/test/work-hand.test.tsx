@@ -43,7 +43,7 @@ const FEED: SessionFeed = {
   teams: [{ team_id: TEAM, name: "acme" }],
   projects: [
     { project_id: PROJECT, team_id: TEAM, name: "acme-web" },
-    { project_id: WORK, team_id: TEAM, name: "自分の仕事" },
+    { project_id: WORK, team_id: TEAM, name: "ndf-home" },
   ],
   repositories: [
     { project_id: PROJECT, github_repo: "acme/web", primary: true },
@@ -93,7 +93,7 @@ beforeEach(() => installLocks());
 afterEach(unmountAll);
 
 describe("既存のプロジェクトへ伝える（#821）", () => {
-  it("送信先に仕事のリポジトリを出さない", async () => {
+  it("送信先に ndf-home のリポジトリを出さない", async () => {
     const { select } = await open(true);
     expect([...select.options].map((o) => o.value)).toEqual(["", `${PROJECT} acme/web`]);
   });
@@ -128,7 +128,7 @@ describe("既存のプロジェクトへ伝える（#821）", () => {
   });
 
   it.each([
-    ["仕事のリポジトリの名前", "元は acme/notes にある", "work_repository"],
+    ["ndf-home のリポジトリの名前", "元は acme/notes にある", "work_repository"],
     ["テーマのパス", "support/survey.md を読む", "path"],
     ["秘密の形の文字", `${"ghp_"}${"x".repeat(36)}`, "secret"],
   ])("%sがあると、消すまで渡せない", async (_what, text, kind) => {

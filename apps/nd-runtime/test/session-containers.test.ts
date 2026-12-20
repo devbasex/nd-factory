@@ -2094,7 +2094,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
   });
 });
 
-describe("仕事のリポジトリの相談（#818・I39）", () => {
+describe("ndf-home のリポジトリの相談（#818・I39）", () => {
   const COMMIT = "a".repeat(40);
   const consulting = (over: Partial<SessionInstruction> = {}): SessionInstruction => instruction({ repository: "acme/notes", consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false }, ...over });
   const mountsOf = (call: readonly string[]): string[] => call.flatMap((arg, i) => (arg === "--mount" ? [String(call[i + 1])] : []));
@@ -3176,7 +3176,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     // 前の版の案内。1 行目だけが今の版と同じで、画面の文の扱いが無い
     const old = "利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。\n- 前の版の案内。";
-    const oldConsult = `${old}\nこれは、仕事のリポジトリのテーマ thm_old の相談である。`;
+    const oldConsult = `${old}\nこれは、ndf-home のリポジトリのテーマ thm_old の相談である。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
         execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),

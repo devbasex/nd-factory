@@ -48,11 +48,11 @@ async function openTheme(page: Page, hands: Record<string, unknown>[] = []): Pro
       "themes.get": themesGetDoc.normal[0],
       "consultation_diffs.list": listOf([]),
       "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
-      "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "自分の仕事", shared_document_repository: null }]),
+      "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "ndf-home", shared_document_repository: null }]),
       "repositories.list": (item: Record<string, unknown>) =>
         listOf(item["project_id"] === PROJECT ? [{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a101", project_id: PROJECT, github_repo: DETAIL.repository, primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }] : []),
       "session_containers.list": listOf([container]),
-      // チームの導入で読めるリポジトリ。仕事のリポジトリは選べない
+      // チームの導入で読めるリポジトリ。ndf-home のリポジトリは選べない
       "github_installations.list": listOf([{ installation_id: 1, team_id: TEAM, account: "acme", state: "active", repositories: [DETAIL.repository, "acme/shop"], private_repositories: [DETAIL.repository, "acme/shop"], readers: null }]),
       "projects.create": { ok: true, item: { project_id: CREATED, team_id: TEAM } },
       "repositories.get": { ok: true, item: { project_id: CREATED, repository: "acme/shop", private: true } },

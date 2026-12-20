@@ -100,7 +100,7 @@ hook と nd ランタイムは、共有ディレクトリの `questions/` のフ
 | Issue の実行（conductor）の会話への答え・文・応答の停止 | 403 `local_readonly` |
 | [PC で許していない](dev-containers.md#開発コンテナへの送信と回答) 開発コンテナの会話への答え・文 | 409 `local_machine_read_only` |
 | 開いていない問いへの答え | 409 `question_closed` |
-| 相談への答え・文で、仕事のリポジトリを `private` と確かめられない | 409 `repository_not_private`（[private でなければ止める](work-repository.md#private-でなければ止める)） |
+| 相談への答え・文で、ndf-home のリポジトリを `private` と確かめられない | 409 `repository_not_private`（[private でなければ止める](work-repository.md#private-でなければ止める)） |
 | 渡し始めた後の取り下げ | 409 `already_delivered` |
 | もう終わったもの（渡せなかった文を除く）と、応答の停止の取り下げ | 409 `input_closed` |
 
@@ -340,7 +340,7 @@ sequenceDiagram
 
 #### 画像で守ること
 
-- **送り先を求める操作も、持ち主本人のログインだけが使える**（I31）。文を作る操作と同じ条件で断り、[仕事のリポジトリが private でない相談](work-repository.md#private-でなければ止める) でも受けない
+- **送り先を求める操作も、持ち主本人のログインだけが使える**（I31）。文を作る操作と同じ条件で断り、[ndf-home のリポジトリが private でない相談](work-repository.md#private-でなければ止める) でも受けない
 - **送り先は 1 枚ごとに 5 分の期限で出し、種類・大きさ・SHA-256 が求めたとおりの画像だけを置ける条件を付ける**。オブジェクトの名前はマシンの ID と画像の ID で決め、利用者の付けたファイル名は送らない
 - **手元の入力を作るとき、API が置き場の画像を確かめる**。無いか、種類か大きさが上限を外れるか、別のマシンの画像か、ほかの入力が使った画像なら、409 `image_mismatch` を返す。一覧を読む権限を与えないので、無い画像は 403 で返る。これも無いとみなす
 - **nd ランタイムは、取った画像の大きさ・SHA-256・先頭のバイトを見てから書く**。違えば、文も渡さずに `failed`（`not_delivered`）を返す。先頭のバイトの見分けは、広く使われているライブラリ `file-type` に任せる（Value 15）
