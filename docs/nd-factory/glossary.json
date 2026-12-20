@@ -1002,6 +1002,13 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "待機モード",
+      "identifier": "standby",
+      "context": "local",
+      "meaning": "セッションのコンテナで、進捗のパネルの「進行中」と「待機中」がどちらも空のまま 50 分たったときに、計画の見張りとバトラーを止めて休む状態。オーガナイザーの会話は起動したまま人の入力を待ち、人が文を送るか答えると解ける。「アイドルモード」とは呼ばない",
+      "source": "docs/nd-factory/detail/session-restarts.md"
+    },
+    {
       "term": "停止中",
       "context": "local",
       "meaning": "Claude セッションのコンテナが止まっているか、会話が終わった状態。会話は読め、再開すると続けられる",

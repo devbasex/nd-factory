@@ -322,6 +322,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を待つ） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を待つ設計) と [mock/](mock/README.md#エディターのモックを見る) |
+| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を待つ） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
