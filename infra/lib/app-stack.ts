@@ -83,6 +83,8 @@ import { editorHeadersCode } from "./editor-headers.ts";
 // 1 つの差分と確認の値で反映する中身を縛れるよう、インフラの資源も同じスタックに置く
 
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
+// エンドポイント machine のうち、PC から転送の値を受ける関数（secret-intake-fn）だけへつなぐ操作
+const SECRET_INTAKE_OPERATIONS = ["machine.secret_transfers.deliver"];
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
@@ -508,13 +510,14 @@ export class AppStack extends Stack {
       key,
       audit,
     });
-    // エンドポイント machine は認可を持たない。トークンと証明は関数が照合する
-    new ApiRoutes(this, "MachineRoutes", { api, fn: apiFunction, endpoints: ["machine"] });
+    // エンドポイント machine は認可を持たない。トークンと証明は関数が照合する。PC から転送の値の受け取りだけは、暗号化だけができる関数へつなぐ
+    new ApiRoutes(this, "MachineRoutes", { api, fn: apiFunction, endpoints: ["machine"], except: SECRET_INTAKE_OPERATIONS });
+    const intake = this.addSecretIntake({ names, api, environment: { ...environment, API_URL: api.apiEndpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin }, local, key, audit, secrets: props.secrets, shared: props.shared });
     const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
     apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
     apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
     // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない
-    addResponseKeys(this, s, { machine: apiFunction, user: userFunction });
+    addResponseKeys(this, s, { machine: [apiFunction, intake], user: userFunction });
     // 人が呼ぶ手元のマシンと手元の会話の操作は、人の token を照らす api-fn が受ける。表 local と接続の管理の権限を足す
     const userEnvironment = { [local.envName]: local.table.tableName, ...limits, ...endpoint, MACHINE_SOCKET_ENDPOINT: socket.managementEndpoint };
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);
@@ -536,7 +539,7 @@ export class AppStack extends Stack {
     // チケットを出す api-fn とマシンの API の関数、切る定期ジョブの関数に、チケットの表の読み書きと中継の接続の管理を許す
     this.addEditorRelay({ names, webOrigin: props.webOrigin, editorDistPath: props.editorDistPath }, [userFunction, apiFunction, purgeFunction]);
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
-    if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
+    if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction, intake]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
     // 表示している開発コンテナへ、持ち主が見られるプロジェクトの共有文書の置き場を渡す（apps/api/src/modules/local の devContainerDocumentPlaces）。席とプロジェクトを索引で引き、登録したリポジトリを読む
     const [teamsArn, projectsArn] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];
@@ -600,6 +603,37 @@ export class AppStack extends Stack {
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [tables.teams.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [tables.projects.table.tableArn] }));
+  }
+
+  // PC から転送の値を受ける関数（secret-intake-fn。#1505。docs/nd-factory/secret-transfer.md の「値の届け方」）。マシンの API の関数と同じ束で、
+  // 経路は machine.secret_transfers.deliver だけ。マシンの要求の照合（表 local と記録の追加）と、確定した本人として登録するための
+  // 席とプロジェクトの読み出しと照らし、表 secrets の書き込み、シークレットの鍵の暗号化だけを許す。復号は許さない（暗号化と復号を 1 つの関数に持たせない）
+  private addSecretIntake(props: {
+    names: AppResourceNames;
+    api: HttpApi;
+    environment: Record<string, string>;
+    local: ServiceTable;
+    key: IKey;
+    audit: ServiceTable;
+    secrets: SecretStore;
+    shared: Readonly<Record<"teams" | "projects", ServiceTable>>;
+  }): NodejsFunction {
+    const fn = nodeFunction(this, "SecretIntakeFunction", {
+      functionName: props.names.secretIntakeFunction,
+      entry: API_ENTRY,
+      timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      environment: { ...props.environment, [API_ENV_NAMES.secretsKeyId]: props.secrets.key.keyId },
+    });
+    fn.addToRolePolicy(new PolicyStatement({ actions: TABLE_ACTIONS, resources: [props.local.table.tableArn] }));
+    props.key.grant(fn, ...LOCAL_KEY_ACTIONS);
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [props.audit.table.tableArn] }));
+    const [teams, projects] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:ConditionCheckItem"], resources: [teams, projects] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teams}/index/*`, `${projects}/index/*`] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [props.secrets.table.table.tableArn] }));
+    grantSecretEncrypt(fn, props.secrets.key);
+    new ApiRoutes(this, "SecretIntakeRoutes", { api: props.api, fn, endpoints: ["machine"], only: SECRET_INTAKE_OPERATIONS });
+    return fn;
   }
 
   // 手元のマシンの Lambda を 1 つ作り、表 local への読み書きとキーの使用を与える。audit を渡すと、操作の記録の行の追加も与える

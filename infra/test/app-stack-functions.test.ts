@@ -93,6 +93,8 @@ const EXPECTED: Record<string, FunctionShape> = {
   GithubIdpFunctionD4C889E3: expected("acme-test-github-idp", 35, ["GITHUB_ACTIVE_SIGNING_KEY", "GITHUB_CLIENT_ID", "GITHUB_IDP_ISSUER", "GITHUB_IDP_REDIRECT_URI", "GITHUB_SIGNING_KEYS", "USERS_TABLE"]),
   CloudOidcFunction14EE2B46: expected("acme-test-cloud-oidc", 10, ["CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS"]),
   MachineApiFunctionB4726929: expected("acme-test-machine-api", 10, [...TABLES, ...LIMITS, ...DOWNLOAD, "SECRETS_TABLE", "USAGE_TABLE", "API_URL", "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", "EDITOR_ORIGIN", "EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE", "INPUT_IMAGES_BUCKET", "MACHINE_SOCKET_ENDPOINT", "MACHINE_SOCKET_URL", "SECRETS_KEY_ID", "WEB_ORIGIN"]),
+  // PC から転送の値を受ける関数（#1505）。マシンの要求の照合と登録に要るものだけを受ける
+  SecretIntakeFunctionBA56D1DA: expected("acme-test-secret-intake", 10, [...TABLES, ...LIMITS, "SECRETS_TABLE", "USAGE_TABLE", "API_URL", "SECRETS_KEY_ID", "WEB_ORIGIN"]),
   MachineSocketFunction115FE0ED: expected("acme-test-machine-socket", 10, [...TABLES, ...LIMITS, "SECRETS_TABLE", "USAGE_TABLE"]),
   // セッションのエディターの中継（#681）。チケットの表とエディターのオリジンだけを受ける
   EditorRelayFunction4FA7E35B: expected("acme-test-editor-relay", 10, ["EDITOR_ORIGIN", "EDITOR_TABLE"]),

@@ -22,6 +22,9 @@ export type ApiRoutesProps = {
   readonly api: HttpApi;
   readonly fn: IFunction;
   readonly endpoints: readonly Endpoint[];
+  // 受け口の経路のうち、この関数へつなぐ操作だけ（only）か、つながない操作（except）。同じ受け口を 2 つの関数へ分けるときに使う
+  readonly only?: readonly string[];
+  readonly except?: readonly string[];
 };
 
 function isEndpoint(value: unknown): value is Endpoint {
@@ -62,7 +65,8 @@ export class ApiRoutes extends Construct {
     // user だけで数十の経路があり、関数のリソースベースポリシーが Lambda の上限（20 KB）を超えてデプロイが落ちる
     const integration = new HttpLambdaIntegration("Integration", props.fn, { scopePermissionToRoute: false });
     // 経路は API の下に POST<path> の ID で作る。同じ API へ同じ経路を 2 回登録すると、ID の重なりで合成が投げる
-    this.routes = ROUTES.filter((route) => wanted.has(route.endpoint)).flatMap((route) =>
+    const picked = (route: ApiRoute): boolean => (props.only === undefined || props.only.includes(route.operation)) && props.except?.includes(route.operation) !== true;
+    this.routes = ROUTES.filter((route) => wanted.has(route.endpoint) && picked(route)).flatMap((route) =>
       props.api.addRoutes({ path: route.path, methods: [HttpMethod.POST], integration }),
     );
   }
