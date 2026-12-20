@@ -117,7 +117,7 @@ const toast = (text, action) => `<div class="toast" role="status"><span>${text}<
 const settings = (tab, open, inner, rows = ["一般", "サインイン方法", "通知", "シークレット"], no) => `<h3>設定 — ${tab}</h3><div>${rows.map((r) => (r === open ? `<p class="item open"${no ? ` data-n="${no}"` : ""}><b>${r}</b></p><div class="card">${inner}</div>` : `<p class="item"><span>${r}</span>›</p>`)).join("")}</div>`;
 const menu = (next, marks = {}) => {
   const line = (text, cls = "") => `<button type="button" class="${cls}"${marks[text] ? ` data-n="${marks[text]}"` : ""}>${text}</button>`;
-  return `<div class="menu" role="group" aria-label="アカウント欄のメニュー">${next ? line("対応する: acme-pc の更新", "first") : ""}${line("設定")}${next ? line("シークレット", "sub") + line("通知", "sub") : ""}${line("所有PC")}${line("ndf設定")}<p class="note">所属チーム</p>${line("acme")}${line("acme-web", "sub")}</div>`;
+  return `<div class="menu" role="group" aria-label="アカウント欄のメニュー">${next ? line("対応する: acme-pc の更新", "first") : ""}${line("設定")}${next ? line("シークレット", "sub") + line("通知", "sub") : ""}${line("所有PC")}${line("ndf設定")}${line("チーム")}</div>`;
 };
 const account = (next, marks) => `<div class="grid">${n(1, btn("アカウント欄（acme）", "full"))}${menu(next, marks)}</div>`;
 

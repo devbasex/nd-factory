@@ -53,9 +53,20 @@ const ENTRIES = [
   { url: "authorize_url", label: "screens.projectNew.github.connect" },
 ] as const;
 
-export type GithubConnectProps = { client: RouteClient<"R9">; io: ScreenIo; teamId: string; returnTo: string; ready: boolean; onLinked: () => void };
+export type GithubConnectProps = {
+  client: RouteClient<"R9">;
+  io: ScreenIo;
+  teamId: string;
+  returnTo: string;
+  ready: boolean;
+  onLinked: () => void;
+  // GitHub から戻る先のパス。無ければ設定の「チーム」の GitHub との接続の項目。セットアップ（R18）は自分へ戻す
+  back?: string;
+  // 戻ったときに確かめた導入が 1 つなら、選ぶ欄を出さずに初めのチェックのまま結ぶ（セットアップ）
+  linkSingle?: boolean;
+};
 
-export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }: GithubConnectProps) {
+export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, back, linkSingle = false }: GithubConnectProps) {
   const { t } = useI18n();
   const online = io.online();
   const [verified, setVerified] = useState<Verified | null>(null);
@@ -79,7 +90,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
     run("github_installations.start", {}, ids, "screens.projectNew.github.leaving", (item) => {
       const { state, [entry]: url } = item;
       if (typeof state !== "string" || typeof url !== "string") return;
-      saveGithubFlow(window.sessionStorage, teamId, state);
+      saveGithubFlow(window.sessionStorage, teamId, state, back);
       window.location.assign(url);
     });
 
@@ -92,7 +103,12 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
     }
     const { state, code, installationId } = returned;
     const values = { state, code, ...(installationId === undefined ? {} : { installation_id: installationId }) };
-    run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => setVerified(item as Verified));
+    run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => {
+      const found = item as Verified;
+      const only = found.installations.length === 1 ? found.installations[0] : undefined;
+      if (linkSingle && only !== undefined && only.repositories.length > 0) send(found.state, only);
+      else setVerified(found);
+    });
   };
   // 戻りの受け取りは、画面の送信の口がそろった後の 1 度だけ（認可コードは送り直せない）
   const received = useRef(false);
@@ -103,9 +119,9 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
   });
 
   const chosenIn = (candidate: Candidate) => (repo: CandidateRepository) => initiallyChosen(candidate, repo) !== toggled.has(repo.repository_id);
-  const send = (candidate: Candidate) => {
+  const send = (state: string | undefined, candidate: Candidate) => {
     const values = {
-      state: verified?.state,
+      state,
       installation_id: candidate.installation_id,
       repository_ids: candidate.repositories.filter(chosenIn(candidate)).map((r) => r.repository_id),
     };
@@ -116,7 +132,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
     });
   };
   // 使っているリポジトリを外すときは、何が使えなくなるかを見せてから送る
-  const link = (candidate: Candidate) => (lostUses(candidate, chosenIn(candidate)).length > 0 ? setLosing(candidate) : send(candidate));
+  const link = (candidate: Candidate) => (lostUses(candidate, chosenIn(candidate)).length > 0 ? setLosing(candidate) : send(verified?.state, candidate));
   const toggle = (id: number) => setToggled((before) => new Set(before.has(id) ? [...before].filter((other) => other !== id) : [...before, id]));
 
   // 選ぶのをやめて、始めるボタンへ戻る。GitHub の側のインストールは残る
@@ -194,7 +210,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
         body={t("screens.projectNew.github.losing.body")}
         confirmLabel={t("screens.projectNew.github.link")}
         onConfirm={() => {
-          if (losing !== null) send(losing);
+          if (losing !== null) send(verified?.state, losing);
           setLosing(null);
         }}
         onClose={() => setLosing(null)}

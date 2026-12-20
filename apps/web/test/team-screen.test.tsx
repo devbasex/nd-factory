@@ -796,24 +796,24 @@ describe("アプリに組み込んだチーム（R9）", () => {
     expect(calls).toEqual(expect.arrayContaining(["teams.get", "seats.list", "invitations.list"]));
   });
 
-  it("セットアップ（R18）の GitHub との接続から R9 へ進み、端末のデータを使えなくてもダイアログを出さずに始める（#687・#688）", async () => {
+  it("セットアップ（R18）の GitHub との接続を、R9 へ移らずにその場で始め、端末のデータを使えなくてもダイアログを出さない。戻る先は R18（#687・#688・#1542）", async () => {
     const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
     const started = { state: STATE, install_url: "https://github.com/apps/acme-nd-factory/installations/new", authorize_url: "https://github.com/login/oauth/authorize" };
     const { host, calls } = await app("/setup", "owner", {
       "github_installations.list": () => list([]),
       "github_installations.start": () => ({ ok: true, item: started }),
     });
-    const link = () => [...host.querySelectorAll<HTMLAnchorElement>('[data-setup-step="github"] a')].find((a) => a.textContent === "GitHub App 連携を設定する");
-    await shown(() => expect(link()).toBeDefined());
+    const install = () => host.querySelector('[data-setup-step="github"]')?.querySelector<HTMLButtonElement>("button") ?? undefined;
+    await shown(() => expect(install()?.textContent).toBe("GitHub App インストール"));
     // 同じ画面の「PC を登録」に、通信を監視するツールをオフにする案内も出る
     expect(host.querySelector('[data-setup-step="machine"]')?.textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
-    act(() => link()!.click());
-    await shown(() => expect(buttonNamed(host, "GitHub App インストール")).toBeDefined());
-    click(buttonNamed(host, "GitHub App インストール"));
+    click(install()!);
     // 端末の記録を持たない構成でも、2 回送っても結果が増えない操作は聞かずに送る
-    await shown(() => expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "{}")).toEqual({ teamId: TEAM_ID, state: STATE }));
+    await shown(() => expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "{}")).toEqual({ teamId: TEAM_ID, state: STATE, back: "/setup" }));
+    expect(window.location.pathname).toBe("/setup");
     expect(calls.filter((c) => c === "github_installations.start")).toHaveLength(1);
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    // PC の登録のステップは、開くと登録のコードを作るので、端末のデータを使えないと送ってよいかを聞く（R20 と同じ）。GitHub の側は聞かない
+    expect(host.querySelector('[data-setup-step="github"] [role="dialog"]')).toBeNull();
     sessionStorage.clear();
   });
 

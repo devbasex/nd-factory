@@ -17,7 +17,8 @@ for (const [width, narrow] of [
     const items = page.locator("header [data-nav]:visible");
     await expect(page.locator("main h1")).toBeVisible();
     // ロゴの右にモードの切り替えを置く。スマートフォンのチャットモードでは、移る先の「ミッション」だけを出す（mission-mode.md の「切り替え」）
-    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "mode-mission", "search", "waiting", "account", "list"] : ["home", "mode-mission", "mode-chat", "search"]);
+    // スマートフォンの下端の帯には、一覧へ戻るボタンの右に「新しいセッション」を並べる（fewer-actions.md の「スマートフォンの下端の帯」）
+    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "mode-mission", "search", "waiting", "account", "list", "new-session"] : ["home", "mode-mission", "mode-chat", "search"]);
     // 「承認待ち・問い合わせ」の入口は、どの幅でも 1 か所だけにする（#994）
     await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
     const header = (await page.locator("header").first().boundingBox())!;
@@ -42,11 +43,15 @@ for (const [width, narrow] of [
 test("チームの切り替えとアカウント欄を開いても、押せる要素は下限の大きさ以上で、画面からはみ出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
-  for (const menu of [".nd-teams", ".nd-account"]) {
+  // 読み終えた印は、チームの切り替えではチームの名前、アカウント欄では「チーム」の行（#1558）
+  for (const [menu, loaded] of [
+    [".nd-teams", "acme-lab"],
+    [".nd-account", "チーム"],
+  ] as const) {
     await page.locator(`${menu} > button`).click();
     const panel = page.locator(`${menu} .nd-menu-panel`);
     await expect(panel).toBeVisible();
-    await expect(panel.getByText("acme-lab").first()).toBeVisible();
+    await expect(panel.getByText(loaded, { exact: true }).first()).toBeVisible();
     expect(await smallTargets(page)).toEqual([]);
     const box = (await panel.boundingBox())!;
     const view = page.viewportSize()!;

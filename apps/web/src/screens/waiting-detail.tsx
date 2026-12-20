@@ -15,6 +15,7 @@ import { EscalatedNoteText } from "./local/queue-panel.tsx";
 import { connectCommand } from "./local/session-head.tsx";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
+import { useRestartAsk } from "./shared/restart-ask.tsx";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -62,8 +63,9 @@ type DetailProps = { client: Client; io: ScreenIo };
 /** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
 export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled }: DetailProps & { frame: FrameState; approvalId: string; projectId: string; onSettled: () => void }) {
   const open = useApproval({ client, io, approvalId, projectId, returnTo: "/approvals", onSettled });
+  const restart = useRestartAsk(client, io, "/approvals");
   // 詳細の枠の見出しが依頼のタイトルを出すので、資料の中で繰り返さない（#1488）
-  return <ApprovalBody open={open} io={io} frame={frame} titled />;
+  return <ApprovalBody open={open} io={io} frame={frame} restart={restart} titled />;
 }
 
 /** 標準の質問（AskUserQuestion）。会話のカードと同じ欄で答える */

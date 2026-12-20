@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { reasonKey } from "../i18n/translate.ts";
@@ -12,7 +12,7 @@ import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { AddAccountForm, AddAccountResult } from "./me-ndf-auth-add.tsx";
 import { accountToAdd, type AuthTarget, connected, type MachineAuths, matchesTarget, type MissingAuth, missingAuths, type SetupRun, setupStep, withTried } from "./me-ndf-auth-steps.ts";
 import { canStopUsing, KIND_KEYS, LoginResult, type NdfAuths, OPEN_STATES, OpenLogin, POLL_MS, saveUnused, titleOf } from "./me-ndf-auths.tsx";
-import { readNdfAuths } from "./setup/setup-feed.ts";
+import { readNdfAuths, SetupContext } from "./setup/setup-feed.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { usePollTargets } from "./shared/poll.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -100,8 +100,21 @@ type PanelProps = { client: RouteClient<"R14">; io: ScreenIo; setup: AuthSetup }
 export function AuthSetupPanel({ client, io, setup }: PanelProps) {
   const { t } = useI18n();
   const [search, setSearch] = useSearchParams();
-  // 一覧で「続けて許可」を押した PC。開いてすぐ 1 件目を始める
-  const [pressed, setPressed] = useState<string | null>(null);
+  // 一覧で「続けて許可」を押した PC か、「次へ」が ?start=1 で指した PC。開いてすぐ 1 件目を始める
+  const [pressed, setPressed] = useState<string | null>(() => (search.get("start") === "1" ? search.get("machine") : null));
+  // 読み直しで始め直さないよう、?start= は受けたら URL から外す
+  const starting = search.has("start");
+  useEffect(() => {
+    if (starting)
+      setSearch(
+        (before) => {
+          const next = new URLSearchParams(before);
+          next.delete("start");
+          return next;
+        },
+        { replace: true },
+      );
+  }, [starting, setSearch]);
   const show = (machineId: string | null) => {
     setPressed(machineId);
     setSearch(
@@ -300,13 +313,23 @@ function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: 
   useEffect(() => {
     if (open !== null) setRun((before) => (before.running && before.tried.some((login) => matchesTarget(open, login)) ? before : { ...before, running: true, tried: [...before.tried, { kind: open.kind, name: open.name }] }));
   }, [open]);
-  const next = step.kind === "start" && ready ? step.target : null;
+  // 名前の決まっていない Claude アカウントは、入っている名前で始める。その名前をこの PC が使っていれば、名前を入れてもらう
+  const named = step.kind === "name" && !nameTaken(value, DEFAULT_ACCOUNT) ? { kind: "claude" as const, name: DEFAULT_ACCOUNT } : null;
+  const next = ready ? (step.kind === "start" ? step.target : named) : null;
   const startRef = useRef(start);
   startRef.current = start;
   useEffect(() => {
     if (next !== null) startRef.current(next);
     // 始めると tried に入り、段が start でなくなる。同じ認証を 2 度始めない
   }, [next]);
+
+  // セットアップの途中なら、この PC の認証がそろったところでセットアップ（R18）へ戻す。手で戻る 1 手を無くす（fewer-actions.md の「セットアップ」）
+  const inSetup = useContext(SetupContext).active;
+  const navigate = useNavigate();
+  const backToSetup = inSetup && adding === undefined && step.kind === "finished" && !action.busy && !waiting;
+  useEffect(() => {
+    if (backToSetup) void navigate(routePath("R18"));
+  }, [backToSetup, navigate]);
 
   // 追加では、この PC が済むか飛ばすと次の PC へ進む。つながっていない PC も飛ばすが、進んでいるログインは残さない
   const passing = adding !== undefined && !action.busy && !waiting && (step.kind === "finished" || (!canStart && step.kind !== "login"));
@@ -407,6 +430,10 @@ function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: 
 
 // 比べる PC の無い 1 台目の PC で、Claude アカウントの名前を決める
 const DEFAULT_ACCOUNT = "main";
+
+// この PC が、その名前の Claude アカウントを持つか、使わないにしたか
+const nameTaken = (value: NdfAuths, name: string): boolean =>
+  value.statuses.some((s) => s.kind === "claude" && s.name === name) || value.unused.some((auth) => auth.kind === "claude" && auth.name === name);
 
 function AccountNameForm({ disabled, onSubmit }: { disabled: boolean; onSubmit: (name: string) => void }) {
   const { t } = useI18n();

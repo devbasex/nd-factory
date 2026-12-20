@@ -56,7 +56,7 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | ndf設定 | — | NDF の設定を、設定のスコープごとに読み、追加・編集・削除するページ。リポジトリの値だけは Pull Request で変える。設定の 4 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・チーム）とは別のもの | — | — | `docs/nd-factory/detail/ndf-settings.md` |
 | 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・リポジトリの 3 つ。コンテナのスコープは NDF が廃止し、ndf設定でも選べない。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/ndf-settings.md` |
-| 見る場所 | — | ndf設定で、効いている値を見る所有PC とリポジトリの組。リポジトリを選ばなければ「PC だけ」になる。値を読むコンテナはフロントが裏で決め、利用者には選ばせない。値を書く先の「設定のスコープ」とは別に選ぶ | — | — | `docs/nd-factory/detail/ndf-settings.md` |
+| 見る場所 | — | ndf設定で、効いている値を見る所有PC とリポジトリの組。「設定のスコープ」を先に選び、そのスコープに要るものだけを選ぶ。ユーザーでは選ばず、所有PC では所有PC だけを選んで「PC だけ」を読み、リポジトリではリポジトリと所有PC を選ぶ。値を読むコンテナはフロントが裏で決め、利用者には選ばせない | — | — | `docs/nd-factory/detail/ndf-settings.md` |
 | 裏の作業の行 | — | Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、フロントの文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 相談 | — | テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない | — | — | `docs/nd-factory/mission-work.md` |
 | 検証用の PC | — | 検証用の利用者だけに登録し、ほかの仕事と Docker を共有しない、確認専用の PC（Linux と macOS） | — | — | `docs/nd-factory/verification-machines.md` |

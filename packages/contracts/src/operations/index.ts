@@ -19,12 +19,13 @@ export { SAMPLE_SELF_ID } from "./organizers.ts";
 export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
 import { HIDDEN_FROM_DELEGATION as NDF_AUTHS_HIDDEN } from "./ndf-auths.ts";
 import { SECRET_SCAN_OPERATIONS, SECRET_SCANS_HIDDEN_FROM_DELEGATION } from "./secret-scans.ts";
+import { SECRET_TRANSFER_OPERATIONS, SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION } from "./secret-transfers.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { SECRET_OPERATIONS } from "./secrets.ts";
 
 // 委任には在ることも見せない操作（要素ごとの 404 で断る）
-export const HIDDEN_FROM_DELEGATION = [...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION] as const;
+export const HIDDEN_FROM_DELEGATION = [...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION, ...SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION] as const;
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { THEME_OPERATIONS } from "./themes.ts";
@@ -51,6 +52,7 @@ export const OPERATIONS = [
   ...NDF_SETTING_OPERATIONS,
   ...SECRET_OPERATIONS,
   ...SECRET_SCAN_OPERATIONS,
+  ...SECRET_TRANSFER_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...ORGANIZER_OPERATIONS,

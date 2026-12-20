@@ -5,8 +5,14 @@ import type { Locator } from "@playwright/test";
 
 /** 作業の名前と、今のフロントで要るアクションの数。フロントを直して数が減ったら、ここも下げる */
 export const ACTION_TASKS = [
+  { name: "M2 登録した PC の NDF の認証（GitHub と Claude 1 件）を許可する", actions: 7 },
+  { name: "M3 使用するチームを 1 つオフにする", actions: 4 },
+  { name: "M4 nd ランタイムを更新する（自動の更新がオフ）", actions: 3 },
+  { name: "M5 PC の登録を解除する", actions: 5 },
   { name: "A5 通知に詳しい内容を出す", actions: 5 },
   { name: "T3 プロジェクトを作成する", actions: 5 },
+  { name: "F1 サインインから最初のセッションを始めるまで（1 人目のオーナー・リポジトリ 1 つ・GitHub と Claude 1 件）", actions: 14 },
+  { name: "S1 新しいセッションを始める", actions: 2 },
   { name: "S5 セッションを停止する", actions: 2 },
   { name: "S6 停止中のセッションを再開する（いつも渡すシークレットだけ）", actions: 1 },
 ] as const satisfies readonly { name: string; actions: number }[];

@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { hiddenFocus, overflowingLabels } from "./support/measure.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
 
 // 枠の動き（docs/nd-factory/detail/web-routes.md の「ナビゲーション」と web-foundation.md の「端末の幅」）。
 // キーボードでの移動・下端の帯・設定の区分のタブ・横にしたスマートフォン
@@ -155,27 +157,92 @@ test("スマートフォンの幅では、会話・セッションの一覧・�
     await mark.click();
     const panel = account(page).locator(".nd-menu-panel");
     // サインアウトは見本のデータでは出さない（ヘッダーに置いたときも出すことは home.test.tsx が見る）
-    // 所属チームの下には、そのチームのプロジェクトを並べる（#1250）
-    await expect(panel.getByRole("link")).toHaveText([/^設定/, "所有PC", "ndf設定", "acme", "acme-web", "acme-lab", "acme-api"]);
+    // 所属チームとプロジェクトは並べず、「チーム」の 1 行にする（#1558）
+    // 見本のデータには要対応が 1 件あり、その 1 件を一番上に出す（#1543）
+    await expect(panel.getByRole("link")).toHaveText(["PC の動作環境に対応が必要です", /^設定/, "所有PC", "ndf設定", "チーム"]);
     await panel.getByRole("link", { name: /^設定/ }).click();
     await expect(page, path).toHaveURL(`${DUMMY}/me`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
   }
 });
 
-test("どの画面からも、アカウント欄を開いてプロジェクトを押す 2 回で、そのプロジェクトの設定を開く（#1250）", async ({ page }) => {
-  for (const path of ["/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1", "/approvals"]) {
-    await page.goto(`${DUMMY}${path}`);
-    await expect(page.locator("main h1")).toBeVisible();
-    await account(page).locator(":scope > .nd-menu-button").click();
-    const project = account(page).locator(".nd-menu-panel [data-project]").first();
-    const name = (await project.textContent())!;
-    await project.click();
-    await expect(page, path).toHaveURL(/\/t\/[^/?]+\?item=projects&project=/);
-    const item = page.locator('.nd-settings-item[data-item="projects"]');
-    await expect(item.locator(".nd-settings-head")).toHaveAttribute("aria-expanded", "true");
-    await expect(item.locator(".nd-settings-body")).toContainText(name);
+// 本番の配信物に、作り物のチームとプロジェクトを返す。ほかの操作は見本のデータで返す
+const teamRow = (n: number) => ({ team_id: `team_01935b4e-7c2a-7d10-8f3e-00000000a${(0x100 + n).toString(16)}`, name: `acme-${n}`, my_role: "owner" });
+const projectRow = (team: { team_id: string }, n: number) => ({
+  project_id: `prj_${team.team_id.slice("team_".length, -3)}${(0x200 + n).toString(16)}`,
+  team_id: team.team_id,
+  name: `acme-web-${n}`,
+  shared_document_repository: null,
+});
+
+async function signInWith(page: Page, teams: readonly ReturnType<typeof teamRow>[], projects: readonly ReturnType<typeof projectRow>[], path = "/approvals"): Promise<void> {
+  const world = newWorld({ replies: { "teams.list": listOf(teams), "projects.list": listOf(projects) } });
+  await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
+  await serveLocal(page, world);
+  await signIn(page, path);
+  await expect(page.locator("main h1")).toBeVisible();
+}
+
+const openAccount = async (page: Page): Promise<Locator> => {
+  const menu = page.locator(".nd-account:visible");
+  await menu.locator(":scope > .nd-menu-button").click();
+  return menu.locator(".nd-menu-panel");
+};
+
+test("アカウント欄は、チームが 1 つでも 20 でも、行の数と「設定」の位置が同じで、所属チームとプロジェクトを並べない（#1558）", async ({ browser }, testInfo) => {
+  const shapes = [];
+  for (const count of [1, 20]) {
+    const context = await browser.newContext(testInfo.project.use);
+    const page = await context.newPage();
+    const seated = Array.from({ length: count }, (_, i) => teamRow(i + 1));
+    await signInWith(page, seated, seated.flatMap((team) => [1, 2, 3].map((n) => projectRow(team, n))));
+    // チームを読み終えてから比べる
+    await teams(page).locator("> button").click();
+    await expect(teams(page).locator('[data-team^="team_"]')).toHaveCount(count);
+    await page.keyboard.press("Escape");
+    const panel = await openAccount(page);
+    await expect(panel.getByRole("link"), `${count} チーム`).toHaveText([/^設定/, "所有PC", "ndf設定", "チーム"]);
+    const box = (await panel.getByRole("link", { name: /^設定/ }).boundingBox())!;
+    shapes.push({ rows: await panel.getByRole("link").count(), x: Math.round(box.x), y: Math.round(box.y) });
+    await context.close();
   }
+  expect(shapes[1]).toEqual(shapes[0]);
+});
+
+test("「チーム」は、ヘッダーで選んだチームの設定を「プロジェクト」の項目を開いて出し、プロジェクトが 1 つならその設定まで 2 回で開く（#1558・#1250）", async ({ page }) => {
+  // 見本のデータは acme（acme-web）と acme-lab（acme-api）で、どちらもプロジェクトが 1 つ
+  const LAB = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+  const projectItem = page.locator('.nd-settings-item[data-item="projects"]');
+  for (const [pick, team, project] of [
+    [null, TEAM_A, PROJECT_A],
+    [LAB, LAB, "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"],
+  ] as const) {
+    await page.goto(`${DUMMY}/approvals`);
+    await expect(page.locator("main h1")).toBeVisible();
+    if (pick !== null) {
+      await teams(page).locator("> button").click();
+      await teams(page).locator(`[data-team="${pick}"]`).click();
+    }
+    // 「すべてのチーム」なら、設定の「チーム」のタブと同じく席のある最初のチームを開く
+    await (await openAccount(page)).getByRole("link", { name: "チーム", exact: true }).click();
+    await expect(page).toHaveURL(`${DUMMY}/t/${team}?item=projects&project=${project}`);
+    // 見本のデータは、どのプロジェクトの設定も同じ見本を返す
+    await expect(projectItem.locator(".nd-settings-head")).toHaveAttribute("aria-expanded", "true");
+    await expect(projectItem.locator(".nd-settings-body")).toContainText("リポジトリ");
+  }
+});
+
+test("プロジェクトが 2 つ以上なら、アカウント欄 → 「チーム」 → プロジェクトの 3 回で、そのプロジェクトの設定を開く（#1558）", async ({ page }) => {
+  const team = teamRow(1);
+  const projects = [1, 2].map((n) => projectRow(team, n));
+  await signInWith(page, [team], projects, "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1");
+  await (await openAccount(page)).getByRole("link", { name: "チーム", exact: true }).click();
+  await expect(page).toHaveURL(`/t/${team.team_id}?item=projects`);
+  const projectItem = page.locator('.nd-settings-item[data-item="projects"]');
+  await expect(projectItem.locator(".nd-settings-head")).toHaveAttribute("aria-expanded", "true");
+  await projectItem.locator(`[data-opens="${projects[1]!.project_id}"]`).click();
+  await expect(page).toHaveURL(`/t/${team.team_id}?item=projects&project=${projects[1]!.project_id}`);
+  await expect(projectItem.locator(".nd-settings-body")).toContainText("acme-web-2");
 });
 
 test("幅 360 px のヘッダーは横にはみ出さず、アカウントのマークを含むどのマークも 44 px 以上で押せる（#995）", async ({ page }) => {
