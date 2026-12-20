@@ -33,13 +33,6 @@ const KEPT = [
   "ui/external-link-dialog.tsx externalLink.title",
 ];
 
-/**
- * まだやめていない確認（RetiringConfirmDialog）と、受け持つ Issue の番号。やめたら行を消す。足さない。
- * 条件によって残すもの（サインイン方法を別のユーザーから移す・送っていない操作があるサインアウトとサインインし直し）は、ConfirmDialog に替えて KEPT へ移した（#1546）
- */
-const RETIRING: Record<string, readonly number[]> = {
-};
-
 type Use = { tag: string; place: string; danger: boolean; reason: string | null };
 
 function dialogsIn(file: string, text: string): Use[] {
@@ -132,8 +125,8 @@ describe("確認の部品を使う所", () => {
     expect(uses.filter((use) => conditional.includes(use.place)).map((use) => [use.tag, use.reason])).toEqual(conditional.map(() => ["ConfirmDialog", "lost"]));
   });
 
-  it("まだやめていない確認の一覧と一致する", () => {
-    expect(placesOf(uses, "RetiringConfirmDialog")).toEqual(Object.keys(RETIRING).sort());
+  it("やめると決めた確認はすべて外れ、やめる途中の確認の部品（RetiringConfirmDialog）を使う所が無い", () => {
+    expect(placesOf(uses, "RetiringConfirmDialog")).toEqual([]);
   });
 
   it("選ぶ・入力するダイアログを、元に戻せない操作の確認に使わない", () => {
