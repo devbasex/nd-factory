@@ -1,17 +1,25 @@
+import { PointerActivationConstraints } from "@dnd-kit/dom";
+import { DragDropProvider, PointerSensor } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { sameOrder } from "@nd-factory/contracts/queue-order";
+import { createContext, Fragment, type ReactNode, useContext, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
+import { Icon } from "../../ui/button.tsx";
 import { GithubRef, RefText } from "../../ui/github-ref.tsx";
+import { Menu, MenuItem } from "../../ui/menu.tsx";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { approvalKey, failureKey, waitingPath } from "../frame/bell-items.ts";
+import { OrderAskDialog, type QueueOrdering } from "./queue-order.tsx";
 import {
   type EscalatedNote,
   type FailureTriage,
@@ -22,6 +30,10 @@ import {
   hasQueue,
   LATER_GROUPS,
   minutesOf,
+  movedIndex,
+  movedName,
+  type OrderMove,
+  orderOf,
   type QueueCard,
   type QueueEntry,
   type QueueGroup,
@@ -34,12 +46,13 @@ import {
   stepLabel,
   stepNow,
   type WaitLabel,
+  withOrders,
 } from "./queue-view.ts";
 import { isAboutIssue } from "./session-place.ts";
 import { samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
-// 読むだけで、キューと実行を操作する手段は置かない。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
+// 操作は待機中の並び順を変えることだけ（#1580）。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
 type ApprovalRow = ListRow<"approvals.list">;
 const NONE: readonly ApprovalRow[] = [];
@@ -198,6 +211,13 @@ type RowProps = {
   fold: ReactNode;
   /** 行の Issue の GitHub へのリンク。リポジトリが分からない行と Issue でない行は null で、番号を行の文字として出す */
   issue?: { github: string; number: number } | null;
+  /** 題の前に添える短い語（確認の Issue の「確かめ」）。無ければ null */
+  tag?: string | null;
+  /** 行の左端の、並び順を動かす持ち手（#1580）。動かせない行は null */
+  handle?: ReactNode;
+  /** 並べ替えの部品が行の要素を知るための ref と、動かしている最中か */
+  itemRef?: ((element: Element | null) => void) | undefined;
+  dragging?: boolean;
 };
 
 /**
@@ -207,7 +227,7 @@ type RowProps = {
 // 進捗の隣のタブで開いている中身（実行の詳細か資料）を開いた URL の後ろの値。無ければ空
 const OpenedContext = createContext("");
 
-function Row({ id, group, name, title, repo, status, to, action, fold, issue = null }: RowProps) {
+function Row({ id, group, name, title, repo, status, to, action, fold, issue = null, tag = null, handle = null, itemRef, dragging = false }: RowProps) {
   const head = [name, title].filter((part) => part !== null).join(" ");
   // 隣のタブで開いている中身の行。進捗へ戻っても、どの行の詳細かが見て分かるよう印を付ける
   const current = samePanel(to, useContext(OpenedContext));
@@ -223,7 +243,7 @@ function Row({ id, group, name, title, repo, status, to, action, fold, issue = n
   const line = (
     <>
       <span data-line="title" title={head}>
-        {name === null || ref !== null ? null : <strong>{name}</strong>} {title}
+        {name === null || ref !== null ? null : <strong>{name}</strong>} {tag === null ? null : <span className="nd-queue-tag" data-part="verify-tag">{tag}</span>} {title}
       </span>
       {repo === null ? null : <span className="nd-note" data-line="repo">{repo}</span>}
       {status === "" ? null : (
@@ -234,7 +254,8 @@ function Row({ id, group, name, title, repo, status, to, action, fold, issue = n
     </>
   );
   return (
-    <li className="nd-local-row nd-run-row" data-entry={id} data-group={group} data-current={current ? "true" : undefined}>
+    <li ref={itemRef} className="nd-local-row nd-run-row" data-entry={id} data-group={group} data-current={current ? "true" : undefined} data-dragging={dragging ? "true" : undefined}>
+      {handle}
       {ref}
       {fold === null ? (
         <Link className="nd-run-line" to={{ search: to }} aria-current={current ? "true" : undefined}>
@@ -323,6 +344,10 @@ function EntryRow({
   search,
   now,
   place,
+  verifiedBy = null,
+  handle = null,
+  itemRef,
+  dragging = false,
 }: {
   entry: QueueEntry;
   verify?: ApprovalRow | null;
@@ -330,7 +355,13 @@ function EntryRow({
   search: string;
   now: number;
   place: QueuePlace | null;
+  /** マージ後の確認待ちの行の、確かめを流す待機中の項目の名前（#1580）。無ければ null */
+  verifiedBy?: string | null;
+  handle?: ReactNode;
+  itemRef?: ((element: Element | null) => void) | undefined;
+  dragging?: boolean;
 }) {
+  const { t } = useI18n();
   const status = useStatus();
   const nameOf = useEntryName();
   const githubOf = useGithubOf();
@@ -349,12 +380,120 @@ function EntryRow({
       name={name}
       title={title}
       repo={mixed ? repoLabel(entry) : null}
-      status={status(entry)}
+      status={verifiedBy === null ? status(entry) : t("local.queue.summary.verifyQueued", { name: verifiedBy })}
       to={withPanel(search, { panel: "run", repo: entry.repo, ...(issue === null ? { name: entry.name } : { issue: String(issue) }) })}
       action={action}
       fold={group === "running" && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
       issue={issue === null || github === null ? null : { github, number: issue }}
+      tag={entry.verifies === null ? null : entry.verifies === issue ? t("local.queue.verify") : t("local.queue.verifyOf", { issue: entry.verifies })}
+      handle={handle}
+      itemRef={itemRef}
+      dragging={dragging}
     />
+  );
+}
+
+/** 行の描き方。待機中の並べ替えの部品が、持ち手と要素の ref を添えて描く */
+type RowRender = (entry: QueueEntry, extra?: { handle: ReactNode; itemRef: (element: Element | null) => void; dragging: boolean }) => ReactNode;
+
+/** PC のドラッグ。持ち手を 5 px 動かしてから始め、押しただけなら「先頭へ・上へ・下へ」を開く */
+const DRAG_SENSORS = [PointerSensor.configure({ activationConstraints: () => [new PointerActivationConstraints.Distance({ value: 5 })] })];
+/** スマートフォンの幅ではドラッグを使わず、持ち手のタップで動かす。行を押して詳細を開く操作とぶつけない */
+const NO_SENSORS: typeof DRAG_SENSORS = [];
+
+/**
+ * 待機中の行を、並び順を動かせる形で出す（#1580）。並び順は NDF がリポジトリごとに持つので、ドラッグも「先頭へ・上へ・下へ」もリポジトリの中だけで動かす。
+ * リポジトリが 2 つ以上なら、リポジトリごとにまとめて、動かせる範囲が見て分かるようにする。動かしている間は、読み直した値で行が飛ばないよう、始めたときの並びのまま出す
+ */
+function OrderedWaiting({ entries, ordering, render }: { entries: readonly QueueEntry[]; ordering: QueueOrdering; render: RowRender }) {
+  const narrow = useMedia(NARROW_MEDIA);
+  const [frozen, setFrozen] = useState<readonly QueueEntry[] | null>(null);
+  const held = useRef<readonly QueueEntry[] | null>(null);
+  const shown = frozen ?? entries;
+  const repos = [...new Set(shown.map((entry) => entry.repo))];
+  const rowsOf = (repo: string) => {
+    const rows = shown.filter((entry) => entry.repo === repo);
+    const names = orderOf(rows, repo);
+    return rows.map((entry) =>
+      entry.orderable ? <SortableEntry key={entry.key} entry={entry} index={names.indexOf(entry.name)} names={names} ordering={ordering} render={render} /> : <Fragment key={entry.key}>{render(entry)}</Fragment>,
+    );
+  };
+  return (
+    <DragDropProvider
+      sensors={narrow ? NO_SENSORS : DRAG_SENSORS}
+      onDragStart={() => {
+        held.current = entries;
+        setFrozen(entries);
+      }}
+      onDragEnd={(event) => {
+        const before = held.current ?? entries;
+        held.current = null;
+        setFrozen(null);
+        const { source } = event.operation;
+        if (event.canceled || !isSortable(source)) return;
+        const repo = String(source.group);
+        const names = orderOf(before, repo);
+        const next = movedIndex(names, source.initialIndex, source.index);
+        if (!sameOrder(names, next)) ordering.move(repo, next);
+      }}
+    >
+      {repos.length < 2
+        ? rowsOf(repos[0] ?? "")
+        : repos.map((repo) => (
+            <li key={repo} className="nd-queue-repo" data-part="order-repo" data-repo={repo}>
+              <span className="nd-note">{repo}</span>
+              <ul className="nd-local-rows" aria-label={repo}>
+                {rowsOf(repo)}
+              </ul>
+            </li>
+          ))}
+    </DragDropProvider>
+  );
+}
+
+/** 動かせる 1 行。並べ替えの範囲（group）はリポジトリで、ほかのリポジトリの行の間へは落とせない */
+function SortableEntry({ entry, index, names, ordering, render }: { entry: QueueEntry; index: number; names: readonly string[]; ordering: QueueOrdering; render: RowRender }) {
+  const { ref, handleRef, isDragging } = useSortable({ id: entry.key, index, group: entry.repo, type: entry.repo, accept: entry.repo });
+  return <>{render(entry, { itemRef: ref, dragging: isDragging, handle: <OrderHandle entry={entry} names={names} ordering={ordering} handleRef={handleRef} /> })}</>;
+}
+
+/** 行の左端の持ち手。PC ではドラッグで動かし、押すと（スマートフォンではタップで、キーボードでは Enter で）「先頭へ・上へ・下へ」を開く */
+function OrderHandle({ entry, names, ordering, handleRef }: { entry: QueueEntry; names: readonly string[]; ordering: QueueOrdering; handleRef: (element: Element | null) => void }) {
+  const { t } = useI18n();
+  const nameOf = useEntryName();
+  const head = [nameOf(entry), entry.title].filter((part) => part !== null).join(" ");
+  const at = names.indexOf(entry.name);
+  const go = (move: OrderMove, close: () => void) => {
+    close();
+    const next = movedName(names, entry.name, move);
+    if (!sameOrder(names, next)) ordering.move(entry.repo, next);
+  };
+  return (
+    <span ref={handleRef} className="nd-order-handle" data-part="order-handle">
+      <Menu
+        className="nd-order-menu"
+        name={t("local.queue.order.handle", { name: head })}
+        label={
+          <Icon>
+            <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" />
+          </Icon>
+        }
+      >
+        {(close) => (
+          <div role="group" aria-label={t("local.queue.order.menu", { name: head })}>
+            <MenuItem icon="top" disabled={at <= 0} data-control="order-top" onSelect={() => go("top", close)}>
+              {t("local.queue.order.top")}
+            </MenuItem>
+            <MenuItem icon="up" disabled={at <= 0} data-control="order-up" onSelect={() => go("up", close)}>
+              {t("local.queue.order.up")}
+            </MenuItem>
+            <MenuItem icon="down" disabled={at < 0 || at >= names.length - 1} data-control="order-down" onSelect={() => go("down", close)}>
+              {t("local.queue.order.down")}
+            </MenuItem>
+          </div>
+        )}
+      </Menu>
+    </span>
   );
 }
 
@@ -365,7 +504,7 @@ const GROUP_NOTES: Readonly<Partial<Record<QueueGroup, MessageKey>>> = { human_w
  * カード 1 枚。見出しは名前と件数で、押すと開閉する（#1433）。人が動くもの（進行中・待機中）は開いて始まり、待ち・済みの組は人がすぐに動くものでないため閉じて始まる。
  * 開閉はカードが持つので、値の更新では変わらない
  */
-function Card({ card, count, children }: { card: QueueCard; count: number; children: ReactNode }) {
+function Card({ card, count, children, note: extra = null }: { card: QueueCard; count: number; children: ReactNode; note?: ReactNode }) {
   const { t } = useI18n();
   const later = card !== "moving" && card !== "waiting";
   const [open, setOpen] = useState(!later);
@@ -388,6 +527,7 @@ function Card({ card, count, children }: { card: QueueCard; count: number; child
                 {t(note)}
               </p>
             )}
+            {extra}
             <ul className="nd-local-rows">{children}</ul>
           </>
         )}
@@ -412,6 +552,7 @@ export function QueuePanelBody({
   place = null,
   triage = {},
   opened = "",
+  ordering = null,
 }: {
   queue: SessionQueue | null;
   waiting?: readonly ApprovalRow[];
@@ -424,6 +565,8 @@ export function QueuePanelBody({
   triage?: FailureTriageRow;
   // 隣のタブで開いている中身を開いた URL の後ろの値。その行に印を付ける
   opened?: string;
+  // 待機中の並び順を動かせるときの様子と動かし方（#1580）。動かせなければ null で、動かす手を出さない
+  ordering?: QueueOrdering | null;
 }) {
   const { t } = useI18n();
   // そのコンテナの NDF が受ける名前で案内する
@@ -435,9 +578,14 @@ export function QueuePanelBody({
   const inCard = (card: QueueCard): QueueEntry[] => GROUPS.flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
   // リポジトリの名前は、2 つ以上が混ざるときだけ出す
   const mixed = new Set(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => repoLabel(entry) ?? [])).size > 1;
-  const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} mixed={mixed} search={search} now={now} place={place} />);
+  // マージ後の確認待ちの元の Issue と、その確かめを流す項目の名前。同じ確かめが二重に見えて迷わないよう、元の行から確かめの行を指す（#1580）
+  const verifiers = new Map<string, string>(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => (entry.verifies === null || entry.group !== "waiting" ? [] : [[`${entry.repo}/#${entry.verifies}`, entry.name] as const])));
+  const verifiedBy = (entry: QueueEntry): string | null => (entry.group === "human_work" || entry.group === "done" ? (verifiers.get(`${entry.repo}/${entry.name}`) ?? null) : null);
+  const render: RowRender = (entry, extra) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} mixed={mixed} search={search} now={now} place={place} verifiedBy={verifiedBy(entry)} {...extra} />;
+  const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => render(entry));
   const moving = inCard("moving");
-  const queued = inCard("waiting");
+  // 動かした並びは、NDF の結果が届くまで、読み直した値に重ねて出す
+  const queued = ordering === null ? inCard("waiting") : withOrders(inCard("waiting"), ordering.orders);
   let note: string | null = null;
   if (halted && (view.paused || queue.state !== null)) note = t("local.queue.pausedStopped");
   else if (!halted && beforeResume) note = t("local.queue.beforeResume");
@@ -459,8 +607,29 @@ export function QueuePanelBody({
       <Card key="moving" card="moving" count={moving.length}>
         {rowsOf(moving)}
       </Card>
-      <Card key="waiting" card="waiting" count={queued.length}>
-        {rowsOf(queued)}
+      <Card
+        key="waiting"
+        card="waiting"
+        count={queued.length}
+        note={
+          ordering === null ? null : (
+            <>
+              {ordering.problem === null ? null : (
+                <p className="nd-note" role="alert" data-part="order-problem">
+                  {ordering.problem}
+                </p>
+              )}
+              {new Set(queued.map((entry) => entry.repo)).size < 2 ? null : (
+                <p className="nd-note" data-part="order-scope">
+                  {t("local.queue.order.scope")}
+                </p>
+              )}
+              <OrderAskDialog ordering={ordering} />
+            </>
+          )
+        }
+      >
+        {ordering === null ? rowsOf(queued) : <OrderedWaiting entries={queued} ordering={ordering} render={render} />}
       </Card>
       {LATER_GROUPS.map((group) => {
         // 行の無い組は出さない

@@ -31,6 +31,7 @@ covers:
 | 質問を取り下げる | `ndf --output-format=json ask retract <ID> --reason=<理由>`。オーガナイザーが依頼を取り下げたときだけ打つ（[オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く)） |
 | 進みを読む | `ndf run --status`。1 回でリポジトリの全部の Issue を読み、出力は JSON だけである |
 | キューを読む・上限を伝える | `ndf supervisor --status` と `ndf supervisor --concurrency <数> --detach`（[同時実行の上限](#同時実行の上限)） |
+| 待機中の並び順を渡す | `ndf --output-format=json supervisor --order=<名前,名前,…>`。名前は `#番号` を先に流すものから並べ、そのリポジトリのクローンで打つ。受ける版は `--status` の `metrics.order` を true にする（[待機中の並び順](session-queues.md#待機中の並び順)） |
 
 - シェルを通さず、引数の配列で起動する。理由の文は人が書くので、文字列をつなぐとコマンドが混ざる。理由が `--approve` で始まっても別の引数にならないのは、`--reject=` と 1 つの引数にしているためである
 - 承認と却下で番号を 1 つにするのは、承認を待っていない番号が 1 つでも混ざると、NDF が全体を引数の誤りにするためである

@@ -93,6 +93,8 @@ export const STALE_READS = {
   "session_editors.extend": [],
   "session_editors.open": [],
   "session_queue_items.dismiss": ["session_queues.list", "waiting_counts.get"],
+  // 結果はコンテナの行（queue_order）で、NDF が受けた並びはキューで届く
+  "session_queue_order.update": ["session_containers.list", "session_queues.list"],
   "session_runs.continue": ["session_queues.list", "waiting_counts.get"],
   "session_runs.dismiss": ["session_queues.list", "waiting_counts.get"],
   "sessions.create": ["local_sessions.list", "session_containers.list"],

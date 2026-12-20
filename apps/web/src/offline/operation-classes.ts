@@ -90,6 +90,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "session_runs.continue": ONLINE,
   "session_runs.dismiss": ONLINE,
   "session_queue_items.dismiss": ONLINE,
+  "session_queue_order.update": ONLINE,
   "consultations.create": ONLINE,
   "consultations.push": ONLINE,
   "consultations.hand": ONLINE,

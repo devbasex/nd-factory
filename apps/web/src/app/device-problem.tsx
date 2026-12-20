@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
-import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 
 // 端末のデータを使えないときの、開き直しと帯（web-data.md の「操作の 3 つの扱い」の「端末のデータを使えないとき」）。
 // 開いている途中と、ほかのタブがサインインのロックを持つ間は、帯を出さずに開き終えるのを待つ。それ以外で開けなければ、
@@ -67,20 +67,27 @@ export function keepOpening<V>(d: KeepOpeningDeps<V>): () => void {
 /** サインインし直す入口。消える送っていない操作を読み、サインアウトから始める */
 export type ResignIn = { discardable: () => Promise<string[]>; begin: (discards: string[]) => void };
 
-/** 端末のデータを使えない理由と、次の操作を 1 つ示す帯。理由が無ければ出さない */
+/**
+ * 端末のデータを使えない理由と、次の操作を 1 つ示す帯。理由が無ければ出さない。
+ * サインインし直すのは、送っていない操作が無ければすぐ始め、あれば消えて戻せないので確認する（fewer-actions.md の「確認の一覧」32）
+ */
 export function DeviceProblemBanner({ problem, resignIn }: { problem: DeviceProblem | null; resignIn: ResignIn | null }) {
   const { t } = useI18n();
   const [discards, setDiscards] = useState<string[] | null>(null);
   if (problem !== "owner") return null;
-  const open = () => void resignIn?.discardable().then(setDiscards, () => setDiscards([]));
+  const open = () => {
+    if (resignIn === null) return;
+    void resignIn.discardable().then((found) => (found.length === 0 ? resignIn.begin([]) : setDiscards(found)), () => resignIn.begin([]));
+  };
   return (
     <div className="nd-banner" role="status" data-part="device-problem">
       <span>{t("device.owner.banner")}</span>
       {resignIn === null ? null : <Button onClick={open}>{t("device.owner.action")}</Button>}
-      <RetiringConfirmDialog
+      <ConfirmDialog
+        reason="lost"
         open={discards !== null}
         title={t("device.owner.action")}
-        body={discards !== null && discards.length > 0 ? t("device.owner.discards", { count: discards.length }) : t("device.owner.body")}
+        body={t("device.owner.discards", { count: discards?.length ?? 0 })}
         confirmLabel={t("device.owner.action")}
         onConfirm={() => {
           if (discards !== null) resignIn?.begin(discards);

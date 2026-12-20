@@ -73,6 +73,14 @@ describe("DeviceProblemBanner", () => {
     expect(begin).toHaveBeenCalledWith(["o-1", "h-1"]);
   });
 
+  it("送っていない操作が無ければ、確認のダイアログを出さずにすぐサインアウトを始める（#1546）", async () => {
+    const begin = vi.fn();
+    const { host } = render(<DeviceProblemBanner problem="owner" resignIn={{ discardable: async () => [], begin }} />);
+    click(buttonNamed(host, "サインインし直す"));
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledWith([]));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it("理由が無いときと、帯で示す操作の無い理由では出さない", () => {
     const { host } = render(
       <>
