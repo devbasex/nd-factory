@@ -9,7 +9,7 @@ import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { documentsPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ConfirmDialog, RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -411,6 +411,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
         </div>
       )}
       <ConfirmDialog
+        reason="needs_others"
         open={confirming === "transfer"}
         title={t("screens.projectSettings.transfer.title")}
         body={t("screens.projectSettings.transfer.body", { count: project.running_sessions })}
@@ -422,7 +423,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
         {project.cloud_federation?.aws || project.cloud_federation?.gcp ? <p data-part="lost-cloud">{t("screens.cloudFederation.transferNote")}</p> : null}
         {lostSecrets(project, read)}
       </ConfirmDialog>
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={confirming === "withdraw"}
         title={t("screens.projectSettings.withdraw.title")}
         body={t("screens.projectSettings.withdraw.body")}
@@ -437,7 +438,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
           onChange={setReason}
           errorKey={errors["reason"]}
         />
-      </ConfirmDialog>
+      </RetiringConfirmDialog>
     </section>
   );
 }
@@ -481,6 +482,7 @@ function DangerSection({ read, project, action, locked }: { read: LostSecrets; p
         </Button>
       </p>
       <ConfirmDialog
+        reason="lost"
         open={open}
         title={t("screens.projectSettings.archive.title")}
         body={t("screens.projectSettings.archive.body", { count: project.running_sessions })}

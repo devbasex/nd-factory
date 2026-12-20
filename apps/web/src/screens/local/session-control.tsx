@@ -319,7 +319,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
       {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {title === null ? null : (
-        <ConfirmDialog open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={control.confirm} onClose={control.close}>
+        <ConfirmDialog reason="lost" open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={control.confirm} onClose={control.close}>
           {asking === null || asking.unsaved === null ? null : (
             <p data-part="confirm-unsaved">
               <strong>

@@ -127,6 +127,7 @@ function OpenList({ store, quarantined, read, authzMark, onClose, onChanged, onS
       </ul>
       <Button onClick={onClose}>{t("common.close")}</Button>
       <ConfirmDialog
+        reason="lost"
         open={target !== null}
         title={t("held.discardTitle")}
         body={t("held.discardBody")}

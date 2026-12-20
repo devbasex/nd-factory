@@ -186,6 +186,7 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
       <p className="nd-note">{t("screens.secrets.risk")}</p>
       {body}
       <ConfirmDialog
+        reason="lost"
         open={deleting !== null}
         title={t("screens.secrets.deleteTitle", { name: deleting?.name ?? "" })}
         body={t("screens.secrets.deleteBody")}

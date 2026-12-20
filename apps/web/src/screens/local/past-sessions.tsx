@@ -153,6 +153,7 @@ function DeleteDialog({ targets, onConfirm, onClose }: { targets: readonly Targe
   const unsaved = targets.flatMap(({ key, name, container }) => (container.unsaved === null ? [] : [{ key, name, unsaved: container.unsaved }]));
   return (
     <ConfirmDialog
+      reason="lost"
       open
       danger
       title={t("local.past.confirm.title", { count: targets.length })}

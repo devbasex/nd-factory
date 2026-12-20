@@ -83,7 +83,7 @@ describe("古い版の知らせ", () => {
 describe("失うものの印", () => {
   it("確認のダイアログを開いている間だけ、切り替えを止める", async () => {
     const held = stubLocks();
-    const dialog = (open: boolean) => <ConfirmDialog open={open} title="消す" body="消します" confirmLabel="消す" onConfirm={() => {}} onClose={() => {}} />;
+    const dialog = (open: boolean) => <ConfirmDialog reason="lost" open={open} title="消す" body="消します" confirmLabel="消す" onConfirm={() => {}} onClose={() => {}} />;
     const { rerender } = render(dialog(true));
     expect([...held]).toEqual(DRAFT);
     rerender(dialog(false));
