@@ -3349,6 +3349,16 @@
         "counts": "Uncommitted changes: {{changes}} ・ Unpushed commits: {{commits}} ・ Stashes: {{stashes}}",
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
+      "left": {
+        "unpushed": "Some branches could not be pushed before stopping. The commits remain in the session's workspace.",
+        "branch": "{{branch}} in {{repository}} ({{reason}})",
+        "reason": {
+          "protected": "protected branches are not pushed",
+          "rejected": "GitHub refused the push",
+          "failed": "the push failed"
+        },
+        "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume."
+      },
       "confirm": {
         "delete": {
           "title": "Delete this session?",

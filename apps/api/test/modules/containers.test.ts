@@ -148,6 +148,17 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.list()).toMatchObject([{ state: "resuming", unsaved: null }]);
   });
 
+  it("止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）を一覧で返し、次の指示で消す（#1494）", async () => {
+    const at = setup();
+    const session = await at.running();
+    const left = { unpushed: [{ repository: "web", branch: "feature/login", reason: "rejected" as const }], runs: [12] };
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped", left });
+    expect(await at.list()).toMatchObject([{ state: "stopped", stop_left: left }]);
+    await at.change("resume", session);
+    expect((await at.list())[0]).not.toHaveProperty("stop_left");
+  });
+
   it("未保存の変更を知らされたら消さず、人が確かめた中身を添えた削除だけを渡す。消し終えたら行も消す", async () => {
     const at = setup();
     const session = await at.running();
@@ -213,6 +224,16 @@ describe("再起動（#1494）", () => {
     expect(row).not.toHaveProperty("restarting");
     await reportAs(at, session, { kind: "running" });
     expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+
+  it("再起動で止めたときの支度の残りは、再開した後も一覧に残す（#1494）", async () => {
+    const at = setup();
+    const session = await at.running();
+    const left = { unpushed: [{ repository: "web", branch: "main", reason: "protected" as const }], runs: [] };
+    await restart(at, session);
+    await reportAs(at, session, { kind: "stopped", left });
+    await reportAs(at, session, { kind: "running" });
+    expect(await at.list()).toMatchObject([{ state: "running", stop_left: left }]);
   });
 
   it("再起動の途中で停止か削除を押すと、止まった後に再開しない", async () => {

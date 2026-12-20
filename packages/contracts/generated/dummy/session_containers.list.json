@@ -96,7 +96,17 @@
             "unknown": false
           },
           "created_at": "2026-01-02T23:00:00.000Z",
-          "updated_at": "2026-01-02T23:59:00.000Z"
+          "updated_at": "2026-01-02T23:59:00.000Z",
+          "stop_left": {
+            "unpushed": [
+              {
+                "repository": "web",
+                "branch": "main",
+                "reason": "protected"
+              }
+            ],
+            "runs": []
+          }
         }
       ],
       "next_cursor": null

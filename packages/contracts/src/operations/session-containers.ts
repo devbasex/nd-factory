@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -67,6 +67,8 @@ const sessionContainer = z.strictObject({
   problem: sessionProblem.nullable(),
   // 停止したときに残っていたか、確認の無い削除を止めたときの、失われるもの。この値を confirmed に渡すと削除できる
   unsaved: unsavedWork.nullable(),
+  // 最後に止めたときに、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無ければ無い
+  stop_left: stopLeft.optional(),
   created_at: at,
   updated_at: at,
 });
@@ -101,7 +103,7 @@ const CONTAINERS: SessionContainer[] = [
   container(1, { name: "ログインの改善", repository_facts: { ndf: true, branches: ["main", "feature/login"] } }),
   container(2, { state: "preparing", step: "repository", branch: "feature/login" }),
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
-  container(4, { state: "stopped", short_id: null, unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }),
+  container(4, { state: "stopped", short_id: null, unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false }, stop_left: { unpushed: [{ repository: "web", branch: "main", reason: "protected" }], runs: [] } }),
 ];
 // push していない差分。received_at は nd ランタイムから受けた時刻
 const consultationDiffView = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), theme_id: idOf("thm"), ...consultationDiff.shape, received_at: at });

@@ -76,6 +76,7 @@ import {
   sessionNumber,
   sessionQueue,
   sessionStep,
+  stopLeft,
   unsavedWork,
   wrapperId,
 } from "../rows/local.ts";
@@ -538,8 +539,9 @@ export const sessionReport = z.discriminatedUnion("kind", [
   // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る。
   // missing_clis は、組を使うのに要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）。どれも入ったか要らなければ付けない
   z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1), missing_clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional() }),
-  // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない
-  z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional() }),
+  // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない。
+  // left は、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無いか、支度をしない強制と前の版の nd ランタイムなら付けない
+  z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional(), left: stopLeft.optional() }),
   z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   // hand の結果。urls は作った Issue（作った順）、problem は途中で止まった理由で、全部を作れたら null

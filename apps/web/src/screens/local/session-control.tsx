@@ -259,7 +259,35 @@ export function UnsavedCounts({ unsaved }: { unsaved: Unsaved }) {
   return <>{t("local.control.unsaved.counts", { changes: String(unsaved.changes), commits: String(unsaved.commits), stashes: String(unsaved.stashes) })}</>;
 }
 
-/** 途中であること・失敗の直し方・残っている変更の数・操作の結果と、確かめのダイアログ */
+type StopLeft = NonNullable<ContainerRow["stop_left"]>;
+
+/** 止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行。session-restarts.md の「止める前の支度と強制」） */
+function StopLeftNotes({ left }: { left: StopLeft }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {left.unpushed.length === 0 ? null : (
+        <div role="status" data-part="control-unpushed">
+          <p>{t("local.control.left.unpushed")}</p>
+          <ul>
+            {left.unpushed.map(({ repository, branch, reason }) => (
+              <li key={`${repository}/${branch}`} data-reason={reason}>
+                {t("local.control.left.branch", { repository, branch, reason: t(`local.control.left.reason.${reason}`) })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {left.runs.length === 0 ? null : (
+        <p role="status" data-part="control-left-runs">
+          {t("local.control.left.runs", { runs: left.runs.map((issue) => `#${issue}`).join(" ・ ") })}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** 途中であること・失敗の直し方・残っている変更の数・支度で済まなかったもの・操作の結果と、確かめのダイアログ */
 export function ControlNotices({ control }: { control: SessionControl }) {
   const { t } = useI18n();
   const { container, asking, action } = control;
@@ -283,6 +311,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
           {t("local.control.unsaved.kept")} <UnsavedCounts unsaved={container.unsaved} />
         </p>
       )}
+      {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {title === null ? null : (
         <ConfirmDialog open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={control.confirm} onClose={control.close}>

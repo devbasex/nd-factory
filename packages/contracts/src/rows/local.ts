@@ -665,6 +665,17 @@ export type EscalatedFailure = z.infer<typeof escalatedFailure>;
 export const BRANCH_NAME_SHAPE = /^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/;
 export const branchName = z.string().max(200).regex(BRANCH_NAME_SHAPE);
 
+// 止める前の支度で済まなかったもの（#1494。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）。unsaved は push できなかったブランチで、
+// コミットはボリュームに残る。repository は作業場所の中のリポジトリのフォルダの名前、reason は protected 保護されたブランチ（develop・main・既定のブランチ）で
+// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号
+export const STOP_LEFT_MAX = 32;
+export const unpushedReason = z.enum(["protected", "rejected", "failed"]);
+export const stopLeft = z.strictObject({
+  unpushed: z.array(z.strictObject({ repository: z.string().regex(/^[\w.-]{1,100}$/), branch: branchName, reason: unpushedReason })).max(STOP_LEFT_MAX),
+  runs: z.array(z.int().min(1)).max(STOP_LEFT_MAX),
+});
+export type StopLeft = z.infer<typeof stopLeft>;
+
 // セッションの名前。画面で決め、一覧と会話の見出しに出す
 export const SESSION_NAME_MAX = 64;
 export const sessionName = z.string().min(1).max(SESSION_NAME_MAX);
@@ -726,6 +737,8 @@ export const sessionContainerRow = overwriteRow(1, {
   restart_at: utcDateTime.optional(),
   // 強制で止める指示（#1494。強制再起動・強制停止・強制削除）。区切りを待たずに止める。強制でない指示を出したときに消す
   force: z.literal(true).optional(),
+  // 最後に止めたときの、支度で済まなかったもの（#1494）。無ければ無い。次の指示を出したときに消す（再起動で再開しても、再開の後に残す）
+  stop_left: stopLeft.optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い。始める段階 handoff で、マシンがこの文書を受け取って置く
   continue_from: continueFrom.optional(),
   state: sessionContainerState,
