@@ -13,7 +13,7 @@ describe("readMockFile", () => {
     mkdirSync(join(root, "project"));
     writeFileSync(join(root, "viewer.html"), "<html></html>");
     writeFileSync(join(root, "project", "canvas.json"), "{}");
-    writeFileSync(join(root, "project", "Home.dc.html"), "<p>画面</p>");
+    writeFileSync(join(root, "project", "Home.dc.html"), "<p>フロント</p>");
   });
 
   afterEach(() => {

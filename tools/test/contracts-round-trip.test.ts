@@ -1688,7 +1688,7 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     for (const dir of temps) rmSync(dir, { recursive: true, force: true });
   });
 
-  it("画面をビルドせずに合成でき、経路を 1 本以上取り出す", () => {
+  it("フロントをビルドせずに合成でき、経路を 1 本以上取り出す", () => {
     expect(synthRoutes.length).toBeGreaterThan(0);
   });
 
@@ -1706,7 +1706,7 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
 
 /**
  * `infra` の合成の起点を子のプロセスで打ち、一時のディレクトリへ出したテンプレートから経路を読む（`tools` は `infra` を import しない）。
- * 画面のアセットは一時のディレクトリを `ND_WEB_DIST` で渡し、Lambda の束ねは文脈で飛ばす
+ * フロントのアセットは一時のディレクトリを `ND_WEB_DIST` で渡し、Lambda の束ねは文脈で飛ばす
  */
 function synthesize(webDist: string, outDir: string): string[] {
   const result = spawnSync(process.execPath, [join(ROOT, SYNTH_ENTRY)], {

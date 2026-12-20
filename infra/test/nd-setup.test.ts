@@ -322,7 +322,7 @@ describe("runDiff", () => {
   });
 
   it.each([
-    ["画面のビルド", { buildCode: 1 }],
+    ["フロントのビルド", { buildCode: 1 }],
     ["合成", { synthCode: 1 }],
     ["差分の作成", { diffCode: 1 }],
   ])("%s の失敗は 6 で、AWS へ書かない", async (_name, opts) => {

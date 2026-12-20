@@ -5,9 +5,9 @@ import { AppStack } from "../lib/app-stack.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import { BASE_SETTINGS, TEST_ENV, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist, withClientId } from "./support.ts";
 
-// 画面の配信の資源（置き場・その方針・OAC・書き換えの関数・ディストリビューション）の今の形を固定する。
+// フロントの配信の資源（置き場・その方針・OAC・書き換えの関数・ディストリビューション）の今の形を固定する。
 // 構築の置き場を変えても、論理 ID・プロパティ・資源の間の参照が変わらないことを確かめる
-// （論理 ID が変わると、反映で置き場やディストリビューションが作り直され、画面の URL が変わる）
+// （論理 ID が変わると、反映で置き場やディストリビューションが作り直され、フロントの URL が変わる）
 
 type CfnResource = {
   Type: string;
@@ -35,7 +35,7 @@ const WEB_TYPES = [
 // 配信の資源の論理 ID を、テンプレートに並ぶ順のまま型と組にする
 function webIds(b: Built): [string, string][] {
   return Object.entries(b.resources)
-    // 画像の一時置き場（InputImages…）は画面の配信の資源でないので外す
+    // 画像の一時置き場（InputImages…）はフロントの配信の資源でないので外す
     .filter(([id, r]) => WEB_TYPES.includes(r.Type) && id.startsWith("Web"))
     .map(([id, r]) => [id, r.Type]);
 }
@@ -67,7 +67,7 @@ const BUCKET = {
       IgnorePublicAcls: true,
       RestrictPublicBuckets: true,
     },
-    // 画面の反映と nd ランタイムの配布物の反映（BucketDeployment が 2 つ）が置き場を持つ印のタグが加わる
+    // フロントの反映と nd ランタイムの配布物の反映（BucketDeployment が 2 つ）が置き場を持つ印のタグが加わる
     Tags: [...TAGS, { Key: "aws-cdk:cr-owned:1fab9e55", Value: "true" }, { Key: "aws-cdk:cr-owned:318e7f23", Value: "true" }],
   },
   UpdateReplacePolicy: "Retain",
@@ -225,8 +225,8 @@ function describeWeb(title: string, settings: () => Settings): void {
       expect(b.resources.WebDistribution59C46482).toEqual(DISTRIBUTION);
     });
 
-    it("画面の反映は置き場とディストリビューションを指し、旧いファイルを消さず全体を無効にする", () => {
-      // 画面の反映（config.json を持つ）。nd ランタイムの配布物の反映は app-stack.test.ts が確かめる
+    it("フロントの反映は置き場とディストリビューションを指し、旧いファイルを消さず全体を無効にする", () => {
+      // フロントの反映（config.json を持つ）。nd ランタイムの配布物の反映は app-stack.test.ts が確かめる
       const deployments = Object.values(b.resources).filter((r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined && JSON.stringify(r.Properties?.DestinationBucketName).includes("WebBucket"));
       expect(deployments).toHaveLength(1);
       const props = deployments[0]!.Properties!;
@@ -250,11 +250,11 @@ function describeWeb(title: string, settings: () => Settings): void {
   });
 }
 
-describeWeb("AppStack の画面の配信の資源（client_id なし）", () => BASE_SETTINGS);
-describeWeb("AppStack の画面の配信の資源（client_id あり）", () => withClientId(BASE_SETTINGS));
+describeWeb("AppStack のフロントの配信の資源（client_id なし）", () => BASE_SETTINGS);
+describeWeb("AppStack のフロントの配信の資源（client_id あり）", () => withClientId(BASE_SETTINGS));
 
 // 設定に domain を書いた設置（#693）。値は作り物
-describe("AppStack の画面の配信の資源（domain あり）", () => {
+describe("AppStack のフロントの配信の資源（domain あり）", () => {
   const DOMAIN = { name: "nd.example.com", hosted_zone_id: "Z0000000EXAMPLE" };
   const ORIGIN = "https://nd.example.com";
   let b: Built;
@@ -272,7 +272,7 @@ describe("AppStack の画面の配信の資源（domain あり）", () => {
     expect(b.resources[certificate]!.Properties).toMatchObject({ DomainName: DOMAIN.name, HostedZoneId: DOMAIN.hosted_zone_id, Region: "us-east-1" });
   });
 
-  it("ホストゾーンに作るレコードは、画面のドメイン名の A と AAAA のエイリアスだけ", () => {
+  it("ホストゾーンに作るレコードは、フロントのドメイン名の A と AAAA のエイリアスだけ", () => {
     const records = ofType("AWS::Route53::RecordSet").map((r) => [r.Properties!.Type, r.Properties!.Name, r.Properties!.HostedZoneId]);
     expect(records).toEqual([
       ["A", `${DOMAIN.name}.`, DOMAIN.hosted_zone_id],
@@ -280,7 +280,7 @@ describe("AppStack の画面の配信の資源（domain あり）", () => {
     ]);
   });
 
-  it("画面の出所を使う所（CORS・戻り先とサインアウト先・関数の環境変数・配布物の URL・WebUrl）がすべて独自のドメインになる", () => {
+  it("フロントの出所を使う所（CORS・戻り先とサインアウト先・関数の環境変数・配布物の URL・WebUrl）がすべて独自のドメインになる", () => {
     const api = b.resources.ApiF70053CD!.Properties!;
     expect((api.CorsConfiguration as { AllowOrigins: unknown }).AllowOrigins).toEqual([ORIGIN]);
     const client = b.resources.UserPoolWebClient4C9370B0!.Properties!;
@@ -302,7 +302,7 @@ describe("AppStack の画面の配信の資源（domain あり）", () => {
     expect(code).not.toBe(WEB_REWRITE_CODE);
   });
 
-  it("画面の設定の値に origin_moved が入る。domain の無い設置には入らない", () => {
+  it("フロントの設定の値に origin_moved が入る。domain の無い設置には入らない", () => {
     expect(b.stack.webConfig.origin_moved).toBe(true);
     expect(base.stack.webConfig).not.toHaveProperty("origin_moved");
   });

@@ -15,7 +15,7 @@ function headersOf(): Record<string, string> {
 }
 
 describe("editorHeadersCode", () => {
-  it("接続先を中継と Open VSX に限り、枠に入れてよいのを画面のオリジンだけにする CSP を付ける", () => {
+  it("接続先を中継と Open VSX に限り、枠に入れてよいのをフロントのオリジンだけにする CSP を付ける", () => {
     const csp = headersOf()["content-security-policy"] ?? "";
     const directives = Object.fromEntries(csp.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1)]));
     expect(directives["connect-src"]).toEqual(["'self'", RELAY, "https://open-vsx.org"]);
