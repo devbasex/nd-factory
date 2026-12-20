@@ -3190,6 +3190,7 @@
         "human_work": "マージ後の確認待ち",
         "failed": "失敗",
         "running": "実行中",
+        "elsewhere": "ほかの PC が実行中",
         "paused": "中断",
         "waiting": "待機中",
         "blocked": "前工程待ち",
