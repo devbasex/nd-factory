@@ -183,7 +183,9 @@ describe("守り", () => {
       [`USER#${OWNER}`, { scope: "user", key: "sample.limit", action: "remove" }],
       [`USER#${OWNER}`, undefined],
     ]);
-    expect(JSON.stringify(s.w.table.rows("audit"))).not.toMatch(/31415|27182/);
+    // 作った ID（UUID）は乱数の 16 進を含み、値の数字が偶然入りうるので、伏せてから値が無いことを見る
+    const withoutIds = JSON.stringify(s.w.table.rows("audit")).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<id>");
+    expect(withoutIds).not.toMatch(/31415|27182/);
   });
 });
 

@@ -429,8 +429,8 @@ const RELAYED: ApprovalDetail = {
     title: "e2e を流す検証環境を、今月だけ足してよいか",
     summary: "ワーカーが e2e の場所を決められず止まっています。共有の検証環境は来週まで埋まっていて、待つと #34 の完了が 1 週間遅れます。",
     options: [
-      { label: "今月だけ足す", description: "月の費用が増えるが、#34 を今週に終えられる" },
-      { label: "来週まで待つ", description: "費用は増えないが、#34 の完了が 1 週間遅れる" },
+      { label: "今月だけ足す", description: "月の費用が増えるが、#34 を今週に終えられる", option: "足す" },
+      { label: "来週まで待つ", description: "費用は増えないが、#34 の完了が 1 週間遅れる", option: "足さない" },
     ],
     recommendation: { option: "今月だけ足す", reason: "#34 は今週の公開に要る" },
     free_text: true,

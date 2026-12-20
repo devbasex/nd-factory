@@ -240,6 +240,32 @@ describe("nd ランタイムが返しを受け渡す", () => {
     expect(await outcomeOf(item, undefined, async () => null)).toMatchObject({ result: "failed" });
   });
 
+  it("元の質問の選択肢に当たらない選択肢を持つ取り次ぎの資料が断られたら、当たらない選択肢と使える選択肢の名前を添える（#1489）", async () => {
+    const options = [
+      { label: "承認する", description: "そのまま進める" },
+      { label: "直してから", description: "直してから進める" },
+    ];
+    const escalate = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "escalate", relay: { ...RELAY, options, free_text: true, evidence: [] } } as unknown as PlacedTriage;
+    const refused = { result: "refused", status: 400, reason: "item_invalid" } as const;
+    const asked = ["承認する", "変更要求", "作らない"];
+    expect(await outcomeOf(escalate, refused, async () => null, null, asked)).toEqual({
+      ...refused,
+      text: "元の質問の選択肢に当たらない選択肢があります（直してから）。options[].option に、使える選択肢 承認する・変更要求・作らない のどれかを書いてください",
+    });
+    // 当たる先を書いた資料と、質問でない依頼には添えない
+    const mapped = { ...escalate, relay: { ...(escalate as { relay: object }).relay, options: [options[0], { ...options[1], option: "変更要求" }] } } as unknown as PlacedTriage;
+    expect(await outcomeOf(mapped, refused, async () => null, null, asked)).toEqual(refused);
+    expect(await outcomeOf(escalate, refused, async () => null, null, null)).toEqual(refused);
+  });
+
+  it("断られた結果に添えた文は、コマンドが理由に続けて出す", async () => {
+    const runtime = fakeRuntime({ result: "refused", status: 400, reason: "item_invalid", text: "使える選択肢 承認する・変更要求" });
+    const file = join(home, "relay.json");
+    await writeFile(file, JSON.stringify(RELAY));
+    const { code, out } = await command(["escalate", DIGEST, "--file", file], { sleep: runtime.sleep });
+    expect([code, out]).toEqual([1, ["断られました（400 item_invalid）: 使える選択肢 承認する・変更要求"]]);
+  });
+
   it("結果は、コンテナの中の同じ場所へ書き戻す", async () => {
     const { place, calls } = placeWith("");
     expect(await writeTriageOutcome(place, REQUEST_ID, { result: "recorded" })).toBe(true);

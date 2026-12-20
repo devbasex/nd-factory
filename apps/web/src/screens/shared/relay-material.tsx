@@ -1,3 +1,4 @@
+import { relayTargetOf } from "@nd-factory/contracts/rows/decisions";
 import { type ReactNode, useId, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -55,12 +56,21 @@ export function RelayMaterial({ approval, children }: { approval: Approval; chil
   );
 }
 
-/** 選んだ選択肢と記述から、答えの入力を作る。質問は選択肢と記述を 1 つの文にして回答し、承認と検証依頼は選択肢の当たる語で答える */
-function valuesOf(gate: Approval["gate"], chosen: Relay["options"][number], note: string): Record<string, unknown> {
-  const text = note.trim() === "" ? chosen.label : `${chosen.label}\n${note.trim()}`;
-  if (gate === "ask" || chosen.word === undefined) return { answer: "reply", reason: text };
+/**
+ * 選んだ選択肢と記述から、答えの入力を作る。承認と検証依頼は選択肢の当たる語で答える。
+ * 質問は、選択肢が当たる元の質問の選択肢の名前を option に、人の記述だけを reason に入れて回答する（#1489）。当たる先が元の選択肢に無い前の版の資料だけ、選択肢と記述を 1 つの文にする @internal
+ */
+export function valuesOf(approval: Pick<Approval, "gate" | "material">, chosen: Relay["options"][number], note: string): Record<string, unknown> {
+  const written = note.trim();
+  const text = written === "" ? chosen.label : `${chosen.label}\n${written}`;
+  if (approval.gate === "ask") {
+    const target = relayTargetOf(chosen);
+    const known = approval.material?.ask?.options.some((o) => o.label === target) === true;
+    return known ? { answer: "reply", option: target, ...(written === "" ? {} : { reason: written }) } : { answer: "reply", reason: text };
+  }
+  if (chosen.word === undefined) return { answer: "reply", reason: text };
   if (chosen.word === "approved") return { answer: "approved" };
-  if (chosen.word === "as_expected") return { answer: "as_expected", ...(note.trim() === "" ? {} : { reason: note.trim() }) };
+  if (chosen.word === "as_expected") return { answer: "as_expected", ...(written === "" ? {} : { reason: written }) };
   return { answer: chosen.word, reason: text };
 }
 
@@ -77,7 +87,7 @@ export function RelayAnswers({ approval, relay, decision, extra }: { approval: A
   const send = (): void => {
     const chosen = relay.options.find((o) => o.label === option);
     const required: MessageKey = "local.relay.optionRequired";
-    const values = chosen === undefined ? null : valuesOf(approval.gate, chosen, note);
+    const values = chosen === undefined ? null : valuesOf(approval, chosen, note);
     const invalid = values === null ? { option: required } : fieldErrorsOf(checkFields(ANSWER, values));
     setErrors(invalid ?? {});
     if (invalid !== null || chosen === undefined || values === null) return;
