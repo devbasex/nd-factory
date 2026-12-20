@@ -191,9 +191,13 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   });
   // 一時停止の間は載らない（要求の形が断る）
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
+  // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
+  await settle("待機中の並び順の結果を書けない", undefined, () => local.queueOrderResults(deps.db, auth.machineId, request.queue_order_results ?? [], nowMs));
 
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
+  // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
+  const ordersWanted = request.paused ? [] : await settle("待機中の並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
@@ -218,6 +222,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),
+      ...(ordersWanted.length === 0 ? {} : { queue_orders_wanted: ordersWanted }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),
       ...flagged("has_secret_transfers", hasSecretTransfers),

@@ -71,6 +71,14 @@ export const ndfSupervisorAnswerArgs = (answer: NdfSupervisorAnswer): string[] =
   "supervisor",
   ...(answer.word === "approved" ? [`--approve=${answer.target}`, `--head=${answer.head}`] : [`--reject=${answer.target}`, `--head=${answer.head}`, `--reason=${answer.reason}`]),
 ];
+/**
+ * 待機中の Issue の並び順を渡す引数（#1580。口は devbasex/ai-plugins#6624 が作る）。names は、打つ所のリポジトリの待機中の項目の名前（`#番号`）を、
+ * 先に流すものから並べたもの。NDF はその順で計画を並べ直し、`--status` に返す。受ける版は `--status` の `metrics.order` を真にして知らせ、
+ * 受けない前の版は、知らない引数として終了コード 2 を返す
+ */
+export const ndfSupervisorOrderArgs = (names: readonly string[]): string[] => ["--output-format=json", "supervisor", `--order=${names.join(",")}`];
+/** `ndf supervisor` が待機中の並び順を受ける版か（`--status` の `metrics.order`） */
+export const ndfTakesOrder = (metrics: { readonly order?: unknown }): boolean => metrics.order === true;
 /** `ndf supervisor --status` のうち、人の承認か回答を待つ項目（リリースの確認・リリースの PR の承認・Issue の承認と質問）。形の残りは読む側が見る */
 export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "issue"]), name: z.string().min(1), result: z.literal("asking"), repo: z.string().nullish() });
 
