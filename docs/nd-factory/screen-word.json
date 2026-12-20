@@ -2673,9 +2673,10 @@
       ]
     },
     "docs/nd-factory/detail/session-images.md": {
-      "lines": 9,
+      "lines": 12,
       "reasons": [
-        "pending"
+        "pending",
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/session-queues.md": {

@@ -203,10 +203,15 @@ sequenceDiagram
 | I36 | 仕事のリポジトリの名前・テーマ・文書・件数は、本人と、本人がそのプロジェクトを名指しで選んだ委任だけに見せる | 守る | [仕事のリポジトリとテーマ](detail/work-repository.md#受け持つ不変条件) |
 | I37 | 「1 人だけ」のチームの席は、いつも 1 つ | 守る | 同上 |
 | I38 | 仕事のリポジトリが `private` でなければ、登録・相談・push をしない | 守る | 同上 |
-| I39 | ほかのプロジェクトへ出る文は、本人が画面で読んだ文と 1 文字も違わない | 守る | 同上 |
+| I39 | ほかのプロジェクトへ出る文は、本人が画面で読んだ文と 1 文字も違わない | 守る。[ndf-home の設計](mission-work.md#変える決まりと代わりの守り) の承認の後は、宛先を公開と `internal` のリポジトリに絞る | 同上 |
 | I40 | 共有文書は、`private` と確かめた置き場にだけ出す | 守る | [セッションのコンテナ](detail/session-containers.md#共有文書を出す) |
 | I41 | 同じリポジトリを共有文書の置き場にするほかのプロジェクトの文書は、画面・API・検索・件数に出ない | 守る | [文書ビューア](detail/documents.md#受け持つ不変条件) |
 | I42 | 共有文書のスクリプトは、画面の Cookie・ストレージ・API に届かず、WebRTC のほかでは外へも送れない | 守る | 同上 |
+| I43 | ndf-home の控えに、秘密の値と端末・PC に固有の値を書かず、取り込みでも受け取らない | これから（承認を待つ） | [ndf-home](mission-work.md#変える決まりと代わりの守り) |
+| I44 | ミッションのセッションのコンテナに、GitHub のログインと nd-factory の token を置かない | これから（承認を待つ） | 同上 |
+| I45 | GitHub の仲立ちが ndf-home の外へ通す書き込みは、本人が許可したリポジトリのものだけ。既定のブランチへの push と ndf-home の外のマージは通さない | これから（承認を待つ） | 同上 |
+| I46 | 会話から変える設定は、本人がフロントでできる範囲を超えない | これから（承認を待つ） | 同上 |
+| I47 | 書き込み先の許可・公開の宛先への出力・設定の確定は、フロントの本人の操作だけで起きる | これから（承認を待つ） | 同上 |
 
 ## 主な決定と理由
 
@@ -233,6 +238,8 @@ sequenceDiagram
 画面を 2 つのモードに分ける。**ミッションモード** は、利用者の自分の仕事の続きを主役にし、動いているプロジェクトは、人の答えが要るときと異常のときだけ割り込ませる。**チャットモード** は、Claude セッションの会話を中心にした今の画面である。当面は、ヘッダーで切り替えて使う。
 
 チャットモードとミッションモードを切り替えられる。既定はチャットモードで、その開発は続ける。ミッションモードの構成と理由は [ミッションモード](mission-mode.md) にある。
+
+**この決定は見直しの承認を待っている**（[#1573](https://github.com/devbasex/nd-factory/issues/1573)）。ヘッダーの切り替えをやめ、ミッションモードを「新しいセッション」で始める [ミッションのセッション](mission-work.md#セッションとしてのミッションモード) の 1 つにする。メインのリポジトリは利用者 1 人に 1 つの ndf-home に決まり、ブランチは選ばず、いくつでも持てる。2 つの並べ方を行き来するより、目的の会話を 1 回で開く方が手数が少ない（Value 1）。自分の仕事の続きと考える材料はその開始のページへ、判断と異常は「承認待ち・問い合わせ」の入口へ寄せる。承認されるまでは、上の 2 つのモードが今の形である。
 
 会話だけを中心にしないのは、NDF が承認のほかに人を待たず、会話の流れを見続けても、人が決めることが増えないからである。眺めるだけで仕事をした気になり、新しい構想のような、人にしかできない仕事が後回しになる。
 
@@ -310,6 +317,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | --- | --- |
 | ミッションモード（切り替えと最初の画面はできた） | [mission-mode.md](mission-mode.md)・[detail/mission-mode.md](detail/mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | 自分の仕事を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
+| ndf-home とミッションのセッション・会話から行う設定（設計の承認を待つ） | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション承認を待つ設計)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ) と [mock/](mock/README.md#ndf-home-のモックを見る) |
 | 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
