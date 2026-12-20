@@ -262,13 +262,13 @@ async function openTalkToStart(page: Page): Promise<LocalWorld> {
   return world;
 }
 
-// NDF の認証の許可（M2）は、本番の配信物と作り物のサーバーで、登録を終えた画面から始める。認証の状態は、押した操作に合わせて変わる
+// NDF の認証の許可（M2）は、本番の配信物と作り物のサーバーで、登録を終えたページから始める。認証の状態は、押した操作に合わせて変わる
 const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
 const CLAUDE_LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e802";
 const GITHUB_SITE = "https://github.com/login/device";
 const CLAUDE_SITE = "https://claude.ai/oauth/authorize?code=true&state=example";
 
-// 押して開いた外の画面の URL を、タブを開かずに記録する
+// 押して開いた外のページの URL を、タブを開かずに記録する
 async function recordOpened(page: Page): Promise<() => Promise<string[]>> {
   await page.addInitScript(() => {
     const opened: string[] = [];
@@ -278,7 +278,7 @@ async function recordOpened(page: Page): Promise<() => Promise<string[]>> {
   return () => page.evaluate(() => (window as unknown as { ndOpened: string[] }).ndOpened);
 }
 
-// nd ランタイムが出す、ログイン 1 回だけの P-256 の公開鍵（raw を base64url にしたもの）。画面はこれで認証コードを暗号化する
+// nd ランタイムが出す、ログイン 1 回だけの P-256 の公開鍵（raw を base64url にしたもの）。フロントはこれで認証コードを暗号化する
 async function machinePublicKey(): Promise<string> {
   const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
@@ -301,7 +301,7 @@ async function openRegistered(page: Page): Promise<{ world: LocalWorld; approveG
   world.replies["machine_registrations.get"] = { ok: true, item: { machine_id: MACHINE, step: "ready", name: "acme-pc", os: "linux", update: false, attempts_left: 3, containers: "ready", runtime_outdated: false, expires_at: "2099-01-03T00:10:00.000Z" } };
   Object.defineProperty(world.replies, "ndf_auth_logins.create", { enumerable: true, get: () => ({ ok: true, item: { login_id: count("ndf_auth_logins.create") <= 1 ? LOGIN : CLAUDE_LOGIN, state: "requested" } }) });
   world.replies["ndf_auth_logins.code"] = { ok: true, item: { login_id: CLAUDE_LOGIN, state: "sent" } };
-  // 始めたログインと、相手の画面で許可したかに合わせて、PC が知らせる状態を変える
+  // 始めたログインと、相手のサービスで許可したかに合わせて、PC が知らせる状態を変える
   Object.defineProperty(world.replies, "ndf_auths.get", {
     enumerable: true,
     get: () => {
@@ -348,7 +348,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     expect(await opened()).toEqual([GITHUB_SITE]);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("ABCD-1234");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // 相手の画面で許可して戻る
+    // 相手のサービスで許可して戻る
     approveGithub();
     const claude = setup.getByRole("button", { name: "許可の画面を開く", exact: true });
     await user.waitBack(claude);
@@ -359,7 +359,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(claude);
     expect(await opened()).toEqual([GITHUB_SITE, CLAUDE_SITE]);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // Claude の画面で許可し、認証コードを持って戻る
+    // Claude で許可し、認証コードを持って戻る
     const code = setup.getByLabel("認証コード");
     await user.waitBack(code);
     await user.fill(code, "example-auth-code");

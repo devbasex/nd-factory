@@ -7,8 +7,6 @@ covers:
   - "apps/web/src/screens/me-ndf-auth-setup.tsx"
   - "apps/web/src/screens/me-ndf-auth-steps.ts"
   - "apps/web/src/screens/me-ndf-auth-sites.ts"
-  - "apps/web/test/auth-setup.test.tsx"
-  - "apps/web/test/ndf-auth-sites.test.ts"
 ---
 # 画面からの認証
 
@@ -150,7 +148,7 @@ Claude アカウント・Codex・Kiro は、PC ごとに「使わない」と決
 
 画面が `ndf_auths.delete` で指示を残す。行と受け渡しはログインと同じで、`removal` を付けて見分ける。`requested` から `succeeded` か `failed` へ進む。同じ相手のログインと外す指示は、どちらかしか進めない。外す指示は取り消せない。
 
-1. 画面は確認を出さずに外す。ログインし直せば戻せるためである（[確認の一覧](../fewer-actions.md#確認の一覧) の 7）。そのマシンで動いているセッションの数（`running_sessions`）と影響は、押す前に読めるよう、「削除」を出す行の中（Claude アカウントは表の下に 1 つ）に書く
+1. フロントは確認を出さずに外す。ログインし直せば戻せるためである（[確認の一覧](../fewer-actions.md#確認の一覧) の 7）。そのマシンで動いているセッションの数（`running_sessions`）と影響は、押す前に読めるよう、「削除」を出す行の中（Claude アカウントは表の下に 1 つ）に書く
 2. nd ランタイムが、認証ボリュームだけをマウントした一時のコンテナで `session.sh` の `logout` を打つ
 3. 状態を読み直し、外した後の状態と成功を 1 つの要求で知らせる。API は状態を先に書く。画面は指示が閉じると、もう 1 回だけ読んでから読み直しを止めるので、後に書くと、外す前の状態が画面に残りうる
 

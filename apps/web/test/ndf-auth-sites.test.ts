@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { isNdfAuthSite } from "../src/screens/me-ndf-auth-sites.ts";
 
-// NDF の認証の許可の画面で、外のリンクの確認を省くのは、ホストが一覧と完全に一致するときだけ（fewer-actions.md の「判断が分かれるもの」）
+// NDF の認証の許可の行き先で、外のリンクの確認を省くのは、ホストが一覧と完全に一致するときだけ（fewer-actions.md の「判断が分かれるもの」）
 
 describe("NDF の認証の決まった行き先", () => {
   it("一覧のホストと完全に一致すれば、確認を省く", () => {

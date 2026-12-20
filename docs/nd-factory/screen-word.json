@@ -552,9 +552,10 @@
       ]
     },
     "apps/web/e2e/budget.spec.ts": {
-      "lines": 6,
+      "lines": 8,
       "reasons": [
-        "pending"
+        "pending",
+        "other_product"
       ]
     },
     "apps/web/e2e/choices.spec.ts": {
@@ -1134,7 +1135,7 @@
       ]
     },
     "apps/web/src/i18n/ja.json": {
-      "lines": 17,
+      "lines": 18,
       "reasons": [
         "physical",
         "other_product"
@@ -2167,9 +2168,10 @@
       ]
     },
     "apps/web/test/me-machines.test.tsx": {
-      "lines": 11,
+      "lines": 14,
       "reasons": [
-        "pending"
+        "pending",
+        "other_product"
       ]
     },
     "apps/web/test/me-screen.test.tsx": {

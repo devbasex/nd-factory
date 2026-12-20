@@ -24,10 +24,6 @@ covers:
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
-  - "apps/web/e2e/frame.spec.ts"
-  - "apps/web/test/home.test.tsx"
-  - "apps/web/test/shared-markup.test.tsx"
-  - "apps/web/test/confirm-places.test.ts"
 ---
 # 画面の土台
 

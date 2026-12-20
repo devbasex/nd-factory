@@ -645,7 +645,7 @@ export function OpenLogin<R extends "R14" | "R19">({ login, client, io, machineI
   const { follow, dialog } = useExternalLink();
   const copied = useCopy(login.user_code ?? "");
   const url = login.url;
-  // コードがあれば写してから開く。行き先が決まった許可の画面なら、外のリンクの確認を省く（fewer-actions.md の「判断が分かれるもの」）
+  // コードがあれば写してから開く。行き先が決まった許可の URL なら、外のリンクの確認を省く（fewer-actions.md の「判断が分かれるもの」）
   const openSite = (href: string) => {
     if (login.user_code !== null) copied.copy();
     if (isNdfAuthSite(login.kind, href)) openExternal(href);
