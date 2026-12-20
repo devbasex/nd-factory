@@ -20,7 +20,7 @@ import { type Ask, AskText } from "./ask-material.tsx";
 // 元の資料の残り（変わる動作・確認結果・差分など）は、この 5 つと重なるものを除いて後に出す
 
 /** 読む資料 1 件。href は GitHub で開く URL、to はこの画面の中の行き先。どちらも無ければリンクにしない（コマンドの出力など） */
-export type OutlineDocument = {
+type OutlineDocument = {
   readonly title: string;
   readonly note: string | null;
   readonly href: string | null;
@@ -56,7 +56,7 @@ export function plainText(text: string): string {
     .trim();
 }
 
-/** 根拠か読む資料の ref を、GitHub で開く URL にする。リポジトリは ref に無ければ repo。ファイルは既定のブランチの今の版を指す */
+/** 根拠か読む資料の ref を、GitHub で開く URL にする。リポジトリは ref に無ければ repo。ファイルは既定のブランチの今の版を指す @internal */
 export function refHref(
   kind: string,
   ref: string,
