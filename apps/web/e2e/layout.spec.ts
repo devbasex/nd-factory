@@ -42,11 +42,15 @@ for (const [width, narrow] of [
 test("チームの切り替えとアカウント欄を開いても、押せる要素は下限の大きさ以上で、画面からはみ出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
-  for (const menu of [".nd-teams", ".nd-account"]) {
+  // 読み終えた印は、チームの切り替えではチームの名前、アカウント欄では「チーム」の行（#1558）
+  for (const [menu, loaded] of [
+    [".nd-teams", "acme-lab"],
+    [".nd-account", "チーム"],
+  ] as const) {
     await page.locator(`${menu} > button`).click();
     const panel = page.locator(`${menu} .nd-menu-panel`);
     await expect(panel).toBeVisible();
-    await expect(panel.getByText("acme-lab").first()).toBeVisible();
+    await expect(panel.getByText(loaded, { exact: true }).first()).toBeVisible();
     expect(await smallTargets(page)).toEqual([]);
     const box = (await panel.boundingBox())!;
     const view = page.viewportSize()!;

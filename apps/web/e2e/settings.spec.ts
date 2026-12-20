@@ -480,10 +480,12 @@ test("R9 を招待のリンクから開くと招待を受ける操作だけを�
 
   await expect(page).toHaveURL(`${DUMMY}/t/${INVITED_TEAM}`);
   await expect(teamSection(page, "name")).toContainText("acme-guest-1");
-  // 加わったチームがアカウント欄の所属チームに出て、役割（メンバー）で出し分ける
-  await page.locator(".nd-account > button").click();
-  await expect(page.locator(".nd-account a", { hasText: "acme-guest-1" })).toHaveAttribute("href", `/t/${INVITED_TEAM}`);
-  await page.locator(".nd-account a", { hasText: "acme-guest-1" }).click();
+  // 加わったチームをヘッダーで選べ、アカウント欄の「チーム」で開く。役割（メンバー）で出し分ける（#1558）
+  await page.locator(".nd-teams > button").click();
+  await page.locator(`.nd-teams [data-team="${INVITED_TEAM}"]`).click();
+  await page.locator(".nd-account:visible > button").click();
+  await page.locator(".nd-account:visible a", { hasText: "チーム" }).click();
+  await expect(page).toHaveURL(new RegExp(`/t/${INVITED_TEAM}\\?item=projects`));
   await expect(teamSection(page, "name")).toContainText("acme-guest-1");
   for (const name of MANAGE) await expect(button(page, name)).toHaveCount(0);
 });

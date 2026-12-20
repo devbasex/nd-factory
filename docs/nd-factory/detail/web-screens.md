@@ -26,6 +26,7 @@ covers:
   - "apps/web/src/screens/shared/risk-groups.ts"
   - "apps/web/src/screens/shared/settings-parts.tsx"
   - "apps/web/src/screens/setup/**"
+  - "apps/web/e2e/settings.spec.ts"
 ---
 # 業務の画面
 

@@ -1254,10 +1254,6 @@ textarea {
   inset-block-end: 100%;
   inset-inline-start: 0;
 }
-/* チームの下に並べるプロジェクト。どのチームのものかが分かるよう、字下げする */
-.nd-account-projects {
-  padding-inline-start: var(--space-4);
-}
 /* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
 .nd-header > .nd-account {
   flex: none;
