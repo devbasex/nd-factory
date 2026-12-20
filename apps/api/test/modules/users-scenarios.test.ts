@@ -391,7 +391,7 @@ describe("場面 (c): Cognito の呼び出しが途中で失敗した後に、�
     };
     expect(self.item.logins.find((l) => l.idp === "google")?.delete_pending).toBe(true);
 
-    // K1 の結果の照会（画面の送り直し）は、冪等キーのリースの期限の前は 409 in_progress、後は 409 result_unknown。連携の解除を実行しない
+    // K1 の結果の照会（フロントの送り直し）は、冪等キーのリースの期限の前は 409 in_progress、後は 409 result_unknown。連携の解除を実行しない
     const calls = w.pool.adminCalls().length;
     expect(await w.first(Y, "logins.delete", unlinkItem(X, w.boundAt.x, K1, { result_only: true }))).toEqual(refused(409, "in_progress"));
     w.run.ms = T0 + IDEMPOTENCY_LEASE_MS + 1;

@@ -8,7 +8,7 @@ import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 
 // 使用するチーム（#620）を 1 つずつ変える操作。マシンの持ち主本人のログインだけ（委任は操作の印 human_only で認可が断つ）。
-// 一覧を丸ごと受けず 1 つずつ変えるので、古い画面で押しても、ほかのチームの設定を戻さない
+// 一覧を丸ごと受けず 1 つずつ変えるので、古いフロントで押しても、ほかのチームの設定を戻さない
 
 type Item = { readonly machine_id: string; readonly team_id: string; readonly use: "on" | "off_keep" | "off_stop" };
 

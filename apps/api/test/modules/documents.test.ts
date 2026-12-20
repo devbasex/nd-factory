@@ -284,7 +284,7 @@ describe("文書の検索（#721）", () => {
     expect(await setup(FILES, { readable: [] }).search("A")).toMatchObject(refusal(409, "documents_unreadable"));
   });
 
-  it("HTML は画面に出る文字だけを探す", () => {
+  it("HTML はフロントに出る文字だけを探す", () => {
     const html = '<!doctype html><style>.api{}</style><SCRIPT>const secret = "<b>";</SCRIPT><!-- memo --><p class="x">設<b>計</b>の &#x8a9e; &amp; 1 < 2</p><p>次</p>';
     expect(searchableOf("html", html)).toBe("設計の 語 & 1 < 2 次");
     // 閉じていない要素があっても終わる

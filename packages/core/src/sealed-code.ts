@@ -1,9 +1,9 @@
 import type { SealedCode } from "@nd-factory/contracts/rows/local";
 
 // NDF の認証の認証コードと、セッションに渡すシークレットとクラウドの証明を、マシンだけが読める形にする（machine-auth.md の「認証コードの渡し方」・secrets.md の「コンテナへの展開」）。
-// nd ランタイムがログイン 1 回だけの P-256 のキーペアを作り、公開鍵をサーバーへ送る。画面は使い捨てのキーペアで ECDH をし、
+// nd ランタイムがログイン 1 回だけの P-256 のキーペアを作り、公開鍵をサーバーへ送る。フロントは使い捨てのキーペアで ECDH をし、
 // HKDF-SHA-256 で AES-256-GCM の鍵を作って暗号化する。サーバーは暗号文だけを置き、平文を受けない。
-// 画面でも動くよう node: の組み込みを読まず、Web Crypto だけを使う（決定 6）
+// フロントでも動くよう node: の組み込みを読まず、Web Crypto だけを使う（決定 6）
 
 const CURVE = { name: "ECDH", namedCurve: "P-256" } as const;
 // 鍵の導出の用途の印。ほかの用途の鍵と混ざらないようにする

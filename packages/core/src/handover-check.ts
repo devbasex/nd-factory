@@ -3,10 +3,10 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { type HandoverTexts, MVV_ISSUE_REF, MVV_PREREQUISITE } from "@nd-factory/contracts/rows/local";
 import { secretShapeIn } from "./redact.ts";
 
-// 既存のプロジェクトへ渡す前の検査（docs/nd-factory/mission-work.md の「渡す前に人が読む」）。画面と API の両方が使うので node: の組み込みを読まない。
+// 既存のプロジェクトへ渡す前の検査（docs/nd-factory/mission-work.md の「渡す前に人が読む」）。フロントと API の両方が使うので node: の組み込みを読まない。
 // 機械で見つけられるのは形だけである。見つけたものは、渡せないもの（blocked）と、並べて見せて人が決めるもの（review）に分ける
 
-/** 仕事のリポジトリについて、渡す文に書いてはいけないもの。paths はテーマの theme.md・フォルダ・文書のパス（画面だけが知る。API は空で呼ぶ） */
+/** 仕事のリポジトリについて、渡す文に書いてはいけないもの。paths はテーマの theme.md・フォルダ・文書のパス（フロントだけが知る。API は空で呼ぶ） */
 export type HandoverContext = { readonly workRepository: string; readonly paths: readonly string[] };
 
 /** 見つけたもの。text は見つけた所の文字（秘密の形では空にし、値を出さない）。at は何件目の文か（-1 は方針の見直しの Issue） */

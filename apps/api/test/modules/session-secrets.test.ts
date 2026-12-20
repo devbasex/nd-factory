@@ -204,7 +204,7 @@ describe("動いているセッションへ後から渡す（session_secrets.giv
     w.session({ secret_ids: [first as never] });
     expect(await give(w, [added])).toEqual({ ok: true, item: { session_id: SES, state: "running" } });
     expect(row(w)).toMatchObject({ secret_ids: [first, added], secrets_revision: 1, version: 2 });
-    // 画面は、一覧の secret_ids から、まだ渡していないものだけを選ばせる
+    // フロントは、一覧の secret_ids から、まだ渡していないものだけを選ばせる
     expect((await w.read(ME, "session_containers.list", {})).items.find((s) => s["session_id"] === SES)).toMatchObject({ secret_ids: [first, added] });
     expect(await give(w, [added, first])).toMatchObject({ ok: true });
     expect(row(w)).toMatchObject({ secrets_revision: 1, version: 2 });

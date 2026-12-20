@@ -51,7 +51,7 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
     expect(e.table.row("local", sessionKeyOf("dev-b", "organizer-2"))).toMatchObject({ container_id: "dev-b", container_name: "acme-dev-b" });
   });
 
-  it("画面の操作で作ったマシンは、最初のハートビートで持ち主の呼び名を受け取り、2 回目からは受け取らない（#944）", async () => {
+  it("フロントの操作で作ったマシンは、最初のハートビートで持ち主の呼び名を受け取り、2 回目からは受け取らない（#944）", async () => {
     const e = await newEnv();
     const key = await makeKey();
     const ctx = { principal: { kind: "human", userId: OWNER }, db: e.userDb, clock: e.deps.clock } as unknown as HandlerContext;
@@ -505,7 +505,7 @@ describe("処理が投げたときの応答とログ（#917）", () => {
   it.each([
     ["無ければ、置き場を載せずに応答し、エラーのログに 1 回だけ残す", null, 1],
     ["有れば、置き場を載せ、エラーのログに残さない", "https://nd.example.com", 0],
-  ])("画面の URL の環境変数が%s（#943）", async (_name, webOrigin, errors) => {
+  ])("フロントの URL の環境変数が%s（#943）", async (_name, webOrigin, errors) => {
     const e = await newEnv();
     const lines: string[] = [];
     const deps = { ...e.deps, webOrigin, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };

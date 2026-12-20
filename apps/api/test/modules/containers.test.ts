@@ -65,11 +65,11 @@ describe("始める・停止・再開・削除", () => {
     // マシンの API の関数の権限の中で読む（#1265。表 users の権限が抜けると、始める指示の取得が 503 になった）
     const withLanguages = async () => (await sessionInstructions(grantedDb(at.db), at.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withLanguages: true, nowMs: at.now.ms })).instructions;
     const session = await at.created();
-    // 選んでいなければ画面の表示の言語（既定の ja）。前の版の nd ランタイムには載せない
+    // 選んでいなければフロントの表示の言語（既定の ja）。前の版の nd ランタイムには載せない
     expect(await withLanguages()).toMatchObject([{ kind: "start", language: "ja" }]);
     expect((await at.instructions())[0]).not.toHaveProperty("language");
     await at.report(session, { kind: "running" });
-    // 動いている間に画面で選び直した（users.update が書く行）
+    // 動いている間にフロントで選び直した（users.update が書く行）
     at.table.seed("users", { ...at.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }), conversation_language: "en" });
     await at.change("stop", session);
     expect((await withLanguages())[0]).toMatchObject({ kind: "stop" });
@@ -104,7 +104,7 @@ describe("始める・停止・再開・削除", () => {
     expect((await at.list())[0]).not.toHaveProperty("resumed_at");
     const resumed_at = new Date(at.now.ms).toISOString();
     expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
-    // 画面が、再開より前に届いたキューを見分ける（#932）
+    // フロントが、再開より前に届いたキューを見分ける（#932）
     expect(await at.list()).toMatchObject([{ state: "resuming", resumed_at }]);
     expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
     expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 3 }]);
@@ -208,7 +208,7 @@ describe("再起動（#1494）", () => {
   };
   const restart = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.call(principal, "session_containers.restart", { machine_id: MCH, session_id }, false);
 
-  it("1 回の操作で止めて、止まった知らせを受けたら API が再開を指示する。画面を読まなくても進み、同じ指示の 2 回目は何も書かない", async () => {
+  it("1 回の操作で止めて、止まった知らせを受けたら API が再開を指示する。フロントを読まなくても進み、同じ指示の 2 回目は何も書かない", async () => {
     const at = setup();
     const session = await at.running();
     expect(await restart(at, session)).toMatchObject({ ok: true, item: { state: "stopping" } });
@@ -912,7 +912,7 @@ describe("止まった実行の対処（#865）", () => {
   });
 
   it.each([
-    ["画面が見た後に動いた実行", {}, { updated_at: "2026-01-01T00:00:01.000Z" }],
+    ["フロントが見た後に動いた実行", {}, { updated_at: "2026-01-01T00:00:01.000Z" }],
     ["止まっていない実行", { result: "running" }, {}],
     ["ほかのリポジトリの実行", { repo: "other" }, {}],
     ["無い実行", {}, { issue: 1 }],
@@ -990,7 +990,7 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
   });
 
   it.each([
-    ["画面が見た後に理由が変わった項目", { reason: "検査が落ちた" }],
+    ["フロントが見た後に理由が変わった項目", { reason: "検査が落ちた" }],
     ["無い項目", { name: "minor" }],
   ])("%sは外さない", async (_name, item) => {
     const at = await failed();
@@ -1143,7 +1143,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     expect(await targets(alone)).toEqual(["organizer-1"]);
   });
 
-  it("捌ける会話が無いセッションでは、捌く者がいないと返す（画面はすぐ人に出す）", async () => {
+  it("捌ける会話が無いセッションでは、捌く者がいないと返す（フロントはすぐ人に出す）", async () => {
     const at = await asking({ conversation: false });
     await at.send(release("衝突した"));
     expect(await row(at)).toMatchObject({ triager: null, asked: [] });

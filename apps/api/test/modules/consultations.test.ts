@@ -194,7 +194,7 @@ describe("書く前の差分（#819）", () => {
     const at = setup();
     const session = await at.running();
     await at.diff(session);
-    // 画面が差分を見せた後に、AI がもう 1 つコミットした
+    // フロントが差分を見せた後に、AI がもう 1 つコミットした
     await at.diff(session, { commit: "b".repeat(40) });
     expect(await at.push(session, COMMIT, false)).toEqual(refusal(409, "diff_changed"));
     expect(await at.instructions()).toEqual([]);
@@ -214,7 +214,7 @@ describe("書く前の差分（#819）", () => {
     expect((await at.instructions())[0]).toMatchObject({ kind: "push", commit: "d".repeat(40), base: "e".repeat(40) });
   });
 
-  it("画面に全部を出せない差分は push しない", async () => {
+  it("フロントに全部を出せない差分は push しない", async () => {
     const at = setup();
     const session = await at.running();
     await at.diff(session, { complete: false, files: [] });

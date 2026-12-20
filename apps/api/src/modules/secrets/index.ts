@@ -28,7 +28,7 @@ import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSec
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
 
-// シークレットの一覧・作成・変更・削除と、始める画面と席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始める画面」）。
+// シークレットの一覧・作成・変更・削除と、始めるページと席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始める画面」）。
 // 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
 
 export type SecretModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & { readonly encrypt: SecretEncryptor; readonly isPrivateRepository: PrivateRepositoryCheck };
@@ -83,7 +83,7 @@ async function loadSecret(ctx: HandlerContext, place: Place, secretId: string): 
   return read !== null && belongsTo(place, read.row) ? read : null;
 }
 
-// 変えるか消すシークレット。画面が見ていた版から変わっていれば断る
+// 変えるか消すシークレット。フロントが見ていた版から変わっていれば断る
 async function secretToChange(ctx: HandlerContext, item: UpdateItem | DeleteItem): Promise<{ readonly ok: true; readonly place: Place; readonly read: Loaded<SecretRow> } | Extract<Found, { ok: false }>> {
   const found = await writablePlace(ctx, item);
   if (!found.ok) return found;

@@ -247,7 +247,7 @@ describe("users.delete（退会。#131）", () => {
     expect(table.rows("notices").filter((r) => String(r["pk"]) === `USER#${USER}`)).toEqual([]);
     expect(table.rows("local").filter((r) => String(r["pk"]) === `USER#${USER}`)).toEqual([]);
     expect(table.rows("secrets")).toEqual([]);
-    // 記録は追記だけで残り、主体の利用者の ID から名前を引くと空になる（監査ログの画面は名前を出せない）
+    // 記録は追記だけで残り、主体の利用者の ID から名前を引くと空になる（監査ログのページは名前を出せない）
     expect(table.rows("audit")).toHaveLength(1);
     expect(await displayNameOf(table.db, USER)).toBe("");
   });

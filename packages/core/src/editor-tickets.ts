@@ -36,7 +36,7 @@ export type EditorStore = {
   /** 接続の ID から、そのエディターと側を引く */
   connection(connectionId: string): Promise<{ readonly editorId: Id<"edt">; readonly side: EditorSide } | null>;
   editor(editorId: Id<"edt">): Promise<EditorLink | null>;
-  /** 画面が開いている間、結んだ接続の期限を延ばす。もう無いか、期限を過ぎていれば false */
+  /** フロントが開いている間、結んだ接続の期限を延ばす。もう無いか、期限を過ぎていれば false */
   extend(editorId: Id<"edt">, nowMs: number): Promise<boolean>;
   /** エディターを閉じ、結んでいた接続の ID を返す（切るため）。もう無ければ null */
   close(editorId: Id<"edt">): Promise<EditorLink | null>;

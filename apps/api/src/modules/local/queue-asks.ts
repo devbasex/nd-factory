@@ -19,7 +19,7 @@ export type AskAudit = (targetIds: Readonly<Record<string, unknown>>) => Transac
 export const isAskFor = (input: LocalInputRow, containerId: string, text: string): boolean => input.container_id === containerId && input.origin === "ask_conversation" && input.question_id === null && input.answers[0] === text;
 
 /**
- * 対処を頼める会話。動いているセッションのコンテナの、その役の会話（既定は人が話す会話）のうちの今の会話（決め方は currentConversationOf で、画面と同じ）。無ければ null。
+ * 対処を頼める会話。動いているセッションのコンテナの、その役の会話（既定は人が話す会話）のうちの今の会話（決め方は currentConversationOf で、フロントと同じ）。無ければ null。
  * バトラーの会話は role に butler を渡して引く
  */
 export function conversationOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number, role: LocalRole = "organizer"): LocalSessionRow | null {
@@ -113,7 +113,7 @@ export function askConversationWrites({ machineId, conversation, text, origin = 
 type AskedFailure = { repo: string; name: string; reason: string | null; at: string; by?: Triager };
 
 /**
- * そのキューの失敗のうち、会話へ対処を頼んだものと、頼んだ時刻と会話の役。画面は、期限まで人に出さない。
+ * そのキューの失敗のうち、会話へ対処を頼んだものと、頼んだ時刻と会話の役。フロントは、期限まで人に出さない。
  * 会話へ渡らなかった文（取り下げた・渡せなかった）は頼んだことにしない
  */
 export function askedFailures(containerId: string, stops: readonly QueueStop[], inputs: readonly LocalInputRow[], sessions: readonly LocalSessionRow[]): AskedFailure[] {

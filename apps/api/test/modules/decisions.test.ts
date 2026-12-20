@@ -394,7 +394,7 @@ describe("セッションの承認", () => {
     expect(w.table.rows("decisions")).toEqual([]);
   });
 
-  it("サブリポジトリ（同じコンテナの別のクローン）の資料は、そのリポジトリの依頼にし、持ち主が画面で承認・却下できる（#1229）", async () => {
+  it("サブリポジトリ（同じコンテナの別のクローン）の資料は、そのリポジトリの依頼にし、持ち主がフロントで承認・却下できる（#1229）", async () => {
     for (const word of ["approved", "request_changes"] as const) {
       const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
       expect(await w.requestApproval(merging({ repository: "acme/api" }))).toBe("recorded");
@@ -586,8 +586,8 @@ describe("ndf ask の質問（#629）", () => {
     expect(await answerTo(merge.w, merge.id, { answer: "reply", reason: "足す" })).toMatchObject(refusal(400, "item_invalid"));
   });
 
-  // 現状固定（#1430）: 画面の回答が書く答えの行と依頼の行。答えの書き込みを共通にする前の出力
-  it("現状固定: 画面の回答が書く答えの行と依頼の行", async () => {
+  // 現状固定（#1430）: フロントの回答が書く答えの行と依頼の行。答えの書き込みを共通にする前の出力
+  it("現状固定: フロントの回答が書く答えの行と依頼の行", async () => {
     const { w, id } = await asked();
     expect(await answerTo(w, id, { answer: "reply", option: "足さない", reason: "来週に見直す" })).toMatchObject({ ok: true });
     const { pk: _pk, sk: _sk, ...row } = answerRowOf(w);
@@ -597,7 +597,7 @@ describe("ndf ask の質問（#629）", () => {
     expect(approval).toMatchObject({ state: "answered", delivery: "pending", answer_id: row["answer_id"] });
   });
 
-  it("画面の回答を、質問が回答を待たなくなるまで同じ指示で返し、1 回だけ届いたとする。答えた人と時刻を残す", async () => {
+  it("フロントの回答を、質問が回答を待たなくなるまで同じ指示で返し、1 回だけ届いたとする。答えた人と時刻を残す", async () => {
     const { w, id } = await asked();
     expect(await answerTo(w, id, { answer: "reply", option: "足さない", reason: "来週に見直す" })).toMatchObject({ ok: true });
     expect(await w.waits([place([DIGEST])])).toEqual({ has_approval_answers: true });
