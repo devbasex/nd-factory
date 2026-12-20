@@ -1,0 +1,75 @@
+// エディターのパネルのモックを確かめる。使い方: node check.mjs http://127.0.0.1:8000/editor/index.html
+// 写しは shots/ に書く（Git には入れない）。1 つでも外れれば終了コード 1 で終わる
+/* global URL, console, document, process, getComputedStyle */
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
+const SHOTS = fileURLToPath(new URL("shots/", import.meta.url));
+const base = process.argv[2];
+mkdirSync(SHOTS, { recursive: true });
+const SCENES = ["edit", "search", "conflict", "diff", "readonly", "stopped"];
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+page.setDefaultTimeout(5000);
+const errors = [];
+page.on("pageerror", (error) => errors.push(error.message));
+let failed = 0;
+const check = (label, passed, detail = "") => {
+  if (!passed) failed += 1;
+  console.log(passed ? "OK" : "NG", label, passed ? "" : detail);
+};
+
+// 1. どの幅・配色・場面でも、モックの枠から横にはみ出さず、スマートフォンでは押す所が 44 px 以上ある
+for (const view of ["pc", "phone"]) {
+  for (const color of ["light", "dark"]) {
+    for (const scene of SCENES) {
+      await page.goto(`${base}?view=${view}&color=${color}&scene=${scene}`);
+      const over = await page.evaluate(() => {
+        const screen = document.getElementById("screen").getBoundingClientRect();
+        return [...document.querySelectorAll("#screen *")].filter((el) => {
+          const box = el.getBoundingClientRect();
+          return box.width > 0 && getComputedStyle(el).display !== "none" && (box.right > screen.right + 1 || box.left < screen.left - 1) && !el.closest(".code, .ftabs");
+        }).map((el) => el.className || el.tagName).slice(0, 5);
+      });
+      check(`${view} ${color} ${scene} はみ出さない`, over.length === 0, over.join(","));
+      if (view === "phone") {
+        const small = await page.evaluate(() => [...document.querySelectorAll("#screen button")].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).map((b) => b.textContent).slice(0, 5));
+        check(`${view} ${color} ${scene} 押す所が 44 px 以上`, small.length === 0, small.join(","));
+      }
+      await page.screenshot({ path: `${SHOTS}${view}-${color}-${scene}.png`, fullPage: true });
+    }
+  }
+}
+
+// 2. 会話のファイルの名前から、その行を開く。編集すると未保存の印が付き、保存で消える
+await page.goto(`${base}?view=pc&scene=edit`);
+await page.click('.msg a[data-open="apps/web/test/login.test.ts"]');
+check("会話のリンクでファイルを開く", (await page.locator(".status").innerText()).includes("apps/web/test/login.test.ts"));
+await page.click("#code");
+await page.keyboard.type("x");
+check("編集で未保存の印が付く", (await page.locator(".ftabs").innerText()).includes("●"));
+await page.keyboard.press("Control+s");
+check("保存で印が消える", !(await page.locator(".ftabs").innerText()).includes("●"));
+
+// 3. AI が変えたとき、差分を見て選べる
+await page.goto(`${base}?view=pc&scene=conflict`);
+await page.click('[data-act="diff"]');
+check("差分を開く", await page.locator(".diff").isVisible());
+
+// 4. 読むだけの間は編集できない
+await page.goto(`${base}?view=phone&scene=readonly`);
+check("読むだけ", (await page.locator("#code").getAttribute("contenteditable")) === "false");
+
+// 5. スマートフォンでファイルと本文を切り替える
+await page.goto(`${base}?view=phone&scene=edit`);
+await page.click('.mswitch [data-pane="side"]');
+check("スマートフォンでファイルの一覧を出す", await page.locator(".tree").isVisible());
+await page.click('.tree [data-open="README.md"]');
+check("一覧から開くと本文へ戻る", await page.locator("#code").isVisible());
+
+console.log(`NG ${failed} errors ${JSON.stringify(errors)}`);
+await browser.close();
+process.exit(failed === 0 && errors.length === 0 ? 0 : 1);

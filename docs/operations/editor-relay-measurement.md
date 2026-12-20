@@ -105,3 +105,21 @@ Playwright で 1280 × 800 の画面を開き、次を順に行う。中継の�
 | 拡張機能 | コンテナの中で `EXTENSIONS_GALLERY` を付けて `~/cs/bin/code-server --extensions-dir ~/ext --install-extension esbenp.prettier-vscode` を打つ |
 
 終わったら、コンテナ（`docker rm -f nd680-cs`）と手元のファイルを消す。
+
+## 軽いエディターの候補の測り方
+
+[軽いエディターに替える](../nd-factory/detail/session-editor.md#候補を測った値) の値を測り直す手順である（2026-12-20、#1590）。上と同じく、試作のコードはリポジトリに残していない。
+
+| もの | 版・値 |
+| --- | --- |
+| code-server | 4.151.0。`code-server-4.151.0-linux-arm64.tar.gz` の SHA-256 は `c63a93feaf4f902ca3af7a0ce784777d0a0abbcfcf29376a722406696b75b4ef`（GitHub のリリースの `digest`） |
+| フロントの候補 | `codemirror` 6.0.2（`@codemirror/view` 6.44.3・`@codemirror/language-data` 6.5.2）、`monaco-editor` 0.58.0、`@codingame/monaco-vscode-api` 41.0.0（作業台・ファイル・エクスプローラー・検索・Ctrl+P・配色・TextMate・キー・言語・設定の部品と、配色・TypeScript・Markdown の既定の拡張機能）。Vite 8 で束ねる |
+| 作業場所 | このリポジトリの `git archive HEAD`（1,769 ファイル・37 MB）に、上の 1 と同じ 5 MB のファイル（`big.ts`）と `small.txt`（`hello`）を置く |
+
+1. コンテナは上の 1 と同じ決まりで起動し、1 回測るごとに起動し直し、`small.txt` を戻し、code-server の状態を消す
+2. フロントの候補は、手元の小さなサーバーが束ねたファイルを gzip で配り、WebSocket の `/fs` を `docker exec -i` の 1 本の標準入出力でコンテナの中のプログラムへ運ぶ。コンテナの中のプログラムは、1 行の JSON で一覧・読む（中身と SHA-256）・書く（読んだときの SHA-256 が合うときだけ）・名前の検索・中身の検索を受け、作業場所の外のパスを断る。3 つの候補で、ツリー・Ctrl+P・中身の検索・タブの未保存の印は同じ形に作る（monaco-vscode-api は VS Code の作業台のものを使う）
+3. code-server は、手元の TCP の接続ごとに `docker exec -i` を打ち、コンテナの中の UNIX ソケットへ運ぶ。「軽くした形」は、`lib/vscode/extensions/` のうち `theme-` で始まるもののほかを外し、設定に `chat.disableAIFeatures: true` を足す（code-server 4.151.0 は `--disable-extensions` を受けない）
+4. 操作と終わりの判定は上の 4 の「開く」から「検索」までと同じにする。ただし 5 MB のファイルは本文に `value0` が出るまで、monaco-vscode-api は Ctrl+P が開かないのでエクスプローラーの行を押して開き、検索を飛ばす
+5. メモリは、開いた後と、操作の後に `naming.ts` を開いて 12 秒待った後に読む。コンテナはコンテナの中の全プロセスの `/proc/<pid>/smaps_rollup` の PSS の和、ブラウザーは Chromium の本体とその子の全プロセスの PSS の和である。`docker stats` の値はファイルのキャッシュを含んで動かない値になるので使わない
+6. 遅れを置く回は、手元のサーバーが `/fs` の通ごとに 80 ミリ秒待ってから渡す
+7. 候補を code-server・軽くした形・Monaco・monaco-vscode-api・CodeMirror 6 の順に 1 回ずつ流し、3 周して中央値を取る
