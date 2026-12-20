@@ -155,7 +155,7 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
 }
 
 // 出所ごとの、見出しに出す操作の名前（画面のボタンの名前と同じ文言）
-const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation", secrets_given: "local.give.open" } as const satisfies Record<InputOrigin, MessageKey>;
+const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation", secrets_given: "local.give.open", secret_transfer_plan: "screens.secretTransfer.title" } as const satisfies Record<InputOrigin, MessageKey>;
 
 /** nd-factory の仕組み（エージェント）が組んだ文の見出し。人の見出しと分け、出所と、押した人がいればその呼び名を添える */
 function agentHeading(t: ReturnType<typeof useI18n>["t"], { origin, by }: AgentSender): string {

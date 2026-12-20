@@ -19,7 +19,7 @@ import { MissionHome } from "../mission/mission-home.tsx";
 import { ModeContext } from "../mission/mode.ts";
 
 // R2 最初の画面。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
-// 無ければ次にすることを案内する（web-routes.md の「画面マップ」）。ミッションモードでは会話へ移さず、自分の仕事の続きから始める（mission-mode.md）
+// 無ければ次にすることを案内する（web-routes.md の「画面マップ」）。ミッションモードでは会話へ移さず、前回の仕事の続きから始める（mission-mode.md）
 
 // チームの作成（teams.create）は R2 の操作の表に無いので、R9 のクライアントで送る
 export type HomeProps = { client: RouteClient<"R2">; teamClient: RouteClient<"R9">; io: ScreenIo; frame: FrameState; online: boolean };

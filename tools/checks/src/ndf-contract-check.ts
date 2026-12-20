@@ -15,7 +15,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { NDF_STATUS_ARGS, NDF_STATUS_RESULTS, NDF_STOP_RESULTS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
+import { NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_STATUS_RESULTS, NDF_STOP_RESULTS, NDF_SUPERVISOR_STATUS_VERSIONS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { z } from "zod";
 
@@ -28,11 +28,13 @@ import {
   NDF_REPO_URL,
   readPinnedCommit,
   RESULT_PATH,
+  VERSION_SOURCES,
+  type VersionSource,
   withFixedContract,
 } from "./ndf-contract-fetch.ts";
 
-/** 食い違い。`check` は照らすことの番号（詳細設計の 1〜4）、`path` は NDF のリポジトリの中の契約のファイルのパス */
-export type ContractFinding = { check: 1 | 2 | 3 | 4; path: string; id?: string; detail: string };
+/** 食い違い。`check` は照らすことの番号（詳細設計の 1〜5）、`path` は NDF のリポジトリの中の契約のファイル（5 はコード）のパス */
+export type ContractFinding = { check: 1 | 2 | 3 | 4 | 5; path: string; id?: string; detail: string };
 
 const schemaNode = z.record(z.string(), z.unknown());
 const argsSchema = z.looseObject({ oneOf: z.tuple([z.looseObject({ properties: z.record(z.string(), z.looseObject({ type: z.string() })) })]) });
@@ -144,9 +146,22 @@ function checkResult(files: ContractFiles): ContractFinding[] {
   return findings;
 }
 
-/** 照らすこと 1〜4 を照らし、食い違いを返す */
+/** 読み方を知っている形の版。nd ランタイムが読むものと同じ値を使う */
+const READABLE_VERSIONS: Readonly<Record<VersionSource, readonly number[]>> = { run: NDF_RUN_STATUS_VERSIONS, supervisor: NDF_SUPERVISOR_STATUS_VERSIONS };
+
+/** 5: その NDF が返す形の版（`metrics.status_version`）を、nd ランタイムが読める（#1608） */
+function checkVersions(files: ContractFiles): ContractFinding[] {
+  return (Object.keys(VERSION_SOURCES) as VersionSource[]).flatMap((kind) => {
+    const { path, name } = VERSION_SOURCES[kind];
+    const value = files.versions[kind];
+    if (value === null) return [{ check: 5 as const, path, id: kind, detail: `形の版（${name}）を読めない` }];
+    return READABLE_VERSIONS[kind].includes(value) ? [] : [{ check: 5 as const, path, id: kind, detail: `読めない形の版 ${value} を返す（読める版: ${READABLE_VERSIONS[kind].join("・")}）` }];
+  });
+}
+
+/** 照らすこと 1〜5 を照らし、食い違いを返す */
 export function compareContract(files: ContractFiles): ContractFinding[] {
-  return [...checkArgs(files), ...checkResult(files)];
+  return [...checkArgs(files), ...checkResult(files), ...checkVersions(files)];
 }
 
 function cell(text: string): string {
@@ -237,11 +252,11 @@ export async function mainNdfContractCheck(
     // 読めたコミットを先に出す
     const lines = [`read: fixed ${fixed.commit}`, ...(tip === null ? [] : [`read: tip ${tip.commit}`])];
     const fixedFindings = compareContract(fixed);
-    lines.push(`checked: fixed ${fixed.commit} 1-4`);
+    lines.push(`checked: fixed ${fixed.commit} 1-5`);
     let tipFindings: ContractFinding[] | null = null;
     if (tip !== null) {
       tipFindings = compareContract(tip);
-      lines.push(`checked: tip ${tip.commit} 1-4`);
+      lines.push(`checked: tip ${tip.commit} 1-5`);
     }
     const code = fixedFindings.length > 0 ? 1 : 0;
 

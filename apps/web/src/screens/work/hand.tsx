@@ -16,7 +16,7 @@ import { untilCleanup } from "../shared/until-cleanup.ts";
 
 // テーマの画面の「既存のプロジェクトへ伝える」（docs/nd-factory/detail/work-repository.md の「既存のプロジェクトへ伝える」）。
 // 送信先・読める人・渡す文・読んだ印を出し、渡す前に形を調べる。人が「読みました」に印を付けた後に、文・送信先・公開の範囲のどれかが変わると、印は外れる。
-// 押すと、本人のマシンの nd ランタイムが、本人の GitHub のログインで、読んだ文のまま Issue を作る。Issue には仕事のリポジトリもテーマも書かない
+// 押すと、本人のマシンの nd ランタイムが、本人の GitHub のログインで、読んだ文のまま Issue を作る。Issue には ndf-home のリポジトリもテーマも書かない
 
 type ContainerRow = ListRow<"session_containers.list">;
 type Handover = NonNullable<NonNullable<ContainerRow["consultation"]>["handover"]>;
@@ -58,7 +58,7 @@ type HandProps = {
   io: ScreenIo;
   machineId: string;
   sessionId: string;
-  // 相談の仕事のリポジトリ（owner/name）と、テーマの theme.md・フォルダ・文書のパス。渡す文に書いてあれば渡せない
+  // 相談の ndf-home のリポジトリ（owner/name）と、テーマの theme.md・フォルダ・文書のパス。渡す文に書いてあれば渡せない
   workRepository: string;
   workProjectId: string;
   paths: readonly string[];
@@ -109,7 +109,7 @@ export function HandPanel({ client, io, machineId, sessionId, workRepository, wo
   const online = io.online();
   const feed = useContext(SessionFeedContext);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.hand.failed", reload: feed.reload });
-  // 送信先にできるのは、見えるプロジェクトの登録したリポジトリ。仕事のリポジトリは選べない
+  // 送信先にできるのは、見えるプロジェクトの登録したリポジトリ。ndf-home のリポジトリは選べない
   const destinations = useMemo(
     () =>
       feed.repositories

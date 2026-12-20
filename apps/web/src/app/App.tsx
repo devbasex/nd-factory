@@ -93,7 +93,7 @@ const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.t
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
 
-// 仕事のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+// ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
 export type AppDeps = {

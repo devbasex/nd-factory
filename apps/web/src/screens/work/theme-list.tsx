@@ -13,7 +13,7 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { newThemeFolder, useConsultStart } from "./consult.tsx";
 import { Exposed, Unread } from "./work-notes.tsx";
 
-// 仕事のリポジトリのテーマの一覧と、まだテーマにしていないフォルダ。つながらない間は、最後に受け取った一覧を出す。
+// ndf-home のリポジトリのテーマの一覧と、まだテーマにしていないフォルダ。つながらない間は、最後に受け取った一覧を出す。
 // 「テーマにする」と「新しく考えはじめる」は、新しいテーマの ID で相談を始め、AI が書いた theme.md の案を人がテーマの画面で読んでから文書に書く
 
 export type ThemeSet = ListRow<"themes.list">;
