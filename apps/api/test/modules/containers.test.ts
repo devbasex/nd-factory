@@ -5,7 +5,7 @@ import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
-import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-views.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -932,6 +932,12 @@ describe("セッションのキュー", () => {
       expect(heartbeat.statusCode).toBe(200);
       expect(bodyOf(heartbeat)["queue_run_viewed"]).toEqual({ session_id, ...RUN });
     });
+
+    it("HTTP の経路で、待機中の並び順の結果を載せたハートビートを受ける（#1580）", async () => {
+      const e = await newEnv();
+      const results = [{ session_id: `ses_${uuid(0x77)}`, order_id: uuid(0x78), state: "failed", text: "計画が無い" }];
+      expect((await send(e, { body: heartbeatBody({ queue_order_results: results }, e.key) })).statusCode).toBe(200);
+    });
   });
 
   it("セッションを削除すると、キューも消える", async () => {
@@ -1084,6 +1090,84 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
     expect(await at.dismiss({}, human(MEMBER))).toEqual(NOT_FOUND);
     expect(await at.dismiss({}, delegation(OWNER) as never)).toMatchObject({ status: 403 });
     expect(await at.row()).toMatchObject({ dismissed_items: [] });
+  });
+});
+
+describe("待機中の並び順を変える（#1580）", () => {
+  const queuedOf = (name: string, position: number, over: object = {}) => ({ kind: "issue", repo: "web", github: "acme/web", name, result: "queued", reason: null, title: null, position, waits: [{ kind: "slot", issues: [] }], ...over });
+  const QUEUED = [queuedOf("#11", 1), queuedOf("#12", 2), queuedOf("#13", 3)];
+  const waiting = async (order: boolean | null = true, items: object[] = QUEUED) => {
+    const at = setup();
+    const session = (await at.running()) as Id<"ses">;
+    const send = (list: object[], takes: boolean | null = order) =>
+      queuesHeartbeat(at.db, MCH, [{ session_id: session, queue: { status_version: "1", state: "running", concurrency: 2, running: 0, items: list, runs: [], ...(takes === true ? { order: true } : {}) } as HeartbeatQueue["queue"] }], at.now.ms);
+    await send(items);
+    const update = (names: string[], item: object = {}, principal = human(OWNER)) => at.call(principal, "session_queue_order.update", { machine_id: MCH, session_id: session, repo: "web", names, ...item }, false);
+    const row = async () => (await at.list())[0] as Record<string, unknown>;
+    return { ...at, session, send, update, row };
+  };
+
+  it("指示を残して一覧に返し、次のハートビートの応答で nd ランタイムへ渡す。結果を受けたら渡さず、一覧に結果を出す", async () => {
+    const at = await waiting();
+    const result = await at.update(["#13", "#11", "#12"]);
+    expect(result).toMatchObject({ ok: true, item: { session_id: at.session } });
+    const orderId = result.item["order_id"] as string;
+    expect(await at.row()).toMatchObject({ state: "running", queue_order: { order_id: orderId, repo: "web", github: "acme/web", names: ["#13", "#11", "#12"], state: "pending", problem: null } });
+    // セッションのコンテナの指示は使わない（停止・再開と並んでも止めない）
+    expect(await at.instructions()).toEqual([]);
+    expect(await queueOrdersWanted(at.db, MCH)).toEqual([{ session_id: at.session, order_id: orderId, repo: "web", github: "acme/web", names: ["#13", "#11", "#12"] }]);
+    // 同じ順の 2 回目は、同じ指示を返す
+    expect((await at.update(["#13", "#11", "#12"])).item["order_id"]).toBe(orderId);
+    await queueOrderResults(at.db, MCH, [{ session_id: at.session, order_id: orderId, state: "applied", text: null }], at.now.ms);
+    expect(await at.row()).toMatchObject({ queue_order: { order_id: orderId, state: "applied" } });
+    expect(await queueOrdersWanted(at.db, MCH)).toEqual([]);
+  });
+
+  it("渡せなかった結果は、理由を伏せてから一覧に出す。前の指示の結果は、後から別の順を指示していれば捨てる", async () => {
+    const at = await waiting();
+    const first = (await at.update(["#12", "#11", "#13"])).item["order_id"] as string;
+    const second = (await at.update(["#13", "#12", "#11"])).item["order_id"] as string;
+    expect(second).not.toBe(first);
+    await queueOrderResults(at.db, MCH, [{ session_id: at.session, order_id: first, state: "applied", text: null }], at.now.ms);
+    expect(await at.row()).toMatchObject({ queue_order: { order_id: second, state: "pending" } });
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    await queueOrderResults(at.db, MCH, [{ session_id: at.session, order_id: second, state: "failed", text: `計画が止まっている\ntoken=${secret}` }], at.now.ms);
+    const order = (await at.row())["queue_order"] as { state: string; problem: string };
+    expect(order.state).toBe("failed");
+    expect(order.problem).toContain("計画が止まっている");
+    expect(order.problem).not.toContain(secret);
+  });
+
+  it.each([
+    ["見せた後に待機中の項目が変わった", ["#11", "#12"], refusal(409, "state_mismatch")],
+    ["同じ項目を 2 度並べた", ["#11", "#11", "#12"], refusal(409, "state_mismatch")],
+  ])("%sときは断る", async (_name, names, refused) => {
+    const at = await waiting();
+    expect(await at.update(names)).toEqual(refused);
+    expect(await at.row()).not.toHaveProperty("queue_order");
+  });
+
+  it("並び順を受けない前の NDF と、GitHub の owner/name の分からない項目では、order_unavailable で断る", async () => {
+    const old = await waiting(null);
+    expect(await old.update(["#13", "#11", "#12"])).toEqual(refusal(409, "order_unavailable"));
+    const unknown = await waiting(true, [queuedOf("#11", 1, { github: undefined }), queuedOf("#12", 2, { github: undefined })]);
+    expect(await unknown.update(["#12", "#11"])).toEqual(refusal(409, "order_unavailable"));
+  });
+
+  it("止まったセッションと、つながっていないマシンでは断る", async () => {
+    const at = await waiting();
+    await at.change("stop", at.session);
+    expect(await at.update(["#13", "#11", "#12"])).toEqual(refusal(409, "state_mismatch"));
+    const offline = await waiting();
+    offline.now.ms += 60 * 60_000;
+    expect(await offline.update(["#13", "#11", "#12"])).toEqual(refusal(409, "containers_unavailable"));
+  });
+
+  it("持ち主本人だけができる。ほかの人には無いときと同じに返し、委任は断る", async () => {
+    const at = await waiting();
+    expect(await at.update(["#13", "#11", "#12"], {}, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.update(["#13", "#11", "#12"], {}, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await at.row()).not.toHaveProperty("queue_order");
   });
 });
 

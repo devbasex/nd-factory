@@ -5,7 +5,7 @@ import { localSessionStatus } from "../local-session-status.ts";
 import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
 import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts";
-import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { secretDelivery, secretKind, secretName } from "./secrets.ts";
 
@@ -634,6 +634,8 @@ export type ConsultationDiff = z.infer<typeof consultationDiff>;
 
 // キューの理由（停止の理由など）の長さ（字）の上限
 export const QUEUE_REASON_MAX = 500;
+// キューの項目の数の上限。並び順の指示（queueOrder）も使うので、ここに置く
+export const QUEUE_ITEMS_MAX = 60;
 // キューの項目のリポジトリのディレクトリの名前（パスでない）と、項目の名前
 const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
 // セッションのキューの実行の 1 件を指す値（queueRun の repo と issue）。進捗の画面が詳細を開いた実行を、API を通して nd ランタイムへ伝える（#1371）
@@ -662,6 +664,20 @@ export const FAILURE_TEXT_MAX = 1_000;
 export const failureText = z.string().min(1).max(FAILURE_TEXT_MAX);
 export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime });
 export type EscalatedFailure = z.infer<typeof escalatedFailure>;
+// 最後に指示した、待機中の並び順（#1580。session-queues.md の「待機中の並び順」）。repo はキューの項目のリポジトリのディレクトリの名前、github は打つ clone の owner/name、
+// names はそのリポジトリの待機中の項目の名前を先に流すものから並べたもの。state は pending（nd ランタイムへ渡す前か、打った結果を待つ）・applied（NDF が受けた）・
+// failed（渡せなかった）で、problem は渡せなかった理由（NDF の文か nd ランタイムの文）。at は state が変わった時刻
+export const queueOrderState = z.enum(["pending", "applied", "failed"]);
+export const queueOrder = z.strictObject({
+  order_id: uuid,
+  repo: queueRepo,
+  github: githubRepo,
+  names: z.array(queueItemName).min(1).max(QUEUE_ITEMS_MAX),
+  state: queueOrderState,
+  problem: z.string().max(QUEUE_REASON_MAX).nullable(),
+  at: utcDateTime,
+});
+export type QueueOrder = z.infer<typeof queueOrder>;
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const BRANCH_NAME_SHAPE = /^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/;
@@ -740,6 +756,8 @@ export const sessionContainerRow = overwriteRow(1, {
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
   escalated_failures: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional(),
+  // 最後に指示した待機中の並び順。指示していなければ無い
+  queue_order: queueOrder.optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
@@ -783,7 +801,6 @@ export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" |
 
 // セッションのキュー（docs/nd-factory/detail/session-queues.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf supervisor --status` と
 // `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
-export const QUEUE_ITEMS_MAX = 60;
 export const QUEUE_RUNS_MAX = 30;
 export const QUEUE_STEPS_MAX = 30;
 // 題・工程の出力の末尾の長さ（字）の上限。理由の上限（QUEUE_REASON_MAX）は、コンテナの行が使うので上に置く
@@ -808,6 +825,8 @@ export const queueItem = z.strictObject({
   github: githubRepo.optional(),
   // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
   since: utcDateTime.optional(),
+  // マージ後の確かめを流す項目（確かめの Issue）なら、確かめる元の Issue の番号（同じリポジトリ）。ほかの項目と、返さない前の NDF では無い（#1580）
+  verifies: z.int().min(1).optional(),
 });
 export type QueueItem = z.infer<typeof queueItem>;
 // 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）
@@ -870,6 +889,8 @@ export const sessionQueue = z.strictObject({
   running: z.int().min(0).nullable(),
   items: z.array(queueItem).max(QUEUE_ITEMS_MAX),
   runs: z.array(queueRun).max(QUEUE_RUNS_MAX),
+  // コンテナの NDF が待機中の並び順を受ける（`ndf supervisor --order`。#1580）。受けない前の NDF と、前の nd ランタイムでは無い
+  order: z.literal(true).optional(),
 });
 export type SessionQueue = z.infer<typeof sessionQueue>;
 

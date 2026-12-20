@@ -55,6 +55,7 @@ import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { DockLine } from "./dock-line.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
+import { orderBlock, useQueueOrder } from "./queue-order.ts";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
 import { activityOf } from "./session-activity.ts";
@@ -769,6 +770,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
+  // 待機中の並び順（#1580）。持ち主の、動いているセッションで、つながっていて、NDF が受けるときだけ動かせる
+  const ordering = useQueueOrder(client, io, {
+    machineId,
+    container,
+    queue: queueRow?.queue ?? null,
+    receivedAt: queueRow?.received_at ?? null,
+    block: isSession ? orderBlock({ online: io.online(), machine, container, halted: container === null || isHalted(container) || beforeResume, queue: queueRow?.queue ?? null }) : "not_owner",
+  });
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
   const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
   const panel = (requested === "editor" && !editorAllowed ? null : requested) ?? (pane.open && !narrow ? "queue" : null);
@@ -1155,7 +1164,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           ) : panel === "queue" ? (
             <QueuePanel
               waiting={approvals.waiting}
-              queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} opened={content} now={now} /> : null}
+              queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} opened={content} now={now} ordering={ordering} /> : null}
             />
           ) : panel === "editor" && container !== null ? (
             <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />

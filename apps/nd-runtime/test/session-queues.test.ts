@@ -231,6 +231,21 @@ describe("readSessionQueue", () => {
     expect(renamed.calls.some((c) => c.includes("queue"))).toBe(false);
   });
 
+  it("NDF が並び順を受けると知らせたときだけ order を送り、確かめの Issue には確かめる元の番号を添える（#1580）", async () => {
+    const verify = { kind: "issue", name: "#14", repo: "/work/acme-app", result: "queued", reason: null, title: "#12 の確かめ", position: 2, waits: [{ kind: "slot" }], verifies: 12 };
+    const takes = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [...NEW_QUEUE.items, verify], metrics: { ...NEW_QUEUE.metrics, order: true } }) : ok(RUNS)));
+    const queue = await readSessionQueue(takes.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue).toMatchObject({ order: true });
+    expect(queue?.items.find((item) => item.name === "#14")).toMatchObject({ verifies: 12, position: 2 });
+    expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("verifies");
+    // 受けると知らせない版と、前の名前（ndf queue）の版では送らない
+    const plain = fakeDocker((_c, command) => (isQueue(command) ? ok(NEW_QUEUE) : ok(RUNS)));
+    expect(await readSessionQueue(plain.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
+    const refused: CommandResult = { code: 2, stdout: JSON.stringify({ cause: { kind: "invalid" } }), stderr: "" };
+    const old = fakeDocker((_c, command) => (isQueue(command) ? refused : command.includes("queue") ? ok({ ...OLD_QUEUE, metrics: { ...OLD_QUEUE.metrics, order: true } }) : ok(RUNS)));
+    expect(await readSessionQueue(old.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
+  });
+
   describe("コンテナの既定の場所が git の外（#905）", () => {
     const outside: CommandResult = { code: 1, stdout: JSON.stringify({ status: "stopped", items: [], metrics: {}, cause: { kind: "unknown", detail: "PlaceError: not a git repository" } }), stderr: "" };
     const refused: CommandResult = { code: 2, stdout: JSON.stringify({ cause: { kind: "invalid" } }), stderr: "" };

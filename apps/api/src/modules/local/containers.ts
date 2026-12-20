@@ -1,7 +1,8 @@
-import { type HeartbeatContainers, type HeartbeatQueue, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from "@nd-factory/contracts/queue-failures";
+import { orderableItems, sameMembers, sameOrder } from "@nd-factory/contracts/queue-order";
 import type { Triager } from "@nd-factory/contracts/triage";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
@@ -13,6 +14,7 @@ import {
   type LocalInputRow,
   type LocalSessionRow,
   type MachineRow,
+  QUEUE_REASON_MAX,
   type QueueRun,
   type QueueRunTarget,
   SESSION_CONTAINERS_MAX,
@@ -33,7 +35,7 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
-import { type Id, newId, parseId } from "@nd-factory/core/ids";
+import { type Id, newId, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../machines/limits.ts";
 import { supportsFeature } from "../machines/features.ts";
@@ -74,7 +76,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "resumed_at" | "restart_at" | "force" | "stop_left" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "queue_order" | "resumed_at" | "restart_at" | "force" | "stop_left" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -153,7 +155,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, restart_at, force, secret_ids, live_secrets, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, force, secret_ids, live_secrets, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -167,6 +169,7 @@ function listHandler(deps: LocalDeps): Handler {
       ...(continue_from === undefined ? {} : { continue_from }),
       dismissed_runs: dismissed_runs ?? [],
       dismissed_items: dismissed_items ?? [],
+      ...(queue_order === undefined ? {} : { queue_order }),
       ...(resumed_at === undefined ? {} : { resumed_at }),
       ...(restart_at === undefined ? {} : { restarting: true as const }),
       ...(force === true && (state === "stopping" || state === "deleting") ? { force } : {}),
@@ -299,7 +302,7 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
 }
 
 // name は、名前の変更では新しい名前、キューの項目の操作では項目の名前
-type ChangeItem = { readonly materials?: readonly string[]; readonly confirmed?: UnsavedWork; readonly force?: true; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null };
+type ChangeItem = { readonly materials?: readonly string[]; readonly confirmed?: UnsavedWork; readonly force?: true; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null; readonly names?: readonly string[] };
 type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: ChangeItem) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
@@ -532,6 +535,27 @@ const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = nu
   return accepted(row, [patched(row, { dismissed_items: [...rest, { repo: shown.repo, name: shown.name, reason }].slice(-DISMISSED_RUNS_MAX) }, ctx.clock.iso())]);
 };
 
+// 待機中の並び順を変える指示を残す（#1580。session-queues.md の「待機中の並び順」）。セッションのコンテナの指示（instruction）は使わず、
+// 行の queue_order に最新の 1 つを持ち、ハートビートの応答で nd ランタイムへ渡す。停止・再開などの指示と並んでも、どちらも止めない。
+// フロントが見せた待機中の項目と、最後に届いたキューのそのリポジトリの待機中の項目がそろわなければ、見せた後に変わったので断る
+const orderQueue: Change = async (row, ctx, machine, { repo, names }) => {
+  if (row.consultation !== undefined || repo === undefined || names === undefined) return NOT_FOUND;
+  if (row.state !== "running") return STATE_MISMATCH;
+  if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true) return refuse(409, "containers_unavailable");
+  const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
+  const items = queue === null ? [] : orderableItems(queue.queue, repo);
+  const github = items.find((item) => item.github !== undefined)?.github;
+  if (queue?.queue.order !== true || github === undefined) return refuse(409, "order_unavailable");
+  if (!sameMembers(items.map((item) => item.name), names)) return STATE_MISMATCH;
+  const last = row.queue_order;
+  const done = (orderId: string, writes: readonly TransactItem[] = []): HandlerOutput => ({ result: { ok: true, item: { session_id: row.session_id, order_id: orderId } }, writes });
+  // 同じ指示の 2 回目
+  if (last?.state === "pending" && last.repo === repo && sameOrder(last.names, names)) return done(last.order_id);
+  const now = ctx.clock.iso();
+  const order = { order_id: newIdempotencyKey(ctx.clock), repo, github, names: [...names], state: "pending" as const, problem: null, at: now };
+  return done(order.order_id, [patched(row, { queue_order: order }, now)]);
+};
+
 // 名前（タイトル）を変える。マシンへの指示を残さず、世代も進めないので、止めたセッションとマシンがつながっていないセッションも変えられる。
 // 名前は外せない（形が空の名前を断る）。削除の途中は断る。同じ名前の 2 回目は何も書かない
 const rename: Change = (row, ctx, _machine, { name }) => {
@@ -582,6 +606,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_runs.continue": changeHandler(continueRun),
   "session_runs.dismiss": changeHandler(dismissRun),
   "session_queue_items.dismiss": changeHandler(dismissItem),
+  "session_queue_order.update": changeHandler(orderQueue),
   "consultations.create": consultHandler(deps),
   "consultations.push": changeHandler(push(deps)),
   "consultations.hand": changeHandler(hand(deps)),
@@ -752,6 +777,27 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
     const writes = autoAskWrites({ machineId, container, queue, ...read, ...ask });
     // 書けなければ、次のハートビートで同じ失敗をまた頼む
     if (writes.length > 0) await writeAtomically(db, writes);
+  }
+}
+
+// まだ結果を受けていない待機中の並び順の指示。動いているセッションの分だけを、セッションの ID の順に返す（#1580）
+export async function queueOrdersWanted(db: Db, machineId: string): Promise<QueueOrderWanted[]> {
+  const rows = await readContainers(db, machineId);
+  return rows.flatMap(({ session_id, state, queue_order: order }) => (state !== "running" || order?.state !== "pending" ? [] : [{ session_id: session_id as Id<"ses">, order_id: order.order_id, repo: order.repo, github: order.github, names: order.names }]));
+}
+
+// nd ランタイムが打った並び順の指示の結果を書く。今の指示と違う ID（後から別の順を指示した）の結果は捨てる。理由の文は行ごとに伏せてから書く
+export async function queueOrderResults(db: Db, machineId: string, results: readonly QueueOrderResult[], nowMs: number): Promise<void> {
+  if (results.length === 0) return;
+  const rows = await readContainers(db, machineId);
+  const now = new Date(nowMs).toISOString();
+  for (const result of results) {
+    const row = rows.find((r) => r.session_id === result.session_id);
+    const order = row?.queue_order;
+    if (row === undefined || order?.order_id !== result.order_id || order.state !== "pending") continue;
+    const problem = result.state === "failed" ? [...(result.text ?? "").split("\n").map((line) => redact(line) as string).join("\n")].slice(0, QUEUE_REASON_MAX).join("") : null;
+    // 書けなければ、nd ランタイムが次のハートビートで同じ結果を送り直す
+    await write(db, patched(row, { queue_order: { ...order, state: result.state, problem, at: now } }, now));
   }
 }
 

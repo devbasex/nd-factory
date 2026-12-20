@@ -1092,6 +1092,13 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "確かめの Issue",
+      "identifier": "verifies",
+      "context": "execution",
+      "meaning": "「マージ後の確認待ち」の Issue の確認を、AI が代わりに確かめるために NDF が流す Issue。キューの行に、確かめる元の Issue の番号を持つ。待機中にほかの Issue と同じ行で出し、同じように並び順を変えられる",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "着手の条件待ち",
       "identifier": "waiting_on",
       "context": "execution",
