@@ -292,6 +292,22 @@ test("引継ぎ文書の支度が上限を過ぎたら、強制に切り替え�
   await expect(left).toContainText("引継ぎ文書を直さずに止めました");
 });
 
+test("プロジェクトのイメージを組み立てられず共通のイメージで始めたら、そのことと理由を出し、用意できて始め直したら消す（#1576）", async ({ page }) => {
+  const world = await openTalk(page);
+  become(world, { state: "running", project_image: { code: "build_failed", text: "E: Unable to locate package postgresql-client" } });
+  const note = page.locator('.nd-local-head [data-part="control-project-image"]');
+  await expect(note).toHaveAttribute("data-reason", "build_failed", { timeout: 10_000 });
+  await expect(note).toContainText("プロジェクトのイメージを組み立てられず、共通のイメージで始めました");
+  await expect(note).toContainText("組み立てに失敗しました");
+  await expect(note.locator('[data-part="control-project-image-text"]')).toHaveText("E: Unable to locate package postgresql-client");
+  await expect(note).toContainText(".ndf/session.Dockerfile を直すと");
+  become(world, { state: "running", project_image: { code: "invalid", text: "1: from" } });
+  await expect(note).toHaveAttribute("data-reason", "invalid", { timeout: 10_000 });
+  await expect(note).toContainText("守りの決まりに外れています");
+  become(world, { state: "running" });
+  await expect(note).toHaveCount(0, { timeout: 10_000 });
+});
+
 // 動いているセッションへシークレットを後から渡す（#1440。docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）
 const GIVEN = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
 const ASKED = "sec_01935b4e-7c2a-7d10-8f3e-00000000f402";

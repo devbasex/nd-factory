@@ -2843,6 +2843,7 @@
         "step": {
           "image": "イメージを用意",
           "access": "リポジトリへの権限を確認",
+          "project_image": "プロジェクトのイメージを用意",
           "container": "コンテナを作成",
           "repository": "リポジトリをクローン",
           "handoff": "引継ぎ文書を置く",
@@ -3401,6 +3402,17 @@
       "answeredStep": "違った手順"
     },
     "control": {
+      "projectImage": {
+        "title": "プロジェクトのイメージを組み立てられず、共通のイメージで始めました。Dockerfile で追加したツールは入っていません",
+        "reason": {
+          "invalid": "Dockerfile が守りの決まりに外れています。外れた行と決まり:",
+          "build_failed": "組み立てに失敗しました。出力の末尾:",
+          "timed_out": "組み立てが上限の時間までに終わりませんでした",
+          "check_failed": "組み立てたイメージでセッションのツールが起動しませんでした。出力:",
+          "unreadable": "主リポジトリの .ndf/session.Dockerfile を読めませんでした"
+        },
+        "next": "主リポジトリの .ndf/session.Dockerfile を直すと、新しいセッションと次の再開から効きます"
+      },
       "menuOf": "{{name}} の操作",
       "group": {
         "view": "表示",

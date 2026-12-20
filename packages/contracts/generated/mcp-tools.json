@@ -14808,6 +14808,31 @@
                       "const": true
                     },
 
+                    "project_image": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "invalid",
+                            "build_failed",
+                            "timed_out",
+                            "check_failed",
+                            "unreadable"
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+
                     "continue_from": {
                       "type": "object",
                       "properties": {
@@ -14834,6 +14859,7 @@
                           "enum": [
                             "image",
                             "access",
+                            "project_image",
                             "container",
                             "repository",
                             "handoff",

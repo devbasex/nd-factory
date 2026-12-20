@@ -24,6 +24,7 @@
     "./editor-tickets": "./src/editor-tickets.ts",
     "./audit": "./src/audit.ts",
     "./ndf-setting": "./src/ndf-setting.ts",
+    "./session-dockerfile": "./src/session-dockerfile.ts",
     "./authorize": "./src/authorize.ts",
     "./usage-limit": "./src/usage-limit.ts",
     "./dispatch": "./src/dispatch/dispatch.ts"
@@ -38,6 +39,7 @@
     "@noble/hashes": "2.4.0",
     "@smithy/node-http-handler": "4.14.2",
     "aws-jwt-verify": "5.2.1",
+    "dockerfile-ast": "0.7.1",
     "jose": "6.3.1",
     "ky": "2.2.0",
     "mdast-util-from-markdown": "2.1.0",

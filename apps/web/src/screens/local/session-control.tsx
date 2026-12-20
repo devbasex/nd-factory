@@ -332,6 +332,21 @@ function StopLeftNotes({ left }: { left: StopLeft }) {
   );
 }
 
+type ProjectImage = NonNullable<ContainerRow["project_image"]>;
+
+/** プロジェクトのイメージを用意できず、共通のイメージで始めたことと理由（session-images.md の「組み立ての失敗」）。答えを待つものではないので、承認の行にはしない */
+function ProjectImageNote({ problem }: { problem: ProjectImage }) {
+  const { t } = useI18n();
+  return (
+    <div role="status" data-part="control-project-image" data-reason={problem.code}>
+      <p>{t("local.control.projectImage.title")}</p>
+      <p>{t(`local.control.projectImage.reason.${problem.code}`)}</p>
+      {problem.text === "" ? null : <pre data-part="control-project-image-text">{problem.text}</pre>}
+      <p>{t("local.control.projectImage.next")}</p>
+    </div>
+  );
+}
+
 // 支度の段階ごとの進みの文言。状態の文言（PROGRESS）の下に出す。無い段階（止める・削除する）は、状態の文言だけにする
 const PREP_TEXTS: Partial<Record<PrepStep, MessageKey>> = { settle: "local.control.prep.settle", handoff: "local.control.prep.handoff", push: "local.control.prep.push" };
 
@@ -394,6 +409,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
         </p>
       )}
       {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
+      {container.project_image === undefined ? null : <ProjectImageNote problem={container.project_image} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {title === null ? null : (
         <ConfirmDialog reason="lost" open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={control.confirm} onClose={control.close}>

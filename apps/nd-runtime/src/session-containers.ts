@@ -2,8 +2,10 @@ import { readFile, rm } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
 import { clisOfSecretNames, type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
-import { branchName, CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
+import { branchName, CONSULTATION_DIFF_BYTES_MAX, type ProjectImageProblem, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
+import { redact } from "@nd-factory/core/redact";
+import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { commitSha } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
@@ -14,7 +16,7 @@ import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./share
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
 import { SESSION_LANGUAGE_FILE, sessionLanguageText } from "./session-language.ts";
-import { COLLECTOR_IMAGE, contentTag, parsePublishedImage, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
+import { COLLECTOR_IMAGE, contentTag, parsePublishedImage, PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE, PROJECT_IMAGE_NAME, projectBuildArgs, projectDockerfileDigest, projectImageTag, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -73,6 +75,16 @@ const SIDECAR_TRIES = 60;
 const IMAGE_DIR = "session-image";
 /** 前の版を片付けるイメージの名前 */
 const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
+/** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
+const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
+/** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
+const REPOSITORY_LABEL = `${LABEL}.repository`;
+/** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話とエディターの道具が起動する */
+const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V && /opt/code-server/bin/code-server --version';
+/** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
+const PROJECT_BUILD_TAIL_LINES = 20;
+/** session.sh の project-dockerfile の答え */
+const projectDockerfileAnswer = z.object({ commit: commitSha, dockerfile: z.string().nullable() });
 /** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
 const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
 /** イメージに入れた配布物。会話を起動する手順（session.sh の `start`）が、ここから hook を入れ直す */
@@ -161,6 +173,8 @@ export type SessionManagerDeps = {
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
+  /** プロジェクトのイメージに使う Dockerfile を読んだ。どのコミットの、どの中身（要約値）を使うかをログに残す */
+  onProjectDockerfile?: (facts: { readonly repository: string; readonly commit: string; readonly digest: string }) => void;
   /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
 };
@@ -270,6 +284,8 @@ class SessionFailure extends Error {
     this.text = text;
   }
 }
+/** 組み立てが上限の時間を過ぎたか、始め直しても進まなかった */
+class BuildTimedOut extends SessionFailure {}
 /** 同じセッションの新しい指示が来た。今の指示をやめる（結果は送らない） */
 class Superseded extends Error {}
 /** 出力が進まずに打ち切った */
@@ -338,6 +354,12 @@ const tail = (text: string): string =>
     .trim()
     .slice(-SESSION_PROBLEM_TEXT_MAX);
 const textOf = (result: CommandResult): string => tail(`${result.stdout}\n${result.stderr}`);
+/** 出力を 1 行ずつ伏せ字に通す */
+const maskLines = (text: string): string =>
+  text
+    .split("\n")
+    .map((line) => String(redact(line)))
+    .join("\n");
 
 /** session.sh の consult-issue の出力から、作った Issue の URL を作った順に拾う。形の正本に合わないものは落とす */
 export function handedUrls(stdout: string): string[] {
@@ -359,7 +381,9 @@ const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== nu
 // secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない
 // memory は、メモリの上限（バイト）
 // consult は、相談のリポジトリとブランチのラベルを持つか。差分を読むときに使う。この機能より前に作った相談のコンテナは持たない
-type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean };
+type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly dockerfile: string };
+/** セッションに使うイメージ。dockerfile はコンテナのラベルに付けるプロジェクトの Dockerfile の要約値、problem は共通のイメージに戻した理由 */
+type ProjectChoice = { readonly image: string; readonly dockerfile: string; readonly problem?: ProjectImageProblem };
 const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
 const CONSULT_BRANCH_LABEL = `${LABEL}.consult-branch`;
 
@@ -409,6 +433,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const imageWatchers = new Set<(progress: ImageProgress) => void>();
   let imageProgress: ImageProgress | null = null;
   let prepared: { at: number; ok: boolean } | "running" | null = null;
+  /** 組み立て中のプロジェクトのイメージ（タグごと） */
+  const projectBuilds = new Map<string, Promise<ProjectImageProblem | null>>();
+  /** 組み立てに失敗したプロジェクトのイメージのタグと、時刻と理由 */
+  const projectFailures = new Map<string, { readonly at: number; readonly problem: ProjectImageProblem }>();
+  /** 最後に読めた、主リポジトリごとのプロジェクトの Dockerfile（無ければ null） */
+  const readDockerfiles = new Map<string, string | null>();
+  /** 裏の見回りで用意した、プロジェクトのイメージの今のタグ。分からなければ null（片付けでプロジェクトのイメージに触れない） */
+  let keptProjects: ReadonlySet<string> | null = null;
   let teams: readonly string[] = [];
   /** hook を今の版に入れ替えたか、入れ替えているセッション */
   const refreshed = new Set<string>();
@@ -442,10 +474,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
 
-  /** `docker` を打つ。呼べなければ docker_unavailable */
-  const run = async (args: readonly string[], timeoutMs = SHORT_MS, idleMs?: number, onOutput?: (text: string) => void): Promise<CommandResult> => {
+  /** `docker` を打つ。呼べなければ docker_unavailable。`input` は標準入力 */
+  const run = async (args: readonly string[], timeoutMs = SHORT_MS, idleMs?: number, onOutput?: (text: string) => void, input?: string): Promise<CommandResult> => {
     try {
-      return await docker(args, { timeoutMs, ...(idleMs === undefined ? {} : { idleMs }), ...(signal === undefined ? {} : { signal }), ...(onOutput === undefined ? {} : { onOutput }) });
+      return await docker(args, { timeoutMs, ...(idleMs === undefined ? {} : { idleMs }), ...(signal === undefined ? {} : { signal }), ...(onOutput === undefined ? {} : { onOutput }), ...(input === undefined ? {} : { input }) });
     } catch (error) {
       if (signal?.aborted === true) throw new Superseded();
       if (isErrno(error, "ENOENT")) throw new SessionFailure("docker_unavailable", "docker のコマンドがありません");
@@ -497,7 +529,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
-    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined };
+    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -510,10 +542,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     for (const watcher of imageWatchers) watcher(next);
   };
   /**
-   * 1 つの Dockerfile を組み立てる。出力が止まれば、子のプロセスまで止めて 1 回だけ始め直し、それでも止まれば理由を添えて失敗にする。
-   * `steps` があれば、出力の段の番号に `offset`（前に組み立てた Dockerfile の段の数）を足して、進み具合を知らせる。戻る向きには知らせない
+   * 1 つの Dockerfile を組み立てる。出力が止まれば、子のプロセスまで止めて 1 回だけ始め直し、それでも止まるか `timeoutMs` を過ぎれば理由を添えて失敗にする。
+   * `steps` があれば、出力の段の番号に `offset`（前に組み立てた Dockerfile の段の数）を足して、進み具合を知らせる。戻る向きには知らせない。`input` は標準入力で渡す Dockerfile
    */
-  const build = async (args: readonly string[], steps?: { readonly offset: number; readonly total: number }): Promise<void> => {
+  const build = async (args: readonly string[], steps?: { readonly offset: number; readonly total: number }, input?: string, timeoutMs = LONG_MS): Promise<void> => {
     let tail = "";
     const onOutput = (text: string): void => {
       tail = `${tail}${text}`.slice(-4_000);
@@ -525,11 +557,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     };
     for (let tries = 0; ; tries += 1) {
       try {
-        await must("image_failed", ["build", ...args], LONG_MS, BUILD_STALL_MS, onOutput);
+        const result = await run(["build", ...args], timeoutMs, BUILD_STALL_MS, onOutput, input);
+        // 124 は、run が時間切れに付ける終了コード
+        if (result.code === 124) throw new BuildTimedOut("image_failed", `イメージの組み立てが ${Math.ceil(timeoutMs / 60_000)} 分で終わらなかったので止めました`);
+        if (result.code !== 0) throw new SessionFailure("image_failed", textOf(result));
         return;
       } catch (error) {
         if (!(error instanceof Stalled)) throw error;
-        if (tries >= BUILD_RETRIES) throw new SessionFailure("image_failed", `イメージの組み立てが ${BUILD_STALL_MS / 1000} 秒進まなかったので、${BUILD_RETRIES + 1} 回止めました`);
+        if (tries >= BUILD_RETRIES) throw new BuildTimedOut("image_failed", `イメージの組み立てが ${BUILD_STALL_MS / 1000} 秒進まなかったので、${BUILD_RETRIES + 1} 回止めました`);
         deps.onProblem("image_build_stalled");
       }
     }
@@ -636,20 +671,141 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
+  // ---- プロジェクトのイメージ（session-images.md の「プロジェクトのイメージ」） ----
+
+  /**
+   * 主リポジトリ `repository` の宛て先のブランチの .ndf/session.Dockerfile を、GitHub のログインだけを渡した一時のコンテナで読む。
+   * 読めたら覚え、無ければ dockerfile は null。読めなければ null
+   */
+  const readProjectDockerfile = async (repository: string, auth: string, common: string): Promise<{ readonly dockerfile: string | null } | null> => {
+    const result = await launch(oneOff(common, ["--cap-drop", "ALL", ...authMounts(auth, ["gh"])], ["project-dockerfile", repository]), START_MS);
+    let answer: unknown = null;
+    try {
+      answer = result.code === 0 ? JSON.parse(result.stdout.trim().split("\n").at(-1) ?? "") : null;
+    } catch {
+      // 形の違う答えは、読めなかったものとする
+    }
+    const parsed = projectDockerfileAnswer.safeParse(answer);
+    if (!parsed.success) return null;
+    const { commit, dockerfile } = parsed.data;
+    readDockerfiles.set(repository, dockerfile);
+    if (dockerfile !== null) deps.onProjectDockerfile?.({ repository, commit, digest: projectDockerfileDigest(dockerfile) });
+    return { dockerfile };
+  };
+  const projectTagOf = async (common: string, dockerfile: string): Promise<string> => {
+    const id = (await must("image_failed", ["image", "inspect", "--format", "{{.Id}}", common])).stdout.trim();
+    return projectImageTag(id, dockerfile, deps.files ?? (await readSessionFiles()));
+  };
+  /** 組み立ての失敗の理由。出力の末尾の行を、1 行ずつ伏せ字に通してから送る（秘密の形に当たった行だけを伏せ、ほかの行は読めるようにする） */
+  const buildProblem = (error: unknown): ProjectImageProblem => {
+    const text = error instanceof SessionFailure ? error.text : "";
+    const masked = maskLines(text.split("\n").slice(-PROJECT_BUILD_TAIL_LINES).join("\n"));
+    return { code: error instanceof BuildTimedOut ? "timed_out" : "build_failed", text: masked.slice(-SESSION_PROBLEM_TEXT_MAX) };
+  };
+  /**
+   * プロジェクトのイメージ `tag` を 2 回に分けて組み立て、起動を確かめる。上限の時間は 2 回を合わせて数える。
+   * 1 回目のイメージは、仕上げの段を重ねた後に名前を外す（片付けがラベルで選んで ID で消す）。できなければ理由を返す
+   */
+  const buildProject = async (tag: string, common: string, dockerfile: string): Promise<ProjectImageProblem | null> => {
+    const files = deps.files ?? (await readSessionFiles());
+    const stage = `${tag}-project`;
+    const context = join(deps.dir, `${IMAGE_DIR}-${contentTag(tag)}`);
+    const args = projectBuildArgs(context, common, stage, tag);
+    const started = now();
+    let problem: ProjectImageProblem | null = null;
+    try {
+      await build(args.project, undefined, dockerfile);
+      await writeImageContext(context, files);
+      await build(args.finish, undefined, undefined, Math.max(1, LONG_MS - (now() - started)));
+      const checked = await launch(["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", tag, "sh", "-c", PROJECT_IMAGE_CHECK], START_MS);
+      if (checked.code !== 0) {
+        problem = { code: "check_failed", text: maskLines(textOf(checked)) };
+        await run(["rmi", tag]);
+      }
+    } catch (error) {
+      if (error instanceof Superseded) throw error;
+      problem = buildProblem(error);
+    } finally {
+      await rm(context, { recursive: true, force: true });
+      await run(["rmi", stage]).catch(() => undefined);
+    }
+    if (problem !== null) projectFailures.set(tag, { at: now(), problem });
+    return problem;
+  };
+  /**
+   * プロジェクトのイメージ `tag` を用意する。あれば使い、同じタグの組み立ては 1 つにまとめる。失敗したタグは、PREPARE_RETRY_MS の間は組み立て直さず、同じ理由を返す
+   */
+  const ensureProjectImage = async (tag: string, common: string, dockerfile: string): Promise<ProjectImageProblem | null> => {
+    if (await present(tag)) return null;
+    const failed = projectFailures.get(tag);
+    if (failed !== undefined && now() - failed.at < PREPARE_RETRY_MS) return failed.problem;
+    let building = projectBuilds.get(tag);
+    if (building === undefined) {
+      building = buildProject(tag, common, dockerfile).finally(() => projectBuilds.delete(tag));
+      projectBuilds.set(tag, building);
+    }
+    return await building;
+  };
+  /**
+   * 主リポジトリ `repository` のセッションに使うイメージを選ぶ。Dockerfile が無ければ共通のイメージ `common`。
+   * 読めなければ、前に読んだ Dockerfile のイメージが PC にあればそれを使う。用意できなければ共通のイメージにし、理由を添える
+   */
+  const projectImageOf = async (repository: string, auth: string, common: string): Promise<ProjectChoice> => {
+    const fallback: ProjectChoice = { image: common, dockerfile: PROJECT_DOCKERFILE_NONE };
+    const unreadable: ProjectChoice = { ...fallback, problem: { code: "unreadable", text: "" } };
+    const read = await readProjectDockerfile(repository, auth, common);
+    // 読めなければ、前に読んだもの。前にも読めていなければ、あるかどうかも分からない
+    const dockerfile = read === null ? readDockerfiles.get(repository) : read.dockerfile;
+    if (dockerfile === undefined) return unreadable;
+    if (dockerfile === null) return fallback;
+    const violations = sessionDockerfileViolations(dockerfile);
+    if (violations.length > 0) return { ...fallback, problem: { code: "invalid", text: violations.map(({ line, rule }) => `${line}: ${rule}`).join("\n") } };
+    const tag = await projectTagOf(common, dockerfile);
+    const chosen: ProjectChoice = { image: tag, dockerfile: projectDockerfileDigest(dockerfile) };
+    if (read === null) return (await present(tag)) ? chosen : unreadable;
+    const problem = await ensureProjectImage(tag, common, dockerfile);
+    return problem === null ? chosen : { ...fallback, problem };
+  };
+  /**
+   * この PC にセッション（停止中を含む）のあるプロジェクトのイメージを、裏で先に用意する。今のタグを覚え、片付けで残す。
+   * どれかの Dockerfile を読めなければ、今のタグが分からないので、片付けでプロジェクトのイメージに触れない（null）
+   */
+  const prepareProjects = async (): Promise<void> => {
+    const listed = await must("image_failed", ["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--format", `{{.Label "${REPOSITORY_LABEL}"}}`]);
+    const repositories = [...new Set(listed.stdout.split("\n").map((r) => r.trim()).filter((r) => r !== ""))];
+    const common = await ensureImage();
+    const auth = sessionNames("", machineId).auth;
+    // 認証ボリュームは、セッションを始めるときに作る。無ければ読めないので、片付けではプロジェクトのイメージに触れない（マウントで、ラベルの無いボリュームを作らない）
+    if (repositories.length > 0 && (await inspect("volume", auth, "shared")) === null) {
+      keptProjects = null;
+      return;
+    }
+    const kept = new Set<string>();
+    let known = true;
+    for (const repository of repositories) {
+      const chosen = await projectImageOf(repository, auth, common);
+      if (chosen.problem?.code === "unreadable") known = false;
+      if (chosen.image !== common) kept.add(chosen.image);
+    }
+    keptProjects = known ? kept : null;
+  };
+
   /**
    * 前の版のイメージを片付ける（session-images.md の「イメージ」）。消すのは、nd ランタイムの付けた名前（`nd-session` と `nd-session-base`）のタグだけで、
    * 今の版のタグと、停止中を含むどれかのコンテナが使っているイメージのタグは残す。タグで消すので、ほかの名前の付いた同じイメージには触れない
    */
   const pruneImages = async (): Promise<void> => {
     const current = sessionImageTags(deps.files ?? (await readSessionFiles()));
-    const listed = await must("image_failed", ["image", "ls", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}", ...OWN_IMAGES.flatMap((name) => ["--filter", `reference=${name}`])]);
+    const projects = keptProjects;
+    const names = projects === null ? OWN_IMAGES : [...OWN_IMAGES, PROJECT_IMAGE_NAME];
+    const listed = await must("image_failed", ["image", "ls", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}", ...names.flatMap((name) => ["--filter", `reference=${name}`])]);
     const ids = (await must("image_failed", ["ps", "--all", "--no-trunc", "--quiet"])).stdout.split("\n").filter((id) => id !== "");
     const used = new Set(ids.length === 0 ? [] : (await must("image_failed", ["container", "inspect", "--format", "{{.Image}}", ...ids])).stdout.split("\n"));
     const old = listed.stdout.split("\n").flatMap((line) => {
       const [tag = "", id = ""] = line.split(" ");
       const name = tag.slice(0, tag.lastIndexOf(":"));
-      const mine = OWN_IMAGES.includes(name) && !tag.endsWith(":<none>");
-      const kept = tag === current.base || tag === current.session || used.has(id);
+      const mine = names.includes(name) && !tag.endsWith(":<none>");
+      const kept = tag === current.base || tag === current.session || projects?.has(tag) === true || used.has(id);
       return mine && !kept ? [tag] : [];
     });
     if (old.length > 0) await must("image_failed", ["rmi", ...old]);
@@ -1114,14 +1270,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository, ...(i.consultation === undefined ? [] : ["private"])])), "clone_failed");
   };
 
-  /** 今あるコンテナ。シークレットの置き場か相談のラベルが足りなければ消して null を返す。クラウドの CLI は作り直さず、動いているコンテナへ入れる */
-  const usableContainer = async (i: SessionInstruction, names: Names): Promise<Inspected | null> => {
+  /**
+   * 今あるコンテナ。シークレットの置き場か相談のラベルが足りなければ消して null を返す。クラウドの CLI は作り直さず、動いているコンテナへ入れる。
+   * 止まっているコンテナが今のものと違うプロジェクトの Dockerfile から作られていて、今のプロジェクトのイメージを用意できていれば、作り直す（session-images.md の「動いているセッション」）
+   */
+  const usableContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<Inspected | null> => {
     const found = await inspectContainer(names.container, i.session_id);
     if (found === null) return null;
     const lacksSecrets = (i.secrets === true || i.cloud_tokens === true) && !found.secrets;
     // 相談のラベルの無い前のコンテナでは、差分を読めない
     const lacksConsult = i.consultation !== undefined && !found.consult;
-    if (!lacksSecrets && !lacksConsult) return found;
+    const otherDockerfile = !found.running && chosen.problem === undefined && found.dockerfile !== chosen.dockerfile;
+    if (!lacksSecrets && !lacksConsult && !otherDockerfile) return found;
     // 置き場とラベルは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
     await halt(i);
     if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
@@ -1129,7 +1289,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return null;
   };
 
-  const createContainer = async (i: SessionInstruction, names: Names, image: string): Promise<void> => {
+  const createContainer = async (i: SessionInstruction, names: Names, { image, dockerfile }: ProjectChoice): Promise<void> => {
     await ensureVolume(names.work, i.session_id);
     const made = await launch([
       "create",
@@ -1139,6 +1299,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       names.host,
       ...labels(i.session_id, "session"),
       ...(i.consultation === undefined ? [] : ["--label", `${CONSULT_REPO_LABEL}=${i.repository}`, "--label", `${CONSULT_BRANCH_LABEL}=${i.branch ?? ""}`]),
+      "--label",
+      `${REPOSITORY_LABEL}=${i.repository}`,
+      "--label",
+      `${PROJECT_DOCKERFILE_LABEL}=${dockerfile}`,
       "--init",
       "--cap-drop",
       "ALL",
@@ -1223,9 +1387,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /** 使えるコンテナを作るか見つけて起こす。running は始める前から動いていたか、keepsValues はそのコンテナが前に渡した値を持つか */
-  const bringUpContainer = async (i: SessionInstruction, names: Names, image: string): Promise<{ running: boolean; keepsValues: boolean }> => {
-    const found = await usableContainer(i, names);
-    if (found === null) await createContainer(i, names, image);
+  const bringUpContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<{ running: boolean; keepsValues: boolean }> => {
+    const found = await usableContainer(i, names, chosen);
+    if (found === null) await createContainer(i, names, chosen);
     const running = found?.running === true;
     if (!running) {
       // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
@@ -1269,8 +1433,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     step("access");
     await prepareAccess(i, names, tag);
 
+    // 相談は、プロジェクトのセッションでないので共通のイメージで始める
+    let chosen: ProjectChoice = { image: tag, dockerfile: PROJECT_DOCKERFILE_NONE };
+    if (i.consultation === undefined) {
+      step("project_image");
+      chosen = await projectImageOf(i.repository, names.auth, tag);
+    }
+
     step("container");
-    const { running, keepsValues } = await bringUpContainer(i, names, tag);
+    const { running, keepsValues } = await bringUpContainer(i, names, chosen);
 
     step("repository");
     await placeReceivedProject(i.session_id);
@@ -1286,12 +1457,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     step("claude");
     await refreshContainer(i, names.container);
+    // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
+    if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
     await script(await execIn(names, ["start", i.session_id, i.repository], START_MS), "claude_failed");
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
     const facts = repositoryFactsOf(cloned);
     const live = await readsLiveSecrets(names.container);
-    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}) };
+    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }) };
   };
 
   // ---- 止める・削除する ----
@@ -1540,6 +1713,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       } catch {
         // 組み立て直せなくても、今のイメージでセッションを始められる。次に確かめ直すときに試し直す
         if (signal?.aborted !== true) deps.onProblem("image_refresh_failed");
+      }
+      try {
+        // 共通のイメージを組み立て直した後にも続けて打つので、新しい共通のイメージから作り直す
+        await prepareProjects();
+      } catch {
+        // 用意できなくても、始めるセッションが組み立てる。次に確かめ直すときに試し直す
+        keptProjects = null;
+        if (signal?.aborted !== true) deps.onProblem("project_image_prepare_failed");
       }
       try {
         await pruneImages();

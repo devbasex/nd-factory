@@ -93,6 +93,21 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.list()).toMatchObject([{ name: "ログインの改善", repository_facts: facts }]);
   });
 
+  it("プロジェクトのイメージを用意できず共通のイメージで始めた理由を一覧に返し、次に用意できて始めたら消す（#1576）", async () => {
+    const at = setup();
+    const session = await at.created();
+    const problem = { code: "build_failed", text: "E: Unable to locate package postgresql-client" };
+    await at.report(session, { kind: "running", project_image: problem });
+    expect(await at.list()).toMatchObject([{ state: "running", project_image: problem }]);
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    // 止めている間は、最後に始めたときの理由を残す
+    expect(await at.list()).toMatchObject([{ state: "stopped", project_image: problem }]);
+    await at.change("resume", session);
+    await at.report(session, { kind: "running" });
+    expect((await at.list())[0]).not.toHaveProperty("project_image");
+  });
+
   it("止めて、再開する。同じ指示の 2 回目は何も書かない", async () => {
     const at = setup();
     const session = await at.running();

@@ -171,9 +171,17 @@ EOF
   fi
 }
 # 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか、$3 は theme.md の案を置くフォルダ
+# プロジェクトの Dockerfile の案内（docs/nd-factory/detail/session-images.md の「編集のしかた」）。相談には足さない
+dockerfile_guide='- このセッションに OS の道具（apt のパッケージなど）を足すときは、主リポジトリの .ndf/session.Dockerfile（プロジェクトの Dockerfile）を Issue から ndf run で変える。FROM は ${ND_SESSION_IMAGE}（共通のイメージ）か前の段の名前に限り、秘密の値を書かない。Pull Request の前に node "$HOME/.local/state/nd-runtime/nd-runtime.mjs" session-dockerfile で、組み立ての前と同じ守りの検査を打つ。宛て先のブランチに入ると、新しいセッションと次の再開から効く。'
+# プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。nd ランタイムが始めるたびに root で置き、用意できれば消す
+project_image=${ND_PROJECT_IMAGE:-/opt/nd-session/project-image.json}
+project_image_guide() {
+  [ -s "$project_image" ] || return 0
+  jq -r '"- このセッションは、プロジェクトの Dockerfile のイメージを用意できず、共通のイメージで始まった（理由: \(.code)）。Dockerfile で足した道具は入っていない。直すときは Dockerfile を直す Issue を出す。" + (if .text == "" then "" else "理由の詳しい中身:\n" + .text end)' "$project_image" 2> /dev/null || true
+}
 session_guide() {
   echo "$guide"
-  if [ -z "$1" ]; then printf '%s\n%s\n' "$document_guide" "$restart_guide"; else consult_guide "$1" "$2" "${3-}"; fi
+  if [ -z "$1" ]; then printf '%s\n%s\n%s\n' "$document_guide" "$restart_guide" "$dockerfile_guide" && project_image_guide; else consult_guide "$1" "$2" "${3-}"; fi
   cloud_guide
 }
 # バトラー（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。相談のほかのセッションで、オーガナイザーと別の中継に立てる、依頼を捌く会話
@@ -399,6 +407,15 @@ editor_start() {
   exec 9>&-
 }
 
+# リポジトリ $1 の GitHub のブランチ $3（空なら既定のブランチ）の .ndf/ だけを $2 へ取り出す。シンボリックリンクは張らない
+ndf_checkout() {
+  rm -rf "$2"
+  git clone -q --depth 1 --no-tags --no-checkout -c core.symlinks=false ${3:+--branch "$3"} -- "https://github.com/$1.git" "$2" >&2 || fail 12 "git clone が失敗しました"
+  { quiet_git -C "$2" sparse-checkout set --no-cone /.ndf/ && quiet_git -C "$2" checkout -q; } >&2 || fail 12 "git checkout が失敗しました"
+}
+# `ndf settings list --scope repo` の答えから、宛て先のブランチ（project.branch_strategy の branches.base）を引く。無ければ空
+branch_base_jq='[.items[] | select(.key == "project.branch_strategy") | .value.branches.base? | strings][0] // empty'
+
 case "${1-}" in
 # root の一時のコンテナで、ボリュームの中の置き場を作る。置き場ごとに別々にマウントするので、先に要る
 init | auth-init)
@@ -512,12 +529,7 @@ settings-pull)
   repo=$2 own=$3 number='' branch='' out=''
   changes=$(cat) tree=$(mktemp -d)/repo
   answer() { jq -cn --arg state "$1" --argjson number "${2:-null}" --argjson conflicts "${3:-[]}" '$ARGS.named' && exit 0; }
-  # GitHub のブランチ（空なら既定のブランチ）の .ndf/ だけを取り出す。シンボリックリンクは張らない
-  checkout() {
-    rm -rf "$tree"
-    git clone -q --depth 1 --no-tags --no-checkout -c core.symlinks=false ${1:+--branch "$1"} -- "https://github.com/$repo.git" "$tree" >&2 || fail 12 "git clone が失敗しました"
-    { quiet_git -C "$tree" sparse-checkout set --no-cone /.ndf/ && quiet_git -C "$tree" checkout -q; } >&2 || fail 12 "git checkout が失敗しました"
-  }
+  checkout() { ndf_checkout "$repo" "$tree" "$1"; }
   settings() { out=$(cd "$tree" && ndf settings "$@" < /dev/null | tail -n 1) || fail 21 "$(jq -r '.cause.detail // .summary // empty' <<< "$out" 2> /dev/null || true)"; }
   must_be_writable "$repo"
   made=$(gh pr list --repo "$repo" --head "$own" --state all --json number,state,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.state | ascii_downcase) \(.number)"' 2>&1) || fail 22 "$made"
@@ -531,7 +543,7 @@ settings-pull)
     checkout ''
     base=$(quiet_git -C "$tree" symbolic-ref --short HEAD) default=$base
     settings list --scope repo
-    configured=$(jq -r '[.items[] | select(.key == "project.branch_strategy") | .value.branches.base? | strings][0] // empty' <<< "$out")
+    configured=$(jq -r "$branch_base_jq" <<< "$out")
     base=${configured:-$base}
     # push した後、Pull Request を作る前に落ちていれば、そのブランチを続ける
     if [ -n "$(quiet_git -C "$tree" ls-remote --heads origin "refs/heads/$own")" ]; then
@@ -583,6 +595,28 @@ settings-pull)
 settings-pull-state)
   state=$(gh pr view "$3" --repo "$2" --json state --jq '.state | ascii_downcase' 2>&1) || fail 1 "$state"
   jq -cn --arg state "$state" --argjson number "$3" '{state: $state, number: $number, conflicts: []}'
+  ;;
+
+# ---- プロジェクトの Dockerfile（docs/nd-factory/detail/session-images.md の「プロジェクトのイメージ」）。GitHub のログインだけをマウントした一時のコンテナで打つ ----
+
+# リポジトリ $2 の宛て先のブランチ（.ndf/ の project.branch_strategy の branches.base。無ければ既定のブランチ）の .ndf/session.Dockerfile を読む。
+# 開いた Pull Request のブランチとフォークのものは読まない。答えは標準出力の最後の 1 行の JSON {commit, dockerfile}（無ければ dockerfile は null）
+project-dockerfile)
+  repo=$2 tree=$(mktemp -d)/repo
+  ndf_checkout "$repo" "$tree" ''
+  if [ -d "$tree/.ndf" ]; then
+    default=$(quiet_git -C "$tree" symbolic-ref --short HEAD)
+    listed=$(cd "$tree" && ndf settings list --scope repo < /dev/null | tail -n 1) || fail 21 "ndf設定を読めません"
+    base=$(jq -r "$branch_base_jq" <<< "$listed")
+    [ -z "$base" ] || [ "$base" = "$default" ] || ndf_checkout "$repo" "$tree" "$base"
+  fi
+  file="$tree/.ndf/session.Dockerfile" commit=$(quiet_git -C "$tree" rev-parse HEAD)
+  # シンボリックリンク（git の種類 120000）は、張らずに取り出したリンク先の名前を読むことになるので、無いものとする
+  if [ "$(quiet_git -C "$tree" ls-files -s -- .ndf/session.Dockerfile | cut -c1-3)" = 100 ]; then
+    jq -cn --arg commit "$commit" --rawfile dockerfile "$file" '$ARGS.named'
+  else
+    jq -cn --arg commit "$commit" '{commit: $commit, dockerfile: null}'
+  fi
   ;;
 
 # ---- 相談のリポジトリの受け渡し。GitHub のログインのある一時のコンテナ（fetch・push）と、相談の作業場所をマウントした一時のコンテナ
@@ -879,8 +913,8 @@ clone)
   fetch_repo "$2" "$branch" || fail 12 "git clone が失敗しました"
   ! open_to_all "$2" || fail 15 "公開リポジトリの .ndf/release.json の queue.authors が all になっています"
   clone_subs
-  # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）
-  if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
+  # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）。プロジェクトの Dockerfile（.ndf/session.Dockerfile）は、セッションのイメージのためのもので数えない
+  if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' ':(exclude).ndf/session.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
   # NDF の設定があるかと、ブランチの候補を答える（新しいセッションのページが使う）
   if [ -n "$(git -C "$dir" ls-files -- .ndf)" ]; then echo "ndf: yes"; else echo "ndf: no"; fi
   git -C "$dir" for-each-ref --sort=-committerdate --count=31 --format='branch: %(refname:lstrip=3)' refs/remotes/origin | grep -vx 'branch: HEAD' || true

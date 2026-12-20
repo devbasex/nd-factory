@@ -2843,6 +2843,7 @@
         "step": {
           "image": "Prepare the image",
           "access": "Check access to the repository",
+          "project_image": "Prepare the project image",
           "container": "Create the container",
           "repository": "Clone the repository",
           "handoff": "Place the handoff document",
@@ -3401,6 +3402,17 @@
       "answeredStep": "Step that differed"
     },
     "control": {
+      "projectImage": {
+        "title": "The project image could not be built, so the session started from the common image. Tools added in the Dockerfile are not installed",
+        "reason": {
+          "invalid": "The Dockerfile breaks the safety rules. Lines and rules:",
+          "build_failed": "The build failed. End of the output:",
+          "timed_out": "The build did not finish within the time limit",
+          "check_failed": "The session tools did not start in the built image. Output:",
+          "unreadable": "Could not read .ndf/session.Dockerfile in the main repository"
+        },
+        "next": "Fix .ndf/session.Dockerfile in the main repository. The change applies to new sessions and the next resume"
+      },
       "menuOf": "Actions for {{name}}",
       "group": {
         "view": "View",

@@ -28,7 +28,7 @@ type SessionRow = ListRow<"local_sessions.list">;
 
 const POLL_MS = 2000;
 // 始めるときと再開するときに順に進む段階。handoff は「前のセッションから続ける」で始めたときだけ出す
-const START_STEPS = ["image", "access", "container", "repository", "handoff", "secrets", "claude"] as const;
+const START_STEPS = ["image", "access", "project_image", "container", "repository", "handoff", "secrets", "claude"] as const;
 
 const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readonly T[] | null => {
   if (reply.kind !== "response" || !reply.result.ok) return null;
