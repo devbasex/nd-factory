@@ -24,9 +24,6 @@ covers:
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/**"
-  - "apps/web/e2e/signout.spec.ts"
-  - "apps/web/test/confirm-places.test.ts"
-  - "apps/web/test/signout-screens.test.tsx"
 ---
 # 画面の土台
 
