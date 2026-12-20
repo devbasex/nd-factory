@@ -89,6 +89,7 @@ export const STALE_READS = {
   "session_secrets.give": ["session_containers.list"],
   // セッションのエディターは画面のどの読み出しにも出ない（開いたエディターはパネルが持つ）
   "session_editors.close": [],
+  "session_editors.extend": [],
   "session_editors.open": [],
   "session_queue_items.dismiss": ["session_queues.list", "waiting_counts.get"],
   "session_runs.continue": ["session_queues.list", "waiting_counts.get"],

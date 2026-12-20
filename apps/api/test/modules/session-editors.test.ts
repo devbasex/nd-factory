@@ -2,7 +2,7 @@ import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { createLogger } from "@nd-factory/core/log";
 import { createClock } from "@nd-factory/core/clock";
-import { EDITOR_TICKET_TTL_MS } from "@nd-factory/core/editor-tickets";
+import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS } from "@nd-factory/core/editor-tickets";
 import type { Id } from "@nd-factory/core/ids";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createEditorRelayHandler } from "../../src/entries/editor-relay-fn.ts";
@@ -210,5 +210,41 @@ describe("切るとき", () => {
     await linked(at);
     expect(await at.call(human(MEMBER), "session_containers.stop", TARGET, false)).toEqual(refusal(404, "not_found"));
     expect(at.relay.deleted).toEqual([]);
+  });
+});
+
+describe("期限を延ばす", () => {
+  const TEN_MINUTES = 10 * 60_000;
+  const extend = (at: ReturnType<typeof setup>, editor_id: string, principal = human(OWNER)) => at.call(principal, "session_editors.extend", { ...TARGET, editor_id }, false);
+
+  it("パネルを開いている間に 10 分ごとに延ばすと、15 分を過ぎても結んだ接続の期限が切れない。表 local の行も同じだけ残る", async () => {
+    const at = setup();
+    const { editor_id, ticket } = await at.opened();
+    const [handed] = await at.deliver();
+    expect(await at.link(ticket, handed!.ticket)).toEqual([200, 200]);
+    for (let round = 0; round < 3; round += 1) {
+      at.now.ms += TEN_MINUTES;
+      expect(await extend(at, editor_id)).toEqual({ ok: true, item: { editor_id, link_expires_at: new Date(at.now.ms + EDITOR_LINK_TTL_MS).toISOString() } });
+      expect((await at.store.editor(editor_id))?.linkExpiresAtMs).toBe(at.now.ms + EDITOR_LINK_TTL_MS);
+      expect(await readEditors(at.db, MCH)).toMatchObject([{ editor_id, expire_at: Math.ceil((at.now.ms + EDITOR_LINK_TTL_MS) / 1000) + 3_600 }]);
+    }
+    // 開いてから 30 分たっても、中継が切る理由が無い
+    expect(at.relay.deleted).toEqual([]);
+  });
+
+  it("延ばさなければ 15 分で期限を過ぎ、その後は延ばせない（閉じる合図が届かなかったとき）", async () => {
+    const at = setup();
+    const { editor_id } = await at.opened();
+    at.now.ms += EDITOR_LINK_TTL_MS;
+    expect(await extend(at, editor_id)).toEqual(refusal(409, "editor_closed"));
+  });
+
+  it("閉じたエディターは延ばさない。ほかの人には 404、委任には 403 を返す", async () => {
+    const at = setup();
+    const { editor_id } = await at.opened();
+    expect(await extend(at, editor_id, human(MEMBER))).toEqual(refusal(404, "not_found"));
+    expect(await extend(at, editor_id, delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await at.call(human(OWNER), "session_editors.close", { ...TARGET, editor_id }, false)).toMatchObject({ ok: true });
+    expect(await extend(at, editor_id)).toEqual(refusal(409, "editor_closed"));
   });
 });

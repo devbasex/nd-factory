@@ -101,6 +101,7 @@
   "consultation_diffs.list": "consultation_diffs.list.json",
   "session_editors.open": "session_editors.open.json",
   "session_editors.close": "session_editors.close.json",
+  "session_editors.extend": "session_editors.extend.json",
   "ndf_auths.get": "ndf_auths.get.json",
   "ndf_auths.delete": "ndf_auths.delete.json",
   "ndf_auths.update": "ndf_auths.update.json",

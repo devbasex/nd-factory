@@ -6,8 +6,9 @@ import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { useEvery } from "../shared/poll.ts";
 import { classifyDirect } from "../shared/write.ts";
-import { blockOfRefusal, EDITOR_BLOCKS, EDITOR_DROP_WAIT_MS, type EditorBlock, editorBlockOf, placeNoteOf } from "./editor-state.ts";
+import { blockOfRefusal, EDITOR_BLOCKS, EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type EditorBlock, editorBlockOf, placeNoteOf } from "./editor-state.ts";
 
 // セッションのエディターのパネル（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）。
 // 開く操作で接続チケットを受け、エディターのオリジンの読み込むページだけを枠に開き、チケットと開くファイルと行を postMessage で渡す。
@@ -128,6 +129,13 @@ export function EditorPanel({ client, machine, container, working, request, resu
     close();
     setOpened(null);
   }, [before, opened, close]);
+
+  // 開いている間は、10 分ごとに結んだ接続の期限を延ばす（裏のタブでも）。延ばせなかった（もう閉じた）ときは、中継が切った知らせで開き直す
+  const extend = useCallback(() => {
+    const id = editorId.current;
+    if (id !== null) void client.call("session_editors.extend", [{ machine_id: container.machine_id, session_id: container.session_id, editor_id: id as never }]).catch(() => undefined);
+  }, [client, container.machine_id, container.session_id]);
+  useEvery(extend, opened !== null, EDITOR_EXTEND_INTERVAL_MS);
 
   // 閉じたら、エディターを閉じて中継の両方の接続を切る
   useEffect(() => () => {

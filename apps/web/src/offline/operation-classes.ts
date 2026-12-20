@@ -94,6 +94,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "consultations.hand": ONLINE,
   "session_editors.open": ONLINE,
   "session_editors.close": ONLINE,
+  "session_editors.extend": ONLINE,
   "ndf_auths.delete": ONLINE,
   "ndf_auths.update": ONLINE,
   "ndf_auth_logins.create": ONLINE,

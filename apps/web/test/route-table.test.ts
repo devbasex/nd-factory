@@ -61,6 +61,7 @@ describe("画面マップの表", () => {
       "session_queues.list",
       "session_editors.open",
       "session_editors.close",
+      "session_editors.extend",
       "issue_candidates.list",
       "approvals.list",
       "approvals.get",
