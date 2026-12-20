@@ -18,6 +18,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
         queueRunViewed: async () => (on ? { session_id: "organizer-1", repo: "acme/app", issue: 1 } : null),
         hasNdfSettingChanges: async () => on,
         hasSecretScans: async () => on,
+        hasSecretTransfers: async () => on,
         containersHeartbeat: async () => on,
       },
       createApprovalMachineRoutes({ github: null }),
@@ -39,6 +40,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       "queue_run_viewed",
       "has_ndf_setting_changes",
       "has_secret_scans",
+      "has_secret_transfers",
       "shared_document_places",
       "session_numbers",
       "session_projects",
@@ -53,6 +55,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       queue_run_viewed: { session_id: "organizer-1", repo: "acme/app", issue: 1 },
       has_ndf_setting_changes: true,
       has_secret_scans: true,
+      has_secret_transfers: true,
     });
   });
 

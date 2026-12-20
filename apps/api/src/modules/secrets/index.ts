@@ -1,7 +1,7 @@
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { givenSecretCodec, givenSecretKey } from "@nd-factory/contracts/rows/local";
+import { givenSecretCodec, givenSecretKey, type SecretTransferProblem, type SecretTransferResult, type SecretTransferTarget } from "@nd-factory/contracts/rows/local";
 import {
   secretCodec,
   secretDeletedCodec,
@@ -15,8 +15,9 @@ import {
   secretValueKey,
 } from "@nd-factory/contracts/rows/secrets";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
-import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type StoredVersion, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { RowKey } from "@nd-factory/core/db";
+import type { Clock } from "@nd-factory/core/clock";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type StoredVersion, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
@@ -276,5 +277,61 @@ export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<st
     "session_secrets.list": sessionSecretsHandler(deps),
     "session_clouds.list": sessionCloudsHandler(deps),
     "given_secrets.list": givenSecretsHandler,
+  };
+}
+
+// ---- PC から転送の登録（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」の「登録」） ----
+
+/** 転送で確定した候補 1 件の登録先と値。kind は探した結果の候補の種類 */
+export type TransferredSecret = { readonly target: SecretTransferTarget; readonly kind: SecretRow["kind"]; readonly value: string };
+/** 確定した本人として、候補 1 件を登録するか置き換える。書き込みまで済ませ、結果を返す */
+export type TransferRegister = (db: Db, clock: Clock, userId: Id<"usr">, entry: TransferredSecret) => Promise<SecretTransferResult>;
+
+// ハンドラーの断りの理由を、転送の結果の理由へ写す。断る名前と値の 3 つは同じコードのまま返す（T6）
+const TRANSFER_REASONS: Readonly<Record<string, SecretTransferProblem>> = {
+  name_not_allowed: "name_not_allowed",
+  cloud_key_not_allowed: "cloud_key_not_allowed",
+  value_too_long: "value_too_long",
+  name_taken: "name_taken",
+  not_found: "not_found",
+  role_insufficient: "not_found",
+};
+const refusedAs = (reason: SecretTransferProblem): SecretTransferResult => ({ status: "refused", reason, secret_id: null });
+
+/**
+ * 受け取りの関数（secret-intake-fn）は人の要求を持たないので、確定した本人を主体とした文脈を組み、secrets.create と secrets.update のハンドラーを
+ * そのまま呼ぶ。席・書ける人・断る名前と値・名前の重なりを、フロントからの登録と 2 つ持たない（T6）。組み直しはせず、書き込みが外れたら conflict を返す
+ */
+export function createTransferRegister(deps: SecretModuleDeps): TransferRegister {
+  const create = createHandler(deps);
+  const update = updateHandler(deps);
+  return async (db, clock, userId, { target, kind, value }) => {
+    if ((target.holder === "team") !== (target.team_id !== null)) return refusedAs("not_found");
+    const ctx: HandlerContext = {
+      principal: { kind: "human", userId, cognitoSub: "", sessionId: "", boundAuthTime: "", authTime: 0 },
+      authz: { decision: "allow", projectId: null, role: null },
+      clock,
+      db,
+      sessionRevokedAt: null,
+      checkRequester: (async () => false) as HandlerContext["checkRequester"],
+      attemptId: newId("aud", clock),
+      requestScope: new Map(),
+    };
+    const holder = target.team_id === null ? { holder: "user" as const } : { holder: "team" as const, team_id: target.team_id };
+    const settings = { kind, delivery: target.delivery, project_ids: target.project_ids, value };
+    let output = await create({ ...holder, name: target.name, ...settings }, ctx);
+    let status: "registered" | "replaced" = "registered";
+    if (!output.result.ok && output.result["reason"] === "name_taken" && target.replace) {
+      const place = holder.holder === "user" ? userId : holder.team_id;
+      const named = await load(db, secretNameCodec, secretNameKey({ holder_id: place, name: target.name }), "secrets");
+      const current = named === null ? null : await load(db, secretCodec, secretKey({ holder_id: place, secret_id: named.row.secret_id }), "secrets");
+      if (current === null) return refusedAs("conflict");
+      const description = current.row.description === undefined ? {} : { description: current.row.description };
+      output = await update({ ...holder, secret_id: current.row.secret_id, version: current.row.version, ...settings, ...description }, ctx);
+      status = "replaced";
+    }
+    if (!output.result.ok) return refusedAs(TRANSFER_REASONS[String(output.result["reason"])] ?? "conflict");
+    if (!(await writeAtomically(db, output.writes)).ok) return refusedAs("conflict");
+    return { status, reason: null, secret_id: (output.result["item"] as { readonly secret_id: SecretTransferResult["secret_id"] }).secret_id };
   };
 }

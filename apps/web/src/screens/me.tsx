@@ -300,7 +300,7 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             body: (
               <>
                 <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />
-                <SecretTransfer {...{ client, io, returnTo }} />
+                <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
               </>
             ),
           },

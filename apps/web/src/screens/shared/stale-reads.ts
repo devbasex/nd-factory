@@ -77,6 +77,7 @@ export const STALE_READS = {
   "seats.leave": ["seats.list", "teams.list", "teams.get"],
   "seats.update": ["seats.list", "teams.list", "teams.get"],
   "secret_scans.create": ["secret_scans.list"],
+  "secret_transfers.create": ["secret_transfers.list", "secrets.list"],
   "secrets.create": ["secrets.list", "given_secrets.list"],
   "secrets.delete": ["secrets.list", "given_secrets.list"],
   "secrets.update": ["secrets.list", "given_secrets.list"],

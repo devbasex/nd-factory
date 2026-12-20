@@ -88,6 +88,8 @@ export function appResourceNames(s: Naming) {
     notifySecretPrefix: secretName(s, "notify"),
     // 手元のマシンと手元の会話（#399）。エンドポイント machine の関数・WebSocket の API と関数・定期ジョブの関数とスケジュール
     machineApiFunction: resourceName(s, "machine-api"),
+    // PC から転送の値を受ける関数（#1505）。暗号化だけができ、経路は値の受け取りだけ
+    secretIntakeFunction: resourceName(s, "secret-intake"),
     machineSocketApi: resourceName(s, "machine-socket"),
     machineSocketFunction: resourceName(s, "machine-socket"),
     // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の

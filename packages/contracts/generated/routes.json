@@ -876,6 +876,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/secret_transfers/list",
+    "operation": "secret_transfers.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secret_transfers/create",
+    "operation": "secret_transfers.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"
@@ -1137,6 +1151,20 @@
     "method": "POST",
     "path": "/v1/machine/secret_scans/update",
     "operation": "machine.secret_scans.update",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_transfers/list",
+    "operation": "machine.secret_transfers.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_transfers/deliver",
+    "operation": "machine.secret_transfers.deliver",
     "endpoint": "machine"
   },
 

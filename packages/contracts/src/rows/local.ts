@@ -6,8 +6,8 @@ import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
 import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
-import { SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
-import { secretName } from "./secrets.ts";
+import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { secretDelivery, secretKind, secretName } from "./secrets.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
@@ -1277,6 +1277,66 @@ export const secretScanRow = overwriteRow(1, {
 export type SecretScanRow = z.infer<typeof secretScanRow>;
 export const secretScanKey = (row: Pick<SecretScanRow, "machine_id" | "scan_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_SCAN#${row.scan_id}` });
 
+// 確定の行の進み。confirmed 本人が確定した → delivered マシンが値を送り、候補ごとの登録を終えた
+export const secretTransferState = z.enum(["confirmed", "delivered"]);
+export type SecretTransferState = z.infer<typeof secretTransferState>;
+// 確定から、マシンが値を送れる長さ（秒）。過ぎた確定の値は受けない（secret-transfer.md の「値の届け方」）
+export const SECRET_TRANSFER_DELIVER_SECONDS = 600;
+// 1 回の確定で送れる候補の数。1 セッションへ渡すシークレットの数と同じ
+export const SECRET_TRANSFER_ENTRIES_MAX = SESSION_SECRETS_MAX;
+
+// 候補 1 件の登録先。candidate は探した結果の候補の並びの番号。置き場は利用者かチームで、team_id はチームの置き場のときだけ持つ。
+// replace は同じ名前の登録済みの値を置き換えるか。置き場と team_id が食い違う行は、受け取りの関数が not_found で断る（入力欄に refine を使わない決まり）
+export const secretTransferTarget = z.strictObject({
+  candidate: z.int().min(0).max(SECRET_CANDIDATES_MAX - 1),
+  holder: z.enum(["user", "team"]),
+  team_id: idOf("team").nullable(),
+  name: secretName,
+  project_ids: z.array(idOf("prj")).max(100),
+  delivery: secretDelivery,
+  replace: z.boolean(),
+});
+export type SecretTransferTarget = z.infer<typeof secretTransferTarget>;
+
+// 候補 1 件の結果。registered は新しく登録した、replaced は登録済みの値を置き換えた、refused は登録しなかった（reason に理由）
+export const secretTransferStatus = z.enum(["registered", "replaced", "refused"]);
+// 登録しなかった理由。断る名前と値の 3 つはフロントからの登録と同じコード。name_taken は置き換えを選ばずに同じ名前があった、
+// not_found は置き場か渡すプロジェクトに書けない、unreadable は PC で値を読めなかった、not_copyable は「写す」でない候補、conflict は並んだ書き込みに外れた
+export const secretTransferProblem = z.enum(["name_not_allowed", "cloud_key_not_allowed", "value_too_long", "name_taken", "not_found", "unreadable", "not_copyable", "conflict"]);
+export type SecretTransferProblem = z.infer<typeof secretTransferProblem>;
+export const secretTransferResult = z.strictObject({ status: secretTransferStatus, reason: secretTransferProblem.nullable(), secret_id: idOf("sec").nullable() });
+export type SecretTransferResult = z.infer<typeof secretTransferResult>;
+
+// 確定した候補 1 件。kind・location・source_name は探した結果の候補から写したもので、マシンはこれで値を読む。値の欄は形の上で持たない
+export const secretTransferEntry = z.strictObject({
+  target: secretTransferTarget,
+  kind: secretKind,
+  location: secretLocation,
+  // PC での名前（環境変数の名前か、ファイルを指す名前）。登録する名前は target.name
+  source_name: secretName.nullable(),
+  result: secretTransferResult.nullable(),
+});
+export type SecretTransferEntry = z.infer<typeof secretTransferEntry>;
+
+// 本人が確定した転送 1 回（MACHINE#<マシン> / SECRET_TRANSFER#<確定の ID>）。上書き。マシンが値を送れるのは deliver_by までの 1 回だけで、
+// 受けたら delivered にして候補ごとの結果を書く。名前と場所は探した結果と同じく 1 日で消す
+export const secretTransferRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  transfer_id: idOf("stf"),
+  // 確定した本人。受け取りの関数は、この人の書ける置き場にだけ登録する
+  user_id: idOf("usr"),
+  scan_id: idOf("scn"),
+  state: secretTransferState,
+  entries: z.array(secretTransferEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
+  deliver_by: utcDateTime,
+  delivered_at: utcDateTime.nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SecretTransferRow = z.infer<typeof secretTransferRow>;
+export const secretTransferKey = (row: Pick<SecretTransferRow, "machine_id" | "transfer_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_TRANSFER#${row.transfer_id}` });
+
 // マシンが最後に知らせた開発コンテナの一覧（MACHINE#<マシン> / DEV_CONTAINERS）。上書き
 export const devContainersRow = overwriteRow(1, {
   machine_id: idOf("mch"),
@@ -1373,6 +1433,7 @@ export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfU
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
 export const ndfPullCodec = rowCodec({ latest: { version: 1, schema: ndfPullRow }, writeVersion: 1, keyOf: ndfPullKey });
 export const secretScanCodec = rowCodec({ latest: { version: 1, schema: secretScanRow }, writeVersion: 1, keyOf: secretScanKey });
+export const secretTransferCodec = rowCodec({ latest: { version: 1, schema: secretTransferRow }, writeVersion: 1, keyOf: secretTransferKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });

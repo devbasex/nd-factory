@@ -71,30 +71,33 @@ describe("応答の署名の鍵（反映のパイプラインがある設置）"
     ]);
   });
 
-  it("ロールの方針で署名を許すのは、マシンの API の関数へ、応答キーだけ。配布キーを指すロールの方針は無い", () => {
+  it("ロールの方針で署名を許すのは、マシンの API の関数と受け取りの関数へ、応答キーだけ。配布キーを指すロールの方針は無い", () => {
     const signing = all().flatMap(([, r]) =>
       r.Type !== "AWS::IAM::Policy"
         ? []
         : (r.Properties!["PolicyDocument"] as { Statement: Statement[] }).Statement.filter((s) => [s.Action].flat().some((a) => /^kms:(Sign|GetPublicKey|\*)/.test(a))).map((s) => ({ s, roles: r.Properties!["Roles"] })),
     );
-    const role = (fnOf("acme-test-machine-api")[1].Properties!["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const roleOf = (name: string) => (fnOf(name)[1].Properties!["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const sign = { Effect: "Allow", Action: ["kms:Sign", "kms:GetPublicKey"], Resource: { "Fn::GetAtt": [key("ResponseKey")[0], "Arn"] } };
     expect(signing).toEqual([
-      { s: { Effect: "Allow", Action: ["kms:Sign", "kms:GetPublicKey"], Resource: { "Fn::GetAtt": [key("ResponseKey")[0], "Arn"] } }, roles: [{ Ref: role }] },
+      { s: sign, roles: [{ Ref: roleOf("acme-test-machine-api") }] },
+      { s: sign, roles: [{ Ref: roleOf("acme-test-secret-intake") }] },
     ]);
     const policies = JSON.stringify(all().filter(([, r]) => r.Type.startsWith("AWS::IAM::")));
     expect(policies).not.toContain(key("DistributionKey")[0]);
   });
 
-  it("証明のパラメーターの既定は空で、マシンの API へ鍵と証明を、api-fn へ証明だけを渡し、ほかの関数へ渡さない", () => {
+  it("証明のパラメーターの既定は空で、マシンの API と受け取りの関数へ鍵と証明を、api-fn へ証明だけを渡し、ほかの関数へ渡さない", () => {
     expect(built.template.toJSON().Parameters.ResponseKeyChain).toMatchObject({ Type: "String", Default: "" });
     expect(envOf("acme-test-machine-api")).toMatchObject({
       RESPONSE_KEY_ARN: { "Fn::GetAtt": [key("ResponseKey")[0], "Arn"] },
       RESPONSE_KEY_CHAIN: { Ref: "ResponseKeyChain" },
     });
+    expect(envOf("acme-test-secret-intake")).toMatchObject({ RESPONSE_KEY_ARN: { "Fn::GetAtt": [key("ResponseKey")[0], "Arn"] }, RESPONSE_KEY_CHAIN: { Ref: "ResponseKeyChain" } });
     expect(envOf("acme-test-api-fn")["RESPONSE_KEY_CHAIN"]).toEqual({ Ref: "ResponseKeyChain" });
     expect(envOf("acme-test-api-fn")).not.toHaveProperty("RESPONSE_KEY_ARN");
     const given = all().filter(([, r]) => r.Type === "AWS::Lambda::Function" && JSON.stringify(r.Properties?.["Environment"] ?? {}).includes("RESPONSE_KEY_"));
-    expect(given.map(([, r]) => r.Properties!["FunctionName"]).sort()).toEqual(["acme-test-api-fn", "acme-test-machine-api"]);
+    expect(given.map(([, r]) => r.Properties!["FunctionName"]).sort()).toEqual(["acme-test-api-fn", "acme-test-machine-api", "acme-test-secret-intake"]);
   });
 });
 

@@ -14,7 +14,7 @@ import { AppStack } from "../lib/app-stack.ts";
 import { checkTemplateStage } from "../lib/assembly-check.ts";
 import { confirmationStage } from "../lib/confirmation-stage.ts";
 import { MACHINE_API_ENV } from "../../packages/contracts/test/fixtures/machine-env.ts";
-import { MACHINE_API_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
+import { MACHINE_API_GRANTS, SECRET_INTAKE_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
 import {
   BASE_SETTINGS,
@@ -359,13 +359,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作の 51 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定の 53 の操作と、プロジェクトと仕事のリポジトリと共有文書とクラウドの連携の 28 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(21 + 51 + 28 + 4 + 7 + 3 + 8);
+    expect(expected).toHaveLength(21 + 53 + 28 + 4 + 7 + 3 + 8);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -731,6 +731,20 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     expect(MACHINE_API_GRANTS).not.toHaveProperty("usage");
   });
 
+  it("PC から転送の値を受ける関数の許可は、apps/api のテストが触ってよいとするテーブルと操作と同じで、起点が読む環境変数だけを受ける（#1505）", () => {
+    const fn = "acme-test-secret-intake";
+    const indexes = JSON.stringify(statementsFor(built.template, functionNamed(built.template, fn), "dynamodb:Query"));
+    const granted = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => {
+      const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${purpose}`).id, "Arn"] }, "/index/*"]] };
+      return [purpose, [...tableActions(fn, purpose), ...(indexes.includes(JSON.stringify(index)) ? ["QueryIndex"] : [])].sort()];
+    });
+    const expected = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => [purpose, [...(SECRET_INTAKE_GRANTS[purpose] ?? [])].sort()]);
+    expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(expected));
+    const given = Object.keys(variablesOf(functionNamed(built.template, fn)));
+    expect(given.filter((name) => ![...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional].includes(name))).toEqual([]);
+    expect(given).toEqual(expect.arrayContaining(["LOCAL_TABLE", "SECRETS_TABLE", "API_URL", "SECRETS_KEY_ID", "WEB_ORIGIN", "ND_RUNTIME_MIN_VERSION"]));
+  });
+
   it("マシンの API の関数に、起点が読む必須の環境変数をすべて渡し、使わないものを渡さない（#943）", () => {
     const given = Object.keys(variablesOf(functionNamed(built.template, "acme-test-machine-api")));
     expect(MACHINE_API_ENV.required.filter((name) => !given.includes(name))).toEqual([]);
@@ -902,16 +916,18 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(stage?.Properties?.["AutoDeploy"]).toBe(true);
   });
 
-  it("エンドポイント machine の経路は JWT の認可を持たず、api-fn でなく machine の関数へつながる", () => {
+  it("エンドポイント machine の経路は JWT の認可を持たず、api-fn でなく machine の関数へつながる。PC から転送の値の受け取りだけは受け取りの関数へつながる", () => {
     const routes = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::ApiGatewayV2::Route");
     const machine = routes.filter((r) => String(r.Properties?.["RouteKey"]).startsWith("POST /v1/machine/"));
     expect(machine.length).toBeGreaterThan(0);
-    for (const route of machine) {
+    const targets = machine.map((route) => {
       expect(route.Properties?.["AuthorizationType"]).toBe("NONE");
       expect(route.Properties?.["AuthorizerId"]).toBeUndefined();
       const integrationId = JSON.stringify(route.Properties?.["Target"]).match(/"Ref":"([^"]+)"/)?.[1] ?? "";
-      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.["IntegrationUri"])).toContain("MachineApiFunction");
-    }
+      const uri = JSON.stringify(resources(built.template)[integrationId]?.Properties?.["IntegrationUri"]);
+      return [String(route.Properties?.["RouteKey"]), uri.includes("SecretIntakeFunction") ? "intake" : uri.includes("MachineApiFunction") ? "machine" : "other"];
+    });
+    expect(targets.filter(([, to]) => to !== "machine")).toEqual([["POST /v1/machine/secret_transfers/deliver", "intake"]]);
   });
 
   it("人が呼ぶ操作を受ける api-fn は、表 local の読み書き・キーの使用・接続の管理の権限を持つ", () => {

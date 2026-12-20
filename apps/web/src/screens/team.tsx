@@ -27,6 +27,7 @@ import { ProjectNewScreen } from "./project-new.tsx";
 import { ProjectSettingsScreen } from "./project-settings.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
 import { SecretList } from "./secrets.tsx";
+import { SecretTransfer } from "./secret-transfer.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { FROM_LIST, usePaneFocus } from "./settings/settings-pane.tsx";
 import { ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
@@ -733,7 +734,13 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
         id: "secrets",
         title: "settings.secrets.title",
         ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
-        body: <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} editable={owner} onCount={setSecrets} />,
+        body: (
+          <>
+            <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} editable={owner} onCount={setSecrets} />
+            {/* PC から転送して登録するのは、登録できる持ち主だけ */}
+            {owner ? <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} /> : null}
+          </>
+        ),
       },
       {
         id: "usage",

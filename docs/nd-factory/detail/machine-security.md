@@ -8,6 +8,8 @@ covers:
   - "infra/lib/response-key-chain.ts"
   - "infra/lib/response-keys.ts"
   - "infra/lib/runtime-release.ts"
+  - "apps/api/test/modules/heartbeat-reply.test.ts"
+  - "infra/test/response-keys.test.ts"
 ---
 # 手元のマシンの守り
 
@@ -152,7 +154,7 @@ nd ランタイムは、登録のコマンドの `--distribution-key` で渡さ�
 | 主体 | 配布キー | 応答キー | 許可を書く所 |
 | --- | --- | --- | --- |
 | 反映のステージの役割 | `kms:Sign`・`kms:GetPublicKey` | `kms:GetPublicKey` | 鍵の側の方針 |
-| `MachineApiFunction` のロール | 無し | `kms:Sign`・`kms:GetPublicKey` | ロールの方針（この鍵だけ） |
+| `MachineApiFunction` と `SecretIntakeFunction`（[PC から転送](../secret-transfer.md#値の届け方) の値を受ける関数）のロール | 無し | `kms:Sign`・`kms:GetPublicKey` | ロールの方針（この鍵だけ） |
 | ほかのすべての主体 | 署名を明示で拒む | 許可を足さない | 配布キーの側の方針 |
 
 - **反映のステージの役割への許可は、鍵の側だけに書く**。パイプラインのスタックのほうが先に反映され、鍵の ID を知れない。役割の側に書くと、資源を `*` に広げることになる
@@ -170,7 +172,7 @@ nd ランタイムは、登録のコマンドの `--distribution-key` で渡さ�
 | 証明を作れない | 警告を出し、今の証明のまま反映を続ける。まだ始めていなければ、署名なしのまま続く |
 | 今の証明を読めない | 反映を止める。空で反映すると、固定したマシンがすべて応答を受けなくなる |
 
-- `MachineApiFunction` へは `RESPONSE_KEY_ARN`（応答キー）と `RESPONSE_KEY_CHAIN`（証明）を渡す。`api-fn` へは、登録のコマンドに配布キーを入れるため、`RESPONSE_KEY_CHAIN` だけを渡す
+- `MachineApiFunction` と `SecretIntakeFunction` へは `RESPONSE_KEY_ARN`（応答キー）と `RESPONSE_KEY_CHAIN`（証明）を渡す。どちらもエンドポイント machine の応答を返すので、どちらの応答にも署名が要る。`api-fn` へは、登録のコマンドに配布キーを入れるため、`RESPONSE_KEY_CHAIN` だけを渡す
 - **証明は反映のたびに作り直す**。期限が近いかの判定を持たずに済み、最後に証明を作った反映から 1 年の間は切れない。切れるとマシンは応答を受けなくなり、反映すれば戻る
 - **鍵を作る反映と、署名を始める反映を分ける**。1 回で行うには `cdk deploy` を 2 度打つ必要があり、途中で失敗したときの状態が増える
 - **パイプラインの無い設置では始めない**。証明できる主体を反映のステージの役割だけに絞っているためである。鍵も作らず、API は署名なしで動く

@@ -18,6 +18,13 @@ covers:
   - "apps/api/src/modules/local/secret-scans.ts"
   - "apps/web/src/screens/secret-transfer.tsx"
   - "packages/contracts/src/operations/secret-scans.ts"
+  - "packages/contracts/src/operations/secret-transfers.ts"
+  - "apps/api/src/modules/local/secret-transfers.ts"
+  - "apps/nd-runtime/src/secret-read.ts"
+  - "apps/api/test/modules/secret-transfers.test.ts"
+  - "apps/nd-runtime/test/secret-read.test.ts"
+  - "apps/nd-runtime/test/secret-transfers-run.test.ts"
+  - "apps/web/e2e/secret-transfer.spec.ts"
 ---
 # シークレットの管理
 
@@ -36,7 +43,10 @@ API キー・npm などのレジストリの token・DB の接続情報を、利
 | PC から転送の探す場所と推す扱い | `packages/contracts/data/secret-sources.json`・`packages/contracts/src/secret-sources.ts` | [PC から転送](../secret-transfer.md#見つける場所) で探す場所の一覧・転送の候補の形・候補ごとの推す扱いの判定。値の欄を持たない |
 | 転送の候補を探す読み手 | `apps/nd-runtime/src/secret-scan.ts` | 決めた場所だけを読み、名前・種類・場所・大きさ・推す扱いだけの候補を作る。読んだ中身はその場で捨てる。ハートビートの `has_secret_scans` で知り、`machine.secret_scans.list` で依頼を受け、`machine.secret_scans.update` で候補を返す（`apps/nd-runtime/src/run.ts`） |
 | 転送の候補を探す依頼 | `packages/contracts/src/operations/secret-scans.ts`・`apps/api/src/modules/local/secret-scans.ts` | 本人だけの `secret_scans.create`（人に限る）と `secret_scans.list`（委任とほかの人には 404）。依頼と候補は、行 `MACHINE#<マシン>` / `SECRET_SCAN#<依頼の ID>` に 1 日の TTL で置く。名前と場所は操作の記録とログに書かない |
-| PC から転送のフロント | `apps/web/src/screens/secret-transfer.tsx` | 設定の「アカウント」の「シークレット」で PC を選んで探すよう頼み、候補を推す扱いごとに並べる。値の欄を持たない。選んで送る確定はまだ無い |
+| 転送の確定 | `packages/contracts/src/operations/secret-transfers.ts`・`apps/api/src/modules/local/secret-transfers.ts` | 本人だけの `secret_transfers.create`（人に限る）と `secret_transfers.list`（委任とほかの人には 404）。確定は候補ごとの登録先だけを持ち、行 `MACHINE#<マシン>` / `SECRET_TRANSFER#<確定の ID>` に置く。期限と 1 回だけの受け取りは [値の届け方](../secret-transfer.md#値の届け方) にある。nd ランタイムは、ハートビートの `has_secret_transfers` で知り、`machine.secret_transfers.list` で確定を読む |
+| 転送の値を読む | `apps/nd-runtime/src/secret-read.ts` | 確定を受け取った後に、その候補の値だけを読み、`machine.secret_transfers.deliver` で送る。読み方は [環境変数の値の読み方](../secret-transfer.md#値の届け方) にある。読んだ値はファイルにもログにも書かない |
+| 転送の値の登録 | `apps/api/src/modules/secrets/index.ts` の `createTransferRegister` | 受け取りの関数が、確定した本人を主体にして `secrets.create` と `secrets.update` の処理をそのまま呼ぶ。席・書ける人・断る名前と値・名前の重なりを、フロントからの登録と 2 つ持たない |
+| PC から転送のフロント | `apps/web/src/screens/secret-transfer.tsx` | 設定の「アカウント」と「チーム」（持ち主だけ）の「シークレット」で、PC を選んで探すよう頼み、候補を推す扱いごとに並べ、選んだ行を確定して行ごとの結果を出す。値の欄を持たない |
 | 操作の形 | `packages/contracts/src/operations/secrets.ts` | 操作の入力・応答・理由のコード |
 | 操作の処理 | `apps/api/src/modules/secrets/` | 置き場ごとの見せ方と書ける人・暗号化と復号（4 KB を超える値は AWS Encryption SDK で包む）・セッションに当たる行の選び方 |
 | 移したプロジェクトの行を消す | `apps/api/src/modules/secrets/purge.ts` | [移したかアーカイブしたプロジェクトの行](#移したかアーカイブしたプロジェクトの行を消す) を、定期ジョブ（`apps/api/src/entries/scheduled-fn.ts`）の仕事の 1 つとして消す |
@@ -100,12 +110,13 @@ flowchart LR
 
 **鍵の側の方針で、CloudFormation の実行のロールによる削除の予約と無効化を拒む。** 反映は人を待たずに進むので、1 回の誤った反映で鍵を失わないようにする。このロールは鍵の方針を書き換えられるので、拒否を外す反映と消す反映を 2 回に分ければ消せる。ロールは Principal でなく条件の ARN で指す。Principal に書くと、ロールが無いと鍵を作れず、ロールを作り直すと拒否が外れる。
 
-境界は上限なので、それだけでは関数は鍵を使えない。鍵を使えるのは次の 2 つだけで、どちらもシークレットの用途の文脈に限る。テーブルは、ほかに定期ジョブが、鍵を持たずに行を消すためだけに使う。[行の版を上げる](database.md#行の版を上げる) ときの移行の関数と数え上げの関数も、鍵を持たずに暗号文のまま行を読み、移行の関数だけが行を書き直す。設置の初期化の手順も、人が持つ復旧のキーも増えない。
+境界は上限なので、それだけでは関数は鍵を使えない。鍵を使えるのは次の 3 つだけで、いずれもシークレットの用途の文脈に限る。テーブルは、ほかに定期ジョブが、鍵を持たずに行を消すためだけに使う。[行の版を上げる](database.md#行の版を上げる) ときの移行の関数と数え上げの関数も、鍵を持たずに暗号文のまま行を読み、移行の関数だけが行を書き直す。設置の初期化の手順も、人が持つ復旧のキーも増えない。
 
 | 関数 | 鍵 | テーブル `secrets` |
 | --- | --- | --- |
 | `api-fn` | `kms:Encrypt`・`kms:GenerateDataKey`（4 KB を超える値を包むデータキー。包んだデータキーの復号は持たない） | 読み書き |
 | マシンの API の関数 | `kms:Decrypt` | 読み取り（`GetItem`・`Query`） |
+| 受け取りの関数（`secret-intake`） | `kms:Encrypt`・`kms:GenerateDataKey`。`api-fn` と同じで復号は持たない | 読み書き（`GetItem`・`Query`・`PutItem`・`UpdateItem`・`ConditionCheckItem`）。[PC から転送](../secret-transfer.md#値の届け方) の値を受ける `machine.secret_transfers.deliver` だけを受け持ち、マシンの API の関数はこの経路を持たない |
 | 定期ジョブの関数 | 無い | 全体の読み出し（`Scan`）・置き場ごとの読み出し（`Query`）と行の削除（`DeleteItem`）。[移したかアーカイブしたプロジェクトの行](#移したかアーカイブしたプロジェクトの行を消す) と、退会した利用者・消したチームの置き場の行を消すため |
 | 移行の関数（`row-migrate`） | 無い | 全体の読み出し（`Scan`）・1 行の読み取り（`GetItem`）と行の書き直し（`PutItem`）。前の版の行を次の版へ移すため |
 | 数え上げの関数（`row-census`） | 無い | 全体の読み出し（`Scan`）だけ。前の版の行の残りを数えるため |
@@ -365,7 +376,7 @@ DynamoDB に KMS で暗号化して置く。比べた基準は、作る量・続
 
 ## これから作るもの
 
-残るのは、[AWS と Google Cloud の 1 時間の証明](#1-時間の証明oidc) と、[動いているセッションへ後から渡す](#動いているセッションへ後から渡す) ことのうちの、値の変更と削除を届ける所と、画面の届いたかの 1 行である。PC の認証情報をまとめて登録する [PC から転送](../secret-transfer.md) は、設計の承認を受け、値の上限と大きい値の暗号化、探す場所の一覧・推す扱いの判定・nd ランタイムが候補を探す読み手までを作った。読み手を API とハートビートへつなぎ、設定の「アカウント」の「シークレット」に候補を出すまでを作った。選んで確定して値を送る所（`secret_transfers.*`・受け取りの関数）から先はまだ無い。
+残るのは、[AWS と Google Cloud の 1 時間の証明](#1-時間の証明oidc) と、[動いているセッションへ後から渡す](#動いているセッションへ後から渡す) ことのうちの、値の変更と削除を届ける所と、フロントの届いたかの 1 行である。PC の認証情報をまとめて登録する [PC から転送](../secret-transfer.md) は、設計の承認を受け、値の上限と大きい値の暗号化、探す場所の一覧・推す扱いの判定・nd ランタイムが候補を探す読み手までを作った。読み手を API とハートビートへつなぎ、設定の「アカウント」と「チーム」の「シークレット」で候補を選んで確定し、PC が値を受け取りの関数へ送って登録する所（`secret_transfers.*`・`machine.secret_transfers.*`）までを作った。「自分の仕事」の相談で作る案と、利用者の置き場の名前の行を渡すプロジェクトごとにする所はまだ無い。
 
 ### 1 時間の証明（OIDC）
 
