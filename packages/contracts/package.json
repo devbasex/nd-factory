@@ -29,6 +29,7 @@
     "./relay-rules": "./src/relay-rules.ts",
     "./data": "./src/data.ts",
     "./secret-tools": "./src/secret-tools.ts",
+    "./secret-rules": "./src/secret-rules.ts",
     "./data/nd-relay-container-setup.sh": "./data/nd-relay-container-setup.sh",
     "./client": "./src/client.ts",
     "./row-codec": "./src/row-codec.ts",

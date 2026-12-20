@@ -37,14 +37,16 @@ export function addSecretStore(stack: Stack, s: Settings): SecretStore {
   return { key, table };
 }
 
-// 登録を受ける関数には、値の暗号化だけを許す。復号を許さないので、この関数を乗っ取られても登録済みの値は読めない
+// 登録を受ける関数には、値の暗号化だけを許す。復号を許さないので、この関数を乗っ取られても登録済みの値は読めない。
+// 4 KB を超える値は AWS Encryption SDK でデータキーに包むので、データキーを作る GenerateDataKey も許す（平文のデータキーを返すが、
+// 包んだデータキーの復号は許さないので、登録済みの値は読めないまま）
 export function grantSecretEncrypt(fn: IFunction, key: Key): void {
-  grantSecretKey(fn, key, "kms:Encrypt");
+  grantSecretKey(fn, key, ["kms:Encrypt", "kms:GenerateDataKey"]);
 }
 
 // セッションへ値を渡す関数には、値の復号と、表 secrets の読み取りだけを許す
 export function grantSecretDelivery(fn: IFunction, { key, table }: SecretStore): void {
-  grantSecretKey(fn, key, "kms:Decrypt");
+  grantSecretKey(fn, key, ["kms:Decrypt"]);
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [table.table.tableArn] }));
 }
 
@@ -53,10 +55,11 @@ export function grantSecretPurge(fn: IFunction, { table }: SecretStore): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Scan", "dynamodb:DeleteItem"], resources: [table.table.tableArn] }));
 }
 
-const grantSecretKey = (fn: IFunction, key: Key, action: "kms:Encrypt" | "kms:Decrypt"): void =>
+type SecretKeyAction = "kms:Encrypt" | "kms:GenerateDataKey" | "kms:Decrypt";
+const grantSecretKey = (fn: IFunction, key: Key, actions: readonly SecretKeyAction[]): void =>
   void fn.addToRolePolicy(
     new PolicyStatement({
-      actions: [action],
+      actions: [...actions],
       resources: [key.keyArn],
       conditions: { StringEquals: { "kms:EncryptionContext:purpose": SECRET_CONTEXT.purpose } },
     }),

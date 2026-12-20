@@ -587,7 +587,7 @@ describe("ハートビート", () => {
   });
 
   it("動いているセッションに、値を含まないプロジェクトの設定の写しを返す。シークレットとクラウドは、そのセッションに渡すものだけ（#1143）", async () => {
-    const at = setup({ encrypt: async (value) => new Uint8Array(Buffer.from(value)) });
+    const at = setup({ encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
     const secret = async (name: string, value: string) => (await at.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "env", delivery: "ask", value, description: "社内のレジストリ" })).item["secret_id"] as never;
     const given = await secret("ACME_TOKEN", "acme-secret-value-1");
     await secret("ACME_OTHER", "acme-secret-value-2");

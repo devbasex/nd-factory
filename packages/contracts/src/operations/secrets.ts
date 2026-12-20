@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
-import { secretDelivery, secretDescription, secretHolderId, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName } from "../rows/secrets.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -55,7 +55,7 @@ const SECRETS = [secret(1, {}), secret(2, { name: "NPM_CONFIG_USERCONFIG", kind:
 
 // 値の長さはバイトで数えるため、ここでは文字の数だけを見て、正しい上限は操作が照らす。環境変数に入れられない NUL は受けない
 // eslint-disable-next-line no-control-regex
-const value = z.string().min(1).max(4096).regex(/^[^\u0000]*$/);
+const value = z.string().min(1).max(SECRET_VALUE_MAX_BYTES).regex(/^[^\u0000]*$/);
 
 const common = { kind: secretKind, delivery: secretDelivery, description: secretDescription.optional() };
 const projects = { project_ids: z.array(idOf("prj")).max(100) };

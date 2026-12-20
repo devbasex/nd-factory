@@ -655,7 +655,7 @@ describe("repairIdentity（旧形式の補い）", () => {
 
 describe("表の行の種類の RowCodec", () => {
   // 版を上げる途中の行の種類（読み手だけが次の版を読み、書き手は前の版で書く 1 回目の反映）
-  const RAISING = ["local_input"];
+  const RAISING = ["local_input", "secret_value"];
 
   it("版を上げる途中の行のほかは、どの行の種類も版 1 だけを読み書きする", () => {
     for (const spec of Object.values(TABLES)) {
@@ -667,6 +667,11 @@ describe("表の行の種類の RowCodec", () => {
         expect(ROW_CODECS[row.name]).toBe(row.codec);
       }
     }
+  });
+
+  it("secret_value: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く。包んだ暗号文だけを版 2 の書き手が書く（#1505）", () => {
+    const codec = ROW_CODECS["secret_value"]!;
+    expect([codec.latest.version, codec.previous?.version, codec.writeVersion, codec.downgradable]).toEqual([2, 1, 1, true]);
   });
 
   it("local_input: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く（画像を添える #1045 の 1 回目の反映）", () => {

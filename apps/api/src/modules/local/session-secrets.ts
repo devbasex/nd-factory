@@ -3,7 +3,7 @@ import { clisOfSecretNames, sessionCli, type SessionCli, type SessionSecrets, ty
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, type MachineRow, type SealedSecrets, type SessionContainerRow, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
-import { secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
+import { SESSION_SECRET_VALUES_MAX_BYTES, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -70,7 +70,9 @@ export async function deliverSecrets(db: Db, machine: MachineRow, request: Reque
   const values = await Promise.all(chosen.map(({ row }) => load(db, secretValueCodec, secretValueKey(row), "secrets")));
   if (chosen.length !== ids.length || values.includes(null)) return refused("secret_gone");
 
-  const plain: SessionSecrets = await Promise.all(chosen.map(async ({ row }, k) => ({ name: row.name, kind: row.kind, value: await decrypt(values[k]!.row.ciphertext, row) })));
+  const plain: SessionSecrets = await Promise.all(chosen.map(async ({ row }, k) => ({ name: row.name, kind: row.kind, value: await decrypt(values[k]!.row, row) })));
+  // 合計の上限は、値を読んで初めて分かる。超えたら、どれも渡さない（docs/nd-factory/secret-transfer.md の「上限」）
+  if (plain.reduce((sum, { value }) => sum + Buffer.byteLength(value), 0) > SESSION_SECRET_VALUES_MAX_BYTES) return refused("secrets_too_large");
   return {
     ok: true,
     sealed: await sealCode(request.public_key, JSON.stringify(plain), "session-secrets"),
