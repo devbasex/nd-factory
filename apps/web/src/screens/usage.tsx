@@ -6,7 +6,7 @@ import type { FrameState, ListRow, RouteScreenProps } from "../app/operations.ts
 import { useI18n } from "../i18n/context.ts";
 import { planKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -120,7 +120,7 @@ function CapForm({ usage, action, online }: { usage: Usage; action: SettingsActi
           {t("screens.usage.actions.save")}
         </Button>
       </p>
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={below !== null}
         title={t("screens.usage.below.title")}
         body={t("screens.usage.below.body")}

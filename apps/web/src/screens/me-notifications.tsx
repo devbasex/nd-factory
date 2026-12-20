@@ -4,7 +4,8 @@ import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { FormDialog } from "../ui/form-dialog.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
@@ -210,7 +211,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
           </ul>
         )}
       </ReadList>
-      <ConfirmDialog
+      <FormDialog
         open={adding === "web_push"}
         title={t("screens.me.targets.addDevice")}
         body={t("screens.me.targets.addDeviceBody")}
@@ -219,8 +220,8 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         onClose={close}
       >
         {detailsChoice}
-      </ConfirmDialog>
-      <ConfirmDialog
+      </FormDialog>
+      <FormDialog
         open={adding === "slack"}
         title={t("screens.me.targets.addSlack")}
         body={t("screens.me.targets.addSlackBody")}
@@ -230,8 +231,8 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
       >
         <TextField label={t("fields.notification_targets_create.webhook_url.label")} value={url} onChange={setUrl} errorKey={errors["webhook_url"]} />
         {detailsChoice}
-      </ConfirmDialog>
-      <ConfirmDialog
+      </FormDialog>
+      <RetiringConfirmDialog
         open={revealing !== null}
         title={t("screens.me.targets.showDetailsTitle")}
         body={t("screens.me.targets.detailsRisk")}
@@ -239,7 +240,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         onConfirm={() => revealing !== null && setShown(revealing, true)}
         onClose={() => setRevealing(null)}
       />
-      <ConfirmDialog
+      <FormDialog
         open={batching !== null}
         title={t("screens.me.targets.digestTitle")}
         body={t("screens.me.targets.digestBody")}
@@ -248,8 +249,8 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         onClose={() => setBatching(null)}
       >
         <TextField label={t("screens.me.targets.digestHours")} value={hours} onChange={setHours} errorKey={hoursError} />
-      </ConfirmDialog>
-      <ConfirmDialog
+      </FormDialog>
+      <RetiringConfirmDialog
         open={removing !== null}
         title={t("screens.me.targets.removeTitle")}
         body={t("screens.me.targets.removeBody")}

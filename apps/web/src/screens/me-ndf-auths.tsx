@@ -8,7 +8,7 @@ import { formatDateTime, formatShortDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { useExternalLink } from "../ui/external-link.ts";
 import { Menu, MenuGroup, type MenuIcon, MenuItem } from "../ui/menu.tsx";
@@ -221,7 +221,7 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
       <ul className="nd-auth-rows">{OPTIONAL.map((kind) => row(kind))}</ul>
       <h3>{t("settings.machines.auth.perProject")}</h3>
       <p className="nd-note">{t("settings.machines.auth.perProjectLead")}</p>
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={removing !== null}
         title={t("settings.machines.auth.removeTitle")}
         body={t("settings.machines.auth.removeBody", { name: removing === null ? "" : titleOf(t, removing) })}
@@ -232,7 +232,7 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
         {value.running_sessions === 0 ? null : (
           <p role="alert">{t(removing?.kind === "claude" ? "settings.machines.auth.removeRunningClaude" : "settings.machines.auth.removeRunning", { count: value.running_sessions })}</p>
         )}
-      </ConfirmDialog>
+      </RetiringConfirmDialog>
       <AskDialog action={action} />
     </div>
   );

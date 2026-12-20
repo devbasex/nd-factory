@@ -3,7 +3,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { FormDialog } from "../../ui/form-dialog.tsx";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
@@ -82,7 +82,7 @@ function TerminalDialog({ session, container, onClose }: { session: SessionRow; 
   const { command, attach } = connectCommand(session);
   const shell = shellCommand(session.container_id, container);
   return (
-    <ConfirmDialog open title={t("local.session.terminal")} body={t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume")} closeLabel={t("common.close")} onClose={onClose}>
+    <FormDialog open title={t("local.session.terminal")} body={t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume")} closeLabel={t("common.close")} onClose={onClose}>
       {shell === null ? null : (
         <section data-part="terminal-shell">
           <h3>{t("local.session.terminalOpenShell")}</h3>
@@ -105,7 +105,7 @@ function TerminalDialog({ session, container, onClose }: { session: SessionRow; 
           </>
         ) : null}
       </section>
-    </ConfirmDialog>
+    </FormDialog>
   );
 }
 

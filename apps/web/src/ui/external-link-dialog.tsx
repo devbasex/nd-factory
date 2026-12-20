@@ -33,7 +33,7 @@ export function ExternalLinkDialog({ href, onAllow, onClose }: ExternalLinkDialo
     onClose();
   };
   return (
-    <ConfirmDialog open title={t("externalLink.title")} body={t("externalLink.body")} confirmLabel={t("externalLink.open")} onConfirm={open} onClose={onClose}>
+    <ConfirmDialog reason="sent" open title={t("externalLink.title")} body={t("externalLink.body")} confirmLabel={t("externalLink.open")} onConfirm={open} onClose={onClose}>
       <p>
         <code className="nd-url">{href}</code>
       </p>

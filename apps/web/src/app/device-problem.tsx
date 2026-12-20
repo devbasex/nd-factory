@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 
 // 端末のデータを使えないときの、開き直しと帯（web-data.md の「操作の 3 つの扱い」の「端末のデータを使えないとき」）。
 // 開いている途中と、ほかのタブがサインインのロックを持つ間は、帯を出さずに開き終えるのを待つ。それ以外で開けなければ、
@@ -77,7 +77,7 @@ export function DeviceProblemBanner({ problem, resignIn }: { problem: DeviceProb
     <div className="nd-banner" role="status" data-part="device-problem">
       <span>{t("device.owner.banner")}</span>
       {resignIn === null ? null : <Button onClick={open}>{t("device.owner.action")}</Button>}
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={discards !== null}
         title={t("device.owner.action")}
         body={discards !== null && discards.length > 0 ? t("device.owner.discards", { count: discards.length }) : t("device.owner.body")}

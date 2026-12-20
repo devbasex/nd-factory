@@ -8,7 +8,7 @@ import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ConfirmDialog, RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -292,6 +292,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       />
       {updating ? <UpdateMachineDialog client={client} io={io} onClose={() => setUpdating(false)} /> : null}
       <ConfirmDialog
+        reason="lost"
         open={removing !== null}
         title={t("screens.me.machines.removeTitle")}
         body={t("screens.me.machines.removeBody", { name: removing?.name ?? "" })}
@@ -446,7 +447,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
         ))}
       </ul>
       <p className="nd-note">{t("screens.me.machines.teams.publicHelp")}</p>
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={turningOff !== null}
         title={t("screens.me.machines.teams.offTitle")}
         body={t("screens.me.machines.teams.offBody", { team: turningOff?.name ?? "", machine: machine.name })}
@@ -465,7 +466,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
           onChange={setUse}
         />
         <FieldAlert errorKey={error} />
-      </ConfirmDialog>
+      </RetiringConfirmDialog>
       <AskDialog action={action} />
     </div>
   );

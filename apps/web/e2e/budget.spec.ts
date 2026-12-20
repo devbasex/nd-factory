@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { ACTION_TASKS, type ActionCounter, type ActionTaskName, assertActions, countTaskActions } from "./support/action-tasks.ts";
 import { BUDGET_SCENES, type BudgetSceneName, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
 import { resetDevice } from "./support/combos.ts";
 import { snapshotKinds } from "./support/device-db.ts";
@@ -202,4 +203,61 @@ test("終わりの表示が出る前に数を返さず、利用者の操作で�
   // 「承認待ち・問い合わせ」へは、入口を押して移る
   await counter.tap(page.locator('[data-nav="waiting"]:visible'));
   expect(await result).toEqual({ actions: 2, pages: 2 });
+});
+
+// ---- 主な作業のアクションの数（fewer-actions.md の「アクション」）。上の 9 場面とは数え方が違う ----
+
+async function openDummy(page: Page): Promise<void> {
+  await page.goto(DUMMY);
+  await expect(main(page).getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await expect(page.locator('[data-state="loading"]')).toHaveCount(0);
+}
+
+const settingsItem = (page: Page, id: string) => main(page).locator(`[data-item="${id}"]`);
+
+// どの作業も、会話か一覧を開いている所から始め、終わりの表示まで進める
+const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Promise<void>> = {
+  "A5 通知に詳しい内容を出す": async (page, user) => {
+    await openDummy(page);
+    const account = page.locator(".nd-account:visible");
+    await user.press(account.getByRole("button").first());
+    await user.press(account.getByRole("link", { name: "設定" }).first());
+    const item = settingsItem(page, "notifications");
+    await user.press(item.locator("> button"));
+    await user.press(item.getByRole("button", { name: "詳しい内容を表示する", exact: true }));
+    const dialog = page.getByRole("dialog");
+    await user.press(dialog.getByRole("button", { name: "詳しい内容を表示する", exact: true }));
+    await expect(dialog).toHaveCount(0);
+  },
+  "T3 プロジェクトを作成する": async (page, user) => {
+    await openDummy(page);
+    await user.press(page.locator("header").getByRole("button", { name: /すべてのチーム|全チーム/ }).first());
+    await user.press(page.locator('a[href*="new=1"]:visible').first());
+    const item = settingsItem(page, "projects");
+    await user.fill(item.getByLabel("名前", { exact: true }), "acme-docs");
+    await user.press(item.getByRole("radio", { name: "メイン" }).nth(2));
+    await user.press(item.getByRole("button", { name: "作成", exact: true }));
+    await expect(main(page).locator('[data-section="danger"]')).toBeVisible();
+  },
+};
+
+for (const task of ACTION_TASKS) {
+  test(`${task.name} はアクション ${task.actions} で終わる`, async ({ page }) => {
+    const user = countTaskActions();
+    await TASK_FLOWS[task.name](page, user);
+    assertActions(task.name, user.count(), task.actions);
+  });
+}
+
+test("アクションは、押す・選ぶ・入れる・待って戻るを 1 つずつ数え、決めた数より増えても減っても落ちる", async ({ page }) => {
+  await page.setContent('<button>次へ</button><select><option value="a">甲</option><option value="b">乙</option></select><input>');
+  const user = countTaskActions();
+  await user.press(page.locator("button"));
+  await user.select(page.locator("select"), "b");
+  await user.fill(page.locator("input"), "作り物の名前");
+  await user.waitBack(page.locator("button"));
+  expect(user.count()).toBe(4);
+  expect(() => assertActions("作り物の作業", user.count(), 4)).not.toThrow();
+  expect(() => assertActions("作り物の作業", user.count(), 3)).toThrow("増えた");
+  expect(() => assertActions("作り物の作業", user.count(), 5)).toThrow("減った");
 });

@@ -7,7 +7,7 @@ import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type Tone } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
@@ -203,7 +203,7 @@ function RemoveDialog({ open, row, scope, unknown, onConfirm, onClose }: { open:
   const { t } = useI18n();
   const next = unknown ? undefined : row.after_removal?.find((a) => a.removed === scope);
   return (
-    <ConfirmDialog
+    <RetiringConfirmDialog
       open={open}
       danger
       title={t("settings.ndf.edit.removeTitle", { scope: scopeName(t, scope) })}
