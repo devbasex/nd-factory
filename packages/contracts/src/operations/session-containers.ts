@@ -55,6 +55,8 @@ const sessionContainer = z.strictObject({
   resumed_at: at.optional(),
   // 再起動の途中（停止の後に、サーバーが再開を指示する）。再起動していなければ無い
   restarting: z.literal(true).optional(),
+  // 強制（支度をせずに止める・消す）で止めているか消している途中。強制でなければ無い。フロントは、無ければ支度の進みから強制に切り替えさせる
+  force: z.literal(true).optional(),
   // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。画面の「シークレットを渡す」が、まだ渡していないものを選ばせる
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // 後から渡したシークレットを、次の Bash の呼び出しと新しいシェルが読める（読み込みの仕組みを置いて始めた）。無ければ、後から渡すと 1 回の再開が要る（secrets.md の「画面」）

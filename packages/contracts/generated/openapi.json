@@ -36470,6 +36470,11 @@
                       "const": true
                     },
 
+                    "force": {
+                      "type": "boolean",
+                      "const": true
+                    },
+
                     "secret_ids": {
                       "maxItems": 64,
                       "type": "array",
@@ -36519,7 +36524,8 @@
                             "delete",
                             "push",
                             "run",
-                            "hand"
+                            "hand",
+                            "settle"
                           ]
                         },
                         {

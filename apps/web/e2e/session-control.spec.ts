@@ -156,6 +156,65 @@ test("「⋯」の「強制モード」は開くたびに外れていて、入�
   await expect(forceMode).toHaveCount(0);
 });
 
+// 支度の進みと切り替え（#1494。session-restarts.md の「支度の進みと切り替え」）
+test("止める前の支度の段階を出し、支度の途中から強制に切り替えるか、取りやめられる。確かめのダイアログは出さない（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  const prep = head.locator('[data-part="control-prep"]');
+  await head.getByRole("button", { name: "操作" }).click();
+  accept(world, "stop", "stopping");
+  become(world, { state: "stopping", step: "settle" });
+  await head.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(prep).toHaveAttribute("data-step", "settle", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("計画と実行を区切りのよい所で止めています");
+  // 引継ぎ文書の支度は、NDF の口が届くまで飛ばすことを出す
+  await expect(prep).toContainText("引継ぎ文書の更新は、NDF が対応するまで行いません");
+  await expect(prep.locator('[data-part="control-prep-overdue"]')).toHaveCount(0);
+
+  // 支度の途中から強制に切り替える
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "stop")).toEqual([
+    { machine_id: MACHINE, session_id: SES },
+    { machine_id: MACHINE, session_id: SES, force: true },
+  ]);
+  // 強制で止めている間は支度をしないので、支度の操作を出さない
+  become(world, { state: "stopping", step: "stop", force: true });
+  await expect(prep).toHaveCount(0, { timeout: 10_000 });
+  await expect(head.locator('[data-part="control-progress"]')).toBeVisible();
+
+  // push の段階で取りやめると、再開（取りやめ）を送り、動かし続ける
+  become(world, { state: "stopping", step: "push" });
+  await expect(prep).toHaveAttribute("data-step", "push", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("push していないコミットを自分のブランチへ push しています");
+  accept(world, "resume", "resuming");
+  await prep.getByRole("button", { name: "取りやめる" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  become(world, {});
+  await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
+});
+
+test("支度が上限を過ぎたら、そう出して強制に切り替えさせる。再起動は強制再起動に、削除は強制削除に切り替える（#1494）", async ({ page }) => {
+  const world = await openTalk(page, (w) => become(w, { state: "stopping", step: "settle", restarting: true, updated_at: new Date(Date.now() - 200_000).toISOString() }));
+  const head = page.locator(".nd-local-head");
+  const prep = head.locator('[data-part="control-prep"]');
+  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-overdue"]')).toContainText("上限の時間を過ぎました");
+  accept(world, "restart", "stopping");
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+
+  // 削除の支度は、確かめを受けた数のまま強制に切り替える。削除は取りやめさせない
+  become(world, { state: "deleting", step: "push" });
+  await expect(prep).toHaveAttribute("data-step", "push", { timeout: 10_000 });
+  await expect(prep.getByRole("button", { name: "取りやめる" })).toHaveCount(0);
+  accept(world, "delete", "deleting");
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "delete")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+});
+
 test("強制削除は、失われるものを示した確かめを通らなければ送らず、確かめた数を添えて強制で送る（#1494）", async ({ page }) => {
   const world = await openTalk(page);
   const head = page.locator(".nd-local-head");

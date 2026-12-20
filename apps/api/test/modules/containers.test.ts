@@ -99,7 +99,6 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.change("stop", session)).toMatchObject({ ok: true, item: { state: "stopping" } });
     expect(await at.change("stop", session)).toMatchObject({ ok: true, item: { state: "stopping" } });
     expect(await at.instructions()).toMatchObject([{ kind: "stop", generation: 2 }]);
-    expect(await at.change("resume", session)).toEqual(refusal(409, "state_mismatch"));
     await at.report(session, { kind: "stopped" });
     expect((await at.list())[0]).not.toHaveProperty("resumed_at");
     const resumed_at = new Date(at.now.ms).toISOString();
@@ -349,6 +348,77 @@ describe("強制再起動・強制停止・強制削除（#1494）", () => {
     const session = await at.running();
     expect(await at.change("stop", session, { force: true }, delegation(OWNER) as never)).toMatchObject({ status: 403 });
     expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+});
+
+describe("支度の進みと切り替え（#1494）", () => {
+  const forces = async (at: ReturnType<typeof setup>) => (await sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withForces: true, nowMs: at.now.ms })).instructions;
+  const restart = (at: ReturnType<typeof setup>, session_id: string, item: object = {}) => at.call(human(OWNER), "session_containers.restart", { machine_id: MCH, session_id, ...item }, false);
+
+  it("止める支度の段階を一覧に出す。強制でなければ一覧に強制の印は無い", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "step", step: "settle" });
+    expect(await at.list()).toMatchObject([{ state: "stopping", step: "settle" }]);
+    expect((await at.list())[0]).not.toHaveProperty("force");
+    await at.report(session, { kind: "step", step: "push" });
+    expect(await at.list()).toMatchObject([{ state: "stopping", step: "push" }]);
+  });
+
+  it("支度の途中に強制停止を押すと、新しい世代の強制の停止に切り替える。2 回目は何も書かない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    expect(await forces(at)).toMatchObject([{ kind: "stop", generation: 2 }]);
+    expect((await forces(at))[0]).not.toHaveProperty("force");
+    expect(await at.change("stop", session, { force: true })).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await forces(at)).toMatchObject([{ kind: "stop", generation: 3, force: true }]);
+    expect(await at.list()).toMatchObject([{ state: "stopping", force: true }]);
+    await at.change("stop", session, { force: true });
+    expect(await forces(at)).toMatchObject([{ generation: 3 }]);
+    // 前の世代（支度をしていた停止）の知らせは受けない
+    expect(await sessionReportsCreate(at.db, MCH, [{ session_id: session, generation: 2, kind: "stopped" } as SessionReport], at.now.ms)).toEqual(["closed"]);
+    expect(await at.report(session, { kind: "stopped" })).toEqual(["recorded"]);
+    expect(await at.list()).toMatchObject([{ state: "stopped" }]);
+    expect((await at.list())[0]).not.toHaveProperty("force");
+  });
+
+  it("再起動の支度の途中に強制再起動を押すと、再開の印を残したまま強制に切り替える", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    expect(await restart(at, session, { force: true })).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await forces(at)).toMatchObject([{ kind: "stop", generation: 3, force: true }]);
+    expect(await at.list()).toMatchObject([{ state: "stopping", restarting: true, force: true }]);
+  });
+
+  it("削除の支度の途中に強制削除を押すと、確かめを受けた数のまま強制に切り替える", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("delete", session, { confirmed: UNSAVED });
+    expect(await at.change("delete", session, { force: true })).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect(await forces(at)).toMatchObject([{ kind: "delete", generation: 3, force: true, confirmed: UNSAVED }]);
+  });
+
+  it("支度の途中に「再開」を押すと取りやめ、今渡している組のまま始める指示に替える。再起動の途中でも、止めた後に再開を重ねない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await forces(at)).toMatchObject([{ kind: "start", generation: 3 }]);
+    expect((await at.list())[0]).not.toHaveProperty("restarting");
+    expect(await at.report(session, { kind: "running" })).toEqual(["recorded"]);
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+
+  it("取りやめも、再開と同じ照らしを通す。使えなくなったチームのセッションは止めたままにする", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.use(TEAM, "off_keep");
+    expect(await at.change("resume", session)).toEqual(refusal(409, "team_not_enabled"));
+    expect(await at.list()).toMatchObject([{ state: "stopping" }]);
   });
 });
 
