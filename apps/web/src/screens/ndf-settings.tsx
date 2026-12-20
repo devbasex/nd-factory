@@ -27,7 +27,7 @@ import { SettingsFrame } from "./settings/settings-frame.tsx";
 
 // R23 ndf設定（#752。detail/ndf-settings.md）。スコープを先に選び、そのスコープに要る場所（所有PC・リポジトリ）だけを下で選ぶ（#1571）。
 // 所有PC とリポジトリでは、選んだ場所で NDF の今効いている値と決めたスコープを読み、ユーザーではユーザーの値を読む。
-// 値は、行を開いて変える（ndf-settings-edit.tsx）。
+// 値は、行を開いて変える（ndf-settings-edit.tsx）。検索で 1 件に絞れたら、その行を開く。
 // 値・スコープ・使わなかった理由は NDF の答えのままで、優先順位と重ね方をここに書かない。キーの名前も画面のコードに書かない
 
 type Reading = ListRow<"ndf_settings.list">;
@@ -315,13 +315,22 @@ function Settings({ value, scope, filter: { only, setOnly }, editing }: { value:
     );
   const all = useMemo(() => rowsOfReading(value, locale), [value, locale]);
   const { settable, placeReason } = useMemo(() => settableRows(all, scope, editing.place), [all, scope, editing.place]);
-  const matched = all.filter((row) => matchesQuery(row, query));
-  const rows = only ? matched.filter((row) => settable.includes(row)) : matched;
+  const shownFor = (words: string) => {
+    const matched = all.filter((row) => matchesQuery(row, words));
+    return { matched, rows: only ? matched.filter((row) => settable.includes(row)) : matched };
+  };
+  const { matched, rows } = shownFor(query);
   const hidden = matched.length - rows.length;
   const { unknown, retired } = unusedKeysOf(value.unknown);
+  // 検索で 1 件に絞れたら、その行を開いて値の欄を見せる（fewer-actions.md の N1）。開いた後は、ほかの行と同じく押して閉じられる
+  const searchFor = (words: string) => {
+    setQuery(words);
+    const found = shownFor(words).rows;
+    if (words !== "" && found.length === 1 && found[0] !== undefined) set("key", found[0].key);
+  };
   return (
     <>
-      <TextField label={t("settings.ndf.search")} value={query} onChange={setQuery} saved={query} />
+      <TextField label={t("settings.ndf.search")} value={query} onChange={searchFor} saved={query} />
       <label>
         <input type="checkbox" checked={only} onChange={(event) => setOnly(event.target.checked)} /> {t("settings.ndf.onlySettable", { scope: scopeName(t, scope) })}
       </label>
