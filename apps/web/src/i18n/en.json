@@ -3397,7 +3397,8 @@
           "rejected": "GitHub refused the push",
           "failed": "the push failed"
         },
-        "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume."
+        "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume.",
+        "queue": "The supervisor (ndf supervisor) did not pause before stopping. It continues from where it stopped when you resume."
       },
       "confirm": {
         "delete": {
@@ -3906,7 +3907,7 @@
         "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready."
       },
       "problems": {
-        "unsupported": "This version of NDF cannot show its settings. Stop and resume the session, or start a new one, to get a newer NDF.",
+        "unsupported": "This version of NDF cannot show its settings. Restart the session, or start a new one, to get a newer NDF.",
         "format_unknown": "The nd runtime on the machine cannot read the settings format of this NDF. Update the nd runtime.",
         "ndf_missing": "The ndf command was not found in this container.",
         "unreadable": "NDF cannot read a settings file. Fix the file to see the settings."

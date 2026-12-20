@@ -1162,11 +1162,14 @@ stop)
   cd "$dir"
   supervisor=$(supervisor_name)
   state() { ndf "$supervisor" --status | jq -r "$1"; }
+  # 上限までに中断しなかったスーパーバイザー。止めた後は、動かすプロセスの無い running として、次の始める手順が続ける
+  queue_left=false
   if [ "$force" != force ] && [ "$(state '.metrics | (.repos | length) > 0 and .state != "paused"')" = true ]; then
     touch "$work/.nd/queue-paused"
     ndf "$supervisor" --pause --within "$within" > /dev/null || true
+    queue_left=true
     for _ in $(seq $((within + 30))); do
-      [ "$(state '.metrics.state')" = paused ] && break
+      [ "$(state '.metrics.state')" = paused ] && queue_left=false && break
       sleep 1
     done
   fi
@@ -1183,11 +1186,11 @@ stop)
   settle_stopping
   last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')
   [ -z "$last" ] || printf '%s\n' "$last" > "$work/.nd/conversation"
-  # 支度の残り。上限までに区切れなかった実行（runs-stopping に残る番号）と、push できなかったブランチを 1 行の JSON で出す。強制では支度をしない
+  # 支度の残り。上限までに区切れなかった実行（runs-stopping に残る番号）・中断しなかったスーパーバイザーと、push できなかったブランチを 1 行の JSON で出す。強制では支度をしない
   if [ "$force" != force ]; then
     unpushed=$(push_branches "$push_within" | jq -cs '.[:32]') || unpushed='[]'
     left=$(jq -cs '[.[] | .name | ltrimstr("#") | tonumber] | unique | .[:32]' "$work/.nd/runs-stopping" 2> /dev/null) || left='[]'
-    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "${left:-[]}" '$ARGS.named')"
+    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "${left:-[]}" --argjson queue "$queue_left" '{unpushed: $unpushed, runs: $runs} + (if $queue then {queue: true} else {} end)')"
   fi
   ndf relay stop "$wrapper" > /dev/null || true
   ;;

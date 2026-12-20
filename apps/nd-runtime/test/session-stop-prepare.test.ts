@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { gitConfigEnv } from "./support.ts";
 
 // 止める前の支度（session.sh の stop。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）を、本物の git で打つ。
-// GitHub の代わりに手元の bare のリポジトリを使い、ndf は、実行の一覧（runs.json）を答え、--stop を受けても止まらない偽物にする
+// GitHub の代わりに手元の bare のリポジトリを使い、ndf は、実行の一覧（runs.json）とスーパーバイザーの様子（supervisor.json）を答え、--stop を受けても止まらない偽物にする。--pause は pauses.json があるときだけスーパーバイザーを中断にする
 
 const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
 type Ran = { code: number; out: string };
@@ -20,14 +20,16 @@ beforeEach(async () => {
   for (const dir of ["bin", "home", "work/.nd"]) await mkdir(join(root, dir), { recursive: true });
   const ndf = `#!/bin/sh
 case "$*" in
-  "supervisor --status") echo '{"metrics":{"repos":[],"state":"idle"},"items":[]}' ;;
+  "supervisor --status") cat "${root}/supervisor.json" ;;
   "run --status") cat "${root}/runs.json" ;;
+  "supervisor --pause --within "*) echo "$*" >> "${root}/ndf.log"; [ ! -e "${root}/pauses.json" ] || cp "${root}/pauses.json" "${root}/supervisor.json" ;;
   "relay ls") echo '{"items":[{"name":"session","session_id":"conv-1"}]}' ;;
   *) echo "$*" >> "${root}/ndf.log" ;;
 esac
 `;
   await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
   await writeFile(join(root, "runs.json"), '{"items":[]}');
+  await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":[],"state":"idle"},"items":[]}');
   await sh("git init -q --bare -b main origin.git && git clone -q origin.git seed 2> /dev/null && cd seed && git commit -q --allow-empty -m first && git push -q origin main && git branch -q behind && git push -q origin behind");
   await sh("git clone -q origin.git work/web 2> /dev/null");
 });
@@ -89,6 +91,18 @@ describe("止める前の push（#1494）", () => {
     await writeFile(join(root, "runs.json"), JSON.stringify({ items: [{ name: "#12", result: "running", updated_at: "2026-01-02T23:00:00Z" }] }));
     const ran = await stop();
     expect(leftOf(ran.out)?.runs).toEqual([12]);
+  });
+
+  it("上限までに中断しなかったスーパーバイザー（ndf supervisor）を出す。中断したら出さない", async () => {
+    // 待つ間の sleep は待たない偽物にし、上限まで待つ流れを速く通す
+    await writeFile(join(root, "bin", "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+    await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":["web"],"state":"running"},"items":[]}');
+    const running = await stop();
+    expect(await readFile(join(root, "ndf.log"), "utf8")).toContain("supervisor --pause --within 1");
+    expect(leftOf(running.out)).toEqual({ unpushed: [], runs: [], queue: true });
+
+    await writeFile(join(root, "pauses.json"), '{"metrics":{"repos":["web"],"state":"paused"},"items":[]}');
+    expect(leftOf((await stop()).out)).toEqual({ unpushed: [], runs: [] });
   });
 
   it("強制では push もせず、支度の残りも出さない。会話の ID は残す", async () => {

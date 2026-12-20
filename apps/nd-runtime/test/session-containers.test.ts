@@ -1135,6 +1135,7 @@ describe("止める前の支度で済まなかったもの（#1494）", () => {
   const LEFT = { unpushed: [{ repository: "web", branch: "main", reason: "protected" as const }], runs: [12] };
   it.each([
     ["止める手順が出した残りを、止まった知らせに添える", ok(`left: ${JSON.stringify(LEFT)}\n`), { left: LEFT }],
+    ["中断しなかったスーパーバイザーだけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], queue: true })}\n`), { left: { unpushed: [], runs: [], queue: true } }],
     ["残りが空なら何も添えない", ok(`left: ${JSON.stringify({ unpushed: [], runs: [] })}\n`), {}],
     ["読めない行は添えず、止めることは続ける", ok("left: {broken\n"), {}],
   ])("%s", async (_name, ended, added) => {
