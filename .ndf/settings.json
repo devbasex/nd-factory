@@ -43,7 +43,8 @@
       "staging-screen": {
         "about": "nd-factory の検証環境の画面（develop の反映先）。検証用の利用者でログインできる。検証用の利用者は、検証用の PC（Linux と macOS）を登録したチームと非公開のリポジトリを持ち、画面からその PC でセッションを始め・止め・再開できる。オーナーの本物のアカウントとセッションには触れない。URL はリポジトリと Issue に書かない",
         "reach": "playwright。環境変数 VERIFY_BROWSER_LOGIN が指す JSON のファイルの url・username・password・totp_secret でログインする（値は出力・Issue・コミットに書かない）",
-        "parallel": 1
+        "parallel": 1,
+        "needs_env": ["VERIFY_BROWSER_LOGIN"]
       },
       "ci": {
         "about": "このリポジトリの GitHub Actions の CI（ワークフロー ci の check のジョブ。ubuntu の使い捨ての実行環境で npm ci のあと npm run check・deps-check・knip を流す）。NDF の作業を動かす機械の外なので、/opt/nd-session/project.json などその機械にしか無いファイルは無い。手元で npm run check を流しても、この環境で確かめたことにはならない",
@@ -58,17 +59,19 @@
       "github-leak-check": {
         "about": "公開のリポジトリの main 向けの Pull Request に付く非公開の検査の成功のステータス leak-check-secret と、main のルールセットがそのステータスを必須にしてマージを止めること（#198 と docs/operations/ci-checks.md の「導入の順序」の手順 6）。非公開の検査は、リポジトリに名前を書かない検査用の非公開リポジトリの起動のワークフロー（leak-check-dispatch.yml の写し）と呼び出しのワークフロー（leak-check-caller.yml の写し）が動かす。NDF の作業を動かす機械の外なので、手元で探しても、この環境で確かめたことにはならない",
         "reach": "gh コマンド。非公開リポジトリの名前（<所有者>/<名前>）は環境変数 VERIFY_LEAK_CHECK_REPO から受け、出力・Issue・コミットに書かない。gh の認証がその非公開リポジトリを読めず、ワークフローを起動できなければ、届く手段が無いとして止める。(1) 起動: gh api 'repos/devbasex/nd-factory/pulls?state=open&base=main' で同じリポジトリのブランチから出た開いた main 向けの Pull Request を 1 本選び（無ければ待つ。Pull Request は作らない）、head の SHA を控え、gh workflow run leak-check-dispatch -R \"$VERIFY_LEAK_CHECK_REPO\" で起動のワークフロー（名前 leak-check-dispatch。写しのファイルの名前はリポジトリに書かないので名前で指す）を手で起動する。続けて gh run list -R \"$VERIFY_LEAK_CHECK_REPO\" --workflow \"$(gh variable get LEAK_CHECK_CALLER_WORKFLOW -R \"$VERIFY_LEAK_CHECK_REPO\")\" --json databaseId,displayTitle,status,conclusion で、表示名がその番号と head の呼び出しのワークフローの実行が completed かつ success になるまで待つ。(2) ステータス: gh api repos/devbasex/nd-factory/commits/<head の SHA>/statuses --jq '.[] | select(.context == \"leak-check-secret\") | [.state, .creator.login] | @tsv' が success を返し、creator.login の [bot] の前の名前を gh api apps/<名前> --jq .id で引いた ID が gh variable get LEAK_CHECK_APP_ID -R \"$VERIFY_LEAK_CHECK_REPO\" と同じであること。(3) マージを断ること: gh api repos/devbasex/nd-factory/rules/branches/main で required_status_checks の規則に context が leak-check-secret で integration_id が同じ App の ID の項目があり、その規則の ruleset_id を gh api repos/devbasex/nd-factory/rulesets/<id> で読み、enforcement が active で current_user_can_bypass が never であること。ルールセットは API（NDF のマージ）にも画面にも同じく効くので、これで両方を確かめたことにする。ステータスの無い head の main 向けの Pull Request があれば、gh pr view <番号> --json mergeStateStatus が BLOCKED であることも読む。起動のワークフローの手での起動のほかは読むだけで、マージ・マージの試し・push・Pull Request の作成・ルールセットと変数と秘密の変更・呼び出しのワークフローの直の起動・実行の再実行と取り消しはしない",
-        "parallel": 1
+        "parallel": 1,
+        "needs_env": ["VERIFY_LEAK_CHECK_REPO"]
       },
       "session-approvals": {
         "about": "動いているセッションのコンテナの中で、nd ランタイムがそのコンテナから画面へ送る、待っている承認・問い合わせの行（ndf run の承認・計画の行・ndf ask の質問・検証依頼）を nd-approvals で読む環境。読んだ行を画面の「承認待ち・問い合わせ」と照らし、行の数・同じ判断が二重に出ていないかを確かめる。サーバーの側の重ね合わせ（同じ digest をまとめるなど）と画面の描き方はコンテナから見えないので、それは e2e と staging-screen で確かめる",
-        "reach": "動いているセッションのコンテナの中で nd-approvals を打って行を読むだけ（作業場所によらず打てる）。承認の行が、種類・リポジトリ・Issue・工程・digest・内容のタブ区切りで 1 行ずつ出て、同じ Issue か同じ digest が 2 行以上あれば行の頭に [重なり] が付き、最後の行に行の数と重なりの数が出る。承認・却下・答えの送信・取り下げはしない。オーナーの画面に頼まない。次のときは届く手段が無いとして止める: 動いているセッションのコンテナの中にいない（コンテナが無い）、nd-approvals が見つからない（nd ランタイムが nd-approvals を足す前の古い版）、nd-approvals が 1 で終わって行を読めない（0 行と取り違えない）",
+        "reach": "動いているセッションのコンテナの中で nd-approvals を打って行を読むだけ（作業場所によらず打てる）。承認の行が、種類・リポジトリ・Issue・工程・digest・内容のタブ区切りで 1 行ずつ出て、同じ Issue か同じ digest が 2 行以上あれば行の頭に [重なり] が付き、最後の行に行の数と重なりの数が出る。nd-approvals answer・escalate・withdraw の返しが docker exec と共有の場所 /nd-relay を通って API に届いたかは、送らずに読むだけで確かめる: nd-approvals stats --days 7 で返しの種類ごとの捌きの数を読み、捌きの控え /work/.nd/triage/ledger.jsonl の各行の action と at を読む（digest・issue・reason は Issue に写さない）。控えの行は API が返しを受けた後にだけ書かれるので、期間の中に action の行があれば、その返しは届いたと言える。期間の中に行の無い返しは、通ったことにせず、実物の例が無く確かめられなかったと書く。承認・却下・答えの送信・取り下げはしない（確かめのために answer・escalate・withdraw を送らない）。オーナーの画面に頼まない。次のときは届く手段が無いとして止める: 動いているセッションのコンテナの中にいない（コンテナが無い）、nd-approvals が見つからない（nd ランタイムが nd-approvals を足す前の古い版）、nd-approvals が 1 で終わって行を読めない（0 行と取り違えない）",
         "parallel": 1
       },
       "session-container": {
         "about": "検証用の利用者の PC（Linux と macOS。arm64 と x86_64 の両方）の上で動く、検証用の利用者のセッションのコンテナ。検証環境の画面からセッションを始め、動いているコンテナへ「シークレットを渡す」で後から設定を渡し、そのセッションの会話で Claude にコマンドを打たせて、コンテナの中で何が起きたかを読む。nd ランタイムが本物の配布元から取る CLI・コンテナの中の置き場・会話への知らせを、作り物に替えずに確かめる。オーナーの本物のアカウント・PC・セッションには触れない。PC の名前・URL・会話の中身の写しはリポジトリと Issue に書かない",
         "reach": "staging-screen と同じ playwright のログイン（環境変数 VERIFY_BROWSER_LOGIN が指す JSON のファイル。値は出力・Issue・コミットに書かない）で検証環境の画面に入り、検証用の利用者の非公開のリポジトリのプロジェクトで、確かめる PC ごとに名前の頭が ndf-verify- のセッションを新しく始める。会話で uname -m を打たせて PC のアーキテクチャを、command -v で確かめる前の状態（例: aws と gcloud が無いこと）を読む。渡す値は作り物だけにし（Value 7）、検証用の利用者のシークレットとして画面から登録して、動いているセッションの「⋯」の「ツール」の「シークレットを渡す」で渡す。セッションを止めず・再開せず、次の会話で Claude に確かめのコマンド（例: aws --version・gcloud --version・ls /opt・ls -l /usr/local/bin）を打たせ、出力を画面から読む。「シェルを開く」のコマンド（docker exec -it … bash）を確かめるときは、PC のシェルに入らず（SSH は使わない。docs/nd-factory/verification-machines.md の手段 C）、同じシェルの起き方をコンテナの中で再現する: (1) 画面の「⋯」の「ターミナルに接続」のダイアログから「シェルを開く」のコマンドを読み、-w の後のフォルダーが、会話で pwd を打たせた作業フォルダーと同じであることを見る。(2) 会話で Claude に、そのフォルダーで env -i HOME=\"$HOME\" PATH=\"$PATH\" TERM=xterm-256color bash -i を起こさせ（docker exec と同じく、会話の環境変数を引き継がない対話のシェル）、標準入力から pwd と、渡したシークレットの名前ごとに [ -n \"${名前+x}\" ] && echo \"名前 あり\" と exit を流して、出力を読む（値は出さない）。(3) そのシェルが終わった後に次の会話を送り、会話が答えて画面のセッションが動いたままであることを見る。PC の上の docker exec そのもの（-it と -w の扱い）は打てないので、コマンドの文字は e2e が確かめた所に頼り、確かめの結果にそう書く。終わりに、始めたセッションを止めて削除し、登録したシークレットを消す。名前の頭が ndf-verify- でないセッション・シークレットは変えない。次のときは届く手段が無いとして止める: 検証用の利用者の PC がつながっていない、arm64 と x86_64 の PC がそろわない、会話が答えない（PC の上の Claude の認証が無い）、画面に「シークレットを渡す」が無い",
-        "parallel": 1
+        "parallel": 1,
+        "needs_env": ["VERIFY_BROWSER_LOGIN"]
       }
     }
   }

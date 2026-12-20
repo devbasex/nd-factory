@@ -13473,6 +13473,19 @@
                           "type": "null"
                         }
                       ]
+                    },
+
+                    "ndf_version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
 
@@ -13493,7 +13506,8 @@
                     "status_received_at",
                     "open_questions",
                     "state",
-                    "continues"
+                    "continues",
+                    "ndf_version"
                   ],
 
                   "additionalProperties": false

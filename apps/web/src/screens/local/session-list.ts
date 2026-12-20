@@ -1,7 +1,7 @@
 import { currentConversationOf, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { byNameOrder, dataOf, isPlaceStopped, type NamedSessionRow, type SessionData, stateAsOf, stateKindOf, timeOf } from "./group-sessions.ts";
-import { type Conversation, conversationsOf, withEarlier } from "./session-chain.ts";
+import { type Conversation, conversationWith, conversationsOf, withEarlier } from "./session-chain.ts";
 import { isStale } from "./session-status.ts";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
@@ -201,6 +201,7 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       open_questions: [],
       state: { kind: "waiting", at: updated_at },
       continues: null,
+      ndf_version: null,
     };
     const facts = { containerStopped: STOPPED_STATES.includes(container.state), container, queueRunning: queueRunning.has(containerKey(container)), refused: false };
     return [{ ...dataOf(row, new Map(), new Map()), branch, machine, containerStopped: facts.containerStopped, container, isCurrent: true, queueRunning: facts.queueRunning, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository), earlier: [], expired: false }];
@@ -246,6 +247,11 @@ export type BarFacts = {
   machines: readonly { id: string; name: string; active: number }[];
   accounts: readonly { label: string | null; fiveHour: number | null; sevenDay: number | null }[];
 };
+
+/** 開いている会話の NDF のバージョン。会話を開いていないか（place が null）、一覧に無いか、届いていなければ null */
+export function openNdfVersion(rows: readonly ListedSession[], place: { machine_id: string; container_id: string; session_id: string } | null): string | null {
+  return place === null ? null : (conversationWith(rows, place)?.row.ndf_version ?? null);
+}
 
 /** 下端の帯に出す値。今の値だと分からないものは入れない（0 と取り違えさせない） */
 export function barFacts(source: { machines: readonly MachineRow[]; rows: readonly ListedSession[]; now: number }): BarFacts {

@@ -18,7 +18,7 @@ import { usePollTargets } from "./shared/poll.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R14 の「NDF の認証」の項目（#895。account-auth.md の「決定 3: 続けて許可する画面」）。すべての PC の足りない認証を並べ、?machine= の PC では、足りない認証を 1 件ずつ続けて許可する。
+// R14 の「NDF の認証」の項目（#895。account-auth.md の「決定 3: 続けて許可するページ」）。すべての PC の足りない認証を並べ、?machine= の PC では、足りない認証を 1 件ずつ続けて許可する。
 // 認証は PC ごとのままで、ログインの部品と操作は R19 の「NDF の認証」（me-ndf-auths.tsx）と同じものを使う。認証の状態は端末に残さない
 
 type Machine = ListRow<"machines.list">;

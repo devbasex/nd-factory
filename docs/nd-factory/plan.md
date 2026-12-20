@@ -4,11 +4,11 @@
 
 ## 目指す姿
 
-**初期開発のうちに、作る人が、手元のマシンのコンテナの中の Claude Code の会話を画面で読み、問いに答え、文を送れて、`ndf run` の進み具合を見られる状態にする。** 反映先は検証環境だけで、公開と商用利用の準備は後に回す。
+**初期開発のうちに、作る人が、手元のマシンのコンテナの中の Claude Code の会話をフロントで読み、問いに答え、文を送れて、`ndf run` の進み具合を見られる状態にする。** 反映先は検証環境だけで、公開と商用利用の準備は後に回す。
 
 手元の会話は NDF の中継に頼らず、Claude Code の hook で見つける。NDF が中継とオーガナイザーを消すためである。
 
-扱う会話は、コンテナの中のものだけにする。nd ランタイムもサービスも画面も、PC のシェルの会話を扱わない（[残りの後片付け](detail/machines.md#会話を扱う範囲をコンテナの中だけにする)）。
+扱う会話は、コンテナの中のものだけにする。nd ランタイムもサービスもフロントも、PC のシェルの会話を扱わない（[残りの後片付け](detail/machines.md#会話を扱う範囲をコンテナの中だけにする)）。
 
 ## マイルストーン
 
@@ -16,9 +16,9 @@
 
 | マイルストーン | 狙い |
 | --- | --- |
-| [01 手元の会話を画面で使う](https://github.com/devbasex/nd-factory/milestone/1) | 作る人が、端末の前にいなくても手元の会話を読み、答え、送れるようにする。`ndf run` の進み具合も同じ画面で見られ、毎日の開発で使いながら直せる |
+| [01 手元の会話をフロントで使う](https://github.com/devbasex/nd-factory/milestone/1) | 作る人が、端末の前にいなくても手元の会話を読み、答え、送れるようにする。`ndf run` の進み具合も同じフロントで見られ、毎日の開発で使いながら直せる |
 | [02 チームで使い始める](https://github.com/devbasex/nd-factory/milestone/2) | 作る人のほかの人も、サインインしてチームに入り、迷わず使えるようにする。招待と席の見分けなど、複数の人で使うと困る所を直す |
-| [03 画面から開発を流す](https://github.com/devbasex/nd-factory/milestone/3) | プロジェクトとリポジトリを登録し、画面から課題を指して、手元のマシンで開発を流せるようにする。承認と通知も画面で受け、終わりまで端末に戻らずに済む |
+| [03 フロントから開発を流す](https://github.com/devbasex/nd-factory/milestone/3) | プロジェクトとリポジトリを登録し、フロントから課題を指して、手元のマシンで開発を流せるようにする。承認と通知もフロントで受け、終わりまで端末に戻らずに済む |
 | [04 委任](https://github.com/devbasex/nd-factory/milestone/4) | AI のエージェントへ範囲と期限を決めて任せられるようにする。サービスが実行の場所を立てる形は 2026-12-18 に廃した（[要求定義書の「廃したもの」](requirements.md#廃したもの)） |
 | [05 公開の準備](https://github.com/devbasex/nd-factory/milestone/5) | ほかの人が自分の AWS へ設置でき、サービスとしても公開できるようにする。本番の環境・監視・戻し方・退会・請求をそろえる |
 
@@ -26,7 +26,7 @@
 
 マイルストーンごとに分けて書く。波の番号はマイルストーンごとに 1 から数える。
 
-### 01 手元の会話を画面で使う
+### 01 手元の会話をフロントで使う
 
 | 波 | Issue | 待つもの |
 | --- | --- | --- |
@@ -54,7 +54,7 @@
 - [#375] は検証環境での人の操作が要るので、`ndf run` に流さず、手順をまとめて持ち主に頼む
 - [#360] は、残っていた穴が [PR #524] で直っていたので、実装せずに閉じた
 
-### 03 画面から開発を流す
+### 03 フロントから開発を流す
 
 | 波 | Issue | 待つもの |
 | --- | --- | --- |
@@ -74,9 +74,9 @@
 - [#576] は、[#6] と [#7] から、NDF の `--detach` を待つ部分だけを分けたものである。ほかの部分は待たずに作れる
 - [#119] は 04 へ移した。2026-12-18 に、サービスが実行の場所を立てる部分を本文から外した。[#258] は商用利用の開始の前に作るので 05 へ移した
 
-### 03 画面の作り直し
+### 03 フロントの作り直し
 
-チャットモードの画面を、Claude セッション中心に作り直す波である。2 つのモードの分担は [設計書の決定 4](design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、画面と Issue の対応は [モックの画面と操作](detail/web-routes.md#モックの画面と操作) にある。波の番号は 1 から数え直す。
+チャットモードのフロントを、Claude セッション中心に作り直す波である。2 つのモードの分担は [設計書の決定 4](design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、ページと Issue の対応は [モックの画面と操作](detail/web-routes.md#モックの画面と操作) にある。波の番号は 1 から数え直す。
 
 | 波 | Issue | 待つもの |
 | --- | --- | --- |
@@ -101,12 +101,12 @@
 - 波は、スーパーバイザー（`ndf supervisor`）に Issue の依存として渡す。前の波の全部を待たず、待つものが済んだ Issue から始めてよい
 - [#613] の結果で、[#617]・[#619]・[#620]・[#626]・[#628] の本文が変わりうる。始める前に読み直す
 - [#615] と、反映の権限を変える部分は、AI がマージせずに止め、持ち主の承認を受ける
-- 上の「03 画面から開発を流す」の表のうち、[#29] は [#632] の後に流す
+- 上の「03 フロントから開発を流す」の表のうち、[#29] は [#632] の後に流す
 - 開発ループはスーパーバイザー（`ndf supervisor`）が受け持つので作らない。Windows の WSL2 の実機での確かめは予定しない
 
 ### ミッションモード
 
-長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[ndf-home で構想を進める場](mission-work.md)）も承認が済んだ。[#813](https://github.com/devbasex/nd-factory/issues/813)（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）と、[相談のコンテナ](detail/work-repository.md#相談のコンテナ) と [テーマの画面での相談](detail/work-repository.md#テーマの画面での相談) ができ、[#804](https://github.com/devbasex/nd-factory/issues/804) の切り替えと最初の画面（[ミッションモードの最初の画面と切り替え](detail/mission-mode.md)）もでき、[#805](https://github.com/devbasex/nd-factory/issues/805) の [異常の種類と対策](mission-mode.md#異常の種類と対策) もできた。次は [#806](https://github.com/devbasex/nd-factory/issues/806) の残りへ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
+長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[ndf-home で構想を進める場](mission-work.md)）も承認が済んだ。[#813](https://github.com/devbasex/nd-factory/issues/813)（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）と、[相談のコンテナ](detail/work-repository.md#相談のコンテナ) と [テーマの画面での相談](detail/work-repository.md#テーマの画面での相談) ができ、[#804](https://github.com/devbasex/nd-factory/issues/804) の切り替えと最初のページ（[ミッションモードの最初の画面と切り替え](detail/mission-mode.md)）もでき、[#805](https://github.com/devbasex/nd-factory/issues/805) の [異常の種類と対策](mission-mode.md#異常の種類と対策) もできた。次は [#806](https://github.com/devbasex/nd-factory/issues/806) の残りへ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
 
 ### 共有文書
 

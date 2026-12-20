@@ -845,7 +845,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     // 狭い幅ではパネルが会話を覆うので、閉じて入力欄を見せる
     if (narrow) closePanel();
   };
-  const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} />;
+  const statusLine = <SessionStatusBar status={session?.status ?? null} now={now} ndf={session?.ndf_version ?? null} />;
   // 停止・再開・削除の口。見出しと入力欄の場所の「再開」で 1 つを使い、押した後の確かめと準備を同じにする
   const control = useSessionControl({
     client,
