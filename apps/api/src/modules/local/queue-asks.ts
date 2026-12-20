@@ -38,7 +38,7 @@ export function triagerOf(container: SessionContainerRow, sessions: readonly Loc
 }
 
 /** 失敗の要約値。頼む文に書き、捌く者が人へ回すときに失敗を指す */
-export const failureDigest = ({ repo, name, reason }: Pick<QueueFailureFact, "repo" | "name" | "reason">): string => sha256Hex(JSON.stringify([repo, name, reason]));
+const failureDigest = ({ repo, name, reason }: Pick<QueueFailureFact, "repo" | "name" | "reason">): string => sha256Hex(JSON.stringify([repo, name, reason]));
 
 /** 失敗への対処の依頼の文の行か。理由まで同じもの */
 const isFailureAsk = (input: LocalInputRow, containerId: string, fact: QueueFailureFact): boolean => input.container_id === containerId && input.origin === "ask_conversation" && input.question_id === null && isAskFixFor(input.answers[0] ?? "", fact);
