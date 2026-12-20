@@ -14,7 +14,7 @@ covers:
 
 セッションのページから、[セッションのコンテナ](session-containers.md) の中のファイルをツリーで見て、表示し、編集できるようにする。1 から作らず、[code-server](https://github.com/coder/code-server)（MIT）をコンテナの中でサーバーとして動かす（持ち主、2026-12-15）。[Devin の IDE](https://docs.devin.ai/work-with-devin/devin-session-tools) と同じ形で、ターミナルとデバッグも使える。開けるのは、フロントから始めたセッションを、マシンの持ち主本人が開くときだけである。委任とチームのほかの人には開かせない。
 
-code-server をやめてフロントの軽いエディター（CodeMirror 6）に替える案が、オーナーの承認を待っている（[軽いエディターに替える](#軽いエディターに替える承認を待つ設計)）。承認までは、この文書の code-server の形のまま変えない。
+code-server をやめてフロントの軽いエディター（CodeMirror 6）に替える案は、オーナーの承認を受けた（[軽いエディターに替える](#軽いエディターに替える承認を受けた設計)）。作りは [#1592](https://github.com/devbasex/nd-factory/issues/1592) の直下の Issue で進め、替わるまでは、この文書の code-server の形のまま動く。
 
 中継は案 A（[比べた結果](#中継の案を比べた結果)）で作る。[要る権限](#要る権限と月額)（常時の費用は無いが、ロールを 1 つ足す）は持ち主が認めた。
 
@@ -323,9 +323,9 @@ Devin は、AI を止めてから触ることを勧めている。ここでも�
 | Safari と、iPad のブラウザー | 別のサイトの iframe の Service Worker と保存の扱いが Chromium と違いうる。開いて編集して保存できること |
 | x86_64 のマシン・macOS の Docker Desktop・WSL2 での code-server | 試作は arm64 の Linux だけ。配布元の SHA-256 での導入と、起動から停止まで |
 
-## 軽いエディターに替える（承認を待つ設計）
+## 軽いエディターに替える（承認を受けた設計）
 
-code-server は開くのに重く、PC のメモリを多く取る（オーナー、2026-12-20、[#1590](https://github.com/devbasex/nd-factory/issues/1590)）。エディターをフロントの部品として描き、コンテナの中では VS Code のサーバーを動かさない形に替える。**オーナーの承認を待つ設計で、まだ作っていない**。承認までは、上の code-server の形のまま変えない。モックは [mock/editor/](../mock/README.md#エディターのモックを見る) にある。
+code-server は開くのに重く、PC のメモリを多く取る（オーナー、2026-12-20、[#1590](https://github.com/devbasex/nd-factory/issues/1590)）。エディターをフロントの部品として描き、コンテナの中では VS Code のサーバーを動かさない形に替える。**オーナーの承認を受けた設計で（2026-12-20、[#1650](https://github.com/devbasex/nd-factory/pull/1650)）、まだ作っていない**。下の [子の Issue](#子の-issue-の分け方) で作り、替わるまでは上の code-server の形のまま動く。モックは [mock/editor/](../mock/README.md#エディターのモックを見る) にある。
 
 ### 候補を測った値
 
@@ -385,9 +385,9 @@ code-server は開くのに重く、PC のメモリを多く取る（オーナ�
 | やめるもの | code-server と、そのためのもの: イメージの層（約 600 MB）・`session.sh` の起動と橋渡し・nd ランタイムの VS Code の通信の運び・エディターのページ（`apps/web/src/editor-page/`・`build-editor.ts`）・エディターのオリジン（CloudFront のディストリビューション・S3 の置き場・応答のヘッダーの関数）。中継の API・Lambda・チケットの表は残す。順は、新しいエディターに替える → コードと文書から消す → 資源を消す。本番の資源を消す手は、別に承認を受ける |
 | 費用 | 中継は操作のたびにしか通らず、VS Code の生存確認（1 秒に約 1 通）が無くなる。1 人が 1 日 4 回開き、1 回に約 130 の操作（ツリー・読む・保存・検索）をし、1 操作を確認の通も含めて 6 通と置くと、月約 7 万通で、Lambda と接続の時間を足しても 1 人 0.1 ドル前後・10 人 1 ドル前後になる（今は約 2.1 ドル・21 ドル）。エディターのオリジンの配信は今も無料の枠の中で、やめても月額はほぼ変わらない |
 
-### 子の Issue の分け方（案）
+### 子の Issue の分け方
 
-承認の後に、[#1592](https://github.com/devbasex/nd-factory/issues/1592) の直下に起票する。2 は [#1589](https://github.com/devbasex/nd-factory/issues/1589) のパネルの土台の後に始める。
+[#1592](https://github.com/devbasex/nd-factory/issues/1592) の直下に起票する。2 は [#1589](https://github.com/devbasex/nd-factory/issues/1589) のパネルの土台の後に始める。
 
 | 順 | 題 | 受け入れ条件 |
 | --- | --- | --- |
