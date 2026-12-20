@@ -1197,7 +1197,7 @@ describe("共有文書の置き場（#860）", () => {
     click(radio(host, "acme/shared"));
     await until(() => expect(buttonNamed(place(host), "このリポジトリを使用")).toBeDefined());
     click(buttonNamed(place(host), "このリポジトリを使用"));
-    await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("あなたの仕事のリポジトリです"));
+    await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("あなたの ndf-home のリポジトリです"));
   });
 
   it("決めた置き場は、リポジトリを足す候補に出さず、移管の確認で引き継がれないと伝え、外せる", async () => {

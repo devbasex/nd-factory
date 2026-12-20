@@ -84,6 +84,7 @@ import {
   unsavedWork,
   wrapperId,
   SECRET_TRANSFER_ENTRIES_MAX,
+  secretTransferPlanEntry,
   secretTransferResult,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
@@ -151,6 +152,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // 値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）である
   selfScan("machine", "machine.secret_transfers.list", "write", { auditKeys: ["machine_id", "transfer_ids"] }),
   selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
+  // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
+  selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -886,6 +889,26 @@ export const secretTransferDeliverResponse = z.strictObject({
   request_interval_seconds: requestIntervalSeconds,
 });
 export type SecretTransferDeliverResponse = z.infer<typeof secretTransferDeliverResponse>;
+
+// ---- 相談しながら送る転送の案（#1505。docs/nd-factory/secret-transfer.md の「相談しながら送る」） ----
+
+// 「ndf-home」のセッションの中の `nd-secret-transfer` が探した候補と、AI が書いた案。entries が空なら、探した候補を残すだけで案は無い。
+// 候補は nd ランタイムが PC で探したもので、コンテナの書いたものを使わない。案の行は候補の番号で指し、値の欄を形の上で持たない
+export const secretTransferPlanRequest = z.strictObject({
+  session_id: idOf("ses"),
+  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  entries: z.array(secretTransferPlanEntry).max(SECRET_TRANSFER_ENTRIES_MAX),
+});
+export type SecretTransferPlanRequest = z.infer<typeof secretTransferPlanRequest>;
+// recorded は探した結果（と案）を残した。refused の理由は、not_solo「ndf-home」のセッションでない・not_found 動いているセッションが無い・
+// not_copyable「写す」でない候補か無い候補を指した
+export const SECRET_PLAN_REFUSALS = ["not_solo", "not_found", "not_copyable"] as const;
+export const secretTransferPlanResponse = z.strictObject({
+  result: z.discriminatedUnion("result", [z.strictObject({ result: z.literal("recorded"), scan_id: idOf("scn") }), z.strictObject({ result: z.literal("refused"), reason: z.enum(SECRET_PLAN_REFUSALS) })]),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SecretTransferPlanResponse = z.infer<typeof secretTransferPlanResponse>;
+export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
 
 // ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
 

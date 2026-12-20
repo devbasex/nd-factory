@@ -51,7 +51,7 @@ const io = {
 
 const TEAMS: FrameState["teams"] = [
   { team_id: TEAM, name: "acme", my_role: "owner" },
-  { team_id: SOLO, name: "自分の仕事", my_role: "owner", solo: true },
+  { team_id: SOLO, name: "ndf-home", my_role: "owner", solo: true },
   { team_id: MEMBER_TEAM, name: "acme-lab", my_role: "member" },
 ];
 
@@ -61,7 +61,7 @@ const FEED: SessionFeed = {
   teams: [{ team_id: TEAM, name: "acme" }],
   projects: [
     { project_id: EXISTING, team_id: TEAM, name: "acme-web" },
-    { project_id: WORK, team_id: SOLO, name: "自分の仕事" },
+    { project_id: WORK, team_id: SOLO, name: "ndf-home" },
   ],
   repositories: [
     { project_id: EXISTING, github_repo: "acme/web", primary: true },
@@ -144,7 +144,7 @@ beforeEach(() => installLocks());
 afterEach(unmountAll);
 
 describe("新しいプロジェクトにする（#822）", () => {
-  it("チームは持ち主のものだけで、1 人だけのチームを出さない。リポジトリに仕事のリポジトリと、ほかのプロジェクトのメインを出さない", async () => {
+  it("チームは持ち主のものだけで、1 人だけのチームを出さない。リポジトリに ndf-home のリポジトリと、ほかのプロジェクトのメインを出さない", async () => {
     const { selects } = await open();
     expect([...selects()[0]!.options].map((o) => o.value)).toEqual(["", TEAM]);
     choose(selects()[0]!, TEAM);
@@ -230,9 +230,9 @@ describe("新しいプロジェクトにする（#822）", () => {
   });
 
   it.each([
-    ["Issue の本文の仕事のリポジトリの名前", { body: "元は acme/notes にある" }, "work_repository"],
+    ["Issue の本文の ndf-home のリポジトリの名前", { body: "元は acme/notes にある" }, "work_repository"],
     ["Issue の本文のテーマのパス", { body: "support/survey.md を読む" }, "path"],
-    ["プロジェクトの名前の仕事のリポジトリの名前", { name: "acme/notes の続き" }, "work_repository"],
+    ["プロジェクトの名前の ndf-home のリポジトリの名前", { name: "acme/notes の続き" }, "work_repository"],
     ["秘密の形の文字", { body: `${"ghp_"}${"x".repeat(36)}` }, "secret"],
   ])("%sがあると、消すまで作らない", async (_what, values, kind) => {
     const { host, fill, mark, button, named } = await open();

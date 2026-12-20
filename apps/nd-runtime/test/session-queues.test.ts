@@ -231,18 +231,25 @@ describe("readSessionQueue", () => {
     expect(renamed.calls.some((c) => c.includes("queue"))).toBe(false);
   });
 
-  it("NDF が並び順を受けると知らせたときだけ order を送り、確認の Issue には確かめる元の番号を添える（#1580）", async () => {
+  it("並び順を受ける版の NDF（12.4.31 から）のときだけ order を送り、確認の Issue には確かめる元の番号を添える（#1580）", async () => {
     const verify = { kind: "issue", name: "#14", repo: "/work/acme-app", result: "queued", reason: null, title: "#12 の確かめ", position: 2, waits: [{ kind: "slot" }], verifies: 12 };
-    const takes = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [...NEW_QUEUE.items, verify], metrics: { ...NEW_QUEUE.metrics, order: true } }) : ok(RUNS)));
+    const isVersion = (command: readonly string[]): boolean => command.join(" ") === "ndf --version";
+    const versioned = (version: string, status: unknown) => fakeDocker((_c, command) => (isVersion(command) ? ({ code: 0, stdout: `ndf ${version}\n`, stderr: "" }) : isQueue(command) ? ok(status) : ok(RUNS)));
+    const takes = versioned("12.4.31", { ...NEW_QUEUE, items: [...NEW_QUEUE.items, verify] });
     const queue = await readSessionQueue(takes.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
     expect(queue).toMatchObject({ order: true });
     expect(queue?.items.find((item) => item.name === "#14")).toMatchObject({ verifies: 12, position: 2 });
     expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("verifies");
-    // 受けると知らせない版と、前の名前（ndf queue）の版では送らない
+    expect((await readSessionQueue(versioned("13.0.0", NEW_QUEUE).docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))?.order).toBe(true);
+    // 受けない前の版・版を読めない版・待機中の項目が無いとき・前の名前（ndf queue）の版では送らない
+    expect(await readSessionQueue(versioned("12.4.30", NEW_QUEUE).docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
     const plain = fakeDocker((_c, command) => (isQueue(command) ? ok(NEW_QUEUE) : ok(RUNS)));
     expect(await readSessionQueue(plain.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
+    const idle = versioned("12.4.31", { ...NEW_QUEUE, items: NEW_QUEUE.items.filter((item) => item.result !== "queued") });
+    expect(await readSessionQueue(idle.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
+    expect(idle.calls.some((call) => call.includes("--version"))).toBe(false);
     const refused: CommandResult = { code: 2, stdout: JSON.stringify({ cause: { kind: "invalid" } }), stderr: "" };
-    const old = fakeDocker((_c, command) => (isQueue(command) ? refused : command.includes("queue") ? ok({ ...OLD_QUEUE, metrics: { ...OLD_QUEUE.metrics, order: true } }) : ok(RUNS)));
+    const old = fakeDocker((_c, command) => (isVersion(command) ? ({ code: 0, stdout: "ndf 12.4.31\n", stderr: "" }) : isQueue(command) ? refused : command.includes("queue") ? ok(OLD_QUEUE) : ok(RUNS)));
     expect(await readSessionQueue(old.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
   });
 

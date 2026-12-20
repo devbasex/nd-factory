@@ -28,7 +28,7 @@ async function digestOf(text: string): Promise<string> {
 }
 
 /** Pull Request を作る PC とセッション。持ち主の、主リポジトリの相談でないセッションのうち、最も新しく動いたもの */
-export function sessionFor(containers: readonly Container[], { projectId, repository }: Target): Container | null {
+function sessionFor(containers: readonly Container[], { projectId, repository }: Target): Container | null {
   const usable = containers.filter((c) => c.project_id === projectId && c.consultation === null && c.state !== "deleting" && c.repository.toLowerCase() === repository.toLowerCase());
   return [...usable].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0] ?? null;
 }

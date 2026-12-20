@@ -973,14 +973,18 @@ EOF
 # root で打つ。`nd-approvals` の入口を置く（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。中身は nd ランタイムの `nd-approvals` で、
 # hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しがまだ無ければ、イメージの版を使う
 approvals-entry)
-  entry=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
-  cat > "$entry.new" << EOF
+  approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
+  # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）も、同じ場所に同じ形で置く
+  for name in nd-approvals nd-secret-transfer; do
+    entry=${approvals%/*}/$name
+    cat > "$entry.new" << EOF
 #!/bin/sh
 runtime=$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs
 [ -f "\$runtime" ] || runtime=/opt/nd-session/nd-runtime.mjs
-exec node "\$runtime" nd-approvals "\$@"
+exec node "\$runtime" $name "\$@"
 EOF
-  chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
+    chmod 755 "$entry.new" && mv -f "$entry.new" "$entry" || exit 1
+  done
   ;;
 
 # root で打つ。シークレットの読み込みのスクリプトを置き、対話のシェルがプロンプトのたびに読むよう /etc/bash.bashrc の頭に 1 行足す。

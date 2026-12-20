@@ -4,7 +4,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
 import type { Approval } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
-import { githubRepoOf, readRunApprovals, readSupervisorAskings } from "./ndf-runs.ts";
+import { githubRepoOf, readRunApprovals, readSupervisorAskings, UNKNOWN_VERSION } from "./ndf-runs.ts";
 import { type AskApproval, readAsks } from "./session-asks.ts";
 
 // セッションのコンテナの中で流した `ndf run` と `ndf supervisor` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
@@ -92,6 +92,14 @@ async function dropClosedAsks(place: SessionPlace, mainPath: string, asks: reado
  * そのリポジトリを主リポジトリに持つコンテナがあればそちらに任せ、無ければ最初に読んだコンテナだけが登録する。同じ承認の依頼を 2 つにしない
  */
 export async function readSessionApprovals(places: readonly SessionPlace[], signal?: AbortSignal, open: OpenIssues = new Map(), nowMs: number = createClock().epochMs()): Promise<PlaceApprovals[]> {
+  return (await readSessionApprovalsOr(places, signal, open, nowMs)).places;
+}
+
+/** 承認を読めなかったコンテナと、その理由。`version` は `ndf supervisor --status` の形の版を知らない（NDF か nd ランタイムの更新が要る。#1608） */
+export type UnreadPlace = { container_id: WaitingPlace["container_id"]; reason: "version" | "failed" };
+
+/** readSessionApprovals と同じく読み、読めなかったコンテナ（クローンの無いコンテナは除く）を理由とともに添える */
+export async function readSessionApprovalsOr(places: readonly SessionPlace[], signal?: AbortSignal, open: OpenIssues = new Map(), nowMs: number = createClock().epochMs()): Promise<{ places: PlaceApprovals[]; unread: UnreadPlace[] }> {
   const clones: { place: SessionPlace; clone: { path: string; repository: string } }[] = [];
   for (const place of places) {
     const clone = await cloneOf(place, signal);
@@ -100,11 +108,16 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
   const mains = new Set(clones.map(({ clone }) => clone.repository.toLowerCase()));
   const taken = new Set<string>();
   const out: PlaceApprovals[] = [];
+  const unread: UnreadPlace[] = [];
   for (const { place, clone } of clones) {
     const runs = await readRunApprovals(place.run("ndf"), clone.path, signal);
     const askings = runs === null ? null : await readSupervisorAskings(place.run("ndf"), clone.path, signal);
-    const asks = askings === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
-    if (runs === null || askings === null || asks === null) continue;
+    const asks = askings === null || askings === UNKNOWN_VERSION ? null : await readAsks(place.run("ndf"), clone.path, signal);
+    if (runs === null || askings === null || askings === UNKNOWN_VERSION || asks === null) {
+      // 待っている承認が無いと読まない。送らなければ、サーバーは前の依頼を保つ
+      unread.push({ container_id: place.container_id, reason: askings === UNKNOWN_VERSION ? "version" : "failed" });
+      continue;
+    }
     // 回答の渡し方（reply・target）は答えるときに読み直すので、サーバーへ送る形（approvalRequest）には入れない
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
     const waiting = new Set(runs.map(({ issue }) => issue));
@@ -123,7 +136,7 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
     const main = [...runs.map((approval) => ({ ...approval, source: "run" as const })), ...others, ...own(questions)].map((approval) => ({ ...approval, repository }));
     out.push({ container_id: place.container_id, repository, approvals: [...main, ...mine] });
   }
-  return out;
+  return { places: out, unread };
 }
 
 /**

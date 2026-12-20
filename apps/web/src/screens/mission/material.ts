@@ -33,7 +33,7 @@ export type MaterialSource = {
   queues: readonly QueueProgress[];
   containers: readonly ContainerRow[];
   projects: readonly ProjectRow[];
-  // 仕事のリポジトリのテーマ。登録していなければ空
+  // ndf-home のリポジトリのテーマ。登録していなければ空
   themes: readonly Theme[];
   now: number;
 };

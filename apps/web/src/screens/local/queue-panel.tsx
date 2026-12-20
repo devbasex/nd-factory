@@ -2,7 +2,7 @@ import { PointerActivationConstraints } from "@dnd-kit/dom";
 import { DragDropProvider, PointerSensor } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { tokensText } from "@nd-factory/contracts/local-session-status";
-import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
+import { ndfListsQueuedRuns, supervisorStatusUnreadable } from "@nd-factory/contracts/ndf-run";
 import { sameOrder } from "@nd-factory/contracts/queue-order";
 import { createContext, Fragment, type ReactNode, useContext, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -110,6 +110,12 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers }: Q
   const { t } = useI18n();
   const counts = session ? queueCounts(queue, halted) : null;
   if (!session && answers === null) return null;
+  // 計画の形の版を読めなければ、承認を待つものが無いとは言えない（#1608）
+  const unreadable = session && queue !== null && supervisorStatusUnreadable(queue.status_version) ? (
+    <span className="nd-note" role="status" data-group="approvals-unreadable">
+      {t("local.queue.band.approvalsUnreadable")}
+    </span>
+  ) : null;
   const answer =
     answers === null ? null : (
       <Link to={answers.path} data-group="answer">
@@ -117,16 +123,17 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers }: Q
       </Link>
     );
   return (
-    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null}>
+    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null}>
       {session ? (
         <>
           <Link className="nd-queue-open" to={{ search: withPanel(search, { panel: "queue" }) }} onClick={onOpen} aria-label={t("local.queue.band.open")} />
           <strong>{t("local.panel.queue")}</strong>
         </>
       ) : null}
+      {unreadable}
       {counts === null ? (
         <>
-          {session ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : null}
+          {session && unreadable === null ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : null}
           {answer}
         </>
       ) : (
@@ -571,7 +578,13 @@ export function QueuePanelBody({
   const { t } = useI18n();
   // そのコンテナの NDF が受ける名前で案内する
   const command = queue?.command ?? "supervisor";
-  if (!hasQueue(queue)) return <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
+  // 計画の形の版を読めなければ、承認と問い合わせが無いとは言わず、更新が要ると出す（#1608）
+  const unreadable = queue !== null && supervisorStatusUnreadable(queue.status_version) ? (
+    <p className="nd-note" role="alert" data-part="approvals-unreadable">
+      {t("local.queue.approvalsUnreadable")}
+    </p>
+  ) : null;
+  if (!hasQueue(queue)) return unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
   const view = queueView(queue, halted || beforeResume, { ...triage, nowMs: now });
   const { slots } = view;
   // 組の並び（GROUPS）のまま、カードごとに分ける
@@ -601,6 +614,7 @@ export function QueuePanelBody({
           </span>
         )}
       </p>
+      {unreadable}
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
       {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
       {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}

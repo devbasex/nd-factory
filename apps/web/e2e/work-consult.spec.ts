@@ -180,7 +180,7 @@ async function openNewTheme(page: Page, consulting: boolean): Promise<{ world: L
       "themes.get": { ok: false, status: 404, reason: "not_found" },
       "session_containers.list": listOf(consulting ? [container] : []),
       "consultation_diffs.list": listOf([DIFF]),
-      // テーマの 404 は、仕事のリポジトリのプロジェクトがまだ見えるかを一覧で確かめさせる
+      // テーマの 404 は、ndf-home のリポジトリのプロジェクトがまだ見えるかを一覧で確かめさせる
       "projects.list": projectsListDoc.normal[0],
       "teams.list": teamsListDoc.normal[0],
     },

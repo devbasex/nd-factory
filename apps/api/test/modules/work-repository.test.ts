@@ -16,7 +16,7 @@ import { usersGetHandler } from "../../src/modules/users/profile.ts";
 import { consultationDiffsCreate } from "../../src/modules/local/consultation-diffs.ts";
 import { delegation, human, INC, MCH, MEMBER, OUTSIDER, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
 
-// 仕事のリポジトリの登録とテーマの読み出し（docs/nd-factory/detail/work-repository.md）。振り分け・認可・本物のハンドラーを、偽の表と偽の GitHub の上で動かす
+// ndf-home のリポジトリの登録とテーマの読み出し（docs/nd-factory/detail/work-repository.md）。振り分け・認可・本物のハンドラーを、偽の表と偽の GitHub の上で動かす
 
 const COMMIT = "a".repeat(40);
 const AT = "2026-12-01T00:00:00.000Z";
@@ -72,7 +72,7 @@ async function setup(over: Partial<Fake> = {}) {
   const w = world({ github: fakeGithub(fake) });
   const me = human(OWNER);
   const link = (team_id: string, user_id: string) => w.table.seed("projects", writeRow(githubInstallationCodec, { schema_version: 1, version: 1, incarnation: INC, team_id, user_id, installation_id: 1001, repository_ids: [2001, 2002, 2003], linked_at: AT }));
-  const created = await w.call(me, "teams.create", { name: "自分の仕事", solo: true });
+  const created = await w.call(me, "teams.create", { name: "ndf-home", solo: true });
   const team = created.item["team_id"] as Id<"team">;
   link(team, OWNER);
   link(TEAM, OWNER);
@@ -86,12 +86,12 @@ async function registered(over: Partial<Fake> = {}) {
   return { ...s, project };
 }
 
-describe("仕事のリポジトリの登録", () => {
+describe("ndf-home のリポジトリの登録", () => {
   it("1 人だけのチームへ、リポジトリの全部を文書の置き場にして登録する", async () => {
     const { w, me, team, project } = await registered();
     expect((await w.read(me, "projects.list", {})).items).toContainEqual({ project_id: project, team_id: team, name: "Notes", shared_document_repository: null });
     expect((await w.read(me, "repositories.list", { project_id: project })).items).toMatchObject([{ github_repo: "acme/Notes", primary: true, doc_paths: ["."] }]);
-    expect((await w.read(me, "teams.list", {})).items).toContainEqual({ team_id: team, name: "自分の仕事", my_role: "owner", solo: true });
+    expect((await w.read(me, "teams.list", {})).items).toContainEqual({ team_id: team, name: "ndf-home", my_role: "owner", solo: true });
   });
 
   it.each(["public", "internal", undefined] as const)("GitHub で %s のリポジトリは、理由を返して登録しない（I38）", async (visibility) => {
@@ -119,7 +119,7 @@ describe("仕事のリポジトリの登録", () => {
 
   it("1 人に 1 つだけで、並んだ登録も片方だけが通る", async () => {
     const { w, me, team, register, link } = await setup();
-    const second = (await w.call(me, "teams.create", { name: "自分の仕事", solo: true })).item["team_id"] as Id<"team">;
+    const second = (await w.call(me, "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">;
     link(second, OWNER);
     const results = await Promise.all([register(NOTES, team), register(NOTES, second)]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
@@ -172,7 +172,7 @@ describe("本人のほかに見せない（I36）", () => {
   const strangers = [
     ["同じ別のチームのメンバー", human(MEMBER)],
     ["席の無い人", human(OUTSIDER)],
-    // 登録の前に選べたプロジェクトの全部を選んだ委任。仕事のリポジトリのプロジェクトは、名指しで選ばなければ入らない
+    // 登録の前に選べたプロジェクトの全部を選んだ委任。ndf-home のリポジトリのプロジェクトは、名指しで選ばなければ入らない
     ["このプロジェクトを選んでいない、本人の委任", delegation(OWNER)],
   ] as const;
 
@@ -193,13 +193,13 @@ describe("本人のほかに見せない（I36）", () => {
     ];
     for (const [operation, item] of refused) expect([operation, await w.read(who, operation, item)]).toEqual([operation, refusal(404, "not_found")]);
     for (const operation of ["projects.list", "approvals.list", ...(who.kind === "human" ? ["teams.list"] : [])]) {
-      expect(JSON.stringify(await w.read(who, operation, {}))).not.toMatch(new RegExp(`${project}|${team}|notes|自分の仕事`, "i"));
+      expect(JSON.stringify(await w.read(who, operation, {}))).not.toMatch(new RegExp(`${project}|${team}|notes|ndf-home`, "i"));
     }
   });
 
   // 手元のマシンの出口。委任は「自分の手元のマシン」も選んだもの
   const local = strangers.map(([name, who]) => [name, who.kind === "delegation" ? { ...who, scope: { ...who.scope, localMachines: true } } : who] as const);
-  it.each(local)("%s には、相談と、仕事のリポジトリのほかのセッションを見せず、始めさせない", async (_who, who) => {
+  it.each(local)("%s には、相談と、ndf-home のリポジトリのほかのセッションを見せず、始めさせない", async (_who, who) => {
     const { w, me, team, project } = await registered();
     const consulting = `ses_${uuid(0x61)}` as const;
     const plain = `ses_${uuid(0x62)}` as const;
@@ -240,7 +240,7 @@ describe("本人のほかに見せない（I36）", () => {
     expect((await w.read(named, "themes.list", { project_id: project })).ok).toBe(true);
   });
 
-  it("本人も、仕事のリポジトリでないプロジェクトをテーマとして読めない", async () => {
+  it("本人も、ndf-home のリポジトリでないプロジェクトをテーマとして読めない", async () => {
     const { w, me } = await registered();
     expect(await w.read(me, "themes.list", { project_id: PRJ })).toEqual(refusal(404, "not_found"));
   });
