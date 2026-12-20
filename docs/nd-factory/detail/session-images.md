@@ -407,7 +407,7 @@ sequenceDiagram
 
 ### 守り
 
-検査は `packages/core/src/session-dockerfile.ts` の 1 か所にあり、nd ランタイムが組み立ての前に、コンテナの中の AI が Pull Request の前に、同じものを打つ。画面から変えるときは、画面・API・nd ランタイムも同じものを打つ（[編集のしかた](#編集のしかた)）。
+検査は `packages/core/src/session-dockerfile.ts` の 1 か所にあり、nd ランタイムが組み立ての前に、コンテナの中の AI が Pull Request の前に、同じものを打つ。フロントから変えるときは、フロント・API・nd ランタイムも同じものを打つ（[編集のしかた](#編集のしかた)）。
 
 | 守ること | しかた |
 | --- | --- |
