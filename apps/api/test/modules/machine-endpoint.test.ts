@@ -107,6 +107,20 @@ describe("続きの会話（#811）", () => {
   });
 });
 
+describe("会話の NDF のバージョン（#1570）", () => {
+  it("NDF を更新した後のハートビートで新しい値に替わり、載せなくなれば前の値を残さない", async () => {
+    const e = await newEnv();
+    const first = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ ndf_version: "11.4.7" });
+    const second = await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [{ ...DEV_SESSION, ndf_version: "12.4.29" }] }) });
+    expect(second.statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ ndf_version: "12.4.29", version: 2 });
+    const { ndf_version: _dropped, ...without } = DEV_SESSION;
+    expect((await send(e, { token: String(bodyOf(second)["token"] ?? bodyOf(first)["token"]), nonce: serverNonceOf(second), body: heartbeatBody({ sessions: [without] }) })).statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).not.toHaveProperty("ndf_version");
+  });
+});
+
 describe("同時実行の上限（#628）", () => {
   it("ハートビートの応答で、持ち主が決めた 2 段の上限を渡す。決めていない段は null", async () => {
     const e = await newEnv();

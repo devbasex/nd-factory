@@ -1,7 +1,7 @@
 import type { ListRow } from "../app/operations.ts";
 import { isUnused, type Kind, type Login, type NdfAuths, OPEN_STATES } from "./me-ndf-auths.tsx";
 
-// 足りない認証と、続けて許可（#895。account-auth.md の「決定 3: 続けて許可する画面」）の次の段を決める。
+// 足りない認証と、続けて許可（#895。account-auth.md の「決定 3: 続けて許可するページ」）の次の段を決める。
 // どちらも、PC が最後に知らせた状態とログインから毎回求める。一覧と途中の位置は保存しない
 
 /** 認証 1 つ。name は Claude アカウントの名前で、ほかの種類と、名前のまだ決まっていない必須の Claude アカウントでは null */
