@@ -10,11 +10,13 @@
             "installation_id": 1001,
             "account": "acme",
             "linked": true,
+            "selection": "all",
             "repositories": [
               {
                 "repository_id": 2001,
                 "name": "acme/web",
                 "linked": true,
+                "elsewhere": false,
                 "uses": [
                   {
                     "project": "acme-web",
@@ -26,18 +28,21 @@
                 "repository_id": 2002,
                 "name": "acme/ui",
                 "linked": true,
+                "elsewhere": false,
                 "uses": []
               },
               {
                 "repository_id": 2003,
                 "name": "acme/docs",
                 "linked": false,
+                "elsewhere": false,
                 "uses": []
               },
               {
                 "repository_id": 2004,
                 "name": "acme/api",
                 "linked": false,
+                "elsewhere": false,
                 "uses": []
               }
             ]
@@ -57,11 +62,13 @@
             "installation_id": 1001,
             "account": "acme",
             "linked": false,
+            "selection": "selected",
             "repositories": [
               {
                 "repository_id": 2001,
                 "name": "acme/web",
                 "linked": false,
+                "elsewhere": false,
                 "uses": []
               }
             ]

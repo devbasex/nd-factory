@@ -1022,7 +1022,8 @@
         "sub": "Sub",
         "noTransfer": "Not moving",
         "unread": "Could not read",
-        "removeNote": "Removing a repository from the project keeps it on GitHub"
+        "removeNote": "Removing a repository from the project keeps it on GitHub",
+        "addNote": "Choosing a repository adds it. Use “Remove from project” in its row to undo"
       },
       "empty": {
         "candidates": "No repositories can be added",
@@ -1036,7 +1037,6 @@
       },
       "actions": {
         "rename": "Rename",
-        "add": "Add",
         "remove": "Remove from project",
         "transfer": "Move",
         "withdraw": "Withdraw",
@@ -1051,8 +1051,7 @@
         "body_other": "{{count}} running sessions will be stopped. Their conversations and work are kept. They can be resumed after the move finishes"
       },
       "withdraw": {
-        "title": "Withdraw the move?",
-        "body": "Stopped sessions stay stopped. Resume them to continue"
+        "note": "You can request the transfer again after canceling. Stopped sessions stay stopped. To continue, resume the sessions"
       },
       "archive": {
         "heading": "Archive the project permanently",
@@ -1122,7 +1121,6 @@
         "failed": "The GitHub App could not be connected",
         "unlinked": "Not connected",
         "losing": {
-          "title": "Remove repositories in use",
           "body": "Unchecked repositories can no longer be used in this team. The following are affected",
           "repository": "{{repository}}: a repository of the project “{{project}}”",
           "shared_documents": "{{repository}}: the location for shared documents of the project “{{project}}”"
@@ -1167,8 +1165,7 @@
       },
       "actions": {
         "rename": "Rename",
-        "invite": "Invite someone",
-        "inviteSend": "Invite",
+        "inviteAndCopy": "Invite and copy link",
         "toOwner": "Make owner",
         "toMember": "Make member",
         "remove": "Remove",
@@ -1186,11 +1183,9 @@
         "givenSecrets": "These secrets were passed to this member's sessions. Passed values cannot be taken back, so replace them with new values in the original service. Running sessions will stop"
       },
       "withdraw": {
-        "title": "Withdraw this invitation?",
-        "body": "The invitation link for {{email}} will stop working"
+        "note": "A withdrawn invitation link can no longer be used. You can invite again"
       },
       "invite": {
-        "title": "Invite someone",
         "body": "The invited person joins this team from the invitation link"
       },
       "accept": {
@@ -1211,6 +1206,8 @@
         "roleChanged": "Changed the role",
         "removed": "Removed the seat",
         "invited": "Invited",
+        "invitedCopied": "Invited. The link was copied, so send it to the person",
+        "invitedNotCopied": "Invited. The link could not be copied, so press “Copy link” in the invitation row",
         "withdrawn": "Withdrew the invitation",
         "accepted": "Accepted the assignment",
         "created": "Created the team",
@@ -1679,8 +1676,6 @@
         "always": "Always pass",
         "ask": "Pass only when chosen at start"
       },
-      "kept": "You canceled your input. You can return to what you entered until you leave this page",
-      "backToInput": "Back to input",
       "chooseProjects": "Choose the projects to pass this to",
       "more": "Change type, timing, projects, description, or tool",
       "moreProject": "Change type, timing, description, or tool",
@@ -3829,21 +3824,15 @@
       "removalValue": "When you stop using it, or it is lost or stolen",
       "removalLead": "After removal, you can no longer start sessions on this machine."
     },
-    "cancel": {
-      "title": "Discard unsent input?",
-      "body": "What you entered will not be saved.",
-      "confirm": "Discard input",
-      "keep": "Keep editing"
+    "kept": {
+      "cancelled": "You canceled your input. You can return to what you entered until you leave this page",
+      "switched": "You switched teams. You can return to what you entered in the previous team until you leave this page",
+      "back": "Back to input"
     },
     "team": {
       "roles": {
         "owner": "Owner",
         "member": "Member"
-      },
-      "discard": {
-        "title": "Discard unsent input?",
-        "body": "Switching teams clears the unsent input on this screen.",
-        "confirm": "Discard and switch"
       },
       "ownerOnly": "Only owners can change these settings. Members see only what they can read.",
       "name": "Team name",

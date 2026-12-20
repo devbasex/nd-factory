@@ -6,6 +6,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
 import { READERS_MAX } from "@nd-factory/contracts/operations";
 import { failed, pageOf } from "../teams/rules.ts";
+import { createSeatsOf } from "../teams/seats-of.ts";
 import { type GithubApp, GithubContentsError, type Installation } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { load, loadAll, type Loaded, loadProject, ownedTeam, personOf, repositoriesOf } from "./rows.ts";
@@ -83,11 +84,11 @@ export const installationsVerifyHandler =
     if (installations.length === 0) return refuse("github_installation_not_visible");
     const candidates = installations.map((i) => ({ installation_id: i.installation_id, repository_ids: i.repositories.map((r) => r.repository_id) }));
     const person = personOf(ctx);
-    const [links, uses] = await Promise.all([linksOf(ctx.db, item.team_id, person), usesInTeam(deps, ctx, item.team_id)]);
+    const [links, uses, elsewhere] = await Promise.all([linksOf(ctx.db, item.team_id, person), usesInTeam(deps, ctx, item.team_id), linkedElsewhere(ctx.db, item.team_id, person)]);
     const shown = installations.map((i) => {
       const link = links.find((l) => l.row.installation_id === i.installation_id)?.row;
       const allowed = new Set(link?.repository_ids);
-      const repositories = i.repositories.map((r) => ({ ...r, linked: allowed.has(r.repository_id), uses: uses.get(r.name.toLowerCase()) ?? [] }));
+      const repositories = i.repositories.map((r) => ({ ...r, linked: allowed.has(r.repository_id), elsewhere: elsewhere.has(r.repository_id), uses: uses.get(r.name.toLowerCase()) ?? [] }));
       return { ...i, linked: link !== undefined, repositories };
     });
     deps.log?.info("GitHub App の導入の戻りを確かめた", { result: "verified", installations: installations.length });
@@ -131,6 +132,13 @@ export const installationsLinkHandler =
   };
 
 const linksOf = (db: Db, teamId: string, person: string): Promise<Loaded<GithubInstallationRow>[]> => loadAll(db, githubInstallationCodec, `TEAM#${teamId}`, `GHINST#${person}#`);
+
+// その人が、自分の席のあるほかのチームへ結んだリポジトリの ID。席の無いチームと、ほかの人の結びは見ない（見えないチームの存在を出さない）
+async function linkedElsewhere(db: Db, teamId: string, person: Id<"usr">): Promise<ReadonlySet<number>> {
+  const others = (await createSeatsOf(db)(person)).filter((seat) => seat.teamId !== teamId);
+  const links = await Promise.all(others.map((seat) => linksOf(db, seat.teamId, person)));
+  return new Set(links.flat().flatMap(({ row }) => row.repository_ids));
+}
 
 type Use = { readonly project: string; readonly as: "repository" | "shared_documents" };
 

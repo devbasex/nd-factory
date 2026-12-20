@@ -46,7 +46,8 @@ function CloudForm({ project, federation, cloud, action, online }: CloudProps) {
   const [texts, setTexts] = useState<Readonly<Record<string, string>>>(() => Object.fromEntries(fields.map(({ name, saved }) => [name, saved])));
   const [delivery, setDelivery] = useState<Delivery>(setting?.delivery ?? "always");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [guiding, setGuiding] = useState(false);
+  // まだ設定していないクラウドは、準備の手順を開いておく（fewer-actions.md の T6）
+  const [guiding, setGuiding] = useState(setting === null);
   const run = (values: object, done: MessageKey) => action.run(OP, values, { ids: { project_id: project.project_id }, check: { version: project.version } }, done);
 
   const save = () => {

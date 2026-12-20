@@ -9,7 +9,7 @@ import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { documentsPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
-import { ConfirmDialog, RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -202,15 +202,18 @@ function AddRepository({
       ? unregisteredRepos(availableRepositories(installations.value), [...registered.map((r) => r.github_repo), ...(project.shared_document_repository === null ? [] : [project.shared_document_repository])])
       : null;
 
-  const add = () => {
-    const values = { github_repo: repo };
-    const invalid = fieldErrorsOf(checkFields("repositories.add", repo === "" ? {} : values));
+  // 選んだら足す。外せば戻るので、「追加」を挟まない（fewer-actions.md の T4）
+  const add = (next: string) => {
+    setRepo(next);
+    if (next === "") return;
+    const values = { github_repo: next };
+    const invalid = fieldErrorsOf(checkFields("repositories.add", values));
     if (invalid !== null) {
       setErrors(invalid);
       return;
     }
     setErrors({});
-    setSent(repo);
+    setSent(next);
     action.run("repositories.add", values, { ids: { project_id: project.project_id } }, "screens.projectSettings.states.added", () => setRepo(""));
   };
 
@@ -243,14 +246,11 @@ function AddRepository({
         label={t("fields.repositories_add.github_repo.label")}
         value={repo}
         options={[{ value: "", label: "—" }, ...candidates.map((c) => (isPlace(c) ? { value: c, label: `${c} ・ ${t("screens.documentPlaces.of", { project: projectNames(places.projectsOf(c)) })}`, disabled: true } : { value: c, label: c }))]}
-        onChange={setRepo}
+        onChange={add}
+        disabled={action.busy || !online}
       />
       <FieldAlert field="github_repo" errorKey={errors["github_repo"]} />
-      <p>
-        <Button needsConnection={!online} disabled={action.busy} onClick={add}>
-          {t("screens.projectSettings.actions.add")}
-        </Button>
-      </p>
+      <p className="nd-note">{t(online ? "screens.projectSettings.items.addNote" : "common.needsConnection")}</p>
     </div>
   );
 }
@@ -326,8 +326,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
   const [to, setTo] = useState("");
   useUnsaved(to !== "");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [confirming, setConfirming] = useState<"transfer" | "withdraw" | null>(null);
-  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const transfer = project.transfer;
   const destinations = (frame.teams ?? []).filter((team) => team.team_id !== project.team_id);
   const locked = action.busy || action.left !== null;
@@ -340,27 +339,19 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
       return;
     }
     setErrors({});
-    setConfirming("transfer");
+    setConfirming(true);
   };
   const confirm = () => {
-    setConfirming(null);
-    const check = { version: project.version };
-    if (confirming === "transfer") {
-      action.run("project_transfers.create", { to_team_id: to }, { ids: { project_id: project.project_id }, check }, "screens.projectSettings.states.transferred");
-      return;
-    }
+    setConfirming(false);
+    action.run("project_transfers.create", { to_team_id: to }, { ids: { project_id: project.project_id }, check: { version: project.version } }, "screens.projectSettings.states.transferred");
+  };
+  // 取り消しは、もう一度頼めば戻せるので、確かめずにすぐ行う。止めたセッションが止まったままなのは、ボタンの横に書く（確認の一覧の 9）
+  const withdraw = () => {
     if (transfer === null) return;
-    const values = reason === "" ? {} : { reason };
-    const invalid = fieldErrorsOf(checkFields("project_transfers.delete", values));
-    if (invalid !== null) {
-      setErrors(invalid);
-      return;
-    }
-    setReason("");
     action.run(
       "project_transfers.delete",
-      values,
-      { ids: { transfer_id: transfer.transfer_id, project_id: project.project_id }, check },
+      {},
+      { ids: { transfer_id: transfer.transfer_id, project_id: project.project_id }, check: { version: project.version } },
       "screens.projectSettings.states.withdrawn",
     );
   };
@@ -387,9 +378,12 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
           </p>
         ) : (
           <p>
-            <Button disabled={locked} onClick={() => setConfirming("withdraw")}>
+            <Button disabled={locked} onClick={withdraw}>
               {t("screens.projectSettings.actions.withdraw")}
-            </Button>
+            </Button>{" "}
+            <span className="nd-note" data-part="withdraw-note">
+              {t("screens.projectSettings.withdraw.note")}
+            </span>
           </p>
         )
       ) : destinations.length === 0 ? (
@@ -412,33 +406,17 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
       )}
       <ConfirmDialog
         reason="needs_others"
-        open={confirming === "transfer"}
+        open={confirming}
         title={t("screens.projectSettings.transfer.title")}
         body={t("screens.projectSettings.transfer.body", { count: project.running_sessions })}
         confirmLabel={t("screens.projectSettings.actions.transfer")}
         onConfirm={confirm}
-        onClose={() => setConfirming(null)}
+        onClose={() => setConfirming(false)}
       >
         {project.shared_document_repository === null ? null : <p data-part="lost-place">{t("screens.sharedDocuments.transferNote")}</p>}
         {project.cloud_federation?.aws || project.cloud_federation?.gcp ? <p data-part="lost-cloud">{t("screens.cloudFederation.transferNote")}</p> : null}
         {lostSecrets(project, read)}
       </ConfirmDialog>
-      <RetiringConfirmDialog
-        open={confirming === "withdraw"}
-        title={t("screens.projectSettings.withdraw.title")}
-        body={t("screens.projectSettings.withdraw.body")}
-        confirmLabel={t("screens.projectSettings.actions.withdraw")}
-        onConfirm={confirm}
-        onClose={() => setConfirming(null)}
-      >
-        <ReasonField
-          id="nd-transfer-withdraw-reason"
-          label={t("fields.project_transfers_delete.reason.label")}
-          value={reason}
-          onChange={setReason}
-          errorKey={errors["reason"]}
-        />
-      </RetiringConfirmDialog>
     </section>
   );
 }

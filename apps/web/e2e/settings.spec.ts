@@ -307,7 +307,7 @@ const projectsUrl = `${DUMMY}/t/${TEAM_A}?item=projects`;
 const opener = (page: Page, pane: string) => item(page, "projects").locator(`[data-opens="${pane}"]`);
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test("作成の欄は「作成」と「キャンセル」を並べ、入力の途中でだけ捨ててよいかを確かめ、開く前に押したリンクへ戻る（#776）", async ({ page }, testInfo) => {
+test("作成の欄は「作成」と「キャンセル」を並べ、入力の途中でも確かめずに開く前に押したリンクへ戻り、「入力に戻る」で書きかけが戻る（#776・#1545）", async ({ page }, testInfo) => {
   await page.goto(projectsUrl);
   await opener(page, "new").click();
   const project = item(page, "projects");
@@ -317,11 +317,12 @@ test("作成の欄は「作成」と「キャンセル」を並べ、入力の�
   expect(create!.y).toBe(cancel!.y);
   await expect(project).not.toContainText("プロジェクトの一覧へ戻る");
 
-  // 何も入れていなければ、確かめずに戻る
+  // 何も入れていなければ、戻るだけで「入力に戻る」も出さない
   await button(page, "キャンセル").click();
   await expect(page).toHaveURL(projectsUrl);
   await expect(opener(page, "new")).toBeFocused();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(project.locator('[data-part="kept"]')).toHaveCount(0);
 
   await opener(page, "new").click();
   await project.getByLabel("名前").fill("acme-new");
@@ -332,20 +333,26 @@ test("作成の欄は「作成」と「キャンセル」を並べ、入力の�
   expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);
   expect(await noSideScroll(page)).toBe(true);
+  await project.locator('[data-candidate="acme/ui"] input[type="radio"]').check();
+  // 書きかけでも確かめずに戻り、知らせの「入力に戻る」で同じ入力のまま開き直す（確認の一覧の 26）
   await button(page, "キャンセル").click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("入力内容を破棄しますか");
-  await page.screenshot({ path: testInfo.outputPath("project-new-discard.png") });
-  await dialog.getByRole("button", { name: "入力を続ける", exact: true }).click();
-  await expect(project.getByLabel("名前")).toHaveValue("acme-new");
-  await button(page, "キャンセル").click();
-  await dialog.getByRole("button", { name: "入力を破棄", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(projectsUrl);
-  await expect(dialog).toHaveCount(0);
   await expect(opener(page, "new")).toBeFocused();
+  const kept = project.locator('[data-part="kept"]');
+  await expect(kept).toContainText("入力をキャンセルしました");
+  await page.screenshot({ path: testInfo.outputPath("project-new-kept.png") });
+  await kept.getByRole("button", { name: "入力に戻る", exact: true }).click();
+  await expect(page).toHaveURL(newUrl);
+  await expect(project.getByLabel("名前")).toHaveValue("acme-new");
+  await expect(project.locator('[data-candidate="acme/ui"] input[type="radio"]')).toBeChecked();
+  // 一覧から新しく開くと、書きかけは入らない
+  await button(page, "キャンセル").click();
+  await opener(page, "new").click();
+  await expect(project.getByLabel("名前")).toHaveValue("");
 });
 
-test("キーボードだけで、作成の欄と設定を開き、Esc と見出しから開く前の場所へ戻る。ダイアログの Esc では欄を閉じない（#776）", async ({ page }) => {
+test("キーボードだけで、作成の欄と設定を開き、Esc と見出しから開く前の場所へ戻る。書きかけでも Esc で確かめずに戻る（#776・#1545）", async ({ page }) => {
   await page.goto(projectsUrl);
   const project = item(page, "projects");
   await opener(page, "new").focus();
@@ -355,19 +362,18 @@ test("キーボードだけで、作成の欄と設定を開き、Esc と見出�
   await expect(opener(page, "new")).toBeFocused();
 
   await page.keyboard.press("Enter");
-  // 欄の最初に止まるのは名前
+  // 欄の最初に止まるのはメインのリポジトリ。選ぶと、その名前が名前の欄に入る（#1545）
   await expect(project.getByLabel("名前")).toBeVisible();
+  // acme/web はほかのプロジェクトのメインなので、メインには選べず、サブの欄に止まる
   await page.keyboard.press("Tab");
-  await page.keyboard.type("acme-new");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(project.locator('[data-candidate="acme/web"] input[type="checkbox"]')).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(project.locator('[data-candidate="acme/ui"] input[type="radio"]')).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(project.getByLabel("名前")).toHaveValue("ui");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(project.getByLabel("名前")).toBeFocused();
-  await expect(project.getByLabel("名前")).toHaveValue("acme-new");
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(projectsUrl);
   await expect(opener(page, "new")).toBeFocused();
 
   await opener(page, PROJECT_A).focus();
@@ -432,9 +438,10 @@ test("チームの GitHub との接続から GitHub へ移って App を入れ�
   await expect(github.getByLabel("acme/ui")).toBeChecked();
   await expect(github.getByLabel("acme/api")).not.toBeChecked();
   await github.getByLabel("acme/api").check();
-  // 選びかけのキャンセルは、捨ててよいかを確かめる（#776）
+  // 選びかけのキャンセルは確かめずに閉じ、「入力に戻る」で同じ選びのまま開き直す（#1545）
   await button(page, "キャンセル").click();
-  await page.getByRole("dialog").getByRole("button", { name: "入力を続ける", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await github.locator('[data-part="kept"]').getByRole("button", { name: "入力に戻る", exact: true }).click();
   await expect(github.getByLabel("acme/api")).toBeChecked();
   await button(page, "選んだリポジトリを接続").click();
   await expect(github.locator('[data-part="github-note"]')).toHaveText("GitHub App に接続しました");
@@ -452,7 +459,7 @@ const INVITED_TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a020";
 const INVITATION = "inv_01935b4e-7c2a-7d10-8f3e-00000000b201";
 const teamUrl = `${DUMMY}/t/${TEAM_A}`;
 const teamSection = (page: Page, name: string) => main(page).locator(`[data-section="${name}"]`);
-const MANAGE = ["名前を変更", "メンバーを招待", "削除", "プロジェクトから削除", "メンバーにする", "オーナーにする", "取り下げる", "受け入れる", "プロジェクトを作成"];
+const MANAGE = ["名前を変更", "招待してリンクをコピー", "削除", "プロジェクトから削除", "メンバーにする", "オーナーにする", "取り下げる", "受け入れる", "プロジェクトを作成"];
 
 test("R9 を招待のリンクから開くと招待を受ける操作だけを出し、受けると invitation を外した R9 に移る", async ({ page }) => {
   await page.goto(`${DUMMY}/t/${INVITED_TEAM}?invitation=${INVITATION}`);
@@ -482,14 +489,16 @@ test("R9 はメンバーに全員の席を出し、管理の操作を出さず�
   await expect(main(page).locator('[data-part="owner-only"]')).toBeVisible();
 });
 
-test("R9 の持ち主は人を招くダイアログで招き、招待の一覧に出す", async ({ page }) => {
+test("R9 の持ち主は項目の中の欄で招き、1 つのボタンで招待のリンクを写し、招待の一覧に出す（#1545）", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`${teamUrl}?item=members`);
   await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(2);
-  await button(page, "メンバーを招待").click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("メールアドレス").fill("invited-1@example.com");
-  await dialog.getByRole("button", { name: "招待", exact: true }).click();
-  await expect(note(page)).toHaveText("招待しました");
+  const invite = teamSection(page, "invitations").locator('[data-part="invite"]');
+  await invite.getByLabel("メールアドレス").fill("invited-1@example.com");
+  await invite.getByRole("button", { name: "招待してリンクをコピー", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(note(page)).toHaveText("招待しました。リンクをコピーしたので、相手に送ってください");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`/t/${TEAM_A}\\?invitation=inv_`));
   await expect(teamSection(page, "invitations").locator("[data-invitation]")).toHaveCount(3);
   await expect(teamSection(page, "invitations")).toContainText("invited-1@example.com");
   expect(await smallTargets(page)).toEqual([]);
@@ -533,6 +542,24 @@ test("R9 は 2 つのチームを設定の中で切り替え、開いている�
   await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_B}?item=members`);
   await expect(headerTeams(page).locator(".nd-menu-button")).toHaveText("acme-lab");
   expect(await smallTargets(page)).toEqual([]);
+});
+
+test("R9 で書きかけのままチームを切り替えると確かめずに移り、知らせの「入力に戻る」で元のチームの書きかけへ戻る（#1545）", async ({ page }) => {
+  await page.goto(`${teamUrl}?item=name`);
+  const name = () => main(page).locator('[data-section="name"]:visible input');
+  await name().fill("acme-renamed");
+  await picker(page).locator(".nd-menu-button:visible").click();
+  await picker(page).locator(`[data-team="${TEAM_B}"]:visible`).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_B}?item=name`);
+  // 切り替えた先は、そのチームを読み直した欄で、書きかけは入っていない
+  await expect(name()).not.toHaveValue("acme-renamed");
+  const kept = main(page).locator('[data-part="kept"]:visible');
+  await expect(kept).toContainText("前のチームの書きかけの入力");
+  await kept.getByRole("button", { name: "入力に戻る", exact: true }).click();
+  await expect(page).toHaveURL(`${DUMMY}/t/${TEAM_A}?item=name`);
+  await expect(name()).toHaveValue("acme-renamed");
+  await expect(main(page).locator('[data-part="kept"]')).toHaveCount(0);
 });
 
 // 席のあるチームが 1 つだけで、名前が長い利用者。作り物の API から返す

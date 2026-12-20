@@ -51,7 +51,7 @@ const byButton =
     inItem(item)(page).getByRole("button", { name, exact: true });
 const USAGE_CASE: RoleCase = { item: "usage", query: "", read: (p) => inItem("usage")(p).locator('[data-section="usage"]'), manage: byButton("usage", "上限額を保存する") };
 const ROLE_CASES: readonly RoleCase[] = [
-  { item: "members", query: "", read: (p) => inItem("members")(p).locator('[data-section="seats"] [data-seat]').first(), manage: byButton("members", "メンバーを招待") },
+  { item: "members", query: "", read: (p) => inItem("members")(p).locator('[data-section="seats"] [data-seat]').first(), manage: byButton("members", "招待してリンクをコピー") },
   { item: "projects", query: `&project=${PROJECT_A}`, read: (p) => inItem("projects")(p).locator('[data-section="name"]'), manage: byButton("projects", "移管") },
   { item: "projects", query: "&new=1", read: (p, role) => inItem("projects")(p).locator(role === "owner" ? "[data-candidate]" : "[data-member]").first(), manage: byButton("projects", "作成") },
   { item: "secrets", query: "", read: (p) => inItem("secrets")(p).locator("[data-secret]").first(), manage: byButton("secrets", "シークレットを登録") },

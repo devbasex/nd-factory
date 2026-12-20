@@ -33,18 +33,6 @@ const KEPT = [
   "ui/external-link-dialog.tsx externalLink.title",
 ];
 
-/**
- * まだやめていない確認（RetiringConfirmDialog）と、受け持つ Issue の番号。やめたら行を消す。足さない。
- * 条件によって残すもの（サインイン方法を別のユーザーから移す・送っていない操作があるサインアウトとサインインし直し）は、ConfirmDialog に替えて KEPT へ移した（#1546）
- */
-const RETIRING: Record<string, readonly number[]> = {
-  "screens/project-new-github.tsx screens.projectNew.github.losing.title": [1545],
-  "screens/project-settings.tsx screens.projectSettings.withdraw.title": [1545],
-  "screens/settings/settings-pane.tsx settings.cancel.title": [1545],
-  "screens/team.tsx screens.team.withdraw.title": [1545],
-  "screens/team.tsx settings.team.discard.title": [1545],
-};
-
 type Use = { tag: string; place: string; danger: boolean; reason: string | null };
 
 function dialogsIn(file: string, text: string): Use[] {
@@ -97,6 +85,31 @@ describe("確認の部品を使う所", () => {
     expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
   });
 
+  it("チームとプロジェクトでやめた確認（使用中のリポジトリを外す・移管の取り消し・招待の取り下げ・チームの切り替え・入力の途中でやめる）は、確認の部品を使う所に残っていない（#1545）", () => {
+    const retired = [
+      "screens/project-new-github.tsx screens.projectNew.github.losing.title",
+      "screens/project-settings.tsx screens.projectSettings.withdraw.title",
+      "screens/settings/settings-pane.tsx settings.cancel.title",
+      "screens/team.tsx screens.team.withdraw.title",
+      "screens/team.tsx settings.team.discard.title",
+    ];
+    expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
+    // 書きかけを戻せるようにした所は、確認のダイアログをどれも使わない
+    expect(uses.filter((use) => use.tag.endsWith("ConfirmDialog") && /^screens\/(project-new|project-new-github|settings\/settings-pane)\.tsx /.test(use.place)).map((use) => use.place)).toEqual([]);
+  });
+
+  it("チームの削除・メンバーの削除・移管の依頼と受け入れ・永久にアーカイブの確認は残り、戻せない理由が付いている（#1545）", () => {
+    const kept = {
+      "screens/team.tsx settings.team.deleteTitle": "lost",
+      "screens/team.tsx screens.team.remove.title": "needs_others",
+      "screens/project-settings.tsx screens.projectSettings.transfer.title": "needs_others",
+      "screens/team.tsx screens.team.accept.title": "needs_others",
+      "screens/project-settings.tsx screens.projectSettings.archive.title": "lost",
+    };
+    const found = Object.fromEntries(uses.filter((use) => use.tag === "ConfirmDialog" && use.place in kept).map((use) => [use.place, use.reason]));
+    expect(found).toEqual(kept);
+  });
+
   it("通知・サインイン方法・利用量の、やめた確認は確認の部品を使う所に残っていない（#1546）", () => {
     const retired = [
       "screens/me-notifications.tsx screens.me.targets.removeTitle",
@@ -112,8 +125,8 @@ describe("確認の部品を使う所", () => {
     expect(uses.filter((use) => conditional.includes(use.place)).map((use) => [use.tag, use.reason])).toEqual(conditional.map(() => ["ConfirmDialog", "lost"]));
   });
 
-  it("まだやめていない確認の一覧と一致する", () => {
-    expect(placesOf(uses, "RetiringConfirmDialog")).toEqual(Object.keys(RETIRING).sort());
+  it("やめると決めた確認はすべて外れ、やめる途中の確認の部品（RetiringConfirmDialog）を使う所が無い", () => {
+    expect(placesOf(uses, "RetiringConfirmDialog")).toEqual([]);
   });
 
   it("選ぶ・入力するダイアログを、元に戻せない操作の確認に使わない", () => {

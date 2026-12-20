@@ -18,7 +18,7 @@ import { projectNameOf } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, rowsOf as itemsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes, errorsOf, ListState, rowsOf, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
+import { ActionNotes, errorsOf, KeptNote, ListState, rowsOf, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 
 // シークレットの一覧・登録・変更・削除（docs/nd-factory/detail/secrets.md の「画面」）。設定の「アカウント」「チーム」とプロジェクトの設定が、
 // それぞれの置き場を渡して使う。値は書くだけで、読む操作が無い。書いた値は欄の状態にだけ持ち、端末に残さない
@@ -175,9 +175,7 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
       <>
         {open ? null : notes}
         {kept === null || open ? null : (
-          <p className="nd-note" role="status" data-part="kept">
-            {t("screens.secrets.kept")} <Button onClick={restore}>{t("screens.secrets.backToInput")}</Button>
-          </p>
+          <KeptNote onRestore={restore} />
         )}
         {read.kind === "offline" ? (
           <p className="nd-note">{t("state.offlineNotCached")}</p>
@@ -378,7 +376,7 @@ function SecretForm({ secret, tool, holder, frame, online, busy, notes, register
     go();
     if (kept !== null) onKeep(kept);
   };
-  const cancel = useCancel({ dirty: false, busy, onCancel: () => leave(onCancel) });
+  const cancel = useCancel({ busy, onCancel: () => leave(onCancel) });
   const takenBy = (entry: Entry) => registered.find((row) => row.name === entry.name.trim());
   // まだ登録していない値。済んだものと登録済みの名前は送らない
   const left = entries.flatMap((entry, index) => (entry.done || !entry.include || takenBy(entry) !== undefined ? [] : [{ entry, index }]));

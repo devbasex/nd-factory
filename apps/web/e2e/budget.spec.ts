@@ -534,13 +534,49 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(link.getByRole("button", { name: "連携を解除", exact: true })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   },
+  // 招く欄は項目の中にあり、「招待してリンクをコピー」の 1 回で招いてリンクを写す。写したリンクは nd-factory の外で相手へ送る（数えない）
+  "T1 チームに人を招待する": async (page, user) => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openDummy(page);
+    const account = page.locator(".nd-account:visible");
+    await user.press(account.getByRole("button").first());
+    await user.press(account.locator('[data-account="team"]'));
+    const item = settingsItem(page, "members");
+    await user.press(item.locator("> button"));
+    const invite = item.locator('[data-part="invite"]');
+    await user.fill(invite.getByLabel("メールアドレス", { exact: true }), "invited-1@example.com");
+    await user.press(invite.getByRole("button", { name: "招待してリンクをコピー", exact: true }));
+    await expect(main(page).locator('[data-part="note"]:visible')).toHaveText("招待しました。リンクをコピーしたので、相手に送ってください");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("?invitation=inv_");
+  },
+  // GitHub のページ（外の手。数えない）で「選んだリポジトリだけ」を許して戻ると、選ぶ欄を出さずにそのまま接続する
+  "T2 チームを GitHub と接続する（GitHub で選んだリポジトリだけを許す）": async (page, user) => {
+    const world = await openWithSecrets(page);
+    const flow = "01935b4e-7c2a-7d10-8f3e-00000000a401";
+    world.replies["github_installations.start"] = { ok: true, item: { state: flow, install_url: `https://github.com/apps/acme-nd-factory/installations/new?state=${flow}`, authorize_url: `https://github.com/login/oauth/authorize?state=${flow}` } };
+    const repositories = ["acme/web", "acme/docs"].map((name, k) => ({ repository_id: 2001 + k, name, linked: false, elsewhere: false, uses: [] }));
+    world.replies["github_installations.verify"] = { ok: true, item: { state: flow, installations: [{ installation_id: 1001, account: "acme", linked: false, selection: "selected", repositories }] } };
+    world.replies["github_installations.link"] = { ok: true, item: { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", installation_id: 1001 } };
+    await page.route("https://github.com/apps/**", (route) =>
+      route.fulfill({ status: 302, headers: { location: `${PROD}/github/return?code=acme-code&installation_id=1001&setup_action=install&state=${flow}` } }),
+    );
+    const account = page.locator(".nd-account:visible");
+    await user.press(account.getByRole("button").first());
+    await user.press(account.locator('[data-account="team"]'));
+    const item = settingsItem(page, "github");
+    await user.press(item.locator("> button"));
+    await user.press(item.getByRole("button", { name: "GitHub App インストール", exact: true }));
+    await expect(settingsItem(page, "github").locator('[data-part="github-note"]')).toHaveText("GitHub App に接続しました", { timeout: 10_000 });
+    expect(sentItems(world, "github_installations.link")).toEqual([expect.objectContaining({ installation_id: 1001, repository_ids: [2001, 2002] })]);
+  },
+  // メインのリポジトリを先に選ぶと、その名前が名前の欄に入っている
   "T3 プロジェクトを作成する": async (page, user) => {
     await openDummy(page);
     await user.press(page.locator("header").getByRole("button", { name: /すべてのチーム|全チーム/ }).first());
     await user.press(page.locator('a[href*="new=1"]:visible').first());
     const item = settingsItem(page, "projects");
-    await user.fill(item.getByLabel("名前", { exact: true }), "acme-docs");
     await user.press(item.getByRole("radio", { name: "メイン" }).nth(2));
+    await expect(item.getByLabel("名前", { exact: true })).toHaveValue("docs");
     await user.press(item.getByRole("button", { name: "作成", exact: true }));
     await expect(main(page).locator('[data-section="danger"]')).toBeVisible();
   },
@@ -557,6 +593,31 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(secrets.getByRole("button", { name: "登録", exact: true }));
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: SECRET_NAME })]);
+  },
+  // チームのプロジェクトが 1 つなので、アカウント欄の「チーム」がそのプロジェクトの設定まで開く。選んだら足し、「追加」は押さない
+  "T4 プロジェクトにリポジトリを追加する": async (page, user) => {
+    const world = await openWithSecrets(page);
+    world.replies["repositories.add"] = { ok: true, item: { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a110", project_id: SECRETS_PROJECT } };
+    const account = page.locator(".nd-account:visible");
+    await user.press(account.getByRole("button").first());
+    await user.press(account.locator('[data-account="team"]'));
+    const add = main(page).locator('[data-section="repositories"] [data-part="add"]');
+    await user.select(add.getByLabel("追加するリポジトリ"), "acme/docs");
+    await expect(main(page).locator('[data-part="note"]:visible')).toHaveText("リポジトリを追加しました");
+    expect(sentItems(world, "repositories.add")).toEqual([expect.objectContaining({ project_id: SECRETS_PROJECT, github_repo: "acme/docs" })]);
+  },
+  // まだ設定していないので、準備の手順は開いている。ロールの ARN は AWS のコンソールから写す（数えない）
+  "T6 プロジェクトに AWS の連携を設定する": async (page, user) => {
+    const world = await openWithSecrets(page);
+    world.replies["cloud_federations.update"] = { ok: true, item: { project_id: SECRETS_PROJECT, version: 2 } };
+    const account = page.locator(".nd-account:visible");
+    await user.press(account.getByRole("button").first());
+    await user.press(account.locator('[data-account="team"]'));
+    const aws = main(page).locator('[data-section="cloud-federation"] [data-cloud="aws"]');
+    await expect(aws.locator('[data-part="cloud-guide"]')).toBeVisible();
+    await user.fill(aws.getByLabel("ロールの ARN"), "arn:aws:iam::123456789012:role/acme-deploy");
+    await user.press(aws.getByRole("button", { name: "保存", exact: true }));
+    await expect.poll(() => sentItems(world, "cloud_federations.update")).toEqual([expect.objectContaining({ project_id: SECRETS_PROJECT, cloud: "aws", role_arn: "arn:aws:iam::123456789012:role/acme-deploy" })]);
   },
   "N1 ndf 設定の値を自分のすべての PC で変える（ユーザー）": async (page, user) => {
     const world = await serveNdfSettings(page);
