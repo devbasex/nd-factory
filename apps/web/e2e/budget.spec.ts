@@ -289,6 +289,15 @@ async function openMySecrets(page: Page, user: ActionCounter): Promise<Locator> 
   return settingsItem(page, "secrets").locator('[data-part="secrets"]');
 }
 
+// アカウント欄の「通知」から、通知の項目を開いた設定へ直に移る
+async function openMyNotifications(page: Page, user: ActionCounter): Promise<Locator> {
+  await openDummy(page);
+  const account = page.locator(".nd-account:visible");
+  await user.press(account.getByRole("button").first());
+  await user.press(account.getByRole("link", { name: "通知", exact: true }));
+  return settingsItem(page, "notifications").locator('[data-part="notification-targets"]');
+}
+
 const sentItems = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
 
 // NDF の認証の許可（M2）は、本番の配信物と作り物のサーバーで、登録を終えたページから始める。認証の状態は、押した操作に合わせて変わる
@@ -490,17 +499,40 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toHaveCount(0);
     expect(sentItems(world, "secrets.delete")).toHaveLength(1);
   },
+  // アカウント欄の「通知」から直に開く。URL を写すのは Slack の側でしか発行できないので残る
+  "A4 Slack の通知先を追加する": async (page, user) => {
+    const section = await openMyNotifications(page, user);
+    // 見本の通知先は 2 つある
+    await expect(section.locator("[data-target]")).toHaveCount(2);
+    await user.press(section.getByRole("button", { name: "Slack を追加", exact: true }));
+    const dialog = page.getByRole("dialog");
+    await user.fill(dialog.getByLabel("Slack の Incoming Webhook の URL"), ["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/"));
+    await user.press(dialog.getByRole("button", { name: "追加", exact: true }));
+    await expect(section.locator("[data-target]")).toHaveCount(3);
+  },
+  // 戻せるので確認を出さない。だれに読まれうるかは、切り替えの説明にいつも書く
   "A5 通知に詳しい内容を出す": async (page, user) => {
-    await openDummy(page);
+    const section = await openMyNotifications(page, user);
+    const show = section.getByRole("button", { name: "詳しい内容を表示する", exact: true }).first();
+    await expect(show).toHaveAccessibleDescription(/Slack のプレビューを見た人/);
+    await user.press(show);
+    await expect(section).toContainText("次の通知から、詳しい内容を表示します");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  },
+  // 新しくつなぐときは確認を出さない。IdP から戻ると、つないだアカウントの名前と「連携を解除」が出る（IdP の中の手は数えない）
+  "A7 サインイン方法をもう 1 つつなぐ": async (page, user) => {
+    await page.goto(`${DUMMY}/?scenario=empty`);
+    await expect(main(page).getByRole("heading", { level: 1 }).first()).toBeVisible();
     const account = page.locator(".nd-account:visible");
     await user.press(account.getByRole("button").first());
     await user.press(account.getByRole("link", { name: "設定" }).first());
-    const item = settingsItem(page, "notifications");
+    const item = settingsItem(page, "logins");
     await user.press(item.locator("> button"));
-    await user.press(item.getByRole("button", { name: "詳しい内容を表示する", exact: true }));
-    const dialog = page.getByRole("dialog");
-    await user.press(dialog.getByRole("button", { name: "詳しい内容を表示する", exact: true }));
-    await expect(dialog).toHaveCount(0);
+    await user.press(item.getByRole("button", { name: "GitHub と連携する", exact: true }));
+    const link = main(page).locator('[data-part="link"]');
+    await expect(link.locator('[data-part="link-note"]')).toContainText("GitHub の ops@example.com と連携しました");
+    await expect(link.getByRole("button", { name: "連携を解除", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   },
   // 招く欄は項目の中にあり、「招待してリンクをコピー」の 1 回で招いてリンクを写す。写したリンクは nd-factory の外で相手へ送る（数えない）
   "T1 チームに人を招待する": async (page, user) => {

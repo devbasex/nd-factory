@@ -53,7 +53,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
-import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
@@ -773,17 +773,19 @@ type SignoutEntry = { begin: (discards: string[]) => void; discardable: () => Pr
 
 const SignoutContext = createContext<SignoutEntry | null>(null);
 
-// R14 のサインアウト。確認のダイアログに、捨てる送っていない操作の数を出す
+// R14 のサインアウト。送っていない操作が無ければすぐサインアウトする。あれば、サインアウトで破棄され戻せないので、
+// 確認のダイアログにその数を出す（fewer-actions.md の「確認の一覧」31）
 function SignoutAction({ entry, online }: { entry: SignoutEntry; online: boolean }) {
   const { t } = useI18n();
   const [discards, setDiscards] = useState<string[] | null>(null);
-  const open = () => void entry.discardable().then(setDiscards, () => setDiscards([]));
+  const open = () => void entry.discardable().then((found) => (found.length === 0 ? entry.begin([]) : setDiscards(found)), () => entry.begin([]));
   return (
     <section data-part="signout">
       <Button needsConnection={!online} onClick={open}>
         {t("signout.action")}
       </Button>
-      <RetiringConfirmDialog
+      <ConfirmDialog
+        reason="lost"
         open={discards !== null}
         title={t("signout.confirmTitle")}
         body={t("signout.confirmBody", { count: discards?.length ?? 0 })}

@@ -22,28 +22,19 @@ test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-test("R14 は、つなぐアカウントを確認のダイアログで出し、「つなぐ」を押したときだけ結ぶ", async ({ page }) => {
+test("R14 で新しくつなぐときは確認のダイアログを出さずに結び、つないだアカウントの名前と「連携を解除」を結果に出す（#1546）", async ({ page }) => {
   await page.goto(`${DUMMY}/me?scenario=empty&item=logins`);
   // 最後の 1 つの手段には「外す」を出さない
   const google = main(page).locator('[data-login="google"]');
   await expect(google).toContainText("ops@example.com");
   await expect(google.getByRole("button", { name: "連携を解除" })).toHaveCount(0);
 
-  // IdP から戻った後の確認のダイアログ。「やめる」なら結ばない
+  // IdP から戻ると、確認を出さずに結ぶ
   await button(page, "GitHub と連携する").click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("ops@example.com");
-  await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(main(page).locator('[data-part="link-note"]')).toHaveCount(0);
-
-  // 読み込み直しても、確認のダイアログを出し直す
-  await button(page, "GitHub と連携する").click();
-  await expect(page.getByRole("dialog")).toContainText("ops@example.com");
-  await page.reload();
-  await expect(page.getByRole("dialog")).toContainText("ops@example.com");
-  await page.getByRole("dialog").getByRole("button", { name: "連携する", exact: true }).click();
-  await expect(main(page).locator('[data-part="link-note"]')).toHaveText("サインイン方法を連携しました");
+  const link = main(page).locator('[data-part="link"]');
+  await expect(link.locator('[data-part="link-note"]')).toHaveText("GitHub の ops@example.com と連携しました。違うアカウントなら「連携を解除」を押してください");
+  await expect(link.getByRole("button", { name: "連携を解除", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(await smallTargets(page)).toEqual([]);
 });
 
@@ -109,15 +100,13 @@ test("R14 の通知先は、危険の説明を先に出してから、足すと�
   await dialog.getByRole("button", { name: "追加", exact: true }).click();
   await sent;
 
-  // 一覧: 出す前にだけ確かめ、「やめる」なら変えない
+  // 一覧: だれに読まれうるかと、表示している間の分を取り消せないことを押す前から書き、押したらすぐ変える（#1546）
   const [device, slack] = [section.locator("[data-target]").filter({ hasText: "ab01" }), section.locator("[data-target]").filter({ hasText: "ab02" })];
   const show = device.getByRole("button", { name: "詳しい内容を表示する", exact: true });
+  await expect(show).toHaveAccessibleDescription(/ロック画面や Slack のプレビューを見た人に.*表示している間に届いた通知は、表示しないに戻しても取り消せません/);
+  await expect(section.locator('[data-part="details-note"]')).toBeVisible();
   await show.click();
-  await expect(dialog).toContainText(risk);
-  await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
-  await expect(show).toBeVisible();
-  await show.click();
-  await dialog.getByRole("button", { name: "詳しい内容を表示する", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(section).toContainText("次の通知から、詳しい内容を表示します");
   await expect(device.getByRole("button", { name: "詳しい内容を表示しない", exact: true })).toBeVisible();
   await slack.getByRole("button", { name: "詳しい内容を表示しない", exact: true }).click();
@@ -147,21 +136,14 @@ test("R14 の委任の発行のダイアログは token を 1 度だけ出し、
   await expect(main(page).locator('[data-part="token"]')).toHaveCount(0);
 });
 
-test("R14 で今サインインしている手段を外すと、確認の後にサインインの画面へ移る", async ({ page }) => {
+test("R14 で今サインインしている手段を外すと、サインアウトすることを押す前に書き、押すと確認なしでサインインのページへ移る（#1546）", async ({ page }) => {
   await page.goto(`${DUMMY}/me?item=logins`);
   const google = main(page).locator('[data-login="google"]');
   await expect(google).toContainText("ops@example.com");
-  await google.getByRole("button", { name: "連携を解除", exact: true }).click();
-
-  // 「やめる」なら外さず、R14 に留まる
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("この端末からサインアウトします");
-  await dialog.getByRole("button", { name: "キャンセル", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page).toHaveURL(`${DUMMY}/me?item=logins`);
-
-  await google.getByRole("button", { name: "連携を解除", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "連携を解除", exact: true }).click();
+  const remove = google.getByRole("button", { name: "連携を解除", exact: true });
+  await expect(remove).toHaveAccessibleDescription("今サインインしているサインイン方法の連携を解除すると、この端末からサインアウトします");
+  await expect(google).toContainText("この端末からサインアウトします");
+  await remove.click();
   await expect(page).toHaveURL(`${DUMMY}/signin`);
   await expect(page.getByRole("button", { name: "Google でサインイン", exact: true })).toBeVisible();
 });

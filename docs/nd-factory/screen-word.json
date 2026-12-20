@@ -1135,7 +1135,7 @@
       ]
     },
     "apps/web/src/i18n/ja.json": {
-      "lines": 18,
+      "lines": 19,
       "reasons": [
         "physical",
         "other_product"
