@@ -706,6 +706,47 @@ describe("ハートビート", () => {
     expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "container_missing" } }]);
   });
 
+  // 失敗の行を実際のコンテナに合わせる（#1602）。停止の docker stop が失敗し、コンテナと会話が動いたまま残ったセッション
+  const stopFailed = async (at: ReturnType<typeof setup>, conversation: { readonly startedAt: string; readonly ended?: true } | null): Promise<Id<"ses">> => {
+    const session = (await at.running()) as Id<"ses">;
+    if (conversation !== null) {
+      const { startedAt, ended } = conversation;
+      at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: session, session_id: "organizer-1", name: "", role: "organizer", started_at: startedAt, files: {}, next_seq: 1, ...(ended === true ? { state: { kind: "ended" as const, at: startedAt } } : {}), expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    }
+    await at.change("stop", session);
+    await at.report(session, { kind: "failed", step: "stop", problem: { code: "stop_failed", text: "docker stop" } });
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "stop_failed" } }]);
+    return session;
+  };
+  const started = new Date(T0 + 1000).toISOString();
+
+  it("失敗の行のコンテナが動いていて会話も動いていれば、動いている扱いに戻し、失敗の理由は知らせとして残す", async () => {
+    const at = setup();
+    const session = await stopFailed(at, { startedAt: started });
+    expect(await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running" }], T0)).toBe(false);
+    expect(await at.list()).toMatchObject([{ state: "running", problem: { code: "stop_failed" } }]);
+    // 戻った後は、もう一度止められる
+    expect(await at.change("stop", session)).toMatchObject({ ok: true, item: { state: "stopping" } });
+  });
+
+  it("失敗の行のコンテナが止まっているか消えていれば、動いている扱いにしない", async () => {
+    const at = setup();
+    const session = await stopFailed(at, { startedAt: started });
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "stopped" }], T0);
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "stop_failed" } }]);
+    await containersHeartbeat(at.db, OWNED, [], T0);
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "stop_failed" } }]);
+  });
+
+  it("失敗の行のコンテナが動いていても、会話が無いか終わったか、始める前の会話なら失敗のままにする", async () => {
+    for (const conversation of [null, { startedAt: started, ended: true as const }, { startedAt: new Date(T0 - 1000).toISOString() }]) {
+      const at = setup();
+      const session = await stopFailed(at, conversation);
+      await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running" }], T0);
+      expect(await at.list()).toMatchObject([{ state: "failed" }]);
+    }
+  });
+
   it("指示の途中のセッションは変えず、指示があることを返す", async () => {
     const at = setup();
     await at.created();

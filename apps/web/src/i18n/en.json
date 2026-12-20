@@ -2754,6 +2754,8 @@
       "title": "Sessions",
       "state": {
         "attention": "Needs attention",
+        "stopFailed": "Stop failed",
+        "startFailed": "Start failed",
         "running": "Running",
         "idle": "Idle",
         "unknown": "Unknown state",
@@ -3438,7 +3440,6 @@
         "preparing": "Preparing",
         "stopping": "Stopping",
         "deleting": "Deleting",
-        "failed": "Failed",
         "unsaved": "Has unsaved changes"
       },
       "progress": {
@@ -3531,7 +3532,7 @@
       }
     },
     "past": {
-      "note": "Stopped sessions whose containers remain are listed here, one per container. Select them to delete in bulk. To find a finished conversation, use the search in the header or ask the AI in a conversation.",
+      "note": "Sessions that are stopped or failed to start or stop, and whose containers remain, are listed here, one per container. Select them to delete in bulk. To find a finished conversation, use the search in the header or ask the AI in a conversation.",
       "search": "Search by name, machine, branch, and more",
       "filter": {
         "label": "Filter",

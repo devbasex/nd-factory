@@ -645,13 +645,32 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
   for (const row of rows.filter((r) => seatless.has(r.session_id))) for (const item of stopWrites(row, now)) await write(db, item);
   // 席を失ったチームのエディターも閉じる
   if (seatless.size > 0) await closeEditors(editors, db, machineId, (row) => seatless.has(row.session_id));
+  let conversations: readonly LocalSessionRow[] | undefined;
   for (const row of sessions === undefined ? [] : rows) {
-    if (seatless.has(row.session_id) || row.instruction !== null || (row.state !== "running" && row.state !== "stopped")) continue;
+    if (seatless.has(row.session_id) || row.instruction !== null) continue;
     const actual = sessions?.find((s) => s.session_id === row.session_id)?.state;
-    if (actual === row.state) continue;
-    await write(db, patched(row, actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual }, now));
+    if (row.state === "failed" && actual === "running") conversations ??= await readSessions(db, machineId);
+    const patch = actualPatch(row, actual, conversations ?? [], nowMs);
+    if (patch !== null) await write(db, patched(row, patch, now));
   }
   return seatless.size > 0 || rows.some((row) => row.instruction !== null);
+}
+
+/**
+ * 指示の終わっている行を、マシンにある実際のコンテナに合わせる値。合わせなくてよければ null（session-containers.md の「指示と知らせ」）。
+ * 失敗の行は、コンテナが動いていて今の会話も動いているときだけ動いている扱いに戻し、失敗の理由は知らせとして残す（#1602）。
+ * 止まっているか消えたか、会話が起きていなければ、失敗のままにする
+ */
+function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | undefined, conversations: readonly LocalSessionRow[], nowMs: number): Patch | null {
+  if (row.state === "failed") return actual === "running" && isConversationLive(row, conversations, nowMs) ? { state: "running" } : null;
+  if ((row.state !== "running" && row.state !== "stopped") || actual === row.state) return null;
+  return actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual };
+}
+
+// 今の会話が、最後に始めるか再開した後に始まり、終わっていないか。止める前の会話は数えない
+function isConversationLive(row: SessionContainerRow, conversations: readonly LocalSessionRow[], nowMs: number): boolean {
+  const conversation = conversationOf({ ...row, state: "running" }, conversations, nowMs);
+  return conversation !== null && conversation.state?.kind !== "ended" && conversation.started_at >= (row.resumed_at ?? row.created_at);
 }
 
 /** コンテナの `nd-doc` に渡す、プロジェクトの共有文書の置き場 */

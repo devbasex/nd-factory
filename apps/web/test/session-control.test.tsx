@@ -58,6 +58,19 @@ describe("停止・再開・削除のボタン", () => {
     expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toContain("再開できませんでした");
   });
 
+  it("止めるのに失敗したものには、再開でなく停止と削除を出し、理由の下にもう一度止めるボタンを添える（#1602）", () => {
+    const problem = { code: "stop_failed", text: "docker stop" };
+    const failed = show(container({ state: "failed", step: "stop", problem }));
+    expect(buttons(failed)).toEqual([["stop", false], ["delete", false], ["stop", false]]);
+    const notice = failed.querySelector('[data-part="control-problem"]')!;
+    expect(notice.textContent).toContain("コンテナを停止できませんでした");
+    expect(notice.querySelector('[data-control="stop"]')).not.toBeNull();
+    // ハートビートで動いている扱いに戻った後も、理由と、もう一度止めるボタンを残す
+    const recovered = show(container({ state: "running", problem }));
+    expect(recovered.querySelector('[data-part="control-problem"] [data-control="stop"]')).not.toBeNull();
+    expect(show(container()).querySelector('[data-part="control-problem"]')).toBeNull();
+  });
+
   it("つながらないときと、マシンが止まっているときは押せず、理由を出す", () => {
     const stopped = container({ state: "stopped" });
     const offline = show(stopped, machine(), false);

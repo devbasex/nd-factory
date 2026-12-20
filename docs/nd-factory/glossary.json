@@ -1008,6 +1008,18 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "停止に失敗",
+      "context": "local",
+      "meaning": "Claude セッションのコンテナを止める指示が失敗した状態。コンテナと中の計画・ndf run・バトラーが動いたままのことがあるので、停止中と分けて出し、もう一度止められるようにする",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "起動に失敗",
+      "context": "local",
+      "meaning": "Claude セッションのコンテナを始めるか再開する指示が失敗した状態。停止中と分けて出し、失敗の理由と再開を添える",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "過去のセッション",
       "context": "local",
       "meaning": "停止中で、コンテナが残っている Claude セッションを 1 コンテナ 1 行で並べ、選んでまとめて削除するページ。会話の記録と同じコンテナの前の会話は並べず、つながっていない PC のコンテナは PC ごとの件数にまとめる",
