@@ -2482,9 +2482,10 @@
       ]
     },
     "docs/nd-factory/design.md": {
-      "lines": 54,
+      "lines": 6,
       "reasons": [
-        "pending"
+        "pending",
+        "physical"
       ]
     },
     "docs/nd-factory/detail/api.md": {
@@ -2747,9 +2748,10 @@
       ]
     },
     "docs/nd-factory/fewer-actions.md": {
-      "lines": 40,
+      "lines": 13,
       "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "docs/nd-factory/glossary.json": {
@@ -2821,14 +2823,17 @@
       ]
     },
     "docs/nd-factory/mission-mode.md": {
-      "lines": 48,
+      "lines": 5,
       "reasons": [
-        "pending"
+        "other_product",
+        "quote"
       ]
     },
     "docs/nd-factory/mission-work.md": {
-      "lines": 33,
+      "lines": 3,
       "reasons": [
+        "other_product",
+        "physical",
         "pending"
       ]
     },
@@ -3151,9 +3156,9 @@
       ]
     },
     "docs/nd-factory/requirements.md": {
-      "lines": 44,
+      "lines": 2,
       "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "docs/nd-factory/screen-word.json": {
@@ -3163,7 +3168,7 @@
       ]
     },
     "docs/nd-factory/secret-transfer.md": {
-      "lines": 36,
+      "lines": 2,
       "reasons": [
         "pending"
       ]
