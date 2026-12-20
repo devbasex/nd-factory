@@ -19,8 +19,6 @@ covers:
   - "apps/web/src/screens/shared/ask-material.tsx"
   - "apps/web/src/screens/shared/verify-material.tsx"
   - "apps/web/src/screens/shared/relay-material.tsx"
-  - "apps/web/test/relay-answer.test.ts"
-  - "apps/web/e2e/relay.spec.ts"
   - "apps/web/src/screens/shared/verify-marks.ts"
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/risk-groups.ts"
