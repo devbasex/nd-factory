@@ -44,6 +44,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 | 実行の題 | キューの行に題が無い実行だけ、コンテナの中の `gh issue view` | null。前の nd ランタイムは項目を送らない |
 | リポジトリの GitHub の `owner/name`（`github`。行と実行） | 項目のリポジトリの clone のリモートの URL（`git remote get-url origin`）。キューに無い実行はセッションのリポジトリ。GitHub の URL でなければ付けない | 項目を付けない。画面は短い名前から引く（[進捗と実行の詳細](local-conversation.md#進捗と実行の詳細)） |
 | 並び順を受ける印（`order`） | 名前が `supervisor` で読め、待機中の行があり、`ndf --version` が 12.4.31 以上のときだけ true | 項目を付けない。フロントは [並び順を変える](local-conversation.md#待機中の並び順を変える) 持ち手を出さない |
+| ほかのマシンが流している Issue の今の工程（`holder.step`。キューの 1 件） | `items[].holder.step`（`locked` の項目だけ）。ロックを持つマシンの名前と最後に進んだ時刻は、フロントに出さないので送らない | 項目を付けない。前のバージョンの NDF が掛けたロックでは工程が null。フロントは状態の語だけを出す |
 | 確かめる元の Issue の番号（`verifies`。キューの 1 件） | `items[].verifies`（マージ後の確認を AI が確かめる Issue だけ）。NDF 12.4.33 はまだ出さない | 項目を付けない。フロントは普通の Issue と同じに出す |
 | 工程ごとの経過（工程・状態・秒・やり直し・失敗した工程の出力の末尾） | `ndf run --status <番号>` の `step_progress` | null。画面は今の工程と状態だけを出す |
 | 工程ごとの経過が無い理由（`steps_missing`） | 経過が null のとき、1 件を指して読めて `step_progress` が無ければ `unsupported`、読まなかったか読めなかったら `not_read` | 前の nd ランタイムは送らない。画面は `not_read` とみなす |

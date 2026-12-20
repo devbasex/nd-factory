@@ -402,3 +402,36 @@ test("6 件以上の実行があっても、実行の詳細を開いた 1 件は
   await expect(detail.locator('[data-part="run-steps"] [data-step]')).toHaveCount(4, { timeout: 15_000 });
   await expect(detail.locator('[data-part="run-steps-loading"]')).toHaveCount(0);
 });
+
+// ほかの PC が流している Issue を、NDF が待機中の項目（other_machine）と locked の項目の 2 つで返すセッション（#1658）
+function elsewhere() {
+  const base = runOnly(2);
+  const item = (n: number, result: string, over = {}) => ({ kind: "issue", repo: "plugins", github: "acme/plugins", name: `#${n}`, result, reason: null, title: `題 ${n}`, position: null, waits: null, ...over });
+  const twin = (n: number, step: string) => [
+    item(n, "queued", { position: 1, waits: [{ kind: "other_machine", issues: [] }] }),
+    item(n, "locked", { reason: `他のマシン pc-2 が流している（工程: ${step}・最後に進んだ時刻: 不明）`, holder: { step } }),
+  ];
+  const items = [item(569, "running"), ...twin(6674, "merge"), ...twin(6675, "merge"), item(6680, "queued", { position: 2, waits: [{ kind: "slot", issues: [] }] })];
+  const runs = [{ ...base.queue.runs[0]!, repo: "plugins", github: "acme/plugins" }];
+  return { ...base, queue: { ...base.queue, status_version: "1", state: "running", concurrency: 2, command: "supervisor", order: true, items, runs } };
+}
+
+test("ほかの PC が流している Issue は、進行中に 1 行ずつ「ほかの PC が実行中」と工程を添えて出し、待機中と実行中の数に入れない（#1658）", async ({ page }) => {
+  const world = await open(page, 2);
+  world.replies["session_queues.list"] = listOf([elsewhere()]);
+  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+  const body = panel(page).locator(".nd-panel-body");
+  const card = (name: string) => body.locator(`section[data-card="${name}"]`);
+  await expect(card("moving").locator("[data-entry]")).toHaveCount(3);
+  for (const n of [6674, 6675]) {
+    const one = body.locator(`[data-entry="plugins/#${n}"]`);
+    await expect(one).toHaveCount(1);
+    await expect(card("moving").locator(`[data-entry="plugins/#${n}"] [data-line="state"]`)).toHaveText("ほかの PC が実行中 ・ merge");
+    await expect(one.locator('[data-part="order-handle"]')).toHaveCount(0);
+  }
+  await expect(card("waiting").locator("[data-entry]")).toHaveCount(1);
+  await expect(card("waiting").locator('[data-entry="plugins/#6680"]')).toBeVisible();
+  await expect(body.locator('[data-part="queue-slots"]')).toContainText("実行中 1 / 2");
+  await expect(body.locator('[data-part="queue-over"]')).toHaveCount(0);
+  expect(await smallTargets(page)).toEqual([]);
+});

@@ -15514,6 +15514,27 @@
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 9007199254740991
+                              },
+                              "holder": {
+                                "type": "object",
+                                "properties": {
+                                  "step": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "step"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [

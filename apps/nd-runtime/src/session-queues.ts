@@ -137,6 +137,8 @@ const queueItemSchema = z.looseObject({
   verifies: looseInt,
   // 項目が無い（前の NDF）と、形の違うものを分ける
   waits: z.array(z.unknown()).optional().catch(undefined),
+  // locked の項目の、ロックを持つマシンと今の工程。マシンの名前はフロントに出さないので読まない（#1658）
+  holder: z.looseObject({ step: looseText }).optional().catch(undefined),
 });
 
 const stepSchema = z.looseObject({
@@ -206,7 +208,7 @@ const lastJson = (stdout: string, mask: Mask): unknown => JSON.parse(stdout.trim
 function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { kind, name, repo, result, reason, title, position, waits, verifies } = parsed.data;
+  const { kind, name, repo, result, reason, title, position, waits, verifies, holder } = parsed.data;
   const item = queueItem.safeParse({
     kind: word(kind),
     repo: repoName(repo),
@@ -217,6 +219,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
     position: atLeast(position, 1),
     ...(verifies != null && verifies >= 1 ? { verifies } : {}),
+    ...(holder === undefined ? {} : { holder: { step: holder.step == null || holder.step === "" ? null : cut(holder.step, 64) } }),
     waits:
       waits === undefined
         ? null

@@ -3172,6 +3172,7 @@
         "human_work": "Awaiting post-merge checks",
         "failed": "Failed",
         "running": "Running",
+        "elsewhere": "Running on another machine",
         "paused": "Paused",
         "waiting": "Waiting",
         "blocked": "Blocked",
