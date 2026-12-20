@@ -28,6 +28,8 @@
 | フロントの殻 | — | フロントの HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する | 画面の殻 | — | `docs/nd-factory/detail/web-data.md` |
 | アプリの窓 | — | ブラウザーへインストールした nd-factory を、タブでなくアドレスバーの無い専用の窓で開いたもの。同じプロファイルのタブと保存（IndexedDB・Cookie）を共有し、受け取るのは URL だけ。フロントでは Chrome の語（「インストール」「アプリで開く」）のままにする | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 配布キー | — | 設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点 | — | — | `docs/nd-factory/detail/machine-security.md` |
+| 切り替えの宣言 | — | 配布キーを替えるときに、古い配布キーが新しい配布キーを、新しい配布キーが古い配布キーを証明した組。期限を持たず、応答に古い順に付け、nd ランタイムがたどって固定した配布キーを替える | — | — | `docs/nd-factory/detail/machine-security.md` |
+| 配布キーの世代 | — | 設定の pipeline.distribution_key_generation の値。1 つ上げると、次の反映で新しい配布キーを作り、その次の反映で切り替えの宣言を作って替える | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 応答キー | — | 設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 短命キー | — | API の関数がメモリの中で作り、応答ごとの署名に使うキー。応答キーが 24 時間の期限で証明する | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 配布のマニフェスト | — | nd ランタイムのバージョンと配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に検証する。ランナーのイメージはこれから載せる | — | — | `docs/nd-factory/detail/machine-security.md` |
