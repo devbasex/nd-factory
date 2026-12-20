@@ -906,6 +906,14 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.triages([triage({ action: "withdraw", reason: "自分で決めた" })])).toEqual([{ result: "refused", status: 409, reason: "state_mismatch" }]);
   });
 
+  // 現状固定: 応答を失って送り直した取り次ぎは、もう人へ出ていれば受けたと返す（#1503 のリファクタリングの前に置く）
+  it("人へ出した後に同じ取り次ぎを送り直しても受けたと返し、取り次ぎの資料は前のまま", async () => {
+    const { w, id } = await held();
+    expect(await w.triages([triage({ action: "escalate", relay: RELAY })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, title: "別の題" } })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await detail(w, id)).toMatchObject({ triage_reason: "escalated", relay: { title: RELAY.title } });
+  });
+
   it("取り次ぎの資料は、利用者の言語と違えば、選択肢が区分の答えに当たらなければ断る", async () => {
     const { w } = await held();
     expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, language: "en" } })])).toEqual([{ result: "refused", status: 400, reason: "language_mismatch" }]);
