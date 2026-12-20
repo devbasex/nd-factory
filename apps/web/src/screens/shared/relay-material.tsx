@@ -58,7 +58,7 @@ export function RelayMaterial({ approval, children }: { approval: Approval; chil
 
 /**
  * 選んだ選択肢と記述から、答えの入力を作る。承認と検証依頼は選択肢の当たる語で答える。
- * 質問は、選択肢が当たる元の質問の選択肢の名前を option に、人の記述だけを reason に入れて回答する（#1489）。当たる先が元の選択肢に無い前の版の資料だけ、選択肢と記述を 1 つの文にする
+ * 質問は、選択肢が当たる元の質問の選択肢の名前を option に、人の記述だけを reason に入れて回答する（#1489）。当たる先が元の選択肢に無い前の版の資料だけ、選択肢と記述を 1 つの文にする @internal
  */
 export function valuesOf(approval: Pick<Approval, "gate" | "material">, chosen: Relay["options"][number], note: string): Record<string, unknown> {
   const written = note.trim();

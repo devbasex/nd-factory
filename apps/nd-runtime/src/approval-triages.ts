@@ -269,7 +269,7 @@ export function createTriageQueue() {
 }
 
 /** 人へ出す質問の取り次ぎの資料が、元の質問の選択肢に当たらない選択肢を持つなら、それと使える選択肢の名前の文。当たれば null */
-export function unmatchedRelayText(item: PlacedTriage, askLabels: readonly string[] | null): string | null {
+function unmatchedRelayText(item: PlacedTriage, askLabels: readonly string[] | null): string | null {
   if (item.action !== "escalate" || askLabels === null) return null;
   const unmatched = relayUnmatched(item.relay.options, askLabels);
   if (unmatched.length === 0) return null;
