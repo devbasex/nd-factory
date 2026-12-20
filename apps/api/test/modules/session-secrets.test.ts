@@ -158,6 +158,16 @@ describe("セッションへ渡すシークレット", () => {
     expect(await w.receive(SES, 2)).toEqual({ refusal: "nothing_chosen" });
   });
 
+  it("再起動（#1494）は選び直させず、今渡している組をそのまま再開へ渡す", async () => {
+    const w = setup();
+    await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const asked = await w.secret("team", "ACME_PROD", "prod-value-1", { delivery: "ask" });
+    w.session({ session_id: SES, repository: "acme/Web", state: "running", secret_ids: [asked as never] });
+    expect(await w.call(ME, "session_containers.restart", { machine_id: MCH, session_id: SES }, false)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation: 2, kind: "stopped" }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: () => [] as never })).toEqual(["recorded"]);
+    expect(await w.receive(SES, 3)).toMatchObject({ secretIds: [asked] });
+  });
+
   it("受け取れない前の版の nd ランタイムには始めさせず、更新を案内する失敗にする", async () => {
     const w = setup();
     const plain = await w.started();

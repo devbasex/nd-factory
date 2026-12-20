@@ -105,6 +105,7 @@ const ICONS = {
   terminal: "M3 5h18v14H3zM7 10l3 2-3 2M12 15h5",
   stop: "M6 6h12v12H6z",
   resume: "M7 5l12 7-12 7z",
+  restart: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   edit: "M4 20l1-4L16 5l3 3L8 19z",
   pin: "M9 4h6l-1 6 3 3H7l3-3zM12 13v7",
