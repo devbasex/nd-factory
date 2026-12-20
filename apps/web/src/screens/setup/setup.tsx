@@ -41,7 +41,7 @@ const teamPath = (teamId: string, item: string) => `${generatePath(routePath("R9
 const machinePath = (params: Record<string, string>) => `${routePath("R19")}?${new URLSearchParams(params).toString()}`;
 
 // GitHub App の導入とプロジェクトの作成は設定の「チーム」（R9）の、PC の登録は R20 の、セッションの開始は枠（R2）の操作で送る
-export type SetupClients = { team: RouteClient<"R9">; machine: RouteClient<"R20">; session: RouteClient<"R2"> };
+type SetupClients = { team: RouteClient<"R9">; machine: RouteClient<"R20">; session: RouteClient<"R2"> };
 
 export type SetupProps = { client: RouteClient<"R18">; clients: SetupClients; io: ScreenIo; frame: FrameState; online: boolean };
 

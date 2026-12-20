@@ -19,7 +19,7 @@ type Kind = keyof typeof LOGINS;
 type Row = Record<string, unknown>;
 
 /** PC の側の進み。registering はコマンドを打つ前、found は確認コードを待つ、installed は登録が終わった */
-export type MachineSide = "registering" | "found" | "installed";
+type MachineSide = "registering" | "found" | "installed";
 
 // machineSide は PC の側の進みを変え、approveGithub は GitHub の許可のページで許可したことを表す
 export type FirstSetupWorld = LocalWorld & { machineSide: (side: MachineSide) => void; approveGithub: () => void };
