@@ -3,11 +3,13 @@ covers:
   - "apps/api/src/modules/projects/theme-file.ts"
   - "apps/api/src/modules/projects/themes.ts"
   - "apps/api/src/modules/projects/work-repository.ts"
+  - "apps/api/src/modules/projects/ndf-homes.ts"
   - "apps/api/src/modules/local/consultation-materials.ts"
   - "apps/api/src/modules/local/handovers.ts"
   - "packages/core/src/handover-check.ts"
   - "apps/web/src/screens/work/**"
   - "packages/contracts/src/operations/themes.ts"
+  - "packages/contracts/src/ndf-home.ts"
 ---
 # ndf-home のリポジトリとテーマ
 
@@ -17,14 +19,16 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 操作 | `packages/contracts/src/operations/themes.ts` | 登録（`work_repositories.create`）・テーマの一覧（`themes.list`）・テーマ 1 件（`themes.get`）の入力と結果の形 |
-| 登録 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み |
+| 操作 | `packages/contracts/src/operations/themes.ts` | ndf-home の候補（`ndf_homes.list`）・登録（`work_repositories.create`）・テーマの一覧（`themes.list`）・テーマ 1 件（`themes.get`）の入力と結果の形 |
+| 印と名前 | `packages/contracts/src/ndf-home.ts` | 初めの名前 `ndf-home`・印 `ndf-home.json` の形と形の版の読み分け・空いている名前・GitHub の作成のページの URL・作るかつなぐかの決め（`ndfHomePlan`）。フロントと API が同じものを使う |
+| 候補 | `ndf-homes.ts` | [ndf-home を作る・つなぐ](#ndf-home-を作るつなぐ) のための、印と中身の有無の読み出し |
+| 登録 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み。GitHub で変えた名前を数の ID から引く（`currentRepository`） |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
 | 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts`・`session/session.sh` の `consult-*` | [相談のコンテナ](#相談のコンテナ) の開始・push と、会話を残す長さ |
 | 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、画面に返し、push の前に照らす |
 | 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成。[新しいプロジェクトにする](#新しいプロジェクトにする) も同じものを使う |
-| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマの画面（R24）。相談の欄は `consult.tsx`、既存のプロジェクトへ伝える欄は `hand.tsx`、新しいプロジェクトにする欄は `new-project.tsx`、説明の資料にする欄は `brief.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
+| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマの画面（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。相談の欄は `consult.tsx`、既存のプロジェクトへ伝える欄は `hand.tsx`、新しいプロジェクトにする欄は `new-project.tsx`、説明の資料にする欄は `brief.tsx`。リポジトリを選ぶ欄は、共有文書の置き場と同じ部品（[利用者とチーム](users-and-teams.md#モジュールの構成)）を使う。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。最初の画面ができるまで、入口は設定の項目に置く。
 
@@ -69,13 +73,43 @@ sequenceDiagram
 
 逆に、ndf-home のリポジトリをほかのプロジェクトへ足そうとすると 409 `repository_is_work` で断る。見るのは本人の分だけである。ほかの人の ndf-home のリポジトリだと答えると、登録していることを知らせてしまう。
 
+## ndf-home を作る・つなぐ
+
+[専用のリポジトリ](../mission-work.md#専用のリポジトリ) の作りである。GitHub App に Administration の権限を足さないので、nd-factory はリポジトリを作らない。GitHub の新しいリポジトリのページを、名前・private・持ち主（`@me`）を URL で埋めて新しいタブで開き、本人が「Create repository」を押す。
+
+| 入口 | 出すもの |
+| --- | --- |
+| セットアップ（R18）の「ndf-home を作成」 | 名前 `ndf-home` を埋めた欄と「GitHub で作る」「あとで作る」。App を入れる前で GitHub を読めないので、同じ名前があるかは見ない。押したことを端末に覚え、ステップを済んだものにする（[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ)） |
+| 設定の「アカウント」の「ndf-home」（R14）の「ndf-home を作る」 | 1 人だけのチームが無ければ、名前 `ndf-home` で作る欄。あれば `ndf_homes.list` を読み、下の表で決めたものを 1 つ出す |
+| 同じ所の「今あるリポジトリを選ぶ」 | 今までの登録の手順（[登録](#登録)）。本人が名指しで選んだものは、印が無くても登録できる |
+
+`ndf_homes.list` は、1 人だけのチームに結んだ導入で読めるリポジトリのうち、名前が `ndf-home` か `ndf-home-<番号>` のものだけについて、既定のブランチの根のファイルの名前・`ndf-home.json` の中身・公開の範囲を GraphQL の 1 回で読む。返すのは、名前・印の読み分け・空か・private かだけで、印の ID とほかのファイルの名前は返さない。App から読めないリポジトリは、印の無い、中身のある、private と分からないものとして返す。
+
+| 見つけたもの | 出すもの |
+| --- | --- |
+| 印（今の版・古い版・新しすぎる版）のある、private のもの | 「つなぐ」。押すと `work_repositories.create` で登録する。新しく作らない |
+| 印が無く、空の、private のもの | 「このまま使う」。そのまま使ってよいかを文で聞き、押すと登録する。README・ライセンス・`.gitignore` だけなら空とみなす（GitHub の作成のページが足せるファイル） |
+| どちらも無い（印の無い中身のあるもの・形の違う印・private でないものを含む） | 空いている名前（`ndf-home`、使われていれば `ndf-home-2`…）で作る欄。同じ名前で印の無いものがあれば、書き込まないので別の名前で作ると添える |
+
+作って決めたことは次のとおりである。
+
+- GitHub の作成のページは、名前・private・持ち主を URL の `name`・`visibility`・`owner` で受ける（GitHub の文書「Creating a new repository」の query parameters の表で確かめた）。持ち主は `@me`（サインインしている本人）にする。App を入れる前の本人の GitHub の名前を nd-factory は知らないためである
+- 印の無い、中身のあるものを出さないのは、名前から出す案だけである。「今あるリポジトリを選ぶ」で名指しで選んだものは登録できる。前から使っていた構想のリポジトリを ndf-home にする道を残すためで、印はその後の最初のミッションのセッションで足す
+- 指す先だけを変える差し替えは、まだ作っていない。今は [mission-work.md の「やめる・替える」](../mission-work.md#ndf-home-のリポジトリの登録) のとおり、プロジェクトを永久にアーカイブしてから登録し直す
+
+印 `ndf-home.json` の形は、種類 `ndf-home`・形の版（整数。今は `1`）・ランダムな ID（UUID）・作った日（`YYYY-MM-DD`）の 4 つだけで、知らないキーがあれば印と認めない。秘密やサーバーの名前が紛れ込んだファイルを印として受けないためである。印を書くのは、最初のミッションのセッションの AI である（[作る順](../mission-work.md#作る順と子の-issue) の 3）。
+
+### 名前の変更
+
+登録で、リポジトリの行に GitHub の数の ID（`github_id`）を書く。ndf-home のリポジトリを読むとき（`themes.list`・`themes.get`・相談の開始と再開と文と push の前の公開の範囲の確かめ）は、導入の今の一覧からこの ID の今の名前を引き、その名前で読む。名前は GitHub が正本で、行の `github_repo` は登録したときの名前の控えに留める。ID の無い前の行・導入に見えない・GitHub に届かないときは控えた名前で読み、GitHub の断りで止まる。読むたびに導入の一覧を 1 回多く読む。
+
 ## 受け持つ不変条件
 
 | # | 守り方 | 確かめるテスト |
 | --- | --- | --- |
 | I36 | 席が本人の 1 つだけのチームに置くので、ほかの操作は [今の認可](api.md) で 404 になる。`themes.list` と `themes.get` は、さらに本人の `work_project_id` と同じプロジェクトだけに答える。`consultation_diffs.list` は持ち主のマシンの相談だけに答え、委任には空を返す。委任は、このプロジェクトを名指しで選んだものだけが読める。`users.get` は、登録したプロジェクトの ID を人にだけ返し、委任には返さない。選んだ範囲の外に、ndf-home のリポジトリがあると知らせないためである。セッションと会話は、[さらに絞って返す](#会話を残す長さ)。通知には名前と題を載せない（[通知先](decisions.md#通知先)） | `work-repository.test.ts` |
 | I37 | 印のあるチームでは、招待の作成と、プロジェクトを移す・受け入れる操作を 409 `team_solo` で断る。招待を受ける操作は 404 になる。印はチームの作成でだけ付き、外す操作は無い | 同上 |
-| I38 | 登録のたびに、サーバーが GitHub に公開の範囲を聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める | 同上。相談と push は `consultations.test.ts` |
+| I38 | 登録のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談と push](#private-でなければ止める) を止める | 同上。相談と push は `consultations.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
 | I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。相談の AI は GitHub のログインを持たない（[相談のコンテナ](#相談のコンテナ)） | `handovers.test.ts`・`consultation-issue.test.ts` |
 
 ## theme.md

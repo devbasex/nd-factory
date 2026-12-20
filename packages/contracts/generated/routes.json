@@ -344,6 +344,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/ndf_homes/list",
+    "operation": "ndf_homes.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/work_repositories/create",
     "operation": "work_repositories.create",
     "endpoint": "user"

@@ -84,6 +84,8 @@ export const repositoryRow = overwriteRow(1, {
   // 文書ビューアが読むブランチと文書の置き場（#721）。無ければ、リポジトリの既定のブランチと DEFAULT_DOC_PATHS
   doc_branch: gitBranch.optional(),
   doc_paths: docPaths.optional(),
+  // リポジトリの GitHub の数の ID（#1595）。登録で書く。ndf-home のリポジトリは、GitHub で名前を変えても今の名前をこの ID から引く。前の行には無い
+  github_id: z.int().min(1).optional(),
 });
 export type RepositoryRow = z.infer<typeof repositoryRow>;
 export const repositoryKey = (row: RepositoryRow): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `REPO#${row.repo_id}` });
