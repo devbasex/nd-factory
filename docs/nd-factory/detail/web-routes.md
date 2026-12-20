@@ -1,8 +1,6 @@
 ---
 covers:
   - "apps/web/src/routes/**"
-  - "apps/web/e2e/budget.spec.ts"
-  - "apps/web/e2e/support/action-tasks.ts"
   - "apps/web/scripts/build-route-operations.ts"
 ---
 # 画面のルートと操作
@@ -204,7 +202,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 
 R1 の画面は、つながらなくても開けるが、サインインはできない。
 
-R18 の各ステップは、枠が読んだチーム・マシン・セッションと、R18 の操作で読む GitHub App の導入（持ち主のチームだけ）と NDF の認証（自分のマシンごと）から決める。枠の一覧の読み出しと同じ場所で読むので、左の列の「セットアップ」の残りの数も同じ値から数える。導入と認証を読むのは、セットアップの途中か R18 を開いている間だけにする。使い始めた人の画面で、移るたびの読み出しを増やさないためである。
+R18 の各ステップは、枠が読んだチーム・マシン・セッションと、R18 の操作で読む GitHub App の導入（持ち主のチームだけ）と NDF の認証（自分のマシンごと）から決める。枠の一覧の読み出しと同じ場所で読むので、左の列の「セットアップ」の残りの数も同じ値から数える。導入と認証を読むのは、セットアップの途中か R18 を開いている間だけにする。使い始めた人の読み出しを増やさないためである。
 
 R19 は、マシンと会話の一覧の写しを端末に置き、つながらないときも読める。書く操作はどれも押せない。NDF の認証は、ログインのコードと URL を端末に残さないよう写しに置かず、つながらずに開くと「つながると読めます」と出す。写しは前に読んだ一覧なので、マシンの登録が外れたかの判定には使わない。
 
@@ -212,7 +210,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 
 マシンの登録（R20）と NDF の認証（R14 と R19 の `?machine=<マシンの ID>&item=auth`）は、ダイアログでなく URL で開ける画面にする（決定 21 を改める）。どちらも、ターミナルや GitHub の画面へ移ってから戻る。スマートフォンでは戻ったときにページが読み直され、ダイアログなら途中の状態が消える。チームとプロジェクトの作成は、画面を離れないのでダイアログのままにする。
 
-- NDF の認証は、セットアップと設定のどちらから開いても、同じ URL の同じ画面になる。マシンの登録は、セットアップではステップの中に同じ部品を出し、R20 へ移らない。R20 から戻る先は、セットアップの途中なら R18、そうでなければ R19 にする
+- NDF の認証は、セットアップからも設定からも同じ URL の画面を開く。マシンの登録は、セットアップでは部品をステップに出す。R20 から戻る先は、セットアップの途中なら R18、ほかは R19
 - **進みはサーバーが持ち、URL には ID だけを載せる**。R20 は登録コードを作ると `?machine=<登録の ID>` を付け、読み直すとその登録の今の段から続ける。登録コードと確認コードは URL にも端末にも残さないので、読み直した後の扱いは [コマンド 1 つの登録](machines.md#読み直した後の続き) が決める。認証のログインの進みは [画面からの認証](machine-auth.md) にある
 - NDF の認証に専用のルートを持たない。すべての PC の [続けて許可](machine-auth.md#続けて許可) と [Claude アカウントの追加](machine-auth.md#claude-アカウントをまとめて追加する) は R14、1 台の PC の状態と 1 件ずつの操作は R19 の項目として開ければ足りる。登録の後とセットアップからは R14 を開き、理由を見て 1 件を直す「新しいセッション」とシークレットからは R19 を開く
 
@@ -281,7 +279,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 | プロジェクトを作成 | ダイアログ | `github_installations.list`・`projects.create` | — | 押せない |
 | セッションの準備 | R17 | `session_containers.list`・`session_containers.resume`・`session_secrets.list`・`session_clouds.list` | — | 読める |
 | 開始のページ（勧める作業） | R17 | `session_containers.list`・`session_queues.list`・`issue_candidates.list`・`local_inputs.create`・`session_secrets.list`・`session_clouds.list`・`session_containers.resume` | — | 入力欄だけ出す。送れない |
-| セットアップ | R18 | `teams.create`・`github_installations.list`・`ndf_auths.get`。GitHub との接続とプロジェクトの作成は R9、マシンの登録は R20、最初のセッションの開始は R2、NDF の認証は R14 の操作で行う | — | 読めない |
+| セットアップ | R18 | `teams.create`・`github_installations.list`・`ndf_auths.get`。GitHub との接続とプロジェクトの作成は R9、マシンの登録は R20、セッションの開始は R2、NDF の認証は R14 の操作で行う | — | 読めない |
 | マシンの登録（コマンド・接続の確認・動作環境・完了） | R20 | `machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`machine_registrations.confirm_code` | —。`machines.create` は前の手順のために残す | 読めない |
 | NDF の認証 | R19 | `ndf_auths.get`・`ndf_auths.update`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | — | 読めない |
 | 自分: 一般 | R14 | `users.get`・`users.update` | — | 読める |

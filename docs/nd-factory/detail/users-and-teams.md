@@ -23,7 +23,6 @@ covers:
   - "apps/web/src/screens/shared/private-repository.tsx"
   - "apps/web/src/screens/team.tsx"
   - "apps/web/src/screens/team-create.tsx"
-  - "apps/web/test/team-screen.test.tsx"
   - "apps/web/src/screens/me.tsx"
   - "apps/web/src/screens/me-allowed-domains.tsx"
   - "packages/contracts/src/operations/allowed-domains.ts"
@@ -211,7 +210,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 
 結んだリポジトリのうち使い道のあるものを外して保存するときは、送る前に、どのプロジェクトの何が使えなくなるかをダイアログで示す。外すと、そのリポジトリをこのチームで登録の候補にできなくなる。
 
-セットアップから始めて、戻りで確かめた導入が 1 つで、リポジトリが 1 つ以上あるときは、選ぶ所を出さずに初めのチェックのまま結ぶ。初めて結ぶ導入ではすべてを選んだ形になり、1 人目のオーナーが選び直す手間を省ける。導入が 2 つ以上あるときと設定から始めたときは、選ぶ所を出す。
+セットアップから始めて、確かめた導入が 1 つでリポジトリが 1 つ以上あれば、選ぶ所を出さずに初めのチェックのまま結ぶ。1 人目のオーナーが選び直す手間を省くためである。ほかのときは選ぶ所を出す。
 
 リポジトリを選ぶ所でキャンセルすると、何も結ばずに、始めるボタンへ戻る。GitHub に入れた App は消えないので、続けるときは、もう入っている App を結ぶ側から始め直す。初めのチェックから変えたときだけ、捨ててよいかを確かめる。変えて戻したものは、変えていないと数える。欄に共通の決まりは [設定](web-screens.md#設定) にある。
 
