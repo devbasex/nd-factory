@@ -257,7 +257,7 @@ type Give = {
 const notGiven = (secrets: ReadSecrets, given: readonly string[]): ReadSecrets => (secrets === "unread" ? secrets : secrets.filter((s) => s.has_value && !given.includes(s.secret_id)));
 
 /** 動いているセッションへシークレットを後から渡す口（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」の「画面」）。
- *  始める画面と同じ一覧を読み、まだ渡していないものを選ばせる。「いつも渡す」も、ここでは選んだものだけを渡す */
+ *  始める画面と同じ一覧を読み、まだ渡していないものを選ばせる。候補が 1 件なら選んでおく。「いつも渡す」も、ここでは選んだものだけを渡す */
 // restart は、後から渡したものが再開まで届かないセッションで、ダイアログから再起動を始める口（session-containers.md の「再起動」）
 export function useGive(client: SecretsClient, send: (secretIds: string[]) => void, restart?: () => void): Give {
   const { t } = useI18n();
@@ -276,8 +276,10 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
     void readSecrets(client, place).then((secrets) => {
       if (!alive.current) return;
       setReading(false);
-      setAsked(new Set());
-      setOffer({ secrets: notGiven(secrets, secret_ids), live: live_secrets === true });
+      const offered = notGiven(secrets, secret_ids);
+      // 候補が 1 件なら選んでおく。渡すと取り戻せないので、名前を見せて「渡す」を押す手は残す（fewer-actions.md の S4）
+      setAsked(new Set(offered !== "unread" && offered.length === 1 ? [offered[0]!.secret_id] : []));
+      setOffer({ secrets: offered, live: live_secrets === true });
     });
   };
   const confirm = () => {

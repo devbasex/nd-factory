@@ -46,7 +46,7 @@ const RETIRING: Record<string, readonly number[]> = {
   "screens/ndf-settings-edit.tsx settings.ndf.edit.removeTitle": [1544],
   "screens/project-new-github.tsx screens.projectNew.github.losing.title": [1545],
   "screens/project-settings.tsx screens.projectSettings.withdraw.title": [1545],
-  "screens/settings/settings-pane.tsx settings.cancel.title": [1541, 1545],
+  "screens/settings/settings-pane.tsx settings.cancel.title": [1545],
   "screens/team.tsx screens.team.withdraw.title": [1545],
   "screens/team.tsx settings.team.discard.title": [1545],
   "screens/usage.tsx screens.usage.below.title": [1546],

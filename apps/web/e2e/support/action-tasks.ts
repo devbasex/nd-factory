@@ -5,9 +5,14 @@ import type { Locator } from "@playwright/test";
 
 /** 作業の名前と、今のフロントで要るアクションの数。フロントを直して数が減ったら、ここも下げる */
 export const ACTION_TASKS = [
+  { name: "A1 自分のシークレットを 1 件登録する", actions: 6 },
+  { name: "A2 自分のシークレットの値を変える", actions: 5 },
+  { name: "A3 自分のシークレットを削除する", actions: 4 },
   { name: "A5 通知に詳しい内容を出す", actions: 5 },
   { name: "T3 プロジェクトを作成する", actions: 5 },
+  { name: "T5 プロジェクトのシークレットを 1 件登録する", actions: 6 },
   { name: "S1 新しいセッションを始める", actions: 2 },
+  { name: "S4 動いているセッションにシークレットを渡す（候補 1 件）", actions: 3 },
   { name: "S5 セッションを停止する", actions: 2 },
   { name: "S6 停止中のセッションを再開する（いつも渡すシークレットだけ）", actions: 1 },
 ] as const satisfies readonly { name: string; actions: number }[];
