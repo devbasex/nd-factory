@@ -32,7 +32,7 @@ export const NDF_SUPERVISOR_STATUS_VERSIONS: readonly number[] = [1, 2];
 export const knowsStatusVersion = (versions: readonly number[], value: unknown): boolean => typeof value === "number" && versions.includes(value);
 /**
  * セッションのキューの `status_version`（nd ランタイムが `metrics.status_version` を JSON の文字列にして送る。計画が無ければ `none`）が、
- * 承認を読めない版か。真なら、画面は承認の行が無いと言わず、NDF か nd ランタイムの更新が要ると出す（#1608）
+ * 承認を読めない版か。真なら、フロントは承認の行が無いと言わず、NDF か nd ランタイムの更新が要ると出す（#1608）
  */
 export const supervisorStatusUnreadable = (statusVersion: string): boolean => statusVersion !== "none" && !NDF_SUPERVISOR_STATUS_VERSIONS.some((version) => JSON.stringify(version) === statusVersion);
 
