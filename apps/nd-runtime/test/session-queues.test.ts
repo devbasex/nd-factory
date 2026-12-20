@@ -388,7 +388,7 @@ describe("readSessionQueue", () => {
     expect(settled[3]).toBeUndefined();
     expect(Object.values(settled).filter((value) => value === undefined)).toHaveLength(3);
     // 閉じた Issue の止まりは、読めたものも読めていないものも、会話へ頼まない
-    expect(queueFailures(queue!)).toEqual([]);
+    expect(queueFailures(queue!, NOW + 3_600_000)).toEqual([]);
   });
 
   describe("セッションの停止の途中で読む（#886）", () => {

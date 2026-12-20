@@ -99,12 +99,17 @@ export const ASK_EXCERPT_MAX = 4_000;
 export const ASK_LABEL_MAX = 200;
 const ASK_TEXT_MAX = 2_000;
 
-/** 抜粋を行（ASK_EXCERPT_LINES）と字（ASK_EXCERPT_MAX）の上限で切る。切ったら clipped が真。nd ランタイムと API が同じ切り方をする */
-export function clipAskExcerpt(text: string): { readonly excerpt: string; readonly clipped: boolean } {
-  let excerpt = text.split("\n").slice(0, ASK_EXCERPT_LINES).join("\n");
-  if (excerpt.length > ASK_EXCERPT_MAX) excerpt = excerpt.slice(0, ASK_EXCERPT_MAX).replace(/[\uD800-\uDBFF]$/, "");
+type Clipped = { readonly excerpt: string; readonly clipped: boolean };
+
+/** 抜粋を行と字の上限で切る。切ったら clipped が真 */
+function clipExcerpt(text: string, lines: number, max: number): Clipped {
+  let excerpt = text.split("\n").slice(0, lines).join("\n");
+  if (excerpt.length > max) excerpt = excerpt.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
   return { excerpt, clipped: excerpt.length < text.length };
 }
+
+/** 判断資料の抜粋を上限（ASK_EXCERPT_LINES・ASK_EXCERPT_MAX）で切る。nd ランタイムと API が同じ切り方をする */
+export const clipAskExcerpt = (text: string): Clipped => clipExcerpt(text, ASK_EXCERPT_LINES, ASK_EXCERPT_MAX);
 const ASK_LONG_MAX = 4_000;
 const askText = z.string().min(1).max(ASK_TEXT_MAX);
 export const askEvidence = z.strictObject({
@@ -209,8 +214,7 @@ export type TriageState = z.infer<typeof triageState>;
 // 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
 export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
 export type TriageReason = z.infer<typeof triageReason>;
-// 捌く者ごとの期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す。バトラーは人との話を持たないので、応答の区切りを待たずに短くする
-export const TRIAGE_WINDOW_MS: Readonly<Record<Exclude<TriageState, "human">, number>> = { butler: 10 * 60_000, organizer: 20 * 60_000 };
+export { TRIAGE_WINDOW_MS } from "../triage-window.ts";
 
 type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_until?: string | undefined };
 
@@ -252,10 +256,45 @@ export const RELAY_DOCUMENT_TITLE_MAX = 80;
 export const RELAY_DOCUMENT_NOTE_MAX = 120;
 // 読む資料が指せるもの。どれも GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
 export const RELAY_DOCUMENT_KINDS = ["file", "issue", "commit"] as const;
-// 読む資料。根拠（askEvidence）の形に、題（title）と、指せるものにコミットを足した。前の版が作った資料は題を持たない
+// 読む資料に出す中身の上限（#1506）。抜粋の行と字、変わるファイルの数とパスの字。超えた分は、画面のリンクで開いて読む
+export const RELAY_EXCERPT_LINES = 24;
+export const RELAY_EXCERPT_MAX = 1_500;
+export const RELAY_FILES_MAX = 10;
+export const RELAY_PATH_MAX = 200;
+
+/** 読む資料の抜粋を上限（RELAY_EXCERPT_LINES・RELAY_EXCERPT_MAX）で切る */
+export const clipRelayExcerpt = (text: string): Clipped => clipExcerpt(text, RELAY_EXCERPT_LINES, RELAY_EXCERPT_MAX);
+
+const count = z.int().min(0);
+// 変わるファイルと行数。files は先頭から RELAY_FILES_MAX 件で、total は全部の数
+const relayChanges = z.strictObject({
+  files: z.array(z.strictObject({ path: z.string().max(RELAY_PATH_MAX), additions: count, deletions: count })).max(RELAY_FILES_MAX),
+  total: count,
+  additions: count,
+  deletions: count,
+});
+export type RelayChanges = z.infer<typeof relayChanges>;
+// 読む資料の中身（#1506）。`nd-approvals escalate` が実物（gh と git）から取り、捌く AI は書かない。ファイルの行と Issue の節は、根拠と同じ excerpt に持つ。
+// CI はチェックの数と、取った時点（as_of）。どの数も 0 なら、まだ結果が出ていない。取れなかった資料は unavailable
+export const relayContent = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("pull"),
+    title: z.string().max(PULL_TITLE_MAX),
+    changes: relayChanges,
+    ci: z.strictObject({ passed: count, failed: count, running: count, as_of: utcDateTime }),
+    reviews: z.strictObject({ approved: count, changes_requested: count, commented: count }),
+  }),
+  z.strictObject({ kind: z.literal("issue"), title: z.string().max(PULL_TITLE_MAX) }),
+  z.strictObject({ kind: z.literal("commit"), title: z.string().max(PULL_TITLE_MAX), changes: relayChanges }),
+  z.strictObject({ kind: z.literal("file") }),
+  z.strictObject({ kind: z.literal("unavailable") }),
+]);
+export type RelayContent = z.infer<typeof relayContent>;
+// 読む資料。根拠（askEvidence）の形に、題（title）と中身（content）と、指せるものにコミットを足した。前の版が作った資料は題と中身を持たない
 export const relayEvidence = askEvidence.extend({
   kind: z.enum([...askEvidence.shape.kind.options, "commit"]),
   title: z.string().min(1).max(RELAY_DOCUMENT_TITLE_MAX).optional(),
+  content: relayContent.optional(),
 });
 export type RelayEvidence = z.infer<typeof relayEvidence>;
 // 承認の依頼に当てられる語と、検証依頼に当てられる語（「期待と違う」は手順の番号が要るので当てない）

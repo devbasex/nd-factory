@@ -172,7 +172,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
                 </MenuGroup>
                 {control === null ? null : (
                   <>
-                    <ControlGroup labelKey="local.control.group.session" control={control} only={["stop"]} after={close} />
+                    <ControlGroup labelKey="local.control.group.session" control={control} only={["restart", "stop"]} after={close} />
                     <ControlGroup control={control} only={["delete"]} after={close} />
                   </>
                 )}

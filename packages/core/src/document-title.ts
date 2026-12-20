@@ -54,3 +54,17 @@ export function titleOf(format: DocumentFormat, text: string): string | null {
   const title = (format === "markdown" ? markdownHeading(text) : htmlTitle(text)).replace(/\s+/g, " ").trim();
   return title === "" ? null : title.slice(0, MAX_TITLE);
 }
+
+/** Markdown の中の、見出し（heading）の節の本文。下の見出しは含み、同じか上の見出しの前で終わる。その見出しが無ければ null と、ある見出しの並び */
+export function sectionOf(text: string, heading: string): { readonly body: string | null; readonly headings: readonly string[] } {
+  const normal = (title: string): string => title.normalize("NFKC").replace(/\s+/g, " ").trim();
+  const marks = fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }).children.flatMap((node) =>
+    node.type === "heading" ? [{ depth: node.depth, title: normal(plain(node)), start: node.position!.start.offset!, end: node.position!.end.offset! }] : [],
+  );
+  const headings = marks.map(({ title }) => title);
+  const at = headings.indexOf(normal(heading));
+  const found = marks[at];
+  if (found === undefined) return { body: null, headings };
+  const next = marks.slice(at + 1).find(({ depth }) => depth <= found.depth);
+  return { body: text.slice(found.end, next?.start), headings };
+}

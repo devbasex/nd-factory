@@ -1,9 +1,11 @@
 import { type DocumentTarget, documentTargetOf, documentUrl } from "@nd-factory/contracts/relay-rules";
 import type { RelayEvidence } from "@nd-factory/contracts/rows/decisions";
+import { type Clock, createClock } from "@nd-factory/core/clock";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
+import { type Content, contentReader, type Git } from "./relay-contents.ts";
 import { clonePathOf, readSessionProject } from "./session-project.ts";
 
-// 取り次ぎの資料の読む資料を、GitHub で開くリンクにする（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
+// 取り次ぎの資料の読む資料を、GitHub で開くリンクにする（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。中身は relay-contents.ts が実物から取る（#1506）。
 // URL は ref から作る。ファイルとコミットは、セッションのコンテナの中のクローンで実在を確かめ、確かめたコミットの SHA で指す。
 // 既定のブランチに無いファイル（組み立てて作るファイルなど）は、人が開いても読めないので断る
 
@@ -16,10 +18,12 @@ export type DocumentResolver = {
   readonly primary: string | null;
   /** ファイルかコミットが、そのリポジトリのクローンにあるか。あれば指すコミットの 40 桁の SHA、無ければ直し方の文 */
   readonly commitOf: (repo: string, target: Exclude<DocumentTarget, { kind: "issue" }>) => Promise<{ readonly sha: string } | { readonly problem: string }>;
+  /** 指す先の中身。sha は commitOf が確かめたコミット（Issue と PR は null）。取れなければ unavailable、見せる中身が無ければ直し方の文 */
+  readonly contentOf: (repo: string, target: DocumentTarget, sha: string | null) => Promise<Content | { readonly problem: string }>;
 };
 
 const REF_FORMS: Readonly<Record<string, string>> = {
-  issue: "owner/name#番号 か #番号",
+  issue: "owner/name#番号[:節の見出し] か #番号[:節の見出し]",
   commit: "owner/name@<SHA> か <SHA>",
   file: "owner/name:<パス>[:行[-行]] か <パス>[:行[-行]]",
 };
@@ -27,32 +31,30 @@ const REF_FORMS: Readonly<Record<string, string>> = {
 const URL_MAX = 500;
 const SHA_LINE = /^[0-9a-f]{40}$/;
 
-/** git をクローンの中で打つ。打てなければ null */
-type Git = (dir: string, args: readonly string[]) => Promise<string | null>;
-
 const gitOf =
   (run: CommandRunner): Git =>
   async (dir, args) => {
     const result = await run(["-C", dir, ...args], { timeoutMs: 10_000 }).catch(() => null);
-    return result?.code === 0 ? result.stdout.trim() : null;
+    return result?.code === 0 ? result.stdout : null;
   };
 
 /** コミットの 40 桁の SHA。無ければ null */
 const shaOf = async (git: Git, dir: string, rev: string): Promise<string | null> => {
-  const sha = await git(dir, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]);
-  return sha !== null && SHA_LINE.test(sha) ? sha : null;
+  const sha = (await git(dir, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]))?.trim();
+  return sha !== undefined && SHA_LINE.test(sha) ? sha : null;
 };
 
 /**
  * セッションのリポジトリのクローンで確かめるもの。cloneOf はリポジトリのクローンの場所（既定は /work/<名前>）。
  * セッションに無いリポジトリのファイルとコミットは、確かめられないので断る
  */
-export function documentResolver(repositories: readonly { readonly github_repo: string; readonly primary: boolean }[], deps: { cloneOf?: (repo: string) => string; git?: Git } = {}): DocumentResolver {
-  const git = deps.git ?? gitOf(createCommandRunner("git"));
+export function documentResolver(repositories: readonly { readonly github_repo: string; readonly primary: boolean }[], deps: { cloneOf?: (repo: string) => string; gh?: CommandRunner; clock?: Clock } = {}): DocumentResolver {
+  const git = gitOf(createCommandRunner("git"));
   const cloneOf = deps.cloneOf ?? clonePathOf;
   const known = (repo: string): boolean => repositories.some((r) => r.github_repo.toLowerCase() === repo.toLowerCase());
   return {
     primary: repositories.find((r) => r.primary)?.github_repo ?? null,
+    contentOf: contentReader({ git, gh: deps.gh ?? createCommandRunner("gh"), clock: deps.clock ?? createClock(), cloneOf }),
     commitOf: async (repo, target) => {
       if (!known(repo)) return { problem: `${repo} はこのセッションのリポジトリでないので、あるかを確かめられません。このセッションのリポジトリを指すか、Issue か PR を指してください` };
       const dir = cloneOf(repo);
@@ -73,7 +75,7 @@ export async function sessionDocumentResolver(): Promise<DocumentResolver> {
   return documentResolver((await readSessionProject())?.repositories ?? []);
 }
 
-/** 読む資料 1 件を、リンクを持つ形にする。できなければ、場所と直し方の 1 行 */
+/** 読む資料 1 件を、リンクと中身を持つ形にする。できなければ、場所と直し方の 1 行 */
 async function documentOf(e: DocumentInput, index: number, resolver: DocumentResolver): Promise<RelayEvidence | string> {
   const where = `evidence[${String(index)}].ref`;
   const target = documentTargetOf(e.kind, e.ref);
@@ -88,10 +90,12 @@ async function documentOf(e: DocumentInput, index: number, resolver: DocumentRes
   }
   const url = documentUrl(target, repo, sha);
   if (url.length > URL_MAX) return `${where}: リンクが ${String(URL_MAX)} 文字を超えます。短いパスを指してください`;
-  return { kind: target.kind, ref: e.ref, title: e.title, command: null, note: e.note, url, excerpt: "", clipped: false, redacted: false };
+  const content = await resolver.contentOf(repo, target, sha);
+  if ("problem" in content) return `${where}: ${content.problem}`;
+  return { kind: target.kind, ref: e.ref, title: e.title, command: null, note: e.note, url, ...content };
 }
 
-/** 読む資料を、書かれた順のまま、リンクを持つ形にする。どれかができなければ、できないものごとの 1 行 */
+/** 読む資料を、書かれた順のまま、リンクと中身を持つ形にする。どれかができなければ、できないものごとの 1 行 */
 export async function documentsOf(evidence: readonly DocumentInput[], resolver: DocumentResolver): Promise<{ readonly documents: RelayEvidence[] } | { readonly problems: string[] }> {
   const done = await Promise.all(evidence.map((e, i) => documentOf(e, i, resolver)));
   const problems = done.filter((d): d is string => typeof d === "string");

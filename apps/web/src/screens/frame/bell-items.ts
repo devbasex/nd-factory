@@ -5,10 +5,10 @@ import { questionOpenedAt } from "@nd-factory/contracts/local-question";
 import { failurePlace } from "@nd-factory/contracts/queue-failures";
 import type { BrowserApproval } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
 import { stateKindOf } from "../local/group-sessions.ts";
-import { isHanded, type QueueFailure } from "../local/queue-view.ts";
+import type { EscalatedNote, QueueFailure } from "../local/queue-view.ts";
 import { currentConversation, type ListedSession, sortSessions } from "../local/session-list.ts";
 import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
@@ -45,10 +45,12 @@ type BellAbout =
   | { type: "permission" }
   | { type: "browser"; approval: BrowserApproval }
   // run は、続きを流すか一覧から外せる実行。セッションのリポジトリの実行でなければ null。item は、run が無いときに対処済みにできるキューの項目
+  // escalated は、捌く者が人へ回したわけと、人がすること（#1507）
   // recordAt は、止まった実行の記録があるリポジトリ（failurePlace）。会話に対処を頼む文に書く。分からなければ null か無い（#1307）
-  | { type: "failure"; reason: string | null; run: WaitingRun | null; item: WaitingItem | null; recordAt?: string | null }
-  | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null; item: WaitingItem | null; recordAt?: string | null }
-  | { type: "login" };
+  | { type: "failure"; reason: string | null; run: WaitingRun | null; item: WaitingItem | null; recordAt?: string | null; escalated?: EscalatedNote | null }
+  | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null; item: WaitingItem | null; recordAt?: string | null; escalated?: EscalatedNote | null }
+  // reason は、計画が認証切れで止まったわけ。セッションを始められない準備の失敗では無い
+  | { type: "login"; reason?: string | null };
 
 export type BellItem = {
   kind: BellKind;
@@ -230,27 +232,37 @@ function stoppedRunOf(container: ContainerRow | undefined, { repo, issue, step, 
   return { issue, updatedAt: run.updatedAt, step, stepId: run.stepId, reason: run.reason };
 }
 
-function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], { own, answerable }: BellContext): BellItem[] {
-  return failures.flatMap(({ machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, askedAt = null, github = null, refereeHeld = false }): BellItem[] => {
-    const conversation = conversationOfQueue(own, { machine_id, session_id, repo, issue });
-    if (conversation === null) return [];
-    const handed = refereeHeld || isHanded(askedAt, stopped?.updatedAt ?? null, answerable.some((row) => row.key === conversation.sessionKey));
-    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・会話かレフェリーが受け持つもの）は出さない。承認と同じ判定を使う
-    if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed })) return [];
+// キューの項目を持つコンテナを指す、行の場所の値。会話が一覧に無くても、失敗を埋もれさせない（#1507）。出してよいコンテナでなければ null
+function placeOfQueue(failure: QueueFailure, container: ContainerRow | undefined, { machineName, heldProject, isRefused, own }: BellContext): ReturnType<typeof conversationOfQueue> {
+  const found = conversationOfQueue(own, failure);
+  const machine = machineName.get(failure.machine_id);
+  if (found !== null || container === undefined || machine === undefined || !heldProject(container.project_id) || isRefused(failure.machine_id, failure.session_id)) return found;
+  return { session: container.name ?? container.repository, machine, to: waitingPath(failureKey(failure)), sessionKey: null, place: null };
+}
+
+function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], context: BellContext): BellItem[] {
+  return failures.flatMap((failure): BellItem[] => {
+    const { machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, github = null, heldUntil = null, escalated = null, login = false } = failure;
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
+    const place = placeOfQueue(failure, container, context);
+    if (place === null) return [];
+    const live = place.sessionKey === null ? container?.state === "running" : context.answerable.some((row) => row.key === place.sessionKey);
+    const handed = heldUntil !== null && live && context.now < Date.parse(heldUntil);
+    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・計画かレフェリーか会話が受け持つもの）は出さない。承認と同じ判定を使う
+    if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed })) return [];
     const run = stoppedRunOf(container, { repo, issue, step, run: stopped });
     if (run !== null && isDismissedRun(container, run)) return [];
     // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ
     const item = run === null ? planned : null;
     if (isDismissedItem(container, item)) return [];
+    const base = { key: failureKey(failure), title: itemTitle(repo, name, title), ...place, since };
+    // 認証切れは失敗としてでなく、ログインし直す所へ送る
+    if (login) return [{ ...base, kind: "login", to: machineSettingsPath(machine_id, "auth"), about: { type: "login", reason } }];
     return [
       {
+        ...base,
         kind: interrupted === null ? "failure" : "interrupted",
-        key: failureKey({ machine_id, session_id, repo, name }),
-        title: itemTitle(repo, name, title),
-        ...conversation,
-        since,
-        about: { ...(interrupted === null ? { type: "failure", reason } : { type: "interrupted", cause: interrupted, continueProblem }), run, item, recordAt: failurePlace({ repo: repo ?? "-", github }) },
+        about: { ...(interrupted === null ? { type: "failure", reason } : { type: "interrupted", cause: interrupted, continueProblem }), run, item, recordAt: failurePlace({ repo: repo ?? "-", github }), ...(escalated === null ? {} : { escalated }) },
       },
     ];
   });

@@ -20,6 +20,7 @@ covers:
   - "apps/web/src/screens/shared/verify-material.tsx"
   - "apps/web/src/screens/shared/relay-material.tsx"
   - "apps/web/src/screens/shared/decision-outline.tsx"
+  - "apps/web/src/screens/shared/document-content.tsx"
   - "apps/web/src/screens/shared/verify-marks.ts"
   - "apps/web/src/screens/shared/diff-text.tsx"
   - "apps/web/src/screens/shared/risk-groups.ts"
@@ -35,7 +36,7 @@ covers:
 | まとまり | 場所（`screens/`） | 責務 |
 | --- | --- | --- |
 | 会話の枠 | `conversation.tsx` | 会話の項目の並べ方・最新へ送る動き・上端に近づいたときの古い分の読み足し・読んでいた位置の保ち方・下に固定する領域。読み足す量と理由は [手元の会話の画面](local-conversation.md#表示の流れ) にある |
-| 承認 | `approvals.tsx`・`waiting-detail.tsx`・`waiting-run.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx`・`shared/decision-outline.tsx`・`shared/relay-material.tsx` | 待っているものの一覧、承認資料を読んで決める。どの依頼も同じ並びの 5 つを先に出す。オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
+| 承認 | `approvals.tsx`・`waiting-detail.tsx`・`waiting-run.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx`・`shared/decision-outline.tsx`・`shared/document-content.tsx`・`shared/relay-material.tsx` | 待っているものの一覧、承認資料を読んで決める。どの依頼も同じ並びの 5 つを先に出す。オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
 | 設定の枠 | `settings/settings-frame.tsx`・`settings/settings-pane.tsx`・`settings/attention.ts`・`settings/served-items.ts` | 4 つの区分のタブ・次に必要な対応・項目の行・サーバーの側の無い項目を隠す判定・中身を入れ替えて開く欄の戻り方・要対応の数え方 |
 | 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、動作環境（送信の一時停止・[nd ランタイムの更新](runtime-update.md)）・NDF の認証（状態・[Claude アカウントの欄](machine-auth.md#claude-アカウントの欄)・ログインのやり直し・外す・[使わないと決める](machine-auth.md#この-pc-では使わない)）・使用するチーム・同時実行の上限（2 段。マシン全体を空にすると既定に戻す）・登録の解除。登録の画面（R20）は [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) が受け持つ |
 | プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・共有文書の置き場・[クラウドの連携](secrets.md#渡し方)・割り当ての移し・永久にアーカイブ（設定の「チーム」の「プロジェクト」の項目の中） |
@@ -55,6 +56,8 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）・非公開リポ
 一覧と答えの欄は、[承認待ち・問い合わせ](web-routes.md#承認待ち問い合わせ) の 1 つの画面に並べる。会話に流れた依頼を読み落としても、ここで見つかり、会話へ移らずに答えられる。答えが確定すると次の行へ進む。届いた通知は、この画面のその行の詳細を開き、その通知を既読にする。答え済みか取り下げ済みの行を読むと、その端末に残る同じ依頼の通知を閉じる（[通知](decisions.md#通知)）。
 
 止まった行から [会話に対処を頼む](web-routes.md#止まった実行の対処) と、行の題と理由と、止まった実行の記録があるリポジトリ（[キューの失敗を会話へ自動で頼む](decisions.md#キューの失敗を会話へ自動で頼む)）を添えた決まった文に [入力の出所](machine-inputs.md#画面から会話へ文を送る) を付けて送る。ボタン 1 つで組んだ文なので、会話でも Claude にも、利用者が書いた依頼でなく nd-factory からの依頼として届く。ミッションモードの [異常の行](../mission-mode.md#異常の種類と対策) では、同じ文を案として直せる欄に出し、人が送る。直さずに送った文にだけ出所を付け、直した文は人の文として送る。人が手を入れた文を仕組みの文と見せると、誰の依頼かを読み違えるためである。
+
+捌く者が [人へ回した失敗](decisions.md#キューの失敗を会話へ自動で頼む) は、捌く者が書いた「あなたがすること」と「人に回した理由」を、失敗の理由より先に出す。人へ回したものは、何をすればよいかを捌く者がもう調べてあり、人が先に読むのはそれだからである。会話が一覧に無いセッションの失敗には、会話に頼む操作を置けないので、セッションの再開か新しいセッションでの対処を案内する。
 
 確認のダイアログは、画面に出ていない影響がある操作だけに置く（決定 23）。どうしても元に戻せない操作だけに絞り直す設計が、[確認のダイアログの仕分け](../fewer-actions.md#確認のダイアログの仕分け) で承認を待っている。次の表は今の画面の形である。
 

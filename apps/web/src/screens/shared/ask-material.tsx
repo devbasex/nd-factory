@@ -62,6 +62,16 @@ export function AskText({ text, ask }: { text: string; ask: Ask }) {
   return <Linked text={text} ask={ask} hrefOf={(index) => evidenceSearch(search, index)} />;
 }
 
+/** 根拠の抜粋を「根拠」のタブで開くリンク。先に出す 5 つの並びの読む資料が使う（#1506） */
+export function EvidenceLink({ index, children }: { index: number; children: ReactNode }) {
+  const { search } = useLocation();
+  return (
+    <Link to={{ search: evidenceSearch(search, index) }} data-evidence-link={index}>
+      {children}
+    </Link>
+  );
+}
+
 /**
  * 概要のタブ。決めること・推奨・選択肢は先に出す 5 つの並び（decision-outline.tsx、#1488）が持つので出さない。
  * 取り次ぎの資料があるときだけ、元の質問の要点（なぜ聞いているか・分かったこと）を出す。値の無い欄は出さない。出すものが無ければ null

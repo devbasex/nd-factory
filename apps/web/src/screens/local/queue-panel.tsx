@@ -6,13 +6,15 @@ import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { DetailList } from "../../ui/detail-list.tsx";
 import { GithubRef, RefText } from "../../ui/github-ref.tsx";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { approvalKey, failureKey, waitingPath } from "../frame/bell-items.ts";
 import {
-  type AskedFailure,
+  type EscalatedNote,
+  type FailureTriage,
   cardOf,
   findEntry,
   githubOfEntry,
@@ -152,6 +154,7 @@ function useStatus(): (entry: QueueEntry) => string {
   const { t } = useI18n();
   return (entry) => {
     const { run, waits, state } = entry;
+    const holder = entry.holder === null ? null : t(`local.queue.holder.${entry.holder.by}`);
     const label = "key" in state ? t(state.key) : state.text;
     const step = run === null ? null : stepNow(run);
     const place = step === null || step.place === null ? null : t("local.queue.run.place", step.place);
@@ -159,9 +162,9 @@ function useStatus(): (entry: QueueEntry) => string {
     const join = (...parts: (string | null)[]) => parts.filter((part) => part !== null).join(" ・ ");
     switch (entry.group) {
       case "failed":
-        return stopped === null ? label : join(stopped, place);
+        return join(stopped ?? label, stopped === null ? null : place, holder);
       case "paused":
-        return stopped ?? label;
+        return join(stopped ?? label, holder);
       case "running":
         return step === null ? label : join(step.label, place);
       case "human_work": {
@@ -300,6 +303,9 @@ function AnswerLink({ to, head }: { to: string; head: string }) {
   );
 }
 
+/** 失敗の捌きの様子。API が行に添えた値のまま受け、今の時刻は描く所で足す */
+type FailureTriageRow = Omit<FailureTriage, "nowMs">;
+
 /** 進捗を出す会話のコンテナ。「対処する」が「承認待ち・問い合わせ」の行を指すのに使う */
 export type QueuePlace = { machine_id: string; session_id: string };
 
@@ -393,7 +399,7 @@ function Card({ card, count, children }: { card: QueueCard; count: number; child
 /**
  * 進捗のパネルの中身。人が答えるものの枠は持たず、それは「承認待ち・問い合わせ」のパネルだけに置く（#1432）。waiting はこの会話で答えを待つ承認（マージ後の確認待ちの行に検証依頼を結ぶ）、halted はセッションのコンテナが止まっているか、beforeResume は再開した後の値がまだ届いていないか（どちらも止まったときの状態を出す）、
  * now は経過時間を数える今の時刻、place は会話のコンテナ（「対処する」が「承認待ち・問い合わせ」の行を指す。無ければ一覧を開く）、
- * asked は API が会話へ対処を頼んだ失敗（会話が受け持つ失敗には「対処する」を添えない。#1084）
+ * triage は API が行に添えた失敗の捌きの様子（受け持つ者（計画・レフェリー・会話）がいる失敗には「対処する」を添えず、受け持つ者を出す。#1084・#1507）
  */
 export function QueuePanelBody({
   queue,
@@ -404,7 +410,7 @@ export function QueuePanelBody({
   search,
   now,
   place = null,
-  asked = [],
+  triage = {},
   opened = "",
 }: {
   queue: SessionQueue | null;
@@ -415,7 +421,7 @@ export function QueuePanelBody({
   search: string;
   now: number;
   place?: QueuePlace | null;
-  asked?: readonly AskedFailure[];
+  triage?: FailureTriageRow;
   // 隣のタブで開いている中身を開いた URL の後ろの値。その行に印を付ける
   opened?: string;
 }) {
@@ -423,7 +429,7 @@ export function QueuePanelBody({
   // そのコンテナの NDF が受ける名前で案内する
   const command = queue?.command ?? "supervisor";
   if (!hasQueue(queue)) return <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
-  const view = queueView(queue, halted || beforeResume, asked);
+  const view = queueView(queue, halted || beforeResume, { ...triage, nowMs: now });
   const { slots } = view;
   // 組の並び（GROUPS）のまま、カードごとに分ける
   const inCard = (card: QueueCard): QueueEntry[] => GROUPS.flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
@@ -498,12 +504,25 @@ function Reason({ entry, github }: { entry: QueueEntry; github: string | null })
   );
 }
 
+/** 捌く者が失敗を人へ回したわけと、人がすること */
+export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
+  const { t } = useI18n();
+  return (
+    <DetailList
+      items={[
+        { name: t("local.queue.escalated.todo"), value: <span className="nd-plain" data-part="escalated-todo">{note.todo}</span> },
+        { name: t("local.queue.escalated.why"), value: <span className="nd-plain" data-part="escalated-why">{note.why}</span> },
+      ]}
+    />
+  );
+}
+
 /** 実行の詳細の中身。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
-export function RunDetailBody({ queue, halted, repo, name, search }: { queue: SessionQueue | null; halted: boolean; repo: string | null; name: string | null; search: string }) {
+export function RunDetailBody({ queue, halted, repo, name, search, now, triage = {} }: { queue: SessionQueue | null; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; triage?: FailureTriageRow }) {
   const { t } = useI18n();
   const nameOf = useEntryName();
   const githubOf = useGithubOf();
-  const entry = findEntry(queue, repo, name, halted);
+  const entry = findEntry(queue, repo, name, halted, now === undefined ? null : { ...triage, nowMs: now });
   const back = (
     <p>
       <Link to={{ search: withPanel(search, { panel: "queue" }) }}>{t("local.queue.run.back")}</Link>
@@ -564,6 +583,12 @@ export function RunDetailBody({ queue, halted, repo, name, search }: { queue: Se
         )}
       </p>
       <Reason entry={entry} github={github} />
+      {entry.holder === null ? null : (
+        <p data-part="run-holder">
+          {t("local.queue.run.holder", { who: t(`local.queue.holderName.${entry.holder.by}`) })} <TimeText iso={entry.holder.until} mode="absolute" />
+        </p>
+      )}
+      {entry.escalated === null ? null : <EscalatedNoteText note={entry.escalated} />}
       {run?.steps == null ? (
         <>
           {run?.step == null ? null : <p>{t("local.queue.run.step", { step: run.step })}</p>}

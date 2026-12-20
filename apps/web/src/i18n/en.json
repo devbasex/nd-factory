@@ -396,7 +396,8 @@
       "handover_blocked": "The text contains the work repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
-      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub"
+      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
+      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused"
     }
   },
   "held": {
@@ -518,6 +519,7 @@
         "browser": "The command and the conversation are stopped until you approve or the code expires",
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
+        "loginExpired": "The plan does not start new work until you log in again",
         "interrupted": "This issue does not continue until you act. The conversation can continue"
       },
       "notes": {
@@ -542,6 +544,9 @@
         "noReason": "No reason was received. Check the run details",
         "sessionRepository": "this session's repository",
         "openRun": "Open the run details",
+        "noConversation": "This session has no conversation that can handle this. Resume the session, or handle it in a new session",
+        "loginExpired": "The sign-in used by the plan has expired. Read the reason below and log in again",
+        "openAuth": "Open NDF sign-ins",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
         "openLogin": "Open the preparation screen",
         "interrupted": {
@@ -1926,6 +1931,7 @@
           "failure": "Read the reason, and continue the run if the cause is fixed. If the cause is unclear, ask the conversation to investigate and fix it",
           "interrupted": "Continue the run. If the session is stopped, resume it first",
           "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
+          "loginExpired": "Log in again from NDF sign-ins, or follow the steps in the reason",
           "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects"
         },
         "unreachable": {
@@ -3093,6 +3099,22 @@
         "paused": "Paused",
         "other_machine": "Running on another machine"
       },
+      "holder": {
+        "plan": "Waiting to join the plan",
+        "referee": "The referee is handling it",
+        "butler": "The butler is handling it",
+        "organizer": "The organizer is handling it"
+      },
+      "holderName": {
+        "plan": "the plan",
+        "referee": "the referee",
+        "butler": "the butler",
+        "organizer": "the organizer"
+      },
+      "escalated": {
+        "todo": "What you need to do",
+        "why": "Why it was passed to you"
+      },
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
@@ -3102,6 +3124,7 @@
         "handle": "Handle"
       },
       "run": {
+        "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
         "back": "Back to progress",
         "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",
@@ -3200,7 +3223,20 @@
       "documents": {
         "title": "Documents to read",
         "pull": "Pull Request #{{number}}",
-        "issue": "Issue {{ref}}"
+        "issue": "Issue {{ref}}",
+        "excerpt": "View the excerpt"
+      },
+      "content": {
+        "changes": "Changed files: {{count}} (+{{additions}} −{{deletions}})",
+        "lines": "+{{additions}} −{{deletions}}",
+        "moreFiles": "Open the link to see {{count}} more files",
+        "ci": "CI: {{passed}} passed, {{failed}} failed, {{running}} running (as of {{time}})",
+        "ciNone": "CI: no results yet (as of {{time}})",
+        "reviews": "Reviews: {{approved}} approved, {{requested}} requested changes, {{commented}} commented",
+        "reviewsNone": "Reviews: none yet",
+        "rest": "Show the rest",
+        "clipped": "This is a partial excerpt. Open the link to see the rest",
+        "unavailable": "The content could not be loaded. Open the link to check it"
       },
       "decideBy": {
         "design": "Start implementing with this design?",
@@ -3278,8 +3314,10 @@
       },
       "stop": "Stop",
       "resume": "Resume",
+      "restart": "Restart",
       "delete": "Delete",
       "stopSent": "Stop requested",
+      "restartSent": "Restart requested. The session will stop and then resume",
       "deleteSent": "Delete requested",
       "state": {
         "preparing": "Preparing",
@@ -3291,6 +3329,7 @@
       "progress": {
         "preparing": "Preparing the session",
         "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
+        "restarting": "Restarting. The session resumes right after it stops",
         "deleting": "Checking for unsaved changes and deleting"
       },
       "unsaved": {
@@ -3299,11 +3338,6 @@
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
       "confirm": {
-        "stop": {
-          "title": "Stop this session?",
-          "body": "The work is paused at a good point before stopping. This takes up to 120 seconds; after that, the current step is discarded. The conversation and the work are kept, and you can resume later.",
-          "action": "Stop session"
-        },
         "delete": {
           "title": "Delete this session?",
           "body": "This deletes the container and the work in it, and cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
