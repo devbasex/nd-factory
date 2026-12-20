@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DOCS = join(ROOT, "docs", "nd-factory");
 const DETAIL = join(DOCS, "detail");
+const OPERATIONS = join(ROOT, "docs", "operations");
 
 // 詳細設計書が受け持たないもの: テスト・README・文書・課題の記録・ロックファイル
 const EXCLUDED = /(^|\/)(test|e2e)\/|\.test\.tsx?$|(^|\/)README\.md$|^(docs|issues)\/|(^|\/)package-lock\.json$/;
@@ -128,8 +129,11 @@ describe("文書の一式 docs/nd-factory/", () => {
     expect(oversized(Number.MAX_SAFE_INTEGER)).toEqual([]);
   });
 
-  it("一式の中の相対リンクが、あるファイルと見出しを指す", () => {
-    const docs = [...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name));
+  it("一式と運用の文書の中の相対リンクが、あるファイルと見出しを指す", () => {
+    const docs = [
+      ...[...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name)),
+      ...readdirSync(OPERATIONS).filter((name) => name.endsWith(".md")).map((name) => join(OPERATIONS, name)),
+    ];
     const broken = docs.flatMap((from) =>
       [...proseOf(from).matchAll(/\]\(([^)\s]+)\)/g)].flatMap(([, link = ""]) => {
         if (/^[a-z]+:/i.test(link)) return [];

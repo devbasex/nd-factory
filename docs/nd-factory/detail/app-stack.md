@@ -126,7 +126,7 @@ GitHub App の秘密の器は `github_app` を書くと作り、App の値（`gi
 
 ## 画面の独自のドメイン
 
-設定の `domain` があれば、画面を独自のドメインで配る。無ければ資源も合成の結果も変わらない。手順は [設置の手順](../../operations/setup.md#画面の独自のドメイン) にある。
+設定の `domain` があれば、フロントを独自のドメインで配る。無ければ資源も合成の結果も変わらない。手順は [設置の手順](../../operations/setup.md#フロントの独自のドメイン) にある。
 
 - **画面の出所を 1 か所で決める**。`domain.name` があればそれ、無ければ CloudFront の既定の名前から `https://<名前>` を作り、CORS・Cognito の戻り先・関数の環境変数（GitHub App の戻り先・通知のリンク・Web Push の subject・[共有文書の URL](session-containers.md#共有文書を出す)）・配布物の URL・出力の `WebUrl` がすべてこの値を使う
 - **証明書はアプリのスタックの中のカスタムリソースが `us-east-1` に作る**。CloudFront は `us-east-1` の証明書しか受けない。`us-east-1` に別のスタックを置くと、そのリージョンの bootstrap・反映のパイプラインの 2 つ目の反映・リージョンをまたぐ参照が要り、1 つの差分と確認の値で全体を読めなくなる（決定 89）。CDK の `DnsValidatedCertificate` は非推奨の印が付くが、別のスタックを持たずに済む方法はこれだけなので使う。検証の CNAME は `domain` を外すと消す

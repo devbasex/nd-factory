@@ -2802,7 +2802,7 @@
       ]
     },
     "docs/nd-factory/detail/app-stack.md": {
-      "lines": 30,
+      "lines": 29,
       "reasons": [
         "pending"
       ]
@@ -3488,7 +3488,7 @@
       ]
     },
     "docs/nd-factory/verification-machines.md": {
-      "lines": 13,
+      "lines": 12,
       "reasons": [
         "pending"
       ]
@@ -3496,67 +3496,52 @@
     "docs/operations/ci-checks.md": {
       "lines": 10,
       "reasons": [
-        "pending"
-      ]
-    },
-    "docs/operations/develop-with-nd-factory.md": {
-      "lines": 7,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "docs/operations/editor-relay-measurement.md": {
       "lines": 1,
       "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "docs/operations/idp-and-apps.md": {
-      "lines": 9,
+      "lines": 4,
       "reasons": [
-        "pending"
+        "other_product",
+        "physical"
       ]
     },
     "docs/operations/nd-runtime-setup.md": {
-      "lines": 50,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "docs/operations/pipeline-approval.md": {
-      "lines": 7,
+      "lines": 3,
       "reasons": [
-        "pending"
-      ]
-    },
-    "docs/operations/restore-data.md": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/operations/restore-secrets.md": {
-      "lines": 4,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "docs/operations/rotate-secrets.md": {
-      "lines": 12,
+      "lines": 8,
       "reasons": [
-        "pending"
+        "other_product",
+        "physical"
       ]
     },
     "docs/operations/settings.md": {
-      "lines": 7,
+      "lines": 3,
       "reasons": [
-        "pending"
+        "other_product",
+        "physical"
       ]
     },
     "docs/operations/setup.md": {
-      "lines": 15,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "eslint.config.js": {
@@ -3681,12 +3666,6 @@
     },
     "knip.jsonc": {
       "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "packages/contracts/data/exit-codes.json": {
-      "lines": 1,
       "reasons": [
         "pending"
       ]

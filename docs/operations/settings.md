@@ -12,7 +12,7 @@
 | `environment` | 必須 | 環境の名前。小文字の英数字で 2〜10 文字 | すべてのスタック（名前とタグ） |
 | `launch_declared` | 任意 | 商用利用を宣言したか（`true` か `false`）。`environment_kind` とともに人の確定の段階を決める。2 つのどちらかが無ければ段階は `human`（[api.md の「人の確定の段階」](../nd-factory/detail/api.md#人の確定の段階)）。運用する環境では、この 2 つのキーを含む版の準備と反映が動いてから書く | アプリのスタック（API の関数の環境変数 `ND_CONFIRMATION_STAGE`）・反映のパイプライン（反映の直前の検査） |
 | `environment_kind` | 任意 | 環境の種類（`development` か `production`）。`launch_declared` が `true` で `production` なら段階は `human`、ほかは `ai` | 同上 |
-| `login.google` | 必須 | Google でログインを受ける。`client_id` が無い間は IdP を作らず、画面は「設定の待ち」を示す | アプリのスタック |
+| `login.google` | 必須 | Google でログインを受ける。`client_id` が無い間は IdP を作らず、フロントは「設定の待ち」を示す | アプリのスタック |
 | `login.google.client_id` | 任意 | Google の Web アプリのクライアントの ID。secret は秘密の器 `<prefix>/<environment>/google-oauth` に入れる。値を入れて確かめた後にだけ書く（[idp-and-apps.md](idp-and-apps.md)） | アプリのスタック |
 | `login.github` | 任意 | GitHub でのサインインを受ける。無ければサインインの手段は Google だけで、GitHub の資源を作らない。あっても `client_id` が無い間は、client secret を入れる秘密の器 `<prefix>/<environment>/github-oauth` だけを作る（[idp-and-apps.md の「GitHub の OAuth App」](idp-and-apps.md#github-の-oauth-app)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
 | `login.github.client_id` | 任意 | GitHub の OAuth App の client ID。secret は秘密の器 `<prefix>/<environment>/github-oauth` に入れる。値を入れて確かめた後にだけ書く。書くと仲介・IdP `github`・署名の鍵を作る。反映のパイプラインを併設した設置では、書く前にアプリ専用の bootstrap とパイプラインのスタックを更新する（[idp-and-apps.md](idp-and-apps.md#反映のパイプラインを併設した設置で先に行うこと)） | アプリのスタック |
@@ -21,9 +21,9 @@
 | `github_app` | 任意 | リポジトリの GitHub App を使う。無ければプロジェクトを作れない。`{}` の間は、秘密の器 `<prefix>/<environment>/github-app-client-secret` と `<prefix>/<environment>/github-app-private-key` だけを作る（[idp-and-apps.md の「GitHub App」](idp-and-apps.md#github-app)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
 | `github_app.app` | 任意 | App の `id`（App ID）・`client_id`・`slug`（App の URL の最後の部分）。3 つとも要る。2 つの器へ値を入れた後にだけ書く | アプリのスタック |
 | `web_push` | 任意 | 通知を端末（Web Push）へ送る。無ければ Slack へだけ送れる。`{}` の間は、秘密の器 `<prefix>/<environment>/web-push-private-key` だけを作る（[Web Push](#web-push)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
-| `web_push.public_key` | 任意 | VAPID の公開鍵（`B` で始まる 87 文字）。対になる秘密鍵を器へ入れた後にだけ書く | アプリのスタック（通知を送る関数と画面の設定の値） |
-| `domain` | 任意 | 画面を独自のドメインで配る。無ければ CloudFront の既定の名前で配る。手順は [setup.md の「画面の独自のドメイン」](setup.md#画面の独自のドメイン) にある | アプリのスタック（配信・証明書・ホストゾーンのレコード・画面の出所を使うすべての所）と画面の設定の値 |
-| `domain.name` | `domain` があれば必須 | 画面を開くドメイン名（例 `nd.example.com`）。小文字で 64 文字まで。ホストゾーンの名前か、その下の名前にする | 同上 |
+| `web_push.public_key` | 任意 | VAPID の公開鍵（`B` で始まる 87 文字）。対になる秘密鍵を器へ入れた後にだけ書く | アプリのスタック（通知を送る関数とフロントの設定の値） |
+| `domain` | 任意 | フロントを独自のドメインで配る。無ければ CloudFront の既定の名前で配る。手順は [setup.md の「フロントの独自のドメイン」](setup.md#フロントの独自のドメイン) にある | アプリのスタック（配信・証明書・ホストゾーンのレコード・フロントの出所を使うすべての所）とフロントの設定の値 |
+| `domain.name` | `domain` があれば必須 | フロントを開くドメイン名（例 `nd.example.com`）。小文字で 64 文字まで。ホストゾーンの名前か、その下の名前にする | 同上 |
 | `domain.hosted_zone_id` | `domain` があれば必須 | `name` のレコードを作る Route 53 の公開のホストゾーンの ID。アプリのスタックと同じアカウントに置く | 同上 |
 | `cloud_federation` | 任意 | 利用者のクラウド（AWS と Google Cloud）へ渡す 1 時間の証明（OIDC の連携）の発行者を作る。書くと、署名の鍵・発行者の公開の端点の関数 `<prefix>-<environment>-cloud-oidc`・API の経路 `GET /oidc/cloud/.well-known/openid-configuration` と `GET /oidc/cloud/jwks` を作り、プロジェクトの設定に連携の節を出す。nd ランタイムの受け取りはまだ無いので、書いても証明はセッションに渡らない。無ければどれも作らない（[secrets.md の「1 時間の証明（OIDC）」](../nd-factory/detail/secrets.md#1-時間の証明oidc)） | アプリのスタック |
 | `cloud_federation.signing_keys` | `cloud_federation` があれば必須 | 署名の鍵の枠の名前の配列。形は `login.github.signing_keys` と同じで、鍵は仲介のものと別に作る。差し替えは 3 回の反映で、2 回目は 1 回目から 1 時間以上、3 回目は 2 回目から 1 時間より長くあける（証明の寿命が 1 時間のため） | アプリのスタック |
@@ -82,7 +82,7 @@
    ```
 
 5. 設定のファイルへ `"web_push": { "public_key": "<publicKey>" }` を書き、アプリのスタックを反映し直す
-6. 画面の設定の「アカウント」の「通知」で「この端末を追加」を押し、「テスト送信」で届くことを確かめる。iPhone と iPad は、ホーム画面に加えたアプリの中でだけ受け取れる
+6. フロントの設定の「アカウント」の「通知」で「この端末を追加」を押し、「テスト送信」で届くことを確かめる。iPhone と iPad は、ホーム画面に加えたアプリの中でだけ受け取れる
 
 鍵の組を替えると、登録済みの端末の購読はすべて使えなくなる。利用者は、端末ごとに外して足し直す。
 
@@ -106,7 +106,7 @@
 
 パラメーターを書き換えただけでは、アプリのスタックは変わらない。遷移を戻せる環境では、手順 6 のマージで始まる実行が、新しい設定をアプリに反映する。遷移を止めたままにする環境では、アプリに以前の設定が残る。
 
-新しい設定をアプリへ反映する実行は、起点のブランチへの push で始める。パイプラインを手で始めた実行（`aws codepipeline start-pipeline-execution` や画面の「変更をリリースする」）は、反映の段の直前の検査が「起点のブランチへの push で始まった実行でない」として止める。手順 6 でマージする Pull Request が無いときは、設定を変えた記録の Pull Request などを起点のブランチへマージして実行を始める。
+新しい設定をアプリへ反映する実行は、起点のブランチへの push で始める。パイプラインを手で始めた実行（`aws codepipeline start-pipeline-execution` や CodePipeline のコンソールの画面の「変更をリリースする」）は、反映の段の直前の検査が「起点のブランチへの push で始まった実行でない」として止める。手順 6 でマージする Pull Request が無いときは、設定を変えた記録の Pull Request などを起点のブランチへマージして実行を始める。
 
 この版の設定のファイルには、本番の区分（`environment_kind`）と商用利用の開始の宣言（`launch_declared`）を書けない。書くと、`nd-setup diff` が設定の検査で止まる。2 つのキーは、[人の確定の段階を実装する課題](https://github.com/devbasex/nd-factory/issues/181)で足す。2 つのキーを扱える版で商用利用の開始を準備するときは、設計の[「人の確定の段階」の「商用利用の開始」](../nd-factory/detail/api.md#人の確定の段階)に従う。人の承認を待たない今の反映のパイプラインは、商用利用を宣言した本番の設定を反映しない。
 
