@@ -213,10 +213,13 @@
       "source": "docs/nd-factory/detail/web-routes.md"
     },
     {
-      "term": "会話が受け持つ失敗",
+      "term": "受け持つ者がいる失敗",
       "identifier": "handed",
       "context": "notice",
-      "meaning": "キューの失敗のうち、nd-factory が人に聞かずにそのセッションの会話へ対処を頼み、会話のコンテナが動いていて、頼んだ後に実行がまた止まっていないもの。「承認待ち・問い合わせ」とベルの件数に出さない。進捗のパネルには失敗として出す",
+      "meaning": "キューの失敗のうち、計画・レフェリー・会話（バトラーか、いなければオーガナイザー）が受け持っていて、期限の前で、捌く者が人へ回していないもの。「承認待ち・問い合わせ」とベルの件数に出さない。進捗のパネルには、受け持つ者を添えて失敗として出す",
+      "deprecated": [
+        "会話が受け持つ失敗"
+      ],
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -924,6 +927,24 @@
       "context": "local",
       "meaning": "停止中の Claude セッションのコンテナをもう一度動かし、会話と、停止で中断したキューと Issue の実行を続ける操作",
       "source": "docs/nd-factory/design.md"
+    },
+    {
+      "term": "再起動",
+      "context": "local",
+      "meaning": "動いているセッションを、1 回の操作で停止から再開まで進める操作。停止の後の再開は、nd ランタイムから止まったと届いたときに API が指示するので、画面を閉じても進む。途中で停止か削除を押すと再開しない。nd ランタイムが自分を新しい版へ入れ替えて起き直すこと（版の更新の restarting）とは別のもの",
+      "source": "docs/nd-factory/detail/session-restarts.md"
+    },
+    {
+      "term": "止める前の支度",
+      "context": "local",
+      "meaning": "再起動・停止・削除の前に、新しい指示を受けるのを止め、裏の処理を区切り、対話の会話の引継ぎ文書を直し、push していないコミットを push する手順。3 つの操作で同じ 1 つの手順にし、支度ごとに上限を置く",
+      "source": "docs/nd-factory/detail/session-restarts.md"
+    },
+    {
+      "term": "強制モード",
+      "context": "local",
+      "meaning": "セッションの「⋯」のメニューの中のチェック。入れると、再起動・停止・削除が、止める前の支度を省いて最低限の処理（会話の ID と止めた実行の番号を残すこと）だけで進む「強制再起動」「強制停止」「強制削除」に替わる。メニューを開くたびに外れる",
+      "source": "docs/nd-factory/detail/session-restarts.md"
     },
     {
       "term": "要対応",
@@ -1671,6 +1692,12 @@
       "context": "project",
       "meaning": "「自分の仕事」のセッションの AI が、利用者と相談して書く、どの転送の候補を・どの置き場と名前で・どの渡し方で登録するかの下書き。値を持たず、送るのは利用者が画面で読んで確定したときだけ",
       "source": "docs/nd-factory/secret-transfer.md"
+    },
+    {
+      "term": "アクション",
+      "context": "platform",
+      "meaning": "利用者が画面で行う 1 つの手。押す・選ぶ・文字を入れる（欄 1 つで 1）・画面を移る・確認のダイアログで押す・次へ進むために待って戻る、のどれか。手数の目標の「手数」は、文字を入れることと待つことを含まない",
+      "source": "docs/nd-factory/fewer-actions.md"
     }
   ]
 }

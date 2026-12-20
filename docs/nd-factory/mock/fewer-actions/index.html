@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>アクションを減らすモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624); --soft: light-dark(#ebe7db, #3a3936);
+  --danger: light-dark(#b42318, #ff9b94);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0 }
+ul { list-style: none }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+button, input, select { font: inherit; color: inherit }
+
+/* モックの操作。実際の画面には出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: #2b2a27; color: #f9fafb }
+.tools h1 { font-size: 14px }
+.tools label { display: flex; align-items: center; gap: 6px }
+.tools select { min-height: 32px; color: #1f1e1c }
+#lead { padding: 16px 16px 0; color: var(--muted) }
+#plans { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px; align-items: flex-start }
+.plan { width: 390px; max-width: 100% }
+[data-view=pc] .plan { width: 1024px }
+.plan > h2 { font-size: 16px }
+.plan > ol { margin: 4px 0 12px; padding-left: 24px; color: var(--muted); font-size: 12px }
+.plan > ol .gone { color: var(--danger) }
+.count { font-size: 20px }
+
+/* nd-factory の画面 */
+.screen { position: relative; border: 1px solid var(--border); background: var(--ground); min-height: 600px }
+.bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; background: #2b2a27; color: #f9fafb }
+.bar b { flex: 1 }
+.frame { display: grid }
+[data-view=pc] .frame { grid-template-columns: 264px 1fr }
+[data-view=phone] .side { display: none }
+.side { display: grid; align-content: space-between; gap: 16px; min-height: 552px; padding: 12px; background: var(--side) }
+.main { display: grid; align-content: start; gap: 12px; padding: 16px 16px 72px }
+.foot { position: absolute; inset: auto 0 0; display: flex; min-height: 48px; border-top: 1px solid var(--border); background: var(--side) }
+.foot button { flex: 1; border: 0; background: none }
+[data-view=pc] .foot { display: none }
+.btn { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+[data-view=pc] .btn { min-height: 32px }
+.btn.pri { border-color: var(--pri); background: var(--pri); color: var(--onpri); font-weight: 600 }
+.btn.danger { border-color: var(--danger); background: none; color: var(--danger) }
+.btn.full { width: 100% }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.row.end { justify-content: flex-end }
+.card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.item { display: flex; gap: 8px; padding: 10px 4px; border-bottom: 1px solid var(--border) }
+.item.open { background: var(--soft) }
+.item > span { flex: 1 }
+.field { display: grid; gap: 4px }
+.field input:not([type=checkbox]), .field select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+[data-view=pc] .field input:not([type=checkbox]), [data-view=pc] .field select { min-height: 32px; max-width: 512px }
+.check { display: flex; gap: 8px; align-items: center; min-height: 44px }
+.check input { flex: none; width: 20px; height: 20px; accent-color: var(--pri) }
+.note { color: var(--muted); font-size: 12px }
+.menu { display: grid; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.menu button { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; text-align: start }
+[data-view=pc] .menu button { min-height: 32px }
+.menu .sub { padding-left: 28px }
+.menu .first { background: var(--soft) }
+.menu p { padding: 4px 12px }
+.over { display: grid; padding: 24px 12px; border-radius: 8px; background: rgb(0 0 0 / .45) }
+.dialog { display: grid; gap: 12px; width: min(100%, 480px); margin: auto; padding: 16px; border-radius: 8px; background: var(--surface) }
+.toast { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--soft) }
+.toast span { flex: 1 1 160px }
+.grid { display: grid; gap: 12px }
+[data-view=pc] .grid.two { grid-template-columns: 1fr 1fr }
+.step { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.step.now { border-color: var(--pri) }
+.step.done { color: var(--muted) }
+code { padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--side) }
+.screen h3 { font-size: 16px }
+/* 1 手ずつの番号。実際の画面には出さない */
+[data-n]::before { content: attr(data-n); display: inline-grid; place-items: center; flex: none; min-width: 20px; height: 20px; margin-right: 6px; padding: 0 4px; border-radius: 10px; background: #1f2a63; color: #fff; font-size: 11px; font-weight: 700 }
+@media (max-width: 639px) {
+  #plans { padding: 16px 0 }
+  .plan > h2, .plan > ol { margin-inline: 16px }
+  .screen { border-inline: 0 }
+  /* 狭い画面で PC の幅を選んでも読めるように、左ペインを畳む */
+  [data-view=pc] .side { display: none }
+  [data-view=pc] .frame { grid-template-columns: 1fr }
+}
+</style>
+</head>
+<body>
+<div class="tools">
+  <h1>アクションを減らすモック</h1>
+  <label>作業 <select id="task"></select></label>
+  <label>幅 <select id="view"><option value="phone">スマートフォン（390 px）</option><option value="pc">PC（1024 px）</option></select></label>
+  <label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label>
+</div>
+<p id="lead">左が今、右が直した後。青い番号は、その画面で行うアクションの順である。数え方は設計書の「数え方」にある。</p>
+<div id="plans"></div>
+<script>
+// 作業ごとに「今」と「直した後」を並べる。steps は 1 手ずつで、数は steps の長さから出す。gone は直した後に無くなる手
+const n = (no, html) => html.replace(/<(button|label|p)/, `<$1 data-n="${no}"`);
+const btn = (text, cls = "") => `<button type="button" class="btn ${cls}">${text}</button>`;
+const field = (label, value = "", type = "text") => `<label class="field"><span>${label}</span><input type="${type}" value="${value}"></label>`;
+const pick = (label, value) => `<label class="field"><span>${label}</span><select><option>${value}</option></select></label>`;
+const numbered = (no, html) => html.replace("<span>", `<span data-n="${no}">`);
+const check = (label, on, no) => `<label class="check"${no ? ` data-n="${no}"` : ""}><input type="checkbox"${on ? " checked" : ""}><span>${label}</span></label>`;
+const note = (text) => `<p class="note">${text}</p>`;
+const dialog = (title, body, inner, buttons) => `<div class="over"><div class="dialog" role="dialog" aria-label="${title}"><h3>${title}</h3><p>${body}</p>${inner}<div class="row end">${btn("キャンセル")}${buttons}</div></div></div>`;
+const toast = (text, action) => `<div class="toast" role="status"><span>${text}</span>${btn(action)}</div>`;
+const settings = (tab, open, inner, rows = ["一般", "サインイン方法", "通知", "シークレット"], no) => `<h3>設定 — ${tab}</h3><div>${rows.map((r) => (r === open ? `<p class="item open"${no ? ` data-n="${no}"` : ""}><b>${r}</b></p><div class="card">${inner}</div>` : `<p class="item"><span>${r}</span>›</p>`)).join("")}</div>`;
+const menu = (next, marks = {}) => {
+  const line = (text, cls = "") => `<button type="button" class="${cls}"${marks[text] ? ` data-n="${marks[text]}"` : ""}>${text}</button>`;
+  return `<div class="menu" role="group" aria-label="アカウント欄のメニュー">${next ? line("対応する: acme-pc の更新", "first") : ""}${line("設定")}${next ? line("シークレット", "sub") + line("通知", "sub") : ""}${line("所有PC")}${line("ndf設定")}<p class="note">所属チーム</p>${line("acme")}${line("acme-web", "sub")}</div>`;
+};
+const account = (next, marks) => `<div class="grid">${n(1, btn("アカウント欄（acme）", "full"))}${menu(next, marks)}</div>`;
+
+const TASKS = {
+  entry: { title: "設定の入口（アカウント欄）", now: {
+    steps: ["アカウント欄を開く", "「設定」へ移る", ["項目「シークレット」を開く"]],
+    body: account(false, { 設定: 2 }) + settings("アカウント", "シークレット", note("登録済み 2 件"), undefined, 3) }, next: {
+    steps: ["アカウント欄を開く", "「シークレット」へ移る"],
+    body: account(true, { シークレット: 2 }) + settings("アカウント", "シークレット", note("登録済み 2 件。開いた形で出る")) } },
+  secret: { title: "A1 シークレットを 1 件登録する", now: {
+    steps: ["アカウント欄を開く", ["「設定」へ移る"], "項目「シークレット」を開く", "「シークレットを登録」を押す", ["ツールから「その他」を選ぶ"], "名前を入れる", "値を入れる", ["渡すプロジェクト（1 つだけ）を選ぶ"], "「登録」を押す"],
+    body: settings("アカウント", "シークレット", n(4, btn("シークレットを登録")) + `<p>ツールを選んでください</p><div class="row">${["Claude", "GitHub", "AWS", "Google Cloud", "Slack"].map((t) => btn(t)).join("")}${n(5, btn("その他"))}</div>` + numbered(6, field("名前", "ACME_API_KEY")) + pick("渡し方", "環境変数") + numbered(7, field("値", "example-value", "password")) + pick("渡すとき", "いつも渡す") + `<p>渡すプロジェクト</p>${check("acme-web", false, 8)}` + `<div class="row">${n(9, btn("登録", "pri"))}${btn("キャンセル")}</div>`, undefined, 3) }, next: {
+    steps: ["アカウント欄を開く", "「シークレット」へ移る", "「シークレットを登録」を押す", "名前を入れる", "値を入れる", "「登録」を押す"],
+    body: settings("アカウント", "シークレット", n(3, btn("シークレットを登録")) + numbered(4, field("名前", "ACME_API_KEY")) + numbered(5, field("値", "example-value", "password")) + `<div class="row">${n(6, btn("登録", "pri"))}${btn("キャンセル")}</div>` + note("環境変数として、acme-web のセッションにいつも渡します") + `<details><summary>渡し方・渡すとき・プロジェクト・ツールを変える</summary><div class="grid two">${pick("渡し方", "環境変数")}${pick("渡すとき", "いつも渡す")}${check("acme-web（候補が 1 つなので選んであります）", true)}${pick("ツール（任意）", "選ばない")}</div></details>`) } },
+  notify: { title: "A5 通知に詳しい内容を出す", now: {
+    steps: ["アカウント欄を開く", ["「設定」へ移る"], "項目「通知」を開く", "「詳しい内容を表示する」を押す", ["確認のダイアログで押す"]],
+    body: settings("アカウント", "通知", `<p>この端末</p>${n(4, btn("詳しい内容を表示する"))}`, undefined, 3) + dialog("詳しい内容を表示しますか", "通知に、プロジェクトの名前と題を出します。ロック画面を見た人にも読まれます。", "", n(5, btn("詳しい内容を表示する", "pri"))) }, next: {
+    steps: ["アカウント欄を開く", "「通知」へ移る", "「詳しい内容を出す」をオンにする"],
+    body: settings("アカウント", "通知", `<p>この端末</p>${check("詳しい内容を出す", true, 3)}${note("ロック画面や Slack を見た人に、名前と題が読まれます。オフに戻しても、届いた分は消えません")}`) + toast("詳しい内容を出すようにしました", "元に戻す") } },
+  team: { title: "M3 使用するチームをオフにする", now: {
+    steps: ["アカウント欄を開く", "「所有PC」へ移る", "項目「使用するチーム」を開く", "チェックを外す", ["動いているセッションの扱いを選ぶ"], ["確認のダイアログで押す"]],
+    body: settings("所有PC", "使用するチーム", check("acme", true) + check("acme-lab", false, 4), ["動作環境", "NDF の認証", "使用するチーム"], 3) + dialog("このチームをオフにしますか", "acme-pc で、acme-lab のプロジェクトのセッションを新しく始めることも、再開することもできなくします", numbered(5, pick("動いているセッション", "選んでください")), n(6, btn("オフにする", "pri"))) }, next: {
+    steps: ["アカウント欄を開く", "「所有PC」へ移る", "項目「使用するチーム」を開く", "チェックを外す"],
+    body: settings("所有PC", "使用するチーム", check("acme", true) + check("acme-lab", false, 4) + note("オフにすると、新しく始めることも再開することもできません。動いているセッションは終わるまで続きます"), ["動作環境", "NDF の認証", "使用するチーム"], 3) + toast("acme-lab をオフにしました。セッションが 1 件動いています", "今すぐ停止") } },
+  auth: { title: "M2 NDF の認証を許可する", now: {
+    steps: ["「次へ: NDF の認証を設定」を押す", ["「2 件を続けて許可」を押す"], "「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", ["「ログインを始める」を押す"], "「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す"],
+    body: `<h3>NDF の認証 — acme-pc</h3>${n(2, btn("2 件を続けて許可", "pri"))}<div class="step now"><b>GitHub</b><p>開いた画面で、次のコードを入れてください</p><code>ABCD-1234</code><div>${n(3, btn("許可の画面を開く", "pri"))}</div></div>` + dialog("外のサイトを開きます", "次の URL を新しいタブで開きます。", "<code>https://github.com/login/device</code>", n(4, btn("開く", "pri"))) + `<div class="step"><b>Claude アカウント</b>${field("名前", "main")}<div>${n(6, btn("ログインを始める"))}</div></div>` }, next: {
+    steps: ["「次へ: NDF の認証を設定」を押す", "「コードをコピーして許可の画面を開く」を押す", "許可して戻る（待つ）", "「許可の画面を開く」を押す", "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す"],
+    body: `<h3>NDF の認証 — acme-pc</h3>${note("1 件ずつ続けて許可します")}<div class="step now"><b>GitHub</b><code>ABCD-1234</code><div>${n(2, btn("コードをコピーして許可の画面を開く", "pri"))}</div>${note("github.com を新しいタブで開きます")}</div><div class="step now"><b>Claude アカウント main</b><div>${n(4, btn("許可の画面を開く", "pri"))}</div>${note("claude.com を新しいタブで開きます")}${numbered(6, field("認証コード", "example-code", "password"))}<div class="row">${n(7, btn("登録", "pri"))}${btn("名前を変える")}</div></div>` } },
+  invite: { title: "T1 チームに人を招待する", now: {
+    steps: ["アカウント欄を開く", "「acme」へ移る", "項目「メンバーと招待」を開く", ["「メンバーを招待」を押す"], "メールアドレスを入れる", "「招待する」を押す", ["招待の行の「リンクをコピー」を押す"]],
+    body: settings("チーム", "メンバーと招待", n(4, btn("メンバーを招待")) + `<p>招待中</p><div class="row"><span>member@example.com</span>${n(7, btn("リンクをコピー"))}</div>`, ["名前", "メンバーと招待", "GitHub App 連携"], 3) + dialog("メンバーを招待", "招待のリンクを作ります。", numbered(5, field("メールアドレス", "member@example.com")), n(6, btn("招待する", "pri"))) }, next: {
+    steps: ["アカウント欄を開く", "「acme」へ移る", "項目「メンバーと招待」を開く", "メールアドレスを入れる", "「招待してリンクをコピー」を押す"],
+    body: settings("チーム", "メンバーと招待", numbered(4, field("招待する人のメールアドレス", "member@example.com")) + `<div>${n(5, btn("招待してリンクをコピー", "pri"))}</div><p>招待中</p><div class="row"><span>member@example.com</span>${btn("リンクをコピー")}${btn("取り下げる")}</div>`, ["名前", "メンバーと招待", "GitHub App 連携"], 3) + toast("招待しました。リンクをコピーしたので、相手に送ってください", "取り下げる") } },
+  project: { title: "T3 プロジェクトを作成する", now: {
+    steps: ["チームの切り替えを開く", "「acme にプロジェクトを作成」へ移る", ["名前を入れる"], "メインのリポジトリを選ぶ", "「作成」を押す"],
+    body: `<h3>プロジェクトの作成</h3><div class="card">${numbered(3, field("名前", "acme-docs"))}<p>リポジトリ</p>${check("acme/docs をメインにする", true, 4)}${check("acme/tools をメインにする", false)}<div class="row">${n(5, btn("作成", "pri"))}${btn("キャンセル")}</div></div>` }, next: {
+    steps: ["チームの切り替えを開く", "「acme にプロジェクトを作成」へ移る", "メインのリポジトリを選ぶ", "「作成」を押す"],
+    body: `<h3>プロジェクトの作成</h3><div class="card"><p>メインのリポジトリ</p>${check("acme/docs", true, 3)}${check("acme/tools", false)}${field("名前", "docs")}${note("リポジトリの名前を入れてあります。変えられます")}<div class="row">${n(4, btn("作成", "pri"))}${btn("キャンセル")}</div></div>` } },
+  ndf: { title: "N2 ndf 設定をリポジトリで変える", now: {
+    steps: ["アカウント欄を開く", "「ndf設定」へ移る", "スコープ「リポジトリ」を選ぶ", "検索の欄に入れる", ["行を開く"], "値を入れる", ["「変更に加える」を押す"], "「Pull Request を作成」を押す"],
+    body: `<h3>設定 — ndf設定</h3>${numbered(3, pick("スコープ", "リポジトリ"))}${numbered(4, field("検索", "max_turns"))}<p class="item open" data-n="5"><b>fix.max_turns</b></p><div class="card">${numbered(6, field("値（回）", "8"))}<div class="row">${n(7, btn("変更に加える"))}${btn("値を削除")}</div></div><p>最近 30 日の変更</p><div class="card"><p>リポジトリの変更 1 件</p><div>${n(8, btn("Pull Request を作成", "pri"))}</div></div>` }, next: {
+    steps: ["アカウント欄を開く", "「ndf設定」へ移る", "スコープ「リポジトリ」を選ぶ", "検索の欄に入れる", "値を入れる", "「Pull Request を作成」を押す"],
+    body: `<h3>設定 — ndf設定</h3>${numbered(3, pick("スコープ", "リポジトリ"))}${numbered(4, field("検索", "max_turns"))}${note("1 件に絞れたので開きました")}<p class="item open"><b>fix.max_turns</b></p><div class="card">${numbered(5, field("値（回）", "8"))}<div class="row">${n(6, btn("Pull Request を作成", "pri"))}${btn("変更に加える")}${btn("値を削除")}</div>${note("削除すると、ユーザーの 3 回が効きます")}</div>` } },
+  setup: { title: "F1 サインインから最初のセッションまで", now: {
+    steps: ["「Google でサインイン」を押す", ["「チームを作成」を押す"], "「作成」を押す", ["「GitHub App 連携を設定する」へ移る"], "「GitHub App インストール」を押す", ["「選んだリポジトリを接続」を押す"], ["「セットアップ」へ戻る"], ["「PC を登録する」へ移る"], "コマンドの「コピー」を押す", "確認コードを待つ", "インストールを待つ", "「次へ: NDF の認証を設定」を押す", ["「2 件を続けて許可」を押す"], "GitHub の「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", ["「ログインを始める」を押す"], "Claude の「許可の画面を開く」を押す", ["外のリンクの確認で「開く」を押す"], "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す", ["「セットアップ」へ戻る"], ["「セッションを開始」を押す"], ["「プロジェクトを作成」へ移る"], ["名前を入れる"], ["メインのリポジトリ（1 つだけ）を選ぶ"], ["「作成」を押す"], ["「セットアップ」へ戻る"], ["もう一度「セッションを開始」を押す"], "「開始」を押す"],
+    body: `<h3>セットアップ</h3>${["1 チームを作成", "2 GitHub App 連携", "3 PC を登録", "4 NDF の認証を設定"].map((s) => `<div class="step done"><b>${s}</b><span>設定済み</span></div>`).join("")}<div class="step now"><b>5 最初のセッションを開始</b><div>${n(24, btn("セッションを開始", "pri"))}</div></div>` + dialog("新しいセッション", "このチームにはプロジェクトがありません。リポジトリを選んでプロジェクトを作成してください", `<div>${n(25, btn("プロジェクトを作成"))}</div>`, btn("開始")) }, next: {
+    steps: ["「Google でサインイン」を押す", "チームの「作成」を押す", "「GitHub App インストール」を押す", "コマンドの「コピー」を押す", "確認コードを待つ", "インストールを待つ", "「次へ: NDF の認証を設定」を押す", "「コードをコピーして許可の画面を開く」を押す", "許可して戻る（待つ）", "Claude の「許可の画面を開く」を押す", "許可して戻る（待つ）", "認証コードを入れる", "「登録」を押す", "「プロジェクトを作成してセッションを開始」を押す"],
+    body: `<h3>セットアップ</h3>${note("済んだステップは畳みます。下は、どのステップで何を押すかが分かるように、すべて開いています")}<div class="step"><b>1 チームを作成</b>${field("チームの名前", "acme")}<div>${n(2, btn("作成", "pri"))}</div></div><div class="step"><b>2 GitHub App 連携</b><div>${n(3, btn("GitHub App インストール", "pri"))}</div>${note("終わると、この画面に戻ります")}</div><div class="step"><b>3 PC を登録</b><p>PC のターミナルで、次のコマンドを打ってください</p><code>nd-runtime setup --code example-registration-code-1</code><div>${n(4, btn("コピー", "pri"))}</div></div><div class="step"><b>4 NDF の認証を設定</b>${note("7〜13。「M2 NDF の認証を許可する」と同じ形")}</div><div class="step now"><b>5 最初のセッションを開始</b><p>プロジェクト「web」（メインは acme/web）を作り、acme-pc で始めます</p><div class="row">${n(14, btn("プロジェクトを作成してセッションを開始", "pri"))}${btn("変える")}</div></div>` } },
+  stop: { title: "S5・S6 セッションを停止・再開する", now: {
+    steps: ["「⋯」を開く", "「停止」を押す", ["確認のダイアログで押す"], "「再開」を押す", ["渡すものを見せるダイアログで「再開」を押す"]],
+    body: `<h3>画面の直し</h3><div class="row end">${n(1, btn("⋯"))}</div><div class="menu">${n(2, '<button type="button">停止</button>')}<button type="button">削除</button></div>` + dialog("セッションを停止", "作業の途中でも止まります。あとで再開できます。", "", n(3, btn("停止する", "pri"))) + `<div class="row end">${n(4, btn("再開", "pri"))}</div>` + dialog("再開するセッションに渡すもの", "次のシークレットを渡します。", "<p>ACME_REGISTRY_TOKEN（いつも渡す）</p>", n(5, btn("再開", "pri"))) }, next: {
+    steps: ["「⋯」を開く", "「停止」を押す", "「再開」を押す"],
+    body: `<h3>画面の直し</h3><div class="row end">${n(1, btn("⋯"))}</div><div class="menu">${n(2, '<button type="button">停止</button>')}<p class="note">作業の途中でも止まります。再開できます</p><button type="button">削除</button></div><div class="row end"><span class="note">停止中</span>${n(3, btn("再開", "pri"))}</div>${note("「開始時に選んだ回だけ渡す」シークレットがあるときだけ、選ぶダイアログを出します")}` } },
+  start: { title: "S1 スマートフォンの会話から始める", only: "phone", now: {
+    steps: [["「セッションの一覧」へ移る"], "「新しいセッション」を押す", "「開始」を押す"],
+    body: "<h3>画面の直し</h3><p>会話の本文</p>", foot: `<button type="button" data-n="1">☰ セッションの一覧</button>` }, next: {
+    steps: ["「新しいセッション」を押す", "「開始」を押す"],
+    body: "<h3>画面の直し</h3><p>会話の本文</p>", foot: `<button type="button">☰ セッションの一覧</button><button type="button" data-n="1">＋ 新しいセッション</button>` } },
+};
+
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+const query = new URLSearchParams(location.search);
+$("task").innerHTML = Object.entries(TASKS).map(([id, { title }]) => `<option value="${id}">${title}</option>`).join("");
+$("task").value = query.get("task") in TASKS ? query.get("task") : "secret";
+$("view").value = query.get("view") === "pc" ? "pc" : "phone";
+$("color").value = ["light", "dark"].includes(query.get("color")) ? query.get("color") : "";
+
+function plan(name, { steps, body, foot }) {
+  const list = steps.map((s) => (Array.isArray(s) ? `<li class="gone">${s[0]}（無くなる）</li>` : `<li>${s}</li>`)).join("");
+  return `<section class="plan" data-plan="${name}"><h2>${name} <span class="count">${steps.length}</span> アクション</h2><ol>${list}</ol>
+    <div class="screen"><div class="bar"><b>nd-factory</b><span>検索</span></div><div class="frame"><div class="side"><div class="grid">${btn("新しいセッション", "pri full")}<p class="note">セッションの一覧</p></div>${btn("acme", "full")}</div><div class="main">${body}</div></div>
+    <div class="foot">${foot ?? '<button type="button">☰ セッションの一覧</button>'}</div></div></section>`;
+}
+function draw() {
+  const task = TASKS[$("task").value];
+  if (task.only) $("view").value = task.only;
+  $("view").disabled = task.only !== undefined;
+  root.dataset.view = $("view").value;
+  if ($("color").value === "") delete root.dataset.color;
+  else root.dataset.color = $("color").value;
+  $("plans").innerHTML = plan("今", task.now) + plan("直した後", task.next);
+  history.replaceState(null, "", `?${new URLSearchParams({ task: $("task").value, view: $("view").value, color: $("color").value })}`);
+}
+for (const id of ["task", "view", "color"]) $(id).addEventListener("change", draw);
+draw();
+</script>
+</body>
+</html>

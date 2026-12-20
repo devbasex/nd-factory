@@ -7,8 +7,8 @@ import { RELAY_WRITING_RULES } from "./relay-rules.ts";
 // 同じ依頼への頼みかは、文が同じかで見分ける（キューの失敗を会話へ自動で頼むのと同じ）。
 // バトラーが捌いた結果は、オーガナイザーの会話へ 1 つの文（triageReportText）で知らせる
 
-/** オーガナイザーのコマンド。`nd-approvals` に足した 3 つ */
-export const TRIAGE_COMMANDS = ["answer", "escalate", "withdraw"] as const;
+/** 捌く者のコマンド。`nd-approvals` に足した 4 つ。escalate-failure はキューの失敗を人へ回す（#1507） */
+export const TRIAGE_COMMANDS = ["answer", "escalate", "withdraw", "escalate-failure"] as const;
 export type TriageCommand = (typeof TRIAGE_COMMANDS)[number];
 
 const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー（ndf run）", referee: "レフェリー（ndf supervisor）", organizer: "オーガナイザー", butler: "バトラー" };

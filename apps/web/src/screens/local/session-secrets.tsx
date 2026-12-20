@@ -4,6 +4,7 @@ import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { ListRow, OpNamed, RouteReply } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 
 // 始める・再開するセッションに渡すシークレットとクラウドの 1 時間の証明の一覧と選択（docs/nd-factory/detail/secrets.md の「始める画面」「渡し方」）。
@@ -255,7 +256,8 @@ const notGiven = (secrets: ReadSecrets, given: readonly string[]): ReadSecrets =
 
 /** 動いているセッションへシークレットを後から渡す口（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」の「画面」）。
  *  始める画面と同じ一覧を読み、まだ渡していないものを選ばせる。「いつも渡す」も、ここでは選んだものだけを渡す */
-export function useGive(client: SecretsClient, send: (secretIds: string[]) => void): Give {
+// restart は、後から渡したものが再開まで届かないセッションで、ダイアログから再起動を始める口（session-containers.md の「再起動」）
+export function useGive(client: SecretsClient, send: (secretIds: string[]) => void, restart?: () => void): Give {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
   const [offer, setOffer] = useState<{ readonly secrets: ReadSecrets; readonly live: boolean } | null>(null);
@@ -287,7 +289,18 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
         <GiveChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} />
         {offer.live ? null : (
           <p className="nd-note" data-part="give-resume">
-            {t("local.give.resumeNeeded")}
+            {t("local.give.resumeNeeded")}{" "}
+            {restart === undefined ? null : (
+              <Button
+                data-control="restart"
+                onClick={() => {
+                  setOffer(null);
+                  restart();
+                }}
+              >
+                {t("local.control.restart")}
+              </Button>
+            )}
           </p>
         )}
       </ConfirmDialog>

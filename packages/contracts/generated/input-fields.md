@@ -283,6 +283,11 @@
 | — | `secret_ids` | 配列（文字列（形の決まり）） | 任意 | 64 件まで |
 | — | `clouds` | 配列（列挙（`"aws"`・`"gcp"`）） | 任意 | 2 件まで |
 
+## `session_containers.restart`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+
 ## `session_containers.rename`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |

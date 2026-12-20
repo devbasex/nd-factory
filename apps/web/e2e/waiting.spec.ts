@@ -171,7 +171,7 @@ function haltedWorld(runs: Row[], over: Row = {}, items: Row[] = []): { world: L
   world.chunks = [];
   const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at, ...over };
   Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([container]) });
-  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items, runs }, received_at: at }]) });
+  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, configurable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items, runs }, received_at: at }]) });
   for (const name of ["session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_containers.resume"])
     Object.defineProperty(world.replies, name, {
       enumerable: true,
@@ -294,6 +294,39 @@ test("リリースの失敗は、止まった時刻と、会話に対処を頼�
   Object.assign(items[0]!, { reason: "検査が落ちた" });
   await expect(row(page, "patch")).toHaveCount(1, { timeout: 15_000 });
   await expect(bell).toHaveText("1");
+});
+
+test("失敗は、種類によらず出た直後は一覧にも入口の件数にも出ず、捌く者が人へ回すと、人がすることと理由を添えて出る。認証切れは待たせずに再ログインとして出る（#1507）", async ({ page }) => {
+  const now = new Date().toISOString();
+  const item = (over: Row): Row => ({ kind: "issue", repo: "web", name: "#21", result: "stuck", reason: "検査が落ちた", title: null, position: null, waits: null, since: now, ...over });
+  const run = (issue: number): Row => halted(issue, { repo: "web", result: "stopped", reason: "検査が落ちた", updated_at: now, since: now, settled: false });
+  const items = [item({}), item({ name: "#22", result: "repeated" }), item({ kind: "release", name: "patch", reason: "公開できない" })];
+  const { world } = haltedWorld([]);
+  let queue: Row = { items, runs: [run(21), run(22), run(23)] };
+  let escalated: Row[] = [];
+  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, configurable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: "running", concurrency: null, running: null, ...queue }, received_at: now, asked: [], triager: "butler", escalated }]) });
+  await open(page, world, "/approvals");
+  const bell = entry(page).locator("[data-count]");
+  await expect.poll(() => world.calls.filter((c) => c.name === "session_queues.list").length).toBeGreaterThan(0);
+  await expect(page.locator("main")).toContainText("まだ何もありません");
+  await expect(rows(page)).toHaveCount(0);
+  await expect(bell).toHaveCount(0);
+
+  queue = { ...queue, items: [...items, item({ kind: "auth", name: "claude", result: "auth_stopped", reason: "claude のログインが切れている" })] };
+  await expect(rows(page)).toHaveCount(1, { timeout: 15_000 });
+  await expect(rows(page)).toContainText("再ログイン");
+  await rows(page).getByRole("link").click();
+  await expect(detail(page)).toContainText("claude のログインが切れている");
+  await expect(detail(page).getByRole("link", { name: "NDF の認証を開く" })).toHaveAttribute("href", /item=auth/);
+
+  escalated = [{ repo: "web", name: "patch", reason: "公開できない", why: "公開の権限が無い", todo: "レジストリで権限を付ける", at: new Date().toISOString() }];
+  await page.goto("/approvals");
+  await expect(rows(page)).toHaveCount(2);
+  await expect(bell).toHaveText("2");
+  await row(page, "patch").getByRole("link").click();
+  await expect(detail(page).locator('[data-part="escalated-todo"]')).toHaveText("レジストリで権限を付ける");
+  await expect(detail(page).locator('[data-part="escalated-why"]')).toHaveText("公開の権限が無い");
+  await fits(page);
 });
 
 test("計画の asking と ndf run の waiting は、オーガナイザーが人へ出すまでどちらのパネルにも人への承認待ちとして出ず、人へ出した依頼は承認待ち・問い合わせにだけ出て、そこから答えられる（#1432）", async ({ page }) => {

@@ -71,7 +71,7 @@ describe("キューの項目から作る行（現状固定）", () => {
       ],
       runs: [run(6, "lost", { reason: "消えた" })],
     });
-    expect(JSON.stringify(failuresOf(rowOf(queue)))).toBe(
+    expect(JSON.stringify(failuresOf(rowOf(queue), false, Date.parse("2026-01-02T23:30:00.000Z")))).toBe(
       JSON.stringify([
         {
           machine_id: "mch_1",
@@ -95,9 +95,10 @@ describe("キューの項目から作る行（現状固定）", () => {
           continueProblem: null,
           waits: [],
           settled: false,
-          askedAt: null,
           github: null,
-          refereeHeld: false,
+          heldUntil: null,
+          escalated: null,
+          login: false,
         },
         {
           machine_id: "mch_1",
@@ -119,9 +120,10 @@ describe("キューの項目から作る行（現状固定）", () => {
           continueProblem: null,
           waits: [],
           settled: false,
-          askedAt: null,
           github: null,
-          refereeHeld: false,
+          heldUntil: null,
+          escalated: null,
+          login: false,
         },
       ]),
     );

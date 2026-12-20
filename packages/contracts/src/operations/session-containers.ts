@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -53,6 +53,8 @@ const sessionContainer = z.strictObject({
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: at.optional(),
+  // 再起動の途中（停止の後に、サーバーが再開を指示する）。再起動していなければ無い
+  restarting: z.literal(true).optional(),
   // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。画面の「シークレットを渡す」が、まだ渡していないものを選ばせる
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // 後から渡したシークレットを、次の Bash の呼び出しと新しいシェルが読める（読み込みの仕組みを置いて始めた）。無ければ、後から渡すと 1 回の再開が要る（secrets.md の「画面」）
@@ -132,9 +134,12 @@ const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
 
 // 会話へ自動で対処を頼んだ失敗（#1084）。キューの項目と理由で失敗を指し、at は頼んだ時刻。頼んだ文が残っている間（24 時間）だけ返す。
 // 行には持たず、読むたびに会話への文から決める。数はキューの失敗の数を超えない
-const askedFailure = dismissedItem.extend({ at });
-// セッションのキュー。received_at は nd ランタイムから受けた時刻。asked は、そのキューの失敗のうち会話へ対処を頼んだもの
-const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at, asked: z.array(askedFailure).max(QUEUE_ITEMS_MAX + QUEUE_RUNS_MAX).optional() });
+// by は頼んだ会話の役
+const triager = z.enum(["butler", "organizer"]);
+const askedFailure = dismissedItem.extend({ at, by: triager.optional() });
+// セッションのキュー。received_at は nd ランタイムから受けた時刻。asked は、そのキューの失敗のうち会話へ対処を頼んだもの。
+// triager は今失敗を捌ける会話の役（無ければ null）、escalated は捌く者が人へ回した失敗（#1507）
+const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at, asked: z.array(askedFailure).max(QUEUE_ITEMS_MAX + QUEUE_RUNS_MAX).optional(), triager: triager.nullable().optional(), escalated: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional() });
 
 const QUEUE: SessionQueue = {
   command: "supervisor",
@@ -316,6 +321,15 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result,
     reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
     examples: { normal: [target(4, "resuming")], edge: [] },
+  }),
+  // 停止の指示を残し、止まった知らせを受けたら、今渡している組のまま再開を指示する。動いているセッションだけが受ける。止める前に再開と同じ照らしを通す
+  human("session_containers.restart", ["F30"], "session_containers.list", {}, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, TARGET),
+    sameTarget: ["session_id"],
+    result,
+    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
+    examples: { normal: [target(1, "stopping")], edge: [] },
   }),
   // 名前（タイトル）を変える。マシンへの指示を残さないので、止めたセッションとマシンがつながっていないセッションも変えられる。削除の途中は断る
   human("session_containers.rename", ["F30"], "session_containers.list", {}, {
