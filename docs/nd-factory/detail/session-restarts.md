@@ -2,7 +2,6 @@
 covers:
   - "apps/api/src/modules/local/session-restarts.ts"
   - "apps/web/src/screens/shared/restart-ask.tsx"
-  - "apps/web/e2e/restart-ask.spec.ts"
 ---
 # 再起動と止める前の支度
 
