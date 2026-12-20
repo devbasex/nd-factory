@@ -665,6 +665,18 @@ describe("usersUpdateHandler", () => {
     expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ locale: "en", conversation_language: "ko", version: 3 });
   });
 
+  it("配色テーマを選んでいない利用者には standard を返し、選んだテーマを保存し、渡さない更新では変えない（#1586）", async () => {
+    const { table, userId } = await signedIn();
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ color_theme: "standard" });
+    expect(rowOf(table, `USER#${userId}`, "USER")).not.toHaveProperty("color_theme");
+    const chosen = await usersUpdateHandler(deps)(update({ color_theme: "monokai" }), humanCtx(table, userId));
+    expect((await commit(table, chosen.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ color_theme: "monokai", version: 2 });
+    const kept = await usersUpdateHandler(deps)(update({ version: 2 }), humanCtx(table, userId));
+    expect((await commit(table, kept.writes)).ok).toBe(true);
+    expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ color_theme: "monokai", version: 3 });
+  });
+
   it("0 字の呼び名は未設定として保存できる（条件 23）", async () => {
     const { table, userId } = await signedIn();
     const out = await usersUpdateHandler(deps)(update({ display_name: "" }), humanCtx(table, userId));

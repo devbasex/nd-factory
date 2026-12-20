@@ -10,6 +10,7 @@
 | — | `locale` | 列挙（`"ja"`・`"en"`） | 必須 | — |
 | — | `conversation_language` | 列挙（`"ja"`・`"en"`・`"zh-Hans"`・`"zh-Hant"`・`"ko"`・`"es"`・`"fr"`・`"de"`） | 任意 | — |
 | — | `time_zone` | 文字列（形の決まり） | 必須 | — |
+| — | `color_theme` | 列挙（`"standard"`・`"light-modern"`・`"quiet-light"`・`"solarized-light"`・`"dark-modern"`・`"monokai"`・`"solarized-dark"`） | 任意 | — |
 
 ## `allowed_domains.create`
 

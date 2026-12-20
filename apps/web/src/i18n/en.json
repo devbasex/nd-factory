@@ -809,6 +809,19 @@
         "save": "Save settings",
         "saved": "Settings saved"
       },
+      "theme": {
+        "names": {
+          "standard": "Standard (follows the OS light or dark setting)",
+          "light-modern": "Light Modern (light)",
+          "quiet-light": "Quiet Light (light)",
+          "solarized-light": "Solarized Light (light)",
+          "dark-modern": "Dark Modern (dark)",
+          "monokai": "Monokai (dark)",
+          "solarized-dark": "Solarized Dark (dark)"
+        },
+        "saved": "Color theme saved",
+        "reverted": "The color theme could not be saved, so the previous color theme is back. {{reason}}"
+      },
       "locales": {
         "ja": "Japanese",
         "en": "English"
@@ -2392,6 +2405,10 @@
         "required": "Choose a time zone",
         "tooLong": "The time zone name is too long",
         "invalid": "Choose the time zone again"
+      },
+      "color_theme": {
+        "label": "Color theme",
+        "invalid": "Choose the color theme again"
       }
     },
     "machines_create": {

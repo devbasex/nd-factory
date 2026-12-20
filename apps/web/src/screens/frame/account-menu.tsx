@@ -6,6 +6,7 @@ import { Icon } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import type { Attention } from "../settings/attention.ts";
 import { AttentionCount, attentionPath } from "../settings/settings-frame.tsx";
+import { ThemePicker } from "./theme-choice.tsx";
 
 export type AccountMenuProps = {
   // 表示の名前。決めていないか読めなければ null
@@ -37,7 +38,7 @@ const DIRECT_ITEMS = [
   { item: "notifications", key: "frame.account.notifications" },
 ] as const;
 
-// アカウント欄。設定（とその下のシークレット・通知）・マシン・ndf設定・チーム・サインアウトを開く。設定の要対応の件数を、欄か印と「設定」に出す。
+// アカウント欄。設定（とその下のシークレット・通知）・マシン・ndf設定・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、欄か印と「設定」に出す。
 // 要対応があれば、一番上に 1 件だけ出し、直す項目へ直に移る。出す 1 件は、設定の上の「対応する」がほかの区分から選ぶのと同じ先頭の 1 件（fewer-actions.md の「設定の入口」）。
 // 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-routes.md の「ナビゲーション」、#1558）
 export function AccountMenu({ name, teams, team = null, projects = null, attention, signout, place = "side" }: AccountMenuProps) {
@@ -119,6 +120,10 @@ export function AccountMenu({ name, teams, team = null, projects = null, attenti
               </li>
             )}
           </ul>
+          {/* 配色テーマ。設定の「一般」と同じ値を変え、選んだらすぐ出す */}
+          <div data-account="theme">
+            <ThemePicker />
+          </div>
           {signout}
         </>
       )}
