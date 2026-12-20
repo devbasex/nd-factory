@@ -289,7 +289,7 @@ async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> 
   const context = {
     clock: deps.clock,
     log,
-    audit: ({ by, approvalId, index }: { readonly by: "organizer" | "butler"; readonly approvalId: string; readonly index: number }) => auditOf({ conversationRole: by, targetIds: { approval_id: approvalId }, itemIndex: index }),
+    audit: ({ by, targetIds, index }: { readonly by: "organizer" | "butler"; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => auditOf({ conversationRole: by, targetIds, itemIndex: index }),
     ask: { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) },
   };
   return commitAndReply(exchange, [auditOf()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, context) }));

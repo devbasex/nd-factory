@@ -301,7 +301,7 @@ sequenceDiagram
 | 入口 | `/usr/local/bin/nd-approvals`。`session.sh` の `approvals-entry` が、`ndf` と `claude` の入口と同じく、始めるときと動いているコンテナの手順を入れ替えるときに root で置く。作業場所によらず打てる。中身は hook と同じ写しの nd ランタイムを呼び、写しがまだ無ければイメージの版を呼ぶ |
 
 - サーバーの側の重ね合わせ（同じ digest をまとめるなど）と画面の描き方は、このコマンドでは見えない。それは e2e で確かめる
-- `nd-approvals answer`・`escalate`・`withdraw` は、オーガナイザーか [バトラー](decisions.md#バトラーに替える) がワーカーとレフェリーの依頼を捌く返しである。形と決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある
+- `nd-approvals answer`・`escalate`・`escalate-failure`・`withdraw` は、オーガナイザーか [バトラー](decisions.md#バトラーに替える) が依頼と失敗を捌く返しである。形と決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある
 - `nd-approvals stats [--days <日数>]` は、[捌きの控え](../glossary.md) とバトラーの会話の記録から、捌きの効果の 4 つの数を出す。数え方は [バトラーに替える](decisions.md#バトラーに替える) の「効果を測る手順」にある
 
 ## セッションの端末

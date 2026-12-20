@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { HeartbeatQueue, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
@@ -852,7 +853,7 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
   });
 });
 
-describe("レフェリーが直せなかった止まりを会話へ自動で頼む（#1084・#1330）", () => {
+describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507）", () => {
   // レフェリーが同じ止まりを 2 回捌いても直らずに上げた項目の理由（devbasex/ai-plugins#6488 の `ndf supervisor --status` の形）
   const REASON = "止まりが直らない（build: 検査が 3 回落ちた）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
   const stoppedRun = (over: Partial<HeartbeatQueue["queue"]["runs"][number]>): HeartbeatQueue["queue"]["runs"][number] => ({
@@ -878,11 +879,14 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     items: [{ kind: "issue", repo: "web", name: "#102", result: "escalated", reason, title: "一覧の並び順を直す", position: null, waits: null, ...over }],
     runs: [stoppedRun(run)],
   });
-  const asking = async (options: { conversation?: boolean; container?: "running" | "stopped" } = {}) => {
+  const asking = async (options: { conversation?: boolean; butler?: boolean; container?: "running" | "stopped" } = {}) => {
     const w = world();
     w.session({ state: options.container ?? "running" });
     if (options.conversation !== false) {
       w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    }
+    if (options.butler === true) {
+      w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "butler-1", name: "", role: "butler", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
     }
     const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
     const send = (queue: HeartbeatQueue["queue"]) => queuesHeartbeat(w.db, MCH, [{ session_id: SES, queue }], w.now.ms, { clock: w.clock, audit });
@@ -891,7 +895,9 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     const listed = async () => (await w.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0]!["asked"];
     return { ...w, send, asks, audits, listed };
   };
-  const text = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
+  const text = (reason: string, digest = digestOf("#102", reason)) => `${ask(reason)}\n画面にはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
+  const digestOf = (name: string, reason: string | null) => createHash("sha256").update(JSON.stringify(["web", name, reason])).digest("hex");
+  const ask = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
 
   it("上げた止まりが届くと、人の操作なしで、そのセッションの会話へ「会話に対処を頼む」と同じ文を 1 回だけ作り、操作の記録に 1 行残す。届き続けても頼み直さない", async () => {
     const at = await asking();
@@ -901,7 +907,9 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     expect(await at.asks()).toEqual([{ container_id: SES, session_id: "organizer-1", question_id: null, answers: [text(REASON)], origin: "ask_conversation", state: "pending" }]);
     expect(at.audits()).toHaveLength(1);
     expect(at.audits()[0]).toMatchObject({ channel: "machine", operation: "local_inputs.create" });
-    expect(await at.listed()).toEqual([{ repo: "web", name: "#102", reason: REASON, at: new Date(T0).toISOString() }]);
+    expect(await at.listed()).toEqual([{ repo: "web", name: "#102", reason: REASON, at: new Date(T0).toISOString(), by: "organizer" }]);
+    // 失敗は通知の行も作らない
+    expect(at.table.rows("notices")).toEqual([]);
   });
 
   it("後から始まって終わった会話が残っていても、動いている会話へ頼む（#1462）", async () => {
@@ -933,9 +941,9 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
 
   it.each([
     ["人が手を打てない止まり（先に終わるべき Issue を待つ）", stuck(REASON, { waits: [{ kind: "blocked_by", issues: [] }] })],
-    ["失敗でない項目", stuck(REASON, { result: "running" })],
+    ["失敗でない項目", stuck(REASON, { result: "running" }, { result: "running", settled: undefined })],
     ["レフェリーが捌いている止まり", stuck("検査が 3 回落ちた", { result: "stuck" })],
-    ["キューに無い止まった実行", { ...stuck(REASON), items: [] }],
+    ["止まった直後の、計画に載っていない実行", { ...stuck(REASON), items: [] }],
     // nd ランタイムの再起動の直後など、Issue と PR の状態をまだ読めていない止まり（#1307）
     ["Issue の状態をまだ読めていない、上げた止まり", stuck(REASON, {}, { settled: undefined })],
     ["Issue が閉じた、上げた止まり", stuck(REASON, {}, { settled: true })],
@@ -949,6 +957,76 @@ describe("レフェリーが直せなかった止まりを会話へ自動で頼�
     const at = await asking();
     await at.send(stuck(REASON, {}, { github: "acme/web" }));
     expect((await at.asks()).map((input) => input.answers[0])).toEqual([text(REASON).replace("記録: web の", "記録: acme/web の")]);
+  });
+
+  // 計画に載っていない止まった実行だけのキュー
+  const stray = (over: Partial<HeartbeatQueue["queue"]["runs"][number]> = {}): HeartbeatQueue["queue"] => ({ ...stuck(REASON, {}, over), items: [] });
+  const release = (reason: string): HeartbeatQueue["queue"] => ({ ...stuck(reason, { kind: "release", name: "patch", result: "stuck", title: null }), runs: [] });
+  const row = async (at: Awaited<ReturnType<typeof asking>>) => (await at.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0] as Record<string, unknown>;
+  const targets = async (at: Awaited<ReturnType<typeof asking>>) => (await at.asks()).map((input) => input.session_id);
+
+  it("リリースの失敗はバトラーへ、レフェリーが直せずに上げた止まりはオーガナイザーへ頼む。バトラーがいなければオーガナイザーへ頼む", async () => {
+    const at = await asking({ butler: true });
+    await at.send(release("衝突した"));
+    expect(await targets(at)).toEqual(["butler-1"]);
+    expect((await at.asks())[0]!.answers[0]).toContain("10 分のうちに直らなければ");
+    expect(await row(at)).toMatchObject({ triager: "butler", asked: [{ name: "patch", by: "butler" }], escalated: [] });
+    const gaveUp = await asking({ butler: true });
+    await gaveUp.send(stuck(REASON));
+    expect(await targets(gaveUp)).toEqual(["organizer-1"]);
+    const alone = await asking();
+    await alone.send(release("衝突した"));
+    expect(await targets(alone)).toEqual(["organizer-1"]);
+  });
+
+  it("捌ける会話が無いセッションでは、捌く者がいないと返す（画面はすぐ人に出す）", async () => {
+    const at = await asking({ conversation: false });
+    await at.send(release("衝突した"));
+    expect(await row(at)).toMatchObject({ triager: null, asked: [] });
+  });
+
+  it("計画に載っていない止まった実行は、少し待っても載らなければ頼む。後で載ってレフェリーが直せずに上げても、同じ会話へ頼む（1 つの失敗を 2 つの会話へ頼まない）", async () => {
+    const at = await asking({ butler: true });
+    await at.send(stray());
+    expect(await targets(at)).toEqual([]);
+    const first = ((await row(at))["queue"] as HeartbeatQueue["queue"]).runs[0]!.since;
+    at.now.ms += 3 * 60_000;
+    await at.send(stray());
+    await at.send(stray());
+    expect(await targets(at)).toEqual(["butler-1"]);
+    // 初めて届いた時刻は、同じ止まりの間は変わらない
+    expect(((await row(at))["queue"] as HeartbeatQueue["queue"]).runs[0]!.since).toBe(first);
+    await at.send(stuck("検査が落ちた", { result: "stuck" }));
+    expect(await targets(at)).toEqual(["butler-1"]);
+    await at.send(stuck(REASON));
+    expect(await targets(at)).toEqual(["butler-1", "butler-1"]);
+  });
+
+  it("捌く者が人へ回すと、わけと人がすることを伏せ字を通して残し、キューの行に添える。バトラーが回したらオーガナイザーへ知らせ、返した者を記録に残す", async () => {
+    const at = await asking({ butler: true });
+    await at.send(release("衝突した"));
+    const secret = `ghp_${"a".repeat(36)}`;
+    const item = { action: "escalate-failure" as const, request_id: uuid(0x91), container_id: SES, digest: digestOf("patch", "衝突した"), reason: `鍵は ${secret}`, todo: "権限を付ける" };
+    at.now.ms += 60_000;
+    expect(await at.triages([item])).toEqual([{ result: "recorded", question_id: null }]);
+    const found = (await row(at))["escalated"] as Record<string, unknown>[];
+    expect(found).toMatchObject([{ repo: "web", name: "patch", reason: "衝突した", todo: "権限を付ける", at: new Date(at.now.ms).toISOString() }]);
+    expect(String(found[0]!["why"])).not.toContain(secret);
+    expect(await targets(at)).toEqual(["butler-1", "organizer-1"]);
+    expect((await at.asks())[1]!.answers[0]).toContain("人へ出した");
+    const audits = at.table.rows("audit").filter((r) => r["operation"] === "machine.approval_triages.create");
+    expect(audits.map((r) => (r["actor"] as Record<string, unknown>)["conversation_role"])).toEqual(["butler"]);
+    // 理由が変われば別の失敗なので、印を返さない
+    await at.send(release("検査が落ちた"));
+    expect(await row(at)).toMatchObject({ escalated: [] });
+  });
+
+  it("今のキューに無い失敗と、ほかのマシンの失敗は、人へ回せない", async () => {
+    const at = await asking({ butler: true });
+    await at.send(release("衝突した"));
+    const item = { action: "escalate-failure" as const, request_id: uuid(0x92), container_id: SES, digest: digestOf("patch", "別の理由"), reason: "わけ", todo: "すること" };
+    expect(await at.triages([item])).toEqual([{ result: "refused", status: 404, reason: "not_found" }]);
+    expect(await at.triages([{ ...item, digest: digestOf("patch", "衝突した") }], MEMBER_MCH, MEMBER)).toEqual([{ result: "refused", status: 404, reason: "not_found" }]);
   });
 
   it("取り下げた文は、頼んだ失敗にしない", async () => {

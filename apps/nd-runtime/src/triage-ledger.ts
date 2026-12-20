@@ -25,14 +25,14 @@ const ledgerEntry = z.looseObject({
   digest: z.string(),
   // 依頼の Issue（`owner/name#番号`）。分からなければ null
   issue: z.string().nullable(),
-  // 返し（answer・escalate・withdraw）と、自分で答えたときの回答の語
+  // 返し（answer・escalate・withdraw・escalate-failure）と、自分で答えたときの回答の語
   action: z.enum(TRIAGE_COMMANDS),
   word: z.string().nullable(),
   reason: z.string().nullable(),
 });
 export type LedgerEntry = z.infer<typeof ledgerEntry>;
 
-/** 返しの理由。自分で答えたら文か選択肢、人へ出したら取り次ぎの資料の決めること（前の版の資料は要約）、取り下げたらその理由 */
+/** 返しの理由。自分で答えたら文か選択肢、人へ出したら取り次ぎの資料の決めること（前の版の資料は要約）、取り下げたか失敗を人へ回したらその理由 */
 function reasonOf(item: TriageReturn): string | null {
   if (item.action === "answer") return item.text ?? item.option ?? null;
   if (item.action === "escalate") return item.relay.decide ?? item.relay.summary ?? item.relay.title;
@@ -222,7 +222,7 @@ type StatsInput = { entries: readonly LedgerEntry[]; requests: readonly Request[
 function statsLines({ entries, requests, sinceMs, nowMs }: StatsInput): string[] {
   const inWindow = entries.filter((entry) => Date.parse(entry.at) >= sinceMs);
   const by = (action: LedgerEntry["action"]): number => inWindow.filter((entry) => entry.action === action).length;
-  const escalated = by("escalate");
+  const escalated = by("escalate") + by("escalate-failure");
   const lines = [
     `期間: ${new Date(sinceMs).toISOString()} から ${new Date(nowMs).toISOString()} まで`,
     `捌いた数: ${inWindow.length}（自分で回答 ${by("answer")}・人へ出した ${escalated}・取り下げ ${by("withdraw")}）`,

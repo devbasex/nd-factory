@@ -11,6 +11,7 @@ import type { BellItem } from "./frame/bell-items.ts";
 import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
 import { NO_KEPT_DRAFTS } from "./local/kept-draft.ts";
 import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
+import { EscalatedNoteText } from "./local/queue-panel.tsx";
 import { connectCommand } from "./local/session-head.tsx";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
@@ -185,6 +186,7 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
       {about.type === "browser" ? <BrowserWaiting approval={about.approval} now={io.clock.epochMs()} /> : null}
       {about.type === "failure" || about.type === "interrupted" ? (
         <>
+          {about.escalated == null ? null : <EscalatedNoteText note={about.escalated} />}
           <p className="nd-plain">{about.type === "interrupted" ? t(`screens.approvals.detail.interrupted.${about.cause}`) : (about.reason ?? t("screens.approvals.detail.noReason"))}</p>
           {about.type === "interrupted" && about.continueProblem !== null ? (
             <div data-part="resume-problem">
@@ -192,20 +194,27 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
               {about.continueProblem === "" ? null : <pre className="nd-plain">{about.continueProblem}</pre>}
             </div>
           ) : null}
-          {place === null ? null : <StoppedWaiting client={client} io={io} item={{ ...item, about, place }} onDismissed={onDismissed} />}
-          <p>
-            <Link className="nd-link-block" to={item.to}>
-              {t("screens.approvals.detail.openRun")}
-            </Link>
-          </p>
+          {place === null ? (
+            <p>{t("screens.approvals.detail.noConversation")}</p>
+          ) : (
+            <>
+              <StoppedWaiting client={client} io={io} item={{ ...item, about, place }} onDismissed={onDismissed} />
+              <p>
+                <Link className="nd-link-block" to={item.to}>
+                  {t("screens.approvals.detail.openRun")}
+                </Link>
+              </p>
+            </>
+          )}
         </>
       ) : null}
       {about.type === "login" ? (
         <>
-          <p>{t("screens.approvals.detail.login")}</p>
+          <p>{t(about.reason === undefined ? "screens.approvals.detail.login" : "screens.approvals.detail.loginExpired")}</p>
+          {about.reason == null ? null : <p className="nd-plain">{about.reason}</p>}
           <p>
             <Link className="nd-link-block" to={item.to}>
-              {t("screens.approvals.detail.openLogin")}
+              {t(about.reason === undefined ? "screens.approvals.detail.openLogin" : "screens.approvals.detail.openAuth")}
             </Link>
           </p>
         </>
