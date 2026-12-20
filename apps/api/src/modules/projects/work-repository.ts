@@ -1,8 +1,10 @@
+import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { replaceRead } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { failed } from "../teams/rules.ts";
+import type { GithubApp } from "./github-app.ts";
 import { isSolo } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
@@ -41,3 +43,18 @@ export const workRepositoriesCreateHandler =
     const pointer = replaceRead({ table: "users", codec: userCodec, read: user, next: { ...user.row, work_project_id: created.projectId }, onConflict: "rebuild" });
     return { result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, pointer, owned.seatCheck] };
   };
+
+/**
+ * ndf-home のリポジトリの今の名前（docs/nd-factory/mission-work.md の「専用のリポジトリ」の名前の変更）。名前は GitHub が正本なので、
+ * 登録で控えた数の ID から、読むたびに導入の今の一覧で引く。ID の無い前の行・導入に見えない・GitHub に届かないときは、控えた名前のまま返し、
+ * 続く読み出しが GitHub の断りで止まる
+ */
+export async function currentRepository(github: Pick<GithubApp, "installation"> | null | undefined, row: RepositoryRow): Promise<RepositoryRow> {
+  if (github == null || row.github_id === undefined) return row;
+  try {
+    const name = (await github.installation(row.installation_id))?.repositories.find((repository) => repository.repository_id === row.github_id)?.name;
+    return name === undefined ? row : { ...row, github_repo: name };
+  } catch {
+    return row;
+  }
+}

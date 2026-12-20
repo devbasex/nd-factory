@@ -270,7 +270,7 @@ function isWithin(path: string, places: readonly string[]): boolean {
 }
 
 // GitHub を読む前に、登録したリポジトリかと、App が今そのリポジトリを読めるかを確かめる。控えた中身も、その後にだけ使う
-export async function reading(
+async function reading(
   deps: ProjectModuleDeps,
   db: Db,
   item: { readonly project_id: string; readonly repository: string },

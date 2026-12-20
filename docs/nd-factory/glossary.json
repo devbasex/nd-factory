@@ -1324,7 +1324,7 @@
     {
       "term": "セットアップ",
       "context": "platform",
-      "meaning": "サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める",
+      "meaning": "サインイン直後から最初のセッションまでの 6 つのステップの案内。済んだかは今の状態から決める",
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
