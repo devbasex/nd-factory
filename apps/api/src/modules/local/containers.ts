@@ -74,7 +74,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "resumed_at" | "restart_at" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "resumed_at" | "restart_at" | "force" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -87,7 +87,7 @@ const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: r
 });
 
 // マシンへの新しい指示。前の世代の知らせは、この後は受けない
-function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "clouds" | "push" | "handover" | "continued_run" | "resumed_at" | "restart_at">, now: string): HandlerOutput {
+function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" | "step" | "instruction">> & Pick<Patch, "confirmed" | "team_id" | "secret_ids" | "clouds" | "push" | "handover" | "continued_run" | "resumed_at" | "restart_at" | "force">, now: string): HandlerOutput {
   // push の間に別の指示を出すと、push の知らせは受けない。終わっていても、同じコミットの push はやり直せる
   const interrupted = row.instruction === "push" && row.push !== undefined ? { push: { ...row.push, state: "failed" as const, problem: { code: "push_failed" as const, text: "" } } } : {};
   const run = row.instruction === "run" && row.continued_run !== undefined ? { continued_run: { ...row.continued_run, state: "failed" as const, problem: { code: "run_not_started" as const, text: "" }, at: now } } : {};
@@ -95,10 +95,10 @@ function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" 
   const handed = interruptedHandover(row);
   const cut = handed === null ? {} : { handover: handed };
   const next = { ...interrupted, ...run, ...cut, problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
-  // 再起動の途中に別の指示（停止・削除など）を出したら、止まった後に再開しない
-  const removes: (keyof Patch)[] = row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at"] : [];
-  const { restart_at: _dropped, ...kept } = row;
-  return accepted({ ...(removes.length === 0 ? row : kept), ...next }, [patched(row, next, now, removes)]);
+  // 再起動の途中に別の指示（停止・削除など）を出したら、止まった後に再開しない。強制の印は、強制でない指示で消す
+  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : [])];
+  const kept = Object.fromEntries(Object.entries(row).filter(([key]) => !(removes as string[]).includes(key))) as SessionContainerRow;
+  return accepted({ ...kept, ...next }, [patched(row, next, now, removes)]);
 }
 
 // 使ってよいリポジトリ。持ち主が今席を持ち、このマシンで使用するチームの、プロジェクトに登録したものだけ
@@ -296,7 +296,7 @@ async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Start
 }
 
 // name は、名前の変更では新しい名前、キューの項目の操作では項目の名前
-type ChangeItem = { readonly materials?: readonly string[]; readonly confirmed?: UnsavedWork; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null };
+type ChangeItem = { readonly materials?: readonly string[]; readonly confirmed?: UnsavedWork; readonly force?: true; readonly commit?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly issue?: number; readonly updated_at?: string; readonly repo?: string; readonly name?: string; readonly reason?: string | null };
 type Change = (row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow, item: ChangeItem) => HandlerOutput | Promise<HandlerOutput>;
 
 // 今あるコンテナ 1 つへの指示。同じ指示の 2 回目は、何も書かずに今の状態を返す
@@ -310,12 +310,15 @@ const changeHandler =
     return machine === null || row === null ? NOT_FOUND : change(row, ctx, machine, item);
   };
 
-const stop = (row: SessionContainerRow, now: string): HandlerOutput => {
+// force は強制停止（区切りを待たずに止める。session-restarts.md の「止める前の支度と強制」）
+const forced = (force: true | undefined): Pick<Patch, "force"> => (force === true ? { force } : {});
+
+const stop = (row: SessionContainerRow, now: string, force?: true): HandlerOutput => {
   if (row.state === "deleting") return STATE_MISMATCH;
   // 再起動の途中に停止を押したら、止めるだけにして再開しない
   if (isRestarting(row)) return accepted(row, [patched(row, {}, now, ["restart_at"])]);
   if (row.state === "stopping" || row.state === "stopped") return accepted(row);
-  return instruct(row, { state: "stopping", step: "stop", instruction: "stop" }, now);
+  return instruct(row, { state: "stopping", step: "stop", instruction: "stop", ...forced(force) }, now);
 };
 
 /** 止める書き込み。もう止めているか消しているセッションには書かない */
@@ -375,14 +378,14 @@ const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
 
 // 再起動（#1494。session-containers.md の「再起動」）。止める前に再開と同じ照らしを、今渡している組のまま通し、断るものは止めずに断る。
 // 停止の指示と再起動の印（restart_at）を残し、止まった知らせを受けたら API が再開を指示する。画面を閉じても、nd ランタイムが起き直しても続く
-const restart = (deps: LocalDeps): Change => async (row, ctx, machine) => {
+const restart = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   const start = restartStart(row);
   if (start === "restarting") return accepted(row);
   if (start === "refused") return STATE_MISMATCH;
   const checked = await resumable(deps, ctx, machine, row, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
   if ("result" in checked) return checked;
   const now = ctx.clock.iso();
-  const out = instruct(row, { state: "stopping", step: "stop", instruction: "stop", restart_at: now }, now);
+  const out = instruct(row, { state: "stopping", step: "stop", instruction: "stop", restart_at: now, ...forced(item.force) }, now);
   return { ...out, writes: [...out.writes, ...checked.can.checks] };
 };
 
@@ -528,11 +531,11 @@ const rename: Change = (row, ctx, _machine, { name }) => {
   ]);
 };
 
-// 人が確かめた中身（confirmed）だけを渡す。マシンが数え直し、違っていれば消さずに知らせ直す
+// 人が確かめた中身（confirmed）だけを渡す。マシンが数え直し、違っていれば消さずに知らせ直す。強制削除でも同じ確かめを通す
 const remove: Change = (row, ctx, _machine, item) => {
   const confirmed = item.confirmed ?? null;
-  if (row.state === "deleting" && sameValue(row.confirmed, confirmed)) return accepted(row);
-  return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed }, ctx.clock.iso());
+  if (row.state === "deleting" && sameValue(row.confirmed, confirmed) && row.force === item.force) return accepted(row);
+  return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed, ...forced(item.force) }, ctx.clock.iso());
 };
 
 // 停止と削除を確定したら、そのセッションのエディターを閉じ、つながっている画面も切る（session-editor.md の「切るとき」）
@@ -550,7 +553,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_containers.list": listHandler(deps),
   "session_queues.list": queuesListHandler(deps),
   "session_containers.create": createHandler(deps),
-  "session_containers.stop": changeHandler((row, ctx) => closingEditors(deps, stop(row, ctx.clock.iso()), row, ctx)),
+  "session_containers.stop": changeHandler((row, ctx, _machine, item) => closingEditors(deps, stop(row, ctx.clock.iso(), item.force), row, ctx)),
   "session_containers.resume": changeHandler(resume(deps)),
   "session_containers.restart": changeHandler(async (row, ctx, machine, item) => closingEditors(deps, await restart(deps)(row, ctx, machine, item), row, ctx)),
   "session_containers.rename": changeHandler(rename),
@@ -747,8 +750,9 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withHandovers なら、まだ渡していない hand を、渡す文を添えて 1 回だけ返す。返す前に行の texts を消し、二度と返さない。消せなければ返さない（次の要求で返す）。
 // 渡した後の hand と、withHandovers でない前の版への hand は返さない
 // withMaterials なら、相談の start に、選んだ材料のうち持ち主に今見えるものを載せる（work-repository.md の「材料を足す」）。consultation には選んだ ID を載せない
-type Supports = { readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+// withForces なら、強制の stop と delete に印を付ける。受けられない前の版には付けず、区切ってから止めさせる
+type Supports = { readonly withForces?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withForces = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter(startsWithSecrets);
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
@@ -773,7 +777,7 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
         .map(async (row) => [row.session_id, await materialsFor(db, machine.user_id, row.project_id, row.consultation?.materials ?? [], nowMs)] as const),
     ),
   );
-  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(hands.has(row.session_id) ? { handover: hands.get(row.session_id) } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(hands.has(row.session_id) ? { handover: hands.get(row.session_id) } : {}), ...(withForces && row.force === true && (row.instruction === "stop" || row.instruction === "delete") ? { force: true as const } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);

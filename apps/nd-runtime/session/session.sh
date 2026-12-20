@@ -1130,14 +1130,16 @@ run)
   with_secrets ndf run "$3" --detach > "$work/.nd/run.log" 2>&1 || fail 1 "$(tail -c 800 "$work/.nd/run.log")"
   ;;
 
-# 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒
+# 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒。
+# $4 が force なら強制で、区切りを待たず、止めた実行の番号と会話の ID だけを残す（session-restarts.md の「止める前の支度と強制」）。
+# 止めた実行は、区切らずに落ちたもの（lost）として、次の start の settle_stopping が続ける実行に回す。キューは止めずに落とし、次の start が続ける
 stop)
-  dir=$(clone_dir "$2") within=$3
+  dir=$(clone_dir "$2") within=$3 force=${4-}
   [ -d "$dir" ] || exit 0
   cd "$dir"
   supervisor=$(supervisor_name)
   state() { ndf "$supervisor" --status | jq -r "$1"; }
-  if [ "$(state '.metrics | (.repos | length) > 0 and .state != "paused"')" = true ]; then
+  if [ "$force" != force ] && [ "$(state '.metrics | (.repos | length) > 0 and .state != "paused"')" = true ]; then
     touch "$work/.nd/queue-paused"
     ndf "$supervisor" --pause --within "$within" > /dev/null || true
     for _ in $(seq $((within + 30))); do
@@ -1153,7 +1155,7 @@ stop)
   mapfile -t issues < <(jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")' <<< "$runs")
   if [ "${#issues[@]}" != 0 ]; then
     printf '{"name":"#%s"}\n' "${issues[@]}" >> "$work/.nd/runs-stopping"
-    timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
+    [ "$force" = force ] || timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
   fi
   settle_stopping
   last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')

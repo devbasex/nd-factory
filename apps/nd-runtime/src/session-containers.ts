@@ -58,6 +58,8 @@ const BUILD_STALL_MS = 120_000;
 const BUILD_RETRIES = 1;
 /** 止めるとき、流している作業が工程の境目に着くのを待つ秒 */
 const STOP_WITHIN_SECONDS = 120;
+/** 強制で止めるとき、会話の ID と止めた実行の番号を残す手順を待つ長さ。過ぎても止める（session-restarts.md の「止める前の支度と強制」） */
+const FORCE_STOP_MS = 30_000;
 /** 裏で用意したイメージの組み立てが失敗したとき、次に試すまでの長さ */
 const PREPARE_RETRY_MS = 30 * 60_000;
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
@@ -1293,7 +1295,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (found?.running === true) {
       // 動き続けているコンテナの手順は、始めたときの版のままである。入れ替えられなければ、その版で区切る
       await replaceScript(names.container).catch(() => undefined);
-      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS)], START_MS);
+      // 強制なら、区切りを待たずに、会話の ID と止めた実行の番号だけを残す
+      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS), ...(i.force === true ? ["force"] : [])], i.force === true ? FORCE_STOP_MS : START_MS);
       // 区切れなくても止める。続きは NDF と Claude Code の記録から始まる
       if (ended.code !== 0) deps.onProblem("session_stop_not_clean");
     }
