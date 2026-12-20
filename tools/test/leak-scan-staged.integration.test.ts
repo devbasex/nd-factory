@@ -13,6 +13,7 @@ import { GIT_IDENTITY, ROOT, TIMEOUT, commitAll, fakeAccount, fakeToken, fakeWor
 /** 一時のリポジトリへ写す、手元の検査に要るファイルとディレクトリ（リポジトリの根からの相対パス） */
 const COPIED = [
   ".githooks/pre-commit",
+  "tools/checks/src/staged-covers.ts",
   "tools/checks/staged-leak-scan.sh",
   "tools/checks/leak-scan.sh",
   "tools/checks/leak_scan",
