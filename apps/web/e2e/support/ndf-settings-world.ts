@@ -28,7 +28,7 @@ export const reading = (over: Row = {}): Row => ({
   problem: null,
   definitions: [
     definition(TURNS, { description: "失敗を直す回数の上限", unit: "回", settable: true, rule: { type: "integer", minimum: 1, maximum: 9 } }),
-    definition(LONG, { description: "レビューに使う AI の一覧です。長い説明でも、狭い画面の横にはみ出さずに折り返して表示します。" }),
+    definition(LONG, { description: "レビューに使う AI の一覧です。長い説明でも、狭い幅でも横にはみ出さずに折り返して表示します。" }),
     definition("test.command", { class: "command", scopes: ["repo"] }),
   ],
   values: [
@@ -66,7 +66,7 @@ export async function serveNdfSettings(page: Page, rows: Row[] = [reading()]): P
         step: null,
         problem: null,
         unsaved: null,
-        name: "画面の直し",
+        name: "フロントの直し",
         short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [],
         consultation: null,
         created_at: "2026-01-02T00:00:00.000Z",

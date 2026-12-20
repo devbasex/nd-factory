@@ -35,7 +35,7 @@ test("スコープを先に選び、ユーザーでは場所を選ばせず、�
   expect([scopeBox.y < repositoryBox.y, repositoryBox.y < machineBox.y]).toEqual([true, true]);
   await expect(placeBox).not.toContainText("コンテナ");
   await expect(placeBox).not.toContainText("acme-dev");
-  await expect(placeBox).not.toContainText("画面の直し");
+  await expect(placeBox).not.toContainText("フロントの直し");
   await expect(placeBox).not.toContainText("PC だけ");
   await expect(page.locator('[data-part="ndf-no-session"]')).toHaveCount(0);
   await expect(effective(page, TURNS)).toHaveText("5 回");
