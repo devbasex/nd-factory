@@ -3349,6 +3349,16 @@
         "counts": "保存していない変更 {{changes}} 件 ・ push していないコミット {{commits}} 件 ・ stash {{stashes}} 件",
         "unknown": "未保存の変更の数を調べられませんでした。残っている変更があるかもしれません"
       },
+      "left": {
+        "unpushed": "止める前に push できなかったブランチがあります。コミットはセッションの作業場所に残っています。",
+        "branch": "{{repository}} の {{branch}}（{{reason}}）",
+        "reason": {
+          "protected": "保護されたブランチのため push しません",
+          "rejected": "GitHub が断りました",
+          "failed": "push に失敗しました"
+        },
+        "runs": "止める前に区切れなかった実行: {{runs}}。再開すると続きから進めます。"
+      },
       "confirm": {
         "delete": {
           "title": "セッションを削除しますか",

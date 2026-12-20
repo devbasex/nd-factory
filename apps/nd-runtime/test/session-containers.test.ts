@@ -1131,6 +1131,22 @@ describe("停止したときの未保存の変更（#991）", () => {
   });
 });
 
+describe("止める前の支度で済まなかったもの（#1494）", () => {
+  const LEFT = { unpushed: [{ repository: "web", branch: "main", reason: "protected" as const }], runs: [12] };
+  it.each([
+    ["止める手順が出した残りを、止まった知らせに添える", ok(`left: ${JSON.stringify(LEFT)}\n`), { left: LEFT }],
+    ["残りが空なら何も添えない", ok(`left: ${JSON.stringify({ unpushed: [], runs: [] })}\n`), {}],
+    ["読めない行は添えず、止めることは続ける", ok("left: {broken\n"), {}],
+  ])("%s", async (_name, ended, added) => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, instruction());
+    docker.scripts["stop"] = ended;
+    expect(await process(m, instruction({ kind: "stop", generation: 2 }))).toEqual([{ ...DONE, generation: 2, kind: "stopped", ...added }]);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(false);
+  });
+});
+
 describe("削除", () => {
   const started = async () => {
     const docker = fakeDocker();

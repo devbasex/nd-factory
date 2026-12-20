@@ -74,7 +74,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "resumed_at" | "restart_at" | "force" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "resumed_at" | "restart_at" | "force" | "stop_left" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -96,7 +96,8 @@ function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" 
   const cut = handed === null ? {} : { handover: handed };
   const next = { ...interrupted, ...run, ...cut, problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
   // 再起動の途中に別の指示（停止・削除など）を出したら、止まった後に再開しない。強制の印は、強制でない指示で消す
-  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : [])];
+  // 前に止めたときの支度の残りは、次の指示で消す
+  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : []), ...(row.stop_left === undefined ? [] : ["stop_left" as const])];
   const kept = Object.fromEntries(Object.entries(row).filter(([key]) => !(removes as string[]).includes(key))) as SessionContainerRow;
   return accepted({ ...kept, ...next }, [patched(row, next, now, removes)]);
 }
@@ -152,7 +153,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, restart_at, secret_ids, live_secrets, state, step, problem, unsaved, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, restart_at, secret_ids, live_secrets, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -174,6 +175,7 @@ function listHandler(deps: LocalDeps): Handler {
       step,
       problem,
       unsaved,
+      ...(stop_left === undefined ? {} : { stop_left }),
       created_at,
       updated_at,
     }));
@@ -801,7 +803,7 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
       // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
       return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}) };
     case "stopped":
-      return { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null };
+      return { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null, ...(report.left === undefined ? {} : { stop_left: report.left }) };
     case "deleted":
       return "deleted";
     case "unsaved":

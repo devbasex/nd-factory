@@ -16,6 +16,28 @@ supervisor_name() {
   ndf supervisor --status > /dev/null 2>&1 || code=$?
   if [ "$code" = 2 ]; then echo queue; else echo supervisor; fi
 }
+# 止める前の支度の push（docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）。作業場所の clone ごとに、コミット済みで push していない
+# 自分のブランチを、同じ名前のブランチへ push する。保護されたブランチ（develop・main・既定のブランチ）へは push せず、強制の push もしない。
+# フックは動かさない。push できなかったブランチを、1 行に 1 つ {repository, branch, reason} で出す。$1 はリポジトリごとの上限の秒
+push_branches() {
+  local gitdir repo base branch out reason
+  while IFS= read -r -d '' gitdir; do
+    repo=${gitdir%/.git}
+    base=$(quiet_git -C "$repo" symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null || true)
+    base=${base#origin/}
+    while IFS= read -r branch; do
+      [ -n "$branch" ] && [ "$(quiet_git -C "$repo" rev-list --count "refs/heads/$branch" --not --remotes=origin 2> /dev/null || echo 0)" != 0 ] || continue
+      if [ "$branch" = develop ] || [ "$branch" = main ] || [ "$branch" = "$base" ]; then
+        reason=protected
+      elif out=$(timeout "$1" env GIT_TERMINAL_PROMPT=0 git -c safe.directory='*' -c core.hooksPath=/dev/null -C "$repo" push --quiet origin "refs/heads/$branch:refs/heads/$branch" 2>&1 < /dev/null); then
+        continue
+      else
+        case "$out" in *"[rejected]"* | *"[remote rejected]"*) reason=rejected ;; *) reason=failed ;; esac
+      fi
+      jq -cn --arg repository "${repo##*/}" --arg branch "$branch" --arg reason "$reason" '$ARGS.named'
+    done < <(quiet_git -C "$repo" for-each-ref --format='%(refname:lstrip=2)' refs/heads)
+  done < <(find "$work" -mindepth 2 -maxdepth 2 -name .git -type d -print0)
+}
 # 停止で止めた実行を、最終更新と一緒に runs-interrupted へ残す。画面が、人が止めたものと見分けて「中断」と出す（session-queues.ts）。
 # runs-stopping は、止める前に書く番号。書き終えるまで残すので、途中で読んでも打ち切られても見分けられる。まだ動いている実行があれば、次の起動で残す。
 # runs-to-continue は、次の再開で続ける実行。止まりを確かめる前に落ちたもの（lost）も、人が止めたのではないので続ける
@@ -1131,10 +1153,11 @@ run)
   ;;
 
 # 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒。
-# $4 が force なら強制で、区切りを待たず、止めた実行の番号と会話の ID だけを残す（session-restarts.md の「止める前の支度と強制」）。
+# 強制でなければ、区切った後に push の支度をし、済まなかったものを「left: <JSON>」の 1 行で出す（session-restarts.md の「止める前の支度と強制」）。
+# $4 が force なら強制で、区切りを待たず、止めた実行の番号と会話の ID だけを残す。
 # 止めた実行は、区切らずに落ちたもの（lost）として、次の start の settle_stopping が続ける実行に回す。キューは止めずに落とし、次の start が続ける
 stop)
-  dir=$(clone_dir "$2") within=$3 force=${4-}
+  dir=$(clone_dir "$2") within=$3 force=${4-} push_within=60
   [ -d "$dir" ] || exit 0
   cd "$dir"
   supervisor=$(supervisor_name)
@@ -1160,6 +1183,12 @@ stop)
   settle_stopping
   last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')
   [ -z "$last" ] || printf '%s\n' "$last" > "$work/.nd/conversation"
+  # 支度の残り。上限までに区切れなかった実行（runs-stopping に残る番号）と、push できなかったブランチを 1 行の JSON で出す。強制では支度をしない
+  if [ "$force" != force ]; then
+    unpushed=$(push_branches "$push_within" | jq -cs '.[:32]') || unpushed='[]'
+    left=$(jq -cs '[.[] | .name | ltrimstr("#") | tonumber] | unique | .[:32]' "$work/.nd/runs-stopping" 2> /dev/null) || left='[]'
+    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "${left:-[]}" '$ARGS.named')"
+  fi
   ndf relay stop "$wrapper" > /dev/null || true
   ;;
 
