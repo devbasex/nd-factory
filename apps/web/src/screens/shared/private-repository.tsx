@@ -8,7 +8,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "./read.ts";
 
-// チームが結んだ GitHub App の導入から、非公開リポジトリを 1 つ選ぶ欄。仕事のリポジトリ（R14）と共有文書の置き場（R9）が使う。
+// チームが結んだ GitHub App の導入から、非公開リポジトリを 1 つ選ぶ欄。ndf-home のリポジトリ（R14）と共有文書の置き場（R9）が使う。
 // private でないものは理由を添えて選べなくし、選んだら、決める前に GitHub で読める人の数を出す
 
 type Installation = ListRow<"github_installations.list">;

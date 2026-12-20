@@ -151,7 +151,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // 値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）である
   selfScan("machine", "machine.secret_transfers.list", "write", { auditKeys: ["machine_id", "transfer_ids"] }),
   selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
-  // 「自分の仕事」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
+  // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
   selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
 ] as const;
 
@@ -889,7 +889,7 @@ export type SecretTransferDeliverResponse = z.infer<typeof secretTransferDeliver
 
 // ---- 相談しながら送る転送の案（#1505。docs/nd-factory/secret-transfer.md の「相談しながら送る」） ----
 
-// 「自分の仕事」のセッションの中の `nd-secret-transfer` が探した候補と、AI が書いた案。entries が空なら、探した候補を残すだけで案は無い。
+// 「ndf-home」のセッションの中の `nd-secret-transfer` が探した候補と、AI が書いた案。entries が空なら、探した候補を残すだけで案は無い。
 // 候補は nd ランタイムが PC で探したもので、コンテナの書いたものを使わない。案の行は候補の番号で指し、値の欄を形の上で持たない
 export const secretTransferPlanRequest = z.strictObject({
   session_id: idOf("ses"),
@@ -897,7 +897,7 @@ export const secretTransferPlanRequest = z.strictObject({
   entries: z.array(secretTransferPlanEntry).max(SECRET_TRANSFER_ENTRIES_MAX),
 });
 export type SecretTransferPlanRequest = z.infer<typeof secretTransferPlanRequest>;
-// recorded は探した結果（と案）を残した。refused の理由は、not_solo「自分の仕事」のセッションでない・not_found 動いているセッションが無い・
+// recorded は探した結果（と案）を残した。refused の理由は、not_solo「ndf-home」のセッションでない・not_found 動いているセッションが無い・
 // not_copyable「写す」でない候補か無い候補を指した
 export const SECRET_PLAN_REFUSALS = ["not_solo", "not_found", "not_copyable"] as const;
 export const secretTransferPlanResponse = z.strictObject({

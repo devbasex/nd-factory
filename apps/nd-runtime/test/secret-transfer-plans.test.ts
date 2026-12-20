@@ -7,7 +7,7 @@ import { scanSecretCandidates } from "../src/secret-scan.ts";
 import { createSecretPlanQueue, ndSecretTransferCommand, type PlacedSecretPlan, planEntriesOf, readSecretPlanRequests } from "../src/secret-transfer-plans.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
 
-// 相談しながら送る（docs/nd-factory/secret-transfer.md の「相談しながら送る」、T1・T2・T3）。「自分の仕事」のセッションの中の `nd-secret-transfer` が、
+// 相談しながら送る（docs/nd-factory/secret-transfer.md の「相談しながら送る」、T1・T2・T3）。「ndf-home」のセッションの中の `nd-secret-transfer` が、
 // 共有の場所へ依頼を書き、nd ランタイムが PC で探して API へ送り、結果を書き戻すまで。作り物のホームに作り物の値を置き、値がコンテナ・会話・API のどこにも出ないことを見る
 
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
@@ -103,9 +103,9 @@ describe("コンテナの中の nd-secret-transfer", () => {
     expect(runtime.seen).toEqual([]);
   });
 
-  it("「自分の仕事」でないセッションでは、API が断った理由を出して 1 で終わり、候補を出さない", async () => {
+  it("「ndf-home」でないセッションでは、API が断った理由を出して 1 で終わり、候補を出さない", async () => {
     const { code, out, err } = await command(["scan"], fakeRuntime(() => ({ result: "refused", reason: "not_solo" })).sleep);
-    expect([code, out, err.join("\n")]).toEqual([1, [], expect.stringContaining("「自分の仕事」のセッションではない")]);
+    expect([code, out, err.join("\n")]).toEqual([1, [], expect.stringContaining("「ndf-home」のセッションではない")]);
     expect((await command(["candidates"])).code).toBe(1);
   });
 

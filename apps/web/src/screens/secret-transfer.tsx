@@ -18,7 +18,7 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 // 設定の「アカウント」と「チーム」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」）。PC を選んで探すよう頼み、
 // PC が返した候補の名前・種類・見つけた場所・大きさ・推す扱いを並べ、選んだ候補の登録先（名前・渡すプロジェクト・渡し方）を決めて確定する。
 // 値は受け取らず、値の欄も持たない。値は確定の後に PC が読み、暗号化だけができる受け取りの関数へ送る。結果は候補ごとに出す。
-// 「自分の仕事」の会話で AI が作った案（secret-transfer.md の「相談しながら送る」）があれば、一覧の上に出し、選択と登録先の初期値にする。案だけでは何も送らない
+// 「ndf-home」の会話で AI が作った案（secret-transfer.md の「相談しながら送る」）があれば、一覧の上に出し、選択と登録先の初期値にする。案だけでは何も送らない
 
 type Scan = ListRow<"secret_scans.list">;
 type Candidate = Scan["candidates"][number];

@@ -520,7 +520,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
   /** オーガナイザーの返し（`nd-approvals answer|escalate|withdraw`。#1385）。コンテナの中のコマンドが結果を待つので、承認の読み取りより短い間隔で見に行く */
   const triages = createTriageQueue();
-  /** 「自分の仕事」のセッションの中の `nd-secret-transfer scan|plan` の依頼（secret-transfer.md の「相談しながら送る」）。返しと同じ間隔で見に行く */
+  /** 「ndf-home」のセッションの中の `nd-secret-transfer scan|plan` の依頼（secret-transfer.md の「相談しながら送る」）。返しと同じ間隔で見に行く */
   const secretPlans = createSecretPlanQueue(() => scanSecretCandidates(io.home));
   let triagePollAtMs = 0;
   let triagePolling = false;

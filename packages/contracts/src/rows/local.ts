@@ -1320,7 +1320,7 @@ export const secretTransferTarget = z.strictObject({
 });
 export type SecretTransferTarget = z.infer<typeof secretTransferTarget>;
 
-// 「自分の仕事」のセッションの AI が書いた転送の案（secret-transfer.md の「相談しながら送る」）。行は候補の番号・登録先と、行ごとの理由の文だけで、値の欄を形の上で持たない。
+// 「ndf-home」のセッションの AI が書いた転送の案（secret-transfer.md の「相談しながら送る」）。行は候補の番号・登録先と、行ごとの理由の文だけで、値の欄を形の上で持たない。
 // 確定は、フロントが案を初期値に出した行を人が確定したときだけで、案そのものは何も送らない
 export const SECRET_PLAN_NOTE_MAX = 200;
 export const secretTransferPlanEntry = z.strictObject({ ...secretTransferTarget.shape, note: z.string().min(1).max(SECRET_PLAN_NOTE_MAX) });
@@ -1336,7 +1336,7 @@ export const secretScanRow = overwriteRow(1, {
   state: secretScanState,
   candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
   scanned_at: utcDateTime.nullable(),
-  // 「自分の仕事」のセッションの AI の案。セッションの中のコマンドで探した結果だけが持つ（無ければ無い）
+  // 「ndf-home」のセッションの AI の案。セッションの中のコマンドで探した結果だけが持つ（無ければ無い）
   plan: secretTransferPlan.optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,

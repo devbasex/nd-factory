@@ -231,7 +231,7 @@ const THEMES = [
     aim: '来年度に何をやり、何をやらないかを 1 枚で説明できるようにする。', decisions: [['柱を 3 つにする', '5 つでは人が足りない']], open: ['やめることの一覧'], talk: [['ai', '去年の計画と実績の差を、柱ごとに並べられます。']],
   },
 ];
-// 仕事のリポジトリの中で、まだ theme.md の無いフォルダ。作り直さずに、そのまま出す
+// ndf-home のリポジトリの中で、まだ theme.md の無いフォルダ。作り直さずに、そのまま出す
 let folders = [{ path: 'research/exhibition', docs: 4 }, { path: 'support/faq', docs: 7 }, { path: 'notes', docs: 12 }];
 const REPO = 'my-work';
 const REPOS = [
@@ -341,18 +341,18 @@ const oneLine = () => {
 
 const hero = () => {
   const [theme] = themes();
-  if (!theme) return `<section class="hero"><h1>自分の仕事を置くリポジトリを選ぶ</h1><p>構想・計画・分析をためているリポジトリを選ぶと、次からここに続きが出ます。見えるのは、あなただけです。</p><div class="acts"><button class="pri" data-open="register">今あるリポジトリを選ぶ</button><button data-mock>GitHub で新しく作る</button></div></section>`;
+  if (!theme) return `<section class="hero"><h1>ndf-home のリポジトリを選ぶ</h1><p>構想・計画・分析をためているリポジトリを選ぶと、次からここに続きが出ます。見えるのは、あなただけです。</p><div class="acts"><button class="pri" data-open="register">今あるリポジトリを選ぶ</button><button data-mock>GitHub で新しく作る</button></div></section>`;
   return `<section class="hero" aria-label="前回の続き"><h2>前回の続き ・ ${theme.when}</h2><h1>${esc(theme.name)}</h1><dl><div><dt>前回決めたこと</dt><dd>${esc(theme.decided)}</dd></div><div><dt>次に考えること</dt><dd>${esc(theme.next)}</dd></div></dl><div class="acts"><a class="btn pri" href="#theme/${theme.id}">続きを開く</a></div></section>`;
 };
 const home = () => `${oneLine()}<div class="home"><div class="work">${hero()}${themes().length > 1 ? `<section><h2>ほかのテーマ</h2><ul class="themes">${themes().slice(1).map((t) => `<li><a href="#theme/${t.id}"><b>${esc(t.name)}</b><small>${t.when}</small><span class="mute">次: ${esc(t.next)}</span></a></li>`).join('')}</ul><a class="btn link" href="#themes">すべてのテーマとフォルダ</a></section>` : ''}${themes().length && hintShown ? '<section class="hint"><p><b>考える材料</b>　「来年度の事業の計画」が 2 週間進んでいません。去年の実績の表がそろいました。</p><a class="btn link" href="#theme/plan">開く</a><button class="link" id="hint">今は出さない</button></section>' : ''}${registered ? '<form class="begin" id="begin"><input name="text" aria-label="新しく考えはじめる" placeholder="新しく考えはじめる（例: 展示会で何を見せるか）"><button>始める</button></form>' : ''}</div>${aside()}</div>`;
 
-const themesPage = () => `<div class="page"><a class="back" href="#">‹ 自分の仕事</a><h1>すべてのテーマ</h1>${ownerLine()}
+const themesPage = () => `<div class="page"><a class="back" href="#">‹ ndf-home</a><h1>すべてのテーマ</h1>${ownerLine()}
 <section><h2>テーマ ${THEMES.length} 件</h2><ul class="themes">${THEMES.map((t) => `<li><a href="#theme/${t.id}"><b>${esc(t.name)}</b><small>${t.when}</small><span class="mute">次: ${esc(t.next)}</span></a></li>`).join('')}</ul></section>
 <section class="runs"><h2>まだテーマにしていないフォルダ ${folders.length} 件</h2><p class="mute">フォルダは今のまま使います。テーマにすると、そのフォルダに続きを書くファイル（theme.md）を 1 つ足します。</p>${folders.map((f) => `<div class="item"><b>${f.path}</b><small>文書 ${f.docs} 件</small><div class="acts"><button data-folder="${f.path}">テーマにする</button></div></div>`).join('')}</section></div>`;
 
 const ownerLine = () => '<p class="owner mute">見えるのは、あなただけです。<button class="link" data-open="where">どこに残るか</button></p>';
 const bubble = ([who, text]) => `<p ${who === 'me' ? 'class="say"' : ''}>${esc(text)}</p>`;
-const themePage = (theme) => `<div class="page"><a class="back" href="#">‹ 自分の仕事</a><h1>${esc(theme.name)}</h1>${ownerLine()}
+const themePage = (theme) => `<div class="page"><a class="back" href="#">‹ ndf-home</a><h1>${esc(theme.name)}</h1>${ownerLine()}
 <div class="pages" role="group" aria-label="表示"><button data-page="doc" aria-pressed="${page === 'doc'}">文書</button><button data-page="talk" aria-pressed="${page === 'talk'}">相談</button></div>
 <div class="split" data-page="${page}"><article class="doc" aria-label="文書">
 <section><h2>ねらい</h2><p>${esc(theme.aim)}</p></section>
@@ -374,9 +374,9 @@ const judgePage = (id) => {
   const detail = judge
     ? `<section class="detail"><small>${judge.kind} ・ ${judge.since}から</small><h1>${judge.title}</h1>${judge.body.map((text) => `<p>${text}</p>`).join('')}<p><b>${judge.stops}</b></p><div class="acts">${judge.options.map((name, i) => `<button class="${i ? 'pri' : ''}" data-answer="${chosen}">${name}</button>`).join('')}</div><a href="${chatUrl(judge.chat)}">会話の該当箇所を開く</a></section>`
     : state.judges.length ? '<p class="mute">左から 1 件選ぶと、判断の材料が出ます。</p>' : '';
-  return `<div class="page"><a class="back" href="#${chosen && innerWidth < 1024 ? 'judge' : ''}">‹ ${chosen && innerWidth < 1024 ? '判断の一覧' : '自分の仕事'}</a><h1 ${chosen ? 'hidden' : ''}>判断を待つもの</h1><div class="judge ${chosen ? 'open' : ''}"><div class="list">${list}</div>${detail}</div></div>`;
+  return `<div class="page"><a class="back" href="#${chosen && innerWidth < 1024 ? 'judge' : ''}">‹ ${chosen && innerWidth < 1024 ? '判断の一覧' : 'ndf-home'}</a><h1 ${chosen ? 'hidden' : ''}>判断を待つもの</h1><div class="judge ${chosen ? 'open' : ''}"><div class="list">${list}</div>${detail}</div></div>`;
 };
-const runsPage = () => `<div class="page"><a class="back" href="#">‹ 自分の仕事</a><h1>任せているもの</h1>${state.runs
+const runsPage = () => `<div class="page"><a class="back" href="#">‹ ndf-home</a><h1>任せているもの</h1>${state.runs
   ? `<p>順調 ${state.runs} 件 ・ 最後に通信した時刻 ${state.at}</p><div class="runs">${RUNS.map((run) => {
     const rows = state.alerts.length ? run.rows.filter((row) => !row.startsWith('#112')) : run.rows;
     return `<section><h2>${run.name} ・ ${rows.length} 件</h2><ul>${rows.map((row) => `<li>${row}</li>`).join('')}</ul><a class="btn" href="${chatUrl(`ses=${run.ses}&p=queue`)}">進捗を開く</a></section>`;
@@ -396,7 +396,7 @@ const draw = () => {
   const count = waiting();
   $('#count').innerHTML = `<span>判断を待つもの</span>${state.runs === null ? '<b>?</b>' : `<b>${count}</b>`}`;
   $('#count').setAttribute('aria-label', state.runs === null ? '判断を待つもの。件数は分かりません' : `判断を待つもの ${count} 件`);
-  $('#tabs').innerHTML = [['', '自分の仕事'], ['judge', `判断${count ? ` ${count}` : ''}`], ['runs', '任せているもの']]
+  $('#tabs').innerHTML = [['', 'ndf-home'], ['judge', `判断${count ? ` ${count}` : ''}`], ['runs', '任せているもの']]
     .map(([hash, label]) => `<a href="#${hash}" ${(theme ? '' : name) === hash ? 'aria-current="page"' : ''}>${label}</a>`).join('');
   // チャットモードへ移っても、見ていたテーマの会話を開く。戻るときは sessionStorage の場所へ戻る
   $('#chat').href = chatUrl(theme ? `theme=${encodeURIComponent(theme.name)}` : '');
@@ -411,7 +411,7 @@ const toast = (text) => {
 // ===== ダイアログ。外へ渡すのは、人が読んだ文だけ =====
 const showDialog = (html) => { $('#dialog').innerHTML = html; if (!$('#dialog').open) $('#dialog').showModal(); };
 const DIALOGS = {
-  register: () => `<form id="register"><h2>自分の仕事を置くリポジトリを選ぶ</h2><fieldset><legend>リポジトリ</legend>${REPOS.map((repo) => `<label class="check"><input type="radio" name="repo" value="${repo.name}" required ${repo.ok ? '' : 'disabled'}><span>${repo.name}<br><small>${repo.readers}</small></span></label>`).join('')}</fieldset><p>あなた 1 人だけのチームを作り、そこに置きます。このチームには、人を招待できません。</p><p class="mute">相談の会話は、サーバーに 7 日残ります。nd-factory を設置した AWS の管理者は、技術的には読めます。</p><div class="acts"><button type="button" id="close">キャンセル</button><button class="pri">このリポジトリにする</button></div></form>`,
+  register: () => `<form id="register"><h2>ndf-home のリポジトリを選ぶ</h2><fieldset><legend>リポジトリ</legend>${REPOS.map((repo) => `<label class="check"><input type="radio" name="repo" value="${repo.name}" required ${repo.ok ? '' : 'disabled'}><span>${repo.name}<br><small>${repo.readers}</small></span></label>`).join('')}</fieldset><p>あなた 1 人だけのチームを作り、そこに置きます。このチームには、人を招待できません。</p><p class="mute">相談の会話は、サーバーに 7 日残ります。nd-factory を設置した AWS の管理者は、技術的には読めます。</p><div class="acts"><button type="button" id="close">キャンセル</button><button class="pri">このリポジトリにする</button></div></form>`,
   where: () => `<form method="dialog"><h2>どこに、いつまで残るか</h2><table><thead><tr><th>もの</th><th>場所</th><th>いつまで</th></tr></thead><tbody><tr><td>文書</td><td>GitHub の ${REPO}</td><td>あなたが消すまで</td></tr><tr><td>相談の会話</td><td>nd-factory のサーバー</td><td>最後のやり取りから 7 日</td></tr><tr><td>相談の作業場所</td><td>あなたのマシン</td><td>相談を削除するまで</td></tr><tr><td>読むための写し</td><td>この端末（暗号化）</td><td>14 日</td></tr></tbody></table><p class="mute">nd-factory のほかの利用者には、名前も件数も見えません。GitHub で ${REPO} を読める人・設置した AWS の管理者・Claude の提供元には、それぞれの場所の分が渡ります。</p><div class="acts"><button class="pri">閉じる</button></div></form>`,
   material: () => `<form id="material"><h2>材料を足す</h2><p>選んだプロジェクトの Issue・進み・文書を、この相談で読めるようにします。相手のプロジェクトには何も書きません。</p><fieldset><legend>プロジェクト</legend>${Object.keys(PROJECTS).map((name) => `<label class="check"><input type="checkbox" name="project" value="${name}" ${materials.includes(name) ? 'checked' : ''}>${name}</label>`).join('')}</fieldset><div class="acts"><button type="button" id="close">キャンセル</button><button class="pri">読めるようにする</button></div></form>`,
 };
@@ -446,7 +446,7 @@ const checkOut = () => {
   const data = new FormData(form);
   const { stop, look } = inspect(data.get('text'));
   $('#readers').textContent = OUTS[form.dataset.kind].readers(data);
-  $('#found').innerHTML = `${stop.length ? `<p class="ng"><b>渡せません。</b>仕事のリポジトリの名前か場所が入っています: ${stop.map(esc).join('、')}</p>` : ''}${look.length ? `<p class="warn"><b>人に見せてよいか、読んでください:</b> ${look.map(esc).join('、')}</p>` : ''}`;
+  $('#found').innerHTML = `${stop.length ? `<p class="ng"><b>渡せません。</b>ndf-home のリポジトリの名前か場所が入っています: ${stop.map(esc).join('、')}</p>` : ''}${look.length ? `<p class="warn"><b>人に見せてよいか、読んでください:</b> ${look.map(esc).join('、')}</p>` : ''}`;
   form.querySelector('.pri').disabled = stop.length > 0;
 };
 const openOut = (kind) => {
@@ -514,7 +514,7 @@ const SUBMITS = {
     page = 'doc';
     toast(message);
   },
-  register: (data) => { registered = true; toast(`${data.get('repo')} を、自分の仕事のリポジトリにしました`); },
+  register: (data) => { registered = true; toast(`${data.get('repo')} を、ndf-home のリポジトリにしました`); },
   material: (data) => { materials = data.getAll('project'); },
 };
 document.addEventListener('submit', (event) => {

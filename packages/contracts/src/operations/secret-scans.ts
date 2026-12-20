@@ -16,7 +16,7 @@ const MACHINE = `mch_${uuid(0xe701)}`;
 const SCAN = (n: number): string => `scn_${uuid(0xe900 + n)}`;
 
 // 探す依頼 1 回と、マシンが返した候補。マシンが返すまでは candidates が空で scanned_at が null。
-// plan は「自分の仕事」のセッションの AI の案で、セッションの中のコマンドで探した結果だけが持つ（無ければ null）。フロントは案を初期値に出し、人が確定する
+// plan は「ndf-home」のセッションの AI の案で、セッションの中のコマンドで探した結果だけが持つ（無ければ null）。フロントは案を初期値に出し、人が確定する
 const scan = z.strictObject({
   scan_id: idOf("scn"),
   machine_id: idOf("mch"),

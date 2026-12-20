@@ -17,10 +17,10 @@ import { readJsonFile } from "./questions.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
 
-// 相談しながら送る（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。「自分の仕事」のセッションの中の `nd-secret-transfer` は、
+// 相談しながら送る（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。「ndf-home」のセッションの中の `nd-secret-transfer` は、
 // 候補を読むこと（scan・candidates）と案を書くこと（plan）だけができ、確定と値を扱う下位のコマンドを持たない。コンテナはマシンの鍵を持たないので、
 // nd-approvals の返しと同じく共有の場所（`/nd-relay/<コンテナ>/secret-transfers/`）へ依頼を書き、nd ランタイムが PC で探して API へ送り、結果を書き戻す。
-// 候補は名前・種類・場所・大きさ・推す扱いだけで、値はどこにも読まない。「自分の仕事」のセッションでなければ、API が断り、候補を返さない
+// 候補は名前・種類・場所・大きさ・推す扱いだけで、値はどこにも読まない。「ndf-home」のセッションでなければ、API が断り、候補を返さない
 
 const PLANS_DIR = "secret-transfers";
 /** 最後に探した候補の控え（コンテナの中）。candidates と plan が読む */
@@ -31,7 +31,7 @@ const requestFile = z.discriminatedUnion("action", [
   z.strictObject({ request_id: z.uuid(), action: z.literal("scan") }),
   z.strictObject({ request_id: z.uuid(), action: z.literal("plan"), entries: z.array(secretTransferPlanEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) }),
 ]);
-export type SecretPlanRequest = z.infer<typeof requestFile>;
+type SecretPlanRequest = z.infer<typeof requestFile>;
 /** そのマシンのコンテナの依頼 1 件 */
 export type PlacedSecretPlan = SecretPlanRequest & { readonly container_id: string };
 
@@ -57,7 +57,7 @@ const USAGE = `使い方:
       転送の案を出す。案は {"entries": [{"candidate": <候補の番号>, "note": <理由の 1 文>, "name"?: <登録する名前>,
       "delivery"?: "ask" | "always", "project_ids"?: [<渡すプロジェクトの ID>], "team_id"?: <チームの置き場の ID>, "replace"?: <同じ名前を置き換えるか>}]}。
       指せるのは推す扱いが copy の候補だけ。案は何も送らない。利用者がブラウザーの「PC から転送」で案を読んで確定したときだけ、PC が値を送る
-使えるのは「自分の仕事」のセッションだけです。値（token・パスワード・確認コード）を会話に貼るよう利用者に頼まないでください。
+使えるのは「ndf-home」のセッションだけです。値（token・パスワード・確認コード）を会話に貼るよう利用者に頼まないでください。
 パスワードと確認コードが要るログインは、このセッションのターミナルで利用者に打ってもらいます`;
 
 /** 案のファイルの行。省いた欄は候補の値を使う */
@@ -101,13 +101,13 @@ export function planEntriesOf(raw: unknown, candidates: readonly SecretCandidate
 }
 
 /** 候補を 1 行ずつ出す。値は持たないので出しようがない */
-export function candidateLines(candidates: readonly SecretCandidate[]): string[] {
+function candidateLines(candidates: readonly SecretCandidate[]): string[] {
   if (candidates.length === 0) return ["候補は見つかりませんでした"];
   return candidates.map((c, i) => [String(i), c.advice, c.name ?? `(${c.tool ?? "名前なし"})`, c.kind, c.location, c.bytes === null ? "-" : `${c.bytes}B`, c.reason, c.selected ? "推す" : "-"].join("\t"));
 }
 
 const REFUSAL_TEXTS: Readonly<Record<Extract<SecretPlanOutcome, { result: "refused" }>["reason"], string>> = {
-  not_solo: "このセッションは「自分の仕事」のセッションではないので、PC の認証情報を扱えません",
+  not_solo: "このセッションは「ndf-home」のセッションではないので、PC の認証情報を扱えません",
   not_found: "このセッションが動いていると、サーバーで確かめられませんでした",
   not_copyable: "案が、推す扱いが copy でない候補を指しています。nd-secret-transfer scan でもう一度探してください",
   scan_first: "nd ランタイムが、このセッションで探した候補を持っていません。先に nd-secret-transfer scan を打ってください",
@@ -135,7 +135,7 @@ export async function ndSecretTransferCommand(args: readonly string[], io: Io, d
   }
   const place = await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT);
   if (place === null) {
-    io.err("nd-secret-transfer は、「自分の仕事」のセッションのコンテナの中で実行します");
+    io.err("nd-secret-transfer は、「ndf-home」のセッションのコンテナの中で実行します");
     return 1;
   }
   const dir = join(place.dir, PLANS_DIR);

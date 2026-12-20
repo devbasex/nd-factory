@@ -23,7 +23,7 @@ const USER = sampleOf("users.get").normal[0]!.item!;
 const SEEN_TEAM = TEAMS.find((team) => team["name"] === "acme-lab")!;
 const SEEN = PROJECTS.find((project) => project["team_id"] === SEEN_TEAM["team_id"])!;
 const LOST = PROJECTS.find((project) => project["team_id"] !== SEEN_TEAM["team_id"])!;
-// 仕事のリポジトリは、見えるプロジェクトにする。見えないプロジェクトのテーマは、見られる範囲を読み終えた後に端末の写しから消える
+// ndf-home のリポジトリは、見えるプロジェクトにする。見えないプロジェクトのテーマは、見られる範囲を読み終えた後に端末の写しから消える
 const WORK_PROJECT = SEEN["project_id"] as string;
 
 const { machine_id: MACHINE } = SAMPLE["place"] as { machine_id: string };
@@ -255,7 +255,7 @@ test("テーマの続きが主役に出て、1 回で開ける", async ({ page }
   await expect(page).toHaveURL(new RegExp(`/p/${WORK_PROJECT}/themes/`));
 });
 
-test("仕事のリポジトリが無ければ、選ぶか作成する案内を出し、新しいセッションを始める所へつなぐ", async ({ page }) => {
+test("ndf-home のリポジトリが無ければ、選ぶか作成する案内を出し、新しいセッションを始める所へつなぐ", async ({ page }) => {
   await remembered(page);
   await open(page, worldOf());
   await expect(page.locator('main [data-part="work-guide"]')).toBeVisible();

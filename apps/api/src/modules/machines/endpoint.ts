@@ -413,7 +413,7 @@ async function secretScanResultsCreate(exchange: Exchange): Promise<HttpResponse
   return commitAndReply(exchange, [auditOf({ targetIds: { scan_ids: request.data.scans.map((scan) => scan.scan_id) } })], async () => ({ results: await local.secretScansUpdate(deps.db, auth.machineId, request.data, nowMs) }));
 }
 
-// 「自分の仕事」のセッションの中のコマンドが探した候補と、AI が書いた案の受け取り（secret-transfer.md の「相談しながら送る」）。要求の照合と記録を先に確定させ、
+// 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案の受け取り（secret-transfer.md の「相談しながら送る」）。要求の照合と記録を先に確定させ、
 // 行はその後に書く。案を受けたら会話へ 1 行を送り、会話の文を作る操作として記録に残す。名前と場所はログにも操作の記録にも出さない
 async function secretTransferPlansCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, log, nowMs } = exchange;

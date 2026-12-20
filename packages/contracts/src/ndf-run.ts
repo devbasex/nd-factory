@@ -21,8 +21,20 @@ export function ndfRunArgs(command: NdfRunCommand): string[] {
 /** 進みを読む引数 */
 export const NDF_STATUS_ARGS = ["run", "--status"] as const;
 
-/** 進みの形の版（`metrics.status_version`）のうち、読み方を知っているもの */
-export const NDF_STATUS_VERSION = 1;
+/** `ndf run --status` の進みの形の版（`metrics.status_version`）のうち、読み方を知っているもの */
+export const NDF_RUN_STATUS_VERSIONS: readonly number[] = [1];
+/**
+ * `ndf supervisor --status` の状態の形の版（`metrics.status_version`）のうち、読み方を知っているもの。`ndf run --status` の版とは別の値で、別々に上がる。
+ * 2 は `metrics.verify_slots` をやめただけで、読む項目は 1 と同じ（devbasex/ai-plugins#6624。#1608）
+ */
+export const NDF_SUPERVISOR_STATUS_VERSIONS: readonly number[] = [1, 2];
+/** 読み方を知っている版か。知らない版は、待っている承認が無いと読まずに、読めないとする（runner.md の「結果の訳し方」） */
+export const knowsStatusVersion = (versions: readonly number[], value: unknown): boolean => typeof value === "number" && versions.includes(value);
+/**
+ * セッションのキューの `status_version`（nd ランタイムが `metrics.status_version` を JSON の文字列にして送る。計画が無ければ `none`）が、
+ * 承認を読めない版か。真なら、フロントは承認の行が無いと言わず、NDF か nd ランタイムの更新が要ると出す（#1608）
+ */
+export const supervisorStatusUnreadable = (statusVersion: string): boolean => statusVersion !== "none" && !NDF_SUPERVISOR_STATUS_VERSIONS.some((version) => JSON.stringify(version) === statusVersion);
 
 /** `--status` の結果 JSON の外側。`items` は 1 件ずつ読み、形の違うものだけを外す */
 export const ndfStatusOutput = z.looseObject({ metrics: z.looseObject({ status_version: z.unknown().refine((value) => value !== undefined) }), items: z.array(z.unknown()) });
@@ -73,12 +85,21 @@ export const ndfSupervisorAnswerArgs = (answer: NdfSupervisorAnswer): string[] =
 ];
 /**
  * 待機中の Issue の並び順を渡す引数（#1580。口は devbasex/ai-plugins#6624 が作る）。names は、打つ所のリポジトリの待機中の項目の名前（`#番号`）を、
- * 先に流すものから並べたもの。NDF はその順で計画を並べ直し、`--status` に返す。受ける版は `--status` の `metrics.order` を真にして知らせ、
+ * 先に流すものから並べたもの。NDF はその順で計画を並べ直し、`--status` に返す。受ける版かは `--status` に出ないので、`ndf --version` の版で見分ける。
  * 受けない前の版は、知らない引数として終了コード 2 を返す
  */
 export const ndfSupervisorOrderArgs = (names: readonly string[]): string[] => ["--output-format=json", "supervisor", `--order=${names.join(",")}`];
-/** `ndf supervisor` が待機中の並び順を受ける版か（`--status` の `metrics.order`） */
-export const ndfTakesOrder = (metrics: { readonly order?: unknown }): boolean => metrics.order === true;
+/** `ndf --version` の出力（`ndf 12.4.31` の形）が、版 `min` 以上か。読めなければ偽（受けない側に倒す） */
+export function ndfVersionAtLeast(output: string, min: readonly [number, number, number]): boolean {
+  const version = /^ndf (\d+)\.(\d+)\.(\d+)$/.exec(output.trim())?.slice(1).map(Number);
+  if (version === undefined) return false;
+  const at = min.findIndex((n, i) => version[i] !== n);
+  return at === -1 || (version[at] ?? 0) > (min[at] ?? 0);
+}
+/** `ndf supervisor --order` を受ける最初の版（devbasex/ai-plugins#6624）。`--status` は受けることを知らせないので、版の数字で見分ける */
+const ORDER_VERSION = [12, 4, 31] as const;
+/** `ndf supervisor` が待機中の並び順を受ける版か。`output` は `ndf --version` の出力 */
+export const ndfTakesOrder = (output: string): boolean => ndfVersionAtLeast(output, ORDER_VERSION);
 /** `ndf supervisor --status` のうち、人の承認か回答を待つ項目（リリースの確認・リリースの PR の承認・Issue の承認と質問）。形の残りは読む側が見る */
 export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "issue"]), name: z.string().min(1), result: z.literal("asking"), repo: z.string().nullish() });
 

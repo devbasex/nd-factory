@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # 手元の検査のフックの起点（#474。設計は docs/nd-factory/detail/leak-check.md の「前から使っていた pre-commit とのつなぎ」）。
 # core.hooksPath を .githooks にした作業場所で、git commit のたびに git が起動する。
-# 前から使っていた pre-commit（つなぐ先）があれば先に起動し、続けて手元の検査の本体（tools/checks/staged-leak-scan.sh）を起動する。
-# 2 つの終了コードのどちらかが 0 以外なら commit を止める。検査の中身は持たない。
+# 前から使っていた pre-commit（つなぐ先）があれば先に起動し、続けて詳細設計書の covers の検査（tools/checks/src/staged-covers.ts。#1607）と
+# 手元の検査の本体（tools/checks/staged-leak-scan.sh）を起動する。
+# 終了コードのどれかが 0 以外なら commit を止める。検査の中身は持たない。
 # 環境変数 LEAKCHECK_IN_CHAIN=1 は、つなぐ先を起動している間だけ置く。この値を受けた起点は、自分を呼び続けないよう何もせずに 0 で終える
 # 終了コード: 0 commit を続ける、1 commit を止める
 set -uo pipefail
@@ -40,14 +41,25 @@ main() {
   # つなぐ先として起動された起点は、検査を外側の起点に任せて何もしない
   [[ -n "${LEAKCHECK_IN_CHAIN:-}" ]] && return 0
 
-  local status=0 target scan
+  local status=0 target covers scan
   target="$(chain_target)"
   if [[ -n "$target" ]] && ! is_self "$target"; then
     # つなぐ先の結果を控えるだけで止めず、手元の検査も動かす（両方の出力を出すため）
     LEAKCHECK_IN_CHAIN=1 "$target" "$@" || status=1
   fi
 
-  # 本体の場所は、今のディレクトリでなく起点のファイルの場所から決める（直に起動したときも同じ作業ツリーの本体を起動する）
+  # 検査の場所は、今のディレクトリでなく起点のファイルの場所から決める（直に起動したときも同じ作業ツリーの検査を起動する）
+  covers="$HOOK_DIR/../tools/checks/src/staged-covers.ts"
+  if ! command -v node >/dev/null 2>&1; then
+    echo "pre-commit: node が PATH に無いので、詳細設計書の covers を検査できない。Node.js を入れてから commit し直す" >&2
+    status=1
+  elif [[ ! -f "$covers" ]]; then
+    echo "pre-commit: covers の検査が無い: $covers" >&2
+    status=1
+  else
+    node "$covers" || status=1
+  fi
+
   scan="$HOOK_DIR/../tools/checks/staged-leak-scan.sh"
   if [[ ! -x "$scan" ]]; then
     echo "pre-commit: 手元の検査の本体が無い: $scan" >&2

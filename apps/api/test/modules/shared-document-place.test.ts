@@ -24,9 +24,9 @@ function setup() {
   const version = () => Number(w.table.row("projects", PROJECT_KEY)?.["version"]);
   const place = (github_repo: string | null, who = human(OWNER), over: object = {}) => w.read(who, "shared_document_places.update", { project_id: PRJ, github_repo, version: version(), ...over });
   const placed = async (who = human(OWNER), project_id: string = PRJ) => (await w.read(who, "projects.get", { project_id })).item["shared_document_repository"];
-  // OWNER が、仕事のリポジトリ（acme/Notes）を登録する
+  // OWNER が、ndf-home のリポジトリ（acme/Notes）を登録する
   const registerWork = async (github_repo = "acme/Notes") => {
-    const team = (await w.call(human(OWNER), "teams.create", { name: "自分の仕事", solo: true })).item["team_id"] as Id<"team">;
+    const team = (await w.call(human(OWNER), "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">;
     link(team, OWNER);
     return w.call(human(OWNER), "work_repositories.create", { team_id: team, github_repo });
   };
@@ -52,7 +52,7 @@ describe("共有文書の置き場（#860）", () => {
     expect(await w.placed()).toBeNull();
   });
 
-  it("仕事のリポジトリは置き場にできず、置き場は仕事のリポジトリにできない", async () => {
+  it("ndf-home のリポジトリは置き場にできず、置き場は ndf-home のリポジトリにできない", async () => {
     const w = setup();
     expect(await w.registerWork()).toMatchObject({ ok: true });
     expect(await w.place("acme/notes")).toEqual(refusal(409, "repository_is_work"));

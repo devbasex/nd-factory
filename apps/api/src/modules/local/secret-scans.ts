@@ -147,7 +147,7 @@ export const planNoticeText = (webOrigin: string | null): string =>
 const allowedProjects = (row: SessionContainerRow): ReadonlySet<string> => new Set([row.project_id, ...(row.consultation?.materials ?? [])]);
 
 /**
- * 「自分の仕事」のセッションの中のコマンドが探した候補と、AI が書いた案を、探した結果の行として残す。案の行は「写す」で名前のある候補だけを指せる。
+ * 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を、探した結果の行として残す。案の行は「写す」で名前のある候補だけを指せる。
  * 案があれば、そのセッションの会話へ、フロントで読んで確定するよう 1 行を送る。案は何も送らず、確定はフロントの secret_transfers.create だけが行う
  */
 export async function secretTransferPlansCreate(db: Db, machine: Pick<MachineRow, "machine_id">, request: SecretTransferPlanRequest, nowMs: number, notice: PlanNotice): Promise<SecretTransferPlanOutcome> {

@@ -25,7 +25,7 @@ const CANDIDATES = [
   candidate({ name: "EDITOR", advice: "unneeded", reason: "local_setting", selected: false }),
 ];
 
-// 探した結果。scanned が偽なら、まだ PC が返していない。plan は「自分の仕事」の会話で AI が作った案
+// 探した結果。scanned が偽なら、まだ PC が返していない。plan は「ndf-home」の会話で AI が作った案
 const scan = (scanned: boolean, plan: Row | null = null): Row => ({
   scan_id: SCAN,
   machine_id: MACHINE,
@@ -217,14 +217,14 @@ test("登録先と結果の欄は、幅が狭くても横にはみ出さず、�
   expect((await new AxeBuilder({ page }).include('[data-part="secret-transfer"]').analyze()).violations).toEqual([]);
 });
 
-// 「自分の仕事」の会話で AI が作った案（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。SSH の鍵を、名前を変えて、行ごとのプロジェクトで送る案
+// 「ndf-home」の会話で AI が作った案（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。SSH の鍵を、名前を変えて、行ごとのプロジェクトで送る案
 const PLAN = {
   session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
   entries: [{ candidate: 1, holder: "user", team_id: null, name: "ACME_DEPLOY_KEY", project_ids: [PROJECT], delivery: "always", replace: false, note: "acme-web の反映に使う" }],
   created_at: CREATED_AT,
 };
 
-test("「自分の仕事」の会話で AI が作った案を読み、直して確定できる。確定の前には何も送らない", async ({ page }) => {
+test("「ndf-home」の会話で AI が作った案を読み、直して確定できる。確定の前には何も送らない", async ({ page }) => {
   const state: State = { scanned: true, plan: PLAN };
   const world = await serve(page, state);
   await signIn(page, "/me?item=secrets");
