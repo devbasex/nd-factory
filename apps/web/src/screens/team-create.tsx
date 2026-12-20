@@ -23,11 +23,13 @@ export type CreateTeamProps = {
   openAtFirst?: boolean;
   // 作った後に移る先を変える。セットアップ（R18）は、作ったチームの R9 へ移らずに次のステップを出す
   onCreated?: (teamId: string) => void;
+  // ダイアログを開かず、名前の欄と「作成」をその場に出す。セットアップ（R18）が使う
+  inline?: boolean;
 };
 
 // チームを作るダイアログ。作った人は持ち主になる。作ったら作ったチームの R9 へ移る（枠の一覧は書いた後の読み直しの表が読み直す）。
 // 設定の「アカウント」の所属チームと、席を持つチームが 0 件のときの R2 が使う
-export function CreateTeam({ action, online, defaultName, openAtFirst = false, onCreated }: CreateTeamProps) {
+export function CreateTeam({ action, online, defaultName, openAtFirst = false, onCreated, inline = false }: CreateTeamProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(openAtFirst);
@@ -45,6 +47,19 @@ export function CreateTeam({ action, online, defaultName, openAtFirst = false, o
       else onCreated(item["team_id"]);
     });
   };
+  const field = <TextField label={t("fields.teams_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />;
+  if (inline) {
+    return (
+      <section aria-label={t("screens.team.sections.create")} data-section="create">
+        {field}
+        <p>
+          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={create}>
+            {t("screens.team.actions.create")}
+          </Button>
+        </p>
+      </section>
+    );
+  }
   return (
     <section aria-label={t("screens.team.sections.create")} data-section="create">
       <p>
@@ -60,7 +75,7 @@ export function CreateTeam({ action, online, defaultName, openAtFirst = false, o
         onConfirm={create}
         onClose={() => setOpen(false)}
       >
-        <TextField label={t("fields.teams_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
+        {field}
       </FormDialog>
     </section>
   );

@@ -552,9 +552,10 @@
       ]
     },
     "apps/web/e2e/budget.spec.ts": {
-      "lines": 6,
+      "lines": 7,
       "reasons": [
-        "pending"
+        "pending",
+        "other_product"
       ]
     },
     "apps/web/e2e/choices.spec.ts": {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import type { NdfAuths } from "../src/screens/me-ndf-auths.tsx";
 import { attentionOf } from "../src/screens/settings/attention.ts";
-import { type SetupFacts, setupActive, setupProgress } from "../src/screens/setup/setup-steps.ts";
+import { type FirstSessionFacts, firstSession, type SetupFacts, setupActive, setupProgress } from "../src/screens/setup/setup-steps.ts";
 
 // サインイン直後のセットアップ（#630）。ステップの状態を今の状態から決める・GitHub の承認待ちで進める所と進めない所・
 // 一度終えた後に欠けたものを「要対応」で出す
@@ -111,5 +111,39 @@ describe("セットアップの途中か", () => {
     // セッションはマシンと一緒に消える
     expect(setupActive(0, true)).toBe(false);
     expect(attentionOf({ teams: [OWNER], machines: [] }).map((a) => [a.tab, a.item])).toEqual([["machines", "register"]]);
+  });
+});
+
+// 最初のセッションを 1 手で始める（#1542。fewer-actions.md の「セットアップ」の 14）
+describe("最初のセッションの始め方", () => {
+  const first = (over: Partial<FirstSessionFacts> = {}) =>
+    firstSession({ projects: [], repositories: [], owned: ["team_a"], available: ["acme/web"], chosen: null, created: null, ...over });
+  const PROJECT = { project_id: "prj_a", team_id: "team_b", name: "globex-web" };
+
+  it("プロジェクトが無ければ、結んだリポジトリの名前でプロジェクトを作って始める", () => {
+    expect(first()).toEqual({ kind: "create", teamId: "team_a", projectName: "web", repository: "acme/web", candidates: ["acme/web"] });
+  });
+
+  it("リポジトリが 2 つ以上なら、選んだものをメインにする。候補に無い選択は先頭に戻す", () => {
+    expect(first({ available: ["acme/web", "acme/api"], chosen: "acme/api" })).toMatchObject({ kind: "create", projectName: "api", repository: "acme/api" });
+    expect(first({ available: ["acme/web", "acme/api"], chosen: "acme/gone" })).toMatchObject({ kind: "create", repository: "acme/web" });
+  });
+
+  it("セットアップで作ったプロジェクトがあれば、開始に失敗した後も作り直さず、それで始める", () => {
+    const created = { projectId: "prj_new", teamId: "team_a", projectName: "web", repository: "acme/web" };
+    expect(first({ created })).toEqual({ kind: "start", projectId: "prj_new", projectName: "web", repository: "acme/web" });
+  });
+
+  it("見られるプロジェクトがあれば（招待された人など）、作らずにメインのリポジトリで始める", () => {
+    const repositories = [
+      { project_id: "prj_a", github_repo: "globex/docs", primary: false },
+      { project_id: "prj_a", github_repo: "globex/web", primary: true },
+    ];
+    expect(first({ owned: [], available: [], projects: [PROJECT], repositories })).toEqual({ kind: "start", projectId: "prj_a", projectName: "globex-web", repository: "globex/web" });
+  });
+
+  it("招待された人のチームにプロジェクトが無いか、持ち主に結んだリポジトリが無ければ、始められるものが無い", () => {
+    expect(first({ owned: [], available: [] })).toEqual({ kind: "none" });
+    expect(first({ available: [] })).toEqual({ kind: "none" });
   });
 });

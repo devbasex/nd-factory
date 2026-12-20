@@ -18,7 +18,7 @@ covers:
 
 ## 画面マップ
 
-ルートは 14 本だけにする。R3〜R5・R7・R8・R10〜R13・R15 は欠番で、ほかの番号を文書とテストが引くので詰めない。R8・R10〜R13 だったプロジェクトとチームの管理の画面は、設定の「チーム」（R9）の項目にまとめた。機能ごとの一覧・タブ・転送のルートを足すと、人を待つものが散らばり、画面を渡り歩く。チームを作る・Personal Access Token（委任）を発行するは、ダイアログにしてルートを足さない（決定 21）。プロジェクトのページ（R3〜R5）を持たないのは、進みを会話とキューで読むためである。サインイン直後のセットアップ（R18）とマシンの登録（R20）はルートにする。R18 は、最初の画面から移し、設定の画面で済ませた後に左の列から戻るので、直に開ける URL が要る。R20 は [途中で離れて戻る](#途中で離れて戻る画面)。仕事のリポジトリのテーマ（R24）は、直に開き、文書から「戻る」で戻るのでルートにする。過去のセッション（R25）は、100 件を超える一覧を探して選ぶので、左ペインに収まらず、ルートにする。URL には ID だけを載せる。テーマの名前には事業や人事の中身が入りうるので、履歴に残さない。
+ルートは 14 本だけにする。R3〜R5・R7・R8・R10〜R13・R15 は欠番で、ほかの番号を文書とテストが引くので詰めない。R8・R10〜R13 だったプロジェクトとチームの管理の画面は、設定の「チーム」（R9）の項目にまとめた。機能ごとの一覧・タブ・転送のルートを足すと、人を待つものが散らばり、画面を渡り歩く。チームを作る・Personal Access Token（委任）を発行するは、ダイアログにしてルートを足さない（決定 21）。プロジェクトのページ（R3〜R5）を持たないのは、進みを会話とキューで読むためである。サインイン直後のセットアップ（R18）とマシンの登録（R20）はルートにする。R18 は、最初の画面から移し、GitHub と NDF の認証から戻ってくるので、直に開ける URL が要る。R20 は [途中で離れて戻る](#途中で離れて戻る画面)。仕事のリポジトリのテーマ（R24）は、直に開き、文書から「戻る」で戻るのでルートにする。過去のセッション（R25）は、100 件を超える一覧を探して選ぶので、左ペインに収まらず、ルートにする。URL には ID だけを載せる。テーマの名前には事業や人事の中身が入りうるので、履歴に残さない。
 
 | 決まり | 理由 |
 | --- | --- |
@@ -190,7 +190,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 | R14 `/me` | 設定の「アカウント」。一般・サインイン方法・[NDF の認証](machine-auth.md#続けて許可)・通知・許可されたドメイン・[シークレット](secrets.md#画面)・委任（まだ出さない）・所属チーム（作る・抜ける）と、[自分の仕事](work-repository.md)（仕事のリポジトリの登録とテーマの一覧）と、[退会](users-and-teams.md#退会とチームの削除)を項目に並べる | F1・F2・F3・F5・F15・F16・F34・F43・F44 | `users.get`・`users.update`・`users.delete`・`login_links.create`・`logins.create`・`logins.delete`・`notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete`・`allowed_domains.list`・`allowed_domains.create`・`allowed_domains.delete`・`delegations.list`・`delegations.create`・`delegations.revoke`・`sessions.delete`・`teams.create`・`seats.leave`・`github_installations.list`・`work_repositories.create`・`themes.list`・`consultations.create`・`secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`secret_scans.create`・`secret_scans.list`・`secret_transfers.create`・`secret_transfers.list`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | 読める |
 | R16 `/approvals` | 承認待ち・問い合わせ。答えを待つものを集めて答える。選んだ行は `?item=` で指す | F7・F11・F12・F14・F27・F30・F31・F44 | `approvals.list`・`approvals.get`・`approvals.answer`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_inputs.withdraw`・`waiting_counts.get`・`session_runs.continue`・`session_runs.dismiss`・`session_queue_items.dismiss`・`session_containers.resume`・`session_containers.restart`・`session_secrets.list`・`session_clouds.list`・`notices.list`・`notices.mark_read` | 読める |
 | R17 `/m/:machineId/c/:containerId/sessions/:sessionId` | 手元の会話と、承認資料・進捗・実行の詳細・エディターのパネル。始めたばかりのセッションは、準備の段階と開始のページを出す | F27・F28・F30・F31・F8・F44 | `machines.list`・`machine_runtime.update`・`local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_input_images.create`・`local_inputs.withdraw`・`local_inputs.interrupt`・`session_containers.list`・`session_containers.stop`・`session_containers.resume`・`session_containers.restart`・`session_containers.rename`・`session_containers.delete`・`session_secrets.list`・`session_secrets.give`・`session_clouds.list`・`session_queues.list`・`session_editors.open`・`session_editors.close`・`session_editors.extend`・`issue_candidates.list`・`approvals.list`・`approvals.get`・`approvals.answer`・`notices.mark_read` | 読める |
-| R18 `/setup` | サインイン直後のセットアップ。5 つのステップ（招待された人は 4 つ）を今の状態から出し、チームの作成のほかは設定と同じ画面へ移す。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
+| R18 `/setup` | サインイン直後のセットアップ。5 つのステップ（招待された人は 4 つ）を今の状態から出し、NDF の認証のほかはここで済ませる。セットアップの途中の R2 はここへ移す | F3・F5・F34 | `teams.create`・`github_installations.list`・`ndf_auths.get` | 読めない |
 | R19 `/me/machines` | 設定の「自分のマシン」。マシンを選び、動作環境・NDF の認証・使用するチーム・ndfコンテナ・その他のコンテナ・同時実行の上限・登録の解除を項目に並べる | F18・F27・F34・F35・F40 | `machines.list`・`machines.delete`・`machine_teams.update`・`machine_concurrency.update`・`machine_runtime.update`・`machine_auto_update.update`・`machine_downloads.list`・`local_sessions.list`・`ndf_auths.get`・`ndf_auths.update`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel`・`dev_containers.list`・`dev_containers.update` | 読める |
 | R20 `/me/machines/new` | マシンの登録。コマンド・接続の確認・動作環境・完了の順に進み、読み直しても `?machine=<登録の ID>` の続きが出る。前の手順の登録は `?legacy=<段>` で開く | F18・F33 | `machine_downloads.list`・`machines.create`・`machine_registrations.create`・`machine_registrations.get`・`machine_registrations.confirm_code` | 読めない |
 | R22 `/p/:projectId/docs` | プロジェクトの文書と [共有文書](documents.md#共有文書)。枠の左の列を文書の一覧に替える。中身は [文書ビューア](documents.md) | F38 | `repositories.list`・`documents.list`・`documents.get`・`documents.search`・`documents.history` | 読めない |
@@ -202,7 +202,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 
 R1 の画面は、つながらなくても開けるが、サインインはできない。
 
-R18 の各ステップは、枠が読んだチーム・マシン・セッションと、R18 の操作で読む GitHub App の導入（持ち主のチームだけ）と NDF の認証（自分のマシンごと）から決める。枠の一覧の読み出しと同じ場所で読むので、左の列の「セットアップ」の残りの数も同じ値から数える。導入と認証を読むのは、セットアップの途中か R18 を開いている間だけにする。使い始めた人の画面で、移るたびの読み出しを増やさないためである。
+R18 の各ステップは、枠が読んだチーム・マシン・セッションと、R18 の操作で読む GitHub App の導入（持ち主のチームだけ）と NDF の認証（自分のマシンごと）から決める。枠の一覧の読み出しと同じ場所で読むので、左の列の「セットアップ」の残りの数も同じ値から数える。導入と認証を読むのは、セットアップの途中か R18 を開いている間だけにする。使い始めた人の読み出しを増やさないためである。
 
 R19 は、マシンと会話の一覧の写しを端末に置き、つながらないときも読める。書く操作はどれも押せない。NDF の認証は、ログインのコードと URL を端末に残さないよう写しに置かず、つながらずに開くと「つながると読めます」と出す。写しは前に読んだ一覧なので、マシンの登録が外れたかの判定には使わない。
 
@@ -210,7 +210,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 
 マシンの登録（R20）と NDF の認証（R14 と R19 の `?machine=<マシンの ID>&item=auth`）は、ダイアログでなく URL で開ける画面にする（決定 21 を改める）。どちらも、ターミナルや GitHub の画面へ移ってから戻る。スマートフォンでは戻ったときにページが読み直され、ダイアログなら途中の状態が消える。チームとプロジェクトの作成は、画面を離れないのでダイアログのままにする。
 
-- セットアップと設定のどちらから開いても、同じ URL の同じ画面になる。R20 から戻る先だけを、セットアップの途中なら R18、そうでなければ R19 にする
+- NDF の認証は、セットアップからも設定からも同じ URL の画面を開く。マシンの登録は、セットアップでは部品をステップに出す。R20 から戻る先は、セットアップの途中なら R18、ほかは R19
 - **進みはサーバーが持ち、URL には ID だけを載せる**。R20 は登録コードを作ると `?machine=<登録の ID>` を付け、読み直すとその登録の今の段から続ける。登録コードと確認コードは URL にも端末にも残さないので、読み直した後の扱いは [コマンド 1 つの登録](machines.md#読み直した後の続き) が決める。認証のログインの進みは [画面からの認証](machine-auth.md) にある
 - NDF の認証に専用のルートを持たない。すべての PC の [続けて許可](machine-auth.md#続けて許可) と [Claude アカウントの追加](machine-auth.md#claude-アカウントをまとめて追加する) は R14、1 台の PC の状態と 1 件ずつの操作は R19 の項目として開ければ足りる。登録の後とセットアップからは R14 を開き、理由を見て 1 件を直す「新しいセッション」とシークレットからは R19 を開く
 
@@ -279,7 +279,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 | プロジェクトを作成 | ダイアログ | `github_installations.list`・`projects.create` | — | 押せない |
 | セッションの準備 | R17 | `session_containers.list`・`session_containers.resume`・`session_secrets.list`・`session_clouds.list` | — | 読める |
 | 開始のページ（勧める作業） | R17 | `session_containers.list`・`session_queues.list`・`issue_candidates.list`・`local_inputs.create`・`session_secrets.list`・`session_clouds.list`・`session_containers.resume` | — | 入力欄だけ出す。送れない |
-| セットアップ | R18 | `teams.create`・`github_installations.list`・`ndf_auths.get`。GitHub との接続は R9、マシンの登録は R20、NDF の認証は R14 の操作で行う | — | 読めない |
+| セットアップ | R18 | `teams.create`・`github_installations.list`・`ndf_auths.get`。GitHub との接続とプロジェクトの作成は R9、マシンの登録は R20、セッションの開始は R2、NDF の認証は R14 の操作で行う | — | 読めない |
 | マシンの登録（コマンド・接続の確認・動作環境・完了） | R20 | `machine_downloads.list`・`machine_registrations.create`・`machine_registrations.get`・`machine_registrations.confirm_code` | —。`machines.create` は前の手順のために残す | 読めない |
 | NDF の認証 | R19 | `ndf_auths.get`・`ndf_auths.update`・`ndf_auths.delete`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel` | — | 読めない |
 | 自分: 一般 | R14 | `users.get`・`users.update` | — | 読める |
