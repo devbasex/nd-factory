@@ -40,7 +40,7 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
 };
 
 describe("Claude アカウントのログイン", () => {
-  it("始める → マシンが URL と公開鍵を出す → 画面が暗号文を渡す → マシンが受け取って開き、成功と状態が画面に出る", async () => {
+  it("始める → マシンが URL と公開鍵を出す → フロントが暗号文を渡す → マシンが受け取って開き、成功と状態がフロントに出る", async () => {
     const at = setup();
     const { loginId, key } = await at.waiting();
     expect((await at.get()).item).toMatchObject({ logins: [{ login_id: loginId, kind: "claude", name: "main", state: "waiting", url: URL_, public_key: key.publicKey }] });
@@ -70,7 +70,7 @@ describe("Claude アカウントのログイン", () => {
     expect(at.everything()).not.toContain(PLAIN);
   });
 
-  it("暗号文は 10 分を過ぎるとマシンへ渡さず、画面には期限切れと出て、始め直せる", async () => {
+  it("暗号文は 10 分を過ぎるとマシンへ渡さず、フロントには期限切れと出て、始め直せる", async () => {
     const at = setup();
     const { loginId, key } = await at.waiting();
     const sealed = await sealCode(key.publicKey, PLAIN);
@@ -133,7 +133,7 @@ describe("Claude アカウントのログイン", () => {
     expect((await at.get()).item["logins"]).toContainEqual(expect.objectContaining({ login_id: githubId, kind: "github", name: null, user_code: "ABCD-1234" }));
   });
 
-  it("始めたばかりのログインは、画面が読んだときにそのマシンへ知らせる", async () => {
+  it("始めたばかりのログインは、フロントが読んだときにそのマシンへ知らせる", async () => {
     const connections = fakeConnections();
     const at = setup({ connections });
     at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: 1_900_000_000 }));
@@ -159,7 +159,7 @@ describe("Claude アカウントのログイン", () => {
 describe("URL を出すまでの準備（#691）", () => {
   const preparing = (loginId: string, phase: "image" | "starting", steps: { step: number; total: number } | null = null) => ({ login_id: loginId, kind: "preparing", phase, steps });
 
-  it("初回の準備の段と始めた時刻を画面に出し、準備が 10 分より長くても期限切れにせず、期限は URL を出した時点から数える", async () => {
+  it("初回の準備の段と始めた時刻をフロントに出し、準備が 10 分より長くても期限切れにせず、期限は URL を出した時点から数える", async () => {
     const at = setup();
     const created = await at.create({ kind: "github", name: undefined });
     const loginId = created.item["login_id"] as string;
@@ -197,7 +197,7 @@ describe("URL を出すまでの準備（#691）", () => {
     expect(await at.report([preparing(removal.item["login_id"] as string, "starting")])).toEqual(["closed"]);
   });
 
-  it("初回の準備の失敗を、画面に理由として出す", async () => {
+  it("初回の準備の失敗を、フロントに理由として出す", async () => {
     const at = setup();
     const created = await at.create({ kind: "github", name: undefined });
     const loginId = created.item["login_id"] as string;
@@ -225,7 +225,7 @@ describe("取り消しと、認証を外す指示", () => {
     expect((await at.get()).item).toMatchObject({ logins: [{ state: "failed", problem: "cancelled" }] });
   });
 
-  it("取り消した直後に画面が読むと、そのマシンへ知らせる", async () => {
+  it("取り消した直後にフロントが読むと、そのマシンへ知らせる", async () => {
     const connections = fakeConnections();
     const at = setup({ connections });
     at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: 1_900_000_000 }));
@@ -235,7 +235,7 @@ describe("取り消しと、認証を外す指示", () => {
     expect(connections.posted).toEqual([{ connectionId: "conn-1", data: JSON.stringify({ type: "auth" }) }]);
   });
 
-  it("外す → マシンが受け取る → 消した後の状態と成功を一緒に受け、画面からその認証が無くなる", async () => {
+  it("外す → マシンが受け取る → 消した後の状態と成功を一緒に受け、フロントからその認証が無くなる", async () => {
     const at = setup();
     const main = { kind: "claude", name: "main", state: "ready", usage_percent: 12, resets_at: null };
     const github = { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null };
@@ -250,7 +250,7 @@ describe("取り消しと、認証を外す指示", () => {
     expect(await at.handed()).toEqual([]);
   });
 
-  it("GitHub に workflow の権限が無いという知らせを、画面へ返す（#781）", async () => {
+  it("GitHub に workflow の権限が無いという知らせを、フロントへ返す（#781）", async () => {
     const at = setup();
     const github = { kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null };
     await at.report([], [{ ...github, workflow_missing: true }]);
@@ -274,7 +274,7 @@ describe("取り消しと、認証を外す指示", () => {
     expect(await at.listed(false)).toEqual({ logins: [] });
   });
 
-  it("使うセッションが動いていて外せなかったことを、画面に出す", async () => {
+  it("使うセッションが動いていて外せなかったことを、フロントに出す", async () => {
     const at = setup();
     const asked = await at.remove();
     await at.report([{ login_id: asked.item["login_id"] as string, kind: "failed", problem: "account_in_use" }]);

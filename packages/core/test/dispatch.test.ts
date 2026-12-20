@@ -617,7 +617,7 @@ describe("dispatch: 認証と要求全体の拒み", () => {
     expect(readerCalls).toEqual([]);
   });
 
-  it("画面と MCP から同じ操作を呼ぶと同じ要素の結果になる", async () => {
+  it("フロントと MCP から同じ操作を呼ぶと同じ要素の結果になる", async () => {
     const a = setup();
     const b = setup();
     const items = [{ project_id: P_A }, { project_id: P_B }];
@@ -864,7 +864,7 @@ describe("dispatch: 全部か無かで確定済みのアイテムを含む送り
     });
   }
 
-  it("projects.create: 確定済みの A・同じキーで中身の違う B・新しい C を送り直すと、A は確定した結果・B は 422 idempotency_key_reused・C は 409 not_applied（画面のダミーの API と同じ並び）", async () => {
+  it("projects.create: 確定済みの A・同じキーで中身の違う B・新しい C を送り直すと、A は確定した結果・B は 422 idempotency_key_reused・C は 409 not_applied（フロントのダミーの API と同じ並び）", async () => {
     const c = cases[0]!;
     const { table, deps } = realSetup(c);
     const a = c.item("acme/a", IDEM_1);

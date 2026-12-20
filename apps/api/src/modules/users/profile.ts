@@ -15,7 +15,7 @@ import type { UserModuleDeps } from "./index.ts";
 const DEFAULT_LOCALE = "ja";
 export const DEFAULT_TIME_ZONE = "UTC";
 
-// 対話の言語。選んでいなければ画面の表示の言語に従い、それも無ければ読み出しの既定の ja（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
+// 対話の言語。選んでいなければフロントの表示の言語に従い、それも無ければ読み出しの既定の ja（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
 function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "language">): ConversationLanguage {
   if (user.conversation_language !== undefined) return user.conversation_language;
   const locale = user.language ?? DEFAULT_LOCALE;
@@ -134,7 +134,7 @@ export const usersUpdateHandler =
       deps.log?.info("設定の更新を断った", { result: "rejected", reason: "version_mismatch" });
       return { result: failure(409, "version_mismatch"), writes: [] };
     }
-    // 対話の言語を渡さない呼び手（この欄を知らない前の版の画面など）は、選んだ言語を変えない
+    // 対話の言語を渡さない呼び手（この欄を知らない前の版のフロントなど）は、選んだ言語を変えない
     const next: UserRow = { ...user, display_name: input.display_name, language: input.locale, time_zone: input.time_zone, ...(input.conversation_language === undefined ? {} : { conversation_language: input.conversation_language }) };
     const write = replaceIfVersion({
       table: "users",

@@ -307,11 +307,11 @@ test("空のセッションに未保存の変更があれば消えず、残し�
   expect(deleted(world)).toHaveLength(1);
 });
 
-test("渡すシークレットがあれば、再開の前に確かめる。やめれば何も始まらず、今のセッションに残る（#897）", async ({ page }) => {
+test("選んで渡すシークレットがあれば、再開の前に選ぶ。やめれば何も始まらず、今のセッションに残る（#897・#1539）", async ({ page }) => {
   const world = await openStart(page);
-  world.replies["session_secrets.list"] = listOf([{ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }]);
+  world.replies["session_secrets.list"] = listOf([{ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "ask", has_value: true }]);
   const suggestion = page.locator('[data-suggestion="stopped"]');
-  const dialog = page.getByRole("dialog", { name: "セッションを再開しますか" });
+  const dialog = page.getByRole("dialog", { name: "再開するセッションに渡すもの" });
   await suggestion.click();
   await expect(dialog).toContainText("ACME_REGISTRY_TOKEN");
   await dialog.getByRole("button", { name: "キャンセル" }).click();
@@ -320,6 +320,7 @@ test("渡すシークレットがあれば、再開の前に確かめる。や�
   expect(resumed(world)).toEqual([]);
 
   await suggestion.click();
+  await dialog.getByLabel("ACME_REGISTRY_TOKEN").check();
   await dialog.getByRole("button", { name: "再開" }).click();
   await expect.poll(() => resumed(world)).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] }]);
   await expect(page).toHaveURL(new RegExp(`/c/${SES}/sessions/${SES}$`));

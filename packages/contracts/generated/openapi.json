@@ -36544,6 +36544,11 @@
                       "const": true
                     },
 
+                    "force": {
+                      "type": "boolean",
+                      "const": true
+                    },
+
                     "secret_ids": {
                       "maxItems": 64,
                       "type": "array",
@@ -36593,7 +36598,8 @@
                             "delete",
                             "push",
                             "run",
-                            "hand"
+                            "hand",
+                            "settle"
                           ]
                         },
                         {
@@ -36741,6 +36747,22 @@
                         "queue": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "handoff_missed": {
+                          "minItems": 1,
+                          "maxItems": 32,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[\\w.-]{1,100}$"
+                          }
+                        },
+                        "handoff_skipped": {
+                          "type": "string",
+                          "enum": [
+                            "unsupported",
+                            "failed"
+                          ]
                         }
                       },
                       "required": [

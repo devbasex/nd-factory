@@ -127,7 +127,7 @@ describe("操作の記録を読む（S11-1）", () => {
     ]);
   });
 
-  it("チームのプロジェクトをまたいで新しい順に返し、委任・主体の決まらない記録・入口の名前を画面の形にする", async () => {
+  it("チームのプロジェクトをまたいで新しい順に返し、委任・主体の決まらない記録・入口の名前をフロントの形にする", async () => {
     const w = world();
     const oldest = w.seed(1, { project_id: API, actor: { kind: "runner", project_id: API }, channel: "patrol" });
     const middle = w.seed(2, { actor: delegationActor(MEMBER), channel: "mcp" });

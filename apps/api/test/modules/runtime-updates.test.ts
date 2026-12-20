@@ -9,7 +9,7 @@ import { createMachineHandlers, machineTargetOf } from "../../src/modules/machin
 import { releaseOf } from "../../src/modules/machines/runtime-updates.ts";
 import { bodyOf, type Env, heartbeatBody, machineRowNow, MCH, newEnv, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 
-// nd ランタイムの更新（#700）。画面の 2 つの操作と、nd ランタイムとの受け渡しを、同じ表の上で通して確かめる。表と接続は偽
+// nd ランタイムの更新（#700）。フロントの 2 つの操作と、nd ランタイムとの受け渡しを、同じ表の上で通して確かめる。表と接続は偽
 
 const PATH = "/v1/machine/runtime_updates/create";
 const RELEASE = { version: "0.5.0", manifest: "example.manifest.jws" };
@@ -66,7 +66,7 @@ describe("日付のバージョン", () => {
   const DATED = { version: "2026.1216.2230", manifest: "example.manifest.jws" };
   const FEATURES = "runtime_update,consultation,continue_run";
 
-  it("0.13 の PC を、画面のボタンでも自動でも日付のバージョンへ上げる", async () => {
+  it("0.13 の PC を、フロントのボタンでも自動でも日付のバージョンへ上げる", async () => {
     at = await setup("0.13.3");
     Object.assign(at.e.deps, { release: DATED });
     expect((await at.ask()).body).toMatchObject({ wanted: "auto", release: { version: DATED.version } });
@@ -96,7 +96,7 @@ describe("日付のバージョン", () => {
   });
 });
 
-describe("画面の「更新する」", () => {
+describe("フロントの「更新する」", () => {
   it("求めると PC に入れる版を返し、知らせた段階と、新しい版で届いたことを一覧に出す", async () => {
     await at.auto(false);
     expect(await at.view()).toEqual({ available_version: "0.5.0", supported: true, auto: false, state: null });
@@ -127,7 +127,7 @@ describe("画面の「更新する」", () => {
     expect(at.e.connections.posted).toEqual([{ connectionId: "conn-1", data: JSON.stringify({ type: "update" }) }]);
   });
 
-  it("新しい版が無い・画面からの更新を受けられない版・ほかの人のマシン・委任を断る", async () => {
+  it("新しい版が無い・フロントからの更新を受けられない版・ほかの人のマシン・委任を断る", async () => {
     await at.heartbeat({ version: "0.5.0" });
     expect(await at.press()).toMatchObject({ ok: false, status: 409, reason: "runtime_update_unavailable" });
     await at.heartbeat({ version: "0.3.0" });
@@ -157,7 +157,7 @@ describe("自動の更新", () => {
     expect((await at.ask()).body).toMatchObject({ wanted: "auto" });
   });
 
-  it("失敗した版は自動でくり返さない。取得できなかったときだけ 10 分の後にやり直す。画面で求めれば、もう一度入れる", async () => {
+  it("失敗した版は自動でくり返さない。取得できなかったときだけ 10 分の後にやり直す。フロントで求めれば、もう一度入れる", async () => {
     const fail = (problem: string) => at.ask({ phase: "failed", version: "0.5.0", problem });
     expect((await fail("fetch_failed")).body).toMatchObject({ wanted: null });
     at.e.clock.ms += 10 * MINUTE + 1;
@@ -178,7 +178,7 @@ describe("自動の更新", () => {
 });
 
 describe("最小の版より古い PC", () => {
-  it("ハートビートは 426 で断るが、更新の受け渡しは受け、画面には古い版のまま届いていると出す", async () => {
+  it("ハートビートは 426 で断るが、更新の受け渡しは受け、フロントには古い版のまま届いていると出す", async () => {
     Object.assign(at.e.deps, { limits: { ...at.e.deps.limits, minRuntimeVersion: "0.5.0" } });
     expect((await at.heartbeat()).status).toBe(426);
     at.e.clock.ms += 20 * MINUTE;

@@ -8,7 +8,7 @@ import { failed, pageOf } from "../teams/rules.ts";
 
 // 許可されたドメイン（#770）の操作のハンドラー。どれも自分の行だけを読み書きする
 
-// 1 人が登録できる数。画面はサインインのたびに全件を読む
+// 1 人が登録できる数。フロントはサインインのたびに全件を読む
 const MAX_DOMAINS = 100;
 const PREFIX = "ALLOWED_DOMAIN#";
 

@@ -48,7 +48,7 @@ async function waitingMerge(options: { refused?: boolean } = {}, over: Partial<A
   return { ...fake, w, answer };
 }
 
-describe("承認の要る PR は、人が画面で承認するまでチェックが成功にならない", () => {
+describe("承認の要る PR は、人がフロントで承認するまでチェックが成功にならない", () => {
   it("本番へのマージの承認を待ち始めると、PR の先頭のチェックを待ちにする", async () => {
     const { posted, checkOn } = await waitingMerge();
     expect(checkOn(HEAD)).toBe("pending");
@@ -70,7 +70,7 @@ describe("承認の要る PR は、人が画面で承認するまでチェック
     expect(await syncMergeCheck(fakeGithub().github, w.db, PRJ, "acme/web", 80)).toMatchObject({ state: "pending", reason: "waiting" });
   });
 
-  it("人が画面で承認すると、答えをマシンへ渡す前に、承認した先頭のチェックを成功にする", async () => {
+  it("人がフロントで承認すると、答えをマシンへ渡す前に、承認した先頭のチェックを成功にする", async () => {
     const { w, answer, checkOn } = await waitingMerge();
     expect(await answer()).toMatchObject({ ok: true });
     expect(checkOn(HEAD)).toBe("pending");

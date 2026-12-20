@@ -50,7 +50,7 @@ async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<Machin
   return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
 }
 
-// 画面に出すログイン。暗号文は返さない。期限を過ぎた閉じていないログインは、失敗（expired）として見せる
+// フロントに出すログイン。暗号文は返さない。期限を過ぎた閉じていないログインは、失敗（expired）として見せる
 function loginView(row: AuthLoginRow, nowMs: number) {
   const expired = !CLOSED.includes(row.state) && isExpired(row.expire_at, nowMs);
   return {
@@ -137,7 +137,7 @@ const updateHandler: Handler = async (raw, ctx) => {
   if (named && item.name === undefined) return refuse(400, "auth_name_required");
   const auth: UnusedAuth = { kind: item.kind, name: named ? (item.name ?? null) : null };
   const others = (machine.unused_auths ?? []).filter((a) => a.kind !== auth.kind || a.name !== auth.name);
-  // 上限を超えたら古い印から落とす。落ちた認証は、足りない認証としてまた画面に出る
+  // 上限を超えたら古い印から落とす。落ちた認証は、足りない認証としてまたフロントに出る
   const unused = (item.unused ? [...others, auth] : others).slice(-NDF_AUTHS_MAX);
   return {
     result: { ok: true, item: { machine_id: machine.machine_id, unused } },
@@ -275,7 +275,7 @@ export async function authReportsCreate(db: Db, machineId: Id<"mch">, body: unkn
   if (new Set(reports.map((r) => r.login_id)).size !== reports.length) return null;
   const now = new Date(nowMs).toISOString();
   const results: ("recorded" | "closed")[] = [];
-  // 状態を先に書く。閉じたと見た画面は読み直しを止めるので、後に書くと前の状態のまま残る
+  // 状態を先に書く。閉じたと見たフロントは読み直しを止めるので、後に書くと前の状態のまま残る
   if (statuses !== undefined) {
     const item = rowToCreate(authStatesCodec, { version: 1, machine_id: machineId, items: statuses, reported_at: now });
     if (!(await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY }))) throw new Error("NDF の認証の状態の行の書き込みが外れた");

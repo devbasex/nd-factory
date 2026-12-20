@@ -18,7 +18,7 @@ type Item = { readonly project_id: string; readonly version: number; readonly de
 
 const refuse = (reason: string): HandlerOutput => ({ result: failed(409, reason), writes: [] });
 
-/** 画面が読む連携の設定。連携を使わない設置では null で、画面は項目を出さない */
+/** フロントが読む連携の設定。連携を使わない設置では null で、フロントは項目を出さない */
 export function cloudFederationView({ cloudIssuer }: Pick<ProjectModuleDeps, "cloudIssuer">, row: ProjectRow, teamId: string) {
   if (cloudIssuer === undefined) return null;
   const { aws, gcp } = row.cloud_federation ?? {};

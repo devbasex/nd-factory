@@ -23,7 +23,7 @@ type Item = AnswerFields & {
 export type AnswerOf = Omit<AnswerRow, "incarnation" | "schema_version" | "version" | "project_id" | "parent_id" | "material_digest">;
 
 /**
- * 答えを確定する書き込み。画面の回答とオーガナイザーの答えで同じで、依頼を答えた状態にし（送達は pending）、答えの行を足す。
+ * 答えを確定する書き込み。フロントの回答とオーガナイザーの答えで同じで、依頼を答えた状態にし（送達は pending）、答えの行を足す。
  * 待っている印と依頼のどれかが変わっていたら読み直す。先に確定した答えがあれば、読み直しで state_mismatch になる
  */
 export function answeredWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, answer: AnswerOf): TransactItem[] {

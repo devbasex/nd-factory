@@ -101,7 +101,7 @@ export type LocalMachineRoutes = {
   readonly secretScansUpdate: typeof secretScansUpdate;
   // ndf設定（ndf-settings.ts）。読み取りは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly ndfSettingsViewed: typeof ndfSettingsViewed;
-  // 進捗の画面で詳細を開いている実行（queue-views.ts）。読むだけ
+  // 進捗のページで詳細を開いている実行（queue-views.ts）。読むだけ
   readonly queueRunViewed: typeof queueRunViewed;
   readonly ndfSettingReportsCreate: typeof ndfSettingReportsCreate;
   // ndf設定の変更（ndf-setting-changes.ts）。下の 2 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
@@ -111,7 +111,7 @@ export type LocalMachineRoutes = {
   // セッションのエディター（editors.ts）。nd ランタイム用のチケットを作って 1 回だけ渡す。行ごとに自分で書く
   readonly editorInstructions: (db: Db, machine: Pick<MachineRow, "machine_id">, nowMs: number) => Promise<SessionEditorInstruction[]>;
   readonly hasPendingEditors: typeof hasPendingEditors;
-  // 応答の request_interval_seconds。画面を見ている間は 2、そうでなければ 60
+  // 応答の request_interval_seconds。フロントを見ている間は 2、そうでなければ 60
   readonly intervalFor: (db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 | 60>;
 };
 

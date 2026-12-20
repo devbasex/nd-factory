@@ -2,7 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
 import { clisOfSecretNames, type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
-import { branchName, CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
+import { branchName, CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { commitSha } from "@nd-factory/contracts/values";
 import { z } from "zod";
@@ -58,10 +58,14 @@ const BUILD_STALL_MS = 120_000;
 const BUILD_RETRIES = 1;
 /** 止めるとき、流している作業が工程の境目に着くのを待つ秒 */
 const STOP_WITHIN_SECONDS = 120;
+/** 支度をして止める手順を待つ長さ。区切り（150 秒）・引継ぎ（150 秒）・push（リポジトリごとに 60 秒）と会話の停止が収まる長さにする */
+const PREPARE_STOP_MS = 15 * 60_000;
 /** 強制で止めるとき、会話の ID と止めた実行の番号を残す手順を待つ長さ。過ぎても止める（session-restarts.md の「止める前の支度と強制」） */
 const FORCE_STOP_MS = 30_000;
 // 止める手順が、支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）を出す行の頭（session.sh の stop）
 const LEFT_PREFIX = "left: ";
+// 止める手順が、支度の段階を出す行の頭（session.sh の stop。session-restarts.md の「支度の進みと切り替え」）
+const STEP_PREFIX = "step: ";
 /** 裏で用意したイメージの組み立てが失敗したとき、次に試すまでの長さ */
 const PREPARE_RETRY_MS = 30 * 60_000;
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
@@ -397,6 +401,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const working = new Set<string>();
   const latest = new Map<string, number>();
   const tails = new Map<string, Promise<void>>();
+  // 支度をしている止める手順の、指示の世代とコンテナ。新しい世代の指示（取りやめか強制への切り替え）が来たら、打ち切りの印を置く
+  const preparing = new Map<string, { readonly generation: number; readonly container: string }>();
   let pending: SessionReport[] = [];
   let image: Promise<string> | null = null;
   /** 組み立てを待っている人と、最後の進み具合（後から待ち始めた人にもすぐ渡す） */
@@ -1302,8 +1308,33 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
-  /** 止める。動いていたコンテナを止める前の支度で済まなかったものを返す（強制と、動いていなかったときは null） */
-  const halt = async (i: SessionInstruction): Promise<StopLeft | null> => {
+  /** 止める手順の出力を行ごとに読み、「step: <段階>」の行を支度の段階として知らせる */
+  const stepsOut = (step: Step): ((text: string) => void) => {
+    let rest = "";
+    return (text) => {
+      const lines = `${rest}${text}`.split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        const at = line.startsWith(STEP_PREFIX) ? sessionStep.safeParse(line.slice(STEP_PREFIX.length).trim()) : null;
+        try {
+          if (at?.success === true) step(at.data);
+        } catch {
+          // 新しい世代の指示に替わった。手順が終わった後に打ち切る
+        }
+      }
+    };
+  };
+
+  /** 新しい世代の指示が来ていれば、この指示を打ち切る */
+  const superseded = (i: SessionInstruction): void => {
+    if ((latest.get(i.session_id) ?? 0) > i.generation) throw new Superseded();
+  };
+
+  /**
+   * 止める。動いていたコンテナを止める前の支度で済まなかったものを返す（強制と、動いていなかったときは null）。`step` を渡すと、支度の段階を知らせる。
+   * 支度の間に新しい世代の指示（取りやめか強制への切り替え）が来たら、手順に打ち切りの印を置き、コンテナを止めずに新しい指示に任せる
+   */
+  const halt = async (i: SessionInstruction, step?: Step): Promise<StopLeft | null> => {
     deps.forgetCloudTokens(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     const found = await inspectContainer(names.container, i.session_id);
@@ -1311,8 +1342,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (found?.running === true) {
       // 動き続けているコンテナの手順は、始めたときの版のままである。入れ替えられなければ、その版で区切る
       await replaceScript(names.container).catch(() => undefined);
+      superseded(i);
+      preparing.set(i.session_id, { generation: i.generation, container: names.container });
       // 強制なら、区切りを待たずに、会話の ID と止めた実行の番号だけを残す
-      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS), ...(i.force === true ? ["force"] : [])], i.force === true ? FORCE_STOP_MS : START_MS);
+      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS), ...(i.force === true ? ["force"] : [])], i.force === true ? FORCE_STOP_MS : PREPARE_STOP_MS, undefined, step === undefined ? undefined : stepsOut(step)).finally(() => {
+        if (preparing.get(i.session_id)?.generation === i.generation) preparing.delete(i.session_id);
+      });
+      superseded(i);
       // 区切れなくても止める。続きは NDF と Claude Code の記録から始まる
       if (ended.code !== 0) deps.onProblem("session_stop_not_clean");
       left = leftOf(ended.stdout);
@@ -1335,12 +1371,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const stop = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("stop");
-    const left = await halt(i);
+    const left = await halt(i, step);
     const names = sessionNames(i.session_id, machineId);
     const container = await inspectContainer(names.container, i.session_id);
     // 一覧で、作業の残るセッションを見分ける。数えられなくても止まっているので、失敗にしない
     const unsaved = container === null ? null : await countUnsaved(names.work, container.image).catch(() => UNCOUNTED);
-    const leftover = left === null || (left.unpushed.length === 0 && left.runs.length === 0 && left.queue !== true) ? {} : { left };
+    const leftover = left === null || (left.unpushed.length === 0 && left.runs.length === 0 && left.queue === undefined && left.handoff_missed === undefined && left.handoff_skipped === undefined) ? {} : { left };
     return { session_id: i.session_id, generation: i.generation, kind: "stopped", ...(unsaved === null || isClean(unsaved) ? {} : { unsaved }), ...leftover };
   };
 
@@ -1375,7 +1411,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (refused !== null) return refused;
       if (container?.running === true) {
         // 数えてから止まるまでの間にも、作業は進む。止めた後にもう一度数える
-        await halt(i);
+        await halt(i, step);
+        step("delete");
         const changed = await check(false);
         if (changed !== null) return changed;
       }
@@ -1467,6 +1504,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         const key = keyOf(i);
         if ((latest.get(i.session_id) ?? 0) > i.generation || working.has(key) || pending.some((r) => keyOf(r) === key && r.kind !== "step")) continue;
         latest.set(i.session_id, i.generation);
+        // 前の世代の止める手順が支度をしていれば、打ち切りの印を置く。置けなければ、支度が終わるのを待ってから新しい指示に進む
+        const prep = preparing.get(i.session_id);
+        if (prep !== undefined && prep.generation < i.generation) void run(["exec", prep.container, ...SCRIPT, "interrupt"]).catch(() => undefined);
         working.add(key);
         const before = tails.get(i.session_id) ?? Promise.resolve();
         tails.set(

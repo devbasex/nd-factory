@@ -524,8 +524,9 @@ export const sessionContainerState = z.enum(["preparing", "running", "stopping",
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。画面の一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
-// 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand"]);
+// 始めるときと再開するときに順に進む段階と、止める・削除する段階。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
+// 支度の引継ぎ文書は handoff（始めるときは引継ぎ文書を置く段階）、支度の push は push で知らせる（session-restarts.md の「支度の進みと切り替え」）
+export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand", "settle"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -669,13 +670,18 @@ export const branchName = z.string().max(200).regex(BRANCH_NAME_SHAPE);
 // 止める前の支度で済まなかったもの（#1494。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）。unsaved は push できなかったブランチで、
 // コミットはボリュームに残る。repository は作業場所の中のリポジトリのフォルダの名前、reason は protected 保護されたブランチ（develop・main・既定のブランチ）で
 // push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号。
-// queue は、上限の時間までに中断しなかったスーパーバイザー（ndf supervisor）があったときだけ true。無ければ無い（前の版の nd ランタイムも出さない）
+// queue は、上限の時間までに中断しなかったスーパーバイザー（ndf supervisor）があったときだけ true。無ければ無い（前の版の nd ランタイムも出さない）。
+// handoff_missed は、上限の時間までに引継ぎ文書を直さなかった対話の会話（ndf relay の名前つきのラッパーの名前）。handoff_skipped は、引継ぎ文書の支度ができなかったわけで、
+// unsupported はコンテナの NDF が口（ndf relay handoff）を持たない、failed は結果を読めなかった。どちらも、無ければ無い
 export const STOP_LEFT_MAX = 32;
 export const unpushedReason = z.enum(["protected", "rejected", "failed"]);
+export const handoffSkipped = z.enum(["unsupported", "failed"]);
 export const stopLeft = z.strictObject({
   unpushed: z.array(z.strictObject({ repository: z.string().regex(/^[\w.-]{1,100}$/), branch: branchName, reason: unpushedReason })).max(STOP_LEFT_MAX),
   runs: z.array(z.int().min(1)).max(STOP_LEFT_MAX),
   queue: z.literal(true).optional(),
+  handoff_missed: z.array(z.string().regex(/^[\w.-]{1,100}$/)).min(1).max(STOP_LEFT_MAX).optional(),
+  handoff_skipped: handoffSkipped.optional(),
 });
 export type StopLeft = z.infer<typeof stopLeft>;
 

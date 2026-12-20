@@ -27,7 +27,7 @@ export async function chooseSecrets(db: Db, owner: SessionOwner, repository: Rep
   const winners = winningSecrets(await readSessionSecrets(db, owner)).filter(({ row }) => row.has_value);
   if (asked !== undefined) {
     const ids = [...new Set(asked)];
-    // 画面が読んだ後に、消えたか、ほかの置き場が勝つようになった。読み直して選び直してもらう
+    // フロントが読んだ後に、消えたか、ほかの置き場が勝つようになった。読み直して選び直してもらう
     return ids.every((id) => winners.some(({ row }) => row.secret_id === id)) ? { ok: true, ids } : { ok: false, reason: "state_mismatch" };
   }
   const delivery = await deliveryOf(winners, async () => (await isPrivate?.(repository)) === true);

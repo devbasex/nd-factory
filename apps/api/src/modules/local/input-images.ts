@@ -13,7 +13,7 @@ import { checkImageSession } from "./inputs.ts";
 import type { LocalDeps } from "./index.ts";
 
 // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。
-// 画面は期限付きの送り先へ直に送り、nd ランタイムは期限付きの取り出し先から取る。署名した URL・画像の中身・ファイル名はログに出さない
+// フロントは期限付きの送り先へ直に送り、nd ランタイムは期限付きの取り出し先から取る。署名した URL・画像の中身・ファイル名はログに出さない
 
 /** 送り先と取り出し先の期限（秒） */
 const UPLOAD_SECONDS = 300;

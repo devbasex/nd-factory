@@ -20,7 +20,7 @@ import { wakeMachines } from "./wake.ts";
 const DAY_MS = 86_400_000;
 // 渡せないまま期限が切れるまでと、終わった変更を残す長さ
 const KEEP_MS = 30 * DAY_MS;
-// 開いている Pull Request の状態を確かめ直すまで（ミリ秒）。画面を見ている間だけ確かめる
+// 開いている Pull Request の状態を確かめ直すまで（ミリ秒）。フロントを見ている間だけ確かめる
 const RECHECK_MS = 60_000;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
@@ -33,7 +33,7 @@ const isWaiting = (row: NdfPullRow): boolean => row.state === "pending" || row.s
 export const isExpiredPull = (row: NdfPullRow, nowMs: number): boolean => isWaiting(row) && nowMs - Date.parse(row.created_at) >= KEEP_MS;
 
 type Patch = Partial<Pick<NdfPullRow, "state" | "number" | "conflicts" | "problem" | "text">>;
-// 終えていない変更は、期限が切れたことを画面で知らせる間も残す
+// 終えていない変更は、期限が切れたことをフロントで知らせる間も残す
 const patched = (row: NdfPullRow, patch: Patch & Pick<NdfPullRow, "state">, nowMs: number, onConflict: TransactItem["onConflict"]): TransactItem =>
   patchedRow(ndfPullKey(row), row.version, { ...patch, expire_at: expireAt(nowMs + (patch.state === "handed" || patch.state === "open" ? 2 * KEEP_MS : KEEP_MS)) }, nowMs, onConflict);
 

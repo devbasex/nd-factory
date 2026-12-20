@@ -112,7 +112,7 @@ async function forward(event: RelayEvent, deps: RelayDeps): Promise<RelayResult>
 async function disconnect(event: RelayEvent, deps: RelayDeps): Promise<RelayResult> {
   const self = linked.get(event.connectionId) ?? (await deps.store.connection(event.connectionId));
   linked.delete(event.connectionId);
-  // 片方が切れたら、もう片方も切る。nd ランタイムは自分の接続が切れたら docker exec を止め、画面は新しいチケットでつなぎ直す
+  // 片方が切れたら、もう片方も切る。nd ランタイムは自分の接続が切れたら docker exec を止め、フロントは新しいチケットでつなぎ直す
   if (self !== null) await closeAll(deps, self.editorId, null);
   return { statusCode: 200 };
 }

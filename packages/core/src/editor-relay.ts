@@ -3,7 +3,7 @@
 // - 8 ミリ秒の間に出た通信（項目）を 1 つの包みに束ね、400 バイトを超えたら縮め（deflate）、暗号化し、base64 にして 32,000 字ずつの通に分ける
 // - 通に番号を付け、受け手が並べ直す。受け取った番号を相手へ返し（ack）、返っていない通は 32 通までしか送らない。返らない通は送り直す
 // - 暗号は、つなぐたびに作る P-256 の鍵の組を最初の通（hello）で交わし、ECDH と HKDF-SHA-256 で向きごとの AES-256-GCM の鍵を作る
-// 画面でも動くよう node: の組み込みを読まず、Web Crypto と CompressionStream だけを使う（sealed-code.ts と同じ決まり）
+// フロントでも動くよう node: の組み込みを読まず、Web Crypto と CompressionStream だけを使う（sealed-code.ts と同じ決まり）
 
 /** 運び方の数（設計の値）。API Gateway は 32 KB を超えるフレームで接続を切るので、1 通の本文を 32,000 字にし、頭の番号を足しても収める */
 export const RELAY_LIMITS = {
@@ -26,7 +26,7 @@ export type RelayItem = { readonly channel: number; readonly kind: number; reado
 
 /**
  * 項目の種類。開く（中身は URL の path と query）・中身・閉じる・HTTP の要求と応答・ファイルの行を開く。
- * ファイルの行を開く（openFile）は、画面のファイルの名前から、開いている VS Code にその行を出させる。中身は EditorFileTarget の JSON で、
+ * ファイルの行を開く（openFile）は、フロントのファイルの名前から、開いている VS Code にその行を出させる。中身は EditorFileTarget の JSON で、
  * nd ランタイムは同じ番号の httpResponse で、開いた作業場所（EditorFilePlace）の JSON を返す
  */
 export const RELAY_KINDS = { open: 1, text: 2, binary: 3, close: 4, httpRequest: 5, httpResponse: 6, openFile: 7 } as const;

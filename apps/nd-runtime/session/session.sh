@@ -26,6 +26,7 @@ push_branches() {
     base=$(quiet_git -C "$repo" symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null || true)
     base=${base#origin/}
     while IFS= read -r branch; do
+      ! interrupted || return 0
       [ -n "$branch" ] && [ "$(quiet_git -C "$repo" rev-list --count "refs/heads/$branch" --not --remotes=origin 2> /dev/null || echo 0)" != 0 ] || continue
       if [ "$branch" = develop ] || [ "$branch" = main ] || [ "$branch" = "$base" ]; then
         reason=protected
@@ -37,6 +38,37 @@ push_branches() {
       jq -cn --arg repository "${repo##*/}" --arg branch "$branch" --arg reason "$reason" '$ARGS.named'
     done < <(quiet_git -C "$repo" for-each-ref --format='%(refname:lstrip=2)' refs/heads)
   done < <(find "$work" -mindepth 2 -maxdepth 2 -name .git -type d -print0)
+}
+# 止める前の支度の引継ぎ（docs/nd-factory/detail/session-restarts.md の「できている支度」）。動いているすべての対話の会話に、会話を切り替えずに
+# 引継ぎ文書を今の状態に直させ（ndf relay handoff。devbasex/ai-plugins#6609）、会話ごとに上限 $1 秒まで待つ。応答しない会話は上限で済まなかったものにして次へ進む。
+# 支度の残りへ足す JSON を 1 行で出す。済まなかった会話は handoff_missed、口を持たない前の版の NDF は unsupported、結果を読めなければ failed。打ち切ったら 75
+handoff_all() {
+  local out code=0
+  if ! ndf relay handoff --progress > /dev/null 2>&1; then
+    echo '{"handoff_skipped":"unsupported"}'
+    return 0
+  fi
+  out=$(interruptible timeout $(($1 + 30)) ndf relay handoff --all --wait "$1" 2> /dev/null) || code=$?
+  [ "$code" != 75 ] || return 75
+  [ -n "$out" ] && jq -ce '.items | arrays | [.[] | select(.done != true) | .name | strings | select(test("^[A-Za-z0-9_.-]{1,100}$"))] | unique | .[:32] | if length == 0 then {} else {handoff_missed: .} end' <<< "$out" 2> /dev/null \
+    || echo '{"handoff_skipped":"failed"}'
+}
+# 止める手順の支度を打ち切る印。取りやめか強制への切り替えで、nd ランタイムが interrupt で置く（session-restarts.md の「支度の進みと切り替え」）
+stop_interrupt="$work/.nd/stop-interrupt"
+interrupted() { [ -e "$stop_interrupt" ]; }
+# コマンドを裏で打ち、終わるか、打ち切りの印が置かれるまで待つ。打ち切ったら 75 を返す
+interruptible() {
+  "$@" &
+  local job=$!
+  while kill -0 "$job" 2> /dev/null; do
+    if interrupted; then
+      kill "$job" 2> /dev/null || true
+      wait "$job" 2> /dev/null || true
+      return 75
+    fi
+    sleep 1
+  done
+  wait "$job"
 }
 # 停止で止めた実行を、最終更新と一緒に runs-interrupted へ残す。フロントが、人が止めたものと見分けて「中断」と出す（session-queues.ts）。
 # runs-stopping は、止める前に書く番号。書き終えるまで残すので、途中で読んでも打ち切られても見分けられる。まだ動いている実行があれば、次の起動で残す。
@@ -1153,15 +1185,20 @@ run)
   ;;
 
 # 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒。
-# 強制でなければ、区切った後に push の支度をし、済まなかったものを「left: <JSON>」の 1 行で出す（session-restarts.md の「止める前の支度と強制」）。
+# 強制でなければ、区切った後に引継ぎ文書と push の支度をし、済まなかったものを「left: <JSON>」の 1 行で出す（session-restarts.md の「止める前の支度と強制」）。
 # $4 が force なら強制で、区切りを待たず、止めた実行の番号と会話の ID だけを残す。
 # 止めた実行は、区切らずに落ちたもの（lost）として、次の start の settle_stopping が続ける実行に回す。キューは止めずに落とし、次の start が続ける
 stop)
-  dir=$(clone_dir "$2") within=$3 force=${4-} push_within=60
+  dir=$(clone_dir "$2") within=$3 force=${4-} push_within=60 handoff_within=120
+  rm -f "$stop_interrupt"
   [ -d "$dir" ] || exit 0
   cd "$dir"
   supervisor=$(supervisor_name)
   state() { ndf "$supervisor" --status | jq -r "$1"; }
+  # 支度の段階を「step: <段階>」の 1 行で出す。nd ランタイムが読んで知らせる。打ち切りの印があれば、Claude Code を止めずに 75 で終わる
+  # （区切ったキューと実行は、続けて打つ start が続きから進める）
+  phase() { interrupted && exit 75; [ "$force" = force ] || echo "step: $1"; }
+  phase settle
   # 上限までに中断しなかったスーパーバイザー。止めた後は、動かすプロセスの無い running として、次の始める手順が続ける
   queue_left=false
   if [ "$force" != force ] && [ "$(state '.metrics | (.repos | length) > 0 and .state != "paused"')" = true ]; then
@@ -1170,6 +1207,7 @@ stop)
     queue_left=true
     for _ in $(seq $((within + 30))); do
       [ "$(state '.metrics.state')" = paused ] && queue_left=false && break
+      interrupted && exit 75
       sleep 1
     done
   fi
@@ -1181,18 +1219,30 @@ stop)
   mapfile -t issues < <(jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")' <<< "$runs")
   if [ "${#issues[@]}" != 0 ]; then
     printf '{"name":"#%s"}\n' "${issues[@]}" >> "$work/.nd/runs-stopping"
-    [ "$force" = force ] || timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
+    if [ "$force" != force ]; then
+      interruptible timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || [ $? != 75 ] || exit 75
+    fi
   fi
   settle_stopping
   last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')
   [ -z "$last" ] || printf '%s\n' "$last" > "$work/.nd/conversation"
-  # 支度の残り。上限までに区切れなかった実行（runs-stopping に残る番号）・中断しなかったスーパーバイザーと、push できなかったブランチを 1 行の JSON で出す。強制では支度をしない
+  # 支度の残り。上限までに区切れなかった実行（runs-stopping に残る番号）・中断しなかったスーパーバイザーと、引継ぎ文書を直さなかった会話と、
+  # push できなかったブランチを 1 行の JSON で出す。強制では支度をしない
   if [ "$force" != force ]; then
+    phase handoff
+    handoff=$(handoff_all "$handoff_within") || { [ $? != 75 ] || exit 75; handoff='{"handoff_skipped":"failed"}'; }
+    phase push
     unpushed=$(push_branches "$push_within" | jq -cs '.[:32]') || unpushed='[]'
     left=$(jq -cs '[.[] | .name | ltrimstr("#") | tonumber] | unique | .[:32]' "$work/.nd/runs-stopping" 2> /dev/null) || left='[]'
-    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "${left:-[]}" --argjson queue "$queue_left" '{unpushed: $unpushed, runs: $runs} + (if $queue then {queue: true} else {} end)')"
+    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "${left:-[]}" --argjson queue "$queue_left" --argjson handoff "$handoff" '{unpushed: $unpushed, runs: $runs} + (if $queue then {queue: true} else {} end) + $handoff')"
   fi
+  phase stop
   ndf relay stop "$wrapper" > /dev/null || true
+  ;;
+
+# 止める手順の支度を打ち切る（取りやめか強制への切り替え）。止める手順は、次の段階の前か待つ間に印を見て、Claude Code を止めずに終わる
+interrupt)
+  touch "$stop_interrupt"
   ;;
 
 # 削除で失われるものを数える。セッションのボリュームを読むだけの一時のコンテナで打ち、リポジトリの設定が指すコマンドを動かさない

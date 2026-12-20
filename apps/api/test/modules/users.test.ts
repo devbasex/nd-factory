@@ -633,7 +633,7 @@ describe("usersGetHandler", () => {
     expect(item).toMatchObject({ locale: "ja", time_zone: "UTC" });
   });
 
-  it("対話の言語を選んでいない利用者には、画面の表示の言語を対話の言語として返す（#1208）", async () => {
+  it("対話の言語を選んでいない利用者には、フロントの表示の言語を対話の言語として返す（#1208）", async () => {
     const { table, userId } = await signedIn();
     expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ conversation_language: "ja" });
     const out = await usersUpdateHandler(deps)({ display_name: "", locale: "en", time_zone: "UTC", version: 1 }, humanCtx(table, userId));
@@ -655,7 +655,7 @@ describe("usersUpdateHandler", () => {
     expect(item).toMatchObject({ display_name: "ops", locale: "en", time_zone: "Asia/Tokyo", version: 2 });
   });
 
-  it("対話の言語を、画面の表示の言語とは別に保存し、渡さない更新では変えない（#1208）", async () => {
+  it("対話の言語を、フロントの表示の言語とは別に保存し、渡さない更新では変えない（#1208）", async () => {
     const { table, userId } = await signedIn();
     const chosen = await usersUpdateHandler(deps)(update({ locale: "ja", conversation_language: "ko" }), humanCtx(table, userId));
     expect((await commit(table, chosen.writes)).ok).toBe(true);
@@ -1682,7 +1682,7 @@ describe("連携の解除の組み立てと判定", () => {
     });
 
     describe("書く前の照合（条件 16）", () => {
-      it("画面が読んだ後に結び直されたログイン（bound_auth_time が違う）は 409 version_mismatch", async () => {
+      it("フロントが読んだ後に結び直されたログイン（bound_auth_time が違う）は 409 version_mismatch", async () => {
         const w = await world();
         expect(await first(harness(w, { ms: T0 })(ghItem(K1, { bound_auth_time: AUTH_ISO })))).toEqual(refused(409, "version_mismatch"));
         expect(cognitoCalls(w)).toEqual([]);
