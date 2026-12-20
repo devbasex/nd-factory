@@ -38,9 +38,20 @@ export const projectsGetHandler =
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };
 
+// GitHub の数の ID も書く。ndf-home のリポジトリは、名前を変えても今の名前を ID から引く
 export const repositoryToCreate = (projectId: string, found: AllowedRepository, primary: boolean, deps: ProjectModuleDeps, docPaths?: readonly string[]) => {
   const repoId = newId("repo", deps.clock);
-  const item = rowToCreate(repositoryCodec, { repo_id: repoId, project_id: projectId, github_repo: found.name, installation_id: found.installationId, primary, added_at: deps.clock.iso(), ...(docPaths === undefined ? {} : { doc_paths: [...docPaths] }), version: 1 });
+  const item = rowToCreate(repositoryCodec, {
+    repo_id: repoId,
+    project_id: projectId,
+    github_repo: found.name,
+    installation_id: found.installationId,
+    primary,
+    added_at: deps.clock.iso(),
+    ...(docPaths === undefined ? {} : { doc_paths: [...docPaths] }),
+    github_id: found.repositoryId,
+    version: 1,
+  });
   return { repoId, write: putIfAbsent({ table: "projects", item, onConflict: "state_mismatch" }) };
 };
 

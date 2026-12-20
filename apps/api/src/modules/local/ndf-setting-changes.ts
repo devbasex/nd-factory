@@ -223,22 +223,26 @@ const getHandler: Handler = async (raw, ctx) => {
       created_at: row.created_at,
       updated_at: row.updated_at,
     }));
-  const pulls = pullRows
+  const shown = pullRows
     .filter((row) => row.expire_at * 1000 > nowMs && !hidden.has(row.place))
     .sort((a, b) => (a.change_id < b.change_id ? 1 : -1))
-    .slice(0, NDF_CHANGES_SHOWN_MAX)
-    .map((row) => ({
-      change_id: row.change_id,
-      repository: row.repository,
-      changes: row.changes.map(({ key, value }) => ({ key, value })),
-      state: isExpiredPull(row, nowMs) ? "expired" : row.state,
-      number: row.number,
-      conflicts: row.conflicts,
-      problem: row.problem,
-      text: row.text,
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-    }));
+    .slice(0, NDF_CHANGES_SHOWN_MAX);
+  // Dockerfile の今の中身は大きいので、リポジトリごとに Dockerfile を変えた最も新しい変更にだけ付ける。フロントが読み直すのはそれだけである
+  const latestDockerfile = new Set(shown.filter((row, i) => row.dockerfile !== undefined && !shown.slice(0, i).some((newer) => newer.dockerfile !== undefined && newer.repository.toLowerCase() === row.repository.toLowerCase())).map((row) => row.change_id));
+  const pulls = shown.map((row) => ({
+    change_id: row.change_id,
+    repository: row.repository,
+    changes: row.changes.map(({ key, value }) => ({ key, value })),
+    ...(row.dockerfile === undefined ? {} : { dockerfile: row.dockerfile.content === null ? ("remove" as const) : ("write" as const) }),
+    state: isExpiredPull(row, nowMs) ? "expired" : row.state,
+    number: row.number,
+    conflicts: row.conflicts,
+    ...(row.dockerfile_conflict === undefined || !latestDockerfile.has(row.change_id) ? {} : { dockerfile_conflict: row.dockerfile_conflict }),
+    problem: row.problem,
+    text: row.text,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  }));
   const user_problems = receipts.flatMap(({ machine: m, receipt }) => (receipt === null || receipt.problem === null || receipt.settings_version !== settings?.version ? [] : [{ machine_id: m.machine_id, name: m.name, text: receipt.problem }]));
   return { result: { ok: true, item: { machine_id: machine.machine_id, repository_writable: supportsFeature(machine, "repository_settings"), user_values: settings?.values ?? [], user_problems, changes, pulls } }, writes: [] };
 };

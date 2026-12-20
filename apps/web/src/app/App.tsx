@@ -21,13 +21,15 @@ import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
-import { teamChoices } from "../screens/local/session-list.ts";
+import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
 import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
+import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
+import { showTheme } from "../ui/color-theme.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { SideControls } from "../screens/frame/side-controls.tsx";
@@ -277,6 +279,12 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
   };
 }
 
+// 開いている会話の場所。会話のルート（R17）のほかでは null
+function openConversationOf(route: RouteId, params: RouteParams): { machine_id: string; container_id: string; session_id: string } | null {
+  const { machineId, containerId, sessionId } = params;
+  return route === "R17" && machineId !== undefined && containerId !== undefined && sessionId !== undefined ? { machine_id: machineId, container_id: containerId, session_id: sessionId } : null;
+}
+
 // Ready が読んだ枠の操作の結果を、ルートごとの画面へ渡す
 const FrameSourceContext = createContext<FrameSource>(NO_FRAME_SOURCE);
 
@@ -501,6 +509,13 @@ function SessionFeedReader({ deps, state, source, online, onFeed }: { deps: AppD
   return null;
 }
 
+// 配色テーマの保存の口。ページを移っても保存が続くよう、ログインの間に 1 つだけ置く。users.update は設定（R14）の操作なので、R14 のクライアントで送る
+function ThemeSaver({ deps, state, children }: { deps: AppDeps; state: ReadyState; children: ReactNode }) {
+  const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  return <ThemeProvider client={client} io={io}>{children}</ThemeProvider>;
+}
+
 // 空のセッションの片付け。画面を移っても続くよう、ログインの間に 1 つだけ置く
 function SessionCleanupProvider({ deps, state, children }: { deps: AppDeps; state: ReadyState; children: ReactNode }) {
   const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
@@ -613,7 +628,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       // ミッションモードは下端の帯を置かない。つながらないことは、最初の画面の右の列が出す
-      bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} />}
+      bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       banner={
         <>
@@ -717,9 +732,11 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                   <AllowedDomainsContext value={allowed.value}>
                     <AllowFailedContext value={allowed}>
                       <SessionCleanupProvider deps={deps} state={state}>
-                        <SessionMarksContext value={marks}>
-                          <RouterProvider router={router} />
-                        </SessionMarksContext>
+                        <ThemeSaver deps={deps} state={state}>
+                          <SessionMarksContext value={marks}>
+                            <RouterProvider router={router} />
+                          </SessionMarksContext>
+                        </ThemeSaver>
                       </SessionCleanupProvider>
                     </AllowFailedContext>
                   </AllowedDomainsContext>
@@ -984,6 +1001,11 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
     },
     [saveLocale],
   );
+  // アカウントの設定の配色テーマを、端末に控えたテーマより先にする（別の端末で選んだテーマも出す）。ダミーの利用者は見本の値なので合わせない
+  const ownTheme = deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok" ? undefined : state.self.user.color_theme;
+  useEffect(() => {
+    if (ownTheme !== undefined) showTheme(ownTheme);
+  }, [ownTheme]);
   const { appUpdate } = deps;
   const [stale, setStale] = useState(false);
   useEffect(() => appUpdate?.watch(() => setStale(true)), [appUpdate]);

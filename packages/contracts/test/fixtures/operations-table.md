@@ -57,6 +57,7 @@
 | `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |
 | `documents.search` | `/v1/documents/search` | F38 | ツール | — | 読む（read） |
 | `documents.history` | `/v1/documents/history` | F38 | ツール | — | 読む（read） |
+| `ndf_homes.list` | `/v1/ndf_homes/list` | F43 | ツール | — | 読む（read） |
 | `work_repositories.create` | `/v1/work_repositories/create` | F43 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
 | `themes.list` | `/v1/themes/list` | F43 | ツール | — | 読む（read） |
 | `themes.get` | `/v1/themes/get` | F43 | ツール | — | 読む（read） |
@@ -195,7 +196,7 @@
 | F2 の許可されたドメイン（`allowed_domains.*`） | #770 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
-| F43（`work_repositories.*`・`themes.*`） | #813 |
+| F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
 | F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
 | F43 の既存のプロジェクトへ伝える（`consultations.hand`） | #821 |
 | F43（`consultations.*`） | #818 |

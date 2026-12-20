@@ -121,7 +121,7 @@ function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: Readon
     status: status === undefined ? null : status.status,
     status_received_at: status === undefined ? null : status.received_at,
     open_questions: row.open_questions ?? [],
-    ...nullsOf(row, ["state", "continues"]),
+    ...nullsOf(row, ["state", "continues", "ndf_version"]),
   };
 }
 

@@ -39,7 +39,7 @@ describe("createNdfSettingPulls", () => {
     const s = setup(said("open", 42));
     await s.accept([pull()]);
     await s.accept([pull()]);
-    expect(s.calls).toEqual([{ command: "settings-pull acme/web nd-factory/ndf-settings-0000000000a1", input: JSON.stringify(pull().changes) }]);
+    expect(s.calls).toEqual([{ command: "settings-pull acme/web nd-factory/ndf-settings-0000000000a1", input: JSON.stringify({ changes: pull().changes }) }]);
     const results = s.pulls.results();
     expect(results).toEqual([{ change_id: ID, state: "open", number: 42, conflicts: [], problem: null, text: "" }]);
     s.pulls.sent(results);
@@ -63,7 +63,17 @@ describe("createNdfSettingPulls", () => {
     expect(JSON.stringify(s.pulls.results())).not.toContain(SECRET);
   });
 
+  it("プロジェクトの Dockerfile の変更を、ndf設定の変更と一緒に渡す。宛て先の中身が違えば、その中身を返す", async () => {
+    const dockerfile = { content: "FROM ${ND_SESSION_IMAGE}\nRUN apt-get install -y graphviz\n", expected: null };
+    const current = "FROM ${ND_SESSION_IMAGE}\n";
+    const s = setup({ code: 0, stdout: JSON.stringify({ state: "conflict", number: null, conflicts: [], dockerfile_conflict: { current } }), stderr: "" });
+    await s.accept([pull({ changes: [], dockerfile })]);
+    expect(s.calls).toEqual([{ command: "settings-pull acme/web nd-factory/ndf-settings-0000000000a1", input: JSON.stringify({ changes: [], dockerfile }) }]);
+    expect(s.pulls.results()).toEqual([{ change_id: ID, state: "conflict", number: null, conflicts: [], dockerfile_conflict: { current }, problem: null, text: "" }]);
+  });
+
   it.each([
+    ["共通のイメージでない FROM の Dockerfile", pull({ changes: [], dockerfile: { content: "FROM alpine\n", expected: null } }), [TEAM], "setting_refused"],
     ["使用しないチーム", pull(), [], "repo_not_allowed"],
     ["実行を決めるキー", pull({ changes: [{ key: "sample.hook", value: "1", expected: null }] }), [TEAM], "setting_refused"],
     ["リポジトリに置けないキー", pull({ changes: [{ key: "sample.pc", value: "1", expected: null }] }), [TEAM], "setting_refused"],

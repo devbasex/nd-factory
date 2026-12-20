@@ -38,6 +38,7 @@ export function secretsWorld(): LocalWorld {
         display_name: "acme",
         locale: "ja",
         conversation_language: "ja",
+        color_theme: "standard",
         time_zone: "Asia/Tokyo",
         created_at: CREATED_AT,
         logins: [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }],

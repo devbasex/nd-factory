@@ -6,7 +6,7 @@ import { type ContextLevel, contextUsage, LOCAL_STATUS_STALE_SECONDS, type Local
 const STALE_MS = LOCAL_STATUS_STALE_SECONDS * 1000;
 
 export type StatusCell = {
-  id: "model" | "effort" | "context" | "cost" | "limit_5h" | "limit_7d" | "updated" | "workspace" | "version" | "account";
+  id: "model" | "effort" | "context" | "cost" | "limit_5h" | "limit_7d" | "updated" | "workspace" | "version" | "ndf" | "account";
   text: string;
   tone: ContextLevel;
 };
@@ -32,8 +32,11 @@ const textCell = (id: StatusCell["id"], text: string | undefined): StatusCell | 
 
 const present = (cells: readonly (StatusCell | null)[]): StatusCell[] => cells.filter((cell) => cell !== null);
 
-/** ある項目だけを statusline と同じ順に並べる。古い値（更新から 5 分を過ぎたか、更新の時刻が無い）には、運用上限に達したことのほかは注意の調子を付けない */
-export function statusCells(status: LocalSessionStatus | null, now: number): { cells: readonly StatusCell[]; stale: boolean } {
+/**
+ * ある項目だけを statusline と同じ順に並べる。古い値（更新から 5 分を過ぎたか、更新の時刻が無い）には、運用上限に達したことのほかは注意の調子を付けない。
+ * 会話の NDF のバージョン（ndf）は status の外の値で、Claude Code のバージョンの次に置く。status が無ければ、NDF のためだけに行を足さない（下端の帯で読める）
+ */
+export function statusCells(status: LocalSessionStatus | null, now: number, ndf: string | null = null): { cells: readonly StatusCell[]; stale: boolean } {
   if (status === null) return { cells: [], stale: false };
   const stale = isStale(status, now);
   const cost = status.usd_metered;
@@ -48,6 +51,7 @@ export function statusCells(status: LocalSessionStatus | null, now: number): { c
     textCell("updated", status.updated_at),
     textCell("workspace", workspace.join("・")),
     textCell("version", status.claude_code_version),
+    textCell("ndf", ndf ?? undefined),
     textCell("account", status.account_label),
   ]);
   return { cells, stale };

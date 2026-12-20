@@ -64,7 +64,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | nd ランタイム | `apps/nd-runtime/src/` | 登録・常駐・会話ログの読み出しと送信 |
-| NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡し、リポジトリの値は Pull Request にする |
+| NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡し、リポジトリの値と [プロジェクトの Dockerfile](session-images.md#編集のしかた) は Pull Request にする |
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・画面の 3 つの側。前の手順の画面は `me-machine-legacy.tsx` |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
@@ -258,7 +258,7 @@ nd ランタイムは、どの経路の要求も 1 本ずつ送る。前の要�
 | `machine_concurrency.update` | [同時実行の上限](runner.md#同時実行の上限) のコンテナごと（1〜64）とマシン全体（1〜64。null で既定に戻す）を変える。持ち主本人のログインだけが打て、ほかの人のマシンは 404。nd ランタイムへは、ハートビートの応答の `concurrency` で渡す |
 | `machine_runtime.update` | [nd ランタイムの更新](runtime-update.md) を求める。入れる版はサーバーが決める。新しい版が無いか、画面から更新できない版なら 409 `runtime_update_unavailable`。持ち主本人のログインだけが打て、ほかの人のマシンは 404 |
 | `machine_auto_update.update` | 自動の更新をオンかオフにする。打てる人は同じ |
-| `local_sessions.list` | ふだんは本体の会話だけを返す。サブエージェントは、親を指定したときだけ。[会話の状態](machine-conversations.md#会話の状態) が分からなければ、`state` は null。入力の `state` で、置き場が止まっていない会話（`active`。同じ置き場の前の会話も含む）か、止まったか消えた置き場の会話（`ended`）だけに絞れる。止まったかは、[セッションのコンテナ](session-containers.md) ならその状態（停止済み・失敗・削除の途中）で、ほかの置き場はマシンが届けた置き場の状態で決め、画面の一覧の停止中と同じ分け方にする。省くと両方を返す。[バトラー](decisions.md#バトラーに替える) の会話は人が話す会話でないので返さない |
+| `local_sessions.list` | ふだんは本体の会話だけを返す。サブエージェントは、親を指定したときだけ。[会話の状態](machine-conversations.md#会話の状態) が分からなければ、`state` は null。会話の NDF のバージョン（`ndf_version`）は最後のハートビートが載せた値で、載せなければ前の値を残さず null にする（見せ方は [バージョン](repository.md#バージョン)）。入力の `state` で、置き場が止まっていない会話（`active`。同じ置き場の前の会話も含む）か、止まったか消えた置き場の会話（`ended`）だけに絞れる。止まったかは、[セッションのコンテナ](session-containers.md) ならその状態（停止済み・失敗・削除の途中）で、ほかの置き場はマシンが届けた置き場の状態で決め、画面の一覧の停止中と同じ分け方にする。省くと両方を返す。[バトラー](decisions.md#バトラーに替える) の会話は人が話す会話でないので返さない |
 | `session_queues.list` | 自分のマシンの、指したセッションの [キュー](session-queues.md#セッションのキュー) だけを返す。ほかのセッションの行は読まない。まだ届いていないか期限を過ぎていれば空。キューの失敗のうち会話へ自動で対処を頼んだものを `asked` に、今失敗を捌ける会話の役を `triager` に、捌く者が人へ回したものを `escalated` に添える（[キューの失敗を会話へ自動で頼む](decisions.md#キューの失敗を会話へ自動で頼む)）。人が開いた実行（`run`）を添えると、nd ランタイムにその工程ごとの経過を読むよう頼む（[開いた実行の工程ごとの経過](session-queues.md#開いた実行の工程ごとの経過)） |
 | `ndf_settings.list` | 自分の指したマシンの、見る場所 1 つの [NDF の設定](ndf-settings.md#値が届くまで) を返す。まだ届いていなければ空。変更の操作は [正本と受け渡し](ndf-settings.md#正本と受け渡し) にある |
 | `dev_containers.list` | 自分の指したマシンの [開発コンテナ](dev-containers.md) の一覧を返す。まだ届いていなければ空。届いて 0 件のときは、`items` が空の 1 行。持ち主が選び、PC がまだ済ませていないことは `requested` に出す |

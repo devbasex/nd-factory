@@ -1,4 +1,5 @@
 import { Copy, DockerfileParser, From, Onbuild, Run } from "dockerfile-ast";
+import { SESSION_DOCKERFILE_MAX_BYTES } from "@nd-factory/contracts/rows/local";
 import { secretShapeIn } from "./redact.ts";
 
 // プロジェクトの Dockerfile（主リポジトリの .ndf/session.Dockerfile）の守りの検査（docs/nd-factory/detail/session-images.md の「守り」）。
@@ -10,8 +11,8 @@ import { secretShapeIn } from "./redact.ts";
 export const SESSION_DOCKERFILE_PATH = ".ndf/session.Dockerfile";
 /** 共通のイメージのタグを受ける組み立ての引数。組み立ての引数はこれだけで、利用者が足す口は作らない */
 export const SESSION_IMAGE_ARG = "ND_SESSION_IMAGE";
-/** プロジェクトの Dockerfile の大きさの上限（バイト。UTF-8） */
-export const SESSION_DOCKERFILE_MAX_BYTES = 64 * 1024;
+/** プロジェクトの Dockerfile の大きさの上限（バイト。UTF-8）。正本は形（packages/contracts） */
+export { SESSION_DOCKERFILE_MAX_BYTES };
 
 /**
  * 外れた決まり。from は段の FROM が共通のイメージか前の段の名前でない、copy_from と mount_from は `COPY --from` と `RUN --mount` の from が前の段の名前でない、

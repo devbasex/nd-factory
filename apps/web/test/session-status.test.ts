@@ -92,6 +92,12 @@ describe("statusCells", () => {
   it("status が無ければ空", () => {
     expect(statusCells(null, NOW)).toEqual({ cells: [], stale: false });
   });
+
+  it("会話の NDF のバージョンを Claude Code のバージョンの次に置き、status が無ければ NDF のためだけに行を足さない（#1570）", () => {
+    expect(statusCells(full(), NOW, "12.4.29").cells.map((c) => c.id).slice(-3)).toEqual(["version", "ndf", "account"]);
+    expect(statusCells(null, NOW, "12.4.29")).toEqual({ cells: [], stale: false });
+    expect(statusCells(full(), NOW, null).cells.some((c) => c.id === "ndf")).toBe(false);
+  });
 });
 
 describe("SessionStatusBar", () => {
@@ -117,6 +123,11 @@ describe("SessionStatusBar", () => {
     expect(host.querySelector(".nd-status")?.getAttribute("data-open")).toBe("true");
     expect(buttonNamed(host, "詳しく")?.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector("[data-stale]")?.getAttribute("data-stale")).toBe("false");
+  });
+
+  it("会話の NDF のバージョンは「詳しく」の中に出す（#1570）", () => {
+    const host = render(createElement(SessionStatusBar, { status: full(), now: NOW, ndf: "12.4.29" })).host;
+    expect(host.querySelector('[data-folded="true"] [data-cell="ndf"]')?.textContent).toBe("NDF 12.4.29");
   });
 
   it("費用の無い（月額固定の）セッションでは、「詳しく」を開いてもドルが出ない（#884）", () => {

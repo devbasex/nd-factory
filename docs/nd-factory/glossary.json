@@ -1277,6 +1277,36 @@
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
+      "term": "パネル",
+      "context": "platform",
+      "meaning": "パネルの配置の中で、タブ 1 つで開く中身の単位。種類はセッション・チャット・進捗・問い合わせ・エディター・設定・文書（後からターミナル）。設計の承認を待っている",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "パネルの組",
+      "context": "platform",
+      "meaning": "パネルの配置の中で、タブの列を共有するパネルのまとまり。選んでいるタブのパネルだけを出し、組の端へタブを落とすと組が分かれ、タブの列へ落とすとまとまる",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "パネルの配置",
+      "context": "platform",
+      "meaning": "パネルの組の並び・大きさ・タブの順。1024 px 以上で利用者が VS Code のように動かせ、端末ごとに版つきで覚える",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "初めの配置",
+      "context": "platform",
+      "meaning": "何も動かしていない人のパネルの配置。左にセッション、真ん中に会話、右に進捗の並びで、「初めの配置に戻す」でいつでもこの形に戻せる",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "プレビューのタブ",
+      "context": "platform",
+      "meaning": "セッションの一覧で 1 回選んで開いた、題を斜体で出すチャットのタブ。次に別のセッションを選ぶと入れ替わり、ダブルクリック・入力・送信・ドラッグで固定する",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
       "term": "実行の詳細",
       "context": "platform",
       "meaning": "補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出す。従量で払った実行には費用も出す",
@@ -1324,7 +1354,7 @@
     {
       "term": "セットアップ",
       "context": "platform",
-      "meaning": "サインイン直後から最初のセッションまでの 5 つのステップの案内。済んだかは今の状態から決める",
+      "meaning": "サインイン直後から最初のセッションまでの 6 つのステップの案内。済んだかは今の状態から決める",
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
@@ -1569,6 +1599,12 @@
       "source": "docs/nd-factory/detail/users-and-teams.md"
     },
     {
+      "term": "配色テーマ",
+      "context": "identity",
+      "meaning": "フロントの配色。標準（OS の明暗に合わせる）と、VS Code に入っているライト 3 つ・ダーク 3 つから、利用者が設定の「アカウント」かアカウント欄で選ぶ。アカウントの設定に置くので、どの端末でも同じ配色になる。仕事のリポジトリの「テーマ」とは別のもの",
+      "source": "docs/nd-factory/detail/web-foundation.md"
+    },
+    {
       "term": "退会",
       "context": "identity",
       "meaning": "利用者が設定の「アカウント」から自分を消す操作（`users.delete`）。利用者の行・連携ログイン・席・Cognito の利用者をすぐ消し、PC・手元の会話・通知・シークレットなどの残りは定期ジョブが消す。監査ログは残るが、主体を ID だけで持つので名前を引けなくなる。ほかにオーナーのいないチームがあれば 409 `last_owner` で拒む",
@@ -1800,6 +1836,12 @@
       "context": "local",
       "meaning": "ミッションのセッションが ndf-home の外の private のリポジトリに書いてよいと、本人がフロントで決める操作。そのセッションの間だけ効き、会話の文や読んだファイルからは起きない（承認済み・これから作る。#1573）",
       "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "音声入力",
+      "context": "local",
+      "meaning": "会話の入力欄のマイクのボタンで話し、ブラウザーの音声認識が返した文字を欄へ入れること。自動では送らず、人が読んで直してから送る。nd-factory は音声を受け取らず残さない（設計の承認を待つ。#1605）",
+      "source": "docs/nd-factory/voice-input.md"
     }
   ]
 }

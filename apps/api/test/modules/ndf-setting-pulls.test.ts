@@ -89,6 +89,48 @@ describe("Pull Request にする変更", () => {
   });
 });
 
+// プロジェクトの Dockerfile（#1576。detail/session-images.md の「編集のしかた」）。リポジトリの変更と同じ行で PC へ渡す
+describe("プロジェクトの Dockerfile", () => {
+  const TEXT = "FROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y graphviz\n";
+  const SEEN = "a".repeat(64);
+  const FEATURES = { runtime_features: ["repository_settings" as const, "session_dockerfile" as const] };
+
+  it("主リポジトリのセッションから、Dockerfile だけの変更を残して PC へ渡す。宛て先の中身が違えば、最も新しい変更にその中身を返す", async () => {
+    const s = await setup(FEATURES);
+    const { item: first } = await s.create({ changes: [], dockerfile: { content: TEXT, expected: null } });
+    await s.hand();
+    await s.report(first["change_id"], { state: "conflict", dockerfile_conflict: { current: "FROM ${ND_SESSION_IMAGE}\n" } });
+    expect((await s.get()).pulls).toMatchObject([{ change_id: first["change_id"], changes: [], dockerfile: "write", state: "conflict", dockerfile_conflict: { current: "FROM ${ND_SESSION_IMAGE}\n" } }]);
+    const { item: second } = await s.create({ changes: [LIMIT], dockerfile: { content: null, expected: SEEN } });
+    expect(await s.hand()).toEqual({ enabled_team_ids: [TEAM], pulls: [{ change_id: second["change_id"], team_id: TEAM, repository: "acme/Web", number: null, changes: [LIMIT], dockerfile: { content: null, expected: SEEN } }] });
+    await s.report(second["change_id"], { state: "conflict", dockerfile_conflict: { current: null } });
+    const [newest, older] = (await s.get()).pulls;
+    expect(newest).toMatchObject({ dockerfile: "remove", dockerfile_conflict: { current: null } });
+    expect(older).not.toHaveProperty("dockerfile_conflict");
+  });
+
+  it.each([
+    ["サブのリポジトリ", { repository: "acme/api" }, { content: TEXT, expected: null }, FEATURES, 409, "ndf_setting_invalid"],
+    ["共通のイメージでない FROM", {}, { content: "FROM alpine\n", expected: null }, FEATURES, 409, "ndf_setting_invalid"],
+    ["無いと見ていたものを消す", {}, { content: null, expected: null }, FEATURES, 409, "ndf_setting_changed"],
+    ["Dockerfile を受けられない nd ランタイム", {}, { content: TEXT, expected: null }, {}, 409, "runtime_outdated"],
+  ])("%sは断り、何も残さない", async (_name, session, dockerfile, machine, status, reason) => {
+    const s = await setup(machine);
+    s.w.session(session);
+    expect(await s.create({ changes: [], dockerfile })).toMatchObject(refusal(status, reason));
+    expect((await s.get()).pulls).toEqual([]);
+  });
+
+  it("何も変えない変更は断る。操作の記録には、ファイルの場所と追加・変更・削除だけを残す", async () => {
+    const s = await setup(FEATURES);
+    expect(await s.create({ changes: [] })).toMatchObject(refusal(409, "ndf_setting_invalid"));
+    await s.create({ changes: [], dockerfile: { content: TEXT, expected: SEEN } });
+    const row = s.w.table.rows("audit").find((r) => r["operation"] === "ndf_setting_pulls.create" && r["item_index"] !== undefined && r["result"] !== undefined && JSON.stringify(r).includes("session.Dockerfile"));
+    expect(row).toMatchObject({ settings: [{ scope: "repo", key: ".ndf/session.Dockerfile", action: "change" }] });
+    expect(JSON.stringify(s.w.table.rows("audit"))).not.toContain("graphviz");
+  });
+});
+
 describe("守り", () => {
   it.each([
     [{ changes: [{ ...LIMIT, key: "sample.none" }] }, 409, "ndf_setting_not_allowed"],

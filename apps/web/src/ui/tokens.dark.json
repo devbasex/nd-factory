@@ -172,6 +172,32 @@
       "$value": "#eb9a7b",
       "$type": "color"
     },
+    "code": {
+      "comment": {
+        "$value": "{color.muted}",
+        "$type": "color"
+      },
+      "keyword": {
+        "$value": "{color.tone.running.text}",
+        "$type": "color"
+      },
+      "string": {
+        "$value": "{color.tone.waiting.text}",
+        "$type": "color"
+      },
+      "number": {
+        "$value": "{color.tone.done.text}",
+        "$type": "color"
+      },
+      "title": {
+        "$value": "{color.link}",
+        "$type": "color"
+      },
+      "deletion": {
+        "$value": "{color.tone.failed.text}",
+        "$type": "color"
+      }
+    },
     "brand": {
       "google": {
         "bg": {

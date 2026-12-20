@@ -59,6 +59,7 @@ const session = (over: Partial<SessionRow> = {}): SessionRow => ({
   open_questions: [],
   state: null,
   continues: null,
+  ndf_version: null,
   ...over,
 });
 

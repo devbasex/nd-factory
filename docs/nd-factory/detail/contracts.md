@@ -5,7 +5,7 @@ covers:
   - "packages/contracts/generated/**"
   - "packages/contracts/schema/**"
   - "packages/contracts/scripts/**"
-  - "packages/contracts/*/!(ndf-run|triage|relay-rules|secret-rules|secret-sources|answerable|queue-failures|queue-order|triage-window).ts"
+  - "packages/contracts/*/!(ndf-run|triage|relay-rules|secret-rules|secret-sources|answerable|queue-failures|queue-order|triage-window|ndf-home).ts"
   - "packages/contracts/src/api-env.ts"
   - "packages/contracts/src/hook-notice.ts"
   - "packages/contracts/src/image-lines.ts"
@@ -38,6 +38,7 @@ covers:
   - "packages/contracts/src/operation.ts"
   - "packages/contracts/src/client.ts"
   - "packages/contracts/src/settings.ts"
+  - "packages/contracts/src/values.ts"
 ---
 # スキーマの正本（contracts）
 
