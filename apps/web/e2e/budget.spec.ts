@@ -370,7 +370,12 @@ async function searchNdfSetting(page: Page, user: ActionCounter, scope?: string)
   await expect(account).toBeVisible({ timeout: 10_000 });
   await user.press(account.getByRole("button").first());
   await user.press(account.getByRole("link", { name: "ndf設定", exact: true }));
-  if (scope !== undefined) await user.press(main(page).getByRole("group", { name: "スコープ" }).getByRole("button", { name: scope, exact: true }));
+  if (scope !== undefined) {
+    const chosen = main(page).getByRole("group", { name: "スコープ" }).getByRole("button", { name: scope, exact: true });
+    await user.press(chosen);
+    // 人と同じく、スコープが切り替わったのを見てから検索する。切り替わる前の欄へ打つと、入れた語が切り替えで消える
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+  }
   await user.fill(main(page).getByLabel("設定を検索"), "fix_turns");
   const edit = main(page).locator(`[data-ndf-key="${TURNS}"] [data-part="ndf-edit"]`);
   await expect(edit).toBeVisible();

@@ -302,7 +302,10 @@ function Settings({ value, scope, filter: { only, setOnly }, editing }: { value:
   const { t, locale } = useI18n();
   const [search, setSearch] = useSearchParams();
   const [query, setQuery] = useState("");
-  const open = search.get("key");
+  // 検索で 1 件に絞れて開いた行。URL を書き換えない。react-router の setSearch は描いた時の URL から次を作るので、
+  // スコープを切り替えた直後の入力で書くと、切り替えを上書きしてスコープが戻る
+  const [found, setFound] = useState<string | null>(null);
+  const open = found ?? search.get("key");
   const set = (name: string, next: string | null) =>
     setSearch(
       (before) => {
@@ -325,8 +328,12 @@ function Settings({ value, scope, filter: { only, setOnly }, editing }: { value:
   // 検索で 1 件に絞れたら、その行を開いて値の欄を見せる（fewer-actions.md の N1）。開いた後は、ほかの行と同じく押して閉じられる
   const searchFor = (words: string) => {
     setQuery(words);
-    const found = shownFor(words).rows;
-    if (words !== "" && found.length === 1 && found[0] !== undefined) set("key", found[0].key);
+    const shown = shownFor(words).rows;
+    if (words !== "" && shown.length === 1 && shown[0] !== undefined) setFound(shown[0].key);
+  };
+  const toggle = (key: string) => {
+    setFound(null);
+    set("key", open === key ? null : key);
   };
   return (
     <>
@@ -350,7 +357,7 @@ function Settings({ value, scope, filter: { only, setOnly }, editing }: { value:
           <h2>{group}</h2>
           <ul className="nd-settings-items">
             {members.map((row) => (
-              <SettingItem key={row.key} row={row} scope={scope} editing={editing} open={open === row.key} onToggle={() => set("key", open === row.key ? null : row.key)} />
+              <SettingItem key={row.key} row={row} scope={scope} editing={editing} open={open === row.key} onToggle={() => toggle(row.key)} />
             ))}
           </ul>
         </section>
