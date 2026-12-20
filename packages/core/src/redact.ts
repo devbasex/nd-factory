@@ -1,7 +1,7 @@
 import { SECRET_SHAPES } from "@nd-factory/contracts/data";
 
 // 値の木を写し、秘密の鍵の名前の下の値と、秘密の形に当たる文字列を伏せる。秘密の形は漏れの検査と同じデータを読む
-// 画面でも動くよう node: の組み込みを読まない（決定 6）
+// フロントでも動くよう node: の組み込みを読まない（決定 6）
 
 const REDACTED = "[redacted]";
 const CYCLE = "[cycle]";

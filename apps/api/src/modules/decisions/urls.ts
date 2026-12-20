@@ -14,7 +14,7 @@ const SEGMENT = "[A-Za-z0-9._~%+@,=-]+";
 const TARGET = `(?:pull/\\d+(?:/(?:files|commits|checks))?|issues/\\d+|commit/[0-9a-f]{7,40}|blob/[0-9a-f]{40}(?:/${SEGMENT})+|actions/runs/\\d+(?:/job/\\d+)?)`;
 const FRAGMENT = "(?:#(?:L\\d+(?:-L\\d+)?|issuecomment-\\d+|discussion_r\\d+|pullrequestreview-\\d+))?";
 const ALLOWED = new RegExp(`^${REPO}/${TARGET}${FRAGMENT}$`);
-// 画面やブラウザーが畳む区切り（. と .. と、その符号化）
+// フロントやブラウザーが畳む区切り（. と .. と、その符号化）
 const DOT_SEGMENT = /\/(?:\.|%2e){1,2}(?:[/#]|$)/i;
 
 export const isAllowedUrl = (url: string): boolean => ALLOWED.test(url) && !DOT_SEGMENT.test(url);
@@ -91,7 +91,7 @@ const cleanOnce = (markdown: string): string => {
 
 const PASSES = 4;
 
-/** Markdown の中の、条件を外れた URL を替える。画面と同じ解釈で取り出し、書き戻した文をもう一度読んでも変わらないことまで確かめる */
+/** Markdown の中の、条件を外れた URL を替える。フロントと同じ解釈で取り出し、書き戻した文をもう一度読んでも変わらないことまで確かめる */
 export function cleanMarkdown(markdown: string): string {
   let text = markdown;
   for (let pass = 0; pass < PASSES; pass += 1) {

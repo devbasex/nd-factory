@@ -67,7 +67,7 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">,
   return {
     kind: notice.kind,
     url: noticeUrl(deps.webOrigin, notice),
-    // 依頼の ID を印にする。同じ依頼の通知は端末で 1 つにまとまり、答えた画面がこの印で閉じる
+    // 依頼の ID を印にする。同じ依頼の通知は端末で 1 つにまとまり、答えたフロントがこの印で閉じる
     tag: notice.target_id,
     issues: hidden ? [] : notice.issue_numbers,
     // 仕事のリポジトリでは、変わる動作の 1 文も載せない

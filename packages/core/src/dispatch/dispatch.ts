@@ -477,7 +477,7 @@ async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemCla
   const claimed = await reachIdempotency(c, () => claimIdempotency(req.deps.db, claim, req.deps.clock, req.log));
   switch (claimed.kind) {
     case "replay":
-      // サインインの成功は画面がセッションの開始として扱うため、サインアウトしたセッションへは返さない
+      // サインインの成功はフロントがセッションの開始として扱うため、サインアウトしたセッションへは返さない
       if (op.name === SESSIONS_CREATE && claimed.result.ok && (await signedOut(c))) return done(failure(409, "state_mismatch"));
       return done(replayedResult(c, index, claimed.result));
     case "in_progress":

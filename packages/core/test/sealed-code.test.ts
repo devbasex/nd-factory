@@ -5,7 +5,7 @@ import { createOpeningKey, sealCode } from "../src/sealed-code.ts";
 const CODE = "example-auth-code#example-state";
 
 describe("sealCode と createOpeningKey", () => {
-  it("画面が封じた認証コードを、ログインのキーペアだけが開け、暗号文は形の正本の形に合う", async () => {
+  it("フロントが封じた認証コードを、ログインのキーペアだけが開け、暗号文は形の正本の形に合う", async () => {
     const key = await createOpeningKey();
     const sealed = await sealCode(key.publicKey, CODE);
     expect(sealedCode.safeParse(sealed).success).toBe(true);

@@ -15,7 +15,7 @@ import { runtimeOutdated } from "./limits.ts";
 import { machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
 import { buildRegister, ownerNameColumn, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
 
-// コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。画面が登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
+// コマンド 1 つの登録（machines.md の「コマンド 1 つの登録」）。フロントが登録コードと確認コードを作り、マシンは登録コードを Bearer に載せて
 // 端末キーで署名した要求を 2 本送る（見つけた・確認）。token は確認コードが合ったときだけ、そのキーに結んで返す。
 // 登録コードと確認コードは要約値だけを持ち、ログに出さない
 
@@ -45,7 +45,7 @@ function sameDigest(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
 }
 
-// 画面に出す OS ごとのコマンド。配布物の取得と SHA-256 の照合・setup を 1 行にする。値がそろわなければ null
+// フロントに出す OS ごとのコマンド。配布物の取得と SHA-256 の照合・setup を 1 行にする。値がそろわなければ null
 export async function setupCommandsOf(deps: Pick<MachineDeps, "downloads" | "apiUrl" | "responseChain">, code: string): Promise<{ macos: string; linux: string } | null> {
   if (deps.downloads === null || deps.apiUrl === null) return null;
   const pin = deps.responseChain === null ? "" : ` --distribution-key ${await distributionKeyOf(deps.responseChain)}`;
@@ -95,7 +95,7 @@ export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
   };
 }
 
-// 画面の進み。期限は待っている・見つかった間だけ効く。登録の後は、マシンが Docker の様子を知らせたら動作環境の確認へ進む
+// フロントの進み。期限は待っている・見つかった間だけ効く。登録の後は、マシンが Docker の様子を知らせたら動作環境の確認へ進む
 function stepOf(row: RegistrationRow, machine: MachineRow | null, nowMs: number): string {
   if (row.state === "waiting" || row.state === "found") return nowMs > Date.parse(row.expires_at) ? "expired" : row.state;
   if (row.state === "declined" || row.state === "failed") return row.state;
@@ -131,7 +131,7 @@ export function machineRegistrationsGetHandler(deps: MachineDeps): Handler {
   };
 }
 
-// 見つかったマシンの確認コードを作り直して返す。画面を読み直して確認コードが消えた人が、同じ登録を続けるために呼ぶ。
+// 見つかったマシンの確認コードを作り直して返す。フロントを読み直して確認コードが消えた人が、同じ登録を続けるために呼ぶ。
 // 前の確認コードは使えなくなる。違えた回数は戻さないので、試せる回数は 1 回の登録で 3 回のまま
 export function machineRegistrationsConfirmCodeHandler(): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {

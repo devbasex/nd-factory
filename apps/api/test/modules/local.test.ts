@@ -1392,7 +1392,7 @@ describe("messagesCreate のログと操作の記録", () => {
   });
 });
 
-// ---- 手元の入力（画面からの、問いへの答え #400 と会話の文 #401） ----
+// ---- 手元の入力（フロントからの、問いへの答え #400 と会話の文 #401） ----
 
 const QUESTION = `${"0123456789abcdef".repeat(2)}-1767000000000`;
 
@@ -1720,7 +1720,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(ids(await list({ messages: true }))).toEqual([1, 3, 4].map(inputId));
   });
 
-  it("画面の操作で送った会話の文は、持ち主の呼び名と一緒に渡る。応答の停止だけなら呼び名を付けない（#944）", async () => {
+  it("フロントの操作で送った会話の文は、持ち主の呼び名と一緒に渡る。応答の停止だけなら呼び名を付けない（#944）", async () => {
     const s = await online();
     expect(await s.heartbeat({ sessions: [{ ...MAIN, name: "acme-organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" }], dev_container_input: true })).toBe(200);
     const ctx = { principal: human(OWNER), db: s.e.userDb, clock: s.e.deps.clock } as unknown as HandlerContext;
@@ -1738,7 +1738,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(await list()).toMatchObject({ owner_name: "acme-owner", inputs: [{ interrupt: true }, { answers: ["続けて"] }] });
   });
 
-  it("「会話に対処を頼む」の文は出所を持ち、画面の一覧とマシンへ出所ごと渡る。出所を読めない前の版には渡さず、人の文は出所無しのまま（#1085）", async () => {
+  it("「会話に対処を頼む」の文は出所を持ち、フロントの一覧とマシンへ出所ごと渡る。出所を読めない前の版には渡さず、人の文は出所無しのまま（#1085）", async () => {
     const s = await online();
     expect(await s.heartbeat({ sessions: [{ ...MAIN, name: "acme-organizer", started_at: "2026-12-11T03:00:00.000Z", ndf_version: "11.4.7" }], dev_container_input: true })).toBe(200);
     const ctx = { principal: human(OWNER), db: s.e.userDb, clock: s.e.deps.clock } as unknown as HandlerContext;

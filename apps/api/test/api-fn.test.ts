@@ -236,7 +236,7 @@ describe("defaultApiDeps", () => {
     expect(PROJECT_OPERATIONS).toHaveLength(27);
   });
 
-  // 経路だけが抜けると、どちらの単体テストも通ったまま、画面からの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。
+  // 経路だけが抜けると、どちらの単体テストも通ったまま、フロントからの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。
   // apps は infra を import しないので、経路の一覧は文字として読む。#4 の操作は、一覧が操作の表から引く
   it("処理を持つ操作は、まだつながない audit_records.list のほか、どれもスタックの経路の一覧にある", () => {
     const routed = new Set([...readFileSync(new URL("../../../infra/lib/api-operations.ts", import.meta.url), "utf8").matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map((m) => m[1]));
@@ -250,7 +250,7 @@ describe("defaultApiDeps", () => {
     expect(deps.operations).toBe(OPERATIONS);
   });
 
-  it("#4 と #5 と #8 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・画面の表にそろう（条件 37・I14）", () => {
+  it("#4 と #5 と #8 の操作は、形が決まり、経路・MCP のツール（人だけの操作は対になる読み出しのツール）・フロントの表にそろう（条件 37・I14）", () => {
     const tools = new Set((mcpToolsData as readonly { name: string }[]).map((t) => t.name));
     const screens = readFileSync(new URL("../../../docs/nd-factory/detail/web-routes.md", import.meta.url), "utf8");
     const screenOps = new Set([...screens.matchAll(/^\| R\d+ `[^`]+` \|.*$/gm)].flatMap((m) => [...m[0].matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((o) => o[1])));
@@ -260,7 +260,7 @@ describe("defaultApiDeps", () => {
       if (!ROUTES.some((r) => r.operation === op.name)) out.push(`${op.name}: 経路が無い`);
       const tool = op.humanOnly === "always" ? op.mcpRead : op.name;
       if (tool === null || !tools.has(tool)) out.push(`${op.name}: MCP のツールが無い`);
-      if (!screenOps.has(op.name)) out.push(`${op.name}: 画面の表に無い`);
+      if (!screenOps.has(op.name)) out.push(`${op.name}: フロントの表に無い`);
       return out;
     });
     expect(gaps).toEqual([]);
@@ -269,7 +269,7 @@ describe("defaultApiDeps", () => {
   it("利用者が呼ぶ操作のうち API の処理が無いものは、UNSERVED_OPERATIONS とちょうど同じ（#829・#958）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !(op.name in deps.handlers)).map((op) => op.name);
-    // 画面は、この一覧の操作を呼ぶ項目を隠す。処理を作ったら一覧から外す
+    // フロントは、この一覧の操作を呼ぶ項目を隠す。処理を作ったら一覧から外す
     expect(missing).toEqual([...UNSERVED_OPERATIONS]);
   });
 

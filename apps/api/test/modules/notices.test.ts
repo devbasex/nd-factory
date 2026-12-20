@@ -99,7 +99,7 @@ function setup() {
 }
 
 describe("人を待つものを知らせる（S5-1）", () => {
-  it("承認の依頼ができると、始めた人の Web Push と Slack に届き、URL は承認の画面を指す", async () => {
+  it("承認の依頼ができると、始めた人の Web Push と Slack に届き、URL は承認のページを指す", async () => {
     const s = setup();
     const phone = device();
     expect(await s.add(phone.item)).toMatchObject({ ok: true });
@@ -115,7 +115,7 @@ describe("人を待つものを知らせる（S5-1）", () => {
     const push = s.sent.find((r) => r.url === phone.item.endpoint);
     expect(push?.headers.get("content-encoding")).toBe("aes128gcm");
     expect(push?.headers.get("authorization")).toContain(VAPID.publicKey);
-    // 題は「承認: 何を承認するか」。依頼の題は詳しい内容を出さない通知先には載せない。tag は依頼の ID（答えた画面がこれで閉じる）
+    // 題は「承認: 何を承認するか」。依頼の題は詳しい内容を出さない通知先には載せない。tag は依頼の ID（答えたフロントがこれで閉じる）
     expect(phone.open(push?.body as Buffer)).toEqual({ title: "承認: 設計の承認", body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: notice?.["target_id"], kind: "approval" });
     // 設定が切なら、本文は何を承認するか・課題の番号・CI の 1 文と ID だけの URL で、名前も Issue の題も持たない
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";

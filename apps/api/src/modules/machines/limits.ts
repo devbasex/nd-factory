@@ -47,7 +47,7 @@ export function localLimitsOf(env: Readonly<Record<string, string | undefined>>)
 // 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（machines.md の「設定の値」）
 const ONLINE_WINDOW_MS = 600_000;
 
-// 検証できない応答を受けたという報告を、画面に出し続ける長さ
+// 検証できない応答を受けたという報告を、フロントに出し続ける長さ
 const REPORT_WINDOW_MS = 7 * 86_400_000;
 
 // machines.list の 1 行の型は、契約の操作の定義から導く（手で写さない。MVV Value 13）

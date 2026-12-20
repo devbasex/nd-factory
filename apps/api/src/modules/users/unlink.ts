@@ -21,7 +21,7 @@ const reject = (reason: UnlinkRejectReason): UnlinkPlan => ({ kind: "reject", re
 // 書く前の照合。上から順に、最初に当たった結果を返す（詳細設計の planUnlink の表）
 export function planUnlink(read: UnlinkRead, item: { readonly boundAuthTime: string; readonly idempotencyKey: string }, run: { readonly attemptId: string; readonly nowMs: number }): UnlinkPlan {
   const login = read.login.row;
-  // 画面が読んだ後に、別のタブで連携を解除して結び直した
+  // フロントが読んだ後に、別のタブで連携を解除して結び直した
   if (item.boundAuthTime !== login.bound_auth_time) return reject("version_mismatch");
   if (read.binding === null || read.binding.row.user_id !== read.user.row.user_id) return reject("state_mismatch");
   // 最後のログインは予約を取らずに返す（Cognito を呼ばない）

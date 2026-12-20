@@ -126,7 +126,7 @@ describe("ユーザーの変更", () => {
     expect((await s.get()).changes[0]).toMatchObject({ value: "4", delivered: { done: 1, here_at: new Date(s.w.now.ms).toISOString() } });
   });
 
-  it("編集と削除ができる。画面で見ていた値と違えば変えない", async () => {
+  it("編集と削除ができる。フロントで見ていた値と違えば変えない", async () => {
     const s = await setup();
     await s.change({ scope: "user" });
     expect(await s.change({ scope: "user", value: "9" })).toMatchObject(refusal(409, "ndf_setting_changed"));
@@ -206,7 +206,7 @@ describe("廃止したコンテナのスコープ（#1196）", () => {
     expect(s.w.table.rows("local").filter((row) => String(row["sk"]).startsWith("NDF_CHANGE"))).toEqual([]);
   });
 
-  it("前の版が残した渡す前の変更は、PC へ渡さずに取り消し、画面にも返さない。所有PC の同じキーの変更は妨げない", async () => {
+  it("前の版が残した渡す前の変更は、PC へ渡さずに取り消し、フロントにも返さない。所有PC の同じキーの変更は妨げない", async () => {
     const s = await setup();
     const retired = seedRetired(s, 1, "pending");
     const handed = seedRetired(s, 2, "handed");

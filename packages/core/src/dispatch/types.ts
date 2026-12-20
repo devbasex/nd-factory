@@ -28,7 +28,7 @@ export type RequestFault = { readonly status: 400; readonly reason: BodyFaultRea
 
 export type OperationCall = {
   readonly endpoint: CallEndpoint;
-  // 入口。人の token は画面、委任の token は受け口 user で API・受け口 mcp で MCP
+  // 入口。人の token はフロント、委任の token は受け口 user で API・受け口 mcp で MCP
   readonly channel: AuditChannel;
   readonly operation: string;
   readonly token: string | null;

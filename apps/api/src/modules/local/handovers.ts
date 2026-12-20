@@ -10,7 +10,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
 
 // 相談から既存のプロジェクトへ伝える（docs/nd-factory/detail/work-repository.md の「既存のプロジェクトへ伝える」）。
-// 人が画面で読んだ文だけを、本人のマシンの nd ランタイムが本人の GitHub のログインで Issue にする（I39）。
+// 人がフロントで読んだ文だけを、本人のマシンの nd ランタイムが本人の GitHub のログインで Issue にする（I39）。
 // 渡す文は、nd ランタイムへ 1 回だけ渡し、渡したらサーバーから消す。応答が無くても、二重に作らない。文とパスはログと記録に出さない
 
 export type HandItem = { readonly project_id: string; readonly repository: string; readonly private: boolean; readonly texts: HandoverTexts; readonly read: string };
@@ -32,7 +32,7 @@ export async function handoverOf(deps: LocalDeps, ctx: HandlerContext, row: Sess
   if (!hasMvvPrerequisite(item.texts)) return { status: 409, reason: "mvv_prerequisite_missing" };
   // 読んだ後に文・送信先・公開の範囲のどれかが変わった
   if (handoverDigest(item) !== item.read) return { status: 409, reason: "read_changed" };
-  // API が知るのは仕事のリポジトリの名前と、相談が theme.md を置くフォルダだけ。テーマと文書のパスは画面が照らす
+  // API が知るのは仕事のリポジトリの名前と、相談が theme.md を置くフォルダだけ。テーマと文書のパスはフロントが照らす
   const paths = row.consultation?.folder === undefined ? [] : [row.consultation.folder];
   if (handoverFindings(item.texts, { workRepository: work ?? row.repository, paths }).blocked.length > 0) return { status: 409, reason: "handover_blocked" };
   // 確かめられなければ公開とみなす。読んだときに private と見せていれば、違うので作らない

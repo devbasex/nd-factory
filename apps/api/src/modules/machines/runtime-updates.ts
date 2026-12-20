@@ -22,9 +22,9 @@ export function releaseOf(value: string | null): ReleasedRuntime | null {
   return compareVersions(version, version) === null ? null : { version, manifest: manifest === undefined || manifest === "" ? null : manifest };
 }
 
-// 求めたか始めた更新が、この長さのあいだ進まなければ、応答が無いと画面に出す。取得できなかった自動の更新をやり直すまでの長さにも使う
+// 求めたか始めた更新が、この長さのあいだ進まなければ、応答が無いとフロントに出す。取得できなかった自動の更新をやり直すまでの長さにも使う
 const STALLED_MS = 10 * 60_000;
-// 求めてからこの長さのあいだは、画面の読み出しのたびにマシンを起こす（受け取りそこねを防ぐ。containers.ts と同じ形）
+// 求めてからこの長さのあいだは、フロントの読み出しのたびにマシンを起こす（受け取りそこねを防ぐ。containers.ts と同じ形）
 const WAKE_WINDOW_MS = 60_000;
 
 const older = (version: string, than: string): boolean => {
