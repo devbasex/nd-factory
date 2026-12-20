@@ -35,6 +35,7 @@ import {
   devContainerRequest,
   containerHostState,
   containerId,
+  failureText,
   fileId,
   gapReason,
   handoffBody,
@@ -444,6 +445,8 @@ const triageShapes = <E extends z.ZodRawShape>(extra: E) => {
     z.strictObject({ ...ident, action: z.literal("escalate"), relay: relayMaterial }),
     // 取り下げる。`ndf ask` の質問と検証依頼だけ。受けたら nd ランタイムが NDF で質問を取り下げる
     z.strictObject({ ...ident, action: z.literal("withdraw"), reason: triageText }),
+    // キューの失敗を人へ回す（#1507）。digest は、頼む文に書かれた失敗の要約値。reason は人へ回すわけ、todo は人がすること
+    z.strictObject({ ...ident, action: z.literal("escalate-failure"), reason: failureText, todo: failureText }),
   ]);
 };
 // コンテナの中のコマンドが共有の場所へ書く返し。どのコンテナのものかは、書いた場所で nd ランタイムが決める

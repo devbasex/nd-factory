@@ -103,6 +103,13 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     expect(runtime.seen[0]).toMatchObject({ action: "withdraw", reason: "自分で決めた" });
   });
 
+  it("キューの失敗を人へ回す返しは、わけと人がすることを送る。どちらかが無ければ 2 で終わる（#1507）", async () => {
+    const runtime = fakeRuntime({ result: "recorded" });
+    expect((await command(["escalate-failure", DIGEST, "--reason", "権限が無い", "--todo", "権限を付ける"], { sleep: runtime.sleep })).code).toBe(0);
+    expect(runtime.seen[0]).toMatchObject({ action: "escalate-failure", digest: DIGEST, reason: "権限が無い", todo: "権限を付ける" });
+    expect((await command(["escalate-failure", DIGEST, "--reason", "権限が無い"])).code).toBe(2);
+  });
+
   it("決めた時間のうちに結果が届かなければ 1 で終わり、返しを残さない", async () => {
     const { code, err } = await command(["withdraw", DIGEST, "--reason", "x"], { sleep: async () => undefined });
     expect(code).toBe(1);

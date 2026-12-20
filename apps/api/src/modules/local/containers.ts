@@ -1,13 +1,15 @@
 import { type HeartbeatContainers, type HeartbeatQueue, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
-import { queueFailures } from "@nd-factory/contracts/queue-failures";
+import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from "@nd-factory/contracts/queue-failures";
+import type { Triager } from "@nd-factory/contracts/triage";
 import { sameValue } from "@nd-factory/contracts/row-codec";
 import {
   branchName,
   type Consultation,
   type ContinueFrom,
   DISMISSED_RUNS_MAX,
+  FAILURE_TEXT_MAX,
   type LocalInputRow,
   type LocalSessionRow,
   type MachineRow,
@@ -43,7 +45,7 @@ import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts"
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
-import { type AskAudit, askConversationWrites, askedFailures, autoAskWrites, conversationOf } from "./queue-asks.ts";
+import { type AskAudit, askConversationWrites, askedFailures, autoAskWrites, conversationOf, failureOfDigest, triagerOf } from "./queue-asks.ts";
 import { ANY, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
@@ -72,7 +74,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "restart_at" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "resumed_at" | "restart_at" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -196,10 +198,44 @@ const queuesListHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   if (ctx.principal.kind === "human" && item.run !== undefined) await markQueueViewed(ctx.db, machine.machine_id, sessionId, item.run, nowMs, deps.log);
   const row = await readQueue(ctx.db, machine.machine_id, sessionId, nowMs);
   if (row === null) return EMPTY_LIST;
-  // 会話へ対処を頼んだ失敗。失敗が無ければ、会話への文を読まない
-  const asked = queueFailures(row.queue).length === 0 ? [] : askedFailures(sessionId, row.queue, await readInputs(ctx.db, machine.machine_id, nowMs));
-  return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at, asked }], next_cursor: null }, writes: [] };
+  const triage = await failureTriageOf(ctx.db, machine.machine_id as Id<"mch">, row, nowMs);
+  return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at, ...triage }], next_cursor: null }, writes: [] };
 };
+
+// キューの失敗の捌き（#1507）。会話へ頼んだ失敗・今捌ける会話の役・捌く者が人へ回した失敗。失敗が無ければ、会話と会話への文を読まない
+async function failureTriageOf(db: Db, machineId: Id<"mch">, { session_id, queue }: SessionQueueRow, nowMs: number) {
+  const stops = queueStops(queue, nowMs);
+  if (stops.length === 0) return { asked: [] };
+  const [container, sessions, inputs] = await Promise.all([load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id }), "local"), readSessions(db, machineId), readInputs(db, machineId, nowMs)]);
+  const escalated = (container?.row.escalated_failures ?? []).filter((e) => stops.some((s) => s.repo === e.repo && s.name === e.name && s.reason === e.reason && isEscalated(s.since, e.at)));
+  return { asked: askedFailures(session_id, stops, inputs, sessions), triager: container === null ? null : triagerOf(container.row, sessions, nowMs), escalated };
+}
+
+/**
+ * 捌く者がキューの失敗を人へ回した（#1507）。理由と人がすることを、セッションのコンテナの行に残す。同じ失敗への前の印は置き換える。
+ * 要約値が指す失敗が今のキューに無ければ null。by は返した者（頼んだ会話の役。分からなければ今捌ける役）
+ */
+export async function escalateFailure(
+  db: Db,
+  machineId: Id<"mch">,
+  { container_id, digest, reason, todo }: { readonly container_id: string; readonly digest: string; readonly reason: string; readonly todo: string },
+  nowMs: number,
+  audit: (by: Triager) => TransactItem,
+): Promise<{ readonly written: boolean; readonly by: Triager; readonly title: string; readonly repository: string } | null> {
+  const container = (await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: container_id }), "local"))?.row ?? null;
+  const queue = container === null ? null : await readQueue(db, machineId, container_id, nowMs);
+  const fact = queue === null ? null : failureOfDigest(queue.queue, digest, nowMs);
+  if (container === null || fact === null) return null;
+  const [sessions, inputs] = await Promise.all([readSessions(db, machineId), readInputs(db, machineId, nowMs)]);
+  const by = askedFailures(container_id, [fact], inputs, sessions)[0]?.by ?? triagerOf(container, sessions, nowMs) ?? "organizer";
+  const at = new Date(nowMs).toISOString();
+  const rest = (container.escalated_failures ?? []).filter((e) => e.repo !== fact.repo || e.name !== fact.name);
+  // 会話の AI が書いた文なので、伏せ字を通す
+  const clean = (text: string): string => [...(redact(text) as string)].slice(0, FAILURE_TEXT_MAX).join("");
+  const escalated = { repo: fact.repo, name: fact.name, reason: fact.reason, why: clean(reason), todo: clean(todo), at };
+  const { ok } = await writeAtomically(db, [patched(container, { escalated_failures: [...rest, escalated].slice(-DISMISSED_RUNS_MAX) }, at), audit(by)]);
+  return { written: ok, by, title: failureTitle(fact), repository: container.repository };
+}
 
 type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly continue_from?: ContinueFrom };
 
@@ -650,14 +686,23 @@ export async function sessionNumberLists(db: Db, { machineId, userId }: { readon
 
 /**
  * キューの項目に、今の結果と理由で初めて届いた時刻（since）を付ける。NDF は項目の時刻を返さないので、前に届いたキューに同じ項目
- * （リポジトリ・名前・結果・理由が同じ）があればその時刻を引き継ぎ、無ければ届いた時刻にする。画面は、古い失敗かを見分けるのに使う
+ * （リポジトリ・名前・結果・理由が同じ）があればその時刻を引き継ぎ、無ければ届いた時刻にする。画面は、古い失敗かを見分けるのに使う。
+ * 計画に載っていない止まった実行にも、同じ止まり（最終更新まで同じ）の時刻を引き継いで付ける。失敗を捌く期限を、ここから数える（#1507）
  */
 function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt: string): SessionQueue {
   const items = queue.items.map(({ since: _sent, ...item }) => {
     const same = before?.items.find((b) => b.repo === item.repo && b.name === item.name && b.result === item.result && b.reason === item.reason);
     return { ...item, since: same?.since ?? receivedAt };
   });
-  return { ...queue, items };
+  const stray = new Set(strayStops(queue));
+  const strayBefore = before === null ? [] : strayStops(before);
+  const runs = queue.runs.map((run) => {
+    const { since: _sent, ...rest } = run;
+    if (!stray.has(run)) return rest;
+    const same = strayBefore.find((b) => b.repo === run.repo && b.issue === run.issue && b.result === run.result && b.updated_at === run.updated_at);
+    return { ...rest, since: same?.since ?? receivedAt };
+  });
+  return { ...queue, items, runs };
 }
 
 /** キューの失敗を会話へ自動で頼むのに要るもの（#1084）。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */
@@ -674,12 +719,12 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
   for (const { session_id, queue: sent } of queues) {
     const container = containers.find((row) => row.session_id === session_id);
     if (container === undefined) continue;
-    // 項目が無ければ、前のキューを読まない
-    const before = sent.items.length === 0 ? null : await readQueue(db, machineId, session_id, nowMs);
+    // 項目も止まった実行も無ければ、前のキューを読まない
+    const before = sent.items.length === 0 && strayStops(sent).length === 0 ? null : await readQueue(db, machineId, session_id, nowMs);
     const queue = stampSince(sent, before?.queue ?? null, received_at);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
     await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
-    if (ask === undefined || queueFailures(queue).length === 0) continue;
+    if (ask === undefined || queueFailures(queue, nowMs).length === 0) continue;
     read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };
     const writes = autoAskWrites({ machineId, container, queue, ...read, ...ask });
     // 書けなければ、次のハートビートで同じ失敗をまた頼む

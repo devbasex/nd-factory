@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -134,9 +134,12 @@ const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
 
 // 会話へ自動で対処を頼んだ失敗（#1084）。キューの項目と理由で失敗を指し、at は頼んだ時刻。頼んだ文が残っている間（24 時間）だけ返す。
 // 行には持たず、読むたびに会話への文から決める。数はキューの失敗の数を超えない
-const askedFailure = dismissedItem.extend({ at });
-// セッションのキュー。received_at は nd ランタイムから受けた時刻。asked は、そのキューの失敗のうち会話へ対処を頼んだもの
-const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at, asked: z.array(askedFailure).max(QUEUE_ITEMS_MAX + QUEUE_RUNS_MAX).optional() });
+// by は頼んだ会話の役
+const triager = z.enum(["butler", "organizer"]);
+const askedFailure = dismissedItem.extend({ at, by: triager.optional() });
+// セッションのキュー。received_at は nd ランタイムから受けた時刻。asked は、そのキューの失敗のうち会話へ対処を頼んだもの。
+// triager は今失敗を捌ける会話の役（無ければ null）、escalated は捌く者が人へ回した失敗（#1507）
+const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at, asked: z.array(askedFailure).max(QUEUE_ITEMS_MAX + QUEUE_RUNS_MAX).optional(), triager: triager.nullable().optional(), escalated: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional() });
 
 const QUEUE: SessionQueue = {
   command: "supervisor",

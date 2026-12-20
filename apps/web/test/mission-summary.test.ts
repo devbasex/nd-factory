@@ -103,7 +103,7 @@ describe("待機と前工程待ちは異常にしない（#805）", () => {
 
   it("待機と前工程待ちは順調に数え、失敗にも異常にも数えない", () => {
     expect(progressOf(row, false)).toMatchObject({ steady: 2, movable: 1 });
-    expect(failuresOf(row)).toEqual([]);
+    expect(failuresOf(row, false, NOW)).toEqual([]);
   });
   it("進まない時間が長くても、ほかに異常が無ければ任せて大丈夫と出す", () => {
     const status = missionStatus(source({ queues: [progressOf(row, false)] }));

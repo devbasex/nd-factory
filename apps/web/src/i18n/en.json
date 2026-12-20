@@ -519,6 +519,7 @@
         "browser": "The command and the conversation are stopped until you approve or the code expires",
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
+        "loginExpired": "The plan does not start new work until you log in again",
         "interrupted": "This issue does not continue until you act. The conversation can continue"
       },
       "notes": {
@@ -543,6 +544,9 @@
         "noReason": "No reason was received. Check the run details",
         "sessionRepository": "this session's repository",
         "openRun": "Open the run details",
+        "noConversation": "This session has no conversation that can handle this. Resume the session, or handle it in a new session",
+        "loginExpired": "The sign-in used by the plan has expired. Read the reason below and log in again",
+        "openAuth": "Open NDF sign-ins",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
         "openLogin": "Open the preparation screen",
         "interrupted": {
@@ -1927,6 +1931,7 @@
           "failure": "Read the reason, and continue the run if the cause is fixed. If the cause is unclear, ask the conversation to investigate and fix it",
           "interrupted": "Continue the run. If the session is stopped, resume it first",
           "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
+          "loginExpired": "Log in again from NDF sign-ins, or follow the steps in the reason",
           "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects"
         },
         "unreachable": {
@@ -3094,6 +3099,22 @@
         "paused": "Paused",
         "other_machine": "Running on another machine"
       },
+      "holder": {
+        "plan": "Waiting to join the plan",
+        "referee": "The referee is handling it",
+        "butler": "The butler is handling it",
+        "organizer": "The organizer is handling it"
+      },
+      "holderName": {
+        "plan": "the plan",
+        "referee": "the referee",
+        "butler": "the butler",
+        "organizer": "the organizer"
+      },
+      "escalated": {
+        "todo": "What you need to do",
+        "why": "Why it was passed to you"
+      },
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
@@ -3103,6 +3124,7 @@
         "handle": "Handle"
       },
       "run": {
+        "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
         "back": "Back to progress",
         "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",

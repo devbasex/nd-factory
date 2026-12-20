@@ -1,5 +1,5 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
-import { isGaveUpStop, isRefereeHeld } from "@nd-factory/contracts/queue-failures";
+import { isEscalated, isGaveUpStop, isLoginStop, isStrayStop, itemOwner, type StopHolder, stopHolder, type StopOwner, strayOwner, straySince } from "@nd-factory/contracts/queue-failures";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -39,6 +39,9 @@ export type StateLabel = { key: MessageKey } | { text: string };
 /** 待つ理由の出し方。issues は blocked by の相手で、同じリポジトリなら番号だけ */
 export type WaitLabel = { key: MessageKey; issues: string } | { text: string };
 
+/** 捌く者が失敗を人へ回したときに添えた、わけ（why）と人がすること（todo） */
+export type EscalatedNote = { why: string; todo: string };
+
 export type QueueEntry = {
   /** 行の鍵と、実行の詳細を開く値。Issue でない行（リリースの判断・認証）は issue が null */
   key: string;
@@ -66,8 +69,14 @@ export type QueueEntry = {
   waitKinds: readonly string[];
   /** 失敗か中断で止まり、人が手を打てる（流し直す・会話に頼む・対処済みにする）か。queueView が isAnswerable で決める */
   actionable: boolean;
-  /** レフェリーが捌いている止まりか（#1330）。人が手を打てるものにせず、進捗のパネルで読めるようにだけする */
-  refereeHeld: boolean;
+  /** 失敗を初めに受け持つ者（#1507）。失敗でないものと、人のログインが要る認証切れと、セッションの停止で止めた実行は null */
+  owner: StopOwner | null;
+  /** 失敗を今受け持っている者と期限。queueView が triage から決める。いれば、人が手を打てるものにせず、進捗のパネルで読めるようにだけする */
+  holder: StopHolder | null;
+  /** 捌く者が人へ回したわけと、人がすること。回していなければ null */
+  escalated: EscalatedNote | null;
+  /** 人がログインし直すまで進まない認証切れか。待たせずに「再ログイン」として出す */
+  login: boolean;
   /** 計画の行が承認か回答を問うている（asking）か、実行が承認を待っている（waiting）か。オーガナイザーが先に捌くもので、人への承認待ちとは限らない（#1432） */
   asking: boolean;
 };
@@ -165,13 +174,16 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     planned: true,
     waitKinds: (item.waits ?? []).map((wait) => wait.kind),
     actionable: false,
-    refereeHeld: isRefereeHeld(item),
+    owner: itemOwner(item),
+    holder: null,
+    escalated: null,
+    login: isLoginStop(item),
     asking: known === ITEM_RESULTS["asking"],
   };
 }
 
 /** キューに無い実行の行 */
-function runEntry(run: QueueRun): QueueEntry {
+function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry {
   const known = RUN_RESULTS[run.result];
   return {
     key: `${run.repo}/#${run.issue}`,
@@ -192,7 +204,10 @@ function runEntry(run: QueueRun): QueueEntry {
     planned: false,
     waitKinds: [],
     actionable: false,
-    refereeHeld: false,
+    owner: isStrayStop(run) ? strayOwner(run, queue, nowMs) : null,
+    holder: null,
+    escalated: null,
+    login: false,
     asking: run.result === "waiting",
   };
 }
@@ -213,33 +228,37 @@ function haltedEntry(entry: QueueEntry, planned: boolean): QueueEntry {
 /** 失敗したか、途中で中断して人の対処を待つ行か */
 const isStop = (entry: QueueEntry): boolean => entry.group === "failed" || (entry.group === "paused" && entry.interrupted !== null);
 
-/** API が会話へ自動で対処を頼んだ失敗（#1084）。項目と理由で指し、理由が変われば別の失敗 */
-export type AskedFailure = NonNullable<QueueRow["asked"]>[number];
-
 /**
- * 会話が受け持っている失敗か（#1084）。API が会話へ自動で対処を頼み、その会話のコンテナが動いていて、頼んだ後に実行がまた止まっていないもの。
- * 頼める会話が無かった失敗（API は頼まない）と、頼んだ後も同じ理由で止まった失敗は、人に出す。stoppedAt は実行の最終更新で、実行が無ければ null
+ * 失敗の捌きの今の様子（API が行に添える。#1084・#1507）。asked は会話へ自動で対処を頼んだ失敗、escalated は捌く者が人へ回した失敗（どちらも項目と理由で指し、理由が変われば別の失敗）、
+ * triager は今捌ける会話の役（無ければ null。前の API は返さないので、オーガナイザーがいるものとする）。nowMs は期限と比べる今の時刻
  */
-export const isHanded = (askedAt: string | null, stoppedAt: string | null, live: boolean): boolean => askedAt !== null && live && !(stoppedAt !== null && stoppedAt > askedAt);
+export type FailureTriage = Pick<QueueRow, "asked" | "triager" | "escalated"> & { nowMs: number };
 
-/** 会話へ頼んだ時刻。中断は頼まないので null */
-const askedAtOf = (entry: QueueEntry, asked: readonly AskedFailure[]): string | null =>
-  entry.interrupted !== null ? null : (asked.find((a) => a.repo === entry.repo && a.name === entry.name && a.reason === entry.reason)?.at ?? null);
+/** 失敗を今受け持っている者（いなければ null で、人に出す）と、捌く者が人へ回したときの文。コンテナが止まっていれば、だれも捌けない */
+function heldBy(entry: QueueEntry, triage: FailureTriage, live: boolean): Pick<QueueEntry, "holder" | "escalated"> {
+  if (entry.owner === null) return { holder: null, escalated: null };
+  const isSame = (f: { repo: string; name: string; reason: string | null }): boolean => f.repo === entry.repo && f.name === entry.name && f.reason === entry.reason;
+  const since = entry.planned || entry.run === null ? entry.since : straySince(entry.run);
+  const note = (triage.escalated ?? []).find((f) => isSame(f) && isEscalated(since, f.at)) ?? null;
+  const escalated = note === null ? null : { why: note.why, todo: note.todo };
+  if (!live) return { holder: null, escalated };
+  const { triager = "organizer" } = triage;
+  return { escalated, holder: stopHolder({ owner: entry.owner, since, triager, asked: (triage.asked ?? []).find(isSame) ?? null, escalatedAt: note?.at ?? null }, triage.nowMs) };
+}
 
 /**
  * 止まった行に、人が手を打てるかを付ける。手を打てない失敗（Issue が閉じた・他のマシンの受け持ち・待てば進む）は失敗の組から外し、
- * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）。会話かレフェリーが受け持つ失敗（handed）は、失敗の組に残したまま、手を打てないものにする
+ * Issue が閉じたものは完了、ほかはそのほかの状態に置く（#1103）。受け持つ者（計画・レフェリー・会話）がいる失敗（holder）は、失敗の組に残したまま、手を打てないものにする
  */
-function judgedEntry(entry: QueueEntry, asked: readonly AskedFailure[], live: boolean): QueueEntry {
+function judgedEntry(entry: QueueEntry, triage: FailureTriage | null, live: boolean): QueueEntry {
   if (!isStop(entry)) return entry;
   const settled = entry.run?.settled === true;
-  const handed = isHanded(askedAtOf(entry, asked), entry.run?.updated_at ?? null, live);
-  if (handed) return { ...entry, actionable: false };
-  const actionable = isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled });
-  // レフェリーが捌いている止まりは、失敗の組に残したまま、会話が受け持つものと同じく人が手を打てるものにしない（#1330）
-  if (actionable) return { ...entry, actionable: !entry.refereeHeld };
-  if (entry.group !== "failed") return { ...entry, actionable };
-  return settled ? { ...entry, actionable, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable, group: "other" };
+  if (isAnswerable({ kind: "stopped", step: entry.run?.step ?? null, waits: entry.waitKinds, settled })) {
+    const held = triage === null ? { holder: null, escalated: null } : heldBy(entry, triage, live);
+    return { ...entry, ...held, actionable: held.holder === null };
+  }
+  if (entry.group !== "failed") return { ...entry, actionable: false };
+  return settled ? { ...entry, actionable: false, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable: false, group: "other" };
 }
 
 /** 行のカード。実行中は moving、待機中は waiting、ほかは組の名前のカード */
@@ -252,9 +271,9 @@ export function cardOf(entry: Pick<QueueEntry, "group">): QueueCard {
 /**
  * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、待機中と前工程待ちは並び順に並べる。halted は、セッションのコンテナが
  * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の失敗と中断の一覧は、どれもここで決めた組と状態を使う。
- * asked は API が会話へ頼んだ失敗で、渡すと、会話が受け持つ失敗を人が手を打てるものにしない（ベルと同じ isHanded。コンテナが動いている間だけ受け持つ）
+ * triage は失敗の捌きの今の様子で、渡すと、受け持つ者がいる失敗を人が手を打てるものにしない（コンテナが動いている間だけ）。件数と組だけを使う所は渡さない
  */
-export function queueView(queue: SessionQueue, halted = false, asked: readonly AskedFailure[] = []): QueueView {
+export function queueView(queue: SessionQueue, halted = false, triage: FailureTriage | null = null): QueueView {
   const paused = queue.state !== null && PAUSED_STATES.has(queue.state);
   const runOf = (item: QueueItem): QueueRun | null => {
     const issue = item.kind === "issue" ? issueOf(item.name) : null;
@@ -262,9 +281,9 @@ export function queueView(queue: SessionQueue, halted = false, asked: readonly A
   };
   const fromItems = queue.items.map((item) => itemEntry(item, runOf(item), paused));
   const listed = new Set(fromItems.map((e) => e.key));
-  const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map(runEntry);
+  const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map((run) => runEntry(run, queue, triage?.nowMs ?? 0));
   const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
-  const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map((entry) => judgedEntry(entry, asked, !halted));
+  const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map((entry) => judgedEntry(entry, triage, !halted));
   for (const entry of entries) groups[entry.group].push(entry);
   for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
   // 同時実行に数えるのは実行中の組だけ。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
@@ -299,13 +318,11 @@ export type QueueFailure = EntryOn & Pick<QueueEntry, "interrupted"> & {
   waits: readonly string[];
   /** Issue が閉じたか PR がマージされたか */
   settled: boolean;
-  /** 会話へ自動で対処を頼んだ時刻（API の asked。#1084）。頼んでいなければ null。前の版が端末に残した写しには無い */
-  askedAt?: string | null;
   /** リポジトリの GitHub の owner/name（nd ランタイムが送ったもの）。送られていなければ null。前の版が端末に残した写しには無い（#1307） */
   github?: string | null;
-  /** レフェリーが捌いている止まりか（#1330）。前の版が端末に残した写しには無い */
-  refereeHeld?: boolean;
-};
+  /** 失敗を今受け持っている者の期限（#1507）。過ぎるまで人に出さない。受け持つ者がいなければ null */
+  heldUntil?: string | null;
+} & Partial<Pick<QueueEntry, "escalated" | "login">>;
 
 /** EntryOn をキューの項目から作る */
 const entryOn = (machine_id: string, session_id: string, entry: QueueEntry): EntryOn => ({
@@ -320,10 +337,10 @@ const entryOn = (machine_id: string, session_id: string, entry: QueueEntry): Ent
 
 /**
  * そのキューの、失敗したか中断した Issue。halted は queueView と同じ。手を打てない失敗は queueView が失敗の組から外してある。
- * 中断の行に人が手を打てるかと、会話へ頼んだ失敗を人に出すかは、「承認待ち・問い合わせ」が同じ isAnswerable で決める
+ * 中断の行に人が手を打てるかと、受け持つ者がいる失敗を人に出すかは、「承認待ち・問い合わせ」が同じ isAnswerable で決める。nowMs は期限と比べる今の時刻
  */
-export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueRow, halted = false): QueueFailure[] {
-  const { groups } = queueView(queue, halted);
+export function failuresOf({ machine_id, session_id, queue, ...triage }: QueueRow, halted: boolean, nowMs: number): QueueFailure[] {
+  const { groups } = queueView(queue, halted, { ...triage, nowMs });
   const waiting = [...groups.failed, ...groups.paused.filter((entry) => entry.interrupted !== null)];
   return waiting.map((entry) => ({
     ...entryOn(machine_id, session_id, entry),
@@ -335,9 +352,10 @@ export function failuresOf({ machine_id, session_id, queue, asked = [] }: QueueR
     continueProblem: entry.run?.continue_problem ?? null,
     waits: entry.waitKinds,
     settled: entry.run?.settled === true,
-    askedAt: askedAtOf(entry, asked),
     github: entry.github,
-    refereeHeld: entry.refereeHeld,
+    heldUntil: entry.holder?.until ?? null,
+    escalated: entry.escalated,
+    login: entry.login,
   }));
 }
 
@@ -392,9 +410,9 @@ export function githubOfEntry(entry: Pick<QueueEntry, "repo" | "github">, known:
 }
 
 /** 実行の詳細に出す 1 件。name は Issue なら `#番号`。キューにも実行にも無ければ null */
-export function findEntry(queue: SessionQueue | null, repo: string | null, name: string | null, halted = false): QueueEntry | null {
+export function findEntry(queue: SessionQueue | null, repo: string | null, name: string | null, halted = false, triage: FailureTriage | null = null): QueueEntry | null {
   if (queue === null || name === null) return null;
-  const { groups } = queueView(queue, halted);
+  const { groups } = queueView(queue, halted, triage);
   return GROUPS.flatMap((g) => groups[g]).find((e) => e.name === name && (repo === null || e.repo === repo)) ?? null;
 }
 

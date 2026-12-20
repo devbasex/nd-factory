@@ -214,8 +214,7 @@ export type TriageState = z.infer<typeof triageState>;
 // 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
 export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
 export type TriageReason = z.infer<typeof triageReason>;
-// 捌く者ごとの期限の長さ（ミリ秒）。過ぎたら元の形のまま人へ出す。バトラーは人との話を持たないので、応答の区切りを待たずに短くする
-export const TRIAGE_WINDOW_MS: Readonly<Record<Exclude<TriageState, "human">, number>> = { butler: 10 * 60_000, organizer: 20 * 60_000 };
+export { TRIAGE_WINDOW_MS } from "../triage-window.ts";
 
 type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_until?: string | undefined };
 

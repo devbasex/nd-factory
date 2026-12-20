@@ -9,7 +9,8 @@ import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { redact } from "@nd-factory/core/redact";
 import { readInputs } from "../local/inputs.ts";
-import { type AskAudit, askConversationWrites, conversationOf, isAskFor } from "../local/queue-asks.ts";
+import { escalateFailure } from "../local/containers.ts";
+import { type AskAudit, askConversationWrites, conversationOf, isAskFor, triagerOf } from "../local/queue-asks.ts";
 import { readSessions } from "../local/rows.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { conversationLanguageOfUser } from "../users/profile.ts";
@@ -25,16 +26,6 @@ import { loadApproval } from "./waiting.ts";
 // バトラーが捌いた結果と期限切れは、オーガナイザーの会話があれば、1 つの文で知らせる
 
 type Triage = Pick<ApprovalRow, "issuer" | "triage" | "triage_until" | "triage_reason">;
-
-/**
- * 頼む先。バトラーの会話があればバトラー、無くオーガナイザーの会話があればオーガナイザー、どちらも無ければ null。
- * バトラーの端末が閉じられない選択画面（許可・信頼の確認など）で止まっている間は、バトラーがいないものとする（#1473）
- */
-function triagerOf(container: SessionContainerRow, sessions: readonly LocalSessionRow[], nowMs: number): Triager | null {
-  const butler = conversationOf(container, sessions, nowMs, "butler");
-  if (butler !== null && butler.state?.terminal_waiting !== true) return "butler";
-  return conversationOf(container, sessions, nowMs) === null ? null : "organizer";
-}
 
 /**
  * 依頼を作るときの、だれが捌くか。ワーカーとレフェリーの依頼は、バトラーがいればバトラー待ち、いなくてオーガナイザーがいればオーガナイザー待ち、
@@ -147,8 +138,8 @@ function answerWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRo
   });
 }
 
-/** 返しを当てたことを残す操作の記録の 1 行。by は返した者、index は要求の中の要素の番号 */
-type TriageAudit = (input: { readonly by: Triager; readonly approvalId: string; readonly index: number }) => TransactItem;
+/** 返しを当てたことを残す操作の記録の 1 行。by は返した者、targetIds は捌いた依頼か失敗のセッション、index は要求の中の要素の番号 */
+type TriageAudit = (input: { readonly by: Triager; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => TransactItem;
 
 /** 返しを当てるのに要るもの。audit は返しごとの操作の記録、ask はオーガナイザーへ知らせる文の時計と記録 */
 export type TriageContext = { readonly clock: Clock; readonly log: Logger; readonly audit: TriageAudit; readonly ask: TriageAsk };
@@ -167,9 +158,17 @@ const reasonOf = (item: ApprovalTriage): string | null => {
 /**
  * 捌く者の返し 1 件を当てる。依頼は捌く者を待っていて期限の前のものだけを受ける（期限を過ぎたか人へ出したものは triage_closed）。返した者は、依頼が待っていた者（バトラーかオーガナイザー）とする。
  * 答えるのは organizerMayAnswer が許すものだけ（設計・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
- * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）
+ * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）。
+ * キューの失敗を人へ回す返しは、依頼を持たないので、セッションの行に残す（escalateFailure）
  */
 async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, item: ApprovalTriage, index: number, { clock, log, audit }: TriageContext): Promise<Applied> {
+  if (item.action === "escalate-failure") {
+    const escalated = await escalateFailure(db, machine.machine_id as Id<"mch">, item, clock.epochMs(), (by) => audit({ by, targetIds: { session_id: item.container_id }, index }));
+    if (escalated === null) return plain(refused(404, "not_found"));
+    if (!escalated.written) return plain(refused(409, "state_mismatch"));
+    const { by, title, repository } = escalated;
+    return { result: RECORDED, report: by === "butler" ? { outcome: "escalated", title, repository, issue: null, reason: reasonOf(item) } : null };
+  }
   const found = await triagedOf(db, machine.machine_id, item);
   if (found === null) return plain(refused(404, "not_found"));
   const { open, approval } = found;
@@ -180,7 +179,7 @@ async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_i
   if (row.state !== "waiting") return plain(refused(409, "state_mismatch"));
   if (!isHeld(row, clock.epochMs())) return plain(refused(409, "triage_closed"));
   const by: Triager = row.triage === "butler" ? "butler" : "organizer";
-  const recorded = audit({ by, approvalId: row.approval_id, index });
+  const recorded = audit({ by, targetIds: { approval_id: row.approval_id }, index });
   const applied = (result: ApprovalTriageResult, outcome: TriageReport["outcome"]): Applied => ({
     result,
     report: by === "butler" && result.result === "recorded" ? { outcome, title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: reasonOf(item) } : null,
