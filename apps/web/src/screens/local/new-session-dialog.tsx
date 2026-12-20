@@ -5,7 +5,7 @@ import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
-import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { FormDialog } from "../../ui/form-dialog.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { readNdfAuths } from "../setup/setup-feed.ts";
@@ -183,7 +183,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   };
 
   return (
-    <ConfirmDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={secrets.reading || authsReading} onConfirm={start} onClose={onClose}>
+    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={secrets.reading || authsReading} onConfirm={start} onClose={onClose}>
       <div data-part="new-session">
         {projects.length === 0 ? (
           <p className="nd-note" data-part="no-projects">
@@ -244,6 +244,6 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
         <ActionNotes action={action} online={online} />
         <AskDialog action={action} />
       </div>
-    </ConfirmDialog>
+    </FormDialog>
   );
 }

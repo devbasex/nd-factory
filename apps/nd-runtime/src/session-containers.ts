@@ -2,7 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { freemem } from "node:os";
 import { join } from "node:path";
 import { clisOfSecretNames, type CloudTokens, type HeartbeatContainers, type SessionCli, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
-import { branchName, CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
+import { branchName, CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, SESSION_CONTAINERS_MAX, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { commitSha } from "@nd-factory/contracts/values";
 import { z } from "zod";
@@ -58,6 +58,10 @@ const BUILD_STALL_MS = 120_000;
 const BUILD_RETRIES = 1;
 /** 止めるとき、流している作業が工程の境目に着くのを待つ秒 */
 const STOP_WITHIN_SECONDS = 120;
+/** 強制で止めるとき、会話の ID と止めた実行の番号を残す手順を待つ長さ。過ぎても止める（session-restarts.md の「止める前の支度と強制」） */
+const FORCE_STOP_MS = 30_000;
+// 止める手順が、支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）を出す行の頭（session.sh の stop）
+const LEFT_PREFIX = "left: ";
 /** 裏で用意したイメージの組み立てが失敗したとき、次に試すまでの長さ */
 const PREPARE_RETRY_MS = 30 * 60_000;
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
@@ -1286,19 +1290,36 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   // ---- 止める・削除する ----
 
-  const halt = async (i: SessionInstruction): Promise<void> => {
+  /** 止める手順の出力の「left: <JSON>」の行（支度で済まなかったもの）。無いか読めなければ null */
+  const leftOf = (stdout: string): StopLeft | null => {
+    const line = stdout.split("\n").find((l) => l.startsWith(LEFT_PREFIX));
+    if (line === undefined) return null;
+    try {
+      const left = stopLeft.safeParse(JSON.parse(line.slice(LEFT_PREFIX.length)));
+      return left.success ? left.data : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** 止める。動いていたコンテナを止める前の支度で済まなかったものを返す（強制と、動いていなかったときは null） */
+  const halt = async (i: SessionInstruction): Promise<StopLeft | null> => {
     deps.forgetCloudTokens(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     const found = await inspectContainer(names.container, i.session_id);
+    let left: StopLeft | null = null;
     if (found?.running === true) {
       // 動き続けているコンテナの手順は、始めたときの版のままである。入れ替えられなければ、その版で区切る
       await replaceScript(names.container).catch(() => undefined);
-      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS)], START_MS);
+      // 強制なら、区切りを待たずに、会話の ID と止めた実行の番号だけを残す
+      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS), ...(i.force === true ? ["force"] : [])], i.force === true ? FORCE_STOP_MS : START_MS);
       // 区切れなくても止める。続きは NDF と Claude Code の記録から始まる
       if (ended.code !== 0) deps.onProblem("session_stop_not_clean");
+      left = leftOf(ended.stdout);
     }
     if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("stop_failed", ["stop", names.sidecar]);
     if (found?.running === true) await must("stop_failed", ["stop", names.container]);
+    return left;
   };
 
   /** 止まった実行の続きを流す。始まったことだけを知らせ、進みは次に読むキューで届く */
@@ -1314,12 +1335,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const stop = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("stop");
-    await halt(i);
+    const left = await halt(i);
     const names = sessionNames(i.session_id, machineId);
     const container = await inspectContainer(names.container, i.session_id);
     // 一覧で、作業の残るセッションを見分ける。数えられなくても止まっているので、失敗にしない
     const unsaved = container === null ? null : await countUnsaved(names.work, container.image).catch(() => UNCOUNTED);
-    return { session_id: i.session_id, generation: i.generation, kind: "stopped", ...(unsaved === null || isClean(unsaved) ? {} : { unsaved }) };
+    const leftover = left === null || (left.unpushed.length === 0 && left.runs.length === 0 && left.queue !== true) ? {} : { left };
+    return { session_id: i.session_id, generation: i.generation, kind: "stopped", ...(unsaved === null || isClean(unsaved) ? {} : { unsaved }), ...leftover };
   };
 
   /** 削除で失われるものを、ボリュームを読むだけの一時のコンテナで数える。数えられなければ unknown */

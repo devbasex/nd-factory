@@ -6,6 +6,7 @@ import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
 import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
 import { secretName } from "./secrets.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
@@ -655,10 +656,28 @@ export const DISMISSED_RUNS_MAX = 30;
 export const dismissedRun = z.strictObject({ issue: z.int().min(1), until: utcDateTime });
 // 「承認待ち・問い合わせ」で対処済みにした、実行の無いキューの項目（リリースの失敗など）。理由が違えば新しい失敗として、また出す
 export const dismissedItem = z.strictObject({ repo: queueRepo, name: queueItemName, reason: z.string().max(QUEUE_REASON_MAX).nullable() });
+// 捌く者が人へ回した失敗（#1507）。項目と理由で失敗を指し、why は人へ回すわけ、todo は人がすること、at は回した時刻
+export const FAILURE_TEXT_MAX = 1_000;
+export const failureText = z.string().min(1).max(FAILURE_TEXT_MAX);
+export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime });
+export type EscalatedFailure = z.infer<typeof escalatedFailure>;
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const BRANCH_NAME_SHAPE = /^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/;
 export const branchName = z.string().max(200).regex(BRANCH_NAME_SHAPE);
+
+// 止める前の支度で済まなかったもの（#1494。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）。unsaved は push できなかったブランチで、
+// コミットはボリュームに残る。repository は作業場所の中のリポジトリのフォルダの名前、reason は protected 保護されたブランチ（develop・main・既定のブランチ）で
+// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号。
+// queue は、上限の時間までに中断しなかったスーパーバイザー（ndf supervisor）があったときだけ true。無ければ無い（前の版の nd ランタイムも出さない）
+export const STOP_LEFT_MAX = 32;
+export const unpushedReason = z.enum(["protected", "rejected", "failed"]);
+export const stopLeft = z.strictObject({
+  unpushed: z.array(z.strictObject({ repository: z.string().regex(/^[\w.-]{1,100}$/), branch: branchName, reason: unpushedReason })).max(STOP_LEFT_MAX),
+  runs: z.array(z.int().min(1)).max(STOP_LEFT_MAX),
+  queue: z.literal(true).optional(),
+});
+export type StopLeft = z.infer<typeof stopLeft>;
 
 // セッションの名前。画面で決め、一覧と会話の見出しに出す
 export const SESSION_NAME_MAX = 64;
@@ -714,10 +733,15 @@ export const sessionContainerRow = overwriteRow(1, {
   continued_run: continuedRun.optional(),
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
+  escalated_failures: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
   restart_at: utcDateTime.optional(),
+  // 強制で止める指示（#1494。強制再起動・強制停止・強制削除）。区切りを待たずに止める。強制でない指示を出したときに消す
+  force: z.literal(true).optional(),
+  // 最後に止めたときの、支度で済まなかったもの（#1494）。無ければ無い。次の指示を出したときに消す（再起動で再開しても、再開の後に残す）
+  stop_left: stopLeft.optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い。始める段階 handoff で、マシンがこの文書を受け取って置く
   continue_from: continueFrom.optional(),
   state: sessionContainerState,
@@ -824,6 +848,8 @@ export const queueRun = z.strictObject({
   // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue が閉じたか PR がマージされたか。nd ランタイムが GitHub から読めたときだけ付き、
   // 読めていない実行（再起動の直後・読む数の上限で後に回した・読めなかった）と、ほかの結果の実行には無い。前の nd ランタイムは true だけを送る（#1307）
   settled: z.boolean().optional(),
+  // 止まったまま計画に載っていない実行が、今の結果と理由で初めて届いた時刻。queueItem の since と同じく API が付ける（#1507）
+  since: utcDateTime.optional(),
 });
 export type QueueRun = z.infer<typeof queueRun>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
@@ -1229,6 +1255,28 @@ export const authStatesRow = overwriteRow(1, {
 export type AuthStatesRow = z.infer<typeof authStatesRow>;
 export const authStatesKey = (row: Pick<AuthStatesRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "AUTHS" });
 
+// ---- PC の認証情報の転送（#1505。docs/nd-factory/secret-transfer.md の「操作と行」） ----
+
+// 探す依頼の進み。requested フロントが依頼した → scanned マシンが候補を返した
+export const secretScanState = z.enum(["requested", "scanned"]);
+export type SecretScanState = z.infer<typeof secretScanState>;
+// 探した結果を残す長さ（秒）。名前と場所はサーバーに 1 日だけ残す
+export const SECRET_SCAN_TTL_SECONDS = 86_400;
+
+// 探す依頼 1 回と、マシンが返した候補（MACHINE#<マシン> / SECRET_SCAN#<依頼の ID>）。上書き。候補は名前・種類・場所・大きさ・推す扱いだけで、値の欄を形の上で持たない
+export const secretScanRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  scan_id: idOf("scn"),
+  state: secretScanState,
+  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  scanned_at: utcDateTime.nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SecretScanRow = z.infer<typeof secretScanRow>;
+export const secretScanKey = (row: Pick<SecretScanRow, "machine_id" | "scan_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_SCAN#${row.scan_id}` });
+
 // マシンが最後に知らせた開発コンテナの一覧（MACHINE#<マシン> / DEV_CONTAINERS）。上書き
 export const devContainersRow = overwriteRow(1, {
   machine_id: idOf("mch"),
@@ -1324,6 +1372,7 @@ export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndf
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
 export const ndfPullCodec = rowCodec({ latest: { version: 1, schema: ndfPullRow }, writeVersion: 1, keyOf: ndfPullKey });
+export const secretScanCodec = rowCodec({ latest: { version: 1, schema: secretScanRow }, writeVersion: 1, keyOf: secretScanKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });

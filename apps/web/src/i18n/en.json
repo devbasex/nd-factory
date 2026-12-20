@@ -376,7 +376,7 @@
       "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
-      "value_too_long": "The value is too long. Keep it within 4,096 bytes",
+      "value_too_long": "The value is too long. Keep it within 32,768 bytes",
       "ndf_setting_not_allowed": "This setting cannot be changed in the selected scope",
       "ndf_setting_invalid": "This value cannot be set. Check the range and format",
       "ndf_setting_changed": "The value was changed elsewhere. Check the current value and save again",
@@ -519,6 +519,7 @@
         "browser": "The command and the conversation are stopped until you approve or the code expires",
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
+        "loginExpired": "The plan does not start new work until you log in again",
         "interrupted": "This issue does not continue until you act. The conversation can continue"
       },
       "notes": {
@@ -543,6 +544,9 @@
         "noReason": "No reason was received. Check the run details",
         "sessionRepository": "this session's repository",
         "openRun": "Open the run details",
+        "noConversation": "This session has no conversation that can handle this. Resume the session, or handle it in a new session",
+        "loginExpired": "The sign-in used by the plan has expired. Read the reason below and log in again",
+        "openAuth": "Open NDF sign-ins",
         "login": "The Claude or GitHub login has expired. Follow the steps on the preparation screen to log in again",
         "openLogin": "Open the preparation screen",
         "interrupted": {
@@ -1834,6 +1838,46 @@
         }
       }
     },
+    "secretTransfer": {
+      "title": "Transfer from a PC",
+      "lead": "Look for credential candidates on a PC. The PC reads only fixed locations, and only names, kinds, locations, and suggestions are shown here. Values never leave the PC.",
+      "noMachine": "No PC is registered. Register a PC to look for candidates.",
+      "machine": "PC to look on",
+      "pickMachine": "Choose a PC",
+      "scan": "Look on the PC",
+      "rescan": "Look again",
+      "requested": "Asked the PC to look",
+      "waiting": "The PC will look when it connects",
+      "failed": "Could not ask the PC to look",
+      "none": "No candidates were found",
+      "unnamed": "Candidate without a name",
+      "toolLogin": "{{tool}} sign-in",
+      "bytes": "{{bytes}} bytes",
+      "advices": {
+        "copy_one": "Copy ({{count}})",
+        "copy_other": "Copy ({{count}})",
+        "login_one": "Sign in within the session ({{count}})",
+        "login_other": "Sign in within the session ({{count}})",
+        "refused_one": "Cannot copy ({{count}})",
+        "refused_other": "Cannot copy ({{count}})",
+        "unneeded_one": "Not needed ({{count}})",
+        "unneeded_other": "Not needed ({{count}})"
+      },
+      "reasons": {
+        "known_tool": "Name of a tool you can choose when registering",
+        "secret_suffix": "Looks like a secret name",
+        "config_file": "Configuration file of a tool",
+        "ssh_key": "SSH private key. Not selected at first, as old keys or keys for other companies may be mixed in",
+        "session_login": "Sign in again within the session instead of copying",
+        "name_not_allowed": "This name cannot be registered. Use NDF authentication",
+        "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Use SSO or your own sign-in",
+        "value_too_long": "Over the size limit. Keep only the items you need",
+        "ndf_auth": "Set up with NDF authentication",
+        "os_keychain": "Cannot copy, as the value is in the OS keychain",
+        "local_setting": "Setting used only on the PC",
+        "not_secret_like": "Does not look like a secret name"
+      }
+    },
     "sharedDocuments": {
       "title": "Location for shared documents",
       "lead": "A dedicated private repository where the team reads reports and diagrams made by AI",
@@ -1927,6 +1971,7 @@
           "failure": "Read the reason, and continue the run if the cause is fixed. If the cause is unclear, ask the conversation to investigate and fix it",
           "interrupted": "Continue the run. If the session is stopped, resume it first",
           "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
+          "loginExpired": "Log in again from NDF sign-ins, or follow the steps in the reason",
           "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects"
         },
         "unreachable": {
@@ -2385,7 +2430,7 @@
       "value": {
         "label": "Value",
         "required": "Enter a value",
-        "tooLong": "The value is too long. Keep it within 4,096 bytes",
+        "tooLong": "The value is too long. Keep it within 32,768 bytes",
         "invalid": "The value has characters that cannot be used. Enter it again"
       }
     },
@@ -2415,7 +2460,7 @@
       "value": {
         "label": "New value",
         "required": "Enter a value",
-        "tooLong": "The value is too long. Keep it within 4,096 bytes",
+        "tooLong": "The value is too long. Keep it within 32,768 bytes",
         "invalid": "The value has characters that cannot be used. Enter it again"
       }
     },
@@ -2630,6 +2675,12 @@
       "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
       "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
       "terminalResume": "Run this command in the working folder of this conversation to continue it. While it is running in your terminal, use that terminal instead of running this command",
+      "terminalChoose": "Run one of these commands in a terminal on the machine",
+      "terminalOpenShell": "Open a shell",
+      "terminalOpenShellNote": "Opens bash in the working folder of the conversation, separate from the conversation. The secrets you gave are available, and the conversation keeps running after you exit. Enter anything that should not stay in the conversation, such as passwords, here",
+      "terminalEnter": "Enter the conversation",
+      "copyShell": "Copy the command to open a shell",
+      "copyAttach": "Copy the command to enter the conversation",
       "stopped": "Stopped"
     },
     "notices": {
@@ -3094,6 +3145,22 @@
         "paused": "Paused",
         "other_machine": "Running on another machine"
       },
+      "holder": {
+        "plan": "Waiting to join the plan",
+        "referee": "The referee is handling it",
+        "butler": "The butler is handling it",
+        "organizer": "The organizer is handling it"
+      },
+      "holderName": {
+        "plan": "the plan",
+        "referee": "the referee",
+        "butler": "the butler",
+        "organizer": "the organizer"
+      },
+      "escalated": {
+        "todo": "What you need to do",
+        "why": "Why it was passed to you"
+      },
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
@@ -3103,6 +3170,7 @@
         "handle": "Handle"
       },
       "run": {
+        "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
         "back": "Back to progress",
         "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",
@@ -3294,9 +3362,15 @@
       "resume": "Resume",
       "restart": "Restart",
       "delete": "Delete",
+      "forceMode": "Force mode",
+      "forceRestart": "Force restart",
+      "forceStop": "Force stop",
+      "forceDelete": "Force delete",
       "stopSent": "Stop requested",
       "restartSent": "Restart requested. The session will stop and then resume",
       "deleteSent": "Delete requested",
+      "forceStopSent": "Force stop requested. The session stops without waiting for the work to reach a good point",
+      "forceRestartSent": "Force restart requested. The session stops without waiting for the work to reach a good point, then resumes",
       "state": {
         "preparing": "Preparing",
         "stopping": "Stopping",
@@ -3315,6 +3389,17 @@
         "counts": "Uncommitted changes: {{changes}} ・ Unpushed commits: {{commits}} ・ Stashes: {{stashes}}",
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
+      "left": {
+        "unpushed": "Some branches could not be pushed before stopping. The commits remain in the session's workspace.",
+        "branch": "{{branch}} in {{repository}} ({{reason}})",
+        "reason": {
+          "protected": "protected branches are not pushed",
+          "rejected": "GitHub refused the push",
+          "failed": "the push failed"
+        },
+        "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume.",
+        "queue": "The supervisor (ndf supervisor) did not pause before stopping. It continues from where it stopped when you resume."
+      },
       "confirm": {
         "delete": {
           "title": "Delete this session?",
@@ -3325,6 +3410,16 @@
           "title": "Delete unsaved changes too?",
           "body": "The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
           "action": "Delete including changes"
+        },
+        "forceDelete": {
+          "title": "Force delete this session?",
+          "body": "This stops the session without waiting for the work to reach a good point, then deletes the container and the work in it. This cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
+          "action": "Force delete session"
+        },
+        "forceDeleteUnsaved": {
+          "title": "Force delete unsaved changes too?",
+          "body": "This stops the session without waiting for the work to reach a good point, then deletes it. The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
+          "action": "Force delete including changes"
         }
       }
     },
@@ -3812,7 +3907,7 @@
         "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready."
       },
       "problems": {
-        "unsupported": "This version of NDF cannot show its settings. Stop and resume the session, or start a new one, to get a newer NDF.",
+        "unsupported": "This version of NDF cannot show its settings. Restart the session, or start a new one, to get a newer NDF.",
         "format_unknown": "The nd runtime on the machine cannot read the settings format of this NDF. Update the nd runtime.",
         "ndf_missing": "The ndf command was not found in this container.",
         "unreadable": "NDF cannot read a settings file. Fix the file to see the settings."

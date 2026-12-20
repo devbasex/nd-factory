@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { stubNetwork } from "./support/network.ts";
 
-// Service Worker は画面の殻と設定の値だけを保存し、オフラインでも画面の URL を直に開ける
+// Service Worker はフロントの殻と設定の値だけを保存し、オフラインでも画面の URL を直に開ける
 
 test.use({ serviceWorkers: "allow" });
 

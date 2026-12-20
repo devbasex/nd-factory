@@ -329,7 +329,8 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | 会話の文に画像を添える（できた。[実機の確かめ](detail/machine-inputs.md#画像で確かめていないこと) が残る） | [detail/machine-inputs.md](detail/machine-inputs.md#会話の文に画像を添える) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
-| PC の認証情報を転送する（設計の承認を待つ） | [secret-transfer.md](secret-transfer.md) |
+| PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
+| 画面のアクションと確認のダイアログを減らす（設計の承認を待つ） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |
@@ -347,7 +348,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F5 | GitHub App を入れ、リポジトリを登録し、外す | A3・A4 | S7 | できる |
 | F6 | 割り当てを移す・受け入れる・取り下げる・プロジェクトを永久にアーカイブする（人だけ） | A3 | S7 | できる。手元のマシンのセッションだけを対象にする |
 | F7 | 人を待つものを、プロジェクトをまたいで読む | A1・A2・A4 | S2・S6 | 数は読める。一覧はこれから |
-| F8 | 開始の画面が勧める Issue の候補を読む | A1・A2 | S1 | できる |
+| F8 | 開始のページが勧める Issue の候補を読む | A1・A2 | S1 | できる |
 | F11 | 承認の依頼と承認資料を読む | A1・A2・A4 | S3・S6 | できる |
 | F12 | 承認・却下（人だけ。起票の依頼も人だけ） | A1・A2 | S3 | できる。セッションのコンテナの中の実行の承認と、リリースの確認・リリースの PR のマージの承認も、「承認待ち・問い合わせ」か会話の横の資料で受ける。起票の依頼はこれから。古い NDF のマシンでは、画面に出るコマンドを端末で打つ |
 | F14 | 通知を読み、既読にする | A1・A2・A4 | S5 | できる。知らせるのは、人が今答えられる承認・質問・検証依頼の依頼（[人が今答えられるものだけを出す](detail/decisions.md#人が今答えられるものだけを出す)） |

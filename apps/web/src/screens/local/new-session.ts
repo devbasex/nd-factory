@@ -71,7 +71,7 @@ export function unregisteredRepos(candidates: readonly string[], registered: rea
   return candidates.filter((name) => !taken.has(name.toLowerCase()));
 }
 
-// ---- 開始の画面 ----
+// ---- 開始のページ ----
 
 /**
  * リポジトリの状態。continued は前のセッションの引継ぎ文書を選んで始めたこと（label は前のセッションの呼び名、name は文書の名前）、

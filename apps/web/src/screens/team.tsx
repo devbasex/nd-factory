@@ -7,7 +7,8 @@ import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { myWorkPath, routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ConfirmDialog, RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { FormDialog } from "../ui/form-dialog.tsx";
 import { writingHere } from "../ui/draft.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -203,7 +204,7 @@ function DeleteTeamSection({ team, seats, invitations, installations, projects, 
       <Button needsConnection={!online} disabled={action.busy || blocked} onClick={() => setAsking(true)}>
         {t("settings.team.deleteAction")}
       </Button>
-      <ConfirmDialog open={asking} danger title={t("settings.team.deleteTitle")} body={t("settings.team.deleteBody", { name: team.name })} confirmLabel={t("settings.team.deleteAction")} onConfirm={remove} onClose={() => setAsking(false)}>
+      <ConfirmDialog reason="lost" open={asking} danger title={t("settings.team.deleteTitle")} body={t("settings.team.deleteBody", { name: team.name })} confirmLabel={t("settings.team.deleteAction")} onConfirm={remove} onClose={() => setAsking(false)}>
         {items}
       </ConfirmDialog>
     </section>
@@ -260,6 +261,7 @@ function SeatsSection({ client, io, returnTo, team, seats, owner, action, online
         ))}
       </ul>
       <ConfirmDialog
+        reason="needs_others"
         open={removing !== null}
         title={t("screens.team.remove.title")}
         body={t("screens.team.remove.body", { name: removing === null ? "" : nameOf(removing) })}
@@ -362,7 +364,7 @@ function InvitationsSection({ team, invitations, owner, action, online }: Invita
           </Button>
         </p>
       ) : null}
-      <ConfirmDialog
+      <FormDialog
         open={inviting}
         title={t("screens.team.invite.title")}
         body={t("screens.team.invite.body")}
@@ -377,8 +379,8 @@ function InvitationsSection({ team, invitations, owner, action, online }: Invita
           options={(["member", "owner"] as const).map((r) => ({ value: r, label: t(ROLE_KEYS[r]) }))}
           onChange={(value) => setRole(value === "owner" ? "owner" : "member")}
         />
-      </ConfirmDialog>
-      <ConfirmDialog
+      </FormDialog>
+      <RetiringConfirmDialog
         open={withdrawing !== null}
         title={t("screens.team.withdraw.title")}
         body={t("screens.team.withdraw.body", { email: withdrawing?.email ?? "" })}
@@ -393,7 +395,7 @@ function InvitationsSection({ team, invitations, owner, action, online }: Invita
           onChange={setReason}
           errorKey={errors["reason"]}
         />
-      </ConfirmDialog>
+      </RetiringConfirmDialog>
     </section>
   );
 }
@@ -468,6 +470,7 @@ function TransferRow({ teamId, transfer, owner, io, action, reload }: TransferRo
         </Button>
       )}
       <ConfirmDialog
+        reason="needs_others"
         open={open}
         title={t("screens.team.accept.title")}
         body={t("screens.team.accept.body", { project: transfer.project_name, team: transfer.from_team_name })}
@@ -788,7 +791,7 @@ function TeamBody({ client, io, frame, self, teamId }: TeamBodyProps) {
     <>
       {body}
       <AskDialog action={action} />
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={switching.leaving}
         title={t("settings.team.discard.title")}
         body={t("settings.team.discard.body")}

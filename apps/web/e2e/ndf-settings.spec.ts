@@ -197,6 +197,23 @@ test("NDF が古いときと、まだ値が無いときは、その旨を出す"
   await expect(page.locator('[data-part="ndf-missing"]')).toContainText("PC から読み取っています");
 });
 
+test("この NDF では設定を表示できないときは、そこから確かめずにセッションを再起動できる（#1494）", async ({ page }) => {
+  const world = await serve(page, [reading({ ndf_version: "12.2.9", definitions: null, values: [], unknown: [], problem: { code: "unsupported", text: "" } })]);
+  world.replies["session_containers.restart"] = { ok: true, item: { session_id: SES, state: "stopping" } };
+  await signIn(page, "/me/ndf-settings");
+  const problem = page.locator('[data-problem="unsupported"]');
+  await expect(problem).toContainText("セッションを再起動するか");
+  await problem.locator('[data-control="restart"]').click();
+  await expect(problem).toContainText("再起動を指示しました");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(world.calls.filter((call) => call.name === "session_containers.restart").map((call) => call.item)).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  // 止まっているセッションの値には、再起動を出さない
+  world.replies["session_containers.list"] = listOf([{ ...(world.replies["session_containers.list"] as { items: Row[] }).items[0], state: "stopped" }]);
+  await page.reload();
+  await expect(page.locator('[data-problem="unsupported"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-problem="unsupported"] [data-control="restart"]')).toHaveCount(0);
+});
+
 test("選んだリポジトリに動いているセッションが無いと、repo の値を読めない理由と読む方法を出し、ユーザーと所有PC の値は読む（#1374）", async ({ page }) => {
   const world = await serve(page);
   await signIn(page, "/me/ndf-settings");

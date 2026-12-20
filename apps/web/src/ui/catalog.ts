@@ -10,6 +10,7 @@ import { DocumentBody } from "./document-body.tsx";
 import { EmptyState } from "./empty-state.tsx";
 import { ErrorNotice } from "./error-notice.tsx";
 import { ExternalLinkDialog } from "./external-link-dialog.tsx";
+import { FormDialog } from "./form-dialog.tsx";
 import { GithubRef } from "./github-ref.tsx";
 import { Loading } from "./loading.tsx";
 import { Menu } from "./menu.tsx";
@@ -40,6 +41,7 @@ export const CATALOG = [
   { name: "Loading", file: "loading.tsx", component: Loading },
   { name: "ErrorNotice", file: "error-notice.tsx", component: ErrorNotice },
   { name: "ConfirmDialog", file: "confirm-dialog.tsx", component: ConfirmDialog },
+  { name: "FormDialog", file: "form-dialog.tsx", component: FormDialog },
   { name: "ExternalLinkDialog", file: "external-link-dialog.tsx", component: ExternalLinkDialog },
   { name: "GithubRef", file: "github-ref.tsx", component: GithubRef },
   { name: "OfflineBanner", file: "offline-banner.tsx", component: OfflineBanner },

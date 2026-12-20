@@ -5,7 +5,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -188,7 +188,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
         </div>
       )}
       {cancel.dialog}
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={losing !== null}
         title={t("screens.projectNew.github.losing.title")}
         body={t("screens.projectNew.github.losing.body")}
@@ -206,7 +206,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
                 <li key={`${lost.repository}/${lost.project}/${lost.as}`}>{t(`screens.projectNew.github.losing.${lost.as}`, { repository: lost.repository, project: lost.project })}</li>
               ))}
         </ul>
-      </ConfirmDialog>
+      </RetiringConfirmDialog>
       <AskDialog action={action} />
     </section>
   );

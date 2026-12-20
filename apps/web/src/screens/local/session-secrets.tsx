@@ -5,7 +5,8 @@ import type { ListRow, OpNamed, RouteReply } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
-import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { RetiringConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { FormDialog } from "../../ui/form-dialog.tsx";
 
 // 始める・再開するセッションに渡すシークレットとクラウドの 1 時間の証明の一覧と選択（docs/nd-factory/detail/secrets.md の「始める画面」「渡し方」）。
 // 値は読めないので、名前と置き場だけを出す。選んだものは、シークレットの ID とクラウドの名前を 1 つの集合に持つ（ID は sec_ で始まり、名前と重ならない）
@@ -235,10 +236,10 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
   };
   const dialog =
     asking === null ? null : (
-      <ConfirmDialog open title={t("local.start.secrets.resumeTitle")} body={t("local.start.secrets.resumeBody")} confirmLabel={t("local.control.resume")} onConfirm={confirm} onClose={() => setAsking(null)}>
+      <RetiringConfirmDialog open title={t("local.start.secrets.resumeTitle")} body={t("local.start.secrets.resumeBody")} confirmLabel={t("local.control.resume")} onConfirm={confirm} onClose={() => setAsking(null)}>
         <SecretChoices secrets={asking.secrets} asked={asked} onAsk={setAsked} />
         <CloudChoices offer={asking} asked={asked} onAsk={setAsked} cloudTokens />
-      </ConfirmDialog>
+      </RetiringConfirmDialog>
     );
   return { reading, press, dialog };
 }
@@ -285,7 +286,7 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
   };
   const dialog =
     offer === null ? null : (
-      <ConfirmDialog open title={t("local.give.title")} body={t("local.give.body")} confirmLabel={t("local.give.action")} confirmDisabled={asked.size === 0} onConfirm={confirm} onClose={() => setOffer(null)}>
+      <FormDialog open title={t("local.give.title")} body={t("local.give.body")} confirmLabel={t("local.give.action")} confirmDisabled={asked.size === 0} onConfirm={confirm} onClose={() => setOffer(null)}>
         <GiveChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} />
         {offer.live ? null : (
           <p className="nd-note" data-part="give-resume">
@@ -303,7 +304,7 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
             )}
           </p>
         )}
-      </ConfirmDialog>
+      </FormDialog>
     );
   return { reading, press, dialog };
 }

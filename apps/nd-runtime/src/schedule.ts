@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -66,6 +66,10 @@ export type SendView = {
   authLoginsDue: boolean;
   /** まだ送っていない、NDF の認証の知らせか状態がある */
   authReportsDue: boolean;
+  /** PC の認証情報を探す依頼があると知らされて、まだ受け取っていない。一時停止の間は偽にして渡す */
+  secretScansDue: boolean;
+  /** まだ返していない、探した候補がある */
+  secretScanResultsDue: boolean;
   /** サーバーが求めた承認資料がある */
   approvalDue: boolean;
   /** nd ランタイムの新しい版があると知らされて、まだ受け取っていない。会話を送らない設定でも、一時停止の間も送る */
@@ -105,6 +109,9 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   // 画面の人が待っているので、承認資料より先に送る
   ["authReportsDue", "auth_reports"],
   ["authLoginsDue", "auth_logins"],
+  // フロントを開いている人が、候補の一覧を待っている
+  ["secretScanResultsDue", "secret_scan_results"],
+  ["secretScansDue", "secret_scans"],
   ["approvalDue", "approval"],
   ["runtimeUpdateDue", "runtime_update"],
   // 画面の人が待っている

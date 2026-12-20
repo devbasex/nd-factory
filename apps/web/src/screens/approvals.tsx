@@ -131,7 +131,7 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   return {
     ...base,
     badge: { tone: KIND_TONES[item.kind], labelKey: KIND_KEYS[item.kind] },
-    blocks: `screens.approvals.blocks.${about.type}`,
+    blocks: about.type === "login" && about.reason !== undefined ? "screens.approvals.blocks.loginExpired" : `screens.approvals.blocks.${about.type}`,
     issues: [],
     estimate: null,
     projectId: containerProject(item.place?.container_id),

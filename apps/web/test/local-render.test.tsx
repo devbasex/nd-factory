@@ -182,16 +182,16 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.querySelector("strong, a, .nd-unit-body button")).toBeNull();
   });
 
-  it("画面から送った文は「画面から送った文」を添え、端末で打った文には添えない", () => {
+  it("フロントから送った文は「フロントから送信したメッセージ」を添え、端末で打った文には添えない", () => {
     const { host } = view({ ...base, kind: "human", text: "見本: 送った文", images: [], fromScreen: true });
-    expect(host.textContent).toContain("画面から送信したメッセージ");
+    expect(host.textContent).toContain("フロントから送信したメッセージ");
     expect(host.querySelector(".nd-plain")?.textContent).toBe("見本: 送った文");
-    expect(view(human("見本: 打った文")).host.textContent).not.toContain("画面から送信したメッセージ");
+    expect(view(human("見本: 打った文")).host.textContent).not.toContain("フロントから送信したメッセージ");
   });
 
   it("nd-factory の仕組みが組んだ文は、人の見出しでなく、ボタンからの依頼と押した人を添える（#1085）", () => {
     const { host } = view({ ...base, kind: "human", text: "見本: 止まっています", images: [], agent: { origin: "ask_conversation", by: "ops" } });
-    expect(host.textContent).not.toContain("画面から送信したメッセージ");
+    expect(host.textContent).not.toContain("フロントから送信したメッセージ");
     expect(host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼: 「会話に対処を頼む」から送った決まった文（人が書いた文ではありません）・ops の操作で送りました");
     expect(view({ ...base, kind: "human", text: "見本", images: [], agent: { origin: null, by: null } }).host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼（人が書いた文ではありません）");
   });
@@ -574,7 +574,7 @@ describe("画像", () => {
   it("SVG と描かない種類は読まず、`<img>` も出さない", () => {
     const load = vi.fn();
     const { host } = render(<ImageView image={ref("image/svg+xml")} images={{ load }} />);
-    expect(host.textContent).toContain("画像（image/svg+xml。この画面では表示できません）");
+    expect(host.textContent).toContain("画像（image/svg+xml。フロントでは表示できません）");
     expect(host.querySelector("img, button")).toBeNull();
     expect(load).not.toHaveBeenCalled();
   });

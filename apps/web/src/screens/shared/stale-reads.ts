@@ -76,6 +76,7 @@ export const STALE_READS = {
   "seats.delete": ["seats.list", "teams.list", "teams.get"],
   "seats.leave": ["seats.list", "teams.list", "teams.get"],
   "seats.update": ["seats.list", "teams.list", "teams.get"],
+  "secret_scans.create": ["secret_scans.list"],
   "secrets.create": ["secrets.list", "given_secrets.list"],
   "secrets.delete": ["secrets.list", "given_secrets.list"],
   "secrets.update": ["secrets.list", "given_secrets.list"],
@@ -88,6 +89,7 @@ export const STALE_READS = {
   "session_secrets.give": ["session_containers.list"],
   // セッションのエディターは画面のどの読み出しにも出ない（開いたエディターはパネルが持つ）
   "session_editors.close": [],
+  "session_editors.extend": [],
   "session_editors.open": [],
   "session_queue_items.dismiss": ["session_queues.list", "waiting_counts.get"],
   "session_runs.continue": ["session_queues.list", "waiting_counts.get"],

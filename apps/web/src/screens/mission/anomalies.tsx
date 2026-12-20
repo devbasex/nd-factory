@@ -107,9 +107,17 @@ function Body({ entry, client, io }: { entry: Entry; client: RouteClient<"R2">; 
       : about.type === "failure"
         ? (about.reason ?? t("screens.approvals.detail.noReason"))
         : about.type === "login"
-          ? t("screens.approvals.detail.login")
+          ? (about.reason ?? t(about.reason === undefined ? "screens.approvals.detail.login" : "screens.approvals.detail.loginExpired"))
           : t(`screens.approvals.titles.${item.kind}`);
-  const recommend = about.type === "failure" || about.type === "interrupted" || about.type === "login" ? t(`screens.mission.anomaly.recommends.${about.type}`) : null;
+  const recommend =
+    about.type === "login" && about.reason !== undefined
+      ? t("screens.mission.anomaly.recommends.loginExpired")
+      : about.type === "failure" || about.type === "interrupted"
+        ? // 捌く者が人へ回したものは、人がすることをそのまま出す
+          (about.escalated?.todo ?? t(`screens.mission.anomaly.recommends.${about.type}`))
+        : about.type === "login"
+          ? t("screens.mission.anomaly.recommends.login")
+          : null;
   return (
     <div data-part="anomaly">
       <DetailList
@@ -125,7 +133,7 @@ function Body({ entry, client, io }: { entry: Entry; client: RouteClient<"R2">; 
       ) : null}
       <p>
         <Link className="nd-link-block" to={item.to}>
-          {t(about.type === "login" ? "screens.approvals.detail.openLogin" : "screens.mission.anomaly.openDetail")}
+          {t(about.type !== "login" ? "screens.mission.anomaly.openDetail" : about.reason === undefined ? "screens.approvals.detail.openLogin" : "screens.approvals.detail.openAuth")}
         </Link>
       </p>
     </div>

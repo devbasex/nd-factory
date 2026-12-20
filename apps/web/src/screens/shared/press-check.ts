@@ -111,6 +111,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "ndf_setting_changes.create": REPEATABLE,
   // 開いている Pull Request の値と同じなら、2 回目は何も足さない
   "ndf_setting_pulls.create": REPEATABLE,
+  // まだ候補を返していない依頼があれば、2 回目はそれを返す
+  "secret_scans.create": REPEATABLE,
   "machine_registrations.confirm_code": REPEATABLE,
   "ndf_auths.delete": REPEATABLE,
   // もう止まっていれば、2 回目は何もしない

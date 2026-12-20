@@ -1281,7 +1281,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
     // ツールの実行が長くても、渡せなかったとしない
     await harness.runFor(130_000);
     expect(states(harness)).toEqual(["claimed"]);
-    expect(await take(relay)).toEqual({ input_id: inputId(1), text: "（nd-factory の画面から ops が送った）\nテストも足して" });
+    expect(await take(relay)).toEqual({ input_id: inputId(1), text: "（nd-factory のフロントから ops が送った）\nテストも足して" });
     await harness.runUntil(() => harness.server.inputs.length === 0);
     await harness.settle();
     expect(states(harness)).toEqual(["claimed", "delivered"]);
@@ -1294,7 +1294,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
     await harness.runUntil(() => placed(relay));
     const { text } = (await take(relay)) as { text: string };
     expect(text).toBe("（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）\n見本: 止まっています");
-    expect(text).not.toContain("nd-factory の画面から");
+    expect(text).not.toMatch(/nd-factory の(フロント|画面)から/);
   });
 
   it("hook が受け取っても会話ログに載らない文は、渡したとせず、待つ長さを過ぎたら渡せなかったと返し、次の文を渡せる（#841）", async () => {
@@ -1431,7 +1431,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
       await harness.runUntil(() => placed(relay));
       expect(await readFile(pathOf(relay, "1.png"))).toEqual(PNG);
       expect(await readFile(pathOf(relay, "2.gif"))).toEqual(GIF);
-      const text = `（nd-factory の画面から ops が送った）\nテストも足して\n[画像 1] ${pathOf(relay, "1.png")}\n[画像 2] ${pathOf(relay, "2.gif")}`;
+      const text = `（nd-factory のフロントから ops が送った）\nテストも足して\n[画像 1] ${pathOf(relay, "1.png")}\n[画像 2] ${pathOf(relay, "2.gif")}`;
       expect(await take(relay)).toEqual({ input_id: inputId(1), text });
       expect(splitImageLines(text).paths).toEqual([pathOf(relay, "1.png"), pathOf(relay, "2.gif")]);
       await harness.runUntil(() => harness.server.inputs.length === 0);

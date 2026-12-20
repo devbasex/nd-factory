@@ -15,7 +15,7 @@
 
 ### 順序
 
-1. 設定のファイルに `"login": { "google": {} }` を置き（`client_id` は書かない）、アプリのスタックを反映する。器 `<prefix>/<environment>/google-oauth` が自動で作った値で作られ、画面は「設定の待ち」を示す
+1. 設定のファイルに `"login": { "google": {} }` を置き（`client_id` は書かない）、アプリのスタックを反映する。器 `<prefix>/<environment>/google-oauth` が自動で作った値で作られ、フロントは「設定の待ち」を示す
 2. 設置のコマンドの `diff` が出した「Google のクライアントに登録する戻り先の URL」を控える。形は `https://<prefix>-<environment>-login.auth.<リージョン>.amazoncognito.com/oauth2/idpresponse` である
 3. Google Cloud のコンソールの「API とサービス > 認証情報」で、種類「ウェブ アプリケーション」の OAuth クライアントを作る
    - 承認済みの JavaScript 生成元: `https://<prefix>-<environment>-login.auth.<リージョン>.amazoncognito.com`
@@ -31,7 +31,7 @@
 
    シェルの履歴に残したくなければ、`--secret-string file://<一時のファイル>` で渡し、渡した後にファイルを消す
 5. 下の「器の値を確かめる」を通す
-6. 確かめが通ったときだけ、設定のファイルへ `"login": { "google": { "client_id": "<クライアントの ID>" } }` を書き、アプリのスタックを反映し直す。Google の IdP が作られ、画面はログインへ送るようになる
+6. 確かめが通ったときだけ、設定のファイルへ `"login": { "google": { "client_id": "<クライアントの ID>" } }` を書き、アプリのスタックを反映し直す。Google の IdP が作られ、フロントはログインへ送るようになる
 
 ### 器の値を確かめる
 
@@ -102,7 +102,7 @@ GitHub でのサインインは任意である。設定のファイルに `login
 
 2. 設置のコマンドの `diff` の「足りない設定」の欄に出る GitHub の OAuth App の行から、Authorization callback URL と器の名前を控える。戻り先は利用者プールの戻り先で、Google と同じ `https://<prefix>-<environment>-login.auth.<リージョン>.amazoncognito.com/oauth2/idpresponse` である（GitHub の認可コードは、仲介を通らずに利用者プールへ直に返る）
 3. GitHub の組織の設定の「Developer settings > OAuth Apps」で新しい App を作る。作るのは組織の持ち主である
-   - Homepage URL: 画面の配信の URL
+   - Homepage URL: フロントの配信の URL
    - Authorization callback URL: 2 で控えた URL
 4. client secret を作り、器へ入れる。secret は作った時の 1 回だけ表示されるため、画面を閉じる前に入れる。secret を設定のファイルとリポジトリに書かない。コマンドの引数に secret を直に書くと、シェルの履歴とプロセスの引数に残る。次のまとまりをそのまま貼り、`client secret:` と出てから secret を貼って Enter を押す（入力は画面に出ない）。secret は自分だけが読める一時のファイルを通して器へ渡り、ファイルはコマンドの終わりに消える
 
@@ -167,10 +167,10 @@ aws cloudformation describe-stack-events --profile <profile> \
 
    | 項目 | 値 |
    | --- | --- |
-   | Callback URL | `<画面の URL>/github/return`。独自のドメインを付けたら変える（[setup.md の「画面の独自のドメイン」](setup.md#画面の独自のドメイン)） |
+   | Callback URL | `<フロントの URL>/github/return`。独自のドメインを付けたら変える（[setup.md の「フロントの独自のドメイン」](setup.md#フロントの独自のドメイン)） |
    | Request user authorization (OAuth) during installation | 有効。入れた後の戻りに、本人を確かめる `code` が付く |
    | Webhook の Active | 無効 |
-   | 権限 | Repository permissions の Metadata・Contents・Issues・Pull requests・Checks の読み取りと、Commit statuses の読み書き。Commit statuses の書き込みは [承認のチェック](../nd-factory/detail/decisions.md#承認のないマージを-github-で止める) を付けるためで、足すときは持ち主の承認を受ける。前の版で作った App には足りないものを足し、App を入れた組織の持ち主が、GitHub の画面で新しい権限を承認する。承認するまで、Issues が無ければ会話の開始の画面に Issue の候補が出ず、Contents が無ければ[文書ビューア](../nd-factory/detail/documents.md)が文書を読めず、ほかの 3 つが無ければ承認の詳細に変更の量と CI の結果が出ない。一覧と理由は [GitHub App の権限](../nd-factory/detail/users-and-teams.md#github-app-の権限) にある |
+   | 権限 | Repository permissions の Metadata・Contents・Issues・Pull requests・Checks の読み取りと、Commit statuses の読み書き。Commit statuses の書き込みは [承認のチェック](../nd-factory/detail/decisions.md#承認のないマージを-github-で止める) を付けるためで、足すときは持ち主の承認を受ける。前の版で作った App には足りないものを足し、App を入れた組織の持ち主が、GitHub の画面で新しい権限を承認する。承認するまで、Issues が無ければ会話の開始のページに Issue の候補が出ず、Contents が無ければ[文書ビューア](../nd-factory/detail/documents.md)が文書を読めず、ほかの 3 つが無ければ承認の詳細に変更の量と CI の結果が出ない。一覧と理由は [GitHub App の権限](../nd-factory/detail/users-and-teams.md#github-app-の権限) にある |
    | Where can this GitHub App be installed? | 自分の組織だけで使うなら「Only on this account」。ほかの組織のリポジトリも使うなら「Any account」 |
 
 3. client secret と秘密鍵を作り、器へ入れる。手元に落とした 2 つのファイルは、入れた後に消す
@@ -185,7 +185,7 @@ aws cloudformation describe-stack-events --profile <profile> \
    ```
 
 4. 設定のファイルへ `"github_app": { "app": { "id": <App ID>, "client_id": "<client ID>", "slug": "<App の URL の最後の部分>" } }` を書き、アプリのスタックを反映し直す
-5. 画面の「GitHub App 連携」の「GitHub App インストール」から App を組織へ入れ、対象のリポジトリだけを選ぶ。GitHub から画面へ戻り、チームに許すリポジトリを選んで「選んだリポジトリを接続」を押す
+5. フロントの「GitHub App 連携」の「GitHub App インストール」から App を組織へ入れ、対象のリポジトリだけを選ぶ。GitHub からフロントへ戻り、チームに許すリポジトリを選んで「選んだリポジトリを接続」を押す
 
 秘密を作り直したら、3 と同じ形で器の値を入れ替える。API は 5 分まで前の値を使うので、古い秘密はその後に GitHub から消す。
 

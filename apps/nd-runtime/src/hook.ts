@@ -111,7 +111,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     return await onConversation(input, { place, io, noRelay, interactive, startedMs: opts.startedMs ?? createClock().epochMs(), files }, opts.wait === true, signal);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
-    io.err("nd ランタイム: この会話を画面と連携するファイルを読み書きできませんでした");
+    io.err("nd ランタイム: この会話をフロントと連携するファイルを読み書きできませんでした");
   }
   return 0;
 }
@@ -406,7 +406,7 @@ const sessionContainerId = idOf("ses");
 export async function hookInstallCommand(io: Io, relayRoot: string = RELAY_ROOT): Promise<number> {
   const place = await containerPlace(io.home, relayRoot);
   if (place === null) {
-    io.err("hook-install は、セッションのコンテナの中で実行します。PC のシェルで始めた Claude Code の会話は画面に出ません。何も変更していません");
+    io.err("hook-install は、セッションのコンテナの中で実行します。PC のシェルで始めた Claude Code の会話はフロントに出ません。何も変更していません");
     return 1;
   }
   const install = await prepareHook(currentSettingsPath(io), sessionContainerId.safeParse(place.id).success, io);
@@ -419,8 +419,8 @@ export async function hookInstallCommand(io: Io, relayRoot: string = RELAY_ROOT)
   }
   const { path, statusLine } = await install(runtimeCall(await stableNodePath(io, "hook-install"), runtime));
   io.out(`Claude Code の hook をインストールしました: ${path}`);
-  if (!statusLine) io.out("statusLine は既に設定されているので、変更していません。モデル・使用率・料金は画面に出ません");
-  io.out(`これから始める会話を画面へ送り、画面からメッセージを送信することと、Claude Code の質問に回答することができます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。アンインストールするには hook-uninstall を実行します`);
+  if (!statusLine) io.out("statusLine は既に設定されているので、変更していません。モデル・使用率・料金はフロントに出ません");
+  io.out(`これから始める会話をフロントへ送り、フロントからメッセージを送信することと、Claude Code の質問に回答することができます。送らない会話は ${NO_RELAY_ENV}=1 を付けて claude を起動してください。アンインストールするには hook-uninstall を実行します`);
   return 0;
 }
 

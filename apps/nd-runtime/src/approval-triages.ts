@@ -62,6 +62,8 @@ const USAGE = `使い方:
       節や行の抜粋）は ref から取るので、url と抜粋は書かない。note に points と同じ文は書けない）
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
+  nd-approvals escalate-failure <digest> --reason <人へ回す理由> --todo <人がすること>
+      キューの失敗を人へ回す。<digest> は、止まりの対処を頼む文に書かれたもの。文は利用者の言語で、それぞれ 1,000 文字まで
   <digest> は nd-approvals の行の digest か、オーガナイザーへの頼みの文に書かれたもの`;
 
 // 取り次ぎの資料のファイル（#1488）。長さと文の数は relayProblems が直し方を添えて確かめ、読む資料の種類も relayProblems が確かめる（コマンドの出力に、指せないわけを添える）
@@ -130,7 +132,7 @@ const isAnswerWord = (word: string): word is AnswerWord => (ANSWER_WORDS as read
 async function triageOf(action: string, args: readonly string[], resolver: () => Promise<DocumentResolver>): Promise<TriageReturn | string> {
   let parsed;
   try {
-    parsed = parseArgs({ args: [...args], options: { word: { type: "string" }, option: { type: "string" }, text: { type: "string" }, step: { type: "string" }, file: { type: "string" }, reason: { type: "string" } }, allowPositionals: true, strict: true });
+    parsed = parseArgs({ args: [...args], options: { word: { type: "string" }, option: { type: "string" }, text: { type: "string" }, step: { type: "string" }, file: { type: "string" }, reason: { type: "string" }, todo: { type: "string" } }, allowPositionals: true, strict: true });
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -153,12 +155,15 @@ async function triageOf(action: string, args: readonly string[], resolver: () =>
     const relay = await relayOf(raw, await resolver());
     if ("problems" in relay) return ["取り次ぎの資料を直してください（場所: 直し方）:", ...relay.problems.map((line) => `  ${line}`)].join("\n");
     item = { ...base, action, relay: relay.relay };
+  } else if (action === "escalate-failure") {
+    if (values.reason === undefined || values.todo === undefined) return "--reason で人へ回す理由、--todo で人がすることを書いてください";
+    item = { ...base, action, reason: values.reason, todo: values.todo };
   } else {
     if (values.reason === undefined) return "--reason で取り下げる理由を書いてください";
     item = { ...base, action, reason: values.reason };
   }
   const checked = requestFile.safeParse(item);
-  return checked.success ? checked.data : "返しの形が違います（digest は 64 桁の 16 進数、文は 2,000 文字まで）";
+  return checked.success ? checked.data : "返しの形が違います（digest は 64 桁の 16 進数、文は 2,000 文字（escalate-failure は 1,000 文字）まで）";
 }
 
 /** 結果を人の読む 1 行にする */
@@ -184,7 +189,7 @@ export async function ndApprovalsTriageCommand(action: string, args: readonly st
   }
   const place = await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT);
   if (place === null) {
-    io.err("nd-approvals answer・escalate・withdraw は、セッションのコンテナの中で実行します");
+    io.err("nd-approvals answer・escalate・withdraw・escalate-failure は、セッションのコンテナの中で実行します");
     return 1;
   }
   const dir = join(place.dir, TRIAGES_DIR);

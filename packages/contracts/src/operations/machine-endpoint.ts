@@ -35,6 +35,7 @@ import {
   devContainerRequest,
   containerHostState,
   containerId,
+  failureText,
   fileId,
   gapReason,
   handoffBody,
@@ -75,12 +76,14 @@ import {
   sessionNumber,
   sessionQueue,
   sessionStep,
+  stopLeft,
   unsavedWork,
   wrapperId,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
@@ -104,6 +107,7 @@ const { self: selfSecret } = ownedBy("#754");
 const { self: selfCloud } = ownedBy("#1019");
 const { self: selfHandoff } = ownedBy("#1162");
 const { self: selfDiff } = ownedBy("#819");
+const { self: selfScan } = ownedBy("#1505");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -134,6 +138,9 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
   // 相談の push していない差分。本文とパスは記録に残さない
   selfDiff("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // PC の認証情報の候補を探す依頼を読み、候補を返す。どの依頼に返したかだけを操作の記録に残し、名前と場所は残さない
+  selfScan("machine", "machine.secret_scans.list", "write"),
+  selfScan("machine", "machine.secret_scans.update", "write", { auditKeys: ["machine_id", "scan_ids"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -444,6 +451,8 @@ const triageShapes = <E extends z.ZodRawShape>(extra: E) => {
     z.strictObject({ ...ident, action: z.literal("escalate"), relay: relayMaterial }),
     // 取り下げる。`ndf ask` の質問と検証依頼だけ。受けたら nd ランタイムが NDF で質問を取り下げる
     z.strictObject({ ...ident, action: z.literal("withdraw"), reason: triageText }),
+    // キューの失敗を人へ回す（#1507）。digest は、頼む文に書かれた失敗の要約値。reason は人へ回すわけ、todo は人がすること
+    z.strictObject({ ...ident, action: z.literal("escalate-failure"), reason: failureText, todo: failureText }),
   ]);
 };
 // コンテナの中のコマンドが共有の場所へ書く返し。どのコンテナのものかは、書いた場所で nd ランタイムが決める
@@ -499,7 +508,8 @@ export type ConsultationMaterial = z.infer<typeof consultationMaterial>;
 // editors は、セッションのエディターの中継へつなげる nd ランタイムだけが付ける。付けない前の版には editors を載せない
 // materials は、相談の材料の写しを作れる nd ランタイムだけが付ける。付けない前の版には materials を載せない
 // handovers は、既存のプロジェクトへ Issue を渡せる nd ランタイムだけが付ける。付けない前の版には hand を返さない
-export const sessionInstructionsRequest = z.strictObject({ materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), handovers: z.literal(true).optional() });
+// forces は、強制で止められる nd ランタイムだけが付ける。付けない前の版には force を載せず、区切ってから止めさせる
+export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), handovers: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // base は、人が読んだ差分の元のコミット（push のときだけ。空のリポジトリなら null）。GitHub のブランチの先端がこれと違えば push しない。consultation_diff を知らせた版にだけ載せる。
@@ -508,11 +518,12 @@ export const sessionInstructionsRequest = z.strictObject({ materials: z.literal(
 // cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（session-handoffs.md の「置く決まり」）。
 // language は、持ち主の対話の言語（選んでいなければ画面の表示の言語）で、start にだけ付く（session-containers.md の「対話の言語」）。
+// force は、強制再起動・強制停止・強制削除の stop と delete にだけ付く。区切りを待たず、会話の ID と止めた実行の番号だけを残して止める（session-restarts.md の「止める前の支度と強制」）。
 // handover は、人が読んだ文と送信先と、そのときの公開の範囲（hand のときだけ）。同じ指示は 1 回だけ返し、返した後は texts をサーバーに残さない（work-repository.md の「既存のプロジェクトへ伝える」）
 export const handoverInstruction = z.strictObject({ repository: githubRepo, private: z.boolean(), texts: handoverTexts });
 export type HandoverInstruction = z.infer<typeof handoverInstruction>;
 // materials は、相談の start にだけ付く、人が選んだプロジェクトのうち持ち主に今も見えるもの（work-repository.md の「材料を足す」）。consultation には選んだ ID を載せない
-export const sessionInstruction = z.strictObject({ materials: z.array(consultationMaterial).max(CONSULTATION_MATERIALS_MAX).optional(), ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), base: commitSha.nullable().optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional(), handover: handoverInstruction.optional() });
+export const sessionInstruction = z.strictObject({ materials: z.array(consultationMaterial).max(CONSULTATION_MATERIALS_MAX).optional(), ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), base: commitSha.nullable().optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional(), handover: handoverInstruction.optional(), force: z.literal(true).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
@@ -533,8 +544,9 @@ export const sessionReport = z.discriminatedUnion("kind", [
   // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る。
   // missing_clis は、組を使うのに要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）。どれも入ったか要らなければ付けない
   z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1), missing_clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional() }),
-  // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない
-  z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional() }),
+  // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない。
+  // left は、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無いか、支度をしない強制と前の版の nd ランタイムなら付けない
+  z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional(), left: stopLeft.optional() }),
   z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   // hand の結果。urls は作った Issue（作った順）、problem は途中で止まった理由で、全部を作れたら null
@@ -707,6 +719,8 @@ export const heartbeatResponse = z.object({
   ndf_settings_viewed: containerId.optional(),
   // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ
   has_ndf_setting_changes: z.literal(true).optional(),
+  // まだ候補を返していない、PC の認証情報を探す依頼がある。nd ランタイムは machine.secret_scans.list を呼ぶ
+  has_secret_scans: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
   // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
@@ -790,6 +804,24 @@ export const ndfSettingResultsRequest = z
   .refine((v) => v.results.length > 0 || v.user !== undefined || v.pulls !== undefined, { message: "results・user・pulls のどれかを載せる" });
 export type NdfSettingResultsRequest = z.infer<typeof ndfSettingResultsRequest>;
 export const ndfSettingResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_CHANGE_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ---- PC の認証情報の候補（#1505。docs/nd-factory/secret-transfer.md の「見つける場所」） ----
+
+// 1 回に渡す、探す依頼の数の上限。残りは次の回に渡す
+export const SECRET_SCAN_BATCH_MAX = 8;
+export const secretScansRequest = z.strictObject({});
+// まだ候補を返していない依頼。nd ランタイムは決めた場所を 1 回読み、どの依頼にも同じ候補を返す
+export const secretScansResponse = z.strictObject({ scans: z.array(z.strictObject({ scan_id: idOf("scn") })).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+export type SecretScansResponse = z.infer<typeof secretScansResponse>;
+// 依頼ごとの候補。候補は名前・種類・場所・大きさ・推す扱いだけで、値の欄を形の上で持たない
+export const secretScanResult = z.strictObject({ scan_id: idOf("scn"), candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX) });
+export type SecretScanResult = z.infer<typeof secretScanResult>;
+export const secretScanResultsRequest = z
+  .strictObject({ scans: z.array(secretScanResult).min(1).max(SECRET_SCAN_BATCH_MAX) })
+  .refine((v) => new Set(v.scans.map((scan) => scan.scan_id)).size === v.scans.length, { message: "scan_id が重なる" });
+export type SecretScanResultsRequest = z.infer<typeof secretScanResultsRequest>;
+// closed は、期限を過ぎたか、もう候補を受けた依頼
+export const secretScanResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
 

@@ -12,6 +12,12 @@ covers:
   - "infra/**/secret-store*.ts"
   - "packages/contracts/src/operations/secrets.ts"
   - "packages/contracts/src/rows/secrets.ts"
+  - "apps/nd-runtime/src/secret-scan.ts"
+  - "packages/contracts/src/secret-rules.ts"
+  - "packages/contracts/src/secret-sources.ts"
+  - "apps/api/src/modules/local/secret-scans.ts"
+  - "apps/web/src/screens/secret-transfer.tsx"
+  - "packages/contracts/src/operations/secret-scans.ts"
 ---
 # シークレットの管理
 
@@ -25,9 +31,14 @@ API キー・npm などのレジストリの token・DB の接続情報を、利
 | --- | --- | --- |
 | 鍵とテーブル | `infra/lib/secret-store.ts` | 値を暗号化する KMS の鍵と、テーブル `secrets` を作る |
 | 控えから戻すコマンド | `infra/bin/secret-store-restore.ts`・`infra/lib/secret-store-restore.ts` | 時点の控えを別のテーブルへ復元し、今に無い行だけを暗号文のまま写す。後のファイルが、AWS を呼ばずに戻す行を決める |
-| 行の形 | `packages/contracts/src/rows/secrets.ts` | シークレット・暗号文・名前・消した記録の 4 つの行と、暗号化の文脈 |
+| 行の形 | `packages/contracts/src/rows/secrets.ts` | シークレット・暗号文・名前・消した記録の 4 つの行と、暗号化の文脈・値の上限 |
+| 断る名前と値 | `packages/contracts/src/secret-rules.ts` | [断る名前と値](#登録する操作) の判定。フロントからの登録と [PC から転送](../secret-transfer.md) が同じものを使い、API と nd ランタイムが読む |
+| PC から転送の探す場所と推す扱い | `packages/contracts/data/secret-sources.json`・`packages/contracts/src/secret-sources.ts` | [PC から転送](../secret-transfer.md#見つける場所) で探す場所の一覧・転送の候補の形・候補ごとの推す扱いの判定。値の欄を持たない |
+| 転送の候補を探す読み手 | `apps/nd-runtime/src/secret-scan.ts` | 決めた場所だけを読み、名前・種類・場所・大きさ・推す扱いだけの候補を作る。読んだ中身はその場で捨てる。ハートビートの `has_secret_scans` で知り、`machine.secret_scans.list` で依頼を受け、`machine.secret_scans.update` で候補を返す（`apps/nd-runtime/src/run.ts`） |
+| 転送の候補を探す依頼 | `packages/contracts/src/operations/secret-scans.ts`・`apps/api/src/modules/local/secret-scans.ts` | 本人だけの `secret_scans.create`（人に限る）と `secret_scans.list`（委任とほかの人には 404）。依頼と候補は、行 `MACHINE#<マシン>` / `SECRET_SCAN#<依頼の ID>` に 1 日の TTL で置く。名前と場所は操作の記録とログに書かない |
+| PC から転送のフロント | `apps/web/src/screens/secret-transfer.tsx` | 設定の「アカウント」の「シークレット」で PC を選んで探すよう頼み、候補を推す扱いごとに並べる。値の欄を持たない。選んで送る確定はまだ無い |
 | 操作の形 | `packages/contracts/src/operations/secrets.ts` | 操作の入力・応答・理由のコード |
-| 操作の処理 | `apps/api/src/modules/secrets/` | 置き場ごとの見せ方と書ける人・断る名前と値・暗号化と復号・セッションに当たる行の選び方 |
+| 操作の処理 | `apps/api/src/modules/secrets/` | 置き場ごとの見せ方と書ける人・暗号化と復号（4 KB を超える値は AWS Encryption SDK で包む）・セッションに当たる行の選び方 |
 | 移したプロジェクトの行を消す | `apps/api/src/modules/secrets/purge.ts` | [移したかアーカイブしたプロジェクトの行](#移したかアーカイブしたプロジェクトの行を消す) を、定期ジョブ（`apps/api/src/entries/scheduled-fn.ts`）の仕事の 1 つとして消す |
 | 渡す値を決める | `apps/api/src/modules/local/session-secrets.ts` | 始めるときに渡す ID を決め、受け取りの要求で席と割り当てをもう一度見て、値を包む |
 | 渡すクラウドを決める | `apps/api/src/modules/local/session-clouds.ts` | 設定のあるクラウドとリポジトリでの渡し方を決め、始める・再開するときに証明を出すクラウドを選ぶ。連携を渡すときに要る CLI もここで持つ |
@@ -72,7 +83,10 @@ flowchart LR
 | 名前 | 同じ置き場の中の名前の重なりを、同じトランザクションの条件で防ぐ。置き場がプロジェクトなら、登録したときのチームごとに分ける。移した先のチームが、前のチームの名前とぶつからず、その名前があることも分からない |
 | 消した記録（名前・消した人・時刻） | 操作の記録は ID だけを持つので、同じ 1 年だけ名前を引けるようにする。期限が来ると TTL で消える |
 
-- **値は KMS の `Encrypt` で直に暗号化する**。上限の 4,096 バイトは、API キー・接続の文字列・`.npmrc`・SSH の秘密鍵に足りる。鍵は KMS から出ず、暗号の仕組みを自分で書かずに済む。超える値が要ると分かったら、AWS Encryption SDK で包む形を、行の形の版を上げて足す
+- **4,096 バイトまでの値は KMS の `Encrypt` で直に暗号化し、超える値は [AWS Encryption SDK](https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/javascript.html)（`@aws-crypto/client-node`）でデータキーに包む**。上限は 1 件 32,768 バイトで、AWS の SSO の設定（プロファイル 40 で約 5.3 KB）と kubeconfig が収まる（[PC から転送](../secret-transfer.md#上限)）。KMS の `Encrypt` は 4 KB までなので、超える値だけを包む。鍵は KMS から出ず、暗号の仕組みを自分で書かずに済む（[Value 15](../../../.ndf/mvv.md)）
+- **包んだ暗号文は、暗号文の行の版 2 に印（`envelope: "esdk"`）つきで置く**。包んでいない行は版 1 のまま書き、[2 回の反映](database.md#行の版を上げる) に分けず、移行もしない。4 KB を超える値は版 2 を読める API の反映からしか受けないので、API を前に戻したときだけ包んだ値が渡せない。値を変えると、大きさに合う形で書き直す
+- **包むときも、SDK に同じ暗号化の文脈を渡す**。SDK は文脈をデータキーの KMS の呼び出しに渡すので、権限の境界の用途の条件がそのまま効く。復号では、暗号文の見出しの文脈がその行の置き場とシークレットの ID と合うかを確かめ、別の行へ写した暗号文を開かない。KMS へは暗号文に書かれた鍵でなく設定の鍵を指して呼ぶ
+- **1 つのセッションに渡す値の合計は 256 KB まで**。コンテナの置き場（tmpfs の 1 MB）に、入れ替えの前後の 2 つの版と `env.sh` が収まる。値を読んで初めて分かるので、受け渡しのときに数え、超えたらどれも渡さない
 - **暗号化の文脈（encryption context。復号のときに同じ値を求める、KMS の付加情報）に用途を必ず入れる**。権限の境界が、この用途の付いた呼び出しだけを通す。置き場とシークレットの ID も入れる。別の行へ写した暗号文を復号できなくするためである。文脈は CloudTrail に平文で載るので、名前は入れない
 - **プロジェクトに登録した値は、登録したときのチームを行に持つ**。プロジェクトをほかのチームへ移したとき、前のチームの値を渡さないためである
 
@@ -82,7 +96,7 @@ flowchart LR
 | --- | --- |
 | KMS の対称の鍵 1 本 | 毎年自動で入れ替え、スタックを消しても残す。失うと、控えも含めてすべての値を読めなくなる |
 | テーブル `secrets` | [ほかのテーブル](database.md#サービスのテーブル) と同じ作り |
-| 権限の境界の許可 | この設置のタグの付いた鍵を、シークレットの用途の文脈で直に呼ぶ暗号化と復号だけ |
+| 権限の境界の許可 | この設置のタグの付いた鍵を、シークレットの用途の文脈で直に呼ぶ暗号化・データキーの作成・復号だけ |
 
 **鍵の側の方針で、CloudFormation の実行のロールによる削除の予約と無効化を拒む。** 反映は人を待たずに進むので、1 回の誤った反映で鍵を失わないようにする。このロールは鍵の方針を書き換えられるので、拒否を外す反映と消す反映を 2 回に分ければ消せる。ロールは Principal でなく条件の ARN で指す。Principal に書くと、ロールが無いと鍵を作れず、ロールを作り直すと拒否が外れる。
 
@@ -90,7 +104,7 @@ flowchart LR
 
 | 関数 | 鍵 | テーブル `secrets` |
 | --- | --- | --- |
-| `api-fn` | `kms:Encrypt` | 読み書き |
+| `api-fn` | `kms:Encrypt`・`kms:GenerateDataKey`（4 KB を超える値を包むデータキー。包んだデータキーの復号は持たない） | 読み書き |
 | マシンの API の関数 | `kms:Decrypt` | 読み取り（`GetItem`・`Query`） |
 | 定期ジョブの関数 | 無い | 全体の読み出し（`Scan`）・置き場ごとの読み出し（`Query`）と行の削除（`DeleteItem`）。[移したかアーカイブしたプロジェクトの行](#移したかアーカイブしたプロジェクトの行を消す) と、退会した利用者・消したチームの置き場の行を消すため |
 | 移行の関数（`row-migrate`） | 無い | 全体の読み出し（`Scan`）・1 行の読み取り（`GetItem`）と行の書き直し（`PutItem`）。前の版の行を次の版へ移すため |
@@ -119,7 +133,7 @@ flowchart LR
 | --- | --- |
 | 実行の動きを変える名前（`PATH`・`LD_*`・`NODE_OPTIONS` など）、nd-factory と NDF が使う名前（`ND_*`・`NDF_*`）、今のログインに勝つ名前（`GH_*`・`GITHUB_TOKEN`・`CLAUDE_*`・`ANTHROPIC_*`） | `name_not_allowed` |
 | 長く使えるクラウドのキー。AWS は名前と資格情報のファイルの中身で、Google Cloud のサービスアカウントのキーは中身の形で見分ける | `cloud_key_not_allowed` |
-| UTF-8 で 4,096 バイトを超える値 | `value_too_long` |
+| UTF-8 で 32,768 バイトを超える値 | `value_too_long` |
 
 **冪等の記録に、値のハッシュを残さない。** 値を除いて照合するので、同じ冪等キーで値だけが違う作成には、1 回目の結果を返す（[冪等キー](core.md#冪等キー)）。画面は、押すたびに冪等キーを替える。
 
@@ -311,7 +325,7 @@ DynamoDB に KMS で暗号化して置く。比べた基準は、作る量・続
 | --- | --- | --- |
 | DynamoDB と KMS | 採る | 席・チーム・止めたセッションの判定を今の 1 か所のままにでき、席を外すと次の要求から読めない。値・名前・操作の記録が 1 つのトランザクションに入る。版の照合・冪等・復元は今の部品を使える。増える弱い所は KMS だけで、常駐する計算も増えない（Value 6） |
 | OpenBao | 採らない | 権限・監査・期限つきの認証は最もそろう。ただし常駐のサーバと公開の経路が増え、設置した人が版上げ・控え・封印の解除を続ける。利用者とチームの対応も 2 か所になる。DB の利用者など、発行の仕組みが要る認証が 3 種類を超えたら見直す |
-| Secrets Manager | 採らない | 1 個ごとの料金で、100 個では予算の知らせ（30 ドル）を超える。テーブルと 2 か所をそろえる後始末も要る。4 KB を超える値が多ければ見直す |
+| Secrets Manager | 採らない | 1 個ごとの料金で、100 個では予算の知らせ（30 ドル）を超える。テーブルと 2 か所をそろえる後始末も要る |
 | SSM Parameter Store | 採らない | 最も安いが、値と名前が 2 か所に分かれ、復元の機能が無い。1 万個の上限をアカウントのほかの用途と分け合う |
 | 渡す先の PC の公開鍵で、画面が直に暗号化する | 採らない | API も平文を読まない。ただし、PC かチームの人が増えるたびに、すべての値を入れ直す |
 | PC の環境変数とファイルを渡す | 採らない | 中の全プロセスが読める。ホストのフォルダをマウントしない [決まり](session-containers.md#作る止める再開する削除する) にも反する |
@@ -351,7 +365,7 @@ DynamoDB に KMS で暗号化して置く。比べた基準は、作る量・続
 
 ## これから作るもの
 
-残るのは、[AWS と Google Cloud の 1 時間の証明](#1-時間の証明oidc) と、[動いているセッションへ後から渡す](#動いているセッションへ後から渡す) ことのうちの、値の変更と削除を届ける所と、画面の届いたかの 1 行である。PC の認証情報をまとめて登録する [PC から転送](../secret-transfer.md) は、別の文書で設計の承認を待っている。
+残るのは、[AWS と Google Cloud の 1 時間の証明](#1-時間の証明oidc) と、[動いているセッションへ後から渡す](#動いているセッションへ後から渡す) ことのうちの、値の変更と削除を届ける所と、画面の届いたかの 1 行である。PC の認証情報をまとめて登録する [PC から転送](../secret-transfer.md) は、設計の承認を受け、値の上限と大きい値の暗号化、探す場所の一覧・推す扱いの判定・nd ランタイムが候補を探す読み手までを作った。読み手を API とハートビートへつなぎ、設定の「アカウント」の「シークレット」に候補を出すまでを作った。選んで確定して値を送る所（`secret_transfers.*`・受け取りの関数）から先はまだ無い。
 
 ### 1 時間の証明（OIDC）
 

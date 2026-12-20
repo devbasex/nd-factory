@@ -55,7 +55,7 @@ covers:
 | 暗号と保存 | `offline/crypto.ts`・`db.ts`・`cache-store.ts` | 取り出せない鍵で暗号化し、IndexedDB に置く |
 | 送る列 | `offline/outbox.ts`・`held-store.ts` ほか | 貯める・順に送る・確かめ直す |
 | 権限と消去 | `offline/authz.ts`・`revocation.ts`・`erase.ts` ほか | 見えなくなったものを端末からも消す |
-| 画面の殻 | `sw/` | 画面のプログラムを端末に残し、つながらなくても開けるようにする。新しい版への切り替え。端末の通知を受けて、送る側が決めた題と文のまま出し、押したら指す画面を新しいタブで開く（開いているタブを移すと、書きかけの入力を失う）。答え済みか取り下げ済みと読んだ依頼の通知を、画面の側から閉じる（`close-notices.ts`。[通知](decisions.md#通知)） |
+| フロントの殻 | `sw/` | 画面のプログラムを端末に残し、つながらなくても開けるようにする。新しい版への切り替え。端末の通知を受けて、送る側が決めた題と文のまま出し、押したら指す画面を新しいタブで開く（開いているタブを移すと、書きかけの入力を失う）。答え済みか取り下げ済みと読んだ依頼の通知を、画面の側から閉じる（`close-notices.ts`。[通知](decisions.md#通知)） |
 
 ## 端末に保存するもの
 
@@ -187,6 +187,7 @@ PC の側で進む作業（ログイン・登録・更新・設定の反映な�
 | `usePollWhile` | `screens/shared/poll.ts` | 条件が成り立つ間だけ読み直す。そろえ方と同じ間隔の読み直し（`useVisibleReload`）もこれを使う |
 | `usePollTargets` | `screens/shared/poll.ts` | 対象（PC など）ごとに読み直す。外れた対象だけを最後に 1 回読む |
 | `useTicker` | `screens/shared/poll.ts` | 通信をせず、経った時間の表示だけを描き直す |
+| `useEvery` | `screens/shared/poll.ts` | 読み直しではなく、開いている間だけ続ける知らせを送る（[セッションのエディターの期限を延ばす](session-editor.md#結んだ接続の期限を延ばす)）。下の 2 つの決まりは当てず、裏のタブでも続け、止めた後の 1 回は送らない |
 | `startForegroundPolling`・`useForegroundPolling` | `screens/shared/foreground-polling.ts` | 見えている間だけ読み、読めた時刻とつながりを返す（React の外からも使う） |
 | 失効の世代の確かめ | `screens/shared/read.ts` | 読み直しではなく、端末の世代の数を見る |
 
@@ -220,7 +221,7 @@ PC の側で進む作業（ログイン・登録・更新・設定の反映な�
 | ファイル | 読むもの |
 | --- | --- |
 | `app/compose.ts` | 大域の `fetch`。取り出して各部品へ渡す。API が出した期限付きの送り先へファイルを直に送る口（`postForm`）もここで作る |
-| `sw/service-worker.ts` | 大域の `fetch`。画面の殻と設定の値だけを読む |
+| `sw/service-worker.ts` | 大域の `fetch`。フロントの殻と設定の値だけを読む |
 | `offline/api-transport.ts`・`app/boot.ts` | 渡された関数 |
 | `editor-page/loader.ts`・`editor-page/service-worker.ts` | 大域の `fetch`。[エディターのページ](session-editor.md#エディターのページ) の設定の値（同じオリジンの `config.json`）だけを読む |
 

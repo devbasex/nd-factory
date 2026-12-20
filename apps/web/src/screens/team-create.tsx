@@ -4,7 +4,7 @@ import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { FormDialog } from "../ui/form-dialog.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -52,7 +52,7 @@ export function CreateTeam({ action, online, defaultName, openAtFirst = false, o
           {t("screens.team.actions.createTeam")}
         </Button>
       </p>
-      <ConfirmDialog
+      <FormDialog
         open={open}
         title={t("screens.team.create.title")}
         body={t("screens.team.create.body")}
@@ -61,7 +61,7 @@ export function CreateTeam({ action, online, defaultName, openAtFirst = false, o
         onClose={() => setOpen(false)}
       >
         <TextField label={t("fields.teams_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
-      </ConfirmDialog>
+      </FormDialog>
     </section>
   );
 }

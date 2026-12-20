@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -48,6 +48,8 @@ const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
 const NDF_SETTING_REPORTS_OPERATION = "machine.ndf_setting_reports.create";
 const NDF_SETTINGS_OPERATION = "machine.ndf_settings.list";
 const NDF_SETTING_RESULTS_OPERATION = "machine.ndf_setting_results.create";
+const SECRET_SCANS_OPERATION = "machine.secret_scans.list";
+const SECRET_SCAN_RESULTS_OPERATION = "machine.secret_scans.update";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
 
@@ -90,7 +92,7 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
     const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
     if (!webOriginReported) {
       webOriginReported = true;
-      log.error("画面の URL の環境変数が無いか形が違うので、共有文書の置き場を伝えられない", { env: API_ENV_NAMES.webOrigin });
+      log.error("フロントの URL の環境変数が無いか形が違うので、共有文書の置き場を伝えられない", { env: API_ENV_NAMES.webOrigin });
     }
     const response = await handle(event, deps, local, approvals, log).catch((error: unknown) => {
       const cause = error instanceof Error && error.cause instanceof Error ? { cause: error.cause.name } : {};
@@ -289,7 +291,7 @@ async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> 
   const context = {
     clock: deps.clock,
     log,
-    audit: ({ by, approvalId, index }: { readonly by: "organizer" | "butler"; readonly approvalId: string; readonly index: number }) => auditOf({ conversationRole: by, targetIds: { approval_id: approvalId }, itemIndex: index }),
+    audit: ({ by, targetIds, index }: { readonly by: "organizer" | "butler"; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => auditOf({ conversationRole: by, targetIds, itemIndex: index }),
     ask: { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) },
   };
   return commitAndReply(exchange, [auditOf()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, context) }));
@@ -300,9 +302,9 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
-  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, handovers, materials } = asked.data;
+  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, handovers, materials, forces } = asked.data;
   return commitAndReply(exchange, [auditOf()], async () => {
-    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, nowMs });
+    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
     return editors === true ? { ...instructions, editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : instructions;
   });
@@ -393,6 +395,21 @@ async function authReportsCreate(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [auditOf()], async () => ({ results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] }));
 }
 
+// PC の認証情報を探す依頼の受け渡しと、候補の受け取り。要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
+// 候補の名前と場所は、ログにも操作の記録にも出さない（記録に残すのは依頼の ID だけ）
+async function secretScansList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  if (!secretScansRequest.safeParse(json).success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf()], () => local.secretScansList(deps.db, auth.machineId, nowMs));
+}
+
+async function secretScanResultsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const request = secretScanResultsRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  return commitAndReply(exchange, [auditOf({ targetIds: { scan_ids: request.data.scans.map((scan) => scan.scan_id) } })], async () => ({ results: await local.secretScansUpdate(deps.db, auth.machineId, request.data, nowMs) }));
+}
+
 // ndf設定の読み取りの受け取りと、変更の受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に書く。値はログに出さない
 async function ndfSettingReportsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
@@ -455,6 +472,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [NDF_SETTING_REPORTS_OPERATION, ndfSettingReportsCreate],
   [NDF_SETTINGS_OPERATION, ndfSettingsList],
   [NDF_SETTING_RESULTS_OPERATION, ndfSettingResultsCreate],
+  [SECRET_SCANS_OPERATION, secretScansList],
+  [SECRET_SCAN_RESULTS_OPERATION, secretScanResultsCreate],
 ]);
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict

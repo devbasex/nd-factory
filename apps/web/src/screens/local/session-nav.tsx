@@ -18,7 +18,7 @@ import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-session-dialog.tsx";
 import type { SessionFeed } from "./session-feed.ts";
-import { ControlGroup, ControlItems, ControlNotices, useSessionControl } from "./session-control.tsx";
+import { ControlGroup, ControlItems, ControlNotices, ForceMode, useSessionControl } from "./session-control.tsx";
 import { canRename, RenameItem, ShortIdCopy } from "./session-rename.tsx";
 import { byMachine, byState, currentConversation, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
 import { SessionMarksContext, unsavedOf } from "./session-marks.ts";
@@ -377,13 +377,20 @@ function RowControl({ client, io, container, machine, feed, shown, returnTo }: {
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo, reload: feed.reload });
   return control === null ? null : (
     <>
-      {canRename(container) ? (
-        <MenuGroup labelKey="local.control.group.session">
-          <RenameItem client={client} io={io} container={container} shown={shown} returnTo={returnTo} reload={feed.reload} />
-          <ControlItems control={control} only={["restart", "stop", "resume"]} />
-        </MenuGroup>
-      ) : null}
-      <ControlGroup control={control} only={["delete"]} />
+      <ForceMode control={control}>
+        {(force, toggle) => (
+          <>
+            {canRename(container) ? (
+              <MenuGroup labelKey="local.control.group.session">
+                <RenameItem client={client} io={io} container={container} shown={shown} returnTo={returnTo} reload={feed.reload} />
+                <ControlItems control={control} only={["restart", "stop", "resume"]} force={force} />
+                {toggle}
+              </MenuGroup>
+            ) : null}
+            <ControlGroup control={control} only={["delete"]} force={force} />
+          </>
+        )}
+      </ForceMode>
       <ControlNotices control={control} />
     </>
   );

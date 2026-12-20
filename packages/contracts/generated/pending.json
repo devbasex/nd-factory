@@ -96,6 +96,14 @@
     "owner": "#819"
   },
   {
+    "operation": "machine.secret_scans.list",
+    "owner": "#1505"
+  },
+  {
+    "operation": "machine.secret_scans.update",
+    "owner": "#1505"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

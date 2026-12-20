@@ -12,7 +12,7 @@ import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
 import { containerKey } from "./session-list.ts";
 import { useSessionName } from "./session-nav.tsx";
 
-// 開始の画面で元のセッションを選んだ後の、今作った空のセッションの片付け（docs/nd-factory/detail/web-screens.md の「空のセッションの片付け」）。
+// 開始のページで元のセッションを選んだ後の、今作った空のセッションの片付け（docs/nd-factory/detail/web-screens.md の「空のセッションの片付け」）。
 // 元のセッションの再開に数分かかり、その間に画面を移れるので、枠に 1 つだけ置く。未保存の変更は、マシンの nd ランタイムが数えて止める
 
 type ContainerRow = ListRow<"session_containers.list">;

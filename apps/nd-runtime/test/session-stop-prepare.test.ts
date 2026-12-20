@@ -1,0 +1,117 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { env } from "node:process";
+import { fileURLToPath } from "node:url";
+import { stopLeft } from "@nd-factory/contracts/rows/local";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { gitConfigEnv } from "./support.ts";
+
+// 止める前の支度（session.sh の stop。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）を、本物の git で打つ。
+// GitHub の代わりに手元の bare のリポジトリを使い、ndf は、実行の一覧（runs.json）とスーパーバイザーの様子（supervisor.json）を答え、--stop を受けても止まらない偽物にする。--pause は pauses.json があるときだけスーパーバイザーを中断にする
+
+const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+type Ran = { code: number; out: string };
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "nd-stop-"));
+  for (const dir of ["bin", "home", "work/.nd"]) await mkdir(join(root, dir), { recursive: true });
+  const ndf = `#!/bin/sh
+case "$*" in
+  "supervisor --status") cat "${root}/supervisor.json" ;;
+  "run --status") cat "${root}/runs.json" ;;
+  "supervisor --pause --within "*) echo "$*" >> "${root}/ndf.log"; [ ! -e "${root}/pauses.json" ] || cp "${root}/pauses.json" "${root}/supervisor.json" ;;
+  "relay ls") echo '{"items":[{"name":"session","session_id":"conv-1"}]}' ;;
+  *) echo "$*" >> "${root}/ndf.log" ;;
+esac
+`;
+  await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
+  await writeFile(join(root, "runs.json"), '{"items":[]}');
+  await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":[],"state":"idle"},"items":[]}');
+  await sh("git init -q --bare -b main origin.git && git clone -q origin.git seed 2> /dev/null && cd seed && git commit -q --allow-empty -m first && git push -q origin main && git branch -q behind && git push -q origin behind");
+  await sh("git clone -q origin.git work/web 2> /dev/null");
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const IDENT = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };
+const run = async (file: string, args: readonly string[]): Promise<Ran> =>
+  await new Promise((resolve) =>
+    execFile(file, args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), ND_WORK: join(root, "work"), GIT_CONFIG_NOSYSTEM: "1", ...gitConfigEnv(), ...IDENT } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), out: `${stdout}${stderr}` })),
+  );
+async function sh(command: string): Promise<string> {
+  const { code, out } = await run("bash", ["--norc", "-euc", command]);
+  if (code !== 0) throw new Error(out);
+  return out.trim();
+}
+const stop = async (...more: string[]) => await run("bash", [SCRIPT, "stop", "acme/web", "1", ...more]);
+/** 出力の「left: <JSON>」の行。無ければ null */
+const leftOf = (out: string) => {
+  const line = out.split("\n").find((l) => l.startsWith("left: "));
+  return line === undefined ? null : stopLeft.parse(JSON.parse(line.slice("left: ".length)));
+};
+const commit = async (branch: string) => await sh(`cd work/web && git checkout -q -B ${branch} && git commit -q --allow-empty -m ${branch} && git rev-parse HEAD`);
+const tip = async (branch: string) => await sh(`git -C origin.git rev-parse ${branch}`);
+
+describe("止める前の push（#1494）", () => {
+  it("コミット済みで push していない自分のブランチを、同じ名前のブランチへ push する", async () => {
+    const head = await commit("feature/login");
+    const ran = await stop();
+    expect(ran.code).toBe(0);
+    expect(await tip("feature/login")).toBe(head);
+    expect(leftOf(ran.out)).toEqual({ unpushed: [], runs: [] });
+    // 会話の ID を残してから止める
+    expect((await readFile(join(root, "work/.nd/conversation"), "utf8")).trim()).toBe("conv-1");
+  });
+
+  it("保護されたブランチ（main・develop）へは push せず、push できなかったものとして出す", async () => {
+    const before = await tip("main");
+    await commit("main");
+    await commit("develop");
+    const ran = await stop();
+    expect(await tip("main")).toBe(before);
+    expect(await sh("git -C origin.git branch --list develop")).toBe("");
+    expect(leftOf(ran.out)?.unpushed).toEqual(expect.arrayContaining([{ repository: "web", branch: "main", reason: "protected" }, { repository: "web", branch: "develop", reason: "protected" }]));
+  });
+
+  it("GitHub の側が先へ進んでいたブランチは、強制で push せず、断られたものとして出す", async () => {
+    await sh("cd seed && git checkout -q behind && git commit -q --allow-empty -m upstream && git push -q origin behind");
+    const upstream = await tip("behind");
+    await sh("cd work/web && git checkout -q -b behind origin/behind");
+    await commit("behind");
+    const ran = await stop();
+    expect(await tip("behind")).toBe(upstream);
+    expect(leftOf(ran.out)?.unpushed).toEqual([{ repository: "web", branch: "behind", reason: "rejected" }]);
+  });
+
+  it("上限までに区切れなかった実行の番号を出す", async () => {
+    await writeFile(join(root, "runs.json"), JSON.stringify({ items: [{ name: "#12", result: "running", updated_at: "2026-01-02T23:00:00Z" }] }));
+    const ran = await stop();
+    expect(leftOf(ran.out)?.runs).toEqual([12]);
+  });
+
+  it("上限までに中断しなかったスーパーバイザー（ndf supervisor）を出す。中断したら出さない", async () => {
+    // 待つ間の sleep は待たない偽物にし、上限まで待つ流れを速く通す
+    await writeFile(join(root, "bin", "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+    await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":["web"],"state":"running"},"items":[]}');
+    const running = await stop();
+    expect(await readFile(join(root, "ndf.log"), "utf8")).toContain("supervisor --pause --within 1");
+    expect(leftOf(running.out)).toEqual({ unpushed: [], runs: [], queue: true });
+
+    await writeFile(join(root, "pauses.json"), '{"metrics":{"repos":["web"],"state":"paused"},"items":[]}');
+    expect(leftOf((await stop()).out)).toEqual({ unpushed: [], runs: [] });
+  });
+
+  it("強制では push もせず、支度の残りも出さない。会話の ID は残す", async () => {
+    const before = await sh("git -C origin.git for-each-ref");
+    await commit("feature/login");
+    const ran = await stop("force");
+    expect(ran.code).toBe(0);
+    expect(await sh("git -C origin.git for-each-ref")).toBe(before);
+    expect(leftOf(ran.out)).toBeNull();
+    expect((await readFile(join(root, "work/.nd/conversation"), "utf8")).trim()).toBe("conv-1");
+  });
+});

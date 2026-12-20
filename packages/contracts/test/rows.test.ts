@@ -43,7 +43,7 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "consultation_diff", "auth_login", "auth_states", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_handoff", "consultation_diff", "auth_login", "auth_states", "secret_scan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "ndf_user_settings", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
@@ -457,7 +457,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "chunk", "connection", "consultation_diff", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_deleted", "session_editor", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
+    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "chunk", "connection", "consultation_diff", "github_code", "github_flow", "idempotency", "local_input", "local_session", "login_link", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_deleted", "secret_scan", "session_editor", "session_handoff", "session_queue", "session_revocation", "status", "tail"]);
   });
 
   const base = Object.values(TABLES);
@@ -511,9 +511,9 @@ describe("シークレットの行（#754）", () => {
     expect(Object.keys(parsed as object)).not.toEqual(expect.arrayContaining(["ciphertext"]));
   });
 
-  it("暗号文は 1〜6,144 バイトだけを受ける", () => {
-    const accepts = (size: number) => ROW_CASES["secret_value"]!.schema.safeParse({ ...ROW_CASES["secret_value"]!.sample, ciphertext: new Uint8Array(size) }).success;
-    expect([0, 1, 6_144, 6_145].map(accepts)).toEqual([false, true, true, false]);
+  it("暗号文は 1〜40,960 バイトだけを受ける（版 1 の KMS の直の暗号文は 6,144 バイトまで）", () => {
+    const accepts = (size: number) => ROW_CASES["secret_value"]!.schema.safeParse({ ...ROW_CASES["secret_value"]!.sample, ciphertext: new Uint8Array(size), envelope: "esdk" }).success;
+    expect([0, 1, 40_960, 40_961].map(accepts)).toEqual([false, true, true, false]);
   });
 });
 

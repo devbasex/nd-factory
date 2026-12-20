@@ -101,6 +101,7 @@
   "consultation_diffs.list": "consultation_diffs.list.json",
   "session_editors.open": "session_editors.open.json",
   "session_editors.close": "session_editors.close.json",
+  "session_editors.extend": "session_editors.extend.json",
   "ndf_auths.get": "ndf_auths.get.json",
   "ndf_auths.delete": "ndf_auths.delete.json",
   "ndf_auths.update": "ndf_auths.update.json",
@@ -122,6 +123,8 @@
   "session_secrets.give": "session_secrets.give.json",
   "session_clouds.list": "session_clouds.list.json",
   "given_secrets.list": "given_secrets.list.json",
+  "secret_scans.list": "secret_scans.list.json",
+  "secret_scans.create": "secret_scans.create.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",
@@ -158,5 +161,7 @@
   "machine.session_handoffs.create": null,
   "machine.session_handoffs.get": null,
   "machine.consultation_diffs.create": null,
+  "machine.secret_scans.list": null,
+  "machine.secret_scans.update": null,
   "machine.organizer_wipes.create": null
 }

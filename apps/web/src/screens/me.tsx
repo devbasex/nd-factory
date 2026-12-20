@@ -8,7 +8,8 @@ import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ConfirmDialog, RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { FormDialog } from "../ui/form-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -21,6 +22,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
+import { SecretTransfer } from "./secret-transfer.tsx";
 import { SecretList } from "./secrets.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
@@ -296,7 +298,12 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             id: "secrets",
             title: "settings.secrets.title",
             ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
-            body: <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />,
+            body: (
+              <>
+                <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />
+                <SecretTransfer {...{ client, io, returnTo }} />
+              </>
+            ),
           },
           {
             id: "delegations",
@@ -407,6 +414,7 @@ function MyTeams({ client, io, frame }: Pick<MeProps, "client" | "io" | "frame">
       )}
       <CreateTeam action={action} online={online} defaultName="" />
       <ConfirmDialog
+        reason="needs_others"
         open={leaving !== null}
         title={t("settings.me.leaveTitle")}
         body={t("settings.me.leaveBody", { name: leaving?.name ?? "" })}
@@ -459,7 +467,7 @@ function DeleteAccount({ client, io, frame, row, onDeleted }: Pick<MeProps, "cli
       <Button needsConnection={!online} disabled={action.busy} onClick={() => setAsking(true)}>
         {t("settings.me.deleteAction")}
       </Button>
-      <ConfirmDialog open={asking} danger title={t("settings.me.deleteTitle")} body={t("settings.me.deleteBody")} confirmLabel={t("settings.me.deleteAction")} onConfirm={remove} onClose={() => setAsking(false)}>
+      <ConfirmDialog reason="lost" open={asking} danger title={t("settings.me.deleteTitle")} body={t("settings.me.deleteBody")} confirmLabel={t("settings.me.deleteAction")} onConfirm={remove} onClose={() => setAsking(false)}>
         {items}
       </ConfirmDialog>
       <AskDialog action={action} />
@@ -665,7 +673,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
           onLinked={reload}
         />
       )}
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={removing !== null}
         title={t("screens.me.logins.removeTitle")}
         body={t(removing?.is_current === true ? "screens.me.logins.removeCurrentBody" : "screens.me.logins.removeBody", {
@@ -768,7 +776,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
           {t("screens.me.link.action", { idp: t(IDP_KEYS[idp]) })}
         </Button>
       ))}
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={confirmable}
         title={t("screens.me.link.title")}
         body={ready === null ? "" : t(ready.move === undefined ? "screens.me.link.body" : "screens.me.link.moveBody", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
@@ -961,7 +969,7 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
     });
 
   return (
-    <ConfirmDialog
+    <FormDialog
       open
       title={t("screens.me.delegations.issueTitle")}
       body={t("screens.me.delegations.issueBody")}
@@ -992,7 +1000,7 @@ function IssueDialog({ frame, now, onIssue, onClose }: { frame: MeProps["frame"]
         options={EXPIRES.map((e) => ({ value: e.value, label: t(e.key) }))}
         onChange={(v) => setExpires(v as (typeof EXPIRES)[number]["value"])}
       />
-    </ConfirmDialog>
+    </FormDialog>
   );
 }
 
@@ -1058,6 +1066,7 @@ function RevokeDialog({ target, onRevoke, onClose }: { target: Delegation; onRev
   };
   return (
     <ConfirmDialog
+      reason="lost"
       open
       title={t("screens.me.delegations.revokeTitle")}
       body={t("screens.me.delegations.revokeBody", { name: target.client_name })}
