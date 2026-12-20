@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { documentTargetOf, documentUrl, type RelayDraft, relayProblems, sentenceCount } from "../src/relay-rules.ts";
-import { relayMaterial } from "../src/rows/decisions.ts";
+import { clipRelayExcerpt, RELAY_EXCERPT_LINES, RELAY_EXCERPT_MAX, relayMaterial } from "../src/rows/decisions.ts";
 
 // 取り次ぎの資料の書き方の決まりと、読む資料の指す先（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）
 
@@ -13,7 +13,7 @@ const DRAFT: RelayDraft = {
     { label: "直してから", description: "設計の PR が直される", word: "request_changes" },
   ],
   recommendation: { option: "承認する", reason: "試行で両方が動いた。比べる材料がそろう。" },
-  evidence: [{ kind: "issue" }, { kind: "file" }, { kind: "commit" }],
+  evidence: ["issue", "file", "commit"].map((kind) => ({ kind, note: "試した結果を書いた所" })),
 };
 
 describe("文の数", () => {
@@ -54,15 +54,32 @@ describe("取り次ぎの資料の書き方の決まり", () => {
   });
 
   it("コマンドの出力など、リンクにできない資料は、指せる種類と要点へ書くことを添えて断る", () => {
-    expect(relayProblems({ ...DRAFT, evidence: [{ kind: "output" }] })).toEqual(["evidence[0].kind: output はリンクにできません。file・issue・commit のどれかを指すか、分かったことを points に書いてください"]);
+    expect(relayProblems({ ...DRAFT, evidence: [{ kind: "output", note: "落ちた所" }] })).toEqual(["evidence[0].kind: output はリンクにできません。file・issue・commit のどれかを指すか、分かったことを points に書いてください"]);
+  });
+});
+
+describe("読む資料の説明", () => {
+  it("要点と同じ文は、句点と空白だけが違っても、書き直し方を添えて断る（#1506）", () => {
+    expect(relayProblems({ ...DRAFT, evidence: [{ kind: "issue", note: "比べた結果の表" }, { kind: "file", note: " どちらも 試した" }] })).toEqual([
+      "evidence[1].note: points[1] と同じ文です。この資料のどこに何が書いてあるかを書いてください",
+    ]);
+  });
+});
+
+describe("読む資料の抜粋の上限", () => {
+  it("行と字のどちらの上限を超えても切り、切ったことを残す（#1506）", () => {
+    expect(clipRelayExcerpt("a\nb")).toEqual({ excerpt: "a\nb", clipped: false });
+    expect(clipRelayExcerpt("a\n".repeat(RELAY_EXCERPT_LINES + 1)).excerpt.split("\n")).toHaveLength(RELAY_EXCERPT_LINES);
+    expect(clipRelayExcerpt("長".repeat(RELAY_EXCERPT_MAX + 1))).toEqual({ excerpt: "長".repeat(RELAY_EXCERPT_MAX), clipped: true });
   });
 });
 
 describe("読む資料の指す先", () => {
   it("Issue と PR は `owner/name#番号` か `#番号` で、GitHub の Issue の URL にする（GitHub が PR へ転送する）", () => {
-    expect(documentTargetOf("issue", "devbasex/ai-plugins#6559")).toEqual({ kind: "issue", repo: "devbasex/ai-plugins", number: 6559 });
-    expect(documentTargetOf("issue", "#12")).toEqual({ kind: "issue", repo: null, number: 12 });
-    expect(documentUrl({ kind: "issue", repo: null, number: 12 }, "acme/web")).toBe("https://github.com/acme/web/issues/12");
+    expect(documentTargetOf("issue", "devbasex/ai-plugins#6559")).toEqual({ kind: "issue", repo: "devbasex/ai-plugins", number: 6559, section: null });
+    expect(documentTargetOf("issue", "#12")).toEqual({ kind: "issue", repo: null, number: 12, section: null });
+    expect(documentTargetOf("issue", "acme/web#12:受け入れ条件")).toEqual({ kind: "issue", repo: "acme/web", number: 12, section: "受け入れ条件" });
+    expect(documentUrl({ kind: "issue", repo: null, number: 12, section: null }, "acme/web")).toBe("https://github.com/acme/web/issues/12");
     expect(documentTargetOf("issue", "acme/web#0")).toBeNull();
     expect(documentTargetOf("issue", "https://github.com/acme/web/issues/1")).toBeNull();
   });
