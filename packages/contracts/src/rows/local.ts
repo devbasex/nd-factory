@@ -724,6 +724,8 @@ export const sessionContainerRow = overwriteRow(1, {
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
   restart_at: utcDateTime.optional(),
+  // 強制で止める指示（#1494。強制再起動・強制停止・強制削除）。区切りを待たずに止める。強制でない指示を出したときに消す
+  force: z.literal(true).optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い。始める段階 handoff で、マシンがこの文書を受け取って置く
   continue_from: continueFrom.optional(),
   state: sessionContainerState,

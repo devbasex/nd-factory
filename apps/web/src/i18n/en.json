@@ -3316,9 +3316,15 @@
       "resume": "Resume",
       "restart": "Restart",
       "delete": "Delete",
+      "forceMode": "Force mode",
+      "forceRestart": "Force restart",
+      "forceStop": "Force stop",
+      "forceDelete": "Force delete",
       "stopSent": "Stop requested",
       "restartSent": "Restart requested. The session will stop and then resume",
       "deleteSent": "Delete requested",
+      "forceStopSent": "Force stop requested. The session stops without waiting for the work to reach a good point",
+      "forceRestartSent": "Force restart requested. The session stops without waiting for the work to reach a good point, then resumes",
       "state": {
         "preparing": "Preparing",
         "stopping": "Stopping",
@@ -3347,6 +3353,16 @@
           "title": "Delete unsaved changes too?",
           "body": "The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
           "action": "Delete including changes"
+        },
+        "forceDelete": {
+          "title": "Force delete this session?",
+          "body": "This stops the session without waiting for the work to reach a good point, then deletes the container and the work in it. This cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
+          "action": "Force delete session"
+        },
+        "forceDeleteUnsaved": {
+          "title": "Force delete unsaved changes too?",
+          "body": "This stops the session without waiting for the work to reach a good point, then deletes it. The following changes will be lost and cannot be recovered. If the counts have changed, nothing is deleted and you are asked again.",
+          "action": "Force delete including changes"
         }
       }
     },

@@ -118,6 +118,75 @@ test("「⋯」の「再起動」は確かめずにすぐ送り、再起動の�
   await expect(page).toHaveURL(new RegExp(`${TALK}$`));
 });
 
+// 強制モード（#1494。session-restarts.md の「止める前の支度と強制」）。「⋯」の中のチェックで、再起動・停止・削除を強制に替える
+test("「⋯」の「強制モード」は開くたびに外れていて、入れるとメニューを閉じずに 3 つの名前が強制に替わり、強制再起動・強制停止は確かめずに強制で送る（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  const panel = head.locator(".nd-menu-panel");
+  const forceMode = head.getByRole("switch", { name: "強制モード" });
+  const names = () => panel.locator('[data-control] .nd-menu-name').allTextContents();
+  await head.getByRole("button", { name: "操作" }).click();
+  await expect(forceMode).not.toBeChecked();
+  await forceMode.check();
+  await expect(panel).toBeVisible();
+  expect(await names()).toEqual(expect.arrayContaining(["強制再起動", "強制停止", "強制削除"]));
+  expect(await names()).not.toContain("停止");
+  accept(world, "stop", "stopping");
+  become(world, { state: "stopping", step: "stop" });
+  await head.getByRole("button", { name: "強制停止", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+
+  // 動き直した後に開き直すと、前の選択を覚えていない
+  become(world, {});
+  await expect(head.locator('[data-part="control-progress"]')).toHaveCount(0, { timeout: 10_000 });
+  await head.getByRole("button", { name: "操作" }).click();
+  await expect(forceMode).not.toBeChecked();
+  await expect(head.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+  await forceMode.check();
+  accept(world, "restart", "stopping");
+  become(world, { state: "stopping", step: "stop", restarting: true });
+  await head.getByRole("button", { name: "強制再起動", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+  // 再起動の途中の停止と削除は再開を取りやめるだけなので、強制モードを出さない
+  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
+  await head.getByRole("button", { name: "操作" }).click();
+  await expect(head.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+  await expect(forceMode).toHaveCount(0);
+});
+
+test("強制削除は、失われるものを示した確かめを通らなければ送らず、確かめた数を添えて強制で送る（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  const askForceDelete = async () => {
+    await head.getByRole("button", { name: "操作" }).click();
+    await head.getByRole("switch", { name: "強制モード" }).check();
+    await head.getByRole("button", { name: "強制削除", exact: true }).click();
+  };
+  accept(world, "delete", "deleting");
+  // 1 回目は数を持たずに送る。マシンは消さずに数を返す
+  await askForceDelete();
+  const first = page.getByRole("dialog", { name: "強制で削除しますか" });
+  await expect(first).toContainText("元に戻せません");
+  await first.getByRole("button", { name: "キャンセル" }).click();
+  expect(sent(world, "delete")).toEqual([]);
+  await askForceDelete();
+  const counts = { changes: 2, commits: 1, stashes: 0, unknown: false };
+  become(world, { unsaved: counts });
+  await first.getByRole("button", { name: "強制で削除する" }).click();
+  await expect.poll(() => sent(world, "delete")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+  await expect(head.locator('[data-part="control-unsaved"]')).toContainText("push していないコミット 1 件", { timeout: 10_000 });
+
+  // 数を見せて確かめる。押すまで送らない
+  await askForceDelete();
+  const confirm = page.getByRole("dialog", { name: "未保存の変更も強制で削除しますか" });
+  await expect(confirm).toContainText("保存していない変更 2 件 ・ push していないコミット 1 件 ・ stash 0 件");
+  expect(sent(world, "delete")).toHaveLength(1);
+  await confirm.getByRole("button", { name: "変更も含めて強制で削除する" }).click();
+  await expect.poll(() => sent(world, "delete").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, confirmed: counts, force: true });
+});
+
 test("再起動の停止の後に再開を断られたら、停止中のまま理由と「再開」を出す（#1494）", async ({ page }) => {
   const world = await openTalk(page);
   become(world, { state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } });
@@ -550,7 +619,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
       ...(page.viewportSize()!.width < 640 ? [[null, "ID S12 をコピー"]] : []),
       ["表示", "内部の行と思考を表示"],
       ["ツール", "シークレットを渡す", "ターミナルに接続"],
-      ["セッション", "再起動", "停止"],
+      ["セッション", "再起動", "停止", "強制モード"],
       [null, "削除"],
     ]);
     await checkShape(page, panel, ".nd-local-head");
@@ -563,7 +632,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
     const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
     await row.getByRole("button", { name: "acme-organizer の操作" }).click();
     const panel = row.locator(".nd-menu-panel");
-    expect(await groupsOf(panel)).toEqual([[null, "ID S12 をコピー"], ["表示", "左ペインに固定"], ["セッション", "名前を変更", "再起動", "停止"], [null, "削除"]]);
+    expect(await groupsOf(panel)).toEqual([[null, "ID S12 をコピー"], ["表示", "左ペインに固定"], ["セッション", "名前を変更", "再起動", "停止", "強制モード"], [null, "削除"]]);
     await checkShape(page, panel, '.nd-sessions [data-local-session="claude-1"]');
     await checkDelete(page, panel);
   });
@@ -591,7 +660,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
     const { opener, panel } = await openMenu(page);
     const toggle = panel.getByRole("switch", { name: "内部の行と思考を表示" });
     const item = (name: string) => panel.getByRole("button", { name, exact: true });
-    for (const next of [toggle, item("シークレットを渡す"), item("ターミナルに接続"), item("再起動"), item("停止"), item("削除"), toggle]) {
+    for (const next of [toggle, item("シークレットを渡す"), item("ターミナルに接続"), item("再起動"), item("停止"), panel.getByRole("switch", { name: "強制モード" }), item("削除"), toggle]) {
       await page.keyboard.press("ArrowDown");
       await expect(next).toBeFocused();
     }
@@ -625,9 +694,11 @@ test.describe("「⋯」のメニュー（#1496）", () => {
       await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
       const { panel } = await openMenu(page);
       const items = panel.locator(".nd-menu-item");
-      await expect(items).toHaveCount(7);
+      await expect(items).toHaveCount(8);
       const covered = await items.evaluateAll((all) =>
         all.flatMap((el) => {
+          // 項目が多いと中身はメニューの中でスクロールする（max-block-size）。項目をメニューの中で見える所へ送ってから測る
+          el.scrollIntoView({ block: "nearest" });
           const r = el.getBoundingClientRect();
           // 四隅の内側と中ほどのどこを押しても、その項目に当たる
           const points = [[r.left + 8, r.top + 4], [r.right - 8, r.top + 4], [r.left + 8, r.bottom - 4], [r.right - 8, r.bottom - 4], [r.left + r.width / 2, r.top + r.height / 2]] as const;

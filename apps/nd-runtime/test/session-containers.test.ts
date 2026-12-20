@@ -237,6 +237,20 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.volumes.has(NAMES.work)).toBe(true);
   });
 
+  it("強制で止めると、session.sh の stop に force を渡し、区切れなくてもコンテナを止める（#1494）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    const m = manager(docker, { onProblem: (code: string) => problems.push(code) });
+    await process(m, instruction());
+    docker.calls.length = 0;
+    docker.scripts["stop"] = { code: 124, stdout: "", stderr: "" };
+    expect(await process(m, instruction({ kind: "stop", generation: 2, force: true }))).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+    const order = docker.calls.map((c) => c.join(" "));
+    expect(order.some((c) => c.endsWith("session.sh stop acme/web 120 force"))).toBe(true);
+    expect(order).toContain(`stop ${NAMES.container}`);
+    expect(problems).toEqual(["session_stop_not_clean"]);
+  });
+
   it("続きを流す指示は、手順を今の版にしてから、指した Issue だけを流す。始められなければ出力を添えて知らせ、セッションは動いたままにする（#865）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -3175,6 +3189,21 @@ esac
       await status("status.json", { 7: ["lost"] });
       await step("start", SES, "acme/web");
       expect(await ran()).toEqual(["run 7 --detach"]);
+    });
+
+    it("強制で止めると、区切らず（run --stop も pause も打たず）に番号と会話の ID だけを残し、再開で続ける。人が中断していたキューは中断のまま（#1494）", async () => {
+      await prepare();
+      await writeFile(join(root, "bin", "ndf"), (await readFile(join(root, "bin", "ndf"), "utf8")).replace("case \"$*\" in", `echo "$*" >> "${root}/ndf.log"\ncase "$*" in`), { mode: 0o755 });
+      await status("status.json", { 7: ["running"] });
+      await step("stop", "acme/web", "1", "force");
+      const log = (await readFile(join(root, "ndf.log"), "utf8")).trim().split("\n");
+      expect(log.filter((line) => line.startsWith("run --stop") || line.includes("--pause"))).toEqual([]);
+      expect(await readFile(join(root, ".nd", "runs-stopping"), "utf8")).toBe('{"name":"#7"}\n');
+      // コンテナと一緒に落ちた実行は lost になる
+      await status("status.json", { 7: ["lost"] });
+      await step("start", SES, "acme/web");
+      expect(await ran()).toEqual(["run 7 --detach"]);
+      expect((await readFile(join(root, "ndf.log"), "utf8")).split("\n").filter((line) => line.includes("--resume"))).toEqual([]);
     });
 
     it("止めた後に動いて、人が止め直した実行は続けない", async () => {

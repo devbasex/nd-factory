@@ -9453,6 +9453,10 @@
       "session_containers.stop.item": {
         "type": "object",
         "properties": {
+          "force": {
+            "type": "boolean",
+            "const": true
+          },
           "machine_id": {
             "type": "string",
             "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -9510,6 +9514,10 @@
       "session_containers.restart.item": {
         "type": "object",
         "properties": {
+          "force": {
+            "type": "boolean",
+            "const": true
+          },
           "machine_id": {
             "type": "string",
             "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -9583,6 +9591,10 @@
               "unknown"
             ],
             "additionalProperties": false
+          },
+          "force": {
+            "type": "boolean",
+            "const": true
           },
           "machine_id": {
             "type": "string",
