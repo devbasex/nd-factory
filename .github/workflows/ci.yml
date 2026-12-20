@@ -253,8 +253,9 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - name: gitleaks の設定の結合のテスト
-        run: npm run test:integration -- leak-scan
+      # staged-covers は、手元の検査の起点（.githooks/pre-commit）が起動する covers の検査の結合のテスト（#1607）
+      - name: gitleaks の設定と手元の検査の結合のテスト
+        run: npm run test:integration -- leak-scan staged-covers
 
   # main と develop への push の漏れの検査。環境 leak-scan（使えるブランチは main と develop だけ）の秘密で実際の値の規則を重ね、
   # nd-real-value の当たりは件数だけを出す（#96 #101 の決定 8・9）。必須のチェックではない。
