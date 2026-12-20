@@ -3,7 +3,7 @@ import { ACTION_TASKS, type ActionCounter, type ActionTaskName, assertActions, c
 import { BUDGET_SCENES, type BudgetSceneName, SCENE_ANNOTATION } from "./support/budget-scenes.ts";
 import { resetDevice } from "./support/combos.ts";
 import { snapshotKinds } from "./support/device-db.ts";
-import { humanLine, listOf, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
+import { humanLine, type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
@@ -215,6 +215,28 @@ async function openDummy(page: Page): Promise<void> {
 
 const settingsItem = (page: Page, id: string) => main(page).locator(`[data-item="${id}"]`);
 
+// 停止と再開（S5・S6）は、本番の配信物と作り物のサーバーで、フロントから始めたセッションの会話を開く。行の状態は、送った指示に合わせて変わる
+const CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
+const RESUME_SECRET = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
+
+async function openSessionTalk(page: Page, state: (world: LocalWorld) => string): Promise<LocalWorld> {
+  const world = newWorld({ session: sessionRow({ container_id: CONTAINER, place: { name: "web" }, place_state: "running", session_id: "claude-1" }) });
+  const [team, project] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a001", "prj_01935b4e-7c2a-7d10-8f3e-00000000a101"];
+  world.replies["teams.list"] = listOf([{ team_id: team, name: "acme", my_role: "owner" }]);
+  world.replies["projects.list"] = listOf([{ project_id: project, team_id: team, name: "acme-web", shared_document_repository: null }]);
+  world.replies["session_queues.list"] = listOf([]);
+  world.replies["issue_candidates.list"] = listOf([]);
+  const row = (now: string) => ({ machine_id: MACHINE, session_id: CONTAINER, project_id: project, repository: "acme/web", branch: null, state: now, step: now === "resuming" ? "claude" : null, problem: null, unsaved: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: "2026-01-02T23:00:00.000Z", updated_at: `2026-01-02T23:${now === "stopped" ? "30" : "10"}:00.000Z` });
+  Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([row(state(world))]) });
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, `${PROD}/m/${MACHINE}/c/${CONTAINER}/sessions/claude-1`);
+  await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
+  return world;
+}
+
+const called = (world: LocalWorld, name: string) => world.calls.some((c) => c.name === name);
+
 // どの作業も、会話か一覧を開いている所から始め、終わりの表示まで進める
 const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Promise<void>> = {
   "A5 通知に詳しい内容を出す": async (page, user) => {
@@ -238,6 +260,27 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(item.getByRole("radio", { name: "メイン" }).nth(2));
     await user.press(item.getByRole("button", { name: "作成", exact: true }));
     await expect(main(page).locator('[data-section="danger"]')).toBeVisible();
+  },
+  // 停止は再開すれば続けられるので確認を出さず、止まると「再開」が出る（スマートフォンの幅では入力欄の場所に出る）
+  "S5 セッションを停止する": async (page, user) => {
+    const world = await openSessionTalk(page, (at) => (called(at, "session_containers.stop") ? "stopped" : "running"));
+    world.replies["session_containers.stop"] = { ok: true, item: { session_id: CONTAINER, state: "stopping" } };
+    const head = page.locator(".nd-local-head");
+    await user.press(head.getByRole("button", { name: "操作" }));
+    await user.press(head.getByRole("button", { name: "停止", exact: true }));
+    await expect(page.locator('[data-control="resume"]:visible')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  },
+  // 選ぶもの（開始時に選んだ回だけ渡すもの）が無ければ、渡すものを見せるダイアログを出さずに再開する
+  "S6 停止中のセッションを再開する（いつも渡すシークレットだけ）": async (page, user) => {
+    const world = await openSessionTalk(page, (at) => (called(at, "session_containers.resume") ? "resuming" : "stopped"));
+    world.replies["session_containers.resume"] = { ok: true, item: { session_id: CONTAINER, state: "resuming" } };
+    world.replies["session_secrets.list"] = listOf([{ secret_id: RESUME_SECRET, holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }]);
+    const resume = page.locator('[data-control="resume"]:visible');
+    await expect(resume).toBeEnabled({ timeout: 10_000 });
+    await user.press(resume);
+    await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
+    expect(world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: CONTAINER, secret_ids: [RESUME_SECRET] }]);
   },
 };
 

@@ -35,9 +35,10 @@ const KINDS: Record<ContainerRow["state"], readonly ControlKind[]> = {
 };
 
 // 止める前の支度の段階（session-restarts.md の「支度の進みと切り替え」）と、それぞれの上限（ミリ秒）。上限を過ぎたら、待ち続けるか強制に切り替えるかを選ばせる。
-// 区切りは 120 秒とスーパーバイザーの後始末の 30 秒、push はリポジトリごとに 60 秒。止める段階と削除の段階は、ほかの文言で出す
-type PrepStep = "settle" | "push" | "stop" | "delete";
-const PREP_LIMITS: Record<PrepStep, number | null> = { settle: 150_000, push: 60_000, stop: null, delete: null };
+// 区切りは 120 秒とスーパーバイザーの後始末の 30 秒、引継ぎは会話ごとの 120 秒と後始末の 30 秒（会話は並べて待つ）、push はリポジトリごとに 60 秒。
+// 止める段階と削除の段階は、ほかの文言で出す
+type PrepStep = "settle" | "handoff" | "push" | "stop" | "delete";
+const PREP_LIMITS: Record<PrepStep, number | null> = { settle: 150_000, handoff: 150_000, push: 60_000, stop: null, delete: null };
 const isPrepStep = (step: ContainerRow["step"]): step is PrepStep => step !== null && step in PREP_LIMITS;
 
 /** 支度の間なら、その段階と、上限を過ぎたか。強制で止めている途中は支度をしないので null @internal */
@@ -290,7 +291,7 @@ export function UnsavedCounts({ unsaved }: { unsaved: Unsaved }) {
 
 type StopLeft = NonNullable<ContainerRow["stop_left"]>;
 
-/** 止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行・中断しなかったスーパーバイザー。session-restarts.md の「止める前の支度と強制」） */
+/** 止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行・中断しなかったスーパーバイザー・引継ぎ文書を直さなかった会話。session-restarts.md の「止める前の支度と強制」） */
 function StopLeftNotes({ left }: { left: StopLeft }) {
   const { t } = useI18n();
   return (
@@ -317,14 +318,24 @@ function StopLeftNotes({ left }: { left: StopLeft }) {
           {t("local.control.left.queue")}
         </p>
       ) : null}
+      {left.handoff_missed === undefined ? null : (
+        <p role="status" data-part="control-left-handoff">
+          {t("local.control.left.handoffMissed", { names: left.handoff_missed.join(" ・ ") })}
+        </p>
+      )}
+      {left.handoff_skipped === undefined ? null : (
+        <p role="status" data-part="control-left-handoff" data-reason={left.handoff_skipped}>
+          {t(`local.control.left.handoffSkipped.${left.handoff_skipped}`)}
+        </p>
+      )}
     </>
   );
 }
 
 // 支度の段階ごとの進みの文言。状態の文言（PROGRESS）の下に出す。無い段階（止める・削除する）は、状態の文言だけにする
-const PREP_TEXTS: Partial<Record<PrepStep, MessageKey>> = { settle: "local.control.prep.settle", push: "local.control.prep.push" };
+const PREP_TEXTS: Partial<Record<PrepStep, MessageKey>> = { settle: "local.control.prep.settle", handoff: "local.control.prep.handoff", push: "local.control.prep.push" };
 
-/** 支度の間の知らせと操作。引継ぎ文書を飛ばすこと・上限を過ぎたこと・強制への切り替え・取りやめ */
+/** 支度の間の知らせと操作。上限を過ぎたこと・強制への切り替え・取りやめ */
 function PrepNotes({ control }: { control: SessionControl }) {
   const { t } = useI18n();
   const prep = control.prep;
@@ -338,8 +349,6 @@ function PrepNotes({ control }: { control: SessionControl }) {
           {t(text)}
         </p>
       )}
-      {/* 引継ぎ文書を書かせる NDF の口（devbasex/ai-plugins#6609）が届くまでは、その支度を飛ばす */}
-      <p className="nd-note">{t("local.control.prep.handoffSkipped")}</p>
       {prep.overdue ? (
         <p role="status" data-part="control-prep-overdue">
           {t("local.control.prep.overdue")}

@@ -58,6 +58,8 @@ const BUILD_STALL_MS = 120_000;
 const BUILD_RETRIES = 1;
 /** 止めるとき、流している作業が工程の境目に着くのを待つ秒 */
 const STOP_WITHIN_SECONDS = 120;
+/** 支度をして止める手順を待つ長さ。区切り（150 秒）・引継ぎ（150 秒）・push（リポジトリごとに 60 秒）と会話の停止が収まる長さにする */
+const PREPARE_STOP_MS = 15 * 60_000;
 /** 強制で止めるとき、会話の ID と止めた実行の番号を残す手順を待つ長さ。過ぎても止める（session-restarts.md の「止める前の支度と強制」） */
 const FORCE_STOP_MS = 30_000;
 // 止める手順が、支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）を出す行の頭（session.sh の stop）
@@ -1343,7 +1345,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       superseded(i);
       preparing.set(i.session_id, { generation: i.generation, container: names.container });
       // 強制なら、区切りを待たずに、会話の ID と止めた実行の番号だけを残す
-      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS), ...(i.force === true ? ["force"] : [])], i.force === true ? FORCE_STOP_MS : START_MS, undefined, step === undefined ? undefined : stepsOut(step)).finally(() => {
+      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS), ...(i.force === true ? ["force"] : [])], i.force === true ? FORCE_STOP_MS : PREPARE_STOP_MS, undefined, step === undefined ? undefined : stepsOut(step)).finally(() => {
         if (preparing.get(i.session_id)?.generation === i.generation) preparing.delete(i.session_id);
       });
       superseded(i);
@@ -1374,7 +1376,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const container = await inspectContainer(names.container, i.session_id);
     // 一覧で、作業の残るセッションを見分ける。数えられなくても止まっているので、失敗にしない
     const unsaved = container === null ? null : await countUnsaved(names.work, container.image).catch(() => UNCOUNTED);
-    const leftover = left === null || (left.unpushed.length === 0 && left.runs.length === 0 && left.queue !== true) ? {} : { left };
+    const leftover = left === null || (left.unpushed.length === 0 && left.runs.length === 0 && left.queue === undefined && left.handoff_missed === undefined && left.handoff_skipped === undefined) ? {} : { left };
     return { session_id: i.session_id, generation: i.generation, kind: "stopped", ...(unsaved === null || isClean(unsaved) ? {} : { unsaved }), ...leftover };
   };
 

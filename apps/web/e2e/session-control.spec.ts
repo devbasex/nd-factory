@@ -77,12 +77,12 @@ test("動いているセッションを確かめずに停止し、停止中の�
 
   accept(world, "resume", "resuming");
   become(world, { state: "resuming", step: "claude" });
-  // 当たるシークレットがあれば、再開の前に選ぶ
+  // 「開始時に選んだ回だけ渡す」シークレットがあれば、再開の前に選ぶ（#1539）
   const secret = (secret_id: string, name: string, delivery: "always" | "ask") => ({ secret_id, holder: "team", name, kind: "env", delivery, has_value: true });
   world.replies["session_secrets.list"] = listOf([secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "ACME_REGISTRY_TOKEN", "always"), secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f402", "ACME_API_KEY", "ask")]);
   // スマートフォンの幅では、停止中の「再開」は入力欄の場所にだけ出す（#1213）
   await page.locator('[data-control="resume"]:visible').click();
-  const resume = page.getByRole("dialog", { name: "セッションを再開しますか" });
+  const resume = page.getByRole("dialog", { name: "再開するセッションに渡すもの" });
   await expect(resume.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
   await resume.getByLabel("ACME_API_KEY").check();
   expect(await smallTargets(page)).toEqual([]);
@@ -167,9 +167,11 @@ test("止める前の支度の段階を出し、支度の途中から強制に�
   await head.getByRole("button", { name: "停止", exact: true }).click();
   await expect(prep).toHaveAttribute("data-step", "settle", { timeout: 10_000 });
   await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("計画と実行を区切りのよい所で止めています");
-  // 引継ぎ文書の支度は、NDF の口が届くまで飛ばすことを出す
-  await expect(prep).toContainText("引継ぎ文書の更新は、NDF が対応するまで行いません");
   await expect(prep.locator('[data-part="control-prep-overdue"]')).toHaveCount(0);
+  // 引継ぎ文書の段階は、対話の会話に直させていることを出す
+  become(world, { state: "stopping", step: "handoff" });
+  await expect(prep).toHaveAttribute("data-step", "handoff", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("引継ぎ文書を今の状態に直させています");
 
   // 支度の途中から強制に切り替える
   await prep.getByRole("button", { name: "強制に切り替える" }).click();
@@ -270,6 +272,24 @@ test("止める前に中断しなかったスーパーバイザーを、止め�
   const world = await openTalk(page);
   become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], queue: true } });
   await expect(page.locator('.nd-local-head [data-part="control-left-queue"]')).toContainText("スーパーバイザー（ndf supervisor）を中断できませんでした", { timeout: 10_000 });
+});
+
+test("引継ぎ文書の支度が上限を過ぎたら、強制に切り替えさせる。止めた後に、直さなかった会話と、支度ができなかったことを出す（#1494）", async ({ page }) => {
+  const world = await openTalk(page, (w) => become(w, { state: "stopping", step: "handoff", updated_at: new Date(Date.now() - 200_000).toISOString() }));
+  const head = page.locator(".nd-local-head");
+  const prep = head.locator('[data-part="control-prep"]');
+  await expect(prep).toHaveAttribute("data-step", "handoff", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-overdue"]')).toContainText("上限の時間を過ぎました");
+  accept(world, "stop", "stopping");
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect.poll(() => sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+
+  become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], handoff_missed: ["organizer", "butler"] } });
+  const left = head.locator('[data-part="control-left-handoff"]');
+  await expect(left).toContainText("引継ぎ文書を直せなかった会話: organizer ・ butler", { timeout: 10_000 });
+  become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], handoff_skipped: "unsupported" } });
+  await expect(left).toHaveAttribute("data-reason", "unsupported", { timeout: 10_000 });
+  await expect(left).toContainText("引継ぎ文書を直さずに止めました");
 });
 
 // 動いているセッションへシークレットを後から渡す（#1440。docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）
@@ -380,7 +400,7 @@ test("止めたセッションと相談のセッションには、シークレ�
 
 // 狭い幅では見出しが本文と流れ、会話は一番下から開くので、停止中の案内の横に「再開」を置く（#1135）
 for (const width of [360, 390]) {
-  test(`幅 ${width} px で長い停止中の会話を開くと、スクロールせずに案内の横の「再開」が見え、押すと見出しと同じ確かめを経て再開する（#1135）`, async ({ page }) => {
+  test(`幅 ${width} px で長い停止中の会話を開くと、スクロールせずに案内の横の「再開」が見え、押すと再開する。選ぶものが無ければ確かめを出さない（#1135・#1539）`, async ({ page }) => {
     test.skip(page.viewportSize()!.width >= 640, "見出しの「再開」が上に留まらない幅だけ");
     await page.setViewportSize({ width, height: 760 });
     const world = await openTalk(page, (at) => {
@@ -401,10 +421,8 @@ for (const width of [360, 390]) {
     become(world, { state: "resuming", step: "claude" });
     world.replies["session_secrets.list"] = listOf([{ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }]);
     await button.click();
-    const dialog = page.getByRole("dialog", { name: "セッションを再開しますか" });
-    await expect(dialog.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
-    await dialog.getByRole("button", { name: "再開" }).click();
     await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] }]);
   });
 }

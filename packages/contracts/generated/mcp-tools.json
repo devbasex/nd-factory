@@ -14929,6 +14929,22 @@
                         "queue": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "handoff_missed": {
+                          "minItems": 1,
+                          "maxItems": 32,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[\\w.-]{1,100}$"
+                          }
+                        },
+                        "handoff_skipped": {
+                          "type": "string",
+                          "enum": [
+                            "unsupported",
+                            "failed"
+                          ]
                         }
                       },
                       "required": [
