@@ -9,23 +9,20 @@ import {
   type SecretTransferEntry,
   type SecretTransferResult,
   type SecretTransferRow,
-  secretScanCodec,
-  secretScanKey,
-  type SecretScanRow,
   secretTransferCodec,
   secretTransferKey,
 } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { TransferRegister } from "../secrets/index.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownMachine } from "./inputs.ts";
 import { isExpired } from "./rows.ts";
+import { ownerMachine, readScan } from "./secret-scans.ts";
 import { wakeMachines } from "./wake.ts";
 
 // PC の認証情報の転送の確定と、確定した値の受け取り（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」「操作と行」）。
@@ -41,16 +38,9 @@ const readTransfers = async (db: Db, machineId: string): Promise<SecretTransferR
   (await loadAll<SecretTransferRow>(db, secretTransferCodec, `MACHINE#${machineId}`, "SECRET_TRANSFER#", "local")).map((l) => l.row);
 const readTransfer = async (db: Db, machineId: string, transferId: string): Promise<SecretTransferRow | null> =>
   (await load<SecretTransferRow>(db, secretTransferCodec, secretTransferKey({ machine_id: machineId, transfer_id: transferId }), "local"))?.row ?? null;
-const readScan = async (db: Db, machineId: string, scanId: string): Promise<SecretScanRow | null> =>
-  (await load<SecretScanRow>(db, secretScanCodec, secretScanKey({ machine_id: machineId, scan_id: scanId }), "local"))?.row ?? null;
 
 // マシンが値を送るのを待っている、期限の内の確定
 const isDue = (row: SecretTransferRow, nowMs: number): boolean => row.state === "confirmed" && Date.parse(row.deliver_by) > nowMs && !isExpired(row.expire_at, nowMs);
-
-// 持ち主本人のログインのマシン。委任（AI の道具）からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す（secret-scans.ts と同じ）
-async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
-  return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
-}
 
 // フロントに出す確定。期限までに値が届かなかった確定は expired
 function transferView(row: Omit<SecretTransferRow, "incarnation" | "schema_version">, nowMs: number) {
