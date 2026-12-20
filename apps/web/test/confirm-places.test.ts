@@ -42,11 +42,6 @@ const RETIRING: Record<string, readonly number[]> = {
   "screens/me.tsx screens.me.link.title": [1546],
   "screens/me.tsx screens.me.logins.removeTitle": [1546],
   "screens/ndf-settings-edit.tsx settings.ndf.edit.removeTitle": [1544],
-  "screens/project-new-github.tsx screens.projectNew.github.losing.title": [1545],
-  "screens/project-settings.tsx screens.projectSettings.withdraw.title": [1545],
-  "screens/settings/settings-pane.tsx settings.cancel.title": [1545],
-  "screens/team.tsx screens.team.withdraw.title": [1545],
-  "screens/team.tsx settings.team.discard.title": [1545],
   "screens/usage.tsx screens.usage.below.title": [1546],
 };
 
@@ -100,6 +95,31 @@ describe("確認の部品を使う所", () => {
   it("やめた確認は、確認の部品を使う所に残っていない（#1543）", () => {
     const retired = ["screens/me-machines.tsx screens.me.machines.teams.offTitle", "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle"];
     expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
+  });
+
+  it("チームとプロジェクトでやめた確認（使用中のリポジトリを外す・移管の取り消し・招待の取り下げ・チームの切り替え・入力の途中でやめる）は、確認の部品を使う所に残っていない（#1545）", () => {
+    const retired = [
+      "screens/project-new-github.tsx screens.projectNew.github.losing.title",
+      "screens/project-settings.tsx screens.projectSettings.withdraw.title",
+      "screens/settings/settings-pane.tsx settings.cancel.title",
+      "screens/team.tsx screens.team.withdraw.title",
+      "screens/team.tsx settings.team.discard.title",
+    ];
+    expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
+    // 書きかけを戻せるようにした所は、確認のダイアログをどれも使わない
+    expect(uses.filter((use) => use.tag.endsWith("ConfirmDialog") && /^screens\/(project-new|project-new-github|settings\/settings-pane)\.tsx /.test(use.place)).map((use) => use.place)).toEqual([]);
+  });
+
+  it("チームの削除・メンバーの削除・移管の依頼と受け入れ・永久にアーカイブの確認は残り、戻せない理由が付いている（#1545）", () => {
+    const kept = {
+      "screens/team.tsx settings.team.deleteTitle": "lost",
+      "screens/team.tsx screens.team.remove.title": "needs_others",
+      "screens/project-settings.tsx screens.projectSettings.transfer.title": "needs_others",
+      "screens/team.tsx screens.team.accept.title": "needs_others",
+      "screens/project-settings.tsx screens.projectSettings.archive.title": "lost",
+    };
+    const found = Object.fromEntries(uses.filter((use) => use.tag === "ConfirmDialog" && use.place in kept).map((use) => [use.place, use.reason]));
+    expect(found).toEqual(kept);
   });
 
   it("まだやめていない確認の一覧と一致する", () => {

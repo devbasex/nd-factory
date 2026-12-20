@@ -59,7 +59,7 @@ export async function firstSetupWorld(page: Page, options: { sessionFails?: numb
   const replies: Record<string, unknown> = {
     "teams.create": { ok: true, item: { team_id: TEAM } },
     "github_installations.start": { ok: true, item: { state: "01935b4e-7c2a-7d10-8f3e-00000000a401", install_url: "https://github.com/apps/acme-nd-factory/installations/new?state=01935b4e-7c2a-7d10-8f3e-00000000a401", authorize_url: "https://github.com/login/oauth/authorize?state=01935b4e-7c2a-7d10-8f3e-00000000a401" } },
-    "github_installations.verify": { ok: true, item: { state: "01935b4e-7c2a-7d10-8f3e-00000000a401", installations: [{ installation_id: 1001, account: "acme", linked: false, repositories: [{ repository_id: 2001, name: "acme/web", linked: false, uses: [] }] }] } },
+    "github_installations.verify": { ok: true, item: { state: "01935b4e-7c2a-7d10-8f3e-00000000a401", installations: [{ installation_id: 1001, account: "acme", linked: false, selection: "all", repositories: [{ repository_id: 2001, name: "acme/web", linked: false, elsewhere: false, uses: [] }] }] } },
     "github_installations.link": { ok: true, item: { team_id: TEAM, installation_id: 1001 } },
     "machine_downloads.list": listOf([{ url: "https://example.com/downloads/nd-runtime.mjs", sha256: "a".repeat(64), api_endpoint: "https://api.example.com" }]),
     "machine_registrations.create": { ok: true, item: { machine_id: machineId, code: REG_CODE, confirm_code: CONFIRM_CODE, commands: { macos: `nd-runtime setup --code ${REG_CODE}`, linux: `nd-runtime setup --code ${REG_CODE}` }, expires_at: "2026-01-03T00:10:00.000Z" } },

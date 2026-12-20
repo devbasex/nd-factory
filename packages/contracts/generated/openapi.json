@@ -19457,6 +19457,13 @@
                         "linked": {
                           "type": "boolean"
                         },
+                        "selection": {
+                          "type": "string",
+                          "enum": [
+                            "all",
+                            "selected"
+                          ]
+                        },
                         "repositories": {
                           "maxItems": 1000,
                           "type": "array",
@@ -19473,6 +19480,9 @@
                                 "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
                               },
                               "linked": {
+                                "type": "boolean"
+                              },
+                              "elsewhere": {
                                 "type": "boolean"
                               },
                               "uses": {
@@ -19505,6 +19515,7 @@
                               "repository_id",
                               "name",
                               "linked",
+                              "elsewhere",
                               "uses"
                             ],
                             "additionalProperties": false
@@ -19515,6 +19526,7 @@
                         "installation_id",
                         "account",
                         "linked",
+                        "selection",
                         "repositories"
                       ],
                       "additionalProperties": false

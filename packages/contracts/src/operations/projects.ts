@@ -467,6 +467,8 @@ export const PROJECT_OPERATIONS = [
             account: z.string().min(1).max(39),
             // 呼び出した人が、この導入をこのチームへもう結んでいれば真。偽なら画面は候補をすべて選んで出す
             linked: z.boolean(),
+            // GitHub で App に許したリポジトリの範囲。selected（選んだリポジトリだけ）なら、画面は選ぶ欄を出さずに結べる（fewer-actions.md の T2）
+            selection: z.enum(["all", "selected"]),
             repositories: z
               .array(
                 z.strictObject({
@@ -474,6 +476,8 @@ export const PROJECT_OPERATIONS = [
                   name: githubRepo,
                   // 今の結びで許したリポジトリか。ID で照らすので、名前を変えても外れない
                   linked: z.boolean(),
+                  // 呼び出した人が、自分の席のあるほかのチームへ、このリポジトリを結んでいるか。真なら画面は選ぶ欄を出し、自動で結ばない
+                  elsewhere: z.boolean(),
                   // このチームのプロジェクトのうち呼び出した人に見えるものが、このリポジトリを登録しているか（repository）、
                   // 共有文書の置き場にしているか（shared_documents）。結びから外すときに、何が使えなくなるかを示す
                   uses: z.array(z.strictObject({ project: projectName, as: z.enum(["repository", "shared_documents"]) })),
@@ -493,10 +497,12 @@ export const PROJECT_OPERATIONS = [
               installation_id: 1001,
               account: "acme",
               linked: true,
+              selection: "all",
               repositories: ["acme/web", "acme/ui", "acme/docs", "acme/api"].map((name, k) => ({
                 repository_id: 2001 + k,
                 name,
                 linked: k < 2,
+                elsewhere: false,
                 uses: k === 0 ? [{ project: "acme-web", as: "repository" as const }] : [],
               })),
             },
@@ -504,7 +510,7 @@ export const PROJECT_OPERATIONS = [
         }),
       ],
       // このチームへ初めて結ぶ導入
-      edge: [one({ state: FLOW_ID, installations: [{ installation_id: 1001, account: "acme", linked: false, repositories: [{ repository_id: 2001, name: "acme/web", linked: false, uses: [] }] }] })],
+      edge: [one({ state: FLOW_ID, installations: [{ installation_id: 1001, account: "acme", linked: false, selection: "selected", repositories: [{ repository_id: 2001, name: "acme/web", linked: false, elsewhere: false, uses: [] }] }] })],
     },
   }),
   // 取引に控えた候補の中から、チームに許すリポジトリを選んで結ぶ。候補の外が 1 つでもあれば結ばない
