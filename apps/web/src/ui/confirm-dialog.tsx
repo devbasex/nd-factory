@@ -8,15 +8,15 @@ export type ConfirmProps = {
   open: boolean;
   title: string;
   body: string;
-  // 確定のボタンには操作の名前を書く（「OK」にしない）
-  confirmLabel: string;
+  // 確定のボタンには操作の名前を書く（「OK」にしない）。確定するものの無い、読むだけのダイアログでは、onConfirm と一緒に渡さない
+  confirmLabel?: string;
   // 元に戻せない操作なら真。確定のボタンを赤くする
   danger?: boolean;
   // やめるボタンの文言。「キャンセル」では何をやめるのか分からないとき（入力の取り消しの確認など）だけ渡す
   closeLabel?: string;
   // 確定を押せない間（確定の前に出すものを読んでいる、など）だけ真
   confirmDisabled?: boolean;
-  onConfirm: () => void;
+  onConfirm?: () => void;
   onClose: () => void;
   // 確定の前に書く欄（取り消しの理由など）
   children?: ReactNode;
@@ -55,7 +55,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
       return;
     }
     if (event.key !== "Tab") return;
-    const targets = [...(ref.current?.querySelectorAll<HTMLElement>("input, select, textarea, button:not(:disabled)") ?? [])];
+    const targets = [...(ref.current?.querySelectorAll<HTMLElement>('input, select, textarea, button:not(:disabled), [tabindex="0"]') ?? [])];
     const first = targets[0];
     const last = targets.at(-1);
     const [edge, next] = event.shiftKey ? [first, last] : [last, first];
@@ -73,9 +73,11 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
       <div className="nd-dialog-actions">
         {actions}
         <Button onClick={onClose}>{closeLabel ?? t("common.cancel")}</Button>
-        <Button variant={danger ? "danger" : "primary"} disabled={confirmDisabled} onClick={onConfirm}>
-          {confirmLabel}
-        </Button>
+        {onConfirm === undefined ? null : (
+          <Button variant={danger ? "danger" : "primary"} disabled={confirmDisabled} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        )}
       </div>
     </dialog>
   );

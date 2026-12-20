@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { snapshotCount } from "./support/device-db.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
-import { smallTargets } from "./support/measure.ts";
+import { menuShape, smallTargets } from "./support/measure.ts";
 import { claudeAccounts, openNdfAuths } from "./support/mobile-screens.ts";
 import { CREATED_AT, goOffline, signIn, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
 
@@ -483,6 +483,34 @@ test("Claude アカウントは 1 件が表の 1 行に出て、3 件で表全�
     expect(violations.map((v) => v.id), colorScheme).toEqual([]);
   }
   await page.screenshot({ path: testInfo.outputPath("ndf-auth-accounts.png"), fullPage: true });
+});
+
+test("アカウントの行の「⋯」も、会話の見出しの「⋯」と同じ部品で同じ形に並び、削除は区切りの下に出る（#1496）", async ({ page }, testInfo) => {
+  test.skip(page.viewportSize()!.width < 1024, "狭い欄では「⋯」を出さず、名前を押して開く所に操作を出す");
+  await openNdfAuths(page);
+  const row = accountTable(page).locator('[data-part="ndf-auth-account"][data-name="g1"]');
+  const opener = row.getByRole("button", { name: "g1 の操作" });
+  await opener.click();
+  const panel = row.locator(".nd-menu-panel");
+  const groups = panel.locator(".nd-menu-group");
+  await expect(groups).toHaveText(["ログインし直す", "削除"]);
+  await expect(groups.last()).toHaveCSS("border-top-width", "1px");
+  const shape = await menuShape(panel);
+  expect([shape.heights, shape.icons, shape.names, shape.fonts].map((kinds) => kinds.length)).toEqual([1, 1, 1, 1]);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    // 色の出典: ui/tokens.json と ui/tokens.dark.json の color.danger.ink
+    await expect(groups.last().getByRole("button")).toHaveCSS("color", colorScheme === "light" ? "rgb(180, 35, 24)" : "rgb(255, 155, 148)");
+    const { violations } = await new AxeBuilder({ page }).include('main [data-part="ndf-auth-claude"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((v) => v.id), colorScheme).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`account-menu-${colorScheme}.png`) });
+  }
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await fits(page)).toBe(true);
+  await page.keyboard.press("ArrowDown");
+  await expect(panel.getByRole("button", { name: "ログインし直す" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
 });
 
 test("使用率を読めなかった Claude アカウントだけ、その行の下に理由が 1 行出る（#1319）", async ({ page }, testInfo) => {

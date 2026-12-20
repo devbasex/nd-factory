@@ -1246,12 +1246,12 @@ describe("R19 の NDF の認証（#626）", () => {
     await until(() => expect(panel(host)?.querySelectorAll('[data-part="ndf-auth-account"]')).toHaveLength(2));
     const rows = [...panel(host)!.querySelectorAll<HTMLElement>(".nd-auth-row:not([data-part='ndf-auth-add']), [data-part='ndf-auth-account']")];
     expect(rows.map((row) => row.getAttribute("data-part"))).toEqual(["ndf-auth-github", "ndf-auth-account", "ndf-auth-account", "ndf-auth-codex", "ndf-auth-kiro"]);
-    const buttons = (row: HTMLElement) => [...(row.matches("tbody") ? menuOf(row) : row).querySelectorAll(".nd-auth-actions button")].map((b) => b.textContent);
+    const buttons = (row: HTMLElement) => [...(row.matches("tbody") ? menuOf(row) : row).querySelectorAll(".nd-auth-actions button, .nd-menu-item")].map((b) => b.textContent);
     // 文言の出典: i18n/ja.json の settings.states と settings.machines.auth の set・relogin・remove・reloginNeeded
     expect(rows.map((row) => [row.querySelectorAll(".nd-badge").length, row.querySelector(".nd-badge")!.textContent!.slice(1), buttons(row)])).toEqual([
       [1, "設定済み", ["ログインし直す", "削除"]],
       [1, "設定済み", ["ログインし直す", "削除"]],
-      [1, "再ログインが必要", ["ログインし直す", "削除", "このPCでは使わない"]],
+      [1, "再ログインが必要", ["ログインし直す", "このPCでは使わない", "削除"]],
       [1, "未設定", ["設定する"]],
       [1, "未設定", ["設定する"]],
     ]);

@@ -2624,7 +2624,7 @@
       "stateAsOf": "状態を確認した時刻",
       "toEnd": "最新の発言へ",
       "showDetail": "内部の行と思考を表示",
-      "terminal": "ターミナル",
+      "terminal": "ターミナルに接続",
       "terminalAttach": "PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します",
       "terminalShell": "F8 を押すと、会話を動かしたまま、同じターミナルでシェルを使えます（キーボードによっては Fn+F8）。会話に戻るときは、シェルで {{command}} を実行します。Ctrl+B の後に D を押すと、接続を切ります",
       "terminalSelect": "文字を選択するときは、VS Code では Shift、macOS では Option を押しながらドラッグします",
@@ -3219,6 +3219,11 @@
     },
     "control": {
       "menuOf": "{{name}} の操作",
+      "group": {
+        "view": "表示",
+        "tools": "ツール",
+        "session": "セッション"
+      },
       "stop": "停止",
       "resume": "再開",
       "delete": "削除",
@@ -3314,11 +3319,13 @@
     },
     "rename": {
       "label": "セッションの名前",
+      "open": "名前を変更",
       "save": "名前を保存",
       "editOf": "{{name}}（押すと名前を変更）",
       "hint": "名前は、会話の状況では変わりません。空の名前にはできません。",
       "saved": "名前を変更しました",
-      "copyShortId": "短いセッション ID {{id}} をコピー"
+      "copyShortId": "短いセッション ID {{id}} をコピー",
+      "copyShortIdItem": "ID {{id}} をコピー"
     }
   },
   "externalLink": {
