@@ -105,7 +105,7 @@ export function placeOfScope(places: readonly NdfPlace[], scope: Exclude<Scope, 
   return readers.find((p) => p.machineId === machineId) ?? readers.find((p) => p.session === "running") ?? readers[0] ?? null;
 }
 
-/** NDF の版の比べ。数の並びで比べ、版の分からないものを古いものとする */
+/** NDF の版の比べ。数の並びで比べ、版の分からないものを古いものとする @internal */
 export function compareNdfVersion(a: string | null, b: string | null): number {
   const parts = (version: string | null): number[] => (version ?? "").split(/[^0-9]+/).filter((part) => part !== "").map(Number);
   const [x, y] = [parts(a), parts(b)];
