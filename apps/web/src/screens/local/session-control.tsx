@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { MenuGroup, type MenuIcon, MenuItem } from "../../ui/menu.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
@@ -130,11 +131,59 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   };
 }
 
-/** 操作のボタンと、押せない理由 */
+const LABELS: Record<ControlKind, MessageKey> = { give: "local.give.open", stop: "local.control.stop", resume: "local.control.resume", delete: "local.control.delete" };
+const ICONS: Record<ControlKind, MenuIcon> = { give: "key", stop: "stop", resume: "resume", delete: "trash" };
+
+// 今の状態で出す操作のうち、その場所に置くもの
+const kindsOf = (control: SessionControl, only: readonly ControlKind[]) => control.kinds.filter((kind) => only.includes(kind));
+const isBusy = (control: SessionControl): boolean => control.action.busy || control.resuming || control.giving;
+
+type ControlItemsProps = {
+  control: SessionControl;
+  only: readonly ControlKind[];
+  // 押した後に呼ぶ（メニューを閉じる）
+  after?: () => void;
+};
+
+/** 「⋯」の中の、操作の項目。押せない理由は項目ごとに、すぐ下に出す */
+export function ControlItems({ control, only, after }: ControlItemsProps) {
+  const { t } = useI18n();
+  return kindsOf(control, only).map((kind) => {
+    const block = control.block(kind);
+    return (
+      <MenuItem
+        key={kind}
+        icon={ICONS[kind]}
+        data-control={kind}
+        danger={kind === "delete"}
+        disabled={isBusy(control)}
+        reason={block === null ? null : t(block)}
+        onSelect={() => {
+          // 開くダイアログが、閉じた後に戻すフォーカスを消える項目に覚えないよう、先に閉じる
+          after?.();
+          control.press(kind);
+        }}
+      >
+        {t(LABELS[kind])}
+      </MenuItem>
+    );
+  });
+}
+
+/** 操作の項目だけのまとまり。出す操作が無ければ、まとまりごと出さない */
+export function ControlGroup({ labelKey, ...items }: ControlItemsProps & { labelKey?: MessageKey }) {
+  return kindsOf(items.control, items.only).length === 0 ? null : (
+    <MenuGroup {...(labelKey === undefined ? {} : { labelKey })}>
+      <ControlItems {...items} />
+    </MenuGroup>
+  );
+}
+
+/** 「⋯」の外に置く操作のボタンと、押せない理由 */
 export function ControlButtons({ control, only }: { control: SessionControl; only: readonly ControlKind[] }) {
   const { t } = useI18n();
   const note = useId();
-  const kinds = control.kinds.filter((kind) => only.includes(kind));
+  const kinds = kindsOf(control, only);
   if (kinds.length === 0) return null;
   const reasons = [...new Set(kinds.flatMap((kind) => control.block(kind) ?? []))];
   return (
@@ -144,11 +193,11 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
           key={kind}
           variant={kind === "resume" ? "primary" : "normal"}
           data-control={kind}
-          disabled={control.action.busy || control.resuming || control.giving || control.block(kind) !== null}
+          disabled={isBusy(control) || control.block(kind) !== null}
           aria-describedby={reasons.length === 0 ? undefined : note}
           onClick={() => control.press(kind)}
         >
-          {t(kind === "give" ? "local.give.open" : `local.control.${kind}`)}
+          {t(LABELS[kind])}
         </Button>
       ))}
       {reasons.length === 0 ? null : (
@@ -191,7 +240,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
       )}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {title === null ? null : (
-        <ConfirmDialog open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} onConfirm={control.confirm} onClose={control.close}>
+        <ConfirmDialog open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger={title !== "stop"} onConfirm={control.confirm} onClose={control.close}>
           {asking === null || asking.unsaved === null ? null : (
             <p data-part="confirm-unsaved">
               <strong>

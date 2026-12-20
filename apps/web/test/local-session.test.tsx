@@ -345,7 +345,7 @@ describe("LocalSession", () => {
     ]);
   });
 
-  it("見出しの右には「⋯」と補助パネルの開閉だけを置き、「名前」「過去の会話」のメニューを置かない。「⋯」に表示とターミナルが入る（#1197）", async () => {
+  it("見出しの右には「⋯」と補助パネルの開閉だけを置き、「名前」「過去の会話」のメニューを置かない。「⋯」に表示とターミナルへの接続が入る（#1197）", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
     const actions = host.querySelector<HTMLElement>(".nd-local-actions")!;
     expect([...actions.querySelectorAll(":scope > * > button, :scope > button")].map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["acme-organizer の操作", "補助パネル"]);
@@ -354,16 +354,22 @@ describe("LocalSession", () => {
     click(buttonNamed(host, "⋯"));
     const menu = text(actions.querySelector(".nd-menu-panel")!);
     expect(menu).toContain("内部の行と思考を表示");
-    expect(actions.querySelector(".nd-menu-panel summary")?.textContent).toBe("ターミナル");
+    expect(buttonNamed(actions, "ターミナルに接続")).toBeDefined();
+    // コマンドと説明は、メニューの中に広げない（#1496）
+    expect(menu).not.toContain("claude --resume");
     // 画面から始めていないセッションは名前を変えられないので、見出しの名前は押せる所にならない
     expect(host.querySelector("h1")?.textContent).toBe("acme-organizer");
     expect(host.querySelector("h1 button")).toBeNull();
   });
 
-  it("「⋯」の「ターミナル」は、つなぐコマンドを出す。画面が作ったコンテナでは、中の端末につなぐ", async () => {
+  it("「⋯」の「ターミナルに接続」は、ダイアログにつなぐコマンドを出す。画面が作ったコンテナでは、中の端末につなぐ", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
     click(buttonNamed(host, "⋯"));
-    expect(text(host.querySelector(".nd-local-actions")!)).toContain("claude --resume organizer-1");
+    click(buttonNamed(host, "ターミナルに接続"));
+    const dialog = host.querySelector("dialog")!;
+    expect(text(dialog)).toContain("claude --resume organizer-1");
+    click(buttonNamed(dialog, "閉じる"));
+    expect(host.querySelector("dialog")).toBeNull();
     expect(connectCommand({ container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401", session_id: "a" })).toEqual({
       command: "docker exec -it -e TERM=xterm-256color nd-ses_01935b4e-7c2a-7d10-8f3e-00000000e401 tmux -L ndf-lanes attach -t session",
       attach: true,
@@ -1471,20 +1477,22 @@ describe("R17: セッションのキュー（#625）", () => {
     received_at: "2026-01-02T00:00:00.000Z",
   });
 
-  it("「⋯」の「ターミナル」は、端末へつなぐコマンドに、F8 でのシェルへの出方と、会話への戻り方を添える（#1071）", async () => {
+  it("「⋯」の「ターミナルに接続」は、端末へつなぐコマンドに、F8 でのシェルへの出方と、会話への戻り方を添える（#1071）", async () => {
     const { host } = await openSession([]);
     click(buttonNamed(host, "⋯"));
-    const menu = text(host.querySelector(".nd-local-actions")!);
-    expect(menu).toMatch(/F8 を押すと、会話を動かしたまま.*会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します/);
-    expect(menu).toContain("Ctrl+B の後に D を押すと、接続を切ります");
+    click(buttonNamed(host, "ターミナルに接続"));
+    const dialog = text(host.querySelector("dialog")!);
+    expect(dialog).toMatch(/F8 を押すと、会話を動かしたまま.*会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します/);
+    expect(dialog).toContain("Ctrl+B の後に D を押すと、接続を切ります");
   });
 
-  it("「⋯」の「ターミナル」は、端末へつなぐコマンドに、文字の選択のしかたを添える（#844）", async () => {
+  it("「⋯」の「ターミナルに接続」は、端末へつなぐコマンドに、文字の選択のしかたを添える（#844）", async () => {
     const { host } = await openSession([]);
     click(buttonNamed(host, "⋯"));
-    const menu = text(host.querySelector(".nd-local-actions")!);
-    expect(menu).toContain(`nd-${SES} tmux -L ndf-lanes attach`);
-    expect(menu).toMatch(/VS Code では Shift.*macOS では Option/);
+    click(buttonNamed(host, "ターミナルに接続"));
+    const dialog = text(host.querySelector("dialog")!);
+    expect(dialog).toContain(`nd-${SES} tmux -L ndf-lanes attach`);
+    expect(dialog).toMatch(/VS Code では Shift.*macOS では Option/);
   });
 
   it("画面から始めたセッションの見出しの名前は、押すとその場で欄になる。削除の途中は押せる所にならない（#1197）", async () => {

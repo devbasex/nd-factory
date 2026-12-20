@@ -1,13 +1,15 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
+import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { CopyButton } from "../../ui/copy-button.tsx";
-import { Menu } from "../../ui/menu.tsx";
+import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
-import { ControlButtons, ControlNotices, type SessionControl } from "./session-control.tsx";
+import { ControlButtons, ControlGroup, ControlItems, ControlNotices, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
@@ -15,7 +17,7 @@ import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
 
 // 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
-// 「再開」・「⋯」（表示・ターミナル・停止と削除）・エディター・補助パネルの開閉を置く
+// 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・補助パネルの開閉を置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -48,12 +50,12 @@ function nameLabel(data: SessionData, format: FormatOpts): string {
   return data.nameIsStartedAt ? formatDateTime(data.name, format) : data.name;
 }
 
-function Terminal({ session }: { session: SessionRow }) {
+// 「ターミナルに接続」のダイアログ。コマンドは長いので、枠の幅を越えず中で送る
+function TerminalDialog({ session, onClose }: { session: SessionRow; onClose: () => void }) {
   const { t } = useI18n();
   const { command, attach } = connectCommand(session);
   return (
-    <>
-      <p>{t(attach ? "local.session.terminalAttach" : "local.session.terminalResume")}</p>
+    <ConfirmDialog open title={t("local.session.terminal")} body={t(attach ? "local.session.terminalAttach" : "local.session.terminalResume")} closeLabel={t("common.close")} onClose={onClose}>
       <div className="nd-scroll nd-code" tabIndex={0}>
         <pre>{command}</pre>
       </div>
@@ -64,7 +66,7 @@ function Terminal({ session }: { session: SessionRow }) {
           <p className="nd-note">{t("local.session.terminalSelect")}</p>
         </>
       ) : null}
-    </>
+    </ConfirmDialog>
   );
 }
 
@@ -131,6 +133,8 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
   const now = useStatusNow(io.clock);
   const data = dataOfRow(session);
   const label = nameLabel(data, i18n);
+  const narrow = useMedia(NARROW_MEDIA);
+  const [terminal, setTerminal] = useState(false);
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
@@ -145,19 +149,34 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
         <div className="nd-local-actions">
           {control === null ? null : <ControlButtons control={control} only={["resume"]} />}
           <Menu className="nd-head-menu" label="⋯" name={t("local.control.menuOf", { name: label })}>
-            {() => (
-              <div className="nd-head-menu-body">
+            {(close) => (
+              <>
                 {/* スマートフォンの幅では、見出しの名前の幅を残すため、短いセッション ID のコピーをここへ移す */}
-                <div className="nd-head-menu-id">
-                  <ShortIdCopy container={container} inMenu />
-                </div>
-                {detailToggle}
-                <details className="nd-terminal" data-part="terminal">
-                  <summary>{t("local.session.terminal")}</summary>
-                  <Terminal session={session} />
-                </details>
-                {control === null ? null : <ControlButtons control={control} only={["give", "stop", "delete"]} />}
-              </div>
+                {narrow && container?.short_id != null ? (
+                  <MenuGroup>
+                    <ShortIdCopy container={container} inMenu />
+                  </MenuGroup>
+                ) : null}
+                <MenuGroup labelKey="local.control.group.view">{detailToggle}</MenuGroup>
+                <MenuGroup labelKey="local.control.group.tools">
+                  {control === null ? null : <ControlItems control={control} only={["give"]} after={close} />}
+                  <MenuItem
+                    icon="terminal"
+                    onSelect={() => {
+                      close();
+                      setTerminal(true);
+                    }}
+                  >
+                    {t("local.session.terminal")}
+                  </MenuItem>
+                </MenuGroup>
+                {control === null ? null : (
+                  <>
+                    <ControlGroup labelKey="local.control.group.session" control={control} only={["stop"]} after={close} />
+                    <ControlGroup control={control} only={["delete"]} after={close} />
+                  </>
+                )}
+              </>
             )}
           </Menu>
           {editorButton}
@@ -165,6 +184,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
         </div>
       </div>
       {control === null ? null : <ControlNotices control={control} />}
+      {terminal ? <TerminalDialog session={session} onClose={() => setTerminal(false)} /> : null}
       <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
     </header>
   );

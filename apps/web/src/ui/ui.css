@@ -941,6 +941,56 @@ textarea {
   background: var(--color-selected);
   font-weight: 700;
 }
+/* 「⋯」の中の項目（menu.tsx の MenuGroup・MenuItem・MenuCopy・MenuToggle）。どの項目も、絵・名前・（切り替え）の 1 行にそろえる */
+.nd-menu-group + .nd-menu-group {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-menu-heading {
+  margin: 0;
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+}
+.nd-menu-group > .nd-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--size-target-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-base);
+  background: none;
+  color: inherit;
+  font-size: var(--font-size-body);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+.nd-menu-group > .nd-menu-item[data-danger="true"] {
+  color: var(--color-danger-ink);
+}
+.nd-menu-group > .nd-menu-item:hover {
+  background: var(--color-selected);
+}
+.nd-menu-group > .nd-menu-item[aria-disabled="true"] {
+  background: none;
+  color: var(--color-muted);
+  cursor: default;
+}
+.nd-menu-name {
+  flex: 1;
+  min-inline-size: 0;
+}
+/* 押せない理由は、項目の名前の頭にそろえて、すぐ下に出す */
+.nd-menu-reason {
+  margin: 0;
+  padding-block-end: var(--space-1);
+  padding-inline: calc(1.25rem + 2 * var(--space-3)) var(--space-3);
+  white-space: normal;
+}
 .nd-menu-foot {
   margin-block-start: var(--space-2);
   border-block-start: 1px solid var(--color-border);
@@ -1095,11 +1145,6 @@ textarea {
   background: none;
   font-size: var(--font-size-note);
   font-variant-numeric: tabular-nums;
-}
-/* 名前の変更の欄 */
-.nd-rename {
-  display: grid;
-  gap: var(--space-2);
 }
 .nd-control-buttons {
   display: flex;
@@ -2237,6 +2282,21 @@ input:is([type="checkbox"], [type="radio"]):disabled::before {
   margin-block: calc((1lh - var(--size-target-min)) / 2);
   pointer-events: none;
 }
+/* 入と切の切り替え（メニューの中の項目）。丸が右へ動くと入 */
+input[role="switch"] {
+  inline-size: 2.75rem;
+}
+input[type="checkbox"][role="switch"]::before {
+  inline-size: 2.25rem;
+  border-radius: 1rem;
+  background: radial-gradient(circle at 0.5rem 50%, var(--color-muted) 0.3rem, transparent 0.35rem) var(--color-surface);
+}
+@media (forced-colors: none) {
+  input[type="checkbox"][role="switch"]:checked::before {
+    background: radial-gradient(circle at calc(100% - 0.5rem) 50%, var(--color-surface) 0.3rem, transparent 0.35rem) var(--color-primary-bg);
+    box-shadow: none;
+  }
+}
 /* 色を OS が決める表示では、塗りが消えるので、選択中の印だけを OS の選択の色で塗る */
 @media (forced-colors: active) {
   input:is([type="checkbox"], [type="radio"]):checked::before {
@@ -2623,7 +2683,6 @@ summary.nd-run-line::after {
 }
 .nd-account-menu .nd-menu-panel {
   inset-inline-end: 0;
-  inline-size: max-content;
 }
 .nd-account-below > td {
   white-space: normal;
@@ -2796,17 +2855,6 @@ input.nd-head-name {
   min-inline-size: var(--size-target-min);
   text-align: center;
 }
-/* ターミナルのコマンドは長いので、枠の幅を越えず中で送る */
-.nd-head-menu-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
-}
-.nd-head-menu-body > details > summary {
-  min-block-size: var(--size-target-min);
-  align-content: center;
-  cursor: pointer;
-}
 /* 補助パネルを開閉するボタン。開いている間は、右の欄を塗る */
 .nd-panel-toggle {
   display: inline-flex;
@@ -2943,14 +2991,6 @@ input.nd-head-name {
 /* スマートフォンの幅の会話の見出しと進捗の帯（#1270）。名前に 10 字より広い幅を残す。
    状態は印だけにし（名前は読み上げに残す）、短いセッション ID のコピーは「⋯」の中へ移す。「⋯」と補助パネルの開閉は、同じ大きさの枠の無い正方形にする。
    見出しの行の中身は押せる高さに収め、行を押せる高さちょうどにして、すぐ下に留めた帯との間に、本文の透ける隙間を作らない */
-.nd-head-menu-id:empty {
-  display: none;
-}
-@media (min-width: 640px) {
-  .nd-head-menu-id {
-    display: none;
-  }
-}
 @media (max-width: 639px) {
   .nd-chat-head {
     gap: var(--space-1);

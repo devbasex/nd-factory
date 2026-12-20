@@ -7,7 +7,7 @@ import { formatAgo, formatDate, formatDateTime, type FormatOpts, longestAgo } fr
 import type { MessageKey } from "../../i18n/translate.ts";
 import { machineSettingsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
-import { Menu } from "../../ui/menu.tsx";
+import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
@@ -18,8 +18,8 @@ import { machineNotices } from "./machine-notices.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-session-dialog.tsx";
 import type { SessionFeed } from "./session-feed.ts";
-import { ControlButtons, ControlNotices, useSessionControl } from "./session-control.tsx";
-import { canRename, RenameForm, ShortIdCopy } from "./session-rename.tsx";
+import { ControlGroup, ControlItems, ControlNotices, useSessionControl } from "./session-control.tsx";
+import { canRename, RenameItem, ShortIdCopy } from "./session-rename.tsx";
 import { byMachine, byState, currentConversation, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
 import { SessionMarksContext, unsavedOf } from "./session-marks.ts";
 import { withoutPanel } from "./side-panel.tsx";
@@ -246,7 +246,13 @@ export function SessionRow({ session, feed, team, badge, lead }: { session: List
       <Menu className="nd-session-menu" label="⋯" name={i18n.t("local.control.menuOf", { name: nameOf(session, i18n) })}>
         {(close) => (
           <>
-            <MarkButtons session={session} close={close} />
+            {/* 押した結果を見せるので、閉じない */}
+            {session.container?.short_id == null ? null : (
+              <MenuGroup>
+                <ShortIdCopy container={session.container} inMenu />
+              </MenuGroup>
+            )}
+            <MarkItems session={session} close={close} />
             {container === null || writer === null ? null : <RowControl {...writer} container={container} machine={machine} feed={feed} shown={session.nameIsStartedAt ? "" : session.name} returnTo={sessionPath(row)} />}
           </>
         )}
@@ -256,7 +262,7 @@ export function SessionRow({ session, feed, team, badge, lead }: { session: List
 }
 
 // 左ペインに固定する・外す。未保存の変更があるものは外せない
-function MarkButtons({ session, close }: { session: ListedSession; close: () => void }) {
+function MarkItems({ session, close }: { session: ListedSession; close: () => void }) {
   const { t, now } = useI18n();
   const marks = useContext(SessionMarksContext);
   const pinned = marks.isPinned(session);
@@ -266,12 +272,16 @@ function MarkButtons({ session, close }: { session: ListedSession; close: () => 
     act(session);
   };
   return (
-    <div className="nd-control-buttons">
-      <Button onClick={press(pinned ? marks.unpin : marks.pin)}>{t(pinned ? "local.list.unpin" : "local.list.pin")}</Button>
-      {session.state === "stopped" && unsavedOf(session) === null && marks.isListed(session, now()) ? <Button onClick={press(marks.remove)}>{t("local.list.remove")}</Button> : null}
-      {/* 押した結果を見せるので、閉じない */}
-      <ShortIdCopy container={session.container} inMenu />
-    </div>
+    <MenuGroup labelKey="local.control.group.view">
+      <MenuItem icon="pin" onSelect={press(pinned ? marks.unpin : marks.pin)}>
+        {t(pinned ? "local.list.unpin" : "local.list.pin")}
+      </MenuItem>
+      {session.state === "stopped" && unsavedOf(session) === null && marks.isListed(session, now()) ? (
+        <MenuItem icon="hide" onSelect={press(marks.remove)}>
+          {t("local.list.remove")}
+        </MenuItem>
+      ) : null}
+    </MenuGroup>
   );
 }
 
@@ -361,14 +371,19 @@ function Ago({ iso, text }: { iso: string; text: string | null }) {
   );
 }
 
-// 行の操作。開いたときだけ置く。shown は今出している名前
+// 行の操作。開いたときだけ置く。確かめのダイアログと結果の文もここに出すので、押しても閉じない。shown は今出している名前
 function RowControl({ client, io, container, machine, feed, shown, returnTo }: { client: RouteClient<"R2">; io: ScreenIo; container: ContainerRow; machine: ListedSession["machine"]; feed: SessionFeed; shown: string; returnTo: string }) {
   const teamId = feed.projects.find((project) => project.project_id === container.project_id)?.team_id ?? null;
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo, reload: feed.reload });
   return control === null ? null : (
     <>
-      {canRename(container) ? <RenameForm client={client} io={io} container={container} shown={shown} returnTo={returnTo} reload={feed.reload} /> : null}
-      <ControlButtons control={control} only={["stop", "resume", "delete"]} />
+      {canRename(container) ? (
+        <MenuGroup labelKey="local.control.group.session">
+          <RenameItem client={client} io={io} container={container} shown={shown} returnTo={returnTo} reload={feed.reload} />
+          <ControlItems control={control} only={["stop", "resume"]} />
+        </MenuGroup>
+      ) : null}
+      <ControlGroup control={control} only={["delete"]} />
       <ControlNotices control={control} />
     </>
   );

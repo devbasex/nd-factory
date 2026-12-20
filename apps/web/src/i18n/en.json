@@ -2624,7 +2624,7 @@
       "stateAsOf": "State as of",
       "toEnd": "Go to the latest message",
       "showDetail": "Show internal lines and thinking",
-      "terminal": "Terminal",
+      "terminal": "Connect to the terminal",
       "terminalAttach": "Run this command in a terminal on the machine to attach to this session",
       "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
       "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
@@ -3271,6 +3271,11 @@
     },
     "control": {
       "menuOf": "Actions for {{name}}",
+      "group": {
+        "view": "View",
+        "tools": "Tools",
+        "session": "Session"
+      },
       "stop": "Stop",
       "resume": "Resume",
       "delete": "Delete",
@@ -3366,11 +3371,13 @@
     },
     "rename": {
       "label": "Session name",
+      "open": "Rename",
       "save": "Save name",
       "editOf": "{{name}} (select to rename)",
       "hint": "The name never changes with the conversation. It can't be empty.",
       "saved": "Name changed",
-      "copyShortId": "Copy short session ID {{id}}"
+      "copyShortId": "Copy short session ID {{id}}",
+      "copyShortIdItem": "Session ID {{id}}"
     }
   },
   "externalLink": {

@@ -11,6 +11,7 @@
   --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
   --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
   --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624); --stopped: light-dark(#fef3c7, #45332b);
+  --hover: light-dark(#ebe7db, #3a3936); --danger: light-dark(#b42318, #ff9b94);
 }
 :root[data-color=light] { color-scheme: light }
 :root[data-color=dark] { color-scheme: dark }
@@ -53,6 +54,29 @@ h1, h2, h3, p, ul { margin: 0; padding: 0 }
 .menu summary { min-height: 44px; align-content: center; cursor: pointer }
 .menu .buttons { display: flex; gap: 8px }
 .menu .buttons button { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit }
+/* 直した後の「⋯」。apps/web/src/ui/menu.tsx の項目と同じ形 */
+.menu.next { display: block }
+.group + .group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border) }
+.group > p { padding: 0 12px; color: var(--muted); font-size: 12px }
+.group .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: start }
+[data-view=pc] .group .item { min-height: 32px }
+.group .item:hover { background: var(--hover) }
+.group .item svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9 }
+.group .item span { flex: 1 }
+.group .item.danger { color: var(--danger) }
+.group .item[aria-disabled=true] { background: none; color: var(--muted) }
+.group .reason { padding: 0 12px 4px 44px }
+.group input { flex: none; margin: 0 }
+.group input[role=switch] { appearance: none; width: 36px; height: 20px; border: 2px solid var(--muted); border-radius: 16px; background: radial-gradient(circle at 8px 50%, var(--muted) 5px, transparent 5.5px) }
+.group input[role=switch]:checked { border-color: var(--pri); background: radial-gradient(circle at calc(100% - 8px) 50%, var(--surface) 5px, transparent 5.5px) var(--pri) }
+.group input:not([role]) { width: 20px; height: 20px; accent-color: var(--pri) }
+[data-view=pc] .phone-only + .group { margin-top: 0; padding-top: 0; border-top: 0 }
+[data-view=phone] .wide-only, [data-view=pc] .phone-only { display: none }
+.screen.tall { padding-bottom: 480px }
+.box { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.box pre { margin: 0; padding: 8px 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px }
+.box button { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; justify-self: start }
+.box .close { justify-self: end }
 .name input { width: 100%; min-height: 44px; padding: 0; border: 0; border-radius: 0; box-shadow: inset 0 -1px var(--border); background: none; color: inherit; font: inherit }
 h3.name:has(input) { flex: 1 1 12rem }
 .old .actions button { border-color: var(--border) }
@@ -70,31 +94,82 @@ h3.name:has(input) { flex: 1 1 12rem }
 const NAME = "ログイン画面の改善とセッションの期限切れの扱いの見直し";
 const PLACE = `<p class="note">acme-pc › acme-web ・ run/7 ・ 最終受信 3 分前</p>`;
 const actions = (menu) => `<div class="actions"><button class="resume" type="button">再開</button><button type="button" aria-label="${NAME} の操作" aria-expanded="${menu}">⋯</button><button type="button" aria-label="補助パネル">▯</button></div>`;
-const MENU = `<div class="menu">
-  <label><input type="checkbox"> 内部の行と思考を表示</label>
-  <details><summary>ターミナル</summary><p>この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます</p><pre>claude --resume claude-1</pre></details>
-  <div class="buttons"><button type="button">削除</button></div>
+// 直した後の「⋯」の項目。絵は apps/web/src/ui/menu.tsx の ICONS と同じ
+const ICONS = { copy: "M9 9h11v11H9zM15 9V4H4v11h5", detail: "M4 6h16M4 12h10M4 18h13", key: "M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8M11 13 20 4M16 8l3 3", terminal: "M3 5h18v14H3zM7 10l3 2-3 2M12 15h5", restart: "M19 12a7 7 0 1 1-2-5M19 3v5h-5", stop: "M6 6h12v12H6z", force: "M13 3 5 14h6l-1 7 8-11h-6z", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" };
+const face = (icon, name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[icon]}"/></svg><span>${name}</span>`;
+const item = (icon, name, { danger = false, reason = null } = {}) => `<button type="button" class="item${danger ? " danger" : ""}" aria-disabled="${reason !== null}">${face(icon, name)}</button>${reason === null ? "" : `<p class="reason">${reason}</p>`}`;
+const group = (title, ...items) => `<div class="group">${title === null ? "" : `<p>${title}</p>`}${items.join("")}</div>`;
+// session は「セッション」のまとまりの中身、remove は区切りの下の削除
+const nextMenu = (session, remove) => `<div class="menu next">
+  <div class="group phone-only">${item("copy", "ID S12 をコピー")}</div>
+  ${group("表示", `<label class="item">${face("detail", "内部の行と思考を表示")}<input type="checkbox" role="switch"></label>`)}
+  ${group("ツール", item("key", "シークレットを渡す"), item("terminal", "ターミナルに接続"))}
+  ${group("セッション", ...session)}
+  ${group(null, remove)}
 </div>`;
+// まだ画面に無い、再起動と強制モード。チェックを入れると、効く 3 つの名前が替わる
+const withForce = (on) => nextMenu(
+  [item("restart", on ? "強制的に再起動" : "再起動"), item("stop", on ? "強制的に停止" : "停止"), `<label class="item">${face("force", "強制モード")}<input type="checkbox"${on ? " checked" : ""}></label>`],
+  item("trash", on ? "強制的に削除" : "削除", { danger: true }),
+);
+const running = (menu) => `<div class="head"><div class="row"><span class="badge">実行中</span><h3 class="name">ログイン画面の改善</h3><button class="short wide-only" type="button">S12</button><div class="actions"><button type="button" aria-label="ログイン画面の改善 の操作" aria-expanded="true">⋯</button><button type="button" aria-label="補助パネル">▯</button></div>${menu}</div>${PLACE}</div>`;
+const BEFORE = `<div class="menu">
+  <div class="buttons phone-only"><button type="button">短いセッション ID S12 をコピー</button></div>
+  <label><input type="checkbox"> 内部の行と思考を表示</label>
+  <details open><summary>ターミナル</summary><p>PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します</p><pre style="overflow-x:auto">docker exec -it -e TERM=xterm-256color nd-ses_example tmux -L ndf-lanes attach -t session</pre><button class="short" type="button">コピー</button></details>
+  <div class="buttons" style="flex-wrap:wrap"><button type="button">シークレットを渡す</button><button type="button" disabled>停止</button><button type="button" disabled>削除</button><span class="note">オフライン</span></div>
+</div>`;
+
 const PLANS = [
   {
-    title: "今の形",
+    title: "「⋯」の中身: 直す前",
+    note: "切り替え・折りたたみ・枠のあるボタンが同じ重さで並び、削除がほかの操作の隣にある。押せない理由は最後に 1 行だけ出る",
+    tall: true,
+    html: running(BEFORE),
+  },
+  {
+    title: "「⋯」の中身: 直した後",
+    note: "どの項目もアイコンと名前の 1 行にそろえ、まとまりごとに区切る。削除は区切りの下に危険の色で置く",
+    tall: true,
+    html: running(nextMenu([item("stop", "停止")], item("trash", "削除", { danger: true }))),
+  },
+  {
+    title: "「⋯」の中身: 直した後の、押せない項目",
+    note: "薄くし、理由をその項目のすぐ下に出す",
+    tall: true,
+    html: running(nextMenu([item("stop", "停止", { reason: "オフライン" })], item("trash", "削除", { danger: true, reason: "オフライン" }))),
+  },
+  {
+    title: "「⋯」の中身: 再起動と強制モードを足した形",
+    note: "「強制モード」はチェックで、押してもメニューを閉じない。まだ画面には無い",
+    tall: true,
+    html: running(withForce(false)),
+  },
+  {
+    title: "「⋯」の中身: 強制モードを入れたとき",
+    note: "再起動・停止・削除の 3 つの名前が替わり、どれに効くかが分かる。まだ画面には無い",
+    tall: true,
+    html: running(withForce(true)),
+  },
+  {
+    title: "「ターミナルに接続」を押したとき",
+    note: "コマンドと説明は、メニューの中に広げずダイアログに出す",
+    html: `<div class="box"><h3>ターミナルに接続</h3><p>PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します</p><pre>docker exec -it -e TERM=xterm-256color nd-ses_example tmux -L ndf-lanes attach -t session</pre><button type="button">コピー</button><p class="note">F8 を押すと、会話を動かしたまま、同じターミナルでシェルを使えます（キーボードによっては Fn+F8）。会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します。Ctrl+B の後に D を押すと、接続を切ります</p><p class="note">文字を選択するときは、VS Code では Shift、macOS では Option を押しながらドラッグします</p><button class="close" type="button">閉じる</button></div>`,
+  },
+  {
+    title: "見出し: まとめる前の形",
     note: "名前・過去の会話・ターミナル・操作・表示がボタンで横に並ぶ。どれが何かが分かりにくい",
     html: `<div class="head old"><div class="row"><span class="badge">停止中</span><h3 class="name">${NAME}</h3><button class="short" type="button">S12</button>
       <div class="actions"><button type="button">名前</button><button type="button">過去の会話</button><button type="button">ターミナル</button><button type="button">操作</button><button class="resume" type="button">再開</button><button type="button">表示</button><button type="button" aria-label="補助パネル">▯</button></div></div>${PLACE}</div>`,
   },
   {
-    title: "新しい形: 閉じているとき",
+    title: "見出し: 閉じているとき",
     note: "右には「再開」（停止中だけ）・「⋯」・補助パネルの開閉だけを置く。名前は押すとその場で直せる",
     html: `<div class="head"><div class="row"><span class="badge">停止中</span><h3 class="name"><button type="button" aria-label="${NAME}（押すと名前を変更）">${NAME}</button></h3><button class="short" type="button">S12</button>${actions(false)}</div>${PLACE}</div>`,
   },
   {
-    title: "新しい形: 「⋯」を開いたとき",
-    note: "よく使う順に、表示の切り替え・ターミナル（押すと開く）・停止と削除（停止中は削除だけ）を縦に並べる",
-    html: `<div class="head"><div class="row"><span class="badge">停止中</span><h3 class="name"><button type="button" aria-label="${NAME}（押すと名前を変更）">${NAME}</button></h3><button class="short" type="button">S12</button>${actions(true)}${MENU}</div>${PLACE}</div>`,
-  },
-  {
-    title: "新しい形: 名前を直しているとき",
-    note: "同じ位置・同じ大きさの文字のまま欄になり、ボタンは出さない。Enter か欄の外を押すと確定し、Escape で元の名前に戻す。空で確定すると自動の名前に戻す。名前を変えられないセッションでは押せる所にならない",
+    title: "見出し: 名前を直しているとき",
+    note: "同じ位置・同じ大きさの文字のまま欄になり、ボタンは出さない。Enter か欄の外を押すと確定し、Escape で元の名前に戻す。空で確定しても元の名前に戻す。名前を変えられないセッションでは押せる所にならない",
     html: `<div class="head"><div class="row"><span class="badge">停止中</span><h3 class="name"><input aria-label="セッションの名前" value="${NAME}"></h3><button class="short" type="button">S12</button>${actions(false)}</div>${PLACE}</div>`,
   },
 ];
@@ -111,7 +186,7 @@ for (const select of document.querySelectorAll(".tools select")) {
     location.search = params.toString();
   });
 }
-document.getElementById("plans").innerHTML = PLANS.map(({ title, note, html }) => `<section class="plan"><h2>${title}</h2><p>${note}</p><div class="screen">${html}</div></section>`).join("");
+document.getElementById("plans").innerHTML = PLANS.map(({ title, note, html, tall = false }) => `<section class="plan"><h2>${title}</h2><p>${note}</p><div class="screen${tall ? " tall" : ""}">${html}</div></section>`).join("");
 </script>
 </body>
 </html>

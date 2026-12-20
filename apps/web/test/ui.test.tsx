@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActionResult } from "../src/ui/action-result.tsx";
 import { AppFrame } from "../src/ui/app-frame.tsx";
@@ -14,7 +14,7 @@ import { DocumentBody, resolveLink } from "../src/ui/document-body.tsx";
 import { EmptyState } from "../src/ui/empty-state.tsx";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
 import { Loading } from "../src/ui/loading.tsx";
-import { Menu } from "../src/ui/menu.tsx";
+import { Menu, MenuCopy, MenuGroup, MenuItem, MenuToggle } from "../src/ui/menu.tsx";
 import { MoneyText } from "../src/ui/money-text.tsx";
 import { OfflineBanner } from "../src/ui/offline-banner.tsx";
 import { PendingBadge } from "../src/ui/pending-badge.tsx";
@@ -84,6 +84,95 @@ describe("押すと開く面", () => {
     buttonNamed(host, "選ぶ")!.focus();
     act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
     expect([open(), document.activeElement === button]).toEqual(["false", true]);
+  });
+
+  describe("「⋯」の項目（#1496）", () => {
+    const press = (key: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    const openMenu = (items: ReactNode) => {
+      const { host } = render(<Menu label="⋯">{() => items}</Menu>);
+      const button = buttonNamed(host, "⋯")!;
+      click(button);
+      button.focus();
+      return host;
+    };
+
+    it("矢印キーと Home・End で項目を移り、端では反対の端へ回る。押せない項目と切り替えにも止まる", () => {
+      const host = openMenu(
+        <>
+          <input aria-label="欄" />
+          <MenuGroup>
+            <MenuToggle icon="detail" checked={false} onChange={() => {}}>
+              表示
+            </MenuToggle>
+          </MenuGroup>
+          <MenuGroup>
+            <MenuItem icon="stop" reason="オフライン" onSelect={() => {}}>
+              停止
+            </MenuItem>
+            <MenuItem icon="trash" danger onSelect={() => {}}>
+              削除
+            </MenuItem>
+          </MenuGroup>
+        </>,
+      );
+      const names = ["表示", "停止", "削除"];
+      const focused = () => names.find((name) => (document.activeElement!.closest(".nd-menu-item")?.textContent ?? "") === name);
+      const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"].map((key) => {
+        press(key);
+        return focused();
+      });
+      expect(visited).toEqual(["表示", "停止", "削除", "表示", "削除", "表示", "削除"]);
+      // 中の入力欄で押した矢印キーは、欄に任せる
+      const field = host.querySelector<HTMLInputElement>('[aria-label="欄"]')!;
+      field.focus();
+      press("ArrowDown");
+      expect(document.activeElement).toBe(field);
+    });
+
+    it("切り替えは Enter でも替わる", () => {
+      const onChange = vi.fn();
+      openMenu(
+        <MenuGroup>
+          <MenuToggle icon="detail" checked={false} onChange={onChange}>
+            表示
+          </MenuToggle>
+        </MenuGroup>,
+      );
+      press("ArrowDown");
+      press("Enter");
+      expect(onChange.mock.calls).toEqual([[true]]);
+    });
+
+    it("理由のある項目は押しても始まらず、理由が読み上げで項目に結び付く", () => {
+      const onSelect = vi.fn();
+      const host = openMenu(
+        <MenuGroup>
+          <MenuItem icon="stop" reason="オフライン" onSelect={onSelect}>
+            停止
+          </MenuItem>
+        </MenuGroup>,
+      );
+      const item = buttonNamed(host, "停止")!;
+      click(item);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      expect(document.getElementById(item.getAttribute("aria-describedby")!)?.textContent).toBe("オフライン");
+    });
+
+    it("コピーの項目は、写した結果を項目の文字で出す", async () => {
+      const writeText = vi.fn(async () => {});
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      const host = openMenu(
+        <MenuGroup>
+          <MenuCopy text="S12" labelKey="local.rename.copyShortId" shownKey="local.rename.copyShortIdItem" values={{ id: "S12" }} />
+        </MenuGroup>,
+      );
+      const item = buttonNamed(host, "ID S12 をコピー")!;
+      expect(item.getAttribute("aria-label")).toBe("短いセッション ID S12 をコピー");
+      await act(async () => click(item));
+      expect(writeText.mock.calls).toEqual([["S12"]]);
+      expect(buttonNamed(host, "コピーしました")).toBeDefined();
+    });
   });
 });
 

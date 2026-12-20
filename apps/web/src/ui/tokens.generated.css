@@ -15,6 +15,7 @@
   --color-primary-soft: #f6e6dd;
   --color-primary-bg: #b04f2c;
   --color-primary-text: #ffffff;
+  --color-danger-ink: #b42318;
   --color-danger-bg: #cf222e;
   --color-danger-text: #ffffff;
   --color-danger-border: #cf222e;
@@ -89,6 +90,7 @@
     --color-primary-soft: #45332b;
     --color-primary-bg: #eb9a7b;
     --color-primary-text: #262624;
+    --color-danger-ink: #ff9b94;
     --color-danger-bg: #d1302d;
     --color-danger-text: #ffffff;
     --color-danger-border: #f85149;
