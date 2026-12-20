@@ -96,6 +96,18 @@ describe("停止・再開・削除のボタン", () => {
     expect(send.mock.calls).toEqual([[{ clouds: ["aws"] }]]);
   });
 
+  it.each([
+    ["いつも渡すものだけ", [{ secret_id: "sec_1", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }], [{ cloud: "aws", delivery: "always" }], [{ secret_ids: ["sec_1"], clouds: ["aws"] }]],
+    ["選ぶものに値が無い", [{ secret_id: "sec_2", holder: "team", name: "ACME_API_KEY", kind: "env", delivery: "ask", has_value: false }], [], [{ secret_ids: [] }]],
+    ["当たるものが無い", [], [], [{}]],
+  ])("再開: 選ぶもの（開始時に選んだ回だけ渡すもの）が無ければ、ダイアログを出さずに送る（%s。#1539）", async (_name, secrets, clouds, expected) => {
+    const call = vi.fn(async (name: string) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: name === "session_clouds.list" ? clouds : secrets, next_cursor: null }] } }));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
+    await act(async () => click(host.querySelector("button")));
+    expect([document.querySelector("dialog"), send.mock.calls]).toEqual([null, [expected]]);
+  });
+
   it("停止と再起動は確かめずに送り（#1494）、未保存の変更があるものの削除では数を示す", () => {
     for (const kind of ["stop", "restart"]) {
       const running = show(container());
@@ -117,10 +129,12 @@ describe("止める前の支度の進み（#1494）", () => {
   const NOW = Date.parse("2026-01-03T00:00:00.000Z");
   const at = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
 
-  it("止める途中と削除の途中だけ、支度の段階を返し、段階の上限（区切り 150 秒・push 60 秒）を過ぎたかを見る", () => {
+  it("止める途中と削除の途中だけ、支度の段階を返し、段階の上限（区切り 150 秒・引継ぎ 150 秒・push 60 秒）を過ぎたかを見る", () => {
     expect(prepOf(container({ state: "stopping", step: "settle", updated_at: at(149) }), NOW)).toEqual({ step: "settle", overdue: false });
     expect(prepOf(container({ state: "stopping", step: "settle", updated_at: at(151) }), NOW)).toEqual({ step: "settle", overdue: true });
     expect(prepOf(container({ state: "deleting", step: "push", updated_at: at(61) }), NOW)).toEqual({ step: "push", overdue: true });
+    expect(prepOf(container({ state: "stopping", step: "handoff", updated_at: at(149) }), NOW)).toEqual({ step: "handoff", overdue: false });
+    expect(prepOf(container({ state: "stopping", step: "handoff", updated_at: at(151) }), NOW)).toEqual({ step: "handoff", overdue: true });
     // 止める段階には上限を置かない（nd ランタイムが打ち切る）
     expect(prepOf(container({ state: "stopping", step: "stop", updated_at: at(9999) }), NOW)).toEqual({ step: "stop", overdue: false });
   });

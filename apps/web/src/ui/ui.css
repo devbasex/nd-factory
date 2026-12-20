@@ -823,8 +823,13 @@ textarea {
 }
 .nd-logo > span,
 .nd-to-list > span,
+.nd-to-new > span,
 .nd-find > :is(span, kbd) {
   display: none;
+}
+.nd-to-new {
+  display: inline-flex;
+  align-items: center;
 }
 .nd-count {
   position: absolute;
@@ -1526,7 +1531,8 @@ main > [data-part="signout"] {
   display: none;
 }
 
-/* スマートフォンで一覧へ戻るボタンは、親指の届く下端に、幅いっぱいの帯として留める。帯の高さは、ほかの下端の帯と送りの余白が避ける */
+/* スマートフォンで一覧へ戻るボタンは、親指の届く下端に、幅いっぱいの帯として留める。帯の高さは、ほかの下端の帯と送りの余白が避ける。
+   帯は左右の半分ずつに分け、右に「新しいセッション」を並べる。高さは 1 つのときと変えない */
 @media (max-width: 639px) and (min-height: 500px) {
   :root:has(.nd-to-list):not(:has(.nd-panel)) {
     --nd-bar-height: calc(var(--size-target-min) + env(safe-area-inset-bottom, 0px));
@@ -1534,9 +1540,9 @@ main > [data-part="signout"] {
   .nd-frame:has(.nd-to-list) {
     padding-block-end: var(--nd-bar-height);
   }
-  .nd-to-list {
+  .nd-to-list,
+  .nd-to-new {
     position: fixed;
-    inset-inline: 0;
     inset-block-end: 0;
     gap: var(--space-2);
     block-size: var(--nd-bar-height);
@@ -1546,14 +1552,21 @@ main > [data-part="signout"] {
     background: var(--color-side);
     color: var(--color-text);
   }
-  .nd-header > .nd-to-list:focus-visible {
+  .nd-to-list {
+    inset-inline: 0 50%;
+  }
+  .nd-to-new {
+    inset-inline: 50% 0;
+    justify-content: center;
+  }
+  .nd-header > :is(.nd-to-list, .nd-to-new):focus-visible {
     outline-color: var(--color-focus);
   }
-  .nd-to-list > span[data-label="long"] {
+  :is(.nd-to-list, .nd-to-new) > span[data-label="long"] {
     display: inline;
   }
   /* 補助パネルが画面を覆っている間は隠し、資料を読む高さを残す。パネルを閉じると戻る */
-  .nd-frame:has(.nd-panel) .nd-to-list {
+  .nd-frame:has(.nd-panel) :is(.nd-to-list, .nd-to-new) {
     display: none;
   }
 }
@@ -1605,7 +1618,7 @@ main > [data-part="signout"] {
     gap: var(--space-3);
     padding-inline: var(--space-3);
   }
-  .nd-header > .nd-to-list {
+  .nd-header > :is(.nd-to-list, .nd-to-new) {
     display: none;
   }
   .nd-logo > span,
@@ -2174,22 +2187,28 @@ main > [data-part="signout"] {
   :root:has(.nd-composer textarea:focus) {
     --nd-bar-height: env(safe-area-inset-bottom, 0px);
   }
-  :root:has(.nd-composer textarea:focus) .nd-to-list {
+  :root:has(.nd-composer textarea:focus) :is(.nd-to-list, .nd-to-new) {
     display: none;
   }
-  /* 会話では、一覧へ戻るボタンを、モデルとコンテキストの行の左に並べて 1 行にする */
+  /* 会話では、一覧へ戻るボタンと「新しいセッション」（印だけ）を、モデルとコンテキストの行の左に並べて 1 行にする */
   :root:has(.nd-chat-dock):not(:has(.nd-panel)) {
-    --nd-list-width: 6rem;
+    --nd-list-width: calc(6rem + var(--size-target-min));
     --nd-bar-height: env(safe-area-inset-bottom, 0px);
   }
-  :root:has(.nd-chat-dock) .nd-to-list {
+  :root:has(.nd-chat-dock) :is(.nd-to-list, .nd-to-new) {
     inset-inline-end: auto;
-    inline-size: var(--nd-list-width);
     block-size: calc(var(--size-target-min) + env(safe-area-inset-bottom, 0px));
     border-block-start: 0;
     background: none;
   }
-  :root:has(.nd-chat-dock) .nd-to-list > span[data-label="long"] {
+  :root:has(.nd-chat-dock) .nd-to-list {
+    inline-size: 6rem;
+  }
+  :root:has(.nd-chat-dock) .nd-to-new {
+    inset-inline-start: 6rem;
+    inline-size: var(--size-target-min);
+  }
+  :root:has(.nd-chat-dock) :is(.nd-to-list, .nd-to-new) > span[data-label="long"] {
     display: none;
   }
   :root:has(.nd-chat-dock) .nd-to-list > span[data-label="short"] {

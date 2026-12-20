@@ -19,6 +19,7 @@ import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
+import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { teamChoices } from "../screens/local/session-list.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
@@ -611,6 +612,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       // ミッションモードは下端の帯を置かない。つながらないことは、最初の画面の右の列が出す
       bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} />}
+      newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       banner={
         <>
           {mission ? <UrgentBand items={status.urgent} /> : null}

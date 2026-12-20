@@ -5,7 +5,6 @@ import type { ListRow, OpNamed, RouteReply } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
-import { RetiringConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { FormDialog } from "../../ui/form-dialog.tsx";
 
 // 始める・再開するセッションに渡すシークレットとクラウドの 1 時間の証明の一覧と選択（docs/nd-factory/detail/secrets.md の「始める画面」「渡し方」）。
@@ -41,7 +40,9 @@ const readOffer = async (client: SecretsClient, place: Place): Promise<Offer> =>
   return { secrets, clouds };
 };
 
-const isEmpty = ({ secrets, clouds }: Offer): boolean => secrets.length === 0 && clouds.length === 0;
+/** 選ぶものがあるか（「開始時に選んだ回だけ渡す」もの。docs/nd-factory/fewer-actions.md の S6）。読めない一覧には選ぶものが無い */
+const hasChoices = ({ secrets, clouds }: Offer): boolean =>
+  (secrets !== "unread" && secrets.some((s) => s.has_value && s.delivery === "ask")) || (clouds !== "unread" && clouds.some((c) => c.delivery === "ask"));
 
 /** 渡すシークレット。画面で「渡す」と出したものと、選んだもの */
 const givenSecrets = (secrets: ReadSecrets, asked: ReadonlySet<string>): SecretRow[] => (secrets === "unread" ? [] : secrets.filter((s) => s.has_value && (s.delivery === "always" || asked.has(s.secret_id))));
@@ -205,7 +206,7 @@ type Resume = {
   readonly dialog: ReactNode;
 };
 
-/** 再開の口。当たるシークレットとクラウドが無いか、どちらも渡さない相談なら、そのまま再開する。あれば渡るものを出して確かめる */
+/** 再開の口。選ぶもの（「開始時に選んだ回だけ渡す」もの）があるときだけ、渡るものを出して選ばせる。無いか、どちらも渡さない相談なら、そのまま再開する */
 export function useResume(client: SecretsClient, send: (values: Values) => void): Resume {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
@@ -224,7 +225,7 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
     void readOffer(client, place).then((offer) => {
       if (!alive.current) return;
       setReading(false);
-      if (isEmpty(offer)) return send({});
+      if (!hasChoices(offer)) return send(offerValues(offer, new Set()));
       setAsked(new Set());
       setAsking(offer);
     });
@@ -236,10 +237,10 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
   };
   const dialog =
     asking === null ? null : (
-      <RetiringConfirmDialog open title={t("local.start.secrets.resumeTitle")} body={t("local.start.secrets.resumeBody")} confirmLabel={t("local.control.resume")} onConfirm={confirm} onClose={() => setAsking(null)}>
+      <FormDialog open title={t("local.start.secrets.resumeTitle")} body={t("local.start.secrets.resumeBody")} confirmLabel={t("local.control.resume")} onConfirm={confirm} onClose={() => setAsking(null)}>
         <SecretChoices secrets={asking.secrets} asked={asked} onAsk={setAsked} />
         <CloudChoices offer={asking} asked={asked} onAsk={setAsked} cloudTokens />
-      </RetiringConfirmDialog>
+      </FormDialog>
     );
   return { reading, press, dialog };
 }
