@@ -1857,6 +1857,10 @@
       "unnamed": "Candidate without a name",
       "toolLogin": "{{tool}} sign-in",
       "bytes": "{{bytes}} bytes",
+      "planTitle": "AI's plan",
+      "planLead": "This plan was made by the AI in a \"My work\" conversation. The selections and destinations below follow the plan. Review and adjust them before registering. Nothing is sent until you register.",
+      "planEntry": "{{name}}: {{note}}",
+      "projectsOf": "Projects that receive {{name}}",
       "advices": {
         "copy_one": "Copy ({{count}})",
         "copy_other": "Copy ({{count}})",
