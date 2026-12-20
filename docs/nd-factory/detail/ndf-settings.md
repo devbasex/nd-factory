@@ -237,6 +237,7 @@ sequenceDiagram
 - **一時のコンテナに渡すのは、[認証ボリューム](machine-auth.md#認証情報の置き場) の GitHub のログインだけ**である。セッションの作業場所は使わない。書きかけの変更が混ざるためである
 - clone したリポジトリのコード・hook・依存の導入は動かさない。打つのは `git`・`ndf settings`・`gh` だけで、シンボリックリンクも張らない
 - **変わったファイルが `.ndf/` の下だけでなければ、push せずに失敗にする**
+- 同じまとまりで、主リポジトリの [プロジェクトの Dockerfile](session-images.md#編集のしかた)（`.ndf/session.Dockerfile`）も書ける。値の変更と同じく、見ていた中身と宛て先の中身が違えば何も書かない
 - **宛て先のブランチは、`project.branch_strategy` の `branches.base`** である。`ndf` の開発の工程が Pull Request を出す先と同じになる。リポジトリに書いていなければ、既定のブランチにする
 - **nd-factory の Pull Request が開いていれば、同じブランチにコミットを足す**。同じファイルを変える Pull Request が並んで、衝突するのを防ぐ。見分けるのはブランチの名前の `nd-factory/ndf-settings-` で、フォークからのものには足さない。足している間にマージされるか閉じられたら、新しく作る
 - **途中で落ちても、Pull Request は増えない**。新しいブランチの名前を変更の ID から決めるので、打ち直すと前の続きになる。ブランチの上書き（force push）はしない

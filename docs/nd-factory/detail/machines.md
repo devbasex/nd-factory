@@ -64,7 +64,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | nd ランタイム | `apps/nd-runtime/src/` | 登録・常駐・会話ログの読み出しと送信 |
-| NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡し、リポジトリの値は Pull Request にする |
+| NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) の画面へ届け、画面で変えた値を PC とコンテナへ渡し、リポジトリの値と [プロジェクトの Dockerfile](session-images.md#編集のしかた) は Pull Request にする |
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・画面の 3 つの側。前の手順の画面は `me-machine-legacy.tsx` |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |

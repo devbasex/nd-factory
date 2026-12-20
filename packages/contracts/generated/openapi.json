@@ -10638,7 +10638,6 @@
         "type": "object",
         "properties": {
           "changes": {
-            "minItems": 1,
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -10681,6 +10680,39 @@
               ],
               "additionalProperties": false
             }
+          },
+          "dockerfile": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 65536
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "content",
+              "expected"
+            ],
+            "additionalProperties": false
           },
           "project_id": {
             "type": "string",
@@ -46674,6 +46706,7 @@
         "oneOf": [
           {
             "type": "object",
+
             "properties": {
               "ok": {
                 "type": "boolean",
@@ -46910,6 +46943,13 @@
                             "additionalProperties": false
                           }
                         },
+                        "dockerfile": {
+                          "type": "string",
+                          "enum": [
+                            "write",
+                            "remove"
+                          ]
+                        },
                         "state": {
                           "type": "string",
                           "enum": [
@@ -46967,6 +47007,27 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "dockerfile_conflict": {
+                          "type": "object",
+                          "properties": {
+                            "current": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 65536
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "current"
+                          ],
+                          "additionalProperties": false
                         },
                         "problem": {
                           "anyOf": [
@@ -47029,10 +47090,12 @@
                 "additionalProperties": false
               }
             },
+
             "required": [
               "ok",
               "item"
             ],
+
             "additionalProperties": false
           },
 

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,7 +75,8 @@ const prs = async (): Promise<Record<string, unknown>[]> => JSON.parse(await rea
 const setPrs = async (list: readonly object[]) => await writeFile(join(root, "prs.json"), JSON.stringify(list));
 
 type Change = { key: string; value: string | null; expected: string | null };
-const pull = async (changes: readonly Change[], more: Record<string, string> = {}, own = OWN) => {
+type Dockerfile = { content: string | null; expected: string | null };
+const pull = async (changes: readonly Change[] | { changes: readonly Change[]; dockerfile?: Dockerfile }, more: Record<string, string> = {}, own = OWN) => {
   const origin = gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` });
   const { code, out, err } = await run("bash", [SCRIPT, "settings-pull", REPO, own], { ...origin, ...more }, JSON.stringify(changes));
   return { code, err, answer: code === 0 ? (JSON.parse(out.trim().split("\n").at(-1) ?? "") as unknown) : null };
@@ -149,6 +151,38 @@ describe("settings-pull", () => {
     await writeFile(join(root, "origin.git/hooks/pre-receive"), "#!/bin/sh\necho 保護されたブランチ >&2; exit 1\n", { mode: 0o755 });
     expect(await pull([LIMIT])).toMatchObject({ code: 20, err: expect.stringContaining("保護されたブランチ") as unknown });
     expect(await prs()).toEqual([]);
+  });
+
+  describe("プロジェクトの Dockerfile（session-images.md の「編集のしかた」）", () => {
+    const TEXT = "ARG ND_SESSION_IMAGE\nFROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y graphviz\n";
+    const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
+    const fileOn = async (branch: string): Promise<string> => await sh(`git -C origin.git show ${branch}:.ndf/session.Dockerfile`);
+    const placed = (text: string): string => `cat > .ndf/session.Dockerfile <<'X'\n${text}X\ntrue`;
+
+    it("無いと見ていた Dockerfile を足し、ndf設定の値と同じ 1 つの Pull Request にする", async () => {
+      expect((await pull({ changes: [LIMIT], dockerfile: { content: TEXT, expected: null } })).answer).toEqual({ state: "open", number: 41, conflicts: [] });
+      expect(`${await fileOn(OWN)}\n`).toBe(TEXT);
+      expect(await settingsOn(OWN)).toMatchObject({ "sample.limit": 3 });
+      expect(await sh(`git -C origin.git diff --name-only main ${OWN}`)).toBe(".ndf/session.Dockerfile\n.ndf/settings.json");
+      expect(await prs()).toMatchObject([{ body: expect.stringContaining("- `.ndf/session.Dockerfile`（プロジェクトのイメージ") as unknown }]);
+    });
+
+    it("見ていた中身の要約値が宛て先と同じなら書き換え、開いた Pull Request のブランチの中身と比べて null の中身で消す。ndf設定の値の変更が無くても作る", async () => {
+      await upstream({}, "main", placed("# 前\n"));
+      expect((await pull({ changes: [], dockerfile: { content: TEXT, expected: digest("# 前\n") } })).answer).toMatchObject({ state: "open", number: 41 });
+      expect(`${await fileOn(OWN)}\n`).toBe(TEXT);
+      expect((await pull({ changes: [], dockerfile: { content: null, expected: digest(TEXT) } }, {}, "nd-factory/ndf-settings-0002")).answer).toMatchObject({ state: "open", number: 41 });
+      expect(await sh(`git -C origin.git ls-tree --name-only ${OWN} .ndf/`)).not.toContain("session.Dockerfile");
+    });
+
+    it("宛て先の中身が見ていたものと違えば、何も書かず今の中身を返す。もう同じなら作らない", async () => {
+      await upstream({ "sample.limit": 2 }, "main", placed(TEXT));
+      expect((await pull({ changes: [LIMIT], dockerfile: { content: "# 新\n", expected: null } })).answer).toEqual({ state: "conflict", number: null, conflicts: [], dockerfile_conflict: { current: TEXT } });
+      expect((await pull({ changes: [], dockerfile: { content: TEXT, expected: null } })).answer).toEqual({ state: "unchanged", number: null, conflicts: [] });
+      await upstream({}, "main", "rm .ndf/session.Dockerfile");
+      expect((await pull({ changes: [], dockerfile: { content: "# 新\n", expected: digest(TEXT) } })).answer).toEqual({ state: "conflict", number: null, conflicts: [], dockerfile_conflict: { current: null } });
+      expect([await prs(), await sh("git -C origin.git branch --format='%(refname:short)'")]).toEqual([[], "main"]);
+    });
   });
 
   it("Pull Request の今の状態を答える", async () => {

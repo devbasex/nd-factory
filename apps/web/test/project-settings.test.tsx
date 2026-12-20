@@ -102,6 +102,7 @@ const handlerOf =
       case "github_installations.list":
         return list(INSTALLATIONS);
       case "projects.list":
+      case "session_containers.list":
         return list([]);
       case "projects.create":
         return { ok: true, item: { project_id: CREATED, team_id: TEAM_A } };
