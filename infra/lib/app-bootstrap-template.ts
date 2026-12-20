@@ -499,7 +499,7 @@ const APP_BOUNDARY: readonly Grant[] = [
   // 手元のオーガナイザーの関数: 表 local の読み書き（DynamoDB が鍵を使う）
   grant("localKey", "kms", "Decrypt DescribeKey Encrypt GenerateDataKey* ReEncrypt*"),
   // シークレットの値の暗号化と復号。関数が鍵を直に呼ぶ
-  grant("secretsKey", "kms", "Decrypt Encrypt"),
+  grant("secretsKey", "kms", "Decrypt Encrypt GenerateDataKey"),
   // 手元のオーガナイザーの関数: WebSocket の接続へ送る・切る
   grant("socketConnections", "execute-api", "ManageConnections"),
   // 定期ジョブを呼ぶスケジューラーのロールと、自分を起こし直す表の移しと版の数えの関数（#88。各ロールは自分の関数の ARN だけを許す）

@@ -14,11 +14,21 @@ export const SECRET_CONTEXT = { purpose: "secret" } as const;
 // 文脈は CloudTrail に平文で載るので、名前と値は入れない
 export const secretContextOf = ({ holder_id, secret_id }: SecretRef): Record<string, string> => ({ ...SECRET_CONTEXT, holder_id, secret_id });
 
-// 受ける値の上限。KMS の Encrypt が 1 回に受ける長さ
-export const SECRET_VALUE_MAX_BYTES = 4_096;
+// 受ける値の上限。AWS の SSO の設定（プロファイル 40 で約 5.3 KB）と kubeconfig が収まる（docs/nd-factory/secret-transfer.md の「上限」）
+export const SECRET_VALUE_MAX_BYTES = 32_768;
+
+// 1 つのセッションに渡す値の合計の上限。コンテナの置き場（tmpfs の 1 MB）に、入れ替えの前後の 2 つの版と env.sh が収まる
+export const SESSION_SECRET_VALUES_MAX_BYTES = 262_144;
+
+// KMS の Encrypt で直に暗号化できる値の上限。超える値は AWS Encryption SDK でデータキーに包む（envelope: "esdk"）
+export const KMS_DIRECT_MAX_BYTES = 4_096;
 
 // KMS の Encrypt が返す暗号文の上限。受ける値は 4,096 バイトまでで、暗号文には鍵の情報などが足される
 const CIPHERTEXT_MAX_BYTES = 6_144;
+// AWS Encryption SDK の暗号文の上限。32 KB の値に、見出し（文脈・包んだデータキー）・枠ごとの認証の値・署名が足される
+const ENVELOPE_CIPHERTEXT_MAX_BYTES = 40_960;
+
+const bytesUpTo = (max: number) => z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength > 0 && bytes.byteLength <= max);
 
 // 環境変数の名前。使えない名前（PATH など）は操作が断る
 export const secretName = z.string().max(128).regex(/^[A-Z_][A-Z0-9_]*$/);
@@ -55,11 +65,11 @@ export type SecretRow = z.infer<typeof secretRow>;
 export const secretKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `SECRET#${row.secret_id}` });
 
 // KMS の暗号文（HOLDER#<置き場> / VALUE#<シークレット>）。上書き。一覧の読み出しが触れないように分ける
-export const secretValueRow = overwriteRow(1, {
-  secret_id: idOf("sec"),
-  holder_id: secretHolderId,
-  ciphertext: z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength > 0 && bytes.byteLength <= CIPHERTEXT_MAX_BYTES),
-});
+const secretValueColumns = { secret_id: idOf("sec"), holder_id: secretHolderId };
+const secretValueRowV1 = overwriteRow(1, { ...secretValueColumns, ciphertext: bytesUpTo(CIPHERTEXT_MAX_BYTES) });
+// 版 2 は、AWS Encryption SDK で包んだ暗号文（envelope: "esdk"）を持てる。無ければ版 1 と同じ KMS の直の暗号文。
+// 包んだ行だけを版 2 で書き、ほかは版 1 のまま書く（下の secretEnvelopeValueCodec）
+export const secretValueRow = overwriteRow(2, { ...secretValueColumns, ciphertext: bytesUpTo(ENVELOPE_CIPHERTEXT_MAX_BYTES), envelope: z.literal("esdk").optional() });
 export type SecretValueRow = z.infer<typeof secretValueRow>;
 export const secretValueKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `VALUE#${row.secret_id}` });
 
@@ -87,6 +97,24 @@ export const secretDeletedKey = (row: SecretRef): RowKey => ({ pk: holderPk(row)
 
 // #754 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const secretCodec = rowCodec({ latest: { version: 1, schema: secretRow }, writeVersion: 1, keyOf: secretKey });
-export const secretValueCodec = rowCodec({ latest: { version: 1, schema: secretValueRow }, writeVersion: 1, keyOf: secretValueKey });
+export const secretValueCodec = rowCodec({
+  latest: { version: 2, schema: secretValueRow },
+  previous: {
+    version: 1,
+    schema: secretValueRowV1,
+    upgrade: (row): SecretValueRow => ({ ...(row as z.infer<typeof secretValueRowV1>), schema_version: 2 }),
+    // 包んだ行は版 1 で表せない。この書き手で書くと writeRow が value_lost で投げる
+    downgrade: (row: SecretValueRow): z.infer<typeof secretValueRowV1> => {
+      const { envelope, ...previous } = row;
+      void envelope;
+      return { ...previous, schema_version: 1 };
+    },
+  },
+  writeVersion: 1,
+  keyOf: secretValueKey,
+});
+// 包んだ暗号文の行の書き手。4 KB を超える値は、版 2 を読める API と同じ反映からしか受けないので、前の読み手が版 2 の行に当たるのは
+// API を前に戻したときだけで、そのときは包んだ値だけが渡せない（docs/nd-factory/detail/secrets.md の「保管」）
+export const secretEnvelopeValueCodec = rowCodec({ latest: { version: 2, schema: secretValueRow }, writeVersion: 2, keyOf: secretValueKey });
 export const secretNameCodec = rowCodec({ latest: { version: 1, schema: secretNameRow }, writeVersion: 1, keyOf: secretNameKey });
 export const secretDeletedCodec = rowCodec({ latest: { version: 1, schema: secretDeletedRow }, writeVersion: 1, keyOf: secretDeletedKey });

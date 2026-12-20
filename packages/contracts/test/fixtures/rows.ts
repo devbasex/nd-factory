@@ -771,7 +771,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: USR, updated_at: AT },
   },
-  secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
+  secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 2, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
   secret_name: { schema: secretNameRow, keyOf: secretNameKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN" } },
   secret_deleted: { schema: secretDeletedRow, keyOf: secretDeletedKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", deleted_by: USR, deleted_at: AT, expire_at: 1795000000 } },
   approval_material: {

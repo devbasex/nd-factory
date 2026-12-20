@@ -376,7 +376,7 @@
       "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
-      "value_too_long": "The value is too long. Keep it within 4,096 bytes",
+      "value_too_long": "The value is too long. Keep it within 32,768 bytes",
       "ndf_setting_not_allowed": "This setting cannot be changed in the selected scope",
       "ndf_setting_invalid": "This value cannot be set. Check the range and format",
       "ndf_setting_changed": "The value was changed elsewhere. Check the current value and save again",
@@ -2384,7 +2384,7 @@
       "value": {
         "label": "Value",
         "required": "Enter a value",
-        "tooLong": "The value is too long. Keep it within 4,096 bytes",
+        "tooLong": "The value is too long. Keep it within 32,768 bytes",
         "invalid": "The value has characters that cannot be used. Enter it again"
       }
     },
@@ -2414,7 +2414,7 @@
       "value": {
         "label": "New value",
         "required": "Enter a value",
-        "tooLong": "The value is too long. Keep it within 4,096 bytes",
+        "tooLong": "The value is too long. Keep it within 32,768 bytes",
         "invalid": "The value has characters that cannot be used. Enter it again"
       }
     },
