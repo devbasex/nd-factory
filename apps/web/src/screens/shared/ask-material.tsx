@@ -6,6 +6,7 @@ import { RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { EditorFileButton, fileRefOf } from "../local/editor-open.tsx";
 import type { Approval } from "./approval-material.tsx";
+import { ExcerptBody, isMarkdownEvidence } from "./document-content.tsx";
 
 // `ndf ask` の質問の判断資料（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。決めること・推奨・選択肢・読む資料は、
 // 先に出す 5 つの並び（decision-outline.tsx、#1488）が持つ。判断資料は概要・選択肢の比較・根拠の 3 つまでのタブで、どのタブと根拠を開くかは URL の値（tab・ev）で決める。
@@ -191,11 +192,7 @@ function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: num
           {e.note === null ? null : <p>{e.note}</p>}
           {e.command === null ? null : <p className="nd-note">{t("local.ask.command", { command: e.command })}</p>}
           {/* 抜粋の無い資料に空の枠を出さない（#1488） */}
-          {e.excerpt === "" ? null : (
-            <div className="nd-scroll nd-code nd-excerpt">
-              <pre>{e.excerpt}</pre>
-            </div>
-          )}
+          {e.excerpt === "" ? null : <ExcerptBody text={e.excerpt} markdown={isMarkdownEvidence(e.kind, e.ref)} />}
           {e.clipped ? <p className="nd-note">{t("local.ask.clipped")}</p> : null}
           {e.redacted ? <p className="nd-note">{t("local.ask.redacted")}</p> : null}
         </li>

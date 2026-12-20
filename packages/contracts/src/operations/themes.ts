@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
+import { NDF_HOME_MARK_KINDS } from "../ndf-home.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { commitSha, githubRepo, repoPath } from "../values.ts";
@@ -112,7 +113,29 @@ const REASONS = [
   { code: "github_rate_limited", status: 503, when: "always" },
 ] as const;
 
+// 本人の導入で読める、ndf-home の名前（ndf-home・ndf-home-<番号>）のリポジトリ 1 つ。印と中身の有無で、つなぐか作るかを決める
+// （docs/nd-factory/mission-work.md の「専用のリポジトリ」）。empty は、GitHub の作成のページが足せるファイルのほかに中身が無い
+const ndfHomeRow = z.strictObject({ github_repo: githubRepo, mark: z.enum(NDF_HOME_MARK_KINDS), empty: z.boolean(), private: z.boolean() });
+
 export const THEME_OPERATIONS = [
+  // 1 人だけのチームの導入で読める ndf-home の候補。読めないリポジトリは、印の無い、中身のある、private と分からないものとして返す
+  read("ndf_homes.list", ["F43"], {
+    item: z.strictObject({ team_id: idOf("team") }),
+    result: okList(ndfHomeRow),
+    rowId: "github_repo",
+    reasons: [{ code: "team_not_solo", status: 409, when: "always" }, { code: "github_rate_limited", status: 503, when: "always" }],
+    examples: {
+      normal: [list([{ github_repo: "example-user/ndf-home", mark: "current", empty: false, private: true }])],
+      edge: [
+        list([]),
+        list([
+          { github_repo: "example-user/ndf-home", mark: "none", empty: false, private: true },
+          { github_repo: "example-user/ndf-home-2", mark: "none", empty: true, private: true },
+          { github_repo: "example-user/ndf-home-3", mark: "newer", empty: false, private: false },
+        ]),
+      ],
+    },
+  }),
   // 1 人だけのチームへ、プロジェクトを作って登録する。1 人に 1 つ
   human("work_repositories.create", ["F43"], "teams.list", OWNER_ONLY_IDEMPOTENT, {
     item: z.strictObject({ team_id: idOf("team"), github_repo: githubRepo, idempotency_key: uuidValue }),

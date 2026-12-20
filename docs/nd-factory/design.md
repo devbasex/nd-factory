@@ -6,17 +6,17 @@
 
 nd-factory は、工程を自分で持たない。**工程と品質の判定は NDF が持ち、nd-factory は NDF が約束したコマンド（`ndf run`）だけで工程を起こし、状態を読み、人の答えを渡す。** 工程の中身を知らなければ、NDF が変わっても nd-factory を直す所は契約の境界だけになる。
 
-画面と API と MCP は、1 つの操作の表から作る。画面でできることが AI のエージェントにもでき（Value 4）、どの入口から来ても同じ認可と同じ記録を通るようにするためである。
+フロントと API と MCP は、1 つの操作の表から作る。フロントでできることが AI のエージェントにもでき（Value 4）、どの入口から来ても同じ認可と同じ記録を通るようにするためである。
 
 ```mermaid
 flowchart TB
   subgraph client[使う側]
-    WEB["画面<br/>React"]
+    WEB["フロント<br/>React"]
     AI["AI・連携するシステム<br/>API・MCP"]
     ND["手元のマシン<br/>nd ランタイム"]
   end
   subgraph svc["AWS の 1 つのスタック"]
-    CF["CloudFront・S3<br/>画面のファイルと配布物"]
+    CF["CloudFront・S3<br/>フロントのファイルと配布物"]
     APIGW["API Gateway"]
     FN["API の Lambda<br/>認証 → 形 → 認可 → 冪等 → 処理 → 記録"]
     COG["Cognito<br/>Google・GitHub のログイン"]
@@ -40,7 +40,7 @@ flowchart TB
 | | A. nd-factory 自体の開発 | B. nd-factory が回す開発 |
 | --- | --- | --- |
 | 対象 | このリポジトリ | 利用者のプロジェクトのリポジトリ |
-| 回す人 | nd-factory の開発者が、NDF を使って回す | 利用者と、利用者が任せた AI が、画面・API・MCP から回す |
+| 回す人 | nd-factory の開発者が、NDF を使って回す | 利用者と、利用者が任せた AI が、フロント・API・MCP から回す |
 | 品質の確認 | このリポジトリの CI と NDF の工程 | NDF の工程。nd-factory は検査を持たず、結果と材料を見せる |
 | 反映 | 反映のパイプラインと設置のコマンド | 利用者のプロジェクトのやり方 |
 
@@ -51,8 +51,8 @@ flowchart TB
 | `packages/contracts/` | スキーマの正本。操作・テーブルの行・環境変数・終了コードの形 | [contracts](detail/contracts.md) |
 | `packages/core/` | 認証・認可・冪等・記録など、どの操作も同じに行うこと | [core](detail/core.md)・[API の起点と認可](detail/api.md) |
 | `apps/api/` | 利用者・チーム・プロジェクト・承認・シークレット・手元のマシンと会話の処理、DB の用意、Lambda の起点 | [サインイン](detail/signin.md)・[チーム](detail/users-and-teams.md)・[承認と通知](detail/decisions.md)・[シークレット](detail/secrets.md)・[マシン](detail/machines.md)・[データベース](detail/database.md) |
-| `apps/web/` | 画面 | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務の画面](detail/web-screens.md)・[文書ビューア](detail/documents.md)・[ndf-home のリポジトリ](detail/work-repository.md)・[手元の会話](detail/local-conversation.md) |
-| `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送り、画面からの答えと文を渡す。画面からの指示で `ndf run` を起動し、止める | [マシン](detail/machines.md)・[ランナー](detail/runner.md) |
+| `apps/web/` | フロント | [土台](detail/web-foundation.md)・[ルートと操作](detail/web-routes.md)・[データ](detail/web-data.md)・[業務のページ](detail/web-screens.md)・[文書ビューア](detail/documents.md)・[ndf-home のリポジトリ](detail/work-repository.md)・[手元の会話](detail/local-conversation.md) |
+| `apps/nd-runtime/` | 利用者のマシンで常駐し、会話ログを送り、フロントからの答えと文を渡す。フロントからの指示で `ndf run` を起動し、止める | [マシン](detail/machines.md)・[ランナー](detail/runner.md) |
 | `infra/` | AWS のスタック・反映のパイプライン・設置のコマンド | [スタック](detail/app-stack.md)・[パイプライン](detail/pipeline.md)・[設置](detail/setup.md) |
 | `tools/`・`.github/` | 検査・文書の公開・モックの配信 | [漏れの検査](detail/leak-check.md)・[1 回の探し](detail/leak-scan.md)・[CI](detail/ci.md)・[NDF の契約の照合](detail/ndf-contract.md)・[モック](detail/mock-viewer.md) |
 
@@ -62,7 +62,7 @@ flowchart TB
 | --- | --- | --- |
 | `packages/contracts` | `zod` だけ | どこからも読まれるので、重い依存を持ち込まない |
 | `packages/core` | contracts | 業務の処理が変わっても、横断の部品は変えない |
-| `apps/*` | contracts と core。互いは読まない | 画面・API・nd ランタイムを別々に配れるようにする |
+| `apps/*` | contracts と core。互いは読まない | フロント・API・nd ランタイムを別々に配れるようにする |
 | `infra`・`tools` | contracts だけ。アプリのコードはパスの文字列で指す | 反映の定義が、アプリの実行時のコードを読み込まない |
 
 この向きは `npm run deps-check` が検査する。文章の決まりだけでは、AI が書くコードで少しずつ崩れるためである。
@@ -72,20 +72,20 @@ flowchart TB
 | 判断すること | 決める所 | 理由 |
 | --- | --- | --- |
 | だれからの要求か | API の関数の中の認証 1 か所 | API Gateway の認可に分けると、拒んだ要求の記録と応答の形が 2 通りになる |
-| その人がしてよいか | API の認可 1 か所 | 画面・API・MCP で判定が食い違わない |
-| 使える量に収まるか | core の判定 1 か所 | 画面や処理が料金プランの名前で分岐しない |
+| その人がしてよいか | API の認可 1 か所 | フロント・API・MCP で判定が食い違わない |
+| 使える量に収まるか | core の判定 1 か所 | フロントや処理が料金プランの名前で分岐しない |
 | 値を書き換えてよいか | 値の持ち主のモジュールだけ | ほかのモジュールは関数の呼び出しで頼む。同じ行を 2 か所が書くと競合の条件がそろわない |
-| 会話ログの行の意味 | 画面だけ | 途中で解釈すると、中身が変わる危険と AI に渡る危険が生まれる |
+| 会話ログの行の意味 | フロントだけ | 途中で解釈すると、中身が変わる危険と AI に渡る危険が生まれる |
 
 ## 主な流れ
 
 ### 操作 1 回の流れ
 
-画面の書き込みも、一覧の読み取りも、同じ道を通る。
+フロントの書き込みも、一覧の読み取りも、同じ道を通る。
 
 ```mermaid
 sequenceDiagram
-    participant C as 画面・AI・マシン
+    participant C as フロント・AI・マシン
     participant D as API の起点
     participant H as 操作の処理
     participant T as DynamoDB
@@ -103,13 +103,13 @@ sequenceDiagram
 
 ### 手元の会話を読み、問いに答え、文を送る流れ
 
-コンテナの中の Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、画面が 2 秒ごとに読んで解釈する。画面の答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、hook へ渡す。手順は [会話が届くまで](detail/machine-conversations.md#会話が届くまで)・[画面から問いに答える](detail/machine-inputs.md#画面から問いに答える)・[画面から会話へ文を送る](detail/machine-inputs.md#画面から会話へ文を送る) にある。
+コンテナの中の Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、フロントが 2 秒ごとに読んで解釈する。フロントの答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、hook へ渡す。手順は [会話が届くまで](detail/machine-conversations.md#会話が届くまで)・[フロントから問いに答える](detail/machine-inputs.md#画面から問いに答える)・[フロントから会話へ文を送る](detail/machine-inputs.md#画面から会話へ文を送る) にある。
 
 利用者のマシンへ外から接続しない。家や会社のネットワークに穴を開けずに使えるようにするためである。
 
 ### セッションで Issue を流す流れ
 
-人が画面でプロジェクトと自分のマシンを選ぶと、nd ランタイムがそのマシンにセッションのコンテナを作り、Claude Code の会話を始める。会話で頼んだ Issue は、コンテナの中のスーパーバイザー（`ndf supervisor`）が `ndf run` で順に流す。nd ランタイムが `ndf run --status` と `ndf supervisor --status` を読んで届け、画面が進みと承認待ちを出す。手順は [セッションのコンテナ](detail/session-containers.md)・[セッションのキュー](detail/session-queues.md#セッションのキュー)・[セッションの承認](detail/decisions.md#セッションの承認) にある。
+人がフロントでプロジェクトと自分のマシンを選ぶと、nd ランタイムがそのマシンにセッションのコンテナを作り、Claude Code の会話を始める。会話で頼んだ Issue は、コンテナの中のスーパーバイザー（`ndf supervisor`）が `ndf run` で順に流す。nd ランタイムが `ndf run --status` と `ndf supervisor --status` を読んで届け、フロントが進みと承認待ちを出す。手順は [セッションのコンテナ](detail/session-containers.md)・[セッションのキュー](detail/session-queues.md#セッションのキュー)・[セッションの承認](detail/decisions.md#セッションの承認) にある。
 
 ### 反映の流れ
 
@@ -124,7 +124,7 @@ sequenceDiagram
 | DynamoDB の `secrets` | 利用者が登録するシークレットの暗号文。登録を受ける関数は暗号化だけ、セッションへ渡す関数は復号だけができる | 席とチームの判定を 1 か所のまま使える。値は専用の KMS のキーで暗号化する（[シークレットの管理](detail/secrets.md#保管の場所)） |
 | Aurora PostgreSQL（進行テーブルの DB） | NDF が使う進行テーブル。プロジェクトごとに別のデータベースと役割。今は器だけがあり、使い道は NDF が記録を DB に置く形が決まった後に決める | NDF が PostgreSQL を前提にする。使わない間は計算が止まる |
 | Secrets Manager・SSM | 秘密の値と、設置ごとの設定 | リポジトリとコードに値を置かない |
-| 端末の IndexedDB | 暗号化したログイン情報と、画面が受け取った写し | つながらなくても読めるようにする（Value 3）。平文で残さない |
+| 端末の IndexedDB | 暗号化したログイン情報と、フロントが受け取った写し | つながらなくても読めるようにする（Value 3）。平文で残さない |
 
 どのテーブルの形も [contracts](detail/contracts.md) が持つ。日時は UTC、金額は通貨とともに保存する。国ごとの機能を後から足しても、保存済みの値を直さずに済む。
 
@@ -134,8 +134,8 @@ sequenceDiagram
 | --- | --- |
 | API を呼ぶ側 | 取得・作成・更新・削除とも配列で受け渡す。1 件ずつの口と一括の口の 2 つを持たない。GitHub のサインインの仲介だけは、標準の仕様が形を決めるので外す |
 | 見えないもの | 権限の無いものには、存在しないときと同じ 404 を返す。403 では存在が伝わる |
-| NDF | `ndf run` の引数と結果の JSON のうち、契約のスキーマに載る形だけを使う。例外は動いている画面へつなぐコマンドで、有るときだけ使う。固定した版のスキーマとの食い違いを CI が見つける |
-| nd ランタイム | 決めた最小の版より古いものを 426 で拒む。画面から入れ直せる |
+| NDF | `ndf run` の引数と結果の JSON のうち、契約のスキーマに載る形だけを使う。例外は動いているフロントへつなぐコマンドで、有るときだけ使う。固定した版のスキーマとの食い違いを CI が見つける |
+| nd ランタイム | 決めた最小の版より古いものを 426 で拒む。フロントから入れ直せる |
 | 設定 | 環境の値はリポジトリの外のファイルから受ける。リージョンとアカウントは profile から受ける |
 
 ## ドメインモデル
@@ -148,13 +148,13 @@ sequenceDiagram
 | --- | --- | --- |
 | 利用者とチーム（`identity`） | 利用者・ログイン・セッションの取り消し・チーム・席・招待 | ある。委任はこれから |
 | 実行（`execution`） | 手元のマシンと登録 | ある |
-| 手元の会話（`local`） | 会話ログとその続きの位置、セッションのキュー、画面からの答えと文、NDF の設定の写しとユーザーの設定の正本・変更の結果 | 読み出し・問いへの答え・会話の送信・NDF の設定の変更 |
+| 手元の会話（`local`） | 会話ログとその続きの位置、セッションのキュー、フロントからの答えと文、NDF の設定の写しとユーザーの設定の正本・変更の結果 | 読み出し・問いへの答え・会話の送信・NDF の設定の変更 |
 | 操作の記録（`audit`） | だれが・いつ・どの入口から・何をしたか。追記だけ | プロジェクトの記録を読める。チームの操作の記録の読み出しはこれから |
 | プラットフォーム（`platform`） | DB の用意・共通のカラム・配布物 | 一部 |
 | プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て・GitHub App の導入 | ある |
 | 人の判断（`judgment`） | 承認の依頼・承認資料・答え | 依頼を読み、答えを確定し、マシンの NDF へ渡せる。起票の依頼はこれから |
 | 通知（`notice`） | 通知・通知先・既読 | 承認の依頼を送れる |
-| 使える量と費用（`usage`）・オーガナイザー（`organizer`） | [これから作るもの](#これから作るもの) | 形だけ。費用は画面の見本もある |
+| 使える量と費用（`usage`）・オーガナイザー（`organizer`） | [これから作るもの](#これから作るもの) | 形だけ。費用はフロントの見本もある |
 | NDF（外部） | 工程・検査・マージ・承認で止まる所・流している課題の記録 | 変えない |
 
 プロジェクトは主リポジトリ 1 つとサブリポジトリ 0 以上の集まりで、ちょうど 1 つのチームに割り当てる。利用者とチームは多対多で、1 人が会社と個人のチームを掛け持てる。プロジェクトを 1 チームに限るのは、見られる人の範囲を 1 つに決めるためである。個人で使う人は 1 人のチームとして扱う。集約の中身と、持ち主の外から書き換えを頼む経路は [利用者とチームの「だれが値を書くか」](detail/users-and-teams.md#だれが値を書くか) にある。
@@ -178,7 +178,7 @@ sequenceDiagram
 | I11 | 欠番。2026-12-18 に廃した | — | [要求定義書の「廃したもの」](requirements.md#廃したもの) |
 | I12 | API は常に配列で受け渡す | 守る | [API](detail/api.md#受け持つ不変条件) |
 | I13 | 欠番。サービスは進みの事象を溜めず、NDF の今の状態を読む | — | [データ](detail/database.md#使わなくなったテーブル) |
-| I14 | 画面の操作は API と MCP にもあり、どちらかだけの抜け道を持たない | 操作の表と検査で守る | [API](detail/api.md#受け持つ不変条件) |
+| I14 | フロントの操作は API と MCP にもあり、どちらかだけの抜け道を持たない | 操作の表と検査で守る | [API](detail/api.md#受け持つ不変条件) |
 | I15 | 日時は UTC、金額は通貨とともに | 守る | 同上 |
 | I16 | 1 つの Google・GitHub のアカウントは 1 人の利用者だけに結ぶ | 守る | 同上 |
 | I17 | DB の資格情報は、記した番号より大きい差し替えの番号でだけ書く | 用意の関数で守る | [データ](detail/database.md#受け持つ不変条件) |
@@ -203,10 +203,10 @@ sequenceDiagram
 | I36 | ndf-home のリポジトリの名前・テーマ・文書・件数は、本人と、本人がそのプロジェクトを名指しで選んだ委任だけに見せる | 守る | [ndf-home のリポジトリとテーマ](detail/work-repository.md#受け持つ不変条件) |
 | I37 | 「1 人だけ」のチームの席は、いつも 1 つ | 守る | 同上 |
 | I38 | ndf-home のリポジトリが `private` でなければ、登録・相談・push をしない | 守る | 同上 |
-| I39 | ほかのプロジェクトへ出る文は、本人が画面で読んだ文と 1 文字も違わない | 守る。承認済みの [ndf-home の設計](mission-work.md#変える決まりと代わりの守り) の子の 4 を作った後は、宛先を公開と `internal` のリポジトリに絞る | 同上 |
+| I39 | ほかのプロジェクトへ出る文は、本人がフロントで読んだ文と 1 文字も違わない | 守る。承認済みの [ndf-home の設計](mission-work.md#変える決まりと代わりの守り) の子の 4 を作った後は、宛先を公開と `internal` のリポジトリに絞る | 同上 |
 | I40 | 共有文書は、`private` と確かめた置き場にだけ出す | 守る | [セッションのコンテナ](detail/session-containers.md#共有文書を出す) |
-| I41 | 同じリポジトリを共有文書の置き場にするほかのプロジェクトの文書は、画面・API・検索・件数に出ない | 守る | [文書ビューア](detail/documents.md#受け持つ不変条件) |
-| I42 | 共有文書のスクリプトは、画面の Cookie・ストレージ・API に届かず、WebRTC のほかでは外へも送れない | 守る | 同上 |
+| I41 | 同じリポジトリを共有文書の置き場にするほかのプロジェクトの文書は、フロント・API・検索・件数に出ない | 守る | [文書ビューア](detail/documents.md#受け持つ不変条件) |
+| I42 | 共有文書のスクリプトは、フロントの Cookie・ストレージ・API に届かず、WebRTC のほかでは外へも送れない | 守る | 同上 |
 | I43 | ndf-home の控えに、秘密の値と端末・PC に固有の値を書かず、取り込みでも受け取らない | これから（承認済み） | [ndf-home](mission-work.md#変える決まりと代わりの守り) |
 | I44 | ミッションのセッションのコンテナに、GitHub のログインと nd-factory の token を置かない | これから（承認済み） | 同上 |
 | I45 | GitHub の仲立ちが ndf-home の外へ通す書き込みは、本人が許可したリポジトリのものだけ。既定のブランチへの push と ndf-home の外のマージは通さない | これから（承認済み） | 同上 |
@@ -223,7 +223,7 @@ sequenceDiagram
 
 ### 器はチームだけにする（決定 2）
 
-個人で使う人も 1 人のチームにする。個人用の器を別に持つと、画面の分岐・認可・料金の線引きがどれも 2 通りになる。「アカウント」の語は AWS のアカウントだけに使い、設置の手順と画面で同じ語が別のものを指さないようにする。
+個人で使う人も 1 人のチームにする。個人用の器を別に持つと、フロントの分岐・認可・料金の線引きがどれも 2 通りになる。「アカウント」の語は AWS のアカウントだけに使い、設置の手順とフロントで同じ語が別のものを指さないようにする。
 
 ### 事実の正本を 1 か所にする（決定 1）
 
@@ -235,7 +235,7 @@ sequenceDiagram
 
 ### 人の判断と仕事の続きを主にし、会話は従にする（決定 4）
 
-画面を 2 つのモードに分ける。**ミッションモード** は、利用者の仕事の続きを主役にし、動いているプロジェクトは、人の答えが要るときと異常のときだけ割り込ませる。**チャットモード** は、Claude セッションの会話を中心にした今の画面である。当面は、ヘッダーで切り替えて使う。
+フロントを 2 つのモードに分ける。**ミッションモード** は、利用者の仕事の続きを主役にし、動いているプロジェクトは、人の答えが要るときと異常のときだけ割り込ませる。**チャットモード** は、Claude セッションの会話を中心にした今のフロントである。当面は、ヘッダーで切り替えて使う。
 
 チャットモードとミッションモードを切り替えられる。既定はチャットモードで、その開発は続ける。ミッションモードの構成と理由は [ミッションモード](mission-mode.md) にある。
 
@@ -250,7 +250,7 @@ sequenceDiagram
 | サービスが作る課題のまとまりを中心にする | 手元の Claude Code にも NDF にも無く、利用者は先に言葉を覚えることになる | 採らない。テーマは、利用者が既に持つ ndf-home のリポジトリにあるものを読む |
 | 会話だけを中心にする | 動く様子を眺める時間が増え、考えている仕事が後回しになる | 会話はなくさない。AI は完璧でないので、途中で確かめて指示することが要る。判断・異常・テーマから、該当する所を 1 回で開く |
 
-チャットモードの中では、キューと実行（`ndf run`）を会話の横の補助パネルに出し、承認・質問・検証依頼は「承認待ち・問い合わせ」の一覧か、会話の横の資料で受ける。手元で Claude Code を使う人が、覚え直さずに使えるためである。枠のセッションの一覧と、最後に開いた会話から始まる最初の画面は、この形になっている（[ナビゲーション](detail/web-routes.md#ナビゲーション)）。残りは [ルートの作り直し](detail/web-routes.md#画面の作り直し) が順に替える。人の答えを待つものは、「承認待ち・問い合わせ」の 1 つの画面に集め、どちらのモードからも同じ画面を開く（[承認待ち・問い合わせ](detail/web-routes.md#承認待ち問い合わせ)）。
+チャットモードの中では、キューと実行（`ndf run`）を会話の横の補助パネルに出し、承認・質問・検証依頼は「承認待ち・問い合わせ」の一覧か、会話の横の資料で受ける。手元で Claude Code を使う人が、覚え直さずに使えるためである。枠のセッションの一覧と、最後に開いた会話から始まる最初のページは、この形になっている（[ナビゲーション](detail/web-routes.md#ナビゲーション)）。残りは [ルートの作り直し](detail/web-routes.md#画面の作り直し) が順に替える。人の答えを待つものは、「承認待ち・問い合わせ」の 1 つのページに集め、どちらのモードからも同じページを開く（[承認待ち・問い合わせ](detail/web-routes.md#承認待ち問い合わせ)）。
 
 ### セッションは 1 つのコンテナに 1 つにする
 
@@ -263,7 +263,7 @@ sequenceDiagram
 | キューもコンテナごと | キューの Issue を流すスーパーバイザー（`ndf supervisor`）は、そのリポジトリの作業場所で `ndf run` を起動する。流している Issue の会話がどれかも、迷わず決まる |
 | 操作の名前は「新しいセッション」「再開」 | 利用者が始めたいのは会話で、コンテナはその手段である。「コンテナを起動」では、何が始まるかが伝わらない |
 
-「原則」としたのは、利用者が作った開発コンテナでは、1 つのコンテナで複数の会話が動くためである。それは 1 本ずつセッションの一覧に並べる。PC のシェルで始めた会話は扱わない（[理由](detail/machines.md#決めたことと理由)）。コンテナの作り方は [セッションのコンテナ](detail/session-containers.md)、認証は [画面からの認証](detail/machine-auth.md)、登録は [手元のマシン](detail/machines.md#登録とマシンの確認) にある。
+「原則」としたのは、利用者が作った開発コンテナでは、1 つのコンテナで複数の会話が動くためである。それは 1 本ずつセッションの一覧に並べる。PC のシェルで始めた会話は扱わない（[理由](detail/machines.md#決めたことと理由)）。コンテナの作り方は [セッションのコンテナ](detail/session-containers.md)、認証は [フロントからの認証](detail/machine-auth.md)、登録は [手元のマシン](detail/machines.md#登録とマシンの確認) にある。
 
 ### 最初の版を狭くする（決定 5）
 
@@ -295,19 +295,19 @@ AWS の資源を変えるのは、反映のパイプラインと設置のコマ�
 
 ### 通知は Web Push と Slack にする（決定 10）
 
-Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で送り、自分だけの DM を選ぶよう画面で頼む。チャンネルでは、チームの外の参加者に、投稿そのものがプロジェクトの存在を伝えるためである。メールは、自分で設置する人に送信元のドメインの検証を求めるので後に回す。
+Web Push は承認のページを直に開ける。Slack は Incoming Webhook で送り、自分だけの DM を選ぶようフロントで頼む。チャンネルでは、チームの外の参加者に、投稿そのものがプロジェクトの存在を伝えるためである。メールは、自分で設置する人に送信元のドメインの検証を求めるので後に回す。
 
 ## これから作るもの
 
-ここに挙げるものは、まだコードに無いか、形と見本の画面だけがある。設計は、その機能の詳細設計書の「これから作るもの」にある。
+ここに挙げるものは、まだコードに無いか、形と見本のページだけがある。設計は、その機能の詳細設計書の「これから作るもの」にある。
 
 ### 目指す姿
 
 | # | 姿 |
 | --- | --- |
 | 姿 1 | セッションを始めて会話で頼むと、手元のマシンのスーパーバイザーが Issue を流し、NDF の工程を並列に回す |
-| 姿 2 | ログインの後に開く画面で、仕事の続きに入れる。会話では、指示・質問・起票の依頼を送り、答えと進みを読む。人を待つものには Web Push か Slack で気づき、どちらからも 2 手で確定する。つながらない間も読める |
-| 姿 3 | 画面の操作はすべて API と MCP にもあり、委任した AI が同じ操作をできる。読み取りを含むすべての操作が記録に残る |
+| 姿 2 | ログインの後に開くページで、仕事の続きに入れる。会話では、指示・質問・起票の依頼を送り、答えと進みを読む。人を待つものには Web Push か Slack で気づき、どちらからも 2 手で確定する。つながらない間も読める |
+| 姿 3 | フロントの操作はすべて API と MCP にもあり、委任した AI が同じ操作をできる。読み取りを含むすべての操作が記録に残る |
 | 姿 4 | プロジェクトの中身と存在は、割り当てた 1 つのチームにだけ見える |
 | 姿 5 | だれでも公開のコードから、差分を見て自分の AWS へ設置できる |
 
@@ -315,31 +315,32 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 
 | 主題 | 文書 |
 | --- | --- |
-| ミッションモード（切り替えと最初の画面はできた） | [mission-mode.md](mission-mode.md)・[detail/mission-mode.md](detail/mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
+| ミッションモード（切り替えと最初のページはできた） | [mission-mode.md](mission-mode.md)・[detail/mission-mode.md](detail/mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | ndf-home で構想を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
 | ndf-home とミッションのセッション・会話から行う設定（承認済み・これから作る） | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ) と [mock/](mock/README.md#ndf-home-のモックを見る) |
 | 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
-| 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
+| フロント（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を待つ） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を待つ設計) と [mock/](mock/README.md#エディターのモックを見る) |
+| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を待つ） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
 | `ndf run` を打ち、進みを訳す部品 | [detail/runner.md](detail/runner.md) |
 | 承認・起票の依頼・通知 | [detail/decisions.md](detail/decisions.md) |
-| ndf設定（NDF の設定を、スコープごとに画面から変える） | [detail/ndf-settings.md](detail/ndf-settings.md) |
+| ndf設定（NDF の設定を、スコープごとにフロントから変える） | [detail/ndf-settings.md](detail/ndf-settings.md) |
 | 手元のマシンと nd ランタイム（常駐と登録・全体で決めたこと） | [detail/machines.md](detail/machines.md) |
-| 会話が届くまで・画面から会話へ届ける | [detail/machine-conversations.md](detail/machine-conversations.md)・[detail/machine-inputs.md](detail/machine-inputs.md) |
+| 会話が届くまで・フロントから会話へ届ける | [detail/machine-conversations.md](detail/machine-conversations.md)・[detail/machine-inputs.md](detail/machine-inputs.md) |
 | セッションのコンテナ・イメージ・キュー・前のセッションから続ける | [detail/session-containers.md](detail/session-containers.md)・[detail/session-images.md](detail/session-images.md)・[detail/session-queues.md](detail/session-queues.md)・[detail/session-handoffs.md](detail/session-handoffs.md) |
 | 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
-| 画面からの認証・画面からの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
+| フロントからの認証・フロントからの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
 | 会話の文に画像を添える（できた。[実機の確かめ](detail/machine-inputs.md#画像で確かめていないこと) が残る） | [detail/machine-inputs.md](detail/machine-inputs.md#会話の文に画像を添える) |
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
-| 画面のアクションと確認のダイアログを減らす（設計の承認を待つ） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
+| フロントのアクションと確認のダイアログを減らす（設計の承認を待つ） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
 | 会話の入力欄の音声入力（設計の承認を待つ） | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
 | フロントのパネルの配置（設計の承認を待つ） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
@@ -348,7 +349,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 
 ### 機能一覧
 
-利用者から見た単位である。B（nd-factory が回す開発）の機能は、どれも画面と API の操作の両方を持つ。
+利用者から見た単位である。B（nd-factory が回す開発）の機能は、どれもフロントと API の操作の両方を持つ。
 
 | # | 機能 | 利用者 | 場面 | 今 |
 | --- | --- | --- | --- | --- |
@@ -361,7 +362,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F7 | 人を待つものを、プロジェクトをまたいで読む | A1・A2・A4 | S2・S6 | 数は読める。一覧はこれから |
 | F8 | 開始のページが勧める Issue の候補を読む | A1・A2 | S1 | できる |
 | F11 | 承認の依頼と承認資料を読む | A1・A2・A4 | S3・S6 | できる |
-| F12 | 承認・却下（人だけ。起票の依頼も人だけ） | A1・A2 | S3 | できる。セッションのコンテナの中の実行の承認と、リリースの確認・リリースの PR のマージの承認も、「承認待ち・問い合わせ」か会話の横の資料で受ける。起票の依頼はこれから。古い NDF のマシンでは、画面に出るコマンドを端末で打つ |
+| F12 | 承認・却下（人だけ。起票の依頼も人だけ） | A1・A2 | S3 | できる。セッションのコンテナの中の実行の承認と、リリースの確認・リリースの PR のマージの承認も、「承認待ち・問い合わせ」か会話の横の資料で受ける。起票の依頼はこれから。古い NDF のマシンでは、フロントに出るコマンドを端末で打つ |
 | F14 | 通知を読み、既読にする | A1・A2・A4 | S5 | できる。知らせるのは、人が今答えられる承認・質問・検証依頼の依頼（[人が今答えられるものだけを出す](detail/decisions.md#人が今答えられるものだけを出す)） |
 | F15 | 通知先を足す・試す・外す。詳しい内容を出すかと、まとめて受け取るかを選ぶ | A1・A2 | S5 | できる |
 | F16 | 委任を発行し、一覧を読み、取り消す | A1・A2 | S9 | これから |
@@ -380,18 +381,18 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F30 | セッションをコンテナで始める・停止する・再開する・再起動する・削除する | 持ち主本人 | S1・S16 | セッションの一覧と会話からできる。まとめて削除するのは [過去のセッション](detail/local-conversation.md#過去のセッション) から行う。自分のマシンのコンテナの項目はこれから |
 | F31 | セッションのキューと、実行の詳細を読む。止まった実行を続きから実行し、一覧から外す。実行の無い止まった項目を対処済みにする。待機中の Issue の並び順を変える | 読むのは F27 と同じ。続きから実行・一覧から外す・対処済みにする・並び順を変えることは、持ち主本人だけ | S2 | できる（[進捗と実行の詳細](detail/local-conversation.md#進捗と実行の詳細)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | できる（[質問を会話の中で受ける](detail/decisions.md#質問を会話の中で受ける)）。セッションのコンテナの会話だけ |
-| F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。画面は R20 で、途中で読み直しても続きが出る。コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
-| F34 | NDF の認証を、画面からマシンに設定する | 持ち主本人 | S17 | GitHub・Claude アカウント・Codex・Kiro のログインと、取り消し、認証を外す操作を作った。画面は R14 と R19 の項目で、R14 では足りない認証を [続けて許可](detail/machine-auth.md#続けて許可) でき、新しい Claude アカウントを、選んだ PC へ [まとめて追加](detail/machine-auth.md#claude-アカウントをまとめて追加する) できる。求めない認証は、どちらの画面でも PC ごとに [使わないと決められる](detail/machine-auth.md#この-pc-では使わない)。実機と本物のアカウントでの確かめ、従量課金の接続はこれから（[画面からの認証](detail/machine-auth.md)） |
+| F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。ページは R20 で、途中で読み直しても続きが出る。コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
+| F34 | NDF の認証を、フロントからマシンに設定する | 持ち主本人 | S17 | GitHub・Claude アカウント・Codex・Kiro のログインと、取り消し、認証を外す操作を作った。ページは R14 と R19 の項目で、R14 では足りない認証を [続けて許可](detail/machine-auth.md#続けて許可) でき、新しい Claude アカウントを、選んだ PC へ [まとめて追加](detail/machine-auth.md#claude-アカウントをまとめて追加する) できる。求めない認証は、どちらのページでも PC ごとに [使わないと決められる](detail/machine-auth.md#この-pc-では使わない)。実機と本物のアカウントでの確かめ、従量課金の接続はこれから（[フロントからの認証](detail/machine-auth.md)） |
 | F35 | マシンを使用するチームと、同時実行の上限を決める | 持ち主本人 | S17 | 動いている。同時実行の上限は [ランナー](detail/runner.md#同時実行の上限) にある |
 | F36 | セッション・Issue・設定を、検索・コマンドで開く | A1〜A3 | S2 | できる |
-| F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | 画面は R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
+| F37 | サインイン直後から最初のセッションまでの案内を受ける | A1〜A3 | S17 | ページは R18 にある。実機で新しい利用者が通すことの確かめはこれから（[サインイン直後のセットアップ](detail/web-screens.md#サインイン直後のセットアップ)） |
 | F38 | プロジェクトの仕様書・設計書を、版を選んで読み、検索する | A1・A2・A4 | S3 | 版を選んで Markdown と HTML を読み、検索できる（[文書ビューア](detail/documents.md)）。[共有文書](detail/documents.md#共有文書) も読め、その HTML を隔離した枠で動かせる |
 | F39 | NDF の設定を、ユーザー・所有PC・リポジトリのスコープごとに読み、追加・編集・削除する | 本人。読むだけなら、範囲を選んだ委任も | S17 | できる。実機と本物の GitHub での確かめはこれから（[ndf設定](detail/ndf-settings.md)） |
-| F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、画面から送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/dev-containers.md#開発コンテナを作り直さずに表示する)） |
-| F41 | 仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | できた（[ミッションモードの最初の画面と切り替え](detail/mission-mode.md)） |
+| F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、フロントから送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/dev-containers.md#開発コンテナを作り直さずに表示する)） |
+| F41 | 仕事の続きから始まるページと、チャットモードとの切り替え | 本人 | S18・S19 | できた（[ミッションモードの最初のページと切り替え](detail/mission-mode.md)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |
-| F43 | ndf-home のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | 登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。テーマの画面での相談と、[書く前の差分](detail/work-repository.md#書く前の差分) を読んでから文書に書くこともできる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](detail/work-repository.md#既存のプロジェクトへ伝える)・[新しいプロジェクトにする](detail/work-repository.md#新しいプロジェクトにする)・[説明の資料にする](detail/work-repository.md#説明の資料にする) ができている（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[ndf-home で構想を進める場](mission-work.md)） |
-| F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始める画面で渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始める画面で選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
+| F43 | ndf-home のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | ndf-home を作る・つなぐ（[ndf-home を作る・つなぐ](detail/work-repository.md#ndf-home-を作るつなぐ)）と、登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。GitHub で名前を変えても読める。テーマのページでの相談と、[書く前の差分](detail/work-repository.md#書く前の差分) を読んでから文書に書くこともできる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](detail/work-repository.md#既存のプロジェクトへ伝える)・[新しいプロジェクトにする](detail/work-repository.md#新しいプロジェクトにする)・[説明の資料にする](detail/work-repository.md#説明の資料にする) ができている（[テーマを開いたページ](mission-mode.md#テーマを開いたページ)・[ndf-home で構想を進める場](mission-work.md)） |
+| F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始めるページで渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始めるページで選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
 
 F9・F10・F13・F17 は欠番で、使い回さない（F17 は [2026-12-18 に廃した](requirements.md#廃したもの)）。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは F31 か会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
@@ -429,7 +430,7 @@ AI が決めずに人が承認する設計の判断である。どれも案が�
 | --- | --- | --- | --- |
 | プロジェクトの割り当て | 見られるチームが決まる（P2） | 同時に 1 チーム。移すときは両方の持ち主が確定する。チームの外へ見せる操作は作らない | [割り当てを変える流れ](#割り当てを変える流れ) |
 | 認可と委任 | だれが何をできるかが決まる（C2・P2） | 判定は 1 か所。委任は範囲（プロジェクトと `read`・`run`・`manage`）と期限（1 時間〜30 日、既定 7 日）を持つ | [API の委任](detail/api.md#委任) |
-| 起票の依頼 | 他者が読む内容を外へ出す（C5） | 承認の画面に並べ、承認したものだけを、1 リポジトリに絞った token で起こす。1 つの実行で 10 件まで | [起票の依頼](detail/decisions.md#起票の依頼) |
+| 起票の依頼 | 他者が読む内容を外へ出す（C5） | 承認のページに並べ、承認したものだけを、1 リポジトリに絞った token で起こす。1 つの実行で 10 件まで | [起票の依頼](detail/decisions.md#起票の依頼) |
 | 秘密の置き方 | 漏れると取り消せない（C1） | 用途ごとに分け、関数ごとに使うものだけを読ませる | [秘密を読める関数](detail/app-stack.md#秘密を読める関数) |
 | ミッションモードと、MVV・要求定義書の改訂 | 製品の範囲が、開発の外の仕事へ広がる。MVV は持ち主の承認でだけ変わる | 仕事の続きを主役にし、急ぎの判断だけを帯で割り込ませる。Mission と Vision に 1 文ずつ足し、Value 19 を足す | [承認で決めたこと](mission-mode.md#承認で決めたこと) |
 | シークレットの保管の場所と渡し方 | 利用者の秘密を預かり、AI の動くコンテナへ渡す（C1）。権限の境界も変える（P1） | DynamoDB に KMS で暗号化して置き、nd ランタイムがコンテナのメモリの上の置き場へ渡す | [決めたことと理由](detail/secrets.md#決めたことと理由) |
@@ -444,10 +445,10 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | --- | --- |
 | Mission・Vision | [要求定義書の目的](requirements.md#目的)・[機能一覧](#機能一覧) |
 | Value 1 操作を速く分かりやすく | [手数の目標](detail/web-routes.md#手数の目標) |
-| Value 2 画面を先に作る | [業務の画面](detail/web-screens.md) |
-| Value 3 どこでも、つながらなくても | [画面のオフラインとデータ](detail/web-data.md) |
+| Value 2 画面を先に作る | [業務のページ](detail/web-screens.md) |
+| Value 3 どこでも、つながらなくても | [フロントのオフラインとデータ](detail/web-data.md) |
 | Value 4 AI からも人と同じく | [API の起点と認可](detail/api.md)・[スキーマの正本](detail/contracts.md) |
-| Value 5 国や地域を越えて | [画面の土台](detail/web-foundation.md)・I15 |
+| Value 5 国や地域を越えて | [フロントの土台](detail/web-foundation.md)・I15 |
 | Value 6 自前の構成で安く・P1 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[設置のコマンド](detail/setup.md) |
 | Value 7 公開を前提に値を置かない | [漏れの検査](detail/leak-check.md) |
 | Value 9 割り当てたチームにだけ見せる・P2 | [API の起点と認可](detail/api.md)・I2・I3・[通知先の扱い](detail/decisions.md#通知先) |
@@ -461,7 +462,7 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | 番号 | 文書 |
 | --- | --- |
 | 1〜10 | この文書の [主な決定と理由](#主な決定と理由)。189〜191 は 2026-12-18 に廃した。提供の段階の区切り（184）は [要求定義書](requirements.md#提供の段階) |
-| 20〜39・120〜139 | 画面の詳細設計書の本文。[ルートと手数](detail/web-routes.md)（20〜22・24・38）・[承認の確認](detail/web-screens.md#承認の流れ)（23）・[部品と幅・国際化・見本](detail/web-foundation.md)（25〜27・34〜37・39）・[オフライン](detail/web-data.md)（28〜30・32・33）・[ログイン情報の保存](detail/signin.md#ログイン情報の保存)（31）・[メンバーの見え方](detail/users-and-teams.md#画面の決まり)（120） |
+| 20〜39・120〜139 | フロントの詳細設計書の本文。[ルートと手数](detail/web-routes.md)（20〜22・24・38）・[承認の確認](detail/web-screens.md#承認の流れ)（23）・[部品と幅・国際化・見本](detail/web-foundation.md)（25〜27・34〜37・39）・[オフライン](detail/web-data.md)（28〜30・32・33）・[ログイン情報の保存](detail/signin.md#ログイン情報の保存)（31）・[メンバーの見え方](detail/users-and-teams.md#画面の決まり)（120） |
 | 40・41・43〜47・55・56 | [スキーマの正本](detail/contracts.md) |
 | 48〜54・57・156・157 | [API の起点と認可](detail/api.md#決めたことと理由) |
 | 67 | [実行の場所](detail/execution.md)。64〜66・68・69 は 2026-12-18 に廃した |
@@ -472,13 +473,13 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | 81〜84・95〜98 | [データベース](detail/database.md) |
 | 42・91 | [横断の部品](detail/core.md) |
 | 92 | [漏れの検査](detail/leak-check.md) |
-| 94・140 | [画面の土台](detail/web-foundation.md)。書き方の決まりは [CI と手元の検査](detail/ci.md#言語と書き方の決まり) |
+| 94・140 | [フロントの土台](detail/web-foundation.md)。書き方の決まりは [CI と手元の検査](detail/ci.md#言語と書き方の決まり) |
 | 99・143〜148 | [サインインとログイン](detail/signin.md) |
 | 76・77・149 | [費用](detail/cost.md) |
 | 142・158 | [反映のパイプライン](detail/pipeline.md) |
 | 150〜155 | [サービスが立てるオーガナイザー](detail/organizer.md#決めたことと理由) |
 | 160〜170・217 | [手元のマシンの守り](detail/machine-security.md) |
-| 102・200〜221 | [手元のマシンと nd ランタイム](detail/machines.md)。217 は上の行、203・205 は [手元の会話の画面](detail/local-conversation.md) |
+| 102・200〜221 | [手元のマシンと nd ランタイム](detail/machines.md)。217 は上の行、203・205 は [手元の会話のページ](detail/local-conversation.md) |
 
 ### 未確認のまま残ること
 

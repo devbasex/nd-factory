@@ -1,3 +1,4 @@
+import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
 import { useContext, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
@@ -21,6 +22,7 @@ import { itemServed } from "../settings/served-items.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
+import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
 import { authsReady, type FirstSessionFacts, firstSession, readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
@@ -31,6 +33,7 @@ import { authsReady, type FirstSessionFacts, firstSession, readyMachines, type S
 const TITLES: Record<SetupStepId, MessageKey> = {
   team: "screens.setup.steps.team.title",
   join: "screens.setup.steps.join.title",
+  home: "screens.setup.steps.home.title",
   github: "screens.setup.steps.github.title",
   machine: "screens.setup.steps.machine.title",
   auth: "screens.setup.steps.auth.title",
@@ -161,6 +164,18 @@ function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }
           <p>{t("screens.setup.steps.team.lead")}</p>
           <CreateTeam action={action} online={online} defaultName={t("screens.team.defaults.name")} onCreated={setup.reload} inline />
           <p className="nd-note">{t("screens.setup.steps.team.invited")}</p>
+        </div>
+      );
+    case "home":
+      // 作ったかはサーバーが知らない（App を入れる前）ので、押したら済んだものにする。作った後のつなぎは、設定の「ndf-home」で行う
+      return (
+        <div className="nd-setup-body">
+          <p>{t("screens.setup.steps.home.lead")}</p>
+          <NdfHomeCreate name={NDF_HOME_NAME} onOpened={setup.passHome} />
+          <p>
+            <Button onClick={setup.passHome}>{t("screens.setup.steps.home.later")}</Button>
+          </p>
+          <p className="nd-note">{t("screens.setup.steps.home.laterNote")}</p>
         </div>
       );
     case "github": {

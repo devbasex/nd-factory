@@ -4,6 +4,7 @@ import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import type { GithubApp } from "../projects/github-app.ts";
 import { loadAll, repositoriesOf, workProjectOf } from "../projects/rows.ts";
+import { currentRepository } from "../projects/work-repository.ts";
 
 // 仕事のリポジトリの相談のセッション（docs/nd-factory/mission-work.md の「相談のコンテナ」）が、ふつうのセッションと違う所。
 // 会話を残す長さ・本人のほかに見せないこと（I36）・GitHub で private と確かめること（I38）
@@ -33,10 +34,11 @@ export async function hiddenContainers(ctx: HandlerContext, machineIds: readonly
 }
 
 /** 本人の仕事のリポジトリが、今も GitHub で private か。確かめられなければ偽（I38） */
-export async function isWorkRepositoryPrivate(github: Pick<GithubApp, "contents"> | null | undefined, db: Db, userId: string, projectId: string): Promise<boolean> {
+export async function isWorkRepositoryPrivate(github: Pick<GithubApp, "contents" | "installation"> | null | undefined, db: Db, userId: string, projectId: string): Promise<boolean> {
   if (github == null || (await workProjectOf(db, userId))?.row.project_id !== projectId) return false;
-  const primary = (await repositoriesOf(db, projectId)).find((r) => r.row.primary)?.row;
-  if (primary === undefined) return false;
+  const stored = (await repositoriesOf(db, projectId)).find((r) => r.row.primary)?.row;
+  if (stored === undefined) return false;
+  const primary = await currentRepository(github, stored);
   try {
     const { visibility } = await (await github.contents(primary.installation_id, primary.github_repo, "contents")).query("visibility");
     return visibility === "PRIVATE";

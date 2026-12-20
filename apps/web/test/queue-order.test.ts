@@ -27,17 +27,16 @@ describe("並び順の動かし方", () => {
 });
 
 describe("待機中の行と、動かした並び", () => {
-  it("スロットの空きを待つ Issue だけを動かせる行にし、ほかの PC が実行中のもの・回答の送信待ちのものは動かさない", () => {
+  it("スロットの空きを待つ Issue だけを動かせる行にし、回答の送信待ちのものは動かさない。ほかの PC が実行中のものは待機中に置かない（#1658）", () => {
     const rows = waitingOf(queueOf([queued("#1", 1), queued("#2", 2, { result: "locked" }), queued("#3", 3, { result: "answered" })]));
     expect(rows.map((row) => [row.name, row.orderable])).toEqual([
       ["#1", true],
-      ["#2", false],
       ["#3", false],
     ]);
   });
 
   it("動かした並びを、そのリポジトリの動かせる行の場所へ当て、ほかのリポジトリと動かせない行はそのまま置く", () => {
-    const rows = waitingOf(queueOf([queued("#1", 1), queued("#7", 2, { repo: "docs" }), queued("#2", 3), queued("#3", 4, { result: "locked" }), queued("#4", 5)]));
+    const rows = waitingOf(queueOf([queued("#1", 1), queued("#7", 2, { repo: "docs" }), queued("#2", 3), queued("#3", 4, { result: "answered" }), queued("#4", 5)]));
     const shown = withOrders(rows, new Map([["web", ["#4", "#1", "#2"]]]));
     expect(shown.map((row) => row.name)).toEqual(["#4", "#7", "#1", "#3", "#2"]);
     expect(orderOf(shown, "web")).toEqual(["#4", "#1", "#2"]);
@@ -49,14 +48,13 @@ describe("待機中の行と、動かした並び", () => {
     expect(withOrders(rows, new Map([["web", ["#2", "#1"]]])).map((row) => row.name)).toEqual(["#2", "#1", "#5"]);
   });
 
-  it("確認の Issue は、ほかの Issue と同じく待機中に並べて動かせ、確かめる元の番号を持つ。元の Issue と同じ番号なら、元の行と鍵を分ける", () => {
-    const view = queueView(queueOf([queued("#1", 1), queued("#9", 2, { verifies: 4 }), queued("#4", 3, { verifies: 4 }), { ...queued("#4", 4), result: "human_work", position: null, waits: null }]));
+  it("確認の Issue は、ほかの Issue と同じく待機中に並べて動かせ、確かめる元の番号の一覧を持つ", () => {
+    const view = queueView(queueOf([queued("#1", 1), queued("#9", 2, { verifies: [4, 5] }), { ...queued("#4", 3), result: "human_work", position: null, waits: null }]));
     expect(view.groups.waiting.map((row) => [row.key, row.verifies, row.orderable])).toEqual([
       ["web/#1", null, true],
-      ["web/#9", 4, true],
-      ["web/#4/verify", 4, true],
+      ["web/#9", [4, 5], true],
     ]);
-    expect(view.groups.human_work.map((row) => row.key)).toEqual(["web/#4"]);
+    expect(view.groups.human_work.map((row) => [row.key, row.verifies])).toEqual([["web/#4", null]]);
   });
 });
 

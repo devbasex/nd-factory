@@ -1352,6 +1352,12 @@
           "title": "Join a team",
           "value": "Teams you joined: {{teams}}"
         },
+        "home": {
+          "title": "Create ndf-home",
+          "lead": "Your own private repository for ideas, records, and a copy of your settings. This opens the new repository page on GitHub with the name filled in. After you create it, you can select it in the next GitHub App installation.",
+          "later": "Create later",
+          "laterNote": "You can create it any time from ndf-home in the Account settings."
+        },
         "github": {
           "title": "Connect GitHub",
           "lead": "Install the GitHub App and choose the repositories to develop in. When you finish on GitHub, you come back here and the connection is done.",
@@ -1508,6 +1514,18 @@
     },
     "work": {
       "teamName": "ndf-home",
+      "home": {
+        "title": "Create ndf-home",
+        "name": "Repository name",
+        "nameNote": "It is created as a private repository under your account. You can keep using it even if you rename it on GitHub later",
+        "create": "Create on GitHub",
+        "unmarked": "{{repository}} exists but has no ndf-home mark (ndf-home.json). nd-factory does not write to unrelated repositories, so create one with another name",
+        "connectLead": "{{repository}} has the ndf-home mark. It was used on another server. Connect it instead of creating a new one",
+        "connect": "Connect",
+        "adoptLead": "{{repository}} is empty. Use it as your ndf-home?",
+        "adopt": "Use as is",
+        "existing": "Choose an existing repository"
+      },
       "lead": "Register the repository where you keep your own plans and work documents to read its themes and documents here. Only you can see them",
       "storage": "Documents are read from GitHub and are not stored on the server. This device keeps only the list of themes and the themes you open, encrypted, for 14 days",
       "start": "Start registration",
@@ -3172,6 +3190,7 @@
         "human_work": "Awaiting post-merge checks",
         "failed": "Failed",
         "running": "Running",
+        "elsewhere": "Running on another machine",
         "paused": "Paused",
         "waiting": "Waiting",
         "blocked": "Blocked",
@@ -3193,8 +3212,7 @@
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
       "releaseName": "Release ({{name}})",
-      "verify": "Check",
-      "verifyOf": "Check of #{{issue}}",
+      "verifyOf": "Check of {{issues}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {
