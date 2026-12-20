@@ -56,5 +56,5 @@
 | 置く前の検査 | — | 反映のパイプラインが、組み立てたセッションのイメージをセッションのイメージの置き場へ置く前に、Kiro の本体が入っていないこと・Claude Code の本体が配布元の要約値と一致すること・道具がすぐ使えることを確認する検査。外れれば置かずに止める | — | — | `docs/nd-factory/detail/session-images.md` |
 | 共通のイメージ | — | どのプロジェクトのセッションにも使うセッションのイメージ（層 `nd-session:<要約値>`）。プロジェクトのイメージの `FROM` になり、プロジェクトの Dockerfile の無いプロジェクトのセッションはこれで始まる | — | — | `docs/nd-factory/detail/session-images.md` |
 | プロジェクトの Dockerfile | — | プロジェクトの主リポジトリの `.ndf/session.Dockerfile`。共通のイメージを `FROM` にして、そのプロジェクトのセッションに要る道具を足す。宛て先のブランチに入ったものだけを使い、設定のページかオーガナイザーが Pull Request で変える | — | — | `docs/nd-factory/detail/session-images.md` |
-| プロジェクトのイメージ | — | nd ランタイムがプロジェクトの Dockerfile から PC の上で組み立てるセッションのイメージ（`nd-project:<要約値>`）。置き場には置かない。組み立てられなければ、セッションは共通のイメージで始まり、理由を画面に出す | — | — | `docs/nd-factory/detail/session-images.md` |
+| プロジェクトのイメージ | — | nd ランタイムがプロジェクトの Dockerfile から PC の上で組み立てるセッションのイメージ（`nd-project:<要約値>`）。置き場には置かない。組み立てられなければ、セッションは共通のイメージで始まり、理由をフロントに出す | — | — | `docs/nd-factory/detail/session-images.md` |
 | Kiro の入口 | — | セッションのイメージの PATH に置く小さな `kiro-cli`。Kiro は再配布を許さないので本体をイメージに入れず、初めて使うときに配布元から取って照合して入れ、そのまま本体を実行する。操作の記録の「入口」とは別のもの | — | — | `docs/nd-factory/detail/session-images.md` |

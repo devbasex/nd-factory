@@ -1347,7 +1347,7 @@
     {
       "term": "プロジェクトのイメージ",
       "context": "execution",
-      "meaning": "nd ランタイムがプロジェクトの Dockerfile から PC の上で組み立てるセッションのイメージ（`nd-project:<要約値>`）。置き場には置かない。組み立てられなければ、セッションは共通のイメージで始まり、理由を画面に出す",
+      "meaning": "nd ランタイムがプロジェクトの Dockerfile から PC の上で組み立てるセッションのイメージ（`nd-project:<要約値>`）。置き場には置かない。組み立てられなければ、セッションは共通のイメージで始まり、理由をフロントに出す",
       "source": "docs/nd-factory/detail/session-images.md"
     },
     {
