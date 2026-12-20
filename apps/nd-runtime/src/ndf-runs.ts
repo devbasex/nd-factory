@@ -1,4 +1,4 @@
-import { askIdOf, NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs } from "@nd-factory/contracts/ndf-run";
+import { askIdOf, knowsStatusVersion, NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_VERSIONS, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
@@ -118,20 +118,24 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
 export async function readSupervisorApprovals(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<SupervisorApproval[] | null> {
   const askings = await readSupervisorAskings(ndf, path, signal);
   // 計画はマシンに 1 つで、ほかのリポジトリの項目も入る
-  return askings === null ? null : askings.flatMap(({ repo, approval }) => (repo === null || repo === path ? [approval] : []));
+  return askings === null || askings === UNKNOWN_VERSION ? null : askings.flatMap(({ repo, approval }) => (repo === null || repo === path ? [approval] : []));
 }
+
+/** `ndf supervisor --status` の形の版（`metrics.status_version`）を知らないので、承認を読めない（#1608）。NDF か nd ランタイムの更新が要る */
+export const UNKNOWN_VERSION = "unknown_version";
 
 /**
  * `ndf supervisor` が人の承認か回答を待つものを、計画の項目の作業場所（`repo`。持たない前の版は null）ごとに読む。計画はマシンに 1 つなので、
  * ほかのリポジトリの項目も返す。`ask` は、承認の材料を持たない行の理由が指す `ndf ask` の質問の ID（無ければ null）。
- * 無ければ空、読めなければ null。止める合図のほかでは投げない
+ * 無ければ空、読めなければ null、形の版を知らなければ UNKNOWN_VERSION（待っている承認が無いとは言えない）。止める合図のほかでは投げない
  */
-export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<{ repo: string | null; ask: string | null; approval: SupervisorApproval }[] | null> {
+export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<{ repo: string | null; ask: string | null; approval: SupervisorApproval }[] | typeof UNKNOWN_VERSION | null> {
   try {
     const result = await supervisorOf(ndf)(NDF_SUPERVISOR_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
     const output = ndfStatusOutput.safeParse(JSON.parse(result.stdout));
-    if (!output.success || output.data.metrics.status_version !== NDF_STATUS_VERSION) return [];
+    if (!output.success) return null;
+    if (!knowsStatusVersion(NDF_SUPERVISOR_STATUS_VERSIONS, output.data.metrics.status_version)) return UNKNOWN_VERSION;
     return output.data.items.flatMap((item) => {
       const asking = ndfSupervisorAsking.safeParse(item).data;
       const approval = asking === undefined ? null : supervisorApprovalOf(asking);
@@ -166,7 +170,7 @@ async function readItems(ndf: CommandRunner, path: string, signal?: AbortSignal)
   try {
     const result = await ndf(NDF_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     const output = result.code === 0 ? ndfStatusOutput.safeParse(JSON.parse(result.stdout)).data : undefined;
-    return output?.metrics.status_version === NDF_STATUS_VERSION ? output.items : null;
+    return output !== undefined && knowsStatusVersion(NDF_RUN_STATUS_VERSIONS, output.metrics.status_version) ? output.items : null;
   } catch {
     return null;
   }

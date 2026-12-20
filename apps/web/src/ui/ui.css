@@ -2410,6 +2410,13 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-queue-band > [data-group="failed"] {
   color: var(--color-tone-failed-text);
 }
+/* 承認を読めない知らせ（#1608）。狭い幅でも件数を押し出さないよう、縮めて省略する。全文は進捗のパネルで読む */
+.nd-queue-band > [data-group="approvals-unreadable"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-tone-failed-text);
+}
 /* 進捗の行。番号・題・今の状態を 1 行に収め、題だけを省略する。行は枠で囲まず、カードの中の線で分ける */
 .nd-run-row {
   display: flex;

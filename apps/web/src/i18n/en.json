@@ -3122,7 +3122,8 @@
         "waiting": "Waiting {{count}}",
         "waitingUnknown": "Waiting unknown",
         "blocked": "Blocked {{count}}",
-        "none": "No runs"
+        "none": "No runs",
+        "approvalsUnreadable": "Cannot read approvals (update needed)"
       },
       "group": {
         "human_work": "Awaiting post-merge checks",
@@ -3141,6 +3142,7 @@
       "slotsNoLimit": "Running {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
       "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Waiting",
+      "approvalsUnreadable": "Approvals and questions cannot be shown because this nd runtime cannot read the plan format version returned by the NDF in this session. Something may be waiting for your approval. Update NDF or the nd runtime",
       "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "beforeResume": "The session was resumed. Showing the state from when it stopped until the next read",

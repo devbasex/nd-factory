@@ -277,6 +277,21 @@ describe("新しい項目の無い古い NDF", () => {
   });
 });
 
+describe("計画の形の版を読めないとき（#1608）", () => {
+  it("帯とパネルに、承認を読めないことと更新が要ることを出す。読める版 1・2 と、計画の無いときは出さない", () => {
+    const shown = (status_version: string, items: QueueItem[] = [item("#7", "asking")]) => {
+      const queue = queueOf({ status_version, items });
+      const panel = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />).host;
+      const band = render(<QueueBand answers={null} halted={false} queue={queue} search="" session={true} onOpen={() => {}} />).host;
+      return [panel.querySelector('[data-part="approvals-unreadable"]')?.textContent ?? null, band.querySelector('[data-group="approvals-unreadable"]')?.textContent ?? null];
+    };
+    expect(shown("3")).toEqual([expect.stringContaining("NDF か nd ランタイムを更新してください"), "承認を読めません（更新が必要）"]);
+    // 項目が無くても、承認を待つものが無いとは言わない
+    expect(shown("3", [])[0]).toContain("承認を待っているものがあるかもしれません");
+    for (const version of ["1", "2", "none"]) expect(shown(version)).toEqual([null, null]);
+  });
+});
+
 describe("実行の詳細", () => {
   it("工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出し、API 換算のドルを出さない", () => {
     const queue = queueOf({

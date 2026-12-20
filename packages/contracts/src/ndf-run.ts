@@ -21,8 +21,20 @@ export function ndfRunArgs(command: NdfRunCommand): string[] {
 /** 進みを読む引数 */
 export const NDF_STATUS_ARGS = ["run", "--status"] as const;
 
-/** 進みの形の版（`metrics.status_version`）のうち、読み方を知っているもの */
-export const NDF_STATUS_VERSION = 1;
+/** `ndf run --status` の進みの形の版（`metrics.status_version`）のうち、読み方を知っているもの */
+export const NDF_RUN_STATUS_VERSIONS: readonly number[] = [1];
+/**
+ * `ndf supervisor --status` の状態の形の版（`metrics.status_version`）のうち、読み方を知っているもの。`ndf run --status` の版とは別の値で、別々に上がる。
+ * 2 は `metrics.verify_slots` をやめただけで、読む項目は 1 と同じ（devbasex/ai-plugins#6624。#1608）
+ */
+export const NDF_SUPERVISOR_STATUS_VERSIONS: readonly number[] = [1, 2];
+/** 読み方を知っている版か。知らない版は、待っている承認が無いと読まずに、読めないとする（runner.md の「結果の訳し方」） */
+export const knowsStatusVersion = (versions: readonly number[], value: unknown): boolean => typeof value === "number" && versions.includes(value);
+/**
+ * セッションのキューの `status_version`（nd ランタイムが `metrics.status_version` を JSON の文字列にして送る。計画が無ければ `none`）が、
+ * 承認を読めない版か。真なら、画面は承認の行が無いと言わず、NDF か nd ランタイムの更新が要ると出す（#1608）
+ */
+export const supervisorStatusUnreadable = (statusVersion: string): boolean => statusVersion !== "none" && !NDF_SUPERVISOR_STATUS_VERSIONS.some((version) => JSON.stringify(version) === statusVersion);
 
 /** `--status` の結果 JSON の外側。`items` は 1 件ずつ読み、形の違うものだけを外す */
 export const ndfStatusOutput = z.looseObject({ metrics: z.looseObject({ status_version: z.unknown().refine((value) => value !== undefined) }), items: z.array(z.unknown()) });
