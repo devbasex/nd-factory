@@ -203,7 +203,9 @@ async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_i
     const written = await writeAtomically(db, [...answerWrites(open, approval, item, by, clock.iso()), recorded], log);
     return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "answered");
   }
-  if (!relayFits(row.gate, item.relay)) return plain(refused(400, "item_invalid"));
+  // 質問の取り次ぎの選択肢は、元の質問の選択肢のどれかに当たる（選んだものを元の選択肢の名前で NDF へ渡すため。#1489）
+  const askLabels = row.gate === "ask" ? ((await readMaterial(db, row.approval_id)).ask?.options.map((o) => o.label) ?? null) : null;
+  if (!relayFits(row.gate, item.relay, askLabels)) return plain(refused(400, "item_invalid"));
   const language = await conversationLanguageOfUser(db, machine.user_id);
   if (language !== null && language !== item.relay.language) return plain(refused(400, "language_mismatch"));
   const { triage_until: _until, ...rest } = row;

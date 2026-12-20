@@ -712,11 +712,13 @@
           "options": [
             {
               "label": "今月だけ足す",
-              "description": "月の費用が増えるが、#34 を今週に終えられる"
+              "description": "月の費用が増えるが、#34 を今週に終えられる",
+              "option": "足す"
             },
             {
               "label": "来週まで待つ",
-              "description": "費用は増えないが、#34 の完了が 1 週間遅れる"
+              "description": "費用は増えないが、#34 の完了が 1 週間遅れる",
+              "option": "足さない"
             }
           ],
           "recommendation": {

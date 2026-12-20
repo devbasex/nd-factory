@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type RelayMaterial, relayFits, TRIAGE_WINDOW_MS, triageReasonOf } from "../src/rows/decisions.ts";
+import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type RelayMaterial, relayFits, relayTargetOf, relayUnmatched, TRIAGE_WINDOW_MS, triageReasonOf } from "../src/rows/decisions.ts";
 import { INPUT_ANSWER_MAX } from "../src/rows/local.ts";
 import { TRIAGE_REPEATED_NOTE, triageAskText, triageAskTriager, triageReportText } from "../src/triage.ts";
 
@@ -68,6 +68,31 @@ describe("取り次ぎの資料が区分の答えに当たるか", () => {
   it("推す選択肢は選択肢のどれかで、名前は重ならない", () => {
     expect(relayFits("ask", relay([undefined, undefined], "Z"))).toBe(false);
     expect(relayFits("ask", { options: [{ label: "A", description: "x" }, { label: "A", description: "y" }], recommendation: { option: "A", reason: "r" } })).toBe(false);
+  });
+
+  // #1489: 質問の取り次ぎの選択肢は、元の質問の選択肢のどれに当たるかを持つ
+  const asked = ["承認する", "変更要求", "作らない"];
+  const mapped = (targets: (string | undefined)[]): Pick<RelayMaterial, "options" | "recommendation"> => ({
+    options: [
+      { label: "承認する", description: "説明", ...(targets[0] === undefined ? {} : { option: targets[0] }) },
+      { label: "直してから", description: "説明", ...(targets[1] === undefined ? {} : { option: targets[1] }) },
+    ],
+    recommendation: { option: "承認する", reason: "理由" },
+  });
+
+  it("質問の選択肢は、当たる先か名前が元の質問の選択肢のどれかでなければ当たらない", () => {
+    expect(relayFits("ask", mapped([undefined, "変更要求"]), asked)).toBe(true);
+    expect(relayFits("ask", mapped(["承認する", "変更要求"]), asked)).toBe(true);
+    expect(relayFits("ask", mapped([undefined, undefined]), asked)).toBe(false);
+    expect(relayFits("ask", mapped([undefined, "あとで"]), asked)).toBe(false);
+    expect(relayUnmatched(mapped([undefined, "あとで"]).options, asked)).toEqual(["直してから"]);
+    expect(relayUnmatched(mapped([undefined, "変更要求"]).options, asked)).toEqual([]);
+  });
+
+  it("当たる先の無い選択肢は名前そのものに当たり、承認と検証依頼の選択肢は当たる先を持たない", () => {
+    expect(relayTargetOf({ label: "承認する" })).toBe("承認する");
+    expect(relayTargetOf({ label: "直してから", option: "変更要求" })).toBe("変更要求");
+    expect(relayFits("design", { options: [{ label: "A", description: "x", word: "approved", option: "承認する" }, { label: "B", description: "y", word: "request_changes" }], recommendation: { option: "A", reason: "r" } })).toBe(false);
   });
 });
 

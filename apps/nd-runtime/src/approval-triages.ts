@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
-import { askEvidence, clipAskExcerpt, RELAY_APPROVAL_WORDS, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial } from "@nd-factory/contracts/rows/decisions";
+import { askEvidence, clipAskExcerpt, RELAY_APPROVAL_WORDS, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
@@ -40,7 +40,8 @@ const requestFile = triageReturn;
  */
 const resultFile = z.discriminatedUnion("result", [
   z.strictObject({ result: z.literal("recorded"), issue: z.string().max(200).nullish() }),
-  z.strictObject({ result: z.literal("refused"), status: z.int(), reason: z.string().max(100) }),
+  // text は断られた理由を添える文（取り次ぎの資料の選択肢が元の質問の選択肢に当たらないとき、使える選択肢の名前。#1489）
+  z.strictObject({ result: z.literal("refused"), status: z.int(), reason: z.string().max(100), text: z.string().max(2_000).optional() }),
   z.strictObject({ result: z.literal("failed"), text: z.string().max(2_000) }),
 ]);
 export type TriageOutcome = z.infer<typeof resultFile>;
@@ -52,7 +53,8 @@ const USAGE = `使い方:
       自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）
   nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>
       人へ出す。資料は language・title・summary・options（2〜4 個の label と description。承認は word に ${RELAY_APPROVAL_WORDS.join("・")}、
-      検証依頼は ${RELAY_VERIFY_WORDS.join("・")} のどれか。ndf ask の質問は word を書かない）・recommendation（option と reason）・free_text（既定は true）・
+      検証依頼は ${RELAY_VERIFY_WORDS.join("・")} のどれか。ndf ask の質問は word を書かず、
+      option に当たる元の質問の選択肢の名前を書く。名前が元の選択肢と同じなら省ける）・recommendation（option と reason）・free_text（既定は true）・
       evidence（kind・ref・note・url・excerpt。kind は ${askEvidence.shape.kind.options.join("・")} のどれか。リンクは url に書く）
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
@@ -155,7 +157,7 @@ async function triageOf(action: string, args: readonly string[]): Promise<Triage
 function outcomeLine(outcome: TriageOutcome): string {
   if (outcome.result === "recorded") return "受けました";
   if (outcome.result === "failed") return `送れませんでした: ${outcome.text}`;
-  return `断られました（${outcome.status} ${outcome.reason}）`;
+  return `断られました（${outcome.status} ${outcome.reason}）${outcome.text === undefined ? "" : `: ${outcome.text}`}`;
 }
 
 type TriageDeps = { relayRoot?: string; waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; ledgerPath?: string; clock?: Clock };
@@ -266,13 +268,31 @@ export function createTriageQueue() {
   };
 }
 
+/** 人へ出す質問の取り次ぎの資料が、元の質問の選択肢に当たらない選択肢を持つなら、それと使える選択肢の名前の文。当たれば null */
+export function unmatchedRelayText(item: PlacedTriage, askLabels: readonly string[] | null): string | null {
+  if (item.action !== "escalate" || askLabels === null) return null;
+  const unmatched = relayUnmatched(item.relay.options, askLabels);
+  if (unmatched.length === 0) return null;
+  return `元の質問の選択肢に当たらない選択肢があります（${unmatched.join("・")}）。options[].option に、使える選択肢 ${askLabels.join("・")} のどれかを書いてください`;
+}
+
 /**
  * サーバーの結果を、コンテナへ書く結果にする。取り下げを受けたら、NDF で取り下げられたかを結果にする。
- * issue は依頼の Issue（`owner/name#番号`。分からなければ null）で、コマンドが捌きの控えに書く
+ * issue は依頼の Issue（`owner/name#番号`。分からなければ null）で、コマンドが捌きの控えに書く。
+ * askLabels は依頼の元の質問の選択肢の名前（質問でなければ null）で、取り次ぎの資料が断られたときに使える選択肢を添える
  */
-export async function outcomeOf(item: PlacedTriage, result: ApprovalTriageResult | undefined, retract: (questionId: string, reason: string) => Promise<string | null>, issue: string | null = null): Promise<TriageOutcome> {
+export async function outcomeOf(
+  item: PlacedTriage,
+  result: ApprovalTriageResult | undefined,
+  retract: (questionId: string, reason: string) => Promise<string | null>,
+  issue: string | null = null,
+  askLabels: readonly string[] | null = null,
+): Promise<TriageOutcome> {
   if (result === undefined) return { result: "failed", text: "サーバーの応答に結果が無かった" };
-  if (result.result === "refused") return result;
+  if (result.result === "refused") {
+    const text = result.reason === "item_invalid" ? unmatchedRelayText(item, askLabels) : null;
+    return text === null ? result : { ...result, text };
+  }
   if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded", issue };
   const problem = await retract(result.question_id, item.reason);
   return problem === null ? { result: "recorded", issue } : { result: "failed", text: problem };

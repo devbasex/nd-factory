@@ -63,7 +63,7 @@ test("人へ出した依頼は、取り次ぎの文・推奨・材料を元の�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("人へ出した依頼は、取り次ぎの選択肢と記述欄で答え、選ばずには送らない。質問への回答は選択肢と記述を 1 つの文にする", async ({ page }) => {
+test("人へ出した依頼は、取り次ぎの選択肢と記述欄で答え、選ばずには送らない。質問への回答は、当たる元の選択肢の名前と人の記述を分けて渡す（#1489）", async ({ page }) => {
   const world = worldOf();
   await open(page, world, `/approvals?item=approval%3A${ID}`);
   const answers = main(page).locator("[data-relay-answer]");
@@ -77,7 +77,29 @@ test("人へ出した依頼は、取り次ぎの選択肢と記述欄で答え�
   await answers.getByRole("radio", { name: /来週まで待つ/ }).check();
   await answers.getByLabel("記述（任意）").fill("来月に見直す");
   await send.click();
-  await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", reason: "来週まで待つ\n来月に見直す" })]);
+  await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", option: "足さない", reason: "来月に見直す" })]);
+});
+
+test("取り次ぎの選択肢を選び記述を空にした質問の回答は、元の選択肢の名前だけを渡し、記述を渡さない（#1489）", async ({ page }) => {
+  const world = worldOf();
+  await open(page, world, `/approvals?item=approval%3A${ID}`);
+  const answers = main(page).locator("[data-relay-answer]");
+  await answers.getByRole("radio", { name: /今月だけ足す/ }).check();
+  await answers.getByRole("button", { name: "回答する", exact: true }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", option: "足す" })]);
+  expect(world.calls.find((c) => c.name === "approvals.answer")?.item).not.toHaveProperty("reason");
+});
+
+test("前の版が作った、当たる先の無い取り次ぎの資料でも、名前が元の選択肢と同じなら、その名前を選択肢として渡す（#1489）", async ({ page }) => {
+  const world = worldOf();
+  const relay = RELAYED["relay"] as Row;
+  const options = [{ label: "足す", description: "月の費用が増える" }, { label: "足さない", description: "1 週間遅れる" }];
+  world.replies["approvals.get"] = { ok: true, item: { ...RELAYED, relay: { ...relay, options, recommendation: { option: "足す", reason: "今週に要る" } } } };
+  await open(page, world, `/approvals?item=approval%3A${ID}`);
+  const answers = main(page).locator("[data-relay-answer]");
+  await answers.getByRole("radio", { name: /足さない/ }).check();
+  await answers.getByRole("button", { name: "回答する", exact: true }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toEqual([expect.objectContaining({ answer: "reply", option: "足さない" })]);
 });
 
 test("取り次ぎの資料で長い 1 行の根拠を開いても、ページが横に広がらず、抜粋の文が枠の内側に収まる（#1449）", async ({ page }) => {

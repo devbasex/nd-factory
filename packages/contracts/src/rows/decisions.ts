@@ -236,7 +236,8 @@ export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMa
   return true;
 }
 
-// 取り次ぎの資料（オーガナイザーが人へ出すときに付け直すもの）。選択肢は 2〜4 個で、承認と検証依頼の選択肢は、どの答えの語に当たるかを持つ
+// 取り次ぎの資料（オーガナイザーが人へ出すときに付け直すもの）。選択肢は 2〜4 個で、承認と検証依頼の選択肢は、どの答えの語に当たるかを持つ。
+// `ndf ask` の質問の選択肢は、元の質問の選択肢のどれに当たるか（option）を持つ。名前が元の選択肢と同じなら省ける（前の版が作った資料も同じに読む。#1489）
 export const RELAY_TITLE_MAX = 200;
 export const RELAY_SUMMARY_MAX = 4_000;
 // 承認の依頼に当てられる語と、検証依頼に当てられる語（「期待と違う」は手順の番号が要るので当てない）
@@ -246,7 +247,9 @@ export const relayOption = z.strictObject({
   label: z.string().min(1).max(ASK_LABEL_MAX),
   description: askText,
   word: z.enum([...RELAY_APPROVAL_WORDS, ...RELAY_VERIFY_WORDS]).optional(),
+  option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
+export type RelayOption = z.infer<typeof relayOption>;
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),
@@ -258,10 +261,21 @@ export const relayMaterial = z.strictObject({
 });
 export type RelayMaterial = z.infer<typeof relayMaterial>;
 
-/** 取り次ぎの資料の選択肢が、区分の答えに当たるか。質問は語を持たず、検証依頼と承認は区分の語だけを持つ。推す選択肢は選択肢のどれか */
-export function relayFits(gate: ApprovalGate, relay: Pick<RelayMaterial, "options" | "recommendation">): boolean {
+/** 取り次ぎの資料の選択肢が当たる、元の質問の選択肢の名前。当たる先を書いていなければ、選択肢の名前そのもの */
+export const relayTargetOf = (option: Pick<RelayOption, "label" | "option">): string => option.option ?? option.label;
+
+/** 元の質問の選択肢（askLabels）に当たらない、取り次ぎの資料の選択肢の名前 */
+export const relayUnmatched = (options: readonly Pick<RelayOption, "label" | "option">[], askLabels: readonly string[]): string[] =>
+  options.filter((o) => !askLabels.includes(relayTargetOf(o))).map((o) => o.label);
+
+/**
+ * 取り次ぎの資料の選択肢が、区分の答えに当たるか。質問は語を持たず、検証依頼と承認は区分の語だけを持つ。推す選択肢は選択肢のどれか。
+ * 質問の選択肢は、元の質問の選択肢（askLabels。資料が無ければ null で確かめない）のどれかに当たり、ほかの区分は当たる先を持たない
+ */
+export function relayFits(gate: ApprovalGate, relay: Pick<RelayMaterial, "options" | "recommendation">, askLabels: readonly string[] | null = null): boolean {
   const words: readonly string[] | null = gate === "ask" ? null : gate === "verify" ? RELAY_VERIFY_WORDS : RELAY_APPROVAL_WORDS;
-  const fits = relay.options.every((o) => (words === null ? o.word === undefined : o.word !== undefined && words.includes(o.word)));
+  const fits = relay.options.every((o) => (words === null ? o.word === undefined : o.word !== undefined && words.includes(o.word) && o.option === undefined));
+  if (words === null && askLabels !== null && relayUnmatched(relay.options, askLabels).length > 0) return false;
   return fits && new Set(relay.options.map((o) => o.label)).size === relay.options.length && relay.options.some((o) => o.label === relay.recommendation.option);
 }
 
