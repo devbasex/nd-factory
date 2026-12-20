@@ -834,6 +834,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_secrets/give",
+    "operation": "session_secrets.give",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_clouds/list",
     "operation": "session_clouds.list",
     "endpoint": "user"

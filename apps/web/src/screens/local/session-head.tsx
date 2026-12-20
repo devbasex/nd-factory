@@ -156,7 +156,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
                   <summary>{t("local.session.terminal")}</summary>
                   <Terminal session={session} />
                 </details>
-                {control === null ? null : <ControlButtons control={control} only={["stop", "delete"]} />}
+                {control === null ? null : <ControlButtons control={control} only={["give", "stop", "delete"]} />}
               </div>
             )}
           </Menu>

@@ -518,6 +518,65 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     expect(logged.map((line) => line["level"])).toEqual(Array(errors).fill("error"));
   });
 
+  it("後から渡したシークレットを待つセッションを、ハートビートの応答に版と載せる。無ければ載せない（#1440）", async () => {
+    const e = await newEnv();
+    const wanted = [{ session_id: `ses_${"0".repeat(31)}1`, generation: 2, revision: 3 }];
+    const local = { ...createLocalMachineRoutes(e.localDeps), sessionSecretsWanted: async () => wanted };
+    const at = { ...e, handler: createMachineHandler(e.deps, local, createApprovalMachineRoutes({ github: null })) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(bodyOf(second)["session_secrets_wanted"]).toEqual(wanted);
+    const none = { ...e, handler: createMachineHandler(e.deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) };
+    const third = await send(none, { token: String(bodyOf(second)["token"]), nonce: serverNonceOf(second), body: heartbeatBody() });
+    expect("session_secrets_wanted" in bodyOf(third)).toBe(false);
+  });
+
+  // 現状固定（#1475）。記録を確定した後の読み書きは、投げても応答を返し、載せる値を落として例外の名前だけをログに残す
+  it("確定の後の読み書きが投げても 200 を返し、その値を載せず、失敗ごとにエラーのログを 1 行残す", async () => {
+    const e = await newEnv();
+    const lines: string[] = [];
+    const deps = { ...e.deps, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
+    const thrown = (name: string) => async () => Promise.reject(Object.assign(new Error("失敗"), { name }));
+    const base = createLocalMachineRoutes(e.localDeps);
+    const local = { ...base, containersHeartbeat: thrown("ContainersError"), queuesHeartbeat: thrown("QueuesError"), devContainerDocumentPlaces: thrown("DevPlacesError"), sessionNumberLists: thrown("NumbersError"), sessionProjects: thrown("ProjectsError") };
+    const approvals = { ...createApprovalMachineRoutes({ github: null }), heartbeat: thrown("ApprovalsError") };
+    const at = { ...e, handler: createMachineHandler(deps, local, approvals) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    lines.length = 0;
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    const body = bodyOf(second);
+    // 置き場は、先に読めた側だけを載せる
+    expect(["shared_document_places", "dev_container_document_places", "session_numbers", "session_projects", "has_session_instructions"].map((k) => k in body)).toEqual([true, false, false, false, false]);
+    const errors = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["level"] === "error");
+    expect(errors.map((line) => [line["msg"], line["machine_id"], line["error"]])).toEqual([
+      ["承認の依頼を書けない", MCH, "ApprovalsError"],
+      ["セッションのコンテナの状態を書けない", MCH, "ContainersError"],
+      ["セッションのキューを書けない", MCH, "QueuesError"],
+      ["共有文書の置き場を読めない", MCH, "DevPlacesError"],
+      ["短いセッション ID の一覧を読めない", MCH, "NumbersError"],
+      ["プロジェクトの設定の写しを読めない", MCH, "ProjectsError"],
+    ]);
+  });
+
+  // 現状固定（#1475）。共有文書の置き場は 2 つを 1 つの失敗として扱い、先が投げると後を読まない
+  it("共有文書の置き場の先の読み出しが投げると、どちらの置き場も載せない", async () => {
+    const e = await newEnv();
+    const base = createLocalMachineRoutes(e.localDeps);
+    let devRead = 0;
+    const local = {
+      ...base,
+      sessionDocumentPlaces: async () => Promise.reject(new Error("失敗")),
+      devContainerDocumentPlaces: (async (...args: Parameters<typeof base.devContainerDocumentPlaces>) => ((devRead += 1), base.devContainerDocumentPlaces(...args))) as typeof base.devContainerDocumentPlaces,
+    };
+    const at = { ...e, handler: createMachineHandler(e.deps, local, createApprovalMachineRoutes({ github: null })) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    devRead = 0;
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(second.statusCode).toBe(200);
+    expect(["shared_document_places" in bodyOf(second), "dev_container_document_places" in bodyOf(second), devRead]).toEqual([false, false, 0]);
+  });
+
   it("変換の例外は 503 にせず 422 を返し、操作の名前と例外の名前をログに出す", async () => {
     const { response, logged } = await failing(new WriteConversionError("書く値を変換できない", { cause: new RangeError("値") }));
     expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([422, "content_rejected"]);

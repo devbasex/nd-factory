@@ -524,8 +524,10 @@ export const sessionInstructionsResponse = z.strictObject({ instructions: z.arra
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
 export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
-  // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない
-  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional() }),
+  // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと
+  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional() }),
+  // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る
+  z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1) }),
   // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない
   z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional() }),
   z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started"]) }),
@@ -544,13 +546,15 @@ export const sessionSecretsRequest = z.strictObject({ ...containerIdent, public_
 // 包む前の平文（JSON）。値はこの中にだけある
 export const sessionSecrets = z.array(z.strictObject({ name: secretName, kind: secretKind, value: z.string().min(1) })).max(SESSION_SECRETS_MAX);
 export type SessionSecrets = z.infer<typeof sessionSecrets>;
-// 渡せなければ null。理由も名前も返さない
-export const sessionSecretsResponse = z.strictObject({ sealed: sealedSecrets.nullable(), request_interval_seconds: requestIntervalSeconds });
+// 渡せなければ null。理由も名前も返さない。revision は包んだ組の版（セッションの行の secrets_revision。後から足していなければ 0）で、
+// 動いているセッションへ置けたら、nd ランタイムがこの版を知らせる。この項目を知らない前の API は載せない
+const sealedResponse = { sealed: sealedSecrets.nullable(), request_interval_seconds: requestIntervalSeconds };
+export const sessionSecretsResponse = z.strictObject({ ...sealedResponse, revision: z.int().min(0).optional() });
 
 // 始める途中か動いているセッション 1 つに渡す、クラウドの 1 時間の証明の受け取り（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // 要求と応答はシークレットの受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る
 export const cloudTokensRequest = z.strictObject(sessionSecretsRequest.shape);
-export const cloudTokensResponse = z.strictObject(sessionSecretsResponse.shape);
+export const cloudTokensResponse = z.strictObject(sealedResponse);
 // ---- 相談の、push していない差分（#819。work-repository.md の「書く前の差分」） ----
 
 // diff が null なら、push していないコミットが無い（サーバーは前の差分を消す）。generation は、送ったときのセッションの世代
@@ -706,6 +710,9 @@ export const heartbeatResponse = z.object({
   session_numbers: z.array(sessionNumbersOf).max(SESSION_CONTAINERS_MAX).optional(),
   // 始めるか動いているセッションごとの、プロジェクトの設定の写しの全部。nd ランタイムは、開始と再開のたびと、変わったときにコンテナへ置き、載っていないセッションのコンテナから消す
   session_projects: z.array(sessionProjectOf).max(SESSION_CONTAINERS_MAX).optional(),
+  // 後から渡したシークレットを、まだ置いていない動いているセッション（secrets.md の「届ける道」）。revision は届ける組の版。
+  // nd ランタイムは machine.session_secrets.list で今の組を受け取って置き場を入れ替え、置けたら知らせ secrets_placed を送る。同じ版で置けなかったものは、版が上がるまで試し直さない
+  session_secrets_wanted: z.array(z.strictObject({ ...containerIdent, revision: z.int().min(1) })).max(SESSION_CONTAINERS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

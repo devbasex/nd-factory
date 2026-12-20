@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { env } from "node:process";
@@ -67,6 +67,8 @@ function fakeDocker() {
     latest: new Map<string, string>(),
     calls: [] as string[][],
     inputs: [] as { args: string[]; input: string }[],
+    /** コンテナに、後から渡した値を読む読み込みのスクリプトがあるか。無いものは、この仕組みの前のコンテナとみなす */
+    loader: false,
     scripts: { clone: ok("docker: no\n"), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
     runner: (async (args, opts): Promise<CommandResult> => {
       fake.calls.push([...args]);
@@ -81,6 +83,7 @@ function fakeDocker() {
       }
       if (first === "version") return ok(`${fake.version}\n`);
       if (first === "info") return ok(`${fake.memTotal}\n`);
+      if (first === "exec" && args.at(-1) === "/opt/nd-session/secrets-env.sh") return fake.loader ? ok() : bad(1, "");
       if (first === "exec" && args.at(-1) === "/sys/fs/cgroup/memory.events") return ok(`max 9\noom 1\noom_kill ${fake.memoryKills}\noom_group_kill 0\n`);
       if (first === "update") {
         (fake.containers.get(String(args.at(-1))) as Made).memory = Number(option("--memory")[0]);
@@ -1342,6 +1345,68 @@ describe("シークレット", () => {
     expect(await manager(docker, { docker: runner(bad(1, "")) }).maskOf(SES)).toBeNull();
   });
 
+  it("読み込みのスクリプトを置けたコンテナで始めたら、後から渡した値を読めると知らせる（#1440）", async () => {
+    const docker = fakeDocker();
+    docker.loader = true;
+    expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "running", live_secrets: true }]);
+  });
+
+  describe("動いているセッションへ後から渡す（#1440）", () => {
+    const ADDED = "acme-added-value-2";
+    const NOW: SessionSecrets = [...GIVEN, { name: "ACME_FILE", kind: "file", value: ADDED }];
+    const RUNNING = [{ session_id: SES, state: "running" as const }];
+    const wanted = (revision: number) => [{ session_id: SES, generation: 1, revision }];
+    const giving = async (over: object = {}) => {
+      const docker = fakeDocker();
+      const problems: string[] = [];
+      const asked: unknown[] = [];
+      const m = manager(docker, { receiveSecrets: async () => GIVEN, receiveGivenSecrets: async (s: unknown) => (asked.push(s), { secrets: NOW, revision: 2 }), onProblem: (reason: string) => problems.push(reason), ...over });
+      await process(m, given());
+      return { docker, m, problems, asked };
+    };
+    const give = async (m: SessionManager, revision: number, sessions: { session_id: string; state: "running" | "stopped" }[] = RUNNING) => {
+      m.giveSecrets(wanted(revision), sessions);
+      await m.idle();
+      const reports = [...m.reports()];
+      for (const report of reports) sessionReport.parse(report);
+      m.sent(reports);
+      return reports;
+    };
+
+    it("今の組のすべてを受け取り、標準入力だけで置き場を入れ替えて、置けた版を知らせる。どのコマンドの引数にも値を載せない", async () => {
+      const { docker, m, asked } = await giving();
+      expect(await give(m, 2)).toEqual([{ ...DONE, kind: "secrets_placed", revision: 2 }]);
+      expect(asked).toEqual([{ session_id: SES, generation: 1 }]);
+      expect(placed(docker)).toEqual([GIVEN, NOW]);
+      expect(docker.calls.flat().join(" ")).not.toContain(ADDED);
+    });
+
+    it("置いた時点から、足した値も前に渡した値も出力から伏せる", async () => {
+      const { m } = await giving({ receiveGivenSecrets: async () => ({ secrets: [{ name: "ACME_FILE", kind: "file", value: ADDED }], revision: 2 }) });
+      await give(m, 2);
+      expect((await m.maskOf(SES))?.(`${VALUE} ${ADDED}`)).toBe("[redacted] [redacted]");
+    });
+
+    it("同じ版は打ち直さず、動いていないセッションには打たない", async () => {
+      const { m, asked } = await giving();
+      await give(m, 2);
+      expect(await give(m, 2)).toEqual([]);
+      expect(await give(m, 3, [{ session_id: SES, state: "stopped" }])).toEqual([]);
+      expect(asked).toHaveLength(1);
+    });
+
+    it("受け取れないか置けなければ、知らせずに記録に残し、その版は打ち直さない。値は記録に出ない", async () => {
+      for (const over of [{ receiveGivenSecrets: async () => Promise.reject(new Error("x")) }, { broken: true }]) {
+        const { docker, m, problems, asked } = await giving("broken" in over ? {} : over);
+        if ("broken" in over) docker.scripts["secrets"] = bad(1, `書けません ${ADDED}`);
+        expect(await give(m, 2)).toEqual([]);
+        expect(problems).toEqual(["session_secrets_not_given"]);
+        expect(await give(m, 2)).toEqual([]);
+        expect(asked.length).toBeLessThanOrEqual(1);
+      }
+    });
+  });
+
   it("短い値は伏せず、複数行の値は行ごとにも伏せる", () => {
     const mask = maskOf(["short", "line-one-of-key\nline-two-of-key"]);
     expect(mask("short line-two-of-key")).toBe("short [redacted]");
@@ -1427,12 +1492,20 @@ describe("シークレットの受け取り", () => {
     const got = receiver.receive(session);
     await receiver.exchange(async (r) => (keys.push(r.public_key), null));
     await receiver.exchange(async (r) => (keys.push(r.public_key), seal(r)));
-    expect(await got).toEqual(value);
+    // 版を返さない前の API なら、版は分からない
+    expect(await got).toEqual({ secrets: value, revision: null });
     expect([new Set(keys).size, receiver.due()]).toEqual([2, false]);
 
     const failed = receiver.receive(session).catch(() => "failed");
     for (let n = 0; n < 3; n += 1) await receiver.exchange(async () => null);
     expect([await failed, receiver.due()]).toEqual(["failed", false]);
+  });
+
+  it("動いているセッションへ後から足した組は、包んだ組の版と一緒に返す（#1440）", async () => {
+    const receiver = createSecretReceiver(() => undefined);
+    const got = receiver.receive(session);
+    await receiver.exchange(async (r) => ({ ...(await seal(r)), revision: 2 }));
+    expect(await got).toEqual({ secrets: value, revision: 2 });
   });
 
   it("渡さないと返ったら試し直さない。別の用途で包んだ値は開かない", async () => {
@@ -2514,13 +2587,103 @@ esac
     // 引用符・改行・シェルの記号と、Bash では代入できない名前もそのまま渡す
     const value = `a'b"c $(id)\nd`;
     expect(await place([{ name: "ACME_TOKEN", kind: "env", value }, { name: "UID", kind: "env", value: "7" }, { name: "ACME_CONFIG", kind: "file", value: "x=1\n" }])).toBe(0);
-    const file = join(secrets, "files", "ACME_CONFIG");
-    expect([await readFile(file, "utf8"), (await stat(file)).mode & 0o777, (await stat(join(secrets, "secrets.json"))).mode & 0o777]).toEqual(["x=1\n", 0o600, 0o600]);
-    expect(await readdir(join(secrets, "files"))).toEqual(["ACME_CONFIG"]);
+    const file = join(secrets, "files.2", "ACME_CONFIG");
+    expect([await readFile(file, "utf8"), (await stat(file)).mode & 0o777, (await stat(join(secrets, "secrets.json"))).mode & 0o777, (await stat(join(secrets, "env.sh"))).mode & 0o777]).toEqual(["x=1\n", 0o600, 0o600, 0o600]);
+    expect(await readdir(join(secrets, "files.2"))).toEqual(["ACME_CONFIG"]);
 
     const { args, environment } = await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
-    expect(environment).toMatchObject({ ACME_TOKEN: value, UID: "7", ACME_CONFIG: file });
+    // UID は bash では代入できないので、起動した Claude の UID は本物のまま
+    expect(environment).toMatchObject({ ACME_TOKEN: value, ACME_CONFIG: file });
+    expect(environment["ACME_OLD"]).toBeUndefined();
     expect(args.join(" ")).not.toContain("$(id)");
+  });
+
+  describe("動いているセッションへ後から渡す: シェルが始まるたびに置き場の今の組を読む（#1440）", () => {
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const VALUE = "acme-later-value-1";
+    const vars = () => ({ PATH: env["PATH"] ?? "", HOME: root, ND_SECRETS: join(root, "secrets"), ND_SECRETS_LOADER: join(root, "secrets-env.sh"), ND_BASHRC: join(root, "bash.bashrc") });
+    const exec = async (file: string, args: readonly string[], { input = "", more = {} }: { input?: string; more?: Record<string, string> } = {}): Promise<{ code: number; stdout: string; stderr: string }> =>
+      await new Promise((resolve) => {
+        const child = execFile(file, args, { env: { ...vars(), ...more } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), stdout, stderr }));
+        child.stdin?.end(input);
+      });
+    const place = async (given: unknown): Promise<void> => expect((await exec("bash", [script, "secrets"], { input: JSON.stringify(given) })).code).toBe(0);
+    const loader = () => join(root, "secrets-env.sh");
+
+    beforeEach(async () => {
+      await mkdir(join(root, "secrets"));
+      expect((await exec("bash", [script, "secrets-entry"])).code).toBe(0);
+    });
+
+    it("secrets-entry: 読み込みのスクリプトと bashrc の 1 行に値を入れず、bashrc の頭に、2 回打っても 1 行だけ足す", async () => {
+      await writeFile(join(root, "bash.bashrc"), '[ -z "$PS1" ] && return\n');
+      expect((await exec("bash", [script, "secrets-entry"])).code).toBe(0);
+      expect((await exec("bash", [script, "secrets-entry"])).code).toBe(0);
+      const bashrc = (await readFile(join(root, "bash.bashrc"), "utf8")).split("\n");
+      expect(bashrc.filter((line) => line.includes("nd-secrets"))).toHaveLength(1);
+      expect([bashrc[0], bashrc[1]]).toEqual([expect.stringContaining(`. ${loader()}`), '[ -z "$PS1" ] && return']);
+      await place([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]);
+      expect(await readFile(loader(), "utf8")).not.toContain(VALUE);
+    });
+
+    it("先に動いていたプロセスが後から起こす bash・その子の sh -c が、渡した後の値を読み、外した名前は消える", async () => {
+      await place([{ name: "ACME_OLD", kind: "env", value: "acme-old-value" }]);
+      // 先に動いていたプロセス（会話の Claude Code の代わり）。BASH_ENV だけを持ち、3 回 bash を起こす。2 回目の前に組を入れ替える
+      await writeFile(join(root, "show.sh"), 'printf "%s|%s\\n" "${ACME_OLD-}" "${ACME_TOKEN-}"\n');
+      await writeFile(join(root, "parent.sh"), `bash "$1/show.sh"\nbash ${script} secrets < "$1/next.json"\nbash -c 'bash "$1/show.sh"; sh -c "echo \\$ACME_TOKEN"' bash "$1"\n`);
+      await writeFile(join(root, "next.json"), JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]));
+      const { code, stdout } = await exec("bash", ["--norc", join(root, "parent.sh"), root], { more: { BASH_ENV: loader() } });
+      expect(code).toBe(0);
+      expect(stdout).toBe(`acme-old-value|\n|${VALUE}\n${VALUE}\n`);
+    });
+
+    it("開いたままの対話のシェルは、次のプロンプトから読む", async () => {
+      await writeFile(join(root, "next.json"), JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]));
+      const input = `echo "[\${ACME_TOKEN-}]"\nbash ${script} secrets < ${join(root, "next.json")}\necho "[\${ACME_TOKEN-}]"\nexit\n`;
+      const { stdout } = await exec("bash", ["--rcfile", join(root, "bash.bashrc"), "-i"], { input });
+      expect(stdout).toBe(`[]\n[${VALUE}]\n`);
+    });
+
+    it("標準入力がソケットの bash -c（BASH_ENV の代わりに bashrc を読む）も、bashrc の頭の 1 行で読む", async () => {
+      await writeFile(join(root, "bash.bashrc"), '[ -z "$PS1" ] && return\n');
+      expect((await exec("bash", [script, "secrets-entry"])).code).toBe(0);
+      await place([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]);
+      expect((await exec("bash", ["--rcfile", join(root, "bash.bashrc"), "-c", 'echo "$ACME_TOKEN"'], { more: { BASH_ENV: loader() } })).stdout).toBe(`${VALUE}\n`);
+    });
+
+    it("新しいシェルが読む。set -eux の下でも止まらず、値を書き出さない", async () => {
+      await place([{ name: "ACME_TOKEN", kind: "env", value: VALUE }, { name: "UID", kind: "env", value: "7" }]);
+      const { code, stdout, stderr } = await exec("bash", ["--norc", "-eux", "-c", "printenv ACME_TOKEN"], { more: { BASH_ENV: loader() } });
+      expect([code, stdout]).toEqual([0, `${VALUE}\n`]);
+      expect(stderr).not.toContain(VALUE);
+    });
+
+    it("ファイルの型は置き場に現れて環境変数でパスが読め、前の組を読んでいる途中に入れ替えても壊れない", async () => {
+      const before = "a".repeat(200_000);
+      await place([{ name: "ACME_CONFIG", kind: "file", value: before }]);
+      const first = (await exec("bash", ["--norc", "-c", 'printf %s "$ACME_CONFIG"'], { more: { BASH_ENV: loader() } })).stdout;
+      expect(first).toBe(join(root, "secrets", "files.1", "ACME_CONFIG"));
+      const reading = await open(first, "r");
+      const head = Buffer.alloc(10);
+      await reading.read(head, 0, 10, 0);
+      await place([{ name: "ACME_CONFIG", kind: "file", value: "b=2\n" }]);
+      // 読んでいる途中の手は前の中身を最後まで読め、前の組を読んだシェルのパスもまだ読める
+      expect([head.toString(), await reading.readFile("utf8")]).toEqual(["a".repeat(10), before]);
+      await reading.close();
+      expect(await readFile(first, "utf8")).toBe(before);
+      const second = (await exec("bash", ["--norc", "-c", 'cat "$ACME_CONFIG"'], { more: { BASH_ENV: loader() } })).stdout;
+      expect(second).toBe("b=2\n");
+      await place([]);
+      expect((await readdir(join(root, "secrets"))).filter((name) => name.startsWith("files")).sort()).toEqual(["files.2", "files.3"]);
+    });
+
+    it("claude の入口は、起動する Claude Code に BASH_ENV を渡す。利用者が渡した BASH_ENV は変えない", async () => {
+      await mkdir(join(root, "bin"), { recursive: true });
+      await writeFile(join(root, "claude-real"), '#!/bin/bash\nprintf "%s" "${BASH_ENV-}"\n', { mode: 0o755 });
+      const claude = async (more: Record<string, string>) => (await exec("bash", [script, "claude", join(root, "bin", "claude"), "-p", "x"], { more: { ND_CLAUDE_REAL: join(root, "claude-real"), ND_WORK: root, ...more } })).stdout;
+      expect(await claude({})).toBe(loader());
+      expect(await claude({ BASH_ENV: join(root, "own.sh") })).toBe(join(root, "own.sh"));
+    });
   });
 
   it("cloud・start: 証明を持ち主だけが読める置き場へ書き、CLI と SDK が読む環境変数を起動する Claude に渡す。空にしてもパスは残し、消すと渡さない（#1020）", async () => {
@@ -2541,7 +2704,7 @@ esac
     expect(await cloud("write", given)).toBe(0);
     expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), await readFile(join(dir, "gcp-credentials.json"), "utf8"), (await stat(join(dir, "aws-token"))).mode & 0o777]).toEqual(["acme-aws-token", "acme-gcp-token", '{"type":"external_account"}', 0o600]);
     // 同じ名前のシークレットを優先する
-    await writeFile(join(secrets, "secrets.json"), JSON.stringify([{ name: "AWS_ROLE_SESSION_NAME", kind: "env", value: "acme-own" }]));
+    await new Promise((resolve) => execFile("bash", [script, "secrets"], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets } }, resolve).stdin?.end(JSON.stringify([{ name: "AWS_ROLE_SESSION_NAME", kind: "env", value: "acme-own" }])));
     const { environment } = await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
     expect(environment).toMatchObject({
       AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/acme-deploy",
@@ -2554,7 +2717,7 @@ esac
     expect(await cloud("empty")).toBe(0);
     expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), JSON.parse(await readFile(join(dir, "env.json"), "utf8"))]).toEqual(["", "", expect.objectContaining({ AWS_WEB_IDENTITY_TOKEN_FILE: join(dir, "aws-token") })]);
     expect(await cloud("remove")).toBe(0);
-    expect(await readdir(secrets)).toEqual(["secrets.json"]);
+    expect((await readdir(secrets)).sort()).toEqual(["env.sh", "files.1", "revision", "secrets.json"]);
   });
 
   it.each([
@@ -2597,9 +2760,12 @@ esac
 
     it("secrets・start: バトラーにも、シークレットとクラウドの証明は session.sh を通して起動の環境変数だけで渡り、引数と記録に値が出ない", async () => {
       const secrets = join(root, "secrets");
-      await mkdir(join(secrets, "files"), { recursive: true });
+      await mkdir(secrets);
       const value = "acme-secret-value-0123";
-      await writeFile(join(secrets, "secrets.json"), JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value }]));
+      // 置き場は session.sh の secrets が書く形（env.sh）にする
+      const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+      const placed = spawnSync("bash", [script, "secrets"], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets }, input: JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value }]) });
+      expect(placed.status).toBe(0);
       await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
       const butler = (await spawnedAs("butler")) as Spawned;
       expect(butler.environment["ACME_TOKEN"]).toBe(value);

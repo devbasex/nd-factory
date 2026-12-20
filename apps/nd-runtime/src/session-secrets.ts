@@ -10,13 +10,17 @@ const SECRETS_DIR = "/run/nd-secrets";
 export const SECRETS_TMPFS = `${SECRETS_DIR}:size=1m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev`;
 /** 受け取った一覧を、session.sh が置くファイル */
 export const SECRETS_FILE = `${SECRETS_DIR}/secrets.json`;
+/** シェルが始まるたびに置き場を読む、読み込みのスクリプト（session.sh の `secrets-entry` が置く）。あれば、後から渡した値を次のシェルから読める */
+export const SECRETS_LOADER = "/opt/nd-session/secrets-env.sh";
 export const hasSecretsTmpfs = (hostConfig: { readonly Tmpfs?: Readonly<Record<string, string>> | null } | undefined): boolean => hostConfig?.Tmpfs?.[SECRETS_DIR] !== undefined;
 
 /** 受け取りを試す回数 */
 const RECEIVE_TRIES = 3;
 
 type Session = Pick<SessionInstruction, "session_id" | "generation">;
-type Waiting = { readonly session: Session; tries: number; readonly resolve: (secrets: SessionSecrets) => void; readonly reject: (error: Error) => void };
+/** 受け取った組と、その版（セッションの行の secrets_revision。後から足していなければ 0、版を返さない前の API なら null） */
+export type ReceivedSecrets = { readonly secrets: SessionSecrets; readonly revision: number | null };
+type Waiting = { readonly session: Session; tries: number; readonly resolve: (received: ReceivedSecrets) => void; readonly reject: (error: Error) => void };
 
 /** 受け取りの待ちの列。サーバーへの要求は 1 つの列に並べて送るので、送る側（run.ts）が順に引き取る */
 export function createSecretReceiver(onDue: () => void) {
@@ -28,14 +32,14 @@ export function createSecretReceiver(onDue: () => void) {
   };
   return {
     due: (): boolean => waiting.length > 0,
-    /** 始める途中のセッションに渡す値を受け取る。受け取れなければ投げる */
-    receive: (session: Session): Promise<SessionSecrets> =>
+    /** 始める途中のセッションか、後から足した組を待つ動いているセッションに渡す値を受け取る。受け取れなければ投げる */
+    receive: (session: Session): Promise<ReceivedSecrets> =>
       new Promise((resolve, reject) => {
         waiting.push({ session, tries: 0, resolve, reject });
         onDue();
       }),
     /** 待ちの 1 つを、受け取り 1 回だけのキーペアで送る。`send` は、渡さないと返ったら sealed が null、送れなかったら null */
-    exchange: async (send: (request: Session & { public_key: string }) => Promise<{ sealed: SealedSecrets | null } | null>): Promise<void> => {
+    exchange: async (send: (request: Session & { public_key: string }) => Promise<{ sealed: SealedSecrets | null; revision?: number | undefined } | null>): Promise<void> => {
       const item = waiting.shift();
       if (item === undefined) return;
       const key = await createOpeningKey("session-secrets");
@@ -44,7 +48,7 @@ export function createSecretReceiver(onDue: () => void) {
       if (answer !== null && answer.sealed === null) return item.reject(new Error("シークレットを渡されない"));
       try {
         if (answer?.sealed == null) return retry(item);
-        item.resolve(sessionSecrets.parse(JSON.parse(await key.open(answer.sealed))));
+        item.resolve({ secrets: sessionSecrets.parse(JSON.parse(await key.open(answer.sealed))), revision: answer.revision ?? null });
       } catch {
         retry(item);
       }

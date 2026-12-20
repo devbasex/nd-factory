@@ -1,5 +1,5 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
-import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionEditorInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { LocalInputRow, MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -9,7 +9,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
 import type { CloudSigner } from "../cloud-oidc/tokens.ts";
 import { type IssuedCloudTokens, issueCloudTokens } from "./cloud-tokens.ts";
-import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "./containers.ts";
+import { containersHeartbeat, queuesHeartbeat, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, type SecretsGivenNotice, sessionReportsCreate, sessionSecretsWanted } from "./containers.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { buildDevContainersWrite, devContainerDocumentPlaces, devContainersListHandler, devContainersUpdateHandler } from "./dev-containers.ts";
@@ -75,9 +75,11 @@ export type LocalMachineRoutes = {
   readonly sessionDocumentPlaces: typeof sessionDocumentPlaces;
   readonly sessionNumberLists: typeof sessionNumberLists;
   readonly sessionProjects: typeof sessionProjects;
+  readonly sessionSecretsWanted: typeof sessionSecretsWanted;
   readonly devContainerDocumentPlaces: typeof devContainerDocumentPlaces;
   readonly sessionInstructions: typeof sessionInstructions;
-  readonly sessionReportsCreate: typeof sessionReportsCreate;
+  // notice があれば、後から渡したシークレットを置けた知らせで、会話へ知らせる
+  readonly sessionReportsCreate: (db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, notice?: SecretsGivenNotice) => Promise<("recorded" | "closed")[]>;
   // セッションに渡すシークレット（session-secrets.ts）。渡した記録の書き込みを返すだけで、自分では書かない
   readonly deliverSecrets: (db: Db, machine: MachineRow, request: Parameters<typeof deliverSecrets>[2], nowMs: number) => Promise<DeliveredSecrets>;
   // セッションに渡すクラウドの証明（cloud-tokens.ts）。書き込みは無い
@@ -109,7 +111,7 @@ export type LocalMachineRoutes = {
 };
 
 export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors), queuesHeartbeat, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionReportsCreate: (db, machineId, reports, nowMs) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), handoffsConsistent, sessionHandoffsCreate, sessionHandoffGet, consultationDiffsCreate, hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, queueRunViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors), queuesHeartbeat, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionSecretsWanted, sessionReportsCreate: (db, machineId, reports, nowMs, notice) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), handoffsConsistent, sessionHandoffsCreate, sessionHandoffGet, consultationDiffsCreate, hasAuthLogins, authLoginsList, authReportsCreate, ndfSettingsViewed, queueRunViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
@@ -135,7 +137,7 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_secrets.give", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

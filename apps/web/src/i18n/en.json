@@ -3259,6 +3259,17 @@
         }
       }
     },
+    "give": {
+      "open": "Pass secrets",
+      "title": "Pass secrets to this session?",
+      "body": "The secrets you choose are added to this running session. They are also passed when you resume it.",
+      "ask": "Choose what to pass",
+      "action": "Pass",
+      "none": "There are no secrets to pass. Every secret with a value has already been passed.",
+      "unread": "The secrets could not be read. Close this and press the button again.",
+      "sent": "Added to the secrets for this session",
+      "resumeNeeded": "This session started before secrets could be passed later. What you pass arrives after you resume it once."
+    },
     "activity": {
       "moving": "Working",
       "thinking": "Thinking…",

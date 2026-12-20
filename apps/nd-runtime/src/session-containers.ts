@@ -16,7 +16,7 @@ import { SESSION_PROJECT_FILE } from "./session-project.ts";
 import { SESSION_LANGUAGE_FILE, sessionLanguageText } from "./session-language.ts";
 import { cliBuildArgs, cliImage, COLLECTOR_IMAGE, contentTag, parsePublishedImage, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
-import { hasSecretsTmpfs, type Mask, maskOf, SECRETS_FILE, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
+import { hasSecretsTmpfs, type Mask, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
 
 // 画面からの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。
@@ -77,8 +77,8 @@ const TMUX_CONF = "/etc/tmux.conf";
 const CLIS_SCRIPT = "/opt/nd-session/clis.sh";
 /** 前の版の nd ランタイムと設置の手順が、収集コンテナに使っていた版の決まったイメージ。これで作った収集コンテナも最新で作り直す */
 const FORMER_COLLECTOR_IMAGE = "node:24-alpine";
-/** コンテナの中の手順を入れ替え、その手順で `ndf`・`nd-approvals`・`claude` の入口を置く */
-const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && bash "$1" approvals-entry && exec bash "$1" claude-entry`;
+/** コンテナの中の手順を入れ替え、その手順で `ndf`・`nd-approvals`・`claude` の入口と、シークレットの読み込みのスクリプトを置く */
+const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && bash "$1" approvals-entry && bash "$1" secrets-entry && exec bash "$1" claude-entry`;
 
 /** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;
@@ -140,6 +140,8 @@ export type SessionManagerDeps = {
   freeMemory?: () => number;
   /** 始める途中のセッションに渡すシークレットを受け取る。受け取れなければ投げる */
   receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
+  /** 動いているセッションへ後から足した組を、今の組のすべてとその版で受け取る。受け取れなければ投げる。無ければ後から渡さない */
+  receiveGivenSecrets?: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<ReceivedSecrets>;
   /** 始める途中のセッションに渡すクラウドの 1 時間の証明を受け取って置き、以後は期限の前に入れ替える。置けたら真、渡されなければ偽。受け取れなければ投げる */
   receiveCloudTokens: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<boolean>;
   /** 「前のセッションから続ける」で始めるセッションに置く引継ぎ文書を受け取る。渡されないか受け取れなければ null */
@@ -238,6 +240,12 @@ export type SessionManager = {
    * 始めるセッションには、覚えた写しを、リポジトリを取得する前に置く。失敗したら次に呼ばれたときに試し直す
    */
   placeSessionProjects(projects: readonly SessionProjectOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
+   * 後から渡したシークレットを、動いているセッションのコンテナの置き場へ入れ替えて置く（docs/nd-factory/detail/secrets.md の「届ける道」）。
+   * 今の組のすべてを受け取り、伏せる値に足してから置き、置けたら知らせ secrets_placed を送る。そのセッションの指示の処理の後に順に打つ。
+   * 受け取れないか置けなかった版は、版が上がるまで試し直さない
+   */
+  giveSecrets(wanted: readonly { readonly session_id: string; readonly generation: number; readonly revision: number }[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
    * 動いているサイドカーのメモリの上限を、止めずに今の値へ合わせ、メモリ不足の強制終了が増えていれば知らせる。
    * 上限はサイドカーごとに 1 回だけ合わせ、失敗したら次に呼ばれたときに試し直す。投げない
@@ -407,6 +415,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const placedProjects = new Map<string, string>();
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
+  /** 伏せる値。後から渡した組を置くときは前の値も残す（既に始まったシェルが前の値を出しうる）。始め直すと今の組だけにする */
+  const maskValues = new Map<string, readonly string[]>();
+  const setMask = (sessionId: string, values: readonly string[]): void => {
+    maskValues.set(sessionId, values);
+    masks.set(sessionId, maskOf(values));
+  };
+  /** 後から渡す組で、最後に置き始めた版（セッションごと）。置けても置けなくても、版が上がるまで打ち直さない（置けた知らせは届くまで送り直す） */
+  const givingSecrets = new Map<string, number>();
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
   const memoryFitted = new Set<string>();
   /** 最後に数えた、サイドカーのメモリ不足の強制終了の数 */
@@ -950,10 +966,32 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const secrets = i.secrets !== true ? [] : await deps.receiveSecrets({ session_id: i.session_id, generation: i.generation }).catch(() => null);
     if (signal?.aborted === true) throw new Superseded();
     if (secrets === null) throw new SessionFailure("secrets_unavailable", "");
-    masks.set(i.session_id, maskOf(secrets.map(({ value }) => value)));
+    setMask(i.session_id, secrets.map(({ value }) => value));
     const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "secrets"], { input: JSON.stringify(secrets), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
     if (placed?.code !== 0) throw new SessionFailure("secrets_unavailable", placed === null ? "" : textOf(placed));
   };
+
+  /**
+   * 動いているセッションへ後から足した組を受け取り、伏せる値に足してから、標準入力で置き場を入れ替える。置けたら知らせ secrets_placed を送る。
+   * 受け取れないか置けなければ、その版を覚えて記録に残す（値も名前も書かない）
+   */
+  const giveSecretsTo = async (session: { readonly session_id: string; readonly generation: number }, revision: number, receive: NonNullable<SessionManagerDeps["receiveGivenSecrets"]>): Promise<void> => {
+    const failed = (): void => {
+      if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given");
+    };
+    const received = await receive(session).catch(() => null);
+    const placedRevision = received?.revision ?? revision;
+    if (received === null || placedRevision < 1) return failed();
+    // 置いた後に出る出力は、置いた時点から伏せる。前に渡した値も残す
+    setMask(session.session_id, [...(maskValues.get(session.session_id) ?? []), ...received.secrets.map(({ value }) => value)]);
+    const container = sessionNames(session.session_id, machineId).container;
+    const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "secrets"], { input: JSON.stringify(received.secrets), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    if (placed?.code !== 0) return failed();
+    report({ ...session, kind: "secrets_placed", revision: placedRevision });
+  };
+
+  /** 読み込みのスクリプトがあり、後から渡した値を次のシェルから読めるか */
+  const readsLiveSecrets = async (container: string): Promise<boolean> => (await run(["exec", container, "test", "-r", SECRETS_LOADER]).catch(() => null))?.code === 0;
 
   /** クラウドの証明を標準入力でコンテナの置き場へ書く。証明を引数に載せない。`how` は session.sh の `cloud` の動き */
   const cloudScript = async (container: string, how: "write" | "empty" | "remove", tokens?: CloudTokens): Promise<boolean> => {
@@ -1261,7 +1299,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
     const facts = repositoryFactsOf(cloned);
-    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }) };
+    const live = await readsLiveSecrets(names.container);
+    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}) };
   };
 
   // ---- 止める・削除する ----
@@ -1401,7 +1440,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const result = await run(["exec", sessionNames(sessionId, machineId).container, "sh", "-c", READ_SECRETS]).catch(() => null);
       if (result?.code !== 0) return null;
       try {
-        masks.set(sessionId, maskOf(valuesIn(result.stdout)));
+        setMask(sessionId, valuesIn(result.stdout));
       } catch {
         return null;
       }
@@ -1503,6 +1542,21 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             before.then(async () => void (await placeProject(session_id, text, true))),
           );
         }
+      }
+    },
+    giveSecrets: (wanted, sessions) => {
+      const receive = deps.receiveGivenSecrets;
+      if (receive === undefined) return;
+      for (const { session_id, generation, revision } of wanted) {
+        if (!sessions.some((s) => s.session_id === session_id && s.state === "running")) continue;
+        if ((givingSecrets.get(session_id) ?? 0) >= revision) continue;
+        givingSecrets.set(session_id, revision);
+        // 始める途中の手順と重ならないよう、セッションの指示の後に順に打つ
+        const before = tails.get(session_id) ?? Promise.resolve();
+        tails.set(
+          session_id,
+          before.then(async () => await giveSecretsTo({ session_id, generation }, revision, receive)),
+        );
       }
     },
     placeSessionNumbers: (lists, sessions) => {

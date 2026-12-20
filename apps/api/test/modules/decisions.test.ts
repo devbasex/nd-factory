@@ -787,8 +787,8 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     title: "検証環境を今月だけ足してよいか",
     summary: "共有の環境は来週まで埋まっている",
     options: [
-      { label: "今月だけ足す", description: "費用が増える" },
-      { label: "待つ", description: "1 週間遅れる" },
+      { label: "今月だけ足す", description: "費用が増える", option: "足す" },
+      { label: "待つ", description: "1 週間遅れる", option: "足さない" },
     ],
     recommendation: { option: "今月だけ足す", reason: "今週の公開に要る" },
     free_text: true,
@@ -868,8 +868,9 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     await w.waits([place([DIGEST])]);
     await w.waits([place([DIGEST])]);
     expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
-    // 人の答えは、元の質問への回答として届く
-    expect(await answerTo(w, id, { answer: "reply", reason: "今月だけ足す: 来月に見直す", version: (await detail(w, id))["version"] }, human(OWNER))).toMatchObject({ ok: true });
+    // 人の答えは、元の質問への回答として、選んだ選択肢が当たる元の選択肢の名前で届く（#1489）
+    expect(await answerTo(w, id, { answer: "reply", option: "足さない", version: (await detail(w, id))["version"] }, human(OWNER))).toMatchObject({ ok: true });
+    expect(await w.answers()).toEqual([expect.objectContaining({ kind: "ask", question_id: QUESTION, option: "足さない", note: null })]);
     // 人へ出した後のオーガナイザーの返しは断る
     expect(await w.triages([triage({ action: "withdraw", reason: "自分で決めた" })])).toEqual([{ result: "refused", status: 409, reason: "state_mismatch" }]);
   });
@@ -878,6 +879,17 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const { w } = await held();
     expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, language: "en" } })])).toEqual([{ result: "refused", status: 400, reason: "language_mismatch" }]);
     expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, options: RELAY.options.map((o) => ({ ...o, word: "approved" as const })) } })])).toEqual([{ result: "refused", status: 400, reason: "item_invalid" }]);
+  });
+
+  it("質問の取り次ぎの資料は、元の質問の選択肢に当たらない選択肢があれば断り、名前が元の選択肢と同じなら当たる先を省ける（#1489）", async () => {
+    const { w, id } = await held();
+    const unmatched = { ...RELAY, options: [RELAY.options[0]!, { label: "待つ", description: "1 週間遅れる", option: "あとで" }] };
+    expect(await w.triages([triage({ action: "escalate", relay: unmatched })])).toEqual([{ result: "refused", status: 400, reason: "item_invalid" }]);
+    const bare = { ...RELAY, options: [{ label: "待つ", description: "1 週間遅れる" }, RELAY.options[0]!] };
+    expect(await w.triages([triage({ action: "escalate", relay: bare })])).toEqual([{ result: "refused", status: 400, reason: "item_invalid" }]);
+    const named = { ...RELAY, options: [{ label: "足さない", description: "1 週間遅れる" }, RELAY.options[0]!] };
+    expect(await w.triages([triage({ action: "escalate", relay: named })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await detail(w, id)).toMatchObject({ answerable: true, triage_reason: "escalated" });
   });
 
   it("オーガナイザーが自分で答えると、人の答えと同じ道で `ndf ask` へ渡り、同じ返しを送り直しても 2 回答えない", async () => {
@@ -912,7 +924,8 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const { w, id } = await held(asking(over));
     expect(await w.triages([answer])).toEqual([{ result: "refused", status: 403, reason: "human_only" }]);
     expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: false });
-    const relay = !("step" in over) ? RELAY : { ...RELAY, options: [{ ...RELAY.options[0]!, word: "approved" as const }, { ...RELAY.options[1]!, word: "request_changes" as const }] };
+    const plain = RELAY.options.map(({ label, description }) => ({ label, description }));
+    const relay = !("step" in over) ? RELAY : { ...RELAY, options: [{ ...plain[0]!, word: "approved" as const }, { ...plain[1]!, word: "request_changes" as const }] };
     expect(await w.triages([triage({ action: "escalate", relay })])).toEqual([{ result: "recorded", question_id: null }]);
     expect(await detail(w, id)).toMatchObject({ answerable: true, triage_reason: "escalated" });
   });

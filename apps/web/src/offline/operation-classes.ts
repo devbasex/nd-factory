@@ -83,6 +83,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "session_containers.resume": ONLINE,
   "session_containers.rename": ONLINE,
   "session_containers.delete": ONLINE,
+  "session_secrets.give": ONLINE,
   "session_runs.continue": ONLINE,
   "session_runs.dismiss": ONLINE,
   "session_queue_items.dismiss": ONLINE,

@@ -84,6 +84,7 @@ export const STALE_READS = {
   "session_containers.rename": ["session_containers.list", "local_sessions.list"],
   "session_containers.resume": ["session_containers.list", "local_sessions.list"],
   "session_containers.stop": ["session_containers.list", "local_sessions.list"],
+  "session_secrets.give": ["session_containers.list"],
   // セッションのエディターは画面のどの読み出しにも出ない（開いたエディターはパネルが持つ）
   "session_editors.close": [],
   "session_editors.open": [],
