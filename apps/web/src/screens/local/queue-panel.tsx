@@ -692,9 +692,29 @@ function Reason({ entry, github }: { entry: QueueEntry; github: string | null })
 /** 捌く者が失敗を人へ回したわけと、人がすること */
 export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
   const { t } = useI18n();
+  // 段を尽くしても捌かれなかったものは、捌けなかったことと経過（いつ、だれへ頼んだか）を、人がすることと理由より先に出す（#1656）
+  const unhandled =
+    note.unhandled === undefined
+      ? []
+      : [
+          { name: t("local.queue.escalated.unhandled"), value: <span data-part="escalated-unhandled">{t("local.queue.escalated.unhandledNote")}</span> },
+          {
+            name: t("local.queue.escalated.history"),
+            value: (
+              <ol data-part="escalated-history">
+                {note.unhandled.map(({ at, by }) => (
+                  <li key={at}>
+                    <TimeText iso={at} mode="absolute" /> {t("local.queue.escalated.asked", { who: by === undefined ? "" : t(`local.queue.holderName.${by}`) })}
+                  </li>
+                ))}
+              </ol>
+            ),
+          },
+        ];
   return (
     <DetailList
       items={[
+        ...unhandled,
         { name: t("local.queue.escalated.todo"), value: <span className="nd-plain" data-part="escalated-todo">{note.todo}</span> },
         { name: t("local.queue.escalated.why"), value: <span className="nd-plain" data-part="escalated-why">{note.why}</span> },
       ]}

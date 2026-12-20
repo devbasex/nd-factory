@@ -47,7 +47,7 @@ import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts"
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
-import { type AskAudit, askConversationWrites, askedFailures, autoAskWrites, conversationOf, failureOfDigest, triagerOf } from "./queue-asks.ts";
+import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, triagerOf } from "./queue-asks.ts";
 import { ANY, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
@@ -76,7 +76,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "queue_order" | "resumed_at" | "restart_at" | "force" | "stop_left" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "force" | "stop_left" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -234,12 +234,12 @@ export async function escalateFailure(
   const fact = queue === null ? null : failureOfDigest(queue.queue, digest, nowMs);
   if (container === null || fact === null) return null;
   const [sessions, inputs] = await Promise.all([readSessions(db, machineId), readInputs(db, machineId, nowMs)]);
-  const by = askedFailures(container_id, [fact], inputs, sessions)[0]?.by ?? triagerOf(container, sessions, nowMs) ?? "organizer";
+  const by = askedFailures(container_id, [fact], inputs, sessions)[0]?.asks.at(-1)?.by ?? triagerOf(container, sessions, nowMs) ?? "organizer";
   const at = new Date(nowMs).toISOString();
   const rest = (container.escalated_failures ?? []).filter((e) => e.repo !== fact.repo || e.name !== fact.name);
   // 会話の AI が書いた文なので、伏せ字を通す
   const clean = (text: string): string => [...(redact(text) as string)].slice(0, FAILURE_TEXT_MAX).join("");
-  const escalated = { repo: fact.repo, name: fact.name, reason: fact.reason, why: clean(reason), todo: clean(todo), at };
+  const escalated = { repo: fact.repo, name: fact.name, reason: fact.reason, why: clean(reason), todo: clean(todo), at, kind: "escalated" as const };
   const { ok } = await writeAtomically(db, [patched(container, { escalated_failures: [...rest, escalated].slice(-DISMISSED_RUNS_MAX) }, at), audit(by)]);
   return { written: ok, by, title: failureTitle(fact), repository: container.repository };
 }
@@ -777,13 +777,13 @@ function stampSince(queue: SessionQueue, before: SessionQueue | null, receivedAt
 export type QueueAsk = { readonly clock: Clock; readonly audit: AskAudit };
 
 // 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる。
-// ask があれば、キューの失敗のうちまだ頼んでいないものを、そのセッションの会話へ頼む（queue-asks.ts）。頼めなくてもキューは書く
+// ask があれば、キューの失敗の段を決めて、今頼む段のものをそのセッションの会話へ頼む（queue-asks.ts）。頼めなくてもキューは書く。
+// キューは変わったときだけ届くので、送られなかった動いているセッションも、段の期限（failure_due）を過ぎていれば、そのときだけキューを読んで次の段へ頼む（#1656）
 export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number, ask?: QueueAsk): Promise<void> {
-  if (queues.length === 0) return;
+  if (queues.length === 0 && ask === undefined) return;
   const containers = await readContainers(db, machineId);
   const received_at = new Date(nowMs).toISOString();
-  // 会話と会話への文の行は、失敗があるときに 1 回だけ読む
-  let read: { sessions: readonly LocalSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
+  const triaged: { readonly container: SessionContainerRow; readonly queue: SessionQueue | null }[] = [];
   for (const { session_id, queue: sent } of queues) {
     const container = containers.find((row) => row.session_id === session_id);
     if (container === undefined) continue;
@@ -792,12 +792,31 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
     const queue = stampSince(sent, before?.queue ?? null, received_at);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
     await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
-    if (ask === undefined || queueFailures(queue, nowMs).length === 0) continue;
-    read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };
-    const writes = autoAskWrites({ machineId, container, queue, ...read, ...ask });
+    triaged.push({ container, queue });
+  }
+  if (ask === undefined) return;
+  const sent = new Set(queues.map((queue) => queue.session_id));
+  for (const container of containers) {
+    if (sent.has(container.session_id) || container.state !== "running" || container.failure_due == null || Date.parse(container.failure_due) > nowMs) continue;
+    triaged.push({ container, queue: (await readQueue(db, machineId, container.session_id, nowMs))?.queue ?? null });
+  }
+  // 会話と会話への文の行は、失敗があるときに 1 回だけ読む
+  let read: { sessions: readonly LocalSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
+  for (const { container, queue } of triaged) {
+    const failing = queue !== null && queueFailures(queue, nowMs).length > 0;
+    if (failing) read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };
+    const asks = failing && read !== null ? autoAskWrites({ machineId, container, queue, ...read, ...ask }) : { writes: [], marks: [], due: null };
+    const writes = [...asks.writes, ...triageMarks(container, asks, received_at)];
     // 書けなければ、次のハートビートで同じ失敗をまた頼む
     if (writes.length > 0) await writeAtomically(db, writes);
   }
+}
+
+// 段を尽くした失敗の印と、次に段の期限を見る時刻を、セッションのコンテナの行に書く。変わらなければ書かない
+function triageMarks(container: SessionContainerRow, { marks, due }: Pick<AutoAsks, "marks" | "due">, now: string): TransactItem[] {
+  const escalated = marks.length === 0 ? null : [...(container.escalated_failures ?? []).filter((e) => !marks.some((m) => m.repo === e.repo && m.name === e.name)), ...marks].slice(-DISMISSED_RUNS_MAX);
+  const patch: Patch = { ...(escalated === null ? {} : { escalated_failures: escalated }), ...(due === (container.failure_due ?? null) ? {} : { failure_due: due }) };
+  return Object.keys(patch).length === 0 ? [] : [patched(container, patch, now)];
 }
 
 // まだ結果を受けていない待機中の並び順の指示。動いているセッションの分だけを、セッションの ID の順に返す（#1580）

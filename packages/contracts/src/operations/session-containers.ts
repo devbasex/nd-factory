@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, projectImageProblem, queueOrder, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, projectImageProblem, queueOrder, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -143,11 +143,10 @@ const CONSULTING = container(5, {
 // 始めたばかりのコンテナ。成功の結果の k 件目と、一覧の書いた後の見本の k 件目が同じ ID を持つ
 const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) => container(0x10 + k, { state: "preparing", step: "repository", created_at: "2026-01-02T23:59:00.000Z" }));
 
-// 会話へ自動で対処を頼んだ失敗（#1084）。キューの項目と理由で失敗を指し、at は頼んだ時刻。頼んだ文が残っている間（24 時間）だけ返す。
-// 行には持たず、読むたびに会話への文から決める。数はキューの失敗の数を超えない
-// by は頼んだ会話の役
+// 会話へ自動で対処を頼んだ失敗（#1084・#1656）。キューの項目と理由で失敗を指し、asks は頼んだ時刻と会話の役の並び（初めの頼みから順。段の数だけ）。
+// 頼んだ文が残っている間（24 時間）だけ返す。行には持たず、読むたびに会話への文から決める。数はキューの失敗の数を超えない
 const triager = z.enum(["butler", "organizer"]);
-const askedFailure = dismissedItem.extend({ at, by: triager.optional() });
+const askedFailure = dismissedItem.extend({ asks: z.array(failureAsk).min(1).max(FAILURE_ASKS_MAX) });
 // セッションのキュー。received_at は nd ランタイムから受けた時刻。asked は、そのキューの失敗のうち会話へ対処を頼んだもの。
 // triager は今失敗を捌ける会話の役（無ければ null）、escalated は捌く者が人へ回した失敗（#1507）
 const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at, asked: z.array(askedFailure).max(QUEUE_ITEMS_MAX + QUEUE_RUNS_MAX).optional(), triager: triager.nullable().optional(), escalated: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional() });
@@ -306,7 +305,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result: okList(sessionQueueRow),
     rowId: "session_id",
     examples: {
-      normal: [list([{ machine_id: MACHINE, session_id: container(1, {}).session_id, queue: QUEUE, received_at: "2026-01-02T23:59:00.000Z", asked: [{ repo: "web", name: "#102", reason: "検査が 3 回落ちた", at: "2026-01-02T23:41:00.000Z" }] }])],
+      normal: [list([{ machine_id: MACHINE, session_id: container(1, {}).session_id, queue: QUEUE, received_at: "2026-01-02T23:59:00.000Z", asked: [{ repo: "web", name: "#102", reason: "検査が 3 回落ちた", asks: [{ at: "2026-01-02T23:41:00.000Z", by: "butler" }] }] }])],
       edge: [list([])],
     },
   }),
