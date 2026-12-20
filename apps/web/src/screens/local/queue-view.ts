@@ -21,19 +21,19 @@ export type QueueRun = SessionQueue["runs"][number];
  * パネルの組。並びはパネルに出す順で、人が動くと変わるものを先にする。承認待ちの組は持たない。計画の asking と実行の waiting は、オーガナイザーが先に捌くもので、
  * 人への承認待ちではないため、そのほかの状態に置く。人へ出した依頼は「承認待ち・問い合わせ」のパネルだけに出す（#1432）
  */
-export const GROUPS = ["failed", "running", "human_work", "paused", "waiting", "blocked", "other", "done"] as const;
+export const GROUPS = ["failed", "running", "elsewhere", "human_work", "paused", "waiting", "blocked", "other", "done"] as const;
 export type QueueGroup = (typeof GROUPS)[number];
 
 /**
- * パネルのカード（#1103・#1432・#1433）。moving は実行中だけ、waiting は順番を待つもの（待機中）。ほかの組（待ち・済み）は組ごとに 1 枚ずつ置く。
+ * パネルのカード（#1103・#1432・#1433）。moving は実行中と、ほかのマシンが流している Issue（elsewhere。#1658）、waiting は順番を待つもの（待機中）。ほかの組（待ち・済み）は組ごとに 1 枚ずつ置く。
  * 前工程待ちは、スロットが空いても始まらないので待ち・済みに置く。
  * 人が答えるものは「承認待ち・問い合わせ」のパネルだけに置き、進捗のパネルに同じ枠を持たない。2 つの表示は読む周期が違い、食い違うため
  */
-export type LaterGroup = Exclude<QueueGroup, "running" | "waiting">;
+export type LaterGroup = Exclude<QueueGroup, "running" | "elsewhere" | "waiting">;
 export type QueueCard = "moving" | "waiting" | LaterGroup;
 
 /** 待ち・済みの組。並びは GROUPS のまま */
-export const LATER_GROUPS: readonly LaterGroup[] = GROUPS.filter((group): group is LaterGroup => group !== "running" && group !== "waiting");
+export const LATER_GROUPS: readonly LaterGroup[] = GROUPS.filter((group): group is LaterGroup => group !== "running" && group !== "elsewhere" && group !== "waiting");
 
 /** 状態の出し方。知っている語は文言の鍵、知らない語は NDF の語をそのまま */
 export type StateLabel = { key: MessageKey } | { text: string };
@@ -84,6 +84,8 @@ export type QueueEntry = {
   verifies: readonly number[] | null;
   /** 待機中の並び順を変えられる行か（スロットの空きを待つ計画の Issue。#1580）。動かせるかは、ほかに持ち主・セッション・NDF の版で決まる */
   orderable: boolean;
+  /** ほかのマシンが流している Issue の今の工程（NDF の工程の名前）。分からなければ null。ほかの行では使わない（#1658） */
+  elsewhereStep: string | null;
 };
 
 export type QueueView = {
@@ -99,7 +101,8 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
   running: { group: "running", key: "local.queue.result.running" },
   queued: { group: "waiting", key: "local.queue.result.queued" },
   blocked: { group: "blocked", key: "local.queue.result.blocked" },
-  locked: { group: "waiting", key: "local.queue.result.locked" },
+  // ほかのマシンが流している Issue（#1658）。版上げと棚卸しのロック待ち（Issue でない項目）は、待機中に置く（itemEntry）
+  locked: { group: "elsewhere", key: "local.queue.result.locked" },
   answered: { group: "waiting", key: "local.queue.result.answered" },
   // オーガナイザーが先に捌き、人へ出したものだけが「承認待ち・問い合わせ」のパネルに出る。進捗では状態の語だけにする（#1432）
   asking: { group: "other", key: "local.queue.result.asking" },
@@ -117,6 +120,9 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
 
 /** レフェリーが同じ止まりを 2 回捌いても直らず、オーガナイザーへ上げた項目（`escalated`。#1330）。決められなかった `decide:` の行は NDF の語のまま出す */
 const GAVE_UP: { group: QueueGroup; key: MessageKey } = { group: "failed", key: "local.queue.result.escalated" };
+
+/** ほかが進める版上げか棚卸しのロックが外れるのを待つ、Issue でない項目（NDF の locked。#6648）。このセッションで順番を待つものと同じに出す */
+const LOCK_WAIT: { group: QueueGroup; key: MessageKey } = { group: "waiting", key: "local.queue.result.locked" };
 
 /** 実行の `ndf run --status` の語。キューに無い実行（会話から流したものと、終わったもの）に使う */
 const RUN_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey }>> = {
@@ -155,7 +161,7 @@ function waitOf(wait: NonNullable<QueueItem["waits"]>[number], repo: string): Wa
 function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
   // 止まった Issue の続きを流すと、キューの行より先に実行の方が、待機中か実行中になる
   const resumed = ITEM_RESULTS[item.result]?.group === "failed" && (run?.result === "running" || run?.result === "queued");
-  const known = resumed ? ITEM_RESULTS[run.result] : isGaveUpStop(item) ? GAVE_UP : ITEM_RESULTS[item.result];
+  const known = resumed ? ITEM_RESULTS[run.result] : isGaveUpStop(item) ? GAVE_UP : item.result === "locked" && item.kind !== "issue" ? LOCK_WAIT : ITEM_RESULTS[item.result];
   // リリースの判断を問う行は、計画の asking と同じ組で、文言を分ける
   const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
   const running = known?.group === "running";
@@ -187,6 +193,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     asking: known === ITEM_RESULTS["asking"],
     verifies: item.verifies ?? null,
     orderable: !resumed && isOrderable(item),
+    elsewhereStep: item.holder?.step ?? null,
   };
 }
 
@@ -219,11 +226,12 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     asking: run.result === "waiting",
     verifies: null,
     orderable: false,
+    elsewhereStep: null,
   };
 }
 
 /** 動いているか、これから動く組。コンテナが止まれば、どれも進まない */
-const MOVING_GROUPS: ReadonlySet<QueueGroup> = new Set(["running", "waiting", "blocked"]);
+const MOVING_GROUPS: ReadonlySet<QueueGroup> = new Set(["running", "elsewhere", "waiting", "blocked"]);
 
 /**
  * 止まったコンテナの 1 件。止まる間に変わった値は届かないので、最後に動いていたか順番を待っていたと届いたものを、中断にする。順番を待つ理由と並び順は出さない。
@@ -271,10 +279,10 @@ function judgedEntry(entry: QueueEntry, triage: FailureTriage | null, live: bool
   return settled ? { ...entry, actionable: false, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable: false, group: "other" };
 }
 
-/** 行のカード。実行中は moving、待機中は waiting、ほかは組の名前のカード */
+/** 行のカード。実行中と、ほかのマシンが流している Issue は moving、待機中は waiting、ほかは組の名前のカード */
 export function cardOf(entry: Pick<QueueEntry, "group">): QueueCard {
   const { group } = entry;
-  if (group === "running") return "moving";
+  if (group === "running" || group === "elsewhere") return "moving";
   return group;
 }
 
@@ -289,14 +297,17 @@ export function queueView(queue: SessionQueue, halted = false, triage: FailureTr
     const issue = item.kind === "issue" ? issueOf(item.name) : null;
     return issue === null ? null : (queue.runs.find((r) => r.issue === issue && r.repo === item.repo) ?? null);
   };
-  const fromItems = queue.items.map((item) => itemEntry(item, runOf(item), paused));
+  // ほかのマシンが流している Issue は、NDF が locked の項目と、待つ理由が other_machine の queued の項目の 2 つで返す。工程を持つ locked の 1 行にまとめる（#1658）
+  const locked = new Set(queue.items.filter((item) => item.kind === "issue" && item.result === "locked").map((item) => `${item.repo}/${item.name}`));
+  const isLockedTwin = (item: QueueItem): boolean => item.result !== "locked" && locked.has(`${item.repo}/${item.name}`) && (item.waits ?? []).some((wait) => wait.kind === "other_machine");
+  const fromItems = queue.items.filter((item) => !isLockedTwin(item)).map((item) => itemEntry(item, runOf(item), paused));
   const listed = new Set(fromItems.map((e) => e.key));
   const fromRuns = queue.runs.filter((run) => !listed.has(`${run.repo}/#${run.issue}`)).map((run) => runEntry(run, queue, triage?.nowMs ?? 0));
   const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
   const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map((entry) => judgedEntry(entry, triage, !halted));
   for (const entry of entries) groups[entry.group].push(entry);
   for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
-  // 同時実行に数えるのは実行中の組だけ。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
+  // 同時実行に数えるのは実行中の組だけ。ほかのマシンが流している Issue（elsewhere）は、このセッションのスロットを使わないので数えない。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
   const running = groups.running.length;
   const limit = queue.concurrency;
   return { groups, slots: { running, limit, over: limit !== null && running > limit }, paused };
