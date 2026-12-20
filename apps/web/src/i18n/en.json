@@ -126,9 +126,9 @@
   },
   "signout": {
     "action": "Sign out",
-    "confirmTitle": "Sign out?",
-    "confirmBody_one": "You will sign out of this device. {{count}} unsent action will be discarded",
-    "confirmBody_other": "You will sign out of this device. {{count}} unsent actions will be discarded",
+    "confirmTitle": "Discard unsent actions and sign out?",
+    "confirmBody_one": "Signing out discards {{count}} unsent action on this device. It cannot be restored",
+    "confirmBody_other": "Signing out discards {{count}} unsent actions on this device. They cannot be restored",
     "ended": "This device has been signed out",
     "idpHint": "On a shared device, also sign out of Google or GitHub",
     "continue": "Continue",
@@ -733,26 +733,23 @@
         "title": "Sign-in methods",
         "current": "Current sign-in",
         "remove": "Remove",
-        "removeTitle": "Remove a sign-in method",
-        "removeBody": "You will no longer be able to sign in with {{idp}}. Remove it?",
-        "removeCurrentBody": "Removing {{idp}}, which you are signed in with now, signs you out of this device. Remove it?",
         "removed": "The sign-in method was removed",
         "unavailable": "This method cannot be removed now",
         "blockedByOther": "Removing the {{idp}} sign-in method stopped partway. Remove that sign-in method again first",
         "blockedBySame": "Another operation is removing this sign-in method. Wait a few minutes, check the list, and remove it again if it is still there",
-        "blockedDone": "Another operation finished removing a sign-in method. Check your current sign-in methods in the list"
+        "blockedDone": "Another operation finished removing a sign-in method. Check your current sign-in methods in the list",
+        "removeCurrentNote": "Removing the sign-in method you are signed in with now signs you out of this device"
       },
       "link": {
         "action": "Connect {{idp}}",
-        "title": "Connect a sign-in method",
-        "body": "Connect {{account}} on {{idp}}. If this is the right account, press Connect",
-        "confirm": "Connect",
+        "title": "Merge a sign-in method from another user?",
+        "confirm": "Merge",
         "linked": "The sign-in method was connected",
         "checking": "Checking the account to connect",
         "unavailable": "Sign-in methods cannot be connected now",
         "alreadyLinked": "This account is already connected. Choose another account at the IdP",
         "accountUnidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
-        "moveBody": "{{account}} on {{idp}} is connected to another user that has no teams or PCs. Press \"Connect\" to merge this sign-in method into your user and delete that user",
+        "moveBody": "{{account}} on {{idp}} is connected to another user that has no teams or PCs. Press \"Merge\" to merge this sign-in method into your user and delete that user",
         "notMovable": "This account is connected to another user. It cannot be merged because that user still has the following",
         "remaining": {
           "teams": "Teams",
@@ -764,7 +761,8 @@
         },
         "linkInvalid": "The connection is no longer valid. Start connecting again",
         "cancelled": "You stopped connecting the account",
-        "refused": "Could not connect the account. Start connecting again"
+        "refused": "Could not connect the account. Start connecting again",
+        "linkedAccount": "Connected {{account}} on {{idp}}. If this is the wrong account, press \"Remove\""
       },
       "delegations": {
         "title": "Personal access tokens",
@@ -842,13 +840,10 @@
         "withoutDetails": "Details hidden",
         "showDetails": "Show details",
         "hideDetails": "Hide details",
-        "showDetailsTitle": "Show details?",
         "detailsRisk": "With details on, notifications include the project name, the issue title, the request title (as the notification title), and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
         "detailsShown": "Details will appear from the next notification",
         "detailsHidden": "Details will be hidden from the next notification",
         "remove": "Remove",
-        "removeTitle": "Remove this destination?",
-        "removeBody": "Nothing will be sent here any more. Notifications stay in the approvals list",
         "removed": "Destination removed",
         "denied": "Notifications are not allowed. Allow notifications for this site in your browser settings",
         "unsupported": "This browser's notifications are not supported",
@@ -864,7 +859,9 @@
         "digestHoursInvalid": "Enter hours from 0 to 23 separated by commas, such as 9, 13, 17",
         "hour": "{{hour}}:00",
         "digestShown": "Notifications will be batched",
-        "digestHidden": "Notifications will be sent right away from the next one"
+        "digestHidden": "Notifications will be sent right away from the next one",
+        "detailsNote": "With details on, anyone who sees the lock screen or a Slack preview can read the project name and the issue title. Notifications delivered while details are on cannot be taken back by turning details off",
+        "removeNote": "Removing a destination stops sending to it. Notifications stay in the approvals list. You can add it again with \"Add this device\", or for Slack by entering the URL again"
       },
       "domains": {
         "help": "https links to these domains open in a new tab without asking",
@@ -1244,11 +1241,9 @@
       },
       "actions": {
         "save": "Save the cap",
-        "confirm": "Save",
         "older": "Read older records"
       },
       "below": {
-        "title": "The cap is below this month's spending",
         "body": "Work paid for by the service cannot start for the rest of this month. Sessions on your own machines continue"
       },
       "empty": {
@@ -4139,7 +4134,6 @@
     "owner": {
       "banner": "The data saved on this device belongs to a different sign-in. Sign in again to save on this device",
       "action": "Sign in again",
-      "body": "You will be signed out, then sign in again",
       "discards_one": "Signing in again removes {{count}} unsent operation on this device",
       "discards_other": "Signing in again removes {{count}} unsent operations on this device"
     }
