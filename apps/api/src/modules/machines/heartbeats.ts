@@ -73,16 +73,20 @@ async function afterCommit<T>(log: Logger, machineId: string, message: string, f
   }
 }
 
-export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
-  const parsed = heartbeatRequest.safeParse(body);
-  if (!parsed.success) return { kind: "invalid" };
-  const request = parsed.data;
-  const { row } = auth;
-  const nowMs = deps.clock.epochMs();
-  const first = row.state === "pending";
-  const secret = newTokenSecret();
-  const token = `ndfm_${auth.userId}.${auth.machineId}.${secret}`;
+// 応答に、真のときだけ載せる印
+const flagged = (key: string, on: boolean): Record<string, true> => (on ? { [key]: true } : {});
+// 応答に、null でないときだけ載せる値
+const given = (key: string, value: unknown): Record<string, unknown> => (value === null ? {} : { [key]: value });
 
+type HeartbeatRequest = ReturnType<typeof heartbeatRequest.parse>;
+
+// dev コンテナの要求のうち、報告に今もあるコンテナへのもの。dev コンテナの報告が無ければ全部を残す
+function keptDevRequests(row: MachineAuthOk["row"], request: HeartbeatRequest): NonNullable<MachineAuthOk["row"]["dev_container_requests"]> {
+  return row.dev_container_requests?.filter((r) => request.dev_containers?.some((c) => c.docker_container_id === r.docker_container_id) ?? true) ?? [];
+}
+
+// マシンの行に書く列（照合の書き込みに重ねる）
+function machineSet(auth: MachineAuthOk, request: HeartbeatRequest, context: HeartbeatContext, devRequests: ReturnType<typeof keptDevRequests>, nowMs: number): Record<string, unknown> {
   const set: Record<string, unknown> = {
     ...context.rate,
     state: "online",
@@ -96,24 +100,70 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
     ...(request.reports?.includes("response_unverified") === true ? { response_unverified_at: new Date(nowMs).toISOString() } : {}),
   };
-  const finished = finishedUpdate(row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
+  const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
-  const devRequests = row.dev_container_requests?.filter((r) => request.dev_containers?.some((c) => c.docker_container_id === r.docker_container_id) ?? true) ?? [];
-  if (devRequests.length < (row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
-  const also: TransactItem[] = [];
-  if (!request.paused) {
-    if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
-    if (request.containers !== undefined) set["containers"] = request.containers.state;
-    if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
-    const statuses = request.statuses ?? [];
-    const retention = await local.retentionOf(deps.db, auth.machineId);
-    also.push(...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs, retention)));
-    if (statuses.length > 0) {
-      const built = local.buildStatusWrites(auth.machineId, statuses, new Map(Object.entries(row.status_keys ?? {})), nowMs, retention);
-      also.push(...built.writes);
-      set["status_keys"] = Object.fromEntries(built.statusKeys);
-    }
+  if (devRequests.length < (auth.row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
+  return set;
+}
+
+// 一時停止でない回の、置き場・収集コンテナの列と、手元の会話の行とセッションの状態の行の書き込み。set に列を重ね、書き込みを返す
+async function activeWrites(auth: MachineAuthOk, request: HeartbeatRequest, deps: MachineEndpointDeps, local: LocalMachineRoutes, set: Record<string, unknown>, nowMs: number): Promise<TransactItem[]> {
+  const { row } = auth;
+  if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
+  if (request.containers !== undefined) set["containers"] = request.containers.state;
+  if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
+  const statuses = request.statuses ?? [];
+  const retention = await local.retentionOf(deps.db, auth.machineId);
+  const writes = [...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs, retention))];
+  if (statuses.length > 0) {
+    const built = local.buildStatusWrites(auth.machineId, statuses, new Map(Object.entries(row.status_keys ?? {})), nowMs, retention);
+    writes.push(...built.writes);
+    set["status_keys"] = Object.fromEntries(built.statusKeys);
   }
+  return writes;
+}
+
+type Settle = <T>(message: string, fallback: T, work: () => Promise<T>) => Promise<T>;
+
+// 一時停止でない回だけ読み、応答に載せる欄（共有文書の置き場・短いセッション ID の一覧・プロジェクトの設定の写し・後から渡すシークレット）
+async function activeReads(auth: MachineAuthOk, deps: MachineEndpointDeps, local: LocalMachineRoutes, settle: Settle): Promise<Record<string, unknown>> {
+  // 読めなければ載せない。nd ランタイムは、前に受けた置き場を使い続ける
+  let documentPlaces: Awaited<ReturnType<typeof local.sessionDocumentPlaces>> | null = null;
+  let devDocumentPlaces: Awaited<ReturnType<typeof local.devContainerDocumentPlaces>> = null;
+  if (deps.webOrigin !== null) {
+    const webOrigin = deps.webOrigin;
+    await settle("共有文書の置き場を読めない", undefined, async () => {
+      documentPlaces = await local.sessionDocumentPlaces(deps.db, auth, webOrigin);
+      devDocumentPlaces = await local.devContainerDocumentPlaces(deps.db, auth.row, webOrigin);
+    });
+  }
+  // 読めなければ載せない。nd ランタイムは、前に置いた一覧と写しを残す
+  const sessionNumbers = await settle("短いセッション ID の一覧を読めない", null, () => local.sessionNumberLists(deps.db, auth));
+  const sessionProjects = await settle("プロジェクトの設定の写しを読めない", null, () => local.sessionProjects(deps.db, auth));
+  // 読めなければ載せない。次のハートビートで届ける
+  const secretsWanted = await settle("後から渡すシークレットを読めない", [], () => local.sessionSecretsWanted(deps.db, auth));
+  return {
+    ...given("shared_document_places", documentPlaces),
+    ...given("dev_container_document_places", devDocumentPlaces),
+    ...given("session_numbers", sessionNumbers),
+    ...given("session_projects", sessionProjects),
+    ...(secretsWanted.length === 0 ? {} : { session_secrets_wanted: secretsWanted }),
+  };
+}
+
+export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
+  const parsed = heartbeatRequest.safeParse(body);
+  if (!parsed.success) return { kind: "invalid" };
+  const request = parsed.data;
+  const { row } = auth;
+  const nowMs = deps.clock.epochMs();
+  const first = row.state === "pending";
+  const secret = newTokenSecret();
+  const token = `ndfm_${auth.userId}.${auth.machineId}.${secret}`;
+
+  const devRequests = keptDevRequests(row, request);
+  const set = machineSet(auth, request, context, devRequests, nowMs);
+  const also: TransactItem[] = request.paused ? [] : await activeWrites(auth, request, deps, local, set, nowMs);
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
   also.push(context.audit);
 
@@ -130,7 +180,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   // 要求の照合と記録が確定した後に、承認の依頼ごとの別のトランザクションで書く。失敗しても差し替えた token は返す
   // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
-  const settle = <T>(message: string, fallback: T, work: () => Promise<T>): Promise<T> => afterCommit(context.log, auth.machineId, message, fallback, work);
+  const settle: Settle = (message, fallback, work) => afterCommit(context.log, auth.machineId, message, fallback, work);
   const approvalsReply: ApprovalsHeartbeat = await settle("承認の依頼を書けない", {}, () =>
     approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit } }),
   );
@@ -142,21 +192,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 一時停止の間は載らない（要求の形が断る）
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
 
-  // 読めなければ載せない。nd ランタイムは、前に受けた置き場を使い続ける
-  let documentPlaces: Awaited<ReturnType<typeof local.sessionDocumentPlaces>> | null = null;
-  let devDocumentPlaces: Awaited<ReturnType<typeof local.devContainerDocumentPlaces>> = null;
-  if (deps.webOrigin !== null && !request.paused) {
-    const webOrigin = deps.webOrigin;
-    await settle("共有文書の置き場を読めない", undefined, async () => {
-      documentPlaces = await local.sessionDocumentPlaces(deps.db, auth, webOrigin);
-      devDocumentPlaces = await local.devContainerDocumentPlaces(deps.db, row, webOrigin);
-    });
-  }
-  // 読めなければ載せない。nd ランタイムは、前に置いた一覧と写しを残す
-  const sessionNumbers = request.paused ? null : await settle("短いセッション ID の一覧を読めない", null, () => local.sessionNumberLists(deps.db, auth));
-  const sessionProjects = request.paused ? null : await settle("プロジェクトの設定の写しを読めない", null, () => local.sessionProjects(deps.db, auth));
-  // 読めなければ載せない。次のハートビートで届ける
-  const secretsWanted = request.paused ? [] : await settle("後から渡すシークレットを読めない", [], () => local.sessionSecretsWanted(deps.db, auth));
+  // 一時停止の間は読まず、載せない
+  const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, hasNdfChanges] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
@@ -171,23 +208,19 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     body: {
       request_interval_seconds: interval,
       token,
-      ...(deps.socketUrl === null ? {} : { socket_url: deps.socketUrl }),
+      ...given("socket_url", deps.socketUrl),
       ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),
-      ...(hasInputs ? { has_inputs: true } : {}),
+      ...flagged("has_inputs", hasInputs),
       ...approvalsReply,
-      ...(hasSessionInstructions ? { has_session_instructions: true } : {}),
-      ...(hasAuthLogins ? { has_auth_logins: true } : {}),
-      ...(settingsViewed === null ? {} : { ndf_settings_viewed: settingsViewed }),
-      ...(queueViewed === null ? {} : { queue_run_viewed: queueViewed }),
-      ...(hasNdfChanges ? { has_ndf_setting_changes: true } : {}),
-      ...(documentPlaces === null ? {} : { shared_document_places: documentPlaces }),
-      ...(devDocumentPlaces === null ? {} : { dev_container_document_places: devDocumentPlaces }),
-      ...(sessionNumbers === null ? {} : { session_numbers: sessionNumbers }),
-      ...(sessionProjects === null ? {} : { session_projects: sessionProjects }),
-      ...(secretsWanted.length === 0 ? {} : { session_secrets_wanted: secretsWanted }),
+      ...flagged("has_session_instructions", hasSessionInstructions),
+      ...flagged("has_auth_logins", hasAuthLogins),
+      ...given("ndf_settings_viewed", settingsViewed),
+      ...given("queue_run_viewed", queueViewed),
+      ...flagged("has_ndf_setting_changes", hasNdfChanges),
+      ...activeReply,
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
-      ...(runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) === null ? {} : { has_runtime_update: true }),
+      ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) !== null),
     },
   };
 }

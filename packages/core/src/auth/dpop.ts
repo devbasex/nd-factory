@@ -440,6 +440,60 @@ function reject(
   };
 }
 
+// 2 の行: 登録解除・止めた・期限の後なら理由を、どれでもなければ null を返す
+function goneReason(
+  subject: DpopSubject,
+  nowMs: number,
+): DpopRejectReason | null {
+  if (subject.state === "suspended") return "machine_suspended";
+  if (
+    subject.state === "deleted" ||
+    (subject.tokenExpiresAtMs !== null && subject.tokenExpiresAtMs <= nowMs)
+  )
+    return "machine_deleted";
+  return null;
+}
+
+// 4 の行の登録待ちの照合: 本文の公開鍵とヘッダの JWK が同じで、記したフィンガープリントと合うか
+async function registrationMatches(
+  req: DpopRequest,
+  subject: DpopSubject,
+  jwk: JWK,
+): Promise<boolean> {
+  const bodyKey = await thumbprintOf(req.registrationJwk);
+  return (
+    req.registrationJwk !== undefined &&
+    bodyKey !== null &&
+    constantEquals(bodyKey, subject.jkt) &&
+    sameJwk(req.registrationJwk, jwk)
+  );
+}
+
+// 7 の行: htm・htu・bdh・rqn が要求と合うか
+function boundToRequest(
+  claims: Claims,
+  req: DpopRequest,
+  bodyHash: string,
+): boolean {
+  return (
+    claims.htm === req.method &&
+    withoutQuery(claims.htu) === withoutQuery(req.url) &&
+    claims.bdh === bodyHash &&
+    claims.rqn !== null &&
+    req.requestNonce !== null &&
+    claims.rqn === req.requestNonce
+  );
+}
+
+// 10 の行: proof の nonce が今のサーバーの nonce と合うか
+function serverNonceMatches(claims: Claims, subject: DpopSubject): boolean {
+  return (
+    claims.nonce !== null &&
+    subject.serverNonce !== null &&
+    claims.nonce === subject.serverNonce
+  );
+}
+
 // 1〜13 の行を上から当てる。止める行は書かずに suspend で返す
 async function judge(
   req: DpopRequest,
@@ -458,64 +512,56 @@ async function judge(
     return reject(1, "unauthorized", subject);
   const pending = subject.state === "pending";
   // 2: 登録解除・止めた・期限の後
-  if (!pending) {
-    if (subject.state === "suspended")
-      return reject(2, "machine_suspended", subject);
-    if (
-      subject.state === "deleted" ||
-      (subject.tokenExpiresAtMs !== null && subject.tokenExpiresAtMs <= nowMs)
-    )
-      return reject(2, "machine_deleted", subject);
-  }
+  const gone = pending ? null : goneReason(subject, nowMs);
+  if (gone !== null) return reject(2, gone, subject);
   // 3: proof が無い
   if (req.proof === null) return reject(3, "dpop_invalid", subject);
   // 4: proof のキーが登録したキーと違う。登録待ちは本文の公開鍵とヘッダの JWK が同じで、記したフィンガープリントと合うことも照らす
   if (!registeredKey || view.jwk === null)
     return reject(4, "dpop_invalid", subject);
-  if (pending) {
-    const bodyKey = await thumbprintOf(req.registrationJwk);
-    if (
-      req.registrationJwk === undefined ||
-      bodyKey === null ||
-      !constantEquals(bodyKey, subject.jkt) ||
-      !sameJwk(req.registrationJwk, view.jwk)
-    )
-      return reject(4, "dpop_invalid", subject);
-  }
+  if (pending && !(await registrationMatches(req, subject, view.jwk)))
+    return reject(4, "dpop_invalid", subject);
   // 5: 形が壊れているか署名を検証できない
   const claims = await verifiedClaims(req.proof);
   if (claims === null) return reject(5, "dpop_invalid", subject);
+  const recent = subject.jtis.filter(
+    (entry) => entry.atMs > nowMs - DPOP_JTI_WINDOW_MS,
+  );
+  const rejected = await claimsReject(req, subject, claims, {
+    pending,
+    nowMs,
+    recent,
+  });
+  if (rejected !== null) return rejected;
+  return settle(subject, claims, tokenClass, recent.length, options);
+}
+
+// 6〜10 の行: 署名を検証した主張を要求と照らす。どれにも当たらなければ null
+async function claimsReject(
+  req: DpopRequest,
+  subject: DpopSubject,
+  claims: Claims,
+  at: {
+    readonly pending: boolean;
+    readonly nowMs: number;
+    readonly recent: DpopSubject["jtis"];
+  },
+): Promise<Judged | null> {
   // 6: ath が送った token と合わない
   if (claims.ath !== (await bodyDigest(encoder.encode(req.token))))
     return reject(6, "dpop_invalid", subject);
   // 7: htm・htu・bdh・rqn
   const bodyHash = await bodyDigest(req.body);
-  if (
-    claims.htm !== req.method ||
-    withoutQuery(claims.htu) !== withoutQuery(req.url) ||
-    claims.bdh !== bodyHash ||
-    claims.rqn === null ||
-    req.requestNonce === null ||
-    claims.rqn !== req.requestNonce
-  ) {
+  if (!boundToRequest(claims, req, bodyHash))
     return reject(7, "dpop_invalid", subject);
-  }
   // 8: iat のずれ
-  if (Math.abs(claims.iat - nowMs / 1000) > DPOP_IAT_SKEW_SECONDS)
+  if (Math.abs(claims.iat - at.nowMs / 1000) > DPOP_IAT_SKEW_SECONDS)
     return reject(8, "dpop_invalid", subject, { detail: "clock_skew" });
   // 9: 600 秒以内に受けた jti と同じ
-  const recent = subject.jtis.filter(
-    (entry) => entry.atMs > nowMs - DPOP_JTI_WINDOW_MS,
-  );
-  if (recent.some((entry) => entry.jti === claims.jti))
+  if (at.recent.some((entry) => entry.jti === claims.jti))
     return reject(9, "dpop_replayed", subject);
   // 10: サーバーの nonce（登録待ちは当てない）
-  if (
-    !pending &&
-    (claims.nonce === null ||
-      subject.serverNonce === null ||
-      claims.nonce !== subject.serverNonce)
-  ) {
+  if (!at.pending && !serverNonceMatches(claims, subject)) {
     return reject(
       10,
       "use_dpop_nonce",
@@ -523,10 +569,21 @@ async function judge(
       subject.serverNonce === null ? {} : { nonce: subject.serverNonce },
     );
   }
+  return null;
+}
+
+// 11〜13 の行: 正しい proof を、token の値の種類と jti の枠で止めるか通すかに分ける
+function settle(
+  subject: DpopSubject,
+  claims: Claims,
+  tokenClass: TokenClass,
+  recentCount: number,
+  options: DpopOptions,
+): Judged {
   // 11: 受ける値で、jti の枠が埋まっている
   if (
     (tokenClass === "current" || tokenClass === "unused") &&
-    recent.length >= (options.jtiLimit ?? DPOP_JTI_LIMIT)
+    recentCount >= (options.jtiLimit ?? DPOP_JTI_LIMIT)
   )
     return { kind: "suspend", row: 11, subject };
   // 12: 退いた値か組に無い値を、登録したキーの正しい proof で出した
