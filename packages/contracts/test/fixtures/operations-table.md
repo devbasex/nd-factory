@@ -104,6 +104,7 @@
 | `session_runs.continue` | `/v1/session_runs/continue` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_runs.dismiss` | `/v1/session_runs/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_queue_items.dismiss` | `/v1/session_queue_items/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_queue_order.update` | `/v1/session_queue_order/update` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.create` | `/v1/consultations/create` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.push` | `/v1/consultations/push` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.hand` | `/v1/consultations/hand` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -209,6 +210,7 @@
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |
 | F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |
+| F31 の待機中の並び順（`session_queue_order.*`） | #1580 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |

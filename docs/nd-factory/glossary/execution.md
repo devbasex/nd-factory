@@ -39,6 +39,7 @@
 | 待機 | — | キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。フロントの状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける | 順番待ち、空き待ち | — | `docs/nd-factory/detail/web-foundation.md` |
 | 前工程待ち | — | キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない | 完了待ち | — | `docs/nd-factory/detail/web-foundation.md` |
 | マージ後の確認待ち | — | キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない | 人の作業待ち | — | `docs/nd-factory/detail/local-conversation.md` |
+| 確認の Issue | — | 「マージ後の確認待ち」の Issue に残る確認を、AI が代わりに行うために NDF が流す Issue。キューの行に、確認する元の Issue の番号を持つ。待機中にほかの Issue と同じ行で出し、同じように並び順を変えられる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 着手の条件待ち | — | キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 承認の前 | — | キューの Issue が承認の工程まで来たが、PR がマージ先と衝突しているなどで、計画がまだ承認を問わない状態。揃えば承認待ちになる。人が今答えられないので「承認待ち・問い合わせ」に出さず、待ち・済みに置く。キューに無い実行が承認を待っていても、答えられる承認の依頼が無ければ、こちらに出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 続きから実行 | — | 失敗か中断した Issue の実行を、止まった工程から続ける操作。「再開」は、停止中のセッションに使う | — | — | `docs/nd-factory/detail/web-foundation.md` |
@@ -54,4 +55,7 @@
 | 初回の準備 | — | マシンで初めてセッションか NDF の認証を使う前に、nd ランタイムがコンテナのイメージを用意すること。セッションのイメージの置き場から取り、取れなければ組み立てる（数分かかる）。2 回目からは要らない | — | — | `docs/nd-factory/detail/session-images.md` |
 | セッションのイメージの置き場 | — | 反映のパイプラインが版ごとに組み立てたセッションのイメージ（arm64 と x86_64）を置く ECR Public のリポジトリ。設定のファイルで決め、nd ランタイムは版に書いたダイジェストで取る | — | — | `docs/nd-factory/detail/session-images.md` |
 | 置く前の検査 | — | 反映のパイプラインが、組み立てたセッションのイメージをセッションのイメージの置き場へ置く前に、Kiro の本体が入っていないこと・Claude Code の本体が配布元の要約値と一致すること・道具がすぐ使えることを確認する検査。外れれば置かずに止める | — | — | `docs/nd-factory/detail/session-images.md` |
+| 共通のイメージ | — | どのプロジェクトのセッションにも使うセッションのイメージ（層 `nd-session:<要約値>`）。プロジェクトのイメージの `FROM` になり、プロジェクトの Dockerfile の無いプロジェクトのセッションはこれで始まる | — | — | `docs/nd-factory/detail/session-images.md` |
+| プロジェクトの Dockerfile | — | プロジェクトの主リポジトリの `.ndf/session.Dockerfile`。共通のイメージを `FROM` にして、そのプロジェクトのセッションに要る道具を足す。宛て先のブランチに入ったものだけを使い、設定のページかオーガナイザーが Pull Request で変える | — | — | `docs/nd-factory/detail/session-images.md` |
+| プロジェクトのイメージ | — | nd ランタイムがプロジェクトの Dockerfile から PC の上で組み立てるセッションのイメージ（`nd-project:<要約値>`）。置き場には置かない。組み立てられなければ、セッションは共通のイメージで始まり、理由をフロントに出す | — | — | `docs/nd-factory/detail/session-images.md` |
 | Kiro の入口 | — | セッションのイメージの PATH に置く小さな `kiro-cli`。Kiro は再配布を許さないので本体をイメージに入れず、初めて使うときに配布元から取って照合して入れ、そのまま本体を実行する。操作の記録の「入口」とは別のもの | — | — | `docs/nd-factory/detail/session-images.md` |

@@ -63,6 +63,8 @@
     "account": {
       "title": "Account",
       "settings": "Settings",
+      "secrets": "Secrets",
+      "notifications": "Notifications",
       "machines": "Machines",
       "ndf": "NDF settings",
       "team": "Team",
@@ -334,6 +336,7 @@
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
       "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
+      "order_unavailable": "NDF in this session does not accept a waiting order. Update NDF to reorder in the progress panel",
       "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
       "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",
       "docker_too_old": "Docker on the machine is too old. Upgrade to 26 or later, then try again",
@@ -1681,6 +1684,11 @@
         "always": "Always pass",
         "ask": "Pass only when chosen at start"
       },
+      "kept": "You canceled your input. You can return to what you entered until you leave this page",
+      "backToInput": "Back to input",
+      "chooseProjects": "Choose the projects to pass this to",
+      "more": "Change type, timing, projects, description, or tool",
+      "moreProject": "Change type, timing, description, or tool",
       "add": "Register a secret",
       "create": "Register",
       "save": "Save",
@@ -1708,6 +1716,7 @@
         "notFound": "No matching tools. Choose \"Other\" to fill in the fields yourself",
         "other": "Other",
         "otherNote": "Decide the name, how to pass it, and when to pass it yourself.",
+        "pick": "Choose from tools",
         "repick": "Choose another tool",
         "addOf": "Register a secret for {{name}}",
         "how": "How to issue",
@@ -3144,6 +3153,8 @@
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
       "releaseName": "Release ({{name}})",
+      "verify": "Check",
+      "verifyOf": "Check of #{{issue}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {
@@ -3196,6 +3207,7 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
+        "verifyQueued": "Check {{name}} is waiting",
         "conditions_one": "{{count}} thing to check",
         "conditions_other": "{{count}} things to check",
         "answer": "Answer",
@@ -3239,6 +3251,17 @@
       "cardEmpty": {
         "moving": "Nothing is running",
         "waiting": "No Issues are waiting their turn"
+      },
+      "order": {
+        "handle": "Reorder {{name}}",
+        "top": "Move to top",
+        "up": "Move up",
+        "down": "Move down",
+        "menu": "Move {{name}}",
+        "scope": "The order is kept per repository. Issues cannot be swapped with another repository's Issues",
+        "sending": "Passing the order to NDF",
+        "failed": "The order could not be changed, so it was put back. Reason: {{reason}}",
+        "unknown": "No result came back from NDF"
       }
     },
     "ask": {
@@ -3991,11 +4014,11 @@
         "saved": "Change saved",
         "invalid": "This value cannot be set. Check the range and format",
         "remove": "Remove value",
-        "removeTitle": "Remove the {{scope}} value",
-        "removeNext": "After you remove the value of {{key}}, the {{scope}} value ({{value}}) takes effect at this place.",
-        "removeUnknown": "This removes the value of {{key}}. The next value in effect at this place appears after the change is applied.",
-        "removeUser": "Removes the User value of {{key}}. On all of your machines, the machine or repository value, or the default, takes effect.",
+        "removeNext": "After removal, the {{scope}} value ({{value}}) takes effect at this place.",
+        "removeUnknown": "The value in effect at this place after removal appears once the change is applied.",
+        "removeUser": "After removal, the machine or repository value, or the default, takes effect on all of your machines.",
         "removed": "Removal saved",
+        "undo": "Undo",
         "withdraw": "Withdraw change",
         "withdrawn": "Change withdrawn",
         "conflict": "The value changed before your change was applied. It is now {{current}}; you tried to save {{value}}.",

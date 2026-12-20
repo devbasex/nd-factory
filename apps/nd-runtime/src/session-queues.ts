@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName } from "@nd-factory/contracts/ndf-run";
+import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName, ndfTakesOrder } from "@nd-factory/contracts/ndf-run";
 import {
   QUEUE_ITEMS_MAX,
   QUEUE_OUTPUT_MAX,
@@ -112,6 +112,8 @@ const statusOutput = z.looseObject({
     concurrency: looseInt,
     running: looseInt,
     repos: z.array(z.unknown()).nullish().catch(null),
+    // 待機中の並び順を受けるか（#1580）
+    order: z.unknown().optional(),
   }),
   items: z.array(z.unknown()),
 });
@@ -128,6 +130,8 @@ const queueItemSchema = z.looseObject({
   reason: looseText,
   title: looseText,
   position: looseInt,
+  // 確認の Issue が確かめる元の Issue の番号（#1580）。返さない前の NDF では無い
+  verifies: looseInt,
   // 項目が無い（前の NDF）と、形の違うものを分ける
   waits: z.array(z.unknown()).optional().catch(undefined),
 });
@@ -186,7 +190,7 @@ const lastJson = (stdout: string, mask: Mask): unknown => JSON.parse(stdout.trim
 function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { kind, name, repo, result, reason, title, position, waits } = parsed.data;
+  const { kind, name, repo, result, reason, title, position, waits, verifies } = parsed.data;
   const item = queueItem.safeParse({
     kind: word(kind),
     repo: repoName(repo),
@@ -196,6 +200,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
     position: atLeast(position, 1),
+    ...(verifies != null && verifies >= 1 ? { verifies } : {}),
     waits:
       waits === undefined
         ? null
@@ -334,6 +339,8 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     concurrency: atLeast(metrics.concurrency, 1),
     running: atLeast(metrics.running, 0),
     items: planned,
+    // 並び順を受けるのは、今の名前（supervisor）を受ける版だけ
+    ...(command === "supervisor" && ndfTakesOrder(metrics) ? { order: true as const } : {}),
   };
 }
 

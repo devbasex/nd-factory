@@ -2846,6 +2846,37 @@
       }
     ],
 
+    "session_queue_order.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "order_unavailable",
+        "status": 409
+      }
+    ],
+
     "consultations.create": [
       {
         "code": "item_invalid",

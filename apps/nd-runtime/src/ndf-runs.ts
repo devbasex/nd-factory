@@ -1,4 +1,4 @@
-import { askIdOf, NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking } from "@nd-factory/contracts/ndf-run";
+import { askIdOf, NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
@@ -62,6 +62,15 @@ export async function answerSupervisor(ndf: CommandRunner, path: string, waiting
   }
   const { reply } = waiting;
   const { state, text } = await runNdf(supervisor, path, ndfSupervisorAskArgs(answer.word === "approved" ? reply.approved : `${reply.rejected}${answer.reason ?? ""}`), signal);
+  return { state, text };
+}
+
+/**
+ * 待機中の並び順を、打つ所（path）のリポジトリの計画へ渡す（#1580）。並び順を受けるのは `supervisor` の名前を受ける版だけなので、前の名前では打ち直さない。
+ * 受けない前の版は unusable。止める合図のほかでは投げない
+ */
+export async function orderSupervisor(ndf: CommandRunner, path: string, names: readonly string[], signal?: AbortSignal): Promise<NdfCommandResult> {
+  const { state, text } = await runNdf(ndf, path, ndfSupervisorOrderArgs(names), signal);
   return { state, text };
 }
 

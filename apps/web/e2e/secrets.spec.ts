@@ -1,66 +1,20 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
+import { type LocalWorld, serveLocal } from "./support/local-server.ts";
 import { oddChoices, overflowingLabels, smallTargets } from "./support/measure.ts";
-import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
+import { SECRETS_PROJECT as PROJECT, secretsWorld } from "./support/secrets-world.ts";
 
 // シークレットの登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「画面」）。本番の配信の画面で、キーボードの操作・
 // 見た目と、値が端末に残らないことを確かめる。値は作り物だけを使う
 
 const VALUE = "example-secret-value";
 const NAME = "ACME_API_KEY";
-const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 
 type Row = Record<string, unknown>;
 
-// 呼ばれた操作の記録から、今の行を作る
-function serverSecrets(world: LocalWorld): Row[] {
-  let rows: Row[] = [];
-  for (const { name, item } of world.calls) {
-    const { value, idempotency_key: _key, holder: _holder, ...fields } = item as Row;
-    if (name === "secrets.create") {
-      rows.push({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${rows.length + 1}`, holder_id: USER_ID, description: null, has_value: value !== undefined, updated_by: USER_ID, updated_at: CREATED_AT, version: 1, ...fields });
-    }
-    if (name === "secrets.update") rows = rows.map((row) => (row["secret_id"] === fields["secret_id"] ? { ...row, ...fields, has_value: true, version: Number(row["version"]) + 1 } : row));
-    if (name === "secrets.delete") rows = rows.filter((row) => row["secret_id"] !== fields["secret_id"]);
-  }
-  return rows;
-}
-
 async function serve(page: Page): Promise<LocalWorld> {
-  const world = newWorld();
-  world.replies = {
-    "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
-    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]),
-    "users.get": {
-      ok: true,
-      item: {
-        user_id: USER_ID,
-        display_name: "acme",
-        locale: "ja",
-        conversation_language: "ja",
-        time_zone: "Asia/Tokyo",
-        created_at: CREATED_AT,
-        logins: [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }],
-        version: 1,
-      },
-    },
-    "notification_targets.list": listOf([]),
-    "allowed_domains.list": listOf([]),
-    get "secrets.list"() {
-      return listOf(serverSecrets(world));
-    },
-    get "secrets.create"() {
-      return { ok: true, item: serverSecrets(world).at(-1) };
-    },
-    get "secrets.update"() {
-      return { ok: true, item: serverSecrets(world).at(-1) };
-    },
-    get "secrets.delete"() {
-      return { ok: true, item: { secret_id: world.calls.at(-1)?.item["secret_id"] } };
-    },
-  };
+  const world = secretsWorld();
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   return world;
@@ -106,14 +60,23 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   await expect(section(page)).toContainText("シークレットはまだありません");
   await expect(section(page)).toContainText("次にセッションを開始するか再開したときから渡ります");
 
-  // 登録。欄を開くと見出しへ、戻ると一覧のボタンへフォーカスが移る
+  // 登録。欄を開くと見出しへ、戻ると一覧のボタンへフォーカスが移る。ツールは選ばなくてよい
   await section(page).getByRole("button", { name: "シークレットを登録" }).click();
-  await expect(section(page).getByRole("heading", { name: "シークレットを登録" })).toBeFocused();
-  await section(page).getByRole("button", { name: "その他", exact: true }).click();
   await expect(section(page).getByRole("heading", { name: "シークレットを登録" })).toBeFocused();
   await section(page).getByLabel("名前", { exact: true }).fill(NAME);
   await section(page).getByLabel("値", { exact: true }).fill(VALUE);
-  await section(page).getByRole("checkbox").first().check();
+  // 渡すプロジェクトの候補が 1 つなので、選んであり、既定のまま渡る先を見せる
+  await expect(section(page).locator('[data-part="defaults"]')).toHaveText("環境変数・いつも渡す・渡すプロジェクト: acme-web");
+
+  // 書きかけでやめても確かめず、「入力に戻る」で戻せる。書きかけの値は端末に残らない
+  await section(page).getByRole("button", { name: "キャンセル", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(section(page).getByLabel("値", { exact: true })).toHaveCount(0);
+  expect(await leaked(page)).toEqual([]);
+  await section(page).getByRole("button", { name: "入力に戻る" }).click();
+  await expect(section(page).getByLabel("値", { exact: true })).toHaveValue(VALUE);
+  await section(page).locator('[data-part="secret-more"] > summary').click();
+  await expect(section(page).getByRole("checkbox", { name: "acme-web" })).toBeChecked();
   expect(await smallTargets(page)).toEqual([]);
   expect(await oddChoices(page)).toEqual([]);
   await section(page).getByRole("button", { name: "登録", exact: true }).click();
@@ -121,8 +84,10 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "user", name: NAME, value: VALUE, project_ids: [PROJECT] })]);
   expect(await leaked(page)).toEqual([]);
 
-  // 変更。値を空のままにすると、値を送らない
+  // 変更。押した行のすぐ下に欄が開く。値を空のままにすると、値を送らない
   await row(page).getByRole("button", { name: `${NAME} を変更` }).click();
+  await expect(section(page).locator(`[data-secret="${NAME}"] + [data-part="secret-pane"]`).getByLabel("新しい値")).toBeVisible();
+  await section(page).locator('[data-part="secret-more"] > summary').click();
   await section(page).getByLabel("渡すとき").selectOption("ask");
   await section(page).getByRole("button", { name: "保存", exact: true }).click();
   await expect(row(page)).toContainText("開始時に選んだ回だけ渡す");
@@ -156,16 +121,16 @@ for (const colorScheme of ["light", "dark"] as const) {
     await add.focus();
     await page.keyboard.press("Enter");
     await sound();
-    await section(page).getByRole("button", { name: "その他", exact: true }).click();
+    await section(page).locator('[data-part="secret-more"] > summary').click();
     await section(page).getByLabel("渡し方").selectOption("file");
     await expect(section(page).locator("textarea")).toBeVisible();
     await sound();
-    // 書きかけなら、捨ててよいかを確かめる
-    await page.keyboard.press("Escape");
-    await page.getByRole("dialog").getByRole("button", { name: "入力を続ける" }).click();
-    await section(page).getByLabel("渡し方").selectOption("env");
+    // 書きかけでも確かめずに戻り、「入力に戻る」を出す
     await section(page).getByLabel("渡し方").press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(add).toBeFocused();
+    await expect(section(page).getByRole("button", { name: "入力に戻る" })).toBeVisible();
+    await sound();
   });
 }
 
@@ -182,6 +147,11 @@ test("幅 360 px でも案内と欄が重ならず、キーボードだけでツ
     for (let i = 0; i < 30 && !(await target.evaluate((element) => element === document.activeElement)); i++) await page.keyboard.press("Tab");
     await expect(target).toBeFocused();
   };
+  // ツールは任意で、畳んだ欄の「ツールから選ぶ」から選ぶ
+  await tabTo(section(page).locator('[data-part="secret-more"] > summary'));
+  await page.keyboard.press("Enter");
+  await tabTo(section(page).getByRole("button", { name: "ツールから選ぶ" }));
+  await page.keyboard.press("Enter");
   await tabTo(section(page).getByLabel("ツールを検索"));
   await page.keyboard.type("redash");
   await tabTo(section(page).getByRole("button", { name: "Redash", exact: true }));
