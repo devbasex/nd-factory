@@ -562,7 +562,7 @@ describe("置き場と拡張子（*.ts・*.tsx）ごとに掛かる no-restricte
   const groupOf = (message: string): string => {
     if (message.includes("決定 140")) return "tsx";
     if (message.includes("I14")) return "route";
-    if (message.includes("画面の通信の部品")) return "fetch";
+    if (message.includes("フロントの通信の部品")) return "fetch";
     return "boundary";
   };
 

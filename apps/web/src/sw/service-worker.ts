@@ -1,7 +1,7 @@
 import { webConfigSchema } from "@nd-factory/contracts/web-config";
 import { CACHE_PREFIX, classifyRequest, nextConfigSeq, pickNewestConfig, saveConfig } from "./cache-rules.ts";
 
-// 画面の殻と設定の値だけを保存する Service Worker。開いているタブには読み込んだ版の 1 揃いを返し続け（#12 の決定 2）、
+// フロントの殻と設定の値だけを保存する Service Worker。開いているタブには読み込んだ版の 1 揃いを返し続け（#12 の決定 2）、
 // 画面（update.ts）が切り替えを頼んだときだけ、どのタブの受け持ちも一度にこの版へ移す
 
 // 通知（Web Push）も受けて出し、押したら通知の指す画面を開く

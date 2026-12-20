@@ -6,7 +6,7 @@ import { SECRET_TOOLS } from "./secret-tools.ts";
 
 // PC の認証情報を転送するときに、nd ランタイムが探す場所と、候補ごとに推す扱い（docs/nd-factory/secret-transfer.md の「見つける場所」「推す扱い」）。
 // 正本は data/secret-sources.json で、読み込むときに形を照合する。判定は名前と種類と場所だけで行い、値は使わない。
-// 画面も読むので node: の組み込みを使わない
+// フロントも読むので node: の組み込みを使わない
 
 /** nd ランタイムの読み手。足すときは、この一覧と nd ランタイムに読み手を 1 つずつ足す */
 export const secretSourceReader = z.enum(["shell", "aws_config", "aws_credentials", "gcloud_adc", "config_file", "docker", "ssh", "login", "ndf_auth"]);
@@ -25,7 +25,7 @@ const source = z.strictObject({
   path: secretLocation,
   // ファイルの候補を登録する名前（ファイルの置き場を指す環境変数）
   name: secretName.optional(),
-  // 登録で選べるツールの id。渡し方の初期値と、画面の案内に使う
+  // 登録で選べるツールの id。渡し方の初期値と、フロントの案内に使う
   tool: z.string().refine((id) => toolIds.has(id), { message: "secret-tools.json に無い id" }).optional(),
 });
 export type SecretSource = z.infer<typeof source>;
@@ -49,7 +49,7 @@ export const SECRET_CANDIDATES_MAX = 256;
 export const secretAdvice = z.enum(["copy", "login", "refused", "unneeded"]);
 export type SecretAdvice = z.infer<typeof secretAdvice>;
 
-/** 推す扱いの理由。画面は理由ごとに文と代わりの方法を出す */
+/** 推す扱いの理由。フロントは理由ごとに文と代わりの方法を出す */
 export const secretAdviceReason = z.enum([
   "known_tool",
   "secret_suffix",
@@ -83,7 +83,7 @@ const ADVICE_OF: Readonly<Record<SecretAdviceReason, SecretAdvice>> = {
 
 /**
  * 候補 1 件。値の欄は形の上で持たない。name は登録する名前で、ログインと NDF の認証の候補は null。
- * bytes はファイルの大きさで、環境変数は null（値を評価しないと分からないため）。selected は画面で選んだ状態で始めるか
+ * bytes はファイルの大きさで、環境変数は null（値を評価しないと分からないため）。selected はフロントで選んだ状態で始めるか
  */
 export const secretCandidate = z.strictObject({
   name: secretName.nullable(),

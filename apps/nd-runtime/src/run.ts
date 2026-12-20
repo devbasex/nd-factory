@@ -1205,7 +1205,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       case "stopped":
         stopReason = result.reason;
         log("stopped", { reason: result.reason, status: result.status });
-        io.err(result.reason === "clock_skew" ? "PC の時計を合わせてください" : "画面で登録し直してください");
+        io.err(result.reason === "clock_skew" ? "PC の時計を合わせてください" : "フロントで登録し直してください");
         return { exit: result.exitCode };
       case "limited": {
         const until = at + result.retryAfterSeconds * 1000;

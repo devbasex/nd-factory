@@ -51,7 +51,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
       io.err(`状態ファイルが無いか読めませんが、端末キーのファイルが残っています: ${leftovers.join("、")}`);
       io.err(
         "キーを上書きしないので止めます。state.json を戻してください。" +
-          "このキーの登録を画面で解除したうえで再作成するときは、上のファイルを別の場所へ移動してから init を実行してください",
+          "このキーの登録をフロントで解除したうえで再作成するときは、上のファイルを別の場所へ移動してから init を実行してください",
       );
       return 1;
     }
@@ -76,13 +76,13 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
       const machineId = knownId ?? "（不明）";
       if (!opts.force) {
         io.err(
-          `このPC（${machineId}）は登録待ちか使用中です。先に画面で登録を解除してください。` +
+          `このPC（${machineId}）は登録待ちか使用中です。先にフロントで登録を解除してください。` +
             "それでも再作成するときは --new-key --force を実行してください",
         );
         return 1;
       }
       if (knownId === undefined) {
-        io.err("PC の ID が分からないので、確認つきの再作成ができません。先に画面で登録を解除してください");
+        io.err("PC の ID が分からないので、確認つきの再作成ができません。先にフロントで登録を解除してください");
         return 1;
       }
       io.out(`再作成する PC の ID: ${machineId}`);
@@ -139,7 +139,7 @@ export async function initCommand(dir: string, opts: InitOptions, io: Io, deps: 
   io.out(`端末キーを作成しました。保管庫: ${store}`);
   io.out(`保存先: ${join(dir, KEY_FILES[store])}`);
   io.out(`フィンガープリント: ${fingerprint}`);
-  io.out("次に、画面で PC を登録して登録トークンを取得し、register を実行してください");
+  io.out("次に、フロントで PC を登録して登録トークンを取得し、register を実行してください");
   return 0;
 }
 

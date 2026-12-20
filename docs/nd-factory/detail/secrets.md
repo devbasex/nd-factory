@@ -29,7 +29,7 @@ API キー・npm などのレジストリの token・DB の接続情報を、利
 | 鍵とテーブル | `infra/lib/secret-store.ts` | 値を暗号化する KMS の鍵と、テーブル `secrets` を作る |
 | 控えから戻すコマンド | `infra/bin/secret-store-restore.ts`・`infra/lib/secret-store-restore.ts` | 時点の控えを別のテーブルへ復元し、今に無い行だけを暗号文のまま写す。後のファイルが、AWS を呼ばずに戻す行を決める |
 | 行の形 | `packages/contracts/src/rows/secrets.ts` | シークレット・暗号文・名前・消した記録の 4 つの行と、暗号化の文脈・値の上限 |
-| 断る名前と値 | `packages/contracts/src/secret-rules.ts` | [断る名前と値](#登録する操作) の判定。画面からの登録と [PC から転送](../secret-transfer.md) が同じものを使い、API と nd ランタイムが読む |
+| 断る名前と値 | `packages/contracts/src/secret-rules.ts` | [断る名前と値](#登録する操作) の判定。フロントからの登録と [PC から転送](../secret-transfer.md) が同じものを使い、API と nd ランタイムが読む |
 | PC から転送の探す場所と推す扱い | `packages/contracts/data/secret-sources.json`・`packages/contracts/src/secret-sources.ts` | [PC から転送](../secret-transfer.md#見つける場所) で探す場所の一覧・転送の候補の形・候補ごとの推す扱いの判定。値の欄を持たない |
 | 転送の候補を探す読み手 | `apps/nd-runtime/src/secret-scan.ts` | 決めた場所だけを読み、名前・種類・場所・大きさ・推す扱いだけの候補を作る。読んだ中身はその場で捨てる。API とのやりとりはまだ無い |
 | 操作の形 | `packages/contracts/src/operations/secrets.ts` | 操作の入力・応答・理由のコード |

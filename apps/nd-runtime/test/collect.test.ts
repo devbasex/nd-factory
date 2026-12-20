@@ -172,7 +172,7 @@ describe("collectCommand", () => {
   it("hook が受け取った文が、置いた後の会話ログに載ったかを返す。前に載った同じ文と、置き場の外の会話ログでは、載ったとしない（#841）", async () => {
     const container = await makeContainer(root, "c1");
     const { id, dir } = container;
-    const text = "（nd-factory の画面から ops が送った）\n\"続けて\" と答えて";
+    const text = "（nd-factory のフロントから ops が送った）\n\"続けて\" と答えて";
     const row = `${JSON.stringify({ type: "user", message: { role: "user", content: `Stop hook blocking error from command "Stop": ${text}\n` } })}\n`;
     const log = await addContainerSession(container, "w-org", { content: row });
     const fileOf = (kind: string): string => join(dir, "messages", `w-org.${kind}`);
@@ -197,7 +197,7 @@ describe("collectCommand", () => {
   it("Claude Code が山かっこの語の前に \\ を足して会話ログに書いても載ったとし、違う文だけが載ったときは載ったとしない（#1418）", async () => {
     const container = await makeContainer(root, "c1");
     const { id, dir } = container;
-    const sent = (body: string) => `（nd-factory の画面から ops が送った）\n「流し始めました: ${body}」の形で答えて`;
+    const sent = (body: string) => `（nd-factory のフロントから ops が送った）\n「流し始めました: ${body}」の形で答えて`;
     const rowOf = (text: string) => `${JSON.stringify({ type: "user", message: { role: "user", content: `Stop hook blocking error from command "Stop": ${text}\n` } })}\n`;
     const log = await addContainerSession(container, "w-org", { content: "" });
     const fileOf = (kind: string): string => join(dir, "messages", `w-org.${kind}`);

@@ -2,11 +2,11 @@
 
 この文書は `docs/nd-factory/glossary.json` から作る。手で直さない。索引は `docs/nd-factory/glossary.md` にある。
 
-AI のオーガナイザー・オーガナイザーの実行・会話の項目・付属の画面
+AI のオーガナイザー・オーガナイザーの実行・会話の項目・付属のページ
 
 | 語 | 識別子 | 意味 | 廃止した語 | 廃止した識別子 | SSOT |
 | --- | --- | --- | --- | --- | --- |
 | AI のオーガナイザー | — | プロジェクトの中で利用者が立て、立てた人の委任で nd-factory の MCP のツールを使って開発を回す AI のエージェント。承認は確定しない | — | — | `docs/nd-factory/detail/organizer.md` |
 | オーガナイザーの実行 | — | AI のオーガナイザーが動く 1 回の実行。NDF を起動せず、MCP のツールを持つ claude を動かす | — | — | `docs/nd-factory/detail/organizer.md` |
 | 会話の項目 | — | オーガナイザーの会話に追記だけで並ぶもの（人の指示・質問・起票の依頼、オーガナイザーの答え、フェーズの報告、承認待ち、状態） | — | — | `docs/nd-factory/detail/organizer.md` |
-| 付属の画面 | — | 会話のリンクとナビゲーションから開く、会話以外の画面（承認待ち・問い合わせ・承認・設定） | — | — | `docs/nd-factory/detail/organizer.md` |
+| 付属のページ | — | 会話のリンクとナビゲーションから開く、会話以外のページ（承認待ち・問い合わせ・承認・設定） | 付属の画面 | — | `docs/nd-factory/detail/organizer.md` |

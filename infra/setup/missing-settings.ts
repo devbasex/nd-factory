@@ -26,7 +26,7 @@ async function checkGoogleClientId(ctx: MissingContext): Promise<MissingItem[]> 
   return [
     {
       key: "google_client_id",
-      text: `Google のクライアントの ID が無い。画面はログインの設定を待つ。${IDP_DOC} の順でクライアントを作り、設定のファイルの login.google.client_id に書いて diff と deploy を打ち直す`,
+      text: `Google のクライアントの ID が無い。フロントはログインの設定を待つ。${IDP_DOC} の順でクライアントを作り、設定のファイルの login.google.client_id に書いて diff と deploy を打ち直す`,
     },
   ];
 }

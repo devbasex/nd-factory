@@ -31,27 +31,27 @@ export const ND_RUNTIME_VERSION = typeof __ND_RUNTIME_VERSION__ === "string" ? _
 
 const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   setup --api <URL> --code <登録コード> [--distribution-key <フィンガープリント>] [--name <名前>] [--key-storage file]
-                                             画面に出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える
+                                             フロントに出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える
                                              （--key-storage file は端末キーをファイルに置く。画面ログインの無い常駐で使うとき）
   init [--new-key [--force]] [--key-storage file]
                                              端末キーを OS のキーの保管庫に作成する（--key-storage file はファイルに置く）
   register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
                                              登録トークンを標準入力で受け、最初のハートビートを送る
-  run                                        常駐して、コンテナの中の会話を画面へ送る（常駐サービスが実行する）
+  run                                        常駐して、コンテナの中の会話をフロントへ送る（常駐サービスが実行する）
   status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
   pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
   install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
-  dev-containers [add <名前>]                 自分で作成したコンテナのうち画面に出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
+  dev-containers [add <名前>]                 自分で作成したコンテナのうちフロントに出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
                                              （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
-  dev-containers input <on|off>              自分で作成したコンテナの会話への、画面からの送信と回答を許可する・止める（既定は off）
+  dev-containers input <on|off>              自分で作成したコンテナの会話への、フロントからの送信と回答を許可する・止める（既定は off）
   hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
   hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
-  hook [wait]                                会話の様子を nd ランタイムへ知らせ、画面からの回答とメッセージを受け取る（Claude Code の hook が実行する）
-  statusline                                 モデル・使用率・料金を端末に 1 行で出し、画面へ送るファイルに書く（Claude Code の statusLine が実行する）
+  hook [wait]                                会話の様子を nd ランタイムへ知らせ、フロントからの回答とメッセージを受け取る（Claude Code の hook が実行する）
+  statusline                                 モデル・使用率・料金を端末に 1 行で出し、フロントへ送るファイルに書く（Claude Code の statusLine が実行する）
   nd-doc                                     コンテナの中で、共有文書を公開・取得・一覧・削除する（コンテナの中の nd-doc が実行する）
-  nd-approvals                               コンテナの中で、nd ランタイムが画面へ送る承認の行を 1 行ずつ出す（コンテナの中の nd-approvals が実行する）
+  nd-approvals                               コンテナの中で、nd ランタイムがフロントへ送る承認の行を 1 行ずつ出す（コンテナの中の nd-approvals が実行する）
   nd-approvals answer|escalate|withdraw      コンテナの中で、オーガナイザーがワーカーとレフェリーの依頼を捌く（自分で回答する・人へ出す・取り下げる）
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
@@ -150,7 +150,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" }, "key-storage": { type: "string" } }, io);
         if (args === null) return EXIT_USAGE;
         if (args.api === undefined || args.code === undefined) {
-          io.err("--api と --code を指定してください。画面のコマンドをそのままコピーしてください");
+          io.err("--api と --code を指定してください。フロントのコマンドをそのままコピーしてください");
           return EXIT_USAGE;
         }
         const keyStorage = keyStorageOrNull(args["key-storage"], io);

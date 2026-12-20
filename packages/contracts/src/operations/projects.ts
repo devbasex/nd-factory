@@ -104,7 +104,7 @@ const installationRow = z.strictObject({
   readers: z.int().min(0).max(READERS_MAX).nullable(),
 });
 
-// 開いている GitHub の Issue の行。開始の画面（R17）が、勧める作業として出す（docs/nd-factory/detail/web-screens.md）。
+// 開いている GitHub の Issue の行。開始のページ（R17）が、勧める作業として出す（docs/nd-factory/detail/web-screens.md）。
 // rank は NDF の棚卸しの順位で、無ければ null（画面は順位順、無ければ更新の新しい順に並べる）
 const issueCandidateRow = z.strictObject({
   project_id: idOf("prj"),

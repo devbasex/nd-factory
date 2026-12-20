@@ -90,7 +90,7 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
     const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
     if (!webOriginReported) {
       webOriginReported = true;
-      log.error("画面の URL の環境変数が無いか形が違うので、共有文書の置き場を伝えられない", { env: API_ENV_NAMES.webOrigin });
+      log.error("フロントの URL の環境変数が無いか形が違うので、共有文書の置き場を伝えられない", { env: API_ENV_NAMES.webOrigin });
     }
     const response = await handle(event, deps, local, approvals, log).catch((error: unknown) => {
       const cause = error instanceof Error && error.cause instanceof Error ? { cause: error.cause.name } : {};

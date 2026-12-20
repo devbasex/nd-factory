@@ -416,7 +416,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
         if (write !== null) await commitGuarded(guard, write);
       });
     } catch (error) {
-      log.warn("画面の状態を保存できない", { kind, error: error instanceof Error ? error.name : "unknown" });
+      log.warn("フロントの状態を保存できない", { kind, error: error instanceof Error ? error.name : "unknown" });
     }
   }
 

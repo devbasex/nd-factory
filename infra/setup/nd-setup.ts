@@ -163,7 +163,7 @@ export async function synthesize(
   await deps.files.removeDir(out);
 
   const build = await deps.run("npm", ["run", "build", "-w", "apps/web"], { cwd: deps.repoRoot });
-  if (build !== 0) throw new SynthError(`画面のビルドが失敗した（終了コード ${build}）`);
+  if (build !== 0) throw new SynthError(`フロントのビルドが失敗した（終了コード ${build}）`);
 
   const synth = await deps.run("npx", cdk(["synth", "-q", "--profile", target.profile, "-o", out]), {
     cwd: infraDir(deps),

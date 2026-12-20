@@ -147,7 +147,7 @@ describe("nd-runtime dev-containers", () => {
   it("一覧に出すものと、外したものを理由と一緒に出し、run に見直しを知らせる", async () => {
     const { code, out } = await command(null);
     expect(code).toBe(0);
-    const border = out.findIndex((line) => line.startsWith("画面に出さないコンテナ"));
+    const border = out.findIndex((line) => line.startsWith("フロントに出さないコンテナ"));
     expect(out.slice(0, border).join("\n")).toMatch(/mine[^]*sleeping: 停止中/);
     const excluded = out.slice(border);
     expect(lineOf(excluded, "run-by-hand")).toContain("自分のコンテナと確認できません");

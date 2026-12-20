@@ -1,7 +1,7 @@
 import { SECRET_VALUE_MAX_BYTES } from "./rows/secrets.ts";
 
-// 登録できない名前と値の判定（docs/nd-factory/detail/secrets.md の「登録する操作」）。画面からの登録と PC からの転送が同じものを使い、
-// API と nd ランタイムが同じものを読む（docs/nd-factory/secret-transfer.md の「推す扱い」。Value 13）。画面も読むので node: の組み込みを使わない
+// 登録できない名前と値の判定（docs/nd-factory/detail/secrets.md の「登録する操作」）。フロントからの登録と PC からの転送が同じものを使い、
+// API と nd ランタイムが同じものを読む（docs/nd-factory/secret-transfer.md の「推す扱い」。Value 13）。フロントも読むので node: の組み込みを使わない
 
 // 実行の動きを変える名前・nd-factory と NDF が使う名前・今のログインに勝つ名前。末尾の _ は、その頭を持つ名前のすべて
 const RESERVED = [

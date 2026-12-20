@@ -44,7 +44,7 @@ const CLONE_ROOT = "/work";
 
 /**
  * 会話とは別に、会話の作業フォルダーで bash を開くコマンド（#1518）。渡したシークレットは、コンテナのシェルが始まるときに環境変数へ入る。
- * 画面が作ったコンテナだけで出し、ほかは null。テストが使う @internal
+ * フロントが作ったコンテナだけで出し、ほかは null。テストが使う @internal
  */
 export function shellCommand(containerId: string, container: Pick<ContainerRow, "repository"> | null): string | null {
   if (!SESSION_CONTAINER.test(containerId) || container === null) return null;
@@ -76,7 +76,7 @@ function CommandBlock({ command, copyKey }: { command: string; copyKey: MessageK
   );
 }
 
-// 「ターミナルに接続」のダイアログ。画面が作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
+// 「ターミナルに接続」のダイアログ。フロントが作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
 function TerminalDialog({ session, container, onClose }: { session: SessionRow; container: ContainerRow | null; onClose: () => void }) {
   const { t } = useI18n();
   const { command, attach } = connectCommand(session);
