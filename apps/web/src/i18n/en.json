@@ -76,7 +76,9 @@
       "offline": "Not connected",
       "machine_one": "{{machine}}: {{count}} active",
       "machine_other": "{{machine}}: {{count}} active",
-      "account": "Claude account"
+      "account": "Claude account",
+      "service": "nd-factory {{service}}",
+      "versions": "nd-factory {{service}} ・ NDF {{ndf}}"
     },
     "search": {
       "title": "Search and commands",
@@ -2994,6 +2996,7 @@
       "stale": "(old value)",
       "details": "Details",
       "version": "Claude Code {{version}}",
+      "ndfVersion": "NDF {{version}}",
       "account": "Account {{account}}"
     },
     "contextLimit": {
@@ -3582,7 +3585,7 @@
   },
   "settings": {
     "title": "Settings",
-    "serviceVersion": "Version {{version}} (commit {{commit}})",
+    "serviceVersion": "nd-factory {{version}} (commit {{commit}})",
     "attentionCount_one": "{{count}} needs attention",
     "attentionCount_other": "{{count}} need attention",
     "attention": {

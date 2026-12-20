@@ -66,6 +66,8 @@ function BarCell({ cell, now, stale }: { cell: StatusCell; now: number; stale: b
       return <span data-cell="effort">{t("local.status.effort", { effort: cell.text })}</span>;
     case "version":
       return <span data-cell="version">{t("local.status.version", { version: cell.text })}</span>;
+    case "ndf":
+      return <span data-cell="ndf">{t("local.status.ndfVersion", { version: cell.text })}</span>;
     case "account":
       return <span data-cell="account">{t("local.status.account", { account: cell.text })}</span>;
     default:
@@ -74,14 +76,14 @@ function BarCell({ cell, now, stale }: { cell: StatusCell; now: number; stale: b
 }
 
 /** モデルとコンテキストの行を押して「詳しく」を開くまで隠す項目。利用上限は注意か警告のとき、更新の時刻は古い値の印のときだけ、いつも出す */
-const DETAILS: ReadonlySet<StatusCell["id"]> = new Set(["effort", "cost", "limit_5h", "limit_7d", "updated", "version", "account"]);
+const DETAILS: ReadonlySet<StatusCell["id"]> = new Set(["effort", "cost", "limit_5h", "limit_7d", "updated", "version", "ndf", "account"]);
 const isFolded = ({ id, tone }: StatusCell, stale: boolean): boolean => DETAILS.has(id) && tone === "plain" && !(stale && id === "updated");
 
-/** R17 の入力欄のすぐ下の、status の 1 行。出す項目が 1 つも無ければ描かない（リポジトリとブランチは見出しの置き場の行が出す） */
-export function SessionStatusBar({ status, now }: { status: LocalSessionStatus | null; now: number }) {
+/** R17 の入力欄のすぐ下の、status の 1 行（ndf は会話の NDF のバージョンで、「詳しく」に出す）。出す項目が 1 つも無ければ描かない（リポジトリとブランチは見出しの置き場の行が出す） */
+export function SessionStatusBar({ status, now, ndf = null }: { status: LocalSessionStatus | null; now: number; ndf?: string | null }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const { cells: all, stale } = statusCells(status, now);
+  const { cells: all, stale } = statusCells(status, now, ndf);
   const cells = all.filter((cell) => cell.id !== "workspace").map((cell) => ({ cell, folded: isFolded(cell, stale) }));
   if (cells.length === 0) return null;
   const items = (want: boolean) =>
