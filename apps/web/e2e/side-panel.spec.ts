@@ -60,7 +60,8 @@ test.describe("会話の横に並べる幅", () => {
         await page.getByRole("separator", { name }).focus();
         await page.keyboard.press("End");
       }
-      await expect(divider(page)).toHaveAttribute("aria-valuenow", (await divider(page).getAttribute("aria-valuemax"))!);
+      // 右の上限は左の幅で変わる。左を広げた後の上限を 1 回だけ読むと、描き直す前の上限と比べてしまうので、今と上限を同じ時に読む
+      await expect.poll(() => divider(page).evaluate((el) => el.getAttribute("aria-valuenow") === el.getAttribute("aria-valuemax"))).toBe(true);
       const fits = async () => {
         expect(await widthOf(page, ".nd-local-main")).toBeGreaterThanOrEqual(400);
         expect(await widthOf(page, ".nd-panel")).toBeGreaterThanOrEqual(280);
