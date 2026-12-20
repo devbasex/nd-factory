@@ -2857,6 +2857,11 @@
     "start": {
       "title": "新しいセッション",
       "project": "プロジェクト",
+      "mission": "ミッションモード（リポジトリ外の作業）",
+      "missionNote": "ndf-home で、構想・記録・設定の相談をします。セッションごとのブランチで進め、区切りごとに ndf-home へマージします。同時にいくつでも始められます",
+      "missionNoHome": "ミッションモードには ndf-home（あなた専用の private のリポジトリ）が要ります。GitHub で作ってから、設定の「アカウント」の「ndf-home」でつないでください",
+      "missionConnect": "ndf-home をつなぐ",
+      "missionReading": "ndf-home を確かめています",
       "repository": "リポジトリ",
       "handoff": {
         "title": "前のセッションから続ける",
