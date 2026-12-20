@@ -199,6 +199,18 @@ function CloudChoices({ offer: { secrets, clouds }, asked, onAsk, cloudTokens }:
   );
 }
 
+/** 画面が開いている間だけ真の印。読み終えるのを待つ口が、閉じた画面へ書かないために見る */
+function useAlive(): { readonly current: boolean } {
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  return alive;
+}
+
 type Resume = {
   /** 渡るシークレットを読んでいる */
   readonly reading: boolean;
@@ -212,13 +224,7 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
   const [reading, setReading] = useState(false);
   const [asking, setAsking] = useState<Offer | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const alive = useAlive();
   const press = ({ consultation, ...place }: Place & { readonly consultation: object | null }) => {
     if (consultation !== null) return send({});
     setReading(true);
@@ -264,13 +270,7 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
   const [reading, setReading] = useState(false);
   const [offer, setOffer] = useState<{ readonly secrets: ReadSecrets; readonly live: boolean } | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const alive = useAlive();
   const press = ({ secret_ids = [], live_secrets, ...place }: GivePlace) => {
     setReading(true);
     void readSecrets(client, place).then((secrets) => {
