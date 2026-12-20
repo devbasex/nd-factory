@@ -138,8 +138,8 @@ test("途中で閉じて開き直すと、最初の画面から続きのステ�
   await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done");
   await expect(step(page, "auth")).toHaveAttribute("data-step-state", "open");
-  // 足りない認証の続けて許可を開く（#895）
-  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}`);
+  // 足りない認証の続けて許可を開き、開いてすぐ 1 件目を始める（#895・#1543）
+  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}&start=1`);
 
   // 閉じて開き直す。保存した印でなく今の状態から、同じ続きが出る
   await page.goto("about:blank");

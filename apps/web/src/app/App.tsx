@@ -554,7 +554,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       teams={feed.teams}
       team={settingsTeam}
       projects={source.projects}
-      attention={attention.length}
+      attention={attention}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
       place={paned && !mission ? "side" : "header"}
     />

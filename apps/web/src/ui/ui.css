@@ -1259,6 +1259,11 @@ textarea {
   inset-block-end: 100%;
   inset-inline-start: 0;
 }
+/* 要対応の先頭の 1 件。ほかの行き先と区切って一番上に置く */
+.nd-account [data-account="attention"] {
+  font-weight: 700;
+  border-block-end: 1px solid var(--color-border);
+}
 /* スマートフォンの幅では、ヘッダーに人のマークだけを置き、件数を右上に重ねる。開いた面はヘッダーの下の右に出す */
 .nd-header > .nd-account {
   flex: none;

@@ -907,7 +907,6 @@
         "removeTitle": "Unregister this local machine?",
         "removeBody": "Unregister {{name}}. Its conversations can no longer be read",
         "removalKinds": {
-          "unselected": "Select",
           "no_longer_used": "No longer used",
           "compromised": "Stolen, lost, or suspicious"
         },
@@ -916,11 +915,11 @@
           "help": "Projects of the teams turned on can be developed on this machine. Only you can start them. All your teams are on at first. After you change this, teams you join later start off",
           "publicHelp": "The queue of a public repository develops only issues created by people with write access",
           "saved": "Saved the teams to use",
-          "off": "Turn off",
-          "offTitle": "Turn this team off?",
-          "offBody": "Sessions for projects of {{team}} can no longer be started or resumed on {{machine}}",
-          "offKeep": "Continue until they finish",
-          "offStop": "Stop (conversations and work are kept)"
+          "offHelp": "Unchecking a team turns it off right away. Running sessions continue until they finish, and new sessions can't be started or resumed.",
+          "runningNote_one": "{{count}} {{team}} session is running on this machine. It continues until it finishes.",
+          "runningNote_other": "{{count}} {{team}} sessions are running on this machine. They continue until they finish.",
+          "stopNow": "Stop now",
+          "stopped": "Stopped the running sessions. The conversations and work are kept."
         },
         "concurrency": {
           "help": "The number of issues run at the same time. Issues waiting for approval and failed ones are not counted.",
@@ -3718,8 +3717,6 @@
           "ndf_mismatch": "The machine could not read the result returned by NDF. Check the versions of the nd runtime and NDF."
         },
         "remove": "Remove",
-        "removeTitle": "Remove sign-in",
-        "removeBody": "This deletes the {{name}} sign-in from this machine. To use it again, sign in again.",
         "removeRunning_one": "{{count}} session is running on this machine. Work that uses this sign-in will fail once it is removed.",
         "removeRunning_other": "{{count}} sessions are running on this machine. Work that uses this sign-in will fail once it is removed.",
         "removeRunningClaude_one": "{{count}} session is running on this machine. If it uses this Claude account, the account is kept and you will be told.",
@@ -3741,7 +3738,8 @@
         "preparingValue": "Preparing",
         "reloginNeeded": "Needs sign-in",
         "removingValue": "Removing",
-        "add": "Add"
+        "add": "Add",
+        "copyAndOpen": "Copy the code and open the approval page"
       },
       "containers": "ndf containers",
       "containersLead": "Containers whose conversations you can read in nd-factory, and also send messages and answer questions from the screen: one created automatically for each new session, and the ones you created and allowed sending for.",

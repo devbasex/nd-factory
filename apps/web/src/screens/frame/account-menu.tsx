@@ -4,7 +4,8 @@ import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
-import { AttentionCount } from "../settings/settings-frame.tsx";
+import type { Attention } from "../settings/attention.ts";
+import { AttentionCount, attentionPath } from "../settings/settings-frame.tsx";
 
 export type AccountMenuProps = {
   // 表示の名前。決めていないか読めなければ null
@@ -14,8 +15,8 @@ export type AccountMenuProps = {
   team?: string | null;
   // 見られるプロジェクト。「チーム」で開くチームのプロジェクトが 1 つなら、その設定まで開く。読めていなければ null
   projects?: readonly { project_id: string; team_id: string }[] | null;
-  // 設定の要対応の件数（web-screens.md の「設定」）
-  attention: number;
+  // 設定の要対応（web-screens.md の「設定」）。件数を出し、先頭の 1 件を欄の一番上に出す
+  attention: readonly Attention[];
   // サインアウトの操作。見本のデータでは null
   signout: ReactNode;
   // 置き場所。横に並べる幅では左ペインの下（名前の欄）、スマートフォンの幅ではヘッダー（マークだけ）に置く
@@ -31,6 +32,7 @@ export function teamSettingsPath(teamId: string | null, projects: readonly { pro
 }
 
 // アカウント欄。設定・マシン・ndf設定・チーム・サインアウトを開く。設定の要対応の件数を、欄か印と「設定」に出す。
+// 要対応があれば、一番上に 1 件だけ出し、直す項目へ直に移る。出す 1 件は、設定の上の「対応する」がほかの区分から選ぶのと同じ先頭の 1 件（fewer-actions.md の「設定の入口」）。
 // 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-routes.md の「ナビゲーション」、#1558）
 export function AccountMenu({ name, teams, team = null, projects = null, attention, signout, place = "side" }: AccountMenuProps) {
   const { t } = useI18n();
@@ -39,7 +41,8 @@ export function AccountMenu({ name, teams, team = null, projects = null, attenti
   const machines = routePath("R19");
   const ndf = routePath("R23");
   const teamPath = teamSettingsPath(team, projects);
-  const count = <AttentionCount count={attention} at="settings" />;
+  const count = <AttentionCount count={attention.length} at="settings" />;
+  const first = attention[0];
   const here = (to: string) => (pathname === to ? "page" : undefined);
   // ヘッダーでは人のマークと件数だけを見せ、名前は読み上げにだけ渡す
   const label =
@@ -62,6 +65,15 @@ export function AccountMenu({ name, teams, team = null, projects = null, attenti
     <Menu className="nd-account" nav={place === "header" ? "account" : undefined} label={label}>
       {(close) => (
         <>
+          {first === undefined ? null : (
+            <ul data-account="attention">
+              <li>
+                <Link to={attentionPath(first, team)} onClick={close}>
+                  {t(first.key)}
+                </Link>
+              </li>
+            </ul>
+          )}
           <ul>
             <li>
               <Link to={me} aria-current={here(me)} onClick={close}>

@@ -183,7 +183,7 @@ function StepBody({ id, setup, feed, action, online, owned }: BodyProps) {
       return (
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.auth.lead")}</p>
-          {machine === undefined ? null : go(authSetupPath(machine.machine_id), "screens.setup.steps.auth.action")}
+          {machine === undefined ? null : go(authSetupPath(machine.machine_id, true), "screens.setup.steps.auth.action")}
         </div>
       );
     }
