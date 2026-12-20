@@ -20,6 +20,7 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
 import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
+import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
 import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers } from "./verify-material.tsx";
 import { useVisibleReload } from "./visible-reload.ts";
 
@@ -178,8 +179,8 @@ function Answered({ approval }: { approval: Approval }) {
 }
 
 // 答えの欄。承認は確認のダイアログなしの 1 手（決定 23）。却下は理由の欄を開く手で確認を兼ねる。extra は「質問する」などの、答えでないボタン
-// 起票の依頼は、起票しないときに添える任意の理由の欄を初めから出す
-function Answers({ approval, decision, extra }: { approval: Approval; decision: Decision; extra?: ReactNode }) {
+// 起票の依頼は、起票しないときに添える任意の理由の欄を初めから出す。restart は、会話から頼まれた再起動を送る口（送れないページでは無い）
+function Answers({ approval, decision, extra, restart, io }: { approval: Approval; decision: Decision; extra?: ReactNode; restart?: RestartAsk | undefined; io: ScreenIo }) {
   const { t } = useI18n();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
@@ -211,6 +212,8 @@ function Answers({ approval, decision, extra }: { approval: Approval; decision: 
   const reasonField = (
     <ReasonField id={reasonId} label={t("fields.approvals_answer.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
   );
+  // 会話から頼まれた再起動は、「再起動」と「再起動しない」だけで答える。押すまで止めない
+  if (restart !== undefined && isRestartAsk(approval)) return <RestartAnswers approval={approval} decision={decision} restart={restart} io={io} extra={extra} />;
   // オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える（#1385）
   if (approval.relay !== null) return <RelayAnswers approval={approval} relay={approval.relay} decision={decision} extra={extra} />;
   const verify = approval.material?.verify;
@@ -302,7 +305,7 @@ const CANNOT_ANSWER_KEYS = {
 } as const satisfies Record<NonNullable<Approval["cannot_answer_reason"]>, MessageKey>;
 
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果 */
-function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode }) {
+function AnswerPart({ open, io, extra, restart }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined }) {
   const { t } = useI18n();
   const { approval, decision } = open;
   if (approval === null) return null;
@@ -313,7 +316,7 @@ function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; ext
       <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} online={io.online()} />
       {/* 資料が変わったら、開いていた理由の欄を持ち越さない */}
       {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (
-        <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} />
+        <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} />
       ) : (
         <p className="nd-note" role="status" data-cannot-answer={approval.cannot_answer_reason ?? "not_owner"}>
           {t(CANNOT_ANSWER_KEYS[approval.cannot_answer_reason ?? "not_owner"])}
@@ -323,8 +326,11 @@ function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; ext
   );
 }
 
-/** 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す。titled は、画面の枠が依頼のタイトルをもう出しているか */
-export function ApprovalBody({ open, io, frame, extra, titled = false }: { open: OpenApproval; io: ScreenIo; frame: FrameState; extra?: ReactNode; titled?: boolean }) {
+/**
+ * 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す。titled は、画面の枠が依頼のタイトルをもう出しているか。
+ * restart は、会話から頼まれた再起動を送る口
+ */
+export function ApprovalBody({ open, io, frame, extra, titled = false, restart }: { open: OpenApproval; io: ScreenIo; frame: FrameState; extra?: ReactNode; titled?: boolean; restart?: RestartAsk }) {
   const { read, approval } = open;
   if (read.kind === "loading") return <Loading />;
   if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={read.reload} />;
@@ -339,7 +345,7 @@ export function ApprovalBody({ open, io, frame, extra, titled = false }: { open:
           <Material approval={approval} />
         </RelayMaterial>
         <div className="nd-approval-foot">
-          <AnswerPart open={open} io={io} extra={extra} />
+          <AnswerPart open={open} io={io} extra={extra} restart={restart} />
         </div>
       </div>
     </>
