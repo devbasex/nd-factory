@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ndf-home とミッションのセッションのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../mission/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warn: light-dark(#8a5300, #facc15);
+  --warnbg: light-dark(#fff6da, #2f2812); --bad: light-dark(#b91c1c, #ff8f8f);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol { margin: 0 }
+h1 { font-size: 20px } h2 { font-size: 16px }
+small { color: var(--mute); font-size: 13px }
+button, select, input, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 0 12px }
+textarea { padding: 8px 12px; width: 100% }
+button { cursor: pointer }
+button:disabled { opacity: .5; cursor: default }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
+.mocknote select { min-height: 24px; color: var(--ink) }
+.mocknote a { color: inherit }
+main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.steps { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--mute) }
+.steps [aria-current] { color: var(--ink); font-weight: 700 }
+.mockop { border-style: dashed }
+.msg { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line) }
+.msg.me { background: var(--side); justify-self: end; max-width: 85% }
+.msg.sys { color: var(--mute); font-size: 13px }
+.row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line) }
+.row > span { flex: 1 1 220px }
+.st { font-size: 12px; font-weight: 600; color: var(--mute) }
+.st.ok { color: var(--ok) } .st.warn { color: var(--warn) } .st.bad { color: var(--bad) }
+.note { padding: 10px 14px; border-radius: 12px; background: var(--warnbg) }
+label { display: grid; gap: 4px }
+label.pick { display: flex; gap: 8px; align-items: baseline }
+label.pick input { min-height: 0 }
+.list { display: grid; gap: 4px }
+.list button { text-align: left }
+@media (max-width: 639px) {
+  .acts button { min-height: 44px; flex: 1 1 auto }
+}
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<a href="#setup">1 セットアップ</a><a href="#new">2 新しいセッション</a><a href="#chat">3 会話で設定</a>
+<label class="pick">ndf-home の名前 <select id="home"><option value="new">まだ無い</option><option value="marked">印のある ndf-home がある</option><option value="other">印の無い ndf-home がある</option></select></label>
+<label class="pick">配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const $ = (s) => document.querySelector(s);
+const main = $('#main');
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+$('#home').value = q.get('home') || 'new';
+$('#color').value = q.get('color') || '';
+if ($('#color').value) document.documentElement.dataset.theme = $('#color').value;
+for (const id of ['home', 'color']) $('#' + id).onchange = () => { q.set(id, $('#' + id).value); location.search = q.toString(); };
+
+// 見本のデータ（作り物の値だけを使う）
+const S = {
+  setup: q.get('home') || 'new', created: false, imported: false,
+  sessions: [{ name: 'acme-web の設計', kind: 'project' }],
+  project: 'mission', log: [], plan: null, grant: null, publish: null, pc: 0,
+};
+const draw = () => (location.hash === '#new' ? drawNew() : location.hash === '#chat' ? drawChat() : drawSetup());
+window.onhashchange = draw;
+const on = (sel, fn) => main.querySelectorAll(sel).forEach((el) => (el.onclick = fn));
+
+function drawSetup() {
+  const steps = ['チーム', 'ndf-home', 'GitHub App', 'PC', 'NDF の認証', 'プロジェクト'];
+  let body;
+  if (S.imported) {
+    body = `<div class="card"><h2>ndf-home をつなぎました</h2><p>選んだ 3 件を取り込みました。シークレットの値は控えに無いので、使う所で登録し直します。</p><div class="acts"><button class="pri">次へ: GitHub App インストール</button></div></div>`;
+  } else if (S.created) {
+    body = `<div class="card"><h2>ndf-home ができました</h2><p>次の GitHub App のインストールで、example-user/ndf-home を選んでください。すべてのリポジトリに入れるなら、選び直しは要りません。</p><div class="acts"><button class="pri">次へ: GitHub App インストール</button></div></div>`;
+  } else if (S.setup === 'marked') {
+    body = `<div class="card"><h2>ndf-home がもうあります</h2><p>example-user/ndf-home に ndf-home の印があります。別のサーバーで使っていたものです。新しく作らずにつなぎ、控えから取り込むものを選べます。</p>
+      <div class="list">${[['アカウント: 言語・時刻帯・通知の種類', true], ['ユーザーのスコープの ndf設定: 4 件', true], ['チーム acme-lab とプロジェクト 2 件（割り当ては設定の「チーム」で人が確定します）', true], ['シークレットの名前 3 件（値は控えに無く、登録し直します）', false]].map(([t, c], i) => `<label class="pick"><input type="checkbox" data-i="${i}" ${c ? 'checked' : ''}> ${t}</label>`).join('')}</div>
+      <div class="acts"><button class="pri" data-act="import">選んだ 3 件を取り込む</button><button data-act="later">あとで作る</button></div></div>`;
+  } else {
+    const other = S.setup === 'other';
+    body = `<div class="card"><h2>ndf-home を作る</h2><p>構想と記録と、設定の控えを置く、あなた専用の private のリポジトリです。GitHub の新しいリポジトリのページを、下の値を埋めて開きます。</p>
+      ${other ? '<p class="note">example-user/ndf-home はありますが、ndf-home の印がありません。関係の無いリポジトリには書かないので、別の名前で作ります。</p>' : ''}
+      <label>名前 <input id="name" value="${other ? 'ndf-home-2' : 'ndf-home'}"></label>
+      <small>持ち主 example-user・private。名前は後から GitHub で変えても使い続けられます</small>
+      <div class="acts"><button class="pri" data-act="github">GitHub で作る</button><button data-act="later">あとで作る</button><button class="mockop" data-act="made">モックの操作: 作って戻った</button></div></div>`;
+  }
+  main.innerHTML = `<h1>セットアップ</h1><ol class="steps">${steps.map((s, i) => `<li ${i === 1 ? 'aria-current="step"' : ''}>${i + 1}. ${s}</li>`).join('')}</ol>${body}`;
+  on('[data-act=made]', () => { S.created = true; draw(); });
+  main.querySelectorAll('.list input').forEach((c) => (c.onchange = () => { const n = main.querySelectorAll('.list input:checked').length; const b = main.querySelector('[data-act=import]'); b.textContent = `選んだ ${n} 件を取り込む`; b.disabled = n === 0; }));
+  on('[data-act=import]', () => { S.imported = true; draw(); });
+  on('[data-act=later]', () => { main.insertAdjacentHTML('beforeend', '<p class="msg sys">あとで、設定の「アカウント」の「ndf-home」か、ミッションのセッションから作れます。</p>'); });
+  on('[data-act=github]', () => { main.insertAdjacentHTML('beforeend', `<p class="msg sys">GitHub の新しいリポジトリのページを開きました（名前 ${esc($('#name').value)}・private）。</p>`); });
+}
+
+function drawNew() {
+  const mission = S.project === 'mission';
+  main.innerHTML = `<h1>セッション</h1>
+    <div class="card"><h2>セッションの一覧</h2><div class="list">${S.sessions.map((s) => `<p class="row"><span>${esc(s.name)}</span><span class="st ${s.kind === 'mission' ? 'ok' : ''}">${s.kind === 'mission' ? 'ミッションモード' : 'acme-web'}</span></p>`).join('')}</div></div>
+    <div class="card" role="dialog" aria-label="新しいセッション"><h2>新しいセッション</h2>
+      <label>プロジェクト <select id="project"><option value="mission">ミッションモード（リポジトリ外の作業）</option><option value="acme-web">acme-web</option><option value="acme-api">acme-api</option></select></label>
+      ${mission ? '<p class="note">ndf-home（example-user/ndf-home）で始めます。ブランチは main から起こし、終わった区切りで main へマージします。</p>' : '<label>リポジトリ <select id="repo"><option>acme/web</option><option>acme/web-docs</option></select></label><label>ブランチ <input id="branch" placeholder="空なら既定のブランチ"></label>'}
+      <label>セッションの名前 <input id="sname" placeholder="空でもよい"></label>
+      <label>マシン <select><option>note-1（空き 9.2 GB）</option></select></label>
+      <div class="acts"><button class="pri" data-act="start">開始</button></div></div>`;
+  $('#project').value = S.project;
+  $('#project').onchange = () => { S.project = $('#project').value; draw(); };
+  on('[data-act=start]', () => {
+    const n = S.sessions.filter((s) => s.kind === (mission ? 'mission' : 'project')).length + 1;
+    S.sessions.push({ name: $('#sname').value || (mission ? `ミッション ${n}` : `${S.project} ${n}`), kind: mission ? 'mission' : 'project' });
+    draw();
+  });
+}
+
+function drawChat() {
+  const plan = S.plan ? `<div class="card" aria-label="設定の案"><h2>設定の案（2 件）</h2><small>AI が書いた案です。確定するまで何も変わりません</small>
+      ${S.plan === 'done' ? '<p class="st ok">2 件を変えました</p>' : `${['チーム acme-lab を作る', 'プロジェクト acme-docs を作る（メイン acme/docs）'].map((t) => `<label class="pick"><input type="checkbox" checked> ${t}</label>`).join('')}
+      <p class="note">プロジェクトをチームに割り当てるのは、設定の「チーム」で行います（AI は変えません）。</p>
+      <div class="acts"><button class="pri" data-act="apply">確定する（2 件）</button><button data-act="edit">直す</button></div>`}</div>` : '';
+  const grant = S.grant ? `<div class="card" aria-label="書き込み先の許可"><h2>acme/api に書いてよいですか</h2><small>このセッションの間だけ、ブランチ・Pull Request・Issue を書けます。main への push とマージはしません</small>
+      ${S.grant === 'done' ? '<p class="st ok">許可しました</p>' : '<div class="acts"><button class="pri" data-act="grant">許可する</button><button data-act="deny">許可しない</button></div>'}</div>` : '';
+  const pub = S.publish ? `<div class="card" aria-label="公開のリポジトリへ出す文"><h2>公開のリポジトリ acme/oss-kit へ出す文</h2><small>だれでも読めます。この文のまま 1 文字も変えずに出します</small>
+      <textarea id="ptext" rows="3">ビルドの手順の README を直す Pull Request です。</textarea>
+      ${S.publish === 'done' ? '<p class="st ok">出しました</p>' : `<label class="pick"><input type="checkbox" id="read"> 人に見せてはいけないことが無いか、読みました</label><div class="acts"><button class="pri" data-act="publish" disabled>この文で出す</button></div>`}</div>` : '';
+  const pcSteps = ['OS を選ぶ', 'コマンドを打つ', 'つながったら NDF の認証'];
+  const pc = S.pc ? `<div class="card" aria-label="PC の追加"><h2>PC の追加</h2><ol class="steps">${pcSteps.map((s, i) => `<li ${i === S.pc - 1 ? 'aria-current="step"' : ''}>${i + 1}. ${s}</li>`).join('')}</ol>
+      ${S.pc === 2 ? '<p>フロントが出したコマンドを PC のターミナルで打ってください。つながると、nd-factory がこの会話に書きます。</p><div class="acts"><button class="pri">登録のコマンドを出す</button><button class="mockop" data-act="pcup">モックの操作: PC がつながった</button></div>' : S.pc === 3 ? '<p class="st ok">note-2 がつながりました。次は NDF の認証です</p>' : '<div class="acts"><button data-act="os">macOS</button><button data-act="os">Windows（WSL2）</button><button data-act="os">Linux</button></div>'}</div>` : '';
+  main.innerHTML = `<h1>ミッション 1</h1><small>ndf-home・ブランチ mission/s-0001（main から）</small>
+    ${S.log.map(([who, t]) => `<p class="msg ${who}">${t}</p>`).join('')}
+    ${plan}${grant}${pub}${pc}
+    <div class="card mockop"><small>モックの操作: AI の返事を選ぶ</small><div class="acts">
+      <button data-ai="plan">設定の案を書いた</button><button data-ai="quick">確定なしで変えた</button><button data-ai="deny">権限の無い依頼</button>
+      <button data-ai="grant">書き込み先を頼んだ</button><button data-ai="pub">公開へ出す文を書いた</button><button data-ai="pc">PC の追加を案内</button></div></div>
+    <label>メッセージ <textarea rows="2" placeholder="チーム acme-lab を作って、acme/docs をプロジェクトにして"></textarea></label>`;
+  const ai = {
+    plan: () => { S.log.push(['me', 'チーム acme-lab を作って、acme/docs をプロジェクトにして'], ['', '案を書きました。フロントで読んで確定してください。']); S.plan = 'open'; },
+    quick: () => { S.log.push(['me', '表示の言語を英語にして'], ['', '表示の言語を English にしました。<button data-act="undo">元に戻す</button>']); },
+    deny: () => { S.log.push(['me', 'チーム acme-sales の上限額を変えて'], ['', 'acme-sales の上限額を変える権限がありません。チームの持ち主に頼んでください。']); },
+    grant: () => { S.log.push(['', 'acme/api の README を直す Pull Request を作るには、書き込み先の許可が要ります。']); S.grant = 'open'; },
+    pub: () => { S.log.push(['', 'acme/oss-kit は公開のリポジトリです。出す文を読んでください。']); S.publish = 'open'; },
+    pc: () => { S.log.push(['me', 'PC をもう 1 台足したい']); S.pc = 1; },
+  };
+  main.querySelectorAll('[data-ai]').forEach((b) => (b.onclick = () => { ai[b.dataset.ai](); draw(); }));
+  on('[data-act=apply]', () => { S.plan = 'done'; draw(); });
+  on('[data-act=grant]', () => { S.grant = 'done'; draw(); });
+  on('[data-act=deny]', () => { S.grant = null; S.log.push(['sys', '許可しませんでした。AI は Issue の文の案だけを出します。']); draw(); });
+  on('[data-act=os]', () => { S.pc = 2; draw(); });
+  on('[data-act=pcup]', () => { S.pc = 3; S.log.push(['sys', '（nd-factory が送った文。人が書いた文ではない）PC「note-2」がつながりました。']); draw(); });
+  on('[data-act=undo]', (e) => { e.target.closest('p').innerHTML = '表示の言語を日本語に戻しました。'; });
+  const read = $('#read');
+  if (read) read.onchange = () => { main.querySelector('[data-act=publish]').disabled = !read.checked; };
+  const ptext = $('#ptext');
+  if (ptext && read) ptext.oninput = () => { read.checked = false; read.onchange(); };
+  on('[data-act=publish]', () => { S.publish = 'done'; draw(); });
+}
+draw();
+</script>
+</body>
