@@ -151,7 +151,7 @@ describe("出す場所", () => {
       })
       .map((path) => relative(ROOT, path).replaceAll("\\", "/"))
       .sort();
-    // my-work.tsx は、設定の「自分の仕事」で全部を止める切り替えの鍵だけを使う
+    // my-work.tsx は、設定の「ndf-home」で全部を止める切り替えの鍵だけを使う
     expect(users).toEqual(["apps/web/src/screens/mission/material-line.tsx", "apps/web/src/screens/mission/mission-home.tsx", "apps/web/src/screens/work/my-work.tsx"]);
     expect(readFileSync(join(ROOT, "apps", "web", "src", "screens", "work", "my-work.tsx"), "utf8")).not.toContain("material-line");
   });

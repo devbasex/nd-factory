@@ -17,7 +17,7 @@ import { ConsultPane, consultationOf } from "./consult.tsx";
 import { STATUS_TONES } from "./theme-list.tsx";
 import { Exposed, Unread } from "./work-notes.tsx";
 
-// R24 仕事のリポジトリのテーマ（docs/nd-factory/detail/work-repository.md）。つながらない間は、最後に受け取った theme.md を出す。
+// R24 ndf-home のリポジトリのテーマ（docs/nd-factory/detail/work-repository.md）。つながらない間は、最後に受け取った theme.md を出す。
 // 文書は、文書ビューア（R22）で読む。右に AI との相談を置く（consult.tsx）。狭い画面では、文書と相談を切り替える
 
 type Theme = Extract<ResultOf<OpNamed<"themes.get">>, { ok: true }>["item"];
@@ -62,7 +62,7 @@ export function ThemeScreen({ client, io, frame, self, params }: RouteScreenProp
   const [side, setSide] = useState<"doc" | "talk">("doc");
   const reload = read.reload;
   const onPushed = useCallback(() => reload(), [reload]);
-  // 既存のプロジェクトへ渡す文に書いてはいけない、仕事のリポジトリとテーマのパス
+  // 既存のプロジェクトへ渡す文に書いてはいけない、ndf-home のリポジトリとテーマのパス
   const work = useMemo(() => (theme === null ? null : { repository: theme.repository, paths: [theme.path, theme.path.split("/").slice(0, -1).join("/"), ...theme.documents.map((d) => d.path)] }), [theme]);
   return (
     <>

@@ -52,7 +52,7 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
 }
 check("3 つの幅・2 つの配色・6 つの状態で横にはみ出さない", failed === 0);
 
-// 2. 最初の画面は自分の仕事が主で、動いているプロジェクトは要約と割り込みだけ
+// 2. 最初の画面は前回の仕事の続きが主で、動いているプロジェクトは要約と割り込みだけ
 await page.setViewportSize({ width: 1280, height: 800 });
 await open("state=calm");
 await has("順調: テーマの続きが主役に出る", ".hero", "次に考えること");
@@ -134,7 +134,7 @@ await page.check("#read");
 const draft = await page.inputValue("#out textarea");
 await page.fill("#out textarea", `${draft}\n詳しくは my-work の team/roles を見る。予算は 300 万円。`);
 check("文を直すと、読んだ印が外れる", !(await page.isChecked("#read")));
-check("仕事のリポジトリの名前か場所が入ると渡せない", await page.isDisabled("#out .pri"));
+check("ndf-home のリポジトリの名前か場所が入ると渡せない", await page.isDisabled("#out .pri"));
 await has("金額を、人が読む所として出す", "#found", "300 万円");
 await page.fill("#out textarea", draft);
 await page.check("[name=mvv]");

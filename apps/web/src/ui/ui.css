@@ -3828,7 +3828,7 @@ li[data-step-state="done"] .nd-setup-no {
   flex: none;
   color: inherit;
 }
-/* 最初の画面。主（自分の仕事）と従（動いているもの）。スマートフォンでは従の状態の 1 行を上に置く */
+/* 最初の画面。主（前回の仕事の続き）と従（動いているもの）。スマートフォンでは従の状態の 1 行を上に置く */
 .nd-mission {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -47,10 +47,10 @@ async function openTheme(page: Page, isPrivate: boolean): Promise<LocalWorld> {
       "themes.list": themesListDoc.normal[0],
       "themes.get": themesGetDoc.normal[0],
       "consultation_diffs.list": listOf([]),
-      // 枠が読む、見えるチームとプロジェクトとリポジトリ。仕事のリポジトリのプロジェクトは送信先に出ない
+      // 枠が読む、見えるチームとプロジェクトとリポジトリ。ndf-home のリポジトリのプロジェクトは送信先に出ない
       "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
       "projects.list": listOf([
-        { project_id: PROJECT, team_id: TEAM, name: "自分の仕事", shared_document_repository: null },
+        { project_id: PROJECT, team_id: TEAM, name: "ndf-home", shared_document_repository: null },
         { project_id: DESTINATION, team_id: TEAM, name: "acme-api", shared_document_repository: null },
       ]),
       "repositories.list": (item: Record<string, unknown>) =>
@@ -106,10 +106,10 @@ test("金額・割合・メールアドレス・敬称の付いた名前を並�
   expect(world.calls.find((c) => c.name === "consultations.hand")!.item).toMatchObject({ project_id: DESTINATION, repository: "acme/api", private: true, texts: { issues: [{ title: "請求の問い合わせの返事を下書きする", body }], mvv: null } });
 });
 
-test("仕事のリポジトリの名前やテーマのパスがあると、消すまで渡せない", async ({ page }) => {
+test("ndf-home のリポジトリの名前やテーマのパスがあると、消すまで渡せない", async ({ page }) => {
   const world = await openTheme(page, true);
   await write(page, "請求の問い合わせ", `前の話は ${DETAIL.repository} の ${DETAIL.path} にある`);
-  await expect(hand(page).locator('[data-part="hand-blocked"]')).toContainText("仕事のリポジトリの名前");
+  await expect(hand(page).locator('[data-part="hand-blocked"]')).toContainText("ndf-home のリポジトリの名前");
   await hand(page).getByLabel("人に見せてはいけないことが無いか、読みました").check();
   await expect(hand(page).getByRole("button", { name: "Issue にする" })).toBeDisabled();
   expect(world.calls.some((c) => c.name === "consultations.hand")).toBe(false);

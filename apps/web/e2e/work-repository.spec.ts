@@ -6,7 +6,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { type LocalWorld, listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { goOffline, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
 
-// 登録した仕事のリポジトリのテーマの一覧と文書（docs/nd-factory/detail/work-repository.md）。値は生成した見本
+// 登録した ndf-home のリポジトリのテーマの一覧と文書（docs/nd-factory/detail/work-repository.md）。値は生成した見本
 
 test.use({ serviceWorkers: "allow" });
 
@@ -47,7 +47,7 @@ async function openList(page: Page): Promise<LocalWorld> {
 
 const main = (page: Page) => page.locator("main");
 
-test("登録した仕事のリポジトリのテーマの一覧から、ねらい・決めたことと理由・まだ決めていないことと、文書を読める", async ({ page }) => {
+test("登録した ndf-home のリポジトリのテーマの一覧から、ねらい・決めたことと理由・まだ決めていないことと、文書を読める", async ({ page }) => {
   await openList(page);
   await page.getByRole("link", { name: DETAIL.name }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(DETAIL.name);
