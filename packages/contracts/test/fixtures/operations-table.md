@@ -110,6 +110,7 @@
 | `consultation_diffs.list` | `/v1/consultation_diffs/list` | F43 | ツール | — | 読む（read） |
 | `session_editors.open` | `/v1/session_editors/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
 | `ndf_auths.delete` | `/v1/ndf_auths/delete` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auths.update` | `/v1/ndf_auths/update` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |

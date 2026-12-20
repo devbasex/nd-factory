@@ -39,7 +39,7 @@ const setup = () => {
     await report({ kind: "running" });
     return session;
   };
-  // 人が読んだ値の要約。画面が「読みました」に印を付けたときに作る
+  // 人が読んだ値の要約。フロントが「読みました」に印を付けたときに作る
   const digest = (over: { repository?: string; private?: boolean; texts?: HandoverTexts } = {}) => handoverDigest({ repository: "acme/Web", private: true, texts: TEXTS, ...over });
   const hand = (session_id: string, over: object = {}, read = digest()) => w.call(ME, "consultations.hand", { machine_id: MCH, session_id, project_id: PRJ, repository: "acme/Web", private: true, texts: TEXTS, read, ...over });
   const handover = async () => ((await w.read(ME, "session_containers.list", {})).items[0] as { consultation: { handover: unknown } }).consultation.handover;

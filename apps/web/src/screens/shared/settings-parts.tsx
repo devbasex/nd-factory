@@ -114,6 +114,7 @@ export function AskConfirm({ ask, onSend, onClose }: { ask: PressAsk; onSend: ()
   }
   return (
     <ConfirmDialog
+      reason="duplicated"
       open
       title={title}
       body={body}
@@ -160,6 +161,7 @@ export function WriteDialogs({ action, anew, onAnew, onClose }: { action: Settin
     <>
       <AskDialog action={action} />
       <ConfirmDialog
+        reason="duplicated"
         open={anew}
         title={t("write.resume.title")}
         body={t("write.resume.body")}

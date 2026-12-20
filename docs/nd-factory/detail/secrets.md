@@ -21,10 +21,6 @@ covers:
   - "packages/contracts/src/operations/secret-transfers.ts"
   - "apps/api/src/modules/local/secret-transfers.ts"
   - "apps/nd-runtime/src/secret-read.ts"
-  - "apps/api/test/modules/secret-transfers.test.ts"
-  - "apps/nd-runtime/test/secret-read.test.ts"
-  - "apps/nd-runtime/test/secret-transfers-run.test.ts"
-  - "apps/web/e2e/secret-transfer.spec.ts"
 ---
 # シークレットの管理
 

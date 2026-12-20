@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
 
-// 画面で束ねたときと同じく、pino をブラウザー版（package.json の browser の先）へ差し替えて、browser の設定を通す
+// フロントで束ねたときと同じく、pino をブラウザー版（package.json の browser の先）へ差し替えて、browser の設定を通す
 // pino/browser.js は型の宣言を持たないため、require で読む
 vi.mock("pino", () => {
   const browser: unknown = createRequire(import.meta.url)("pino/browser.js");

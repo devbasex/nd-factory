@@ -87,7 +87,7 @@ function urlOf(event: HttpEvent, apiUrl: string | null): string {
 
 export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes): (event: HttpEvent) => Promise<HttpResponse> {
   // 実行環境ごとに 1 回だけ、最初の要求で残す。起点（api-fn.ts）は WebSocket・定期ジョブ・通知の関数にも束ねられ、
-  // 読み込みのときに残すと、画面の URL を使わない関数のログにも出る
+  // 読み込みのときに残すと、フロントの URL を使わない関数のログにも出る
   let webOriginReported = deps.webOrigin !== null;
   return async (event) => {
     const requestId = event.requestContext.requestId;

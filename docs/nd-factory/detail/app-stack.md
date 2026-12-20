@@ -11,7 +11,6 @@ covers:
   - "infra/lib/network.ts"
   - "infra/lib/node-function.ts"
   - "infra/**/web-rewrite*.ts"
-  - "packages/contracts/test/fixtures/machine-tables.ts"
 ---
 # AWS のスタック
 

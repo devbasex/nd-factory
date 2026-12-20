@@ -2,7 +2,7 @@ import type { NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import { ndfSettingRefusal, sameNdfValue } from "../src/ndf-setting.ts";
 
-// 画面から変えられるキーと値の規則（docs/nd-factory/detail/ndf-settings.md の「守り」）。キーの名前は作り物
+// フロントから変えられるキーと値の規則（docs/nd-factory/detail/ndf-settings.md の「守り」）。キーの名前は作り物
 
 const definition = (over: Partial<NdfSettingDefinition> = {}): NdfSettingDefinition => ({ key: "sample.limit", description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc"], pending: false, settable: true, rule: { type: "integer", minimum: 1, maximum: 10 }, ...over });
 
@@ -15,7 +15,7 @@ describe("ndfSettingRefusal", () => {
     ["置けないスコープ", definition({ scopes: ["repo"] })],
     ["NDF がコマンドから書かせないキー", definition({ settable: false })],
     ["まだ使わないキー", definition({ pending: true })],
-    ["別の画面で決めるキー", definition({ managed: "concurrency" })],
+    ["別のページで決めるキー", definition({ managed: "concurrency" })],
     ["形を表せないキー", definition({ rule: undefined })],
   ])("%sは、値の形によらず、削除も断る", (_name, given) => {
     expect([ndfSettingRefusal(given, "user", "3"), ndfSettingRefusal(given, "user", null)]).toEqual(["ndf_setting_not_allowed", "ndf_setting_not_allowed"]);

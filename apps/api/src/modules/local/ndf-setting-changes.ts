@@ -79,7 +79,7 @@ type Patch = Partial<Pick<NdfChangeRow, "state" | "current" | "text" | "expire_a
 const patched = (row: NdfChangeRow, patch: Patch, nowMs: number, onConflict: TransactItem["onConflict"]): TransactItem => patchedRow(ndfChangeKey(row), row.version, patch, nowMs, onConflict);
 const closed = (row: NdfChangeRow, patch: Patch & Pick<NdfChangeRow, "state">, nowMs: number, onConflict: TransactItem["onConflict"]): TransactItem => patched(row, { ...patch, expire_at: expireAt(nowMs + KEEP_MS) }, nowMs, onConflict);
 
-// ---- 画面 ----
+// ---- フロント ----
 
 type CreateItem = { readonly machine_id: string; readonly scope: NdfPcFileScope; readonly key: string; readonly value: string | null; readonly expected: string | null };
 type Given = { readonly item: CreateItem; readonly ctx: HandlerContext; readonly userId: Id<"usr">; readonly machine: MachineRow; readonly nowMs: number };
@@ -96,7 +96,7 @@ const addChange = ({ item, userId, ctx, nowMs }: Given, over: Pick<NdfChangeRow,
     text: "",
     created_at: now,
     updated_at: now,
-    // 渡す前の変更は、期限が切れたことを画面で知らせる間も残す
+    // 渡す前の変更は、期限が切れたことをフロントで知らせる間も残す
     expire_at: expireAt(nowMs + (over.state === "pending" ? 2 * KEEP_MS : KEEP_MS)),
     ...over,
   };
@@ -284,7 +284,7 @@ export async function ndfSettingsForMachine(db: Db, machine: Owned, nowMs: numbe
 export async function ndfSettingResultsCreate(db: Db, machine: Pick<Owned, "machine_id" | "user_id">, request: NdfSettingResultsRequest, nowMs: number): Promise<("recorded" | "closed")[]> {
   const { user } = request;
   const before = user === undefined ? null : await readReceipt(db, machine.machine_id);
-  // 同じ結果の知らせ直しでは、反映した時刻（reported_at）を進めない。進めると、画面が読み直すまで反映済みの変更を反映前に戻す（#967）
+  // 同じ結果の知らせ直しでは、反映した時刻（reported_at）を進めない。進めると、フロントが読み直すまで反映済みの変更を反映前に戻す（#967）
   if (user !== undefined && !(before?.settings_version === user.version && before.problem === user.problem)) {
     const item = rowToCreate(ndfUserReceiptCodec, { version: 1, machine_id: machine.machine_id, settings_version: user.version, problem: user.problem, reported_at: new Date(nowMs).toISOString() });
     await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY }]);

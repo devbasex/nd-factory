@@ -1,0 +1,40 @@
+import type { Locator } from "@playwright/test";
+
+// 主な作業のアクションの数（docs/nd-factory/fewer-actions.md の「数え方」と「数えた結果」）。budget.spec.ts がこの定数から作業のテストを作る。
+// 手数の目標の 9 場面（budget-scenes.ts）とは数え方が違う。こちらは、文字を入れることと、待って戻ることも 1 と数える
+
+/** 作業の名前と、今のフロントで要るアクションの数。フロントを直して数が減ったら、ここも下げる */
+export const ACTION_TASKS = [
+  { name: "A5 通知に詳しい内容を出す", actions: 5 },
+  { name: "T3 プロジェクトを作成する", actions: 5 },
+] as const satisfies readonly { name: string; actions: number }[];
+
+export type ActionTaskName = (typeof ACTION_TASKS)[number]["name"];
+
+export type ActionCounter = ReturnType<typeof countTaskActions>;
+
+/** 1 つの作業のアクションを数える。フロントの操作は、どれもここを通す。リンクを押してページが移るのは、合わせて 1 と数える */
+export function countTaskActions() {
+  let actions = 0;
+  const act = async (run: Promise<unknown>) => {
+    actions += 1;
+    await run;
+  };
+  return {
+    /** 押す（リンク・確認のダイアログのボタン・チェックボックスとラジオを含む） */
+    press: (target: Locator) => act(target.click()),
+    /** 選ぶ欄から選ぶ */
+    select: (target: Locator, value: string) => act(target.selectOption(value)),
+    /** 文字を入れる。欄 1 つで 1 */
+    fill: (target: Locator, text: string) => act(target.fill(text)),
+    /** 次へ進むために、target が出るのを待って戻る */
+    waitBack: (target: Locator) => act(target.waitFor({ state: "visible" })),
+    count: () => actions,
+  };
+}
+
+/** 決めた数と違えば落とす。減ったときも落とし、決めた数を下げさせる。下げないと、次に増えたことに気づけない */
+export function assertActions(task: string, count: number, expected: number): void {
+  if (count === expected) return;
+  throw new Error(`${task} のアクションが${count > expected ? "増えた" : "減った（ACTION_TASKS の数を下げる）"}: ${count}（決めた数 ${expected}）`);
+}

@@ -23,7 +23,7 @@ export async function cloudDeliveries(project: Pick<ProjectRow, "cloud_federatio
 export async function chooseClouds(project: Pick<ProjectRow, "cloud_federation">, asked: readonly CloudName[] | undefined, isPrivate: () => Promise<boolean>): Promise<ChosenClouds> {
   if (asked?.length === 0) return { ok: true, clouds: [] };
   const offered = await cloudDeliveries(project, asked === undefined ? isPrivate : async () => false);
-  // 画面が読んだ後に設定が消えた。読み直して選び直してもらう
+  // フロントが読んだ後に設定が消えた。読み直して選び直してもらう
   if (asked !== undefined) return asked.every((cloud) => offered.some((o) => o.cloud === cloud)) ? { ok: true, clouds: offered.flatMap(({ cloud }) => (asked.includes(cloud) ? [cloud] : [])) } : { ok: false, reason: "state_mismatch" };
   return { ok: true, clouds: offered.flatMap(({ cloud, delivery }) => (delivery === "always" ? [cloud] : [])) };
 }

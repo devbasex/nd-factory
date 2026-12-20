@@ -52,7 +52,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
@@ -778,7 +778,7 @@ function SignoutAction({ entry, online }: { entry: SignoutEntry; online: boolean
       <Button needsConnection={!online} onClick={open}>
         {t("signout.action")}
       </Button>
-      <ConfirmDialog
+      <RetiringConfirmDialog
         open={discards !== null}
         title={t("signout.confirmTitle")}
         body={t("signout.confirmBody", { count: discards?.length ?? 0 })}

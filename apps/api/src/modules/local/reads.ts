@@ -125,7 +125,7 @@ function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: Readon
   };
 }
 
-// 会話の置き場が止まったか消えたか。セッションのコンテナならその状態で、ほかの置き場はマシンが届けた置き場の状態で決める（画面の一覧の停止中と同じ分け方）
+// 会話の置き場が止まったか消えたか。セッションのコンテナならその状態で、ほかの置き場はマシンが届けた置き場の状態で決める（フロントの一覧の停止中と同じ分け方）
 function isPlaceEnded(machine: MachineRow, containers: ReadonlyMap<string, SessionContainerRow>, containerId: string): boolean {
   const container = containers.get(containerId);
   if (container !== undefined) return STOPPED_CONTAINER_STATES.includes(container.state);

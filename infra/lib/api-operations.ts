@@ -44,6 +44,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "consultation_diffs.list",
   "session_editors.open",
   "session_editors.close",
+  "session_editors.extend",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",

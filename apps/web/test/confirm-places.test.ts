@@ -1,0 +1,99 @@
+// @vitest-environment node
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+// 確認の部品を使う所を数え上げ、設計で決めた一覧（docs/nd-factory/fewer-actions.md の「確認の一覧」）と照らす。
+// 元に戻せる操作に確認を足すと、ここで落ちる。1 行は「ファイル 題の文言のキー」で、題がキーでなければ式をそのまま書く
+
+const SRC = resolve(import.meta.dirname, "../src");
+
+/** 残すと決めた確認（ConfirmDialog）。戻せない理由は、使う所の reason が持つ */
+const KEPT = [
+  "screens/held-list.tsx held.discardTitle",
+  "screens/local/past-sessions.tsx local.past.confirm.title",
+  "screens/local/session-control.tsx local.control.confirm.${title}.title",
+  "screens/me-machines.tsx screens.me.machines.removeTitle",
+  "screens/me.tsx screens.me.delegations.revokeTitle",
+  "screens/me.tsx settings.me.deleteTitle",
+  "screens/me.tsx settings.me.leaveTitle",
+  "screens/project-settings.tsx screens.projectSettings.archive.title",
+  "screens/project-settings.tsx screens.projectSettings.transfer.title",
+  "screens/secrets.tsx screens.secrets.deleteTitle",
+  "screens/shared/decision.tsx write.resume.title",
+  "screens/shared/settings-parts.tsx title",
+  "screens/shared/settings-parts.tsx write.resume.title",
+  "screens/team.tsx screens.team.accept.title",
+  "screens/team.tsx screens.team.remove.title",
+  "screens/team.tsx settings.team.deleteTitle",
+  "ui/external-link-dialog.tsx externalLink.title",
+];
+
+/**
+ * まだやめていない確認（RetiringConfirmDialog）と、受け持つ Issue の番号。やめたら行を消す。足さない。
+ * 条件によって残すもの（サインイン方法を別のユーザーから移す・送っていない操作があるサインアウト）は、ConfirmDialog に替えて KEPT へ移す
+ */
+const RETIRING: Record<string, readonly number[]> = {
+  "app/App.tsx signout.confirmTitle": [1546],
+  "app/device-problem.tsx device.owner.action": [1546],
+  "screens/local/session-secrets.tsx local.start.secrets.resumeTitle": [1539],
+  "screens/me-machines.tsx screens.me.machines.teams.offTitle": [1543],
+  "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle": [1543],
+  "screens/me-notifications.tsx screens.me.targets.removeTitle": [1546],
+  "screens/me-notifications.tsx screens.me.targets.showDetailsTitle": [1546],
+  "screens/me.tsx screens.me.link.title": [1546],
+  "screens/me.tsx screens.me.logins.removeTitle": [1546],
+  "screens/ndf-settings-edit.tsx settings.ndf.edit.removeTitle": [1544],
+  "screens/project-new-github.tsx screens.projectNew.github.losing.title": [1545],
+  "screens/project-settings.tsx screens.projectSettings.withdraw.title": [1545],
+  "screens/settings/settings-pane.tsx settings.cancel.title": [1541, 1545],
+  "screens/team.tsx screens.team.withdraw.title": [1545],
+  "screens/team.tsx settings.team.discard.title": [1545],
+  "screens/usage.tsx screens.usage.below.title": [1546],
+};
+
+type Use = { tag: string; place: string; danger: boolean };
+
+function dialogsIn(file: string, text: string): Use[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: Use[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const attribute = (name: string) => node.attributes.properties.filter(ts.isJsxAttribute).find((a) => a.name.getText() === name);
+      const value = attribute("title")?.initializer;
+      const title = value !== undefined && ts.isJsxExpression(value) ? value.expression : value;
+      const key = title !== undefined && ts.isCallExpression(title) ? title.arguments[0] : title;
+      found.push({ tag: node.tagName.getText(), place: `${file} ${key?.getText().replace(/^["'`]|["'`]$/g, "") ?? "（題なし）"}`, danger: attribute("danger") !== undefined });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+const placesOf = (uses: readonly Use[], tag: string) => uses.filter((use) => use.tag === tag).map((use) => use.place).sort();
+
+describe("確認の部品を使う所", () => {
+  const uses = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".tsx"))
+    .flatMap((file) => dialogsIn(file, readFileSync(join(SRC, file), "utf8")));
+
+  it("題の書き方によらず、使う所を 1 つずつ数える", () => {
+    const text = 'const a = <><ConfirmDialog title={t("a.title", { n: 1 })} /><ConfirmDialog title={title}>文</ConfirmDialog><ConfirmDialog title="題" /><ConfirmDialog {...props} /><FormDialog title={t("b")} danger /></>;';
+    expect(placesOf(dialogsIn("x.tsx", text), "ConfirmDialog")).toEqual(["x.tsx a.title", "x.tsx title", "x.tsx 題", "x.tsx （題なし）"].sort());
+    expect(dialogsIn("x.tsx", text).filter((use) => use.danger).map((use) => use.tag)).toEqual(["FormDialog"]);
+  });
+
+  it("残すと決めた確認の一覧と一致する", () => {
+    expect(placesOf(uses, "ConfirmDialog")).toEqual([...KEPT].sort());
+  });
+
+  it("まだやめていない確認の一覧と一致する", () => {
+    expect(placesOf(uses, "RetiringConfirmDialog")).toEqual(Object.keys(RETIRING).sort());
+  });
+
+  it("選ぶ・入力するダイアログを、元に戻せない操作の確認に使わない", () => {
+    expect(uses.filter((use) => use.tag === "FormDialog" && use.danger).map((use) => use.place)).toEqual([]);
+  });
+});

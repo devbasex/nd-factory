@@ -5,14 +5,14 @@ import type { Logger } from "@nd-factory/core/log";
 import { load } from "../projects/rows.ts";
 import { ANY } from "./rows.ts";
 
-// 進捗の画面で詳細を開いている実行（#1371。detail/session-queues.md の「開いた実行の工程ごとの経過」）。画面の読み取りで残し、
+// 進捗のページで詳細を開いている実行（#1371。detail/session-queues.md の「開いた実行の工程ごとの経過」）。フロントの読み取りで残し、
 // ハートビートの応答で nd ランタイムへ渡す。nd ランタイムは周期の読み取りで、その 1 件の工程ごとの経過を先に読む
 
-// 開いているとみなす長さ（ミリ秒）。画面は 10 秒ごとに読み直すので、数回抜けても切らさない
+// 開いているとみなす長さ（ミリ秒）。フロントは 10 秒ごとに読み直すので、数回抜けても切らさない
 const VIEW_WINDOW_MS = 60_000;
 // 行の期限（秒）。開いているとみなす長さを過ぎた行は使わない
 const VIEW_TTL_SECONDS = 3_600;
-// 同じ実行の行を書き直さない間隔（ミリ秒）。画面の読み直しのたびに書かない
+// 同じ実行の行を書き直さない間隔（ミリ秒）。フロントの読み直しのたびに書かない
 const VIEW_MIN_GAP = 10_000;
 
 const readView = async (db: Db, machineId: string): Promise<QueueViewRow | null> => (await load<QueueViewRow>(db, queueViewCodec, queueViewKey({ machine_id: machineId }), "local"))?.row ?? null;
