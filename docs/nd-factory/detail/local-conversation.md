@@ -2,8 +2,6 @@
 covers:
   - "apps/web/src/screens/local/**"
   - "apps/web/src/transcript/**"
-  - "apps/web/e2e/session-control.spec.ts"
-  - "apps/web/test/session-control.test.tsx"
 ---
 # 手元の会話の画面
 
