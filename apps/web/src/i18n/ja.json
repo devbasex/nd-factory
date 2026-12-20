@@ -76,7 +76,9 @@
       "offline": "オフライン",
       "machine_one": "{{machine}} 起動中 {{count}}",
       "machine_other": "{{machine}} 起動中 {{count}}",
-      "account": "Claude アカウント"
+      "account": "Claude アカウント",
+      "service": "nd-factory {{service}}",
+      "versions": "nd-factory {{service}} ・ NDF {{ndf}}"
     },
     "search": {
       "title": "検索・コマンド",
@@ -1875,6 +1877,10 @@
       "unnamed": "名前の無い候補",
       "toolLogin": "{{tool}} のログイン",
       "bytes": "{{bytes}} バイト",
+      "planTitle": "AI の案",
+      "planLead": "「ndf-home」の会話で AI が書いた案です。下の選択と登録先を案のとおりにしました。読んで直してから登録してください。登録するまで何も送りません。",
+      "planEntry": "{{name}}: {{note}}",
+      "projectsOf": "{{name}} を渡すプロジェクト",
       "advices": {
         "copy_one": "コピーする（{{count}} 件）",
         "copy_other": "コピーする（{{count}} 件）",
@@ -3008,6 +3014,7 @@
       "stale": "（古い値）",
       "details": "詳しく",
       "version": "Claude Code {{version}}",
+      "ndfVersion": "NDF {{version}}",
       "account": "アカウント {{account}}"
     },
     "contextLimit": {
@@ -3596,7 +3603,7 @@
   },
   "settings": {
     "title": "設定",
-    "serviceVersion": "バージョン {{version}}（コミット {{commit}}）",
+    "serviceVersion": "nd-factory {{version}}（コミット {{commit}}）",
     "attentionCount_one": "要対応 {{count}} 件",
     "attentionCount_other": "要対応 {{count}} 件",
     "attention": {

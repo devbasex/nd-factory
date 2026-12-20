@@ -169,5 +169,6 @@
   "machine.secret_scans.update": null,
   "machine.secret_transfers.list": null,
   "machine.secret_transfers.deliver": null,
+  "machine.secret_transfer_plans.create": null,
   "machine.organizer_wipes.create": null
 }

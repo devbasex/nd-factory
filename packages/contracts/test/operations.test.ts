@@ -223,12 +223,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 143 と自分向けの 28 を登録する", () => {
+  it("利用者向けの 143 と自分向けの 29 を登録する", () => {
     expect(USER_ROWS).toHaveLength(143);
-    expect(SELF_ROUTES).toHaveLength(28);
+    expect(SELF_ROUTES).toHaveLength(29);
     expect(userOps).toHaveLength(143);
-    expect(selfOps).toHaveLength(28);
-    expect(OPERATIONS).toHaveLength(171);
+    expect(selfOps).toHaveLength(29);
+    expect(OPERATIONS).toHaveLength(172);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {

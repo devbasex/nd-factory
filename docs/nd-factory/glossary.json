@@ -1277,6 +1277,36 @@
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
+      "term": "パネル",
+      "context": "platform",
+      "meaning": "パネルの配置の中で、タブ 1 つで開く中身の単位。種類はセッション・チャット・進捗・問い合わせ・エディター・設定・文書（後からターミナル）。設計の承認を待っている",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "パネルの組",
+      "context": "platform",
+      "meaning": "パネルの配置の中で、タブの列を共有するパネルのまとまり。選んでいるタブのパネルだけを出し、組の端へタブを落とすと組が分かれ、タブの列へ落とすとまとまる",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "パネルの配置",
+      "context": "platform",
+      "meaning": "パネルの組の並び・大きさ・タブの順。1024 px 以上で利用者が VS Code のように動かせ、端末ごとに版つきで覚える",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "初めの配置",
+      "context": "platform",
+      "meaning": "何も動かしていない人のパネルの配置。左にセッション、真ん中に会話、右に進捗の並びで、「初めの配置に戻す」でいつでもこの形に戻せる",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "プレビューのタブ",
+      "context": "platform",
+      "meaning": "セッションの一覧で 1 回選んで開いた、題を斜体で出すチャットのタブ。次に別のセッションを選ぶと入れ替わり、ダブルクリック・入力・送信・ドラッグで固定する",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
       "term": "実行の詳細",
       "context": "platform",
       "meaning": "補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出す。従量で払った実行には費用も出す",
@@ -1731,7 +1761,7 @@
       "term": "PC から転送",
       "identifier": "secret_transfer",
       "context": "project",
-      "meaning": "PC（手元のマシン）で使っている環境変数と設定のファイルを、nd ランタイムが決めた場所から探して候補にし、本人がフロントで選んで確定した分だけをシークレットに登録すること。値は確定の後に PC で読み、暗号化だけができる関数へ送る。相談で作る転送の案はまだ無い",
+      "meaning": "PC（手元のマシン）で使っている環境変数と設定のファイルを、nd ランタイムが決めた場所から探して候補にし、本人がフロントで選んで確定した分だけをシークレットに登録すること。値は確定の後に PC で読み、暗号化だけができる関数へ送る。「ndf-home」の会話で AI が作る転送の案は、フロントで選択と登録先の初期値になり、本人が確定したときだけ送る",
       "source": "docs/nd-factory/secret-transfer.md"
     },
     {
