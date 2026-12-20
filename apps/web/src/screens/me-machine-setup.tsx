@@ -394,7 +394,7 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
       <div data-step="done">
         <p role="status">{t(value.update ? "screens.me.setup.updated" : "screens.me.setup.done", { name: value.name ?? "" })}</p>
         <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-        <Link className="nd-button" data-variant="primary" to={authSetupPath(value.update ? undefined : machineId)}>
+        <Link className="nd-button" data-variant="primary" to={authSetupPath(value.update ? undefined : machineId, true)}>
           {t("screens.me.setup.nextAuth")}
         </Link>
       </div>

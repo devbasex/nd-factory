@@ -84,8 +84,8 @@ test("最初の 1 人は、5 つのステップを R18 の中で進め、終え�
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done", { timeout: 15_000 });
   await expect(page).toHaveURL(/\/setup$/);
 
-  // 4. NDF の認証は続けて許可（R14）へ移る（そこでの操作は budget.spec.ts の F1 が通す）
-  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}`);
+  // 4. NDF の認証は続けて許可（R14）へ移り、押さずに 1 件目を始める（start=1。そこでの操作は budget.spec.ts の F1 が通す）
+  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}&start=1`);
 });
 
 test("プロジェクトを作った後にセッションを始められなくても、プロジェクトを残し、同じ所の「セッションを開始」で作り直さずに始める", async ({ page }) => {
@@ -161,8 +161,8 @@ test("途中で閉じて開き直すと、最初の画面から続きのステ�
   await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done");
   await expect(step(page, "auth")).toHaveAttribute("data-step-state", "open");
-  // 足りない認証の続けて許可を開く（#895）
-  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}`);
+  // 足りない認証の続けて許可を開き、開いてすぐ 1 件目を始める（#895・#1543）
+  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}&start=1`);
 
   // 閉じて開き直す。保存した印でなく今の状態から、同じ続きが出る
   await page.goto("about:blank");

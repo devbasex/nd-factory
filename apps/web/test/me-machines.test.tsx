@@ -9,6 +9,7 @@ import type { ApiReply } from "../src/offline/api-transport.ts";
 import { MachineRegisterScreen } from "../src/screens/me-machine-setup.tsx";
 import { loginStage } from "../src/screens/me-ndf-auths.tsx";
 import { MachinesScreen } from "../src/screens/me-machines.tsx";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // R19 設定の「自分のマシン」（#399・#621）と、R20 のマシンの登録（コマンド 1 つの登録と前の手順。#668）
@@ -104,13 +105,13 @@ function registerScreen(o: ScreenOptions & { frame?: FrameState }) {
   return { ...view, calls, update: (over: Parameters<typeof screen>[0]) => view.rerender(screen(over)) };
 }
 
-function machinesScreen(o: ScreenOptions & { frame?: FrameState }) {
+function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[] }) {
   const { client, calls } = clientOf(o.handler);
   const view = render(
-    <>
+    <SessionFeedContext value={{ ...NO_FEED, containers: (o.containers ?? []) as unknown as SessionFeed["containers"] }}>
       <MachinesScreen client={client as unknown as RouteClient<"R19">} io={ioOf(o)} role="unknown" frame={o.frame ?? FRAME} self={null} params={{}} />
       <Url />
-    </>,
+    </SessionFeedContext>,
     createI18n("ja", "UTC", () => NOW),
     o.at ?? "/me/machines",
   );
@@ -276,14 +277,13 @@ describe("R19 の自分のマシン", () => {
     expect(dialog()!.textContent).toContain("node nd-runtime.mjs install");
   });
 
-  it("登録解除は、理由の種類を選ばないと送らず、確認の後に machines.delete を送る", async () => {
+  it("登録解除は「使わなくなった」を選んでおき、確認を残して、確認の後に machines.delete を送る（#1543）", async () => {
     const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()]) });
     await until(() => expect(machineItem(host)).not.toBeNull());
     click(buttonNamed(machineItem(host)!, "登録を解除"));
-    click(dialogButton("登録を解除"));
-    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toMatch(/^解除する理由の種類を選/);
+    expect(dialog()!.querySelector("select")!.value).toBe("no_longer_used");
+    expect([...dialog()!.querySelectorAll("option")].map((o) => o.value)).toEqual(["no_longer_used", "compromised"]);
     expect(calls.some((c) => c.name === "machines.delete")).toBe(false);
-    typeSelect(dialog()!.querySelector("select")!, "no_longer_used");
     click(dialogButton("登録を解除"));
     await until(() => expect(calls.some((c) => c.name === "machines.delete")).toBe(true));
     expect(calls.find((c) => c.name === "machines.delete")!.item).toEqual({ machine_id: MACHINE, removal_kind: "no_longer_used", idempotency_key: expect.any(String) });
@@ -341,28 +341,43 @@ describe("R19 の使用するチーム（#620）", () => {
   const [ALPHA, BETA] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a001", "team_01935b4e-7c2a-7d10-8f3e-00000000a002"];
   const frame = { ...FRAME, teams: [{ team_id: ALPHA, name: "acme-alpha" }, { team_id: BETA, name: "acme-beta" }] } as unknown as FrameState;
   const boxes = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('[data-part="machine-teams"] input[type="checkbox"]')];
-  const open = () => [...document.querySelectorAll<HTMLDialogElement>("dialog")].find((d) => d.textContent!.includes("このチームをオフにしますか"))!;
 
-  it("所属するチームごとに変える。オフは、動いているセッションをどうするかを選ぶまで送らない", async () => {
+  it("所属するチームごとに変える。チェックを外すと確認を出さずに「終わるまで続ける」でオフにする（#1543）", async () => {
     // まだ選んでいないマシンは、所属するすべてのチームがオン
     const { host, calls } = machinesScreen({ frame, handler: machinesHandler([machineRow({ enabled_team_ids: null })]) });
-    const sent = () => calls.filter((c) => c.name === "machine_teams.update").map((c) => c.item);
+    const sent = () => calls.filter((c) => c.name === "machine_teams.update").map((c) => (({ idempotency_key: _, ...item }) => item)(c.item));
     await until(() => expect(boxes(host).map((b) => b.checked)).toEqual([true, true]));
     expect(host.textContent).toContain("acme-alpha・acme-beta");
     click(boxes(host)[0]!);
-    await until(() => expect(open()).toBeDefined());
-    click(buttonNamed(open(), "オフにする"));
-    await until(() => expect(open().querySelector('[role="alert"]')).not.toBeNull());
-    expect(sent()).toEqual([]);
-    typeSelect(open().querySelector("select")!, "off_stop");
-    click(buttonNamed(open(), "オフにする"));
-    await until(() => expect(sent()).toEqual([{ machine_id: MACHINE, team_id: ALPHA, use: "off_stop" }]));
+    await until(() => expect(sent()).toEqual([{ machine_id: MACHINE, team_id: ALPHA, use: "off_keep" }]));
+    expect(dialog()).toBeNull();
+    // 動いているセッションが無ければ、「今すぐ停止」は出さない
+    await until(() => expect(host.textContent).toContain("使用するチームを保存しました"));
+    expect(buttonNamed(host, "今すぐ停止")).toBeUndefined();
     unmountAll();
 
     const on = machinesScreen({ frame, handler: machinesHandler([machineRow({ enabled_team_ids: [BETA] })]) });
     await until(() => expect(boxes(on.host).map((b) => b.checked)).toEqual([false, true]));
     click(boxes(on.host)[0]!);
     await until(() => expect(on.calls.find((c) => c.name === "machine_teams.update")?.item).toEqual({ machine_id: MACHINE, team_id: ALPHA, use: "on" }));
+  });
+
+  it("オフにしたチームのセッションがこの PC で動いていれば、結果の知らせに「今すぐ停止」を添え、押すと停止を送る（#1543）", async () => {
+    const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a101";
+    const withProject = { ...frame, projectTeams: new Map([[PROJECT, ALPHA]]), projectNames: new Map([[PROJECT, "acme-web"]]) } as unknown as FrameState;
+    const container = (state: string, machine = MACHINE) => ({ machine_id: machine, session_id: `ses_${state}`, project_id: PROJECT, state });
+    // 動いている 1 件と準備中の 1 件を数え、止まったものとほかの PC のものは数えない
+    const containers = [container("running"), container("preparing"), container("stopped"), container("running", "mch_01935b4e-7c2a-7d10-8f3e-00000000e299")];
+    const { host, calls } = machinesScreen({ frame: withProject, containers, handler: machinesHandler([machineRow({ enabled_team_ids: null })]) });
+    const sent = () => calls.filter((c) => c.name === "machine_teams.update").map((c) => c.item["use"]);
+    await until(() => expect(boxes(host).map((b) => b.checked)).toEqual([true, true]));
+    click(boxes(host)[0]!);
+    await until(() => expect(host.querySelector('[data-part="machine-teams-running"]')?.textContent).toContain("acme-alpha のセッションが、このPCで 2 件動いています"));
+    expect(sent()).toEqual(["off_keep"]);
+    expect(dialog()).toBeNull();
+    click(buttonNamed(host, "今すぐ停止"));
+    await until(() => expect(sent()).toEqual(["off_keep", "off_stop"]));
+    await until(() => expect(host.querySelector('[data-part="machine-teams-running"]')).toBeNull());
   });
 
   it("止めたマシンと、所属するチームが無いときは、項目を出さない", async () => {
@@ -653,7 +668,7 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     await until(() => expect(step()).toBe("done"));
     expect(reg().textContent).toContain("acme-linux を登録しました");
     // 続けて、同じマシンの、足りない認証の続けて許可を開ける（#895）
-    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me?item=auth&machine=${MACHINE}`);
+    expect([...reg().querySelectorAll("a")].find((a) => a.textContent!.includes("NDF の認証"))?.getAttribute("href")).toBe(`/me?item=auth&machine=${MACHINE}&start=1`);
     const reads = count(calls, "machine_registrations.get");
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(count(calls, "machine_registrations.get")).toBe(reads);
@@ -1114,22 +1129,51 @@ describe("R19 の NDF の認証（#626）", () => {
     const logins = [login({ kind: "github", name: null, user_code: "ABCD-1234", url: "https://github.com/login/device" }), login({ login_id: `aul_01935b4e-7c2a-7d10-8f3e-00000000e802`, state: "failed", problem: "rejected", url: null })];
     const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: [{ kind: "claude", name: "main", state: "relogin", usage_percent: null, resets_at: null }], logins }) }) }), at: "/me/machines?item=auth" });
     await until(() => expect(host.querySelector('[data-part="ndf-auth-user-code"]')?.textContent).toBe("ABCD-1234"));
-    expect(buttonNamed(host, "許可の画面を開く")).toBeDefined();
+    expect(buttonNamed(host, "コードをコピーして許可の画面を開く")).toBeDefined();
     expect(panel(host)!.textContent).toContain("認証コードが違うか、期限が切れています");
     expect(buttonNamed(menuOf(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!), "ログインし直す")).toBeDefined();
   });
 
-  it("認証を外す前に動いているセッションを知らせ、確かめると、その認証だけを外す指示を送る", async () => {
+  it.each([
+    ["決まった行き先なら、コードを写して確認を出さずに開く", "https://github.com/login/device", true],
+    ["一覧のホストに後ろの文字が付いた行き先では、今と同じ確認を出す", "https://github.com.example.com/login/device", false],
+    ["一覧のホストの下位のドメインでは、今と同じ確認を出す", "https://gist.github.com/login/device", false],
+  ])("「コードをコピーして許可の画面を開く」は、%s（#1543）", async (_, url, direct) => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void copied.push(text) }, configurable: true });
+    const logins = [login({ kind: "github", name: null, user_code: "ABCD-1234", url })];
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ logins }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(buttonNamed(host, "コードをコピーして許可の画面を開く")).toBeDefined());
+    click(buttonNamed(host, "コードをコピーして許可の画面を開く"));
+    await until(() => expect(copied).toEqual(["ABCD-1234"]));
+    if (direct) {
+      expect(opened).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
+      expect(dialog()).toBeNull();
+    } else {
+      expect(opened).not.toHaveBeenCalled();
+      expect(dialog()!.textContent).toContain(url);
+    }
+    opened.mockRestore();
+  });
+
+  it("認証を外す影響（動いているセッションの数）を押す前に行の中に書き、押すと確認を出さずに、その認証だけを外す指示を送る（#1543）", async () => {
     const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY, running_sessions: 2 }) }), "ndf_auths.delete": () => ({ ok: true, item: { login_id: LOGIN, state: "requested" } }) }), at: "/me/machines?item=auth" });
     await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-account"]')).not.toBeNull());
-    // 未設定の認証には、外すボタンを出さない
+    // 未設定の認証には、外すボタンも影響も出さない
     expect(buttonNamed(panel(host)!.querySelector('[data-part="ndf-auth-codex"]')!, "削除")).toBeUndefined();
+    expect(panel(host)!.querySelector('[data-part="ndf-auth-codex"] [data-part="ndf-auth-removal-impact"]')).toBeNull();
+    expect(panel(host)!.querySelector('[data-part="ndf-auth-github"] [data-part="ndf-auth-removal-impact"]')?.textContent).toContain("セッションが 2 件動いています");
+    expect(panel(host)!.querySelector('[data-part="ndf-auth-claude"] > [data-part="ndf-auth-removal-impact"]')?.textContent).toContain("セッションが 2 件動いています");
     click(buttonNamed(menuOf(panel(host)!.querySelector('[data-part="ndf-auth-account"]')!), "削除"));
-    expect(dialog()!.textContent).toContain("Claude アカウント main");
-    expect(dialog()!.querySelector('[role="alert"]')?.textContent).toContain("セッションが 2 件動いています");
-    expect(calls.some((c) => c.name === "ndf_auths.delete")).toBe(false);
-    click(dialogButton("削除"));
+    expect(dialog()).toBeNull();
     await until(() => expect(calls.find((c) => c.name === "ndf_auths.delete")?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "main" }));
+  });
+
+  it("動いているセッションが無ければ、外す影響を書かない", async () => {
+    const { host } = machinesScreen({ handler: machinesHandler([machineRow()], { "ndf_auths.get": () => ({ ok: true, item: auths({ statuses: READY, running_sessions: 0 }) }) }), at: "/me/machines?item=auth" });
+    await until(() => expect(panel(host)?.querySelector('[data-part="ndf-auth-account"]')).not.toBeNull());
+    expect(panel(host)!.querySelector('[data-part="ndf-auth-removal-impact"]')).toBeNull();
   });
 
   describe("待っている間の印（#691）", () => {

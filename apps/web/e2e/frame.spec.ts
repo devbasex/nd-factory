@@ -158,7 +158,8 @@ test("スマートフォンの幅では、会話・セッションの一覧・�
     const panel = account(page).locator(".nd-menu-panel");
     // サインアウトは見本のデータでは出さない（ヘッダーに置いたときも出すことは home.test.tsx が見る）
     // 所属チームとプロジェクトは並べず、「チーム」の 1 行にする（#1558）
-    await expect(panel.getByRole("link")).toHaveText([/^設定/, "所有PC", "ndf設定", "チーム"]);
+    // 見本のデータには要対応が 1 件あり、その 1 件を一番上に出す（#1543）
+    await expect(panel.getByRole("link")).toHaveText(["PC の動作環境に対応が必要です", /^設定/, "所有PC", "ndf設定", "チーム"]);
     await panel.getByRole("link", { name: /^設定/ }).click();
     await expect(page, path).toHaveURL(`${DUMMY}/me`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");

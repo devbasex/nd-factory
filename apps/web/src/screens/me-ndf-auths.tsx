@@ -8,13 +8,15 @@ import { formatDateTime, formatShortDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
+import { CopyResult, useCopy } from "../ui/copy-button.tsx";
 import { useExternalLink } from "../ui/external-link.ts";
+import { openExternal } from "../ui/external-link-dialog.tsx";
 import { Menu, MenuGroup, type MenuIcon, MenuItem } from "../ui/menu.tsx";
 import { StatusBadge, type Tone } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
+import { isNdfAuthSite } from "./me-ndf-auth-sites.ts";
 import type { ItemState } from "./settings/settings-frame.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { usePollWhile, useTicker } from "./shared/poll.ts";
@@ -157,14 +159,11 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
   const online = io.online();
-  const [removing, setRemoving] = useState<RowKey | null>(null);
   const start = (kind: Kind, account?: string) =>
     action.run("ndf_auth_logins.create", { kind, ...(account === undefined ? {} : { name: account }) }, { ids: { machine_id: machineId } }, "settings.machines.auth.started");
-  const remove = () => {
-    if (removing === null) return;
-    action.run("ndf_auths.delete", { kind: removing.kind, ...(removing.name === null ? {} : { name: removing.name }) }, { ids: { machine_id: machineId } }, "settings.machines.auth.removalStarted");
-    setRemoving(null);
-  };
+  // ログインし直せば戻せるので、確認を出さずに外す。動いているセッションへの影響は、押す前に行の中で読める（fewer-actions.md の確認の一覧の 7）
+  const remove = ({ kind, name }: RowKey) =>
+    action.run("ndf_auths.delete", { kind, ...(name === null ? {} : { name }) }, { ids: { machine_id: machineId } }, "settings.machines.auth.removalStarted");
   // ログインのコードを端末に残さないよう、写しに置かない。つながらずに開いたら、その旨を出す
   if (value === null) return <p className="nd-note">{t(online ? "common.loading" : "state.offlineNotCached")}</p>;
   const rowProps = ({ kind, name }: RowKey): RowProps => ({
@@ -178,7 +177,8 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
     online,
     onUnused: (unused: boolean) => saveUnused(action, machineId, { kind, name }, unused),
     onStart: () => start(kind, name ?? undefined),
-    onRemove: () => setRemoving({ kind, name }),
+    onRemove: () => remove({ kind, name }),
+    running: value.running_sessions,
     open: { client, io, machineId, returnTo: routePath("R19"), reload },
   });
   const row = (kind: Kind) => <AuthRow key={kind} {...rowProps({ kind, name: null })} />;
@@ -190,6 +190,10 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
       ...[...missing, ...value.unused].flatMap((auth) => (auth.kind === "claude" && auth.name !== null ? [auth.name] : [])),
     ]),
   ];
+  const accountActions = accounts.flatMap((name) => {
+    const props = rowProps({ kind: "claude", name });
+    return rowActions(props, rowView(props));
+  });
   return (
     <div className="nd-machine-item nd-auth-panel" data-part="ndf-auths">
       <p className="nd-note">{t("settings.machines.auth.lead")}</p>
@@ -209,6 +213,8 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
             ))}
           </AccountTable>
         )}
+        {/* 表の行の「⋯」の「削除」の影響は、どのアカウントでも同じなので、表の下に 1 つだけ書く */}
+        <RemovalImpact kind="claude" running={value.running_sessions} actions={accountActions} />
         <ul className="nd-auth-rows">
           <AddAccountRow
             busy={action.busy}
@@ -221,18 +227,6 @@ export function NdfAuthsPanel({ client, io, machineId, value, missing, reload }:
       <ul className="nd-auth-rows">{OPTIONAL.map((kind) => row(kind))}</ul>
       <h3>{t("settings.machines.auth.perProject")}</h3>
       <p className="nd-note">{t("settings.machines.auth.perProjectLead")}</p>
-      <RetiringConfirmDialog
-        open={removing !== null}
-        title={t("settings.machines.auth.removeTitle")}
-        body={t("settings.machines.auth.removeBody", { name: removing === null ? "" : titleOf(t, removing) })}
-        confirmLabel={t("settings.machines.auth.remove")}
-        onConfirm={remove}
-        onClose={() => setRemoving(null)}
-      >
-        {value.running_sessions === 0 ? null : (
-          <p role="alert">{t(removing?.kind === "claude" ? "settings.machines.auth.removeRunningClaude" : "settings.machines.auth.removeRunning", { count: value.running_sessions })}</p>
-        )}
-      </RetiringConfirmDialog>
       <AskDialog action={action} />
     </div>
   );
@@ -253,6 +247,8 @@ type RowProps = RowKey & {
   onUnused: (unused: boolean) => void;
   onStart: () => void;
   onRemove: () => void;
+  /** この PC で動いているセッションの数。外す前に、行の中に影響を書く */
+  running: number;
   open: Omit<OpenLoginProps<"R19">, "login" | "onRetry">;
 };
 
@@ -296,6 +292,17 @@ function rowActions({ kind, name, status, missing, onUnused, onStart, onRemove }
             { key: "settings.machines.auth.remove", icon: "trash", onSelect: onRemove, danger: true },
           ];
   return missing && canStopUsing({ kind, name }) ? [...main, { key: "settings.machines.auth.stopUsing", icon: "unuse", onSelect: () => onUnused(true) }] : main;
+}
+
+// 「削除」を出す行に、押す前に読める影響を書く。動いているセッションが無ければ何も出さない
+function RemovalImpact({ kind, running, actions }: { kind: Kind; running: number; actions: readonly RowAction[] }) {
+  const { t } = useI18n();
+  if (running === 0 || !actions.some((action) => action.key === "settings.machines.auth.remove")) return null;
+  return (
+    <p className="nd-note" data-part="ndf-auth-removal-impact">
+      {t(kind === "claude" ? "settings.machines.auth.removeRunningClaude" : "settings.machines.auth.removeRunning", { count: running })}
+    </p>
+  );
 }
 
 function RowButtons({ actions, busy, online }: { actions: readonly RowAction[] } & Pick<RowProps, "busy" | "online">) {
@@ -351,6 +358,7 @@ function AuthRow(props: RowProps) {
   const { t } = useI18n();
   const view = rowView(props);
   const { working, last, off, state, workflowMissing } = view;
+  const actions = rowActions(props, view);
   return (
     <li className="nd-auth-row" data-part={`ndf-auth-${kind}`} data-state={working !== null ? "working" : off ? "unused" : state}>
       <div className="nd-auth-line">
@@ -365,8 +373,9 @@ function AuthRow(props: RowProps) {
           {status?.usage_percent == null ? null : <p className="nd-note">{t("settings.machines.auth.usage", { percent: status.usage_percent })}</p>}
           {off ? <p className="nd-note">{t("settings.machines.auth.unusedNote")}</p> : null}
           {working === null && !off && last !== null ? <LoginResult login={last} /> : null}
+          <RemovalImpact kind={kind} running={props.running} actions={actions} />
         </div>
-        <RowButtons actions={rowActions(props, view)} busy={props.busy} online={props.online} />
+        <RowButtons actions={actions} busy={props.busy} online={props.online} />
       </div>
       <RowProgress view={view} open={open} onStart={onStart} />
     </li>
@@ -634,7 +643,14 @@ export function OpenLogin<R extends "R14" | "R19">({ login, client, io, machineI
   const [code, setCode] = useState("");
   const [sealing, setSealing] = useState(false);
   const { follow, dialog } = useExternalLink();
+  const copied = useCopy(login.user_code ?? "");
   const url = login.url;
+  // コードがあれば写してから開く。行き先が決まった許可の URL なら、外のリンクの確認を省く（fewer-actions.md の「判断が分かれるもの」）
+  const openSite = (href: string) => {
+    if (login.user_code !== null) copied.copy();
+    if (isNdfAuthSite(login.kind, href)) openExternal(href);
+    else follow(href);
+  };
   const ids = { machine_id: machineId, login_id: login.login_id };
   const send = async () => {
     if (login.public_key === null || code.trim() === "") return;
@@ -678,9 +694,10 @@ export function OpenLogin<R extends "R14" | "R19">({ login, client, io, machineI
               </p>
             </>
           )}
-          <Button variant="primary" onClick={() => follow(url)}>
-            {t("settings.machines.auth.openSite")}
+          <Button variant="primary" onClick={() => openSite(url)}>
+            {t(login.user_code === null ? "settings.machines.auth.openSite" : "settings.machines.auth.copyAndOpen")}
           </Button>
+          <CopyResult result={copied.result} />
           {login.public_key === null ? (
             <>
               <WorkingNote label={t("settings.machines.auth.waitingApproval", { name: t(KIND_KEYS[login.kind].title) })} />

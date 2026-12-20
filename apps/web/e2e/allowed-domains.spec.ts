@@ -21,7 +21,8 @@ type Place = { name: string; url: string; link: string };
 const PLACES: readonly Place[] = [
   { name: "会話", url: urlOf(), link: "外のサイト" },
   { name: "文書", url: `/p/${PROJECT}/docs?repo=acme/web&path=${PATH}`, link: "外のサイト" },
-  { name: "NDF の認証", url: `/me/machines?machine=${MACHINE}&item=auth`, link: "許可の画面を開く" },
+  // 行き先が NDF の認証の決まったホストでないので、外のリンクの確認を省かない（#1543）
+  { name: "NDF の認証", url: `/me/machines?machine=${MACHINE}&item=auth`, link: "コードをコピーして許可の画面を開く" },
 ];
 
 // 一覧は、呼ばれた追加と削除の記録から作る（ページを開き直しても、サーバーに残っている）
