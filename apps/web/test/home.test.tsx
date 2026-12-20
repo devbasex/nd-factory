@@ -3,7 +3,7 @@ import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
+import { AccountMenu, teamSettingsPath } from "../src/screens/frame/account-menu.tsx";
 import { HomeScreen } from "../src/screens/frame/home.tsx";
 import { StatusLine } from "../src/screens/frame/status-line.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
@@ -165,37 +165,49 @@ describe("最初の画面（R2）", () => {
 });
 
 describe("アカウント欄", () => {
-  it("設定・マシン・所属チームへの行き先と、サインアウトを出す", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} attention={0} signout={<button type="button">サインアウト</button>} />);
+  it("設定・マシン・ndf設定・チームへの行き先と、サインアウトを出す。所属チームとプロジェクトの一覧は出さない（#1558）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={0} signout={<button type="button">サインアウト</button>} />);
     expect(host.querySelector("button")!.textContent).toBe("acme1 チームに所属");
     click(host.querySelector("button"));
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
       ["所有PC", "/me/machines"],
       ["ndf設定", "/me/ndf-settings"],
-      ["acme-lab", "/t/team_a"],
+      ["チーム", "/t/team_a?item=projects"],
     ]);
     expect(buttonNamed(host, "サインアウト")).toBeDefined();
   });
 
-  it("所属チームの下に、そのチームのプロジェクトを並べ、押すとプロジェクトの設定を開く（#1250）", () => {
-    const teams = [
-      { team_id: "team_a", name: "acme-lab" },
-      { team_id: "team_b", name: "acme-ops" },
-    ];
-    const projects = [
-      { project_id: "prj_web", team_id: "team_a", name: "acme-web" },
-      { project_id: "prj_api", team_id: "team_a", name: "acme-api" },
-    ];
-    const { host } = render(<AccountMenu name="acme" teams={teams} projects={projects} attention={0} signout={null} />);
+  it("チームとプロジェクトがいくつあっても、行は同じ 4 つで、「チーム」は選んだチームの「プロジェクト」の項目を開く（#1558）", () => {
+    const teams = Array.from({ length: 20 }, (_, i) => ({ team_id: `team_${i}`, name: `acme-${i}` }));
+    const projects = teams.flatMap((team) => [1, 2, 3].map((n) => ({ project_id: `prj_${team.team_id}_${n}`, team_id: team.team_id, name: `acme-web-${n}` })));
+    const { host } = render(<AccountMenu name="acme" teams={teams} team="team_3" projects={projects} attention={0} signout={null} />);
     click(host.querySelector("button"));
-    expect([...host.querySelectorAll("a")].slice(3).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["acme-lab", "/t/team_a"],
-      ["acme-web", "/t/team_a?item=projects&project=prj_web"],
-      ["acme-api", "/t/team_a?item=projects&project=prj_api"],
-      ["acme-ops", "/t/team_b"],
+    expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["設定", "/me"],
+      ["所有PC", "/me/machines"],
+      ["ndf設定", "/me/ndf-settings"],
+      ["チーム", "/t/team_3?item=projects"],
     ]);
-    expect(host.querySelector('[data-project="prj_web"]')!.closest("ul")!.getAttribute("aria-label")).toBe("acme-lab のプロジェクトの設定");
+  });
+
+  it("「チーム」で開くチームのプロジェクトが 1 つなら、そのプロジェクトの設定まで開く（#1558）", () => {
+    const projects = [
+      { project_id: "prj_web", team_id: "team_a" },
+      { project_id: "prj_api", team_id: "team_b" },
+      { project_id: "prj_ops", team_id: "team_b" },
+    ];
+    expect(teamSettingsPath("team_a", projects)).toBe("/t/team_a?item=projects&project=prj_web");
+    expect(teamSettingsPath("team_b", projects)).toBe("/t/team_b?item=projects");
+    expect(teamSettingsPath("team_c", projects)).toBe("/t/team_c?item=projects");
+    expect(teamSettingsPath("team_a", null)).toBe("/t/team_a?item=projects");
+  });
+
+  it("席のあるチームが無いときは、「チーム」の行を出さない（#1558）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[]} team={null} projects={[]} attention={0} signout={null} />);
+    click(host.querySelector("button"));
+    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["設定", "所有PC", "ndf設定"]);
+    expect(teamSettingsPath(null, [{ project_id: "prj_web", team_id: "team_a" }])).toBeNull();
   });
 
   it("設定の要対応の件数を、欄と「設定」の行に出す。0 件なら出さない（#621）", () => {
@@ -208,7 +220,7 @@ describe("アカウント欄", () => {
   });
 
   it("ヘッダーに置くと、マークと要対応の件数だけを見せ、名前は読み上げに回し、同じ行き先を開く（#995）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} attention={2} signout={<button type="button">サインアウト</button>} place="header" />);
+    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={2} signout={<button type="button">サインアウト</button>} place="header" />);
     const button = host.querySelector(".nd-account > button")!;
     expect(button.getAttribute("data-nav")).toBe("account");
     expect(button.querySelector("svg")).not.toBeNull();
@@ -221,7 +233,7 @@ describe("アカウント欄", () => {
       ["設定2要対応 2 件", "/me"],
       ["所有PC", "/me/machines"],
       ["ndf設定", "/me/ndf-settings"],
-      ["acme-lab", "/t/team_a"],
+      ["チーム", "/t/team_a?item=projects"],
     ]);
     expect(buttonNamed(host, "サインアウト")).toBeDefined();
   });

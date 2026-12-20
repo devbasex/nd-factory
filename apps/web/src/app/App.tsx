@@ -552,6 +552,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <AccountMenu
       name={(state.self.kind === "ok" && state.self.user.display_name) || null}
       teams={feed.teams}
+      team={settingsTeam}
       projects={source.projects}
       attention={attention.length}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}

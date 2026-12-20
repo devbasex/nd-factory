@@ -432,7 +432,7 @@ describe("useFrameData", () => {
   });
 
   it("画面を移ってもチームを読み直さずに残し、つながっていなくてもアカウント欄とチームの切り替えに出す", async () => {
-    window.history.replaceState(null, "", `/t/${TEAM_A}`);
+    window.history.replaceState(null, "", "/");
     let online = true;
     const listeners = new Set<() => void>();
     const connectivity = {
@@ -447,9 +447,10 @@ describe("useFrameData", () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ connectivity, sender: () => send })} state={ready} />));
     const open = (menu: string) => click(host.querySelector(`.${menu} > button`));
-    const teamLink = (name: string) => [...host.querySelectorAll(".nd-account a")].find((a) => a.textContent === name);
+    // アカウント欄は所属チームを一覧にせず、読んだチームとプロジェクトから「チーム」の 1 行の行き先を決める（#1558）
+    const teamLink = () => host.querySelector<HTMLAnchorElement>('.nd-account a[data-account="team"]');
     open("nd-account");
-    await vi.waitFor(() => expect(teamLink("acme-lab")).toBeDefined());
+    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`));
     const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
     const before = { teams: reads("teams.list"), projects: reads("projects.list") };
 
@@ -458,11 +459,11 @@ describe("useFrameData", () => {
       online = false;
       for (const l of listeners) l();
     });
-    click(teamLink("acme-lab"));
+    click(teamLink());
     await settle();
-    expect(window.location.pathname).toBe(`/t/${TEAM_B}`);
+    expect(window.location.pathname).toBe(`/t/${TEAM_A}`);
     open("nd-account");
-    expect(teamLink("acme")).toBeDefined();
+    expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`);
     open("nd-teams");
     expect([...host.querySelectorAll(".nd-teams li button")].map((e) => e.textContent)).toEqual(["すべてのチーム", "acme", "acme-lab"]);
     expect({ teams: reads("teams.list"), projects: reads("projects.list") }).toEqual(before);
