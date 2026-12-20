@@ -43,7 +43,7 @@ function opened(token: string) {
 }
 
 function setup(cloudIssuer: string | null = ISSUER) {
-  const w = world({ ...(cloudIssuer === null ? {} : { cloudIssuer }), encrypt: async (value) => new Uint8Array(Buffer.from(value)) });
+  const w = world({ ...(cloudIssuer === null ? {} : { cloudIssuer }), encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
   const version = () => Number(w.table.row("projects", PROJECT_KEY)?.["version"]);
   const update = (item: object, who = human(OWNER)) => w.read(who, "cloud_federations.update", { project_id: PRJ, version: version(), delivery: "always", ...item });
   const aws = (role_arn: string | null = ROLE, who = human(OWNER)) => update({ cloud: "aws", role_arn }, who);

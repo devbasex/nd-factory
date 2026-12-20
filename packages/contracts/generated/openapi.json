@@ -10464,7 +10464,7 @@
               "value": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 4096,
+                "maxLength": 32768,
                 "pattern": "^[^\\u0000]*$"
               },
               "idempotency_key": {
@@ -10521,7 +10521,7 @@
               "value": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 4096,
+                "maxLength": 32768,
                 "pattern": "^[^\\u0000]*$"
               },
               "idempotency_key": {
@@ -10585,7 +10585,7 @@
               "value": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 4096,
+                "maxLength": 32768,
                 "pattern": "^[^\\u0000]*$"
               },
               "idempotency_key": {
@@ -10647,7 +10647,7 @@
               "value": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 4096,
+                "maxLength": 32768,
                 "pattern": "^[^\\u0000]*$"
               },
               "secret_id": {
@@ -10703,7 +10703,7 @@
               "value": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 4096,
+                "maxLength": 32768,
                 "pattern": "^[^\\u0000]*$"
               },
               "secret_id": {
@@ -10767,7 +10767,7 @@
               "value": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 4096,
+                "maxLength": 32768,
                 "pattern": "^[^\\u0000]*$"
               },
               "secret_id": {

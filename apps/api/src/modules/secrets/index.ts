@@ -2,7 +2,18 @@ import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, givenSecretKey } from "@nd-factory/contracts/rows/local";
-import { secretCodec, secretDeletedCodec, secretKey, secretNameCodec, secretNameKey, type SecretRef, type SecretRow, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
+import {
+  secretCodec,
+  secretDeletedCodec,
+  secretEnvelopeValueCodec,
+  secretKey,
+  secretNameCodec,
+  secretNameKey,
+  type SecretRef,
+  type SecretRow,
+  secretValueCodec,
+  secretValueKey,
+} from "@nd-factory/contracts/rows/secrets";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type StoredVersion, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { RowKey } from "@nd-factory/core/db";
@@ -14,8 +25,8 @@ import { cloudDeliveries } from "../local/session-clouds.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
-import type { SecretEncryptor } from "./encrypt.ts";
-import { nameRefusal, valueRefusal } from "./rules.ts";
+import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
+import { nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
 
 // シークレットの一覧・作成・変更・削除と、始める画面と席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始める画面」）。
 // 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
@@ -121,8 +132,12 @@ function settingsOf(ctx: HandlerContext, item: CreateItem | UpdateItem, selectab
   };
 }
 
-const newValue = (ref: SecretRef, ciphertext: Uint8Array): TransactItem =>
-  putIfAbsent({ table: "secrets", item: rowToCreate(secretValueCodec, { ...ref, version: 1, ciphertext: new Uint8Array(ciphertext) }), onConflict: "version_mismatch" });
+// 包んだ暗号文の行だけを版 2 で書く（contracts の secretEnvelopeValueCodec）
+const valueCodecOf = (sealed: SealedSecret) => (sealed.envelope === undefined ? secretValueCodec : secretEnvelopeValueCodec);
+const valueColumns = ({ ciphertext, envelope }: SealedSecret) => ({ ciphertext: new Uint8Array(ciphertext), ...(envelope === undefined ? {} : { envelope }) });
+
+const newValue = (ref: SecretRef, sealed: SealedSecret): TransactItem =>
+  putIfAbsent({ table: "secrets", item: rowToCreate(valueCodecOf(sealed), { ...ref, version: 1, ...valueColumns(sealed) }), onConflict: "version_mismatch" });
 
 const createHandler =
   (deps: SecretModuleDeps): Handler =>
@@ -174,13 +189,13 @@ const updateHandler =
     const writes = [replaceRead({ table: "secrets", codec: secretCodec, read, next, onConflict: "version_mismatch" }), ...place.guards];
     if (item.value !== undefined) {
       const ref = { holder_id: place.holderId, secret_id: item.secret_id };
-      const ciphertext = await deps.encrypt(item.value, ref);
+      const sealed = await deps.encrypt(item.value, ref);
       const stored = await load(ctx.db, secretValueCodec, secretValueKey(ref), "secrets");
-      writes.push(
-        stored === null
-          ? newValue(ref, ciphertext)
-          : replaceRead({ table: "secrets", codec: secretValueCodec, read: stored, next: { ...stored.row, ciphertext: new Uint8Array(ciphertext) }, onConflict: "version_mismatch" }),
-      );
+      if (stored === null) writes.push(newValue(ref, sealed));
+      else {
+        const { envelope: _envelope, ...kept } = stored.row;
+        writes.push(replaceRead({ table: "secrets", codec: valueCodecOf(sealed), read: stored, next: { ...kept, ...valueColumns(sealed) }, onConflict: "version_mismatch" }));
+      }
     }
     return { result: { ok: true, item: viewOf({ ...next, version: read.row.version + 1 }, selectable) }, writes };
   };

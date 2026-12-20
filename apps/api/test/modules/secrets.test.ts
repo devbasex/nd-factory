@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { EncryptCommand } from "@aws-sdk/client-kms";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { secretNameCodec } from "@nd-factory/contracts/rows/secrets";
+import { KMS_DIRECT_MAX_BYTES, secretNameCodec } from "@nd-factory/contracts/rows/secrets";
 import { seatKey } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectCodec } from "@nd-factory/contracts/rows/users";
 import { SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
@@ -30,9 +30,10 @@ const HOLDERS = [
 function secretWorld(encrypt?: SecretEncryptor) {
   const lines: string[] = [];
   const encrypted: { value: string; holder_id: string; secret_id: string }[] = [];
+  // 本物と同じく、4 KB を超える値だけを包んだ暗号文として返す
   const fake: SecretEncryptor = async (value, ref) => {
     encrypted.push({ value, ...ref });
-    return new Uint8Array([encrypted.length]);
+    return { ciphertext: new Uint8Array([encrypted.length]), ...(Buffer.byteLength(value) > KMS_DIRECT_MAX_BYTES ? { envelope: "esdk" as const } : {}) };
   };
   const w = world({ encrypt: encrypt ?? fake, logSink: (line) => lines.push(line) });
   const kinds = () => w.table.rows("secrets").map((r) => String(r["sk"]).split("#")[0]).sort();
@@ -106,7 +107,7 @@ describe("シークレットの登録", () => {
     const w: ReturnType<typeof secretWorld> = secretWorld(async () => {
       if (!raced.done) w.table.seed("secrets", writeRow(secretNameCodec, { schema_version: 1, incarnation: INC, secret_id: `sec_${uuid(7)}` as never, holder_id: TEAM, name: "NPM_TOKEN" }));
       raced.done = true;
-      return new Uint8Array([1]);
+      return { ciphertext: new Uint8Array([1]) };
     });
     expect(await w.call(ME, "secrets.create", teamSecret)).toEqual(refusal(409, "name_taken"));
     expect(w.kinds()).toEqual(["NAME"]);
@@ -132,10 +133,24 @@ describe("シークレットの登録", () => {
     expect(w.encrypted).toEqual([]);
   });
 
-  it("値の上限 4,096 は文字でなくバイトで数える", async () => {
+  it("値の上限 32,768 は文字でなくバイトで数える", async () => {
     const w = secretWorld();
-    expect(await w.call(ME, "secrets.create", { ...teamSecret, value: "あ".repeat(1_366) })).toEqual(refusal(400, "value_too_long"));
-    expect(await w.call(ME, "secrets.create", { ...teamSecret, value: "a".repeat(4_096) })).toMatchObject({ ok: true });
+    expect(await w.call(ME, "secrets.create", { ...teamSecret, value: "あ".repeat(10_923) })).toEqual(refusal(400, "value_too_long"));
+    expect(await w.call(ME, "secrets.create", { ...teamSecret, value: "a".repeat(32_768) })).toMatchObject({ ok: true });
+  });
+
+  it("4 KB を超える値の暗号文だけを版 2 の行に包んだ印つきで置き、4 KB 以下へ変えると版 1 の行に戻す", async () => {
+    const w = secretWorld();
+    const valueRow = () => w.table.rows("secrets").find((r) => String(r["sk"]).startsWith("VALUE#"))!;
+    const { item } = await w.call(ME, "secrets.create", { ...teamSecret, value: "a".repeat(4_096) });
+    expect(valueRow()).toMatchObject({ schema_version: 1 });
+    expect(valueRow()).not.toHaveProperty("envelope");
+    const target = { ...inTeam, secret_id: item["secret_id"], ...settings, project_ids: [PRJ] };
+    await w.read(ME, "secrets.update", { ...target, value: "a".repeat(4_097), version: 1 });
+    expect(valueRow()).toMatchObject({ schema_version: 2, envelope: "esdk" });
+    await w.read(ME, "secrets.update", { ...target, value: "acme-short", version: 2 });
+    expect(valueRow()).toMatchObject({ schema_version: 1 });
+    expect(valueRow()).not.toHaveProperty("envelope");
   });
 
   it("2 つのログインのどちらからでも、同じ利用者のシークレットを読み書きできる", async () => {
@@ -259,7 +274,7 @@ describe("シークレットの値を残さない", () => {
     const sent: EncryptCommand["input"][] = [];
     const client = { send: async (command: EncryptCommand) => (sent.push(command.input), { CiphertextBlob: new Uint8Array([9]) }) };
     const ref = { holder_id: id("team", 1), secret_id: `sec_${uuid(1)}` };
-    expect(await createSecretEncryptor("acme-key", client as never)(VALUE, ref)).toEqual(new Uint8Array([9]));
+    expect(await createSecretEncryptor("acme-key", client as never)(VALUE, ref)).toEqual({ ciphertext: new Uint8Array([9]) });
     expect(sent).toEqual([{ KeyId: "acme-key", Plaintext: Buffer.from(VALUE), EncryptionContext: { purpose: "secret", ...ref } }]);
     // 鍵の設定が無ければ、平文のまま置かずに投げる
     await expect(createSecretEncryptor(undefined, client as never)(VALUE, ref)).rejects.toThrow("鍵の設定が無い");

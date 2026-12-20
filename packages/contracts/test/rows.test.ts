@@ -511,9 +511,9 @@ describe("シークレットの行（#754）", () => {
     expect(Object.keys(parsed as object)).not.toEqual(expect.arrayContaining(["ciphertext"]));
   });
 
-  it("暗号文は 1〜6,144 バイトだけを受ける", () => {
-    const accepts = (size: number) => ROW_CASES["secret_value"]!.schema.safeParse({ ...ROW_CASES["secret_value"]!.sample, ciphertext: new Uint8Array(size) }).success;
-    expect([0, 1, 6_144, 6_145].map(accepts)).toEqual([false, true, true, false]);
+  it("暗号文は 1〜40,960 バイトだけを受ける（版 1 の KMS の直の暗号文は 6,144 バイトまで）", () => {
+    const accepts = (size: number) => ROW_CASES["secret_value"]!.schema.safeParse({ ...ROW_CASES["secret_value"]!.sample, ciphertext: new Uint8Array(size), envelope: "esdk" }).success;
+    expect([0, 1, 40_960, 40_961].map(accepts)).toEqual([false, true, true, false]);
   });
 });
 

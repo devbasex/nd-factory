@@ -3,6 +3,7 @@ import type { DecryptCommand } from "@aws-sdk/client-kms";
 import { sessionSecrets, sessionSecretsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { KMS_DIRECT_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
 import { SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
 import type { Principal } from "@nd-factory/core/auth";
 import { createLogger } from "@nd-factory/core/log";
@@ -22,11 +23,14 @@ import { delegation, human, id, INC, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, O
 // セッションへのシークレットの受け渡し（#754）。登録・始める操作と受け渡しを、偽の表と、平文をそのまま持つ偽の暗号化の上で動かす
 
 const [ME, HIM, OUT] = [human(OWNER), human(MEMBER), human(OUTSIDER)];
-const decrypt = async (ciphertext: Uint8Array) => Buffer.from(ciphertext).toString("utf8");
+const decrypt = async ({ ciphertext }: { ciphertext: Uint8Array }) => Buffer.from(ciphertext).toString("utf8");
 type Holder = "user" | "project" | "team";
 
+// 本物と同じく、4 KB を超える値だけを包んだ暗号文として置く
+const envelopeOf = (value: string) => (Buffer.byteLength(value) > KMS_DIRECT_MAX_BYTES ? { envelope: "esdk" as const } : {});
+
 function setup(options: { isPrivate?: () => boolean } = {}) {
-  const w = world({ encrypt: async (value) => new Uint8Array(Buffer.from(value)), ...options });
+  const w = world({ encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)), ...envelopeOf(value) }), ...options });
   w.machine(MCH, OWNER, { containers: "ready" });
   const secret = async (holder: Holder, name: string, value: string | undefined, over: object = {}, who: Principal = ME): Promise<string> => {
     const place = { user: { holder, project_ids: [PRJ] }, project: { holder, project_id: PRJ }, team: { holder, team_id: TEAM, project_ids: [PRJ] } }[holder];
@@ -143,6 +147,15 @@ describe("セッションへ渡すシークレット", () => {
     const session = await w.started();
     await w.read(ME, "secrets.delete", { holder: "team", team_id: TEAM, secret_id: gone, version: 1 });
     expect(await w.receive(session)).toEqual({ refusal: "secret_gone" });
+  });
+
+  it("値の合計が 256 KB を超える組は 1 つも渡さず、ちょうどなら 4 KB を超える値も渡す", async () => {
+    const w = setup();
+    const ids: string[] = [];
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) ids.push(await w.secret("user", `ACME_FILE_${n}`, String(n).repeat(32_768)));
+    expect(await w.receive(await w.started({ secret_ids: ids }))).toMatchObject({ secretIds: ids, secrets: expect.arrayContaining([{ name: "ACME_FILE_8", kind: "env", value: "8".repeat(32_768) }]) });
+    const over = await w.secret("user", "ACME_FILE_9", "x");
+    expect(await w.receive(await w.started({ secret_ids: [...ids, over] }))).toEqual({ refusal: "secrets_too_large" });
   });
 
   it("再開すると選び直した分を渡し、選ばなければいつも渡す分に戻る", async () => {
@@ -461,6 +474,6 @@ it("暗号文を、登録したときと同じ文脈と専用の鍵で復号す�
   const sent: DecryptCommand["input"][] = [];
   const client = { send: async (command: DecryptCommand) => (sent.push(command.input), { Plaintext: Buffer.from("acme-value") }) };
   const ref = { holder_id: id("team", 1), secret_id: `sec_${uuid(1)}` };
-  expect(await createSecretDecryptor("acme-key", client as never)(new Uint8Array([9]), ref)).toBe("acme-value");
+  expect(await createSecretDecryptor("acme-key", client as never)({ ciphertext: new Uint8Array([9]) }, ref)).toBe("acme-value");
   expect(sent).toEqual([{ KeyId: "acme-key", CiphertextBlob: new Uint8Array([9]), EncryptionContext: { purpose: "secret", ...ref } }]);
 });

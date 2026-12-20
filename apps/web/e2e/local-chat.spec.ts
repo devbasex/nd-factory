@@ -244,13 +244,17 @@ test("見出しの「⋯」が、どの幅でも画面の中に開き、表示�
   await expect(page.locator(".nd-local-actions").getByRole("button", { name: "操作" })).toBeFocused();
 });
 
-for (const [locale, menu, name, shown, copy] of [
-  ["ja", "操作", "ターミナルに接続", ["F8 を押すと", "会話に戻るときは", "接続を切ります", "Shift"], "コマンドをコピー"],
-  ["en", "Actions", "Connect to the terminal", ["Press F8", "To return to the conversation", "To disconnect", "Shift"], "Copy command"],
+for (const [locale, menu, name, shown, shellHeading, attachHeading, copyShell, copyAttach] of [
+  ["ja", "操作", "ターミナルに接続", ["F8 を押すと", "会話に戻るときは", "接続を切ります", "Shift", "会話とは別に", "渡したシークレット"], "シェルを開く", "会話に入る", "シェルを開くコマンドをコピー", "会話に入るコマンドをコピー"],
+  ["en", "Actions", "Connect to the terminal", ["Press F8", "To return to the conversation", "To disconnect", "Shift", "separate from the conversation", "secrets you gave"], "Open a shell", "Enter the conversation", "Copy the command to open a shell", "Copy the command to enter the conversation"],
 ] as const) {
-  test(`セッションのコンテナの「ターミナルに接続」は、コマンド・コピー・シェルへの出方と戻り方を、どの幅でも画面の中のダイアログに出す（${locale}・#1071・#1496）`, async ({ page }) => {
+  test(`セッションのコンテナの「ターミナルに接続」は、シェルを開くコマンドと会話に入るコマンドを別々のコピーで、どの幅でも画面の中のダイアログに出す（${locale}・#1071・#1496・#1518）`, async ({ page }) => {
     const container_id = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
-    const world = newWorld({ session: sessionRow({ container_id }) });
+    const container = {
+      machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", session_id: container_id, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null,
+      unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z",
+    };
+    const world = newWorld({ session: sessionRow({ container_id, place: { name: "web" } }), replies: { "session_containers.list": listOf([container]) } });
     world.replies["users.get"] = { ok: true, item: { ...SELF, locale } };
     await serveLocal(page, world);
     await signIn(page, urlOf().replace("/c/dev-0/", `/c/${container_id}/`));
@@ -258,12 +262,16 @@ for (const [locale, menu, name, shown, copy] of [
     await page.locator(".nd-local-actions").getByRole("button", { name: menu }).click();
     await panel.getByRole("button", { name }).click();
     const dialog = page.getByRole("dialog", { name });
-    const command = `docker exec -it -e TERM=xterm-256color nd-${container_id} tmux -L ndf-lanes attach -t session`;
-    await expect(dialog.locator("pre")).toHaveText(command);
+    const shell = `docker exec -it -e TERM=xterm-256color -w /work/web nd-${container_id} bash`;
+    const attach = `docker exec -it -e TERM=xterm-256color nd-${container_id} tmux -L ndf-lanes attach -t session`;
+    await expect(dialog.getByRole("heading", { level: 3 })).toHaveText([shellHeading, attachHeading]);
+    await expect(dialog.locator("pre")).toHaveText([shell, attach]);
     for (const text of shown) await expect(dialog).toContainText(text);
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    await dialog.getByRole("button", { name: copy }).click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+    await dialog.getByRole("button", { name: copyShell }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(shell);
+    await dialog.getByRole("button", { name: copyAttach }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(attach);
     const at = (await dialog.boundingBox())!;
     expect(at.x).toBeGreaterThanOrEqual(0);
     expect(at.x + at.width).toBeLessThanOrEqual(page.viewportSize()!.width);

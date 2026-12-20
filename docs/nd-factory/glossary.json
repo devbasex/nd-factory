@@ -622,6 +622,12 @@
       "source": "docs/nd-factory/detail/secrets.md"
     },
     {
+      "term": "データキー",
+      "context": "project",
+      "meaning": "4,096 バイトを超えるシークレットの値を暗号化するために、AWS Encryption SDK が KMS に作らせる値ごとの鍵。値はこの鍵で暗号化し、鍵は KMS の鍵で包んで暗号文に添える（包む）。4,096 バイトまでの値は使わず、KMS で直に暗号化する",
+      "source": "docs/nd-factory/detail/secrets.md"
+    },
+    {
       "term": "1 時間の証明",
       "context": "project",
       "meaning": "nd-factory が、連携を設定したプロジェクトのセッションへ出す、期限 1 時間の OIDC の ID token。利用者の AWS アカウントか Google Cloud のプロジェクトが、信頼の設定に従って自分のロールの 1 時間の権限に替える。保管する値は無い",
