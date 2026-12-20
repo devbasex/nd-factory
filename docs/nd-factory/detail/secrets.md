@@ -13,10 +13,8 @@ covers:
   - "packages/contracts/src/operations/secrets.ts"
   - "packages/contracts/src/rows/secrets.ts"
   - "apps/nd-runtime/src/secret-scan.ts"
-  - "apps/nd-runtime/test/secret-scan.test.ts"
   - "packages/contracts/src/secret-rules.ts"
   - "packages/contracts/src/secret-sources.ts"
-  - "packages/contracts/test/secret-sources.test.ts"
 ---
 # シークレットの管理
 
