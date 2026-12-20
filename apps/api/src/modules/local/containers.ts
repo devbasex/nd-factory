@@ -43,12 +43,12 @@ import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts"
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, purgeConversation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
-import { type AskAudit, askedFailures, autoAskWrites } from "./queue-asks.ts";
+import { type AskAudit, askConversationWrites, askedFailures, autoAskWrites, conversationOf } from "./queue-asks.ts";
 import { ANY, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
-import { chooseSecrets, clisFor } from "./session-secrets.ts";
+import { chooseSecrets, clisFor, secretsGivenText, wantsSecrets } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
 import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
@@ -71,14 +71,14 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "resumed_at" | "consultation">>;
 
-// 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る
-const patched = (row: SessionContainerRow, patch: Patch, now: string): TransactItem => ({
+// 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
+const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
   table: "local",
   op: "update",
   key: sessionContainerKey(row),
-  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
+  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), ...removes.map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict: "state_mismatch",
 });
@@ -146,7 +146,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, secret_ids, state, step, problem, unsaved, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, secret_ids, live_secrets, state, step, problem, unsaved, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -162,6 +162,7 @@ function listHandler(deps: LocalDeps): Handler {
       dismissed_items: dismissed_items ?? [],
       ...(resumed_at === undefined ? {} : { resumed_at }),
       ...(secret_ids === undefined || secret_ids.length === 0 ? {} : { secret_ids }),
+      ...(live_secrets === true ? { live_secrets } : {}),
       state,
       step,
       problem,
@@ -585,6 +586,14 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
   );
 }
 
+// 後から渡したシークレットを、まだ置いていない動いているセッション（secrets.md の「届ける道」）。持ち主の席が無いチームのセッションは返さない（受け取りの要求も断る）
+export async function sessionSecretsWanted(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<{ session_id: string; generation: number; revision: number }[]> {
+  const rows = (await readContainers(db, machineId)).filter(wantsSecrets);
+  if (rows.length === 0) return [];
+  const seatless = await seatlessSessions(db, userId, rows);
+  return rows.flatMap((row) => (seatless.has(row.session_id) ? [] : [{ session_id: row.session_id, generation: row.generation, revision: row.secrets_revision ?? 0 }]));
+}
+
 // 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない
 const numberGroupOf = (row: SessionContainerRow): string => (row.consultation === undefined ? `team:${row.team_id}` : "consultation");
 
@@ -709,7 +718,8 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
     case "step":
       return { step: report.step };
     case "running":
-      return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }) };
+      // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
+      return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}) };
     case "stopped":
       return { ...ENDED, state: "stopped", unsaved: report.unsaved ?? null };
     case "deleted":
@@ -724,7 +734,32 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
       return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "started", problem: null, at: now } };
     case "failed":
       return afterFailed(row, report, now);
+    case "secrets_placed":
+      return null;
   }
+}
+
+/** 後から渡したシークレットを会話へ知らせるのに要るもの。userId はマシンの持ち主、clock は会話への文の ID と時刻、audit は知らせたことを残す操作の記録の行 */
+export type SecretsGivenNotice = { readonly userId: string; readonly clock: Clock; readonly audit: AskAudit };
+
+/**
+ * 動いているセッションへ後から渡した組を置けた知らせ（secrets.md の「届ける道」「会話への知らせ」）。置けた版を行に残し、前に置いた組に無かった ID の名前・種類・用途を、
+ * オーガナイザーとバトラーの今の会話へ、仕組みが組んだ文（出所 secrets_given）で送る。行の今の版と違う知らせ（置いた後にまた足した）は受けず、次の届け直しで知らせる
+ */
+async function placedSecrets(db: Db, row: SessionContainerRow, report: Extract<SessionReport, { kind: "secrets_placed" }>, nowMs: number, notice: SecretsGivenNotice | undefined): Promise<"recorded" | "closed"> {
+  if (row.state !== "running" || row.secrets_revision !== report.revision || (row.secrets_placed?.revision ?? 0) >= report.revision) return "closed";
+  const ids = row.secret_ids ?? [];
+  const before = row.secrets_placed?.secret_ids ?? [];
+  const added = ids.filter((id) => !before.includes(id));
+  const writes: TransactItem[] = [patched(row, { secrets_placed: { revision: report.revision, secret_ids: ids } }, new Date(nowMs).toISOString())];
+  const text = notice === undefined ? null : await secretsGivenText(db, { userId: notice.userId, projectId: row.project_id, teamId: row.team_id }, added);
+  if (notice !== undefined && text !== null) {
+    const sessions = await readSessions(db, row.machine_id as Id<"mch">);
+    const conversations = (["organizer", "butler"] as const).flatMap((role) => conversationOf(row, sessions, nowMs, role) ?? []);
+    writes.push(...conversations.flatMap((conversation) => askConversationWrites({ machineId: row.machine_id as Id<"mch">, conversation, text, origin: "secrets_given", clock: notice.clock, audit: notice.audit })));
+  }
+  if (!(await writeAtomically(db, writes)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
+  return "recorded";
 }
 
 // 失敗の知らせを行に当てる。理由の文は伏せ字にして長さを切る
@@ -740,11 +775,16 @@ function afterFailed(row: SessionContainerRow, report: Extract<SessionReport, { 
 }
 
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
-export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess): Promise<("recorded" | "closed")[]> {
+export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice): Promise<("recorded" | "closed")[]> {
   const results: ("recorded" | "closed")[] = [];
   const now = new Date(nowMs).toISOString();
   for (const report of reports) {
     const row = await readContainer(db, machineId, report.session_id);
+    // 置けた知らせは指示に当てない。動いている間に届く
+    if (report.kind === "secrets_placed") {
+      results.push(row === null || row.generation !== report.generation ? "closed" : await placedSecrets(db, row, report, nowMs, notice));
+      continue;
+    }
     const after = row === null || row.generation !== report.generation || row.instruction === null ? null : afterReport(row, report, now);
     if (row === null || after === null) {
       results.push("closed");
@@ -762,7 +802,7 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
             ...(await handoffDeletes(db, row.machine_id, row.session_id)),
             ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
           ]
-        : [patched(row, after, now)];
+        : [patched(row, after, now, report.kind === "running" && report.live_secrets !== true && row.live_secrets === true ? ["live_secrets"] : [])];
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     // 止まった・消えた・動かなくなったセッションのエディターを閉じる（停止の経路によらない）
     if (after === "deleted" || (after.state !== undefined && after.state !== "running")) await closeEditors(editors, db, machineId, (row) => row.session_id === report.session_id);

@@ -55,6 +55,8 @@ const sessionContainer = z.strictObject({
   resumed_at: at.optional(),
   // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。画面の「シークレットを渡す」が、まだ渡していないものを選ばせる
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
+  // 後から渡したシークレットを、次の Bash の呼び出しと新しいシェルが読める（読み込みの仕組みを置いて始めた）。無ければ、後から渡すと 1 回の再開が要る（secrets.md の「画面」）
+  live_secrets: z.literal(true).optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い
   continue_from: continueFrom.optional(),
   // 今進めている段階か、失敗した段階

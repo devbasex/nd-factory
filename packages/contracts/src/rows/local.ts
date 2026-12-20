@@ -483,8 +483,9 @@ const inputImages = z
   .refine(isWithinImagesTotal, { message: "画像の合計が上限を超える" });
 
 // 会話の文の出所。無ければ人が書いた文（入力欄に打った文）。あれば、人でなく nd-factory の仕組み（エージェント）が組んだ文で、
-// 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文
-export const INPUT_ORIGINS = ["ask_conversation"] as const;
+// 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文、
+// secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）
+export const INPUT_ORIGINS = ["ask_conversation", "secrets_given"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
 
@@ -695,6 +696,11 @@ export const sessionContainerRow = overwriteRow(1, {
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // 動いているセッションへ後から足した回数（渡す組の版）。足していなければ無い。nd ランタイムが置けた版より新しければ、今の組を届け直す
   secrets_revision: z.int().min(1).optional(),
+  // nd ランタイムがコンテナの置き場へ置けた組の版（secrets_revision。後から足していなければ 0）と、その組の ID。始めるか再開して動いたときと、後から渡した組を置けたときに書く。
+  // 次に置けたときに、ここに無い ID を「足した」として会話へ知らせる。この欄を書く前に始めたセッションには無い
+  secrets_placed: z.strictObject({ revision: z.int().min(0), secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX) }).optional(),
+  // 後から渡した値を、シェルが始まるたびに読む仕組み（読み込みのスクリプト）を、始めるか再開したときに置けた。無ければ、後から渡すと 1 回の再開が要る
+  live_secrets: z.literal(true).optional(),
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
   clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い

@@ -518,6 +518,19 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     expect(logged.map((line) => line["level"])).toEqual(Array(errors).fill("error"));
   });
 
+  it("後から渡したシークレットを待つセッションを、ハートビートの応答に版と載せる。無ければ載せない（#1440）", async () => {
+    const e = await newEnv();
+    const wanted = [{ session_id: `ses_${"0".repeat(31)}1`, generation: 2, revision: 3 }];
+    const local = { ...createLocalMachineRoutes(e.localDeps), sessionSecretsWanted: async () => wanted };
+    const at = { ...e, handler: createMachineHandler(e.deps, local, createApprovalMachineRoutes({ github: null })) };
+    const first = await send(at, { body: heartbeatBody({}, e.key) });
+    const second = await send(at, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody() });
+    expect(bodyOf(second)["session_secrets_wanted"]).toEqual(wanted);
+    const none = { ...e, handler: createMachineHandler(e.deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) };
+    const third = await send(none, { token: String(bodyOf(second)["token"]), nonce: serverNonceOf(second), body: heartbeatBody() });
+    expect("session_secrets_wanted" in bodyOf(third)).toBe(false);
+  });
+
   // 現状固定（#1475）。記録を確定した後の読み書きは、投げても応答を返し、載せる値を落として例外の名前だけをログに残す
   it("確定の後の読み書きが投げても 200 を返し、その値を載せず、失敗ごとにエラーのログを 1 行残す", async () => {
     const e = await newEnv();

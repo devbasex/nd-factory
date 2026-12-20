@@ -1,5 +1,5 @@
 import { askFixText, type QueueFailureFact, queueFailures } from "@nd-factory/contracts/queue-failures";
-import { currentConversationOf, localInputCodec, type LocalInputRow, type LocalRole, type LocalSessionRow, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import { currentConversationOf, type InputOrigin, localInputCodec, type LocalInputRow, type LocalRole, type LocalSessionRow, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -53,8 +53,8 @@ export function autoAskWrites({ machineId, container, queue, sessions, inputs, c
   return texts.flatMap((text) => askConversationWrites({ machineId, conversation, text, clock, audit }));
 }
 
-/** 会話へ仕組みが組んだ文（出所 ask_conversation）を送る、会話への文の行と操作の記録の行 */
-export function askConversationWrites({ machineId, conversation, text, clock, audit }: { readonly machineId: Id<"mch">; readonly conversation: LocalSessionRow; readonly text: string; readonly clock: Clock; readonly audit: AskAudit }): TransactItem[] {
+/** 会話へ仕組みが組んだ文（出所の既定は ask_conversation）を送る、会話への文の行と操作の記録の行 */
+export function askConversationWrites({ machineId, conversation, text, origin = "ask_conversation", clock, audit }: { readonly machineId: Id<"mch">; readonly conversation: LocalSessionRow; readonly text: string; readonly origin?: InputOrigin; readonly clock: Clock; readonly audit: AskAudit }): TransactItem[] {
   const input_id = newId("inp", clock);
   const row = rowToCreate(localInputCodec, {
     version: 1,
@@ -64,7 +64,7 @@ export function askConversationWrites({ machineId, conversation, text, clock, au
     session_id: conversation.session_id,
     question_id: null,
     answers: [text],
-    origin: "ask_conversation",
+    origin,
     state: "pending",
     created_at: clock.iso(),
     expire_at: Math.floor(clock.epochMs() / 1000) + INPUT_TTL_SECONDS,
