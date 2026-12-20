@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { containerId, NDF_CHANGES_SHOWN_MAX, NDF_PC_PLACE, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfChangeState, ndfDefinitions, NDF_PULL_CHANGES_MAX, ndfPullOutcome, ndfPullState, ndfRepositoryChange, type NdfSettingDefinition, ndfPcFileScope, ndfSettingKey, ndfSettingReading, type NdfSettingValue, ndfWrittenSetting, ndfWrittenValue } from "../rows/local.ts";
+import { containerId, NDF_CHANGES_SHOWN_MAX, NDF_PC_PLACE, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfChangeState, ndfDefinitions, NDF_PULL_CHANGES_MAX, ndfPullOutcome, ndfPullState, ndfRepositoryChange, ndfDockerfileChange, type NdfSettingDefinition, ndfPcFileScope, ndfSettingKey, ndfSettingReading, type NdfSettingValue, ndfWrittenSetting, ndfWrittenValue } from "../rows/local.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -60,11 +60,14 @@ const change = z.strictObject({
   created_at: at,
   updated_at: at,
 });
-// リポジトリの変更 1 回分（まとめて 1 つの Pull Request）。number は Pull Request の番号、conflicts は、宛て先の値が画面で見ていた値と違ったキーと今の値
+// リポジトリの変更 1 回分（まとめて 1 つの Pull Request）。number は Pull Request の番号、conflicts は、宛て先の値が画面で見ていた値と違ったキーと今の値。
+// dockerfile は、プロジェクトの Dockerfile を書いた（write）か消した（remove）か。変えていなければ無い。
+// dockerfile_conflict は、宛て先の Dockerfile が見ていた中身と違ったときの今の中身で、リポジトリごとに最も新しい変更にだけ付ける
 const pull = z.strictObject({
   change_id: idOf("nsc"),
   repository: z.string(),
   changes: z.array(ndfRepositoryChange.omit({ expected: true })).max(NDF_PULL_CHANGES_MAX),
+  dockerfile: z.enum(["write", "remove"]).optional(),
   state: z.enum([...ndfPullState.options, "expired"]),
   ...ndfPullOutcome,
   created_at: at,
@@ -109,7 +112,8 @@ const pullOf = (n: number, over: Partial<z.infer<typeof pull>>): z.infer<typeof 
   updated_at: "2026-01-02T23:58:30.000Z",
   ...over,
 });
-const PULL_FIELDS = z.strictObject({ changes: z.array(ndfRepositoryChange).min(1).max(NDF_PULL_CHANGES_MAX) });
+// changes（ndf設定の値）と dockerfile（主リポジトリのプロジェクトの Dockerfile。session-images.md の「編集のしかた」）の、少なくともどちらかを変える
+const PULL_FIELDS = z.strictObject({ changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
 // value が null なら、そのスコープの値を消す
 const VALUE_FIELDS = z.strictObject({ value: ndfWrittenValue.nullable() });
 // 変更を受け付けないとき。1 つのキーの変更と、まとめた Pull Request の両方で確かめる
@@ -137,7 +141,7 @@ export const NDF_SETTING_OPERATIONS = [
       normal: [one({ machine_id: MACHINE, repository_writable: true, user_values: [{ key: "relay.context_limit", value: "300000" }], user_problems: [], changes: [changeOf(2, { scope: "user", value: "300000", delivered: { done: 1, total: 2, here_at: "2026-01-02T23:58:30.000Z" } }), changeOf(5, { value: "200000", state: "pending" }), changeOf(1, {})], pulls: [pullOf(6, {})] })],
       edge: [
         one({ machine_id: MACHINE, repository_writable: false, user_values: [], user_problems: [], changes: [], pulls: [] }),
-        one({ machine_id: MACHINE, repository_writable: true, user_values: [], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "relay.context_limit" }], changes: [changeOf(4, { state: "conflict", current: "200000" }), changeOf(3, { value: null, state: "pending" })], pulls: [pullOf(7, { state: "conflict", number: null, conflicts: [{ key: "relay.context_limit", current: "300000" }] }), pullOf(8, { state: "failed", number: null, problem: "push_refused", text: "remote rejected" })] }),
+        one({ machine_id: MACHINE, repository_writable: true, user_values: [], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "relay.context_limit" }], changes: [changeOf(4, { state: "conflict", current: "200000" }), changeOf(3, { value: null, state: "pending" })], pulls: [pullOf(7, { state: "conflict", number: null, conflicts: [{ key: "relay.context_limit", current: "300000" }] }), pullOf(8, { state: "failed", number: null, problem: "push_refused", text: "remote rejected" }), pullOf(9, { changes: [], dockerfile: "write", state: "conflict", number: null, dockerfile_conflict: { current: "FROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get update && apt-get install -y graphviz\n" } })] }),
       ],
     },
   }),
@@ -160,7 +164,8 @@ export const NDF_SETTING_OPERATIONS = [
     reasons: [{ code: "ndf_setting_change_started", when: "always", status: 409 }],
     examples: { normal: [one({ change_id: CHANGE(0x10), state: "withdrawn" })], edge: [] },
   }),
-  // 見ているセッションのリポジトリの変更を、まとめて 1 つの Pull Request にする。PC が受け取ってから作る。効くのはマージの後
+  // 見ているセッションのリポジトリの変更を、まとめて 1 つの Pull Request にする。PC が受け取ってから作る。効くのはマージの後。
+  // Dockerfile を変えられるのは主リポジトリのセッションだけで、守りの検査（packages/core の session-dockerfile.ts）に外れれば ndf_setting_invalid
   human("ndf_setting_pulls.create", ["F39"], "ndf_setting_changes.get", { ...IDEMPOTENT, auditKeys: ["project_id", "machine_id", "place", "change_id"] }, {
     fields: PULL_FIELDS,
     item: itemWith(PULL_FIELDS, { project_id: idOf("prj"), machine_id: idOf("mch"), place: idOf("ses"), idempotency_key: uuidValue }),

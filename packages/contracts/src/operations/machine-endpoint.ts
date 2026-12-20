@@ -19,6 +19,7 @@ import {
   ndfPullOutcome,
   ndfPullState,
   ndfRepositoryChange,
+  ndfDockerfileChange,
   ndfSettingKey,
   ndfSettingReading,
   ndfWrittenSetting,
@@ -203,9 +204,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // consultation_materials は相談の「材料を足す」の写し（#820。知らせない版のマシンでは、材料を選んだ相談を始められない）。
 // handover は相談から既存のプロジェクトへ Issue を渡す指示 hand（#821。知らせない版のマシンでは、渡せない）。
 // secret_transfer は PC の認証情報を探して確定した分を送る転送（#1505。知らせない版のマシンでは、「PC から転送」で選べず、更新を案内する）。
+// session_dockerfile はリポジトリの変更でのプロジェクトの Dockerfile の書き込み（#1576。知らせない版のマシンには、Dockerfile の変更を受けない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -801,8 +803,9 @@ export const ndfSettingsRequest = z.strictObject({});
 // 所有PC のスコープの変更 1 つ。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
 export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
-// リポジトリの変更。number が null なら、changes をまとめて Pull Request にする。番号があれば、その Pull Request がまだ開いているかだけを確かめる
-export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX) });
+// リポジトリの変更。number が null なら、changes と dockerfile（プロジェクトの Dockerfile。変えなければ無い）をまとめて Pull Request にする。
+// 番号があれば、その Pull Request がまだ開いているかだけを確かめる
+export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
 export type MachineNdfPull = z.infer<typeof machineNdfPull>;
 // user はユーザーの設定の全体と版。画面から 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({

@@ -18101,6 +18101,7 @@
         "oneOf": [
           {
             "type": "object",
+
             "properties": {
               "ok": {
                 "type": "boolean",
@@ -18337,6 +18338,13 @@
                             "additionalProperties": false
                           }
                         },
+                        "dockerfile": {
+                          "type": "string",
+                          "enum": [
+                            "write",
+                            "remove"
+                          ]
+                        },
                         "state": {
                           "type": "string",
                           "enum": [
@@ -18394,6 +18402,27 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "dockerfile_conflict": {
+                          "type": "object",
+                          "properties": {
+                            "current": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 65536
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "current"
+                          ],
+                          "additionalProperties": false
                         },
                         "problem": {
                           "anyOf": [
@@ -18456,10 +18485,12 @@
                 "additionalProperties": false
               }
             },
+
             "required": [
               "ok",
               "item"
             ],
+
             "additionalProperties": false
           },
 

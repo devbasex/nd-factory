@@ -40,7 +40,7 @@ covers:
 | 承認 | `approvals.tsx`・`waiting-detail.tsx`・`waiting-run.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx`・`shared/decision-outline.tsx`・`shared/document-content.tsx`・`shared/relay-material.tsx` | 待っているものの一覧、承認資料を読んで決める。どの依頼も同じ並びの 5 つを先に出す。オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する |
 | 設定の枠 | `settings/settings-frame.tsx`・`settings/settings-pane.tsx`・`settings/attention.ts`・`settings/served-items.ts` | 4 つの区分のタブ・次に必要な対応・項目の行・サーバーの側の無い項目を隠す判定・中身を入れ替えて開く欄の戻り方・要対応の数え方 |
 | 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、動作環境（送信の一時停止・[nd ランタイムの更新](runtime-update.md)）・NDF の認証（状態・[Claude アカウントの欄](machine-auth.md#claude-アカウントの欄)・ログインのやり直し・外す・[使わないと決める](machine-auth.md#この-pc-では使わない)）・使用するチーム・同時実行の上限（2 段。マシン全体を空にすると既定に戻す）・登録の解除。登録の画面（R20）は [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) が受け持つ |
-| プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・共有文書の置き場・[クラウドの連携](secrets.md#渡し方)・割り当ての移し・永久にアーカイブ（設定の「チーム」の「プロジェクト」の項目の中） |
+| プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・共有文書の置き場・[セッションのイメージ](session-images.md#編集のしかた)・[クラウドの連携](secrets.md#渡し方)・割り当ての移し・永久にアーカイブ（設定の「チーム」の「プロジェクト」の項目の中） |
 | チームの管理 | `usage.tsx`・`audit.tsx` | 利用量と上限・監査ログ（設定の「チーム」の項目の中） |
 | セットアップ | `setup/setup-steps.ts`・`setup/setup-feed.ts`・`setup/setup.tsx` | ステップの状態を今の状態から決める・GitHub App の導入と NDF の認証を読む・R18 の画面と左の列の「セットアップ」 |
 | 設定の部品 | `shared/` の残り（下に挙げるものを除く） | 保存の流れと入力の形をそろえる |

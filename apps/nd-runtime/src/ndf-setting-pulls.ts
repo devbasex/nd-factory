@@ -2,6 +2,7 @@ import { type MachineNdfPull, NDF_CHANGE_BATCH_MAX, type NdfPullResult, type Ndf
 import { NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, type NdfPullProblem, ndfPullOutcome, ndfPullState, type NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
 import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
 import { redact } from "@nd-factory/core/redact";
+import { SESSION_DOCKERFILE_PATH, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { z } from "zod";
 import { cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
@@ -22,7 +23,8 @@ const PROBLEMS: Readonly<Record<number, NdfPullProblem>> = { 10: "github_login_r
 /** 試し直せば通りうる終了コード。19 は打つ間に GitHub の側が進んだ、ほかは Docker がコンテナを動かせなかった */
 const TEMPORARY: ReadonlySet<number> = new Set([19, 124, 125, 126, 127, 137]);
 
-const answer = z.object({ state: ndfPullState.extract(["open", "merged", "closed", "unchanged", "conflict"]), number: ndfPullOutcome.number, conflicts: z.array(z.object({ key: z.string(), current: z.string().nullable() })) });
+// dockerfile_conflict は、宛て先の Dockerfile が見ていた中身と違ったときの今の中身（無ければ null）
+const answer = z.object({ state: ndfPullState.extract(["open", "merged", "closed", "unchanged", "conflict"]), number: ndfPullOutcome.number, conflicts: z.array(z.object({ key: z.string(), current: z.string().nullable() })), dockerfile_conflict: ndfPullOutcome.dockerfile_conflict });
 type Judged = Pick<NdfPullResult, "state"> & Partial<NdfPullResult>;
 const failed = (problem: NdfPullProblem, text = ""): Judged => ({ state: "failed", problem, text });
 
@@ -35,8 +37,8 @@ function shownValue(value: string | null): string | null {
 /** session.sh の答え。今だけ打てなければ null */
 function outcomeOf({ code, stdout, stderr }: CommandResult): Judged | null {
   if (code === 0) {
-    const { state, number, conflicts } = answer.parse(JSON.parse(stdout.trim().split("\n").at(-1) ?? ""));
-    return { state, number, conflicts: conflicts.map(({ key, current }) => ({ key, current: shownValue(current) })) };
+    const { state, number, conflicts, dockerfile_conflict } = answer.parse(JSON.parse(stdout.trim().split("\n").at(-1) ?? ""));
+    return { state, number, conflicts: conflicts.map(({ key, current }) => ({ key, current: shownValue(current) })), ...(dockerfile_conflict === undefined ? {} : { dockerfile_conflict }) };
   }
   return TEMPORARY.has(code) ? null : failed(PROBLEMS[code] ?? "pull_request_failed", cut(shortPath(String(redact(stderr.trim()))), NDF_SETTING_TEXT_MAX));
 }
@@ -71,9 +73,11 @@ export function createNdfSettingPulls(deps: {
     return (run === null ? null : await readNdfSettings(run, null))?.definitions?.items ?? null;
   };
 
-  const apply = async ({ change_id, team_id, repository, number, changes }: MachineNdfPull): Promise<Judged | null> => {
+  const apply = async ({ change_id, team_id, repository, number, changes, dockerfile }: MachineNdfPull): Promise<Judged | null> => {
     if (!enabledTeams.includes(team_id)) return number === null ? failed("repo_not_allowed") : null;
-    if (number === null) {
+    // プロジェクトの Dockerfile は、組み立てる前と同じ守りの検査に通す（session-images.md の「守り」）
+    if (number === null && dockerfile?.content != null && sessionDockerfileViolations(dockerfile.content).length > 0) return failed("setting_refused", SESSION_DOCKERFILE_PATH);
+    if (number === null && changes.length > 0) {
       const known = await definitions();
       if (known === null) return null;
       const refused = changes.find(({ key, value }) => ndfSettingRefusal(known.find((d) => d.key === key), "repo", value) !== null);
@@ -82,7 +86,7 @@ export function createNdfSettingPulls(deps: {
     const argsOf = await deps.argsOf();
     if (argsOf === null) return null;
     const command = number === null ? ["settings-pull", repository, `nd-factory/ndf-settings-${change_id.slice(-BRANCH_ID_LENGTH)}`] : ["settings-pull-state", repository, String(number)];
-    const judged = outcomeOf(await deps.docker(argsOf(command), { input: JSON.stringify(changes), timeoutMs: PULL_TIMEOUT_MS, ...(deps.signal === undefined ? {} : { signal: deps.signal }) }));
+    const judged = outcomeOf(await deps.docker(argsOf(command), { input: JSON.stringify({ changes, ...(dockerfile === undefined ? {} : { dockerfile }) }), timeoutMs: PULL_TIMEOUT_MS, ...(deps.signal === undefined ? {} : { signal: deps.signal }) }));
     // 状態を読めなかっただけでは、開いている Pull Request を失敗にしない
     return number !== null && judged?.state === "failed" ? null : judged;
   };
