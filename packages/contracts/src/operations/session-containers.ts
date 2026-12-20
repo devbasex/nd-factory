@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, queueOrder, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -19,6 +19,8 @@ const { read: readQueue } = ownedBy("#625");
 const { human: humanRun } = ownedBy("#865");
 // F31: 実行の無い止まったキューの項目（リリースの失敗など）を、対処済みにして「承認待ち・問い合わせ」から外す（#974）
 const { human: humanItem } = ownedBy("#974");
+// F31: 進捗のパネルで、待機中の Issue の並び順を変える（#1580）。順は NDF の計画が持ち、nd ランタイムを通して渡す
+const { human: humanOrder } = ownedBy("#1580");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
 // F43: テーマの画面での相談と「文書に書く」（#819）。push していない差分を読む
@@ -51,6 +53,8 @@ const sessionContainer = z.strictObject({
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX),
   // 「承認待ち・問い合わせ」で対処済みにした、実行の無いキューの項目
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX),
+  // 最後に指示した待機中の並び順と、NDF へ渡せたか。指示していなければ無い
+  queue_order: queueOrder.optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: at.optional(),
   // 再起動の途中（停止の後に、サーバーが再開を指示する）。再起動していなければ無い
@@ -151,11 +155,13 @@ const QUEUE: SessionQueue = {
   state: "running",
   concurrency: 2,
   running: 3,
+  order: true,
   items: [
     { kind: "issue", repo: "web", name: "#101", result: "asking", reason: "本番へのマージの承認を待っている", title: "ログインの後に元のページへ戻す", position: null, waits: null },
     { kind: "issue", repo: "web", name: "#102", result: "stuck", reason: "検査が 3 回落ちた", title: "一覧の並び順を直す", position: null, waits: null },
     { kind: "issue", repo: "web", name: "#103", result: "running", reason: null, title: "CSV で書き出す", position: null, waits: null },
     { kind: "issue", repo: "web", name: "#104", result: "queued", reason: null, title: "用語集を足す", position: 1, waits: [{ kind: "slot", issues: [] }] },
+    { kind: "issue", repo: "web", name: "#108", result: "queued", reason: null, title: "ログインの改善の確かめ", position: 2, waits: [{ kind: "slot", issues: [] }], verifies: 100 },
     { kind: "issue", repo: "web", name: "#105", result: "blocked", reason: null, title: "手順に WSL2 を足す", position: null, waits: [{ kind: "blocked_by", issues: [{ repo: "acme/web", number: 104 }] }] },
   ],
   runs: [
@@ -245,6 +251,11 @@ const RUN_ITEM = z.strictObject({ ...TARGET, issue: z.int().min(1), updated_at: 
 const QUEUE_ITEM = z.strictObject({ ...TARGET, repo: dismissedItem.shape.repo, name: dismissedItem.shape.name, reason: dismissedItem.shape.reason });
 
 const result = okItem(z.strictObject({ session_id: idOf("ses"), state: sessionContainerState }));
+// 待機中の並び順の指示。repo はキューの項目のリポジトリ、names はそのリポジトリの待機中の項目の名前を、先に流すものから並べたもの（全部を並べる）
+const ORDER_ITEM = z.strictObject({ ...TARGET, repo: queueOrder.shape.repo, names: queueOrder.shape.names });
+const ordered = okItem(z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id }));
+// コンテナの NDF が並び順を受けない（前の NDF か、前の nd ランタイム）か、項目のリポジトリの GitHub の owner/name が分からない
+const ORDER_UNAVAILABLE = { code: "order_unavailable", status: 409, when: "always" } as const;
 // マシンとつながっていないか、マシンで Docker を使えない
 const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always" } as const;
 // マシンで始めてよいかの照らし。再開のときも同じものを見る
@@ -374,6 +385,15 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: ["session_id", "repo", "name"],
     result,
     examples: { normal: [target(1, "running")], edge: [] },
+  }),
+  // 待機中の並び順を変える。動いているセッションで、マシンがつながっていて、最後に届いたキューの NDF が並び順を受けるときだけ受ける。
+  // names が最後に届いたキューのそのリポジトリの待機中の項目とそろわなければ（フロントが見せた後に変わった）state_mismatch。結果は list の queue_order で知らせる
+  humanOrder("session_queue_order.update", ["F31"], "session_containers.list", {}, {
+    item: ORDER_ITEM,
+    sameTarget: ["session_id", "repo"],
+    result: ordered,
+    reasons: [UNAVAILABLE, ORDER_UNAVAILABLE],
+    examples: { normal: [one({ session_id: container(1, {}).session_id, order_id: uuid(0x0d01) })], edge: [] },
   }),
   // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id・web・folder は、新しく作るときだけ使う）。
   // folder は、theme.md がまだ無いテーマで、AI が theme.md の案を置くフォルダ（「テーマにする」「新しく考えはじめる」）。

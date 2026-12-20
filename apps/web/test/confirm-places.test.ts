@@ -41,7 +41,6 @@ const RETIRING: Record<string, readonly number[]> = {
   "screens/me-notifications.tsx screens.me.targets.showDetailsTitle": [1546],
   "screens/me.tsx screens.me.link.title": [1546],
   "screens/me.tsx screens.me.logins.removeTitle": [1546],
-  "screens/ndf-settings-edit.tsx settings.ndf.edit.removeTitle": [1544],
   "screens/usage.tsx screens.usage.below.title": [1546],
 };
 
@@ -92,8 +91,8 @@ describe("確認の部品を使う所", () => {
     expect(dialogsIn("x.tsx", '<><ConfirmDialog reason="lost" title="a" /><ConfirmDialog title="b" /></>').map((use) => use.reason)).toEqual(["lost", null]);
   });
 
-  it("やめた確認は、確認の部品を使う所に残っていない（#1543）", () => {
-    const retired = ["screens/me-machines.tsx screens.me.machines.teams.offTitle", "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle"];
+  it("やめた確認は、確認の部品を使う所に残っていない（#1543・#1544）", () => {
+    const retired = ["screens/me-machines.tsx screens.me.machines.teams.offTitle", "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle", "screens/ndf-settings-edit.tsx settings.ndf.edit.removeTitle"];
     expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
   });
 

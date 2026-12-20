@@ -113,6 +113,9 @@ const ICONS = {
   login: "M10 4h10v16H10M3 12h11M10 8l4 4-4 4",
   use: "M5 13l4 4L19 7",
   unuse: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M6 6l12 12",
+  top: "M5 4h14M12 20V8M7 13l5-5 5 5",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
 } as const;
 
 export type MenuIcon = keyof typeof ICONS;

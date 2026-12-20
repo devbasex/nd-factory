@@ -115,6 +115,7 @@ import {
 import { DEV_CONTAINERS_POLL_MS, type DevContainerDeps, type ProbeCache, readDevContainerChoices, scanDevContainers } from "./dev-containers.ts";
 import { createDevContainerRelay, type DevRead } from "./dev-container-relay.ts";
 import { createAnswerRunner } from "./approval-answers.ts";
+import { createQueueOrderRunner } from "./queue-orders.ts";
 import { readBrowserApproval } from "./browser-approval.ts";
 import { createMessageImages } from "./message-images.ts";
 import { planMessages } from "./messages.ts";
@@ -572,6 +573,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       waker.wake();
     },
     onProblem: (reason) => log("approval_answer_not_done", { reason }),
+  });
+  /** フロントで決めた待機中の並び順の受け渡し（#1580）。結果は次のハートビートで送る。打ち終えたら、NDF が返す並びを次の間隔を待たずに読む */
+  const queueOrders = createQueueOrderRunner({
+    sessionPlace: async (containerId) => (await sessionPlaces()).find((place) => place.container_id === containerId) ?? null,
+    signal,
+    onDone: () => {
+      ndfPollAtMs = 0;
+      waker.wake();
+    },
   });
   let answersDue = false;
   /** 最後に調べた開発コンテナの一覧（調べ終えるまでは null）と、最後に 2xx を受けた一覧（メモリ。起動の後に 1 回は送る） */
@@ -1553,7 +1563,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     sessionContainers.keepButlers(containers?.sessions ?? []);
     if (!muted) await checkWaits(containers?.sessions ?? []);
     const queues = paused ? [] : changedQueues();
-    const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };
+    const orderResults = [...queueOrders.results()];
+    const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(orderResults.length === 0 ? {} : { queue_order_results: orderResults }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };
     // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
     editorLinks.follow(organizerStates(body.sessions));
     const sentAt = now();
@@ -1603,6 +1614,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       }
       queueViewed = response.queue_run_viewed;
       wantedApprovals = response.approvals_wanted ?? [];
+      if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
       if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, containers?.sessions ?? []);
       if (response.session_numbers !== undefined) sessionContainers.placeSessionNumbers(response.session_numbers, containers?.sessions ?? []);
@@ -1617,6 +1629,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     markStatusesSent(pendingStatuses().slice(0, body.statuses?.length ?? 0));
     for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
+    queueOrders.sent(orderResults);
     sentDevInput = body.dev_container_input ?? null;
     if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
     await persist();

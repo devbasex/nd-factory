@@ -13,6 +13,7 @@
             "state": "running",
             "concurrency": 2,
             "running": 3,
+            "order": true,
             "items": [
               {
                 "kind": "issue",
@@ -58,6 +59,22 @@
                     "issues": []
                   }
                 ]
+              },
+              {
+                "kind": "issue",
+                "repo": "web",
+                "name": "#108",
+                "result": "queued",
+                "reason": null,
+                "title": "ログインの改善の確かめ",
+                "position": 2,
+                "waits": [
+                  {
+                    "kind": "slot",
+                    "issues": []
+                  }
+                ],
+                "verifies": 100
               },
               {
                 "kind": "issue",

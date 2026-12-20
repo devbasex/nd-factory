@@ -1092,6 +1092,13 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "確認の Issue",
+      "identifier": "verifies",
+      "context": "execution",
+      "meaning": "「マージ後の確認待ち」の Issue に残る確認を、AI が代わりに行うために NDF が流す Issue。キューの行に、確認する元の Issue の番号を持つ。待機中にほかの Issue と同じ行で出し、同じように並び順を変えられる",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "着手の条件待ち",
       "identifier": "waiting_on",
       "context": "execution",
@@ -1751,8 +1758,38 @@
     {
       "term": "入力に戻る",
       "context": "platform",
-      "meaning": "入力の途中でキャンセルしたときや、書きかけのままチームを切り替えたときに、知らせに添えるボタン。押すと同じ欄を同じ入力のまま開き直す。入力はページの状態にだけ残し、端末に保存しない。確かめのダイアログの代わりに、戻せるようにする形",
+      "meaning": "入力の途中でキャンセルしたときや、書きかけのままチームを切り替えたときに、出す案内に添えるボタン。押すと同じ欄を同じ入力のまま開き直す。入力はページの状態にだけ残し、端末に保存しない。確認のダイアログの代わりに、戻せるようにする形",
       "source": "docs/nd-factory/detail/web-screens.md"
+    },
+    {
+      "term": "ndf-home",
+      "context": "project",
+      "meaning": "利用者 1 人に 1 つの専用の private のリポジトリ。初めの名前は ndf-home で、利用者が変えられる。構想と記録（テーマ）と、ユーザーのスコープの ndf設定・nd-factory の設定の控え（秘密の値は入れない）を置き、別のサーバーから同じリポジトリを指して引き継げる。根の ndf-home.json で見分ける。「自分の仕事」の新しい名前（設計の承認を待つ。#1573）",
+      "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "ミッションのセッション",
+      "context": "local",
+      "meaning": "「新しいセッション」でプロジェクトの欄の「ミッションモード（リポジトリ外の作業）」を選んで始めるセッション。メインのリポジトリは ndf-home に決まり、サブのリポジトリとブランチを選ばない。1 人がいくつでも持て、セッションごとに main から起こしたブランチで進める（設計の承認を待つ。#1573）",
+      "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "設定の案",
+      "context": "local",
+      "meaning": "ミッションのセッションの AI が書く、nd-factory の設定の変更の下書き。nd ランタイムが API へ送り、本人がフロントで読んで確定した項目だけが変わる。元に戻せて、秘密・見える人・費用・権限に関わらない変更だけは確定なしで変え、「元に戻す」を出す。PC から転送の転送の案もこの種類の 1 つ（設計の承認を待つ。#1573）",
+      "source": "docs/nd-factory/detail/api.md"
+    },
+    {
+      "term": "GitHub の仲立ち",
+      "context": "local",
+      "meaning": "ミッションのセッションのコンテナの git と gh の要求を受け、PC の gh のログインで GitHub を呼ぶ nd ランタイムの機能。コンテナに GitHub のログインを置かず、書き込み先の許可と公開の範囲の規則で通すかを決める（設計の承認を待つ。#1573）",
+      "source": "docs/nd-factory/mission-work.md"
+    },
+    {
+      "term": "書き込み先の許可",
+      "context": "local",
+      "meaning": "ミッションのセッションが ndf-home の外の private のリポジトリに書いてよいと、本人がフロントで決める操作。そのセッションの間だけ効き、会話の文や読んだファイルからは起きない（設計の承認を待つ。#1573）",
+      "source": "docs/nd-factory/mission-work.md"
     }
   ]
 }

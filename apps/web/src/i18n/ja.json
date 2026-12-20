@@ -336,6 +336,7 @@
       "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
       "team_not_enabled": "選んだ PC では、このプロジェクトのチームがオフです。設定の「所有PC」の「使用するチーム」でオンにしてください",
       "containers_unavailable": "選んだ PC に接続できないか、PC で Docker を使えません。PC の Docker（26 以降）を起動し、nd ランタイムを更新してから、接続されるのを待ってください",
+      "order_unavailable": "このセッションの NDF は待機中の並び順の変更に対応していません。NDF を更新すると、進捗のパネルで並び順を変更できます",
       "session_containers_full": "このPCのコンテナが上限の 64 個に達しています。不要なセッションを削除してください",
       "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",
       "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
@@ -3147,6 +3148,8 @@
       "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
       "releaseName": "リリース（{{name}}）",
+      "verify": "確認",
+      "verifyOf": "#{{issue}} の確認",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",
       "result": {
@@ -3199,6 +3202,7 @@
       "summary": {
         "stoppedAt": "{{step}} で停止",
         "blockedBy": "{{issues}} の完了を待っています",
+        "verifyQueued": "確認の Issue {{name}} が待機中",
         "conditions_one": "確認すること {{count}} 件",
         "conditions_other": "確認すること {{count}} 件",
         "answer": "回答する",
@@ -3242,6 +3246,17 @@
       "cardEmpty": {
         "moving": "動いている実行はありません",
         "waiting": "順番を待つ Issue はありません"
+      },
+      "order": {
+        "handle": "{{name}} の並び順を変更",
+        "top": "先頭へ",
+        "up": "1 つ上へ",
+        "down": "1 つ下へ",
+        "menu": "{{name}} を動かす",
+        "scope": "並び順はリポジトリごとです。ほかのリポジトリの Issue の間へは動かせません",
+        "sending": "並び順を NDF へ渡しています",
+        "failed": "並び順を変更できなかったため、元の順に戻しました。理由: {{reason}}",
+        "unknown": "NDF から結果が届きませんでした"
       }
     },
     "ask": {
@@ -3988,11 +4003,11 @@
         "saved": "変更を保存しました",
         "invalid": "設定できない値です。範囲と形式を確認してください",
         "remove": "値を削除",
-        "removeTitle": "{{scope}}の値を削除",
-        "removeNext": "{{key}} の値を削除すると、この場所では{{scope}}の値（{{value}}）が効きます。",
-        "removeUnknown": "{{key}} の値を削除します。この場所で次に効く値は、反映した後に表示します。",
-        "removeUser": "{{key}} のユーザーの値を削除します。自分のすべての PC で、所有PC かリポジトリの値、無ければ既定の値が効きます。",
+        "removeNext": "削除すると、この場所では{{scope}}の値（{{value}}）が効きます。",
+        "removeUnknown": "削除した後にこの場所で効く値は、反映した後に表示します。",
+        "removeUser": "削除すると、自分のすべての PC で、所有PC かリポジトリの値、無ければ既定の値が効きます。",
         "removed": "値の削除を保存しました",
+        "undo": "元に戻す",
         "withdraw": "変更を取り下げる",
         "withdrawn": "変更を取り下げました",
         "conflict": "変更の前に値が変わりました。今の値は {{current}}、保存しようとした値は {{value}} です。",

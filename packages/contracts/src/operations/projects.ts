@@ -467,7 +467,7 @@ export const PROJECT_OPERATIONS = [
             account: z.string().min(1).max(39),
             // 呼び出した人が、この導入をこのチームへもう結んでいれば真。偽なら画面は候補をすべて選んで出す
             linked: z.boolean(),
-            // GitHub で App に許したリポジトリの範囲。selected（選んだリポジトリだけ）なら、画面は選ぶ欄を出さずに結べる（fewer-actions.md の T2）
+            // GitHub で App に許したリポジトリの範囲。selected（選んだリポジトリだけ）なら、フロントは選ぶ欄を出さずに結べる（fewer-actions.md の T2）
             selection: z.enum(["all", "selected"]),
             repositories: z
               .array(
@@ -476,7 +476,7 @@ export const PROJECT_OPERATIONS = [
                   name: githubRepo,
                   // 今の結びで許したリポジトリか。ID で照らすので、名前を変えても外れない
                   linked: z.boolean(),
-                  // 呼び出した人が、自分の席のあるほかのチームへ、このリポジトリを結んでいるか。真なら画面は選ぶ欄を出し、自動で結ばない
+                  // 呼び出した人が、自分の席のあるほかのチームへ、このリポジトリを結んでいるか。真ならフロントは選ぶ欄を出し、自動で結ばない
                   elsewhere: z.boolean(),
                   // このチームのプロジェクトのうち呼び出した人に見えるものが、このリポジトリを登録しているか（repository）、
                   // 共有文書の置き場にしているか（shared_documents）。結びから外すときに、何が使えなくなるかを示す

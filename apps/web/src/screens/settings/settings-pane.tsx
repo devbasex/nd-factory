@@ -76,7 +76,7 @@ export function usePaneFocus(pane: string | null) {
 
 /**
  * 入力して最後に確定する欄の「キャンセル」。書きかけがあっても確かめずに閉じる（fewer-actions.md の確認の一覧の 26）。
- * 書きかけを戻せるようにするのは呼び手で、onCancel の中で入力を画面の中に残し、知らせの「入力に戻る」で開き直す。busy の間は効かない。
+ * 書きかけを戻せるようにするのは呼び手で、onCancel の中で入力をページの状態に残し、案内の「入力に戻る」で開き直す。busy の間は効かない。
  * 返す box を欄を包む要素に付けると、欄の中の Esc も同じに扱う
  */
 export function useCancel({ busy, onCancel }: { busy: boolean; onCancel: () => void }) {
