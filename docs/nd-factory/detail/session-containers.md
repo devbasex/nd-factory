@@ -154,12 +154,12 @@ sequenceDiagram
 
 | 段階 | すること | 失敗の種類 |
 | --- | --- | --- |
-| `image` | Docker の版を見て、イメージを用意する。要るなら [クラウドの CLI の層](session-images.md#クラウドの-cli-の層) も重ねる | `docker_unavailable`・`docker_too_old`・`image_failed` |
+| `image` | Docker の版を見て、イメージを用意する | `docker_unavailable`・`docker_too_old`・`image_failed` |
 | `access` | ボリュームと収集コンテナを用意し（収集コンテナのイメージは [最新を取り](session-images.md#版を固定しない)、nd ランタイムが前のイメージで作った収集コンテナは作り直す）、マシンの `gh` のログインでリポジトリへ push できるかを GitHub に聞く | `github_login_required`・`repo_not_writable`。GitHub に確かめられなければ `clone_failed` |
 | `container` | コンテナを作って起動する | `name_taken`・`container_failed` |
 | `repository` | clone し、`docker` を使うリポジトリなら [作業場所の権限](session-images.md#中の利用者の番号) を付けてサイドカーを起こす | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときだけ、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
-| `claude` | [tmux の設定](#セッションの端末) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)、[NDF を新しくし](#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに待機していた実行を待機に戻す | `claude_login_required`・`claude_failed` |
+| `claude` | [tmux の設定](#セッションの端末) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに待機していた実行を待機に戻す | `claude_login_required`・`claude_failed` |
 
 相談では、`access` で `private` かも確かめ、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。相談のコンテナには、リポジトリとブランチのラベルを付ける。nd ランタイムが、会話のコンテナに入らずに差分を読む作業場所を見つけるためである。ラベルの無い前のコンテナは、始めるときと再開するときに、ボリュームを残したまま作り直す。
 
@@ -174,7 +174,7 @@ sequenceDiagram
 | 作る | [段階](#指示と知らせ) のとおりに進み、Claude Code を `ndf relay spawn` で tmux の中に起動する。[許可の確かめは外す](#許可の確かめを外す)（`--permission-mode bypassPermissions`）。[セッションの Claude への案内](#セッションの-claude-への案内) を渡す。起動の前に [tmux の設定](#セッションの端末) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)、[NDF を新しくする](#自動要約より先に中継を切り替える) |
 | 停止 | [起動の後の入れ替え](#セッションの-claude-への案内) に失敗していると、コンテナの手順（`session.sh`）は前の版のままなので、初めに今の版に入れ替える。キューは `ndf supervisor --pause`、キューの外で流している実行は `ndf run --stop <番号>` で区切り、会話の ID を残してから `docker stop` を打つ。区切りは 120 秒まで待ち、過ぎたら今の工程を捨てて止める。止めた実行には、[中断の印](session-queues.md#セッションのキュー) の元になる記録と、再開で続ける番号を残す。キューの外で待機している（`queued`）実行は止めず、番号と待ち始めた時刻を残す。キューの実行を `ndf run --stop` で止めないのは、人が止めたとされて再開で続かないためである。ボリュームは残る。止めた後に、未保存の変更を、削除のときと同じ方法で数える。変更があったときと、数えられなかったときは、止まった知らせに添える。数えられなくても停止の失敗にはしない。画面が [左ペインに残すもの](local-conversation.md#左ペインに残す停止中のセッション) を決めるのに使う。PC の再起動などで止まったときは数えない |
 | 止まった実行の続き | 手順を今の版に入れ替え、`ndf run <番号> --detach` を打つ。始まったことだけを知らせ、進みは [キュー](session-queues.md#セッションのキュー) で届く。始められなければ `run_not_started` と出力の末尾を知らせ、セッションは動いたままにする |
-| 再開 | 同じコンテナを `docker start` で起こし（[シークレットの置き場](secrets.md#コンテナへの展開) か [要るクラウドの CLI](secrets.md#aws-と-google-cloud) が無いコンテナだけは作り直す）、`claude --resume <会話の ID>`（許可のモードは作るときと同じ）とスーパーバイザーを起動し直す。起動の前に、作るときと同じく tmux の設定と nd ランタイムを置き直し、AI の CLI を最新にし、NDF を新しくして、PC の NDF の設定を渡す。tmux の中のプロセスは停止で消えるので、NDF の記録から続ける。人が中断していたキューは、中断のままにする。キューの外の実行は、停止の手順が区切ったものだけを `ndf run <番号> --detach` で続け、停止のときに待機していたものを同じコマンドで待機に戻す（[決まり](session-queues.md#セッションのキュー)） |
+| 再開 | 同じコンテナを `docker start` で起こし（[シークレットの置き場](secrets.md#コンテナへの展開) が無いコンテナだけは作り直す。要るクラウドの CLI は作り直さずに入れる）、`claude --resume <会話の ID>`（許可のモードは作るときと同じ）とスーパーバイザーを起動し直す。起動の前に、作るときと同じく tmux の設定と nd ランタイムを置き直し、AI の CLI を最新にし、NDF を新しくして、PC の NDF の設定を渡す。tmux の中のプロセスは停止で消えるので、NDF の記録から続ける。人が中断していたキューは、中断のままにする。キューの外の実行は、停止の手順が区切ったものだけを `ndf run <番号> --detach` で続け、停止のときに待機していたものを同じコマンドで待機に戻す（[決まり](session-queues.md#セッションのキュー)） |
 | 削除 | push していないコミット・保存していない変更・stash を、すべての作業場所で調べる。リポジトリの外に置いたファイルも数える。1 つでもあるか、調べられなければ、消さずに数を画面へ返す。人がその数を確かめた削除だけが、コンテナとセッションのボリュームを消す。数が変わっていれば、もう一度聞く。調べるのは、ボリュームを読むだけで外とつながらない一時のコンテナである。動いていれば、止めた後にもう一度数える。`.gitignore` に当たるファイルは数えない |
 
 - **コンテナの名前は `nd-<セッションの ID>` にし、ラベルにもセッションとマシンの ID を付ける**。同じ指示を 2 回受けても、Docker が同じ名前を拒むので 2 つできない。画面の置き場の ID もセッションの ID にそろえる。nd ランタイムを起こし直した後も、ラベルで探せる。ラベルの無いコンテナと、別の登録が作ったコンテナには触れず、失敗にする

@@ -1,5 +1,5 @@
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
-import { sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { clisOfSecretNames, sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, type MachineRow, type SealedSecrets, type SessionContainerRow, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
@@ -35,12 +35,9 @@ export async function chooseSecrets(db: Db, owner: SessionOwner, repository: Rep
   return ids.length > SESSION_SECRETS_MAX ? { ok: false, reason: "too_many_secrets" } : { ok: true, ids };
 }
 
-// 渡すと、その設定を読む CLI が要るシークレットの名前
-const CLI_OF: Readonly<Record<string, SessionCli>> = { AWS_CONFIG_FILE: "aws", GOOGLE_APPLICATION_CREDENTIALS: "gcloud" };
-
 /** 渡すと決めたシークレットと、証明を渡すクラウドを使うのに要る、クラウドの CLI。要らなければ空 */
 export async function clisFor(db: Db, owner: SessionOwner, ids: readonly string[], clouds: readonly CloudName[] = []): Promise<SessionCli[]> {
-  const ofSecrets = ids.length === 0 ? [] : (await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [CLI_OF[row.name]] : []));
+  const ofSecrets = ids.length === 0 ? [] : clisOfSecretNames((await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [row.name] : [])));
   const needed = new Set([...ofSecrets, ...clisForClouds(clouds)]);
   return sessionCli.options.filter((cli) => needed.has(cli));
 }
@@ -96,12 +93,18 @@ const KIND_WORDS: Readonly<Record<SessionSecret["row"]["kind"], string>> = { env
 
 /**
  * 動いているセッションへ後から渡したシークレットを、オーガナイザーとバトラーの会話へ知らせる文（secrets.md の「会話への知らせ」）。
- * 名前・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない
+ * 名前・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない。
+ * missing は、要るのに入れられなかったクラウドの CLI で、次の再開で入れ直すことを添える（secrets.md の「クラウドの CLI」）
  */
-export async function secretsGivenText(db: Db, owner: SessionOwner, added: readonly string[]): Promise<string | null> {
+export async function secretsGivenText(db: Db, owner: SessionOwner, added: readonly string[], missing: readonly SessionCli[] = []): Promise<string | null> {
   if (added.length === 0) return null;
   const rows = (await readSessionSecrets(db, owner)).filter(({ row }) => added.includes(row.secret_id));
   if (rows.length === 0) return null;
   const lines = rows.map(({ row }) => `- ${row.name}（${KIND_WORDS[row.kind]}）${row.description === undefined ? "" : `: ${row.description}`}`);
-  return ["このセッションにシークレットが追加されました。値はここに書きません。", ...lines, "次の Bash の呼び出しと、新しいシェル・ターミナルから環境変数として使えます。動いているサーバーとスーパーバイザーは、起動し直すと読みます。"].join("\n");
+  return [
+    "このセッションにシークレットが追加されました。値はここに書きません。",
+    ...lines,
+    "次の Bash の呼び出しと、新しいシェル・ターミナルから環境変数として使えます。動いているサーバーとスーパーバイザーは、起動し直すと読みます。",
+    ...(missing.length === 0 ? [] : [`${missing.map((cli) => `\`${cli}\``).join("・")} を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。`]),
+  ].join("\n");
 }

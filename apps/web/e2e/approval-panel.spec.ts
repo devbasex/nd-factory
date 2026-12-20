@@ -81,7 +81,7 @@ test("会話の行・進捗の行から開く実行の詳細・通知の 3 つ�
     await expect(page).toHaveURL(PANEL_URL);
     await expect(panel(page).locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");
     await expect(panel(page).locator('[data-part="merge-line"]')).toHaveText(/^main へ · [0-9a-f]{7}$/);
-    expect(await panel(page).locator("[data-tab] > section > h3").allTextContents()).toEqual(["変わる動作", "影響する範囲", "未確認のこと", "元に戻す方法", "関連する資料"]);
+    expect(await panel(page).locator("[data-tab] > section > h3").allTextContents()).toEqual(["変わる動作", "影響する範囲", "未確認のこと", "元に戻す方法", "含まれる Pull Request"]);
   };
   await card(page).getByRole("link", { name: "承認資料を読む" }).click();
   await same();
@@ -233,7 +233,7 @@ test("サブリポジトリの Issue の承認は、課題と文の `#番号` �
   const material = { ...(MERGE["material"] as Row), behavior_change: { state: "known", before: "#7 のとおり", after: "絞り込める" } };
   const world = worldOf({ ...MERGE, issues: ["acme/plugins#7"], pull_request: null, place: { ...(MERGE["place"] as Row), repository: "acme/plugins" }, material });
   await open(page, world, `${SESSION}?panel=approval&id=${ID}`);
-  await expect(panel(page).getByRole("link", { name: "acme/plugins#7", exact: true })).toHaveAttribute("href", "https://github.com/acme/plugins/issues/7");
+  await expect(panel(page).getByRole("link", { name: "Issue acme/plugins#7", exact: true })).toHaveAttribute("href", "https://github.com/acme/plugins/issues/7");
   await expect(panel(page).getByRole("link", { name: "#7", exact: true })).toHaveAttribute("href", "https://github.com/acme/plugins/issues/7");
   await expect(panel(page).locator('a[href*="github.com/acme/api/issues/7"]')).toHaveCount(0);
 });
@@ -254,15 +254,16 @@ test("承認資料の自由な文の `#番号`・`owner/name#番号` が、GitHu
   await expect(page).toHaveURL(PANEL_URL);
 });
 
-test("リリースの PR の承認は、先頭に PR のタイトルとリンク、判断することのすぐ下に推奨と残りの確認を出し、含む PR をタイトルとリンクで出し、同じ文のリスクをまとめる", async ({ page }) => {
+test("リリースの PR の承認は、推奨と読む資料（PR のタイトルとリンク）を先に出し、判断することのすぐ下に残りの確認を出し、含む PR をタイトルとリンクで出し、同じ文のリスクをまとめる", async ({ page }) => {
   await open(page, worldOf(RELEASE_PULL), `${SESSION}?panel=approval&id=${String(RELEASE_PULL["approval_id"])}`);
   const material = panel(page).locator("[data-material]");
-  const head = material.locator('[data-part="release-pull"] a');
-  await expect(head).toHaveText("#40 Release: 2.4.0");
-  await expect(head).toHaveAttribute("href", "https://github.com/acme/api/pull/40");
-  await expect(material.locator('.nd-decide + [data-part="recommendation"]')).toContainText("承認してよい");
-  // 推奨のすぐ下に残りの確認を出し、まとめの Issue の URL をリンクにする（#1417）
-  const confirmations = material.locator('[data-part="recommendation"] + [data-part="confirmations"]');
+  const outline = panel(page).locator('[data-part="outline"]');
+  const head = outline.locator('[data-outline="documents"] li').first();
+  await expect(head).toHaveText("Pull Request #40（Release: 2.4.0）");
+  await expect(head.locator("a")).toHaveAttribute("href", "https://github.com/acme/api/pull/40");
+  await expect(outline.locator('[data-outline="recommendation"]')).toContainText("承認してよい");
+  // 判断することのすぐ下に残りの確認を出し、まとめの Issue の URL をリンクにする（#1417）
+  const confirmations = material.locator('.nd-decide + [data-part="confirmations"]');
   await expect(confirmations).toContainText("残り 2 件（AI が確かめる 2 件・人の確認 0 件）");
   await expect(confirmations.getByRole("link", { name: "https://github.com/acme/api/issues/41" })).toHaveAttribute("href", "https://github.com/acme/api/issues/41");
   // 同じ文の未検証のリスクは 1 行と件数にまとまり、開くとすべて読める

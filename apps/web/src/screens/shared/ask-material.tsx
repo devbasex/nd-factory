@@ -7,8 +7,8 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { EditorFileButton, fileRefOf } from "../local/editor-open.tsx";
 import type { Approval } from "./approval-material.tsx";
 
-// `ndf ask` の質問の、カードの中身と判断資料（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。
-// 判断資料は概要・選択肢の比較・根拠の 3 つのタブで、どのタブと根拠を開くかは URL の値（tab・ev）で決める。
+// `ndf ask` の質問の判断資料（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。決めること・推奨・選択肢・読む資料は、
+// 先に出す 5 つの並び（decision-outline.tsx、#1488）が持つ。判断資料は概要・選択肢の比較・根拠の 3 つまでのタブで、どのタブと根拠を開くかは URL の値（tab・ev）で決める。
 // 会話のカードの文中のリンクからも、判断資料の中のリンクからも、同じ値で根拠の該当する行を開く
 
 export type Ask = NonNullable<NonNullable<Approval["material"]>["ask"]>;
@@ -56,70 +56,42 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
   return <>{parts}</>;
 }
 
-/** 選択肢と、選ぶと変わること。推奨には印を付ける */
-function Options({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
-  return (
-    <ul data-part="ask-options">
-      {ask.options.map((option) => (
-        <li key={option.label} data-option={option.label}>
-          <strong>{option.label}</strong>
-          {option.label === ask.recommendation.option ? (
-            <>
-              {" "}
-              <StatusBadge tone="done" labelKey="local.ask.recommended" />
-            </>
-          ) : null}
-          <p>
-            <Linked text={option.changes} ask={ask} hrefOf={hrefOf} />
-          </p>
-        </li>
-      ))}
-    </ul>
-  );
+/** 文の中の根拠の場所と PR・Issue の参照をリンクにした文。先に出す 5 つの並び（decision-outline.tsx）が、元の質問の文に使う */
+export function AskText({ text, ask }: { text: string; ask: Ask }) {
+  const { search } = useLocation();
+  return <Linked text={text} ask={ask} hrefOf={(index) => evidenceSearch(search, index)} />;
 }
 
-/** 質問のカードの中身。カードだけで選べるよう、何を決めるか・なぜ聞くか・選択肢ごとに変わること・推奨とその理由を出す */
-function AskFacts({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
+/**
+ * 概要のタブ。決めること・推奨・選択肢は先に出す 5 つの並び（decision-outline.tsx、#1488）が持つので出さない。
+ * 取り次ぎの資料があるときだけ、元の質問の要点（なぜ聞いているか・分かったこと）を出す。値の無い欄は出さない。出すものが無ければ null
+ */
+function overviewItems(ask: Ask, relayed: boolean, hrefOf: EvidenceHref, t: (key: "local.ask.blocked" | "local.ask.changesIf" | "local.ask.reversible") => string) {
+  return [
+    ...(relayed ? [{ name: t("local.ask.blocked"), value: <Linked text={ask.blocked} ask={ask} hrefOf={hrefOf} /> }] : []),
+    ...(ask.changes_if === null ? [] : [{ name: t("local.ask.changesIf"), value: <Linked text={ask.changes_if} ask={ask} hrefOf={hrefOf} /> }]),
+    ...(ask.reversible === null ? [] : [{ name: t("local.ask.reversible"), value: <Linked text={ask.reversible} ask={ask} hrefOf={hrefOf} /> }]),
+  ];
+}
+
+function Overview({ ask, relayed, hrefOf }: { ask: Ask; relayed: boolean; hrefOf: EvidenceHref }) {
   const { t } = useI18n();
   return (
     <div data-part="ask-facts">
-      <DetailList
-        items={[
-          { name: t("local.ask.decide"), value: ask.question },
-          { name: t("local.ask.blocked"), value: <Linked text={ask.blocked} ask={ask} hrefOf={hrefOf} /> },
-        ]}
-      />
-      <h4>{t("local.ask.findings")}</h4>
-      <ul>
-        {ask.findings.map((finding, index) => (
-          <li key={index}>
-            <Linked text={finding} ask={ask} hrefOf={hrefOf} />
-          </li>
-        ))}
-      </ul>
-      <h4>{t("local.ask.options")}</h4>
-      <Options ask={ask} hrefOf={hrefOf} />
-      <p data-part="ask-recommendation">
-        <strong>{t("local.ask.recommendation", { option: ask.recommendation.option })}</strong> <Linked text={ask.recommendation.reason} ask={ask} hrefOf={hrefOf} />
-      </p>
+      <DetailList items={overviewItems(ask, relayed, hrefOf, t)} />
+      {relayed ? (
+        <>
+          <h4>{t("local.ask.findings")}</h4>
+          <ul>
+            {ask.findings.map((finding, index) => (
+              <li key={index}>
+                <Linked text={finding} ask={ask} hrefOf={hrefOf} />
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </div>
-  );
-}
-
-function Overview({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
-  const { t } = useI18n();
-  const told = (text: string | null): ReactNode => (text === null ? <span className="nd-note">{t("local.ask.notTold")}</span> : <Linked text={text} ask={ask} hrefOf={hrefOf} />);
-  return (
-    <>
-      <AskFacts ask={ask} hrefOf={hrefOf} />
-      <DetailList
-        items={[
-          { name: t("local.ask.reason"), value: <Linked text={ask.recommendation.reason} ask={ask} hrefOf={hrefOf} /> },
-          { name: t("local.ask.changesIf"), value: told(ask.changes_if) },
-          { name: t("local.ask.reversible"), value: told(ask.reversible) },
-        ]}
-      />
-    </>
   );
 }
 
@@ -155,7 +127,7 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
               <tr key={name}>
                 <th scope="row">{name}</th>
                 {ask.options.map((o) => (
-                  <td key={o.label}>{o.compare.find((c) => c.name === name)?.value ?? <span className="nd-note">{t("local.ask.notTold")}</span>}</td>
+                  <td key={o.label}>{o.compare.find((c) => c.name === name)?.value ?? null}</td>
                 ))}
               </tr>
             ))}
@@ -178,8 +150,8 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
   );
 }
 
-/** 根拠の抜粋と、GitHub で開くリンク。chosen の根拠へ移ってフォーカスを置く。取り次ぎの資料（relay-material.tsx）の材料も同じ形で出す */
-export function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: number | null }) {
+/** 根拠の抜粋と、GitHub で開くリンク。chosen の根拠へ移ってフォーカスを置く */
+function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: number | null }) {
   const { t } = useI18n();
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -208,9 +180,12 @@ export function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chos
           </p>
           {e.note === null ? null : <p>{e.note}</p>}
           {e.command === null ? null : <p className="nd-note">{t("local.ask.command", { command: e.command })}</p>}
-          <div className="nd-scroll nd-code nd-excerpt">
-            <pre>{e.excerpt}</pre>
-          </div>
+          {/* 抜粋の無い資料に空の枠を出さない（#1488） */}
+          {e.excerpt === "" ? null : (
+            <div className="nd-scroll nd-code nd-excerpt">
+              <pre>{e.excerpt}</pre>
+            </div>
+          )}
           {e.clipped ? <p className="nd-note">{t("local.ask.clipped")}</p> : null}
           {e.redacted ? <p className="nd-note">{t("local.ask.redacted")}</p> : null}
         </li>
@@ -219,16 +194,20 @@ export function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chos
   );
 }
 
-/** 判断資料。タブと開く根拠は URL の値で決める */
-export function AskMaterial({ ask }: { ask: Ask }) {
+/**
+ * 判断資料。タブと開く根拠は URL の値で決める。概要は出すものがあるときだけ、選択肢の比較は取り次ぎの資料が無いときだけ出す
+ * （取り次ぎの資料があれば、元の選択肢の名前を出さず、回答の選択肢を 1 組にする。#1488）
+ */
+export function AskMaterial({ ask, relayed = false }: { ask: Ask; relayed?: boolean }) {
   const { t } = useI18n();
   const { search } = useLocation();
   const navigate = useNavigate();
   const params = new URLSearchParams(search);
-  const tab = TABS.find((name) => name === params.get("tab")) ?? "overview";
+  const hrefOf: EvidenceHref = (index) => evidenceSearch(search, index);
+  const tabs = TABS.filter((name) => (name === "overview" ? overviewItems(ask, relayed, hrefOf, t).length > 0 : name === "compare" ? !relayed : true));
+  const tab = tabs.find((name) => name === params.get("tab")) ?? tabs[0] ?? "evidence";
   const ev = Number(params.get("ev"));
   const chosen = tab === "evidence" && params.get("ev") !== null && Number.isInteger(ev) && ev >= 0 && ev < ask.evidence.length ? ev : null;
-  const hrefOf: EvidenceHref = (index) => evidenceSearch(search, index);
   const tabSearch = (name: Tab): string => {
     const next = new URLSearchParams(search);
     next.set("tab", name);
@@ -238,14 +217,14 @@ export function AskMaterial({ ask }: { ask: Ask }) {
   return (
     <>
       <div className="nd-modes nd-tabs" role="group" aria-label={t("local.ask.tabs.label")}>
-        {TABS.map((name) => (
+        {tabs.map((name) => (
           <button key={name} type="button" aria-pressed={name === tab} onClick={() => void navigate({ search: tabSearch(name) }, { replace: true })}>
             {name === "evidence" ? `${t("local.ask.tabs.evidence")} ${ask.evidence.length}` : t(`local.ask.tabs.${name}`)}
           </button>
         ))}
       </div>
       <div data-tab={tab}>
-        {tab === "overview" ? <Overview ask={ask} hrefOf={hrefOf} /> : tab === "compare" ? <Compare ask={ask} hrefOf={hrefOf} /> : <Evidence evidence={ask.evidence} chosen={chosen} />}
+        {tab === "overview" ? <Overview ask={ask} relayed={relayed} hrefOf={hrefOf} /> : tab === "compare" ? <Compare ask={ask} hrefOf={hrefOf} /> : <Evidence evidence={ask.evidence} chosen={chosen} />}
       </div>
     </>
   );

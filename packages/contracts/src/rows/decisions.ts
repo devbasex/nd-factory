@@ -240,6 +240,24 @@ export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMa
 // `ndf ask` の質問の選択肢は、元の質問の選択肢のどれに当たるか（option）を持つ。名前が元の選択肢と同じなら省ける（前の版が作った資料も同じに読む。#1489）
 export const RELAY_TITLE_MAX = 200;
 export const RELAY_SUMMARY_MAX = 4_000;
+// 取り次ぎの資料を、人が上から読むだけで判断できる並び（決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料）にする長さと数の上限（#1488）。
+// 文の数は句点（。．！？!?、英文は後ろに空白か終わりの続く . も）で数える。上限は `nd-approvals escalate` が relayProblems（relay-rules.ts）で当てる
+export const RELAY_DECIDE_MAX = 120;
+export const RELAY_REASON_MAX = 300;
+export const RELAY_REASON_SENTENCES = 2;
+export const RELAY_POINTS_MAX = 5;
+export const RELAY_POINT_MAX = 150;
+export const RELAY_DESCRIPTION_MAX = 200;
+export const RELAY_DOCUMENT_TITLE_MAX = 80;
+export const RELAY_DOCUMENT_NOTE_MAX = 120;
+// 読む資料が指せるもの。どれも GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
+export const RELAY_DOCUMENT_KINDS = ["file", "issue", "commit"] as const;
+// 読む資料。根拠（askEvidence）の形に、題（title）と、指せるものにコミットを足した。前の版が作った資料は題を持たない
+export const relayEvidence = askEvidence.extend({
+  kind: z.enum([...askEvidence.shape.kind.options, "commit"]),
+  title: z.string().min(1).max(RELAY_DOCUMENT_TITLE_MAX).optional(),
+});
+export type RelayEvidence = z.infer<typeof relayEvidence>;
 // 承認の依頼に当てられる語と、検証依頼に当てられる語（「期待と違う」は手順の番号が要るので当てない）
 export const RELAY_APPROVAL_WORDS = ["approved", "request_changes"] as const;
 export const RELAY_VERIFY_WORDS = ["as_expected", "cannot"] as const;
@@ -250,14 +268,17 @@ export const relayOption = z.strictObject({
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
 export type RelayOption = z.infer<typeof relayOption>;
+// decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),
-  summary: z.string().min(1).max(RELAY_SUMMARY_MAX),
+  decide: z.string().min(1).max(RELAY_DECIDE_MAX).optional(),
+  points: z.array(z.string().min(1).max(RELAY_POINT_MAX)).min(1).max(RELAY_POINTS_MAX).optional(),
+  summary: z.string().min(1).max(RELAY_SUMMARY_MAX).optional(),
   options: z.array(relayOption).min(2).max(4),
   recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
   free_text: z.boolean(),
-  evidence: z.array(askEvidence).max(20),
+  evidence: z.array(relayEvidence).max(20),
 });
 export type RelayMaterial = z.infer<typeof relayMaterial>;
 

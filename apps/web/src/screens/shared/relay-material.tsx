@@ -6,52 +6,33 @@ import { Button } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
 import { FieldError } from "../../ui/text-field.tsx";
 import type { Approval } from "./approval-material.tsx";
-import { Evidence } from "./ask-material.tsx";
+import { DecisionOutline } from "./decision-outline.tsx";
 import { type Decision, ReasonField } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 
-// オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。
-// 取り次ぎの資料があれば元の資料より先に出し、選択肢と記述欄で答えを受ける。元の資料は折り畳んで添える
+// オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「取り次ぎの資料の並び」、#1385・#1488）。
+// どの依頼も、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つを先に出す。取り次ぎの資料があれば、元の資料は閉じた折り畳みに置き、
+// 取り次ぎの資料の選択肢と記述欄で回答を受ける。取り次ぎの資料が無ければ、元の資料から同じ 5 つを組み、元の資料の残りを続けて出す
 
 const ANSWER = "approvals.answer";
 export type Relay = NonNullable<Approval["relay"]>;
 
-/** 取り次ぎの資料と、折り畳んだ元の資料。取り次ぎの資料が無ければ元の資料だけを出し、期限を過ぎて出たものにはそのことを添える */
-export function RelayMaterial({ approval, children }: { approval: Approval; children: ReactNode }) {
+/** 5 つの並びと元の資料。children は 5 つと重なるものを除いた元の資料。期限を過ぎて出たものにはそのことを添える。titled は枠が依頼のタイトルを出しているか */
+export function RelayMaterial({ approval, titled = false, children }: { approval: Approval; titled?: boolean; children: ReactNode }) {
   const { t } = useI18n();
-  const { relay } = approval;
   const timedOut = approval.triage_reason === "timed_out" ? <p className="nd-note" data-triage="timed_out">{t("local.relay.timedOut")}</p> : null;
-  if (relay === null) {
-    return (
-      <>
-        {timedOut}
-        {children}
-      </>
-    );
-  }
-  const recommended = relay.options.find((o) => o.label === relay.recommendation.option);
   return (
     <>
-      <section data-part="relay" lang={relay.language}>
-        <p className="nd-note">{t("local.relay.from")}</p>
-        <h3>{relay.title}</h3>
-        <p>{relay.summary}</p>
-        {recommended === undefined ? null : (
-          <p data-part="relay-recommendation">
-            {t("local.ask.recommendation", { option: recommended.label })}: {relay.recommendation.reason}
-          </p>
-        )}
-        {relay.evidence.length === 0 ? null : (
-          <>
-            <h4>{t("local.relay.evidence")}</h4>
-            <Evidence evidence={relay.evidence} chosen={null} />
-          </>
-        )}
-      </section>
-      <details data-part="relay-original">
-        <summary>{t("local.relay.original")}</summary>
-        {children}
-      </details>
+      {timedOut}
+      <DecisionOutline approval={approval} titled={titled} />
+      {approval.relay === null ? (
+        children
+      ) : (
+        <details data-part="relay-original">
+          <summary>{t("local.relay.original")}</summary>
+          {children}
+        </details>
+      )}
     </>
   );
 }
@@ -104,11 +85,8 @@ export function RelayAnswers({ approval, relay, decision, extra }: { approval: A
         {relay.options.map((o) => (
           <label key={o.label} data-relay-option={o.label}>
             <input type="radio" name={`${id}-option`} value={o.label} checked={option === o.label} onChange={() => setOption(o.label)} />
-            <span>
-              {o.label === relay.recommendation.option ? `${o.label}（${t("local.ask.recommended")}）` : o.label}
-              <br />
-              <span className="nd-note">{o.description}</span>
-            </span>
+            {/* 選ぶとどうなるかは 5 つの並びに出したので、ここには選択肢の名前だけを出す */}
+            <span>{o.label === relay.recommendation.option ? `${o.label}（${t("local.ask.recommended")}）` : o.label}</span>
           </label>
         ))}
         <FieldError id={`${id}-option-error`} errorKey={errors["option"]} />

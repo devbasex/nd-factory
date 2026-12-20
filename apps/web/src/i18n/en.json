@@ -3177,6 +3177,58 @@
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
       "answeredOption": "Chosen option"
     },
+    "outline": {
+      "decide": "What to decide",
+      "recommendation": "Recommended answer and why",
+      "options": "What each choice does",
+      "points": {
+        "title": "Key points",
+        "features": "{{count}} new features",
+        "fixes": "{{count}} bug fixes",
+        "criteria": "Meets {{met}} of {{total}} acceptance criteria",
+        "ci": {
+          "passed": "CI passed",
+          "failed": "CI failed",
+          "running": "CI is running"
+        },
+        "review": "The design was reviewed {{rounds}} times with {{count}} findings",
+        "reviewSkipped": "The design review was skipped",
+        "unverified": "{{count}} things are not verified",
+        "risks": "{{count}} unverified risks",
+        "rollback": "Rolling back takes about {{minutes}} minutes"
+      },
+      "documents": {
+        "title": "Documents to read",
+        "pull": "Pull Request #{{number}}",
+        "issue": "Issue {{ref}}"
+      },
+      "decideBy": {
+        "design": "Start implementing with this design?",
+        "merge": "Merge this change into production?",
+        "release": "Release this version?",
+        "releasePull": "Merge the release Pull Request into production?",
+        "other": "Let this step proceed?",
+        "issueRequest": "Create this issue?",
+        "verify": "Follow the steps and answer whether it works as expected"
+      },
+      "effects": {
+        "designApprove": "Implementation starts",
+        "designReject": "Rejects it with a reason. You are asked again after the design is fixed",
+        "mergeApprove": "It is merged into main and may reach production",
+        "mergeReject": "Rejects it with a reason. Nothing is merged",
+        "releaseApprove": "This version is published",
+        "releaseReject": "Rejects it with a reason. Nothing is published",
+        "otherApprove": "The waiting step proceeds",
+        "otherReject": "Rejects it with a reason",
+        "issueCreate": "The issue is created",
+        "issueSkip": "No issue is created",
+        "verify": {
+          "as_expected": "The check is done and the target issue can be closed",
+          "different": "Enter the step that differed and what happened. The AI looks into the cause and fixes it",
+          "cannot": "Enter why you cannot. Choose this also when you will check later"
+        }
+      }
+    },
     "relay": {
       "from": "The organizer looked into this and summarized what you need to decide",
       "evidence": "Evidence",

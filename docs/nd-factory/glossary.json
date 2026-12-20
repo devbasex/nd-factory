@@ -1597,10 +1597,16 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "読む資料",
+      "context": "judgment",
+      "meaning": "承認と問い合わせの画面が、判断の根拠として読む順に並べるタイトルつきのリンク。取り次ぎの資料では、GitHub で開けるファイル・Issue と PR・コミットだけを指す",
+      "source": "docs/nd-factory/detail/decisions.md"
+    },
+    {
       "term": "取り次ぎの資料",
       "identifier": "relay",
       "context": "judgment",
-      "meaning": "オーガナイザーがオーガナイザー待ちの依頼を人へ出すときに付け直す、利用者の言語の題・背景・選択肢・推す選択肢・記述欄・材料。画面は元の資料より先に出す",
+      "meaning": "オーガナイザーがオーガナイザー待ちの依頼を人へ出すときに付け直す、利用者の言語のタイトル・決めること・推す選択肢と理由・要点・選択肢・記述欄・読む資料。画面は元の資料より先に出す",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {

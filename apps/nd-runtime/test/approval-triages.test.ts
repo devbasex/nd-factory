@@ -19,14 +19,18 @@ const SECRET = `ghp_${"A1b2".repeat(9)}`;
 const RELAY = {
   language: "ja",
   title: "検証環境を今月だけ足してよいか",
-  summary: "共有の環境は来週まで埋まっている",
+  decide: "e2e を流す検証環境を、今月だけ足してよいか。",
+  recommendation: { option: "今月だけ足す", reason: "今週の公開に必要です。" },
+  points: ["共有の環境は来週まで埋まっている。", `待つと公開が 1 週間遅れる（鍵 ${SECRET}）。`],
   options: [
     { label: "今月だけ足す", description: "費用が増える" },
     { label: "待つ", description: "1 週間遅れる" },
   ],
-  recommendation: { option: "今月だけ足す", reason: "今週の公開に要る" },
-  evidence: [{ kind: "issue", ref: "acme/web#34", note: "今週の公開に含める", excerpt: `鍵 ${SECRET}` }],
+  evidence: [{ kind: "issue", ref: "acme/web#34", title: "Issue #34", note: "今週の公開に含める" }],
 };
+// 読む資料の指す先を確かめるもの。メインリポジトリは acme/web で、ファイルとコミットは確かめずに決まった SHA で指す
+const HEAD_SHA = "0a1b2c3d".repeat(5);
+const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }) };
 
 let home: string;
 let relayRoot: string;
@@ -66,7 +70,7 @@ const command = (args: string[], deps: Parameters<typeof ndApprovalsTriageComman
   const { io, out, err } = fakeIo();
   const [action = "", ...rest] = args;
   // 控えはテストの置き場に書く（コンテナの中の本物の置き場に書かない）
-  return ndApprovalsTriageCommand(action, rest, io, { relayRoot, pollMs: 1, waitMs: 5, ledgerPath: join(home, "ledger.jsonl"), ...deps }).then((code) => ({ code, out, err }));
+  return ndApprovalsTriageCommand(action, rest, io, { relayRoot, pollMs: 1, waitMs: 5, ledgerPath: join(home, "ledger.jsonl"), resolver: RESOLVER, ...deps }).then((code) => ({ code, out, err }));
 };
 
 describe("コンテナの中の nd-approvals answer・escalate・withdraw", () => {
@@ -78,16 +82,17 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     expect(await readdir(triagesDir())).toEqual([]);
   });
 
-  it("人へ出す返しは、取り次ぎの資料のファイルを読み、根拠の抜粋を伏せ字にして送る形にする", async () => {
+  it("人へ出す返しは、取り次ぎの資料のファイルを読み、読む資料に ref から作ったリンクを付けて送る形にする（#1488）", async () => {
     const file = join(home, "relay.json");
     await writeFile(file, JSON.stringify(RELAY));
     const runtime = fakeRuntime({ result: "recorded" });
     expect((await command(["escalate", DIGEST, "--file", file], { sleep: runtime.sleep })).code).toBe(0);
-    const relay = runtime.seen[0]?.["relay"] as { free_text: boolean; evidence: { excerpt: string; redacted: boolean; url: string | null }[] };
     expect(runtime.seen[0]).toMatchObject({ action: "escalate", digest: DIGEST });
-    expect(relay.free_text).toBe(true);
-    expect(relay.evidence[0]).toMatchObject({ redacted: true, url: null });
-    expect(relay.evidence[0]?.excerpt).not.toContain(SECRET);
+    expect(runtime.seen[0]?.["relay"]).toEqual({
+      ...RELAY,
+      free_text: true,
+      evidence: [{ kind: "issue", ref: "acme/web#34", title: "Issue #34", command: null, note: "今週の公開に含める", url: "https://github.com/acme/web/issues/34", excerpt: "", clipped: false, redacted: false }],
+    });
   });
 
   it("取り下げる返しの結果が断られたら、理由を出して 1 で終わる", async () => {
@@ -115,25 +120,46 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     expect(await readdir(triagesDir()).catch(() => [])).toEqual([]);
   });
 
-  it("取り次ぎの資料の形が違えば送らない（選択肢は 2〜4 個、利用者の言語は決めた名前）", () => {
-    expect(relayOf({ ...RELAY, options: RELAY.options.slice(0, 1) })).toEqual({ problems: ["options: 2 個以上"] });
-    expect(relayOf({ ...RELAY, language: "klingon" })).toMatchObject({ problems: [expect.stringMatching(/^language: .+ のどれか$/) as string] });
-    expect(relayOf(RELAY)).toMatchObject({ relay: { free_text: true, evidence: [{ kind: "issue", ref: "acme/web#34", command: null, url: null }] } });
+  it("取り次ぎの資料の形が違えば送らない（選択肢は 2〜4 個、利用者の言語は決めた名前）", async () => {
+    expect(await relayOf({ ...RELAY, options: RELAY.options.slice(0, 1) }, RESOLVER)).toEqual({ problems: ["options: 2 個以上"] });
+    expect(await relayOf({ ...RELAY, language: "klingon" }, RESOLVER)).toMatchObject({ problems: [expect.stringMatching(/^language: .+ のどれか$/) as string] });
+    expect(await relayOf({ ...RELAY, summary: "前の版の要約" }, RESOLVER)).toEqual({ problems: ["資料: 知らない項目 summary があります"] });
+    expect(await relayOf({ ...RELAY, evidence: [{ ...RELAY.evidence[0], url: "https://github.com/acme/web/issues/34" }] }, RESOLVER)).toEqual({ problems: ["evidence[0]: 知らない項目 url があります"] });
+    expect(await relayOf(RELAY, RESOLVER)).toMatchObject({ relay: { free_text: true, evidence: [{ kind: "issue", url: "https://github.com/acme/web/issues/34" }] } });
   });
 
-  it("evidence の kind が違う資料は、違う項目と使える値を 1 行ずつ出して 2 で終わり、送らない", async () => {
+  it("上限を超える文・リンクにできない資料・読めない ref は、場所と直し方を 1 行ずつ出して 2 で終わり、送らない（#1488）", async () => {
     const file = join(home, "relay.json");
-    await writeFile(file, JSON.stringify({ ...RELAY, evidence: [{ kind: "url", ref: "https://github.com/acme/web/pull/1" }] }));
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...RELAY,
+        decide: "足すか。急ぐか。",
+        points: ["あ".repeat(151)],
+        evidence: [{ kind: "output", ref: "npm test", title: "テストの出力", note: "落ちた" }],
+      }),
+    );
     const { code, err } = await command(["escalate", DIGEST, "--file", file]);
     expect(code).toBe(2);
-    expect(err[0]).toBe("取り次ぎの資料の形が違います:\n  evidence[0].kind: file・issue・output のどれか");
+    expect(err[0]).toBe(
+      [
+        "取り次ぎの資料を直してください（場所: 直し方）:",
+        "  decide: 1 文にしてください（今は 2 文）",
+        "  points[0]: 150 文字までにしてください（今は 151 文字）",
+        "  evidence[0].kind: output はリンクにできません。file・issue・commit のどれかを指すか、分かったことを points に書いてください",
+      ].join("\n"),
+    );
     expect(await readdir(triagesDir()).catch(() => [])).toEqual([]);
+    await writeFile(file, JSON.stringify({ ...RELAY, evidence: [{ kind: "issue", ref: "devbasex/ai-plugins", title: "t", note: "n" }] }));
+    expect((await command(["escalate", DIGEST, "--file", file])).err[0]).toBe("取り次ぎの資料を直してください（場所: 直し方）:\n  evidence[0].ref: devbasex/ai-plugins を読めません。issue は owner/name#番号 か #番号 で書いてください");
   });
 
-  it("使い方の文に、evidence の kind の値と、選択肢の word の値（承認と検証依頼）を書く", async () => {
+  it("使い方の文に、決めること・要点・読む資料の書き方と、選択肢の word の値（承認と検証依頼）を書く", async () => {
     const { err } = await command(["escalate", DIGEST]);
     const usage = err.join("\n");
-    expect(usage).toContain("kind は file・issue・output のどれか");
+    expect(usage).toContain("decide（決めること。1 文）");
+    expect(usage).toContain("points（要点。1〜5 個で 1 つ 1 文）");
+    expect(usage).toContain("kind は file・issue・commit のどれか");
     expect(usage).toContain("承認は word に approved・request_changes");
     expect(usage).toContain("検証依頼は as_expected・cannot のどれか");
   });
@@ -161,11 +187,11 @@ describe("捌きの控え（#1447）", () => {
     expect(written[0]?.["reason"]).not.toContain(SECRET);
   });
 
-  it("人へ出したら、取り次ぎの資料の要約を理由にする。前の版の nd ランタイムが Issue を返さなければ null にする", async () => {
+  it("人へ出したら、取り次ぎの資料の決めることを理由にする。前の版の nd ランタイムが Issue を返さなければ null にする", async () => {
     const file = join(home, "relay.json");
     await writeFile(file, JSON.stringify(RELAY));
     expect((await command(["escalate", DIGEST, "--file", file], withLedger({ result: "recorded" }))).code).toBe(0);
-    expect(await lines()).toEqual([{ at: AT.toISOString(), digest: DIGEST, issue: null, action: "escalate", word: null, reason: RELAY.summary }]);
+    expect(await lines()).toEqual([{ at: AT.toISOString(), digest: DIGEST, issue: null, action: "escalate", word: null, reason: RELAY.decide }]);
   });
 
   it("続けて捌くと、控えに行が足されていく", async () => {
