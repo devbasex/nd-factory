@@ -3867,16 +3867,22 @@
       "count_other": "{{count}} registered"
     },
     "ndf": {
-      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change it. Repository values are changed through a pull request.",
+      "lead": "Read and change NDF settings by scope. For Machine and Repository, the value in effect at the selected place and the scope that decided it are also shown. Open a row to change it. Repository values are changed through a pull request.",
       "place": "Place",
-      "pcOnly": "None (machine only)",
       "machine": "Machine",
       "repository": "Repository",
+      "noRepository": "There is no repository to choose. Add a repository to a project, or start a session for a repository.",
       "noSession": {
         "none": "Repository values for {{repository}} can't be read because this machine has no session for it. They are read from the repository inside a session. Start a session for this repository to read them.",
         "stopped": "No session for {{repository}} is running, so the last repository values received are shown. Start a session for this repository to read the current values."
       },
       "scope": "Scope",
+      "user": {
+        "definitions": "Showing the settings of NDF {{version}} on {{name}}.",
+        "note": "User values are the same on all of your machines. Machine or repository values may take precedence. Check the value in effect under the Machine or Repository scope.",
+        "unset": "Not set",
+        "unsetDefault": "Not set (default: {{value}})"
+      },
       "scopes": {
         "default": "Default",
         "user": "User",
@@ -3950,7 +3956,8 @@
       "missing": {
         "waiting": "Reading from your machine. This can take about a minute.",
         "none": "No values have arrived for this place yet.",
-        "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready."
+        "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready.",
+        "user": "No machine has sent the setting definitions yet."
       },
       "problems": {
         "unsupported": "This version of NDF cannot show its settings. Restart the session, or start a new one, to get a newer NDF.",
@@ -3983,6 +3990,7 @@
         "removeTitle": "Remove the {{scope}} value",
         "removeNext": "After you remove the value of {{key}}, the {{scope}} value ({{value}}) takes effect at this place.",
         "removeUnknown": "This removes the value of {{key}}. The next value in effect at this place appears after the change is applied.",
+        "removeUser": "Removes the User value of {{key}}. On all of your machines, the machine or repository value, or the default, takes effect.",
         "removed": "Removal saved",
         "withdraw": "Withdraw change",
         "withdrawn": "Change withdrawn",
@@ -3994,7 +4002,7 @@
         "blocked": {
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
-          "noRepository": "To change {{scope}} values, choose a repository under Place and start a session (not a consultation) for it.",
+          "noRepository": "To change {{scope}} values, read them from a repository session. Start a session (not a consultation) for the repository on this machine.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",

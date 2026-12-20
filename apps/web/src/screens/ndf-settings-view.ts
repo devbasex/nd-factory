@@ -79,6 +79,49 @@ export function placesOf({ machines, containers, repositories }: Pick<SessionFee
 export const defaultPlace = (places: readonly NdfPlace[], last: { readonly machineId: string; readonly sessionId: string } | null): NdfPlace | null =>
   places.find((p) => p.machineId === last?.machineId && p.sessionIds.includes(last.sessionId)) ?? places.find((p) => p.session === "running") ?? places[0] ?? null;
 
+/** 選んだ所有PC とリポジトリ。スコープを行き来しても保つ。null はまだ選んでいない（初めの場所を使う） */
+export type NdfPick = { readonly machineId: string | null; readonly repository: string | null };
+
+/** 選べるリポジトリの名前。一覧の順のまま */
+export const repositoryNamesOf = (places: readonly NdfPlace[]): readonly string[] => [...new Set(places.filter((p) => p.kind === "repository").map((p) => p.name))];
+
+/** リポジトリの値を読む所有PC の候補。そのリポジトリのセッションがある PC、無ければすべての PC */
+export function readersOf(places: readonly NdfPlace[], repository: string): readonly NdfPlace[] {
+  const all = places.filter((p) => p.kind === "repository" && p.name === repository);
+  const withSession = all.filter((p) => p.session !== "none");
+  return withSession.length === 0 ? all : withSession;
+}
+
+/**
+ * スコープに要る場所（#1571）。所有PC は「PC だけ」、リポジトリはそのリポジトリと値を読む所有PC で、ユーザーには場所が要らない。
+ * 選んだものが候補に無ければ、リポジトリは動いているセッションのあるもの、所有PC は動いているセッションのある PC を選ぶ
+ */
+export function placeOfScope(places: readonly NdfPlace[], scope: Exclude<Scope, "user">, { machineId, repository }: NdfPick): NdfPlace | null {
+  if (scope === "pc") return places.find((p) => p.kind === "pc" && p.machineId === machineId) ?? places.find((p) => p.kind === "pc") ?? null;
+  const names = repositoryNamesOf(places);
+  const name = names.find((n) => n === repository) ?? places.find((p) => p.kind === "repository" && p.session === "running")?.name ?? names[0];
+  if (name === undefined) return null;
+  const readers = readersOf(places, name);
+  return readers.find((p) => p.machineId === machineId) ?? readers.find((p) => p.session === "running") ?? readers[0] ?? null;
+}
+
+/** NDF の版の比べ。数の並びで比べ、版の分からないものを古いものとする */
+export function compareNdfVersion(a: string | null, b: string | null): number {
+  const parts = (version: string | null): number[] => (version ?? "").split(/[^0-9]+/).filter((part) => part !== "").map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const diff = (x[i] ?? -1) - (y[i] ?? -1);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/** ユーザーのスコープで使う読み取り。定義の届いたもののうち、NDF がいちばん新しいもの。同じ版なら新しく読んだもの。無ければ null（#1571） */
+export function newestReading<R extends Pick<Reading, "ndf_version" | "definitions" | "read_at">>(readings: readonly R[]): R | null {
+  const known = readings.filter((r) => r.definitions !== null);
+  return [...known].sort((a, b) => compareNdfVersion(b.ndf_version, a.ndf_version) || Date.parse(b.read_at) - Date.parse(a.read_at))[0] ?? null;
+}
+
 export type SettingRow = Value & {
   readonly description: string;
   readonly unit: string | null;
@@ -102,7 +145,11 @@ export function rowsOfReading({ values, definitions }: Pick<Reading, "values" | 
 }
 
 /** そのスコープに書いてある値。無ければ null。重ねた値では、スコープごとの中身が分からないので、決めたスコープだけを見る */
-export const valueOfScope = (row: SettingRow, scope: Scope): ScopeValue | null => (row.scope === scope ? row : (row.unused.find((u) => u.scope === scope) ?? null));
+export const valueOfScope = (row: SettingRow, scope: Scope | "default"): ScopeValue | null => (row.scope === scope ? row : (row.unused.find((u) => u.scope === scope) ?? null));
+
+/** ユーザーの値。nd-factory の正本から引く。正本を読めないとき（つながらない端末）は、PC に届いた写しから引く */
+export const userValueOf = (row: SettingRow, changes: Pick<Changes, "user_values"> | null): string | null =>
+  changes === null ? (valueOfScope(row, "user")?.value ?? null) : (changes.user_values.find((v) => v.key === row.key)?.value ?? null);
 
 /** まとまりの見出しは、キーの最初の語をそのまま使う */
 export function groupsOf(rows: readonly SettingRow[]): readonly { readonly group: string; readonly rows: readonly SettingRow[] }[] {
@@ -140,11 +187,12 @@ export function valueText(t: Translator, { value, omitted }: ScopeValue, unit: s
 
 // ---- 変更 ----
 
-/** 見ている場所に関わる変更だけにする。ほかのリポジトリの変更は、この場所の値に関わらない */
-export const changesAt = (all: Changes, { repository }: Pick<NdfPlace, "repository">): Changes => ({
+/** 見ている場所に関わる変更だけにする。ほかのリポジトリの変更は、この場所の値に関わらない。ユーザーのスコープでは、ユーザーの変更だけにする */
+export const changesAt = (all: Changes, { repository }: Pick<NdfPlace, "repository">, scope: Scope): Changes => ({
   ...all,
+  changes: scope === "user" ? all.changes.filter((c) => c.scope === "user") : all.changes,
   // 画面と入れ替わりの途中の、前の API の応答には無い
-  pulls: ((all.pulls as Changes["pulls"] | undefined) ?? []).filter((p) => p.repository.toLowerCase() === repository?.name.toLowerCase()),
+  pulls: scope === "user" ? [] : ((all.pulls as Changes["pulls"] | undefined) ?? []).filter((p) => p.repository.toLowerCase() === repository?.name.toLowerCase()),
 });
 
 /** このスコープの値を画面から変えられない理由。変えられれば null */

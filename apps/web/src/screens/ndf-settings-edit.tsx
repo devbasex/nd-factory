@@ -89,7 +89,7 @@ export type Editing = {
 };
 
 /** ユーザーの設定の正本と、最近の変更。反映を待つ変更がある間は、`reloadValues` と一緒に短い間隔で読み直す */
-export function useChanges(client: RouteClient<"R23">, io: ScreenIo, place: NdfPlace, receivedAt: string | null, reloadValues: () => void): { changes: Changes | null; reload: () => void } {
+export function useChanges(client: RouteClient<"R23">, io: ScreenIo, place: NdfPlace, scope: Scope, receivedAt: string | null, reloadValues: () => void): { changes: Changes | null; reload: () => void } {
   const { machineId, live } = place;
   const spec = useMemo(
     (): ReadSpec<"R23", Changes | null> => ({
@@ -105,7 +105,7 @@ export function useChanges(client: RouteClient<"R23">, io: ScreenIo, place: NdfP
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
   const all = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  const changes = useMemo(() => (all === null ? null : changesAt(all, place)), [all, place]);
+  const changes = useMemo(() => (all === null ? null : changesAt(all, place, scope)), [all, place, scope]);
   const isNew = (c: Change | Pull): boolean => io.clock.epochMs() - Date.parse(c.created_at) < WAIT_MAX_MS;
   const waiting = live && io.online() && receivedAt !== null && changes !== null && (changes.changes.some((c) => statusOf(c, receivedAt) === "waiting" && isNew(c)) || changes.pulls.some((p) => pullStatusOf(p) === "waiting" && isNew(p)));
   const reloadBoth = useCallback(() => {
@@ -170,7 +170,8 @@ function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope
       <h3>{t("settings.ndf.edit.title", { scope: scopeName(t, scope) })}</h3>
       <p className="nd-note">{t(REACH_KEYS[scope])}</p>
       {scope === "user" && status !== "waiting" && current === null && inFile !== null ? <p data-part="ndf-file-only">{t("settings.ndf.edit.fileOnly", { value: show(inFile) })}</p> : null}
-      {row.scope === scope || row.scope === "default" ? null : <p data-part="ndf-other-scope">{t("settings.ndf.edit.other", { scope: scopeName(t, row.scope) })}</p>}
+      {/* ユーザーでは、効いている値が PC とリポジトリによって違うので、ほかのスコープの値を添えない（#1571） */}
+      {scope === "user" || row.scope === scope || row.scope === "default" ? null : <p data-part="ndf-other-scope">{t("settings.ndf.edit.other", { scope: scopeName(t, row.scope) })}</p>}
       {latest === undefined || status === "done" ? null : (
         <div role="status" data-part="ndf-change">
           <ChangeLine change={latest} receivedAt={receivedAt} unit={row.unit} />
@@ -202,12 +203,14 @@ function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope
 function RemoveDialog({ open, row, scope, unknown, onConfirm, onClose }: { open: boolean; row: SettingRow; scope: Scope; unknown: boolean; onConfirm: () => void; onClose: () => void }) {
   const { t } = useI18n();
   const next = unknown ? undefined : row.after_removal?.find((a) => a.removed === scope);
+  // ユーザーの値を消した後に効く値は、PC とリポジトリによって違うので、1 つを挙げない（#1571）
+  const body = scope === "user" ? t("settings.ndf.edit.removeUser", { key: row.key }) : next === undefined ? t("settings.ndf.edit.removeUnknown", { key: row.key }) : t("settings.ndf.edit.removeNext", { key: row.key, scope: scopeName(t, next.scope), value: valueText(t, next, row.unit) });
   return (
     <RetiringConfirmDialog
       open={open}
       danger
       title={t("settings.ndf.edit.removeTitle", { scope: scopeName(t, scope) })}
-      body={next === undefined ? t("settings.ndf.edit.removeUnknown", { key: row.key }) : t("settings.ndf.edit.removeNext", { key: row.key, scope: scopeName(t, next.scope), value: valueText(t, next, row.unit) })}
+      body={body}
       confirmLabel={t("settings.ndf.edit.remove")}
       onConfirm={() => {
         onClose();
