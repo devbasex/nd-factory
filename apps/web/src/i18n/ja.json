@@ -3222,7 +3222,20 @@
       "documents": {
         "title": "読む資料",
         "pull": "Pull Request #{{number}}",
-        "issue": "Issue {{ref}}"
+        "issue": "Issue {{ref}}",
+        "excerpt": "抜粋を見る"
+      },
+      "content": {
+        "changes": "変わるファイル {{count}} 件（+{{additions}} −{{deletions}}）",
+        "lines": "+{{additions}} −{{deletions}}",
+        "moreFiles": "ほか {{count}} 件のファイルはリンクで確認できます",
+        "ci": "CI: 成功 {{passed}} 件・失敗 {{failed}} 件・実行中 {{running}} 件（{{time}} 時点）",
+        "ciNone": "CI: 結果はまだ出ていません（{{time}} 時点）",
+        "reviews": "レビュー: 承認 {{approved}} 件・変更要求 {{requested}} 件・コメント {{commented}} 件",
+        "reviewsNone": "レビュー: まだありません",
+        "rest": "続きを見る",
+        "clipped": "長いため、途中まで表示しています。続きはリンクで確認できます",
+        "unavailable": "中身を取得できませんでした。リンクで確認してください"
       },
       "decideBy": {
         "design": "この設計で実装を始めてよいか",

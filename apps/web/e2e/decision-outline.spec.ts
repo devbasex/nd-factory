@@ -78,6 +78,11 @@ test("取り次ぎの資料の無い質問（期限切れで元のまま出た�
   const ask = (item["material"] as { ask: { question: string; recommendation: { reason: string } } }).ask;
   const hrefs = await detail.locator('[data-outline="documents"] li > a').evaluateAll((all) => all.map((a) => a.getAttribute("href")));
   expect(hrefs).toEqual(["https://github.com/acme/api/blob/HEAD/src/env.ts#L10-L12", "https://github.com/acme/api/issues/34"]);
+  // 読む資料から、元の資料の根拠の抜粋を開ける（#1506）
+  await detail.locator('[data-outline="documents"] li').nth(1).getByRole("link", { name: "抜粋を見る" }).click();
+  const evidence = detail.locator('[data-part="ask-evidence"] [data-evidence="1"]');
+  await expect(evidence).toBeFocused();
+  await expect(evidence.locator(".nd-excerpt pre")).toHaveText("請求の一覧を月で絞り込む");
   // 推す理由は 1 回だけ出る（概要のタブで繰り返さない）
   expect(count(await detail.innerText(), ask.recommendation.reason)).toBe(1);
   await readable(page, detail, item, ask.question);
@@ -104,6 +109,10 @@ test("取り次ぎの資料がある質問は、5 つを先に出し、元の資
   await expect(documents).toHaveCount(2);
   await expect(documents.nth(0).locator("a")).toHaveText("Issue #34");
   await expect(documents.nth(0)).toContainText("今週の公開に含める Issue");
+  // Issue は題と指した節の抜粋を、ファイルは指した行の抜粋を、開かなくても読める（#1506）
+  await expect(documents.nth(0).locator('[data-content="title"]')).toHaveText("請求の一覧を月で絞り込む");
+  await expect(documents.nth(0).locator(".nd-excerpt pre")).toContainText("請求の一覧を月で絞り込める");
+  await expect(documents.nth(1).locator(".nd-excerpt pre")).toContainText('"staging",');
   await expect(documents.nth(1).locator("a")).toHaveAttribute("href", relay.evidence[1]!.url);
   // 文の中の記号は、記号を除いた文字で出す
   await expect(detail.locator('[data-outline="points"]')).toContainText("src/env.ts の 環境の一覧 に 1 行足せば済む。");
@@ -118,4 +127,53 @@ test("取り次ぎの資料がある質問は、5 つを先に出し、元の資
   for (const repeated of [ask.question, ask.recommendation.reason, relay.decide, relay.recommendation.reason]) expect(await original.innerText()).not.toContain(repeated);
   await expect(original.locator('[data-part="ask-compare"]')).toHaveCount(0);
   await readable(page, detail, RELAYED, relay.decide);
+});
+
+/** 取り次ぎの資料の読む資料だけを替えた依頼 */
+const withEvidence = (evidence: readonly Row[]): Row => ({ ...RELAYED, relay: { ...(RELAYED["relay"] as Row), evidence } });
+const SHA = "0a1b2c3d".repeat(5);
+const evidenceOf = (title: string, path: string, content: Row, rest: Row = {}): Row => ({ kind: "issue", ref: "acme/api#40", title, command: null, note: "変える所", url: `https://github.com/acme/api/${path}`, excerpt: "", clipped: false, redacted: false, content, ...rest });
+const CHANGES = { files: [{ path: `src/${"very-long-directory-name/".repeat(6)}env.ts`, additions: 12, deletions: 3 }], total: 4, additions: 20, deletions: 5 };
+const NO_REVIEWS = { approved: 0, changes_requested: 0, commented: 0 };
+
+test("Pull Request とコミットの資料は、題・変わるファイルと行数・時点を添えた CI の結果・レビューの有無を、開かなくても出す（#1506）", async ({ page }) => {
+  const as_of = "2026-01-02T03:00:00.000Z";
+  const item = withEvidence([
+    evidenceOf("変更の PR", "issues/40", { kind: "pull", title: "環境を足す", changes: CHANGES, ci: { passed: 8, failed: 1, running: 2, as_of }, reviews: { ...NO_REVIEWS, approved: 1 } }),
+    evidenceOf("出したばかりの PR", "issues/41", { kind: "pull", title: "環境を消す", changes: CHANGES, ci: { passed: 0, failed: 0, running: 0, as_of }, reviews: NO_REVIEWS }),
+    evidenceOf("試したコミット", `commit/${SHA}`, { kind: "commit", title: "環境を試す", changes: CHANGES }, { kind: "commit", ref: SHA }),
+  ]);
+  const detail = await open(page, item);
+  const documents = detail.locator('[data-outline="documents"] > ol > li');
+  await expect(documents.nth(0).locator('[data-content="title"]')).toHaveText("環境を足す");
+  await expect(documents.nth(0).locator('[data-content="changes"]')).toContainText("変わるファイル 4 件（+20 −5）");
+  await expect(documents.nth(0).locator('[data-content="changes"] li')).toContainText("env.ts +12 −3");
+  await expect(documents.nth(0).locator('[data-content="changes"]')).toContainText("ほか 3 件");
+  await expect(documents.nth(0).locator('[data-content="ci"]')).toHaveText(/成功 8 件・失敗 1 件・実行中 2 件（2026\/01\/02.+時点）/);
+  await expect(documents.nth(0).locator('[data-content="reviews"]')).toContainText("承認 1 件");
+  await expect(documents.nth(1).locator('[data-content="ci"]')).toHaveText(/まだ出ていません（2026\/01\/02.+時点）/);
+  await expect(documents.nth(1).locator('[data-content="reviews"]')).toContainText("まだありません");
+  await expect(documents.nth(2).locator('[data-content="title"]')).toHaveText("環境を試す");
+  await expect(documents.nth(2).locator('[data-content="changes"]')).toContainText("変わるファイル 4 件");
+  await expect(documents.nth(2).locator('[data-content="ci"]')).toHaveCount(0);
+  await readable(page, detail, item, String((item["relay"] as Row)["decide"]));
+});
+
+test("長い抜粋は初めの数行だけを出して続きを折り畳み、中身を取れなかった資料は、そのこととリンクを出す（#1506）", async ({ page }) => {
+  const lines = Array.from({ length: 24 }, (_, i) => `条件 ${String(i + 1)} 行目`);
+  const item = withEvidence([
+    evidenceOf("Issue #40", "issues/40", { kind: "issue", title: "環境を足す" }, { excerpt: lines.join("\n"), clipped: true }),
+    evidenceOf("Issue #41", "issues/41", { kind: "unavailable" }),
+  ]);
+  const detail = await open(page, item);
+  const documents = detail.locator('[data-outline="documents"] > ol > li');
+  await expect(documents.nth(0).getByText("条件 6 行目")).toBeVisible();
+  await expect(documents.nth(0).getByText("条件 7 行目")).toBeHidden();
+  await documents.nth(0).getByText("続きを見る").click();
+  await expect(documents.nth(0).getByText("条件 24 行目")).toBeVisible();
+  await expect(documents.nth(0)).toContainText("続きはリンクで確認できます");
+  await expect(documents.nth(1).locator('[data-content="unavailable"]')).toContainText("中身を取得できませんでした");
+  await expect(documents.nth(1).locator("a")).toHaveAttribute("href", "https://github.com/acme/api/issues/41");
+  await expect(documents.nth(1).locator(".nd-excerpt")).toHaveCount(0);
+  await readable(page, detail, item, String((item["relay"] as Row)["decide"]));
 });

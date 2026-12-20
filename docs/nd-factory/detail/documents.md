@@ -31,7 +31,7 @@ AI が作った報告や比較を URL で開く [共有文書](#共有文書) �
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 操作 | `packages/contracts/src/operations/documents.ts`・`document-outline.ts` | 入力と結果の形、目次のファイルの形 |
-| 読み出し | `apps/api/src/modules/projects/documents.ts`・`document-search.ts`・`shared-documents.ts`・`byte-cache.ts`・`packages/core/src/document-title.ts`（形式と題。[`nd-doc`](session-containers.md#共有文書を出す) も使う） | 見てよいかの判定、版の解決、一覧と本文の組み立て、題の取り出し、検索、共有文書の読み出し、メモリーの控え |
+| 読み出し | `apps/api/src/modules/projects/documents.ts`・`document-search.ts`・`shared-documents.ts`・`byte-cache.ts`・`packages/core/src/document-title.ts`（形式と題と、見出しの節の取り出し。[`nd-doc`](session-containers.md#共有文書を出す) も使う） | 見てよいかの判定、版の解決、一覧と本文の組み立て、題の取り出し、検索、共有文書の読み出し、メモリーの控え |
 | 画面 | `apps/web/src/screens/documents/` | R22 の本文と左の列の一覧・版の選択・検索、Markdown・HTML・mermaid の図の描画、リンクの判定 |
 
 token の発行と GitHub の呼び出しは、[利用者とチーム](users-and-teams.md) の GitHub App の部品を使う。版の解決・一覧・本文のまとめ読み・題の取り出しと、Markdown の描画は、[仕事のリポジトリとテーマ](work-repository.md) も使う。テーマの文書を開く先も R22 である。

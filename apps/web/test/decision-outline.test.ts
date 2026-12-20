@@ -2,6 +2,7 @@ import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { Approval } from "../src/screens/shared/approval-material.tsx";
+import { splitExcerpt } from "../src/screens/shared/document-content.tsx";
 import { outlineOf, plainText, refHref } from "../src/screens/shared/decision-outline.tsx";
 
 // 承認と問い合わせの 5 つの並び（決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料）を、取り次ぎの資料か元の資料から組む（#1488）
@@ -79,5 +80,15 @@ describe("5 つの並び", () => {
     expect(release.decide).toBe("このバージョンをリリースしてよいか");
     expect(release.options.map((o) => o.label)).toEqual(["承認", "却下"]);
     expect(release.points).toContain("新しい機能が 1 件あります");
+  });
+});
+
+describe("読む資料の抜粋", () => {
+  it("初めの 6 行を先に出し、残りを続きにする。改行の無い長い文は字の数で分け、文字を落とさない（#1506）", () => {
+    expect(splitExcerpt("1\n2")).toEqual({ head: "1\n2", rest: "" });
+    expect(splitExcerpt("1\n2\n3\n4\n5\n6\n7\n8")).toEqual({ head: "1\n2\n3\n4\n5\n6", rest: "7\n8" });
+    const { head, rest } = splitExcerpt("😀".repeat(400));
+    expect(head).toBe("😀".repeat(300));
+    expect(head + rest).toBe("😀".repeat(400));
   });
 });

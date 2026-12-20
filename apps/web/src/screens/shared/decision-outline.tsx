@@ -13,18 +13,22 @@ import {
   pullDocumentsPath,
   repositoryOf,
 } from "./approval-material.tsx";
-import { type Ask, AskText } from "./ask-material.tsx";
+import { type Ask, AskText, EvidenceLink } from "./ask-material.tsx";
+import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
 
 // 承認と問い合わせを、人が上から読むだけで判断できる同じ並びで出す（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
 // 並びは、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つ。取り次ぎの資料があればそれから、無ければ元の資料から組む。
 // 元の資料の残り（変わる動作・確認結果・差分など）は、この 5 つと重なるものを除いて後に出す
 
-/** 読む資料 1 件。href は GitHub で開く URL、to はこの画面の中の行き先。どちらも無ければリンクにしない（コマンドの出力など） */
+/** 読む資料 1 件。href は GitHub で開く URL、to はこの画面の中の行き先。どちらも無ければリンクにしない（コマンドの出力など）。
+ * content は取り次ぎの資料が持つ中身（#1506）、excerptAt は元の質問の根拠のうち、抜粋を持つものの位置（「根拠」のタブで開く） */
 type OutlineDocument = {
   readonly title: string;
   readonly note: string | null;
   readonly href: string | null;
   readonly to: string | null;
+  readonly content?: DocumentEvidence;
+  readonly excerptAt?: number;
 };
 
 /** 5 つの並び。heading は決めることと違うときだけ出す見出し。decide は、枠の見出しが同じ文を出しているときだけ null（同じ文を 2 回出さない） */
@@ -230,11 +234,12 @@ function originalOutline(
         label: o.label,
         description: o.changes,
       })),
-      documents: ask.evidence.map((e) => ({
+      documents: ask.evidence.map((e, index) => ({
         title: e.ref,
         note: e.note,
         href: e.url ?? refHref(e.kind, e.ref, repo),
         to: null,
+        ...(e.excerpt === "" ? {} : { excerptAt: index }),
       })),
     };
   }
@@ -298,6 +303,7 @@ export function outlineOf(
             note: e.note,
             href: e.url ?? refHref(e.kind, e.ref, repo),
             to: null,
+            content: e,
           })),
         };
   // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つの画面に 2 回出さない）
@@ -319,6 +325,7 @@ export function outlineOf(
 
 /** 読む資料 1 行。リンクは文中のリンクと違い、押せる大きさにする（並んだリンクを押し分けられるように） */
 function DocumentLine({ document }: { document: OutlineDocument }) {
+  const { t } = useI18n();
   const title = plainText(document.title);
   const link =
     document.href !== null ? (
@@ -341,6 +348,16 @@ function DocumentLine({ document }: { document: OutlineDocument }) {
       {link}
       {document.note === null ? null : (
         <span className="nd-note">（{plainText(document.note)}）</span>
+      )}
+      {document.excerptAt === undefined ? null : (
+        <p>
+          <EvidenceLink index={document.excerptAt}>
+            {t("local.outline.documents.excerpt")}
+          </EvidenceLink>
+        </p>
+      )}
+      {document.content === undefined ? null : (
+        <DocumentContent evidence={document.content} />
       )}
     </li>
   );

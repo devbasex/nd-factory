@@ -734,14 +734,18 @@
           "evidence": [
             {
               "kind": "issue",
-              "ref": "acme/api#34",
+              "ref": "acme/api#34:受け入れ条件",
               "title": "Issue #34",
               "command": null,
               "note": "今週の公開に含める Issue",
               "url": "https://github.com/acme/api/issues/34",
-              "excerpt": "",
+              "excerpt": "- [ ] 請求の一覧を月で絞り込める\n- [ ] 絞り込んだ月を URL に残す",
               "clipped": false,
-              "redacted": false
+              "redacted": false,
+              "content": {
+                "kind": "issue",
+                "title": "請求の一覧を月で絞り込む"
+              }
             },
             {
               "kind": "file",
@@ -750,9 +754,12 @@
               "command": null,
               "note": "検証環境の数を決めている所",
               "url": "https://github.com/acme/api/blob/0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d/src/env.ts#L10-L12",
-              "excerpt": "",
+              "excerpt": "export const ENVIRONMENTS = [\n  \"staging\",\n];",
               "clipped": false,
-              "redacted": false
+              "redacted": false,
+              "content": {
+                "kind": "file"
+              }
             }
           ]
         },
