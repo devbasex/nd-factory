@@ -41,7 +41,7 @@ type Sending = { index: number; values: Values };
 // onDone は、1 件が確定するたびに呼ぶ
 type CreateSecrets = (items: readonly Sending[], onDone: (index: number) => void) => void;
 
-// 書きかけの入力。欄の状態と同じく画面の中にだけ持ち、端末に保存しない（fewer-actions.md の確認の一覧の 26）
+// 書きかけの入力。欄の状態と同じくページの中にだけ持ち、端末に保存しない（fewer-actions.md の確認の一覧の 26）
 type Draft = { entries: readonly Entry[]; kind: Secret["kind"]; delivery: Secret["delivery"]; description: string; chosen: readonly string[] };
 // やめた欄と、その入力。知らせの「入力に戻る」で、同じ欄を同じ入力で開き直す。tool は登録で選んでいたツール
 type Kept = { pane: string; tool: string | null; draft: Draft };
@@ -87,7 +87,7 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
   const [anew, setAnew] = useState(false);
   // 最後に押した操作。結果が分からないときに、同じ中身を新しく送る。値を含むので、確定するか欄を閉じたら捨てる
   const [last, setLast] = useState<{ go: (send: Send) => void } | null>(null);
-  // やめた入力と、開き直している入力。どちらも値を含むので、画面の状態にだけ持つ
+  // やめた入力と、開き直している入力。どちらも値を含むので、ページの状態にだけ持つ
   const [kept, setKept] = useState<Kept | null>(null);
   const [restoring, setRestoring] = useState<Kept | null>(null);
   const editing = Array.isArray(rows) ? rows.find((s) => s.secret_id === pane) : undefined;

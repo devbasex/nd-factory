@@ -23,9 +23,6 @@ covers:
   - "apps/web/src/i18n/**"
   - "apps/web/src/screens/frame/**"
   - "apps/web/src/screens/shared/error-boundary.tsx"
-  - "apps/web/e2e/frame.spec.ts"
-  - "apps/web/test/home.test.tsx"
-  - "apps/web/test/confirm-places.test.ts"
   - "apps/web/src/ui/**"
 ---
 # 画面の土台

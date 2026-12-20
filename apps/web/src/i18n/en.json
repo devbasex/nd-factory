@@ -1683,7 +1683,7 @@
         "always": "Always pass",
         "ask": "Pass only when chosen at start"
       },
-      "kept": "You canceled your input. You can return to what you entered until you leave this screen",
+      "kept": "You canceled your input. You can return to what you entered until you leave this page",
       "backToInput": "Back to input",
       "chooseProjects": "Choose the projects to pass this to",
       "more": "Change type, timing, projects, description, or tool",
