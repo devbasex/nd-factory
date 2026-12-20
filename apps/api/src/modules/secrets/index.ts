@@ -283,7 +283,7 @@ export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<st
 // ---- PC から転送の登録（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」の「登録」） ----
 
 /** 転送で確定した候補 1 件の登録先と値。kind は探した結果の候補の種類 */
-export type TransferredSecret = { readonly target: SecretTransferTarget; readonly kind: SecretRow["kind"]; readonly value: string };
+type TransferredSecret = { readonly target: SecretTransferTarget; readonly kind: SecretRow["kind"]; readonly value: string };
 /** 確定した本人として、候補 1 件を登録するか置き換える。書き込みまで済ませ、結果を返す */
 export type TransferRegister = (db: Db, clock: Clock, userId: Id<"usr">, entry: TransferredSecret) => Promise<SecretTransferResult>;
 

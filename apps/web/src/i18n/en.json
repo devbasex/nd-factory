@@ -2847,7 +2847,8 @@
           "claude": "Start Claude",
           "stop": "Stop",
           "delete": "Delete",
-          "push": "Push to GitHub"
+          "push": "Push to GitHub",
+          "settle": "Pause background work"
         }
       },
       "secrets": {
@@ -3398,6 +3399,8 @@
       "deleteSent": "Delete requested",
       "forceStopSent": "Force stop requested. The session stops without waiting for the work to reach a good point",
       "forceRestartSent": "Force restart requested. The session stops without waiting for the work to reach a good point, then resumes",
+      "forceDeleteSent": "Switched to force delete. Stopping without waiting for development to reach a checkpoint, then deleting",
+      "cancelSent": "Stop canceled. The preparation before stopping is cut short and the session keeps running",
       "state": {
         "preparing": "Preparing",
         "stopping": "Stopping",
@@ -3410,6 +3413,14 @@
         "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
         "restarting": "Restarting. The session resumes right after it stops",
         "deleting": "Checking for unsaved changes and deleting"
+      },
+      "prep": {
+        "settle": "Preparing to stop: pausing plans and runs at a checkpoint (up to 150 seconds)",
+        "push": "Preparing to stop: pushing unpushed commits to their own branches (up to 60 seconds per repository)",
+        "handoffSkipped": "Handoff documents are not updated until NDF supports it",
+        "overdue": "Preparation has passed its time limit. Keep waiting, or switch to force",
+        "forceNow": "Switch to force",
+        "cancel": "Cancel"
       },
       "unsaved": {
         "kept": "There are unsaved changes. To delete, press “Delete” and check the counts.",

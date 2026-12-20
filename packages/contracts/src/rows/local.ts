@@ -524,8 +524,9 @@ export const sessionContainerState = z.enum(["preparing", "running", "stopping",
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。画面の一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
-// 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand"]);
+// 始めるときと再開するときに順に進む段階と、止める・削除する段階。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
+// 支度の push は push で知らせる（session-restarts.md の「支度の進みと切り替え」）
+export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand", "settle"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -1282,8 +1283,8 @@ export const secretTransferState = z.enum(["confirmed", "delivered"]);
 export type SecretTransferState = z.infer<typeof secretTransferState>;
 // 確定から、マシンが値を送れる長さ（秒）。過ぎた確定の値は受けない（secret-transfer.md の「値の届け方」）
 export const SECRET_TRANSFER_DELIVER_SECONDS = 600;
-// 1 回の確定で送れる候補の数。1 セッションへ渡すシークレットの数と同じ
-export const SECRET_TRANSFER_ENTRIES_MAX = SESSION_SECRETS_MAX;
+// 1 回の確定で送れる候補の数。1 セッションへ渡すシークレットの数（SESSION_SECRETS_MAX）と同じにする（packages/contracts/test/local-operations.test.ts が確かめる）
+export const SECRET_TRANSFER_ENTRIES_MAX = 64;
 
 // 候補 1 件の登録先。candidate は探した結果の候補の並びの番号。置き場は利用者かチームで、team_id はチームの置き場のときだけ持つ。
 // replace は同じ名前の登録済みの値を置き換えるか。置き場と team_id が食い違う行は、受け取りの関数が not_found で断る（入力欄に refine を使わない決まり）

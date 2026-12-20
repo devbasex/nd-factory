@@ -28,7 +28,7 @@ type Secret = ListRow<"secrets.list">;
 type Delivery = Candidate["delivery"];
 type TransferRoute = "R9" | "R14";
 /** 登録先の置き場。開いたページの置き場（アカウントかチーム） */
-export type TransferHolder = { holder: "user" } | { holder: "team"; team_id: string };
+type TransferHolder = { holder: "user" } | { holder: "team"; team_id: string };
 
 // 探し終えるまでと、PC が値を送るまで読み直す間隔（ミリ秒）
 const POLL_MS = 2_000;

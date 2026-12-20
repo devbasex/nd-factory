@@ -251,6 +251,75 @@ describe("始める・停止・再開・削除", () => {
     expect(problems).toEqual(["session_stop_not_clean"]);
   });
 
+  describe("支度の進みと切り替え（#1494）", () => {
+    /** 止める手順を、出力に段階を出してから、`release` を呼ぶまで終わらない偽物にする */
+    const holdStop = (docker: FakeDocker) => {
+      let release: (result: CommandResult) => void = () => undefined;
+      const runner = docker.runner;
+      const held: FakeDocker = {
+        ...docker,
+        runner: (async (args, opts) => {
+          if (!args.includes("/opt/nd-session/session.sh") || args[args.indexOf("/opt/nd-session/session.sh") + 1] !== "stop" || args.includes("force")) return await runner(args, opts);
+          docker.calls.push([...args]);
+          opts?.onOutput?.("step: set");
+          opts?.onOutput?.("tle\nstep: push\n");
+          return await new Promise<CommandResult>((resolve) => (release = resolve));
+        }) as CommandRunner,
+      };
+      return { held, release: (result: CommandResult) => release(result) };
+    };
+    const until = async (check: () => boolean): Promise<void> => {
+      for (let n = 0; n < 500 && !check(); n += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(check()).toBe(true);
+    };
+
+    it("止める手順が出す支度の段階を、行ごとに知らせる", async () => {
+      const docker = fakeDocker();
+      const { held, release } = holdStop(docker);
+      const m = manager(held);
+      await process(m, instruction());
+      m.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
+      await until(() => m.reports().some((r) => r.kind === "step" && r.step === "push"));
+      expect(m.reports()).toEqual([{ ...DONE, generation: 2, kind: "step", step: "push" }]);
+      release(ok("step: stop\n"));
+      await m.idle();
+      expect(m.reports()).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+    });
+
+    it("支度の間に新しい世代の指示（取りやめ）が来たら、打ち切りの印を置き、コンテナを止めずに新しい指示で動かし続ける", async () => {
+      const docker = fakeDocker();
+      const { held, release } = holdStop(docker);
+      const m = manager(held);
+      await process(m, instruction());
+      m.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").includes("session.sh stop acme/web")));
+      docker.calls.length = 0;
+      m.accept([instruction({ generation: 3 })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").endsWith("session.sh interrupt")));
+      release({ code: 75, stdout: "", stderr: "" });
+      await m.idle();
+      expect(docker.calls.map((c) => c.join(" "))).not.toContain(`stop ${NAMES.container}`);
+      expect(m.reports().filter((r) => r.kind !== "step")).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+      expect(await m.state()).toMatchObject({ sessions: [{ state: "running" }] });
+    });
+
+    it("支度の間に強制の停止へ切り替えたら、支度を打ち切って強制で止める", async () => {
+      const docker = fakeDocker();
+      const { held, release } = holdStop(docker);
+      const m = manager(held);
+      await process(m, instruction());
+      m.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").includes("session.sh stop acme/web")));
+      m.accept([instruction({ kind: "stop", generation: 3, force: true })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").endsWith("session.sh interrupt")));
+      release({ code: 75, stdout: "", stderr: "" });
+      await m.idle();
+      expect(docker.calls.some((c) => c.join(" ").endsWith("session.sh stop acme/web 120 force"))).toBe(true);
+      expect(m.reports().filter((r) => r.kind !== "step")).toEqual([{ ...DONE, generation: 3, kind: "stopped" }]);
+      expect(await m.state()).toMatchObject({ sessions: [{ state: "stopped" }] });
+    });
+  });
+
   it("続きを流す指示は、手順を今の版にしてから、指した Issue だけを流す。始められなければ出力を添えて知らせ、セッションは動いたままにする（#865）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);

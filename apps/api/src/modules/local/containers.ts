@@ -153,7 +153,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, restart_at, secret_ids, live_secrets, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, resumed_at, restart_at, force, secret_ids, live_secrets, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -169,6 +169,7 @@ function listHandler(deps: LocalDeps): Handler {
       dismissed_items: dismissed_items ?? [],
       ...(resumed_at === undefined ? {} : { resumed_at }),
       ...(restart_at === undefined ? {} : { restarting: true as const }),
+      ...(force === true && (state === "stopping" || state === "deleting") ? { force } : {}),
       ...(secret_ids === undefined || secret_ids.length === 0 ? {} : { secret_ids }),
       ...(live_secrets === true ? { live_secrets } : {}),
       state,
@@ -317,6 +318,8 @@ const forced = (force: true | undefined): Pick<Patch, "force"> => (force === tru
 
 const stop = (row: SessionContainerRow, now: string, force?: true): HandlerOutput => {
   if (row.state === "deleting") return STATE_MISMATCH;
+  // 支度の途中に強制停止を押したら、強制に切り替える（session-restarts.md の「支度の進みと切り替え」）。再起動の途中なら、再開もしない
+  if (row.state === "stopping" && force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", force }, now);
   // 再起動の途中に停止を押したら、止めるだけにして再開しない
   if (isRestarting(row)) return accepted(row, [patched(row, {}, now, ["restart_at"])]);
   if (row.state === "stopping" || row.state === "stopped") return accepted(row);
@@ -365,7 +368,8 @@ async function resumable(deps: LocalDeps, ctx: HandlerContext, machine: MachineR
 }
 
 const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
-  if (row.state === "deleting" || row.state === "stopping") return STATE_MISMATCH;
+  if (row.state === "stopping") return await cancelStop(deps, row, ctx, machine);
+  if (row.state === "deleting") return STATE_MISMATCH;
   if (row.state !== "stopped" && row.state !== "failed") return accepted(row);
   const checked = await resumable(deps, ctx, machine, row, item);
   if ("result" in checked) return checked;
@@ -378,10 +382,22 @@ const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   return { ...out, writes: [...out.writes, ...can.checks] };
 };
 
+// 止める途中（支度の間）の取りやめ（session-restarts.md の「支度の進みと切り替え」）。再起動と同じく、再開の照らしを今渡している組のまま通し、
+// 始める指示に替える。nd ランタイムは支度を打ち切り、動いているコンテナで始め直す（区切ったキューと実行は続きから進む）。もう止まっていれば再開になる
+async function cancelStop(deps: LocalDeps, row: SessionContainerRow, ctx: HandlerContext, machine: MachineRow): Promise<HandlerOutput> {
+  const checked = await resumable(deps, ctx, machine, row, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
+  if ("result" in checked) return checked;
+  const now = ctx.clock.iso();
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: checked.can.teamId, resumed_at: now }, now);
+  return { ...out, writes: [...out.writes, ...checked.can.checks] };
+}
+
 // 再起動（#1494。session-containers.md の「再起動」）。止める前に再開と同じ照らしを、今渡している組のまま通し、断るものは止めずに断る。
 // 停止の指示と再起動の印（restart_at）を残し、止まった知らせを受けたら API が再開を指示する。フロントを閉じても、nd ランタイムが起き直しても続く
 const restart = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   const start = restartStart(row);
+  // 支度の途中に強制再起動を押したら、再開の印を残したまま強制に切り替える
+  if (start === "restarting" && item.force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", restart_at: row.restart_at ?? ctx.clock.iso(), force: true }, ctx.clock.iso());
   if (start === "restarting") return accepted(row);
   if (start === "refused") return STATE_MISMATCH;
   const checked = await resumable(deps, ctx, machine, row, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
@@ -535,7 +551,9 @@ const rename: Change = (row, ctx, _machine, { name }) => {
 
 // 人が確かめた中身（confirmed）だけを渡す。マシンが数え直し、違っていれば消さずに知らせ直す。強制削除でも同じ確かめを通す
 const remove: Change = (row, ctx, _machine, item) => {
-  const confirmed = item.confirmed ?? null;
+  // 削除の支度の途中に強制に切り替えるときは、確かめを受けた数のまま強制にする（確かめを 2 回に分けない）
+  const switching = row.state === "deleting" && item.force === true && row.force !== true && item.confirmed === undefined;
+  const confirmed = switching ? row.confirmed : (item.confirmed ?? null);
   if (row.state === "deleting" && sameValue(row.confirmed, confirmed) && row.force === item.force) return accepted(row);
   return instruct(row, { state: "deleting", step: "delete", instruction: "delete", confirmed, ...forced(item.force) }, ctx.clock.iso());
 };

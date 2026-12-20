@@ -9,7 +9,7 @@ import { newTokenSecret } from "@nd-factory/core/ids";
 // 読むのは、サーバーから確定を受け取った後の、その候補だけ。読んだ値は送る要求の本文にだけ使い、ファイルにもログにも書かない
 
 /** ログインのシェルを待つ長さ（ミリ秒） */
-export const SHELL_TIMEOUT_MS = 10_000;
+const SHELL_TIMEOUT_MS = 10_000;
 /** 名前でコマンドを組むので、この形の名前だけを入れる（ほかの命令を入れられない） */
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 /** 行に書いた値。export NAME=値 の形で、引用符で囲んだものも受ける */
