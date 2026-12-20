@@ -7,10 +7,11 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { failed } from "../teams/rules.ts";
 import type { ByteCache } from "./byte-cache.ts";
 import { formatOf, titleOf } from "@nd-factory/core/document-title";
-import { baseName, bodiesOf, branchVersion, byPath, directoryOf, type File, headOf, MAX_DOCUMENTS, placesOf, reading, titledOf, treeOf, updatedAtOf } from "./documents.ts";
+import { baseName, bodiesOf, branchVersion, byPath, directoryOf, type File, headOf, MAX_DOCUMENTS, placesOf, readingAt, titledOf, treeOf, updatedAtOf } from "./documents.ts";
 import type { GithubContents } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { personOf, repositoriesOf, workProjectOf } from "./rows.ts";
+import { currentRepository } from "./work-repository.ts";
 import { readThemeFile, type ThemeDetail, type ThemeFile } from "./theme-file.ts";
 
 // themes.list・themes.get（docs/nd-factory/detail/work-repository.md）。仕事のリポジトリの theme.md を、読むたびに GitHub から読む
@@ -143,7 +144,8 @@ export function createThemeHandlers(deps: ProjectModuleDeps, cache: ByteCache): 
     if (project?.row.project_id !== item.project_id) return refuse(404, "not_found");
     const primary = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.primary);
     if (primary === undefined) throw new Error("主のリポジトリが無いプロジェクト");
-    return reading(deps, ctx.db, { project_id: item.project_id, repository: primary.row.github_repo }, "contents", async (github, repository) => {
+    const repository = await currentRepository(deps.github, primary.row);
+    return readingAt(deps, repository, "contents", async (github) => {
       const found = await workOf(github, repository, cache);
       return found.kind === "no_version" ? refuse(409, "version_not_found") : answer(github, repository, found);
     });

@@ -23,6 +23,7 @@
     "./local-question": "./src/local-question.ts",
     "./local-session-status": "./src/local-session-status.ts",
     "./ndf-run": "./src/ndf-run.ts",
+    "./ndf-home": "./src/ndf-home.ts",
     "./answerable": "./src/answerable.ts",
     "./queue-failures": "./src/queue-failures.ts",
     "./queue-order": "./src/queue-order.ts",

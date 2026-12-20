@@ -82,7 +82,8 @@ test("取り次ぎの資料の無い質問（期限切れで元のまま出た�
   await detail.locator('[data-outline="documents"] li').nth(1).getByRole("link", { name: "抜粋を見る" }).click();
   const evidence = detail.locator('[data-part="ask-evidence"] [data-evidence="1"]');
   await expect(evidence).toBeFocused();
-  await expect(evidence.locator(".nd-excerpt pre")).toHaveText("請求の一覧を月で絞り込む");
+  // Issue の本文は Markdown なので、文書と同じ部品で描く（#1661）
+  await expect(evidence.locator('.nd-excerpt[data-format="markdown"]')).toHaveText("請求の一覧を月で絞り込む");
   // 推す理由は 1 回だけ出る（概要のタブで繰り返さない）
   expect(count(await detail.innerText(), ask.recommendation.reason)).toBe(1);
   await readable(page, detail, item, ask.question);
@@ -105,13 +106,13 @@ test("取り次ぎの資料がある質問は、5 つを先に出し、元の資
   expect(await sections(detail)).toEqual(["decide", "recommendation", "points", "options", "documents"]);
   await expect(detail.locator('[data-part="outline"]')).toHaveAttribute("lang", "ja");
   // 読む資料はタイトルつきのリンクで、何が書いてあるかを添える
-  const documents = detail.locator('[data-outline="documents"] li');
+  const documents = detail.locator('[data-outline="documents"] > ol > li');
   await expect(documents).toHaveCount(2);
   await expect(documents.nth(0).locator("a")).toHaveText("Issue #34");
   await expect(documents.nth(0)).toContainText("今週の公開に含める Issue");
   // Issue は題と指した節の抜粋を、ファイルは指した行の抜粋を、開かなくても読める（#1506）
   await expect(documents.nth(0).locator('[data-content="title"]')).toHaveText("請求の一覧を月で絞り込む");
-  await expect(documents.nth(0).locator(".nd-excerpt pre")).toContainText("請求の一覧を月で絞り込める");
+  await expect(documents.nth(0).locator('.nd-excerpt[data-format="markdown"] li').first()).toContainText("請求の一覧を月で絞り込める");
   await expect(documents.nth(1).locator(".nd-excerpt pre")).toContainText('"staging",');
   await expect(documents.nth(1).locator("a")).toHaveAttribute("href", relay.evidence[1]!.url);
   // 文の中の記号は、記号を除いた文字で出す
@@ -176,4 +177,46 @@ test("長い抜粋は初めの数行だけを出して続きを折り畳み、�
   await expect(documents.nth(1).locator("a")).toHaveAttribute("href", "https://github.com/acme/api/issues/41");
   await expect(documents.nth(1).locator(".nd-excerpt")).toHaveCount(0);
   await readable(page, detail, item, String((item["relay"] as Row)["decide"]));
+});
+
+test("Markdown の資料の抜粋は、表・太字・コード・見出しを文書と同じく描き、表は枠からはみ出さず横にスクロールでき、ほかの資料は等幅のまま出す（#1661）", async ({ page }, testInfo) => {
+  const wide = `\`${"very-long-directory-name/".repeat(6)}env.ts\``;
+  const markdown = ["### 決めたこと", "", "**検証環境**を `staging` に 1 つ足す。", "", "| 項目 | 場所 | 値 |", "| --- | --- | --- |", `| 環境 | ${wide} | 2 |`, "| 期限 | 今週 | 金曜 |"].join("\n");
+  const item = withEvidence([
+    evidenceOf("設計の文書", "blob/HEAD/docs/design.md", { kind: "file" }, { kind: "file", ref: "acme/api:docs/design.md:10-17", excerpt: markdown }),
+    evidenceOf("環境の一覧", "blob/HEAD/src/env.ts", { kind: "file" }, { kind: "file", ref: "acme/api:src/env.ts:10-12", excerpt: "export const ENVIRONMENTS = [\n  **\"staging\"**,\n];" }),
+  ]);
+  const detail = await open(page, item);
+  const documents = detail.locator('[data-outline="documents"] > ol > li');
+  const body = documents.nth(0).locator('[data-content="excerpt"]');
+  // 先に出す所は表の手前で切り、表は折り畳んだ続きに丸ごと入る
+  await expect(body.locator("table")).toBeHidden();
+  await body.getByText("続きを見る").click();
+  await expect(body.locator('.nd-excerpt[data-format="markdown"]')).toHaveCount(2);
+  await expect(body.locator("h4")).toHaveText("決めたこと");
+  await expect(body.locator("strong")).toHaveText("検証環境");
+  await expect(body.locator("code").first()).toHaveText("staging");
+  await expect(body.locator("table th")).toHaveText(["項目", "場所", "値"]);
+  await expect(body.locator("table tbody tr")).toHaveCount(2);
+  const shown = await body.innerText();
+  for (const mark of ["**", "|", "---", "###", "`"]) expect(shown).not.toContain(mark);
+  // 表は抜粋の枠の中に収まり、広い表は枠の中で横にスクロールできる
+  const scroller = body.locator(".nd-scroll").filter({ has: page.locator("table") });
+  const box = (await body.locator("details > .nd-excerpt").boundingBox())!;
+  const frame = (await scroller.boundingBox())!;
+  expect(frame.x).toBeGreaterThanOrEqual(box.x - 1);
+  expect(frame.x + frame.width).toBeLessThanOrEqual(box.x + box.width + 1);
+  const { scrollWidth, clientWidth, overflowX } = await scroller.evaluate((e) => ({ scrollWidth: e.scrollWidth, clientWidth: e.clientWidth, overflowX: getComputedStyle(e).overflowX }));
+  expect(overflowX).toBe("auto");
+  // 狭い幅では、広い表を枠の中で横に送れる
+  if (page.viewportSize()!.width < 1000) expect(scrollWidth).toBeGreaterThan(clientWidth);
+  if (scrollWidth > clientWidth) {
+    await scroller.evaluate((e) => e.scrollBy({ left: 100 }));
+    expect(await scroller.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  // Markdown でない資料は、書いたままの文字を等幅で出す
+  await expect(documents.nth(1).locator(".nd-code pre")).toContainText('**"staging"**,');
+  await scroller.evaluate((e) => e.scrollTo({ left: 0 }));
+  await documents.nth(0).screenshot({ path: testInfo.outputPath("markdown-excerpt.png") });
 });

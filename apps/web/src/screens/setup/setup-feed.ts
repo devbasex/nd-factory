@@ -3,6 +3,7 @@ import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
 import type { ListRow, RouteClient, RouteReply } from "../../app/operations.ts";
 import type { NdfAuths } from "../me-ndf-auths.tsx";
 import type { SessionFeed } from "../local/session-feed.ts";
+import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type SetupProgress, setupActive, setupProgress } from "./setup-steps.ts";
 
@@ -23,9 +24,14 @@ export type SetupState = {
   // 持ち主のチームに結んだ GitHub App の導入と、マシンごとの NDF の認証。最初のセッションのリポジトリと PC を決めるのに使う
   installations: readonly InstallationRow[];
   auths: ReadonlyMap<string, NdfAuths>;
+  // ndf-home を作成のステップを済んだものにする（「GitHub で作る」か「あとで作る」を押した）
+  passHome: () => void;
 };
 
-const NO_SETUP: SetupState = { progress: null, active: false, reload: () => {}, installations: [], auths: new Map() };
+const NO_SETUP: SetupState = { progress: null, active: false, reload: () => {}, installations: [], auths: new Map(), passHome: () => {} };
+
+// ndf-home を作成のステップを押した印。端末ごとの見え方だけの値で、秘密もリポジトリの名前も含まない
+const HOME_PASSED_KEY = "nd-setup-home-passed";
 
 /** Ready が読んだセットアップの状態を、枠・R2・R18 へ渡す */
 export const SetupContext = createContext<SetupState>(NO_SETUP);
@@ -91,6 +97,7 @@ export function useSetupState({ client, device, deviceOpening, online, feed, tea
   const [installations, setInstallations] = useState<readonly InstallationRow[] | null>(null);
   const [auths, setAuths] = useState<ReadonlyMap<string, NdfAuths>>(new Map());
   const [asked, setAsked] = useState(0);
+  const [homePassed, setHomePassed] = useRememberedFlag(HOME_PASSED_KEY);
   // 中身が同じなら読み直さないよう、ID を 1 つの文字列にまとめて比べる
   const ownedKey = teams === null ? null : teams.filter((t) => t.my_role === "owner").map((t) => t.team_id).join(",");
   const machineKey = (machines ?? []).map((m) => m.machine_id).join(",");
@@ -114,8 +121,11 @@ export function useSetupState({ client, device, deviceOpening, online, feed, tea
     return untilCleanup(readNdfAuths(client, idsOf(machineKey)), setAuths);
   }, [client, reading, online, machineKey, asked, location]);
   const progress = useMemo(
-    () => (reading ? setupProgress({ teams, installations, machines, auths, sessions }) : null),
-    [reading, teams, installations, machines, auths, sessions],
+    () => (reading ? setupProgress({ teams, installations, machines, auths, sessions, homePassed }) : null),
+    [reading, teams, installations, machines, auths, sessions, homePassed],
   );
-  return useMemo(() => ({ progress, active, reload: () => setAsked((n) => n + 1), installations: installations ?? [], auths }), [progress, active, installations, auths]);
+  return useMemo(
+    () => ({ progress, active, reload: () => setAsked((n) => n + 1), installations: installations ?? [], auths, passHome: () => setHomePassed(true) }),
+    [progress, active, installations, auths, setHomePassed],
+  );
 }

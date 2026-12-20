@@ -204,7 +204,7 @@ export const installationsListHandler =
     return { result: { ok: true, items: items.flat(), next_cursor: page.next_cursor }, writes: [] };
   };
 
-export type AllowedRepository = { readonly installationId: number; readonly name: string; readonly private: boolean };
+export type AllowedRepository = { readonly installationId: number; readonly repositoryId: number; readonly name: string; readonly private: boolean };
 
 const ALLOWED = Symbol("projects.allowed-repositories");
 
@@ -218,7 +218,7 @@ export function allowedRepositories(deps: ProjectModuleDeps, ctx: HandlerContext
   const read = async (): Promise<ReadonlyMap<string, AllowedRepository>> => {
     const links = await linksOf(ctx.db, teamId, person);
     const currents = await Promise.all(links.map(async ({ row }) => ({ installationId: row.installation_id, current: await currentOf(github, row) })));
-    return new Map(currents.flatMap(({ installationId, current }) => (current?.repositories ?? []).map((r) => [r.name.toLowerCase(), { installationId, name: r.name, private: r.private }] as const)));
+    return new Map(currents.flatMap(({ installationId, current }) => (current?.repositories ?? []).map((r) => [r.name.toLowerCase(), { installationId, repositoryId: r.repository_id, name: r.name, private: r.private }] as const)));
   };
   const found = shared.get(key) ?? read();
   shared.set(key, found);

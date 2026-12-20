@@ -1,0 +1,84 @@
+{
+  "operation": "ndf_homes.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "github_repo": "example-user/ndf-home",
+          "mark": "current",
+          "empty": false,
+          "private": true
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [
+        {
+          "github_repo": "example-user/ndf-home",
+          "mark": "none",
+          "empty": false,
+          "private": true
+        },
+        {
+          "github_repo": "example-user/ndf-home-2",
+          "mark": "none",
+          "empty": true,
+          "private": true
+        },
+        {
+          "github_repo": "example-user/ndf-home-3",
+          "mark": "newer",
+          "empty": false,
+          "private": false
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_not_solo"
+    },
+    {
+      "ok": false,
+      "status": 503,
+      "reason": "github_rate_limited"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

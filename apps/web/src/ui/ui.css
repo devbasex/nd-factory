@@ -3363,6 +3363,29 @@ input.nd-head-name {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Markdown の資料の抜粋は文書と同じ部品で描く。表は枠の中で横にスクロールする（#1661） */
+.nd-excerpt[data-format="markdown"] {
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  overflow-wrap: anywhere;
+}
+/* 表の欄は語の途中で折らず、収まらない表は横にスクロールさせる */
+.nd-excerpt[data-format="markdown"] table {
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.nd-excerpt[data-format="markdown"] table code {
+  white-space: nowrap;
+}
+.nd-excerpt[data-format="markdown"] .nd-document > :first-child {
+  margin-block-start: 0;
+}
+.nd-excerpt[data-format="markdown"] .nd-document > :last-child {
+  margin-block-end: 0;
+}
 [data-part="ask-evidence"] > li {
   min-inline-size: 0;
 }
