@@ -300,7 +300,7 @@ sequenceDiagram
 | 重なりの印 | 同じリポジトリの同じ Issue か、同じ digest が 2 行以上あれば、どの行の頭にも `[重なり]` を付ける |
 | 出さないもの | 承認の資料は出さない。内容は伏せ字（`redact`）を通し、秘密の形に当たる値を出さない |
 | 読めないとき | クローンか `ndf` を読めなければ、0 行と取り違えないよう、標準エラーに理由を出して 1 で終わる |
-| 入口 | `/usr/local/bin/nd-approvals`。`session.sh` の `approvals-entry` が、`ndf` と `claude` の入口と同じく、始めるときと動いているコンテナの手順を入れ替えるときに root で置く。作業場所によらず打てる。中身は hook と同じ写しの nd ランタイムを呼び、写しがまだ無ければイメージの版を呼ぶ |
+| 入口 | `/usr/local/bin/nd-approvals`。`session.sh` の `approvals-entry` が、`ndf` と `claude` の入口と同じく、始めるときと動いているコンテナの手順を入れ替えるときに root で置く。作業場所によらず打てる。中身は hook と同じ写しの nd ランタイムを呼び、写しがまだ無ければイメージの版を呼ぶ。[PC から転送の相談](../secret-transfer.md#相談しながら送る) の `/usr/local/bin/nd-secret-transfer` も、同じ手順が同じ形で隣に置く |
 
 - サーバーの側の重ね合わせ（同じ digest をまとめるなど）と画面の描き方は、このコマンドでは見えない。それは e2e で確かめる
 - `nd-approvals answer`・`escalate`・`escalate-failure`・`withdraw` は、オーガナイザーか [バトラー](decisions.md#バトラーに替える) が依頼と失敗を捌く返しである。形と決まりは [オーガナイザーが先に捌く](decisions.md#オーガナイザーが先に捌く) にある

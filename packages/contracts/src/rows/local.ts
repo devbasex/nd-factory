@@ -485,8 +485,9 @@ const inputImages = z
 
 // 会話の文の出所。無ければ人が書いた文（入力欄に打った文）。あれば、人でなく nd-factory の仕組み（エージェント）が組んだ文で、
 // 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文、
-// secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）
-export const INPUT_ORIGINS = ["ask_conversation", "secrets_given"] as const;
+// secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）。
+// secret_transfer_plan は、PC の認証情報の転送の案を受けたので、フロントで読んで確定するよう頼む知らせ（secret-transfer.md の「相談しながら送る」）
+export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
 
@@ -1298,20 +1299,6 @@ export type SecretScanState = z.infer<typeof secretScanState>;
 // 探した結果を残す長さ（秒）。名前と場所はサーバーに 1 日だけ残す
 export const SECRET_SCAN_TTL_SECONDS = 86_400;
 
-// 探す依頼 1 回と、マシンが返した候補（MACHINE#<マシン> / SECRET_SCAN#<依頼の ID>）。上書き。候補は名前・種類・場所・大きさ・推す扱いだけで、値の欄を形の上で持たない
-export const secretScanRow = overwriteRow(1, {
-  machine_id: idOf("mch"),
-  scan_id: idOf("scn"),
-  state: secretScanState,
-  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
-  scanned_at: utcDateTime.nullable(),
-  created_at: utcDateTime,
-  updated_at: utcDateTime,
-  expire_at: expireAt,
-});
-export type SecretScanRow = z.infer<typeof secretScanRow>;
-export const secretScanKey = (row: Pick<SecretScanRow, "machine_id" | "scan_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_SCAN#${row.scan_id}` });
-
 // 確定の行の進み。confirmed 本人が確定した → delivered マシンが値を送り、候補ごとの登録を終えた
 export const secretTransferState = z.enum(["confirmed", "delivered"]);
 export type SecretTransferState = z.infer<typeof secretTransferState>;
@@ -1332,6 +1319,32 @@ export const secretTransferTarget = z.strictObject({
   replace: z.boolean(),
 });
 export type SecretTransferTarget = z.infer<typeof secretTransferTarget>;
+
+// 「自分の仕事」のセッションの AI が書いた転送の案（secret-transfer.md の「相談しながら送る」）。行は候補の番号・登録先と、行ごとの理由の文だけで、値の欄を形の上で持たない。
+// 確定は、フロントが案を初期値に出した行を人が確定したときだけで、案そのものは何も送らない
+export const SECRET_PLAN_NOTE_MAX = 200;
+export const secretTransferPlanEntry = z.strictObject({ ...secretTransferTarget.shape, note: z.string().min(1).max(SECRET_PLAN_NOTE_MAX) });
+export type SecretTransferPlanEntry = z.infer<typeof secretTransferPlanEntry>;
+// session_id は案を書いたセッション
+export const secretTransferPlan = z.strictObject({ session_id: idOf("ses"), entries: z.array(secretTransferPlanEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX), created_at: utcDateTime });
+export type SecretTransferPlan = z.infer<typeof secretTransferPlan>;
+
+// 探す依頼 1 回と、マシンが返した候補（MACHINE#<マシン> / SECRET_SCAN#<依頼の ID>）。上書き。候補は名前・種類・場所・大きさ・推す扱いだけで、値の欄を形の上で持たない
+export const secretScanRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  scan_id: idOf("scn"),
+  state: secretScanState,
+  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  scanned_at: utcDateTime.nullable(),
+  // 「自分の仕事」のセッションの AI の案。セッションの中のコマンドで探した結果だけが持つ（無ければ無い）
+  plan: secretTransferPlan.optional(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SecretScanRow = z.infer<typeof secretScanRow>;
+export const secretScanKey = (row: Pick<SecretScanRow, "machine_id" | "scan_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_SCAN#${row.scan_id}` });
+
 
 // 候補 1 件の結果。registered は新しく登録した、replaced は登録済みの値を置き換えた、refused は登録しなかった（reason に理由）
 export const secretTransferStatus = z.enum(["registered", "replaced", "refused"]);

@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndApprovalsCommand } from "./approvals-preview.ts";
+import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
@@ -55,6 +56,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals                               コンテナの中で、nd ランタイムがフロントへ送る承認の行を 1 行ずつ出す（コンテナの中の nd-approvals が実行する）
   nd-approvals answer|escalate|withdraw      コンテナの中で、オーガナイザーがワーカーとレフェリーの依頼を捌く（自分で回答する・人へ出す・取り下げる）
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
+  nd-secret-transfer scan|candidates|plan     「自分の仕事」のコンテナの中で、PC の認証情報の候補を読み、転送の案を出す（確定はブラウザーで本人が行う）
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
@@ -203,6 +205,8 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await ndDocCommand(rest, io);
       case "nd-approvals":
         return await ndApprovalsCommand(rest, io, undefined, deps.relayRoot);
+      case "nd-secret-transfer":
+        return await ndSecretTransferCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot });
       case "session-dockerfile": {
         if (rest.length > 1) {
           io.err("session-dockerfile か session-dockerfile <ファイル> の形で実行してください");

@@ -21,7 +21,7 @@ import { authLoginsList, authReportsCreate, hasAuthLogins, ndfAuthHandlers } fro
 import { hasNdfSettingChanges, ndfSettingChangeHandlers, ndfSettingResultsCreate, ndfSettingsForMachine } from "./ndf-setting-changes.ts";
 import { ndfSettingReportsCreate, ndfSettingsListHandler, ndfSettingsViewed } from "./ndf-settings.ts";
 import { queueRunViewed } from "./queue-views.ts";
-import { hasSecretScans, secretScanHandlers, secretScansList, secretScansUpdate } from "./secret-scans.ts";
+import { hasSecretScans, secretScanHandlers, secretScansList, secretScansUpdate, secretTransferPlansCreate } from "./secret-scans.ts";
 import { hasSecretTransfers, secretTransferHandlers, secretTransfersDeliver, secretTransfersList, type TransferDelivered } from "./secret-transfers.ts";
 import type { TransferRegister } from "../secrets/index.ts";
 import type { Clock } from "@nd-factory/core/clock";
@@ -108,6 +108,8 @@ export type LocalMachineRoutes = {
   readonly hasSecretScans: typeof hasSecretScans;
   readonly secretScansList: typeof secretScansList;
   readonly secretScansUpdate: typeof secretScansUpdate;
+  // 相談しながら送る転送の案（secret-scans.ts）。要求の照合と記録が確定した後に呼び、行と会話への文を自分で書く
+  readonly secretTransferPlansCreate: typeof secretTransferPlansCreate;
   // PC の認証情報の転送の確定（secret-transfers.ts）。値の受け取りは、要求の照合と記録が確定した後に呼び、行を自分で書く
   readonly hasSecretTransfers: typeof hasSecretTransfers;
   readonly secretTransfersList: typeof secretTransfersList;
@@ -137,7 +139,7 @@ const registerOf =
   };
 
 export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors), queuesHeartbeat, queueOrdersWanted, queueOrderResults, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionSecretsWanted, sessionReportsCreate: (db, machineId, reports, nowMs, notice) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), handoffsConsistent, sessionHandoffsCreate, sessionHandoffGet, consultationDiffsCreate, hasAuthLogins, authLoginsList, authReportsCreate, hasSecretScans, secretScansList, secretScansUpdate, hasSecretTransfers, secretTransfersList, secretTransfersDeliver: (db, clock, machine, request) => secretTransfersDeliver(db, clock, machine, request, registerOf(deps)), ndfSettingsViewed, queueRunViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors), queuesHeartbeat, queueOrdersWanted, queueOrderResults, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionSecretsWanted, sessionReportsCreate: (db, machineId, reports, nowMs, notice) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), handoffsConsistent, sessionHandoffsCreate, sessionHandoffGet, consultationDiffsCreate, hasAuthLogins, authLoginsList, authReportsCreate, hasSecretScans, secretScansList, secretScansUpdate, secretTransferPlansCreate, hasSecretTransfers, secretTransfersList, secretTransfersDeliver: (db, clock, machine, request) => secretTransfersDeliver(db, clock, machine, request, registerOf(deps)), ndfSettingsViewed, queueRunViewed, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {

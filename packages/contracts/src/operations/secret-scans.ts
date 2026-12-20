@@ -2,11 +2,11 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { secretScanState } from "../rows/local.ts";
+import { secretScanState, secretTransferPlan, type SecretTransferPlan } from "../rows/local.ts";
 import { candidateOf, SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
-import { list, one, uuid } from "./samples.ts";
+import { list, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F44: PC の認証情報の候補を探す（#1505。docs/nd-factory/secret-transfer.md の「操作と行」）。依頼するのも読むのも、マシンの持ち主本人のログインだけ。
 // 探すのはマシンの nd ランタイムで、候補は名前・種類・場所・大きさ・推す扱いだけを持ち、値の欄を形の上で持たない
@@ -15,13 +15,15 @@ const { read, human } = ownedBy("#1505");
 const MACHINE = `mch_${uuid(0xe701)}`;
 const SCAN = (n: number): string => `scn_${uuid(0xe900 + n)}`;
 
-// 探す依頼 1 回と、マシンが返した候補。マシンが返すまでは candidates が空で scanned_at が null
+// 探す依頼 1 回と、マシンが返した候補。マシンが返すまでは candidates が空で scanned_at が null。
+// plan は「自分の仕事」のセッションの AI の案で、セッションの中のコマンドで探した結果だけが持つ（無ければ null）。フロントは案を初期値に出し、人が確定する
 const scan = z.strictObject({
   scan_id: idOf("scn"),
   machine_id: idOf("mch"),
   state: secretScanState,
   candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
   scanned_at: at.nullable(),
+  plan: secretTransferPlan.nullable(),
   created_at: at,
   expires_at: at,
 });
@@ -43,10 +45,21 @@ const scanOf = (n: number, over: Partial<Scan>): Scan => ({
   state: "requested",
   candidates: [],
   scanned_at: null,
+  plan: null,
   created_at: "2026-01-03T00:00:00.000Z",
   expires_at: "2026-01-04T00:00:00.000Z",
   ...over,
 });
+
+// AI の案の見本。「写す」の候補（0 と 1）だけを指す
+const PLAN: SecretTransferPlan = {
+  session_id: `ses_${uuid(0xe801)}`,
+  entries: [
+    { candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [PROJECT_A], delivery: "ask", replace: false, note: "acme の API を呼ぶ作業に使う" },
+    { candidate: 1, holder: "user", team_id: null, name: "AWS_CONFIG_FILE", project_ids: [], delivery: "always", replace: false, note: "セッションで aws sso login を打つのに使う" },
+  ],
+  created_at: "2026-01-03T00:00:06.000Z",
+};
 
 const NO_FIELDS = z.strictObject({});
 
@@ -61,7 +74,7 @@ export const SECRET_SCAN_OPERATIONS = [
     rowId: "scan_id",
     examples: {
       normal: [list([scanOf(2, { state: "scanned", candidates: CANDIDATES, scanned_at: "2026-01-03T00:00:05.000Z" })])],
-      edge: [list([scanOf(1, {})]), list([])],
+      edge: [list([scanOf(1, {})]), list([scanOf(4, { state: "scanned", candidates: CANDIDATES, scanned_at: "2026-01-03T00:00:05.000Z", plan: PLAN })]), list([])],
     },
   }),
   // 自分の PC に、候補を探すよう依頼する。まだ返していない依頼があれば、新しく作らずにそれを返す

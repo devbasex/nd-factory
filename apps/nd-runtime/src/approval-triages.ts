@@ -174,7 +174,7 @@ function outcomeLine(outcome: TriageOutcome): string {
 }
 
 // resolver は読む資料の指す先を確かめるもの。既定はコンテナに置かれたプロジェクトの設定の写しのリポジトリのクローンで確かめる
-type TriageDeps = { relayRoot?: string; waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; ledgerPath?: string; clock?: Clock; resolver?: DocumentResolver };
+type TriageDeps = RelayWait & { relayRoot?: string; ledgerPath?: string; clock?: Clock; resolver?: DocumentResolver };
 
 /**
  * `nd-approvals answer|escalate|withdraw`。共有の場所へ返しを書き、nd ランタイムが書き戻す結果を待って出す。
@@ -192,36 +192,50 @@ export async function ndApprovalsTriageCommand(action: string, args: readonly st
     io.err("nd-approvals answer・escalate・withdraw・escalate-failure は、セッションのコンテナの中で実行します");
     return 1;
   }
-  const dir = join(place.dir, TRIAGES_DIR);
+  const outcome = await relayAndWait(join(place.dir, TRIAGES_DIR), item, resultFile, deps);
+  if (outcome === null) {
+    io.err(NOT_DELIVERED);
+    return 1;
+  }
+  io.out(outcomeLine(outcome));
+  if (outcome.result !== "recorded") return 1;
+  // 控えを書けなくても、捌きはもう受けられている。書けなかったことだけを出す
+  const problem = await appendLedger(deps.ledgerPath ?? LEDGER_PATH, ledgerEntryOf(item, outcome.issue ?? null, (deps.clock ?? createClock()).now()));
+  if (problem !== null) io.err(`捌きの控え（${deps.ledgerPath ?? LEDGER_PATH}）に書けませんでした: ${problem}`);
+  return 0;
+}
+
+/** 結果が待つ時間のうちに届かなかったときの文 */
+export const NOT_DELIVERED = `${TRIAGE_WAIT_MS / 1000} 秒のうちに nd ランタイムから結果が届きませんでした。nd ランタイムが動いているかを確かめて、もう一度打ってください`;
+
+/** コマンドが結果を待つ長さと間隔 */
+export type RelayWait = { waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> };
+
+/**
+ * コンテナの中のコマンドの側。共有の場所の置き場 dir へ依頼を 1 件書き、nd ランタイムが書き戻す結果を、形 schema で待って返す。
+ * 届かなければ null で、届かなかった依頼は残さない（後から届いて、知らないうちに当たらないようにする）
+ */
+export async function relayAndWait<T>(dir: string, item: { readonly request_id: string }, schema: z.ZodType<T>, deps: RelayWait = {}): Promise<T | null> {
   const path = (kind: "request" | "result"): string => join(dir, `${item.request_id}.${kind}`);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await writeFileAtomic(path("request"), JSON.stringify(item), 0o600);
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const pollMs = deps.pollMs ?? POLL_MS;
   for (let waited = 0; waited <= (deps.waitMs ?? TRIAGE_WAIT_MS); waited += pollMs) {
-    const outcome = await readJsonFile(path("result"), resultFile);
+    const outcome = await readJsonFile(path("result"), schema);
     if (outcome !== null) {
       await rm(path("request"), { force: true });
       await rm(path("result"), { force: true });
-      io.out(outcomeLine(outcome));
-      if (outcome.result !== "recorded") return 1;
-      // 控えを書けなくても、捌きはもう受けられている。書けなかったことだけを出す
-      const problem = await appendLedger(deps.ledgerPath ?? LEDGER_PATH, ledgerEntryOf(item, outcome.issue ?? null, (deps.clock ?? createClock()).now()));
-      if (problem !== null) io.err(`捌きの控え（${deps.ledgerPath ?? LEDGER_PATH}）に書けませんでした: ${problem}`);
-      return 0;
+      return outcome;
     }
     await sleep(pollMs);
   }
-  // 届かなかった返しは残さない（後から届いて、知らないうちに当たらないようにする）
   await rm(path("request"), { force: true });
-  io.err(`${TRIAGE_WAIT_MS / 1000} 秒のうちに nd ランタイムから結果が届きませんでした。nd ランタイムが動いているかを確かめて、もう一度打ってください`);
-  return 1;
+  return null;
 }
 
 // ---- nd ランタイムの側 ----
 
-/** コンテナの中の、共有の場所の返しの置き場 */
-const triagesDirOf = (containerId: string): string => `${RELAY_ROOT}/${containerId}/${TRIAGES_DIR}`;
 // 結果の無い返しを 1 行ずつ `<名前>\t<中身>` で出す。中身は 1 行の JSON で、改行を含むものは読まない
 const READ_SCRIPT = 'cd "$1" 2>/dev/null || exit 0; for f in *.request; do [ -f "$f" ] || continue; [ -e "${f%.request}.result" ] && continue; printf "%s\\t" "$f"; head -c 262144 "$f"; printf "\\n"; done';
 const WRITE_SCRIPT = 'umask 077; printf %s "$2" > "$1.tmp" && mv "$1.tmp" "$1"';
@@ -229,9 +243,12 @@ const WRITE_SCRIPT = 'umask 077; printf %s "$2" > "$1.tmp" && mv "$1.tmp" "$1"';
 /** そのマシンのコンテナの返し 1 件 */
 export type PlacedTriage = ApprovalTriage;
 
-/** コンテナの中の、まだ結果の無い返し。読めなければ空 */
-export async function readTriages(place: SessionPlace, signal?: AbortSignal): Promise<PlacedTriage[]> {
-  const result = await place.run("sh")(["-c", READ_SCRIPT, "sh", triagesDirOf(place.container_id)], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+/**
+ * コンテナの中の共有の場所の置き場 dirName の、まだ結果の無い依頼（`<依頼の ID>.request`）を、形 schema で読む。依頼の ID とファイルの名前が違うものと、読めないものは飛ばす。
+ * コンテナの中のコマンドが共有の場所へ書いた依頼を nd ランタイムが受ける、ほかの置き場（secret-transfer-plans.ts）も使う
+ */
+export async function readRelayRequests<T extends { readonly request_id: string }>(place: SessionPlace, dirName: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T[]> {
+  const result = await place.run("sh")(["-c", READ_SCRIPT, "sh", `${RELAY_ROOT}/${place.container_id}/${dirName}`], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
   if (result?.code !== 0) return [];
   return result.stdout.split("\n").flatMap((line) => {
@@ -239,19 +256,29 @@ export async function readTriages(place: SessionPlace, signal?: AbortSignal): Pr
     const id = REQUEST_NAME.exec(line.slice(0, tab))?.[1];
     if (tab < 0 || id === undefined || line.length > FILE_MAX_BYTES) return [];
     try {
-      const item = requestFile.safeParse(JSON.parse(line.slice(tab + 1))).data;
-      return item !== undefined && item.request_id === id ? [{ ...item, container_id: place.container_id as ApprovalTriage["container_id"] }] : [];
+      const item = schema.safeParse(JSON.parse(line.slice(tab + 1))).data;
+      return item !== undefined && item.request_id === id ? [item] : [];
     } catch {
       return [];
     }
   });
 }
 
-/** 結果をコンテナの中へ書き戻す。書けなければ偽（次に読んだとき、まだ結果の無い返しとしてもう一度送る） */
-export async function writeTriageOutcome(place: SessionPlace, requestId: string, outcome: TriageOutcome, signal?: AbortSignal): Promise<boolean> {
-  const path = `${triagesDirOf(place.container_id)}/${requestId}.result`;
+/** 依頼の結果（`<依頼の ID>.result`）を、コンテナの中の共有の場所の置き場 dirName へ書き戻す。書けなければ偽 */
+export async function writeRelayResult(place: SessionPlace, dirName: string, requestId: string, outcome: unknown, signal?: AbortSignal): Promise<boolean> {
+  const path = `${RELAY_ROOT}/${place.container_id}/${dirName}/${requestId}.result`;
   const result = await place.run("sh")(["-c", WRITE_SCRIPT, "sh", path, JSON.stringify(outcome)], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   return result?.code === 0;
+}
+
+/** コンテナの中の、まだ結果の無い返し。読めなければ空 */
+export async function readTriages(place: SessionPlace, signal?: AbortSignal): Promise<PlacedTriage[]> {
+  return (await readRelayRequests(place, TRIAGES_DIR, requestFile, signal)).map((item) => ({ ...item, container_id: place.container_id as ApprovalTriage["container_id"] }));
+}
+
+/** 結果をコンテナの中へ書き戻す。書けなければ偽（次に読んだとき、まだ結果の無い返しとしてもう一度送る） */
+export async function writeTriageOutcome(place: SessionPlace, requestId: string, outcome: TriageOutcome, signal?: AbortSignal): Promise<boolean> {
+  return await writeRelayResult(place, TRIAGES_DIR, requestId, outcome, signal);
 }
 
 /** NDF で質問を取り下げる。取り下げたか、もう取り下げてあれば null、できなければ理由の文。path はクローンの場所 */

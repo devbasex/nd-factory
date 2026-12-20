@@ -3336,6 +3336,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     await sh([fileURLToPath(new URL("../session/session.sh", import.meta.url)), "approvals-entry"]);
     await mkdir(join(root, "elsewhere"));
     expect(await sh(["-c", '"$ND_APPROVALS_ENTRY"'], join(root, "elsewhere"))).toBe("nd-approvals\n");
+    // 「自分の仕事」の相談で使う nd-secret-transfer も、同じ場所に置く（#1505）
+    expect(await sh([join(root, "nd-secret-transfer"), "scan"], join(root, "elsewhere"))).toBe("nd-secret-transfer scan\n");
   });
 
   it.each([

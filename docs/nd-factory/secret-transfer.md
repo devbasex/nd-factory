@@ -1,6 +1,6 @@
 # PC の認証情報を転送する
 
-利用者が PC で普段使っている認証情報（環境変数・設定のファイル・クラウドと会社の SSO のログイン）を、nd-factory の [シークレット](detail/secrets.md) へ移す設計である（[#1505](https://github.com/devbasex/nd-factory/issues/1505)）。入口は 2 つあり、設定の「シークレット」の「PC から転送」と、「自分の仕事」の会話での相談である。**nd-factory が回す開発のための製品の機能で、設計はオーナーが承認した（2026-12-20）。** [実装の分け方](#実装の分け方) の 1（断る決まりを `packages/contracts` へ移し、1 件 32 KB・合計 256 KB と、4 KB を超える値の AWS Encryption SDK での暗号化）までを作り、[シークレットの管理](detail/secrets.md#保管) へ移した。3（探す場所の一覧・推す扱いの判定・nd ランタイムの読み手・`secret_scans.*` と `machine.secret_scans.*`・ハートビートの `has_secret_scans`）と、4（`secret_transfers.*`・受け取りの関数 `secret-intake`・`machine.secret_transfers.*`・nd ランタイムの使える機能 `secret_transfer`）と、5（アカウントとチームの「PC から転送」の行ごとの登録先・確定・結果）と、7 のうち API と nd ランタイムのテストを作った。2・6 と、7 の残り（会話への文を含む通しのテスト）はまだ無い。すべてを作ったら、決まったことと作りを [シークレットの管理](detail/secrets.md) へ移し、この文書を消す。
+利用者が PC で普段使っている認証情報（環境変数・設定のファイル・クラウドと会社の SSO のログイン）を、nd-factory の [シークレット](detail/secrets.md) へ移す設計である（[#1505](https://github.com/devbasex/nd-factory/issues/1505)）。入口は 2 つあり、設定の「シークレット」の「PC から転送」と、「自分の仕事」の会話での相談である。**nd-factory が回す開発のための製品の機能で、設計はオーナーが承認した（2026-12-20）。** [実装の分け方](#実装の分け方) の 1（断る決まりを `packages/contracts` へ移し、1 件 32 KB・合計 256 KB と、4 KB を超える値の AWS Encryption SDK での暗号化）までを作り、[シークレットの管理](detail/secrets.md#保管) へ移した。3（探す場所の一覧・推す扱いの判定・nd ランタイムの読み手・`secret_scans.*` と `machine.secret_scans.*`・ハートビートの `has_secret_scans`）と、4（`secret_transfers.*`・受け取りの関数 `secret-intake`・`machine.secret_transfers.*`・nd ランタイムの使える機能 `secret_transfer`）と、5（アカウントとチームの「PC から転送」の行ごとの登録先・確定・結果）と、6（`nd-secret-transfer`・`machine.secret_transfer_plans.create`・会話への 1 行・フロントの「AI の案」）と、7（会話への文を含め、値が残らないことのテスト）を作った。2 はまだ無い。すべてを作ったら、決まったことと作りを [シークレットの管理](detail/secrets.md) へ移し、この文書を消す。
 
 「自分の仕事」は、AI が利用者の代わりに作業を進めるための 1 人のチームである（[自分の仕事を進める場](mission-work.md)）。セッションの中の AI が利用者の代わりに動くには、PC で使っている認証がセッションでも使えないといけない。今は、利用者が画面の「シークレット」に 1 件ずつ手で写すしかない。
 
@@ -230,11 +230,13 @@ sequenceDiagram
     U->>C: PC の認証を移したい
     C->>N: nd-secret-transfer scan（共有ディレクトリへの依頼）
     N->>N: 決めた場所を読む（値は残さない）
-    N->>A: machine.secret_scans.update（候補）
+    N->>A: machine.secret_transfer_plans.create（候補。案の行は空）
+    A-->>N: 「自分の仕事」のセッションなら受ける
     N->>C: 候補の一覧（名前・種類・場所・推す扱い）
     C->>U: どれを・どこへ・どの渡し方で送るかを相談する
     C->>N: nd-secret-transfer plan（案のファイル）
-    N->>A: machine.secret_transfer_plans.create（案）
+    N->>A: machine.secret_transfer_plans.create（nd ランタイムが探した候補と案）
+    A->>C: 会話へ「フロントで案を読んで確定してください」の 1 行
     S->>A: secret_scans.list（案つき）
     U->>S: 案を読んで直し、確定する
     S->>A: secret_transfers.create（human_only）
@@ -252,6 +254,7 @@ sequenceDiagram
 
 - AI は候補の名前を会話に書いてよい。名前は値ではなく、本人だけが読める会話である。値を会話に貼るよう頼まないことを、コマンドの案内（`--help` と最初の出力）に書く
 - 案を受けたら、API が会話へ「画面で案を読んで確定してください」と 1 行を送り、画面の「PC から転送」を開くリンクを添える（[仕組みが組んだ文](detail/machine-inputs.md#画面から会話へ文を送る) と同じ道）
+- **探すのも案を出すのも `machine.secret_transfer_plans.create` の 1 つの経路にした**。探すときは案の行を空にして送り、API が「自分の仕事」のチームの動いているセッションかを確かめてから、nd ランタイムがコンテナへ候補を返す。フロントの依頼に答える `machine.secret_scans.update` は、依頼の ID を持たないコンテナからの探しには使えず、使うとセッションを確かめる前に名前がコンテナへ出るため（[Value 9](../../.ndf/mvv.md)）。案は、nd ランタイムがそのコンテナのために最後に探した候補（メモリ）にだけ当て、コンテナが書いた候補を使わない。nd ランタイムが起き直して候補を持たなければ、もう一度探すよう断る
 
 ### 採らなかった案（相談の入口）
 
@@ -270,7 +273,7 @@ sequenceDiagram
 | `secret_transfers.create` | 本人（`human_only`） | 確定。候補ごとの登録先を明示する |
 | `secret_transfers.list` | 本人 | 確定と、候補ごとの結果 |
 | `machine.secret_scans.list`・`machine.secret_scans.update` | その PC の nd ランタイム | 探す依頼を読み、候補を返す |
-| `machine.secret_transfer_plans.create` | その PC の nd ランタイム | 「自分の仕事」のセッションの案を出す |
+| `machine.secret_transfer_plans.create` | その PC の nd ランタイム | 「自分の仕事」のセッションで探した候補と、案を出す。探した結果の行を新しく作り、案があれば会話へ 1 行を送る |
 | `machine.secret_transfers.list` | その PC の nd ランタイム | 確定の行を読む |
 | `machine.secret_transfers.deliver` | その PC の nd ランタイム | 値を送る。`secret-intake-fn` が受ける |
 
@@ -325,8 +328,8 @@ sequenceDiagram
 | 3 | `secret-sources.json` と nd ランタイムの読み手、`secret_scans.*` と `machine.secret_scans.*`。作った | 候補の名前・種類・場所・推す扱い（T1・T2・T4・T5） |
 | 4 | `secret_transfers.*`・`secret-intake-fn`・`machine.secret_transfers.*`。作った | 確定した分だけの登録・AI と他人から確定と送信ができない（T2・T3） |
 | 5 | フロントの「PC から転送」と e2e。アカウントとチームの置き場で、行ごとの登録先・確定・結果まで作った | 画面の受け入れ条件 |
-| 6 | `nd-secret-transfer`・`machine.secret_transfer_plans.create`・会話への 1 行・画面の「AI の案」 | 相談で作った案の確定 |
-| 7 | ログと記録と会話に値が残らないことの通しのテスト。API と nd ランタイムの分は作った。会話への文は 6 で足す | T1 |
+| 6 | `nd-secret-transfer`・`machine.secret_transfer_plans.create`・会話への 1 行・画面の「AI の案」。作った | 相談で作った案の確定 |
+| 7 | ログと記録と会話に値が残らないことの通しのテスト。作った | T1 |
 
 検証環境では、検証用の PC に作り物の値を置き、メニューからの転送で登録され、新しいセッションで環境変数として読めることを確かめる。
 
