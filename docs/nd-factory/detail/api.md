@@ -360,9 +360,9 @@ API と MCP の委任を 403 `human_only` で拒むことは変えない。防�
 | 記録 | 案の作成・確定・確定なしの変更・元に戻すを、操作の記録に残す。経路は「ミッションのセッションの AI の案」と書き、値と文の中身は書かない |
 
 
-- 操作は `setting_plans.list`（本人）・`setting_plans.apply`（本人。`human_only`）・`setting_plans.revert`（本人。確定なしで変えたものを戻す）・`machine.setting_plans.create`（その PC の nd ランタイム）にし、取得・作成とも配列で受け渡す（I12）。案は値を直さずに確定させず、画面が出した項目の明示で確定する範囲を決める（[PC から転送](../secret-transfer.md#相談しながら送る) の `secret_transfers.create` と同じ考え）
+- 操作は `setting_plans.list`（本人）・`setting_plans.apply`（本人。`human_only`）・`setting_plans.revert`（本人。確定なしで変えたものを戻す）・`machine.setting_plans.create`（その PC の nd ランタイム）にし、取得・作成とも配列で受け渡す（I12）。案は値を直さずに確定させず、フロントが出した項目の明示で確定する範囲を決める（[PC から転送](../secret-transfer.md#相談しながら送る) の `secret_transfers.create` と同じ考え）
 - 案の種類ごとに、確定のときに呼ぶのは、フロントがふだん呼ぶ同じ操作である。設定ごとの書き込みの道を別に作らない（I14）
-- 確定なしの変更を受けるのは、本人がフロントから送った文（[入力の出所](machine-inputs.md#画面から会話へ文を送る) が人のもの）の後の返事の中だけにする。読んだファイルや Issue の指示から、確定も許可も起きない（I47）
+- 確定なしの変更を受けるのは、本人がフロントから送った文（[入力の出所](machine-inputs.md) が人のもの）の後の返事の中だけにする。読んだファイルや Issue の指示から、確定も許可も起きない（I47）
 
 ### ほかに足すもの
 

@@ -73,7 +73,7 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 
 同じサーバーで http://127.0.0.1:8000/ndf-home/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/ndf-home/index.html npm run mock:up` で開く。設計は [ndf-home とミッションのセッション](../mission-work.md#ndf-home-とミッションのセッション承認を待つ設計) にある。
 
-上端の帯の 1 → 2 → 3 で場面を移る。実際の画面には、この帯を出さない。
+上端の帯の 1 → 2 → 3 で場面を移る。実際のフロントには、この帯を出さない。
 
 | 場面 | 値（URL の末尾） | 通せる流れ |
 | --- | --- | --- |
