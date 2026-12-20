@@ -72,6 +72,28 @@
         ]
       },
       {
+        "name": "docs-rules",
+        "runner": "vitest",
+        "kind": "lint",
+        "command": "npx vitest run tools/test/nd-factory-docs.test.ts tools/test/screen-word.test.ts",
+        "needs": [],
+        "paths": [],
+        "ci_jobs": [
+          ".github/workflows/ci.yml#check"
+        ]
+      },
+      {
+        "name": "knip",
+        "runner": "knip",
+        "kind": "lint",
+        "command": "npm run knip",
+        "needs": [],
+        "paths": [],
+        "ci_jobs": [
+          ".github/workflows/ci.yml#check"
+        ]
+      },
+      {
         "name": "web-e2e",
         "runner": "playwright",
         "command": "npx playwright install chromium && npm run e2e",
