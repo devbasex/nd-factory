@@ -164,7 +164,7 @@ const QUEUE: SessionQueue = {
     { kind: "issue", repo: "web", name: "#102", result: "stuck", reason: "検査が 3 回落ちた", title: "一覧の並び順を直す", position: null, waits: null },
     { kind: "issue", repo: "web", name: "#103", result: "running", reason: null, title: "CSV で書き出す", position: null, waits: null },
     { kind: "issue", repo: "web", name: "#104", result: "queued", reason: null, title: "用語集を足す", position: 1, waits: [{ kind: "slot", issues: [] }] },
-    { kind: "issue", repo: "web", name: "#108", result: "queued", reason: null, title: "ログインの改善の確かめ", position: 2, waits: [{ kind: "slot", issues: [] }], verifies: 100 },
+    { kind: "issue", repo: "web", name: "#108", result: "queued", reason: null, title: "ログインの改善の確かめ", position: 2, waits: [{ kind: "slot", issues: [] }], verifies: [100, 102] },
     { kind: "issue", repo: "web", name: "#105", result: "blocked", reason: null, title: "手順に WSL2 を足す", position: null, waits: [{ kind: "blocked_by", issues: [{ repo: "acme/web", number: 104 }] }] },
   ],
   runs: [

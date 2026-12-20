@@ -3155,8 +3155,7 @@
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
       "releaseName": "Release ({{name}})",
-      "verify": "Check",
-      "verifyOf": "Check of #{{issue}}",
+      "verifyOf": "Check of {{issues}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {
