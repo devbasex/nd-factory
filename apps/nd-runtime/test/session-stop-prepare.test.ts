@@ -115,3 +115,38 @@ describe("止める前の push（#1494）", () => {
     expect((await readFile(join(root, "work/.nd/conversation"), "utf8")).trim()).toBe("conv-1");
   });
 });
+
+describe("支度の進みと打ち切り（#1494）", () => {
+  const stepsOf = (out: string) => out.split("\n").flatMap((l) => (l.startsWith("step: ") ? [l.slice("step: ".length)] : []));
+
+  it("支度の段階（区切る・push・止める）を順に出す。強制では出さない", async () => {
+    expect(stepsOf((await stop()).out)).toEqual(["settle", "push", "stop"]);
+    expect(stepsOf((await stop("force")).out)).toEqual([]);
+  });
+
+  it("打ち切りの印があれば、push も Claude Code の停止もせずに 75 で終わる。次の stop は印を消してから始める", async () => {
+    // スーパーバイザーの中断を待つ間に、取りやめか強制への切り替えで印が置かれる
+    await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":["web"],"state":"running"},"items":[]}');
+    await writeFile(join(root, "bin", "sleep"), `#!/bin/sh\ntouch "${root}/work/.nd/stop-interrupt"\n`, { mode: 0o755 });
+    const before = await sh("git -C origin.git for-each-ref");
+    await commit("feature/login");
+    const ran = await stop();
+    expect(ran.code).toBe(75);
+    expect(stepsOf(ran.out)).toEqual(["settle"]);
+    expect(await sh("git -C origin.git for-each-ref")).toBe(before);
+    expect(await readFile(join(root, "ndf.log"), "utf8")).not.toContain("relay stop");
+    // 区切ったキューは、続けて打つ start が続ける印を残す
+    expect(await sh("test -e work/.nd/queue-paused && echo kept")).toBe("kept");
+
+    await writeFile(join(root, "bin", "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+    await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":[],"state":"idle"},"items":[]}');
+    const again = await stop();
+    expect(again.code).toBe(0);
+    expect(await readFile(join(root, "ndf.log"), "utf8")).toContain("relay stop");
+  });
+
+  it("interrupt は打ち切りの印を置く", async () => {
+    expect((await run("bash", [SCRIPT, "interrupt"])).code).toBe(0);
+    expect(await sh("test -e work/.nd/stop-interrupt && echo placed")).toBe("placed");
+  });
+});

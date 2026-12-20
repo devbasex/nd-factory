@@ -34,6 +34,19 @@ const KINDS: Record<ContainerRow["state"], readonly ControlKind[]> = {
   deleting: [],
 };
 
+// 止める前の支度の段階（session-restarts.md の「支度の進みと切り替え」）と、それぞれの上限（ミリ秒）。上限を過ぎたら、待ち続けるか強制に切り替えるかを選ばせる。
+// 区切りは 120 秒とスーパーバイザーの後始末の 30 秒、push はリポジトリごとに 60 秒。止める段階と削除の段階は、ほかの文言で出す
+type PrepStep = "settle" | "push" | "stop" | "delete";
+const PREP_LIMITS: Record<PrepStep, number | null> = { settle: 150_000, push: 60_000, stop: null, delete: null };
+const isPrepStep = (step: ContainerRow["step"]): step is PrepStep => step !== null && step in PREP_LIMITS;
+
+/** 支度の間なら、その段階と、上限を過ぎたか。強制で止めている途中は支度をしないので null @internal */
+export function prepOf(container: Pick<ContainerRow, "state" | "step" | "force" | "updated_at">, nowMs: number): SessionControl["prep"] {
+  if ((container.state !== "stopping" && container.state !== "deleting") || container.force === true || !isPrepStep(container.step)) return null;
+  const limit = PREP_LIMITS[container.step];
+  return { step: container.step, overdue: limit !== null && nowMs - Date.parse(container.updated_at) > limit };
+}
+
 // 再起動の途中（停止の後にサーバーが再開を指示する）に出す操作。停止か削除を押すと、再開しない
 const RESTARTING_KINDS: readonly ControlKind[] = ["stop", "delete"];
 
@@ -74,6 +87,12 @@ export type SessionControl = {
   press: (kind: ControlKind, force?: boolean) => void;
   // 開いている削除の確かめのダイアログ。unsaved は、開いたときに見せた数（送るのもこの数にする）。force は強制削除
   asking: { kind: "delete"; unsaved: Unsaved | null; force: boolean } | null;
+  // 止める前の支度の段階と、その段階が上限を過ぎたか（session-restarts.md の「支度の進みと切り替え」）。支度の間でなければ null
+  prep: { step: PrepStep; overdue: boolean } | null;
+  // 支度の途中から強制に切り替える（再起動は再開の印を残したまま、削除は確かめた数のまま）
+  forceNow: () => void;
+  // 止める支度を取りやめ、動かし続ける（止める途中だけ）
+  cancel: () => void;
   confirm: () => void;
   close: () => void;
 };
@@ -135,6 +154,16 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
       else send(kind, force);
     },
     asking,
+    prep: prepOf(container, io.clock.epochMs()),
+    forceNow: () => {
+      setSent({ at: container.updated_at, kind: container.state === "deleting" ? "delete" : restarting ? "restart" : "stop" });
+      if (container.state === "deleting") action.run("session_containers.delete", { force: true }, { ids }, "local.control.forceDeleteSent");
+      else action.run(restarting ? "session_containers.restart" : "session_containers.stop", { force: true }, { ids }, SENT[restarting ? "restart" : "stop"][1]);
+    },
+    cancel: () => {
+      setSent({ at: container.updated_at, kind: "resume" });
+      action.run("session_containers.resume", {}, { ids }, "local.control.cancelSent");
+    },
     confirm: () => {
       if (asking === null) return;
       setAsking(null);
@@ -292,6 +321,44 @@ function StopLeftNotes({ left }: { left: StopLeft }) {
   );
 }
 
+// 支度の段階ごとの進みの文言。状態の文言（PROGRESS）の下に出す。無い段階（止める・削除する）は、状態の文言だけにする
+const PREP_TEXTS: Partial<Record<PrepStep, MessageKey>> = { settle: "local.control.prep.settle", push: "local.control.prep.push" };
+
+/** 支度の間の知らせと操作。引継ぎ文書を飛ばすこと・上限を過ぎたこと・強制への切り替え・取りやめ */
+function PrepNotes({ control }: { control: SessionControl }) {
+  const { t } = useI18n();
+  const prep = control.prep;
+  if (prep === null) return null;
+  const busy = isBusy(control) || !control.online;
+  const text = PREP_TEXTS[prep.step];
+  return (
+    <div data-part="control-prep" data-step={prep.step}>
+      {text === undefined ? null : (
+        <p role="status" data-part="control-prep-step">
+          {t(text)}
+        </p>
+      )}
+      {/* 引継ぎ文書を書かせる NDF の口（devbasex/ai-plugins#6609）が届くまでは、その支度を飛ばす */}
+      <p className="nd-note">{t("local.control.prep.handoffSkipped")}</p>
+      {prep.overdue ? (
+        <p role="status" data-part="control-prep-overdue">
+          {t("local.control.prep.overdue")}
+        </p>
+      ) : null}
+      <div className="nd-control-buttons">
+        <Button data-control="force-now" disabled={busy} onClick={control.forceNow}>
+          {t("local.control.prep.forceNow")}
+        </Button>
+        {control.container.state === "stopping" ? (
+          <Button data-control="cancel" disabled={busy} onClick={control.cancel}>
+            {t("local.control.prep.cancel")}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /** 途中であること・失敗の直し方・残っている変更の数・支度で済まなかったもの・操作の結果と、確かめのダイアログ */
 export function ControlNotices({ control }: { control: SessionControl }) {
   const { t } = useI18n();
@@ -305,6 +372,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
           <WorkingNote label={t(progress)} />
         </div>
       )}
+      {control.prep === null ? null : <PrepNotes control={control} />}
       {/* 再起動の停止の後に再開を断られたときは、停止中のまま理由を出す */}
       {(container.state === "failed" || container.state === "stopped") && container.problem !== null ? (
         <p role="alert" data-part="control-problem">

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import { ControlButtons, controlBlock, ControlNotices, useSessionControl } from "../src/screens/local/session-control.tsx";
+import { ControlButtons, controlBlock, ControlNotices, prepOf, useSessionControl } from "../src/screens/local/session-control.tsx";
 import { useResume } from "../src/screens/local/session-secrets.tsx";
 import { act } from "react";
 import { click, render, unmountAll } from "./support/render.tsx";
@@ -19,7 +19,7 @@ const container = (over: Record<string, unknown> = {}) =>
 
 function Probe({ held, at, online }: { held: ContainerRow; at: MachineRow | null; online: boolean }) {
   const client = { call: vi.fn() } as unknown as RouteClient<"R17">;
-  const control = useSessionControl({ client, io: { online: () => online, device: null } as unknown as ScreenIo, container: held, machine: at, teamId: TEAM, returnTo: "/", reload: () => {} });
+  const control = useSessionControl({ client, io: { online: () => online, device: null, clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") } } as unknown as ScreenIo, container: held, machine: at, teamId: TEAM, returnTo: "/", reload: () => {} });
   return control === null ? null : (
     <>
       <ControlButtons control={control} only={["restart", "stop", "resume", "delete"]} />
@@ -110,5 +110,24 @@ describe("停止・再開・削除のボタン", () => {
     // 数えられなかったときは、0 件と見せない
     const unknown = show(container({ state: "stopped", unsaved: { changes: 0, commits: 0, stashes: 0, unknown: true } }));
     expect(unknown.querySelector('[data-part="control-unsaved"]')!.textContent).not.toContain("0 件");
+  });
+});
+
+describe("止める前の支度の進み（#1494）", () => {
+  const NOW = Date.parse("2026-01-03T00:00:00.000Z");
+  const at = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+
+  it("止める途中と削除の途中だけ、支度の段階を返し、段階の上限（区切り 150 秒・push 60 秒）を過ぎたかを見る", () => {
+    expect(prepOf(container({ state: "stopping", step: "settle", updated_at: at(149) }), NOW)).toEqual({ step: "settle", overdue: false });
+    expect(prepOf(container({ state: "stopping", step: "settle", updated_at: at(151) }), NOW)).toEqual({ step: "settle", overdue: true });
+    expect(prepOf(container({ state: "deleting", step: "push", updated_at: at(61) }), NOW)).toEqual({ step: "push", overdue: true });
+    // 止める段階には上限を置かない（nd ランタイムが打ち切る）
+    expect(prepOf(container({ state: "stopping", step: "stop", updated_at: at(9999) }), NOW)).toEqual({ step: "stop", overdue: false });
+  });
+
+  it("強制で止めている途中と、支度の外（動いている・準備の段階）は null", () => {
+    expect(prepOf(container({ state: "stopping", step: "settle", force: true, updated_at: at(0) }), NOW)).toBeNull();
+    expect(prepOf(container({ state: "running", step: null, updated_at: at(0) }), NOW)).toBeNull();
+    expect(prepOf(container({ state: "resuming", step: "image", updated_at: at(0) }), NOW)).toBeNull();
   });
 });
