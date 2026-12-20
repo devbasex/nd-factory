@@ -396,7 +396,8 @@
       "handover_blocked": "The text contains the work repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
-      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub"
+      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
+      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused"
     }
   },
   "held": {
@@ -3313,8 +3314,10 @@
       },
       "stop": "Stop",
       "resume": "Resume",
+      "restart": "Restart",
       "delete": "Delete",
       "stopSent": "Stop requested",
+      "restartSent": "Restart requested. The session will stop and then resume",
       "deleteSent": "Delete requested",
       "state": {
         "preparing": "Preparing",
@@ -3326,6 +3329,7 @@
       "progress": {
         "preparing": "Preparing the session",
         "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
+        "restarting": "Restarting. The session resumes right after it stops",
         "deleting": "Checking for unsaved changes and deleting"
       },
       "unsaved": {
@@ -3334,11 +3338,6 @@
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
       "confirm": {
-        "stop": {
-          "title": "Stop this session?",
-          "body": "The work is paused at a good point before stopping. This takes up to 120 seconds; after that, the current step is discarded. The conversation and the work are kept, and you can resume later.",
-          "action": "Stop session"
-        },
         "delete": {
           "title": "Delete this session?",
           "body": "This deletes the container and the work in it, and cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",

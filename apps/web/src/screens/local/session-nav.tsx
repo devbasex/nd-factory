@@ -380,7 +380,7 @@ function RowControl({ client, io, container, machine, feed, shown, returnTo }: {
       {canRename(container) ? (
         <MenuGroup labelKey="local.control.group.session">
           <RenameItem client={client} io={io} container={container} shown={shown} returnTo={returnTo} reload={feed.reload} />
-          <ControlItems control={control} only={["stop", "resume"]} />
+          <ControlItems control={control} only={["restart", "stop", "resume"]} />
         </MenuGroup>
       ) : null}
       <ControlGroup control={control} only={["delete"]} />

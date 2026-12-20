@@ -35,7 +35,7 @@ const container = (over: Record<string, unknown>) => ({
 const become = (world: LocalWorld, over: Record<string, unknown>) => {
   world.replies["session_containers.list"] = listOf([container(over)]);
 };
-const accept = (world: LocalWorld, name: "stop" | "resume" | "delete", state: string) => {
+const accept = (world: LocalWorld, name: "stop" | "resume" | "restart" | "delete", state: string) => {
   world.replies[`session_containers.${name}`] = { ok: true, item: { session_id: SES, state } };
 };
 const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
@@ -58,16 +58,15 @@ async function openTalk(page: Page, prepare: (world: LocalWorld) => void = () =>
   return world;
 }
 
-test("動いているセッションを停止し、停止中の会話から再開すると、準備の画面を経て会話へ戻る", async ({ page }) => {
+test("動いているセッションを確かめずに停止し、停止中の会話から再開すると、準備の画面を経て会話へ戻る", async ({ page }) => {
   const world = await openTalk(page);
   const head = page.locator(".nd-local-head");
   await head.getByRole("button", { name: "操作" }).click();
-  await head.getByRole("button", { name: "停止", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "セッションを停止しますか" });
-  await expect(dialog).toContainText("最長 120 秒");
   accept(world, "stop", "stopping");
   become(world, { state: "stopping", step: "stop" });
-  await dialog.getByRole("button", { name: "停止する" }).click();
+  // 停止は再開すれば続けられるので、確かめのダイアログを出さずにすぐ送る（#1494）
+  await head.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(head.locator('[data-part="control-progress"]')).toContainText("最長 120 秒");
   expect(sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
 
@@ -96,6 +95,37 @@ test("動いているセッションを停止し、停止中の会話から再�
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
 });
 
+// 再起動（#1494。session-containers.md の「再起動」）。停止から再開までは API と nd ランタイムが進め、画面は指示を 1 回送るだけ
+test("「⋯」の「再起動」は確かめずにすぐ送り、再起動の進みを出し、再開して動き出すと会話へ戻る。途中は停止と削除で取りやめられる（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  await head.getByRole("button", { name: "操作" }).click();
+  accept(world, "restart", "stopping");
+  become(world, { state: "stopping", step: "stop", restarting: true });
+  await head.getByRole("button", { name: "再起動", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
+  expect(sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  // 再起動の途中は、停止と削除で再開を取りやめられる
+  await head.getByRole("button", { name: "操作" }).click();
+  await expect(head.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+  await expect(head.getByRole("button", { name: "削除", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // マシンが止めた後に、API が再開を指示し、動き出した
+  become(world, { state: "resuming", step: "claude" });
+  become(world, {});
+  await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(new RegExp(`${TALK}$`));
+});
+
+test("再起動の停止の後に再開を断られたら、停止中のまま理由と「再開」を出す（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  become(world, { state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } });
+  const head = page.locator(".nd-local-head");
+  await expect(head.locator('[data-part="control-problem"]')).toContainText("再開できませんでした", { timeout: 10_000 });
+  await expect(page.locator('[data-control="resume"]:visible')).toBeVisible();
+});
+
 // 動いているセッションへシークレットを後から渡す（#1440。docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）
 const GIVEN = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
 const ASKED = "sec_01935b4e-7c2a-7d10-8f3e-00000000f402";
@@ -111,6 +141,18 @@ const openGive = async (page: Page): Promise<Locator> => {
   return page.getByRole("dialog", { name: "シークレットを渡しますか" });
 };
 const gave = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_secrets.give").map((c) => c.item);
+
+test("「シークレットを渡す」の再開が要る知らせから、再起動を始められる（#1494）", async ({ page }) => {
+  const world = await openTalk(page, (at) => {
+    become(at, {});
+    offered(at);
+  });
+  const dialog = await openGive(page);
+  accept(world, "restart", "stopping");
+  await dialog.locator('[data-part="give-resume"]').getByRole("button", { name: "再起動" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+});
 
 test("動いているセッションに、まだ渡していないシークレットを選んで渡す（#1440）", async ({ page }) => {
   const world = await openTalk(page, (at) => {
@@ -144,7 +186,7 @@ for (const { why, live, shown } of [
     const dialog = await openGive(page);
     await expect(dialog.locator('[data-part="give-ask"]')).toBeVisible();
     await expect(dialog.locator('[data-part="give-resume"]')).toHaveCount(shown);
-    if (shown === 1) await expect(dialog.locator('[data-part="give-resume"]')).toHaveText("この仕組みの前に始めたセッションです。渡したものは、1 回再開すると届きます。");
+    if (shown === 1) await expect(dialog.locator('[data-part="give-resume"]')).toContainText("この仕組みの前に始めたセッションです。渡したものは、1 回再開すると届きます。");
     // どちらでも渡す操作は受ける（仕組みの前のセッションでは、次の再開の初期の選択に入る）
     await dialog.getByLabel("ACME_API_KEY").check();
     await expect(dialog.getByRole("button", { name: "渡す", exact: true })).toBeEnabled();
@@ -284,7 +326,6 @@ test("一覧の行からも、停止・再開・削除ができる", async ({ pa
   accept(world, "stop", "stopping");
   become(world, { state: "stopped" });
   await row.getByRole("button", { name: "停止", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "停止する" }).click();
 
   const folded = page.locator('.nd-sessions [data-group="stopped"]');
   await folded.locator("summary").click({ timeout: 10_000 });
@@ -509,7 +550,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
       ...(page.viewportSize()!.width < 640 ? [[null, "ID S12 をコピー"]] : []),
       ["表示", "内部の行と思考を表示"],
       ["ツール", "シークレットを渡す", "ターミナルに接続"],
-      ["セッション", "停止"],
+      ["セッション", "再起動", "停止"],
       [null, "削除"],
     ]);
     await checkShape(page, panel, ".nd-local-head");
@@ -522,7 +563,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
     const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
     await row.getByRole("button", { name: "acme-organizer の操作" }).click();
     const panel = row.locator(".nd-menu-panel");
-    expect(await groupsOf(panel)).toEqual([[null, "ID S12 をコピー"], ["表示", "左ペインに固定"], ["セッション", "名前を変更", "停止"], [null, "削除"]]);
+    expect(await groupsOf(panel)).toEqual([[null, "ID S12 をコピー"], ["表示", "左ペインに固定"], ["セッション", "名前を変更", "再起動", "停止"], [null, "削除"]]);
     await checkShape(page, panel, '.nd-sessions [data-local-session="claude-1"]');
     await checkDelete(page, panel);
   });
@@ -532,7 +573,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
       at.machine = machineRow({ ...at.machine, state: "offline" });
     });
     const { panel } = await openMenu(page);
-    for (const name of ["停止", "削除"]) {
+    for (const name of ["再起動", "停止", "削除"]) {
       const item = panel.getByRole("button", { name, exact: true });
       await expect(item).toBeDisabled();
       await expect(item).toHaveAccessibleDescription("オフライン");
@@ -541,7 +582,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
     }
     // PC がつながっていなくても押せる項目には、理由を出さない
     await expect(panel.getByRole("button", { name: "シークレットを渡す" })).toBeEnabled();
-    await expect(panel.locator('[data-part="menu-reason"]')).toHaveCount(2);
+    await expect(panel.locator('[data-part="menu-reason"]')).toHaveCount(3);
     await checkShape(page, panel, ".nd-local-head");
   });
 
@@ -550,7 +591,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
     const { opener, panel } = await openMenu(page);
     const toggle = panel.getByRole("switch", { name: "内部の行と思考を表示" });
     const item = (name: string) => panel.getByRole("button", { name, exact: true });
-    for (const next of [toggle, item("シークレットを渡す"), item("ターミナルに接続"), item("停止"), item("削除"), toggle]) {
+    for (const next of [toggle, item("シークレットを渡す"), item("ターミナルに接続"), item("再起動"), item("停止"), item("削除"), toggle]) {
       await page.keyboard.press("ArrowDown");
       await expect(next).toBeFocused();
     }
@@ -584,7 +625,7 @@ test.describe("「⋯」のメニュー（#1496）", () => {
       await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
       const { panel } = await openMenu(page);
       const items = panel.locator(".nd-menu-item");
-      await expect(items).toHaveCount(6);
+      await expect(items).toHaveCount(7);
       const covered = await items.evaluateAll((all) =>
         all.flatMap((el) => {
           const r = el.getBoundingClientRect();
