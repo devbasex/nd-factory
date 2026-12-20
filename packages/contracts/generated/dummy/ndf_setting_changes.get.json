@@ -172,6 +172,22 @@
             "text": "remote rejected",
             "created_at": "2026-01-02T23:58:00.000Z",
             "updated_at": "2026-01-02T23:58:30.000Z"
+          },
+          {
+            "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e609",
+            "repository": "acme/web",
+            "changes": [],
+            "state": "conflict",
+            "number": null,
+            "conflicts": [],
+            "problem": null,
+            "text": "",
+            "created_at": "2026-01-02T23:58:00.000Z",
+            "updated_at": "2026-01-02T23:58:30.000Z",
+            "dockerfile": "write",
+            "dockerfile_conflict": {
+              "current": "FROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get update && apt-get install -y graphviz\n"
+            }
           }
         ]
       }

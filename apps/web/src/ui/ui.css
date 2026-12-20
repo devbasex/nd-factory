@@ -3733,22 +3733,22 @@ li[data-step-state="done"] .nd-setup-no {
   text-align: end;
 }
 .nd-docs-body :is(.hljs-comment, .hljs-quote, .hljs-meta) {
-  color: var(--color-muted);
+  color: var(--color-code-comment);
 }
 .nd-docs-body :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type, .hljs-tag, .hljs-name) {
-  color: var(--color-tone-running-text);
+  color: var(--color-code-keyword);
 }
 .nd-docs-body :is(.hljs-string, .hljs-regexp, .hljs-addition) {
-  color: var(--color-tone-waiting-text);
+  color: var(--color-code-string);
 }
 .nd-docs-body :is(.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-symbol) {
-  color: var(--color-tone-done-text);
+  color: var(--color-code-number);
 }
 .nd-docs-body .hljs-deletion {
-  color: var(--color-tone-failed-text);
+  color: var(--color-code-deletion);
 }
 .nd-docs-body .hljs-title {
-  color: var(--color-link);
+  color: var(--color-code-title);
 }
 @media (max-width: 639px) {
   .nd-docs[data-chosen="false"] > :not(.nd-docs-version) {

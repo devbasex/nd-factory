@@ -48,7 +48,7 @@ test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
 });
 
-test("最初の 1 人は、5 つのステップを R18 の中で進め、終えると左の列の「セットアップ」が消える", async ({ page }) => {
+test("最初の 1 人は、6 つのステップを R18 の中で進め、終えると左の列の「セットアップ」が消える", async ({ page }) => {
   const world = await firstSetupWorld(page);
   await serveLocal(page, world);
   await signIn(page, "/");
@@ -56,8 +56,8 @@ test("最初の 1 人は、5 つのステップを R18 の中で進め、終え�
   // 最初の画面からセットアップへ移る
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "nd-factory へようこそ" })).toBeVisible();
-  await expect(page.locator("[data-setup-step]")).toHaveCount(5);
-  await expect(entry(page)).toContainText("あと 5 ステップ");
+  await expect(page.locator("[data-setup-step]")).toHaveCount(6);
+  await expect(entry(page)).toContainText("あと 6 ステップ");
   await expect(step(page, "github")).toHaveAttribute("data-step-state", "blocked");
 
   // 1. チームを作成。名前の入った欄の「作成」をその場で押し、ダイアログを開かない。作っても R9 へ移らない
@@ -171,5 +171,6 @@ test("途中で閉じて開き直すと、最初の画面から続きのステ�
   await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done");
   await expect(step(page, "auth")).toHaveAttribute("data-step-state", "open");
-  await expect(entry(page)).toContainText("あと 3 ステップ");
+  // GitHub App 連携・ndf-home の作成・NDF の認証・最初のセッション
+  await expect(entry(page)).toContainText("あと 4 ステップ");
 });

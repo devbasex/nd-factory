@@ -1,10 +1,11 @@
 import { type MachineNdfPull, NDF_CHANGE_BATCH_MAX, type NdfPullResult } from "@nd-factory/contracts/machine-endpoint";
-import { type MachineRow, NDF_PC_PLACE, ndfPullCodec, ndfPullKey, type NdfPullRow, type NdfRepositoryChange, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, NDF_PC_PLACE, type NdfDockerfileChange, ndfPullCodec, ndfPullKey, type NdfPullRow, type NdfRepositoryChange, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId } from "@nd-factory/core/ids";
 import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
+import { SESSION_DOCKERFILE_PATH, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import { allowedRepository } from "./containers.ts";
@@ -32,18 +33,26 @@ export const readPulls = async (db: Db, machineId: string): Promise<NdfPullRow[]
 const isWaiting = (row: NdfPullRow): boolean => row.state === "pending" || row.state === "handed";
 export const isExpiredPull = (row: NdfPullRow, nowMs: number): boolean => isWaiting(row) && nowMs - Date.parse(row.created_at) >= KEEP_MS;
 
-type Patch = Partial<Pick<NdfPullRow, "state" | "number" | "conflicts" | "problem" | "text">>;
+type Patch = Partial<Pick<NdfPullRow, "state" | "number" | "conflicts" | "dockerfile_conflict" | "problem" | "text">>;
 // 終えていない変更は、期限が切れたことをフロントで知らせる間も残す
 const patched = (row: NdfPullRow, patch: Patch & Pick<NdfPullRow, "state">, nowMs: number, onConflict: TransactItem["onConflict"]): TransactItem =>
   patchedRow(ndfPullKey(row), row.version, { ...patch, expire_at: expireAt(nowMs + (patch.state === "handed" || patch.state === "open" ? 2 * KEEP_MS : KEEP_MS)) }, nowMs, onConflict);
 
 export const withdrawnPull = (row: NdfPullRow, nowMs: number): TransactItem => patched(row, { state: "withdrawn" }, nowMs, "state_mismatch");
 
-type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly place: string; readonly changes: readonly NdfRepositoryChange[] };
+type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly place: string; readonly changes: readonly NdfRepositoryChange[]; readonly dockerfile?: NdfDockerfileChange };
+
+// プロジェクトの Dockerfile を変える Pull Request を断る理由（session-images.md の「編集のしかた」）。主リポジトリのセッションに限り、守りの検査を通ったものだけを受ける
+function dockerfileRefusal(machine: Pick<MachineRow, "runtime_version" | "runtime_features">, primary: boolean, dockerfile: NdfDockerfileChange): HandlerOutput | null {
+  if (!supportsFeature(machine, "session_dockerfile")) return refuse(409, "runtime_outdated");
+  if (!primary) return refuse(409, "ndf_setting_invalid");
+  if (dockerfile.content === null) return dockerfile.expected === null ? refuse(409, "ndf_setting_changed") : null;
+  return sessionDockerfileViolations(dockerfile.content).length > 0 ? refuse(409, "ndf_setting_invalid") : null;
+}
 
 // 変える先は、見ているセッションのリポジトリだけ。PC がオフラインでも受け、つながったら渡す
 export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
-  const { project_id, machine_id, place, changes } = raw as CreateItem;
+  const { project_id, machine_id, place, changes, dockerfile } = raw as CreateItem;
   const { principal } = ctx;
   const machine = principal.kind === "human" ? await ownMachine(ctx, machine_id) : null;
   if (principal.kind !== "human" || machine === null) return NOT_FOUND;
@@ -54,14 +63,21 @@ export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) 
   const allowed = await allowedRepository(ctx.db, machine, project_id, container.repository);
   if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
   const nowMs = ctx.clock.epochMs();
-  // 効く範囲がセッションの外に広がるので、セッションの中の定義は使わない
-  const definitions = await readDefinitions(ctx.db, machine.machine_id, NDF_PC_PLACE, nowMs);
-  if (definitions === null) return refuse(409, "ndf_setting_not_read");
-  if (new Set(changes.map((c) => c.key)).size !== changes.length) return refuse(409, "ndf_setting_invalid");
-  for (const { key, value, expected } of changes) {
-    if (value === null && expected === null) return refuse(409, "ndf_setting_changed");
-    const refusal = ndfSettingRefusal(definitions.find((d) => d.key === key), "repo", value);
-    if (refusal !== null) return refuse(409, refusal);
+  if (changes.length === 0 && dockerfile === undefined) return refuse(409, "ndf_setting_invalid");
+  if (dockerfile !== undefined) {
+    const refusal = dockerfileRefusal(machine, allowed.repository.primary, dockerfile);
+    if (refusal !== null) return refusal;
+  }
+  if (changes.length > 0) {
+    // 効く範囲がセッションの外に広がるので、セッションの中の定義は使わない
+    const definitions = await readDefinitions(ctx.db, machine.machine_id, NDF_PC_PLACE, nowMs);
+    if (definitions === null) return refuse(409, "ndf_setting_not_read");
+    if (new Set(changes.map((c) => c.key)).size !== changes.length) return refuse(409, "ndf_setting_invalid");
+    for (const { key, value, expected } of changes) {
+      if (value === null && expected === null) return refuse(409, "ndf_setting_changed");
+      const refusal = ndfSettingRefusal(definitions.find((d) => d.key === key), "repo", value);
+      if (refusal !== null) return refuse(409, refusal);
+    }
   }
   const now = new Date(nowMs).toISOString();
   const row = {
@@ -73,6 +89,7 @@ export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) 
     place,
     repository: allowed.repository.github_repo,
     changes: [...changes],
+    ...(dockerfile === undefined ? {} : { dockerfile }),
     state: "pending" as const,
     number: null,
     conflicts: [],
@@ -85,7 +102,11 @@ export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) 
   return {
     result: { ok: true, item: { change_id: row.change_id, state: row.state } },
     writes: [putIfAbsent({ table: "local", item: rowToCreate(ndfPullCodec, row), onConflict: "fail" })],
-    auditSettings: changes.map(({ key, value, expected }) => ({ scope: "repo", key, action: value === null ? "remove" : expected === null ? "add" : "change" })),
+    // Dockerfile の変更は、ファイルの場所をキーにして残す。中身は残さない
+    auditSettings: [
+      ...changes.map(({ key, value, expected }) => ({ scope: "repo" as const, key, action: value === null ? ("remove" as const) : expected === null ? ("add" as const) : ("change" as const) })),
+      ...(dockerfile === undefined ? [] : [{ scope: "repo" as const, key: SESSION_DOCKERFILE_PATH, action: dockerfile.content === null ? ("remove" as const) : dockerfile.expected === null ? ("add" as const) : ("change" as const) }]),
+    ],
     afterCommit: async () => {
       await wakeMachines(deps, ctx.db, principal.userId, { type: "settings", machineId: machine.machine_id });
     },
@@ -116,7 +137,8 @@ export async function pullsForMachine(db: Db, machine: Owned, nowMs: number): Pr
       continue;
     }
     if (row.state === "pending" && !(await writeAtomically(db, [patched(row, { state: "handed" }, nowMs, "fail")])).ok) continue;
-    pulls.push({ change_id: row.change_id, team_id: allowed.teamId, repository: row.repository, number: row.state === "open" ? row.number : null, changes: row.state === "open" ? [] : row.changes });
+    const open = row.state === "open";
+    pulls.push({ change_id: row.change_id, team_id: allowed.teamId, repository: row.repository, number: open ? row.number : null, changes: open ? [] : row.changes, ...(open || row.dockerfile === undefined ? {} : { dockerfile: row.dockerfile }) });
   }
   return pulls.length === 0 ? null : { enabled_team_ids: [...new Set(pulls.map((p) => p.team_id))], pulls };
 }

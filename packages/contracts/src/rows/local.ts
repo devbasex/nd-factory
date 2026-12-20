@@ -815,6 +815,8 @@ export const QUEUE_STEPS_MAX = 30;
 // 題・工程の出力の末尾の長さ（字）の上限。理由の上限（QUEUE_REASON_MAX）は、コンテナの行が使うので上に置く
 export const QUEUE_TITLE_MAX = 256;
 export const QUEUE_OUTPUT_MAX = 4_000;
+// 確認の Issue 1 つが確かめる元の Issue の番号の数の上限
+export const QUEUE_VERIFIES_MAX = 50;
 // NDF の状態と種類の語
 const queueWord = z.string().min(1).max(32);
 // 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
@@ -834,8 +836,9 @@ export const queueItem = z.strictObject({
   github: githubRepo.optional(),
   // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
   since: utcDateTime.optional(),
-  // マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号（同じリポジトリ）。ほかの項目と、返さない前の NDF では無い（#1580）
-  verifies: z.int().min(1).optional(),
+  // マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号の一覧（同じリポジトリ。重ねず小さい順）。1 つの確かめが環境ごとに
+  // 複数の Issue をまとめる。ほかの項目と、返さない前の NDF では無い（#1580）
+  verifies: z.array(z.int().min(1)).min(1).max(QUEUE_VERIFIES_MAX).optional(),
 });
 export type QueueItem = z.infer<typeof queueItem>;
 // 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）
@@ -1173,10 +1176,19 @@ export const ndfPullState = z.enum(["pending", "handed", "open", "merged", "clos
 export type NdfPullState = z.infer<typeof ndfPullState>;
 export const ndfPullProblem = z.enum(["github_login_required", "repo_not_writable", "repo_not_allowed", "clone_failed", "push_refused", "setting_refused", "pull_request_failed"]);
 export type NdfPullProblem = z.infer<typeof ndfPullProblem>;
-// PC が返す中身。number は Pull Request の番号（無ければ null）、text は失敗の理由
+// プロジェクトの Dockerfile（主リポジトリの .ndf/session.Dockerfile）の大きさの上限（バイト。UTF-8）。守りの検査（packages/core の session-dockerfile.ts）もこれで測る
+export const SESSION_DOCKERFILE_MAX_BYTES = 64 * 1024;
+const dockerfileText = z.string().min(1).max(SESSION_DOCKERFILE_MAX_BYTES);
+// リポジトリの変更で、プロジェクトの Dockerfile を書くこと（docs/nd-factory/detail/session-images.md の「編集のしかた」）。content は書く中身で、null なら消す。
+// expected は、フロントが見ていた中身の SHA-256（UTF-8 の中身の 16 進）で、無いと見ていたか、まだ読んでいなければ null。宛て先の今の中身と違えば書かない
+export const ndfDockerfileChange = z.strictObject({ content: dockerfileText.nullable(), expected: sha256Hex.nullable() });
+export type NdfDockerfileChange = z.infer<typeof ndfDockerfileChange>;
+// PC が返す中身。number は Pull Request の番号（無ければ null）、text は失敗の理由。
+// dockerfile_conflict は、宛て先の Dockerfile がフロントの見ていた中身と違ったときだけ付け、宛て先の今の中身（無ければ null）を持つ
 export const ndfPullOutcome = {
   number: z.int().min(1).nullable(),
   conflicts: z.array(z.strictObject({ key: ndfSettingKey, current: seenValue })).max(NDF_PULL_CHANGES_MAX),
+  dockerfile_conflict: z.strictObject({ current: dockerfileText.nullable() }).optional(),
   problem: ndfPullProblem.nullable(),
   text: z.string().max(NDF_SETTING_TEXT_MAX),
 };
@@ -1187,7 +1199,10 @@ export const ndfPullRow = overwriteRow(1, {
   project_id: idOf("prj"),
   place: idOf("ses"),
   repository: githubRepo,
-  changes: z.array(ndfRepositoryChange).min(1).max(NDF_PULL_CHANGES_MAX),
+  // ndf設定の変更。Dockerfile だけを変えるときは空
+  changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX),
+  // プロジェクトの Dockerfile の変更。変えなければ無い
+  dockerfile: ndfDockerfileChange.optional(),
   state: ndfPullState,
   ...ndfPullOutcome,
   created_at: utcDateTime,

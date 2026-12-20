@@ -809,6 +809,19 @@
         "save": "Save settings",
         "saved": "Settings saved"
       },
+      "theme": {
+        "names": {
+          "standard": "Standard (follows the OS light or dark setting)",
+          "light-modern": "Light Modern (light)",
+          "quiet-light": "Quiet Light (light)",
+          "solarized-light": "Solarized Light (light)",
+          "dark-modern": "Dark Modern (dark)",
+          "monokai": "Monokai (dark)",
+          "solarized-dark": "Solarized Dark (dark)"
+        },
+        "saved": "Color theme saved",
+        "reverted": "The color theme could not be saved, so the previous color theme is back. {{reason}}"
+      },
       "locales": {
         "ja": "Japanese",
         "en": "English"
@@ -1074,7 +1087,28 @@
         "failed": "Could not process",
         "documentPlacesSaved": "Document location saved"
       },
-      "lostSecrets": "These secrets registered in this project are not carried over and can no longer be used"
+      "lostSecrets": "These secrets registered in this project are not carried over and can no longer be used",
+      "sessionImage": {
+        "title": "Session image",
+        "lead": "Write the tools this project's sessions need as a Dockerfile in {{path}} of {{repository}}. FROM is limited to ${ND_SESSION_IMAGE} (the common image). After the pull request is merged, it applies to new sessions and the next resume.",
+        "noSession": "Start a session (not a consultation) on {{repository}} to create the pull request from that session's PC.",
+        "field": "Contents of {{path}}",
+        "blankNote": "If the repository already has a Dockerfile, no pull request is created and its current contents are shown. Edit from the current contents.",
+        "removeNote": "Creating with an empty field removes the Dockerfile.",
+        "conflict": "The repository's Dockerfile differs from the contents you started from, so no pull request was created. Current contents:",
+        "conflictNone": "The repository has no Dockerfile, so no pull request was created.",
+        "startFrom": "Edit from the current contents",
+        "violation": "Line {{line}}: {{rule}}",
+        "rules": {
+          "from": "FROM must be ${ND_SESSION_IMAGE} or the name of an earlier stage",
+          "copy_from": "COPY --from must be the name of an earlier stage",
+          "mount_from": "The from of RUN --mount must be the name of an earlier stage",
+          "syntax": "The # syntax= directive is not allowed",
+          "onbuild": "ONBUILD is not allowed",
+          "secret": "Contains text shaped like a secret. Secrets cannot be written in the Dockerfile",
+          "too_large": "The Dockerfile is larger than 64 KiB"
+        }
+      }
     },
     "projectNew": {
       "sections": {
@@ -1318,6 +1352,12 @@
           "title": "Join a team",
           "value": "Teams you joined: {{teams}}"
         },
+        "home": {
+          "title": "Create ndf-home",
+          "lead": "Your own private repository for ideas, records, and a copy of your settings. This opens the new repository page on GitHub with the name filled in. After you create it, you can select it in the next GitHub App installation.",
+          "later": "Create later",
+          "laterNote": "You can create it any time from ndf-home in the Account settings."
+        },
         "github": {
           "title": "Connect GitHub",
           "lead": "Install the GitHub App and choose the repositories to develop in. When you finish on GitHub, you come back here and the connection is done.",
@@ -1474,6 +1514,18 @@
     },
     "work": {
       "teamName": "ndf-home",
+      "home": {
+        "title": "Create ndf-home",
+        "name": "Repository name",
+        "nameNote": "It is created as a private repository under your account. You can keep using it even if you rename it on GitHub later",
+        "create": "Create on GitHub",
+        "unmarked": "{{repository}} exists but has no ndf-home mark (ndf-home.json). nd-factory does not write to unrelated repositories, so create one with another name",
+        "connectLead": "{{repository}} has the ndf-home mark. It was used on another server. Connect it instead of creating a new one",
+        "connect": "Connect",
+        "adoptLead": "{{repository}} is empty. Use it as your ndf-home?",
+        "adopt": "Use as is",
+        "existing": "Choose an existing repository"
+      },
       "lead": "Register the repository where you keep your own plans and work documents to read its themes and documents here. Only you can see them",
       "storage": "Documents are read from GitHub and are not stored on the server. This device keeps only the list of themes and the themes you open, encrypted, for 14 days",
       "start": "Start registration",
@@ -2371,6 +2423,10 @@
         "required": "Choose a time zone",
         "tooLong": "The time zone name is too long",
         "invalid": "Choose the time zone again"
+      },
+      "color_theme": {
+        "label": "Color theme",
+        "invalid": "Choose the color theme again"
       }
     },
     "machines_create": {
@@ -3155,8 +3211,7 @@
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
       "releaseName": "Release ({{name}})",
-      "verify": "Check",
-      "verifyOf": "Check of #{{issue}}",
+      "verifyOf": "Check of {{issues}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {
@@ -4099,7 +4154,9 @@
           "push_refused": "GitHub refused the push to the branch. Check the repository rules.",
           "setting_refused": "NDF refused the change.",
           "pull_request_failed": "Could not create the pull request on GitHub."
-        }
+        },
+        "dockerfile": "Change {{path}}",
+        "dockerfileRemove": "Remove {{path}}"
       }
     },
     "authSetup": {

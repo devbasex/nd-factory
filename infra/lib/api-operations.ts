@@ -92,6 +92,7 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "documents.get",
   "documents.search",
   "documents.history",
+  "ndf_homes.list",
   "work_repositories.create",
   "themes.list",
   "themes.get",

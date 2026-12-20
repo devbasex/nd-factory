@@ -340,6 +340,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
 | 画面のアクションと確認のダイアログを減らす（設計の承認を待つ） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
+| 会話の入力欄の音声入力（設計の承認を待つ） | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
 | フロントのパネルの配置（設計の承認を待つ） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
@@ -352,7 +353,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | # | 機能 | 利用者 | 場面 | 今 |
 | --- | --- | --- | --- | --- |
 | F1 | Google か GitHub でサインイン・サインアウトし、ログインをつなぐ・外す | A1〜A3 | 全部 | できる |
-| F2 | 言語・対話の言語・時刻帯・呼び名と、外部のリンクを確認せずに開くドメインを決める。[退会する](detail/users-and-teams.md#退会とチームの削除) | A1〜A3 | S12 | できる |
+| F2 | 言語・対話の言語・時刻帯・呼び名・[配色テーマ](detail/web-foundation.md#配色テーマ)と、外部のリンクを確認せずに開くドメインを決める。[退会する](detail/users-and-teams.md#退会とチームの削除) | A1〜A3 | S12 | できる |
 | F3 | チームを作り、人を招き、役割を変え、外す。自分で抜ける。[チームを消す](detail/users-and-teams.md#退会とチームの削除)（持ち主だけ） | A3 | S8 | できる |
 | F4 | プロジェクトを作り、チームへ割り当てる | A3 | S7 | できる |
 | F5 | GitHub App を入れ、リポジトリを登録し、外す | A3・A4 | S7 | できる |
@@ -389,7 +390,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、画面から送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/dev-containers.md#開発コンテナを作り直さずに表示する)） |
 | F41 | 仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | できた（[ミッションモードの最初の画面と切り替え](detail/mission-mode.md)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |
-| F43 | ndf-home のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | 登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。テーマの画面での相談と、[書く前の差分](detail/work-repository.md#書く前の差分) を読んでから文書に書くこともできる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](detail/work-repository.md#既存のプロジェクトへ伝える)・[新しいプロジェクトにする](detail/work-repository.md#新しいプロジェクトにする)・[説明の資料にする](detail/work-repository.md#説明の資料にする) ができている（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[ndf-home で構想を進める場](mission-work.md)） |
+| F43 | ndf-home のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | ndf-home を作る・つなぐ（[ndf-home を作る・つなぐ](detail/work-repository.md#ndf-home-を作るつなぐ)）と、登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。GitHub で名前を変えても読める。テーマの画面での相談と、[書く前の差分](detail/work-repository.md#書く前の差分) を読んでから文書に書くこともできる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](detail/work-repository.md#既存のプロジェクトへ伝える)・[新しいプロジェクトにする](detail/work-repository.md#新しいプロジェクトにする)・[説明の資料にする](detail/work-repository.md#説明の資料にする) ができている（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[ndf-home で構想を進める場](mission-work.md)） |
 | F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始める画面で渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始める画面で選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
 

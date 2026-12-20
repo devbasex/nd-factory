@@ -21,7 +21,7 @@ const queued = (name: string, position: number) => ({
   title: TITLES[name] ?? null,
   position,
   waits: [{ kind: "slot", issues: [] }],
-  ...(name === "#14" ? { verifies: 9 } : {}),
+  ...(name === "#14" ? { verifies: [8, 9] } : {}),
 });
 
 /** 作り物のサーバーの様子。order は NDF の計画の待機中の並び、verdict は次の並び順の指示への NDF の答え */
@@ -36,6 +36,7 @@ const queueOf = (fake: Fake) => ({
   ...(fake.takes ? { order: true } : {}),
   items: [
     { kind: "issue", repo: "web", github: "acme/web", name: "#10", result: "running", reason: null, title: "CSV で書き出す", position: null, waits: null },
+    { kind: "issue", repo: "web", github: "acme/web", name: "#8", result: "verifying", reason: "check: ci: 一覧が出る", title: "一覧の改善", position: null, waits: null },
     { kind: "issue", repo: "web", github: "acme/web", name: "#9", result: "human_work", reason: "human: 実機で確かめる", title: "ログインの改善", position: null, waits: null },
     ...fake.order.map((name, i) => queued(name, i + 1)),
   ],
@@ -94,7 +95,7 @@ const waitingCard = (page: Page) => panel(page).locator('section[data-card="wait
 const rows = (page: Page) => waitingCard(page).locator("li[data-entry]");
 const rowOf = (page: Page, name: string) => waitingCard(page).locator(`li[data-entry^="web/${name}"]`);
 const handleOf = (page: Page, name: string) => rowOf(page, name).locator('[data-part="order-handle"] .nd-menu-button');
-const shownOrder = async (page: Page) => (await rows(page).evaluateAll((all) => all.map((li) => li.getAttribute("data-entry")))).map((key) => key?.replace(/^web\//, "").replace(/\/verify$/, ""));
+const shownOrder = async (page: Page) => (await rows(page).evaluateAll((all) => all.map((li) => li.getAttribute("data-entry")))).map((key) => key?.replace(/^web\//, ""));
 const isPhone = (page: Page) => page.viewportSize()!.width < 640;
 const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 
@@ -192,13 +193,17 @@ test("止まったセッションでは、動かす手を出さない", async ({
   await expect(panel(page).locator('[data-part="order-handle"]')).toHaveCount(0);
 });
 
-test("確認の Issue が待機中に並び、ほかの Issue と入れ替えられる。元の Issue の行から、待機中の確かめを指す", async ({ page }) => {
+test("確認の Issue が待機中に並び、ほかの Issue と入れ替えられる。確かめる元の Issue の番号の一覧が出て、どの元の行からも待機中の確かめを指す", async ({ page }) => {
   await open(page);
-  await expect(rowOf(page, "#14").locator('[data-part="verify-tag"]')).toHaveText("#9 の確認");
+  await expect(rowOf(page, "#14").locator('[data-part="verify-tag"]')).toHaveText("#8・#9 の確認");
   await handleOf(page, "#14").click();
   await menuItem(page, "#14", "1 つ上へ").click();
   await expect.poll(() => shownOrder(page)).toEqual(["#11", "#12", "#14", "#13"]);
   const done = panel(page).locator('section[data-card="human_work"]');
   await done.locator("summary").first().click();
   await expect(done.locator('li[data-entry="web/#9"] [data-line="state"]')).toHaveText("確認の Issue #14 が待機中");
+  // 1 つの確かめがまとめるもう 1 つの元の Issue（マージ後の確認待ち）の行からも、同じ確かめを指す
+  const finished = panel(page).locator('section[data-card="done"]');
+  await finished.locator("summary").first().click();
+  await expect(finished.locator('li[data-entry="web/#8"] [data-line="state"]')).toHaveText("確認の Issue #14 が待機中");
 });
