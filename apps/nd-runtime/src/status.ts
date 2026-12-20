@@ -183,11 +183,11 @@ type SigningFailure = { at: string; key_storage: KeyStoreKind; detail: string };
 const SIGNING_HINTS: Readonly<Record<KeyStoreKind, string>> = {
   secure_enclave:
     "Secure Enclave のキーは、この OS ユーザーが画面にログインしていない間は使えません（LaunchDaemon や SSH だけで動かす常駐など）。" +
-    "この OS ユーザーで画面にログインして install を実行するか、画面ログインの無い常駐で使うなら、画面で登録を解除して uninstall --purge を実行し、" +
-    "画面のコマンドに --key-storage file を付けて登録し直してください（キーをファイルに置きます）",
+    "この OS ユーザーで画面にログインして install を実行するか、画面ログインの無い常駐で使うなら、フロントで登録を解除して uninstall --purge を実行し、" +
+    "フロントのコマンドに --key-storage file を付けて登録し直してください（キーをファイルに置きます）",
   tpm:
     "TPM で署名できません。この OS ユーザーが /dev/tpmrm0 を読み書きできるか（tss グループ）と、openssl の tpm2 プロバイダを確認してください。" +
-    "直せないときは、画面で登録を解除して uninstall --purge を実行し、画面のコマンドに --key-storage file を付けて登録し直してください",
+    "直せないときは、フロントで登録を解除して uninstall --purge を実行し、フロントのコマンドに --key-storage file を付けて登録し直してください",
   file: "端末キーのファイル（状態ディレクトリの device-key.jwk）を読めません。ファイルがあり、この OS ユーザーが読めるかを確認してください",
 };
 

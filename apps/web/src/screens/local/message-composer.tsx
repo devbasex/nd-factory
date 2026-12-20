@@ -39,7 +39,7 @@ const shortStateOf = (input: LocalInput & { state: keyof typeof STATES }) =>
 const appendTo = (draft: string, text: string): string => (draft.trim() === "" ? text : `${draft}\n${text}`);
 
 // 外から入れる下書き。変わるたびに欄へ入れて、欄へ移る。送らない。
-// append は質問のカード（#624）と承認資料の「質問する」（#623）で、書きかけの後ろへ足す。replace は開始の画面（#627）で、欄の文と入れ替える
+// append は質問のカード（#624）と承認資料の「質問する」（#623）で、書きかけの後ろへ足す。replace は開始のページ（#627）で、欄の文と入れ替える
 export type ComposerPreset = { text: string; count: number; mode: "append" | "replace" };
 
 /** 空の案内を出しておく時間（ミリ秒） */

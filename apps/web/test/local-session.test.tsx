@@ -969,10 +969,10 @@ describe("会話の文", () => {
   const shown = (host: HTMLElement) => [...host.querySelectorAll("[data-message]")].map((m) => [m.querySelector(".nd-plain")?.textContent, m.getAttribute("data-message")]);
   // 会話の流れに出た、送った文の行の文と状態
   const rows = (host: HTMLElement) =>
-    [...host.querySelectorAll('[data-part="sent-state"]')].map((state) => [state.closest("article")?.querySelector(".nd-unit-body")?.textContent?.replace("画面から送信したメッセージ", ""), state.querySelector(".nd-badge")?.textContent?.slice(1)]);
+    [...host.querySelectorAll('[data-part="sent-state"]')].map((state) => [state.closest("article")?.querySelector(".nd-unit-body")?.textContent?.replace("フロントから送信したメッセージ", ""), state.querySelector(".nd-badge")?.textContent?.slice(1)]);
   // 画面から送った文が、会話ログに載った行（待つ hook が渡した形）
   const screenLine = (text: string) => {
-    const content = `<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n${text}\n</system-reminder>`;
+    const content = `<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n${text}\n</system-reminder>`;
     return JSON.stringify({ type: "user", uuid: `s-${text}`, timestamp: "2026-01-02T00:00:01.000Z", origin: { kind: "task-notification" }, message: { role: "user", content } });
   };
 
@@ -1006,7 +1006,7 @@ describe("会話の文", () => {
   it("Claude Code が会話ログで <status> を <\\status> に書き換えても、送った文の行は 1 つだけで、打ったとおりの文を出す（#1418）", async () => {
     const typed = "「流し始めました: <status>」の形で答えて";
     // 裏で待つ hook が渡した文を、Claude Code が知らせに包んで書いた行
-    const content = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n「流し始めました: <\\status>」の形で答えて\n</system-reminder>';
+    const content = '<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n「流し始めました: <\\status>」の形で答えて\n</system-reminder>';
     const logged = JSON.stringify({ type: "user", uuid: "s-1418", timestamp: "2026-01-02T00:00:01.000Z", origin: { kind: "task-notification" }, message: { role: "user", content } });
     const world = worldOf({ main: chunks([human(1), logged], 1000), inputs: [inputOf(1, "delivered", [typed])] });
     const { host } = await openWith(world);

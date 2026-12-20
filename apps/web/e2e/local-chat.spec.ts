@@ -295,7 +295,7 @@ test("届いていない文に理由が出て、端末が回答を待ってい�
 
 // 画面から送った文が、会話ログに載った行（待つ hook が渡した形）
 const screenLine = (id: string, text: string, at: string) => {
-  const content = `<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory の画面から送った）\n${text}\n</system-reminder>`;
+  const content = `<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n${text}\n</system-reminder>`;
   return JSON.stringify({ type: "user", uuid: `s-${id}`, timestamp: at, origin: { kind: "task-notification" }, message: { role: "user", content } });
 };
 // 送った文の行（流れの li）

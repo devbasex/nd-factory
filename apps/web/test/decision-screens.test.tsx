@@ -496,7 +496,7 @@ describe("承認の詳細（R6）", () => {
     const { host } = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "answer_unavailable", delivery_text: null }] });
     await ready(host);
     const note = host.querySelector('[data-delivery="failed"]')!;
-    expect(note.textContent).toContain("画面からの回答を渡せませんでした");
+    expect(note.textContent).toContain("フロントからの回答を渡せませんでした");
     expect([...note.querySelectorAll("code")].map((c) => c.textContent)).toEqual([expect.stringMatching(/^ndf run \d+ --approve$/), expect.stringMatching(/^ndf run \d+ --reject /)]);
     expect(host.querySelector("[data-answers]")).not.toBeNull();
 

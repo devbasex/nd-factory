@@ -1,0 +1,4193 @@
+{
+  "description": "nd-factory の UI を指す語は「フロント」にした（#1508。言い換え方は用語集の「フロント」）。ここには「画面」を残したファイルを、残した行の数の上限と理由とともに並べる。tools/test/screen-word.test.ts が、ここに無いファイルと、上限より多くの行に「画面」を書いたファイルを落とす。「画面」を減らしたら lines を下げ、無くしたらその行を消す",
+  "reasons": {
+    "pending": "まだ改めていない。#1508 の手順 3（仕様書・運用の文書・コメント）で改める",
+    "physical": "物としての画面（スマートフォンの画面の幅・画面の下端・ロック画面・ホーム画面・端末の画面・OS の画面へのログイン）",
+    "other_product": "ほかの製品の画面（GitHub・Claude Code・VS Code・AWS の請求・外部のサービスの設定の画面など）",
+    "quote": "オーナーの言葉の引用と承認の記録。書き換えない",
+    "old_mark": "プログラムが読み分ける前の印（「（nd-factory の画面から送った）」）と、セッションの Claude への案内の見分けの 1 行。前の印で送られた文と、更新前の nd ランタイムが残るので受け続ける",
+    "definition": "「画面」を言い換える決まりそのもの（用語集の「フロント」・この一覧と検査）",
+    "generated": "NDF が用語集から作り直す文書。用語集を直せば作り直される"
+  },
+  "files": {
+    ".claude/skills/mock-viewer/SKILL.md": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".claude/skills/nd-factory-dev-guidelines/SKILL.md": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".dependency-cruiser.cjs": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".github/workflows/ci.yml": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".gitignore": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".ndf/glossary.json": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".ndf/mvv.json": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".ndf/mvv.md": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".ndf/policy.md": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    ".ndf/settings.json": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "AGENTS.md": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "SECURITY.md": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/allowed-domains/index.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/decisions/answer-rules.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/decisions/answer.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/decisions/material.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/decisions/reads.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/decisions/triage.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/decisions/urls.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/editors/relay.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/github-idp/authorize.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/consultation-diffs.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/containers.ts": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/editors.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/handovers.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/index.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/input-images.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/inputs.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/machine-teams.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/ndf-auths.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/ndf-setting-changes.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/ndf-setting-pulls.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/ndf-settings.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/queue-asks.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/queue-views.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/reads.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/session-clouds.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/session-names.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/local/session-secrets.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/machines/endpoint.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/machines/limits.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/machines/machine-auth.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/machines/registrations.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/machines/registry.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/machines/runtime-updates.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/notices/deliver.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/notices/digest.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/notices/send.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/notices/text.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/projects/cloud-federation.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/projects/document-search.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/secrets/index.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/users/profile.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/users/sessions.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/src/modules/users/unlink.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/api-fn.test.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/audit.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/consultations.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/containers.test.ts": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/decisions.test.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/documents.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/handovers.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/local.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/machine-endpoint.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/machine-registrations.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/merge-check.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/ndf-auths.test.ts": {
+      "lines": 10,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/ndf-setting-changes.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/notices.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/runtime-updates.test.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/session-secrets.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/users-delete.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/users-scenarios.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/api/test/modules/users.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/session/Dockerfile": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/session/base.Dockerfile": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/session/session.sh": {
+      "lines": 12,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/session/tmux.conf": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/approval-answers.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/approvals-preview.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/approvals.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/browser-approval.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/collect.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/concurrency.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/dev-container-relay.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/docker-config.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/editor.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/hook-settings.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/hook.ts": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/install.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/keys.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/src/main.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/message-landing.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/messages.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/ndf-auths.ts": {
+      "lines": 13,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/ndf-setting-changes.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/ndf-setting-pulls.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/ndf-settings.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/questions.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/register.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/relay-contents.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/relay-switch.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/run.ts": {
+      "lines": 24,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/runtime-update.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/schedule.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/session-containers.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/session-project.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/session-queues.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/setup.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/shared-documents.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/state.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/status.ts": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/src/statusline.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/src/terminal.ts": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/approval-answers.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/approvals-preview.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/bundle-version.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/collect.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/concurrency.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/dev-container-relay.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/editor-page.integration.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/fixtures/machine-server.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/fixtures/run-harness.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/hook.test.ts": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/ndf-auths.test.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/ndf-setting-changes.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/ndf-settings.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/relay-chain.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/run.test.ts": {
+      "lines": 20,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/runtime-update.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/schedule.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/session-containers.test.ts": {
+      "lines": 15,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/session-handoffs.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/session-queues.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/shared-documents.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/status.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/statusline.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/nd-runtime/test/terminal.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/allowed-domains.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/app-window.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/approval-panel.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/approvals.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/budget.spec.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/choices.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/composer-room.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/confirm.spec.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/delete-account.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/documents-html.spec.ts": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/documents.spec.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/dummy.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/editor-panel.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/frame.spec.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/layout.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-chat.spec.ts": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-machines.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-offline.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-question.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-scope.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-session-large.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-session-scroll.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-session-xss.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/local-status.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/machine-register.spec.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/matrix.spec.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/mission.spec.ts": {
+      "lines": 12,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/mobile-layout.spec.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/mobile-screens.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/ndf-settings.spec.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/new-session.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/offline.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/press-check.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/progress.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/relay-switch.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/response-stop.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/routes.spec.ts": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/search-command.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/secrets.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/session-control.spec.ts": {
+      "lines": 16,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/settings.spec.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/setup.spec.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/shared-documents-live.spec.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/shared-documents.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/side-pane.spec.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/side-steady.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/signin.spec.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/combos.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/device-db.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/local-api.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/local-server.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/long-tasks.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/measure.ts": {
+      "lines": 10,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/mobile-screens.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/network.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/support/releases.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/sw-update-chat.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/sw-update.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/user-page.spec.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/verification.spec.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/verify-browser.spec.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/verify/evidence.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/verify/login.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/verify/origins.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/verify/session.ts": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/waiting-entry.spec.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/waiting.spec.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/work-brief.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/work-consult.spec.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/work-hand.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/work-new-project.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/e2e/work-repository.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/playwright.config.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/playwright.screens.config.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/playwright.verify.config.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/public/manifest.webmanifest": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/scripts/build-editor.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/scripts/build-route-operations.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/scripts/strip-examples-plugin.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/App.tsx": {
+      "lines": 32,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/boot.ts": {
+      "lines": 19,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/compose.ts": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/device-view.ts": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/device.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/github-flow.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/link-flow.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/operations.ts": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/service-version.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/session-client.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/app/signout.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/auth.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/dummy/device.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/dummy/dummy-client.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/editor-page/frame.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/editor-page/loader-page.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/editor-page/loader.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/editor-page/protocol.ts": {
+      "lines": 15,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/editor-page/relay-websocket.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/editor-page/service-worker.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/editor-page/sw-rules.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/i18n/format.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/i18n/ja.json": {
+      "lines": 17,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "apps/web/src/i18n/locales.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/authz-generation.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/authz.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/conversation.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/db.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/direct-records.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/item-build.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/login-store.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/operation-classes.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/resend-time.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/send.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/snapshot-kinds.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/offline/sync.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/routes/route-operations.generated.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/routes/route-table.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/routes/router.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/runtime-config.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/approvals.tsx": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/audit.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/conversation.tsx": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/documents/diagram-frame.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/documents/document-view.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/documents/documents.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/documents/html-frame.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/documents/links.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/documents/markdown.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/documents/side-slot.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/frame/bell-items.ts": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/frame/home.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/frame/selected-team.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/frame/shortcut.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/approval-panel.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/context-limit.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/editor-open.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/editor-panel.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/editor-state.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/image-view.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/kept-draft.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/local-session.tsx": {
+      "lines": 21,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/machine-notices.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/message-composer.tsx": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/message-history.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/new-session-dialog.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/new-session.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/past-list.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/past-sessions.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/question-answer.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/queue-panel.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/queue-view.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/sent-rows.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-activity.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-cleanup.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-control.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-feed.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-head.tsx": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-links.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-list.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-secrets.tsx": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-start.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-status-view.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/session-status.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/side-panel.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/transcript-detail.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/local/unit-view.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me-dev-containers.tsx": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me-machine-legacy.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me-machine-setup.tsx": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me-machines.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me-ndf-auth-setup.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me-ndf-auth-steps.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me-ndf-auths.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me-notifications.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/me.tsx": {
+      "lines": 10,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/mission/anomalies.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/mission/material-line.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/mission/material.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/mission/mission-home.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/mission/mode-switch.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/mission/mode.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/mission/summary.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/mission/urgent-band.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/ndf-settings-edit.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/ndf-settings-view.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/ndf-settings.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/project-new-github.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/project-new.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/project-settings.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/secrets.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/settings/attention.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/setup/setup-feed.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/setup/setup.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/approval-answer.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/decision-outline.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/decision.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/dev-container-input.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/document-places.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/foreground-polling.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/form.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/last-opened.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/notice-read.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/poll.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/press-check.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/read.ts": {
+      "lines": 10,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/runtime-update.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/settings-action.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/settings-parts.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/stale-reads.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/until-cleanup.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/use-writer.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/verify-marks.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/visible-reload.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/shared/write.ts": {
+      "lines": 14,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/signin.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/team-create.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/team.tsx": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/usage.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/waiting-detail.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/waiting-run.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/work/brief.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/work/consult.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/work/hand.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/work/my-work.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/work/new-project.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/work/theme-list.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/work/theme.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/screens/work/work-notes.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/sw/cache-rules.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/sw/close-notices.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/sw/kept-scroll.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/sw/kept-state.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/sw/kept-view.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/sw/service-worker.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/transcript/classify.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/transcript/engine.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/transcript/fold.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/transcript/keep-same.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/transcript/shown.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/transcript/transcript.worker.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/transcript/types.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/transcript/use-transcript.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/app-frame.tsx": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/document-body.tsx": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/draft.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/external-link.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/github-ref.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/offline-banner.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/side-divider.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/time-text.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/top-bar.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/src/ui/ui.css": {
+      "lines": 24,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/auth-setup.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/bell.test.tsx": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/boot.test.ts": {
+      "lines": 19,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/build-tokens.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/compose.test.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/decision-outline.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/decision-screens.test.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/device-screens.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/documents-markdown.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/documents-screen.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/editor-page.test.ts": {
+      "lines": 10,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/editor-panel.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/executed-tests.test.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/form.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/home.test.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/i18n.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/link-flow.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/local-render.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/local-session.test.tsx": {
+      "lines": 23,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/long-tasks.test.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/manifest.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/me-machines.test.tsx": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/me-screen.test.tsx": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/message-composer-escape.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/message-history.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/mission-material.test.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/mission-summary.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/ndf-settings-screen.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/ndf-settings-view.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/new-session-screens.test.tsx": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/offline/device-view.test.ts": {
+      "lines": 12,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/offline/direct-records.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/offline/login-store.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/offline/sync.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/past-sessions.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/press-check.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/queue-panel.test.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/read.test.tsx": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/refresh.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/route-client.test.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/route-table.test.ts": {
+      "lines": 13,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/screens.test.tsx": {
+      "lines": 17,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/secrets-screen.test.tsx": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/session-activity.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/session-head-name.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/session-list.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/session-nav.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/settings-action-dialogs.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/settings-frame.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/shared-documents-screen.test.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/signout-screens.test.tsx": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/signout.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/support/render.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/support/signout-env.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/sw/service-worker.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/sw/update.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/team-screen.test.tsx": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/team-settings-screens.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/transcript/classify.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "old_mark"
+      ]
+    },
+    "apps/web/test/transcript/fold.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/transcript/keep-same.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/transcript/task-notice.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/ui.test.tsx": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/unserved-operations.test.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/verify-login.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/verify.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/work-brief.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/work-hand.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/work-new-project.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/test/write.test.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "apps/web/vite.config.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/README.md": {
+      "lines": 16,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/account-auth.md": {
+      "lines": 23,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/design.md": {
+      "lines": 54,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/api.md": {
+      "lines": 21,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/app-stack.md": {
+      "lines": 30,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/ci.md": {
+      "lines": 19,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/contracts.md": {
+      "lines": 30,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/core.md": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/cost.md": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/database.md": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/decisions.md": {
+      "lines": 95,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/dev-containers.md": {
+      "lines": 19,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/documents.md": {
+      "lines": 25,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/execution.md": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/leak-check.md": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/local-conversation.md": {
+      "lines": 95,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/machine-auth.md": {
+      "lines": 45,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/machine-conversations.md": {
+      "lines": 31,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/machine-inputs.md": {
+      "lines": 51,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/machine-security.md": {
+      "lines": 18,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/machines.md": {
+      "lines": 58,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/mission-mode.md": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/mock-viewer.md": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/ndf-contract.md": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/ndf-settings.md": {
+      "lines": 46,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/organizer.md": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/pipeline.md": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/repository.md": {
+      "lines": 14,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/runner.md": {
+      "lines": 17,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/runtime-update.md": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/secrets.md": {
+      "lines": 49,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/session-containers.md": {
+      "lines": 37,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/session-editor.md": {
+      "lines": 32,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/session-handoffs.md": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/session-images.md": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/session-queues.md": {
+      "lines": 23,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/session-restarts.md": {
+      "lines": 12,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/setup.md": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/signin.md": {
+      "lines": 26,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/users-and-teams.md": {
+      "lines": 40,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/verify-browser.md": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/web-data.md": {
+      "lines": 48,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/web-foundation.md": {
+      "lines": 85,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/web-routes.md": {
+      "lines": 66,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/web-screens.md": {
+      "lines": 65,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/detail/work-repository.md": {
+      "lines": 32,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/fewer-actions.md": {
+      "lines": 40,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/glossary.json": {
+      "lines": 11,
+      "reasons": [
+        "definition",
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/glossary.md": {
+      "lines": 2,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/audit.md": {
+      "lines": 2,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/execution.md": {
+      "lines": 17,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/identity.md": {
+      "lines": 8,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/judgment.md": {
+      "lines": 5,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/local.md": {
+      "lines": 26,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/notice.md": {
+      "lines": 2,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/organizer.md": {
+      "lines": 2,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/platform.md": {
+      "lines": 17,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/project.md": {
+      "lines": 9,
+      "reasons": [
+        "generated"
+      ]
+    },
+    "docs/nd-factory/mission-mode.md": {
+      "lines": 48,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mission-work.md": {
+      "lines": 33,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/README.md": {
+      "lines": 37,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/account-auth/index.html": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/documents/check.mjs": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/documents/index.html": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/fewer-actions/count.mjs": {
+      "lines": 31,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/fewer-actions/counts.json": {
+      "lines": 72,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/fewer-actions/index.html": {
+      "lines": 18,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/layout/index.html": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/mission/check.mjs": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/mission/index.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/progress/check.mjs": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/progress/index.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/ConvPhoneChat.dc.html": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/NavMap.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/Organizers.dc.html": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R01Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R01Phone.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R01Tablet.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R02Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R02Phone.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R02Tablet.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R06Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R06Phone.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R06Tablet.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R13Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R13Phone.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R13Tablet.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R14Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R14Phone.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R14RegisterPc.dc.html": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R14RegisterPhone.dc.html": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R14RegisterTablet.dc.html": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R14Tablet.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R15Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R15Phone.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R15Tablet.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R16Pc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17OfflinePc.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17OfflinePhone.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17OfflineTablet.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17Pc.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17Phone.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/R17Tablet.dc.html": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/Redirects.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/StateErrorPc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/StateOfflinePc.dc.html": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/canvas.json": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/project/foundation.css": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/session-head/index.html": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/ui-v12/flow.mjs": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/ui-v12/index.html": {
+      "lines": 27,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/viewer.html": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/plan.md": {
+      "lines": 10,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/requirements.md": {
+      "lines": 44,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/screen-word.json": {
+      "lines": 5,
+      "reasons": [
+        "definition"
+      ]
+    },
+    "docs/nd-factory/secret-transfer.md": {
+      "lines": 36,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/shared-documents.md": {
+      "lines": 23,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/verification-browser.md": {
+      "lines": 17,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/verification-machines.md": {
+      "lines": 13,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/ci-checks.md": {
+      "lines": 10,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/develop-with-nd-factory.md": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/editor-relay-measurement.md": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/idp-and-apps.md": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/nd-runtime-setup.md": {
+      "lines": 50,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/pipeline-approval.md": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/restore-data.md": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/restore-secrets.md": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/rotate-secrets.md": {
+      "lines": 12,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/settings.md": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/operations/setup.md": {
+      "lines": 15,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "eslint.config.js": {
+      "lines": 16,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/lib/app-bootstrap-template.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/lib/app-stack.ts": {
+      "lines": 28,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/lib/editor-headers.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/lib/naming.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/lib/secret-store-restore.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/lib/web-rewrite.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/setup/missing-settings.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/app-bootstrap-template.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/app-stack-login.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/app-stack-web.test.ts": {
+      "lines": 12,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/app-stack.test.ts": {
+      "lines": 22,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/editor-headers.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/missing-settings.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/nd-setup.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/pipeline-stack.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/secret-store-restore.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/stack-rules.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/support.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "infra/test/web-rewrite.test.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "knip.jsonc": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/data/exit-codes.json": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/data/nd-relay-container-setup.sh": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/approvals.get.json": {
+      "lines": 70,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/approvals.list.json": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/documents.get.json": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/documents.list.json": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/documents.search.json": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/issue_candidates.list.json": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/organizer_messages.list.json": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/organizers.get.json": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/generated/dummy/organizers.list.json": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/scripts/git-version.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/allowed-domain.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/api-env.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/client.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/hook-notice.ts": {
+      "lines": 2,
+      "reasons": [
+        "old_mark"
+      ]
+    },
+    "packages/contracts/src/image-lines.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/local-question.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/local-session-status.ts": {
+      "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/ndf-run.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/decisions.ts": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/delegations.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/documents.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/index.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/local.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/machine-endpoint.ts": {
+      "lines": 19,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/machine-registrations.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/machines.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/ndf-auths.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/ndf-settings.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/notices.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/organizers.ts": {
+      "lines": 8,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/projects.ts": {
+      "lines": 11,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/samples.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/session-containers.ts": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/teams.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/usage.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/operations/users.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/queue-failures.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/relay-rules.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/request-body.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/decisions.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/local.ts": {
+      "lines": 47,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/notices.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/sprints.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/rows/users.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/secret-tools.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/settings.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/sha256.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/tokens.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/triage-window.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/triage.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/values.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/web-config.ts": {
+      "lines": 10,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/src/wording.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/test/allowed-domain.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/test/artifacts.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/test/fixtures/operations-table.md": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/test/screen-operations.test.ts": {
+      "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/contracts/test/secret-tools.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/clock.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/dispatch/dispatch.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/dispatch/types.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/editor-relay.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/editor-tickets.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/handover-check.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/ids.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/log.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/ndf-setting.ts": {
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/redact.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/src/sealed-code.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/test/dispatch.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/test/log.browser.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/test/ndf-setting.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "packages/core/test/sealed-code.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "tools/test/contracts-round-trip.test.ts": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "tools/test/deps-config.test.ts": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "tools/test/knip-config.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "tools/test/lint-config.test.ts": {
+      "lines": 21,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "tools/test/mock-viewer.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "tools/test/nd-factory-docs.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "tools/test/ndf-organizer-commands.test.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "tools/test/screen-word.test.ts": {
+      "lines": 8,
+      "reasons": [
+        "definition"
+      ]
+    },
+    "vitest.config.ts": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    }
+  }
+}

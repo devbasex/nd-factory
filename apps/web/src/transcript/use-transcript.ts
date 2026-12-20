@@ -143,7 +143,7 @@ function createTranscriptController(options: TranscriptOptions = {}): Transcript
     epoch += 1;
     failed = true;
     if (crashes >= 2) {
-      log.warn("会話の Worker を使わず、画面の側で動かす", { code: "worker_unavailable" });
+      log.warn("会話の Worker を使わず、フロントの側で動かす", { code: "worker_unavailable" });
       inline = createInlineTranscript();
     } else {
       attach();

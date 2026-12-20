@@ -100,22 +100,27 @@ describe("classifyLine の hook の知らせ", () => {
   const entryOf = (content: string) => classifyLine(sourceLine(JSON.stringify({ type: "user", uuid: "u-h", message: { role: "user", content } })));
 
   it.each([
-    ["1 行の文", "（nd-factory の画面から送った）", "Stop", "見本: 作業中に送った文"],
-    ["呼び名のある印と複数行の文", "（nd-factory の画面から ops が送った）", "Stop", "見本: 1 行目\n\n  3 行目\n</system-reminder>\n5 行目"],
-    ["起動の後に渡した文", "（nd-factory の画面から送った）", "SessionStart", "見本: 起動の後の文"],
-  ])("画面から送った文は、包み無しで送った文のとおりの human になる（%s）", (_, mark, event, text) => {
+    ["1 行の文", "（nd-factory のフロントから送った）", "Stop", "見本: 作業中に送った文"],
+    ["呼び名のある印と複数行の文", "（nd-factory のフロントから ops が送った）", "Stop", "見本: 1 行目\n\n  3 行目\n</system-reminder>\n5 行目"],
+    ["起動の後に渡した文", "（nd-factory のフロントから送った）", "SessionStart", "見本: 起動の後の文"],
+    // 前の印。前の印で送られた文と、更新前の nd ランタイムが残るので、人の文として読み続ける（#1508）
+    ["前の印の 1 行の文", "（nd-factory の画面から送った）", "Stop", "見本: 作業中に送った文"],
+    ["前の印の呼び名のある印", "（nd-factory の画面から ops が送った）", "Stop", "見本: 1 行目\n2 行目"],
+    ["前の印の起動の後に渡した文", "（nd-factory の画面から送った）", "SessionStart", "見本: 起動の後の文"],
+  ])("フロントから送った文は、包み無しで送った文のとおりの human になる（%s）", (_, mark, event, text) => {
     expect(entryOf(notice(`${mark}\n${text}`, event))).toMatchObject({ kind: "human", text, fromScreen: true });
   });
 
   it("Claude Code が閉じる前に挟む空の行を外し、文の後ろに添えた画像の行を読み分けられる形にする（#1272）", () => {
     const image = "[画像 1] /nd-relay/images/inp_0190a0b0-0000-7000-8000-000000000001/1.png";
-    const entry = entryOf(notice(`（nd-factory の画面から ops が送った）\n見本: これを見て\n${image}\n`));
+    const entry = entryOf(notice(`（nd-factory のフロントから ops が送った）\n見本: これを見て\n${image}\n`));
     expect(entry).toMatchObject({ kind: "human", text: `見本: これを見て\n${image}`, fromScreen: true });
   });
 
   it.each([
     ["印が無い", "見本: ほかの hook の文"],
-    ["印が頭に無い", "見本: ほかの hook の文\n（nd-factory の画面から送った）\n見本: 引用"],
+    ["印が頭に無い", "見本: ほかの hook の文\n（nd-factory のフロントから送った）\n見本: 引用"],
+    ["前の印が頭に無い", "見本: ほかの hook の文\n（nd-factory の画面から送った）\n見本: 引用"],
   ])("%s hook の知らせは内部の行になる", (_, output) => {
     expect(entryOf(notice(output))).toMatchObject({ kind: "internal", type: "user" });
   });
@@ -123,8 +128,10 @@ describe("classifyLine の hook の知らせ", () => {
   it("応答の途中に渡した文の行も、送った文のとおりの human になる。印が頭に無い行と、ほかの hook の行は内部の行のまま（#1023）", () => {
     const attached = (content: string, hookEvent = "PostToolBatch") =>
       classifyLine(sourceLine(JSON.stringify({ type: "attachment", uuid: "u-a", attachment: { type: "hook_additional_context", hookEvent, content: [content] } })));
-    const sent = "（nd-factory の画面から ops が送った）\n見本: 1 行目\n2 行目";
+    const sent = "（nd-factory のフロントから ops が送った）\n見本: 1 行目\n2 行目";
     expect(attached(sent)).toMatchObject({ kind: "human", text: "見本: 1 行目\n2 行目", fromScreen: true });
+    // 前の印も人の文として読む（#1508）
+    expect(attached("（nd-factory の画面から ops が送った）\n見本: 1 行目")).toMatchObject({ kind: "human", text: "見本: 1 行目", fromScreen: true });
     expect(attached(`見本: ほかの文\n${sent}`)).toMatchObject({ kind: "internal", type: "attachment" });
     expect(attached(sent, "SessionStart")).toMatchObject({ kind: "internal", type: "attachment" });
     const agentMark = "（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）";
@@ -144,7 +151,7 @@ describe("classifyLine の hook の知らせ", () => {
   });
 
   it("包みの無い発言は、印の文字を含んでいても元の文のまま", () => {
-    const text = "（nd-factory の画面から送った）\n見本: 端末で打った文";
+    const text = "（nd-factory のフロントから送った）\n見本: 端末で打った文";
     const entry = entryOf(text);
     expect(entry).toMatchObject({ kind: "human", text });
     expect(entry).not.toHaveProperty("fromScreen");

@@ -201,7 +201,7 @@ const fetchPropertySyntax = [
   "ObjectPattern > Property[computed=false][key.name='fetch']",
   "ObjectPattern > Property[key.value='fetch']",
   "Literal[value='fetch']:not(TSLiteralType > Literal):not(Property > Literal.key)",
-].map((selector) => ({ selector, message: `外部の呼び出し${BOUNDARY}。画面は画面の通信の部品を通して送る` }));
+].map((selector) => ({ selector, message: `外部の呼び出し${BOUNDARY}。画面はフロントの通信の部品を通して送る` }));
 
 /** 画面・`apps/api`・`infra/lib` で経路の直書きを落とす選び方（I14・K2-2・K2-3）。`\x2F` は `/` */
 const ROUTE_MESSAGE = "HTTP の経路は形の正本の経路の登録の書き出しからだけ読む（I14）";

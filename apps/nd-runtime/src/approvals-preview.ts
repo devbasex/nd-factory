@@ -12,7 +12,7 @@ import { isSkipped, listSessions } from "./sessions.ts";
 import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
 
 // セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。
-// nd ランタイムがこのコンテナから画面へ送る承認の行を、同じ読み方（readSessionApprovals）で読み、1 行ずつ出す。
+// nd ランタイムがこのコンテナからフロントへ送る承認の行を、同じ読み方（readSessionApprovals）で読み、1 行ずつ出す。
 // サーバーの側の重ね合わせと画面の描き方は、ここでは見えない
 
 /** 今のコンテナを指す場所。コンテナの ID はサーバーへ送らないので、見分けるための仮の値 */
@@ -21,7 +21,7 @@ const THIS_CONTAINER = "this-container";
 export const OVERLAP_MARK = "[重なり]";
 
 const USAGE = `使い方: nd-approvals
-  nd ランタイムがこのコンテナから画面へ送る承認の行を、1 行ずつ出す（種類・出した者・リポジトリ・Issue・工程・digest・内容）。
+  nd ランタイムがこのコンテナからフロントへ送る承認の行を、1 行ずつ出す（種類・出した者・リポジトリ・Issue・工程・digest・内容）。
   同じ Issue に 2 行以上あれば、行の頭に ${OVERLAP_MARK} を付ける。
   ワーカーとレフェリーの行は、まずオーガナイザーが nd-approvals answer・escalate・withdraw で捌く（nd-approvals answer --help）。
 nd-approvals stats [--days <日数>]

@@ -15,16 +15,16 @@ export async function loadRuntimeConfig(fetchFn: typeof fetch): Promise<WebConfi
     // 反映で値が変わった直後に古い値を使わないよう、控えを使わない
     res = await fetchFn(CONFIG_PATH, { cache: "no-store" });
   } catch (e) {
-    throw new RuntimeConfigError("画面の設定の値に届かない", { cause: e });
+    throw new RuntimeConfigError("フロントの設定の値に届かない", { cause: e });
   }
-  if (!res.ok) throw new RuntimeConfigError(`画面の設定の値を読めない（${res.status}）`);
+  if (!res.ok) throw new RuntimeConfigError(`フロントの設定の値を読めない（${res.status}）`);
   let raw: unknown;
   try {
     raw = await res.json();
   } catch (e) {
-    throw new RuntimeConfigError("画面の設定の値が JSON でない", { cause: e });
+    throw new RuntimeConfigError("フロントの設定の値が JSON でない", { cause: e });
   }
   const parsed = webConfigSchema.safeParse(raw);
-  if (!parsed.success) throw new RuntimeConfigError("画面の設定の値が形に合わない");
+  if (!parsed.success) throw new RuntimeConfigError("フロントの設定の値が形に合わない");
   return parsed.data;
 }
