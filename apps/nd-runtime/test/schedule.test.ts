@@ -38,6 +38,8 @@ function view(over: Partial<SendView> = {}): SendView {
     authReportsDue: false,
     secretScansDue: false,
     secretScanResultsDue: false,
+    secretTransfersDue: false,
+    secretDeliveriesDue: false,
     approvalDue: false,
     runtimeUpdateDue: false,
     settingsDue: false,
@@ -134,6 +136,14 @@ describe("nextSend", () => {
     expect(nextSend(view({ ...all, authLoginsDue: false }), T0 + sec(2)).kind).toBe("secret_scan_results");
     expect(nextSend(view({ ...all, authLoginsDue: false, secretScanResultsDue: false }), T0 + sec(2)).kind).toBe("secret_scans");
     expect(nextSend(view({ ...all, authLoginsDue: false, secretScanResultsDue: false, secretScansDue: false }), T0 + sec(2)).kind).toBe("approval");
+  });
+
+  it("PC から転送の値は、探した候補の後、承認資料の前に送り、確定を受け取る", () => {
+    const all = { hasPending: true, secretScansDue: true, secretDeliveriesDue: true, secretTransfersDue: true, approvalDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("secret_scans");
+    expect(nextSend(view({ ...all, secretScansDue: false }), T0 + sec(2)).kind).toBe("secret_deliveries");
+    expect(nextSend(view({ ...all, secretScansDue: false, secretDeliveriesDue: false }), T0 + sec(2)).kind).toBe("secret_transfers");
+    expect(nextSend(view({ ...all, secretScansDue: false, secretDeliveriesDue: false, secretTransfersDue: false }), T0 + sec(2)).kind).toBe("approval");
   });
 
   it("送れなかった種類だけを待たせ、ほかの種類・会話・ハートビートを先に送る。待ちが終われば元の順に戻る", () => {

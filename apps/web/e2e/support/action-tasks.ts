@@ -9,6 +9,7 @@ export const ACTION_TASKS = [
   { name: "T3 プロジェクトを作成する", actions: 5 },
   // 設計の数は 14。残る差の 4 は NDF の認証の分（M2。#1543 が直す）で、「続けて許可」・「ログインを始める」・外のリンクの確認 2 回である
   { name: "F1 サインインから最初のセッションを始めるまで（1 人目のオーナー・リポジトリ 1 つ・GitHub と Claude 1 件）", actions: 18 },
+  { name: "S1 新しいセッションを始める", actions: 2 },
   { name: "S5 セッションを停止する", actions: 2 },
   { name: "S6 停止中のセッションを再開する（いつも渡すシークレットだけ）", actions: 1 },
 ] as const satisfies readonly { name: string; actions: number }[];

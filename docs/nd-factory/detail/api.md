@@ -17,7 +17,7 @@ API への要求を 1 か所で受け、だれからか・形は正しいか・�
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| Lambda の起点 | `apps/api/src/entries/api-fn.ts` | 部品をつなぎ、操作ごとの処理を登録する |
+| Lambda の起点 | `apps/api/src/entries/api-fn.ts` | 部品をつなぎ、操作ごとの処理を登録する。マシンの API の関数と [PC から転送の受け取りの関数](app-stack.md#資源ごとの形) も同じ起点を使う。どの関数も同じ部品を組み、関数ごとの違いは経路と権限で決まる（値の登録は、暗号化を許された受け取りの関数でだけ通る） |
 | 要求の流れ | `packages/core/src/dispatch/` | 下の順で確かめ、結果をまとめて書く |
 | 認証 | `packages/core/src/auth/` | Cognito のログインと、マシンの token と署名を確かめる |
 | 認可 | `packages/core/src/authorize.ts` | 操作の定義と、相手の席・範囲から、してよいかを決める |

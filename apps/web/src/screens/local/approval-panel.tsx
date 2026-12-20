@@ -6,9 +6,10 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeNote } from "../../ui/time-text.tsx";
-import { ApprovalBody, type ApprovalClient, useApproval } from "../shared/approval-answer.tsx";
+import { ApprovalBody, useApproval } from "../shared/approval-answer.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
+import { useRestartAsk } from "../shared/restart-ask.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
 import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
@@ -126,12 +127,16 @@ export function ApprovalPanel({ client, io, frame, onAsk, onSettled }: { client:
   return <OneApproval key={approvalId} client={client} io={io} frame={frame} approvalId={approvalId} onAsk={onAsk} onSettled={onSettled} />;
 }
 
-function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { client: ApprovalClient; io: ScreenIo; frame: FrameState; approvalId: string; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
+function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; approvalId: string; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
   const { t } = useI18n();
   const { pathname, search } = useLocation();
-  const open = useApproval({ client, io, approvalId, returnTo: `${pathname}${search}`, onSettled });
+  const returnTo = `${pathname}${search}`;
+  const open = useApproval({ client, io, approvalId, returnTo, onSettled });
+  const restart = useRestartAsk(client, io, returnTo);
   const title = open.approval?.title;
-  return <ApprovalBody open={open} io={io} frame={frame} extra={onAsk === null || title === undefined ? null : <Button onClick={() => onAsk(title)}>{t("local.approval.ask")}</Button>} />;
+  return (
+    <ApprovalBody open={open} io={io} frame={frame} restart={restart} extra={onAsk === null || title === undefined ? null : <Button onClick={() => onAsk(title)}>{t("local.approval.ask")}</Button>} />
+  );
 }
 
 function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {

@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransfersRequest, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -12,7 +12,7 @@ import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
-import type { TransactItem } from "@nd-factory/core/conditional-write";
+import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
 import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
@@ -50,6 +50,8 @@ const NDF_SETTINGS_OPERATION = "machine.ndf_settings.list";
 const NDF_SETTING_RESULTS_OPERATION = "machine.ndf_setting_results.create";
 const SECRET_SCANS_OPERATION = "machine.secret_scans.list";
 const SECRET_SCAN_RESULTS_OPERATION = "machine.secret_scans.update";
+const SECRET_TRANSFERS_OPERATION = "machine.secret_transfers.list";
+const SECRET_TRANSFER_DELIVER_OPERATION = "machine.secret_transfers.deliver";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
 
@@ -410,6 +412,36 @@ async function secretScanResultsCreate(exchange: Exchange): Promise<HttpResponse
   return commitAndReply(exchange, [auditOf({ targetIds: { scan_ids: request.data.scans.map((scan) => scan.scan_id) } })], async () => ({ results: await local.secretScansUpdate(deps.db, auth.machineId, request.data, nowMs) }));
 }
 
+// PC の認証情報の転送の確定の受け渡しと、確定した値の受け取り。値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）への経路だけで、
+// ほかの関数へ届いても KMS の暗号化の権限が無く登録できない。値・名前・場所はログにも操作の記録にも出さず、記録に残すのは確定とシークレットの ID だけ
+async function secretTransfersList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  if (!secretTransfersRequest.safeParse(json).success) return problem(400, "body_invalid");
+  const handed = await local.secretTransfersList(deps.db, auth.machineId, nowMs);
+  return commitAndReply(exchange, [auditOf({ targetIds: { transfer_ids: handed.transfers.map((transfer) => transfer.transfer_id) } })], async () => handed);
+}
+
+async function secretTransferDeliver(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log } = exchange;
+  const request = secretTransferDeliverRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { transfer_id } = request.data;
+  let invalid = false;
+  const response = await commitAndReply(exchange, [auditOf({ targetIds: { transfer_id } })], async () => {
+    const delivered = await local.secretTransfersDeliver(deps.db, deps.clock, auth.row, request.data);
+    if (delivered.result === "invalid") {
+      invalid = true;
+      return {};
+    }
+    const secretIds = delivered.entries.flatMap((entry) => (entry?.secret_id === null || entry?.secret_id === undefined ? [] : [entry.secret_id]));
+    // 作るか置き換えたシークレットの ID を、同じ要求の 2 行目の記録に残す
+    if (delivered.result === "recorded") await writeAtomically(deps.db, [auditOf({ itemIndex: 1, targetIds: { transfer_id, secret_ids: secretIds } })]);
+    log.info("PC の認証情報の転送の値を受けた", { machine_id: auth.machineId, transfer_id, result: delivered.result, entries: delivered.entries.length, registered: secretIds.length });
+    return { result: delivered.result, entries: delivered.entries };
+  });
+  return invalid ? problem(400, "body_invalid") : response;
+}
+
 // ndf設定の読み取りの受け取りと、変更の受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に書く。値はログに出さない
 async function ndfSettingReportsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
@@ -474,6 +506,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [NDF_SETTING_RESULTS_OPERATION, ndfSettingResultsCreate],
   [SECRET_SCANS_OPERATION, secretScansList],
   [SECRET_SCAN_RESULTS_OPERATION, secretScanResultsCreate],
+  [SECRET_TRANSFERS_OPERATION, secretTransfersList],
+  [SECRET_TRANSFER_DELIVER_OPERATION, secretTransferDeliver],
 ]);
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict

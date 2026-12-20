@@ -195,7 +195,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
 
-  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, hasNdfChanges, hasSecretScans] = await Promise.all([
+  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
     local.hasInputs(deps.db, auth.machineId, nowMs),
     local.hasAuthLogins(deps.db, auth.machineId, nowMs),
@@ -203,6 +203,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     local.queueRunViewed(deps.db, auth.machineId, nowMs),
     local.hasNdfSettingChanges(deps.db, row, nowMs),
     local.hasSecretScans(deps.db, auth.machineId, nowMs),
+    local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
   ]);
   return {
     kind: "ok",
@@ -219,6 +220,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...given("queue_run_viewed", queueViewed),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),
+      ...flagged("has_secret_transfers", hasSecretTransfers),
       ...activeReply,
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),

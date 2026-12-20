@@ -26,6 +26,9 @@ import {
   type SecretScanResult,
   secretScanResultsResponse,
   secretScansResponse,
+  secretTransferDeliverResponse,
+  type SecretTransferOrder,
+  secretTransfersResponse,
   sessionHandoffGetResponse,
   sessionHandoffsResponse,
   consultationDiffsResponse,
@@ -136,6 +139,7 @@ import { createHandoffReceiver, createHandoffSender, readHandoffNote } from "./s
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { scanSecretCandidates } from "./secret-scan.ts";
+import { loginShellReader, readTransferValues, type ShellReader } from "./secret-read.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
@@ -210,6 +214,8 @@ export type RunDeps = KeyDeps & {
   editorExec?: EditorLinkDeps["exec"];
   /** セッションのエディターの中継へつなぐ（テストは差し替える） */
   editorConnect?: EditorLinkDeps["connect"];
+  /** PC から転送で、確定した環境変数の値をログインのシェルで読む（既定は $SHELL を 1 回起こす。テストは差し替える） */
+  secretShell?: ShellReader;
 };
 
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
@@ -693,6 +699,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   // PC の認証情報を探す依頼があると知らされた。探した候補は、返し終えるまで持つ（値は持たない）
   let secretScansDue = false;
   let secretScanResults: SecretScanResult[] = [];
+  // 転送の確定があると知らされた。受け取った確定は、値を送り終えるまで持つ（値は持たず、送る直前に読む）
+  let secretTransfersDue = false;
+  let secretDeliveries: SecretTransferOrder[] = [];
+  const secretShell = deps.secretShell ?? loginShellReader(io.env["SHELL"], io.home);
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
     ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
@@ -1172,6 +1182,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
       secretScansDue: !paused && secretScansDue,
       secretScanResultsDue: !paused && secretScanResults.length > 0,
+      secretTransfersDue: !paused && secretTransfersDue,
+      secretDeliveriesDue: !paused && secretDeliveries.length > 0,
       approvalDue: !paused && nextApproval() !== null,
       runtimeUpdateDue,
       settingsDue: !paused && ndfSettings.due() !== null,
@@ -1574,6 +1586,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response?.has_session_instructions === true) sessionInstructionsDue = true;
     if (response?.has_auth_logins === true) authLoginsDue = true;
     if (response?.has_secret_scans === true) secretScansDue = true;
+    if (response?.has_secret_transfers === true) secretTransfersDue = true;
     if (response?.has_runtime_update === true) runtimeUpdateDue = true;
     if (response?.has_ndf_setting_changes === true) settingChangesDue = true;
     if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
@@ -1853,6 +1866,30 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(failed);
   };
 
+  /** 本人が確定した転送を受け取る。受け取るのは候補の読み方だけで、値はまだ読まない（secret-transfer.md の「値の届け方」） */
+  const doSecretTransfers = async (): Promise<Step> => {
+    secretTransfersDue = false;
+    const { data, failed } = await exchange("secret_transfers", "secret_transfers/list", {}, secretTransfersResponse);
+    if (failed !== null) {
+      secretTransfersDue = isUnanswered(failed);
+      return handleFailure(failed);
+    }
+    const waiting = new Set(secretDeliveries.map((order) => order.transfer_id));
+    secretDeliveries = [...secretDeliveries, ...data.transfers.filter((order) => !waiting.has(order.transfer_id))];
+    return await finish(null);
+  };
+
+  /** 確定 1 つの値を、送る直前に読んで送る。読んだ値は要求の本文にだけ使い、持ち続けない。ログには数だけを残す */
+  const doSecretDeliveries = async (): Promise<Step> => {
+    const [order] = secretDeliveries;
+    if (order === undefined) return await finish(null);
+    const values = await readTransferValues(io.home, order.entries, secretShell);
+    const { data, failed } = await exchange("secret_deliveries", "secret_transfers/deliver", { transfer_id: order.transfer_id, values }, secretTransferDeliverResponse);
+    if (isSettled(failed)) secretDeliveries = secretDeliveries.filter((other) => other !== order);
+    log("secret_transferred", { entries: order.entries.length, unread: values.filter((value) => "problem" in value).length, result: data?.result ?? null });
+    return await finish(failed);
+  };
+
   /** 新しい版を受け取り、入れるなら入れ替えて起き直す */
   const doRuntimeUpdate = async (): Promise<Step> => {
     lastRequestKind = "runtime_update";
@@ -1927,6 +1964,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     auth_reports: doAuthReports,
     secret_scans: doSecretScans,
     secret_scan_results: doSecretScanResults,
+    secret_transfers: doSecretTransfers,
+    secret_deliveries: doSecretDeliveries,
     runtime_update: doRuntimeUpdate,
     settings: doSettings,
     setting_changes: doSettingChanges,

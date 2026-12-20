@@ -65,8 +65,7 @@
       "settings": "Settings",
       "machines": "Machines",
       "ndf": "NDF settings",
-      "teams": "Your teams",
-      "projectsOf": "Project settings in {{team}}",
+      "team": "Team",
       "teamCount_one": "Member of {{count}} team",
       "teamCount_other": "Member of {{count}} teams"
     },
@@ -352,7 +351,7 @@
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
-      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container). Update it on the machine, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container, transferring from a PC). Update it on the machine, then try again",
       "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
       "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
       "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
@@ -397,7 +396,8 @@
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
-      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused"
+      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
   },
   "held": {
@@ -1882,6 +1882,31 @@
         "os_keychain": "Cannot copy, as the value is in the OS keychain",
         "local_setting": "Setting used only on the PC",
         "not_secret_like": "Does not look like a secret name"
+      },
+      "confirm_one": "Register the {{count}} chosen item",
+      "confirm_other": "Register the {{count}} chosen items",
+      "confirmed": "Registration confirmed. Results appear once the PC sends the values",
+      "select": "Register {{name}}",
+      "registered": "A secret with this name exists. Choosing it replaces the value",
+      "rename": "Name to register for {{name}}",
+      "deliveryOf": "How to pass {{name}}",
+      "duplicate": "Two chosen items have the same name. Change one of the names",
+      "resultsTitle": "Registration results",
+      "delivering": "Registers when the PC sends the values",
+      "expired": "The PC did not send the values in time. Look again and register",
+      "unknown": "Result unknown",
+      "registeredNow": "Registered",
+      "replaced": "Replaced",
+      "refused": "Not registered",
+      "problems": {
+        "name_not_allowed": "This name cannot be registered. Use NDF authentication",
+        "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Use SSO or your own sign-in",
+        "value_too_long": "Over the size limit. Keep only the items you need and enter them when adding a secret",
+        "name_taken": "A secret with this name exists. Change the name, then look again and register",
+        "not_found": "The place to register was not found. Check that you are still a team member",
+        "unreadable": "The PC could not read the value. Check it on the PC and enter it when adding a secret",
+        "not_copyable": "This candidate cannot be copied",
+        "conflict": "The secret changed during registration. Look again and register"
       }
     },
     "sharedDocuments": {
@@ -2559,7 +2584,8 @@
         "organizers_create": "If you pressed this before, the same consultation will be created twice. Send?",
         "organizer_messages_create": "If you pressed this before, the same message will be sent twice. Send?",
         "issue_requests_create": "If you pressed this before, the same issue request will be created twice. Send?",
-        "unknown": "If you pressed this before, this operation will happen twice. Send?"
+        "unknown": "If you pressed this before, this operation will happen twice. Send?",
+        "secret_transfers_create": "If you pressed this before, the same candidates will be registered twice. The second time is refused because the names exist. Send?"
       }
     },
     "busy": "Another tab is checking the result of the same operation. Try again in a moment",
@@ -3251,6 +3277,10 @@
       "noOption": "No option (reply in text only)",
       "note": "Reply text (optional)",
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
+      "restartNote": "The conversation asks to restart this session. The session does not stop until you press Restart. It then prepares, stops, and resumes",
+      "restartDecline": "Do not restart",
+      "restartAccepted": "The restart has started",
+      "restartDeclined": "The session will not be restarted",
       "answeredOption": "Chosen option"
     },
     "outline": {

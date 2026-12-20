@@ -29,12 +29,14 @@ export type AppFrameProps = {
   sideControls: ReactNode;
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
+  // スマートフォンの幅で、一覧へ戻るボタンの右に並べる「新しいセッション」。一覧へ戻るボタンを置くときだけ出す
+  newSession: ReactNode;
   banner?: ReactNode;
   children: ReactNode;
 };
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, account, side, sidePane, sideControls, bar, banner, children }: AppFrameProps) {
+export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
@@ -61,6 +63,7 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
         {account}
         {/* スマートフォンだけに出す。CSS が画面の下端に置き、高さの低い画面ではヘッダーの右端に並べる */}
         {onList || !chat ? null : (
+          <>
           <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
             <Icon>
               <path d="M4 6h16M4 12h16M4 18h16" />
@@ -69,6 +72,8 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
             {/* 会話では、モデルとコンテキストの行と同じ 1 行に並べるので短くする */}
             <span data-label="short">{t("nav.listShort")}</span>
           </Link>
+          {newSession}
+          </>
         )}
       </header>
       {chat ? (
