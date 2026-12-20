@@ -920,6 +920,24 @@
       "source": "docs/nd-factory/design.md"
     },
     {
+      "term": "再起動",
+      "context": "local",
+      "meaning": "動いているセッションを、1 回の操作で停止から再開まで進める操作。停止の後の再開は、nd ランタイムから止まったと届いたときに API が指示するので、画面を閉じても進む。途中で停止か削除を押すと再開しない。nd ランタイムが自分を新しい版へ入れ替えて起き直すこと（版の更新の restarting）とは別のもの",
+      "source": "docs/nd-factory/detail/session-restarts.md"
+    },
+    {
+      "term": "止める前の支度",
+      "context": "local",
+      "meaning": "再起動・停止・削除の前に、新しい指示を受けるのを止め、裏の処理を区切り、対話の会話の引継ぎ文書を直し、push していないコミットを push する手順。3 つの操作で同じ 1 つの手順にし、支度ごとに上限を置く",
+      "source": "docs/nd-factory/detail/session-restarts.md"
+    },
+    {
+      "term": "強制モード",
+      "context": "local",
+      "meaning": "セッションの「⋯」のメニューの中のチェック。入れると、再起動・停止・削除が、止める前の支度を省いて最低限の処理（会話の ID と止めた実行の番号を残すこと）だけで進む「強制再起動」「強制停止」「強制削除」に替わる。メニューを開くたびに外れる",
+      "source": "docs/nd-factory/detail/session-restarts.md"
+    },
+    {
       "term": "要対応",
       "context": "local",
       "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・ツールの許可・ブラウザーでの承認・失敗か中断した実行があること。設定では、直さないと開発を始められない項目があること",
@@ -1599,7 +1617,7 @@
     {
       "term": "読む資料",
       "context": "judgment",
-      "meaning": "承認と問い合わせの画面が、判断の根拠として読む順に並べるタイトルつきのリンク。取り次ぎの資料では、GitHub で開けるファイル・Issue と PR・コミットだけを指す",
+      "meaning": "承認と問い合わせの画面が、判断の根拠として読む順に並べるタイトルつきのリンク。取り次ぎの資料では、GitHub で開けるファイル・Issue と PR・コミットだけを指し、実物から取った中身（変わるファイル・CI の結果・抜粋など）をリンクの下に出す",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -1644,6 +1662,27 @@
       "context": "platform",
       "meaning": "版の固定の値に新しい版が出たら、値を上げる Pull Request を既定のブランチへ出し、必須の検査がすべて通ればマージする GitHub App。設定は .github/renovate.json",
       "source": "docs/nd-factory/detail/ci.md"
+    },
+    {
+      "term": "PC から転送",
+      "identifier": "secret_transfer",
+      "context": "project",
+      "meaning": "PC（手元のマシン）で使っている環境変数と設定のファイルを、nd ランタイムが決めた場所から探して候補にし、本人が画面で選んで確定した分だけをシークレットに登録すること。値は確定の後に PC で読み、暗号化だけができる関数へ送る。設計だけがあり、作っていない",
+      "source": "docs/nd-factory/secret-transfer.md"
+    },
+    {
+      "term": "転送の候補",
+      "identifier": "secret_scan",
+      "context": "project",
+      "meaning": "PC から転送で nd ランタイムが見つけたものの 1 件。名前・種類（環境変数かファイル）・見つけた場所・大きさ（ファイルだけ）・推す扱い（写す・セッションでログインする・写せない・要らない）だけを持ち、値は持たない",
+      "source": "docs/nd-factory/secret-transfer.md"
+    },
+    {
+      "term": "転送の案",
+      "identifier": "secret_transfer_plan",
+      "context": "project",
+      "meaning": "「自分の仕事」のセッションの AI が、利用者と相談して書く、どの転送の候補を・どの置き場と名前で・どの渡し方で登録するかの下書き。値を持たず、送るのは利用者が画面で読んで確定したときだけ",
+      "source": "docs/nd-factory/secret-transfer.md"
     }
   ]
 }

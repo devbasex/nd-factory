@@ -187,6 +187,95 @@ describe("始める・停止・再開・削除", () => {
   });
 });
 
+describe("再起動（#1494）", () => {
+  // nd ランタイムの知らせ。エンドポイントと同じく持ち主を添える（再開の照らしに使う）
+  const reportAs = async (at: ReturnType<typeof setup>, session_id: string, over: object) => {
+    const generation = (await at.instructions()).find((i) => i.session_id === session_id)?.generation ?? 1;
+    const notice = { userId: OWNER, clock: at.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(at, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds }) };
+    return sessionReportsCreate(at.db, MCH, [{ session_id, generation, ...over } as SessionReport], at.now.ms, undefined, notice);
+  };
+  const restart = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.call(principal, "session_containers.restart", { machine_id: MCH, session_id }, false);
+
+  it("1 回の操作で止めて、止まった知らせを受けたら API が再開を指示する。画面を読まなくても進み、同じ指示の 2 回目は何も書かない", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await restart(at, session)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await restart(at, session)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await at.list()).toMatchObject([{ state: "stopping", restarting: true }]);
+    // nd ランタイムが起き直しても、終わっていない指示は同じ形でもう一度渡る
+    expect(await at.instructions()).toMatchObject([{ kind: "stop", generation: 2 }]);
+    expect(await at.instructions()).toMatchObject([{ kind: "stop", generation: 2 }]);
+    expect(await reportAs(at, session, { kind: "stopped" })).toEqual(["recorded"]);
+    expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 3 }]);
+    const [row] = await at.list();
+    expect(row).toMatchObject({ state: "resuming", step: "image", problem: null, resumed_at: new Date(at.now.ms).toISOString() });
+    expect(row).not.toHaveProperty("restarting");
+    await reportAs(at, session, { kind: "running" });
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+
+  it("再起動の途中で停止か削除を押すと、止まった後に再開しない", async () => {
+    const at = setup();
+    const stopped = await at.running();
+    await restart(at, stopped);
+    expect(await at.change("stop", stopped)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await at.list()).toMatchObject([{ state: "stopping" }]);
+    expect((await at.list())[0]).not.toHaveProperty("restarting");
+    await reportAs(at, stopped, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
+    expect(await at.instructions()).toEqual([]);
+
+    const deleted = await at.running();
+    await restart(at, deleted);
+    expect(await at.change("delete", deleted)).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${deleted}` })).not.toHaveProperty("restart_at");
+  });
+
+  it("止める段で失敗したら、再開せずに失敗の段階と理由を残す", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await reportAs(at, session, { kind: "failed", step: "stop", problem: { code: "stop_failed", text: "docker stop" } });
+    expect(await at.list()).toMatchObject([{ state: "failed", step: "stop", problem: { code: "stop_failed" } }]);
+    expect((await at.list())[0]).not.toHaveProperty("restarting");
+    expect(await at.instructions()).toEqual([]);
+  });
+
+  it("止めた後に再開を断られたら、停止中のまま理由を残す。「再開」で続けられる", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    // 止めている間に、このマシンでチームを使わなくした
+    await at.use(TEAM, "off_keep");
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } }]);
+    expect(await at.instructions()).toEqual([]);
+    await at.use(TEAM, "on");
+    expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await at.list()).toMatchObject([{ state: "resuming", problem: null }]);
+  });
+
+  it("止める前に分かる断りは、止めずに断る。動いていないセッションは受けない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.use(TEAM, "off_keep");
+    expect(await restart(at, session)).toEqual(refusal(409, "team_not_enabled"));
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+    await at.use(TEAM, "on");
+    await at.change("stop", session);
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await restart(at, session)).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("持ち主のほか、委任（AI のエージェント）とほかの人からの再起動は断る", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await restart(at, session, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await restart(at, session, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+});
+
 describe("断る指示", () => {
   it("ほかの人のマシンと、ほかの人のセッションへの指示を断る。一覧にも出さない", async () => {
     const at = setup();

@@ -396,7 +396,8 @@
       "handover_blocked": "The text contains the work repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
-      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub"
+      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
+      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused"
     }
   },
   "held": {
@@ -2624,7 +2625,7 @@
       "stateAsOf": "State as of",
       "toEnd": "Go to the latest message",
       "showDetail": "Show internal lines and thinking",
-      "terminal": "Terminal",
+      "terminal": "Connect to the terminal",
       "terminalAttach": "Run this command in a terminal on the machine to attach to this session",
       "terminalShell": "Press F8 to use a shell in the same terminal while the conversation keeps running (Fn+F8 on some keyboards). To return to the conversation, run {{command}} in the shell. To disconnect, press Ctrl+B and then D",
       "terminalSelect": "To select text, hold Shift in VS Code, or Option on macOS, while you drag",
@@ -3200,7 +3201,20 @@
       "documents": {
         "title": "Documents to read",
         "pull": "Pull Request #{{number}}",
-        "issue": "Issue {{ref}}"
+        "issue": "Issue {{ref}}",
+        "excerpt": "View the excerpt"
+      },
+      "content": {
+        "changes": "Changed files: {{count}} (+{{additions}} −{{deletions}})",
+        "lines": "+{{additions}} −{{deletions}}",
+        "moreFiles": "Open the link to see {{count}} more files",
+        "ci": "CI: {{passed}} passed, {{failed}} failed, {{running}} running (as of {{time}})",
+        "ciNone": "CI: no results yet (as of {{time}})",
+        "reviews": "Reviews: {{approved}} approved, {{requested}} requested changes, {{commented}} commented",
+        "reviewsNone": "Reviews: none yet",
+        "rest": "Show the rest",
+        "clipped": "This is a partial excerpt. Open the link to see the rest",
+        "unavailable": "The content could not be loaded. Open the link to check it"
       },
       "decideBy": {
         "design": "Start implementing with this design?",
@@ -3271,10 +3285,17 @@
     },
     "control": {
       "menuOf": "Actions for {{name}}",
+      "group": {
+        "view": "View",
+        "tools": "Tools",
+        "session": "Session"
+      },
       "stop": "Stop",
       "resume": "Resume",
+      "restart": "Restart",
       "delete": "Delete",
       "stopSent": "Stop requested",
+      "restartSent": "Restart requested. The session will stop and then resume",
       "deleteSent": "Delete requested",
       "state": {
         "preparing": "Preparing",
@@ -3286,6 +3307,7 @@
       "progress": {
         "preparing": "Preparing the session",
         "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
+        "restarting": "Restarting. The session resumes right after it stops",
         "deleting": "Checking for unsaved changes and deleting"
       },
       "unsaved": {
@@ -3294,11 +3316,6 @@
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
       "confirm": {
-        "stop": {
-          "title": "Stop this session?",
-          "body": "The work is paused at a good point before stopping. This takes up to 120 seconds; after that, the current step is discarded. The conversation and the work are kept, and you can resume later.",
-          "action": "Stop session"
-        },
         "delete": {
           "title": "Delete this session?",
           "body": "This deletes the container and the work in it, and cannot be undone. If there are unsaved changes, nothing is deleted and the counts are shown.",
@@ -3366,11 +3383,13 @@
     },
     "rename": {
       "label": "Session name",
+      "open": "Rename",
       "save": "Save name",
       "editOf": "{{name}} (select to rename)",
       "hint": "The name never changes with the conversation. It can't be empty.",
       "saved": "Name changed",
-      "copyShortId": "Copy short session ID {{id}}"
+      "copyShortId": "Copy short session ID {{id}}",
+      "copyShortIdItem": "Session ID {{id}}"
     }
   },
   "externalLink": {

@@ -22,7 +22,7 @@ function Probe({ held, at, online }: { held: ContainerRow; at: MachineRow | null
   const control = useSessionControl({ client, io: { online: () => online, device: null } as unknown as ScreenIo, container: held, machine: at, teamId: TEAM, returnTo: "/", reload: () => {} });
   return control === null ? null : (
     <>
-      <ControlButtons control={control} only={["stop", "resume", "delete"]} />
+      <ControlButtons control={control} only={["restart", "stop", "resume", "delete"]} />
       <ControlNotices control={control} />
     </>
   );
@@ -44,11 +44,18 @@ afterEach(unmountAll);
 
 describe("停止・再開・削除のボタン", () => {
   it("動いているものには停止と削除、止まったものと失敗したものには再開と削除を出し、途中のものには進みだけを出す", () => {
-    expect(buttons(show(container()))).toEqual([["stop", false], ["delete", false]]);
+    expect(buttons(show(container()))).toEqual([["restart", false], ["stop", false], ["delete", false]]);
     for (const state of ["stopped", "failed"]) expect(buttons(show(container({ state })))).toEqual([["resume", false], ["delete", false]]);
     const stopping = show(container({ state: "stopping" }));
     expect(buttons(stopping)).toEqual([]);
     expect(stopping.querySelector('[data-part="control-progress"]')!.textContent).toContain("最長 120 秒");
+    // 再起動の途中は、再起動の進みを出し、停止と削除で再開を取りやめられる（#1494）
+    const restarting = show(container({ state: "stopping", restarting: true }));
+    expect(buttons(restarting)).toEqual([["stop", false], ["delete", false]]);
+    expect(restarting.querySelector('[data-part="control-progress"]')!.textContent).toContain("再起動しています");
+    // 再起動の停止の後に再開を断られたら、停止中のまま理由を出す
+    const refused = show(container({ state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } }));
+    expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toContain("再開できませんでした");
   });
 
   it("つながらないときと、マシンが止まっているときは押せず、理由を出す", () => {
@@ -58,7 +65,7 @@ describe("停止・再開・削除のボタン", () => {
     const down = show(stopped, machine({ state: "offline" }));
     expect([buttons(down), reason(down)]).toEqual([[["resume", true], ["delete", true]], "オフライン"]);
     const paused = show(container(), machine({ paused: true }));
-    expect([buttons(paused), reason(paused)]).toEqual([[["stop", true], ["delete", true]], "一時停止しています"]);
+    expect([buttons(paused), reason(paused)]).toEqual([[["restart", true], ["stop", true], ["delete", true]], "一時停止しています"]);
     expect(reason(show(container(), null))).toBe("オフライン");
   });
 
@@ -89,10 +96,12 @@ describe("停止・再開・削除のボタン", () => {
     expect(send.mock.calls).toEqual([[{ clouds: ["aws"] }]]);
   });
 
-  it("停止を押すと最長 120 秒かかることを示し、未保存の変更があるものの削除では数を示す", () => {
-    const running = show(container());
-    click(running.querySelector('[data-control="stop"]'));
-    expect(running.querySelector("dialog")!.textContent).toContain("最長 120 秒");
+  it("停止と再起動は確かめずに送り（#1494）、未保存の変更があるものの削除では数を示す", () => {
+    for (const kind of ["stop", "restart"]) {
+      const running = show(container());
+      click(running.querySelector(`[data-control="${kind}"]`));
+      expect(running.querySelector("dialog")).toBeNull();
+    }
     const kept = show(container({ state: "stopped", unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }));
     const counts = "保存していない変更 2 件 ・ push していないコミット 1 件 ・ stash 0 件";
     expect(kept.querySelector('[data-part="control-unsaved"]')!.textContent).toContain(counts);

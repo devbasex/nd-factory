@@ -1,6 +1,7 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, type LocalWorld, listOf, machineRow, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
-import { oddChoices, smallTargets } from "./support/measure.ts";
+import { menuShape, oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // セッションの停止・再開・削除（#667）。画面は指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す
@@ -34,7 +35,7 @@ const container = (over: Record<string, unknown>) => ({
 const become = (world: LocalWorld, over: Record<string, unknown>) => {
   world.replies["session_containers.list"] = listOf([container(over)]);
 };
-const accept = (world: LocalWorld, name: "stop" | "resume" | "delete", state: string) => {
+const accept = (world: LocalWorld, name: "stop" | "resume" | "restart" | "delete", state: string) => {
   world.replies[`session_containers.${name}`] = { ok: true, item: { session_id: SES, state } };
 };
 const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
@@ -57,16 +58,15 @@ async function openTalk(page: Page, prepare: (world: LocalWorld) => void = () =>
   return world;
 }
 
-test("動いているセッションを停止し、停止中の会話から再開すると、準備の画面を経て会話へ戻る", async ({ page }) => {
+test("動いているセッションを確かめずに停止し、停止中の会話から再開すると、準備の画面を経て会話へ戻る", async ({ page }) => {
   const world = await openTalk(page);
   const head = page.locator(".nd-local-head");
   await head.getByRole("button", { name: "操作" }).click();
-  await head.getByRole("button", { name: "停止", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "セッションを停止しますか" });
-  await expect(dialog).toContainText("最長 120 秒");
   accept(world, "stop", "stopping");
   become(world, { state: "stopping", step: "stop" });
-  await dialog.getByRole("button", { name: "停止する" }).click();
+  // 停止は再開すれば続けられるので、確かめのダイアログを出さずにすぐ送る（#1494）
+  await head.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(head.locator('[data-part="control-progress"]')).toContainText("最長 120 秒");
   expect(sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
 
@@ -95,6 +95,37 @@ test("動いているセッションを停止し、停止中の会話から再�
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
 });
 
+// 再起動（#1494。session-containers.md の「再起動」）。停止から再開までは API と nd ランタイムが進め、画面は指示を 1 回送るだけ
+test("「⋯」の「再起動」は確かめずにすぐ送り、再起動の進みを出し、再開して動き出すと会話へ戻る。途中は停止と削除で取りやめられる（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  await head.getByRole("button", { name: "操作" }).click();
+  accept(world, "restart", "stopping");
+  become(world, { state: "stopping", step: "stop", restarting: true });
+  await head.getByRole("button", { name: "再起動", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
+  expect(sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  // 再起動の途中は、停止と削除で再開を取りやめられる
+  await head.getByRole("button", { name: "操作" }).click();
+  await expect(head.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+  await expect(head.getByRole("button", { name: "削除", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // マシンが止めた後に、API が再開を指示し、動き出した
+  become(world, { state: "resuming", step: "claude" });
+  become(world, {});
+  await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(new RegExp(`${TALK}$`));
+});
+
+test("再起動の停止の後に再開を断られたら、停止中のまま理由と「再開」を出す（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  become(world, { state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } });
+  const head = page.locator(".nd-local-head");
+  await expect(head.locator('[data-part="control-problem"]')).toContainText("再開できませんでした", { timeout: 10_000 });
+  await expect(page.locator('[data-control="resume"]:visible')).toBeVisible();
+});
+
 // 動いているセッションへシークレットを後から渡す（#1440。docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）
 const GIVEN = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
 const ASKED = "sec_01935b4e-7c2a-7d10-8f3e-00000000f402";
@@ -110,6 +141,18 @@ const openGive = async (page: Page): Promise<Locator> => {
   return page.getByRole("dialog", { name: "シークレットを渡しますか" });
 };
 const gave = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_secrets.give").map((c) => c.item);
+
+test("「シークレットを渡す」の再開が要る知らせから、再起動を始められる（#1494）", async ({ page }) => {
+  const world = await openTalk(page, (at) => {
+    become(at, {});
+    offered(at);
+  });
+  const dialog = await openGive(page);
+  accept(world, "restart", "stopping");
+  await dialog.locator('[data-part="give-resume"]').getByRole("button", { name: "再起動" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+});
 
 test("動いているセッションに、まだ渡していないシークレットを選んで渡す（#1440）", async ({ page }) => {
   const world = await openTalk(page, (at) => {
@@ -143,7 +186,7 @@ for (const { why, live, shown } of [
     const dialog = await openGive(page);
     await expect(dialog.locator('[data-part="give-ask"]')).toBeVisible();
     await expect(dialog.locator('[data-part="give-resume"]')).toHaveCount(shown);
-    if (shown === 1) await expect(dialog.locator('[data-part="give-resume"]')).toHaveText("この仕組みの前に始めたセッションです。渡したものは、1 回再開すると届きます。");
+    if (shown === 1) await expect(dialog.locator('[data-part="give-resume"]')).toContainText("この仕組みの前に始めたセッションです。渡したものは、1 回再開すると届きます。");
     // どちらでも渡す操作は受ける（仕組みの前のセッションでは、次の再開の初期の選択に入る）
     await dialog.getByLabel("ACME_API_KEY").check();
     await expect(dialog.getByRole("button", { name: "渡す", exact: true })).toBeEnabled();
@@ -283,7 +326,6 @@ test("一覧の行からも、停止・再開・削除ができる", async ({ pa
   accept(world, "stop", "stopping");
   become(world, { state: "stopped" });
   await row.getByRole("button", { name: "停止", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "停止する" }).click();
 
   const folded = page.locator('.nd-sessions [data-group="stopped"]');
   await folded.locator("summary").click({ timeout: 10_000 });
@@ -408,12 +450,19 @@ test("一覧の行は、短いセッション ID が付いても高さと名前�
 
   await row.getByRole("button", { name: `${name} の操作` }).click();
   // 名前の欄に「自動に戻す」は無く、空にした間は保存できない（#1328）
-  const form = row.locator('[data-part="rename"]');
+  await row.getByRole("button", { name: "名前を変更" }).click();
+  const form = page.getByRole("dialog", { name: "名前を変更" });
   await expect(form.getByLabel("セッションの名前")).toHaveValue(name);
   await expect(form.getByRole("button", { name: "自動に戻す" })).toHaveCount(0);
   await form.getByLabel("セッションの名前").fill("");
   await expect(form.getByRole("button", { name: "名前を保存" })).toBeDisabled();
-  await form.getByLabel("セッションの名前").fill(name);
+  // 書き換えて Enter で確定すると、ダイアログを閉じ、項目へフォーカスを戻す（#1496）
+  world.replies["session_containers.rename"] = { ok: true, item: { session_id: SES, state: "running" } };
+  await form.getByLabel("セッションの名前").fill("請求の一覧");
+  await page.keyboard.press("Enter");
+  await expect(form).toHaveCount(0);
+  expect(sent(world, "rename")).toEqual([{ machine_id: MACHINE, session_id: SES, name: "請求の一覧" }]);
+  await expect(row.getByRole("button", { name: "名前を変更" })).toBeFocused();
   await row.getByRole("button", { name: "短いセッション ID S12 をコピー" }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("S12");
 });
@@ -451,6 +500,143 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
     expect(await smallTargets(page)).toEqual([]);
     // スマートフォンの幅では見出しの箱を作らず、上に留める 1 行だけを撮る
     await head.locator(".nd-chat-head").screenshot({ path: test.info().outputPath(`head-${width}.png`) });
+  }
+});
+
+// 「⋯」のまとまりと項目の形（#1496。docs/nd-factory/detail/local-conversation.md の「操作のメニュー」）
+test.describe("「⋯」のメニュー（#1496）", () => {
+  const A11Y = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+  const openMenu = async (page: Page): Promise<{ opener: Locator; panel: Locator }> => {
+    const opener = page.locator(".nd-local-head").getByRole("button", { name: "操作" });
+    await opener.click();
+    const panel = page.locator(".nd-local-head .nd-menu-panel");
+    await expect(panel).toBeVisible();
+    return { opener, panel };
+  };
+  // まとまりごとの、見出しと項目の名前
+  const groupsOf = (panel: Locator) =>
+    panel.evaluate((el) => [...el.querySelectorAll(".nd-menu-group")].map((group) => [group.querySelector(".nd-menu-heading")?.textContent ?? null, ...[...group.querySelectorAll(".nd-menu-name")].map((name) => name.textContent)]));
+  // 項目の形がそろい、明暗のどちらでも読める
+  const checkShape = async (page: Page, panel: Locator, scope: string) => {
+    const shape = await menuShape(panel);
+    expect(shape.items).toBeGreaterThan(1);
+    expect([shape.heights, shape.icons, shape.names, shape.fonts].map((kinds) => kinds.length)).toEqual([1, 1, 1, 1]);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const { violations } = await new AxeBuilder({ page }).include(scope).withTags(A11Y).analyze();
+      expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), colorScheme).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`menu-${colorScheme}.png`) });
+    }
+    expect(await smallTargets(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  };
+  // 削除だけが、区切りの下に危険の色で出る
+  const checkDelete = async (page: Page, panel: Locator) => {
+    const last = panel.locator(".nd-menu-group").last();
+    await expect(last.locator(".nd-menu-name")).toHaveText(["削除"]);
+    await expect(last).toHaveCSS("border-top-width", "1px");
+    // 色の出典: ui/tokens.json と ui/tokens.dark.json の color.danger.ink
+    for (const [colorScheme, color] of [["light", "rgb(180, 35, 24)"], ["dark", "rgb(255, 155, 148)"]] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(last.locator(".nd-menu-item")).toHaveCSS("color", color);
+      await expect(panel.locator(".nd-menu-item").first()).not.toHaveCSS("color", color);
+    }
+  };
+
+  test("会話の見出しでは、表示・ツール・セッション・削除のまとまりで並び、項目の形がそろう", async ({ page }) => {
+    await openTalk(page, (at) => become(at, { short_id: 12 }));
+    const { panel } = await openMenu(page);
+    expect(await groupsOf(panel)).toEqual([
+      ...(page.viewportSize()!.width < 640 ? [[null, "ID S12 をコピー"]] : []),
+      ["表示", "内部の行と思考を表示"],
+      ["ツール", "シークレットを渡す", "ターミナルに接続"],
+      ["セッション", "再起動", "停止"],
+      [null, "削除"],
+    ]);
+    await checkShape(page, panel, ".nd-local-head");
+    await checkDelete(page, panel);
+  });
+
+  test("左の一覧の行でも、同じ部品の同じ形で並ぶ", async ({ page }) => {
+    await openTalk(page, (at) => become(at, { short_id: 12 }));
+    if (page.viewportSize()!.width < 768) await page.locator(".nd-to-list").click();
+    const row = page.locator('.nd-sessions [data-local-session="claude-1"]');
+    await row.getByRole("button", { name: "acme-organizer の操作" }).click();
+    const panel = row.locator(".nd-menu-panel");
+    expect(await groupsOf(panel)).toEqual([[null, "ID S12 をコピー"], ["表示", "左ペインに固定"], ["セッション", "名前を変更", "再起動", "停止"], [null, "削除"]]);
+    await checkShape(page, panel, '.nd-sessions [data-local-session="claude-1"]');
+    await checkDelete(page, panel);
+  });
+
+  test("押せない項目の理由が、その項目のすぐ下に出て、読み上げでも結び付く", async ({ page }) => {
+    await openTalk(page, (at) => {
+      at.machine = machineRow({ ...at.machine, state: "offline" });
+    });
+    const { panel } = await openMenu(page);
+    for (const name of ["再起動", "停止", "削除"]) {
+      const item = panel.getByRole("button", { name, exact: true });
+      await expect(item).toBeDisabled();
+      await expect(item).toHaveAccessibleDescription("オフライン");
+      const gap = await item.evaluate((el) => el.nextElementSibling!.getBoundingClientRect().top - el.getBoundingClientRect().bottom);
+      expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+    }
+    // PC がつながっていなくても押せる項目には、理由を出さない
+    await expect(panel.getByRole("button", { name: "シークレットを渡す" })).toBeEnabled();
+    await expect(panel.locator('[data-part="menu-reason"]')).toHaveCount(3);
+    await checkShape(page, panel, ".nd-local-head");
+  });
+
+  test("矢印キーで項目を移れ、Enter で押せ、Esc で閉じてフォーカスが「⋯」に戻る", async ({ page }) => {
+    await openTalk(page);
+    const { opener, panel } = await openMenu(page);
+    const toggle = panel.getByRole("switch", { name: "内部の行と思考を表示" });
+    const item = (name: string) => panel.getByRole("button", { name, exact: true });
+    for (const next of [toggle, item("シークレットを渡す"), item("ターミナルに接続"), item("再起動"), item("停止"), item("削除"), toggle]) {
+      await page.keyboard.press("ArrowDown");
+      await expect(next).toBeFocused();
+    }
+    // 切り替えは Enter で替わり、メニューは開いたまま
+    await page.keyboard.press("Enter");
+    await expect(toggle).toBeChecked();
+    await page.keyboard.press("ArrowUp");
+    await expect(item("削除")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(opener).toBeFocused();
+    // Enter で開いて、項目を Enter で押せる。ダイアログを Esc で閉じると「⋯」へ戻る
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "セッションを削除しますか" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+
+  for (const width of [360, 390]) {
+    test(`${width} px の幅で、会話の末尾でも、どの項目も画面の中にあり、ほかの留めた部品の下に隠れない`, async ({ page }) => {
+      test.skip(test.info().project.name !== "phone", "幅は中で決める");
+      await page.setViewportSize({ width, height: 640 });
+      await openTalk(page, (at) => {
+        become(at, { short_id: 12 });
+        pushLines(at, Array.from({ length: 60 }, (_, i) => humanLine(i + 1, " 長い会話の行".repeat(8))));
+      });
+      await expect(page.locator(".nd-chat-flow li").first()).toBeAttached({ timeout: 10_000 });
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      const { panel } = await openMenu(page);
+      const items = panel.locator(".nd-menu-item");
+      await expect(items).toHaveCount(7);
+      const covered = await items.evaluateAll((all) =>
+        all.flatMap((el) => {
+          const r = el.getBoundingClientRect();
+          // 四隅の内側と中ほどのどこを押しても、その項目に当たる
+          const points = [[r.left + 8, r.top + 4], [r.right - 8, r.top + 4], [r.left + 8, r.bottom - 4], [r.right - 8, r.bottom - 4], [r.left + r.width / 2, r.top + r.height / 2]] as const;
+          return r.left >= 0 && r.right <= innerWidth && r.height >= 44 && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y))) ? [] : [`${el.textContent} ${r.top}-${r.bottom}`];
+        }),
+      );
+      await page.screenshot({ path: test.info().outputPath(`menu-${width}.png`) });
+      expect(covered).toEqual([]);
+    });
   }
 });
 
@@ -506,7 +692,7 @@ test.describe("スマートフォンの幅（390 px）の会話の見出し（#1
     await expect(band).toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: `${LONG} の操作` }).click();
     const panel = page.locator(".nd-local-head .nd-menu-panel");
-    const items = [panel.getByText("内部の行と思考を表示"), panel.getByText("ターミナル", { exact: true })];
+    const items = [panel.getByText("内部の行と思考を表示"), panel.getByText("ターミナルに接続", { exact: true })];
     for (const item of items) {
       await expect(item).toBeVisible();
       expect(await onTop(item)).toBe(true);
@@ -528,7 +714,7 @@ test.describe("スマートフォンの幅（390 px）の会話の見出し（#1
     const menu = page.getByRole("button", { name: `${LONG} の操作` });
     await menu.click();
     const panel = page.locator(".nd-local-head .nd-menu-panel");
-    await expect(panel.getByText("ターミナル", { exact: true })).toBeVisible();
+    await expect(panel.getByText("ターミナルに接続", { exact: true })).toBeVisible();
     expect(await inside(panel)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();

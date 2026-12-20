@@ -23,12 +23,15 @@ export function sentenceCount(text: string): number {
 
 const chars = (text: string): number => [...text].length;
 
-/** 取り次ぎの資料のうち、書き方の決まりで確かめる欄。読む資料は種類だけを見る（指す先は documentTargetOf で確かめる） */
+/** 取り次ぎの資料のうち、書き方の決まりで確かめる欄。読む資料は種類と説明だけを見る（指す先は documentTargetOf で確かめる） */
 export type RelayDraft = Pick<RelayMaterial, "options" | "recommendation"> & {
   readonly decide: string;
   readonly points: readonly string[];
-  readonly evidence: readonly { readonly kind: string }[];
+  readonly evidence: readonly { readonly kind: string; readonly note: string }[];
 };
+
+/** 同じ文かを比べる形。空白と句読点の違いを除く */
+const sameText = (text: string): string => text.normalize("NFKC").replace(/[\s\p{P}]/gu, "");
 
 /** 書き方の決まりに合わない所を、場所と直し方の 1 行ずつにする。合えば空 */
 export function relayProblems(relay: RelayDraft): string[] {
@@ -50,6 +53,8 @@ export function relayProblems(relay: RelayDraft): string[] {
     if (!(RELAY_DOCUMENT_KINDS as readonly string[]).includes(e.kind)) {
       problems.push(`evidence[${String(i)}].kind: ${e.kind} はリンクにできません。${RELAY_DOCUMENT_KINDS.join("・")} のどれかを指すか、分かったことを points に書いてください`);
     }
+    const same = relay.points.findIndex((point) => sameText(point) === sameText(e.note));
+    if (same >= 0) problems.push(`evidence[${String(i)}].note: points[${String(same)}] と同じ文です。この資料のどこに何が書いてあるかを書いてください`);
   });
   return problems;
 }
@@ -58,14 +63,14 @@ export function relayProblems(relay: RelayDraft): string[] {
 
 // GitHub の owner/name（values.ts の githubRepo と同じ形）
 const REPO = "[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}";
-const ISSUE_REF = new RegExp(`^(?:(${REPO}))?#(\\d{1,9})$`);
+const ISSUE_REF = new RegExp(`^(?:(${REPO}))?#(\\d{1,9})(?::(.+))?$`);
 const COMMIT_REF = new RegExp(`^(?:(${REPO})@)?([0-9a-f]{7,40})$`);
 const REPO_PREFIX = new RegExp(`^(${REPO}):(.+)$`);
 const PATH_LINES = /^([^:]+?)(?::(\d{1,7})(?:-(\d{1,7}))?)?$/;
 
-/** 読む資料が指す先。repo は書いていなければ null（セッションのメインリポジトリを指す） */
+/** 読む資料が指す先。Issue の section は、指した節の見出し（無ければ null）。repo は書いていなければ null（セッションのメインリポジトリを指す） */
 export type DocumentTarget =
-  | { readonly kind: "issue"; readonly repo: string | null; readonly number: number }
+  | { readonly kind: "issue"; readonly repo: string | null; readonly number: number; readonly section: string | null }
   | { readonly kind: "commit"; readonly repo: string | null; readonly sha: string }
   | { readonly kind: "file"; readonly repo: string | null; readonly path: string; readonly line: number | null; readonly end: number | null };
 
@@ -73,14 +78,14 @@ export type DocumentTarget =
 const isPlainPath = (path: string): boolean => path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
 /**
- * 読む資料の ref を、指す先にする。書ける形は Issue と PR が `owner/name#番号` か `#番号`、コミットが `owner/name@<SHA>` か `<SHA>`、
+ * 読む資料の ref を、指す先にする。書ける形は Issue と PR が `owner/name#番号[:節の見出し]` か `#番号[:節の見出し]`、コミットが `owner/name@<SHA>` か `<SHA>`、
  * ファイルが `owner/name:<パス>[:行[-行]]` か `<パス>[:行[-行]]`。読めなければ null
  */
 export function documentTargetOf(kind: string, ref: string): DocumentTarget | null {
   const text = ref.trim();
   if (kind === "issue") {
-    const [, repo, number] = ISSUE_REF.exec(text) ?? [];
-    return number === undefined || Number(number) < 1 ? null : { kind, repo: repo ?? null, number: Number(number) };
+    const [, repo, number, section] = ISSUE_REF.exec(text) ?? [];
+    return number === undefined || Number(number) < 1 ? null : { kind, repo: repo ?? null, number: Number(number), section: section?.trim() || null };
   }
   if (kind === "commit") {
     const [, repo, sha] = COMMIT_REF.exec(text) ?? [];
@@ -116,5 +121,6 @@ export const RELAY_WRITING_RULES: readonly string[] = [
   "- 選択肢の description には、選ぶと利用者に何が起きるかを書く",
   "- 仕組みの内側の言葉（コマンド・ファイルの名前・内部の状態の名前）は使わないか、利用者の言葉に言い換える。初めて出る語は短く説明する",
   "- 同じことを 2 度書かない。Markdown の記号（` や ** など）は使わない",
-  "- evidence には読む順に、kind（file・issue・commit）・ref（owner/name#番号・owner/name:パス・owner/name@SHA）・title・note（何が書いてあるかを 1 行）を書く。URL は書かない",
+  "- evidence には読む順に、kind（file・issue・commit）・ref（owner/name#番号・owner/name:パス・owner/name@SHA）・title・note（何が書いてあるかを 1 行。points と同じ文は書かない）を書く。URL と抜粋は書かない",
+  "- 資料の中身（変わるファイル・CI の結果・抜粋）は、仕組みが実物から取って画面に出す。Issue は owner/name#番号:節の見出し（例 #12:受け入れ条件）で読ませる節を、ファイルは :行-行 で読ませる行を指す",
 ];

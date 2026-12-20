@@ -11,7 +11,7 @@ import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { useExternalLink } from "../ui/external-link.ts";
-import { Menu } from "../ui/menu.tsx";
+import { Menu, MenuGroup, type MenuIcon, MenuItem } from "../ui/menu.tsx";
 import { StatusBadge, type Tone } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
@@ -280,33 +280,62 @@ function RowState({ view, account }: { view: RowView; account?: RelayAccount | u
   return <StatusBadge tone={STATE_TONES[view.state]} labelKey={STATE_KEYS[view.state]} />;
 }
 
-// 行の操作のボタン。押した後に after を呼ぶ（メニューを閉じる）。出す操作が無ければ空
-function rowButtons(
-  { kind, name, status, missing, busy, online, onUnused, onStart, onRemove }: RowProps,
-  { working, off, state, workflowMissing }: RowView,
-  t: ReturnType<typeof useI18n>["t"],
-  after: () => void = () => undefined,
-): ReactNode[] {
+type RowAction = { key: MessageKey; icon: MenuIcon; onSelect: () => void; primary?: boolean; danger?: boolean };
+
+// 行の操作。行の中ではボタン（RowButtons）、「⋯」の中では項目（RowMenu）で出す。出す操作が無ければ空
+function rowActions({ kind, name, status, missing, onUnused, onStart, onRemove }: RowProps, { working, off, state, workflowMissing }: RowView): RowAction[] {
   if (working !== null) return [];
-  const button = (key: MessageKey, onClick: () => void, primary = false) => (
-    <Button key={key} variant={primary ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={() => {
-        onClick();
-        after();
-      }}>
-      {t(key)}
-    </Button>
-  );
-  const main = off
-    ? [button("settings.machines.auth.use", () => onUnused(false))]
+  const main: RowAction[] = off
+    ? [{ key: "settings.machines.auth.use", icon: "use", onSelect: () => onUnused(false) }]
     : state === "unset"
-      ? [button("settings.machines.auth.set", onStart)]
+      ? [{ key: "settings.machines.auth.set", icon: "login", onSelect: onStart }]
       : status?.account?.kind === "api_key"
         ? []
         : [
-            button(workflowMissing ? "settings.machines.auth.addWorkflow" : "settings.machines.auth.relogin", onStart, state === "relogin" || workflowMissing),
-            button("settings.machines.auth.remove", onRemove),
+            { key: workflowMissing ? "settings.machines.auth.addWorkflow" : "settings.machines.auth.relogin", icon: "login", onSelect: onStart, primary: state === "relogin" || workflowMissing },
+            { key: "settings.machines.auth.remove", icon: "trash", onSelect: onRemove, danger: true },
           ];
-  return missing && canStopUsing({ kind, name }) ? [...main, button("settings.machines.auth.stopUsing", () => onUnused(true))] : main;
+  return missing && canStopUsing({ kind, name }) ? [...main, { key: "settings.machines.auth.stopUsing", icon: "unuse", onSelect: () => onUnused(true) }] : main;
+}
+
+function RowButtons({ actions, busy, online }: { actions: readonly RowAction[] } & Pick<RowProps, "busy" | "online">) {
+  const { t } = useI18n();
+  return (
+    <div className="nd-auth-actions">
+      {actions.map(({ key, onSelect, primary }) => (
+        <Button key={key} variant={primary === true ? "primary" : "normal"} needsConnection={!online} disabled={busy} onClick={onSelect}>
+          {t(key)}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+// 「⋯」の中の項目。削除は、ほかの操作と区切って最後に置く
+function RowMenu({ actions, busy, online, close }: { actions: readonly RowAction[]; close: () => void } & Pick<RowProps, "busy" | "online">) {
+  const { t } = useI18n();
+  const groups = [actions.filter((action) => action.danger !== true), actions.filter((action) => action.danger === true)];
+  return groups
+    .filter((group) => group.length > 0)
+    .map((group) => (
+      <MenuGroup key={group[0]?.key}>
+        {group.map(({ key, icon, onSelect, danger }) => (
+          <MenuItem
+            key={key}
+            icon={icon}
+            danger={danger === true}
+            disabled={busy}
+            reason={online ? null : t("common.needsConnection")}
+            onSelect={() => {
+              close();
+              onSelect();
+            }}
+          >
+            {t(key)}
+          </MenuItem>
+        ))}
+      </MenuGroup>
+    ));
 }
 
 // 行の下に続けて出す、進めている処理（#712）
@@ -337,7 +366,7 @@ function AuthRow(props: RowProps) {
           {off ? <p className="nd-note">{t("settings.machines.auth.unusedNote")}</p> : null}
           {working === null && !off && last !== null ? <LoginResult login={last} /> : null}
         </div>
-        <div className="nd-auth-actions">{rowButtons(props, view, t)}</div>
+        <RowButtons actions={rowActions(props, view)} busy={props.busy} online={props.online} />
       </div>
       <RowProgress view={view} open={open} onStart={onStart} />
     </li>
@@ -402,7 +431,8 @@ function AccountRow(props: RowProps & { name: string }) {
       <td colSpan={ACCOUNT_COLUMNS}>{content}</td>
     </tr>
   );
-  const hasButtons = rowButtons(props, view, t).length > 0;
+  const actions = rowActions(props, view);
+  const { busy, online } = props;
   return (
     <tbody className="nd-account" data-part="ndf-auth-account" data-name={name} data-state={working !== null ? "working" : off ? "unused" : state} data-account-state={account?.state}>
       <tr className="nd-account-line">
@@ -425,9 +455,9 @@ function AccountRow(props: RowProps & { name: string }) {
           <span className="nd-visually-hidden">{pinnedLabel}</span>
         </td>
         <td className="nd-account-wide">
-          {hasButtons ? (
+          {actions.length > 0 ? (
             <Menu label="⋯" name={t("settings.machines.auth.account.menu", { name })} className="nd-account-menu">
-              {(close) => <div className="nd-auth-actions">{rowButtons(props, view, t, close)}</div>}
+              {(close) => <RowMenu actions={actions} busy={busy} online={online} close={close} />}
             </Menu>
           ) : null}
         </td>
@@ -437,7 +467,7 @@ function AccountRow(props: RowProps & { name: string }) {
             "ndf-auth-account-more",
             <>
               <AccountDetails account={account} pinnedLabel={pinnedLabel} />
-              {hasButtons ? <div className="nd-auth-actions">{rowButtons(props, view, t)}</div> : null}
+              {actions.length > 0 ? <RowButtons actions={actions} busy={busy} online={online} /> : null}
             </>,
           )
         : null}
