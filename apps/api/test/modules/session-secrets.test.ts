@@ -250,7 +250,8 @@ describe("動いているセッションへ届ける（届ける道と会話へ�
     w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: `${role}-1`, name: "", role, started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 }));
   const audit = (w: ReturnType<typeof setup>) => (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
   const audits = (w: ReturnType<typeof setup>) => w.table.rows("audit").filter((r) => r["operation"] === "local_inputs.create");
-  const placed = (w: ReturnType<typeof setup>, revision: number, generation = 1) => sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation, kind: "secrets_placed", revision }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: audit(w) });
+  const placed = (w: ReturnType<typeof setup>, revision: number, generation = 1, missing?: ("aws" | "gcloud")[]) =>
+    sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation, kind: "secrets_placed", revision, ...(missing === undefined ? {} : { missing_clis: missing }) }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: audit(w) });
   const notices = async (w: ReturnType<typeof setup>) => (await readInputs(w.db, MCH, w.now.ms)).map(({ session_id, answers, origin }) => ({ session_id, text: answers[0] ?? "", origin }));
   // 始めた組を置いて動いている、読み込みの仕組みのあるセッション
   const live = (w: ReturnType<typeof setup>, first: string) => w.session({ secret_ids: [first as never], live_secrets: true, secrets_placed: { revision: 0, secret_ids: [first as never] } });
@@ -305,6 +306,29 @@ describe("動いているセッションへ届ける（届ける道と会話へ�
     // 同じ知らせが届き直しても、二度は送らない
     expect(await placed(w, 1)).toEqual(["closed"]);
     expect(await notices(w)).toHaveLength(2);
+  });
+
+  it("入れられなかったクラウドの CLI があれば、知らせにその名前と次の再開で入れ直すことを添える。入ったときは書かない（#1440）", async () => {
+    const w = setup();
+    const first = await w.secret("team", "ACME_TOKEN", "team-value-1");
+    const added = await w.secret("project", "AWS_CONFIG_FILE", "[profile acme]", { kind: "file" });
+    live(w, first);
+    conversation(w, "organizer");
+    await give(w, [added]);
+    expect(await placed(w, 1, 1, ["aws"])).toEqual(["recorded"]);
+    const [sent] = await notices(w);
+    expect(sent?.text).toContain("AWS_CONFIG_FILE（ファイル（環境変数がパスを持つ））");
+    expect(sent?.text).toContain("`aws` を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。");
+    expect(sent?.text).not.toContain("[profile acme]");
+
+    const v = setup();
+    const before = await v.secret("team", "ACME_TOKEN", "team-value-1");
+    const config = await v.secret("project", "AWS_CONFIG_FILE", "[profile acme]", { kind: "file" });
+    live(v, before);
+    conversation(v, "organizer");
+    await give(v, [config]);
+    await placed(v, 1);
+    expect((await notices(v))[0]?.text).not.toContain("入れられませんでした");
   });
 
   it("置いた後にまた足していれば、その知らせは受けず、次に届けた組で足したものをまとめて知らせる。バトラーのいないセッションはオーガナイザーだけ", async () => {

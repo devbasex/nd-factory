@@ -471,6 +471,10 @@ export const approvalTriagesResponse = z.strictObject({ results: z.array(approva
 // セッションのコンテナに、要るときだけ入れるクラウドの CLI
 export const sessionCli = z.enum(["aws", "gcloud"]);
 export type SessionCli = z.infer<typeof sessionCli>;
+// 渡すと、その設定を読むクラウドの CLI が要るシークレットの名前（docs/nd-factory/detail/secrets.md の「AWS と Google Cloud」）
+const CLI_OF_SECRET: Readonly<Partial<Record<string, SessionCli>>> = { AWS_CONFIG_FILE: "aws", GOOGLE_APPLICATION_CREDENTIALS: "gcloud" };
+/** シークレットの名前の並びを渡すのに要るクラウドの CLI。並びは sessionCli の順で、要らなければ空 */
+export const clisOfSecretNames = (names: readonly string[]): SessionCli[] => sessionCli.options.filter((cli) => names.some((name) => Object.hasOwn(CLI_OF_SECRET, name) && CLI_OF_SECRET[name] === cli));
 
 const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 
@@ -526,8 +530,9 @@ export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
   // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと
   z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional() }),
-  // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る
-  z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1) }),
+  // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る。
+  // missing_clis は、組を使うのに要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）。どれも入ったか要らなければ付けない
+  z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1), missing_clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional() }),
   // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない
   z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional() }),
   z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started"]) }),

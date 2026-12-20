@@ -752,7 +752,7 @@ async function placedSecrets(db: Db, row: SessionContainerRow, report: Extract<S
   const before = row.secrets_placed?.secret_ids ?? [];
   const added = ids.filter((id) => !before.includes(id));
   const writes: TransactItem[] = [patched(row, { secrets_placed: { revision: report.revision, secret_ids: ids } }, new Date(nowMs).toISOString())];
-  const text = notice === undefined ? null : await secretsGivenText(db, { userId: notice.userId, projectId: row.project_id, teamId: row.team_id }, added);
+  const text = notice === undefined ? null : await secretsGivenText(db, { userId: notice.userId, projectId: row.project_id, teamId: row.team_id }, added, report.missing_clis);
   if (notice !== undefined && text !== null) {
     const sessions = await readSessions(db, row.machine_id as Id<"mch">);
     const conversations = (["organizer", "butler"] as const).flatMap((role) => conversationOf(row, sessions, nowMs, role) ?? []);

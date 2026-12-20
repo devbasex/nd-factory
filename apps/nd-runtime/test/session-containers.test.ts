@@ -836,13 +836,13 @@ describe("反映のパイプラインが置いたイメージを取る（#1263�
     expect(problems).toEqual([]);
   });
 
-  it("置き場から取った層に CLI を重ねるときは、土台を組み立てず、取り出す段も層から作る", async () => {
+  it("クラウドの CLI の要るセッションも、置き場から取った層のままコンテナを作り、何も組み立てない（#1440）", async () => {
     const docker = fakeDocker();
     const { session, published } = await current();
     const m = manager(docker, { docker: withRegistry(docker, ok()), published });
     expect(await process(m, instruction({ secrets: true, clis: ["aws"] }))).toEqual([{ ...DONE, kind: "running" }]);
-    expect(builds(docker)).toHaveLength(1);
-    expect(builds(docker)[0]).toEqual(expect.arrayContaining([`TOOLS=${session}`, `BASE=${session}`]));
+    expect(builds(docker)).toEqual([]);
+    expect(sessionCreates(docker)[0]?.at(-1)).toBe(session);
   });
 });
 
@@ -856,7 +856,7 @@ describe("使われなくなったイメージの片付け（#963）", () => {
     return { ...files, "session.sh": `${files["session.sh"]}\n# 次の版` };
   };
 
-  it("用意が済んだら、前の版の nd-session と nd-session-base（CLI を重ねたものを含む）を消し、今の版は残す", async () => {
+  it("用意が済んだら、前の版の nd-session と nd-session-base（前の版が CLI を重ねたものを含む）を消し、今の版は残す", async () => {
     const docker = fakeDocker();
     for (const tag of OLD) docker.images.add(tag);
     await manager(docker).prepareImage();
@@ -873,8 +873,8 @@ describe("使われなくなったイメージの片付け（#963）", () => {
     const after = manager(docker, { files: await update() });
     await after.prepareImage();
     expect(docker.images.has(used)).toBe(true);
-    // CLI を重ねたイメージだけを使っているので、前の版の重ねる前のイメージは消える。土台は今の版と同じなので残る
-    expect(rmis(docker)).toEqual([expect.stringMatching(/^nd-session:[0-9a-f]{12}$/)]);
+    // 土台は今の版と同じなので残る
+    expect(rmis(docker)).toEqual([]);
     expect(await process(after, instruction({ generation: 3, clis: ["aws"], secrets: true }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
     expect(sessionCreates(docker)).toHaveLength(1);
     expect(docker.containers.get(NAMES.container)?.running).toBe(true);
@@ -966,21 +966,6 @@ describe("ツールとイメージは版を固定せず、最新を使う（#136
     await manager(docker).prepareImage();
     expect(docker.calls).toContainEqual(["image", "ls", "--no-trunc", "--quiet", "--filter", "dangling=true", "--filter", "label=dev.nd-factory.session-image"]);
     expect(docker.calls).toContainEqual(["rmi", "sha256:old-session", "sha256:old-base"]);
-  });
-
-  it("クラウドの CLI の層は、下のセッションのイメージを組み立て直したら、重ね直す", async () => {
-    const docker = fakeDocker();
-    const m = manager(docker);
-    const cloud = (over: Partial<SessionInstruction> = {}) => instruction({ secrets: true, clis: ["aws"], ...over });
-    await process(m, cloud());
-    expect(builds(docker)).toHaveLength(3);
-    await process(m, cloud({ generation: 2 }));
-    expect(builds(docker)).toHaveLength(3);
-    const { session } = sessionImageTags(await readSessionFiles());
-    docker.created.set(session, new Date(Date.now() + 60 * 60_000).toISOString());
-    await process(m, cloud({ generation: 3 }));
-    expect(builds(docker)).toHaveLength(4);
-    expect(builds(docker)[3]).toEqual(expect.arrayContaining(["--target", "aws", "--no-cache"]));
   });
 
   it("サイドカーは始めるたびに最新を取り、止まっているサイドカーが前のイメージなら作り直す。動いているものは作り直さない", async () => {
@@ -1387,6 +1372,37 @@ describe("シークレット", () => {
       expect((await m.maskOf(SES))?.(`${VALUE} ${ADDED}`)).toBe("[redacted] [redacted]");
     });
 
+    it("AWS と Google Cloud の設定を含む組は、置く前に、動いているコンテナへ今の clis.sh を置いて root で CLI を 1 つずつ入れる。コンテナは作り直さない", async () => {
+      const cloudy: SessionSecrets = [...NOW, { name: "AWS_CONFIG_FILE", kind: "file", value: "[profile acme]" }, { name: "GOOGLE_APPLICATION_CREDENTIALS", kind: "file", value: "{}" }];
+      const { docker, m } = await giving({ receiveGivenSecrets: async () => ({ secrets: cloudy, revision: 2 }) });
+      const before = docker.calls.length;
+      expect(await give(m, 2)).toEqual([{ ...DONE, kind: "secrets_placed", revision: 2 }]);
+      const after = docker.calls.slice(before);
+      const steps = after.flatMap((c) => (c.at(-1) === "secrets" ? ["secrets"] : c.includes("bash") && c.includes("/opt/nd-session/clis.sh") ? [c.slice(c.indexOf("bash")).join(" ")] : c.includes("/opt/nd-session/clis.sh") ? ["clis.sh"] : []));
+      expect(steps).toEqual(["clis.sh", "bash /opt/nd-session/clis.sh aws", "bash /opt/nd-session/clis.sh gcloud", "secrets"]);
+      expect(after.filter((c) => c.includes("/opt/nd-session/clis.sh")).every((c) => c.includes("--user") && c.includes("0"))).toBe(true);
+      expect(after.some((c) => ["create", "rm", "stop", "build"].includes(c[0] ?? ""))).toBe(false);
+    });
+
+    it("要らない組では CLI を入れに行かない", async () => {
+      const { docker, m } = await giving();
+      const before = docker.calls.length;
+      await give(m, 2);
+      expect(docker.calls.slice(before).some((c) => c.includes("/opt/nd-session/clis.sh"))).toBe(false);
+    });
+
+    it("CLI を入れられなければ、値は置いて、入れられなかった CLI を知らせに添え、記録に残す", async () => {
+      const cloudy: SessionSecrets = [...NOW, { name: "AWS_CONFIG_FILE", kind: "file", value: "[profile acme]" }];
+      const docker = fakeDocker();
+      const problems: string[] = [];
+      const runner: CommandRunner = async (args, opts) => (args.at(-1) === "aws" && args.includes("/opt/nd-session/clis.sh") ? bad(1, "用意できなかった CLI: aws") : await docker.runner(args, opts));
+      const m = manager(docker, { docker: runner, receiveSecrets: async () => GIVEN, receiveGivenSecrets: async () => ({ secrets: cloudy, revision: 2 }), onProblem: (reason: string) => problems.push(reason) });
+      await process(m, given());
+      expect(await give(m, 2)).toEqual([{ ...DONE, kind: "secrets_placed", revision: 2, missing_clis: ["aws"] }]);
+      expect(placed(docker).at(-1)).toEqual(cloudy);
+      expect(problems).toEqual(["session_cli_not_updated"]);
+    });
+
     it("同じ版は打ち直さず、動いていないセッションには打たない", async () => {
       const { m, asked } = await giving();
       await give(m, 2);
@@ -1413,71 +1429,43 @@ describe("シークレット", () => {
   });
 });
 
-describe("クラウドの CLI（#872）", () => {
+describe("クラウドの CLI（#872・#1440）", () => {
   const builds = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "build");
-  const valueOf = (args: readonly string[] | undefined, name: string) => args?.[args.indexOf(name) + 1];
   const cloud = (over: Partial<SessionInstruction> = {}) => instruction({ secrets: true, clis: ["aws"], ...over });
+  const clisRuns = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "exec" && c.includes("bash") && c.includes("/opt/nd-session/clis.sh"));
 
-  it("要るセッションだけを、CLI を重ねた別のイメージから作る。要らないセッションのイメージは変えず、重ねる層も組み立てない", async () => {
+  it("要るセッションも同じイメージから作り、Claude Code を起こす前に、root で clis.sh に AI の CLI と要るクラウドの CLI を渡して入れる。重ねる層は組み立てない", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
     await process(m, instruction({ session_id: SES2 }));
-    expect(builds(docker)).toHaveLength(2);
-    const plain = valueOf(builds(docker)[1], "--tag");
-    expect(docker.calls.find((c) => c[0] === "create" && c.includes(sessionNames(SES2, MACHINE_ID).container))?.at(-1)).toBe(plain);
+    const plain = docker.calls.find((c) => c[0] === "create" && c.includes(sessionNames(SES2, MACHINE_ID).container))?.at(-1);
 
     expect(await process(m, cloud({ clis: ["aws", "gcloud"] }))).toEqual([{ ...DONE, kind: "running" }]);
-    expect(builds(docker)).toHaveLength(3);
-    const layered = builds(docker)[2];
-    expect([valueOf(layered, "--target"), layered?.includes(`BASE=${plain}`)]).toEqual(["aws-gcloud", true]);
+    expect(builds(docker)).toHaveLength(2);
     const [made] = sessionCreates(docker);
-    expect(made?.at(-1)).toBe(valueOf(layered, "--tag"));
-    expect(made?.at(-1)).not.toBe(plain);
+    expect(made?.at(-1)).toBe(plain);
+    expect(made?.some((arg) => arg.includes(".clis"))).toBe(false);
+    expect(clisRuns(docker).at(-1)).toEqual(["exec", "--user", "0", NAMES.container, "bash", "/opt/nd-session/clis.sh", "claude", "codex", "aws", "gcloud"]);
     // コンテナの権限は、CLI の無いセッションと同じ
     expect(made).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "no-new-privileges"]));
     expect(made).not.toContain("--cap-add");
   });
 
-  it("CLI の無い前のコンテナは、要るようになった再開で、作業のボリュームを残して作り直す。足りていれば使い続ける", async () => {
+  it("CLI の要るようになった再開でも、コンテナを作り直さない", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
     await process(m, instruction({ secrets: true }));
-    for (const [generation, clis, creates] of [
-      [2, ["aws"], 2],
-      [3, ["aws"], 2],
-      [4, ["aws", "gcloud"], 3],
-      [5, ["gcloud"], 3],
-      [6, undefined, 3],
-    ] as const) {
-      const { clis: _none, ...rest } = cloud({ generation });
-      expect(await process(m, clis === undefined ? rest : { ...rest, clis: [...clis] })).toMatchObject([{ kind: "running" }]);
-      expect(sessionCreates(docker), `世代 ${generation}`).toHaveLength(creates);
-    }
-    expect(docker.volumes.has(NAMES.work)).toBe(true);
-    expect(docker.calls.some((c) => c[0] === "volume" && c[1] === "rm")).toBe(false);
+    for (const generation of [2, 3]) expect(await process(m, cloud({ generation, clis: ["aws", "gcloud"] }))).toMatchObject([{ kind: "running" }]);
+    expect(sessionCreates(docker)).toHaveLength(1);
+    expect(docker.calls.some((c) => c[0] === "rm")).toBe(false);
   });
 
-  it("同じ CLI の要る 2 つのセッションが同時に始まっても、重ねる層を 1 回だけ組み立てる", async () => {
+  it("クラウドの CLI を入れられなくても、記録に残して始める", async () => {
     const docker = fakeDocker();
-    await process(manager(docker), cloud(), cloud({ session_id: SES2 }));
-    expect(builds(docker).filter((c) => c.includes("--target"))).toHaveLength(1);
-  });
-
-  it("重ねる層を組み立てられなければ、コンテナを作らずに image_failed にする", async () => {
-    const docker = fakeDocker();
-    const broken: CommandRunner = async (args, opts) => (args.includes("--target") ? bad(1, "aws.zip: FAILED") : docker.runner(args, opts));
-    expect(await process(manager(docker, { docker: broken }), cloud())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "image_failed", text: "aws.zip: FAILED" } }]);
-    expect(sessionCreates(docker)).toEqual([]);
-  });
-
-  it("cli.Dockerfile は、版と要約値を持たず（#1363）、段の名前を持ち、組み立てた時点の最新の配布物を配布元の署名か要約値と照合してから取り出す", async () => {
-    const text = await readFile(new URL("../session/cli.Dockerfile", import.meta.url), "utf8");
-    expect([...text.matchAll(/^ARG (\S+)/gm)].map((m) => m[1])).toEqual(["TOOLS", "BASE"]);
-    expect(text).not.toMatch(/[0-9a-f]{64}|_VERSION/);
-    expect([...text.matchAll(/^FROM \S+ AS (\S+)/gm)].map((m) => m[1])).toEqual(expect.arrayContaining(["aws", "gcloud", "aws-gcloud"]));
-    const [aws, gcloud] = text.split(/^RUN /m).slice(1);
-    expect(aws).toMatch(/curl[\s\S]+gpgv [\s\S]+VALIDSIG[\s\S]+unzip/);
-    expect(gcloud).toMatch(/curl[\s\S]+md5sum -c -[\s\S]+tar -x/);
+    const problems: string[] = [];
+    const runner: CommandRunner = async (args, opts) => (args.includes("aws") && args.includes("/opt/nd-session/clis.sh") ? bad(1, "用意できなかった CLI: aws") : await docker.runner(args, opts));
+    expect(await process(manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) }), cloud())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(problems).toEqual(["session_cli_not_updated"]);
   });
 });
 
@@ -3458,7 +3446,7 @@ describe("clis.sh（#1363）", () => {
     const { bin } = await setup();
     const result = await clis(bin);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("最新にできなかった CLI: claude codex\n");
+    expect(result.stderr).toContain("用意できなかった CLI: claude codex\n");
     expect([version(join(root, "lib", "claude")), version(join(bin, "codex"))]).toEqual(["2.1.346 (Claude Code)", "codex-cli 0.1.0"]);
   });
 
@@ -3473,6 +3461,114 @@ describe("clis.sh（#1363）", () => {
     const text = await readFile(CLIS, "utf8");
     expect(text).not.toMatch(/[0-9a-f]{64}|\d+\.\d+\.\d+/);
     expect(text).toMatch(/^CLAUDE_SIGNER=[0-9A-F]{40}$/m);
+    expect(text).toMatch(/^AWS_SIGNER=[0-9A-F]{40}$/m);
+  });
+});
+
+// クラウドの CLI（aws・gcloud）を、動いているコンテナへ入れる手順（session/clis.sh の引数 aws・gcloud。#1440）。
+// 配布元の代わりに、URL ごとに置いた作り物の配布物を返す curl を使う。gcloud の要約値は本物の md5sum で照合する。
+// aws の署名は、鍵を作る gpg がここに無いので、gpgv を、決めたフィンガープリントの署名と答える作り物に替える（照合の結果を読む所と、鍵が違えば置かない所を確かめる）
+describe("clis.sh のクラウドの CLI（#1440）", () => {
+  const CLIS = fileURLToPath(new URL("../session/clis.sh", import.meta.url));
+  const AWS_SIGNER = "FB5DB77FD5C118B80511ADA8A6310ACC4672475C";
+  const GCLOUD_VERSION = "596.0.1";
+  const GCLOUD_TAR = `https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-${GCLOUD_VERSION}-linux-x86_64.tar.gz`;
+  const key = (url: string): string => url.replace(/[^A-Za-z0-9]/g, "_");
+  const serve = async (url: string, body: string | Buffer): Promise<void> => await writeFile(join(root, "serve", key(url)), body);
+  const script = (path: string, body: string): Promise<void> => writeFile(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+
+  /** 作り物の配布物を置く。aws は zip、gcloud は tar.gz で、どちらも --version に答える */
+  const setup = async ({ signer = AWS_SIGNER, md5 }: { signer?: string; md5?: string } = {}) => {
+    const fake = join(root, "fake");
+    const build = join(root, "build");
+    await Promise.all([fake, build, join(root, "serve")].map(async (dir) => await mkdir(dir, { recursive: true })));
+    await script(join(fake, "curl"), `out=""; url=""
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2 ;; --retry|--connect-timeout|--max-time) shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+echo "$url" >> "${join(root, "fetched")}"
+f="${join(root, "serve")}/$(printf %s "$url" | tr -c 'A-Za-z0-9' '_')"
+[ -f "$f" ] || exit 22
+if [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi`);
+    await script(join(fake, "uname"), "echo x86_64");
+    await script(join(fake, "gpgv"), `echo "[GNUPG:] VALIDSIG 0000 2026-12-19 0 4 0 1 10 00 ${signer}"`);
+
+    const awsDist = join(build, "aws", "dist");
+    await mkdir(awsDist, { recursive: true });
+    await script(join(awsDist, "aws"), "echo 'aws-cli/2.44.5 Python/3.13 Linux/6 exe/x86_64'");
+    const zipped = spawnSync("python3", ["-I", "-c", "import sys,zipfile,os\nwith zipfile.ZipFile(sys.argv[1],'w') as z:\n  i=zipfile.ZipInfo('aws/dist/aws'); i.external_attr=0o755<<16; z.writestr(i, open(sys.argv[2],'rb').read())", join(root, "aws.zip"), join(awsDist, "aws")]);
+    expect(zipped.status).toBe(0);
+    const zip = "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip";
+    await serve(zip, await readFile(join(root, "aws.zip")));
+    await serve(`${zip}.sig`, "signature");
+    await serve(`https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${AWS_SIGNER}`, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nAAAA\n=AAAA\n-----END PGP PUBLIC KEY BLOCK-----\n");
+
+    const sdk = join(build, "google-cloud-sdk", "bin");
+    await mkdir(sdk, { recursive: true });
+    await script(join(sdk, "gcloud"), `here=$(cd "$(dirname "$0")/.." && pwd)
+case "$1" in config) echo "$*" > "$here/properties" ;; *) echo "Google Cloud SDK ${GCLOUD_VERSION}" ;; esac`);
+    for (const tool of ["gsutil", "bq"]) await script(join(sdk, tool), `echo ${tool}`);
+    expect(spawnSync("tar", ["-czf", join(root, "gcloud.tar.gz"), "-C", build, "google-cloud-sdk"]).status).toBe(0);
+    const tar = await readFile(join(root, "gcloud.tar.gz"));
+    await serve("https://dl.google.com/dl/cloudsdk/channels/rapid/components-2.json", JSON.stringify({ version: GCLOUD_VERSION }));
+    const sum = md5 ?? spawnSync("md5sum", [join(root, "gcloud.tar.gz")], { encoding: "utf8" }).stdout.slice(0, 32);
+    await serve(`https://storage.googleapis.com/storage/v1/b/cloud-sdk-release/o/google-cloud-cli-${GCLOUD_VERSION}-linux-x86_64.tar.gz`, JSON.stringify({ md5Hash: Buffer.from(sum, "hex").toString("base64") }));
+    await serve(GCLOUD_TAR, tar);
+  };
+  const bin = (): string => join(root, "bin");
+  const opt = (): string => join(root, "opt");
+  const clis = async (...names: string[]): Promise<{ code: number; stderr: string }> =>
+    await new Promise((resolve) =>
+      execFile("bash", [CLIS, ...names], { env: { PATH: `${bin()}:${join(root, "fake")}:${env["PATH"] ?? ""}`, ND_BIN_DIR: bin(), ND_OPT_DIR: opt() } }, (error, _stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), stderr })),
+    );
+  const run = (name: string): string => spawnSync(join(bin(), name), ["--version"], { encoding: "utf8" }).stdout.trim();
+  const fetched = async (): Promise<string> => await readFile(join(root, "fetched"), "utf8").catch(() => "");
+
+  it("aws は、配布物の署名を AWS CLI の鍵のフィンガープリントで照合してから /opt に置き、PATH の入口から使える", async () => {
+    await setup();
+    expect(await clis("aws")).toEqual({ code: 0, stderr: "" });
+    expect(run("aws")).toMatch(/^aws-cli\/2\./);
+    expect(await realpath(join(bin(), "aws"))).toBe(join(await realpath(opt()), "aws-cli", "aws"));
+    expect(await fetched()).toMatch(/awscli-exe-linux-x86_64\.zip\.sig[\s\S]*keyserver/);
+  });
+
+  it("aws は、署名した鍵のフィンガープリントが違えば置かず、名前を出して 1 で終わる", async () => {
+    await setup({ signer: "0".repeat(40) });
+    const result = await clis("aws");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("用意できなかった CLI: aws\n");
+    expect(await readdir(opt()).catch(() => [])).toEqual([]);
+    expect(await readdir(bin()).catch(() => [])).toEqual([]);
+  });
+
+  it("gcloud は、配布物を配布元の置き場の要約値と照合し、更新の確かめを止めてから置く。gsutil と bq の入口も置く", async () => {
+    await setup();
+    expect(await clis("gcloud")).toEqual({ code: 0, stderr: "" });
+    expect(run("gcloud")).toBe(`Google Cloud SDK ${GCLOUD_VERSION}`);
+    expect(await Promise.all(["gsutil", "bq"].map(async (tool) => await realpath(join(bin(), tool))))).toEqual(await Promise.all(["gsutil", "bq"].map(async (tool) => join(await realpath(opt()), "google-cloud-sdk", "bin", tool))));
+    expect(await readFile(join(opt(), "google-cloud-sdk", "properties"), "utf8")).toContain("--installation component_manager/disable_update_check true");
+  });
+
+  it("gcloud は、要約値が合わなければ置かず、名前を出して 1 で終わる", async () => {
+    await setup({ md5: "0".repeat(32) });
+    const result = await clis("gcloud");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("用意できなかった CLI: gcloud\n");
+    expect(await readdir(opt()).catch(() => [])).toEqual([]);
+  });
+
+  it("入っていれば、配布元に取りに行かず何もしない。AI の CLI は最新にしに行かない", async () => {
+    await setup();
+    await clis("aws", "gcloud");
+    await rm(join(root, "fetched"));
+    expect(await clis("aws", "gcloud")).toEqual({ code: 0, stderr: "" });
+    expect(await fetched()).toBe("");
+  });
+
+  it("知らない名前は入れず、名前を出して 1 で終わる", async () => {
+    await setup();
+    const result = await clis("acme");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("用意できなかった CLI: acme\n");
+    expect(await fetched()).toBe("");
   });
 });
 
