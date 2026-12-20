@@ -11,11 +11,14 @@ const SRC = resolve(import.meta.dirname, "../src");
 
 /** 残すと決めた確認（ConfirmDialog）。戻せない理由は、使う所の reason が持つ */
 const KEPT = [
+  "app/App.tsx signout.confirmTitle",
+  "app/device-problem.tsx device.owner.action",
   "screens/held-list.tsx held.discardTitle",
   "screens/local/past-sessions.tsx local.past.confirm.title",
   "screens/local/session-control.tsx local.control.confirm.${title}.title",
   "screens/me-machines.tsx screens.me.machines.removeTitle",
   "screens/me.tsx screens.me.delegations.revokeTitle",
+  "screens/me.tsx screens.me.link.title",
   "screens/me.tsx settings.me.deleteTitle",
   "screens/me.tsx settings.me.leaveTitle",
   "screens/project-settings.tsx screens.projectSettings.archive.title",
@@ -32,21 +35,14 @@ const KEPT = [
 
 /**
  * まだやめていない確認（RetiringConfirmDialog）と、受け持つ Issue の番号。やめたら行を消す。足さない。
- * 条件によって残すもの（サインイン方法を別のユーザーから移す・送っていない操作があるサインアウト）は、ConfirmDialog に替えて KEPT へ移す
+ * 条件によって残すもの（サインイン方法を別のユーザーから移す・送っていない操作があるサインアウトとサインインし直し）は、ConfirmDialog に替えて KEPT へ移した（#1546）
  */
 const RETIRING: Record<string, readonly number[]> = {
-  "app/App.tsx signout.confirmTitle": [1546],
-  "app/device-problem.tsx device.owner.action": [1546],
-  "screens/me-notifications.tsx screens.me.targets.removeTitle": [1546],
-  "screens/me-notifications.tsx screens.me.targets.showDetailsTitle": [1546],
-  "screens/me.tsx screens.me.link.title": [1546],
-  "screens/me.tsx screens.me.logins.removeTitle": [1546],
   "screens/project-new-github.tsx screens.projectNew.github.losing.title": [1545],
   "screens/project-settings.tsx screens.projectSettings.withdraw.title": [1545],
   "screens/settings/settings-pane.tsx settings.cancel.title": [1545],
   "screens/team.tsx screens.team.withdraw.title": [1545],
   "screens/team.tsx settings.team.discard.title": [1545],
-  "screens/usage.tsx screens.usage.below.title": [1546],
 };
 
 type Use = { tag: string; place: string; danger: boolean; reason: string | null };
@@ -99,6 +95,21 @@ describe("確認の部品を使う所", () => {
   it("やめた確認は、確認の部品を使う所に残っていない（#1543・#1544）", () => {
     const retired = ["screens/me-machines.tsx screens.me.machines.teams.offTitle", "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle", "screens/ndf-settings-edit.tsx settings.ndf.edit.removeTitle"];
     expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
+  });
+
+  it("通知・サインイン方法・利用量の、やめた確認は確認の部品を使う所に残っていない（#1546）", () => {
+    const retired = [
+      "screens/me-notifications.tsx screens.me.targets.removeTitle",
+      "screens/me-notifications.tsx screens.me.targets.showDetailsTitle",
+      "screens/me.tsx screens.me.logins.removeTitle",
+      "screens/usage.tsx screens.usage.below.title",
+    ];
+    expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
+  });
+
+  it("条件によって残す確認（別のユーザーから移す・送っていない操作を破棄するサインアウトとサインインし直し）は、戻せない理由を持つ（#1546）", () => {
+    const conditional = ["app/App.tsx signout.confirmTitle", "app/device-problem.tsx device.owner.action", "screens/me.tsx screens.me.link.title"];
+    expect(uses.filter((use) => conditional.includes(use.place)).map((use) => [use.tag, use.reason])).toEqual(conditional.map(() => ["ConfirmDialog", "lost"]));
   });
 
   it("まだやめていない確認の一覧と一致する", () => {

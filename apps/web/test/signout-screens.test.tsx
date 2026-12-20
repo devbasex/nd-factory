@@ -135,6 +135,22 @@ describe("アカウントの設定（R14）のサインアウト", () => {
     expect(host.querySelector('[data-part="signout"]')).toBeNull();
   });
 
+  it("送っていない操作が無ければ、確認のダイアログを出さずにすぐサインアウトを始める（#1546）", async () => {
+    const env = await signedInPort({ "sessions.delete": [ok({ revoked_at: "2026-01-02T03:04:05.000Z" })] });
+    const port = { ...env.port, discardable: async () => [] };
+    const host = await load(readyWith(port), () => buttonOf(document, t("signout.action")) !== undefined);
+
+    act(() => buttonOf(host, t("signout.action"))!.click());
+    for (let i = 0; i < 200 && env.navigated.length === 0; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(env.calls.map((c) => c.name)).toEqual(["sessions.delete"]);
+    expect(new URL(env.navigated[0]!).pathname).toBe("/logout");
+  });
+
   it("つながっていなければ、サインアウトを押せない", async () => {
     const env = await signedInPort({});
     const host = await load(readyWith(env.port), () => buttonOf(document, t("signout.action")) !== undefined, {
