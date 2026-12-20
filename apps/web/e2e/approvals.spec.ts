@@ -58,9 +58,11 @@ test("通知を押して開く URL は、「承認待ち・問い合わせ」の
 const approvalUrl = (query = "") => `${DUMMY}/p/${PROJECT_A}/approvals/${APPROVAL}${query}`;
 const button = (page: Page, name: string) => page.locator("main").getByRole("button", { name, exact: true });
 
-test("承認の詳細は、要約値の先頭 8 文字を出し、「承認」の 1 手で答え済みになる", async ({ page }) => {
+test("承認の詳細は、ハッシュ値を出さず（#1488）、「承認」の 1 手で答え済みになる", async ({ page }) => {
   await page.goto(approvalUrl());
-  await expect(page.locator("main [data-material]")).toContainText("ハッシュ値 3f9a1c7e");
+  await expect(page.locator("main [data-material]")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("3f9a1c7e");
+  await expect(page.locator("main")).not.toContainText("ハッシュ値");
   expect(await smallTargets(page)).toEqual([]);
   await button(page, "承認").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

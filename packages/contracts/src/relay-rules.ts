@@ -1,0 +1,120 @@
+import {
+  RELAY_DECIDE_MAX,
+  RELAY_DESCRIPTION_MAX,
+  RELAY_DOCUMENT_KINDS,
+  RELAY_POINT_MAX,
+  RELAY_POINTS_MAX,
+  RELAY_REASON_MAX,
+  RELAY_REASON_SENTENCES,
+  type RelayMaterial,
+} from "./rows/decisions.ts";
+
+// 取り次ぎの資料の書き方の決まり（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
+// 人が上から読むだけで判断できるよう、決めることは 1 文・推す理由は 2 文まで・要点は 5 つまでで 1 つ 1 文にし、読む資料は GitHub で開けるものだけを指す。
+// `nd-approvals escalate` が、送る前にこの決まりで確かめ、直す所を 1 行ずつ返す
+
+/** 文の数。句点（。．！？!?）と、後ろに空白か終わりの続く . で区切り、中身の無い区切りは数えない */
+export function sentenceCount(text: string): number {
+  return text
+    .split(/[。．！？!?]|\.(?=\s|$)/u)
+    .map((part) => part.trim())
+    .filter((part) => part !== "").length;
+}
+
+const chars = (text: string): number => [...text].length;
+
+/** 取り次ぎの資料のうち、書き方の決まりで確かめる欄。読む資料は種類だけを見る（指す先は documentTargetOf で確かめる） */
+export type RelayDraft = Pick<RelayMaterial, "options" | "recommendation"> & {
+  readonly decide: string;
+  readonly points: readonly string[];
+  readonly evidence: readonly { readonly kind: string }[];
+};
+
+/** 書き方の決まりに合わない所を、場所と直し方の 1 行ずつにする。合えば空 */
+export function relayProblems(relay: RelayDraft): string[] {
+  const problems: string[] = [];
+  const oneSentence = (where: string, text: string, max: number): void => {
+    if (chars(text) > max) problems.push(`${where}: ${String(max)} 文字までにしてください（今は ${String(chars(text))} 文字）`);
+    if (sentenceCount(text) > 1) problems.push(`${where}: 1 文にしてください（今は ${String(sentenceCount(text))} 文）`);
+  };
+  oneSentence("decide", relay.decide, RELAY_DECIDE_MAX);
+  const reason = relay.recommendation.reason;
+  if (chars(reason) > RELAY_REASON_MAX) problems.push(`recommendation.reason: ${String(RELAY_REASON_MAX)} 文字までにしてください（今は ${String(chars(reason))} 文字）`);
+  if (sentenceCount(reason) > RELAY_REASON_SENTENCES) problems.push(`recommendation.reason: ${String(RELAY_REASON_SENTENCES)} 文までにしてください（今は ${String(sentenceCount(reason))} 文）`);
+  if (relay.points.length === 0 || relay.points.length > RELAY_POINTS_MAX) problems.push(`points: 1〜${String(RELAY_POINTS_MAX)} 個にしてください（今は ${String(relay.points.length)} 個）`);
+  relay.points.forEach((point, i) => oneSentence(`points[${String(i)}]`, point, RELAY_POINT_MAX));
+  relay.options.forEach((option, i) => {
+    if (chars(option.description) > RELAY_DESCRIPTION_MAX) problems.push(`options[${String(i)}].description: ${String(RELAY_DESCRIPTION_MAX)} 文字までにしてください（今は ${String(chars(option.description))} 文字）`);
+  });
+  relay.evidence.forEach((e, i) => {
+    if (!(RELAY_DOCUMENT_KINDS as readonly string[]).includes(e.kind)) {
+      problems.push(`evidence[${String(i)}].kind: ${e.kind} はリンクにできません。${RELAY_DOCUMENT_KINDS.join("・")} のどれかを指すか、分かったことを points に書いてください`);
+    }
+  });
+  return problems;
+}
+
+// ---- 読む資料の指す先 ----
+
+// GitHub の owner/name（values.ts の githubRepo と同じ形）
+const REPO = "[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}";
+const ISSUE_REF = new RegExp(`^(?:(${REPO}))?#(\\d{1,9})$`);
+const COMMIT_REF = new RegExp(`^(?:(${REPO})@)?([0-9a-f]{7,40})$`);
+const REPO_PREFIX = new RegExp(`^(${REPO}):(.+)$`);
+const PATH_LINES = /^([^:]+?)(?::(\d{1,7})(?:-(\d{1,7}))?)?$/;
+
+/** 読む資料が指す先。repo は書いていなければ null（セッションのメインリポジトリを指す） */
+export type DocumentTarget =
+  | { readonly kind: "issue"; readonly repo: string | null; readonly number: number }
+  | { readonly kind: "commit"; readonly repo: string | null; readonly sha: string }
+  | { readonly kind: "file"; readonly repo: string | null; readonly path: string; readonly line: number | null; readonly end: number | null };
+
+/** ファイルのパスとして読めるか。根からのパス・`.` と `..` の区切り・空の区切りは読まない */
+const isPlainPath = (path: string): boolean => path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+
+/**
+ * 読む資料の ref を、指す先にする。書ける形は Issue と PR が `owner/name#番号` か `#番号`、コミットが `owner/name@<SHA>` か `<SHA>`、
+ * ファイルが `owner/name:<パス>[:行[-行]]` か `<パス>[:行[-行]]`。読めなければ null
+ */
+export function documentTargetOf(kind: string, ref: string): DocumentTarget | null {
+  const text = ref.trim();
+  if (kind === "issue") {
+    const [, repo, number] = ISSUE_REF.exec(text) ?? [];
+    return number === undefined || Number(number) < 1 ? null : { kind, repo: repo ?? null, number: Number(number) };
+  }
+  if (kind === "commit") {
+    const [, repo, sha] = COMMIT_REF.exec(text) ?? [];
+    return sha === undefined ? null : { kind, repo: repo ?? null, sha };
+  }
+  if (kind !== "file") return null;
+  // `src/a.ts:10` の `src/a.ts` は owner/name の形にも合うので、コロンの後ろが行の番号だけならリポジトリと読まない
+  const prefixed = REPO_PREFIX.exec(text);
+  const [repo, rest] = prefixed !== null && !/^\d+(?:-\d+)?$/.test(prefixed[2] ?? "") ? [prefixed[1] ?? null, prefixed[2] ?? ""] : [null, text];
+  const [, path, line, end] = PATH_LINES.exec(rest) ?? [];
+  if (path === undefined || !isPlainPath(path)) return null;
+  return { kind, repo, path, line: line === undefined ? null : Number(line), end: end === undefined ? null : Number(end) };
+}
+
+/** URL の 1 区切り。承認資料に載せてよい URL の文字（apps/api の urls.ts）に収まるよう、`!'()*` も符号にする */
+const encodeSegment = (part: string): string => encodeURIComponent(part).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/** 指す先の GitHub の URL。ファイルとコミットは、確かめたコミットの 40 桁の SHA（sha）で指す */
+export function documentUrl(target: DocumentTarget, repo: string, sha: string | null = null): string {
+  const base = `https://github.com/${repo}`;
+  if (target.kind === "issue") return `${base}/issues/${String(target.number)}`;
+  if (target.kind === "commit") return `${base}/commit/${sha ?? target.sha}`;
+  const lines = target.line === null ? "" : `#L${String(target.line)}${target.end === null ? "" : `-L${String(target.end)}`}`;
+  return `${base}/blob/${sha ?? "HEAD"}/${target.path.split("/").map(encodeSegment).join("/")}${lines}`;
+}
+
+// ---- 捌く者へ頼む文に載せる書き方の決まり ----
+
+/** 捌く者へ頼む文（triage.ts の triageAskText）に載せる、人へ出す資料の書き方の決まり */
+export const RELAY_WRITING_RULES: readonly string[] = [
+  "人へ出す資料の書き方:",
+  `- decide に決めることを 1 文で、recommendation.reason に推す理由を ${String(RELAY_REASON_SENTENCES)} 文までで、points に要点を ${String(RELAY_POINTS_MAX)} つまで（1 つ 1 文）書く`,
+  "- 選択肢の description には、選ぶと利用者に何が起きるかを書く",
+  "- 仕組みの内側の言葉（コマンド・ファイルの名前・内部の状態の名前）は使わないか、利用者の言葉に言い換える。初めて出る語は短く説明する",
+  "- 同じことを 2 度書かない。Markdown の記号（` や ** など）は使わない",
+  "- evidence には読む順に、kind（file・issue・commit）・ref（owner/name#番号・owner/name:パス・owner/name@SHA）・title・note（何が書いてあるかを 1 行）を書く。URL は書かない",
+];

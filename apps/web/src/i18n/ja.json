@@ -3177,6 +3177,58 @@
       "approvalOnly": "マージとリリースの承認は、この回答では受けません。承認の依頼で回答してください",
       "answeredOption": "選んだ選択肢"
     },
+    "outline": {
+      "decide": "決めること",
+      "recommendation": "推す回答と理由",
+      "options": "選ぶとどうなるか",
+      "points": {
+        "title": "要点",
+        "features": "新しい機能が {{count}} 件あります",
+        "fixes": "不具合の修正が {{count}} 件あります",
+        "criteria": "受け入れ条件 {{total}} 件のうち {{met}} 件を満たしています",
+        "ci": {
+          "passed": "CI は成功しています",
+          "failed": "CI は失敗しています",
+          "running": "CI は実行中です"
+        },
+        "review": "設計のレビューを {{rounds}} 回行い、指摘は {{count}} 件でした",
+        "reviewSkipped": "設計のレビューはスキップされました",
+        "unverified": "未確認のことが {{count}} 件あります",
+        "risks": "未検証のリスクが {{count}} 件あります",
+        "rollback": "元に戻すには約 {{minutes}} 分かかります"
+      },
+      "documents": {
+        "title": "読む資料",
+        "pull": "Pull Request #{{number}}",
+        "issue": "Issue {{ref}}"
+      },
+      "decideBy": {
+        "design": "この設計で実装を始めてよいか",
+        "merge": "この変更を本番へマージしてよいか",
+        "release": "このバージョンをリリースしてよいか",
+        "releasePull": "リリースの Pull Request を本番へマージしてよいか",
+        "other": "この工程を進めてよいか",
+        "issueRequest": "この Issue を起票してよいか",
+        "verify": "手順どおりに操作して、期待どおりに動くかを回答してください"
+      },
+      "effects": {
+        "designApprove": "実装が始まります",
+        "designReject": "理由を入力して却下します。設計が直されたら、もう一度承認を求められます",
+        "mergeApprove": "main へマージされ、本番へ反映され得ます",
+        "mergeReject": "理由を入力して却下します。マージはされません",
+        "releaseApprove": "このバージョンが公開されます",
+        "releaseReject": "理由を入力して却下します。公開はされません",
+        "otherApprove": "止まっている工程が進みます",
+        "otherReject": "理由を入力して却下します",
+        "issueCreate": "Issue が起票されます",
+        "issueSkip": "起票されません",
+        "verify": {
+          "as_expected": "確認が完了し、対象の Issue を閉じられるようになります",
+          "different": "違った手順と起きたことを入力します。AI が原因を調べて直します",
+          "cannot": "できない理由を入力します。後で確認するときも選べます"
+        }
+      }
+    },
     "relay": {
       "from": "オーガナイザーが調べて、判断に必要なことをまとめました",
       "evidence": "材料",

@@ -10182,6 +10182,21 @@
                             "minLength": 1,
                             "maxLength": 200
                           },
+                          "decide": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
+                          "points": {
+                            "minItems": 1,
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150
+                            }
+                          },
                           "summary": {
                             "type": "string",
                             "minLength": 1,
@@ -10260,7 +10275,8 @@
                                   "enum": [
                                     "file",
                                     "issue",
-                                    "output"
+                                    "output",
+                                    "commit"
                                   ]
                                 },
                                 "ref": {
@@ -10313,6 +10329,11 @@
                                 },
                                 "redacted": {
                                   "type": "boolean"
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
                                 }
                               },
                               "required": [
@@ -10332,7 +10353,6 @@
                         "required": [
                           "language",
                           "title",
-                          "summary",
                           "options",
                           "recommendation",
                           "free_text",

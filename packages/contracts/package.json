@@ -26,6 +26,7 @@
     "./answerable": "./src/answerable.ts",
     "./queue-failures": "./src/queue-failures.ts",
     "./triage": "./src/triage.ts",
+    "./relay-rules": "./src/relay-rules.ts",
     "./data": "./src/data.ts",
     "./secret-tools": "./src/secret-tools.ts",
     "./data/nd-relay-container-setup.sh": "./data/nd-relay-container-setup.sh",

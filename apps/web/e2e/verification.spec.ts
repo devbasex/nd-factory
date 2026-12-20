@@ -94,13 +94,16 @@ test("検証依頼が、承認・質問と同じ一覧に「検証依頼」と�
   expect(await fits(page)).toBe(true);
 });
 
-test("詳細に、書式の欄・手順・戻し方・答えの欄が決まった順で出て、手順ごとに開く所・すること・こうなれば正しいを見分けられる", async ({ page }) => {
+test("詳細に、5 つの並び（目的・理由・時間と影響と対象へのリンク）・準備・手順・戻し方・答えの欄が決まった順で出て、手順ごとに開く所・すること・こうなれば正しいを見分けられる", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), ITEM);
   const material = detail(page).locator('[data-part="verify"]');
   await expect(material).toBeVisible();
   const order = await material.locator(":scope > dl dt, :scope > section > h3").allTextContents();
-  expect(order).toEqual(["対象", "目的", "理由", "時間と影響", "準備", "手順", "戻し方"]);
-  await expect(material.locator("dd").first()).toHaveText("#123 セッションのコンテナで AWS を使えるようにする（nd ランタイム 0.14.0）");
+  expect(order).toEqual(["準備", "手順", "戻し方"]);
+  const outline = detail(page).locator('[data-part="outline"]');
+  await expect(outline.locator('[data-outline="points"] li')).toHaveCount(3);
+  await expect(outline.locator('[data-outline="points"] li').first()).toContainText("#123 を閉じられる");
+  await expect(outline.locator('[data-outline="documents"] li')).toHaveText("#123 セッションのコンテナで AWS を使えるようにする（nd ランタイム 0.14.0）");
   const step = (n: number, line: string) => material.locator(`[data-step="${n}"] [data-line="${line}"]`);
   await expect(step(1, "open")).toHaveText("開く所設定 → シークレット");
   await expect(step(1, "do")).toContainText("設定を貼り付けて保存する");

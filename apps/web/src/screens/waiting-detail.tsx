@@ -61,7 +61,8 @@ type DetailProps = { client: Client; io: ScreenIo };
 /** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
 export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled }: DetailProps & { frame: FrameState; approvalId: string; projectId: string; onSettled: () => void }) {
   const open = useApproval({ client, io, approvalId, projectId, returnTo: "/approvals", onSettled });
-  return <ApprovalBody open={open} io={io} frame={frame} />;
+  // 詳細の枠の見出しが依頼のタイトルを出すので、資料の中で繰り返さない（#1488）
+  return <ApprovalBody open={open} io={io} frame={frame} titled />;
 }
 
 /** 標準の質問（AskUserQuestion）。会話のカードと同じ欄で答える */
