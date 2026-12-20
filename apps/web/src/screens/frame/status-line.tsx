@@ -1,9 +1,13 @@
+import { serviceVersion } from "../../app/service-version.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { BarFacts } from "../local/session-list.ts";
 
-// 下端の帯。つながりのほかは、今の値が分かるものだけを出す（facts が null なら、つながりだけ）
-export function StatusLine({ online, facts }: { online: boolean; facts: BarFacts | null }) {
+// 下端の帯。つながりのほかは、今の値が分かるものだけを出す（facts が null なら、つながりだけ）。
+// 右端に nd-factory と、開いている会話の NDF のバージョンを出す。ndf が null（会話を開いていないか、届いていない）なら nd-factory だけを出す。
+// 幅が足りなければ、バージョンを先に隠す（ui.css の .nd-bar）
+export function StatusLine({ online, facts, ndf }: { online: boolean; facts: BarFacts | null; ndf: string | null }) {
   const { t } = useI18n();
+  const service = serviceVersion()?.version ?? null;
   return (
     <>
       <span data-fact="connection">
@@ -23,6 +27,9 @@ export function StatusLine({ online, facts }: { online: boolean; facts: BarFacts
               {sevenDay === null ? null : <> {t("local.status.limit7d", { used: String(Math.floor(sevenDay)) })}</>}
             </span>
           ))}
+          {service === null ? null : (
+            <span data-fact="version">{ndf === null ? t("frame.bar.service", { service }) : t("frame.bar.versions", { service, ndf })}</span>
+          )}
         </>
       )}
     </>

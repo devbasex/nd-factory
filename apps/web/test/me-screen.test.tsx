@@ -200,34 +200,36 @@ describe("サインイン方法", () => {
     expect(buttonNamed(loginRow(host, "google")!, "連携を解除")).toBeUndefined();
   });
 
-  it("2 つあれば、今のログインでない手段の「外す」は確認の後に logins.delete を送る", async () => {
+  it("2 つあれば、今のログインでない手段の「外す」は確認のダイアログを出さずに logins.delete を送る（#1546）", async () => {
     const { host, calls } = meScreen();
     await until(() => expect(loginRow(host, "github")).not.toBeNull());
     click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
-    click(dialogButton("連携を解除"));
+    expect(dialog()).toBeNull();
     await until(() => expect(calls.some((c) => c.name === "logins.delete")).toBe(true));
     expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
   });
 
   // 端末のデータを開けないと io.device が null になる。logins.delete は 2 回送っても結果が増えないので、
   // 照合できない間も聞かずに送る（press-check.ts）
-  it("端末のデータを使えないときも、「外す」の確認の後にほかのダイアログを出さずに logins.delete を送る", async () => {
+  it("端末のデータを使えないときも、「外す」でダイアログを出さずに logins.delete を送る", async () => {
     const { host, calls } = meScreen({ device: null });
     await until(() => expect(loginRow(host, "github")).not.toBeNull());
     click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
-    click(dialogButton("連携を解除"));
     await until(() => expect(calls.some((c) => c.name === "logins.delete")).toBe(true));
     expect(calls.find((c) => c.name === "logins.delete")!.item).toMatchObject({ idp: "github", bound_auth_time: expect.any(String) });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("今のログインの「外す」は、確認の後に入口（unlinkCurrent）を呼び、write.ts を通らない", async () => {
+  it("今のログインの「外す」は、サインアウトすることを押す前に行の中に書き、押すと確認なしで入口（unlinkCurrent）を呼び、write.ts を通らない（#1546）", async () => {
     const unlink = vi.fn<UnlinkCurrent>(async () => ({ kind: "signed_out" }));
     const { host, calls } = meScreen({ unlinkCurrent: unlink });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
-    click(buttonNamed(loginRow(host, "google")!, "連携を解除"));
-    expect(unlink).not.toHaveBeenCalled();
-    click(dialogButton("連携を解除"));
+    const button = buttonNamed(loginRow(host, "google")!, "連携を解除")!;
+    const note = document.getElementById(button.getAttribute("aria-describedby")!);
+    expect(note?.textContent).toBe("今サインインしているサインイン方法の連携を解除すると、この端末からサインアウトします");
+    expect(loginRow(host, "google")!.contains(note)).toBe(true);
+    click(button);
+    expect(dialog()).toBeNull();
     await until(() => expect(unlink).toHaveBeenCalledTimes(1));
     expect(calls.some((c) => c.name === "logins.delete")).toBe(false);
   });
@@ -236,7 +238,6 @@ describe("サインイン方法", () => {
     const { host } = meScreen({ unlinkCurrent: vi.fn<UnlinkCurrent>().mockRejectedValue(new Error("切れた")) });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
     click(buttonNamed(loginRow(host, "google")!, "連携を解除"));
-    click(dialogButton("連携を解除"));
     await until(() => expect(host.textContent).toContain("操作できませんでした"));
     expect(buttonNamed(loginRow(host, "google")!, "連携を解除")?.disabled).toBe(false);
   });
@@ -268,7 +269,6 @@ describe("今のログインの外しの結果", () => {
     await until(() => expect(loginRow(host, current.idp)).not.toBeNull());
     const before = calls.filter((c) => c.name === "users.get").length;
     click(buttonNamed(loginRow(host, current.idp)!, "連携を解除"));
-    click(dialogButton("連携を解除"));
     await until(() => expect(host.querySelector('[data-part="unlink-kept"]')).not.toBeNull());
     const notes = [...host.querySelectorAll('[data-part="unlink-kept"]')].map((n) => n.textContent);
     return { env, ui, notes, host, reread: calls.filter((c) => c.name === "users.get").length > before };
@@ -299,7 +299,6 @@ describe("今のログインの外しの結果", () => {
     const { host } = meScreen({ unlinkCurrent: async () => ({ kind: "unavailable" }) });
     await until(() => expect(loginRow(host, current.idp)).not.toBeNull());
     click(buttonNamed(loginRow(host, current.idp)!, "連携を解除"));
-    click(dialogButton("連携を解除"));
     await until(() => expect(host.textContent).toContain("今はこの連携を解除できません"));
   });
 });
@@ -307,30 +306,60 @@ describe("今のログインの外しの結果", () => {
 describe("サインイン方法を連携する", () => {
   const READY: LinkFlow = { id: "flow-1", stage: "confirm_ready", idp: "github", accountLabel: "ops@example.com" };
 
-  it("戻った後の確認のダイアログに、サーバーが照合したアカウントを出し、「つなぐ」を押したときだけ結ぶ", async () => {
+  const MOVE: LinkFlow = { ...READY, move: { remaining: [] } };
+
+  it("新しくつなぐなら、戻ったら確認のダイアログを出さずに確定し、一般の送信で送らない（#1546）", async () => {
     const link = linkOf(READY);
     const { calls } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
-    await until(() => expect(dialog()?.textContent).toContain("ops@example.com"));
-    expect(link.confirm).not.toHaveBeenCalled();
-    click(dialogButton("連携する"));
     await until(() => expect(link.confirm).toHaveBeenCalledWith("flow-1"));
+    expect(dialog()).toBeNull();
+    expect(link.cancel).not.toHaveBeenCalled();
     expect(calls.some((c) => c.name === "logins.create" || c.name === "login_links.create")).toBe(false);
   });
 
-  it("「つなぐ」を押したら確認のダイアログを閉じ、結果を受けるまで「やめる」を出さない", async () => {
+  it("新しくつないだ結果に、つないだアカウントの名前と「連携を解除」を出し、押すとそのサインイン方法の連携を外す（#1546）", async () => {
+    let linked = false;
+    const handler = handlerOf(EDGE, {
+      "users.get": () => ({ ok: true, item: linked ? NORMAL : EDGE }),
+      "logins.delete": () => ((linked = false), { ok: true, item: {} }),
+    });
     const link = linkOf(READY);
+    link.confirm.mockImplementation(async (id: string) => ((linked = true), { id, stage: "linked" }));
+    const { host, calls } = meScreen({ handler, linkLogin: link });
+    await until(() => expect(host.querySelector('[data-part="link-note"]')?.textContent).toBe("GitHub の ops@example.com と連携しました。違うアカウントなら「連携を解除」を押してください"));
+    await until(() => expect(loginRow(host, "github")).not.toBeNull());
+    const undo = host.querySelector<HTMLButtonElement>('[data-part="link"] [data-part="link-undo"]')!;
+    expect(undo.textContent).toBe("連携を解除");
+    click(undo);
+    expect(dialog()).toBeNull();
+    await until(() => expect(calls.find((c) => c.name === "logins.delete")?.item).toMatchObject({ idp: "github" }));
+    await until(() => expect(host.querySelector('[data-part="logins"]')?.textContent).toContain("連携を解除しました"));
+  });
+
+  it("別のユーザーから移すときは、統合して元のユーザーを削除することを確認のダイアログに出し、「統合する」を押したときだけ結ぶ", async () => {
+    const link = linkOf(MOVE);
+    meScreen({ handler: handlerOf(EDGE), linkLogin: link });
+    await until(() => expect(dialog()?.textContent).toContain("あなたのユーザーへ統合"));
+    expect(dialog()?.textContent).toContain("ops@example.com");
+    expect(link.confirm).not.toHaveBeenCalled();
+    click(dialogButton("統合する"));
+    await until(() => expect(link.confirm).toHaveBeenCalledWith("flow-1"));
+  });
+
+  it("「統合する」を押したら確認のダイアログを閉じ、結果を受けるまで「やめる」を出さない", async () => {
+    const link = linkOf(MOVE);
     let finish: (flow: LinkFlow) => void = () => {};
     link.confirm.mockImplementation(() => new Promise<LinkFlow>((resolve) => (finish = resolve)));
     meScreen({ handler: handlerOf(EDGE), linkLogin: link });
     await until(() => expect(dialog()).not.toBeNull());
-    click(dialogButton("連携する"));
+    click(dialogButton("統合する"));
     await until(() => expect(dialog()).toBeNull());
     expect(link.cancel).not.toHaveBeenCalled();
     finish({ id: "flow-1", stage: "linked" });
   });
 
-  it("「やめる」なら結ばず、流れを取り下げる", async () => {
-    const link = linkOf(READY);
+  it("移す確認で「やめる」なら結ばず、流れを取り下げる", async () => {
+    const link = linkOf(MOVE);
     meScreen({ handler: handlerOf(EDGE), linkLogin: link });
     await until(() => expect(dialog()).not.toBeNull());
     click(dialogButton("キャンセル"));
@@ -339,29 +368,23 @@ describe("サインイン方法を連携する", () => {
     expect(dialog()).toBeNull();
   });
 
-  it("空の利用者に結ばれたアカウントは、統合して空の利用者を削除することを確認のダイアログに出す", async () => {
-    const link = linkOf({ ...READY, move: { remaining: [] } });
-    meScreen({ handler: handlerOf(EDGE), linkLogin: link });
-    await until(() => expect(dialog()?.textContent).toContain("あなたのユーザーへ統合"));
-    click(dialogButton("連携する"));
-    await until(() => expect(link.confirm).toHaveBeenCalledWith("flow-1"));
-  });
-
   it("移しの元にチームや PC が残っていれば、確定の操作を出さずに残っているものを並べ、流れを取り下げる", async () => {
     const link = linkOf({ ...READY, move: { remaining: ["teams", "machines"] } });
     const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
     await until(() => expect(host.querySelector('[data-part="link-blocked"]')).not.toBeNull());
     const items = [...host.querySelectorAll('[data-part="link-blocked"] li')].map((li) => li.textContent);
     expect(items).toEqual(["チーム", "PC"]);
-    expect(dialogButton("連携する")).toBeUndefined();
+    expect(dialogButton("統合する")).toBeUndefined();
     await until(() => expect(link.cancel).toHaveBeenCalledWith("flow-1"));
     expect(link.confirm).not.toHaveBeenCalled();
   });
 
-  it("表示の名前が空なら確定の操作を出さない", async () => {
-    meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf({ ...READY, accountLabel: "" }) });
+  it("表示の名前が空なら確定しない", async () => {
+    const link = linkOf({ ...READY, accountLabel: "" });
+    meScreen({ handler: handlerOf(EDGE), linkLogin: link });
     await until(() => expect(document.body.textContent).toContain("メールアドレス"));
-    expect(dialogButton("連携する")).toBeUndefined();
+    expect(dialogButton("統合する")).toBeUndefined();
+    expect(link.confirm).not.toHaveBeenCalled();
   });
 
   it("入口の start が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
@@ -424,7 +447,6 @@ describe("つないだ知らせと外した知らせ", () => {
   async function removeGithub(host: HTMLElement): Promise<void> {
     await until(() => expect(buttonNamed(loginRow(host, "github")!, "連携を解除")?.disabled).toBe(false));
     click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
-    click(dialogButton("連携を解除"));
     await until(() => expect(logins(host)).toContain(REMOVED));
   }
 
@@ -463,14 +485,10 @@ describe("つないだ知らせと外した知らせ", () => {
     await until(() => expect(logins(host)).not.toContain(REMOVED));
   });
 
-  it("断られた知らせは、外す確認を開いて閉じても残り、次の操作を始めたら消える", async () => {
+  it("断られた知らせは、次の操作を始めたら消える", async () => {
     const { handler } = withGithub();
     const { host } = meScreen({ handler, linkLogin: linkOf({ id: "flow-1", stage: "failed", reason: "already_linked" }) });
     await until(() => expect(linkNote(host)).toContain("別のアカウント"));
-    click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
-    click(dialogButton("キャンセル"));
-    await until(() => expect(dialog()).toBeNull());
-    expect(linkNote(host)).toContain("別のアカウント");
     await removeGithub(host);
     expect(linkNote(host)).toBeUndefined();
   });
@@ -532,7 +550,6 @@ describe("連携の解除が途中で止まったログイン", () => {
     await until(() => expect(loginRow(host, "github")?.textContent).toContain(PENDING));
     expect(loginRow(host, "google")?.textContent).not.toContain(PENDING);
     click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
-    click(dialogButton("連携を解除"));
     await until(() => expect(calls.find((c) => c.name === "logins.delete")?.item).toMatchObject({ idp: "github" }));
   });
 
@@ -554,7 +571,6 @@ describe("連携の解除が途中で止まったログイン", () => {
     const { host } = meScreen({ handler });
     await until(() => expect(loginRow(host, "github")).not.toBeNull());
     click(buttonNamed(loginRow(host, "github")!, "連携を解除"));
-    click(dialogButton("連携を解除"));
     await until(() => expect(host.querySelector('[data-part="unlink-blocked"]')?.textContent).toBe(text));
   });
 
@@ -570,7 +586,6 @@ describe("連携の解除が途中で止まったログイン", () => {
     });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
     click(buttonNamed(loginRow(host, "google")!, "連携を解除"));
-    click(dialogButton("連携を解除"));
     await until(() =>
       expect(host.querySelector('[data-part="unlink-blocked"]')?.textContent).toBe(
         "GitHub の連携の解除が途中で止まっています。先にそのサインイン方法の連携をもう一度解除してください",
@@ -1013,7 +1028,7 @@ describe("R14 の通知先（F15）", () => {
     await until(() => expect(targets(host).querySelector("[data-target]")?.textContent).toContain("この端末"));
     // この端末の通知先を外したら、ブラウザーの購読も外す
     click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "削除"));
-    click(dialogButton("削除"));
+    expect(dialog()).toBeNull();
     await until(() => expect(browser.unsubscribe).toHaveBeenCalledTimes(1));
   });
 
@@ -1078,5 +1093,25 @@ describe("R14 の通知先（F15）", () => {
     expect(targets(host).textContent).not.toContain("送れませんでした");
     expect(targets(host).textContent).not.toContain("テスト通知を送りました");
     expect(targets(host).querySelector("[data-target]")?.textContent).toContain("送れます");
+  });
+
+  it("詳しい内容の切り替えは確認なしですぐ送り、だれに読まれうるかとオンの間の分を取り消せないことを、押す前から切り替えの説明に書く（#1546）", async () => {
+    const over = { "notification_targets.list": () => list([target()]), "notification_targets.update": () => ({ ok: true, item: target({ show_details: true }) }) };
+    const { host, calls } = meScreen({ handler: handlerOf(NORMAL, over) });
+    await until(() => expect(buttonNamed(targets(host), "詳しい内容を表示する")?.disabled).toBe(false));
+    const toggle = buttonNamed(targets(host), "詳しい内容を表示する")!;
+    const note = document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent;
+    expect(note).toContain("Slack のプレビューを見た人");
+    expect(note).toContain("表示している間に届いた通知は、表示しないに戻しても取り消せません");
+    click(toggle);
+    expect(dialog()).toBeNull();
+    await until(() => expect(sentOf(calls, "notification_targets.update")).toEqual([expect.objectContaining({ show_details: true })]));
+  });
+
+  it("削除の影響と足し直し方を、押す前から削除の説明に書く（#1546）", async () => {
+    const { host } = meScreen({ handler: handlerOf(NORMAL, { "notification_targets.list": () => list([target()]) }) });
+    await until(() => expect(buttonNamed(targets(host), "削除")).toBeDefined());
+    const remove = buttonNamed(targets(host), "削除")!;
+    expect(document.getElementById(remove.getAttribute("aria-describedby")!)?.textContent).toContain("Slack は URL を入力し直すと、また追加できます");
   });
 });

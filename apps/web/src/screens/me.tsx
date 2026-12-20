@@ -8,7 +8,7 @@ import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
-import { ConfirmDialog, RetiringConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { FormDialog } from "../ui/form-dialog.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
@@ -35,8 +35,9 @@ import { useWriter } from "./shared/use-writer.ts";
 import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
+import { ThemePicker } from "./frame/theme-choice.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（画面の名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・自分の仕事を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・シークレット・委任（画面の名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
 // （users-and-teams.md の「画面の決まり」、web-screens.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -104,7 +105,7 @@ type SelfRow = {
   time_zone: string;
   created_at: string;
   logins: Login[];
-  // 仕事のリポジトリのプロジェクト。登録していなければ無い
+  // ndf-home のリポジトリのプロジェクト。登録していなければ無い
   work_project_id?: string;
   version: number;
 };
@@ -550,6 +551,8 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
         </Button>
       </p>
       <AskDialog action={action} />
+      {/* 配色テーマは選んだらすぐ出して保存するので、上の「設定を保存する」に含めない */}
+      <ThemePicker />
     </section>
   );
 }
@@ -572,7 +575,7 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   const { t } = useI18n();
   const writer = useWriter(client, io, { returnTo });
   const online = io.online();
-  const [removing, setRemoving] = useState<Login | null>(null);
+  const currentNoteId = useId();
   // 外す側とつなぐ側の知らせ。最後の操作の 1 つだけを出すため、1 つの state で持つ
   const [shown, setShown] = useState<{ part: "unlink" | "link"; key: MessageKey } | null>(null);
   const setNote = (key: MessageKey | null) => setShown(key === null ? null : { part: "unlink", key });
@@ -591,8 +594,8 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
   }, []);
   const waiting = blocked === null || blocked.before === logins ? null : blockedMessage(logins, blocked.idp);
 
+  // 連携の解除は、もう一度つなげば戻せるので確認を出さずにすぐ行う。今のログインならサインアウトすることは、押す前に行の中に書く（fewer-actions.md の「確認の一覧」3）
   const remove = (login: Login) => {
-    setRemoving(null);
     setNote(null);
     setKept([]);
     setBlocked(null);
@@ -652,11 +655,17 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
               <Button
                 needsConnection={!online}
                 disabled={busy || (login.is_current && !stored)}
-                onClick={() => setRemoving(login)}
+                onClick={() => void remove(login)}
+                aria-describedby={login.is_current ? currentNoteId : undefined}
               >
                 {t("screens.me.logins.remove")}
               </Button>
             )}
+            {login.is_current && removable && unlinkCurrent !== undefined ? (
+              <span className="nd-note" id={currentNoteId}>
+                {t("screens.me.logins.removeCurrentNote")}
+              </span>
+            ) : null}
             {login.delete_pending ? <span className="nd-note">{t("signout.unlink.deletePending")}</span> : null}
           </li>
         ))}
@@ -671,18 +680,12 @@ function Logins({ logins, client, io, returnTo, idps, unlinkCurrent, linkLogin, 
           note={shown?.part === "link" ? shown.key : null}
           setNote={setLinkNote}
           onLinked={reload}
+          onUnlink={(idp) => {
+            const login = logins.find((l) => l.idp === idp);
+            if (login !== undefined) void remove(login);
+          }}
         />
       )}
-      <RetiringConfirmDialog
-        open={removing !== null}
-        title={t("screens.me.logins.removeTitle")}
-        body={t(removing?.is_current === true ? "screens.me.logins.removeCurrentBody" : "screens.me.logins.removeBody", {
-          idp: removing === null ? "" : t(IDP_KEYS[removing.idp]),
-        })}
-        confirmLabel={t("screens.me.logins.remove")}
-        onConfirm={() => removing !== null && void remove(removing)}
-        onClose={() => setRemoving(null)}
-      />
     </section>
   );
 }
@@ -695,12 +698,21 @@ type LinkProps = {
   note: MessageKey | null;
   setNote: (key: MessageKey | null) => void;
   onLinked: () => void;
+  // つないだ結果の「連携を解除」。つないだ IdP の連携を外す
+  onUnlink: (idp: Idp) => void;
 };
 
-// つなぐ流れ。戻った後に画面を読み込み直しても、入口が返す段から確認のダイアログを出し直す
-function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked }: LinkProps) {
+type ReadyFlow = Extract<LinkFlow, { stage: "confirm_ready" }>;
+
+// つなぐ流れ。新しくつなぐなら、戻ったらそのまま確定し、つないだアカウントの名前と「連携を解除」を結果に出す。
+// 別のユーザーから移すときだけ、移しの元のユーザーが消えて戻せないので、確認のダイアログを出す（fewer-actions.md の「確認の一覧」4）。
+// 戻った後に画面を読み込み直しても、入口が返す段から続ける
+function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked, onUnlink }: LinkProps) {
   const { t } = useI18n();
-  const [flow, setFlow] = useState<LinkFlow | null>(null);
+  // 移すかを確かめている流れ
+  const [ready, setFlow] = useState<ReadyFlow | null>(null);
+  // 確定を送った流れの IdP とアカウント。つないだ結果に出す
+  const [sent, setSent] = useState<{ idp: Idp; account: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // 結果の分からない送信が残っている。「もう一度」で同じ冪等キーのまま送り直す
   const [unsettled, setUnsettled] = useState(false);
@@ -708,7 +720,7 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
   const [blocked, setBlocked] = useState<readonly MoveBlocker[] | null>(null);
 
   const settle = useCallback(
-    (next: LinkFlow | null) => {
+    function apply(next: LinkFlow | null): void {
       const remaining = next?.stage === "confirm_ready" ? (next.move?.remaining ?? []) : [];
       setBlocked(remaining.length > 0 ? remaining : null);
       // 移せない流れは確定へ進めないので、確認のダイアログを出さずに流れを捨てる
@@ -717,6 +729,15 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
         setUnsettled(false);
         setNote(null);
         void linkLogin.cancel(next.id);
+        return;
+      }
+      // 新しくつなぐなら確認を出さずに確定を送る。表示の名前が空なら、利用者がアカウントを見分けられないので確定しない
+      if (next?.stage === "confirm_ready" && next.move === undefined && next.accountLabel !== "") {
+        setFlow(null);
+        setSent({ idp: next.idp, account: next.accountLabel });
+        setUnsettled(true);
+        setNote("screens.me.link.checking");
+        void whileBusy(setBusy, setNote, async () => apply(await linkLogin.confirm(next.id)));
         return;
       }
       setFlow(next?.stage === "confirm_ready" ? next : null);
@@ -741,20 +762,27 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
     void run(async () => {
       setNote(null);
       setBlocked(null);
+      setSent(null);
       if ((await linkLogin.start(idp)) === "unavailable") setNote("screens.me.link.unavailable");
     });
   // 外す操作で知らせが消えても、結果の分からない送信が残る間は「もう一度」の理由を出す
   const message = note ?? (unsettled ? "screens.me.link.checking" : null);
-  const ready = flow?.stage === "confirm_ready" ? flow : null;
   // 表示の名前が空なら、利用者がアカウントを見分けられないので確定の操作を出さない
   const confirmable = ready !== null && ready.accountLabel !== "";
+  // つないだアカウントが分かれば、その名前と「連携を解除」を結果に出す
+  const linkedTo = message === "screens.me.link.linked" ? sent : null;
 
   return (
     <div data-part="link">
       {message === null ? null : (
         <p className="nd-note" role="status" data-part="link-note">
-          {t(message)}
+          {linkedTo === null ? t(message) : t("screens.me.link.linkedAccount", { idp: t(IDP_KEYS[linkedTo.idp]), account: linkedTo.account })}
         </p>
+      )}
+      {linkedTo === null ? null : (
+        <Button needsConnection={!online} disabled={busy} onClick={() => onUnlink(linkedTo.idp)} data-part="link-undo">
+          {t("screens.me.logins.remove")}
+        </Button>
       )}
       {blocked === null ? null : (
         <div role="status" data-part="link-blocked">
@@ -776,15 +804,17 @@ function LinkSection({ idps, linkLogin, online, stored, note, setNote, onLinked 
           {t("screens.me.link.action", { idp: t(IDP_KEYS[idp]) })}
         </Button>
       ))}
-      <RetiringConfirmDialog
+      <ConfirmDialog
+        reason="lost"
         open={confirmable}
         title={t("screens.me.link.title")}
-        body={ready === null ? "" : t(ready.move === undefined ? "screens.me.link.body" : "screens.me.link.moveBody", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
+        body={ready === null ? "" : t("screens.me.link.moveBody", { idp: t(IDP_KEYS[ready.idp]), account: ready.accountLabel })}
         confirmLabel={t("screens.me.link.confirm")}
         onConfirm={() => {
           if (ready === null) return;
           // 確定を送り始めたら確認のダイアログを閉じ、確かめている案内へ移す。結果を受けるまで「やめる」を出さない
           setFlow(null);
+          setSent({ idp: ready.idp, account: ready.accountLabel });
           setNote("screens.me.link.checking");
           void run(async () => settle(await linkLogin.confirm(ready.id)));
         }}

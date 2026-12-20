@@ -44,6 +44,12 @@ export const CONVERSATION_LANGUAGES = ["ja", "en", "zh-Hans", "zh-Hant", "ko", "
 export const conversationLanguage = z.enum(CONVERSATION_LANGUAGES);
 export type ConversationLanguage = z.infer<typeof conversationLanguage>;
 
+// フロントの配色テーマ。standard は今の配色で OS の明暗に従い、ほかは VS Code に初めから入っているテーマに揃えた配色（docs/nd-factory/detail/web-foundation.md の「配色テーマ」）。
+// テーマを足すときはここと、フロントの apps/web/src/ui/themes/ の色の組を足す
+export const COLOR_THEMES = ["standard", "light-modern", "quiet-light", "solarized-light", "dark-modern", "monokai", "solarized-dark"] as const;
+export const colorTheme = z.enum(COLOR_THEMES);
+export type ColorTheme = z.infer<typeof colorTheme>;
+
 const GITHUB_REPO = "[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}";
 
 // GitHub のリポジトリ owner/name と、課題と PR の owner/name#N

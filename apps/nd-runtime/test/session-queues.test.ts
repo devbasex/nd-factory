@@ -231,18 +231,25 @@ describe("readSessionQueue", () => {
     expect(renamed.calls.some((c) => c.includes("queue"))).toBe(false);
   });
 
-  it("NDF が並び順を受けると知らせたときだけ order を送り、確認の Issue には確かめる元の番号を添える（#1580）", async () => {
+  it("並び順を受ける版の NDF（12.4.31 から）のときだけ order を送り、確認の Issue には確かめる元の番号を添える（#1580）", async () => {
     const verify = { kind: "issue", name: "#14", repo: "/work/acme-app", result: "queued", reason: null, title: "#12 の確かめ", position: 2, waits: [{ kind: "slot" }], verifies: 12 };
-    const takes = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [...NEW_QUEUE.items, verify], metrics: { ...NEW_QUEUE.metrics, order: true } }) : ok(RUNS)));
+    const isVersion = (command: readonly string[]): boolean => command.join(" ") === "ndf --version";
+    const versioned = (version: string, status: unknown) => fakeDocker((_c, command) => (isVersion(command) ? ({ code: 0, stdout: `ndf ${version}\n`, stderr: "" }) : isQueue(command) ? ok(status) : ok(RUNS)));
+    const takes = versioned("12.4.31", { ...NEW_QUEUE, items: [...NEW_QUEUE.items, verify] });
     const queue = await readSessionQueue(takes.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
     expect(queue).toMatchObject({ order: true });
     expect(queue?.items.find((item) => item.name === "#14")).toMatchObject({ verifies: 12, position: 2 });
     expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("verifies");
-    // 受けると知らせない版と、前の名前（ndf queue）の版では送らない
+    expect((await readSessionQueue(versioned("13.0.0", NEW_QUEUE).docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))?.order).toBe(true);
+    // 受けない前の版・版を読めない版・待機中の項目が無いとき・前の名前（ndf queue）の版では送らない
+    expect(await readSessionQueue(versioned("12.4.30", NEW_QUEUE).docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
     const plain = fakeDocker((_c, command) => (isQueue(command) ? ok(NEW_QUEUE) : ok(RUNS)));
     expect(await readSessionQueue(plain.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
+    const idle = versioned("12.4.31", { ...NEW_QUEUE, items: NEW_QUEUE.items.filter((item) => item.result !== "queued") });
+    expect(await readSessionQueue(idle.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
+    expect(idle.calls.some((call) => call.includes("--version"))).toBe(false);
     const refused: CommandResult = { code: 2, stdout: JSON.stringify({ cause: { kind: "invalid" } }), stderr: "" };
-    const old = fakeDocker((_c, command) => (isQueue(command) ? refused : command.includes("queue") ? ok({ ...OLD_QUEUE, metrics: { ...OLD_QUEUE.metrics, order: true } }) : ok(RUNS)));
+    const old = fakeDocker((_c, command) => (isVersion(command) ? ({ code: 0, stdout: "ndf 12.4.31\n", stderr: "" }) : isQueue(command) ? refused : command.includes("queue") ? ok(OLD_QUEUE) : ok(RUNS)));
     expect(await readSessionQueue(old.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
   });
 
@@ -529,6 +536,75 @@ describe("readSessionQueue", () => {
       const { docker, calls } = dockerOf(items);
       await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore, undefined, { repo: "other-app", issue: 40 });
       expect(detailed(calls)).not.toContain(40);
+    });
+  });
+
+  describe("実行の会話の要約（#1458）", () => {
+    // NDF 12.4.25 からの talks（talks.schema.json）の形。値は作り物
+    const talk = (key: string, over: object = {}) => ({
+      key,
+      form: "secretary",
+      arm: null,
+      session: "0f8e1d2c-3b4a-4596-8778-695a4b3c2d1e",
+      transcript: "/work/.nd/home/.claude/projects/-work-acme-app/0f8e1d2c-3b4a-4596-8778-695a4b3c2d1e.jsonl",
+      relay: "secretary-run-acme-app-11",
+      started_at: "2026-12-14T09:00:00+00:00",
+      ended_at: null,
+      keep_until: null,
+      calls: [
+        { step: "design", at: "2026-12-14T09:00:00+00:00", usd: 0.1, fallback: null, reset: null },
+        { step: "build", at: "2026-12-14T09:10:00+00:00", usd: 0.2, fallback: null, reset: null },
+        { step: "design", at: "2026-12-14T09:20:00+00:00", usd: 0.1, fallback: null, reset: null },
+      ],
+      ...over,
+    });
+    const run11 = { ...RUNS.items[0], name: "#11" };
+    const dockerOf = (queue: object, detail: object) =>
+      fakeDocker((_c, command) => (isQueue(command) ? ok(queue) : detailOf(command) === null ? ok({ items: [run11] }) : ok({ items: [detail] }))).docker;
+
+    it("1 件を指して読んだ実行に、会話ごとの形・工程（重ねない）・時刻・記録が有るかを付け、会話ログのパスは送らない", async () => {
+      const ended = talk("run:acme-app:11", { form: "resume", transcript: null, relay: null, ended_at: "2026-12-14T09:30:00+00:00", keep_until: "2026-12-28T09:30:00+00:00" });
+      const queue = await readSessionQueue(dockerOf(OLD_QUEUE, { ...run11, talks: [talk("run:acme-app:11"), ended] }), "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(queue?.runs[0]?.talks).toEqual([
+        { form: "secretary", session: "0f8e1d2c-3b4a-4596-8778-695a4b3c2d1e", steps: ["design", "build"], started_at: "2026-12-14T09:00:00.000Z", ended_at: null, keep_until: null, transcript: true, fallback: null },
+        { form: "resume", session: "0f8e1d2c-3b4a-4596-8778-695a4b3c2d1e", steps: ["design", "build"], started_at: "2026-12-14T09:00:00.000Z", ended_at: "2026-12-14T09:30:00.000Z", keep_until: "2026-12-28T09:30:00.000Z", transcript: false, fallback: null },
+      ]);
+      expect(JSON.stringify(queue)).not.toContain(".jsonl");
+    });
+
+    it("今の形へ替えた理由は、最後に替えた呼び出しのものを付ける", async () => {
+      const calls = [
+        { step: "build", at: "2026-12-14T09:10:00+00:00", usd: 0.2, fallback: "unavailable", reset: null },
+        { step: "check", at: "2026-12-14T09:20:00+00:00", usd: 0.1, fallback: "untrusted", reset: null },
+        { step: "close", at: "2026-12-14T09:30:00+00:00", usd: 0.1, fallback: null, reset: null },
+      ];
+      const queue = await readSessionQueue(dockerOf(OLD_QUEUE, { ...run11, talks: [talk("run:acme-app:11", { calls })] }), "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(queue?.runs[0]?.talks?.[0]).toMatchObject({ steps: ["build", "check", "close"], fallback: "untrusted" });
+    });
+
+    it("talks を返さない NDF では null、1 件を指して読まなかった実行には付けない", async () => {
+      const unsupported = await readSessionQueue(dockerOf(OLD_QUEUE, run11), "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(unsupported?.runs[0]?.talks).toBeNull();
+      const failed = fakeDocker((_c, command) => (isQueue(command) ? ok(OLD_QUEUE) : detailOf(command) === null ? ok({ items: [run11] }) : { code: 1, stdout: "", stderr: "" })).docker;
+      const notRead = await readSessionQueue(failed, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(notRead?.runs[0]).not.toHaveProperty("talks");
+    });
+
+    it("計画の判断の会話だけをキューに付け、形の違う会話は外し、渡したシークレットは伏せる", async () => {
+      const masked = maskOf([SECRET]);
+      const judge = talk("supervisor:acme-app:judge", { relay: "secretary-judge-acme-app", calls: [{ step: "judge", at: "2026-12-14T09:00:00+00:00", usd: 0.1, fallback: null, reset: null }] });
+      const queue = { ...OLD_QUEUE, metrics: { ...OLD_QUEUE.metrics, talks: [judge, talk("run:acme-app:11"), { key: "supervisor:acme-app:judge", form: "resume" }, talk("supervisor:acme-app:judge", { session: SECRET })] } };
+      const read = await readSessionQueue(dockerOf(queue, run11), "nd-ses_a", NOW, newIssueFacts(), masked, ignore);
+      expect(read?.talks?.map((t) => [t.form, t.steps])).toEqual([
+        ["secretary", ["judge"]],
+        ["secretary", ["design", "build"]],
+      ]);
+      expect(JSON.stringify(read)).not.toContain(SECRET);
+    });
+
+    it("talks を返さない NDF の計画には付けない", async () => {
+      const read = await readSessionQueue(dockerOf(OLD_QUEUE, run11), "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+      expect(read).not.toHaveProperty("talks");
     });
   });
 

@@ -95,6 +95,31 @@ test("動いているセッションを確かめずに停止し、停止中の�
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
 });
 
+// 止める・始めるのに失敗したセッション（#1602）。コンテナが動いたままのことがあるので、「停止中」と出さずに見分け、次にすることを添える
+test("止めるのに失敗したら「停止中」と出さず、理由の下の「停止」でもう一度止められる。始めるのに失敗したものは「起動に失敗」と出して再開できる（#1602）", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  // マシンの docker stop が失敗した
+  become(world, { state: "failed", step: "stop", problem: { code: "stop_failed", text: "" } });
+  await expect(head.locator(".nd-badge").first()).toContainText("停止に失敗", { timeout: 10_000 });
+  await expect(head.locator(".nd-badge").first()).not.toContainText("停止中");
+  const problem = head.locator('[data-part="control-problem"]');
+  await expect(problem).toContainText("コンテナを停止できませんでした");
+  // 再開でなく、もう一度止める
+  await expect(page.locator('[data-control="resume"]:visible')).toHaveCount(0);
+  accept(world, "stop", "stopping");
+  await problem.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  expect(await smallTargets(page)).toEqual([]);
+
+  // 始めるのに失敗したセッションは、停止中と見分けられ、再開を出す
+  become(world, { state: "failed", step: "claude", problem: { code: "container_failed", text: "" } });
+  await expect(head.locator(".nd-badge").first()).toContainText("起動に失敗", { timeout: 10_000 });
+  await expect(page.locator('[data-control="resume"]:visible')).toHaveCount(1);
+  await expect(problem.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
+});
+
 // 再起動（#1494。session-containers.md の「再起動」）。停止から再開までは API と nd ランタイムが進め、画面は指示を 1 回送るだけ
 test("「⋯」の「再起動」は確かめずにすぐ送り、再起動の進みを出し、再開して動き出すと会話へ戻る。途中は停止と削除で取りやめられる（#1494）", async ({ page }) => {
   const world = await openTalk(page);
@@ -290,6 +315,22 @@ test("引継ぎ文書の支度が上限を過ぎたら、強制に切り替え�
   become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], handoff_skipped: "unsupported" } });
   await expect(left).toHaveAttribute("data-reason", "unsupported", { timeout: 10_000 });
   await expect(left).toContainText("引継ぎ文書を直さずに止めました");
+});
+
+test("プロジェクトのイメージを組み立てられず共通のイメージで始めたら、そのことと理由を出し、用意できて始め直したら消す（#1576）", async ({ page }) => {
+  const world = await openTalk(page);
+  become(world, { state: "running", project_image: { code: "build_failed", text: "E: Unable to locate package postgresql-client" } });
+  const note = page.locator('.nd-local-head [data-part="control-project-image"]');
+  await expect(note).toHaveAttribute("data-reason", "build_failed", { timeout: 10_000 });
+  await expect(note).toContainText("プロジェクトのイメージを組み立てられず、共通のイメージで始めました");
+  await expect(note).toContainText("組み立てに失敗しました");
+  await expect(note.locator('[data-part="control-project-image-text"]')).toHaveText("E: Unable to locate package postgresql-client");
+  await expect(note).toContainText(".ndf/session.Dockerfile を直すと");
+  become(world, { state: "running", project_image: { code: "invalid", text: "1: from" } });
+  await expect(note).toHaveAttribute("data-reason", "invalid", { timeout: 10_000 });
+  await expect(note).toContainText("守りの決まりに外れています");
+  become(world, { state: "running" });
+  await expect(note).toHaveCount(0, { timeout: 10_000 });
 });
 
 // 動いているセッションへシークレットを後から渡す（#1440。docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）

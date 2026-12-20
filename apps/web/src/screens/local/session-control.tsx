@@ -51,6 +51,20 @@ export function prepOf(container: Pick<ContainerRow, "state" | "step" | "force" 
 // 再起動の途中（停止の後にサーバーが再開を指示する）に出す操作。停止か削除を押すと、再開しない
 const RESTARTING_KINDS: readonly ControlKind[] = ["stop", "delete"];
 
+// 止める指示が失敗したセッション（理由 stop_failed）に出す操作。コンテナが動いたままのことがあるので、もう一度止められるようにする（#1602）
+const STOP_FAILED_KINDS: readonly ControlKind[] = ["stop", "delete"];
+
+/** 今の状態で出す操作 */
+function kindsOfContainer(container: Pick<ContainerRow, "state" | "problem" | "restarting" | "consultation">): readonly ControlKind[] {
+  const restarting = container.state === "stopping" && container.restarting === true;
+  const kinds = restarting ? RESTARTING_KINDS : container.state === "failed" && container.problem?.code === "stop_failed" ? STOP_FAILED_KINDS : KINDS[container.state];
+  // 相談のセッションにはシークレットを渡さない
+  return kinds.filter((kind) => kind !== "give" || container.consultation === null);
+}
+
+// 失敗の理由を出す状態。途中の状態では、次の知らせを待つ
+const PROBLEM_STATES: readonly ContainerRow["state"][] = ["failed", "stopped", "running"];
+
 // 途中であることの文言
 const PROGRESS: Partial<Record<ContainerRow["state"], MessageKey>> = {
   preparing: "local.control.progress.preparing",
@@ -138,8 +152,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
 
   return {
     container,
-    // 相談のセッションにはシークレットを渡さない
-    kinds: (restarting ? RESTARTING_KINDS : KINDS[container.state]).filter((kind) => kind !== "give" || container.consultation === null),
+    kinds: kindsOfContainer(container),
     action,
     moved: sent === null || (sent.kind !== "give" && container.updated_at !== sent.at),
     online,
@@ -332,6 +345,21 @@ function StopLeftNotes({ left }: { left: StopLeft }) {
   );
 }
 
+type ProjectImage = NonNullable<ContainerRow["project_image"]>;
+
+/** プロジェクトのイメージを用意できず、共通のイメージで始めたことと理由（session-images.md の「組み立ての失敗」）。答えを待つものではないので、承認の行にはしない */
+function ProjectImageNote({ problem }: { problem: ProjectImage }) {
+  const { t } = useI18n();
+  return (
+    <div role="status" data-part="control-project-image" data-reason={problem.code}>
+      <p>{t("local.control.projectImage.title")}</p>
+      <p>{t(`local.control.projectImage.reason.${problem.code}`)}</p>
+      {problem.text === "" ? null : <pre data-part="control-project-image-text">{problem.text}</pre>}
+      <p>{t("local.control.projectImage.next")}</p>
+    </div>
+  );
+}
+
 // 支度の段階ごとの進みの文言。状態の文言（PROGRESS）の下に出す。無い段階（止める・削除する）は、状態の文言だけにする
 const PREP_TEXTS: Partial<Record<PrepStep, MessageKey>> = { settle: "local.control.prep.settle", handoff: "local.control.prep.handoff", push: "local.control.prep.push" };
 
@@ -382,11 +410,13 @@ export function ControlNotices({ control }: { control: SessionControl }) {
         </div>
       )}
       {control.prep === null ? null : <PrepNotes control={control} />}
-      {/* 再起動の停止の後に再開を断られたときは、停止中のまま理由を出す */}
-      {(container.state === "failed" || container.state === "stopped") && container.problem !== null ? (
-        <p role="alert" data-part="control-problem">
-          {t(reasonKey(container.problem.code))}
-        </p>
+      {/* 再起動の停止の後に再開を断られたときは、停止中のまま理由を出す。止めるのに失敗した後に動いている扱いに戻ったセッションも、理由を残す（#1602） */}
+      {PROBLEM_STATES.includes(container.state) && container.problem !== null ? (
+        <div role="alert" data-part="control-problem" data-code={container.problem.code}>
+          <p>{t(reasonKey(container.problem.code))}</p>
+          {/* 止めるのに失敗したら、次にすることとして、もう一度止めるボタンを添える */}
+          {container.problem.code === "stop_failed" ? <ControlButtons control={control} only={["stop"]} /> : null}
+        </div>
       ) : null}
       {container.unsaved === null ? null : (
         <p role="status" data-part="control-unsaved">
@@ -394,6 +424,7 @@ export function ControlNotices({ control }: { control: SessionControl }) {
         </p>
       )}
       {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
+      {container.project_image === undefined ? null : <ProjectImageNote problem={container.project_image} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {title === null ? null : (
         <ConfirmDialog reason="lost" open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={control.confirm} onClose={control.close}>

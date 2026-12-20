@@ -49,7 +49,7 @@ export function newThemeFolder(name: string, epochMs: number): string | null {
   return `themes/${date}-${short}`;
 }
 
-/** 「材料を足す」で選べるプロジェクト。今の自分に見えるもの（一覧に出るもの）のうち、仕事のリポジトリのほか @internal */
+/** 「材料を足す」で選べるプロジェクト。今の自分に見えるもの（一覧に出るもの）のうち、ndf-home のリポジトリのほか @internal */
 export function materialChoices(projects: readonly { project_id: string; name?: string }[], workProjectId: string): { project_id: string; name: string }[] {
   return projects.filter((p) => p.project_id !== workProjectId).map((p) => ({ project_id: p.project_id, name: p.name ?? p.project_id }));
 }
@@ -117,7 +117,7 @@ export function useConsultStart<R extends RouteId>(client: RouteClient<R>, io: S
   return { start, fields, ready: picked !== null && !action.busy, action };
 }
 
-// work は、既存のプロジェクトへ伝える欄の検査に使う、仕事のリポジトリとテーマのパス。テーマを読めていなければ null で、欄を出さない
+// work は、既存のプロジェクトへ伝える欄の検査に使う、ndf-home のリポジトリとテーマのパス。テーマを読めていなければ null で、欄を出さない
 type PaneProps = { client: RouteClient<"R24">; io: ScreenIo; frame: FrameState; self: string | null; projectId: string; themeId: string; onPushed: () => void; work: { repository: string; paths: readonly string[] } | null };
 
 /** 相談の欄。始める前・準備の間・動いている間で出し分ける */

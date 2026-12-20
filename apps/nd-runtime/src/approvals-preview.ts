@@ -7,7 +7,7 @@ import { createCommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { ASK_STEP } from "./session-asks.ts";
-import { type Askers, issuerOf, type PlaceApprovals, readSessionApprovals, type SessionPlace } from "./session-approvals.ts";
+import { type Askers, issuerOf, type PlaceApprovals, readSessionApprovalsOr, type SessionPlace } from "./session-approvals.ts";
 import { isSkipped, listSessions } from "./sessions.ts";
 import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
 
@@ -84,7 +84,12 @@ export async function ndApprovalsCommand(args: readonly string[], io: Io, run: S
     io.err(USAGE);
     return 2;
   }
-  const places = await readSessionApprovals([{ container_id: THIS_CONTAINER, run }]);
+  const { places, unread } = await readSessionApprovalsOr([{ container_id: THIS_CONTAINER, run }]);
+  if (unread.some(({ reason }) => reason === "version")) {
+    // 0 行とは言わない。承認を待っていても、この版の形を読めない（#1608）
+    io.err("承認の行を読めませんでした（0 行とは限りません）。ndf supervisor --status の形の版（metrics.status_version）を、この nd ランタイムは読めません。NDF か nd ランタイムを更新してください");
+    return 1;
+  }
   if (places.length === 0) {
     io.err("承認の行を読めませんでした。セッションのコンテナの中で、リポジトリのクローン（/work/<名前>）と ndf があるかを確かめてください");
     return 1;

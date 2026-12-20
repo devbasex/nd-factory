@@ -25,19 +25,20 @@ const CANDIDATES = [
   candidate({ name: "EDITOR", advice: "unneeded", reason: "local_setting", selected: false }),
 ];
 
-// 探した結果。scanned が偽なら、まだ PC が返していない
-const scan = (scanned: boolean): Row => ({
+// 探した結果。scanned が偽なら、まだ PC が返していない。plan は「ndf-home」の会話で AI が作った案
+const scan = (scanned: boolean, plan: Row | null = null): Row => ({
   scan_id: SCAN,
   machine_id: MACHINE,
   state: scanned ? "scanned" : "requested",
   candidates: scanned ? CANDIDATES : [],
   scanned_at: scanned ? CREATED_AT : null,
+  plan,
   created_at: CREATED_AT,
   expires_at: "2099-01-01T00:00:00.000Z",
 });
 
-// PC が値を送った後の、候補の名前ごとの結果。無ければ、まだ送っていない
-type State = { scanned: boolean; results?: Record<string, Row>; secrets?: Row[] };
+// PC が値を送った後の、候補の名前ごとの結果。無ければ、まだ送っていない。plan があれば、探した結果を初めから案つきで返す（セッションの中のコマンドで探した結果）
+type State = { scanned: boolean; results?: Record<string, Row>; secrets?: Row[]; plan?: Row };
 
 // 確定した転送。確定の呼び出しの入力から作る
 function transferOf(world: LocalWorld, state: State): Row[] {
@@ -64,6 +65,7 @@ async function serve(page: Page, state: State): Promise<LocalWorld> {
         display_name: "acme",
         locale: "ja",
         conversation_language: "ja",
+        color_theme: "standard",
         time_zone: "Asia/Tokyo",
         created_at: CREATED_AT,
         logins: [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }],
@@ -86,6 +88,7 @@ async function serve(page: Page, state: State): Promise<LocalWorld> {
       return { ok: true, item: transferOf(world, state)[0] };
     },
     get "secret_scans.list"() {
+      if (state.plan !== undefined) return listOf([scan(true, state.plan)]);
       return listOf(requested() ? [scan(state.scanned)] : []);
     },
     get "secret_scans.create"() {
@@ -211,6 +214,60 @@ test("登録先と結果の欄は、幅が狭くても横にはみ出さず、�
   await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
   await expect(part(page).locator('[data-result="SSH_PRIVATE_KEY_FILE"]')).toContainText("必要な項目だけに減らして");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="secret-transfer"]').analyze()).violations).toEqual([]);
+});
+
+// 「ndf-home」の会話で AI が作った案（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。SSH の鍵を、名前を変えて、行ごとのプロジェクトで送る案
+const PLAN = {
+  session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
+  entries: [{ candidate: 1, holder: "user", team_id: null, name: "ACME_DEPLOY_KEY", project_ids: [PROJECT], delivery: "always", replace: false, note: "acme-web の反映に使う" }],
+  created_at: CREATED_AT,
+};
+
+test("「ndf-home」の会話で AI が作った案を読み、直して確定できる。確定の前には何も送らない", async ({ page }) => {
+  const state: State = { scanned: true, plan: PLAN };
+  const world = await serve(page, state);
+  await signIn(page, "/me?item=secrets");
+  // 案は一覧の上に出し、行の名前と理由を読める。探すよう頼まなくても、セッションの中のコマンドが探した結果を出す
+  const plan = part(page).locator('[data-part="transfer-plan"]');
+  await expect(plan).toContainText("AI の案");
+  await expect(plan.locator('[data-plan="ACME_DEPLOY_KEY"]')).toContainText("acme-web の反映に使う");
+  await expect(plan).toContainText("登録するまで何も送りません");
+  // 案の行だけを選び、案の名前・渡し方・渡すプロジェクトを初期値にする。案に無い推す候補は選ばない
+  const copy = part(page).locator('[data-advice="copy"]');
+  await expect(copy.getByRole("checkbox", { name: "SSH_PRIVATE_KEY_FILE を登録する" })).toBeChecked();
+  await expect(copy.getByRole("checkbox", { name: "ACME_API_TOKEN を登録する" })).not.toBeChecked();
+  await expect(copy.getByLabel("SSH_PRIVATE_KEY_FILE の登録名")).toHaveValue("ACME_DEPLOY_KEY");
+  await expect(copy.getByLabel("SSH_PRIVATE_KEY_FILE の渡し方")).toHaveValue("always");
+  await expect(copy.getByRole("group", { name: "SSH_PRIVATE_KEY_FILE を渡すプロジェクト" }).getByRole("checkbox", { name: "acme-web" })).toBeChecked();
+  // 値の欄は無い。チェックボックスのほかの入力は、案が変えた登録名の欄だけ。案を読んだだけでは、確定も探す依頼も送らない（T2・T3）
+  await expect(part(page).locator("textarea")).toHaveCount(0);
+  await expect(part(page).locator('input:not([type="checkbox"])')).toHaveCount(1);
+  expect(callsOf(world, "secret_transfers.create")).toEqual([]);
+  expect(callsOf(world, "secret_scans.create")).toEqual([]);
+
+  // 人が直して（案に無い候補を足し、渡し方を変え）確定すると、ページに出した行の明示だけを送る
+  await copy.getByRole("checkbox", { name: "ACME_API_TOKEN を登録する" }).check();
+  await copy.getByLabel("SSH_PRIVATE_KEY_FILE の渡し方").selectOption({ label: "開始時に選んだ回だけ渡す" });
+  await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
+  await expect(part(page).locator('[data-part="transfer-results"]')).toContainText("PC が値を送ると登録します");
+  expect(callsOf(world, "secret_transfers.create")).toEqual([
+    expect.objectContaining({
+      machine_id: MACHINE,
+      scan_id: SCAN,
+      entries: [entry({ candidate: 0, name: "ACME_API_TOKEN", project_ids: [] }), entry({ candidate: 1, name: "ACME_DEPLOY_KEY", delivery: "ask" })],
+    }),
+  ]);
+});
+
+test("AI の案は、幅が狭くても横にはみ出さず、文字の対比を満たす", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await serve(page, { scanned: true, plan: PLAN });
+  await signIn(page, "/me?item=secrets");
+  await expect(part(page).locator('[data-part="transfer-plan"]')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include('[data-part="secret-transfer"]').analyze()).violations).toEqual([]);
 });

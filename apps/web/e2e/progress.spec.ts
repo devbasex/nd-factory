@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import type { SessionQueue } from "@nd-factory/contracts/rows/local";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
@@ -13,7 +14,7 @@ const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const LABELS = ["設計を読む", "コードを書く", "検査する", "PR を作る"];
 
 // キューを使わず ndf run だけを流したセッション。at は今の工程の位置。null なら、工程ごとの経過を返さない前の NDF
-const runOnly = (at: number | null) => ({
+const runOnly = (at: number | null): { machine_id: string; session_id: string; queue: SessionQueue; received_at: string } => ({
   machine_id: MACHINE,
   session_id: SES,
   queue: {
@@ -47,10 +48,10 @@ const panel = (page: Page) => page.getByRole("complementary", { name: "進捗" }
 const row = (page: Page) => panel(page).locator('[data-entry="-/#569"]');
 const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 
-async function open(page: Page, at: number | null): Promise<LocalWorld> {
+async function open(page: Page, at: number | null, queue: ReturnType<typeof runOnly> = runOnly(at)): Promise<LocalWorld> {
   if (isWide(page)) await page.setViewportSize({ width: 1440, height: 900 });
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });
-  world.replies["session_queues.list"] = listOf([runOnly(at)]);
+  world.replies["session_queues.list"] = listOf([queue]);
   pushLines(world, Array.from({ length: 40 }, (_, i) => humanLine(i, "。長い発言です".repeat(20))));
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
@@ -119,6 +120,22 @@ for (const [name, at, label] of [["今の NDF", 2, "コードを書く"], ["工�
     await expect(detail).not.toContainText("$");
   });
 }
+
+test("計画の形の版を読めないと、帯とパネルに、承認を読めないことと更新が要ることが出る（#1608）", async ({ page }) => {
+  const base = runOnly(2);
+  // 知らない版の計画が、リリースの承認を待っている
+  const items: SessionQueue["items"] = [{ kind: "release", repo: "web", name: "minor", result: "asking", reason: "2.4.0 を出しますか", title: null, position: null, waits: null }];
+  await open(page, 2, { ...base, queue: { ...base.queue, status_version: "3", state: "running", items } });
+  const notice = band(page).locator('[data-group="approvals-unreadable"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeInViewport();
+  // 帯で知らせても、件数は押し出さない
+  await expect(band(page).locator('[data-group="running"]')).toBeInViewport({ ratio: 1 });
+  if ((await panel(page).count()) === 0) await band(page).click();
+  const alert = panel(page).locator('[data-part="approvals-unreadable"]');
+  await expect(alert).toContainText("承認を待っているものがあるかもしれません");
+  await expect(alert).toContainText("NDF か nd ランタイムを更新してください");
+});
 
 test("右のパネルを閉じると、読み直しても閉じたままで、帯からもう一度開ける", async ({ page }) => {
   test.skip(!isWide(page), "初めから開くのは、会話の横に並ぶ幅だけ");

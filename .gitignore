@@ -16,3 +16,5 @@ infra/settings.*.json
 docs/nd-factory/mock/ui-v12/shots/
 docs/nd-factory/mock/mission/shots/
 docs/nd-factory/mock/documents/shots/
+docs/nd-factory/mock/panels/shots/
+docs/nd-factory/mock/editor/shots/

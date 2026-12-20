@@ -1,18 +1,21 @@
 # 画面のモック
 
-モックは 9 つある。チャットモードの画面を作るときは `ui-v12/` を見る。設計書とモックが違うときは、設計書に従う。「承認待ち・問い合わせ」の画面と入口は、`ui-v12/` には今の形では描いていない。[設計](../detail/web-routes.md#承認待ち問い合わせ) を見る。
+モックは 12 ある。チャットモードの画面を作るときは `ui-v12/` を見る。設計書とモックが違うときは、設計書に従う。「承認待ち・問い合わせ」の画面と入口は、`ui-v12/` には今の形では描いていない。[設計](../detail/web-routes.md#承認待ち問い合わせ) を見る。
 
 | 場所 | 中身 | 今の扱い |
 | --- | --- | --- |
 | `ui-v12/index.html` | Claude セッションを中心にした画面。1 つのファイルで、押すと画面が変わる | 持ち主がレビューを終えた、新しい画面の手本（[作り直しの設計](../detail/web-routes.md#画面の作り直し)） |
-| `mission/index.html` | ミッションモード。自分の仕事の続きを主役にした画面 | 承認済み。画面の並べ方は [ミッションモード](../mission-mode.md)、登録・相談・材料・渡す画面は [自分の仕事を進める場](../mission-work.md) の設計 |
+| `mission/index.html` | ミッションモード。仕事の続きを主役にした画面 | 承認済み。画面の並べ方は [ミッションモード](../mission-mode.md)、登録・相談・材料・渡す画面は [ndf-home で構想を進める場](../mission-work.md) の設計 |
 | `documents/index.html` | 共有文書。AI が作った文書を URL で受け取り、読み、動かし、直す | 承認済み。[共有文書](../shared-documents.md) の設計 |
 | `account-auth/index.html` | 設定の「NDF の認証」。PC ごとに足りない認証を、続けて許可する画面 | 承認済み。[設計](../account-auth.md) |
 | `progress/index.html` | 進捗のパネルのレイアウトと配色の 3 案 | オーナーが案 A（余白と濃さ）を選び、濃淡の方針を画面に入れた。カードに分ける形はモックに無く、[今の設計](../detail/local-conversation.md#進捗と実行の詳細)に従う。承認待ち・問い合わせの枠は、どの案からも外した。B と C は採らなかった案として残す |
 | `session-head/index.html` | 会話の見出しと「⋯」の中身。「⋯」は、直す前の形・直した後の形（まとまりに分けた項目）・再起動と強制モードを足した形を並べる。390 px と PC の幅を切り替えられる | 再起動と強制モードのほかは、画面に入れた。[設計](../detail/local-conversation.md#会話の見出し)。`ui-v12/` の見出しのボタンより、こちらと設計に従う |
 | `layout/index.html` | 承認待ち・問い合わせとその詳細パネル・進捗と実行の詳細・会話の見出しの「⋯」・プロジェクトの設定への道を、直す前の形（モックの「今」）と画面に入れた形（「直した後」）で並べたもの。390 px と PC の幅を切り替えられる | 「直した後」を画面に入れた。持ち主がスマートフォンで確かめる前。設計は [会話の見出し](../detail/local-conversation.md#会話の見出し)・[進捗と実行の詳細](../detail/local-conversation.md#進捗と実行の詳細)・[承認待ち・問い合わせ](../detail/web-routes.md#承認待ち問い合わせ)・[ナビゲーション](../detail/web-routes.md#ナビゲーション) |
-| `ndf-home/index.html` | ndf-home を作る（セットアップ）・「新しいセッション」でミッションモードを始める・会話で設定を変える流れ | 承認待ち。[設計](../mission-work.md#ndf-home-とミッションのセッション承認を待つ設計) |
+| `ndf-home/index.html` | ndf-home を作る（セットアップ）・「新しいセッション」でミッションモードを始める・会話で設定を変える流れ | 承認済み。[設計](../mission-work.md#ndf-home-とミッションのセッション) |
 | `fewer-actions/index.html` | 設定・セットアップ・会話の主な作業を、今と直した後で並べ、アクションの数と順を番号で示したもの。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../fewer-actions.md) |
+| `voice-input/index.html` | 会話の入力欄の音声入力。マイクで話し、入れる・取り消す・使えないときの理由を押して試せる。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../voice-input.md) |
+| `panels/index.html` | すべてのパネルを VS Code のように配置する形。分ける・まとめる・大きさを変える・閉じる・最大化・初めの配置に戻す、セッションのタブ、会話を見たまま問い合わせ・設定・共有文書を開く形を押して試せる。PC・タブレット・スマートフォンの幅とライト・ダークを切り替えられる | 承認待ち。[設計](../panel-layout.md) |
+| `editor/index.html` | 補助パネルの中のエディター（CodeMirror 6 の案）。編集・中身の検索・AI が同じファイルを変えた・差分を見て選ぶ・読むだけ・開けない、の 6 つの場面を、390 px と PC の幅、ライトとダークで切り替えられる | 承認待ち。[設計](../detail/session-editor.md#軽いエディターに替える承認を待つ設計) |
 | `project/`・`viewer.html` | 作り直す前の画面 | 古い。枚の名前の先頭に「［古い］」を付けた。付いていないサインイン（R1）と共通の状態は、新しいモックに無いので今も手本にする。配色は新しいモックに合わせる。残りは、サインインと共通の状態の手本が新しいモックにできたら消す |
 
 ## 新しいモックを見る
@@ -55,11 +58,11 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 | 急ぎの見せ方 | `&urgent=` の後に、`b`（1 行の帯。推奨）・`a`（右の列の中だけ）・`c`（開いたときに止める）。違いは `state=waiting` で見る。A と B の差は、テーマを開くと分かる |
 | 配色 | `&color=` の後に、`light`・`dark` |
 
-自分の仕事の流れは、次の順に押すと最後まで通せる。
+ndf-home の流れは、次の順に押すと最後まで通せる。
 
 | 流れ | 始め方 |
 | --- | --- |
-| 仕事のリポジトリを登録する | `?state=first` の「今あるリポジトリを選ぶ」 |
+| ndf-home のリポジトリを登録する | `?state=first` の「今あるリポジトリを選ぶ」 |
 | 今あるフォルダをテーマにする | 最初の画面の「すべてのテーマとフォルダ」（`#themes`） |
 | 相談して、文書に書く | 「続きを開く」→ 文を送る → 足す所を読む → 「文書に書く」 |
 | 既存のプロジェクトの Issue にする | 「既存のプロジェクトへ伝える」。文に `my-work` と書くと、渡せなくなる |
@@ -71,7 +74,7 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 
 ## ndf-home のモックを見る
 
-同じサーバーで http://127.0.0.1:8000/ndf-home/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/ndf-home/index.html npm run mock:up` で開く。設計は [ndf-home とミッションのセッション](../mission-work.md#ndf-home-とミッションのセッション承認を待つ設計) にある。
+同じサーバーで http://127.0.0.1:8000/ndf-home/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/ndf-home/index.html npm run mock:up` で開く。設計は [ndf-home とミッションのセッション](../mission-work.md#ndf-home-とミッションのセッション) にある。
 
 上端の帯の 1 → 2 → 3 で場面を移る。実際のフロントには、この帯を出さない。
 
@@ -128,6 +131,37 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 
 モックか設計書の表を直したら、`node docs/nd-factory/mock/fewer-actions/check.mjs http://127.0.0.1:8000/fewer-actions/index.html` を打つ。設計書の表の数が、数えた記録（`counts.json`）とモックに合うことと、360〜2120 px と明暗ではみ出さないことを確認する。
 
+## 音声入力のモックを見る
+
+同じサーバーで http://127.0.0.1:8000/voice-input/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/voice-input/index.html npm run mock:up` で開く。設計は [会話の入力欄の音声入力](../voice-input.md) にある。マイクを押すと、作り物の認識が文を少しずつ返す。実際のブラウザーの音声認識は呼ばない。
+
+上端の帯で次を選ぶ。実際のフロントには、この帯を出さない。
+
+| 選ぶもの | 値（URL の末尾） |
+| --- | --- |
+| 状態 | `?state=` の後に、`idle`（使える）・`draft`（書きかけがある）・`unsupported`（ブラウザーが対応しない）・`denied`（マイクを許可していない）・`offline`（オフライン） |
+| 幅 | `&view=` の後に、`phone`（390 px）・`pc` |
+| 配色 | `&color=` の後に、`light`・`dark` |
+
+モックを直したら、`node docs/nd-factory/mock/voice-input/check.mjs http://127.0.0.1:8000/voice-input/index.html` を打つ。360・768・1280 px と明暗と状態の組と録音中ではみ出さないこと、話して入れ・直して送れること、自動で送らないこと、取り消すと前の文へ戻ること、キーボードで始めて Esc で取り消せること、使えないときに理由が出て文字で送れることを確認する。最後の行が `OK 0 errors []` なら通っている。末尾にディレクトリを足すと、写しをそこへ書く。
+
+## パネルの配置のモックを見る
+
+同じサーバーで http://127.0.0.1:8000/panels/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/panels/index.html npm run mock:up` で開く。設計は [パネルの配置](../panel-layout.md) にある。
+
+上端の点線より上の帯と、URL の欄（点線で囲んだ行。左の「←」はブラウザーの「戻る」に当たる）は、実際のフロントには出さない。帯で次を選ぶ。URL の末尾でも指せる。
+
+| 選ぶもの | 値（URL の末尾） |
+| --- | --- |
+| 配色 | `?color=` の後に、`light`・`dark` |
+| 幅 | `&width=` の後に、`1280`・`800`・`390`。選ばなければ窓の幅に合わせる |
+| プレビューのタブ | `&preview=off` で使わない形にする |
+| 場面 | `&scene=` の後に、`initial`（初めの配置）・`two`（セッションを 2 つ並べる）・`inbox`（会話を見たまま問い合わせ）・`settings`（会話を見たまま設定）・`doc`（会話の横で共有文書を読む）・`terminal`（下にターミナルの置き場） |
+
+動かした配置はブラウザーの localStorage に残り、開き直しても同じ形で始まる。`&fresh` を付けると初めの配置から始める。帯の「読めない配置を入れて読み直す」で、版の違う値を読んで初めの配置に戻ることを試せる。
+
+モックを直したら、`node docs/nd-factory/mock/panels/check.mjs http://127.0.0.1:8000/panels/index.html` を打つ。390・800・1280 px と明暗と場面の組ではみ出さないこと、初めの配置が今の並びと同じこと、ドラッグで分ける・まとめる、境目をドラッグと矢印キーで動かす、最大化して戻す、閉じる、配置を覚える、初めの配置に戻す、プレビューのタブ、会話を見たまま問い合わせ・設定・共有文書を開く、「戻る」、進捗の合わせると固定、800 px と 390 px の形を確認する。最後の行が `OK 0 errors []` なら通っている。写しは `panels/shots/` に書き、Git には入れない。
+
 ## 進捗のパネルのモックを見る
 
 同じサーバーで http://127.0.0.1:8000/progress/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/progress/index.html npm run mock:up` で開く。今の形と 3 案を、幅 390 px の枠で並べて比べられる。どの案も、今の配色の色だけを使う。
@@ -154,6 +188,14 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 ## 部品の位置関係のモックを見る
 
 同じサーバーで http://127.0.0.1:8000/layout/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/layout/index.html npm run mock:up` で開く。4 つの場面ごとに、直す前の形（「今」）と画面に入れた形（「直した後」）を並べる。上端の帯の「幅」（`?view=phone`・`?view=pc`）と「配色」（`&color=light`・`&color=dark`）で切り替える。実際の画面には、この帯を出さない。
+
+## エディターのモックを見る
+
+同じサーバーで http://127.0.0.1:8000/editor/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/editor/index.html npm run mock:up` で開く。設計は [軽いエディターに替える](../detail/session-editor.md#軽いエディターに替える承認を待つ設計) にある。パネルの見出しと配置は [#1589](https://github.com/devbasex/nd-factory/issues/1589) のパネルの設計に合わせ、そちらのモックができたら見た目をそろえ直す。
+
+上端の帯で、幅（`?view=` の後に `pc`・`phone`）・配色（`&color=` の後に `light`・`dark`）・場面（`&scene=` の後に `edit`・`search`・`conflict`・`diff`・`readonly`・`stopped`）を選ぶ。実際のフロントには、この帯を出さない。会話のファイルの名前・ツリー・検索の結果を押すとそのファイルを開き、本文を打つとタブに未保存の印が付き、「保存」か Ctrl+S で消える。
+
+モックを直したら、`node docs/nd-factory/mock/editor/check.mjs http://127.0.0.1:8000/editor/index.html` を打つ。2 つの幅・明暗・6 つの場面ではみ出さないこと、スマートフォンで押す所が 44 px 以上あること、上の流れを押せることを確かめる。最後の行が `NG 0 errors []` なら通っている。写しは `editor/shots/` に書き、Git には入れない。
 
 ## 古いモック
 

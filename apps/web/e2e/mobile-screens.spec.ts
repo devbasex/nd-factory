@@ -5,8 +5,9 @@ import { MOBILE_SCREENS } from "./support/mobile-screens.ts";
 // 文字の描き方は OS とフォントで変わるので、playwright.screens.config.ts で、前のスクリーンショットを撮ったのと同じ Playwright のイメージの中で打つ。
 // スクリーンショットの更新の手順は docs/nd-factory/detail/ci.md の「スクリーンショットの比べ」にある
 
-// コミットごとに変わる表示。場所を残したまま見えなくして撮る（設定の画面のサービスのバージョンとコミットの番号）
-const VARYING = '[data-part="service-version"] { visibility: hidden; }';
+// コミットごとと NDF の更新ごとに変わる表示。場所を残したまま見えなくして撮る（設定の画面のサービスのバージョンとコミットの番号・
+// 下端の帯のバージョン・会話の状態の「詳しく」の NDF のバージョン）
+const VARYING = '[data-part="service-version"], [data-fact="version"], [data-cell="ndf"] { visibility: hidden; }';
 
 test.describe.configure({ mode: "parallel" });
 

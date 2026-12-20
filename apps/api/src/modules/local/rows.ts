@@ -131,7 +131,7 @@ export async function requestIntervalOf(db: Db, ownerId: Id<"usr">, nowMs: numbe
 export const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 // ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分では書かない。
-// 行があり TTL を過ぎていなければ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
+// 行があり TTL を過ぎていなければ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き（会話の状態と NDF のバージョンは、載せなければ消す）、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
 // 行が無いか TTL を過ぎていれば、files を空にして作り直し、TTL を今から残す長さ（retention）にする。連番は、TTL を過ぎてまだ消えていない行では次の値を残し、行が無いときは今のミリ秒から始める
 export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
   // 同じ組が 2 つ並ぶと 1 つのトランザクションで同じ行を 2 回書くので、後の値を取る
@@ -167,6 +167,8 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
         ...Object.entries(shared).map(([path, value]) => ({ kind: "set" as const, path, value })),
         // 状態の分からない会話に、前の状態を残さない（古い版の nd ランタイムで続けた会話が「終わった」のままにならない）
         ...(session.state === undefined ? [{ kind: "remove" as const, path: "state" }] : []),
+        // NDF のバージョンも、最後のハートビートの値にそろえる。載せなくなった会話に、前のバージョンを残さない
+        ...(session.ndf_version === undefined ? [{ kind: "remove" as const, path: "ndf_version" }] : []),
         ...(expired
           ? [
               { kind: "set" as const, path: "files", value: {} },

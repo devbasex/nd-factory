@@ -1135,7 +1135,7 @@
       ]
     },
     "apps/web/src/i18n/ja.json": {
-      "lines": 18,
+      "lines": 19,
       "reasons": [
         "physical",
         "other_product"
@@ -1550,13 +1550,13 @@
       ]
     },
     "apps/web/src/screens/me-ndf-auth-setup.tsx": {
-      "lines": 3,
+      "lines": 2,
       "reasons": [
         "pending"
       ]
     },
     "apps/web/src/screens/me-ndf-auth-steps.ts": {
-      "lines": 4,
+      "lines": 3,
       "reasons": [
         "pending"
       ]
@@ -2469,14 +2469,15 @@
       ]
     },
     "docs/nd-factory/README.md": {
-      "lines": 16,
+      "lines": 11,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/account-auth.md": {
-      "lines": 23,
+      "lines": 11,
       "reasons": [
+        "other_product",
         "pending"
       ]
     },
@@ -2565,7 +2566,7 @@
       ]
     },
     "docs/nd-factory/detail/machine-auth.md": {
-      "lines": 45,
+      "lines": 44,
       "reasons": [
         "pending"
       ]
@@ -3144,7 +3145,7 @@
       ]
     },
     "docs/nd-factory/plan.md": {
-      "lines": 10,
+      "lines": 2,
       "reasons": [
         "pending"
       ]
@@ -3167,22 +3168,18 @@
         "pending"
       ]
     },
-    "docs/nd-factory/shared-documents.md": {
-      "lines": 23,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/verification-browser.md": {
-      "lines": 17,
+      "lines": 3,
       "reasons": [
+        "other_product",
         "pending"
       ]
     },
     "docs/nd-factory/verification-machines.md": {
-      "lines": 12,
+      "lines": 2,
       "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "docs/operations/ci-checks.md": {

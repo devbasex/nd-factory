@@ -27,6 +27,7 @@ import {
   secretScanResultsResponse,
   secretScansResponse,
   secretTransferDeliverResponse,
+  secretTransferPlanResponse,
   type SecretTransferOrder,
   secretTransfersResponse,
   sessionHandoffGetResponse,
@@ -140,6 +141,7 @@ import { createHandoffReceiver, createHandoffSender, readHandoffNote } from "./s
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { scanSecretCandidates } from "./secret-scan.ts";
+import { createSecretPlanQueue, readSecretPlanRequests, writeSecretPlanOutcome } from "./secret-transfer-plans.ts";
 import { loginShellReader, readTransferValues, type ShellReader } from "./secret-read.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
@@ -518,6 +520,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   };
   /** オーガナイザーの返し（`nd-approvals answer|escalate|withdraw`。#1385）。コンテナの中のコマンドが結果を待つので、承認の読み取りより短い間隔で見に行く */
   const triages = createTriageQueue();
+  /** 「ndf-home」のセッションの中の `nd-secret-transfer scan|plan` の依頼（secret-transfer.md の「相談しながら送る」）。返しと同じ間隔で見に行く */
+  const secretPlans = createSecretPlanQueue(() => scanSecretCandidates(io.home));
   let triagePollAtMs = 0;
   let triagePolling = false;
   const pollTriages = (at: number): void => {
@@ -526,8 +530,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     triagePolling = true;
     void (async () => {
       const found: PlacedTriage[] = [];
-      for (const place of await sessionPlaces()) found.push(...(await readTriages(place, signal)));
-      if (triages.add(found)) waker.wake();
+      let planned = false;
+      for (const place of await sessionPlaces()) {
+        found.push(...(await readTriages(place, signal)));
+        if (secretPlans.add(await readSecretPlanRequests(place, signal))) planned = true;
+      }
+      if (triages.add(found) || planned) waker.wake();
     })()
       .catch(() => {
         if (signal?.aborted !== true) log("approval_triages_not_read", { reason: "error" });
@@ -681,6 +689,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
+    // プロジェクトのイメージに、どのコミットの Dockerfile を使うか（session-images.md の「守り」）
+    onProjectDockerfile: (facts) => logger.info("session_project_dockerfile", facts),
     // 増えたときだけ呼ばれるので、間引かずに残す
     onOutOfMemory: (session_id, killed, total) => logger.warn("session_out_of_memory", { session_id, killed, total }),
   });
@@ -1181,6 +1191,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       answersDue: !paused && answersDue,
       answerResultsDue: !paused && answerRunner.results().length > 0,
       triagesDue: !paused && triages.next().length > 0,
+      secretPlansDue: !paused && secretPlans.next() !== null,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       sessionSecretsDue: !paused && secretReceiver.due(),
@@ -1733,6 +1744,30 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(failed);
   };
 
+  /**
+   * セッションの中の `nd-secret-transfer scan|plan` の依頼を 1 件送り、結果をコンテナへ書き戻す。探す依頼は、ここで PC の決めた場所を読み、名前・種類・場所・大きさ・推す扱いだけを送る。
+   * 値は読まない。拒まれた要求は、送れなかったとしてコマンドへ返す。ログには数だけを残す
+   */
+  const doSecretPlans = async (): Promise<Step> => {
+    const item = secretPlans.next();
+    if (item === null) return {};
+    const place = (await sessionPlaces()).find((p) => p.container_id === item.container_id);
+    const prepared = await secretPlans.prepare(item);
+    if ("outcome" in prepared) {
+      if (place !== undefined) await writeSecretPlanOutcome(place, item.request_id, prepared.outcome, signal);
+      secretPlans.settle(item);
+      return {};
+    }
+    const { data, failed } = await exchange("secret_plans", "secret_transfer_plans/create", prepared.send, secretTransferPlanResponse);
+    const outcome = data !== null ? secretPlans.outcomeOf(item, prepared.candidates, data.result) : failed.kind === "rejected" ? { result: "failed" as const, text: `サーバーが受けませんでした（${failed.status}）` } : null;
+    if (outcome !== null) {
+      if (place !== undefined) await writeSecretPlanOutcome(place, item.request_id, outcome, signal);
+      secretPlans.settle(item);
+      log("secret_planned", { action: item.action, candidates: prepared.candidates.length, entries: prepared.send.entries.length, result: outcome.result });
+    }
+    return await finish(failed);
+  };
+
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
@@ -1966,6 +2001,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     answers: doAnswers,
     answer_results: doAnswerResults,
     triages: doTriages,
+    secret_plans: doSecretPlans,
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,

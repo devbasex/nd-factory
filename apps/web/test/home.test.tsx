@@ -8,7 +8,7 @@ import { HomeScreen } from "../src/screens/frame/home.tsx";
 import { StatusLine } from "../src/screens/frame/status-line.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import type { Attention } from "../src/screens/settings/attention.ts";
-import { listSessions } from "../src/screens/local/session-list.ts";
+import { type ListedSession, listSessions, openNdfVersion } from "../src/screens/local/session-list.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
@@ -286,12 +286,33 @@ describe("下端の帯", () => {
 
   it("つながり・マシンごとの起動中の数・使用率を出す", () => {
     const facts = { machines: [{ id: "a", name: "acme-pc", active: 2 }], accounts: [{ label: "main", fiveHour: 42.9, sevenDay: null }] };
-    const { host } = render(<StatusLine online facts={facts} />);
+    const { host } = render(<StatusLine online facts={facts} ndf={null} />);
     expect(texts(host)).toEqual(["● 接続中", "acme-pc 起動中 2", "main 5 時間 42%"]);
   });
 
   it("取れない値は 0 と見せず、出さない", () => {
-    expect(texts(render(<StatusLine online={false} facts={null} />).host)).toEqual(["○ オフライン"]);
-    expect(texts(render(<StatusLine online facts={{ machines: [], accounts: [] }} />).host)).toEqual(["● 接続中"]);
+    expect(texts(render(<StatusLine online={false} facts={null} ndf="12.4.29" />).host)).toEqual(["○ オフライン"]);
+    expect(texts(render(<StatusLine online facts={{ machines: [], accounts: [] }} ndf={null} />).host)).toEqual(["● 接続中"]);
+  });
+
+  describe("右端のバージョン（#1570）", () => {
+    beforeEach(() => vi.stubGlobal("__ND_SERVICE_VERSION__", "2026.12.20-1733+0123456789ab"));
+    afterEach(() => vi.unstubAllGlobals());
+    const facts = { machines: [{ id: "a", name: "acme-pc", active: 2 }], accounts: [] };
+
+    it("nd-factory と開いている会話の NDF のバージョンを、ほかの値の後ろに出し、コミットの番号は出さない", () => {
+      expect(texts(render(<StatusLine online facts={facts} ndf="12.4.29" />).host)).toEqual(["● 接続中", "acme-pc 起動中 2", "nd-factory 2026.12.20-1733 ・ NDF 12.4.29"]);
+    });
+
+    it("会話を開いていないか、NDF のバージョンが無い会話では、nd-factory だけを出す", () => {
+      const row = (over: Partial<ListedSession["row"]>): ListedSession => ({ row: { machine_id: "mch_a", container_id: "dev-0", session_id: "organizer-1", ndf_version: null, continues: null, ...over }, earlier: [] }) as unknown as ListedSession;
+      const place = { machine_id: "mch_a", container_id: "dev-0", session_id: "organizer-1" };
+      const rows = [row({ ndf_version: "12.4.29" }), row({ container_id: "dev-1", session_id: "organizer-2" })];
+      expect(openNdfVersion(rows, place)).toBe("12.4.29");
+      expect(openNdfVersion(rows, null)).toBeNull();
+      expect(openNdfVersion(rows, { ...place, container_id: "dev-1", session_id: "organizer-2" })).toBeNull();
+      expect(openNdfVersion(rows, { ...place, session_id: "organizer-9" })).toBeNull();
+      expect(texts(render(<StatusLine online facts={facts} ndf={openNdfVersion(rows, null)} />).host).at(-1)).toBe("nd-factory 2026.12.20-1733");
+    });
   });
 });

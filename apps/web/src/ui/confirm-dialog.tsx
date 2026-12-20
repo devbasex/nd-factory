@@ -17,8 +17,3 @@ type ConfirmReason =
 export function ConfirmDialog({ reason: _reason, ...props }: FormDialogProps & { reason: ConfirmReason }) {
   return <FormDialog {...props} />;
 }
-
-/** やめると決めたが、まだ残っている確認。新しく使わない。受け持つ Issue がすべて外したら、この部品も消す */
-export function RetiringConfirmDialog(props: FormDialogProps) {
-  return <FormDialog {...props} />;
-}

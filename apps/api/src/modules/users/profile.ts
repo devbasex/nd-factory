@@ -5,15 +5,17 @@ import { replaceIfVersion } from "@nd-factory/core/conditional-write";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
+import { type ColorTheme, CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
 import { load, workProjectOf } from "../projects/rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 
 // users.get・users.update（詳細設計「利用者のモジュール」）。
-// 言語と時刻帯の列を持たない利用者（初回のサインインで作った行）には、読み出しの既定の ja と UTC を返す。行へは書かない
+// 言語と時刻帯の列を持たない利用者（初回のサインインで作った行）には、読み出しの既定の ja と UTC を返す。行へは書かない。
+// 配色テーマを選んでいない利用者には standard を返す（行へは書かない）
 
 const DEFAULT_LOCALE = "ja";
 export const DEFAULT_TIME_ZONE = "UTC";
+const DEFAULT_COLOR_THEME: ColorTheme = "standard";
 
 // 対話の言語。選んでいなければフロントの表示の言語に従い、それも無ければ読み出しの既定の ja（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
 function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "language">): ConversationLanguage {
@@ -89,6 +91,7 @@ export const usersGetHandler =
           locale: user.language ?? DEFAULT_LOCALE,
           conversation_language: conversationLanguageOf(user),
           time_zone: user.time_zone ?? DEFAULT_TIME_ZONE,
+          color_theme: user.color_theme ?? DEFAULT_COLOR_THEME,
           created_at: user.created_at,
           logins: logins.map((l) => ({
             idp: l.idp,
@@ -117,7 +120,14 @@ export function isKnownTimeZone(name: string): boolean {
   }
 }
 
-type UpdateItem = { readonly display_name: string; readonly locale: "ja" | "en"; readonly conversation_language?: ConversationLanguage; readonly time_zone: string; readonly version: number };
+type UpdateItem = {
+  readonly display_name: string;
+  readonly locale: "ja" | "en";
+  readonly conversation_language?: ConversationLanguage;
+  readonly time_zone: string;
+  readonly color_theme?: ColorTheme;
+  readonly version: number;
+};
 
 export const usersUpdateHandler =
   (deps: UserModuleDeps): Handler =>
@@ -134,8 +144,15 @@ export const usersUpdateHandler =
       deps.log?.info("設定の更新を断った", { result: "rejected", reason: "version_mismatch" });
       return { result: failure(409, "version_mismatch"), writes: [] };
     }
-    // 対話の言語を渡さない呼び手（この欄を知らない前の版のフロントなど）は、選んだ言語を変えない
-    const next: UserRow = { ...user, display_name: input.display_name, language: input.locale, time_zone: input.time_zone, ...(input.conversation_language === undefined ? {} : { conversation_language: input.conversation_language }) };
+    // 対話の言語と配色テーマを渡さない呼び手（この欄を知らない前の版のフロントなど）は、選んだ値を変えない
+    const next: UserRow = {
+      ...user,
+      display_name: input.display_name,
+      language: input.locale,
+      time_zone: input.time_zone,
+      ...(input.conversation_language === undefined ? {} : { conversation_language: input.conversation_language }),
+      ...(input.color_theme === undefined ? {} : { color_theme: input.color_theme }),
+    };
     const write = replaceIfVersion({
       table: "users",
       item: rowReplaceOf(userCodec, raw, next) as Row,

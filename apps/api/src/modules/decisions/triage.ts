@@ -155,63 +155,104 @@ const reasonOf = (item: ApprovalTriage): string | null => {
   return redact(text) as string;
 };
 
-/**
- * 捌く者の返し 1 件を当てる。依頼は捌く者を待っていて期限の前のものだけを受ける（期限を過ぎたか人へ出したものは triage_closed）。返した者は、依頼が待っていた者（バトラーかオーガナイザー）とする。
- * 答えるのは organizerMayAnswer が許すものだけ（設計・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
- * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）。
- * キューの失敗を人へ回す返しは、依頼を持たないので、セッションの行に残す（escalateFailure）
- */
-async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, item: ApprovalTriage, index: number, { clock, log, audit }: TriageContext): Promise<Applied> {
-  if (item.action === "escalate-failure") {
-    const escalated = await escalateFailure(db, machine.machine_id as Id<"mch">, item, clock.epochMs(), (by) => audit({ by, targetIds: { session_id: item.container_id }, index }));
-    if (escalated === null) return plain(refused(404, "not_found"));
-    if (!escalated.written) return plain(refused(409, "state_mismatch"));
-    const { by, title, repository } = escalated;
-    return { result: RECORDED, report: by === "butler" ? { outcome: "escalated", title, repository, issue: null, reason: reasonOf(item) } : null };
-  }
-  const found = await triagedOf(db, machine.machine_id, item);
-  if (found === null) return plain(refused(404, "not_found"));
+type TriageOf<A extends ApprovalTriage["action"]> = Extract<ApprovalTriage, { action: A }>;
+
+/** 待っている依頼に返しを当てるのに要るもの。recorded は返した者の操作の記録の行、applied は結果に知らせる 1 行を添える */
+type Held = {
+  readonly db: Db;
+  readonly log: Logger;
+  readonly found: { readonly open: Loaded<OpenApprovalRow>; readonly approval: Loaded<ApprovalRow> };
+  readonly by: Triager;
+  readonly recorded: TransactItem;
+  readonly applied: (result: ApprovalTriageResult, outcome: TriageReport["outcome"]) => Applied;
+};
+
+/** キューの失敗を人へ回す返し。依頼を持たないので、セッションの行に残す（escalateFailure） */
+async function applyEscalateFailure(db: Db, machine: Pick<MachineRow, "machine_id">, item: TriageOf<"escalate-failure">, index: number, { clock, audit }: TriageContext): Promise<Applied> {
+  const escalated = await escalateFailure(db, machine.machine_id as Id<"mch">, item, clock.epochMs(), (by) => audit({ by, targetIds: { session_id: item.container_id }, index }));
+  if (escalated === null) return plain(refused(404, "not_found"));
+  if (!escalated.written) return plain(refused(409, "state_mismatch"));
+  const { by, title, repository } = escalated;
+  return { result: RECORDED, report: by === "butler" ? { outcome: "escalated", title, repository, issue: null, reason: reasonOf(item) } : null };
+}
+
+/** 応答を失って送り直した返しで、もう当たっているもの */
+const alreadyApplied = (item: ApprovalTriage, row: ApprovalRow): boolean =>
+  (item.action === "answer" && row.state === "answered" && row.answer_id === item.request_id) ||
+  (item.action === "escalate" && row.state === "waiting" && row.triage === "human" && row.triage_reason === "escalated");
+
+/** 取り下げ。`ndf ask` の質問と検証依頼だけで、受けたら NDF の質問の ID を返す */
+async function applyWithdraw({ db, log, found, recorded, applied }: Held): Promise<Applied> {
+  const { row } = found.approval;
+  if (row.gate !== "ask" && row.gate !== "verify") return plain(refused(409, "cannot_withdraw"));
+  const material = await readMaterial(db, row.approval_id);
+  const question = material.ask?.question_id ?? material.verify?.question_id ?? null;
+  if (question === null) return plain(refused(409, "cannot_withdraw"));
+  // 依頼の行は書かない（NDF で取り下げると待ちが解ける）。だれが取り下げたかだけを記録に残す
+  await writeAtomically(db, [recorded], log);
+  return applied({ result: "recorded", question_id: question }, "withdrawn");
+}
+
+/** 捌く者が自分で答える。答えるのは organizerMayAnswer が許すものだけ */
+async function applyAnswer({ db, log, found, by, recorded, applied }: Held, item: TriageOf<"answer">, clock: Clock): Promise<Applied> {
   const { open, approval } = found;
   const { row } = approval;
-  // 応答を失って送り直した返しは、もう当たっていれば受けたと返す
-  if (item.action === "answer" && row.state === "answered" && row.answer_id === item.request_id) return plain(RECORDED);
-  if (item.action === "escalate" && row.state === "waiting" && row.triage === "human" && row.triage_reason === "escalated") return plain(RECORDED);
-  if (row.state !== "waiting") return plain(refused(409, "state_mismatch"));
-  if (!isHeld(row, clock.epochMs())) return plain(refused(409, "triage_closed"));
-  const by: Triager = row.triage === "butler" ? "butler" : "organizer";
-  const recorded = audit({ by, targetIds: { approval_id: row.approval_id }, index });
-  const applied = (result: ApprovalTriageResult, outcome: TriageReport["outcome"]): Applied => ({
-    result,
-    report: by === "butler" && result.result === "recorded" ? { outcome, title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: reasonOf(item) } : null,
-  });
-  if (item.action === "withdraw") {
-    if (row.gate !== "ask" && row.gate !== "verify") return plain(refused(409, "cannot_withdraw"));
-    const material = await readMaterial(db, row.approval_id);
-    const question = material.ask?.question_id ?? material.verify?.question_id ?? null;
-    if (question === null) return plain(refused(409, "cannot_withdraw"));
-    // 依頼の行は書かない（NDF で取り下げると待ちが解ける）。だれが取り下げたかだけを記録に残す
-    await writeAtomically(db, [recorded], log);
-    return applied({ result: "recorded", question_id: question }, "withdrawn");
-  }
-  if (item.action === "answer") {
-    const material = await readMaterial(db, row.approval_id);
-    if (!organizerMayAnswer(row.gate, material)) return plain(refused(403, "human_only"));
-    const fields = { answer: item.word, ...(item.text === undefined ? {} : { reason: item.text }), ...(item.option === undefined ? {} : { option: item.option }), ...(item.step === undefined ? {} : { step: item.step }) };
-    // 差し戻しは、人の答えと同じく理由が要る
-    if (!validAnswer(row.gate, fields, material) || (item.word === "request_changes" && item.text === undefined)) return plain(refused(400, "item_invalid"));
-    const written = await writeAtomically(db, [...answerWrites(open, approval, item, by, clock.iso()), recorded], log);
-    return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "answered");
-  }
+  const material = await readMaterial(db, row.approval_id);
+  if (!organizerMayAnswer(row.gate, material)) return plain(refused(403, "human_only"));
+  const fields = { answer: item.word, ...(item.text === undefined ? {} : { reason: item.text }), ...(item.option === undefined ? {} : { option: item.option }), ...(item.step === undefined ? {} : { step: item.step }) };
+  // 差し戻しは、人の答えと同じく理由が要る
+  if (!validAnswer(row.gate, fields, material) || (item.word === "request_changes" && item.text === undefined)) return plain(refused(400, "item_invalid"));
+  const written = await writeAtomically(db, [...answerWrites(open, approval, item, by, clock.iso()), recorded], log);
+  return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "answered");
+}
+
+/** 取り次ぎの資料を添えて人へ出す */
+async function applyEscalate({ db, log, found, recorded, applied }: Held, item: TriageOf<"escalate">, userId: MachineRow["user_id"]): Promise<Applied> {
+  const { approval } = found;
+  const { row } = approval;
   // 質問の取り次ぎの選択肢は、元の質問の選択肢のどれかに当たる（選んだものを元の選択肢の名前で NDF へ渡すため。#1489）
   const askLabels = row.gate === "ask" ? ((await readMaterial(db, row.approval_id)).ask?.options.map((o) => o.label) ?? null) : null;
   if (!relayFits(row.gate, item.relay, askLabels)) return plain(refused(400, "item_invalid"));
-  const language = await conversationLanguageOfUser(db, machine.user_id);
+  const language = await conversationLanguageOfUser(db, userId);
   if (language !== null && language !== item.relay.language) return plain(refused(400, "language_mismatch"));
   const { triage_until: _until, ...rest } = row;
   const next: ApprovalRow = { ...rest, triage: "human", triage_reason: "escalated", relay: true };
   const parts = materialParts(row.approval_id, cleanRelay(item.relay), RELAY_PART_FIRST).map((part) => putIfAbsent({ table: "decisions", item: rowToCreate(materialPartCodec, part), onConflict: "fail" }));
   const written = await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...parts, recorded], log);
   return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "escalated");
+}
+
+/**
+ * 捌く者の返し 1 件を当てる。依頼は捌く者を待っていて期限の前のものだけを受ける（期限を過ぎたか人へ出したものは triage_closed）。返した者は、依頼が待っていた者（バトラーかオーガナイザー）とする。
+ * 答えるのは organizerMayAnswer が許すものだけ（設計・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
+ * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）。
+ * キューの失敗を人へ回す返しは、依頼を持たないので、セッションの行に残す（escalateFailure）
+ */
+async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, item: ApprovalTriage, index: number, context: TriageContext): Promise<Applied> {
+  if (item.action === "escalate-failure") return applyEscalateFailure(db, machine, item, index, context);
+  const { clock, log, audit } = context;
+  const found = await triagedOf(db, machine.machine_id, item);
+  if (found === null) return plain(refused(404, "not_found"));
+  const { row } = found.approval;
+  // 応答を失って送り直した返しは、もう当たっていれば受けたと返す
+  if (alreadyApplied(item, row)) return plain(RECORDED);
+  if (row.state !== "waiting") return plain(refused(409, "state_mismatch"));
+  if (!isHeld(row, clock.epochMs())) return plain(refused(409, "triage_closed"));
+  const by: Triager = row.triage === "butler" ? "butler" : "organizer";
+  const held: Held = {
+    db,
+    log,
+    found,
+    by,
+    recorded: audit({ by, targetIds: { approval_id: row.approval_id }, index }),
+    applied: (result, outcome) => ({
+      result,
+      report: by === "butler" && result.result === "recorded" ? { outcome, title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: reasonOf(item) } : null,
+    }),
+  };
+  if (item.action === "withdraw") return applyWithdraw(held);
+  if (item.action === "answer") return applyAnswer(held, item, clock);
+  return applyEscalate(held, item, machine.user_id);
 }
 
 /**

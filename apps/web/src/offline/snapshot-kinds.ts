@@ -23,7 +23,7 @@ const SNAPSHOT_KINDS = {
   "own-machines": { operations: [] },
   // ndf設定（R23）の、見る場所ごとの最後に読んだ値
   "ndf-settings": { operations: ["ndf_settings.list"] },
-  // 仕事のリポジトリのテーマの一覧（R14）と、開いたテーマ（R24）。ほかの文書は端末に置かない
+  // ndf-home のリポジトリのテーマの一覧（R14）と、開いたテーマ（R24）。ほかの文書は端末に置かない
   themes: { operations: ["themes.list"] },
   theme: { operations: ["themes.get"] },
   // teams.list と projects.list から段 1 が作る

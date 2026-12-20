@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import { useColorScheme } from "../../ui/color-theme.ts";
 import type { DiagramRenderer, DiagramResult } from "./diagram-frame.ts";
-import { useMedia } from "./media.ts";
 
 function Source({ source }: { source: string }) {
   return (
@@ -16,7 +16,8 @@ function Source({ source }: { source: string }) {
 // mermaid の図。描けなければ、理由とソースを出す。SVG は <img> に入れ、中のスクリプトと外への読み込みを動かさない
 export function Diagram({ source, renderer }: { source: string; renderer: DiagramRenderer }) {
   const { t } = useI18n();
-  const dark = useMedia("(prefers-color-scheme: dark)");
+  // 選んだ配色テーマの明暗に合わせる（標準なら OS の設定）
+  const dark = useColorScheme() === "dark";
   const [result, setResult] = useState<DiagramResult | null>(null);
   useEffect(() => {
     let live = true;

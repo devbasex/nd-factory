@@ -16,6 +16,7 @@ export const SELF = {
   display_name: "acme",
   locale: "ja",
   conversation_language: "ja",
+  color_theme: "standard",
   time_zone: "Asia/Tokyo",
   created_at: CREATED_AT,
   logins: [

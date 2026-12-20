@@ -40,6 +40,7 @@ function linkAnswers(exchange: Item, baseURL: string) {
               display_name: "acme",
               locale: "ja",
               conversation_language: "ja",
+              color_theme: "standard",
               time_zone: "Asia/Tokyo",
               created_at: CREATED_AT,
               logins: [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: CREATED_AT, delete_pending: false }, GITHUB],
@@ -68,9 +69,25 @@ test("空の利用者に結ばれた GitHub のログインを、Google の利�
   await expect(dialog).toContainText("ops@example.com");
   expect(sent.map((item) => item["confirm"] === true)).toEqual([false]);
 
-  await dialog.getByRole("button", { name: "連携する" }).click();
-  await expect(page.locator('[data-part="link-note"]')).toHaveText("サインイン方法を連携しました");
+  await dialog.getByRole("button", { name: "統合する" }).click();
+  await expect(page.locator('[data-part="link-note"]')).toHaveText("GitHub の ops@example.com と連携しました。違うアカウントなら「連携を解除」を押してください");
   // 読み直した一覧に、統合した GitHub のログインが並ぶ
+  await expect(page.locator('main [data-login="github"]')).toContainText("ops@example.com");
+  expect(sent.map((item) => item["confirm"] === true)).toEqual([false, true]);
+});
+
+test("別のユーザーに結ばれていない GitHub のログインは、確認のダイアログを出さずに結び、アカウントの名前と「連携を解除」を結果に出す（#1546）", async ({ page, baseURL }) => {
+  const exchange = { ok: true, item: { idp: "github", account_label: "ops@example.com", linked: false } };
+  const { answer, sent } = linkAnswers(exchange, baseURL!);
+  await stubNetwork(page, { loginReady: true, finishLogin: true, answer });
+  await signIn(page, "/me?item=logins");
+  await page.getByRole("button", { name: "GitHub と連携する" }).click();
+  await expect(page).toHaveURL(/\/me\?item=logins$/);
+
+  const link = page.locator('main [data-part="link"]');
+  await expect(link.locator('[data-part="link-note"]')).toHaveText("GitHub の ops@example.com と連携しました。違うアカウントなら「連携を解除」を押してください");
+  await expect(link.getByRole("button", { name: "連携を解除", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator('main [data-login="github"]')).toContainText("ops@example.com");
   expect(sent.map((item) => item["confirm"] === true)).toEqual([false, true]);
 });

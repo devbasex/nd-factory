@@ -171,9 +171,17 @@ EOF
   fi
 }
 # 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか、$3 は theme.md の案を置くフォルダ
+# プロジェクトの Dockerfile の案内（docs/nd-factory/detail/session-images.md の「編集のしかた」）。相談には足さない
+dockerfile_guide='- このセッションに OS の道具（apt のパッケージなど）を足すときは、主リポジトリの .ndf/session.Dockerfile（プロジェクトの Dockerfile）を Issue から ndf run で変える。FROM は ${ND_SESSION_IMAGE}（共通のイメージ）か前の段の名前に限り、秘密の値を書かない。Pull Request の前に node "$HOME/.local/state/nd-runtime/nd-runtime.mjs" session-dockerfile で、組み立ての前と同じ守りの検査を打つ。宛て先のブランチに入ると、新しいセッションと次の再開から効く。'
+# プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。nd ランタイムが始めるたびに root で置き、用意できれば消す
+project_image=${ND_PROJECT_IMAGE:-/opt/nd-session/project-image.json}
+project_image_guide() {
+  [ -s "$project_image" ] || return 0
+  jq -r '"- このセッションは、プロジェクトの Dockerfile のイメージを用意できず、共通のイメージで始まった（理由: \(.code)）。Dockerfile で足した道具は入っていない。直すときは Dockerfile を直す Issue を出す。" + (if .text == "" then "" else "理由の詳しい中身:\n" + .text end)' "$project_image" 2> /dev/null || true
+}
 session_guide() {
   echo "$guide"
-  if [ -z "$1" ]; then printf '%s\n%s\n' "$document_guide" "$restart_guide"; else consult_guide "$1" "$2" "${3-}"; fi
+  if [ -z "$1" ]; then printf '%s\n%s\n%s\n' "$document_guide" "$restart_guide" "$dockerfile_guide" && project_image_guide; else consult_guide "$1" "$2" "${3-}"; fi
   cloud_guide
 }
 # バトラー（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。相談のほかのセッションで、オーガナイザーと別の中継に立てる、依頼を捌く会話
@@ -399,6 +407,15 @@ editor_start() {
   exec 9>&-
 }
 
+# リポジトリ $1 の GitHub のブランチ $3（空なら既定のブランチ）の .ndf/ だけを $2 へ取り出す。シンボリックリンクは張らない
+ndf_checkout() {
+  rm -rf "$2"
+  git clone -q --depth 1 --no-tags --no-checkout -c core.symlinks=false ${3:+--branch "$3"} -- "https://github.com/$1.git" "$2" >&2 || fail 12 "git clone が失敗しました"
+  { quiet_git -C "$2" sparse-checkout set --no-cone /.ndf/ && quiet_git -C "$2" checkout -q; } >&2 || fail 12 "git checkout が失敗しました"
+}
+# `ndf settings list --scope repo` の答えから、宛て先のブランチ（project.branch_strategy の branches.base）を引く。無ければ空
+branch_base_jq='[.items[] | select(.key == "project.branch_strategy") | .value.branches.base? | strings][0] // empty'
+
 case "${1-}" in
 # root の一時のコンテナで、ボリュームの中の置き場を作る。置き場ごとに別々にマウントするので、先に要る
 init | auth-init)
@@ -506,18 +523,19 @@ access)
 # ---- ndf設定のリポジトリの変更（docs/nd-factory/detail/ndf-settings.md の「リポジトリの変更」）。GitHub のログインだけをマウントした一時のコンテナで打ち、
 # セッションの作業場所には触れない。答えは標準出力の最後の 1 行の JSON {state, number, conflicts} ----
 
-# 標準入力の変更の一覧 [{key, value, expected}]（値は JSON の文字列。value が null なら削除）を、リポジトリ $2 の .ndf/ だけを変える Pull Request にする。
+# 標準入力 {changes, dockerfile} を、リポジトリ $2 の .ndf/ だけを変える Pull Request にする。changes は変更の一覧 [{key, value, expected}]（値は JSON の文字列。value が null なら削除）。
+# dockerfile はプロジェクトの Dockerfile の変更 {content, expected}（content が null なら消す。expected は見ていた中身の SHA-256 で、無いと見ていたら null）で、変えなければ無い。
+# 前の版の変更の一覧だけ（配列）も受ける。
 # nd-factory の開いている Pull Request があればそのブランチに足し、無ければブランチ $3 で作る。$3 は変更ごとに決まるので、途中で落ちて打ち直しても増えない
 settings-pull)
   repo=$2 own=$3 number='' branch='' out=''
-  changes=$(cat) tree=$(mktemp -d)/repo
-  answer() { jq -cn --arg state "$1" --argjson number "${2:-null}" --argjson conflicts "${3:-[]}" '$ARGS.named' && exit 0; }
-  # GitHub のブランチ（空なら既定のブランチ）の .ndf/ だけを取り出す。シンボリックリンクは張らない
-  checkout() {
-    rm -rf "$tree"
-    git clone -q --depth 1 --no-tags --no-checkout -c core.symlinks=false ${1:+--branch "$1"} -- "https://github.com/$repo.git" "$tree" >&2 || fail 12 "git clone が失敗しました"
-    { quiet_git -C "$tree" sparse-checkout set --no-cone /.ndf/ && quiet_git -C "$tree" checkout -q; } >&2 || fail 12 "git checkout が失敗しました"
-  }
+  given=$(cat) tree=$(mktemp -d)/repo
+  changes=$(jq -c 'if type == "array" then . else .changes end' <<< "$given")
+  dockerfile=$(jq -c 'if type == "array" then null else .dockerfile // null end' <<< "$given")
+  dockerfile_path=.ndf/session.Dockerfile
+  # $4 は、宛て先の Dockerfile が見ていた中身と違ったときの {current}
+  answer() { jq -cn --arg state "$1" --argjson number "${2:-null}" --argjson conflicts "${3:-[]}" --argjson dockerfile_conflict "${4:-null}" '$ARGS.named | if .dockerfile_conflict == null then del(.dockerfile_conflict) else . end' && exit 0; }
+  checkout() { ndf_checkout "$repo" "$tree" "$1"; }
   settings() { out=$(cd "$tree" && ndf settings "$@" < /dev/null | tail -n 1) || fail 21 "$(jq -r '.cause.detail // .summary // empty' <<< "$out" 2> /dev/null || true)"; }
   must_be_writable "$repo"
   made=$(gh pr list --repo "$repo" --head "$own" --state all --json number,state,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.state | ascii_downcase) \(.number)"' 2>&1) || fail 22 "$made"
@@ -531,7 +549,7 @@ settings-pull)
     checkout ''
     base=$(quiet_git -C "$tree" symbolic-ref --short HEAD) default=$base
     settings list --scope repo
-    configured=$(jq -r '[.items[] | select(.key == "project.branch_strategy") | .value.branches.base? | strings][0] // empty' <<< "$out")
+    configured=$(jq -r "$branch_base_jq" <<< "$out")
     base=${configured:-$base}
     # push した後、Pull Request を作る前に落ちていれば、そのブランチを続ける
     if [ -n "$(quiet_git -C "$tree" ls-remote --heads origin "refs/heads/$own")" ]; then
@@ -548,7 +566,23 @@ settings-pull)
     (reduce (.items[] | select(.kind == "setting")) as $i ({}; .[$i.key] = ($i.value | tojson))) as $now
     | [$changes[] | .now = $now[.key] | select(same(.now; .value) | not)]
     | {write: ., conflicts: [.[] | select(same(.now; .expected) | not) | {key, current: .now}]}' <<< "$out")
-  [ "$(jq '.conflicts | length' <<< "$judged")" = 0 ] || answer conflict '' "$(jq -c .conflicts <<< "$judged")"
+  # プロジェクトの Dockerfile も同じく、望む中身と違い、見ていた中身とも違えば何も書かない。git の種類が普通のファイルでなければ（シンボリックリンクなど）、無いものとする
+  write_dockerfile=false dockerfile_conflict=null
+  if [ "$dockerfile" != null ]; then
+    now=null wanted=null
+    if [ "$(quiet_git -C "$tree" ls-files -s -- "$dockerfile_path" | cut -c1-3)" = 100 ]; then now=$(sha256sum < "$tree/$dockerfile_path" | cut -d ' ' -f 1); fi
+    if [ "$(jq '.content == null' <<< "$dockerfile")" = false ]; then wanted=$(jq -j .content <<< "$dockerfile" | sha256sum | cut -d ' ' -f 1); fi
+    if [ "$now" != "$wanted" ]; then
+      if [ "$now" = "$(jq -r '.expected // "null"' <<< "$dockerfile")" ]; then
+        write_dockerfile=true
+      elif [ "$now" = null ]; then
+        dockerfile_conflict='{"current":null}'
+      else
+        dockerfile_conflict=$(jq -Rsc '{current: .}' < "$tree/$dockerfile_path")
+      fi
+    fi
+  fi
+  [ "$(jq '.conflicts | length' <<< "$judged")" = 0 ] && [ "$dockerfile_conflict" = null ] || answer conflict '' "$(jq -c .conflicts <<< "$judged")" "$dockerfile_conflict"
   while IFS= read -r change; do
     key=$(jq -r .key <<< "$change")
     if [ "$(jq '.value == null' <<< "$change")" = true ]; then
@@ -559,11 +593,18 @@ settings-pull)
       settings set --scope repo --by nd-factory -- "$key" "${value%x}"
     fi
   done < <(jq -c '.write[]' <<< "$judged")
+  if [ "$write_dockerfile" = true ]; then
+    rm -f "$tree/$dockerfile_path"
+    if [ "$(jq '.content == null' <<< "$dockerfile")" = false ]; then
+      mkdir -p "$tree/.ndf"
+      jq -j .content <<< "$dockerfile" > "$tree/$dockerfile_path"
+    fi
+  fi
   ! quiet_git -C "$tree" status --porcelain --untracked-files=all | cut -c4- | grep -v '^"\{0,1\}\.ndf/' >&2 || fail 21 ".ndf/ の外のファイルが変わりました"
   if [ -d "$tree/.ndf" ]; then quiet_git -C "$tree" add -A -- .ndf; fi
   if ! quiet_git -C "$tree" diff --cached --quiet; then
     who=$(identity) || fail 10 "GitHub の利用者を読めません"
-    quiet_git -C "$tree" -c "user.name=${who%%$'\t'*}" -c "user.email=${who#*$'\t'}" commit -q -m "ndf設定を変更する" -m "$(jq -r '.write[] | "- " + .key + (if .value == null then "（削除）" else "" end)' <<< "$judged")" >&2 || fail 1 "git commit が失敗しました"
+    quiet_git -C "$tree" -c "user.name=${who%%$'\t'*}" -c "user.email=${who#*$'\t'}" commit -q -m "ndf設定を変更する" -m "$(jq -r --argjson file "$write_dockerfile" --arg path "$dockerfile_path" --argjson dockerfile "$dockerfile" '(.write[] | "- " + .key + (if .value == null then "（削除）" else "" end)), (select($file) | "- " + $path + (if $dockerfile.content == null then "（削除）" else "" end))' <<< "$judged")" >&2 || fail 1 "git commit が失敗しました"
     push_to "$tree" HEAD "${branch:-$own}" 20
   elif [ -z "$branch" ]; then
     answer unchanged
@@ -573,7 +614,7 @@ settings-pull)
     [ "$(gh pr view "$number" --repo "$repo" --json state --jq .state 2> /dev/null)" = OPEN ] || fail 19 "Pull Request #$number が開いていません"
     answer open "$number"
   fi
-  url=$(gh pr create --repo "$repo" --head "$own" --base "$base" --title "ndf設定を変更する" --body "$(jq -r '"nd-factory のフロントの ndf設定で変えた、リポジトリの設定です。マージすると効きます。\n\n変えたキー:\n\n" + ([.[] | "- `" + .key + "`" + (if .value == null then "（削除）" else "" end)] | join("\n"))' <<< "$changes")" 2>&1 | tail -n 1) || fail 22 "$url"
+  url=$(gh pr create --repo "$repo" --head "$own" --base "$base" --title "ndf設定を変更する" --body "$(jq -r --argjson dockerfile "$dockerfile" --arg path "$dockerfile_path" '"nd-factory のフロントの ndf設定で変えた、リポジトリの設定です。マージすると効きます。\n\n変えたキーとファイル:\n\n" + ([(.[] | "- `" + .key + "`" + (if .value == null then "（削除）" else "" end)), ($dockerfile | select(. != null) | "- `" + $path + "`" + (if .content == null then "（削除）" else "（プロジェクトのイメージ。新しいセッションと次の再開から効きます）" end))] | join("\n"))' <<< "$changes")" 2>&1 | tail -n 1) || fail 22 "$url"
   number=${url##*/}
   [[ "$number" =~ ^[0-9]+$ ]] || fail 22 "$url"
   answer open "$number"
@@ -583,6 +624,28 @@ settings-pull)
 settings-pull-state)
   state=$(gh pr view "$3" --repo "$2" --json state --jq '.state | ascii_downcase' 2>&1) || fail 1 "$state"
   jq -cn --arg state "$state" --argjson number "$3" '{state: $state, number: $number, conflicts: []}'
+  ;;
+
+# ---- プロジェクトの Dockerfile（docs/nd-factory/detail/session-images.md の「プロジェクトのイメージ」）。GitHub のログインだけをマウントした一時のコンテナで打つ ----
+
+# リポジトリ $2 の宛て先のブランチ（.ndf/ の project.branch_strategy の branches.base。無ければ既定のブランチ）の .ndf/session.Dockerfile を読む。
+# 開いた Pull Request のブランチとフォークのものは読まない。答えは標準出力の最後の 1 行の JSON {commit, dockerfile}（無ければ dockerfile は null）
+project-dockerfile)
+  repo=$2 tree=$(mktemp -d)/repo
+  ndf_checkout "$repo" "$tree" ''
+  if [ -d "$tree/.ndf" ]; then
+    default=$(quiet_git -C "$tree" symbolic-ref --short HEAD)
+    listed=$(cd "$tree" && ndf settings list --scope repo < /dev/null | tail -n 1) || fail 21 "ndf設定を読めません"
+    base=$(jq -r "$branch_base_jq" <<< "$listed")
+    [ -z "$base" ] || [ "$base" = "$default" ] || ndf_checkout "$repo" "$tree" "$base"
+  fi
+  file="$tree/.ndf/session.Dockerfile" commit=$(quiet_git -C "$tree" rev-parse HEAD)
+  # シンボリックリンク（git の種類 120000）は、張らずに取り出したリンク先の名前を読むことになるので、無いものとする
+  if [ "$(quiet_git -C "$tree" ls-files -s -- .ndf/session.Dockerfile | cut -c1-3)" = 100 ]; then
+    jq -cn --arg commit "$commit" --rawfile dockerfile "$file" '$ARGS.named'
+  else
+    jq -cn --arg commit "$commit" '{commit: $commit, dockerfile: null}'
+  fi
   ;;
 
 # ---- 相談のリポジトリの受け渡し。GitHub のログインのある一時のコンテナ（fetch・push）と、相談の作業場所をマウントした一時のコンテナ
@@ -879,8 +942,8 @@ clone)
   fetch_repo "$2" "$branch" || fail 12 "git clone が失敗しました"
   ! open_to_all "$2" || fail 15 "公開リポジトリの .ndf/release.json の queue.authors が all になっています"
   clone_subs
-  # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）
-  if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
+  # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）。プロジェクトの Dockerfile（.ndf/session.Dockerfile）は、セッションのイメージのためのもので数えない
+  if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' ':(exclude).ndf/session.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
   # NDF の設定があるかと、ブランチの候補を答える（新しいセッションのページが使う）
   if [ -n "$(git -C "$dir" ls-files -- .ndf)" ]; then echo "ndf: yes"; else echo "ndf: no"; fi
   git -C "$dir" for-each-ref --sort=-committerdate --count=31 --format='branch: %(refname:lstrip=3)' refs/remotes/origin | grep -vx 'branch: HEAD' || true
@@ -910,14 +973,18 @@ EOF
 # root で打つ。`nd-approvals` の入口を置く（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。中身は nd ランタイムの `nd-approvals` で、
 # hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しがまだ無ければ、イメージの版を使う
 approvals-entry)
-  entry=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
-  cat > "$entry.new" << EOF
+  approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
+  # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）も、同じ場所に同じ形で置く
+  for name in nd-approvals nd-secret-transfer; do
+    entry=${approvals%/*}/$name
+    cat > "$entry.new" << EOF
 #!/bin/sh
 runtime=$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs
 [ -f "\$runtime" ] || runtime=/opt/nd-session/nd-runtime.mjs
-exec node "\$runtime" nd-approvals "\$@"
+exec node "\$runtime" $name "\$@"
 EOF
-  chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
+    chmod 755 "$entry.new" && mv -f "$entry.new" "$entry" || exit 1
+  done
   ;;
 
 # root で打つ。シークレットの読み込みのスクリプトを置き、対話のシェルがプロンプトのたびに読むよう /etc/bash.bashrc の頭に 1 行足す。

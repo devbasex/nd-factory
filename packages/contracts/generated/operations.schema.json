@@ -527,6 +527,18 @@
                   "minLength": 1,
                   "maxLength": 64
                 },
+                "color_theme": {
+                  "type": "string",
+                  "enum": [
+                    "standard",
+                    "light-modern",
+                    "quiet-light",
+                    "solarized-light",
+                    "dark-modern",
+                    "monokai",
+                    "solarized-dark"
+                  ]
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -595,6 +607,7 @@
                 "locale",
                 "conversation_language",
                 "time_zone",
+                "color_theme",
                 "created_at",
                 "logins",
                 "version"
@@ -732,6 +745,18 @@
         "time_zone": {
           "type": "string",
           "pattern": "^(UTC|[A-Z][A-Za-z_]+(\\/[A-Za-z0-9_+-]+)+)$"
+        },
+        "color_theme": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "light-modern",
+            "quiet-light",
+            "solarized-light",
+            "dark-modern",
+            "monokai",
+            "solarized-dark"
+          ]
         },
         "version": {
           "type": "integer",
@@ -8563,6 +8588,13 @@
                       "linked": {
                         "type": "boolean"
                       },
+                      "selection": {
+                        "type": "string",
+                        "enum": [
+                          "all",
+                          "selected"
+                        ]
+                      },
                       "repositories": {
                         "maxItems": 1000,
                         "type": "array",
@@ -8579,6 +8611,9 @@
                               "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
                             },
                             "linked": {
+                              "type": "boolean"
+                            },
+                            "elsewhere": {
                               "type": "boolean"
                             },
                             "uses": {
@@ -8611,6 +8646,7 @@
                             "repository_id",
                             "name",
                             "linked",
+                            "elsewhere",
                             "uses"
                           ],
                           "additionalProperties": false
@@ -8621,6 +8657,7 @@
                       "installation_id",
                       "account",
                       "linked",
+                      "selection",
                       "repositories"
                     ],
                     "additionalProperties": false
@@ -24576,10 +24613,12 @@
                     "type": "string",
                     "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
+
                   "container_id": {
                     "type": "string",
                     "pattern": "^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$"
                   },
+
                   "place": {
                     "type": "object",
                     "properties": {
@@ -24601,6 +24640,7 @@
                     ],
                     "additionalProperties": false
                   },
+
                   "place_state": {
                     "type": "string",
                     "enum": [
@@ -24610,10 +24650,12 @@
                       "unknown"
                     ]
                   },
+
                   "session_id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
                   },
+
                   "agent_id": {
                     "anyOf": [
                       {
@@ -24625,6 +24667,7 @@
                       }
                     ]
                   },
+
                   "parent_file_id": {
                     "anyOf": [
                       {
@@ -24636,6 +24679,7 @@
                       }
                     ]
                   },
+
                   "tool_use_id": {
                     "anyOf": [
                       {
@@ -24648,10 +24692,12 @@
                       }
                     ]
                   },
+
                   "name": {
                     "type": "string",
                     "maxLength": 128
                   },
+
                   "role": {
                     "type": "string",
                     "enum": [
@@ -24660,11 +24706,13 @@
                       "butler"
                     ]
                   },
+
                   "started_at": {
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                   },
+
                   "last_chunk_at": {
                     "anyOf": [
                       {
@@ -24677,6 +24725,7 @@
                       }
                     ]
                   },
+
                   "status": {
                     "anyOf": [
                       {
@@ -24793,6 +24842,7 @@
                       }
                     ]
                   },
+
                   "status_received_at": {
                     "anyOf": [
                       {
@@ -24805,6 +24855,7 @@
                       }
                     ]
                   },
+
                   "open_questions": {
                     "maxItems": 16,
                     "type": "array",
@@ -24813,6 +24864,7 @@
                       "pattern": "^[0-9a-f]{32}-\\d{1,16}$"
                     }
                   },
+
                   "state": {
                     "anyOf": [
                       {
@@ -24908,11 +24960,25 @@
                       }
                     ]
                   },
+
                   "continues": {
                     "anyOf": [
                       {
                         "type": "string",
                         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+
+                  "ndf_version": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
                       },
                       {
                         "type": "null"
@@ -24938,7 +25004,8 @@
                   "status_received_at",
                   "open_questions",
                   "state",
-                  "continues"
+                  "continues",
+                  "ndf_version"
                 ],
 
                 "additionalProperties": false
@@ -25387,7 +25454,8 @@
                     "type": "string",
                     "enum": [
                       "ask_conversation",
-                      "secrets_given"
+                      "secrets_given",
+                      "secret_transfer_plan"
                     ]
                   },
                   "state": {
@@ -27674,6 +27742,31 @@
                     "const": true
                   },
 
+                  "project_image": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "invalid",
+                          "build_failed",
+                          "timed_out",
+                          "check_failed",
+                          "unreadable"
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  },
+
                   "continue_from": {
                     "type": "object",
                     "properties": {
@@ -27700,6 +27793,7 @@
                         "enum": [
                           "image",
                           "access",
+                          "project_image",
                           "container",
                           "repository",
                           "handoff",
@@ -28303,9 +28397,12 @@
 
                       "runs": {
                         "maxItems": 30,
+
                         "type": "array",
+
                         "items": {
                           "type": "object",
+
                           "properties": {
                             "repo": {
                               "type": "string",
@@ -28508,6 +28605,100 @@
                                 "unsupported"
                               ]
                             },
+                            "talks": {
+                              "anyOf": [
+                                {
+                                  "maxItems": 16,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "form": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 32
+                                      },
+                                      "session": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 128
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "steps": {
+                                        "maxItems": 30,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        }
+                                      },
+                                      "started_at": {
+                                        "type": "string",
+                                        "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                                      },
+                                      "ended_at": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "keep_until": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "transcript": {
+                                        "type": "boolean"
+                                      },
+                                      "fallback": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 32
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "form",
+                                      "session",
+                                      "steps",
+                                      "started_at",
+                                      "ended_at",
+                                      "keep_until",
+                                      "transcript",
+                                      "fallback"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "interrupted": {
                               "type": "boolean",
                               "const": true
@@ -28524,6 +28715,7 @@
                               "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
                             }
                           },
+
                           "required": [
                             "repo",
                             "issue",
@@ -28535,6 +28727,95 @@
                             "started_at",
                             "updated_at",
                             "steps"
+                          ],
+
+                          "additionalProperties": false
+                        }
+                      },
+
+                      "talks": {
+                        "maxItems": 16,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "form": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "session": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "steps": {
+                              "maxItems": 30,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            },
+                            "started_at": {
+                              "type": "string",
+                              "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                            },
+                            "ended_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "keep_until": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "transcript": {
+                              "type": "boolean"
+                            },
+                            "fallback": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 32
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "form",
+                            "session",
+                            "steps",
+                            "started_at",
+                            "ended_at",
+                            "keep_until",
+                            "transcript",
+                            "fallback"
                           ],
                           "additionalProperties": false
                         }
@@ -38351,6 +38632,13 @@
                           "additionalProperties": false
                         }
                       },
+                      "dockerfile": {
+                        "type": "string",
+                        "enum": [
+                          "write",
+                          "remove"
+                        ]
+                      },
                       "state": {
                         "type": "string",
                         "enum": [
@@ -38408,6 +38696,27 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "dockerfile_conflict": {
+                        "type": "object",
+                        "properties": {
+                          "current": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 65536
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "current"
+                        ],
+                        "additionalProperties": false
                       },
                       "problem": {
                         "anyOf": [
@@ -39271,7 +39580,6 @@
       "type": "object",
       "properties": {
         "changes": {
-          "minItems": 1,
           "maxItems": 50,
           "type": "array",
           "items": {
@@ -39314,6 +39622,39 @@
             ],
             "additionalProperties": false
           }
+        },
+        "dockerfile": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "expected": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "content",
+            "expected"
+          ],
+          "additionalProperties": false
         },
         "project_id": {
           "type": "string",
@@ -42558,6 +42899,104 @@
                       }
                     ]
                   },
+                  "plan": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "session_id": {
+                            "type": "string",
+                            "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                          },
+                          "entries": {
+                            "minItems": 1,
+                            "maxItems": 64,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "candidate": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 255
+                                },
+                                "holder": {
+                                  "type": "string",
+                                  "enum": [
+                                    "user",
+                                    "team"
+                                  ]
+                                },
+                                "team_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 128,
+                                  "pattern": "^[A-Z_][A-Z0-9_]*$"
+                                },
+                                "project_ids": {
+                                  "maxItems": 100,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  }
+                                },
+                                "delivery": {
+                                  "type": "string",
+                                  "enum": [
+                                    "always",
+                                    "ask"
+                                  ]
+                                },
+                                "replace": {
+                                  "type": "boolean"
+                                },
+                                "note": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "candidate",
+                                "holder",
+                                "team_id",
+                                "name",
+                                "project_ids",
+                                "delivery",
+                                "replace",
+                                "note"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "created_at": {
+                            "type": "string",
+                            "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                          }
+                        },
+                        "required": [
+                          "session_id",
+                          "entries",
+                          "created_at"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "created_at": {
                     "type": "string",
                     "format": "date-time",
@@ -42575,6 +43014,7 @@
                   "state",
                   "candidates",
                   "scanned_at",
+                  "plan",
                   "created_at",
                   "expires_at"
                 ],
@@ -42846,6 +43286,104 @@
                     }
                   ]
                 },
+                "plan": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "session_id": {
+                          "type": "string",
+                          "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                        },
+                        "entries": {
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "candidate": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 255
+                              },
+                              "holder": {
+                                "type": "string",
+                                "enum": [
+                                  "user",
+                                  "team"
+                                ]
+                              },
+                              "team_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "name": {
+                                "type": "string",
+                                "maxLength": 128,
+                                "pattern": "^[A-Z_][A-Z0-9_]*$"
+                              },
+                              "project_ids": {
+                                "maxItems": 100,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                }
+                              },
+                              "delivery": {
+                                "type": "string",
+                                "enum": [
+                                  "always",
+                                  "ask"
+                                ]
+                              },
+                              "replace": {
+                                "type": "boolean"
+                              },
+                              "note": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "candidate",
+                              "holder",
+                              "team_id",
+                              "name",
+                              "project_ids",
+                              "delivery",
+                              "replace",
+                              "note"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                        }
+                      },
+                      "required": [
+                        "session_id",
+                        "entries",
+                        "created_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -42863,6 +43401,7 @@
                 "state",
                 "candidates",
                 "scanned_at",
+                "plan",
                 "created_at",
                 "expires_at"
               ],
@@ -42875,6 +43414,7 @@
           ],
           "additionalProperties": false
         },
+
         {
           "oneOf": [
             {
@@ -47819,6 +48359,14 @@
     },
 
     "machine.secret_transfers.deliver.result": {
+      "not": {}
+    },
+
+    "machine.secret_transfer_plans.create.item": {
+      "not": {}
+    },
+
+    "machine.secret_transfer_plans.create.result": {
       "not": {}
     },
 

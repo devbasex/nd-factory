@@ -19,6 +19,7 @@ import {
   ndfPullOutcome,
   ndfPullState,
   ndfRepositoryChange,
+  ndfDockerfileChange,
   ndfSettingKey,
   ndfSettingReading,
   ndfWrittenSetting,
@@ -54,6 +55,7 @@ import {
   SESSION_CONTAINERS_MAX,
   SESSION_HANDOFFS_MAX,
   SESSION_SECRETS_MAX,
+  projectImageProblem,
   repositoryFacts,
   runtimeUpdateProblem,
   consultation,
@@ -82,6 +84,7 @@ import {
   unsavedWork,
   wrapperId,
   SECRET_TRANSFER_ENTRIES_MAX,
+  secretTransferPlanEntry,
   secretTransferResult,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
@@ -149,6 +152,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // 値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）である
   selfScan("machine", "machine.secret_transfers.list", "write", { auditKeys: ["machine_id", "transfer_ids"] }),
   selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
+  // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
+  selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -202,9 +207,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // consultation_materials は相談の「材料を足す」の写し（#820。知らせない版のマシンでは、材料を選んだ相談を始められない）。
 // handover は相談から既存のプロジェクトへ Issue を渡す指示 hand（#821。知らせない版のマシンでは、渡せない）。
 // secret_transfer は PC の認証情報を探して確定した分を送る転送（#1505。知らせない版のマシンでは、「PC から転送」で選べず、更新を案内する）。
+// session_dockerfile はリポジトリの変更でのプロジェクトの Dockerfile の書き込み（#1576。知らせない版のマシンには、Dockerfile の変更を受けない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -548,8 +554,9 @@ export const sessionInstructionsResponse = z.strictObject({ instructions: z.arra
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
 export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
-  // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと
-  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional() }),
+  // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと。
+  // project_image は、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ付けない
+  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional(), project_image: projectImageProblem.optional() }),
   // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る。
   // missing_clis は、組を使うのに要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）。どれも入ったか要らなければ付けない
   z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1), missing_clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional() }),
@@ -799,8 +806,9 @@ export const ndfSettingsRequest = z.strictObject({});
 // 所有PC のスコープの変更 1 つ。value が null なら削除。expected は、画面で見ていた今の値（無ければ null）
 export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
-// リポジトリの変更。number が null なら、changes をまとめて Pull Request にする。番号があれば、その Pull Request がまだ開いているかだけを確かめる
-export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX) });
+// リポジトリの変更。number が null なら、changes と dockerfile（プロジェクトの Dockerfile。変えなければ無い）をまとめて Pull Request にする。
+// 番号があれば、その Pull Request がまだ開いているかだけを確かめる
+export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
 export type MachineNdfPull = z.infer<typeof machineNdfPull>;
 // user はユーザーの設定の全体と版。画面から 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({
@@ -881,6 +889,26 @@ export const secretTransferDeliverResponse = z.strictObject({
   request_interval_seconds: requestIntervalSeconds,
 });
 export type SecretTransferDeliverResponse = z.infer<typeof secretTransferDeliverResponse>;
+
+// ---- 相談しながら送る転送の案（#1505。docs/nd-factory/secret-transfer.md の「相談しながら送る」） ----
+
+// 「ndf-home」のセッションの中の `nd-secret-transfer` が探した候補と、AI が書いた案。entries が空なら、探した候補を残すだけで案は無い。
+// 候補は nd ランタイムが PC で探したもので、コンテナの書いたものを使わない。案の行は候補の番号で指し、値の欄を形の上で持たない
+export const secretTransferPlanRequest = z.strictObject({
+  session_id: idOf("ses"),
+  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  entries: z.array(secretTransferPlanEntry).max(SECRET_TRANSFER_ENTRIES_MAX),
+});
+export type SecretTransferPlanRequest = z.infer<typeof secretTransferPlanRequest>;
+// recorded は探した結果（と案）を残した。refused の理由は、not_solo「ndf-home」のセッションでない・not_found 動いているセッションが無い・
+// not_copyable「写す」でない候補か無い候補を指した
+export const SECRET_PLAN_REFUSALS = ["not_solo", "not_found", "not_copyable"] as const;
+export const secretTransferPlanResponse = z.strictObject({
+  result: z.discriminatedUnion("result", [z.strictObject({ result: z.literal("recorded"), scan_id: idOf("scn") }), z.strictObject({ result: z.literal("refused"), reason: z.enum(SECRET_PLAN_REFUSALS) })]),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SecretTransferPlanResponse = z.infer<typeof secretTransferPlanResponse>;
+export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
 
 // ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
 

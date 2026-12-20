@@ -175,3 +175,16 @@ export function WriteDialogs({ action, anew, onAnew, onClose }: { action: Settin
     </>
   );
 }
+
+/**
+ * 書きかけを残してやめた後の知らせと「入力に戻る」（fewer-actions.md の確認の一覧の 15・26）。入力は呼び手がページの状態にだけ持ち、端末に保存しない。
+ * bodyKey は、何を残したかの文。押すと onRestore で、同じ欄を同じ入力で開き直す
+ */
+export function KeptNote({ bodyKey = "settings.kept.cancelled", onRestore }: { bodyKey?: MessageKey; onRestore: () => void }) {
+  const { t } = useI18n();
+  return (
+    <p className="nd-note" role="status" data-part="kept">
+      {t(bodyKey)} <Button onClick={onRestore}>{t("settings.kept.back")}</Button>
+    </p>
+  );
+}

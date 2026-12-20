@@ -58,6 +58,19 @@ describe("停止・再開・削除のボタン", () => {
     expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toContain("再開できませんでした");
   });
 
+  it("止めるのに失敗したものには、再開でなく停止と削除を出し、理由の下にもう一度止めるボタンを添える（#1602）", () => {
+    const problem = { code: "stop_failed", text: "docker stop" };
+    const failed = show(container({ state: "failed", step: "stop", problem }));
+    expect(buttons(failed)).toEqual([["stop", false], ["delete", false], ["stop", false]]);
+    const notice = failed.querySelector('[data-part="control-problem"]')!;
+    expect(notice.textContent).toContain("コンテナを停止できませんでした");
+    expect(notice.querySelector('[data-control="stop"]')).not.toBeNull();
+    // ハートビートで動いている扱いに戻った後も、理由と、もう一度止めるボタンを残す
+    const recovered = show(container({ state: "running", problem }));
+    expect(recovered.querySelector('[data-part="control-problem"] [data-control="stop"]')).not.toBeNull();
+    expect(show(container()).querySelector('[data-part="control-problem"]')).toBeNull();
+  });
+
   it("つながらないときと、マシンが止まっているときは押せず、理由を出す", () => {
     const stopped = container({ state: "stopped" });
     const offline = show(stopped, machine(), false);
@@ -106,6 +119,18 @@ describe("停止・再開・削除のボタン", () => {
     const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
     await act(async () => click(host.querySelector("button")));
     expect([document.querySelector("dialog"), send.mock.calls]).toEqual([null, [expected]]);
+  });
+
+  // 現状固定: 渡るものを読んでいる間に部品を外したら、読み終えても送らない（#1503 のリファクタリングの前に置く）
+  it("再開: 渡るものを読み終える前に外した部品からは送らない", async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    const call = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} />);
+    click(host.querySelector("button"));
+    unmountAll();
+    await act(async () => answers.forEach((answer) => answer({ kind: "response", result: { ok: true, results: [{ ok: true, items: [], next_cursor: null }] } })));
+    expect([answers.length, send.mock.calls]).toEqual([2, []]);
   });
 
   it("停止と再起動は確かめずに送り（#1494）、未保存の変更があるものの削除では数を示す", () => {
