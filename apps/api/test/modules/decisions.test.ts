@@ -856,6 +856,24 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect((await readInputs(w.db, MCH, w.now.ms)).map((input) => input.session_id)).toEqual(["organizer-1"]);
   });
 
+  it("決めること・要点・タイトルつきの読む資料を持つ資料は、文を伏せ字にし、ref から作ったコミットの SHA のリンクを残す（#1488）", async () => {
+    const { w, id } = await held();
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const sha = "0a1b2c3d".repeat(5);
+    const evidence = [
+      { kind: "file" as const, ref: "acme/plugins:docs/design.md:3", title: "設計書", command: null, note: "方式の比べ方", url: `https://github.com/acme/plugins/blob/${sha}/docs/design.md#L3`, excerpt: "", clipped: false, redacted: false },
+      { kind: "commit" as const, ref: `acme/web@${sha.slice(0, 7)}`, title: "試したコミット", command: null, note: "試行の結果", url: `https://github.com/acme/web/commit/${sha}`, excerpt: "", clipped: false, redacted: false },
+    ];
+    const { summary: _summary, ...rest } = RELAY;
+    const relay = { ...rest, decide: "検証環境を今月だけ足すか。", points: [`鍵は ${secret}`, "待つと 1 週間遅れる。"], evidence };
+    expect(await w.triages([triage({ action: "escalate", relay })])).toEqual([{ result: "recorded", question_id: null }]);
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ relay: { decide: relay.decide, evidence } });
+    expect(JSON.stringify(item["relay"])).not.toContain(secret);
+    expect(item["relay"]).not.toHaveProperty("summary");
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
   it("人へ出すと、取り次ぎの資料（選択肢・記述欄・材料・利用者の言語の文）と一緒に答えられるようになり、1 回だけ知らせる", async () => {
     const { w, id, counts } = await held();
     const secret = `ghp_${"A1b2".repeat(9)}`;

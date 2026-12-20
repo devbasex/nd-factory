@@ -97,10 +97,16 @@ describe("手順の印を端末に置く", () => {
 });
 
 describe("検証依頼の材料", () => {
-  it("書式の欄（対象・目的・理由・時間と影響・準備）・手順・戻し方を、この順に出す", () => {
+  it("準備・手順・戻し方を、この順に出す。対象・目的・理由・時間と影響は先に出す 5 つの並びが持つので、取り次ぎの資料が無ければ繰り返さない（#1488）", () => {
     const { host } = render(<Material approval={APPROVAL} />);
     const names = [...host.querySelectorAll("[data-part='verify'] dt, [data-part='verify'] h3")].map((e) => e.textContent);
-    expect(names).toEqual(["対象", "目的", "理由", "時間と影響", "準備", "手順", "開く所", "すること", "こうなれば正しい", "開く所", "すること", "こうなれば正しい", "戻し方"]);
+    expect(names).toEqual(["準備", "手順", "開く所", "すること", "こうなれば正しい", "開く所", "すること", "こうなれば正しい", "戻し方"]);
+  });
+
+  it("取り次ぎの資料があれば、元の資料の折り畳みの中に、対象・目的・理由・時間と影響も出す", () => {
+    const { host } = render(<VerifyMaterial approvalId={ID} verify={VERIFY} relayed />);
+    const names = [...host.querySelectorAll("[data-part='verify'] > dl.nd-detail:first-child dt")].map((e) => e.textContent);
+    expect(names).toEqual(["対象", "目的", "理由", "時間と影響", "準備"]);
     expect(host.querySelector("[data-part='verify'] dd")?.textContent).toBe("#123 セッションのコンテナで AWS を使えるようにする（nd ランタイム 0.14.0）");
   });
 
@@ -173,6 +179,6 @@ describe("検証依頼を送らない前の版の値でも壊れない", () => {
     const old = { ...row, gate: "ask", material: { ...APPROVAL.material, verify: undefined } } as unknown as Approval;
     const { host } = render(<Material approval={old} />);
     expect(host.querySelector("[data-part='verify']")).toBeNull();
-    expect(host.querySelector("h2")?.textContent).toBe(VERIFY.title);
+    expect(host.querySelector("[data-material]")).not.toBeNull();
   });
 });

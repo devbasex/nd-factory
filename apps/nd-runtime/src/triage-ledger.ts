@@ -32,10 +32,10 @@ const ledgerEntry = z.looseObject({
 });
 export type LedgerEntry = z.infer<typeof ledgerEntry>;
 
-/** 返しの理由。自分で答えたら文か選択肢、人へ出したら取り次ぎの資料の要約、取り下げたらその理由 */
+/** 返しの理由。自分で答えたら文か選択肢、人へ出したら取り次ぎの資料の決めること（前の版の資料は要約）、取り下げたらその理由 */
 function reasonOf(item: TriageReturn): string | null {
   if (item.action === "answer") return item.text ?? item.option ?? null;
-  if (item.action === "escalate") return item.relay.summary;
+  if (item.action === "escalate") return item.relay.decide ?? item.relay.summary ?? item.relay.title;
   return item.reason;
 }
 

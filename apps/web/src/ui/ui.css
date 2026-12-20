@@ -3189,6 +3189,10 @@ input.nd-head-name {
   border-inline-start: 0;
   border-radius: 0;
 }
+/* 承認と問い合わせの 5 つの並び（#1488）。読む資料の長いタイトルも、枠の幅で折り返す */
+[data-outline="documents"] li {
+  overflow-wrap: anywhere;
+}
 /* 判断資料。比べる表は横に流し、開いた根拠に印を付ける */
 .nd-ask-compare {
   overflow-x: auto;

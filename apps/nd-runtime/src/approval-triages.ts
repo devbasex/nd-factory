@@ -3,16 +3,17 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
-import { askEvidence, clipAskExcerpt, RELAY_APPROVAL_WORDS, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
+import { relayProblems } from "@nd-factory/contracts/relay-rules";
+import { askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { failureOf } from "./ndf-runs.ts";
 import { readJsonFile } from "./questions.ts";
+import { type DocumentResolver, documentsOf, sessionDocumentResolver } from "./relay-documents.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
 import { appendLedger, LEDGER_PATH, ledgerEntryOf } from "./triage-ledger.ts";
@@ -52,24 +53,33 @@ const USAGE = `使い方:
   nd-approvals answer <digest> --word <回答の語> [--option <選択肢>] [--text <文>] [--step <番号>]
       自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）
   nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>
-      人へ出す。資料は language・title・summary・options（2〜4 個の label と description。承認は word に ${RELAY_APPROVAL_WORDS.join("・")}、
-      検証依頼は ${RELAY_VERIFY_WORDS.join("・")} のどれか。ndf ask の質問は word を書かず、
-      option に当たる元の質問の選択肢の名前を書く。名前が元の選択肢と同じなら省ける）・recommendation（option と reason）・free_text（既定は true）・
-      evidence（kind・ref・note・url・excerpt。kind は ${askEvidence.shape.kind.options.join("・")} のどれか。リンクは url に書く）
+      人へ出す。資料は language・title・decide（決めること。1 文）・recommendation（option と reason。理由は 2 文まで）・
+      points（要点。1〜5 個で 1 つ 1 文）・options（2〜4 個の label と description。description は選ぶと利用者に何が起きるか。
+      承認は word に ${RELAY_APPROVAL_WORDS.join("・")}、検証依頼は ${RELAY_VERIFY_WORDS.join("・")} のどれか。ndf ask の質問は word を書かず、
+      option に当たる元の質問の選択肢の名前を書く。名前が元の選択肢と同じなら省ける）・free_text（既定は true）・
+      evidence（読む資料を読む順に。kind・ref・title・note。kind は ${RELAY_DOCUMENT_KINDS.join("・")} のどれか。
+      ref は owner/name#番号・owner/name:<パス>[:行]・owner/name@<SHA>。リンクは ref から作るので url は書かない）
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   <digest> は nd-approvals の行の digest か、オーガナイザーへの頼みの文に書かれたもの`;
 
-// 取り次ぎの資料のファイル。根拠は短く書けるようにし、抜粋の切り方と伏せ字は nd ランタイムが判断資料と同じく行う
-const evidenceInput = z.strictObject({
-  kind: askEvidence.shape.kind,
+// 取り次ぎの資料のファイル（#1488）。長さと文の数は relayProblems が直し方を添えて確かめ、読む資料の種類も relayProblems が確かめる（コマンドの出力に、指せないわけを添える）
+const documentInput = z.strictObject({
+  kind: z.string().min(1).max(20),
   ref: askEvidence.shape.ref,
-  command: z.string().min(1).max(2_000).nullish(),
-  note: z.string().min(1).max(2_000).nullish(),
-  url: z.string().min(1).max(500).nullish(),
-  excerpt: z.string().max(65_536).optional(),
+  title: z.string().min(1).max(RELAY_DOCUMENT_TITLE_MAX),
+  note: z.string().min(1).max(RELAY_DOCUMENT_NOTE_MAX),
 });
-const relayInput = relayMaterial.extend({ free_text: z.boolean().optional(), evidence: z.array(evidenceInput).max(20).optional() });
+const relayInput = z.strictObject({
+  language: relayMaterial.shape.language,
+  title: relayMaterial.shape.title,
+  decide: z.string().min(1),
+  recommendation: relayMaterial.shape.recommendation,
+  points: z.array(z.string().min(1)),
+  options: z.array(relayOption).min(2).max(4),
+  free_text: z.boolean().optional(),
+  evidence: z.array(documentInput).max(20).optional(),
+});
 
 /** 違反の場所（例: `evidence[0].kind`）。根は「資料」 */
 function issuePath(path: readonly PropertyKey[]): string {
@@ -96,22 +106,19 @@ function issueLine(issue: z.core.$ZodIssue): string {
   }
 }
 
-/** 取り次ぎの資料のファイルを、送る形にする。抜粋は伏せ字を通してから上限で切る。形が違えば、違反ごとの 1 行 */
-export function relayOf(raw: unknown): { readonly relay: RelayMaterial } | { readonly problems: readonly string[] } {
+/**
+ * 取り次ぎの資料のファイルを、送る形にする。形・書き方の決まり（relayProblems）・読む資料の指す先を確かめ、読む資料は ref から作ったリンクを持つ。
+ * 合わなければ、直す所ごとの 1 行
+ */
+export async function relayOf(raw: unknown, resolver: DocumentResolver): Promise<{ readonly relay: RelayMaterial } | { readonly problems: readonly string[] }> {
   const parsed = relayInput.safeParse(raw);
   if (!parsed.success) return { problems: parsed.error.issues.map(issueLine) };
   const { evidence = [], free_text = true, ...rest } = parsed.data;
-  const relay: RelayMaterial = {
-    ...rest,
-    free_text,
-    evidence: evidence.map((e) => {
-      const source = e.excerpt ?? "";
-      const hidden = redact(source) as string;
-      const { excerpt, clipped } = clipAskExcerpt(hidden);
-      return { kind: e.kind, ref: e.ref, command: e.command ?? null, note: e.note ?? null, url: e.url ?? null, excerpt, clipped, redacted: hidden !== source };
-    }),
-  };
-  return { relay };
+  const problems = relayProblems({ ...rest, evidence });
+  if (problems.length > 0) return { problems };
+  const documents = await documentsOf(evidence, resolver);
+  if ("problems" in documents) return documents;
+  return { relay: { ...rest, free_text, evidence: documents.documents } };
 }
 
 const ANSWER_WORDS = ["approved", "request_changes", "reply", "as_expected", "different", "cannot"] as const;
@@ -119,7 +126,7 @@ type AnswerWord = (typeof ANSWER_WORDS)[number];
 const isAnswerWord = (word: string): word is AnswerWord => (ANSWER_WORDS as readonly string[]).includes(word);
 
 /** コマンドの引数から返し 1 件を作る。形が違えば、何が違うかの文 */
-async function triageOf(action: string, args: readonly string[]): Promise<TriageReturn | string> {
+async function triageOf(action: string, args: readonly string[], resolver: () => Promise<DocumentResolver>): Promise<TriageReturn | string> {
   let parsed;
   try {
     parsed = parseArgs({ args: [...args], options: { word: { type: "string" }, option: { type: "string" }, text: { type: "string" }, step: { type: "string" }, file: { type: "string" }, reason: { type: "string" } }, allowPositionals: true, strict: true });
@@ -142,8 +149,8 @@ async function triageOf(action: string, args: readonly string[]): Promise<Triage
     } catch {
       return `取り次ぎの資料 ${values.file} を JSON として読めません`;
     }
-    const relay = relayOf(raw);
-    if ("problems" in relay) return ["取り次ぎの資料の形が違います:", ...relay.problems.map((line) => `  ${line}`)].join("\n");
+    const relay = await relayOf(raw, await resolver());
+    if ("problems" in relay) return ["取り次ぎの資料を直してください（場所: 直し方）:", ...relay.problems.map((line) => `  ${line}`)].join("\n");
     item = { ...base, action, relay: relay.relay };
   } else {
     if (values.reason === undefined) return "--reason で取り下げる理由を書いてください";
@@ -160,14 +167,15 @@ function outcomeLine(outcome: TriageOutcome): string {
   return `断られました（${outcome.status} ${outcome.reason}）${outcome.text === undefined ? "" : `: ${outcome.text}`}`;
 }
 
-type TriageDeps = { relayRoot?: string; waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; ledgerPath?: string; clock?: Clock };
+// resolver は読む資料の指す先を確かめるもの。既定はコンテナに置かれたプロジェクトの設定の写しのリポジトリのクローンで確かめる
+type TriageDeps = { relayRoot?: string; waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; ledgerPath?: string; clock?: Clock; resolver?: DocumentResolver };
 
 /**
  * `nd-approvals answer|escalate|withdraw`。共有の場所へ返しを書き、nd ランタイムが書き戻す結果を待って出す。
  * 終了コード: 0 受けた・1 断られたか届かなかった・2 引数の誤り
  */
 export async function ndApprovalsTriageCommand(action: string, args: readonly string[], io: Io, deps: TriageDeps = {}): Promise<number> {
-  const item = await triageOf(action, args);
+  const item = await triageOf(action, args, async () => deps.resolver ?? (await sessionDocumentResolver()));
   if (typeof item === "string") {
     io.err(item);
     io.err(USAGE);

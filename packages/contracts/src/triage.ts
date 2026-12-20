@@ -1,5 +1,6 @@
 import type { ApprovalGate, ApprovalIssuer } from "./rows/decisions.ts";
 import { INPUT_ANSWER_MAX } from "./rows/local.ts";
+import { RELAY_WRITING_RULES } from "./relay-rules.ts";
 
 // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
 // ワーカーとレフェリーの依頼を、同じセッションのバトラー（いなければオーガナイザー）の会話へ捌くよう頼む文。文は依頼 1 つに 1 回だけ送り、
@@ -47,7 +48,7 @@ export function triageAskText(ask: TriageAsk): string {
   const name = ISSUER_NAMES[ask.triager];
   const choices = [
     ask.answerable ? `- 自分で回答する: nd-approvals answer ${ask.digest} --word <回答の語> [--text <文>]` : `- この依頼は、設計の承認・リリースの承認・取り返しのつかない操作などで、${name}は回答できません`,
-    `- 人へ出す: nd-approvals escalate ${ask.digest} --file <取り次ぎの資料の JSON>（利用者の言語で、選択肢 2〜4 個・推す選択肢と理由・材料を付ける）`,
+    `- 人へ出す: nd-approvals escalate ${ask.digest} --file <取り次ぎの資料の JSON>（利用者の言語で、決めること・推す選択肢と理由・要点・選択肢 2〜4 個・読む資料を付ける）`,
     ...(ask.withdrawable ? [`- 取り下げる: nd-approvals withdraw ${ask.digest} --reason <文>`] : []),
   ];
   return [
@@ -57,6 +58,7 @@ export function triageAskText(ask: TriageAsk): string {
     ...(ask.repeated === true ? [TRIAGE_REPEATED_NOTE] : []),
     `${name}${TRIAGER_MARK}人に問わずに捌き、人の判断が必要なものだけを、判断に必要な材料を付けて人へ出してください。`,
     ...choices,
+    ...RELAY_WRITING_RULES,
   ].join("\n");
 }
 

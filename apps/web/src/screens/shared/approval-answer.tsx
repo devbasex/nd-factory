@@ -323,8 +323,8 @@ function AnswerPart({ open, io, extra }: { open: OpenApproval; io: ScreenIo; ext
   );
 }
 
-/** 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す */
-export function ApprovalBody({ open, io, frame, extra }: { open: OpenApproval; io: ScreenIo; frame: FrameState; extra?: ReactNode }) {
+/** 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す。titled は、画面の枠が依頼のタイトルをもう出しているか */
+export function ApprovalBody({ open, io, frame, extra, titled = false }: { open: OpenApproval; io: ScreenIo; frame: FrameState; extra?: ReactNode; titled?: boolean }) {
   const { read, approval } = open;
   if (read.kind === "loading") return <Loading />;
   if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={read.reload} />;
@@ -335,7 +335,7 @@ export function ApprovalBody({ open, io, frame, extra }: { open: OpenApproval; i
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       <div data-state="rows">
         <Heading approval={approval} frame={frame} now={io.clock.epochMs()} />
-        <RelayMaterial approval={approval}>
+        <RelayMaterial approval={approval} titled={titled}>
           <Material approval={approval} />
         </RelayMaterial>
         <div className="nd-approval-foot">

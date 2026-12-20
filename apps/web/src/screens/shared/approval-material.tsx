@@ -2,7 +2,6 @@ import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { ApprovalCategory } from "@nd-factory/contracts/rows/decisions";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useContext, useState } from "react";
-import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
@@ -17,7 +16,8 @@ import { diffFileTargets } from "../local/editor-open.tsx";
 import { groupRisks } from "./risk-groups.ts";
 
 // 承認資料の中身（docs/nd-factory/detail/decisions.md の「承認資料」）。承認の詳細（R6）と、会話の横のパネル（R17）が同じものを出す。
-// 並びは、マージ先と先頭のコミットの 1 行・判断に要る項目・変わる動作・影響する範囲・未確認のこと・元に戻す方法・関連する資料。差分と確認結果は別の見出しに分ける
+// 決めること・推す回答・要点・選ぶとどうなるか・読む資料（Pull Request・文書・Issue）は、先に出す 5 つの並び（decision-outline.tsx、#1488）が持つので、ここでは繰り返さない。
+// 並びは、マージ先と先頭のコミットの 1 行・判断に要る項目・変わる動作・影響する範囲・未確認のこと・元に戻す方法。差分と確認結果は別の見出しに分ける
 
 type GetOp = Extract<(typeof OPERATIONS)[number], { name: "approvals.get" }>;
 export type Approval = Extract<ResultOf<GetOp>, { ok: true }>["item"];
@@ -269,41 +269,21 @@ function ChangeReason({ material }: { material: RunMaterial | null }) {
   );
 }
 
+/** 関連する資料。5 つの並びの読む資料に無い、含む Pull Request だけを出す（リリースの PR の承認は別の見出しに出す） */
 function Related({ approval }: { approval: Approval }) {
   const { t } = useI18n();
-  const { pull_request: pr, material } = approval;
-  const issues = approval.issues.map(issueOf);
-  const pulls = material?.merge?.pulls ?? [];
+  const pulls = approval.material?.merge?.pulls ?? [];
+  if (pulls.length === 0 || approval.gate === "release_pull") return null;
   return (
     <section>
-      <h3>{t("screens.approvalDetail.items.related")}</h3>
-      <DetailList
-        items={[
-          ...(issues.length === 0
-            ? []
-            : [
-                {
-                  name: t("screens.approvalDetail.items.issues"),
-                  value: issues.map((i) => (
-                    <span key={i.ref}>
-                      <External href={i.href}>{i.ref}</External>{" "}
-                    </span>
-                  )),
-                },
-              ]),
-          ...(approval.gate === "release"
-            ? []
-            : [{ name: "Pull Request", value: pr === null ? t("screens.approvalDetail.items.noPullRequest") : <External href={pr.url}>{pr.url}</External> }]),
-          // リリースの PR の承認では、含まれる PR を別の見出しに出す
-          ...(pulls.length === 0 || approval.gate === "release_pull" ? [] : [{ name: t("screens.approvalDetail.items.pulls"), value: <PullLines approval={approval} lines={pulls} /> }]),
-        ]}
-      />
+      <h3>{t("screens.approvalDetail.items.pulls")}</h3>
+      <PullLines approval={approval} lines={pulls} />
     </section>
   );
 }
 
 // 設計の承認の Pull Request の版の文書を開く path。Pull Request の無い承認と、ほかの承認は null
-function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approval): string | null {
+export function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approval): string | null {
   const [, repo, number] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(pr?.url ?? "") ?? [];
   return gate !== "design" || repo === undefined ? null : documentsPath(project_id, { repo, ref: `pr:${number}` });
 }
@@ -312,7 +292,7 @@ function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approval): st
 const branchOf = (into: string): string => /([\w./-]+)\s*へ/u.exec(into)?.[1] ?? into;
 
 // 先頭のコミットを置くリポジトリ（owner/name）。Pull Request の URL か、最初の課題から取る
-function repositoryOf({ pull_request: pr, issues }: Approval): string | null {
+export function repositoryOf({ pull_request: pr, issues }: Approval): string | null {
   const [, repo] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+$/.exec(pr?.url ?? "") ?? [];
   return repo ?? (issues[0] === undefined ? null : issueOf(issues[0]).repository || null);
 }
@@ -340,23 +320,11 @@ function MergeLine({ approval }: { approval: Approval }) {
   );
 }
 
-// リリースの PR の承認の先頭に、その PR のタイトルとリンクを出す
-function ReleasePullLine({ approval }: { approval: Approval }) {
-  const { pull_request: pr, gate } = approval;
-  if (gate !== "release_pull" || pr === null) return null;
-  return (
-    <p data-part="release-pull">
-      <PullLink approval={approval} url={pr.url} />
-    </p>
-  );
-}
-
 function Overview({ approval }: { approval: Approval }) {
   const { t } = useI18n();
-  const documents = pullDocumentsPath(approval);
   const { material, gate } = approval;
   const merge = material?.merge ?? null;
-  // 中身を持つ項目だけを枠に入れる。無ければ枠ごと出さない
+  // 中身を持つ項目だけを出す。無ければ出さない
   const target = [
     ...(material?.version === undefined ? [] : [{ name: t("screens.approvalDetail.items.version"), value: material.version }]),
     ...(merge === null || merge.reask === null ? [] : [{ name: t("screens.approvalDetail.items.reask"), value: <RefText text={merge.reask} /> }]),
@@ -364,18 +332,10 @@ function Overview({ approval }: { approval: Approval }) {
   ];
   return (
     <>
-      <ReleasePullLine approval={approval} />
       <MergeLine approval={approval} />
       {target.length === 0 ? null : (
         <section className="nd-decide">
-          <h3>{t("screens.approvalDetail.items.decide")}</h3>
           <DetailList items={target} />
-        </section>
-      )}
-      {material?.recommendation === undefined ? null : (
-        <section data-part="recommendation">
-          <h3>{t("screens.approvalDetail.items.recommendation")}</h3>
-          <p>{material.recommendation}</p>
         </section>
       )}
       {material?.confirmations === undefined ? null : (
@@ -385,13 +345,6 @@ function Overview({ approval }: { approval: Approval }) {
             <RefText text={material.confirmations} />
           </p>
         </section>
-      )}
-      {documents === null ? null : (
-        <p>
-          <Link className="nd-inline" to={documents}>
-            {t("screens.approvalDetail.items.readDocuments")}
-          </Link>
-        </p>
       )}
       {material === null || material.summary === null ? null : (
         <section>
@@ -650,19 +603,20 @@ function RunApprovalMaterial({ approval }: { approval: Approval }) {
   );
 }
 
-/** 承認資料。末尾に要約値の先頭 8 文字を出す */
+/** 承認資料。ハッシュ値は人が読む所に出さない（#1488） */
 export function Material({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const { issue_request: request } = approval;
+  // 取り次ぎの資料があれば、5 つの並びはそれから組むので、元の資料の要点（なぜ聞いているか・分かったこと）は折り畳みの中に残す
+  const relayed = approval.relay !== null;
   return (
     <section data-material="" aria-label={t("screens.approvalDetail.items.material")}>
       {/* 文の `#番号` と含む PR が指すリポジトリ。PR も課題も無い承認（リリースの確認など）は、承認の置き場のリポジトリ */}
       <GithubRepoContext value={repositoryOf(approval) ?? approval.place?.repository ?? null}>
-      <h2>{approval.title}</h2>
       {approval.material?.verify !== undefined ? (
-        <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} />
+        <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} relayed={relayed} />
       ) : approval.material?.ask !== undefined ? (
-        <AskMaterial ask={approval.material.ask} />
+        <AskMaterial ask={approval.material.ask} relayed={relayed} />
       ) : request === null ? (
         <RunApprovalMaterial approval={approval} />
       ) : (
@@ -680,7 +634,6 @@ export function Material({ approval }: { approval: Approval }) {
           <DocumentBody markdown={request.body} links="app-or-https" />
         </>
       )}
-      <p className="nd-note">{t("screens.approvalDetail.items.digest", { digest: approval.material_digest.slice(0, 8) })}</p>
       </GithubRepoContext>
     </section>
   );
