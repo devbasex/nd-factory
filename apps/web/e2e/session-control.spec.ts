@@ -188,7 +188,7 @@ test("止める前の支度の段階を出し、支度の途中から強制に�
   await expect(prep).toHaveAttribute("data-step", "push", { timeout: 10_000 });
   await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("push していないコミットを自分のブランチへ push しています");
   accept(world, "resume", "resuming");
-  await prep.getByRole("button", { name: "取りやめる" }).click();
+  await prep.getByRole("button", { name: "停止をキャンセル" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
   become(world, {});
@@ -208,7 +208,7 @@ test("支度が上限を過ぎたら、そう出して強制に切り替えさ�
   // 削除の支度は、確かめを受けた数のまま強制に切り替える。削除は取りやめさせない
   become(world, { state: "deleting", step: "push" });
   await expect(prep).toHaveAttribute("data-step", "push", { timeout: 10_000 });
-  await expect(prep.getByRole("button", { name: "取りやめる" })).toHaveCount(0);
+  await expect(prep.getByRole("button", { name: "停止をキャンセル" })).toHaveCount(0);
   accept(world, "delete", "deleting");
   await prep.getByRole("button", { name: "強制に切り替える" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
