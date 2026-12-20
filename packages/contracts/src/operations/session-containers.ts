@@ -66,7 +66,7 @@ const sessionContainer = z.strictObject({
   // 後から渡したシークレットを、次の Bash の呼び出しと新しいシェルが読める（読み込みの仕組みを置いて始めた）。無ければ、後から渡すと 1 回の再開が要る（secrets.md の「画面」）
   live_secrets: z.literal(true).optional(),
   // 最後に始めたか再開したときに、プロジェクトのイメージ（主リポジトリの .ndf/session.Dockerfile）を用意できず、共通のイメージで始めた理由。
-  // 画面は「プロジェクトのイメージを組み立てられず、共通のイメージで始めました」と理由を出す（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
+  // フロントは「プロジェクトのイメージを組み立てられず、共通のイメージで始めました」と理由を出す（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
   project_image: projectImageProblem.optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い
   continue_from: continueFrom.optional(),
