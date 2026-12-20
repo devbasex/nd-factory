@@ -77,12 +77,12 @@ test("動いているセッションを確かめずに停止し、停止中の�
 
   accept(world, "resume", "resuming");
   become(world, { state: "resuming", step: "claude" });
-  // 当たるシークレットがあれば、再開の前に選ぶ
+  // 「開始時に選んだ回だけ渡す」シークレットがあれば、再開の前に選ぶ（#1539）
   const secret = (secret_id: string, name: string, delivery: "always" | "ask") => ({ secret_id, holder: "team", name, kind: "env", delivery, has_value: true });
   world.replies["session_secrets.list"] = listOf([secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "ACME_REGISTRY_TOKEN", "always"), secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f402", "ACME_API_KEY", "ask")]);
   // スマートフォンの幅では、停止中の「再開」は入力欄の場所にだけ出す（#1213）
   await page.locator('[data-control="resume"]:visible').click();
-  const resume = page.getByRole("dialog", { name: "セッションを再開しますか" });
+  const resume = page.getByRole("dialog", { name: "再開するセッションに渡すもの" });
   await expect(resume.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
   await resume.getByLabel("ACME_API_KEY").check();
   expect(await smallTargets(page)).toEqual([]);
@@ -321,7 +321,7 @@ test("止めたセッションと相談のセッションには、シークレ�
 
 // 狭い幅では見出しが本文と流れ、会話は一番下から開くので、停止中の案内の横に「再開」を置く（#1135）
 for (const width of [360, 390]) {
-  test(`幅 ${width} px で長い停止中の会話を開くと、スクロールせずに案内の横の「再開」が見え、押すと見出しと同じ確かめを経て再開する（#1135）`, async ({ page }) => {
+  test(`幅 ${width} px で長い停止中の会話を開くと、スクロールせずに案内の横の「再開」が見え、押すと再開する。選ぶものが無ければ確かめを出さない（#1135・#1539）`, async ({ page }) => {
     test.skip(page.viewportSize()!.width >= 640, "見出しの「再開」が上に留まらない幅だけ");
     await page.setViewportSize({ width, height: 760 });
     const world = await openTalk(page, (at) => {
@@ -342,10 +342,8 @@ for (const width of [360, 390]) {
     become(world, { state: "resuming", step: "claude" });
     world.replies["session_secrets.list"] = listOf([{ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }]);
     await button.click();
-    const dialog = page.getByRole("dialog", { name: "セッションを再開しますか" });
-    await expect(dialog.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
-    await dialog.getByRole("button", { name: "再開" }).click();
     await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] }]);
   });
 }
