@@ -1,4 +1,4 @@
-import { askIdOf, NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs } from "@nd-factory/contracts/ndf-run";
+import { askIdOf, NDF_STATUS_ARGS, NDF_STATUS_VERSION, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs, ndfVersionAtLeast } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
@@ -155,10 +155,7 @@ const ANSWER_SAFE_VERSION = [12, 2, 4] as const;
 export async function ndfTakesAnswers(ndf: CommandRunner, signal?: AbortSignal): Promise<boolean> {
   const result = await ndf(["--version"], { timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
-  const version = result?.code === 0 ? /^ndf (\d+)\.(\d+)\.(\d+)$/.exec(result.stdout.trim())?.slice(1).map(Number) : undefined;
-  if (version === undefined) return false;
-  const at = ANSWER_SAFE_VERSION.findIndex((n, i) => version[i] !== n);
-  return at === -1 || (version[at] ?? 0) > (ANSWER_SAFE_VERSION[at] ?? 0);
+  return result?.code === 0 && ndfVersionAtLeast(result.stdout, ANSWER_SAFE_VERSION);
 }
 
 /** 1 つのリポジトリの進みの、Issue ごとの項目。形はまだ見ていない。読めないか、知らない版なら null */
