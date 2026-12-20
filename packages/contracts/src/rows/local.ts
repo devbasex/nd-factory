@@ -313,7 +313,7 @@ function sessionSort(row: SessionPart): string {
   return row.agent_id === undefined ? base : `${base}#SUB#${row.agent_id}`;
 }
 
-// 会話の状態（machine-conversations.md の「会話の状態」）。asking は返事待ち、working は作業中、waiting は待機中、ended は終わった。
+// 会話の状態（machine-conversations.md の「会話の状態」）。asking は返事待ち、working は作業中、waiting は指示待ち、ended は終わった。
 // at は、マシンがその状態だと最後に確かめた時刻（ended は、終わったと分かった時刻）
 export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
 export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
@@ -330,7 +330,7 @@ export const browserApproval = z.strictObject({
 });
 export type BrowserApproval = z.infer<typeof browserApproval>;
 // since は、作業中の会話が今の作業を始めた時刻。background は、会話が最後に応答を終えたときに残っていた裏の作業（背景のコマンドなど）の数と、
-// そのうち最も早く見つけた時刻で、待機中の会話だけが持つ。どちらも、送らない版の nd ランタイムの会話には無い
+// そのうち最も早く見つけた時刻で、指示待ちの会話だけが持つ。どちらも、送らない版の nd ランタイムの会話には無い
 export const localSessionStateShape = {
   kind: localSessionStateKind,
   at: utcDateTime,
@@ -671,8 +671,8 @@ export const FAILURE_TEXT_MAX = 1_000;
 export const failureText = z.string().min(1).max(FAILURE_TEXT_MAX);
 export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime });
 export type EscalatedFailure = z.infer<typeof escalatedFailure>;
-// 最後に指示した、待機中の並び順（#1580。session-queues.md の「待機中の並び順」）。repo はキューの項目のリポジトリのディレクトリの名前、github は打つ clone の owner/name、
-// names はそのリポジトリの待機中の項目の名前を先に流すものから並べたもの。state は pending（nd ランタイムへ渡す前か、打った結果を待つ）・applied（NDF が受けた）・
+// 最後に指示した、順番待ちの並び順（#1580。session-queues.md の「順番待ちの並び順」）。repo はキューの項目のリポジトリのディレクトリの名前、github は打つ clone の owner/name、
+// names はそのリポジトリの順番待ちの項目の名前を先に流すものから並べたもの。state は pending（nd ランタイムへ渡す前か、打った結果を待つ）・applied（NDF が受けた）・
 // failed（渡せなかった）で、problem は渡せなかった理由（NDF の文か nd ランタイムの文）。at は state が変わった時刻
 export const queueOrderState = z.enum(["pending", "applied", "failed"]);
 export const queueOrder = z.strictObject({
@@ -765,7 +765,7 @@ export const sessionContainerRow = overwriteRow(1, {
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
   escalated_failures: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional(),
-  // 最後に指示した待機中の並び順。指示していなければ無い
+  // 最後に指示した順番待ちの並び順。指示していなければ無い
   queue_order: queueOrder.optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
@@ -922,7 +922,7 @@ export const sessionQueue = z.strictObject({
   runs: z.array(queueRun).max(QUEUE_RUNS_MAX),
   // 計画の判断（`ndf supervisor`）の会話の要約。`ndf supervisor --status` が会話の対応（talks）を返さない NDF と、前の nd ランタイムでは付かない（#1458）
   talks: z.array(queueTalk).max(QUEUE_TALKS_MAX).optional(),
-  // コンテナの NDF が待機中の並び順を受ける（`ndf supervisor --order`。#1580）。受けない前の NDF と、前の nd ランタイムでは無い
+  // コンテナの NDF が順番待ちの並び順を受ける（`ndf supervisor --order`。#1580）。受けない前の NDF と、前の nd ランタイムでは無い
   order: z.literal(true).optional(),
 });
 export type SessionQueue = z.infer<typeof sessionQueue>;

@@ -367,7 +367,7 @@ describe("画面から答えられない開発コンテナ（#952）", () => {
   };
   const ALL = ["approval", "browser", "failure", "permission", "question", "question"];
 
-  it.each([false, undefined])("許していない（%s）と、質問・承認・許可・失敗のどれがあっても 0 件で、一覧はアイドルになる", (input) => {
+  it.each([false, undefined])("許していない（%s）と、質問・承認・許可・失敗のどれがあっても 0 件で、一覧は指示待ちになる", (input) => {
     expect(seen("dev-0", input)).toEqual({ kinds: [], state: "idle" });
   });
 

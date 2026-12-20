@@ -761,7 +761,7 @@ describe("hook: セッションのコンテナで、中継の外から始めた�
     expect(await listed()).toEqual([REAL]);
   });
 
-  it("試行の会話が後から始まっても、本物の会話は一覧に 1 つだけで、作業中・待機中の状態を保つ", async () => {
+  it("試行の会話が後から始まっても、本物の会話は一覧に 1 つだけで、作業中・指示待ちの状態を保つ", async () => {
     const env = realEnv();
     await hookOf(REAL, "SessionStart", env);
     await hookOf(REAL, "UserPromptSubmit", env, { prompt: "進めて" });

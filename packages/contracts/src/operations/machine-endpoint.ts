@@ -633,7 +633,7 @@ export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
 export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
 export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
 
-// 待機中の並び順の指示（#1580。session-queues.md の「待機中の並び順」）。API が応答に載せ、nd ランタイムが github の clone で `ndf supervisor --order` を打つ
+// 順番待ちの並び順の指示（#1580。session-queues.md の「順番待ちの並び順」）。API が応答に載せ、nd ランタイムが github の clone で `ndf supervisor --order` を打つ
 export const queueOrderWanted = z.strictObject({ session_id: idOf("ses"), ...queueOrder.pick({ order_id: true, repo: true, github: true, names: true }).shape });
 export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
 // 打った結果。applied は NDF が受けた、failed は渡せなかった（text は理由。伏せてから切る）
@@ -653,7 +653,7 @@ export const heartbeatRequest = z
     containers: heartbeatContainers.optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
-    // 待機中の並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
+    // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
     queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
     // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
@@ -740,7 +740,7 @@ export const heartbeatResponse = z.object({
   has_runtime_update: z.literal(true).optional(),
   // 持ち主が進捗の画面で詳細を開いている実行。開いている間だけ載せる。nd ランタイムは、そのセッションの周期の読み取りで、その 1 件の工程ごとの経過を先に読む（#1371）
   queue_run_viewed: queueRunTarget.extend({ session_id: idOf("ses") }).optional(),
-  // 持ち主が進捗のパネルで決め、まだ結果を受けていない待機中の並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
+  // 持ち主が進捗のパネルで決め、まだ結果を受けていない順番待ちの並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
   // nd ランタイムは、打った order_id を覚え、同じ指示を 2 回打たない
   queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
   // 持ち主が ndf設定の画面で見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る

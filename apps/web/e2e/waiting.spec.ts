@@ -350,7 +350,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
   await expect(progress.locator('section[data-card="other"]')).toHaveCount(1);
-  expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "待機中", "そのほかの状態"]);
+  expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "順番待ち", "そのほかの状態"]);
   await expect(progress).not.toContainText("承認待ち・問い合わせ");
   await progress.locator('section[data-card="other"] summary').click();
   for (const key of ["api/#34", "-/#8"]) await expect(progress.locator(`[data-entry="${key}"] [data-line="state"]`)).toHaveText("判断待ち");

@@ -36,7 +36,7 @@ describe("画面マップの表", () => {
     expect(documented).toHaveLength(14);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
-  it("R17 は手元の会話の path で、nd ランタイムの更新と、会話を読む 3 つと問いに答える 3 つと、セッションのコンテナの 5 つと、渡すシークレットを読む操作と動いているセッションへ渡す操作と、セッションのキューを読む操作と待機中の並び順を変える操作と、エディターを開く・閉じる 2 つと、開始のページが読む Issue の候補と、承認の 4 つの操作を持つ", () => {
+  it("R17 は手元の会話の path で、nd ランタイムの更新と、会話を読む 3 つと問いに答える 3 つと、セッションのコンテナの 5 つと、渡すシークレットを読む操作と動いているセッションへ渡す操作と、セッションのキューを読む操作と順番待ちの並び順を変える操作と、エディターを開く・閉じる 2 つと、開始のページが読む Issue の候補と、承認の 4 つの操作を持つ", () => {
     const route = ROUTES.find((r) => r.id === "R17");
     expect(route?.path).toBe("/m/:machineId/c/:containerId/sessions/:sessionId");
     expect(route?.operations).toEqual([

@@ -25,7 +25,7 @@ export const GROUPS = ["failed", "running", "human_work", "paused", "waiting", "
 export type QueueGroup = (typeof GROUPS)[number];
 
 /**
- * パネルのカード（#1103・#1432・#1433）。moving は実行中だけ、waiting は順番を待つもの（待機中）。ほかの組（待ち・済み）は組ごとに 1 枚ずつ置く。
+ * パネルのカード（#1103・#1432・#1433）。moving は実行中だけ、waiting は順番を待つもの（順番待ち）。ほかの組（待ち・済み）は組ごとに 1 枚ずつ置く。
  * 前工程待ちは、スロットが空いても始まらないので待ち・済みに置く。
  * 人が答えるものは「承認待ち・問い合わせ」のパネルだけに置き、進捗のパネルに同じ枠を持たない。2 つの表示は読む周期が違い、食い違うため
  */
@@ -82,7 +82,7 @@ export type QueueEntry = {
   asking: boolean;
   /** マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号の一覧（小さい順）。ほかは null（#1580） */
   verifies: readonly number[] | null;
-  /** 待機中の並び順を変えられる行か（スロットの空きを待つ計画の Issue。#1580）。動かせるかは、ほかに持ち主・セッション・NDF の版で決まる */
+  /** 順番待ちの並び順を変えられる行か（スロットの空きを待つ計画の Issue。#1580）。動かせるかは、ほかに持ち主・セッション・NDF の版で決まる */
   orderable: boolean;
 };
 
@@ -106,7 +106,7 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
   // 承認をまだ問わない（PR がマージ先と衝突しているなど）。揃えば asking になる（#1182）
   approval_held: { group: "other", key: "local.queue.result.approval_held" },
   human_work: { group: "human_work", key: "local.queue.result.human_work" },
-  // スロットが空いても始まらず、先に終わるべき Issue を待つのでもないので、待機中にも前工程待ちにも入れない
+  // スロットが空いても始まらず、先に終わるべき Issue を待つのでもないので、順番待ちにも前工程待ちにも入れない
   waiting_on: { group: "other", key: "local.queue.result.waiting_on" },
   stuck: { group: "failed", key: "local.queue.result.stuck" },
   repeated: { group: "failed", key: "local.queue.result.repeated" },
@@ -153,7 +153,7 @@ function waitOf(wait: NonNullable<QueueItem["waits"]>[number], repo: string): Wa
 }
 
 function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
-  // 止まった Issue の続きを流すと、キューの行より先に実行の方が、待機中か実行中になる
+  // 止まった Issue の続きを流すと、キューの行より先に実行の方が、順番待ちか実行中になる
   const resumed = ITEM_RESULTS[item.result]?.group === "failed" && (run?.result === "running" || run?.result === "queued");
   const known = resumed ? ITEM_RESULTS[run.result] : isGaveUpStop(item) ? GAVE_UP : ITEM_RESULTS[item.result];
   // リリースの判断を問う行は、計画の asking と同じ組で、文言を分ける
@@ -271,7 +271,7 @@ function judgedEntry(entry: QueueEntry, triage: FailureTriage | null, live: bool
   return settled ? { ...entry, actionable: false, group: "done", state: { key: "local.queue.result.closed" } } : { ...entry, actionable: false, group: "other" };
 }
 
-/** 行のカード。実行中は moving、待機中は waiting、ほかは組の名前のカード */
+/** 行のカード。実行中は moving、順番待ちは waiting、ほかは組の名前のカード */
 export function cardOf(entry: Pick<QueueEntry, "group">): QueueCard {
   const { group } = entry;
   if (group === "running") return "moving";
@@ -279,7 +279,7 @@ export function cardOf(entry: Pick<QueueEntry, "group">): QueueCard {
 }
 
 /**
- * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、待機中と前工程待ちは並び順に並べる。halted は、セッションのコンテナが
+ * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、順番待ちと前工程待ちは並び順に並べる。halted は、セッションのコンテナが
  * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の失敗と中断の一覧は、どれもここで決めた組と状態を使う。
  * triage は失敗の捌きの今の様子で、渡すと、受け持つ者がいる失敗を人が手を打てるものにしない（コンテナが動いている間だけ）。件数と組だけを使う所は渡さない
  */
@@ -302,7 +302,7 @@ export function queueView(queue: SessionQueue, halted = false, triage: FailureTr
   return { groups, slots: { running, limit, over: limit !== null && running > limit }, paused };
 }
 
-/** 会話の見出しの下の帯の件数。キューの無いセッションでは null。待機中は、読み取りに失敗したときか、待機を返さない前の NDF で、1 件も読めなければ、無いとは言えないので null。止まっていれば待つものは無い */
+/** 会話の見出しの下の帯の件数。キューの無いセッションでは null。順番待ちは、読み取りに失敗したときか、順番待ちを返さない前の NDF で、1 件も読めなければ、無いとは言えないので null。止まっていれば待つものは無い */
 export function queueCounts(queue: SessionQueue | null, halted = false): { failed: number; running: number; paused: number; blocked: number; waiting: number | null } | null {
   if (!hasQueue(queue)) return null;
   const { groups } = queueView(queue, halted);
@@ -472,11 +472,11 @@ export function movedIndex<T>(names: readonly T[], from: number, to: number): T[
   return next;
 }
 
-/** 待機中の行のうち、そのリポジトリの並べ替えられる行の名前を、出している順に */
+/** 順番待ちの行のうち、そのリポジトリの並べ替えられる行の名前を、出している順に */
 export const orderOf = (entries: readonly QueueEntry[], repo: string): string[] => entries.filter((entry) => entry.orderable && entry.repo === repo).map((entry) => entry.name);
 
 /**
- * 待機中の行に、フロントで動かした並び順（リポジトリごとの名前の並び）を当てる。そのリポジトリの並べ替えられる行を、元の行のあった場所へ names の順に置き直す。
+ * 順番待ちの行に、フロントで動かした並び順（リポジトリごとの名前の並び）を当てる。そのリポジトリの並べ替えられる行を、元の行のあった場所へ names の順に置き直す。
  * NDF の結果が届くまで、動かした順をすぐ見せるのに使う。names に無い行（後から足された行）は、元の順で後ろに置く
  */
 export function withOrders(entries: readonly QueueEntry[], orders: ReadonlyMap<string, readonly string[]>): QueueEntry[] {

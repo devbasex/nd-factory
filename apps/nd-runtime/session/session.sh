@@ -1366,7 +1366,7 @@ editor-open)
   echo "$place"
   ;;
 
-# 会話が作業中（working）の間は、エディターを読むだけにする（on）。待機中と要対応に戻ると、編集できるようにする（off）。
+# 会話が作業中（working）の間は、エディターを読むだけにする（on）。指示待ちと要対応に戻ると、編集できるようにする（off）。
 # 読むだけの決まりはマシンの設定に置き、人の設定（User）には触らない
 editor-readonly)
   editor_defaults

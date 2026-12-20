@@ -770,7 +770,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
-  // 待機中の並び順（#1580）。持ち主の、動いているセッションで、つながっていて、NDF が受けるときだけ動かせる
+  // 順番待ちの並び順（#1580）。持ち主の、動いているセッションで、つながっていて、NDF が受けるときだけ動かせる
   const ordering = useQueueOrder(client, io, {
     machineId,
     container,

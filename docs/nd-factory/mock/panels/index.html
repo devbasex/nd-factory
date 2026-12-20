@@ -156,7 +156,7 @@ button { font: inherit; color: inherit }
 const SESSIONS = [
   { id: "s1", name: "nd-factory: パネルの設計", state: "need", label: "要対応" },
   { id: "s2", name: "ai-plugins: リリースの準備", state: "run", label: "実行中" },
-  { id: "s3", name: "carte: 調べもの", state: "idle", label: "アイドル" },
+  { id: "s3", name: "carte: 調べもの", state: "idle", label: "指示待ち" },
   { id: "s4", name: "nd-factory: 進捗の直し", state: "run", label: "実行中" },
 ];
 const INBOX = [
@@ -355,7 +355,7 @@ function content(pid) {
       const s = sessionOf(p.sid);
       return `<div class="chead"><span class="dot ${s.state}"></span><strong>${esc(s.name)}</strong>
           <button type="button" class="btn" data-act="editor" data-sid="${s.id}">エディター</button><button type="button" class="btn" data-act="progress">進捗</button></div>
-        <div class="band">実行中 1・回答待ち ${INBOX.filter((a) => a.sid === s.id).length}・待機中 2</div>
+        <div class="band">実行中 1・回答待ち ${INBOX.filter((a) => a.sid === s.id).length}・順番待ち 2</div>
         <div class="msgs">
           <div class="msg me">パネルの配置の案をまとめて</div>
           <div class="msg">比べた結果を共有文書にしました: <a href="/p/acme/docs?doc=d1" data-doc="d1">https://nd-factory.example/p/acme/docs?doc=d1</a></div>
@@ -370,7 +370,7 @@ function content(pid) {
       return `<div class="follow">${p.pin ? "固定:" : "今見ている会話に合わせる:"} <b data-part="progress-of">${esc(s.name)}</b><span style="flex:1"></span>
           <button type="button" class="pin" data-act="pin" aria-pressed="${p.pin ? "true" : "false"}">${p.pin ? "固定を外す" : "このセッションに固定"}</button></div>
         <div class="pad"><p class="sec">進行中</p><div class="row">#1589 パネルの配置 <small>設計</small></div>
-        <p class="sec">待機中</p><div class="row">#1590 エディターの置き換え</div><div class="row">#1591 ターミナルパネル</div></div>`;
+        <p class="sec">順番待ち</p><div class="row">#1590 エディターの置き換え</div><div class="row">#1591 ターミナルパネル</div></div>`;
     }
     case "inbox": {
       const item = INBOX.find((a) => a.id === p.item);

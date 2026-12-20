@@ -44,7 +44,7 @@ describe("状態ごとに出すもの", () => {
     expect(of({ session: working, units: [assistant(ago(200), 10, {})] })).toMatchObject({ kind: "thinking" });
   });
 
-  it("待機中でも、動いている実行があれば、その数と、最も早く始まった時刻を出す", () => {
+  it("指示待ちでも、動いている実行があれば、その数と、最も早く始まった時刻を出す", () => {
     const runs = [run(569), run(976, { started_at: ago(60) }), run(4, { result: "done" })];
     expect(of({ queue: queue(runs) })).toEqual({ kind: "background", count: 2, since: NOW - 603_000 });
   });

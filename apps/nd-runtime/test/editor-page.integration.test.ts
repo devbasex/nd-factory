@@ -300,7 +300,7 @@ describe("セッションのエディターの通し", () => {
       .toBe(1);
   }, 150_000);
 
-  it("会話が作業中になると、開いたままのファイルが読むだけになり、待機中に戻ると編集できる", async () => {
+  it("会話が作業中になると、開いたままのファイルが読むだけになり、指示待ちに戻ると編集できる", async () => {
     const machineSettings = "/work/.nd/editor/data/Machine/settings.json";
     await runCommand("View: Show Explorer");
     await workbench().locator(".explorer-folders-view .monaco-list-row", { hasText: "notes.txt" }).click();

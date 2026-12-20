@@ -209,7 +209,7 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await expect(body.locator("section[data-card]")).toHaveCount(8);
   for (const [name, count] of [["moving", 2], ["waiting", 0]] as const) await expect(card(name).locator("[data-entry]")).toHaveCount(count);
   await expect(later.locator("[data-entry]")).toHaveCount(29);
-  // 進行中・待機中は開いて、待ち・済みの組は見出しと件数だけで閉じて始まる
+  // 進行中・順番待ちは開いて、待ち・済みの組は見出しと件数だけで閉じて始まる
   const folds = () => body.locator("section[data-card] > details").evaluateAll((all) => all.map((d) => (d as HTMLDetailsElement).open));
   expect(await folds()).toEqual([true, true, false, false, false, false, false, false]);
   await expect(later.locator("[data-entry]:visible")).toHaveCount(0);
@@ -254,7 +254,7 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await info.attach("run-detail", { body: await page.screenshot(), contentType: "image/png" });
 });
 
-test("幅 390 px で、進行中と待機中のカードが 1 画面に収まる（#1103・#1432）", async ({ page }, info) => {
+test("幅 390 px で、進行中と順番待ちのカードが 1 画面に収まる（#1103・#1432）", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const world = await open(page, 2);
   world.replies["session_queues.list"] = listOf([crowded()]);
@@ -272,7 +272,7 @@ test("カードが枠と見出しの帯で区切られ、承認待ち・問い�
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
   const body = panel(page).locator(".nd-panel-body");
   await expect(body.locator("section[data-card]")).toHaveCount(8);
-  expect(await body.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "待機中", "失敗", "マージ後の確認待ち", "中断", "前工程待ち", "そのほかの状態", "完了"]);
+  expect(await body.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "順番待ち", "失敗", "マージ後の確認待ち", "中断", "前工程待ち", "そのほかの状態", "完了"]);
   await expect(body).not.toContainText("承認待ち・問い合わせ");
   // 手を打てる失敗の行に、「承認待ち・問い合わせ」の同じ行を開く入口がある
   await body.locator('section[data-card="failed"] > details > summary').click();

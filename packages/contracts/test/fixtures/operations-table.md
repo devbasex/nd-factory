@@ -212,7 +212,7 @@
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |
 | F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |
-| F31 の待機中の並び順（`session_queue_order.*`） | #1580 |
+| F31 の順番待ちの並び順（`session_queue_order.*`） | #1580 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |

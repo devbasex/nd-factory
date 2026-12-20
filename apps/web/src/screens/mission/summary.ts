@@ -10,7 +10,7 @@ import { containerKey, type ListedSession } from "../local/session-list.ts";
 const latest = (times: readonly string[]): string | null => times.reduce<string | null>((a, b) => (a === null || b > a ? b : a), null);
 
 /**
- * キュー 1 つの進み。steady は順調に数える Issue（実行中・待機・前工程待ち・計画の中断で止めたもの）、movable はそのうち今進められるもの（実行中と待機）。
+ * キュー 1 つの進み。steady は順調に数える Issue（実行中・順番待ち・前工程待ち・計画の中断で止めたもの）、movable はそのうち今進められるもの（実行中と待機）。
  * open はキューにある終わっていない Issue の数、movedAt はキューの項目と実行が最後に動いた時刻（考える材料の「7 日動いていない」に使う）。
  * 終わっていない Issue のどれかの時刻が分からなければ、動いていないとは言えないので null
  */
