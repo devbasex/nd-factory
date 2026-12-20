@@ -29,7 +29,7 @@ async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<Machin
   return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
 }
 
-// 画面に出す探した結果
+// フロントに出す探した結果
 function scanView(row: Omit<SecretScanRow, "incarnation" | "schema_version">) {
   return {
     scan_id: row.scan_id,

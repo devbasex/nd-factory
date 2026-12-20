@@ -12,7 +12,7 @@ import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// 設定の「アカウント」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「画面」の 1・2）。PC を選んで探すよう頼み、
+// 設定の「アカウント」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」の 1・2）。PC を選んで探すよう頼み、
 // PC が返した候補の名前・種類・見つけた場所・大きさ・推す扱いを並べる。値は受け取らず、値の欄も持たない。選んで送る確定は、実装の分け方の 4・5 で足す
 
 type Scan = ListRow<"secret_scans.list">;

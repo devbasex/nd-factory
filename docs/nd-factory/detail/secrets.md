@@ -18,9 +18,6 @@ covers:
   - "apps/api/src/modules/local/secret-scans.ts"
   - "apps/web/src/screens/secret-transfer.tsx"
   - "packages/contracts/src/operations/secret-scans.ts"
-  - "apps/api/test/modules/secret-scans.test.ts"
-  - "apps/nd-runtime/test/secret-scans-run.test.ts"
-  - "apps/web/e2e/secret-transfer.spec.ts"
 ---
 # シークレットの管理
 

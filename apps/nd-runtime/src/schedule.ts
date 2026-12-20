@@ -109,7 +109,7 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   // 画面の人が待っているので、承認資料より先に送る
   ["authReportsDue", "auth_reports"],
   ["authLoginsDue", "auth_logins"],
-  // 画面の人が、候補の一覧を待っている
+  // フロントを開いている人が、候補の一覧を待っている
   ["secretScanResultsDue", "secret_scan_results"],
   ["secretScansDue", "secret_scans"],
   ["approvalDue", "approval"],

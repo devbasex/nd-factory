@@ -286,7 +286,7 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 | 自分: NDF の認証（続けて許可） | R14 | `ndf_auths.get`・`ndf_auths.update`・`ndf_auth_logins.create`・`ndf_auth_logins.code`・`ndf_auth_logins.cancel`。PC の一覧は枠が読んだ値を使う | — | 読めない |
 | 自分: 通知 | R14 | `notification_targets.list`・`notification_targets.create`・`notification_targets.update`・`notification_targets.test`・`notification_targets.delete` | — | 読める |
 | 自分: 許可されたドメイン | R14 | `allowed_domains.list`・`allowed_domains.create`・`allowed_domains.delete` | — | 読めない |
-| 自分: シークレット | R14 | `secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`secret_scans.create`・`secret_scans.list`（[PC から転送](../secret-transfer.md#画面)） | — | 読めない |
+| 自分: シークレット | R14 | `secrets.list`・`secrets.create`・`secrets.update`・`secrets.delete`・`secret_scans.create`・`secret_scans.list`（[PC から転送](../secret-transfer.md#フロント)） | — | 読めない |
 | 自分: 所属チーム | R14 | `teams.list`・`teams.create`・`seats.leave`（自分で抜ける。最後の持ち主は抜けられない） | — | 読める |
 | 自分のマシン: 動作環境 | R19 | `machines.list`・`machine_runtime.update`・`machine_auto_update.update` | 足りないものと直し方。今は R20 にだけ出る | 読める |
 | 自分のマシン: 使用するチーム | R19 | `teams.list`・`machines.list`・`machine_teams.update` | — | 読める |

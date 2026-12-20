@@ -24,7 +24,7 @@ const setup = () => {
 };
 
 describe("探す依頼と探した結果", () => {
-  it("依頼する → マシンが依頼を受け取り候補を返す → 画面が名前・種類・場所・推す扱いを読む", async () => {
+  it("依頼する → マシンが依頼を受け取り候補を返す → フロントが名前・種類・場所・推す扱いを読む", async () => {
     const at = setup();
     const created = await at.create();
     expect(created).toMatchObject({ ok: true, item: { machine_id: MCH, state: "requested", candidates: [], scanned_at: null } });
@@ -56,7 +56,7 @@ describe("探す依頼と探した結果", () => {
     expect((await at.list()).items.map((item) => item["scan_id"])).toEqual([next.item["scan_id"], first.item["scan_id"]]);
   });
 
-  it("1 日を過ぎた依頼はマシンへ渡さず、画面にも出さず、候補を返しても closed になる", async () => {
+  it("1 日を過ぎた依頼はマシンへ渡さず、フロントにも出さず、候補を返しても closed になる", async () => {
     const at = setup();
     const scanId = (await at.create()).item["scan_id"] as string;
     at.now.ms += 24 * 60 * 60_000;

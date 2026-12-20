@@ -1242,7 +1242,7 @@ export const authStatesKey = (row: Pick<AuthStatesRow, "machine_id">): RowKey =>
 
 // ---- PC の認証情報の転送（#1505。docs/nd-factory/secret-transfer.md の「操作と行」） ----
 
-// 探す依頼の進み。requested 画面が依頼した → scanned マシンが候補を返した
+// 探す依頼の進み。requested フロントが依頼した → scanned マシンが候補を返した
 export const secretScanState = z.enum(["requested", "scanned"]);
 export type SecretScanState = z.infer<typeof secretScanState>;
 // 探した結果を残す長さ（秒）。名前と場所はサーバーに 1 日だけ残す

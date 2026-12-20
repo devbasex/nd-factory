@@ -4,7 +4,7 @@ import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-s
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
-// 設定の「アカウント」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「画面」の 1・2）。PC に探すよう頼み、
+// 設定の「アカウント」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」の 1・2）。PC に探すよう頼み、
 // 返った候補の名前・種類・場所・推す扱いが出て、値の欄がどこにも無いことを確かめる。候補は作り物だけを使う
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
