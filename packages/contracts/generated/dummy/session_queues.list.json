@@ -74,7 +74,10 @@
                     "issues": []
                   }
                 ],
-                "verifies": 100
+                "verifies": [
+                  100,
+                  102
+                ]
               },
               {
                 "kind": "issue",

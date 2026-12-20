@@ -3211,8 +3211,7 @@
       "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
       "releaseName": "リリース（{{name}}）",
-      "verify": "確認",
-      "verifyOf": "#{{issue}} の確認",
+      "verifyOf": "{{issues}} の確認",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",
       "result": {

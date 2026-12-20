@@ -80,8 +80,8 @@ export type QueueEntry = {
   login: boolean;
   /** 計画の行が承認か回答を問うている（asking）か、実行が承認を待っている（waiting）か。オーガナイザーが先に捌くもので、人への承認待ちとは限らない（#1432） */
   asking: boolean;
-  /** マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号。ほかは null（#1580） */
-  verifies: number | null;
+  /** マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号の一覧（小さい順）。ほかは null（#1580） */
+  verifies: readonly number[] | null;
   /** 待機中の並び順を変えられる行か（スロットの空きを待つ計画の Issue。#1580）。動かせるかは、ほかに持ち主・セッション・NDF の版で決まる */
   orderable: boolean;
 };
@@ -160,10 +160,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
   const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
   const running = known?.group === "running";
   const issue = item.kind === "issue" ? issueOf(item.name) : null;
-  // 元の Issue と同じ番号で確かめを流す項目は、元の Issue の行（マージ後の確認待ち）と鍵を分ける
-  const verifying = item.verifies !== undefined && item.verifies === issue;
   return {
-    key: `${item.repo}/${item.name}${verifying ? "/verify" : ""}`,
+    key: `${item.repo}/${item.name}`,
     repo: item.repo,
     github: item.github ?? run?.github ?? null,
     issue,
