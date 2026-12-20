@@ -22,7 +22,7 @@ export type AccountMenuProps = {
   place?: "side" | "header";
 };
 
-/** 「チーム」で開く URL。チームの設定を「プロジェクト」の項目を開いた形で出し、プロジェクトが 1 つならその設定まで開く（team.tsx の項目の値と同じ）。チームが無ければ null */
+/** 「チーム」で開く URL。チームの設定を「プロジェクト」の項目を開いた形で出し、プロジェクトが 1 つならその設定まで開く（team.tsx の項目の値と同じ）。チームが無ければ null @internal */
 export function teamSettingsPath(teamId: string | null, projects: readonly { project_id: string; team_id: string }[] | null): string | null {
   if (teamId === null) return null;
   const owned = (projects ?? []).filter((project) => project.team_id === teamId);
