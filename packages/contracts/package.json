@@ -30,6 +30,7 @@
     "./data": "./src/data.ts",
     "./secret-tools": "./src/secret-tools.ts",
     "./secret-rules": "./src/secret-rules.ts",
+    "./secret-sources": "./src/secret-sources.ts",
     "./data/nd-relay-container-setup.sh": "./data/nd-relay-container-setup.sh",
     "./client": "./src/client.ts",
     "./row-codec": "./src/row-codec.ts",

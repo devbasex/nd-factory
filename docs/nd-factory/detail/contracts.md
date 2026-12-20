@@ -5,7 +5,7 @@ covers:
   - "packages/contracts/generated/**"
   - "packages/contracts/schema/**"
   - "packages/contracts/scripts/**"
-  - "packages/contracts/*/!(ndf-run|triage|relay-rules|secret-rules|answerable|queue-failures|triage-window).ts"
+  - "packages/contracts/*/!(ndf-run|triage|relay-rules|secret-rules|secret-sources|answerable|queue-failures|triage-window).ts"
   - "packages/contracts/src/api-env.ts"
   - "packages/contracts/src/hook-notice.ts"
   - "packages/contracts/src/image-lines.ts"
