@@ -611,14 +611,14 @@ function fillProfile(host: HTMLElement, v: { name: string; locale: string; timeZ
 }
 
 describe("呼び名・言語・時刻帯の変更", () => {
-  it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯を画面へ渡して読み直す", async () => {
+  it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯と対話の言語を画面へ渡して読み直す", async () => {
     const onSettings = vi.fn();
     const { host, calls } = meScreen({ device: null, onSettings });
     await until(() => expect(profile(host)).not.toBeNull());
     expect(profile(host).querySelector("input")?.value).toBe(NORMAL["display_name"]);
     const before = calls.filter((c) => c.name === "users.get").length;
     fillProfile(host, { name: "acme-ops", locale: "en", timeZone: "America/Los_Angeles" });
-    await until(() => expect(onSettings).toHaveBeenCalledWith({ locale: "en", timeZone: "America/Los_Angeles" }));
+    await until(() => expect(onSettings).toHaveBeenCalledWith({ locale: "en", timeZone: "America/Los_Angeles", conversationLanguage: NORMAL["conversation_language"] }));
     expect(calls.find((c) => c.name === "users.update")!.item).toMatchObject({
       display_name: "acme-ops",
       locale: "en",

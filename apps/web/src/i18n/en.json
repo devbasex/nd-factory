@@ -3107,6 +3107,27 @@
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
         "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"
+      },
+      "voice": {
+        "start": "Start voice input",
+        "cancel": "Cancel",
+        "done": "Insert",
+        "recording": "Recording {{elapsed}}",
+        "where": "Audio is sent to the browser's speech recognition",
+        "whereMore": "Audio is not sent to or kept by nd-factory. The browser may send it to its vendor's speech recognition (Google for Chrome, Microsoft for Edge, Apple for Safari). Nothing is sent when recognition runs on the device. Inserted text is not sent anywhere until you send the message.",
+        "started": "Recording started. Press \"Insert\" when you finish speaking. Press Esc to cancel",
+        "inserted": "Inserted {{count}} characters",
+        "cancelled": "Voice input cancelled",
+        "failure": {
+          "unsupported": "This browser does not support voice input. Open it in Chrome or Safari, or use the microphone on your keyboard",
+          "not-allowed": "The microphone is not allowed. Allow it in the browser's site settings, then press again",
+          "service-not-allowed": "Speech recognition is turned off on this device. Turn on dictation in the device settings",
+          "audio-capture": "No microphone was found. Connect a microphone, then press again",
+          "offline": "Voice input is not available offline. It will work once you are connected",
+          "no-speech": "No speech was heard. Press again and speak",
+          "language-not-supported": "This browser does not support voice input in your conversation language",
+          "failed": "Voice input could not start. Press again"
+        }
       }
     },
     "panel": {

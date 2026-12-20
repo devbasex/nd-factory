@@ -340,7 +340,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
 | 画面のアクションと確認のダイアログを減らす（設計の承認を待つ） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
-| 会話の入力欄の音声入力（設計の承認を待つ） | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
+| 会話の入力欄の音声入力 | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
 | フロントのパネルの配置（設計の承認を待つ） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |

@@ -17,8 +17,10 @@ import { type KeptDrafts, NO_KEPT_DRAFTS } from "./kept-draft.ts";
 import { isDelayed } from "./message-delay.ts";
 import { draftOf, isMessage, moveRecall, type Recall, startRecall } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
+import { browserRecognizer, type RecognizerMaker } from "./voice-input.ts";
+import { useVoice } from "./voice-input-view.tsx";
 
-// 手元の会話へ文を送る欄（#401）と、欄の上の 1 行（#951）。送った文の行は会話の末尾に出す（sent-rows.ts）。欄の上には、渡せなかった文と、停止中に待っている文だけを、操作を添えて出す
+// 手元の会話へ文を送る欄（#401）と、欄の上の 1 行（#951）、音声入力のボタン（#1605、voice-input-view.tsx）。送った文の行は会話の末尾に出す（sent-rows.ts）。欄の上には、渡せなかった文と、停止中に待っている文だけを、操作を添えて出す
 
 const STATES = {
   pending: { tone: "pending", labelKey: "local.message.pending" },
@@ -95,6 +97,8 @@ export type MessageComposerProps = {
   activity?: ReactNode;
   // この会話の書きかけの置き場。欄が外れても、戻ったときに同じ文を出す（#1040）
   kept?: KeptDrafts;
+  /** 音声入力の認識を作る。ブラウザーが対応しなければ null。e2e とテストは作り物に替える */
+  recognizer?: RecognizerMaker;
 };
 
 /** タッチの端末（指で触り、ポインターを浮かせられない）。ソフトウェアキーボードには Shift+Enter が無いので、Enter を改行にし、送るのはボタンだけにする（#1164） */
@@ -103,7 +107,7 @@ const TOUCH = "(pointer: coarse) and (hover: none)";
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
-export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, recognizer = browserRecognizer() }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState(() => {
@@ -118,6 +122,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   useUnsaved(images.length > 0);
   const empty = text.trim() === "" && images.length === 0;
   useVisibleHeight();
+  // 話した文字は欄に入れるだけで、送るのは人である（voice-input.md の「送り方」）
+  const voice = useVoice({ make: recognizer, text, setText, box, online });
   const touch = useMedia(TOUCH);
   // スマートフォンの幅では、案内文を短くし、止めるボタンの下に潜らせない
   const narrow = useMedia(NARROW_MEDIA);
@@ -154,7 +160,9 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める
-    if (!online || busy || attachments.checking) return;
+    // 録音中の Enter では送らない
+    if (!online || busy || attachments.checking || voice.recording) return;
+    voice.clear();
     const invalid = problemOf(text, images.length);
     setError(invalid);
     if (invalid !== null) return;
@@ -202,7 +210,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   };
   // Enter で送り、Shift+Enter と Alt+Enter は改行にする。タッチの端末では Enter を改行のまま通す。変換を確定する Enter では送らない（Safari は確定の後に届くので、keyCode の 229 でも見分ける）
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || voice.recording) return;
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
       if (recallBy(event.currentTarget, event.key === "ArrowUp" ? -1 : 1)) event.preventDefault();
@@ -241,7 +249,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
           : null;
   // Esc で、停止のボタンと同じ停止を送る（#1163。Claude Code と同じ）。書きかけの文は残す。
   // window で受けるのは、document と画面の中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
-  const escStop = online && !busy && !stopping ? stop : null;
+  const escStop = online && !busy && !stopping && !voice.recording ? stop : null;
   useEffect(() => {
     if (escStop === null) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -331,6 +339,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   };
   // 欄の上に出すのは、当たるもののうち先に並ぶ 1 つだけ。送れなかったこととエラーを先にする
   const own = (): ReactNode => {
+    if (!stopped && voice.failure !== null) return voice.failure;
     if (!stopped && error !== null) {
       return (
         <p key={error} className="nd-dock-text nd-error" id={`${id}-error`} role="alert">
@@ -338,6 +347,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
         </p>
       );
     }
+    // 録音は人が今している操作なので、送れなかった文より先にする
+    if (!stopped && voice.line !== null) return voice.line;
     if (failed !== undefined) return sentLine(failed);
     if (stopped) return null;
     return typing() ?? (progress === null ? null : <DockLine part="stop" role="status">{t(progress)}</DockLine>);
@@ -400,13 +411,16 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
               value={text}
               placeholder={t(working ? (narrow ? "local.message.placeholderQueuedShort" : "local.message.placeholderQueued") : "local.message.placeholder")}
               onChange={(event) => setText(event.target.value)}
+              onFocus={voice.touch}
+              readOnly={voice.recording}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
               enterKeyHint={touch ? "enter" : "send"}
               aria-invalid={error !== null}
               aria-describedby={described.length === 0 ? undefined : described.join(" ")}
             />
-            {halt === null ? (
+            {voice.mic}
+            {voice.done ?? (halt === null ? (
               <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || attachments.checking || empty} title={t(touch ? "local.message.send" : "local.message.keys")}>
                 <Icon>
                   <path d="M12 19V5M6 11l6-6 6 6" />
@@ -432,8 +446,9 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
                 </Icon>
                 <span className="nd-visually-hidden">{t(halt.labelKey)}</span>
               </Button>
-            )}
+            ))}
           </div>
+          {voice.said}
           {approvalPath === null ? null : (
             <p className="nd-visually-hidden" id={`${id}-note`}>
               {t("local.message.note")}
