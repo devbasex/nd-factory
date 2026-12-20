@@ -199,7 +199,7 @@ function CloudChoices({ offer: { secrets, clouds }, asked, onAsk, cloudTokens }:
   );
 }
 
-/** 画面が開いている間だけ真の印。読み終えるのを待つ口が、閉じた画面へ書かないために見る */
+/** 部品が描かれている間だけ真の印。読み終えるのを待つ口が、外した部品へ書かないために見る */
 function useAlive(): { readonly current: boolean } {
   const alive = useRef(true);
   useEffect(() => {

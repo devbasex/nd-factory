@@ -121,8 +121,8 @@ describe("停止・再開・削除のボタン", () => {
     expect([document.querySelector("dialog"), send.mock.calls]).toEqual([null, [expected]]);
   });
 
-  // 現状固定: 渡るものを読んでいる間に画面を閉じたら、読み終えても送らない（#1503 のリファクタリングの前に置く）
-  it("再開: 渡るものを読み終える前に閉じた画面からは送らない", async () => {
+  // 現状固定: 渡るものを読んでいる間に部品を外したら、読み終えても送らない（#1503 のリファクタリングの前に置く）
+  it("再開: 渡るものを読み終える前に外した部品からは送らない", async () => {
     const answers: ((value: unknown) => void)[] = [];
     const call = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
     const send = vi.fn();
