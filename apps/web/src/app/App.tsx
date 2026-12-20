@@ -21,7 +21,7 @@ import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
-import { teamChoices } from "../screens/local/session-list.ts";
+import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
@@ -275,6 +275,12 @@ export function frameStateOf(source: FrameSource, route: RouteId, params: RouteP
     teams: teams === null ? null : teams.map((t) => ({ team_id: t.team_id, name: t.name, my_role: t.my_role, ...(t.solo === true ? { solo: t.solo } : {}) })),
     role: (project) => roleFor(route, params, teams, project),
   };
+}
+
+// 開いている会話の場所。会話のルート（R17）のほかでは null
+function openConversationOf(route: RouteId, params: RouteParams): { machine_id: string; container_id: string; session_id: string } | null {
+  const { machineId, containerId, sessionId } = params;
+  return route === "R17" && machineId !== undefined && containerId !== undefined && sessionId !== undefined ? { machine_id: machineId, container_id: containerId, session_id: sessionId } : null;
 }
 
 // Ready が読んだ枠の操作の結果を、ルートごとの画面へ渡す
@@ -613,7 +619,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       // ミッションモードは下端の帯を置かない。つながらないことは、最初の画面の右の列が出す
-      bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} />}
+      bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       banner={
         <>

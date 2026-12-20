@@ -1738,6 +1738,22 @@ main > [data-part="signout"] {
     font-size: var(--font-size-note);
     white-space: nowrap;
   }
+  /* 右端のバージョンは、ほかの値の残りの幅だけを使う。収まらなければ、幅 0 の先頭の次の 2 行目へ送って隠し、
+     つながり・マシン・使用率を先に残す（web-routes.md の「下端の帯」） */
+  .nd-bar [data-fact="version"] {
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-inline-size: 0;
+    block-size: 1lh;
+    overflow: hidden;
+  }
+  /* 1 行目を埋める高さを持たせ、送った文字が 1 行目の高さに重ならないようにする */
+  .nd-bar [data-fact="version"]::before {
+    content: "";
+    block-size: 100%;
+  }
   .nd-list-head,
   .nd-list li a {
     display: grid;

@@ -50,6 +50,8 @@ const localSessionRow = z.strictObject({
   state: z.strictObject(localSessionStateShape).nullable(),
   // この会話が続きを受けた、同じ置き場の前の会話の ID。続きでなければ null。前の会話の行は、保存の期限を過ぎて無いことがある
   continues: wrapperId.nullable(),
+  // 会話の NDF のバージョン。最後のハートビートが載せた値で、載せなければ（前の版の nd ランタイム・サブエージェントの会話など）null
+  ndf_version: z.string().min(1).max(32).nullable(),
 });
 type LocalSessionRow = z.infer<typeof localSessionRow>;
 
@@ -71,6 +73,7 @@ const session = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
   open_questions: [],
   state: { kind: "waiting", at: "2026-01-02T23:59:30.000Z" },
   continues: null,
+  ndf_version: "12.4.29",
   ...over,
 });
 
