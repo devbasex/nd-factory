@@ -65,6 +65,8 @@ import {
   userPurgeMarkRow,
   teamPurgeMarkKey,
   teamPurgeMarkRow,
+  SECRET_TRANSFER_ENTRIES_MAX,
+  SESSION_SECRETS_MAX,
 } from "../src/rows/local.ts";
 import { machineToken } from "../src/tokens.ts";
 import { id, ROW_CASES } from "./fixtures/rows.ts";
@@ -376,6 +378,10 @@ describe("machineProblem・版と上限の定数", () => {
     expect(RUNTIME_VERSION_HEADER).toBe("ND-Runtime-Version");
     expect(ND_RUNTIME_MIN_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(STATUS_BATCH_MAX).toBe(16);
+  });
+
+  it("PC から転送で 1 回に確定できる候補の数は、1 セッションへ渡すシークレットの数と同じ", () => {
+    expect(SECRET_TRANSFER_ENTRIES_MAX).toBe(SESSION_SECRETS_MAX);
   });
 });
 

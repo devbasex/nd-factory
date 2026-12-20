@@ -160,10 +160,10 @@ function newScreen(handler: Handler, role: Role = "owner", frame: Partial<FrameS
 }
 
 // 設定の「チーム」の GitHub との接続の項目に置く、GitHub App を結ぶ部品（#621 で R10 から移した）
-function githubScreen(handler: Handler, ready = true, io: ScreenIo = ioOf(deviceOf().device)) {
+function githubScreen(handler: Handler, ready = true, io: ScreenIo = ioOf(deviceOf().device), linkSingle = false) {
   const { client, calls } = clientOf(handler);
   const onLinked = vi.fn();
-  const view = render(<GithubConnect client={client as RouteClient<"R9">} io={io} teamId={TEAM_A} returnTo={`/t/${TEAM_A}?item=github`} ready={ready} onLinked={onLinked} />);
+  const view = render(<GithubConnect client={client as RouteClient<"R9">} io={io} teamId={TEAM_A} returnTo={`/t/${TEAM_A}?item=github`} ready={ready} onLinked={onLinked} linkSingle={linkSingle} />);
   const named = (name: string) => calls.filter((c) => c.name === name);
   return { ...view, calls, named, onLinked };
 }
@@ -878,6 +878,14 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       await until(() => expect(onLinked).toHaveBeenCalled());
     });
 
+    it("セットアップでは、確かめた導入が 1 つなら選ぶ欄を出さず、初めのチェックのまま結ぶ（#1542）", async () => {
+      returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
+      const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }), true, ioOf(deviceOf().device), true);
+      await until(() => expect(onLinked).toHaveBeenCalled());
+      expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001, 2002] });
+      expect(github(host).querySelectorAll("input")).toHaveLength(0);
+    });
+
     it("リポジトリを選ぶのをキャンセルすると、何も結ばずに始めるボタンへ戻る。変えていなければ確かめない（#776）", async () => {
       returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
       const { host, named } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }));
@@ -980,6 +988,13 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       const { host, named } = githubScreen(handlerOf());
       await until(() => expect(note(host)).toBe(text));
       expect(named("github_installations.verify")).toHaveLength(0);
+    });
+
+    it("セットアップ（R18）から始めた戻りは、始めた所へ戻す。アプリの外のパスは使わず、R9 の項目へ戻す（#1542）", () => {
+      saveGithubFlow(sessionStorage, TEAM_A, STATE, "/setup");
+      expect(keepGithubReturn(sessionStorage, `?code=x&state=${STATE}`)).toBe("/setup");
+      saveGithubFlow(sessionStorage, TEAM_A, STATE, "//example.com/setup");
+      expect(keepGithubReturn(sessionStorage, `?code=x&state=${STATE}`)).toBe(`/t/${TEAM_A}?item=github`);
     });
 
     it("始めた記録と合わない戻りは、値を保存せず / を開く", () => {

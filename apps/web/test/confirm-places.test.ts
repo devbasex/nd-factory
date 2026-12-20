@@ -37,8 +37,6 @@ const KEPT = [
 const RETIRING: Record<string, readonly number[]> = {
   "app/App.tsx signout.confirmTitle": [1546],
   "app/device-problem.tsx device.owner.action": [1546],
-  "screens/me-machines.tsx screens.me.machines.teams.offTitle": [1543],
-  "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle": [1543],
   "screens/me-notifications.tsx screens.me.targets.removeTitle": [1546],
   "screens/me-notifications.tsx screens.me.targets.showDetailsTitle": [1546],
   "screens/me.tsx screens.me.link.title": [1546],
@@ -52,7 +50,7 @@ const RETIRING: Record<string, readonly number[]> = {
   "screens/usage.tsx screens.usage.below.title": [1546],
 };
 
-type Use = { tag: string; place: string; danger: boolean };
+type Use = { tag: string; place: string; danger: boolean; reason: string | null };
 
 function dialogsIn(file: string, text: string): Use[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -63,7 +61,13 @@ function dialogsIn(file: string, text: string): Use[] {
       const value = attribute("title")?.initializer;
       const title = value !== undefined && ts.isJsxExpression(value) ? value.expression : value;
       const key = title !== undefined && ts.isCallExpression(title) ? title.arguments[0] : title;
-      found.push({ tag: node.tagName.getText(), place: `${file} ${key?.getText().replace(/^["'`]|["'`]$/g, "") ?? "（題なし）"}`, danger: attribute("danger") !== undefined });
+      const reason = attribute("reason")?.initializer;
+      found.push({
+        tag: node.tagName.getText(),
+        place: `${file} ${key?.getText().replace(/^["'`]|["'`]$/g, "") ?? "（題なし）"}`,
+        danger: attribute("danger") !== undefined,
+        reason: reason === undefined ? null : reason.getText().replace(/^["'{]|["'}]$/g, ""),
+      });
     }
     ts.forEachChild(node, visit);
   };
@@ -86,6 +90,16 @@ describe("確認の部品を使う所", () => {
 
   it("残すと決めた確認の一覧と一致する", () => {
     expect(placesOf(uses, "ConfirmDialog")).toEqual([...KEPT].sort());
+  });
+
+  it("残す確認は、どれも戻せない理由を書いて使う（#1543）", () => {
+    expect(uses.filter((use) => use.tag === "ConfirmDialog" && use.reason === null).map((use) => use.place)).toEqual([]);
+    expect(dialogsIn("x.tsx", '<><ConfirmDialog reason="lost" title="a" /><ConfirmDialog title="b" /></>').map((use) => use.reason)).toEqual(["lost", null]);
+  });
+
+  it("やめた確認は、確認の部品を使う所に残っていない（#1543）", () => {
+    const retired = ["screens/me-machines.tsx screens.me.machines.teams.offTitle", "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle"];
+    expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
   });
 
   it("まだやめていない確認の一覧と一致する", () => {

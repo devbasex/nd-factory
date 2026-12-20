@@ -5,6 +5,7 @@ import { resetDevice } from "./support/combos.ts";
 import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
+import { CONFIRM_CODE, firstSetupWorld } from "./support/first-setup.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { SECRETS_PROJECT, secretsWorld } from "./support/secrets-world.ts";
 
@@ -289,8 +290,150 @@ async function openMySecrets(page: Page, user: ActionCounter): Promise<Locator> 
 
 const sentItems = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
 
+// NDF の認証の許可（M2）は、本番の配信物と作り物のサーバーで、登録を終えたページから始める。認証の状態は、押した操作に合わせて変わる
+const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
+const CLAUDE_LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e802";
+const GITHUB_SITE = "https://github.com/login/device";
+const CLAUDE_SITE = "https://claude.ai/oauth/authorize?code=true&state=example";
+// NDF の認証で、GitHub と Claude の許可のページを開くボタンの名前（M2 と F1）。文言はほかの製品のページを指す
+const OPEN_GITHUB = "コードをコピーして許可の画面を開く";
+const OPEN_CLAUDE = "許可の画面を開く";
+
+// 押して開いた外のページの URL を、タブを開かずに記録する
+async function recordOpened(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript(() => {
+    const opened: string[] = [];
+    Object.assign(window, { ndOpened: opened });
+    window.open = (url?: string | URL) => (opened.push(String(url)), null);
+  });
+  return () => page.evaluate(() => (window as unknown as { ndOpened: string[] }).ndOpened);
+}
+
+// nd ランタイムが出す、ログイン 1 回だけの P-256 の公開鍵（raw を base64url にしたもの）。フロントはこれで認証コードを暗号化する
+async function machinePublicKey(): Promise<string> {
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return Buffer.from(raw).toString("base64url");
+}
+
+async function openRegistered(page: Page): Promise<{ world: LocalWorld; approveGithub: () => void }> {
+  const world = newWorld();
+  const key = await machinePublicKey();
+  const at = new Date().toISOString();
+  const status = (kind: string, name: string | null = null) => ({ kind, name, state: "ready", usage_percent: null, resets_at: null });
+  const login = (over: Record<string, unknown>) => ({ login_id: LOGIN, kind: "github", name: null, removal: false, state: "waiting", url: GITHUB_SITE, user_code: "ABCD-1234", public_key: null, problem: null, phase: null, build_steps: null, image_started_at: null, phase_reported_at: null, created_at: at, expires_at: "2099-01-03T00:10:00.000Z", ...over });
+  const done = { state: "succeeded", url: null, user_code: null, public_key: null };
+  let githubApproved = false;
+  const count = (name: string) => world.calls.filter((c) => c.name === name).length;
+  world.replies["teams.list"] = listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" }]);
+  world.replies["projects.list"] = listOf([]);
+  world.replies["machine_downloads.list"] = listOf([{ url: "https://example.com/downloads/nd-runtime.mjs", sha256: "a".repeat(64), api_endpoint: "https://api.example.com" }]);
+  world.replies["machine_registrations.create"] = { ok: true, item: { machine_id: MACHINE, code: "example-registration-code-1", confirm_code: "123456", commands: { macos: "nd-runtime setup --code example-registration-code-1", linux: "nd-runtime setup --code example-registration-code-1" }, expires_at: "2099-01-03T00:10:00.000Z" } };
+  world.replies["machine_registrations.get"] = { ok: true, item: { machine_id: MACHINE, step: "ready", name: "acme-pc", os: "linux", update: false, attempts_left: 3, containers: "ready", runtime_outdated: false, expires_at: "2099-01-03T00:10:00.000Z" } };
+  Object.defineProperty(world.replies, "ndf_auth_logins.create", { enumerable: true, get: () => ({ ok: true, item: { login_id: count("ndf_auth_logins.create") <= 1 ? LOGIN : CLAUDE_LOGIN, state: "requested" } }) });
+  world.replies["ndf_auth_logins.code"] = { ok: true, item: { login_id: CLAUDE_LOGIN, state: "sent" } };
+  // 始めたログインと、相手のサービスで許可したかに合わせて、PC が知らせる状態を変える
+  Object.defineProperty(world.replies, "ndf_auths.get", {
+    enumerable: true,
+    get: () => {
+      const auths = (statuses: unknown[], logins: unknown[]) => ({ ok: true, item: { machine_id: MACHINE, statuses, reported_at: at, running_sessions: 0, unused: [], logins } });
+      const github = githubApproved ? login(done) : login({});
+      if (count("ndf_auth_logins.create") === 0) return auths([], []);
+      if (count("ndf_auth_logins.create") === 1) return auths(githubApproved ? [status("github")] : [], [github]);
+      const claude = login({ login_id: CLAUDE_LOGIN, kind: "claude", name: "main", url: CLAUDE_SITE, user_code: null, public_key: key });
+      if (count("ndf_auth_logins.code") === 0) return auths([status("github")], [claude, github]);
+      return auths([status("github"), status("claude", "main")], [{ ...claude, ...done }, github]);
+    },
+  });
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, `${PROD}/me/machines/new`);
+  return { world, approveGithub: () => void (githubApproved = true) };
+}
+
+// 使用するチームと登録の解除（M3・M5）は、見本のデータの「所有PC」で行う
+async function openMachineItem(page: Page, user: ActionCounter, id: string): Promise<Locator> {
+  await openDummy(page);
+  const account = page.locator(".nd-account:visible");
+  await user.press(account.getByRole("button").first());
+  await user.press(account.getByRole("link", { name: "所有PC", exact: true }));
+  const item = settingsItem(page, id);
+  await user.press(item.locator("> button"));
+  return item;
+}
+
 // どの作業も、会話か一覧を開いている所から始め、終わりの表示まで進める
 const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Promise<void>> = {
+  // 「次へ」で続けて許可が始まり、GitHub はコードを写して開く 1 つのボタン、Claude は入っている名前 main で始まる。決まった行き先なので、外のリンクの確認は出ない
+  "M2 登録した PC の NDF の認証（GitHub と Claude 1 件）を許可する": async (page, user) => {
+    const opened = await recordOpened(page);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const { world, approveGithub } = await openRegistered(page);
+    const next = main(page).getByRole("link", { name: "次へ: NDF の認証を設定" });
+    await expect(next).toBeVisible({ timeout: 10_000 });
+    await user.press(next);
+    const setup = main(page).locator('[data-part="auth-setup-wizard"]');
+    const github = setup.getByRole("button", { name: OPEN_GITHUB });
+    await expect(github).toBeVisible({ timeout: 10_000 });
+    await user.press(github);
+    expect(await opened()).toEqual([GITHUB_SITE]);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("ABCD-1234");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // 相手のサービスで許可して戻る
+    approveGithub();
+    const claude = setup.getByRole("button", { name: OPEN_CLAUDE, exact: true });
+    await user.waitBack(claude);
+    expect(world.calls.filter((c) => c.name === "ndf_auth_logins.create").map((c) => c.item)).toMatchObject([
+      { machine_id: MACHINE, kind: "github" },
+      { machine_id: MACHINE, kind: "claude", name: "main" },
+    ]);
+    await user.press(claude);
+    expect(await opened()).toEqual([GITHUB_SITE, CLAUDE_SITE]);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Claude で許可し、認証コードを持って戻る
+    const code = setup.getByLabel("認証コード");
+    await user.waitBack(code);
+    await user.fill(code, "example-auth-code");
+    await user.press(setup.getByRole("button", { name: "登録", exact: true }));
+    await expect(main(page).locator('[data-part="auth-setup"]')).toContainText("の認証がそろいました", { timeout: 10_000 });
+  },
+  // チェックを外すと確認を出さずに「終わるまで続ける」でオフにする
+  "M3 使用するチームを 1 つオフにする": async (page, user) => {
+    const item = await openMachineItem(page, user, "teams");
+    const box = item.getByRole("checkbox", { name: "acme-lab" });
+    await expect(box).toBeChecked();
+    await user.press(box);
+    await expect(item).toContainText("使用するチームを保存しました");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  },
+  // 要対応があれば、アカウント欄の一番上の 1 件から、直す項目へ直に移る
+  "M4 nd ランタイムを更新する（自動の更新がオフ）": async (page, user) => {
+    const world = newWorld();
+    world.machine = { ...world.machine, runtime_outdated: true, runtime_update: { available_version: "0.2.0", supported: true, auto: false, state: null } };
+    world.replies["teams.list"] = listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" }]);
+    world.replies["projects.list"] = listOf([]);
+    world.replies["session_containers.list"] = listOf([]);
+    world.replies["session_queues.list"] = listOf([]);
+    world.replies["machine_runtime.update"] = { ok: true, item: { machine_id: MACHINE, version: "0.2.0" } };
+    await stubNetwork(page, { loginReady: true, finishLogin: true });
+    await serveLocal(page, world);
+    await signIn(page, `${PROD}/`);
+    const account = page.locator(".nd-account:visible");
+    await expect(account).toBeVisible({ timeout: 10_000 });
+    await user.press(account.getByRole("button").first());
+    await user.press(account.locator('[data-account="attention"]').getByRole("link", { name: "PC の動作環境に対応が必要です" }));
+    await user.press(settingsItem(page, "environment").locator('[data-part="runtime-update"]').getByRole("button", { name: "更新" }));
+    await expect.poll(() => called(world, "machine_runtime.update")).toBe(true);
+  },
+  // 理由の種類は「使わなくなった」を選んでおく。会話が読めなくなり戻せないので、確認は残す
+  "M5 PC の登録を解除する": async (page, user) => {
+    const item = await openMachineItem(page, user, "removal");
+    await user.press(item.getByRole("button", { name: "登録を解除", exact: true }));
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("combobox").first()).toHaveValue("no_longer_used");
+    await user.press(dialog.getByRole("button", { name: "登録を解除", exact: true }));
+    await expect(dialog).toHaveCount(0);
+  },
   // 登録を押すと、名前・値・「登録」がスクロールせずに並ぶ。ツールは選ばず、渡すプロジェクトは候補が 1 つなので選んである
   "A1 自分のシークレットを 1 件登録する": async (page, user) => {
     const world = await openWithSecrets(page);
@@ -360,6 +503,60 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(secrets.getByRole("button", { name: "登録", exact: true }));
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: SECRET_NAME })]);
+  },
+  // サインインから、セットアップの 1 つのページで最後まで進める（fewer-actions.md の「セットアップ」）。
+  // NDF の認証だけは続けて許可（R14）へ移り、そろうとセットアップへ戻る。外の手（GitHub・ターミナル・許可のページ）は数えない
+  "F1 サインインから最初のセッションを始めるまで（1 人目のオーナー・リポジトリ 1 つ・GitHub と Claude 1 件）": async (page, user) => {
+    test.setTimeout(120_000);
+    await stubNetwork(page, { loginReady: true, finishLogin: true });
+    const world = await firstSetupWorld(page);
+    await serveLocal(page, world);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(`${PROD}/`);
+    const step = (id: string) => main(page).locator(`[data-setup-step="${id}"]`);
+    // 1. サインイン
+    await user.press(page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }));
+    // 2. チームの名前が入った欄の「作成」
+    await user.press(step("team").getByRole("button", { name: "作成", exact: true }));
+    // 3. GitHub App のインストール。戻るとセットアップへ戻り、接続まで済む
+    await user.press(step("github").getByRole("button", { name: "GitHub App インストール" }));
+    await expect(step("github")).toHaveAttribute("data-step-state", "done", { timeout: 15_000 });
+    await expect(page).toHaveURL(`${PROD}/setup`);
+    // 4. PC で打つコマンドの「コピー」。5・6. 確認コードを待つ・インストールを待つ
+    await user.press(step("machine").getByRole("button", { name: "コマンドをコピー" }));
+    world.machineSide("found");
+    await user.waitBack(step("machine").locator('[data-part="confirm-code"]').filter({ hasText: CONFIRM_CODE }));
+    world.machineSide("installed");
+    const toAuth = step("auth").getByRole("link", { name: "認証を設定する" });
+    await toAuth.waitFor({ state: "visible", timeout: 15_000 });
+    await user.waitBack(toAuth);
+    // 7. NDF の認証へ。ここから 13 までは NDF の認証の続けて許可（M2）である。移ると押さずに 1 件目が始まる
+    await user.press(toAuth);
+    const wizard = main(page).locator('[data-part="auth-setup-wizard"]');
+    // 8. GitHub はコードを写して許可のページを開く 1 つのボタン。決まった行き先なので、外のリンクの確認は出ない
+    const github = wizard.getByRole("button", { name: OPEN_GITHUB });
+    await expect(github).toBeVisible({ timeout: 10_000 });
+    await user.press(github);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // 9・10. GitHub で許可して戻ると、Claude は入っている名前で始まる。その許可のページを開く
+    world.approveGithub();
+    const claude = wizard.getByRole("button", { name: OPEN_CLAUDE, exact: true });
+    await user.waitBack(claude);
+    await user.press(claude);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // 11. Claude で許可し、認証コードを持って戻る
+    const code = wizard.getByLabel("認証コード");
+    await user.waitBack(code);
+    // 12・13. 認証コードを入れて「登録」。そろうとセットアップへ戻る
+    await user.fill(code, "example-auth-code");
+    await user.press(wizard.getByRole("button", { name: "登録", exact: true }));
+    // 14. 名前・メインのリポジトリ・使う PC を見せた「プロジェクトを作成してセッションを開始」
+    const plan = step("session").locator('[data-part="first-session-plan"]');
+    await expect(plan).toContainText("acme/web", { timeout: 15_000 });
+    await expect(plan).toContainText("acme-pc");
+    await user.press(step("session").getByRole("button", { name: "プロジェクトを作成してセッションを開始" }));
+    await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible({ timeout: 10_000 });
+    expect(world.calls.filter((c) => c.name === "projects.create").map((c) => c.item)).toEqual([expect.objectContaining({ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "web", primary_repository: "acme/web" })]);
   },
   // スマートフォンの幅では、会話の下端の帯の「新しいセッション」から、一覧へ移らずに始める。横に並べる幅では、左の列の「新しいセッション」から始める
   "S1 新しいセッションを始める": async (page, user) => {

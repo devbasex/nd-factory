@@ -1389,7 +1389,7 @@
     {
       "term": "見る場所",
       "context": "local",
-      "meaning": "ndf設定で、効いている値を見る所有PC とリポジトリの組。リポジトリを選ばなければ「PC だけ」になる。値を読むコンテナはフロントが裏で決め、利用者には選ばせない。値を書く先の「設定のスコープ」とは別に選ぶ",
+      "meaning": "ndf設定で、効いている値を見る所有PC とリポジトリの組。「設定のスコープ」を先に選び、そのスコープに要るものだけを選ぶ。ユーザーでは選ばず、所有PC では所有PC だけを選んで「PC だけ」を読み、リポジトリではリポジトリと所有PC を選ぶ。値を読むコンテナはフロントが裏で決め、利用者には選ばせない",
       "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
@@ -1700,7 +1700,7 @@
       "term": "PC から転送",
       "identifier": "secret_transfer",
       "context": "project",
-      "meaning": "PC（手元のマシン）で使っている環境変数と設定のファイルを、nd ランタイムが決めた場所から探して候補にし、本人がフロントで選んで確定した分だけをシークレットに登録すること。値は確定の後に PC で読み、暗号化だけができる関数へ送る。設計だけがあり、作っていない",
+      "meaning": "PC（手元のマシン）で使っている環境変数と設定のファイルを、nd ランタイムが決めた場所から探して候補にし、本人がフロントで選んで確定した分だけをシークレットに登録すること。値は確定の後に PC で読み、暗号化だけができる関数へ送る。相談で作る転送の案はまだ無い",
       "source": "docs/nd-factory/secret-transfer.md"
     },
     {
@@ -1715,6 +1715,13 @@
       "identifier": "secret_transfer_plan",
       "context": "project",
       "meaning": "「自分の仕事」のセッションの AI が、利用者と相談して書く、どの転送の候補を・どの置き場と名前で・どの渡し方で登録するかの下書き。値を持たず、送るのは利用者がフロントで読んで確定したときだけ",
+      "source": "docs/nd-factory/secret-transfer.md"
+    },
+    {
+      "term": "受け取りの関数",
+      "identifier": "secret_intake",
+      "context": "project",
+      "meaning": "PC から転送で、nd ランタイムが確定した分の値を送る先の Lambda 関数。シークレットの鍵で暗号化だけができ、復号はできない。マシンの API の関数とは別に置き、値を受ける経路（machine.secret_transfers.deliver）はこの関数だけが持つ",
       "source": "docs/nd-factory/secret-transfer.md"
     },
     {

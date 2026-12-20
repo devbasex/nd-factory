@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
+import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
@@ -116,7 +117,13 @@ type Options = { at?: string; online?: boolean; states?: Record<string, string> 
 type Server = ReturnType<typeof serverOf>;
 
 function Panel({ client, io }: { client: RouteClient<"R14">; io: ScreenIo }) {
-  return <AuthSetupPanel client={client} io={io} setup={useAuthSetup(client, io, 5)} />;
+  const { search } = useLocation();
+  return (
+    <>
+      <AuthSetupPanel client={client} io={io} setup={useAuthSetup(client, io, 5)} />
+      <output data-part="location">{search}</output>
+    </>
+  );
 }
 function panel(server: Server, { at = "/me?item=auth", online = true, states = { [HOME]: "online", [WORK]: "online" } }: Options = {}) {
   return render(
@@ -287,19 +294,37 @@ describe("続けて許可", () => {
     expect(server.created).toEqual([]);
   });
 
-  it("1 台目の PC では、GitHub の後に Claude アカウントの名前だけを入力してもらう", async () => {
+  it("1 台目の PC では、GitHub の後に、入っている名前 main で Claude アカウントのログインを続けて始める（#1543）", async () => {
     const server = serverOf({ [WORK]: {} });
     const host = panel(server, { at: WIZARD, states: { [WORK]: "online" } });
     await until(() => expect(buttonNamed(wizard(host)!, "2 件を続けて許可")).toBeDefined());
     click(buttonNamed(wizard(host)!, "2 件を続けて許可"));
     await until(() => expect(code(host)).toBe("CODE-aul_1"));
     server.settle(WORK);
-    await until(() => expect(wizard(host)?.querySelector("form input")).not.toBeNull());
-    typeInto(wizard(host)!.querySelector("form input"), "team");
-    click(buttonNamed(wizard(host)!, "ログインを始める"));
-    await until(() => expect(server.created).toEqual(["github", "claude:team"]));
+    await until(() => expect(server.created).toEqual(["github", "claude:main"]));
+    expect(wizard(host)?.querySelector("form input")).toBeNull();
     server.settle(WORK);
     await until(() => expect(wizard(host)?.getAttribute("data-step")).toBe("finished"));
+  });
+
+  it("この PC が main を使わないにしていれば、Claude アカウントの名前を入れてもらう", async () => {
+    const server = serverOf({ [WORK]: { statuses: [status("github")], unused: [{ kind: "claude", name: "main" }] } });
+    const host = panel(server, { at: WIZARD, states: { [WORK]: "online" } });
+    await until(() => expect(buttonNamed(wizard(host)!, "1 件を続けて許可")).toBeDefined());
+    click(buttonNamed(wizard(host)!, "1 件を続けて許可"));
+    await until(() => expect(wizard(host)?.querySelector("form input")).not.toBeNull());
+    expect(server.created).toEqual([]);
+    typeInto(wizard(host)!.querySelector("form input"), "team");
+    click(buttonNamed(wizard(host)!, "ログインを始める"));
+    await until(() => expect(server.created).toEqual(["claude:team"]));
+  });
+
+  it("「次へ」が ?start=1 で開くと、押さずに 1 件目を始め、URL から start を外す（#1543）", async () => {
+    const server = serverOf({ [WORK]: {} });
+    const host = panel(server, { at: `${WIZARD}&start=1`, states: { [WORK]: "online" } });
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    expect(server.created).toEqual(["github"]);
+    expect(host.querySelector('[data-part="location"]')!.textContent).toBe(`?item=auth&machine=${WORK}`);
   });
 
   it("PC がつながっていない間は始められず、理由を出す", async () => {

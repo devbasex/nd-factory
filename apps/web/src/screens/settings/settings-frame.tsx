@@ -41,8 +41,8 @@ const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
   { tab: "ndf", key: "settings.tabs.ndf" },
 ];
 
-// 要対応の項目を開く URL
-function attentionPath(a: Attention, teamId: string | null): string {
+/** 要対応の項目を開く URL。アカウント欄の一番上の 1 件も使う */
+export function attentionPath(a: Attention, teamId: string | null): string {
   const query = new URLSearchParams({ item: a.item, ...(a.machineId === undefined ? {} : { machine: a.machineId }) });
   const base = a.tab === "me" ? routePath("R14") : a.tab === "machines" ? routePath("R19") : teamId === null ? routePath("R14") : generatePath(routePath("R9"), { teamId });
   // チームが無いときのチームの作成は、自分の所属チームの項目で行う

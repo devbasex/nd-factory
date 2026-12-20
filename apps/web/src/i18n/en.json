@@ -353,7 +353,7 @@
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
-      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container). Update it on the machine, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container, transferring from a PC). Update it on the machine, then try again",
       "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
       "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
       "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
@@ -398,7 +398,8 @@
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
-      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused"
+      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
   },
   "held": {
@@ -908,7 +909,6 @@
         "removeTitle": "Unregister this local machine?",
         "removeBody": "Unregister {{name}}. Its conversations can no longer be read",
         "removalKinds": {
-          "unselected": "Select",
           "no_longer_used": "No longer used",
           "compromised": "Stolen, lost, or suspicious"
         },
@@ -917,11 +917,11 @@
           "help": "Projects of the teams turned on can be developed on this machine. Only you can start them. All your teams are on at first. After you change this, teams you join later start off",
           "publicHelp": "The queue of a public repository develops only issues created by people with write access",
           "saved": "Saved the teams to use",
-          "off": "Turn off",
-          "offTitle": "Turn this team off?",
-          "offBody": "Sessions for projects of {{team}} can no longer be started or resumed on {{machine}}",
-          "offKeep": "Continue until they finish",
-          "offStop": "Stop (conversations and work are kept)"
+          "offHelp": "Unchecking a team turns it off right away. Running sessions continue until they finish, and new sessions can't be started or resumed.",
+          "runningNote_one": "{{count}} {{team}} session is running on this machine. It continues until it finishes.",
+          "runningNote_other": "{{count}} {{team}} sessions are running on this machine. They continue until they finish.",
+          "stopNow": "Stop now",
+          "stopped": "Stopped the running sessions. The conversations and work are kept."
         },
         "concurrency": {
           "help": "The number of issues run at the same time. Issues waiting for approval and failed ones are not counted.",
@@ -1325,15 +1325,13 @@
         },
         "github": {
           "title": "Connect GitHub",
-          "lead": "Install the GitHub App and choose the repositories to develop in. You do this in \"GitHub connection\" in the settings, then come back with \"Setup\" on the left.",
-          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait.",
-          "action": "Connect GitHub"
+          "lead": "Install the GitHub App and choose the repositories to develop in. When you finish on GitHub, you come back here and the connection is done.",
+          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait."
         },
         "machine": {
           "title": "Register a machine",
           "lead": "Claude sessions run in containers on your machine. Register one computer or a server you can reach over SSH.",
           "terminal": "This is the only time you use a terminal: you run one command.",
-          "action": "Register a machine",
           "fix": "Fix the environment"
         },
         "auth": {
@@ -1343,8 +1341,16 @@
         },
         "session": {
           "title": "Start your first session",
-          "lead": "Choose a repository and start a session. After it starts, it suggests what to do first based on the repository.",
-          "action": "Start a session"
+          "lead": "Start a session as follows. After it starts, it suggests what to do first based on the repository.",
+          "action": "Start a session",
+          "createAction": "Create the project and start a session",
+          "createPlan": "Creates the project \"{{project}}\" (main repository {{repository}}) and starts on {{machine}}.",
+          "startPlan": "Starts the project \"{{project}}\" (main repository {{repository}}) on {{machine}}.",
+          "repository": "Main repository",
+          "change": "Change",
+          "noMachine": "no machine available",
+          "noProject": "Your team has no project yet. Once a team owner creates one, you can start here.",
+          "noRepository": "No repository is chosen in the GitHub connection. Choose repositories in \"GitHub connection\" in the settings."
         }
       },
       "later": {
@@ -1883,6 +1889,31 @@
         "os_keychain": "Cannot copy, as the value is in the OS keychain",
         "local_setting": "Setting used only on the PC",
         "not_secret_like": "Does not look like a secret name"
+      },
+      "confirm_one": "Register the {{count}} chosen item",
+      "confirm_other": "Register the {{count}} chosen items",
+      "confirmed": "Registration confirmed. Results appear once the PC sends the values",
+      "select": "Register {{name}}",
+      "registered": "A secret with this name exists. Choosing it replaces the value",
+      "rename": "Name to register for {{name}}",
+      "deliveryOf": "How to pass {{name}}",
+      "duplicate": "Two chosen items have the same name. Change one of the names",
+      "resultsTitle": "Registration results",
+      "delivering": "Registers when the PC sends the values",
+      "expired": "The PC did not send the values in time. Look again and register",
+      "unknown": "Result unknown",
+      "registeredNow": "Registered",
+      "replaced": "Replaced",
+      "refused": "Not registered",
+      "problems": {
+        "name_not_allowed": "This name cannot be registered. Use NDF authentication",
+        "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Use SSO or your own sign-in",
+        "value_too_long": "Over the size limit. Keep only the items you need and enter them when adding a secret",
+        "name_taken": "A secret with this name exists. Change the name, then look again and register",
+        "not_found": "The place to register was not found. Check that you are still a team member",
+        "unreadable": "The PC could not read the value. Check it on the PC and enter it when adding a secret",
+        "not_copyable": "This candidate cannot be copied",
+        "conflict": "The secret changed during registration. Look again and register"
       }
     },
     "sharedDocuments": {
@@ -2560,7 +2591,8 @@
         "organizers_create": "If you pressed this before, the same consultation will be created twice. Send?",
         "organizer_messages_create": "If you pressed this before, the same message will be sent twice. Send?",
         "issue_requests_create": "If you pressed this before, the same issue request will be created twice. Send?",
-        "unknown": "If you pressed this before, this operation will happen twice. Send?"
+        "unknown": "If you pressed this before, this operation will happen twice. Send?",
+        "secret_transfers_create": "If you pressed this before, the same candidates will be registered twice. The second time is refused because the names exist. Send?"
       }
     },
     "busy": "Another tab is checking the result of the same operation. Try again in a moment",
@@ -3699,8 +3731,6 @@
           "ndf_mismatch": "The machine could not read the result returned by NDF. Check the versions of the nd runtime and NDF."
         },
         "remove": "Remove",
-        "removeTitle": "Remove sign-in",
-        "removeBody": "This deletes the {{name}} sign-in from this machine. To use it again, sign in again.",
         "removeRunning_one": "{{count}} session is running on this machine. Work that uses this sign-in will fail once it is removed.",
         "removeRunning_other": "{{count}} sessions are running on this machine. Work that uses this sign-in will fail once it is removed.",
         "removeRunningClaude_one": "{{count}} session is running on this machine. If it uses this Claude account, the account is kept and you will be told.",
@@ -3722,7 +3752,8 @@
         "preparingValue": "Preparing",
         "reloginNeeded": "Needs sign-in",
         "removingValue": "Removing",
-        "add": "Add"
+        "add": "Add",
+        "copyAndOpen": "Copy the code and open the approval page"
       },
       "containers": "ndf containers",
       "containersLead": "Containers whose conversations you can read in nd-factory, and also send messages and answer questions from the screen: one created automatically for each new session, and the ones you created and allowed sending for.",
@@ -3848,16 +3879,22 @@
       "count_other": "{{count}} registered"
     },
     "ndf": {
-      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change it. Repository values are changed through a pull request.",
+      "lead": "Read and change NDF settings by scope. For Machine and Repository, the value in effect at the selected place and the scope that decided it are also shown. Open a row to change it. Repository values are changed through a pull request.",
       "place": "Place",
-      "pcOnly": "None (machine only)",
       "machine": "Machine",
       "repository": "Repository",
+      "noRepository": "There is no repository to choose. Add a repository to a project, or start a session for a repository.",
       "noSession": {
         "none": "Repository values for {{repository}} can't be read because this machine has no session for it. They are read from the repository inside a session. Start a session for this repository to read them.",
         "stopped": "No session for {{repository}} is running, so the last repository values received are shown. Start a session for this repository to read the current values."
       },
       "scope": "Scope",
+      "user": {
+        "definitions": "Showing the settings of NDF {{version}} on {{name}}.",
+        "note": "User values are the same on all of your machines. Machine or repository values may take precedence. Check the value in effect under the Machine or Repository scope.",
+        "unset": "Not set",
+        "unsetDefault": "Not set (default: {{value}})"
+      },
       "scopes": {
         "default": "Default",
         "user": "User",
@@ -3931,7 +3968,8 @@
       "missing": {
         "waiting": "Reading from your machine. This can take about a minute.",
         "none": "No values have arrived for this place yet.",
-        "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready."
+        "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready.",
+        "user": "No machine has sent the setting definitions yet."
       },
       "problems": {
         "unsupported": "This version of NDF cannot show its settings. Restart the session, or start a new one, to get a newer NDF.",
@@ -3964,6 +4002,7 @@
         "removeTitle": "Remove the {{scope}} value",
         "removeNext": "After you remove the value of {{key}}, the {{scope}} value ({{value}}) takes effect at this place.",
         "removeUnknown": "This removes the value of {{key}}. The next value in effect at this place appears after the change is applied.",
+        "removeUser": "Removes the User value of {{key}}. On all of your machines, the machine or repository value, or the default, takes effect.",
         "removed": "Removal saved",
         "withdraw": "Withdraw change",
         "withdrawn": "Change withdrawn",
@@ -3975,7 +4014,7 @@
         "blocked": {
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
-          "noRepository": "To change {{scope}} values, choose a repository under Place and start a session (not a consultation) for it.",
+          "noRepository": "To change {{scope}} values, read them from a repository session. Start a session (not a consultation) for the repository on this machine.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",

@@ -20,9 +20,12 @@ export type SetupState = {
   active: boolean;
   // 設定の画面から戻ったときなどに、導入と認証を読み直す
   reload: () => void;
+  // 持ち主のチームに結んだ GitHub App の導入と、マシンごとの NDF の認証。最初のセッションのリポジトリと PC を決めるのに使う
+  installations: readonly InstallationRow[];
+  auths: ReadonlyMap<string, NdfAuths>;
 };
 
-const NO_SETUP: SetupState = { progress: null, active: false, reload: () => {} };
+const NO_SETUP: SetupState = { progress: null, active: false, reload: () => {}, installations: [], auths: new Map() };
 
 /** Ready が読んだセットアップの状態を、枠・R2・R18 へ渡す */
 export const SetupContext = createContext<SetupState>(NO_SETUP);
@@ -114,5 +117,5 @@ export function useSetupState({ client, device, deviceOpening, online, feed, tea
     () => (reading ? setupProgress({ teams, installations, machines, auths, sessions }) : null),
     [reading, teams, installations, machines, auths, sessions],
   );
-  return useMemo(() => ({ progress, active, reload: () => setAsked((n) => n + 1) }), [progress, active]);
+  return useMemo(() => ({ progress, active, reload: () => setAsked((n) => n + 1), installations: installations ?? [], auths }), [progress, active, installations, auths]);
 }

@@ -79,11 +79,13 @@ import {
   stopLeft,
   unsavedWork,
   wrapperId,
+  SECRET_TRANSFER_ENTRIES_MAX,
+  secretTransferResult,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
-import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
-import { SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
+import { SECRET_VALUE_MAX_BYTES, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
@@ -141,6 +143,10 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // PC の認証情報の候補を探す依頼を読み、候補を返す。どの依頼に返したかだけを操作の記録に残し、名前と場所は残さない
   selfScan("machine", "machine.secret_scans.list", "write"),
   selfScan("machine", "machine.secret_scans.update", "write", { auditKeys: ["machine_id", "scan_ids"] }),
+  // 確定した転送を読み、確定した候補の値を送る。どの確定に送ったかと、作るか置き換えたシークレットの ID だけを操作の記録に残し、名前・場所・値は残さない。
+  // 値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）である
+  selfScan("machine", "machine.secret_transfers.list", "write", { auditKeys: ["machine_id", "transfer_ids"] }),
+  selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -193,9 +199,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // consultation_diff は相談の push していない差分の送信と、読んだ差分の元と GitHub の先端を照らす push（#819。知らせない版のマシンでは、相談を始められない）。
 // consultation_materials は相談の「材料を足す」の写し（#820。知らせない版のマシンでは、材料を選んだ相談を始められない）。
 // handover は相談から既存のプロジェクトへ Issue を渡す指示 hand（#821。知らせない版のマシンでは、渡せない）。
+// secret_transfer は PC の認証情報を探して確定した分を送る転送（#1505。知らせない版のマシンでは、「PC から転送」で選べず、更新を案内する）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -721,6 +728,8 @@ export const heartbeatResponse = z.object({
   has_ndf_setting_changes: z.literal(true).optional(),
   // まだ候補を返していない、PC の認証情報を探す依頼がある。nd ランタイムは machine.secret_scans.list を呼ぶ
   has_secret_scans: z.literal(true).optional(),
+  // マシンがまだ値を送っていない、期限の内の転送の確定がある。nd ランタイムは machine.secret_transfers.list を呼ぶ
+  has_secret_transfers: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
   // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
@@ -822,6 +831,42 @@ export const secretScanResultsRequest = z
 export type SecretScanResultsRequest = z.infer<typeof secretScanResultsRequest>;
 // closed は、期限を過ぎたか、もう候補を受けた依頼
 export const secretScanResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ---- PC の認証情報の転送の確定と値（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」） ----
+
+// 1 回に渡す確定の数の上限。残りは次の回に渡す
+export const SECRET_TRANSFER_BATCH_MAX = 4;
+export const secretTransfersRequest = z.strictObject({});
+// 確定した候補 1 件の読み方。index は確定の候補の並びの番号。値は含まない
+export const secretTransferOrderEntry = z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), kind: secretKind, location: secretLocation, source_name: secretName.nullable() });
+export type SecretTransferOrderEntry = z.infer<typeof secretTransferOrderEntry>;
+export const secretTransferOrder = z.strictObject({ transfer_id: idOf("stf"), entries: z.array(secretTransferOrderEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) });
+export type SecretTransferOrder = z.infer<typeof secretTransferOrder>;
+// まだ値を送っていない、期限の内の確定
+export const secretTransfersResponse = z.strictObject({ transfers: z.array(secretTransferOrder).max(SECRET_TRANSFER_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+export type SecretTransfersResponse = z.infer<typeof secretTransfersResponse>;
+
+// 候補 1 件の値。読めなかったか上限を超えた候補は、値を持たずに problem を持つ。値の長さはバイトで数えるので、正しい上限は受け取りの関数が照らす。
+// 環境変数に入れられない NUL は受けない
+// eslint-disable-next-line no-control-regex
+const transferValue = z.string().min(1).max(SECRET_VALUE_MAX_BYTES).regex(/^[^\u0000]*$/);
+export const secretTransferValue = z.union([
+  z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), value: transferValue }),
+  z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), problem: z.enum(["unreadable", "value_too_long"]) }),
+]);
+export type SecretTransferValue = z.infer<typeof secretTransferValue>;
+// 確定 1 回の値。確定の候補の部分集合でなければ、受け取りの関数が全体を断る
+export const secretTransferDeliverRequest = z
+  .strictObject({ transfer_id: idOf("stf"), values: z.array(secretTransferValue).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) })
+  .refine((v) => new Set(v.values.map((value) => value.index)).size === v.values.length, { message: "index が重なる" });
+export type SecretTransferDeliverRequest = z.infer<typeof secretTransferDeliverRequest>;
+// recorded は登録を終えた（entries は確定の候補の並びの順の結果）。closed は、期限を過ぎたか、もう値を受けたか、無い確定で、何も登録していない
+export const secretTransferDeliverResponse = z.strictObject({
+  result: z.enum(["recorded", "closed"]),
+  entries: z.array(secretTransferResult.nullable()).max(SECRET_TRANSFER_ENTRIES_MAX),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SecretTransferDeliverResponse = z.infer<typeof secretTransferDeliverResponse>;
 
 // ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
 

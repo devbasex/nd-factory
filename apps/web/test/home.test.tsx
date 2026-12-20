@@ -7,6 +7,7 @@ import { AccountMenu, teamSettingsPath } from "../src/screens/frame/account-menu
 import { HomeScreen } from "../src/screens/frame/home.tsx";
 import { StatusLine } from "../src/screens/frame/status-line.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import type { Attention } from "../src/screens/settings/attention.ts";
 import { listSessions } from "../src/screens/local/session-list.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -164,9 +165,15 @@ describe("最初の画面（R2）", () => {
   });
 });
 
+// 要対応 2 件。先頭は PC の動作環境で、アカウント欄の一番上に出る
+const TWO_ATTENTIONS: readonly Attention[] = [
+  { tab: "machines", item: "environment", key: "settings.attention.machine", machineId: "mch_a" },
+  { tab: "team", item: "create", key: "settings.attention.noTeam" },
+];
+
 describe("アカウント欄", () => {
   it("設定（とその下のシークレット・通知）・マシン・ndf設定・チームへの行き先と、サインアウトを出す。所属チームとプロジェクトの一覧は出さない（#1558・#1541）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={0} signout={<button type="button">サインアウト</button>} />);
+    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={[]} signout={<button type="button">サインアウト</button>} />);
     expect(host.querySelector("button")!.textContent).toBe("acme1 チームに所属");
     click(host.querySelector("button"));
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
@@ -183,7 +190,7 @@ describe("アカウント欄", () => {
   it("チームとプロジェクトがいくつあっても、行は同じ 6 つで、「チーム」は選んだチームの「プロジェクト」の項目を開く（#1558）", () => {
     const teams = Array.from({ length: 20 }, (_, i) => ({ team_id: `team_${i}`, name: `acme-${i}` }));
     const projects = teams.flatMap((team) => [1, 2, 3].map((n) => ({ project_id: `prj_${team.team_id}_${n}`, team_id: team.team_id, name: `acme-web-${n}` })));
-    const { host } = render(<AccountMenu name="acme" teams={teams} team="team_3" projects={projects} attention={0} signout={null} />);
+    const { host } = render(<AccountMenu name="acme" teams={teams} team="team_3" projects={projects} attention={[]} signout={null} />);
     click(host.querySelector("button"));
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
@@ -197,7 +204,7 @@ describe("アカウント欄", () => {
 
   it("シークレットか通知を開いているときは、その行だけを今いる所として示す（#1541）", () => {
     const current = (at: string) => {
-      const { host } = render(<AccountMenu name="acme" teams={[]} attention={0} signout={null} />, {}, at);
+      const { host } = render(<AccountMenu name="acme" teams={[]} attention={[]} signout={null} />, {}, at);
       click(host.querySelector("button"));
       return [...host.querySelectorAll('a[aria-current="page"]')].map((a) => a.textContent);
     };
@@ -219,14 +226,14 @@ describe("アカウント欄", () => {
   });
 
   it("席のあるチームが無いときは、「チーム」の行を出さない（#1558）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[]} team={null} projects={[]} attention={0} signout={null} />);
+    const { host } = render(<AccountMenu name="acme" teams={[]} team={null} projects={[]} attention={[]} signout={null} />);
     click(host.querySelector("button"));
     expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["設定", "シークレット", "通知", "所有PC", "ndf設定"]);
     expect(teamSettingsPath(null, [{ project_id: "prj_web", team_id: "team_a" }])).toBeNull();
   });
 
   it("設定の要対応の件数を、欄と「設定」の行に出す。0 件なら出さない（#621）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[]} attention={2} signout={null} />);
+    const { host } = render(<AccountMenu name="acme" teams={[]} attention={TWO_ATTENTIONS} signout={null} />);
     expect(host.querySelector('[data-count="settings"]')!.textContent).toBe("2");
     expect(host.querySelector("button")!.textContent).toContain("要対応 2 件");
     click(host.querySelector("button"));
@@ -234,8 +241,19 @@ describe("アカウント欄", () => {
     expect(settings.textContent).toBe("設定2要対応 2 件");
   });
 
+  it("要対応があれば、一番上に先頭の 1 件だけを出し、直す項目へ直に移る。無ければ出さない（#1543）", () => {
+    const { host } = render(<AccountMenu name="acme" teams={[]} attention={TWO_ATTENTIONS} signout={null} />);
+    click(host.querySelector("button"));
+    const top = host.querySelectorAll('[data-account="attention"] a');
+    expect([...top].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["PC の動作環境に対応が必要です", "/me/machines?item=environment&machine=mch_a"]]);
+    expect(host.querySelector("a")).toBe(top[0]);
+    const none = render(<AccountMenu name="acme" teams={[]} attention={[]} signout={null} />).host;
+    click(none.querySelector("button"));
+    expect(none.querySelector('[data-account="attention"]')).toBeNull();
+  });
+
   it("ヘッダーに置くと、マークと要対応の件数だけを見せ、名前は読み上げに回し、同じ行き先を開く（#995）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={2} signout={<button type="button">サインアウト</button>} place="header" />);
+    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={TWO_ATTENTIONS} signout={<button type="button">サインアウト</button>} place="header" />);
     const button = host.querySelector(".nd-account > button")!;
     expect(button.getAttribute("data-nav")).toBe("account");
     expect(button.querySelector("svg")).not.toBeNull();
@@ -245,6 +263,7 @@ describe("アカウント欄", () => {
     expect(button.textContent).not.toContain("チームに所属");
     click(button);
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["PC の動作環境に対応が必要です", "/me/machines?item=environment&machine=mch_a"],
       ["設定2要対応 2 件", "/me"],
       ["シークレット", "/me?item=secrets"],
       ["通知", "/me?item=notifications"],
@@ -256,7 +275,7 @@ describe("アカウント欄", () => {
   });
 
   it("ヘッダーのマークは、要対応が 0 件なら件数を出さない", () => {
-    const { host } = render(<AccountMenu name={null} teams={null} attention={0} signout={null} place="header" />);
+    const { host } = render(<AccountMenu name={null} teams={null} attention={[]} signout={null} place="header" />);
     expect(host.querySelector("[data-count]")).toBeNull();
     expect(host.querySelector(".nd-account > button")!.textContent).toBe("アカウント");
   });

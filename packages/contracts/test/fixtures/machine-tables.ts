@@ -21,3 +21,13 @@ export const MACHINE_API_GRANTS: TableGrants = {
   // 始める指示に載せる持ち主の対話の言語（#1265）
   users: ["GetItem"],
 };
+
+// PC から転送の値を受ける関数（secret-intake-fn。#1505）が触ってよいテーブルと操作。マシンの要求の照合（表 local と記録）と、
+// 確定した本人として登録するための席・プロジェクトの読み出しと照らし、表 secrets の書き込みだけ。復号の権限は KMS の側で持たない
+export const SECRET_INTAKE_GRANTS: TableGrants = {
+  local: READ_WRITE,
+  audit: ["PutItem"],
+  teams: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],
+  projects: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],
+  secrets: ["GetItem", "Query", "PutItem", "UpdateItem", "ConditionCheckItem"],
+};
