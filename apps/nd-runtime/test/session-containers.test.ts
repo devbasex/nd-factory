@@ -2599,6 +2599,7 @@ esac
     const place = (given: unknown) =>
       new Promise((resolve) => {
         const child = execFile("bash", [script, "secrets"], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets } }, (error) => resolve(error === null ? 0 : error.code));
+        child.stdin?.on("error", () => undefined); // 入力を読まずに終わった子の EPIPE は終了コードで見る
         child.stdin?.end(JSON.stringify(given));
       });
     await place([{ name: "ACME_OLD", kind: "file", value: "old" }]);
@@ -2623,6 +2624,7 @@ esac
     const exec = async (file: string, args: readonly string[], { input = "", more = {} }: { input?: string; more?: Record<string, string> } = {}): Promise<{ code: number; stdout: string; stderr: string }> =>
       await new Promise((resolve) => {
         const child = execFile(file, args, { env: { ...vars(), ...more } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code), stdout, stderr }));
+        child.stdin?.on("error", () => undefined); // 入力を読まずに終わった子の EPIPE は終了コードで見る
         child.stdin?.end(input);
       });
     const place = async (given: unknown): Promise<void> => expect((await exec("bash", [script, "secrets"], { input: JSON.stringify(given) })).code).toBe(0);
@@ -2711,6 +2713,7 @@ esac
     const cloud = (how: string, given?: CloudTokens) =>
       new Promise((resolve) => {
         const child = execFile("bash", [script, "cloud", how], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets } }, (error) => resolve(error === null ? 0 : error.code));
+        child.stdin?.on("error", () => undefined); // 入力を読まずに終わった子の EPIPE は終了コードで見る
         child.stdin?.end(given === undefined ? "" : JSON.stringify(given));
       });
     const dir = join(secrets, "cloud");
@@ -2722,7 +2725,11 @@ esac
     expect(await cloud("write", given)).toBe(0);
     expect([await readFile(join(dir, "aws-token"), "utf8"), await readFile(join(dir, "gcp-token"), "utf8"), await readFile(join(dir, "gcp-credentials.json"), "utf8"), (await stat(join(dir, "aws-token"))).mode & 0o777]).toEqual(["acme-aws-token", "acme-gcp-token", '{"type":"external_account"}', 0o600]);
     // 同じ名前のシークレットを優先する
-    await new Promise((resolve) => execFile("bash", [script, "secrets"], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets } }, resolve).stdin?.end(JSON.stringify([{ name: "AWS_ROLE_SESSION_NAME", kind: "env", value: "acme-own" }])));
+    await new Promise((resolve) => {
+      const child = execFile("bash", [script, "secrets"], { env: { PATH: env["PATH"] ?? "", ND_SECRETS: secrets } }, resolve);
+      child.stdin?.on("error", () => undefined); // 入力を読まずに終わった子の EPIPE は終了コードで見る
+      child.stdin?.end(JSON.stringify([{ name: "AWS_ROLE_SESSION_NAME", kind: "env", value: "acme-own" }]));
+    });
     const { environment } = await spawned(resolved(350_000), { vars: { ND_SECRETS: secrets } });
     expect(environment).toMatchObject({
       AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/acme-deploy",
