@@ -8,6 +8,7 @@ import {
   QUEUE_STEPS_MAX,
   QUEUE_TALKS_MAX,
   QUEUE_TITLE_MAX,
+  QUEUE_VERIFIES_MAX,
   talkId,
   type QueueItem,
   queueItem,
@@ -140,10 +141,12 @@ const queueItemSchema = z.looseObject({
   reason: looseText,
   title: looseText,
   position: looseInt,
-  // 確認の Issue が確かめる元の Issue の番号（#1580）。返さない前の NDF では無い
-  verifies: looseInt,
+  // 確認の Issue が確かめる元の Issue の番号の一覧（#1580）。返さない前の NDF では無い
+  verifies: z.array(z.unknown()).nullish().catch(null),
   // 項目が無い（前の NDF）と、形の違うものを分ける
   waits: z.array(z.unknown()).optional().catch(undefined),
+  // locked の項目の、ロックを持つマシンと今の工程。マシンの名前はフロントに出さないので読まない（#1658）
+  holder: z.looseObject({ step: looseText }).optional().catch(undefined),
 });
 
 const stepSchema = z.looseObject({
@@ -209,11 +212,17 @@ const repoName = (path: string): string => cut(posix.basename(path) || "-", 128)
 /** 最後の行の JSON。渡したシークレットの値を、切る前に伏せる */
 const lastJson = (stdout: string, mask: Mask): unknown => JSON.parse(stdout.trim().split("\n").at(-1) ?? "", (_key, value: unknown) => (typeof value === "string" ? mask(value) : value));
 
+/** 確認の Issue が確かめる元の Issue の番号。1 以上の整数だけを、重ねず小さい順に、上限まで。1 つも無ければ項目を付けない */
+function verifiesOf(raw: readonly unknown[] | null | undefined): { verifies?: number[] } {
+  const numbers = [...new Set((raw ?? []).filter((n): n is number => Number.isInteger(n) && (n as number) >= 1))].sort((a, b) => a - b).slice(0, QUEUE_VERIFIES_MAX);
+  return numbers.length === 0 ? {} : { verifies: numbers };
+}
+
 /** キューの 1 件。形が違えば null */
 function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { kind, name, repo, result, reason, title, position, waits, verifies } = parsed.data;
+  const { kind, name, repo, result, reason, title, position, waits, verifies, holder } = parsed.data;
   const item = queueItem.safeParse({
     kind: word(kind),
     repo: repoName(repo),
@@ -223,7 +232,8 @@ function queueItemOf(raw: unknown): QueueItem | null {
     reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
     position: atLeast(position, 1),
-    ...(verifies != null && verifies >= 1 ? { verifies } : {}),
+    ...verifiesOf(verifies),
+    ...(holder === undefined ? {} : { holder: { step: holder.step == null || holder.step === "" ? null : cut(holder.step, 64) } }),
     waits:
       waits === undefined
         ? null

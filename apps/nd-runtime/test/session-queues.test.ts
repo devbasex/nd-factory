@@ -231,14 +231,17 @@ describe("readSessionQueue", () => {
     expect(renamed.calls.some((c) => c.includes("queue"))).toBe(false);
   });
 
-  it("並び順を受ける版の NDF（12.4.31 から）のときだけ order を送り、確認の Issue には確かめる元の番号を添える（#1580）", async () => {
-    const verify = { kind: "issue", name: "#14", repo: "/work/acme-app", result: "queued", reason: null, title: "#12 の確かめ", position: 2, waits: [{ kind: "slot" }], verifies: 12 };
+  it("並び順を受ける版の NDF（12.4.31 から）のときだけ order を送り、確認の Issue には確かめる元の番号の一覧を、重ねず小さい順に添える（#1580）", async () => {
+    // NDF は確かめの Issue を環境ごとに 1 つ起票し、複数の元の Issue をまとめる（devbasex/ai-plugins#6667）。整数でない値は落とす
+    const verify = { kind: "issue", name: "#14", repo: "/work/acme-app", result: "queued", reason: null, title: "マージ後の確かめ（環境 ci）", position: 2, waits: [{ kind: "slot" }], verifies: [12, 9, 12, 0, "x"], environment: "ci" };
+    const empty = { ...verify, name: "#15", verifies: [] };
     const isVersion = (command: readonly string[]): boolean => command.join(" ") === "ndf --version";
     const versioned = (version: string, status: unknown) => fakeDocker((_c, command) => (isVersion(command) ? ({ code: 0, stdout: `ndf ${version}\n`, stderr: "" }) : isQueue(command) ? ok(status) : ok(RUNS)));
-    const takes = versioned("12.4.31", { ...NEW_QUEUE, items: [...NEW_QUEUE.items, verify] });
+    const takes = versioned("12.4.31", { ...NEW_QUEUE, items: [...NEW_QUEUE.items, verify, empty] });
     const queue = await readSessionQueue(takes.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
     expect(queue).toMatchObject({ order: true });
-    expect(queue?.items.find((item) => item.name === "#14")).toMatchObject({ verifies: 12, position: 2 });
+    expect(queue?.items.find((item) => item.name === "#14")).toMatchObject({ verifies: [9, 12], position: 2 });
+    expect(queue?.items.find((item) => item.name === "#15")).not.toHaveProperty("verifies");
     expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("verifies");
     expect((await readSessionQueue(versioned("13.0.0", NEW_QUEUE).docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))?.order).toBe(true);
     // 受けない前の版・版を読めない版・待機中の項目が無いとき・前の名前（ndf queue）の版では送らない
@@ -251,6 +254,15 @@ describe("readSessionQueue", () => {
     const refused: CommandResult = { code: 2, stdout: JSON.stringify({ cause: { kind: "invalid" } }), stderr: "" };
     const old = fakeDocker((_c, command) => (isVersion(command) ? ({ code: 0, stdout: "ndf 12.4.31\n", stderr: "" }) : isQueue(command) ? refused : command.includes("queue") ? ok(OLD_QUEUE) : ok(RUNS)));
     expect(await readSessionQueue(old.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
+  });
+
+  it("ほかのマシンが流している Issue（locked）には、ロックを持つマシンの今の工程だけを添え、マシンの名前は送らない（#1658）", async () => {
+    const locked = (name: string, step: string | null) => ({ kind: "issue", name, repo: "/work/acme-app", result: "locked", reason: "他のマシン pc-2 が流している", title: null, position: null, holder: { machine: "pc-2", step, progressed_at: null } });
+    const docker = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [...NEW_QUEUE.items, locked("#6674", "merge"), locked("#6675", null)] }) : ok(RUNS)));
+    const queue = await readSessionQueue(docker.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.items.find((item) => item.name === "#6674")?.holder).toEqual({ step: "merge" });
+    expect(queue?.items.find((item) => item.name === "#6675")?.holder).toEqual({ step: null });
+    expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("holder");
   });
 
   describe("コンテナの既定の場所が git の外（#905）", () => {

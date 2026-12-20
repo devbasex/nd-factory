@@ -20,8 +20,9 @@
     // （src/routes/route-operations.generated.ts）だけで、ルートごとのクライアント（src/app/operations.ts）が読む。
     // 入口（package.json の exports など）にされても使われない書き出しを落とすよう、入口のファイルの書き出しも照らす
     "apps/web": {
-      // Service Worker は scripts/build-sw.ts が、エディターのページの 3 つの起点は scripts/build-editor.ts が束ねる起点で、import では辿れない
-      "entry": ["src/sw/service-worker.ts!", "src/editor-page/loader.ts!", "src/editor-page/frame.ts!", "src/editor-page/service-worker.ts!"],
+      // Service Worker は scripts/build-sw.ts が、エディターのページの 3 つの起点は scripts/build-editor.ts が束ねる起点で、import では辿れない。
+      // 開いた直後に配色テーマを付けるスクリプトは scripts/theme-boot-plugin.ts がファイルとして読む
+      "entry": ["src/sw/service-worker.ts!", "src/editor-page/loader.ts!", "src/editor-page/frame.ts!", "src/editor-page/service-worker.ts!", "src/ui/theme-boot.ts!"],
       "includeEntryExports": true,
       // production の検査は配る src を対象にし、生成のスクリプト・e2e・テストの部品を数えない（#12）
       "project": [

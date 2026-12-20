@@ -2,15 +2,16 @@ import type { ListRow } from "../../app/operations.ts";
 import type { NdfAuths } from "../me-ndf-auths.tsx";
 import { machineNeedsAction } from "../settings/attention.ts";
 
-// サインイン直後のセットアップ（R18。web-screens.md の「サインイン直後のセットアップ」）の 5 つのステップを、今の状態から決める。
-// 保存した印は使わない。途中で閉じても、別の端末で進めても、開き直すと今の状態から続きが出る
+// サインイン直後のセットアップ（R18。web-screens.md の「サインイン直後のセットアップ」）の 6 つのステップを、今の状態から決める。
+// 保存した印は使わない。途中で閉じても、別の端末で進めても、開き直すと今の状態から続きが出る。
+// ただし ndf-home を作成（home）は、作ったかをサーバーが知らない（GitHub App を入れる前）ので、この端末で「GitHub で作る」か「あとで作る」を押したかで決める
 
 type MachineRow = ListRow<"machines.list">;
 type TeamRow = Pick<ListRow<"teams.list">, "team_id" | "name" | "my_role">;
 type InstallationRow = Pick<ListRow<"github_installations.list">, "team_id" | "state">;
 
-/** ステップ。最初の 1 人は team・github・machine・auth・session、招待された人は join・machine・auth・session */
-export type SetupStepId = "team" | "join" | "github" | "machine" | "auth" | "session";
+/** ステップ。最初の 1 人は team・home・github・machine・auth・session、招待された人は join・machine・auth・session */
+export type SetupStepId = "team" | "join" | "home" | "github" | "machine" | "auth" | "session";
 
 /** done は済んだ、open は今進められる、blocked は前のステップを待つ（blockedBy が待つステップ） */
 export type SetupStep = { id: SetupStepId; state: "done" | "open" | "blocked"; blockedBy?: SetupStepId };
@@ -26,6 +27,8 @@ export type SetupFacts = {
   auths: ReadonlyMap<string, NdfAuths>;
   // 自分のセッション（会話とセッションのコンテナ）の数。読めていなければ null
   sessions: number | null;
+  // この端末で ndf-home の「GitHub で作る」か「あとで作る」を押したか
+  homePassed: boolean;
 };
 
 export type SetupProgress = {
@@ -65,6 +68,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress | null {
   const done: Record<SetupStepId, boolean> = {
     team: teams.length > 0,
     join: invited,
+    home: facts.homePassed,
     // 組織の管理者の承認を待つ間は、導入がまだ無いので済んでいない
     github: (facts.installations ?? []).some((i) => owned.has(i.team_id) && i.state === "active"),
     machine: usable.length > 0,
@@ -75,12 +79,13 @@ export function setupProgress(facts: SetupFacts): SetupProgress | null {
   const needs: Record<SetupStepId, readonly SetupStepId[]> = {
     team: [],
     join: [],
+    home: [],
     github: ["team"],
     machine: [],
     auth: ["machine"],
     session: invited ? ["machine", "auth"] : ["team", "github", "machine", "auth"],
   };
-  const ids: readonly SetupStepId[] = invited ? ["join", "machine", "auth", "session"] : ["team", "github", "machine", "auth", "session"];
+  const ids: readonly SetupStepId[] = invited ? ["join", "machine", "auth", "session"] : ["team", "home", "github", "machine", "auth", "session"];
   const steps = ids.map((id): SetupStep => {
     if (done[id]) return { id, state: "done" };
     const waiting = needs[id].find((need) => !done[need]);

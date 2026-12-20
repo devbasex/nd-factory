@@ -21,6 +21,7 @@ import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
 import { availableRepositories, installationsSpec } from "./project-new-github.tsx";
 import { CloudFederationSection } from "./cloud-federation.tsx";
+import { SessionImageSection } from "./project-session-image.tsx";
 import { SecretList } from "./secrets.tsx";
 import { PaneHeading } from "./settings/settings-pane.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
@@ -525,6 +526,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
   else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (detail === null || project === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else {
+    const primary = detail.repositories.find((r) => r.primary);
     body = (
       <div data-state="rows">
         {created ? (
@@ -541,6 +543,7 @@ export function ProjectSettingsScreen({ client, io, frame, params }: RouteScreen
           <h2>{t("settings.secrets.title")}</h2>
           <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} />
         </section>
+        {owner && primary !== undefined ? <SessionImageSection projectId={project.project_id} repository={primary.github_repo} client={client} io={io} returnTo={returnTo} /> : null}
         {project.cloud_federation === null ? null : <CloudFederationSection project={project} federation={project.cloud_federation} owner={owner} action={action} online={online} />}
         <AssignmentSection
           read={{ client, io, returnTo }}

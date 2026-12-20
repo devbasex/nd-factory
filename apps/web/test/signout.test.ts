@@ -36,6 +36,7 @@ const selfWith = (deletePending: boolean) =>
     locale: "ja",
     conversation_language: "ja",
     time_zone: "Asia/Tokyo",
+    color_theme: "standard",
     created_at: "2026-01-02T03:04:05.000Z",
     logins: [{ idp: ITEM.idp, subject: ITEM.subject, account_label: "ops@example.com", is_current: true, bound_auth_time: ITEM.bound_auth_time, delete_pending: deletePending }],
     version: 1,

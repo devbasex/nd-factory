@@ -5,22 +5,23 @@
 <title>パネルの中のエディター（CodeMirror 6 の案）のモック</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-/* 色と大きさは apps/web/src/ui/tokens.generated.css と同じ値にそろえる。色分けの色だけはエディターの配色の案で、#1586（配色テーマ）で同じトークンに寄せる */
+/* 色と大きさは apps/web/src/ui/tokens.generated.css と panels/ のモックと同じ値にそろえる。色分けの色だけはエディターの配色の案で、#1586（配色テーマ）で同じトークンに寄せる */
 :root {
   color-scheme: light dark;
   --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
-  --selected: light-dark(#ebe7db, #383733); --hover: light-dark(#efece3, #30302d);
+  --selected: light-dark(#ebe7db, #383733); --hover: light-dark(#efede6, #3a3936);
   --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
   --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624); --focus: light-dark(#2563eb, #93c5fd);
   --header: #2b2a27; --header-text: #f9fafb;
   --warn-bg: light-dark(#fef9c3, #3a3210); --warn-text: light-dark(#713f12, #fde68a);
-  --add-bg: light-dark(#dcfce7, #1f3a2a); --del-bg: light-dark(#fee2e2, #4a2424);
+  --ok: light-dark(#dcfce7, #1f3a2a); --ng: light-dark(#fee2e2, #4a2424);
   --kw: light-dark(#9c4424, #eb9a7b); --str: light-dark(#166534, #86efac); --cm: light-dark(#6b7280, #8b93a5); --num: light-dark(#1e3a8a, #93c5fd);
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace; --target: 32px;
 }
 :root[data-color=light] { color-scheme: light }
 :root[data-color=dark] { color-scheme: dark }
 * { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
 body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0 }
 ul, ol { list-style: none }
@@ -30,39 +31,75 @@ button.pri { background: var(--pri); color: var(--onpri); border-color: var(--pr
 button.plain { border-color: transparent; background: transparent }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
 
-/* モックの操作。実際のフロントには出さない */
-.tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: var(--header); color: var(--header-text) }
+/* モックの操作。実際のフロントには出さない（panels/ のモックと同じ見た目） */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 12px; background: var(--header); color: var(--header-text); border-bottom: 2px dashed var(--header-text) }
 .tools h1 { font-size: 14px }
-.tools label { display: flex; align-items: center; gap: 6px }
-.tools select { min-height: 32px; font: inherit }
+.tools label { display: flex; align-items: center; gap: 4px }
+.tools select { min-height: 32px; font: inherit; color: #1f1e1c; background: #f9fafb; border: 1px solid #888; border-radius: 6px; padding: 0 6px }
 .lead { padding: 8px 16px; color: var(--muted); font-size: 12px; max-width: 1100px }
 
 .stage { padding: 16px }
 .screen { width: 1180px; max-width: 100%; height: 680px; border: 1px solid var(--border); background: var(--ground); display: flex; flex-direction: column; overflow: hidden }
 [data-view=phone] .screen { width: 390px; height: 760px; --target: 44px }
-.bar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; background: var(--header); color: var(--header-text); font-weight: 700; flex: none }
-.bar .grow { flex: 1 }
-.body { flex: 1; display: flex; min-height: 0 }
-.sessions { width: 200px; background: var(--side); border-right: 1px solid var(--border); padding: 8px; flex: none }
-.sessions li { padding: 6px 8px; border-radius: 6px; font-size: 13px }
-.sessions li[aria-current] { background: var(--selected); font-weight: 600 }
-.chat { flex: 2 1 0; min-width: 400px; display: flex; flex-direction: column; border-right: 1px solid var(--border) }
-.chat .head { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border) }
-.chat .head b { margin-right: auto }
-.chat .log { flex: 1; padding: 12px; display: grid; gap: 10px; align-content: start; overflow: auto }
-.msg { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px }
-.msg a { color: var(--pri) }
-.chat .input { margin: 8px 12px 12px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; color: var(--muted); background: var(--surface) }
-[data-wide=on] .chat { display: none }
-[data-view=phone] .sessions, [data-view=phone] .chat { display: none }
 
-/* パネル: 見出しのタブ（進捗はいつも出し、開いている中身を 2 つ目に出す）。#1589 のパネルの見出しと同じ形にする */
-.panel { flex: 3 1 0; display: flex; flex-direction: column; background: var(--surface); min-width: 0 }
-.ptabs { display: flex; align-items: stretch; gap: 2px; height: 36px; border-bottom: 1px solid var(--border); background: var(--side); flex: none; padding-left: 4px }
-[data-view=phone] .ptabs { height: 44px }
-.ptabs [role=tab] { border: 0; border-radius: 0; background: transparent; padding: 0 12px; color: var(--muted); border-bottom: 2px solid transparent }
-.ptabs [role=tab][aria-selected=true] { color: var(--text); border-bottom-color: var(--pri); background: var(--surface) }
-.ptabs .grow { flex: 1 }
+/* ヘッダーと状態の帯。#1589 のパネルの配置のモック（panels/）と同じ形 */
+.top { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; background: var(--header); color: var(--header-text); flex: none }
+.top .logo { font-weight: 700; white-space: nowrap }
+[data-view=phone] .top { gap: 4px; white-space: nowrap }
+.top .grow { flex: 1 }
+.top button { display: inline-flex; align-items: center; min-height: 36px; min-width: 36px; padding: 0 8px; border: 1px solid #555; border-radius: 6px; background: transparent; color: var(--header-text) }
+[data-view=phone] .top button { min-height: 44px; min-width: 44px }
+.top .count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 4px; border-radius: 9px; background: var(--pri); color: var(--onpri); font-size: 12px }
+.appstatus { display: flex; gap: 16px; padding: 2px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; flex: none }
+[data-view=phone] .appstatus { display: none }
+
+/* パネルの配置: 組がタブの列を持つ。左にセッション、真ん中に会話、右にエディター（進捗と同じ組） */
+.dock { flex: 1; display: flex; min-height: 0; overflow: hidden }
+.cell { display: flex; min-height: 0; min-width: 0; overflow: hidden }
+.sash { flex: 0 0 6px; background: var(--border) }
+.group { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--ground) }
+.group.focus > .tabs { box-shadow: inset 0 2px 0 var(--pri) }
+.tabs { display: flex; align-items: stretch; min-height: 36px; background: var(--side); border-bottom: 1px solid var(--border); flex: none }
+.tablist { display: flex; flex: 1; overflow-x: auto; scrollbar-width: thin }
+.tab { display: flex; align-items: center; max-width: 220px; padding-right: 4px; border-right: 1px solid var(--border); color: var(--muted); white-space: nowrap }
+.tab [role=tab] { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 4px 0 10px; border: 0; border-radius: 0; background: transparent; color: inherit; white-space: nowrap; overflow: hidden }
+.tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis }
+.tab.on { background: var(--ground); color: var(--text) }
+.tab .x { display: inline-flex; align-items: center; justify-content: center; width: 24px; min-height: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted) }
+.tab .x:hover { background: var(--hover) }
+.gmenu { flex: none; width: 36px; border: 0; border-radius: 0; background: transparent }
+.gbody { position: relative; flex: 1; display: flex; flex-direction: column; overflow: auto; min-height: 0 }
+.menu { position: absolute; z-index: 10; right: 4px; top: 4px; display: grid; min-width: 13rem; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0003 }
+.menu button { border: 0; text-align: left; background: transparent }
+.menu button:hover { background: var(--hover) }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none }
+.dot.need { background: var(--pri) } .dot.run { background: var(--focus) } .dot.idle { background: var(--border) }
+.btn { display: inline-flex; align-items: center; justify-content: center; border-radius: 8px }
+[data-view=phone] .btn { min-height: 44px }
+.pad { padding: 10px 12px }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left }
+.row.on { background: var(--hover); font-weight: 700 }
+.row small { color: var(--muted) }
+.sec { margin: 10px 0 4px; color: var(--muted); font-size: 12px }
+.chead { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: none }
+.chead strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.band { padding: 4px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; flex: none }
+.msgs { flex: 1; display: grid; gap: 10px; padding: 12px; align-content: start }
+.msg { padding: 8px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px }
+.msg.me { justify-self: end; background: var(--hover) }
+.msg a { color: var(--pri) }
+.composer { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); flex: none }
+.composer span { flex: 1; min-height: 40px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted) }
+.follow { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); flex: none }
+.follow b { color: var(--text) }
+
+/* スマートフォン（640 px 未満）: パネルを 1 つずつ出し、下端に「一覧」と「新しいセッション」を留める */
+.single { flex: 1; display: flex; flex-direction: column; min-height: 0 }
+.single > .title { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; border-bottom: 1px solid var(--border); flex: none }
+.single > .title strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.bottom { display: flex; border-top: 1px solid var(--border); background: var(--surface); flex: none }
+.bottom button { flex: 1; min-height: 48px; border: 0; border-radius: 0; background: transparent }
+.bottom button + button { border-left: 1px solid var(--border) }
 
 /* エディター */
 .ed { flex: 1; display: flex; flex-direction: column; min-height: 0 }
@@ -97,15 +134,15 @@ button.plain { border-color: transparent; background: transparent }
 .code .ln span { white-space: pre; flex: 1 }
 [data-view=phone] .code .ln span { white-space: pre-wrap; word-break: break-all }
 .code .ln.hit { background: var(--selected) }
-.code .ln.add { background: var(--add-bg) } .code .ln.del { background: var(--del-bg) }
+.code .ln.add { background: var(--ok) } .code .ln.del { background: var(--ng) }
 .k { color: var(--kw) } .s { color: var(--str) } .c { color: var(--cm) } .n { color: var(--num) }
 .diff { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0 }
 .diff > div { overflow: auto; display: flex; flex-direction: column } .diff > div + div { border-left: 1px solid var(--border) }
 .diff h4 { margin: 0; font-size: 12px; padding: 4px 10px; color: var(--muted); border-bottom: 1px solid var(--border) }
 [data-view=phone] .diff { grid-template-columns: 1fr }
 [data-view=phone] .diff > div + div { border-left: 0; border-top: 1px solid var(--border) }
-.status { display: flex; gap: 12px; align-items: center; height: 24px; padding: 0 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); flex: none }
-.status .grow { flex: 1 }
+.edstatus { display: flex; gap: 12px; align-items: center; height: 24px; padding: 0 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); flex: none }
+.edstatus .grow { flex: 1 }
 .empty { margin: auto; text-align: center; display: grid; gap: 10px; justify-items: center; padding: 24px; max-width: 360px }
 .empty p { color: var(--muted) }
 
@@ -116,7 +153,11 @@ button.plain { border-color: transparent; background: transparent }
 [data-view=phone] .mswitch button[aria-pressed=true] { background: var(--selected); font-weight: 600 }
 [data-view=phone] .side { width: auto; flex: 1; border-right: 0 }
 [data-view=phone][data-pane=doc] .side, [data-view=phone][data-pane=side] .doc { display: none }
-[data-view=phone] .status { height: auto; padding: 6px 8px; gap: 8px }
+[data-view=phone] .edstatus { height: auto; padding: 6px 8px; gap: 8px }
+.phone-only { display: none }
+.single > .title.phone-only { display: none }
+[data-view=phone] .phone-only, [data-view=phone] .single > .title.phone-only { display: flex }
+[data-view=phone] .side-cell, [data-view=phone] .pc-only, [data-wide=on] .side-cell { display: none }
 .savebtn { display: none }
 [data-view=phone] .savebtn { display: inline-flex; align-items: center }
 [data-view=phone] .wideonly { display: none }
@@ -135,34 +176,56 @@ button.plain { border-color: transparent; background: transparent }
     <option value="readonly">AI が作業中（読むだけ）</option>
     <option value="stopped">開けない（セッションが停止中）</option>
   </select></label>
-  <label><input type="checkbox" id="wide"> 広げる（会話を隠す・PC だけ）</label>
+  <label><input type="checkbox" id="wide"> 最大化する（PC だけ）</label>
 </div>
 <p class="lead">設計は <code>docs/nd-factory/detail/session-editor.md</code> の「軽いエディターに替える（承認を待つ設計）」。いちばん上の帯（モックの操作）と、この説明は、実際のフロントには出さない。中身は作り物で、押すと動くのはツリー・ファイルの名前で開く・タブ・保存・検索の結果・差分の選択だけである。</p>
 
 <div class="stage">
 <div class="screen" id="screen">
-  <div class="bar"><span>nd-factory</span><span class="grow"></span><span style="font-weight:400;font-size:12px">acme/sample-app</span></div>
-  <div class="body">
-    <nav class="sessions" aria-label="セッション"><ul><li aria-current="true">sample-app</li><li>ndf-home</li><li>docs-site</li></ul></nav>
-    <section class="chat" aria-label="会話">
-      <div class="head"><b>sample-app</b><button class="plain" aria-label="メニュー">⋯</button><button aria-pressed="true">エディター</button></div>
-      <div class="log">
-        <p class="msg">サインインのページの文言を直しました。<a href="#" data-open="apps/web/src/login.tsx" data-line="12">apps/web/src/login.tsx:12</a></p>
-        <p class="msg">テストも足しています。<a href="#" data-open="apps/web/test/login.test.ts" data-line="4">apps/web/test/login.test.ts:4</a></p>
+  <header class="top">
+    <span class="logo">nd-factory</span>
+    <button type="button">すべてのチーム ▾</button>
+    <span class="grow"></span>
+    <button type="button" aria-label="検索・コマンド">⌕</button>
+    <button type="button" aria-label="承認待ち・問い合わせ"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/></svg><span class="count">1</span></button>
+    <button type="button" aria-label="アカウント"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></button>
+  </header>
+  <div class="dock">
+    <div class="cell side-cell" style="flex:17 1 0"><section class="group" aria-label="セッション">
+      <div class="tabs"><div class="tablist" role="tablist"><div class="tab on"><button type="button" role="tab" aria-selected="true"><span>セッション</span></button><button type="button" class="x" aria-label="セッション を閉じる">×</button></div></div><button type="button" class="gmenu" aria-label="パネルの操作">⋯</button></div>
+      <div class="gbody pad"><button type="button" class="btn pri">＋ 新しいセッション</button>
+        <p class="sec">動いているセッション</p>
+        <button type="button" class="row on"><span class="dot run"></span><span>sample-app<br><small>実行中</small></span></button>
+        <button type="button" class="row"><span class="dot idle"></span><span>docs-site<br><small>アイドル</small></span></button></div>
+    </section></div>
+    <div class="sash side-cell" role="separator" aria-label="パネルの境目"></div>
+    <div class="cell side-cell" style="flex:36 1 0"><section class="group" aria-label="会話">
+      <div class="tabs"><div class="tablist" role="tablist"><div class="tab on"><button type="button" role="tab" aria-selected="true"><span class="dot run"></span><span>sample-app</span></button><button type="button" class="x" aria-label="sample-app を閉じる">×</button></div></div><button type="button" class="gmenu" aria-label="パネルの操作">⋯</button></div>
+      <div class="gbody">
+        <div class="chead"><span class="dot run"></span><strong>sample-app</strong><button type="button" class="btn">エディター</button><button type="button" class="btn">進捗</button></div>
+        <div class="band">実行中 1・回答待ち 0・待機中 0</div>
+        <div class="msgs">
+          <p class="msg">サインインのページの文言を直しました。<a href="#" data-open="apps/web/src/login.tsx" data-line="12">apps/web/src/login.tsx:12</a></p>
+          <p class="msg">テストも足しています。<a href="#" data-open="apps/web/test/login.test.ts" data-line="4">apps/web/test/login.test.ts:4</a></p>
+        </div>
+        <div class="composer"><span>「sample-app」へ送る</span><button type="button" class="btn pri">送る</button></div>
       </div>
-      <div class="input">メッセージを入力</div>
-    </section>
-    <section class="panel" aria-label="補助パネル">
-      <div class="ptabs" role="tablist">
-        <button role="tab" aria-selected="false">進捗</button>
-        <button role="tab" aria-selected="true">エディター</button>
-        <span class="grow"></span>
-        <button class="plain wideonly" id="widebtn">広げる</button>
-        <button class="plain" aria-label="閉じる">×</button>
-      </div>
-      <div class="ed" id="ed"></div>
-    </section>
+    </section></div>
+    <div class="sash side-cell" role="separator" aria-label="パネルの境目"></div>
+    <div class="cell" style="flex:47 1 0"><section class="group focus" aria-label="エディター: sample-app">
+      <div class="tabs pc-only"><div class="tablist" role="tablist">
+        <div class="tab" data-ptab="progress"><button type="button" role="tab" aria-selected="false" data-tab="progress"><span>進捗</span></button><button type="button" class="x" aria-label="進捗 を閉じる">×</button></div>
+        <div class="tab on" data-ptab="editor"><button type="button" role="tab" aria-selected="true" data-tab="editor" title="エディター: sample-app"><span>エディター: sample-app</span></button><button type="button" class="x" aria-label="エディター: sample-app を閉じる">×</button></div>
+      </div><button type="button" class="gmenu" aria-haspopup="menu" aria-label="パネルの操作" id="gmenu">⋯</button></div>
+      <div class="single"><div class="title phone-only"><button type="button" class="btn" aria-label="戻る">←</button><strong>エディター: sample-app</strong></div>
+      <div class="gbody" id="gbody">
+        <div class="follow">固定: <b>sample-app</b></div>
+        <div class="ed" id="ed"></div>
+      </div></div>
+    </section></div>
   </div>
+  <div class="bottom phone-only"><button type="button">一覧</button><button type="button">＋ 新しいセッション</button></div>
+  <footer class="appstatus"><span>つながっています</span><span>my-pc 起動中 1</span><span>使用率 42%</span></footer>
 </div>
 </div>
 
@@ -230,7 +293,7 @@ function render() {
     <div class="mswitch"><button aria-pressed="${root.dataset.pane !== 'doc'}" data-pane="side">ファイル</button><button aria-pressed="${root.dataset.pane === 'doc'}" data-pane="doc">${base(st.file)}</button></div>
     <div class="edmain"><nav class="side" aria-label="ファイルと検索">${side(scene)}</nav>
     <div class="doc"><div class="ftabs">${st.open.map((p) => `<span ${p === st.file ? 'aria-current="page"' : ''}>${base(p)}${p === st.file && st.dirty ? ' ●' : ''}</span>`).join('')}</div>${banner}${body}
-    <div class="status"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${st.file}</span><span class="wideonly">${st.line}:1</span><span>${ro ? '読むだけ' : st.dirty ? '保存していない変更' : '保存済み'}</span><button class="pri savebtn" id="save" ${ro || !st.dirty ? 'disabled' : ''}>保存</button></div></div></div>`;
+    <div class="edstatus"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${st.file}</span><span class="wideonly">${st.line}:1</span><span>${ro ? '読むだけ' : st.dirty ? '保存していない変更' : '保存済み'}</span><button class="pri savebtn" id="save" ${ro || !st.dirty ? 'disabled' : ''}>保存</button></div></div></div>`;
   const code = document.getElementById('code');
   if (code) code.addEventListener('input', () => { if (!st.dirty) { st.dirty = true; render(); document.getElementById('code').focus(); } });
 }
@@ -242,13 +305,33 @@ document.addEventListener('click', (e) => {
   if (e.target.id === 'save') { st.dirty = false; render(); }
   if (e.target.id === 'srch') { document.getElementById('scene').value = 'search'; root.dataset.pane = 'side'; render(); }
   if (e.target.id === 'find') { const p = prompt('ファイルの名前', 'login.test'); const hit = Object.keys(files).find((f) => p && f.includes(p)); if (hit) openFile(hit, 1); }
-  if (e.target.id === 'widebtn') { const w = document.getElementById('wide'); w.checked = !w.checked; apply(); }
+  const tab = e.target.closest('[data-tab]'); if (tab) { showTab(tab.dataset.tab); return; }
+  if (e.target.id === 'gmenu') { toggleMenu(); return; }
+  if (e.target.id === 'maxop') { toggleMax(); return; }
+  if (!e.target.closest('.menu')) closeMenu();
 });
+// エディターの組のタブ（進捗とエディター）と「⋯」。#1589 のパネルの配置と同じ操作で、ダブルクリックか「⋯」で最大化する
+function showTab(k) {
+  document.querySelectorAll('[data-ptab]').forEach((t) => { const on = t.dataset.ptab === k; t.classList.toggle('on', on); t.querySelector('[role=tab]').setAttribute('aria-selected', String(on)); });
+  document.getElementById('gbody').hidden = k !== 'editor';
+  let pg = document.getElementById('progress');
+  if (k === 'progress' && !pg) { pg = document.createElement('div'); pg.id = 'progress'; pg.className = 'gbody'; pg.innerHTML = '<div class="follow">今見ている会話に合わせる: <b>sample-app</b></div><div class="pad"><p class="sec">進行中</p><div class="row">サインインの文言 <small>実装</small></div></div>'; document.getElementById('gbody').after(pg); }
+  if (pg) pg.hidden = k !== 'progress';
+}
+function toggleMax() { const w = document.getElementById('wide'); w.checked = !w.checked; closeMenu(); apply(); }
+function closeMenu() { document.querySelector('.group.focus .menu')?.remove(); }
+function toggleMenu() {
+  if (document.querySelector('.group.focus .menu')) { closeMenu(); return; }
+  const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'menu');
+  m.innerHTML = `<button type="button" role="menuitem" id="maxop">${root.dataset.wide === 'on' ? '元の大きさに戻す' : '最大化する'}</button>`;
+  document.getElementById('gbody').before(m); m.querySelector('button').focus();
+}
+document.addEventListener('dblclick', (e) => { if (e.target.closest('[data-tab="editor"]') && root.dataset.view === 'pc') toggleMax(); });
+document.querySelector('.group.focus').style.position = 'relative';
 addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 's') { e.preventDefault(); st.dirty = false; render(); } });
 function apply() {
   root.dataset.view = document.getElementById('view').value; root.dataset.color = document.getElementById('color').value;
   root.dataset.wide = document.getElementById('wide').checked && root.dataset.view === 'pc' ? 'on' : 'off';
-  document.getElementById('widebtn').textContent = root.dataset.wide === 'on' ? '戻す' : '広げる';
   const q = new URLSearchParams({ view: root.dataset.view, color: root.dataset.color, scene: document.getElementById('scene').value }); history.replaceState(null, '', '?' + q);
   render();
 }

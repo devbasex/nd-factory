@@ -44,6 +44,7 @@ const SHAPED: readonly string[] = [
   "documents.get",
   "documents.search",
   "documents.history",
+  "ndf_homes.list",
   "work_repositories.create",
   "themes.list",
   "themes.get",
@@ -223,12 +224,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 143 と自分向けの 30 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(143);
+  it("利用者向けの 144 と自分向けの 30 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(144);
     expect(SELF_ROUTES).toHaveLength(30);
-    expect(userOps).toHaveLength(143);
+    expect(userOps).toHaveLength(144);
     expect(selfOps).toHaveLength(30);
-    expect(OPERATIONS).toHaveLength(173);
+    expect(OPERATIONS).toHaveLength(174);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {

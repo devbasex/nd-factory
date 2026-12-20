@@ -17,6 +17,7 @@
     "@dnd-kit/react": "0.5.4",
     "@nd-factory/contracts": "*",
     "@nd-factory/core": "*",
+    "buffer": "6.0.3",
     "github-slugger": "2.0.0",
     "hast-util-raw": "9.2.2",
     "hast-util-sanitize": "5.0.2",

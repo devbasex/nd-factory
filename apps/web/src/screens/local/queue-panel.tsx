@@ -80,7 +80,7 @@ function Label({ label }: { label: StateLabel }) {
  * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。マージ後の確認待ちは、利用者の回答が要る承認待ちと
  * 見分けられるよう、急ぎでない待ちの印にする
  */
-const TONES: Readonly<Record<QueueGroup, Tone>> = { human_work: "pending", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueGroup, Tone>> = { human_work: "pending", failed: "failed", running: "running", elsewhere: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -188,6 +188,8 @@ function useStatus(): (entry: QueueEntry) => string {
         return join(stopped ?? label, holder);
       case "running":
         return step === null ? label : join(step.label, place);
+      case "elsewhere":
+        return join(label, entry.elsewhereStep);
       case "human_work": {
         const { conditions } = reasonOf(entry);
         return conditions.length === 0 ? label : t("local.queue.summary.conditions", { count: conditions.length });
@@ -393,7 +395,7 @@ function EntryRow({
       action={action}
       fold={group === "running" && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
       issue={issue === null || github === null ? null : { github, number: issue }}
-      tag={entry.verifies === null ? null : entry.verifies === issue ? t("local.queue.verify") : t("local.queue.verifyOf", { issue: entry.verifies })}
+      tag={entry.verifies === null ? null : t("local.queue.verifyOf", { issues: entry.verifies.map((n) => `#${n}`).join("・") })}
       handle={handle}
       itemRef={itemRef}
       dragging={dragging}
@@ -593,8 +595,10 @@ export function QueuePanelBody({
   // リポジトリの名前は、2 つ以上が混ざるときだけ出す
   const mixed = new Set(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => repoLabel(entry) ?? [])).size > 1;
   // マージ後の確認待ちの元の Issue と、その確かめを流す項目の名前。同じ確かめが二重に見えて迷わないよう、元の行から確かめの行を指す（#1580）
-  const verifiers = new Map<string, string>(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => (entry.verifies === null || entry.group !== "waiting" ? [] : [[`${entry.repo}/#${entry.verifies}`, entry.name] as const])));
-  const verifiedBy = (entry: QueueEntry): string | null => (entry.group === "human_work" || entry.group === "done" ? (verifiers.get(`${entry.repo}/${entry.name}`) ?? null) : null);
+  // 1 つの確かめが複数の元の Issue をまとめ、1 つの元の Issue を環境ごとの確かめが指すこともある
+  const verifiers = new Map<string, string[]>();
+  for (const entry of view.groups.waiting) for (const n of entry.verifies ?? []) verifiers.set(`${entry.repo}/#${n}`, [...(verifiers.get(`${entry.repo}/#${n}`) ?? []), entry.name]);
+  const verifiedBy = (entry: QueueEntry): string | null => (entry.group === "human_work" || entry.group === "done" ? (verifiers.get(`${entry.repo}/${entry.name}`)?.join("・") ?? null) : null);
   const render: RowRender = (entry, extra) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} mixed={mixed} search={search} now={now} place={place} verifiedBy={verifiedBy(entry)} {...extra} />;
   const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => render(entry));
   const moving = inCard("moving");

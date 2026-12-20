@@ -795,7 +795,7 @@ test("設定の開いた項目は、見出しの帯に色が付き、中身は�
 // メールアドレスの長いサインイン方法を 2 つ持つ利用者で、本番の配信の R14 を開く（#757）
 async function openMeWithLongEmails(page: Page): Promise<void> {
   const login = (idp: string, is_current: boolean) => ({ idp, subject: `acme-${idp}`, account_label: `operations.${"long".repeat(6)}.${idp}@example.com`, is_current, bound_auth_time: CREATED_AT, delete_pending: false });
-  const item = { user_id: USER_ID, display_name: "acme", locale: "ja", conversation_language: "ja", time_zone: "Asia/Tokyo", created_at: CREATED_AT, logins: [login("google", true), login("github", false)], version: 1 };
+  const item = { user_id: USER_ID, display_name: "acme", locale: "ja", conversation_language: "ja", time_zone: "Asia/Tokyo", color_theme: "standard", created_at: CREATED_AT, logins: [login("google", true), login("github", false)], version: 1 };
   await stubNetwork(page, {
     loginReady: true,
     finishLogin: true,

@@ -53,8 +53,8 @@ export type LocalDeps = {
   readonly registerTransferred?: TransferRegister;
   // クラウドの 1 時間の証明の発行者と署名。設定のファイルに cloud_federation を書かない設置では無く、証明を出さない
   readonly cloudSigner?: CloudSigner;
-  // 仕事のリポジトリが今も private かを確かめる GitHub App（I38）。無ければ、相談と push を断る
-  readonly github?: Pick<GithubApp, "contents"> | null;
+  // 仕事のリポジトリが今も private かを確かめる GitHub App（I38）。名前を変えたリポジトリは、導入の一覧で今の名前を引く。無ければ、相談と push を断る
+  readonly github?: Pick<GithubApp, "contents" | "installation"> | null;
   // 会話の文に添える画像の一時置き場。無ければ、画像を受けない
   readonly images?: ImageStore;
   // セッションのエディターの中継（チケットの表と接続の管理）。無ければ、エディターを開けない

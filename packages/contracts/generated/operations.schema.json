@@ -527,6 +527,18 @@
                   "minLength": 1,
                   "maxLength": 64
                 },
+                "color_theme": {
+                  "type": "string",
+                  "enum": [
+                    "standard",
+                    "light-modern",
+                    "quiet-light",
+                    "solarized-light",
+                    "dark-modern",
+                    "monokai",
+                    "solarized-dark"
+                  ]
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time",
@@ -595,6 +607,7 @@
                 "locale",
                 "conversation_language",
                 "time_zone",
+                "color_theme",
                 "created_at",
                 "logins",
                 "version"
@@ -732,6 +745,18 @@
         "time_zone": {
           "type": "string",
           "pattern": "^(UTC|[A-Z][A-Za-z_]+(\\/[A-Za-z0-9_+-]+)+)$"
+        },
+        "color_theme": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "light-modern",
+            "quiet-light",
+            "solarized-light",
+            "dark-modern",
+            "monokai",
+            "solarized-dark"
+          ]
         },
         "version": {
           "type": "integer",
@@ -14000,6 +14025,230 @@
                 "reason": {
                   "type": "string",
                   "const": "document_not_found"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      ]
+    },
+
+    "ndf_homes.list.item": {
+      "type": "object",
+      "properties": {
+        "team_id": {
+          "type": "string",
+          "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "team_id"
+      ],
+      "additionalProperties": false
+    },
+
+    "ndf_homes.list.result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "github_repo": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                  },
+                  "mark": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "invalid",
+                      "current",
+                      "old",
+                      "newer"
+                    ]
+                  },
+                  "empty": {
+                    "type": "boolean"
+                  },
+                  "private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "github_repo",
+                  "mark",
+                  "empty",
+                  "private"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "next_cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "ok",
+            "items",
+            "next_cursor"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 400
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "item_invalid"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "not_found"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 403
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "role_insufficient"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "team_not_solo"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 503
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "github_rate_limited"
                 },
                 "fields": {
                   "type": "array",
@@ -28351,9 +28600,35 @@
                               "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
                             },
                             "verifies": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
+                              "minItems": 1,
+                              "maxItems": 50,
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "holder": {
+                              "type": "object",
+                              "properties": {
+                                "step": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "step"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -38799,6 +39074,13 @@
                           "additionalProperties": false
                         }
                       },
+                      "dockerfile": {
+                        "type": "string",
+                        "enum": [
+                          "write",
+                          "remove"
+                        ]
+                      },
                       "state": {
                         "type": "string",
                         "enum": [
@@ -38856,6 +39138,27 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "dockerfile_conflict": {
+                        "type": "object",
+                        "properties": {
+                          "current": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 65536
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "current"
+                        ],
+                        "additionalProperties": false
                       },
                       "problem": {
                         "anyOf": [
@@ -39719,7 +40022,6 @@
       "type": "object",
       "properties": {
         "changes": {
-          "minItems": 1,
           "maxItems": 50,
           "type": "array",
           "items": {
@@ -39762,6 +40064,39 @@
             ],
             "additionalProperties": false
           }
+        },
+        "dockerfile": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "expected": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "content",
+            "expected"
+          ],
+          "additionalProperties": false
         },
         "project_id": {
           "type": "string",
