@@ -130,7 +130,7 @@ const queueItemSchema = z.looseObject({
   reason: looseText,
   title: looseText,
   position: looseInt,
-  // 確かめの Issue が確かめる元の Issue の番号（#1580）。返さない前の NDF では無い
+  // 確認の Issue が確かめる元の Issue の番号（#1580）。返さない前の NDF では無い
   verifies: looseInt,
   // 項目が無い（前の NDF）と、形の違うものを分ける
   waits: z.array(z.unknown()).optional().catch(undefined),

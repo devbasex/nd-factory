@@ -3,7 +3,7 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 進捗のパネルの待機中の並び順を、ドラッグ（スマートフォンの幅ではタップ）で入れ替える（#1580）。作り物のサーバーが、受けた並び順をキューと
-// コンテナの行に返す。確かめの Issue も待機中に並び、ほかの Issue と入れ替えられる
+// コンテナの行に返す。確認の Issue も待機中に並び、ほかの Issue と入れ替えられる
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
@@ -192,13 +192,13 @@ test("止まったセッションでは、動かす手を出さない", async ({
   await expect(panel(page).locator('[data-part="order-handle"]')).toHaveCount(0);
 });
 
-test("確かめの Issue が待機中に並び、ほかの Issue と入れ替えられる。元の Issue の行から、待機中の確かめを指す", async ({ page }) => {
+test("確認の Issue が待機中に並び、ほかの Issue と入れ替えられる。元の Issue の行から、待機中の確かめを指す", async ({ page }) => {
   await open(page);
-  await expect(rowOf(page, "#14").locator('[data-part="verify-tag"]')).toHaveText("#9 の確かめ");
+  await expect(rowOf(page, "#14").locator('[data-part="verify-tag"]')).toHaveText("#9 の確認");
   await handleOf(page, "#14").click();
   await menuItem(page, "#14", "1 つ上へ").click();
   await expect.poll(() => shownOrder(page)).toEqual(["#11", "#12", "#14", "#13"]);
   const done = panel(page).locator('section[data-card="human_work"]');
   await done.locator("summary").first().click();
-  await expect(done.locator('li[data-entry="web/#9"] [data-line="state"]')).toHaveText("確かめ #14 が待機中");
+  await expect(done.locator('li[data-entry="web/#9"] [data-line="state"]')).toHaveText("確認の Issue #14 が待機中");
 });

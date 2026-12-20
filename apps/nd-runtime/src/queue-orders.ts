@@ -31,7 +31,7 @@ export type QueueOrderRunner = {
 const failed = (order: QueueOrderWanted, text: string): QueueOrderResult => ({ session_id: order.session_id, order_id: order.order_id, state: "failed", text });
 
 /** 指示を 1 つ打つ。止める合図のほかでは投げない */
-export async function applyQueueOrder(order: QueueOrderWanted, place: SessionPlace | null, signal?: AbortSignal): Promise<QueueOrderResult> {
+async function applyQueueOrder(order: QueueOrderWanted, place: SessionPlace | null, signal?: AbortSignal): Promise<QueueOrderResult> {
   if (place === null) return failed(order, "セッションのコンテナが動いていない");
   const clone = await cloneFor(place, order.github, signal);
   if (clone === null) return failed(order, `コンテナに origin が ${order.github} のクローンが無い`);

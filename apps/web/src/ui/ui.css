@@ -2441,7 +2441,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-row[data-dragging="true"] {
   opacity: 0.6;
 }
-/* 確かめの Issue に添える短い語 */
+/* 確認の Issue に添える短い語 */
 .nd-queue-tag {
   padding-inline: var(--space-1);
   border: 1px solid var(--color-border);

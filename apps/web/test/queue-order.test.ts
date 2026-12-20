@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { orderBlock } from "../src/screens/local/queue-order.ts";
+import { orderBlock } from "../src/screens/local/queue-order.tsx";
 import { movedIndex, movedName, orderOf, type QueueItem, queueView, type SessionQueue, withOrders } from "../src/screens/local/queue-view.ts";
 
 // 進捗のパネルの待機中の並び順（#1580）。動かし方・動かした並びの当て方・動かせる条件。値はどれも作り物
@@ -49,7 +49,7 @@ describe("待機中の行と、動かした並び", () => {
     expect(withOrders(rows, new Map([["web", ["#2", "#1"]]])).map((row) => row.name)).toEqual(["#2", "#1", "#5"]);
   });
 
-  it("確かめの Issue は、ほかの Issue と同じく待機中に並べて動かせ、確かめる元の番号を持つ。元の Issue と同じ番号なら、元の行と鍵を分ける", () => {
+  it("確認の Issue は、ほかの Issue と同じく待機中に並べて動かせ、確かめる元の番号を持つ。元の Issue と同じ番号なら、元の行と鍵を分ける", () => {
     const view = queueView(queueOf([queued("#1", 1), queued("#9", 2, { verifies: 4 }), queued("#4", 3, { verifies: 4 }), { ...queued("#4", 4), result: "human_work", position: null, waits: null }]));
     expect(view.groups.waiting.map((row) => [row.key, row.verifies, row.orderable])).toEqual([
       ["web/#1", null, true],

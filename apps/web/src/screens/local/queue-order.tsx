@@ -2,12 +2,13 @@ import { orderableItems, sameOrder } from "@nd-factory/contracts/queue-order";
 import { useEffect, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { useSettingsAction } from "../shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
+import { AskDialog } from "../shared/settings-parts.tsx";
 import type { SessionQueue } from "./queue-view.ts";
 
 // 進捗のパネルの待機中の並び順（#1580。docs/nd-factory/detail/local-conversation.md の「待機中の並び順」）。動かした順をすぐ見せ、API と nd ランタイムを通して
 // NDF の計画へ渡す。NDF が受けたら、届いたキューの並び（NDF が返した並び）に合わせる。渡せなければ元の順へ戻し、理由を出す。
-// 戻せる操作なので、確認のダイアログを出さない（.ndf/policy.md）
+// 戻せる操作なので、確認のダイアログを出さない（.ndf/policy.md）。照合できない間の押下で人に聞くダイアログ（#687）だけは、進捗のパネルに置く
 
 type ContainerRow = ListRow<"session_containers.list">;
 type MachineRow = ListRow<"machines.list">;
@@ -37,6 +38,8 @@ export type QueueOrdering = {
   /** 渡せなかった理由の文。無ければ null */
   problem: string | null;
   move: (repo: string, names: readonly string[]) => void;
+  /** 並び順を渡す操作。照合できない間に聞く中身を OrderAskDialog が出す */
+  action: SettingsAction;
 };
 
 /** 動かした並び。orderId は API が受けた指示の ID で、受ける前は null。at は動かした時刻 */
@@ -83,6 +86,7 @@ export function useQueueOrder(
   return {
     orders: moved === null ? NO_ORDERS : new Map([[moved.repo, moved.names]]),
     problem,
+    action,
     move: (repo, names) => {
       const at = io.clock.epochMs();
       setProblem(null);
@@ -92,4 +96,9 @@ export function useQueueOrder(
       );
     },
   };
+}
+
+/** 照合できない間に並び順を渡そうとしたとき、送るかを聞くダイアログ（#687）。並び順を変える前の確認ではない */
+export function OrderAskDialog({ ordering }: { ordering: QueueOrdering }) {
+  return <AskDialog action={ordering.action} />;
 }

@@ -3,7 +3,7 @@ import type { QueueItem, SessionQueue } from "./rows/local.ts";
 // 待機中の並び順（#1580。docs/nd-factory/detail/session-queues.md の「待機中の並び順」）。API・nd ランタイム・フロントが、どの項目を並べ替えられるかを同じ決まりで決める。
 // NDF の並び順はリポジトリごとに持つので、並べ替えはリポジトリの中だけで行う
 
-/** 並べ替えられる待機中の項目か。スロットの空きを待つ Issue（確かめの Issue を含む）だけで、ほかの PC が実行中のもの・回答の送信待ちのものは動かさない */
+/** 並べ替えられる待機中の項目か。スロットの空きを待つ Issue（確認の Issue を含む）だけで、ほかの PC が実行中のもの・回答の送信待ちのものは動かさない */
 export const isOrderable = (item: Pick<QueueItem, "kind" | "result">): boolean => item.kind === "issue" && item.result === "queued";
 
 /** そのリポジトリ（キューの項目のディレクトリの名前）の、並べ替えられる待機中の項目を、今の並び順（並び順の無いものは後ろ）に */

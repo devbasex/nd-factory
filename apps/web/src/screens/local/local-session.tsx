@@ -55,7 +55,7 @@ import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { DockLine } from "./dock-line.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
-import { orderBlock, useQueueOrder } from "./queue-order.ts";
+import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
 import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
 import { activityOf } from "./session-activity.ts";

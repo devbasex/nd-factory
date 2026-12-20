@@ -825,7 +825,7 @@ export const queueItem = z.strictObject({
   github: githubRepo.optional(),
   // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
   since: utcDateTime.optional(),
-  // マージ後の確かめを流す項目（確かめの Issue）なら、確かめる元の Issue の番号（同じリポジトリ）。ほかの項目と、返さない前の NDF では無い（#1580）
+  // マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号（同じリポジトリ）。ほかの項目と、返さない前の NDF では無い（#1580）
   verifies: z.int().min(1).optional(),
 });
 export type QueueItem = z.infer<typeof queueItem>;

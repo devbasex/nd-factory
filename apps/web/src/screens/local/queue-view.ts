@@ -80,7 +80,7 @@ export type QueueEntry = {
   login: boolean;
   /** 計画の行が承認か回答を問うている（asking）か、実行が承認を待っている（waiting）か。オーガナイザーが先に捌くもので、人への承認待ちとは限らない（#1432） */
   asking: boolean;
-  /** マージ後の確かめを流す項目（確かめの Issue）なら、確かめる元の Issue の番号。ほかは null（#1580） */
+  /** マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号。ほかは null（#1580） */
   verifies: number | null;
   /** 待機中の並び順を変えられる行か（スロットの空きを待つ計画の Issue。#1580）。動かせるかは、ほかに持ち主・セッション・NDF の版で決まる */
   orderable: boolean;

@@ -231,7 +231,7 @@ describe("readSessionQueue", () => {
     expect(renamed.calls.some((c) => c.includes("queue"))).toBe(false);
   });
 
-  it("NDF が並び順を受けると知らせたときだけ order を送り、確かめの Issue には確かめる元の番号を添える（#1580）", async () => {
+  it("NDF が並び順を受けると知らせたときだけ order を送り、確認の Issue には確かめる元の番号を添える（#1580）", async () => {
     const verify = { kind: "issue", name: "#14", repo: "/work/acme-app", result: "queued", reason: null, title: "#12 の確かめ", position: 2, waits: [{ kind: "slot" }], verifies: 12 };
     const takes = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [...NEW_QUEUE.items, verify], metrics: { ...NEW_QUEUE.metrics, order: true } }) : ok(RUNS)));
     const queue = await readSessionQueue(takes.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);

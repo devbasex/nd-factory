@@ -19,7 +19,7 @@ import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { approvalKey, failureKey, waitingPath } from "../frame/bell-items.ts";
-import type { QueueOrdering } from "./queue-order.ts";
+import { OrderAskDialog, type QueueOrdering } from "./queue-order.tsx";
 import {
   type EscalatedNote,
   type FailureTriage,
@@ -211,7 +211,7 @@ type RowProps = {
   fold: ReactNode;
   /** 行の Issue の GitHub へのリンク。リポジトリが分からない行と Issue でない行は null で、番号を行の文字として出す */
   issue?: { github: string; number: number } | null;
-  /** 題の前に添える短い語（確かめの Issue の「確かめ」）。無ければ null */
+  /** 題の前に添える短い語（確認の Issue の「確かめ」）。無ければ null */
   tag?: string | null;
   /** 行の左端の、並び順を動かす持ち手（#1580）。動かせない行は null */
   handle?: ReactNode;
@@ -624,6 +624,7 @@ export function QueuePanelBody({
                   {t("local.queue.order.scope")}
                 </p>
               )}
+              <OrderAskDialog ordering={ordering} />
             </>
           )
         }
