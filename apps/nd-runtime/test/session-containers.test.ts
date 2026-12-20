@@ -1,5 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
+import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
 import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -2921,6 +2922,13 @@ esac
     expect([...args.slice(0, at), ...args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", conversation]);
     // 案内の要点: ! を頼まない・自分で起動して URL とコードを出す・進められないときだけ「ターミナル」
     for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /承認.*フロントにどう出るか.*nd-approvals.*オーナーが見るフロントに頼まない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
+  });
+
+  it("start: 会話で再起動を頼まれたら、自分では止めず、再起動の区分の ndf ask で持ち主に頼む案内を渡す（#1494）", async () => {
+    const { args } = await spawned(resolved(350_000));
+    const guide = args[args.indexOf("--append-system-prompt") + 1] ?? "";
+    const line = guide.split("\n").find((text) => text.includes(RESTART_ASK_SOURCE)) ?? "";
+    for (const part of [/再起動を頼んだら、自分では止めない/, /ndf ask open/, /「再起動」を押したときだけ/, /押されるまで、このセッションは止まらない/]) expect(line).toMatch(part);
   });
 
   it.each([

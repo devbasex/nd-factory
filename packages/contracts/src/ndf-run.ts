@@ -78,6 +78,11 @@ export const ndfSupervisorAsking = z.looseObject({ kind: z.enum(["release", "iss
 // 回答済みと取り下げたものも読み（`--all`。NDF 12.3.19 から）、計画の行が指す質問を見分ける（decisions.md の「人に問うもののただ 1 つの元」）
 export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list", "--all"] as const;
 /**
+ * セッションの中の会話が、自分のセッションの再起動を持ち主に頼む `ndf ask` の質問の区分（session-restarts.md の「会話から頼む」）。
+ * 文の正本は `session.sh` の `restart_guide` で、フロントはこの区分の質問に「再起動」と「再起動しない」を出す
+ */
+export const RESTART_ASK_SOURCE = "ndf-ask:session-restart";
+/**
  * 計画の行（`ndf supervisor --status` の `asking`）の理由が回答の仕方に挙げる `ndf ask` の質問の ID（`ndf ask show <ID>`）。無ければ null。
  * その行は質問と同じ判断を指すので、人に問うただ 1 つの元は質問にし、計画の行を画面に出さない（decisions.md の「人に問うもののただ 1 つの元」）
  */

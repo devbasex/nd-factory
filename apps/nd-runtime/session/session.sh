@@ -128,6 +128,9 @@ guide='利用者は、この会話を nd-factory の画面から見ている。�
 # 共有文書の出し方の案内（docs/nd-factory/shared-documents.md の「出す・直す」）。相談のコンテナには nd-doc を置かないので、相談には足さない
 document_guide='- 人に見せる報告・比較・図は、HTML か Markdown の 1 つのファイルにして nd-doc publish <ファイル> で出し、URL を会話に書く。artifact は使わない。直すときは nd-doc get <URL> <フォルダ> で取り出し、nd-doc publish <ファイル> --url <URL> で出す。
 - 承認待ち・問い合わせの行がフロントにどう出るか（何行か・同じ判断が重なっていないか）は、nd-approvals を打って見る。nd ランタイムがフロントへ送る承認の行が 1 行ずつ出て、同じ Issue の重なりには [重なり] が付く。確かめをオーナーが見るフロントに頼まない。'
+# 会話から再起動を頼む案内（docs/nd-factory/detail/session-restarts.md の「会話から頼む」）。区分は contracts の RESTART_ASK_SOURCE と同じ。
+# 相談のコンテナは ndf ask を使わないので、相談には足さない
+restart_guide='- 利用者が会話でこのセッションの再起動を頼んだら、自分では止めない。ndf ask open で、source を ndf-ask:session-restart にした質問を出す（question はこのセッションを再起動するか、options は「再起動する」と「再起動しない」）。利用者がフロントで「再起動」を押したときだけ、nd-factory が止める前の支度をしてから再起動する。押されるまで、このセッションは止まらない。ほかのセッションの再起動は頼まない。'
 # クラウドの CLI の使い方の案内。CLI を入れたイメージのセッションにだけ足す
 cloud_guide() {
   if [ -e "$secrets/cloud/aws-token" ]; then
@@ -170,7 +173,7 @@ EOF
 # 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか、$3 は theme.md の案を置くフォルダ
 session_guide() {
   echo "$guide"
-  if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2" "${3-}"; fi
+  if [ -z "$1" ]; then printf '%s\n%s\n' "$document_guide" "$restart_guide"; else consult_guide "$1" "$2" "${3-}"; fi
   cloud_guide
 }
 # バトラー（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。相談のほかのセッションで、オーガナイザーと別の中継に立てる、依頼を捌く会話
