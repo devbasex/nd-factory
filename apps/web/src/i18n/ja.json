@@ -2630,6 +2630,12 @@
       "terminalShell": "F8 を押すと、会話を動かしたまま、同じターミナルでシェルを使えます（キーボードによっては Fn+F8）。会話に戻るときは、シェルで {{command}} を実行します。Ctrl+B の後に D を押すと、接続を切ります",
       "terminalSelect": "文字を選択するときは、VS Code では Shift、macOS では Option を押しながらドラッグします",
       "terminalResume": "この会話の作業フォルダーで次のコマンドを実行すると、会話を続けられます。PC のターミナルで動いている間は、実行せずにそのターミナルを使ってください",
+      "terminalChoose": "PC のターミナルで、次のどちらかのコマンドを実行します",
+      "terminalOpenShell": "シェルを開く",
+      "terminalOpenShellNote": "会話とは別に、会話の作業フォルダーで bash が開きます。渡したシークレットを使え、exit しても会話は動き続けます。パスワードのように会話に残したくないものは、ここで入力します",
+      "terminalEnter": "会話に入る",
+      "copyShell": "シェルを開くコマンドをコピー",
+      "copyAttach": "会話に入るコマンドをコピー",
       "stopped": "停止中"
     },
     "notices": {
