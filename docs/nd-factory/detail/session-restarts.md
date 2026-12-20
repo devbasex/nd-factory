@@ -1,7 +1,6 @@
 ---
 covers:
   - "apps/api/src/modules/local/session-restarts.ts"
-  - "apps/nd-runtime/test/session-stop-prepare.test.ts"
 ---
 # 再起動と止める前の支度
 
