@@ -508,3 +508,21 @@ describe("main collect", () => {
     expect(fake.err.join("\n")).toContain("nd-relay");
   });
 });
+
+describe("実行の会話の会話ログを読む（#1458）", () => {
+  it("コンテナの会話ログの置き場の下の会話ログを、offset から最後の改行まで読む。無ければ gone、上へたどるパスとリンクは outside", async () => {
+    await mkdir(join(root, "ses_a", "projects", "-work-x"), { recursive: true });
+    await writeFile(join(root, "ses_a", "projects", "-work-x", "t1.jsonl"), "one\ntwo\nthr");
+    const read = async (path: string, offset = 0, container_id = "ses_a") => (await runCollect({ op: "talk", container_id, path, offset })).response as unknown as { body: string; missing?: string };
+    expect(Buffer.from((await read("-work-x/t1.jsonl")).body, "base64").toString()).toBe("one\ntwo\n");
+    expect(Buffer.from((await read("-work-x/t1.jsonl", 4)).body, "base64").toString()).toBe("two\n");
+    expect(await read("-work-x/t1.jsonl", 8)).toEqual({ op: "talk", body: "" });
+    expect(await read("-work-x/none.jsonl")).toEqual({ op: "talk", body: "", missing: "gone" });
+    expect(await read("-work-x/t1.jsonl", 0, "ses_other")).toEqual({ op: "talk", body: "", missing: "outside" });
+    await writeFile(join(tmp, "secret.jsonl"), "secret\n");
+    await symlink(join(tmp, "secret.jsonl"), join(root, "ses_a", "projects", "-work-x", "link.jsonl"));
+    expect(await read("-work-x/link.jsonl")).toEqual({ op: "talk", body: "", missing: "outside" });
+    // 形の違うパスは、要求の形の誤りとして読まない
+    expect((await runCollect({ op: "talk", container_id: "ses_a", path: "../x/t1.jsonl", offset: 0 })).code).toBe(2);
+  });
+});

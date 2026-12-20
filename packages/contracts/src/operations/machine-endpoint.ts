@@ -80,6 +80,7 @@ import {
   sessionQueue,
   sessionStep,
   stopLeft,
+  talkId,
   unsavedWork,
   wrapperId,
   SECRET_TRANSFER_ENTRIES_MAX,
@@ -114,6 +115,7 @@ const { self: selfCloud } = ownedBy("#1019");
 const { self: selfHandoff } = ownedBy("#1162");
 const { self: selfDiff } = ownedBy("#819");
 const { self: selfScan } = ownedBy("#1505");
+const { self: selfTalk } = ownedBy("#1458");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -153,6 +155,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
   // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
   selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
+  // 持ち主が開いた実行の会話の会話ログを、続きから送る（session-queues.md の「実行の会話の履歴」）。本文は記録に残さない
+  selfTalk("machine", "machine.run_talk_messages.create", "write"),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -595,6 +599,24 @@ export const consultationDiffsRequest = z
 // closed は、このマシンに無いセッションか、相談でないセッション。何も変えない
 export const consultationDiffsResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
+// ---- 実行の会話の会話ログ（#1458。session-queues.md の「届け方」） ----
+
+// 開いた実行の会話の会話ログの、offset からのチャンク 1 つ（最後の改行まで・CHUNK_LIMIT まで）。body は本文のバイト列の base64。
+// offset は、ハートビートの応答の run_talk_viewed が知らせた、サーバーが次に受ける位置から読む
+export const runTalkChunkRequest = z.strictObject({
+  session_id: idOf("ses"),
+  talk: talkId,
+  offset: z.int().min(0),
+  length: z.int().min(1).max(CHUNK_LIMIT),
+  sha256: sha256Hex,
+  body: z.string().min(1),
+});
+export type RunTalkChunkRequest = z.infer<typeof runTalkChunkRequest>;
+// stored は受けた。duplicate は同じ位置をもう受けていた。offset_gap は位置がサーバーの次に受ける位置と違う（next_offset から読み直す）。
+// closed は、持ち主がその会話を開いていない（読み続けない）
+export const runTalkChunkResponse = z.strictObject({ result: z.enum(["stored", "duplicate", "offset_gap", "closed"]), next_offset: z.int().min(0), request_interval_seconds: requestIntervalSeconds });
+export type RunTalkChunkResponse = z.infer<typeof runTalkChunkResponse>;
+
 // ---- 前のセッションから続ける（#1162。session-handoffs.md の「写しの決まり」） ----
 
 // セッション 1 つの引継ぎ文書の写しの、今の全部。同じ SHA-256 のものは書かず、無くなった名前の写しは消す。相談のセッションの分は受けない
@@ -738,6 +760,9 @@ export const heartbeatResponse = z.object({
   has_runtime_update: z.literal(true).optional(),
   // 持ち主が進捗の画面で詳細を開いている実行。開いている間だけ載せる。nd ランタイムは、そのセッションの周期の読み取りで、その 1 件の工程ごとの経過を先に読む（#1371）
   queue_run_viewed: queueRunTarget.extend({ session_id: idOf("ses") }).optional(),
+  // 持ち主が進捗のパネルで開いている実行の会話と、サーバーが次に受ける会話ログの位置。開いている間だけ載せる。nd ランタイムは、
+  // その会話ログの offset からの続きを machine.run_talk_messages.create で送る（#1458）
+  run_talk_viewed: z.strictObject({ session_id: idOf("ses"), talk: talkId, offset: z.int().min(0) }).optional(),
   // 持ち主が進捗のパネルで決め、まだ結果を受けていない待機中の並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
   // nd ランタイムは、打った order_id を覚え、同じ指示を 2 回打たない
   queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
@@ -1031,6 +1056,8 @@ export const collectRequest = z.discriminatedUnion("op", [
     body: z.string().min(1),
   }),
   z.strictObject({ op: z.literal("sweep"), docker_ids: z.array(z.string().min(1)), now: z.int().min(0) }),
+  // 実行の会話の会話ログを、offset から 1 チャンク読む（#1458）。path はコンテナの会話ログの置き場（projects/）の下の「<フォルダ>/<会話の ID>.jsonl」
+  z.strictObject({ op: z.literal("talk"), container_id: containerId, path: z.string().regex(/^[^/\\]+\/[A-Za-z0-9_-]{1,128}\.jsonl$/), offset: z.int().min(0) }),
 ]);
 export type CollectRequest = z.infer<typeof collectRequest>;
 
@@ -1120,5 +1147,7 @@ export const collectResponse = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("image"), path: z.string().min(1).nullable() }),
   // 消したコンテナの ID の並び
   z.strictObject({ op: z.literal("sweep"), removed: z.array(containerId) }),
+  // body は offset からのチャンクの base64（増えていないか、行の途中なら空）。missing は会話ログが無い（gone）か、置き場の外にある・リンクである（outside）
+  z.strictObject({ op: z.literal("talk"), body: z.string(), missing: z.enum(["gone", "outside"]).optional() }),
 ]);
 export type CollectResponse = z.infer<typeof collectResponse>;

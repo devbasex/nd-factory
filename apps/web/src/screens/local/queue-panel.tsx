@@ -49,6 +49,7 @@ import {
   withOrders,
 } from "./queue-view.ts";
 import { isAboutIssue } from "./session-place.ts";
+import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
 import { samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
@@ -654,6 +655,7 @@ export function QueuePanelBody({
           </Card>
         );
       })}
+      <JudgeTalksCard talks={queue.talks} search={search} />
     </div>
     </OpenedContext>
   );
@@ -812,6 +814,7 @@ export function RunDetailBody({ queue, halted, repo, name, search, now, triage =
           </ol>
         </section>
       )}
+      {run === null || entry.issue === null ? null : <RunTalkRows talks={run.talks} steps={(run.steps ?? []).filter((step) => step.state !== "pending").map((step) => step.id)} repo={run.repo} issue={entry.issue} search={search} />}
     </div>
   );
 }

@@ -603,6 +603,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/run_talk_messages/list",
+    "operation": "run_talk_messages.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_handoffs/list",
     "operation": "session_handoffs.list",
     "endpoint": "user"
@@ -1186,6 +1193,13 @@
     "method": "POST",
     "path": "/v1/machine/secret_transfer_plans/create",
     "operation": "machine.secret_transfer_plans.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/run_talk_messages/create",
+    "operation": "machine.run_talk_messages.create",
     "endpoint": "machine"
   },
 

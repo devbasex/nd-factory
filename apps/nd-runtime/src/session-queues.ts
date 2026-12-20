@@ -8,6 +8,7 @@ import {
   QUEUE_STEPS_MAX,
   QUEUE_TALKS_MAX,
   QUEUE_TITLE_MAX,
+  talkId,
   type QueueItem,
   queueItem,
   type QueueRun,
@@ -96,8 +97,14 @@ type RepoFacts = { readonly titles: Map<number, string>; readonly states: Map<nu
  * セッションごとに覚えておく、GitHub から読めた値と、前の回に読めなかった理由。titles と states は主リポジトリの分で、subs はサブリポジトリの作業場所ごとの分。
  * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない
  */
-export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[] };
-export const newIssueFacts = (): IssueFacts => ({ titles: new Map(), states: new Map(), subs: new Map(), origins: new Map(), unread: [] });
+/**
+ * talkPaths は、実行の会話の ID ごとの、コンテナの会話ログの置き場（projects/）の下のパス。人が開いた会話の会話ログを読むのに使い、送らない。
+ * talksOutside は、収集コンテナが実パスを置き場の外かリンクと見た会話の ID で、要約に outside の印を付ける（#1458）
+ */
+export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
+export const newIssueFacts = (): IssueFacts => ({ titles: new Map(), states: new Map(), subs: new Map(), origins: new Map(), unread: [], talkPaths: new Map(), talksOutside: new Set() });
+/** 覚える会話ログのパスの数の上限。超えたら古いものから忘れる */
+const TALK_PATHS_MAX = 256;
 
 /** 実行を読むリポジトリ。path が null なら主リポジトリ（セッションのリポジトリ）で、name は送るディレクトリの名前（主リポジトリで分からなければ `-`） */
 type Repo = { readonly path: string | null; readonly name: string };
@@ -244,11 +251,35 @@ function stepOf(raw: unknown): QueueStep | null {
   return step.success ? step.data : null;
 }
 
-/** 会話の要約の 1 件。工程は呼んだ順に重ねずに並べ、替えた理由は最後のものを取る。key が keep に当たらないか、形が違えば null */
-function queueTalkOf(raw: unknown, keep: (key: string) => boolean): QueueTalk | null {
+/**
+ * NDF が返した会話ログのパス（コンテナの中の絶対パス）を、コンテナの会話ログの置き場の下のパス（「<フォルダ>/<会話の ID>.jsonl」）にする。
+ * セッションのコンテナでは、~/.claude/projects も NDF のアカウントごとの projects/ も、共有ディレクトリの projects/ を指す。形が違えば null（置き場の外とみなし、読まない）
+ */
+export function talkPathOf(transcript: string): string | null {
+  if (!transcript.startsWith("/") || transcript.split("/").includes("..")) return null;
+  const found = /\/projects\/([^/\\]+)\/([A-Za-z0-9_-]{1,128}\.jsonl)$/.exec(transcript);
+  return found === null ? null : `${found[1]}/${found[2]}`;
+}
+
+/** 会話ログのパスを覚える。上限を超えたら古いものから忘れる */
+function rememberPath(paths: Map<string, string>, talk: string, path: string): void {
+  paths.delete(talk);
+  paths.set(talk, path);
+  for (const old of paths.keys()) {
+    if (paths.size <= TALK_PATHS_MAX) break;
+    paths.delete(old);
+  }
+}
+
+/**
+ * 会話の要約の 1 件。工程は呼んだ順に重ねずに並べ、替えた理由は最後のものを取る。key が keep に当たらないか、形が違えば null。
+ * 会話ログのパスは送らず、置き場の中なら paths に覚え、外なら outside の印を付ける
+ */
+function queueTalkOf(raw: unknown, keep: (key: string) => boolean, { talkPaths: paths, talksOutside }: TalkFacts): QueueTalk | null {
   const parsed = talkSchema.safeParse(raw);
   if (!parsed.success || !keep(parsed.data.key)) return null;
   const { form, session, transcript, started_at, ended_at, keep_until, calls } = parsed.data;
+  const path = transcript == null || transcript === "" ? null : talkPathOf(transcript);
   const iso = (at: string | null | undefined): string | null => (at == null ? null : new Date(at).toISOString());
   const fallback = calls.findLast((call) => call.fallback != null && call.fallback !== "")?.fallback;
   const talk = queueTalk.safeParse({
@@ -260,13 +291,19 @@ function queueTalkOf(raw: unknown, keep: (key: string) => boolean): QueueTalk | 
     keep_until: iso(keep_until),
     transcript: transcript != null && transcript !== "",
     fallback: fallback == null ? null : word(fallback),
+    ...(transcript != null && transcript !== "" && (path === null || (session != null && talksOutside.has(session))) ? { outside: true as const } : {}),
   });
-  return talk.success ? talk.data : null;
+  if (!talk.success) return null;
+  if (path !== null && talk.data.session !== null && talkId.safeParse(talk.data.session).success) rememberPath(paths, talk.data.session, path);
+  return talk.data;
 }
 
 /** 会話の要約の並び。NDF が `talks` を返さなければ null */
-const talksOf = (raw: readonly unknown[] | undefined, keep: (key: string) => boolean): QueueTalk[] | null =>
-  raw === undefined ? null : raw.flatMap((one) => queueTalkOf(one, keep) ?? []).slice(0, QUEUE_TALKS_MAX);
+/** 会話ログのパスを覚える所と、置き場の外と分かった会話 */
+type TalkFacts = Pick<IssueFacts, "talkPaths" | "talksOutside">;
+
+const talksOf = (raw: readonly unknown[] | undefined, keep: (key: string) => boolean, facts: TalkFacts): QueueTalk[] | null =>
+  raw === undefined ? null : raw.flatMap((one) => queueTalkOf(one, keep, facts) ?? []).slice(0, QUEUE_TALKS_MAX);
 
 /** 計画の判断の会話のキー（`supervisor:<リポジトリ>:judge`） */
 const isJudgeTalk = (key: string): boolean => key.startsWith("supervisor:") && key.endsWith(":judge");
@@ -309,7 +346,7 @@ type Read = { ok: true; json: unknown } | { ok: false; refused: boolean; reason:
 /** キューか実行の読み取りの結果。読めなければ、理由の種類 */
 type Found<T> = { value: T } | { unread: string };
 
-type Exec = { readonly run: (args: readonly string[]) => Promise<CommandResult | null>; readonly mask: Mask };
+type Exec = { readonly run: (args: readonly string[]) => Promise<CommandResult | null>; readonly mask: Mask; readonly talks: TalkFacts };
 
 async function readJson(exec: Exec, args: readonly string[]): Promise<Read> {
   const result = await exec.run(args);
@@ -361,7 +398,7 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
       return path === null || path === "" ? [] : [[repoName(path), path] as const];
     }),
   );
-  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: planOf(command, metrics, planned, await takesOrder(exec, command, planned)) } };
+  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: planOf(command, metrics, planned, await takesOrder(exec, command, planned), exec.talks) } };
 }
 
 /**
@@ -383,7 +420,7 @@ async function readSupervisor(exec: Exec): Promise<{ command: NdfSupervisorName;
 }
 
 /** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
-function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean): Plan {
+function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean, talks: TalkFacts): Plan {
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   return {
     command,
@@ -392,7 +429,7 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     concurrency: atLeast(metrics.concurrency, 1),
     running: atLeast(metrics.running, 0),
     items: planned,
-    ...withTalks(talksOf(metrics.talks, isJudgeTalk)),
+    ...withTalks(talksOf(metrics.talks, isJudgeTalk, talks)),
     ...(order ? { order: true as const } : {}),
   };
 }
@@ -446,7 +483,7 @@ async function readDetail(exec: Exec, repo: Repo, issue: number): Promise<Detail
   const run = item === undefined ? null : queueRunOf(repo.name, item);
   if (run === null) return null;
   const raw = z.looseObject({ talks: z.array(z.unknown()).optional().catch(undefined) }).parse(item).talks;
-  return { steps: run.steps ?? "unsupported", talks: talksOf(raw, (key) => key.startsWith("run:")) };
+  return { steps: run.steps ?? "unsupported", talks: talksOf(raw, (key) => key.startsWith("run:"), exec.talks) };
 }
 
 /** 送る工程ごとの経過と、無いときの理由と、会話の要約。読まなかったか読めなかったものは not_read で、会話の要約を付けない */
@@ -546,7 +583,7 @@ export async function readSessionQueue(
       return null;
     }
   };
-  const exec: Exec = { run, mask };
+  const exec: Exec = { run, mask, talks: facts };
   const planRead = await readPlan(exec);
   const plan = "value" in planRead ? planRead.value.plan : null;
   const clones = "value" in planRead ? planRead.value.clones : new Map<string, string>();

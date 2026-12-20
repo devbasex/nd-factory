@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { queueFailures } from "@nd-factory/contracts/queue-failures";
-import { githubOfOrigin, newIssueFacts, readSessionQueue } from "../src/session-queues.ts";
+import { githubOfOrigin, newIssueFacts, readSessionQueue, talkPathOf } from "../src/session-queues.ts";
 import { maskOf } from "../src/session-secrets.ts";
 
 // セッションのコンテナの中のキューと実行の読み方（session-queues.md の「セッションのキュー」）
@@ -605,6 +605,27 @@ describe("readSessionQueue", () => {
     it("talks を返さない NDF の計画には付けない", async () => {
       const read = await readSessionQueue(dockerOf(OLD_QUEUE, run11), "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
       expect(read).not.toHaveProperty("talks");
+    });
+
+    it("会話ログのパスは送らずに、会話の ID ごとに置き場の下のパスを覚え、置き場の外のパスには outside の印を付ける", async () => {
+      const facts = newIssueFacts();
+      const outside = talk("run:acme-app:11", { session: "1a2b3c4d-0000-4000-8000-000000000001", transcript: "/tmp/elsewhere.jsonl" });
+      const account = talk("run:acme-app:11", { session: "1a2b3c4d-0000-4000-8000-000000000002", transcript: "/work/.nd/home/.claude/ndf/accounts/g3/projects/-work-acme-app/1a2b3c4d-0000-4000-8000-000000000002.jsonl" });
+      const queue = await readSessionQueue(dockerOf(OLD_QUEUE, { ...run11, talks: [talk("run:acme-app:11"), outside, account] }), "nd-ses_a", NOW, facts, AS_IS, ignore);
+      expect(queue?.runs[0]?.talks?.map((t) => t.outside ?? false)).toEqual([false, true, false]);
+      expect([...facts.talkPaths]).toEqual([
+        ["0f8e1d2c-3b4a-4596-8778-695a4b3c2d1e", "-work-acme-app/0f8e1d2c-3b4a-4596-8778-695a4b3c2d1e.jsonl"],
+        ["1a2b3c4d-0000-4000-8000-000000000002", "-work-acme-app/1a2b3c4d-0000-4000-8000-000000000002.jsonl"],
+      ]);
+      expect(JSON.stringify(queue)).not.toContain(".jsonl");
+    });
+
+    it("置き場の下のパスへは、projects/ の下の 2 段で、上へたどる区切りの無いものだけを写す", () => {
+      expect(talkPathOf("/home/u/.claude/projects/-work-x/abc-1.jsonl")).toBe("-work-x/abc-1.jsonl");
+      expect(talkPathOf("/home/u/.claude/projects/../projects/-work-x/abc.jsonl")).toBeNull();
+      expect(talkPathOf("relative/projects/-work-x/abc.jsonl")).toBeNull();
+      expect(talkPathOf("/home/u/.claude/projects/abc.jsonl")).toBeNull();
+      expect(talkPathOf("/home/u/.claude/projects/-work-x/abc.txt")).toBeNull();
     });
   });
 

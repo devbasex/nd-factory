@@ -108,6 +108,7 @@ const GENERATED = [
   `${DUMMY_DIR}/local_inputs.interrupt.json`,
   `${DUMMY_DIR}/session_containers.list.json`,
   `${DUMMY_DIR}/session_queues.list.json`,
+  `${DUMMY_DIR}/run_talk_messages.list.json`,
   `${DUMMY_DIR}/session_handoffs.list.json`,
   `${DUMMY_DIR}/session_containers.create.json`,
   `${DUMMY_DIR}/session_containers.stop.json`,

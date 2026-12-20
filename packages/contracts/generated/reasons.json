@@ -2504,6 +2504,21 @@
       }
     ],
 
+    "run_talk_messages.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
     "session_handoffs.list": [
       {
         "code": "item_invalid",
@@ -4822,6 +4837,29 @@
     ],
 
     "machine.secret_transfer_plans.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.run_talk_messages.create": [
       {
         "code": "item_invalid",
         "status": 400
