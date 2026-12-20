@@ -48,7 +48,7 @@ async function ruleHits(code: string, filePath: string, ruleId: string, eslint?:
   return (await lint(code, filePath, eslint)).filter((f) => f.ruleId === ruleId).length;
 }
 
-// `apps/*` の実行時のコード（src の下）。画面は *.ts と *.tsx の両方
+// `apps/*` の実行時のコード（src の下）。フロントは *.ts と *.tsx の両方
 const APP_PATHS = [
   "apps/api/src/sample.ts",
   "apps/web/src/sample.ts",
@@ -172,7 +172,7 @@ describe("受け入れ条件 1・6: apps/* の横断の部品の外での直の�
     });
   }
 
-  it("画面の src で window.fetch・self.fetch・window.console を落とす（checkGlobalObject）", async () => {
+  it("フロントの src で window.fetch・self.fetch・window.console を落とす（checkGlobalObject）", async () => {
     for (const path of ["apps/web/src/sample.ts", "apps/web/src/sample.tsx"]) {
       for (const code of ['export const p = window.fetch("https://example.com");\n', 'export const p = self.fetch("https://example.com");\n', 'window.console.log("x");\n']) {
         expect(await ruleHits(code, path, "no-restricted-globals"), `${path}: ${code}`).toBe(1);
@@ -305,7 +305,7 @@ describe("受け入れ条件 1・6: apps/* の node:crypto（crypto）の ID と
   });
 });
 
-describe("受け入れ条件 1・5: 画面・apps/api・infra/lib での HTTP の経路の直書き（I14）", () => {
+describe("受け入れ条件 1・5: フロント・apps/api・infra/lib での HTTP の経路の直書き（I14）", () => {
   const ROUTE_PATHS = ["apps/web/src/sample.ts", "apps/web/src/sample.tsx", "apps/api/src/sample.ts", "infra/lib/sample.ts"];
   const cases = [
     { name: "文字列", code: 'export const path = "/v1/users";\n' },
@@ -330,8 +330,8 @@ describe("受け入れ条件 1・5: 画面・apps/api・infra/lib での HTTP �
   });
 });
 
-describe("受け入れ条件 1・5: 生成した画面の呼び出しは経路を形の正本の経路の登録から読む（K2-3）", () => {
-  // ルートごとのクライアントの置き場（画面の設計の「API へ送る部品」）。画面の src の規則がそのまま掛かる
+describe("受け入れ条件 1・5: 生成したフロントの呼び出しは経路を形の正本の経路の登録から読む（K2-3）", () => {
+  // ルートごとのクライアントの置き場（フロントの設計の「API へ送る部品」）。フロントの src の規則がそのまま掛かる
   const GENERATED_PATH = "apps/web/src/app/operations.ts";
   const generatedCall = (path: string) =>
     [
@@ -358,27 +358,27 @@ describe("受け入れ条件 1・5: 生成した画面の呼び出しは経路�
   });
 });
 
-describe("受け入れ条件 1・4: 画面での料金プランの名前の文字列（I8）", () => {
-  it("料金プランの名前と同じ文字列・テンプレートの文字列を画面で落とす", async () => {
+describe("受け入れ条件 1・4: フロントでの料金プランの名前の文字列（I8）", () => {
+  it("料金プランの名前と同じ文字列・テンプレートの文字列をフロントで落とす", async () => {
     for (const path of ["apps/web/src/sample.ts", "apps/web/src/sample.tsx"]) {
       expect(await ruleHits('export const isPro = (p: string) => p === "Acme Pro";\n', path, "no-restricted-syntax", planLinter()), path).toBe(1);
       expect(await ruleHits("export const p = `Acme Free`;\n", path, "no-restricted-syntax", planLinter()), path).toBe(1);
     }
   });
 
-  it("画面の *.tsx の JSX の属性の値と本文で落とす", async () => {
+  it("フロントの *.tsx の JSX の属性の値と本文で落とす", async () => {
     const attr = 'export const v = <div title="Acme Pro" />;\n';
     const text = "export const v = <span> Acme Pro </span>;\n";
     expect(await ruleHits(attr, "apps/web/src/sample.tsx", "no-restricted-syntax", planLinter())).toBe(1);
     expect(await ruleHits(text, "apps/web/src/sample.tsx", "no-restricted-syntax", planLinter())).toBe(1);
   });
 
-  it("名前と違う文字列と、画面の外では落とさない", async () => {
+  it("名前と違う文字列と、フロントの外では落とさない", async () => {
     expect(await ruleHits('export const p = "Acme Pro plus";\n', "apps/web/src/sample.ts", "no-restricted-syntax", planLinter())).toBe(0);
     expect(await ruleHits('export const p = "Acme Pro";\n', "apps/api/src/sample.ts", "no-restricted-syntax", planLinter())).toBe(0);
   });
 
-  it("画面の塊は横断の部品と経路の選び方も保つ（同じ規則を 1 つの塊にまとめる）", async () => {
+  it("フロントの塊は横断の部品と経路の選び方も保つ（同じ規則を 1 つの塊にまとめる）", async () => {
     const code = 'export const d = new Date();\nexport const path = "/v1/users";\nexport const p = "Acme Pro";\n';
     expect(await ruleHits(code, "apps/web/src/sample.ts", "no-restricted-syntax", planLinter())).toBe(3);
   });
@@ -399,7 +399,7 @@ describe("受け入れ条件 1・4: 画面での料金プランの名前の文�
     await expect(configModule.loadPlanNames(missing, true)).rejects.toThrow();
     await expect(configModule.loadPlanNames(() => Promise.resolve({ planNames: FAKE_PLAN_NAMES }), true)).resolves.toEqual(FAKE_PLAN_NAMES);
     await expect(configModule.loadPlanNames(() => Promise.resolve({ planNames: [1] }), true)).rejects.toThrow();
-    // 名前が無ければ、画面で名前と同じ文字列を書いても選び方が無いので落ちない
+    // 名前が無ければ、フロントで名前と同じ文字列を書いても選び方が無いので落ちない
     const noPlanLint = planLinter(null);
     expect(await ruleHits('export const p = "Acme Pro";\n', "apps/web/src/sample.ts", "no-restricted-syntax", noPlanLint)).toBe(0);
   });
@@ -452,8 +452,8 @@ describe("受け入れ条件 14: 使われなくなった除外の注釈（決�
   });
 });
 
-describe("課題 #92 の受け入れ条件 5・6: fetch という名前のプロパティを読めるのは画面の 4 ファイルだけ", () => {
-  // 画面の設計の「API へ送る部品」の節が許す 4 ファイル
+describe("課題 #92 の受け入れ条件 5・6: fetch という名前のプロパティを読めるのはフロントの 4 ファイルだけ", () => {
+  // フロントの設計の「API へ送る部品」の節が許す 4 ファイル
   const ALLOWED = [
     "apps/web/src/app/compose.ts",
     "apps/web/src/sw/service-worker.ts",
@@ -481,7 +481,7 @@ describe("課題 #92 の受け入れ条件 5・6: fetch という名前のプロ
   ];
 
   for (const c of banned) {
-    it(`${c.name}は、4 ファイルの外の画面のソースで誤りになる`, async () => {
+    it(`${c.name}は、4 ファイルの外のフロントのソースで誤りになる`, async () => {
       for (const path of OUTSIDE) {
         expect(await fetchHits(c.code, path), path).toBeGreaterThan(0);
       }
@@ -500,7 +500,7 @@ describe("課題 #92 の受け入れ条件 5・6: fetch という名前のプロ
     }
   });
 
-  it("画面の src の外（テスト・スキーマの正本・apps/api）では、.fetch の読み出しは誤りにならない", async () => {
+  it("フロントの src の外（テスト・スキーマの正本・apps/api）では、.fetch の読み出しは誤りにならない", async () => {
     const code = "export const send = (deps: { fetch: typeof fetch }) => deps.fetch;\n";
     for (const path of ["apps/web/test/sample.test.ts", "packages/contracts/src/sample.ts", "apps/api/src/sample.ts"]) {
       expect(await lint(code, path), path).toEqual([]);
@@ -592,7 +592,7 @@ describe("置き場と拡張子（*.ts・*.tsx）ごとに掛かる no-restricte
   ];
 
   for (const place of PLACES) {
-    it(`${place.dir} の *.ts と *.tsx は、*.tsx だけに画面の外の TSX の選び方が足される`, async () => {
+    it(`${place.dir} の *.ts と *.tsx は、*.tsx だけにフロントの外の TSX の選び方が足される`, async () => {
       for (const name of ["sample", "nested/deep/sample"]) {
         const ts = await syntaxOf(`${place.dir}/${name}.ts`);
         const tsx = await syntaxOf(`${place.dir}/${name}.tsx`);
@@ -605,7 +605,7 @@ describe("置き場と拡張子（*.ts・*.tsx）ごとに掛かる no-restricte
     });
   }
 
-  it("画面の src の *.ts と *.tsx は同じ選び方で、画面の外の TSX の選び方を持たない", async () => {
+  it("フロントの src の *.ts と *.tsx は同じ選び方で、フロントの外の TSX の選び方を持たない", async () => {
     const ts = await syntaxOf("apps/web/src/sample.ts");
     const tsx = await syntaxOf("apps/web/src/sample.tsx");
     expect(ts?.groups).toEqual(["boundary", "route", "fetch"]);
@@ -620,24 +620,24 @@ describe("置き場と拡張子（*.ts・*.tsx）ごとに掛かる no-restricte
   });
 });
 
-describe("#1134: 画面のファイルの間隔ごとの読み直しは共通の部品だけが持つ", () => {
+describe("#1134: フロントのファイルの間隔ごとの読み直しは共通の部品だけが持つ", () => {
   const SCREEN_PATHS = ["apps/web/src/screens/sample.tsx", "apps/web/src/screens/local/sample.ts"];
   const codes = ["export const t = setInterval(() => {}, 1000);\n", "export const t = window.setInterval(() => {}, 1000);\n", "export const t = globalThis.setInterval(() => {}, 1000);\n"];
 
-  it("画面のファイルで setInterval を落とす", async () => {
+  it("フロントのファイルで setInterval を落とす", async () => {
     for (const path of SCREEN_PATHS) {
       for (const code of codes) expect(await ruleHits(code, path, "no-restricted-globals"), `${path}: ${code}`).toBe(1);
     }
   });
 
-  it("画面のファイルでも、横断の部品の外での console と fetch は落とし続ける", async () => {
+  it("フロントのファイルでも、横断の部品の外での console と fetch は落とし続ける", async () => {
     for (const path of SCREEN_PATHS) {
       expect(await ruleHits('console.log("x");\n', path, "no-restricted-globals"), path).toBe(1);
       expect(await ruleHits('export const p = fetch("https://example.com");\n', path, "no-restricted-globals"), path).toBe(1);
     }
   });
 
-  it("共通の部品と、画面の外（ui・offline）では setInterval を落とさない", async () => {
+  it("共通の部品と、フロントの外（ui・offline）では setInterval を落とさない", async () => {
     for (const path of ["apps/web/src/screens/shared/poll.ts", "apps/web/src/screens/shared/foreground-polling.ts", "apps/web/src/screens/shared/read.ts", "apps/web/src/ui/sample.tsx", "apps/web/src/offline/sample.ts"]) {
       expect(await ruleHits(codes[1]!, path, "no-restricted-globals"), path).toBe(0);
     }

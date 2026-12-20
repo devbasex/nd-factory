@@ -23,18 +23,6 @@
       ]
     },
     ".dependency-cruiser.cjs": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    ".github/workflows/ci.yml": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    ".gitignore": {
       "lines": 1,
       "reasons": [
         "pending"
@@ -66,18 +54,6 @@
     },
     ".ndf/settings.json": {
       "lines": 8,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "AGENTS.md": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "SECURITY.md": {
-      "lines": 2,
       "reasons": [
         "pending"
       ]
@@ -2494,16 +2470,11 @@
         "pending"
       ]
     },
-    "docs/nd-factory/detail/app-stack.md": {
-      "lines": 29,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/ci.md": {
-      "lines": 19,
+      "lines": 6,
       "reasons": [
-        "pending"
+        "physical",
+        "definition"
       ]
     },
     "docs/nd-factory/detail/contracts.md": {
@@ -2626,18 +2597,6 @@
         "pending"
       ]
     },
-    "docs/nd-factory/detail/pipeline.md": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/repository.md": {
-      "lines": 14,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/runner.md": {
       "lines": 17,
       "reasons": [
@@ -2651,9 +2610,10 @@
       ]
     },
     "docs/nd-factory/detail/secrets.md": {
-      "lines": 49,
+      "lines": 3,
       "reasons": [
-        "pending"
+        "pending",
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/session-containers.md": {
@@ -2663,9 +2623,10 @@
       ]
     },
     "docs/nd-factory/detail/session-editor.md": {
-      "lines": 32,
+      "lines": 13,
       "reasons": [
-        "pending"
+        "physical",
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/session-handoffs.md": {
@@ -2689,12 +2650,6 @@
     },
     "docs/nd-factory/detail/session-restarts.md": {
       "lines": 11,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/setup.md": {
-      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -2730,13 +2685,13 @@
       ]
     },
     "docs/nd-factory/detail/web-routes.md": {
-      "lines": 66,
+      "lines": 61,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/web-screens.md": {
-      "lines": 65,
+      "lines": 58,
       "reasons": [
         "pending"
       ]
@@ -3238,130 +3193,16 @@
         "other_product"
       ]
     },
-    "eslint.config.js": {
-      "lines": 16,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/lib/app-bootstrap-template.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/lib/app-stack.ts": {
-      "lines": 28,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/lib/editor-headers.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/lib/naming.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/lib/secret-store-restore.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/lib/web-rewrite.ts": {
+    "infra/setup/missing-settings.ts": {
       "lines": 3,
       "reasons": [
-        "pending"
-      ]
-    },
-    "infra/setup/missing-settings.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/app-bootstrap-template.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/app-stack-login.test.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/app-stack-web.test.ts": {
-      "lines": 12,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/app-stack.test.ts": {
-      "lines": 22,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/editor-headers.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "infra/test/missing-settings.test.ts": {
       "lines": 3,
       "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/nd-setup.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/pipeline-stack.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/secret-store-restore.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/stack-rules.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/support.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "infra/test/web-rewrite.test.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "knip.jsonc": {
-      "lines": 2,
-      "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "packages/contracts/data/nd-relay-container-setup.sh": {
@@ -3718,58 +3559,10 @@
         "pending"
       ]
     },
-    "tools/test/contracts-round-trip.test.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "tools/test/deps-config.test.ts": {
-      "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "tools/test/knip-config.test.ts": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "tools/test/lint-config.test.ts": {
-      "lines": 21,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "tools/test/mock-viewer.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "tools/test/nd-factory-docs.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "tools/test/ndf-organizer-commands.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "tools/test/screen-word.test.ts": {
       "lines": 8,
       "reasons": [
         "definition"
-      ]
-    },
-    "vitest.config.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
       ]
     }
   }
