@@ -153,8 +153,8 @@ const PLANS = [
   },
   {
     title: "「ターミナルに接続」を押したとき",
-    note: "コマンドと説明は、メニューの中に広げずダイアログに出す",
-    html: `<div class="box"><h3>ターミナルに接続</h3><p>PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します</p><pre>docker exec -it -e TERM=xterm-256color nd-ses_example tmux -L ndf-lanes attach -t session</pre><button type="button">コピー</button><p class="note">F8 を押すと、会話を動かしたまま、同じターミナルでシェルを使えます（キーボードによっては Fn+F8）。会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します。Ctrl+B の後に D を押すと、接続を切ります</p><p class="note">文字を選択するときは、VS Code では Shift、macOS では Option を押しながらドラッグします</p><button class="close" type="button">閉じる</button></div>`,
+    note: "コマンドと説明は、メニューの中に広げずダイアログに出す。会話とは別のシェルを開くコマンドを、会話に入るコマンドの前に、別々のコピーのボタンで並べる",
+    html: `<div class="box"><h3>ターミナルに接続</h3><p>PC のターミナルで、次のどちらかのコマンドを実行します</p><h3>シェルを開く</h3><p class="note">会話とは別に、会話の作業フォルダーで bash が開きます。渡したシークレットを使え、exit しても会話は動き続けます。パスワードのように会話に残したくないものは、ここで入力します</p><pre>docker exec -it -e TERM=xterm-256color -w /work/web nd-ses_example bash</pre><button type="button">シェルを開くコマンドをコピー</button><h3>会話に入る</h3><p class="note">PC のターミナルで次のコマンドを実行すると、このセッションのターミナルに接続します</p><pre>docker exec -it -e TERM=xterm-256color nd-ses_example tmux -L ndf-lanes attach -t session</pre><button type="button">会話に入るコマンドをコピー</button><p class="note">F8 を押すと、会話を動かしたまま、同じターミナルでシェルを使えます（キーボードによっては Fn+F8）。会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します。Ctrl+B の後に D を押すと、接続を切ります</p><p class="note">文字を選択するときは、VS Code では Shift、macOS では Option を押しながらドラッグします</p><button class="close" type="button">閉じる</button></div>`,
   },
   {
     title: "見出し: まとめる前の形",
