@@ -51,6 +51,20 @@ export function prepOf(container: Pick<ContainerRow, "state" | "step" | "force" 
 // 再起動の途中（停止の後にサーバーが再開を指示する）に出す操作。停止か削除を押すと、再開しない
 const RESTARTING_KINDS: readonly ControlKind[] = ["stop", "delete"];
 
+// 止める指示が失敗したセッション（理由 stop_failed）に出す操作。コンテナが動いたままのことがあるので、もう一度止められるようにする（#1602）
+const STOP_FAILED_KINDS: readonly ControlKind[] = ["stop", "delete"];
+
+/** 今の状態で出す操作 */
+function kindsOfContainer(container: Pick<ContainerRow, "state" | "problem" | "restarting" | "consultation">): readonly ControlKind[] {
+  const restarting = container.state === "stopping" && container.restarting === true;
+  const kinds = restarting ? RESTARTING_KINDS : container.state === "failed" && container.problem?.code === "stop_failed" ? STOP_FAILED_KINDS : KINDS[container.state];
+  // 相談のセッションにはシークレットを渡さない
+  return kinds.filter((kind) => kind !== "give" || container.consultation === null);
+}
+
+// 失敗の理由を出す状態。途中の状態では、次の知らせを待つ
+const PROBLEM_STATES: readonly ContainerRow["state"][] = ["failed", "stopped", "running"];
+
 // 途中であることの文言
 const PROGRESS: Partial<Record<ContainerRow["state"], MessageKey>> = {
   preparing: "local.control.progress.preparing",
@@ -138,8 +152,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
 
   return {
     container,
-    // 相談のセッションにはシークレットを渡さない
-    kinds: (restarting ? RESTARTING_KINDS : KINDS[container.state]).filter((kind) => kind !== "give" || container.consultation === null),
+    kinds: kindsOfContainer(container),
     action,
     moved: sent === null || (sent.kind !== "give" && container.updated_at !== sent.at),
     online,
@@ -382,11 +395,13 @@ export function ControlNotices({ control }: { control: SessionControl }) {
         </div>
       )}
       {control.prep === null ? null : <PrepNotes control={control} />}
-      {/* 再起動の停止の後に再開を断られたときは、停止中のまま理由を出す */}
-      {(container.state === "failed" || container.state === "stopped") && container.problem !== null ? (
-        <p role="alert" data-part="control-problem">
-          {t(reasonKey(container.problem.code))}
-        </p>
+      {/* 再起動の停止の後に再開を断られたときは、停止中のまま理由を出す。止めるのに失敗した後に動いている扱いに戻ったセッションも、理由を残す（#1602） */}
+      {PROBLEM_STATES.includes(container.state) && container.problem !== null ? (
+        <div role="alert" data-part="control-problem" data-code={container.problem.code}>
+          <p>{t(reasonKey(container.problem.code))}</p>
+          {/* 止めるのに失敗したら、次にすることとして、もう一度止めるボタンを添える */}
+          {container.problem.code === "stop_failed" ? <ControlButtons control={control} only={["stop"]} /> : null}
+        </div>
       ) : null}
       {container.unsaved === null ? null : (
         <p role="status" data-part="control-unsaved">

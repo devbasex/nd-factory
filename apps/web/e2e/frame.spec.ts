@@ -28,8 +28,9 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
 
 test("キーボードだけで、チームの切り替え・セッションの一覧・設定へ移れ、どの面でも横にはみ出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
-  // 会話 2 つと、会話のまだ無いセッション 2 つ（動いているものと準備の途中）。止まった 2 つは畳んである
-  await expect(rows(page)).toHaveCount(4);
+  // 会話 2 つと、会話のまだ無いセッション 3 つ（動いているもの・準備の途中・始めるのに失敗したもの）。止まった 1 つは畳んである。
+  // 失敗したものは停止中と分けて畳まない（#1602）
+  await expect(rows(page)).toHaveCount(5);
   expect(await fits(page)).toBe(true);
 
   // チームの切り替え。Escape で閉じると、ボタンへ戻る
@@ -47,11 +48,11 @@ test("キーボードだけで、チームの切り替え・セッションの�
   await expect(button).toHaveText("acme");
   await expect(button).toBeFocused();
   // 会話はチームが分からず、セッションのコンテナはプロジェクトのリポジトリから分かる
-  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page)).toHaveCount(3);
   await tabTo(page, page.getByRole("button", { name: "すべてのチームを表示" }));
   expect(await overflowingLabels(page)).toEqual([]);
   await page.keyboard.press("Enter");
-  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page)).toHaveCount(5);
 
   // 一覧の行から会話を開く
   await page.locator(".nd-skip").focus();

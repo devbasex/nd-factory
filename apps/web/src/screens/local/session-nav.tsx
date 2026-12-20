@@ -20,7 +20,7 @@ import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-
 import type { SessionFeed } from "./session-feed.ts";
 import { ControlGroup, ControlItems, ControlNotices, ForceMode, useSessionControl } from "./session-control.tsx";
 import { canRename, RenameItem, ShortIdCopy } from "./session-rename.tsx";
-import { byMachine, byState, currentConversation, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
+import { byMachine, byState, currentConversation, failedStateOf, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
 import { SessionMarksContext, unsavedOf } from "./session-marks.ts";
 import { withoutPanel } from "./side-panel.tsx";
 
@@ -35,6 +35,8 @@ const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 /** 一覧と会話の見出しの、状態のバッジ */
 export const STATE_BADGES: Record<ListState, StatusBadgeProps> = {
   attention: { tone: "waiting", labelKey: "local.list.state.attention" },
+  stopFailed: { tone: "failed", labelKey: "local.list.state.stopFailed" },
+  startFailed: { tone: "failed", labelKey: "local.list.state.startFailed" },
   running: { tone: "running", labelKey: "local.list.state.running" },
   idle: { tone: "pending", labelKey: "local.list.state.idle" },
   unknown: { tone: "neutral", labelKey: "local.list.state.unknown" },
@@ -42,7 +44,7 @@ export const STATE_BADGES: Record<ListState, StatusBadgeProps> = {
 };
 
 // 行の状態のバッジが取る幅の候補。状態が変わっても後ろの項目を動かさない。unknown は前の版の nd ランタイムだけなので、長い文言に合わせない
-const STEADY_STATES: readonly ListState[] = ["attention", "running", "idle", "stopped"];
+const STEADY_STATES: readonly ListState[] = ["attention", "stopFailed", "startFailed", "running", "idle", "stopped"];
 
 export type SessionNavProps = {
   feed: SessionFeed;
@@ -229,8 +231,13 @@ const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
   resuming: "local.control.state.preparing",
   stopping: "local.control.state.stopping",
   deleting: "local.control.state.deleting",
-  failed: "local.control.state.failed",
 };
+
+/** 行に添える、コンテナの途中の状態か、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
+function noteOf(container: ContainerRow | null): MessageKey | undefined {
+  const failed = failedStateOf(container);
+  return failed !== null ? STATE_BADGES[failed].labelKey : container === null ? undefined : CONTAINER_NOTES[container.state];
+}
 
 /** 一覧の 1 行。lead は行の頭に置くもの（過去のセッションの、選ぶ欄） */
 export function SessionRow({ session, feed, team, badge, lead }: { session: ListedSession; feed: SessionFeed; team: string | null; badge: boolean; lead?: ReactNode }) {
@@ -305,7 +312,7 @@ const SessionLink = memo(function SessionLink({ session, team, badge, pinned, la
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
   const { row, earlier, state, machine, asOf, lastHuman, container } = session;
-  const note = container === null ? undefined : CONTAINER_NOTES[container.state];
+  const note = noteOf(container);
   const shortId = container?.short_id ?? null;
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);
