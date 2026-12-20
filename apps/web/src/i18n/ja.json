@@ -1838,6 +1838,46 @@
         }
       }
     },
+    "secretTransfer": {
+      "title": "PC から転送",
+      "lead": "PC で使っている認証情報の候補を探します。PC が読むのは決めた場所だけで、ここに出すのは名前・種類・場所・推す扱いだけです。値は PC の外へ出しません。",
+      "noMachine": "登録した PC がありません。PC を登録すると探せます。",
+      "machine": "探す PC",
+      "pickMachine": "PC を選ぶ",
+      "scan": "PC から探す",
+      "rescan": "もう一度探す",
+      "requested": "PC に探すよう頼みました",
+      "waiting": "PC がオンラインになると探します",
+      "failed": "探すよう頼めませんでした",
+      "none": "候補は見つかりませんでした",
+      "unnamed": "名前の無い候補",
+      "toolLogin": "{{tool}} のログイン",
+      "bytes": "{{bytes}} バイト",
+      "advices": {
+        "copy_one": "コピーする（{{count}} 件）",
+        "copy_other": "コピーする（{{count}} 件）",
+        "login_one": "セッションでログインする（{{count}} 件）",
+        "login_other": "セッションでログインする（{{count}} 件）",
+        "refused_one": "コピーできない（{{count}} 件）",
+        "refused_other": "コピーできない（{{count}} 件）",
+        "unneeded_one": "不要（{{count}} 件）",
+        "unneeded_other": "不要（{{count}} 件）"
+      },
+      "reasons": {
+        "known_tool": "登録で選べるツールの名前です",
+        "secret_suffix": "秘密らしい名前です",
+        "config_file": "ツールの設定のファイルです",
+        "ssh_key": "SSH の秘密鍵です。古い鍵やほかの会社の鍵が混ざるので、はじめは選びません",
+        "session_login": "コピーせず、セッションの中でログインし直します",
+        "name_not_allowed": "この名前は登録できません。NDF の認証を使ってください",
+        "cloud_key_not_allowed": "長く使えるクラウドのキーは登録できません。SSO か本人のログインを使ってください",
+        "value_too_long": "上限を超えています。必要な項目だけに減らしてください",
+        "ndf_auth": "NDF の認証で設定します",
+        "os_keychain": "値が OS の保管庫にあるのでコピーできません",
+        "local_setting": "PC だけで使う設定です",
+        "not_secret_like": "秘密らしい名前ではありません"
+      }
+    },
     "sharedDocuments": {
       "title": "共有文書の置き場",
       "lead": "AI が作成した報告や図を、チームで読むための専用の非公開リポジトリです",

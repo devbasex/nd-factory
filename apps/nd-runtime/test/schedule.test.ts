@@ -36,6 +36,8 @@ function view(over: Partial<SendView> = {}): SendView {
     consultationDiffsDue: false,
     authLoginsDue: false,
     authReportsDue: false,
+    secretScansDue: false,
+    secretScanResultsDue: false,
     approvalDue: false,
     runtimeUpdateDue: false,
     settingsDue: false,
@@ -124,6 +126,14 @@ describe("nextSend", () => {
     expect(nextSend(view({ paused: true, runtimeUpdateDue: true }), T0 + sec(2)).kind).toBe("runtime_update");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false }), T0 + sec(2)).kind).toBe("auth_logins");
     expect(nextSend(view({ ...all, sessionInstructionsDue: false, authReportsDue: false, authLoginsDue: false }), T0 + sec(2)).kind).toBe("approval");
+  });
+
+  it("PC の認証情報の候補は、NDF の認証のログインの後、承認資料の前に、会話より先に返し、依頼を受け取る", () => {
+    const all = { hasPending: true, authLoginsDue: true, secretScanResultsDue: true, secretScansDue: true, approvalDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("auth_logins");
+    expect(nextSend(view({ ...all, authLoginsDue: false }), T0 + sec(2)).kind).toBe("secret_scan_results");
+    expect(nextSend(view({ ...all, authLoginsDue: false, secretScanResultsDue: false }), T0 + sec(2)).kind).toBe("secret_scans");
+    expect(nextSend(view({ ...all, authLoginsDue: false, secretScanResultsDue: false, secretScansDue: false }), T0 + sec(2)).kind).toBe("approval");
   });
 
   it("送れなかった種類だけを待たせ、ほかの種類・会話・ハートビートを先に送る。待ちが終われば元の順に戻る", () => {

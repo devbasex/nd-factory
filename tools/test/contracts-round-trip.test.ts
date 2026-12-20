@@ -193,6 +193,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_setting_changes.create",
   "ndf_setting_changes.withdraw",
   "ndf_setting_pulls.create",
+  "secret_scans.list",
+  "secret_scans.create",
 ];
 
 /** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・プロジェクトを永久にアーカイブする）。スタックの PROJECT_OPERATIONS と同じ集まり */

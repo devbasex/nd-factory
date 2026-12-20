@@ -145,6 +145,8 @@ const GENERATED = [
   `${DUMMY_DIR}/session_secrets.give.json`,
   `${DUMMY_DIR}/session_clouds.list.json`,
   `${DUMMY_DIR}/given_secrets.list.json`,
+  `${DUMMY_DIR}/secret_scans.list.json`,
+  `${DUMMY_DIR}/secret_scans.create.json`,
   `${DUMMY_DIR}/usage.get.json`,
   `${DUMMY_DIR}/usage_records.list.json`,
   `${DUMMY_DIR}/spend_caps.update.json`,

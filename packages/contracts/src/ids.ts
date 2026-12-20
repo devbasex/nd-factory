@@ -7,8 +7,9 @@ import { z } from "zod";
 // doc は共有文書の ID で、行を持たず、共有文書の置き場のフォルダの名前になる（docs/nd-factory/shared-documents.md の「置き場」）
 // clt は、クラウドへ渡す 1 時間の証明の ID（jti）。行を持たず、操作の記録だけが持つ
 // edt は、セッションのエディター 1 つ（2 つの接続チケットと、中継で結んだ 2 つの接続）の ID。チケットの表の行が持つ（docs/nd-factory/detail/session-editor.md の「接続チケット」）
+// scn は、PC の認証情報の候補を探す依頼 1 回の ID（docs/nd-factory/secret-transfer.md の「操作と行」）
 // img は、会話の文に添える画像の ID。手元の入力の行が持ち、画像の一時置き場のオブジェクトのキーになる（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt"] as const;
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 
