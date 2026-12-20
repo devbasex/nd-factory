@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransfersRequest, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, sessionInstructionsRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -52,6 +52,7 @@ const SECRET_SCANS_OPERATION = "machine.secret_scans.list";
 const SECRET_SCAN_RESULTS_OPERATION = "machine.secret_scans.update";
 const SECRET_TRANSFERS_OPERATION = "machine.secret_transfers.list";
 const SECRET_TRANSFER_DELIVER_OPERATION = "machine.secret_transfers.deliver";
+const SECRET_TRANSFER_PLANS_OPERATION = "machine.secret_transfer_plans.create";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
 
@@ -412,6 +413,21 @@ async function secretScanResultsCreate(exchange: Exchange): Promise<HttpResponse
   return commitAndReply(exchange, [auditOf({ targetIds: { scan_ids: request.data.scans.map((scan) => scan.scan_id) } })], async () => ({ results: await local.secretScansUpdate(deps.db, auth.machineId, request.data, nowMs) }));
 }
 
+// 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案の受け取り（secret-transfer.md の「相談しながら送る」）。要求の照合と記録を先に確定させ、
+// 行はその後に書く。案を受けたら会話へ 1 行を送り、会話の文を作る操作として記録に残す。名前と場所はログにも操作の記録にも出さない
+async function secretTransferPlansCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = secretTransferPlanRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const notice = { clock: deps.clock, webOrigin: deps.webOrigin, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => {
+    const result = await local.secretTransferPlansCreate(deps.db, auth.row, request.data, nowMs, notice);
+    log.info("PC の認証情報の転送の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, ...(result.result === "refused" ? { reason: result.reason } : { scan_id: result.scan_id }), candidates: request.data.candidates.length, entries: request.data.entries.length });
+    return { result };
+  });
+}
+
 // PC の認証情報の転送の確定の受け渡しと、確定した値の受け取り。値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）への経路だけで、
 // ほかの関数へ届いても KMS の暗号化の権限が無く登録できない。値・名前・場所はログにも操作の記録にも出さず、記録に残すのは確定とシークレットの ID だけ
 async function secretTransfersList(exchange: Exchange): Promise<HttpResponse> {
@@ -508,6 +524,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SECRET_SCAN_RESULTS_OPERATION, secretScanResultsCreate],
   [SECRET_TRANSFERS_OPERATION, secretTransfersList],
   [SECRET_TRANSFER_DELIVER_OPERATION, secretTransferDeliver],
+  [SECRET_TRANSFER_PLANS_OPERATION, secretTransferPlansCreate],
 ]);
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict

@@ -27,11 +27,30 @@ export const RESULT_PATH = "schemas/io/run.result.schema.json";
 /** 結果 JSON のスキーマが参照する、承認の材料の形。参照するファイルは $ref を辿って読むので、ここに並べなくても読む */
 export const MATERIAL_PATH = "schemas/approval-material.schema.json";
 
+/**
+ * 形の版（`metrics.status_version`）の値を決める NDF のコードの場所と定数の名前（#1608）。契約のスキーマは値を持たないので、固定の点のコードから読む。
+ * `run` は `ndf run --status`、`supervisor` は `ndf supervisor --status` の版で、別々に上がる
+ */
+export const VERSION_SOURCES = {
+  run: { path: "plugins/ndf/src/ndf/domains/run/report.py", name: "STATUS_VERSION" },
+  supervisor: { path: "plugins/ndf/src/ndf/domains/queue/status.py", name: "STATE_FORMAT" },
+} as const;
+export type VersionSource = keyof typeof VERSION_SOURCES;
+
 /** 取るコミット。固定の点はコミットを、先端はリポジトリの既定の枝（`HEAD` が指す枝）を引く */
 export type ContractRev = { kind: "fixed"; commit: string } | { kind: "tip" };
 
-/** 1 つのコミットの契約のファイル。`json` の鍵は `C/` からの相対パス */
-export type ContractFiles = { commit: string; json: Record<string, unknown> };
+/**
+ * 1 つのコミットの契約のファイル。`json` の鍵は `C/` からの相対パス。`versions` は、そのコミットの NDF が返す形の版
+ * （コードか定数が見つからなければ null。照合が食い違いにする）
+ */
+export type ContractFiles = { commit: string; json: Record<string, unknown>; versions: Record<VersionSource, number | null> };
+
+/** コードの中の `<名前> = <整数>` の行から値を読む。無ければ null */
+export const versionIn = (text: string, name: string): number | null => {
+  const found = new RegExp(`^${name}\\s*=\\s*(\\d+)\\b`, "m").exec(text)?.[1];
+  return found === undefined ? null : Number(found);
+};
 
 /** 契約を取れない・読めない */
 export class ContractFetchError extends Error {
@@ -100,7 +119,13 @@ export async function fetchContract(rev: ContractRev, repoUrl: string, workDir: 
     }
     queue.push(...fileRefs(json[path]).map((ref) => posix.normalize(posix.join(posix.dirname(path), ref))));
   }
-  return { commit, json };
+  const versions = { run: null, supervisor: null } as ContractFiles["versions"];
+  for (const [kind, { path, name }] of Object.entries(VERSION_SOURCES) as [VersionSource, (typeof VERSION_SOURCES)[VersionSource]][]) {
+    // コードが動けば、照合が「版を読めない」と食い違いにする。取得の失敗（終了コード 2）と分ける
+    const text = await git(workDir, ["show", `${commit}:${path}`]).catch(() => null);
+    versions[kind] = text === null ? null : versionIn(text, name);
+  }
+  return { commit, json, versions };
 }
 
 /**

@@ -18,9 +18,9 @@ const browserStorage = () => window.localStorage;
 
 export type MaterialLineProps = {
   feed: Pick<SessionFeed, "queues" | "containers" | "teams" | "projects" | "rows">;
-  // 仕事のリポジトリのテーマ。登録していなければ空、まだ読めていなければ null
+  // ndf-home のリポジトリのテーマ。登録していなければ空、まだ読めていなければ null
   themes: MaterialSource["themes"] | null;
-  // 仕事のリポジトリのプロジェクト。登録していなければ null
+  // ndf-home のリポジトリのプロジェクト。登録していなければ null
   workProjectId: string | null;
   now: number;
 };

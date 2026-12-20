@@ -1184,6 +1184,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/secret_transfer_plans/create",
+    "operation": "machine.secret_transfer_plans.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/organizer_wipes/create",
     "operation": "machine.organizer_wipes.create",
     "endpoint": "machine"

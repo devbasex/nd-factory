@@ -9,7 +9,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { ThemeList } from "./theme-list.tsx";
 
-// 設定の「アカウント」（R14）の「自分の仕事」（docs/nd-factory/detail/work-repository.md）。仕事のリポジトリを登録するまでは手順を、
+// 設定の「アカウント」（R14）の「ndf-home」（docs/nd-factory/detail/work-repository.md）。ndf-home のリポジトリを登録するまでは手順を、
 // 登録した後はテーマの一覧を出す。手順の途中は、1 人だけのチームと GitHub App の導入の今の状態から決めるので、離れても続きから始まる
 
 type Client = RouteClient<"R14">;

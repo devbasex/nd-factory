@@ -15,7 +15,7 @@ nd-factory は、`ndf run` の引数と結果の JSON のうち、NDF が契約�
 | --- | --- | --- |
 | 固定の点 | `ndf-pin.json` | 照らす NDF のコミット（`ndf_ref`）と、それを指す配布のタグ（`ndf_tag`）。`ndf_ref` のキーは、この 1 か所だけに置く |
 | 使う形 | `packages/contracts/src/ndf-run.ts` | 打つ引数の配列・読む項目・訳す `result` の値。nd ランタイムがこのまま使う（[ランナー](runner.md)） |
-| 取得 | `ndf-contract-fetch.ts` | 公開のリポジトリから、1 つのコミットの `run.args.schema.json`・`run.result.schema.json` と、その `$ref` が指すファイル（`approval-material.schema.json`・`usage.schema.json` など）を辿って、資格情報なしで取る |
+| 取得 | `ndf-contract-fetch.ts` | 公開のリポジトリから、1 つのコミットの `run.args.schema.json`・`run.result.schema.json` と、その `$ref` が指すファイル（`approval-material.schema.json`・`usage.schema.json` など）を辿って、資格情報なしで取る。形の版の値は、同じコミットのコード（`run/report.py` の `STATUS_VERSION`・`queue/status.py` の `STATE_FORMAT`）から読む |
 | 照合 | `ndf-contract-check.ts` | 固定の点と、NDF の先端の両方を、使う形と比べる |
 
 ## 照合の流れ
@@ -28,7 +28,7 @@ flowchart LR
   C -->|先端だけ食い違う| W["並べるだけで通す"]
 ```
 
-比べるのは次の 4 つである。Pull Request・`main` と `develop` への push・毎日の定期に動かす。
+比べるのは次の 5 つである。Pull Request・`main` と `develop` への push・毎日の定期に動かす。
 
 | # | 照らすこと | 見つかること |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ flowchart LR
 | 2 | 読む項目が、結果のスキーマにある | 項目の名前が変わった |
 | 3 | `result` の値の一覧が、[結果の訳し方](runner.md#結果の訳し方) の値と同じ | NDF が値を足した。訳し方を決めるまで、固定の点を上げられない |
 | 4 | 結果のスキーマに通る見本を、nd ランタイムの読む形が受ける | 項目の型が変わった |
+| 5 | その NDF が返す形の版（`ndf run --status` と `ndf supervisor --status` の `metrics.status_version`）が、nd ランタイムの読める版に入っている | 読めない版を返す NDF へ、固定の点が上がろうとしている |
 
 ## 固定の点と、マシンで動く版
 
@@ -45,7 +46,7 @@ flowchart LR
 
 | 確かめること | 合わないとき |
 | --- | --- |
-| `metrics.status_version` が、読める値か | 進みを訳さず、読めないと示す |
+| `metrics.status_version` が、読める値か | 進みを訳さず、読めないと示す。`ndf supervisor --status` なら、承認を無いと読まず、読めないと示す（[結果の訳し方](runner.md#結果の訳し方)） |
 | `ndf --version` が、[答えを打てる版](runner.md#答えを打てる版) か | `answer_unavailable`。画面からの答えだけを打たない |
 
 ## 異常系
@@ -64,6 +65,7 @@ flowchart LR
 - **使う形を写しでなくコードで持つ**。照合が見るのは、nd ランタイムが打つ関数と読む形そのものである。一覧を別に書くと、コードだけを直したときに照合が素通りする
 - **固定の点を、配布のタグが指すコミットにする**。先端には配布していない変更があり、利用者の手元の NDF と違う。タグの名前だけで書かないのは、後から付け替えられるためである。タグの名前（`ndf_tag`）は、Renovate が次のタグを探すためと、人がどの版かを読むために並べて置き、照合は読まない
 - **固定の点は Renovate が最新の配布のタグへ上げる**（[CI の道具とイメージの版](ci.md#道具とイメージの版)）。人の書き換えを待つと、利用者の手元で動く NDF より古い契約を照らし続ける。照合が食い違えば、その Pull Request だけが落ちて開いたまま残り、ほかの Pull Request は前の固定の点で照らすので止まらない
+- **形の版の値は、固定の点のコードから読む**。契約のスキーマは `status_version` を整数とだけ決め、値を持たない。NDF が版を上げても照合が通ると、利用者の手元で承認の行が黙って消えるまで気づけない。コードの場所か定数の名前が変わって読めなくなったときも、読めない版と同じく食い違いにする。読めないまま通すと、照らしていないのに通ったと読めるためである
 - **上流の契約の小さな不足は、食い違いにしない**。使わない欄の誤りで止めても、こちらで直せない
 - **契約のテストに Pact を使わない**。使う側から契約を作る道具で、提供する側が契約を公開している形と向きが逆になる
 

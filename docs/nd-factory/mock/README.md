@@ -5,13 +5,13 @@
 | 場所 | 中身 | 今の扱い |
 | --- | --- | --- |
 | `ui-v12/index.html` | Claude セッションを中心にした画面。1 つのファイルで、押すと画面が変わる | 持ち主がレビューを終えた、新しい画面の手本（[作り直しの設計](../detail/web-routes.md#画面の作り直し)） |
-| `mission/index.html` | ミッションモード。自分の仕事の続きを主役にした画面 | 承認済み。画面の並べ方は [ミッションモード](../mission-mode.md)、登録・相談・材料・渡す画面は [自分の仕事を進める場](../mission-work.md) の設計 |
+| `mission/index.html` | ミッションモード。仕事の続きを主役にした画面 | 承認済み。画面の並べ方は [ミッションモード](../mission-mode.md)、登録・相談・材料・渡す画面は [ndf-home で構想を進める場](../mission-work.md) の設計 |
 | `documents/index.html` | 共有文書。AI が作った文書を URL で受け取り、読み、動かし、直す | 承認済み。[共有文書](../shared-documents.md) の設計 |
 | `account-auth/index.html` | 設定の「NDF の認証」。PC ごとに足りない認証を、続けて許可する画面 | 承認済み。[設計](../account-auth.md) |
 | `progress/index.html` | 進捗のパネルのレイアウトと配色の 3 案 | オーナーが案 A（余白と濃さ）を選び、濃淡の方針を画面に入れた。カードに分ける形はモックに無く、[今の設計](../detail/local-conversation.md#進捗と実行の詳細)に従う。承認待ち・問い合わせの枠は、どの案からも外した。B と C は採らなかった案として残す |
 | `session-head/index.html` | 会話の見出しと「⋯」の中身。「⋯」は、直す前の形・直した後の形（まとまりに分けた項目）・再起動と強制モードを足した形を並べる。390 px と PC の幅を切り替えられる | 再起動と強制モードのほかは、画面に入れた。[設計](../detail/local-conversation.md#会話の見出し)。`ui-v12/` の見出しのボタンより、こちらと設計に従う |
 | `layout/index.html` | 承認待ち・問い合わせとその詳細パネル・進捗と実行の詳細・会話の見出しの「⋯」・プロジェクトの設定への道を、直す前の形（モックの「今」）と画面に入れた形（「直した後」）で並べたもの。390 px と PC の幅を切り替えられる | 「直した後」を画面に入れた。持ち主がスマートフォンで確かめる前。設計は [会話の見出し](../detail/local-conversation.md#会話の見出し)・[進捗と実行の詳細](../detail/local-conversation.md#進捗と実行の詳細)・[承認待ち・問い合わせ](../detail/web-routes.md#承認待ち問い合わせ)・[ナビゲーション](../detail/web-routes.md#ナビゲーション) |
-| `ndf-home/index.html` | ndf-home を作る（セットアップ）・「新しいセッション」でミッションモードを始める・会話で設定を変える流れ | 承認待ち。[設計](../mission-work.md#ndf-home-とミッションのセッション承認を待つ設計) |
+| `ndf-home/index.html` | ndf-home を作る（セットアップ）・「新しいセッション」でミッションモードを始める・会話で設定を変える流れ | 承認済み。[設計](../mission-work.md#ndf-home-とミッションのセッション) |
 | `fewer-actions/index.html` | 設定・セットアップ・会話の主な作業を、今と直した後で並べ、アクションの数と順を番号で示したもの。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../fewer-actions.md) |
 | `voice-input/index.html` | 会話の入力欄の音声入力。マイクで話し、入れる・取り消す・使えないときの理由を押して試せる。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../voice-input.md) |
 | `project/`・`viewer.html` | 作り直す前の画面 | 古い。枚の名前の先頭に「［古い］」を付けた。付いていないサインイン（R1）と共通の状態は、新しいモックに無いので今も手本にする。配色は新しいモックに合わせる。残りは、サインインと共通の状態の手本が新しいモックにできたら消す |
@@ -56,11 +56,11 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 | 急ぎの見せ方 | `&urgent=` の後に、`b`（1 行の帯。推奨）・`a`（右の列の中だけ）・`c`（開いたときに止める）。違いは `state=waiting` で見る。A と B の差は、テーマを開くと分かる |
 | 配色 | `&color=` の後に、`light`・`dark` |
 
-自分の仕事の流れは、次の順に押すと最後まで通せる。
+ndf-home の流れは、次の順に押すと最後まで通せる。
 
 | 流れ | 始め方 |
 | --- | --- |
-| 仕事のリポジトリを登録する | `?state=first` の「今あるリポジトリを選ぶ」 |
+| ndf-home のリポジトリを登録する | `?state=first` の「今あるリポジトリを選ぶ」 |
 | 今あるフォルダをテーマにする | 最初の画面の「すべてのテーマとフォルダ」（`#themes`） |
 | 相談して、文書に書く | 「続きを開く」→ 文を送る → 足す所を読む → 「文書に書く」 |
 | 既存のプロジェクトの Issue にする | 「既存のプロジェクトへ伝える」。文に `my-work` と書くと、渡せなくなる |
@@ -72,7 +72,7 @@ python3 -m http.server --bind 127.0.0.1 -d docs/nd-factory/mock 8000
 
 ## ndf-home のモックを見る
 
-同じサーバーで http://127.0.0.1:8000/ndf-home/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/ndf-home/index.html npm run mock:up` で開く。設計は [ndf-home とミッションのセッション](../mission-work.md#ndf-home-とミッションのセッション承認を待つ設計) にある。
+同じサーバーで http://127.0.0.1:8000/ndf-home/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/ndf-home/index.html npm run mock:up` で開く。設計は [ndf-home とミッションのセッション](../mission-work.md#ndf-home-とミッションのセッション) にある。
 
 上端の帯の 1 → 2 → 3 で場面を移る。実際のフロントには、この帯を出さない。
 

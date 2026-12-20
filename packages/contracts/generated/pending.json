@@ -112,6 +112,10 @@
     "owner": "#1505"
   },
   {
+    "operation": "machine.secret_transfer_plans.create",
+    "owner": "#1505"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

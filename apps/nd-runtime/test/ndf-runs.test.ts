@@ -180,6 +180,18 @@ describe("承認資料", () => {
     expect(await readSupervisorApprovals(fails("ETIMEDOUT"), repo)).toBeNull();
   });
 
+  it("形の版 2 の `ndf supervisor --status` からも、リリースの承認と Issue の承認を読む。知らない版は「無い」でなく「読めない」にする（#1608）", async () => {
+    const release = { kind: "release", name: "minor", repo, result: "asking", reason: "2.4.0 を出しますか", since: "v2.3.0", lines: 10, pulls: [{ number: 7, title: "直した" }] };
+    const issue = { kind: "issue", name: "#7", repo, result: "asking", reason: "本番へのマージを承認するか", title: "絞り込み", approval: MERGE };
+    const rows = (read: Awaited<ReturnType<typeof readSupervisorApprovals>>) => read?.map(({ issue: number, step }) => [number, step]);
+    expect(rows(await readSupervisorApprovals(returns(output([release, issue], 2)), repo))).toEqual([
+      [null, "release"],
+      [7, "approve_merge"],
+    ]);
+    expect(await readSupervisorApprovals(returns(output([release, issue], 3)), repo)).toBeNull();
+    expect(await readSupervisorApprovals(returns(output([release, issue], "2")), repo)).toBeNull();
+  });
+
   it("キューだけにある承認待ち（Issue の承認と質問・リリースの PR の承認）も読み、「版上げ」をリリースにそろえる。GitHub の上で待つものは読まない（#1016）", async () => {
     // 形は NDF 12.4.4 の `ndf supervisor --status` の項目（中身は作り物）
     const pull = { version: "2.4.0", what: "本番へのリリース", pr: "https://github.com/acme/app/pull/31", pulls: ["https://github.com/acme/app/pull/30"], head: MERGE.head, into: "main へマージする", deploys_checked: [], risks: [] };
