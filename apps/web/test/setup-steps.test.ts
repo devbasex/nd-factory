@@ -24,48 +24,57 @@ const READY_AUTHS: NdfAuths = {
   logins: [],
 };
 
-const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({ teams: [], installations: [], machines: [], auths: new Map(), sessions: 0, ...over });
+const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({ teams: [], installations: [], machines: [], auths: new Map(), sessions: 0, homePassed: false, ...over });
 const states = (f: SetupFacts) => setupProgress(f)?.steps.map((s) => [s.id, s.state, s.blockedBy ?? null]);
 
 describe("ステップの状態", () => {
-  it("最初の 1 人は 5 つのステップで、何も無ければチームの作成とマシンの登録から進められる", () => {
+  it("最初の 1 人は 6 つのステップで、何も無ければチームの作成・ndf-home の作成・マシンの登録から進められる", () => {
     expect(states(facts())).toEqual([
       ["team", "open", null],
+      ["home", "open", null],
       ["github", "blocked", "team"],
       ["machine", "open", null],
       ["auth", "blocked", "machine"],
       ["session", "blocked", "team"],
     ]);
-    expect(setupProgress(facts())?.remaining).toBe(5);
+    expect(setupProgress(facts())?.remaining).toBe(6);
+  });
+
+  it("ndf-home の作成は、この端末で「GitHub で作る」か「あとで作る」を押すと済み、ほかのステップを待たせない", () => {
+    expect(states(facts({ homePassed: true }))?.[1]).toEqual(["home", "done", null]);
+    expect(setupProgress(facts({ homePassed: true }))?.remaining).toBe(5);
+    const ready = facts({ teams: [OWNER], installations: [{ team_id: "team_a", state: "active" }], machines: [machine()], auths: new Map([["mch_a", READY_AUTHS]]) });
+    expect(states(ready)?.at(-1)).toEqual(["session", "open", null]);
   });
 
   it("GitHub の承認待ち（導入がまだ無い）の間も、マシンの登録と NDF の認証へは進め、最初のセッションは GitHub を待つ", () => {
-    const waiting = facts({ teams: [OWNER], installations: [], machines: [machine()] });
+    const waiting = facts({ teams: [OWNER], installations: [], machines: [machine()], homePassed: true });
     expect(states(waiting)).toEqual([
       ["team", "done", null],
+      ["home", "done", null],
       ["github", "open", null],
       ["machine", "done", null],
       ["auth", "open", null],
       ["session", "blocked", "github"],
     ]);
-    const authed = facts({ teams: [OWNER], installations: [], machines: [machine()], auths: new Map([["mch_a", READY_AUTHS]]) });
+    const authed = facts({ teams: [OWNER], installations: [], machines: [machine()], auths: new Map([["mch_a", READY_AUTHS]]), homePassed: true });
     expect(states(authed)?.at(-1)).toEqual(["session", "blocked", "github"]);
     expect(setupProgress(authed)?.remaining).toBe(2);
   });
 
   it("止まった導入は済んだと数えない。ほかのチームの導入も数えない", () => {
-    expect(states(facts({ teams: [OWNER], installations: [{ team_id: "team_a", state: "suspended" }] }))?.[1]).toEqual(["github", "open", null]);
-    expect(states(facts({ teams: [OWNER], installations: [{ team_id: "team_x", state: "active" }] }))?.[1]).toEqual(["github", "open", null]);
+    expect(states(facts({ teams: [OWNER], installations: [{ team_id: "team_a", state: "suspended" }] }))?.[2]).toEqual(["github", "open", null]);
+    expect(states(facts({ teams: [OWNER], installations: [{ team_id: "team_x", state: "active" }] }))?.[2]).toEqual(["github", "open", null]);
   });
 
   it("要件がそろうと最初のセッションへ進め、セッションがあれば残りは 0", () => {
-    const ready = facts({ teams: [OWNER], installations: [{ team_id: "team_a", state: "active" }], machines: [machine()], auths: new Map([["mch_a", READY_AUTHS]]) });
+    const ready = facts({ teams: [OWNER], installations: [{ team_id: "team_a", state: "active" }], machines: [machine()], auths: new Map([["mch_a", READY_AUTHS]]), homePassed: true });
     expect(setupProgress(ready)?.steps.find((s) => s.state === "open")?.id).toBe("session");
     expect(setupProgress({ ...ready, sessions: 1 })?.remaining).toBe(0);
   });
 
   it("動作環境の欠けたマシンだけなら、マシンの登録は済んでおらず、NDF の認証も進めない", () => {
-    expect(states(facts({ teams: [OWNER], machines: [machine({ state: "suspended" })], auths: new Map([["mch_a", READY_AUTHS]]) }))?.slice(2, 4)).toEqual([
+    expect(states(facts({ teams: [OWNER], machines: [machine({ state: "suspended" })], auths: new Map([["mch_a", READY_AUTHS]]) }))?.slice(3, 5)).toEqual([
       ["machine", "open", null],
       ["auth", "blocked", "machine"],
     ]);
@@ -73,7 +82,7 @@ describe("ステップの状態", () => {
 
   it("必須の認証の片方だけでは、NDF の認証は済んでいない", () => {
     const githubOnly: NdfAuths = { ...READY_AUTHS, statuses: READY_AUTHS.statuses.slice(0, 1) };
-    expect(states(facts({ teams: [OWNER], machines: [machine()], auths: new Map([["mch_a", githubOnly]]) }))?.[3]).toEqual(["auth", "open", null]);
+    expect(states(facts({ teams: [OWNER], machines: [machine()], auths: new Map([["mch_a", githubOnly]]) }))?.[4]).toEqual(["auth", "open", null]);
   });
 
   it("招待された人は、チームの作成と GitHub との接続を出さず、参加したチームを見せる", () => {

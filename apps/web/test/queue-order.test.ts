@@ -48,14 +48,13 @@ describe("待機中の行と、動かした並び", () => {
     expect(withOrders(rows, new Map([["web", ["#2", "#1"]]])).map((row) => row.name)).toEqual(["#2", "#1", "#5"]);
   });
 
-  it("確認の Issue は、ほかの Issue と同じく待機中に並べて動かせ、確かめる元の番号を持つ。元の Issue と同じ番号なら、元の行と鍵を分ける", () => {
-    const view = queueView(queueOf([queued("#1", 1), queued("#9", 2, { verifies: 4 }), queued("#4", 3, { verifies: 4 }), { ...queued("#4", 4), result: "human_work", position: null, waits: null }]));
+  it("確認の Issue は、ほかの Issue と同じく待機中に並べて動かせ、確かめる元の番号の一覧を持つ", () => {
+    const view = queueView(queueOf([queued("#1", 1), queued("#9", 2, { verifies: [4, 5] }), { ...queued("#4", 3), result: "human_work", position: null, waits: null }]));
     expect(view.groups.waiting.map((row) => [row.key, row.verifies, row.orderable])).toEqual([
       ["web/#1", null, true],
-      ["web/#9", 4, true],
-      ["web/#4/verify", 4, true],
+      ["web/#9", [4, 5], true],
     ]);
-    expect(view.groups.human_work.map((row) => row.key)).toEqual(["web/#4"]);
+    expect(view.groups.human_work.map((row) => [row.key, row.verifies])).toEqual([["web/#4", null]]);
   });
 });
 

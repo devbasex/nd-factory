@@ -322,6 +322,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | 画面（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[画面ごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
 | セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を待つ） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を待つ設計) と [mock/](mock/README.md#エディターのモックを見る) |
+| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を待つ） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
@@ -390,7 +391,7 @@ Web Push は承認の画面を直に開ける。Slack は Incoming Webhook で�
 | F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、画面から送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/dev-containers.md#開発コンテナを作り直さずに表示する)） |
 | F41 | 仕事の続きから始まる画面と、チャットモードとの切り替え | 本人 | S18・S19 | できた（[ミッションモードの最初の画面と切り替え](detail/mission-mode.md)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | これから（[ミッションモード](mission-mode.md#状態ごとの見せ方)） |
-| F43 | ndf-home のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | 登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。テーマの画面での相談と、[書く前の差分](detail/work-repository.md#書く前の差分) を読んでから文書に書くこともできる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](detail/work-repository.md#既存のプロジェクトへ伝える)・[新しいプロジェクトにする](detail/work-repository.md#新しいプロジェクトにする)・[説明の資料にする](detail/work-repository.md#説明の資料にする) ができている（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[ndf-home で構想を進める場](mission-work.md)） |
+| F43 | ndf-home のリポジトリのテーマを読み、AI と相談して文書に残し、開発へ渡す | 本人 | S18・S20 | ndf-home を作る・つなぐ（[ndf-home を作る・つなぐ](detail/work-repository.md#ndf-home-を作るつなぐ)）と、登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。GitHub で名前を変えても読める。テーマの画面での相談と、[書く前の差分](detail/work-repository.md#書く前の差分) を読んでから文書に書くこともできる。開発へ渡すもののうち、[既存のプロジェクトへ伝える](detail/work-repository.md#既存のプロジェクトへ伝える)・[新しいプロジェクトにする](detail/work-repository.md#新しいプロジェクトにする)・[説明の資料にする](detail/work-repository.md#説明の資料にする) ができている（[テーマを開いた画面](mission-mode.md#テーマを開いた画面)・[ndf-home で構想を進める場](mission-work.md)） |
 | F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始める画面で渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始める画面で選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
 

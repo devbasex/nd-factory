@@ -1352,6 +1352,12 @@
           "title": "チームに参加",
           "value": "参加するチーム: {{teams}}"
         },
+        "home": {
+          "title": "ndf-home を作成",
+          "lead": "構想と記録と、設定の控えを置く、あなた専用の非公開（private）のリポジトリです。GitHub の新しいリポジトリのページを、名前を埋めて開きます。作成して戻ると、次の GitHub App のインストールで選べます。",
+          "later": "あとで作成",
+          "laterNote": "設定の「アカウント」の「ndf-home」から、いつでも作成できます。"
+        },
         "github": {
           "title": "GitHub App 連携",
           "lead": "GitHub App をインストールして、開発に使うリポジトリを選びます。GitHub での操作が終わると、セットアップに戻り、接続まで済みます。",
@@ -1508,6 +1514,18 @@
     },
     "work": {
       "teamName": "ndf-home",
+      "home": {
+        "title": "ndf-home を作成",
+        "name": "リポジトリの名前",
+        "nameNote": "あなたのアカウントに、非公開（private）で作成します。名前は後から GitHub で変更しても、使い続けられます",
+        "create": "GitHub で作成",
+        "unmarked": "{{repository}} はありますが、ndf-home の印（ndf-home.json）がありません。関係の無いリポジトリには書き込まないため、別の名前で作成します",
+        "connectLead": "{{repository}} に ndf-home の印があります。別のサーバーで使っていたものです。新しく作成せずに接続します",
+        "connect": "接続する",
+        "adoptLead": "{{repository}} は空です。このまま ndf-home として使いますか",
+        "adopt": "このまま使う",
+        "existing": "今あるリポジトリを選ぶ"
+      },
       "lead": "構想や業務の文書をためる自分のリポジトリを登録すると、テーマの一覧と文書をここで読めます。見られるのはあなただけです",
       "storage": "文書は GitHub から読み、サーバーには保存しません。この端末には、テーマの一覧と開いたテーマだけを、暗号化して 14 日残します",
       "start": "登録を始める",
@@ -3194,8 +3212,7 @@
       "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
       "position": "{{n}} 番目",
       "releaseName": "リリース（{{name}}）",
-      "verify": "確認",
-      "verifyOf": "#{{issue}} の確認",
+      "verifyOf": "{{issues}} の確認",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",
       "result": {
