@@ -58,7 +58,8 @@ const USAGE = `使い方:
       承認は word に ${RELAY_APPROVAL_WORDS.join("・")}、検証依頼は ${RELAY_VERIFY_WORDS.join("・")} のどれか。ndf ask の質問は word を書かず、
       option に当たる元の質問の選択肢の名前を書く。名前が元の選択肢と同じなら省ける）・free_text（既定は true）・
       evidence（読む資料を読む順に。kind・ref・title・note。kind は ${RELAY_DOCUMENT_KINDS.join("・")} のどれか。
-      ref は owner/name#番号・owner/name:<パス>[:行]・owner/name@<SHA>。リンクは ref から作るので url は書かない）
+      ref は owner/name#番号[:節の見出し]・owner/name:<パス>[:行[-行]]・owner/name@<SHA>。リンクと中身（変わるファイル・CI の結果・
+      節や行の抜粋）は ref から取るので、url と抜粋は書かない。note に points と同じ文は書けない）
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   <digest> は nd-approvals の行の digest か、オーガナイザーへの頼みの文に書かれたもの`;
@@ -107,7 +108,7 @@ function issueLine(issue: z.core.$ZodIssue): string {
 }
 
 /**
- * 取り次ぎの資料のファイルを、送る形にする。形・書き方の決まり（relayProblems）・読む資料の指す先を確かめ、読む資料は ref から作ったリンクを持つ。
+ * 取り次ぎの資料のファイルを、送る形にする。形・書き方の決まり（relayProblems）・読む資料の指す先を確かめ、読む資料は ref から作ったリンクと、実物から取った中身を持つ。
  * 合わなければ、直す所ごとの 1 行
  */
 export async function relayOf(raw: unknown, resolver: DocumentResolver): Promise<{ readonly relay: RelayMaterial } | { readonly problems: readonly string[] }> {

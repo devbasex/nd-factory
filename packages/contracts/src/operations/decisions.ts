@@ -436,8 +436,8 @@ const RELAYED: ApprovalDetail = {
     recommendation: { option: "今月だけ足す", reason: "#34 は今週の公開に要る。" },
     free_text: true,
     evidence: [
-      { kind: "issue", ref: "acme/api#34", title: "Issue #34", command: null, note: "今週の公開に含める Issue", url: "https://github.com/acme/api/issues/34", excerpt: "", clipped: false, redacted: false },
-      { kind: "file", ref: "acme/api:src/env.ts:10-12", title: "環境の一覧", command: null, note: "検証環境の数を決めている所", url: `https://github.com/acme/api/blob/${HEAD}/src/env.ts#L10-L12`, excerpt: "", clipped: false, redacted: false },
+      { kind: "issue", ref: "acme/api#34:受け入れ条件", title: "Issue #34", command: null, note: "今週の公開に含める Issue", url: "https://github.com/acme/api/issues/34", excerpt: "- [ ] 請求の一覧を月で絞り込める\n- [ ] 絞り込んだ月を URL に残す", clipped: false, redacted: false, content: { kind: "issue", title: "請求の一覧を月で絞り込む" } },
+      { kind: "file", ref: "acme/api:src/env.ts:10-12", title: "環境の一覧", command: null, note: "検証環境の数を決めている所", url: `https://github.com/acme/api/blob/${HEAD}/src/env.ts#L10-L12`, excerpt: "export const ENVIRONMENTS = [\n  \"staging\",\n];", clipped: false, redacted: false, content: { kind: "file" } },
     ],
   },
 };

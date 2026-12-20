@@ -844,6 +844,19 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(w.table.rows("notices")).toEqual([]);
   });
 
+  it("読む資料の中身は、題とパスと抜粋をもう一度伏せ字にし、条件を外れた URL を替え、数と時点はそのまま返す（#1506）", async () => {
+    const { w, id } = await held();
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const changes = { files: [{ path: `keys/${secret}`, additions: 1, deletions: 0 }], total: 1, additions: 1, deletions: 0 };
+    const ci = { passed: 3, failed: 0, running: 1, as_of: "2026-12-20T01:02:03.000Z" };
+    const content = { kind: "pull" as const, title: "https://example.com/?token=x を外す", changes, ci, reviews: { approved: 1, changes_requested: 0, commented: 0 } };
+    const evidence = [{ kind: "issue" as const, ref: "acme/web#34", title: "PR", command: null, note: "変える所", url: "https://github.com/acme/web/issues/34", excerpt: `鍵は ${secret}`, clipped: false, redacted: false, content }];
+    expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, evidence } })])).toEqual([{ result: "recorded", question_id: null }]);
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ relay: { evidence: [{ redacted: true, content: { title: "載せない URL を外す", ci, reviews: content.reviews, changes: { total: 1 } } }] } });
+    expect(JSON.stringify(item["relay"])).not.toContain(secret);
+  });
+
   it("後から始まって終わった会話が残っていても、捌く依頼は動いている会話へ届く（#1462）", async () => {
     const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
     const row = (session_id: string, started_at: string, ended: boolean) =>

@@ -30,7 +30,8 @@ const RELAY = {
 };
 // 読む資料の指す先を確かめるもの。メインリポジトリは acme/web で、ファイルとコミットは確かめずに決まった SHA で指す
 const HEAD_SHA = "0a1b2c3d".repeat(5);
-const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }) };
+const CONTENT = { content: { kind: "issue" as const, title: "月で絞る" }, excerpt: "- [ ] 月で絞れる", clipped: false, redacted: false };
+const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }), contentOf: async () => CONTENT };
 
 let home: string;
 let relayRoot: string;
@@ -82,7 +83,7 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     expect(await readdir(triagesDir())).toEqual([]);
   });
 
-  it("人へ出す返しは、取り次ぎの資料のファイルを読み、読む資料に ref から作ったリンクを付けて送る形にする（#1488）", async () => {
+  it("人へ出す返しは、取り次ぎの資料のファイルを読み、読む資料に ref から作ったリンクと、仕組みが取った中身を付けて送る形にする（#1488・#1506）", async () => {
     const file = join(home, "relay.json");
     await writeFile(file, JSON.stringify(RELAY));
     const runtime = fakeRuntime({ result: "recorded" });
@@ -91,7 +92,7 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     expect(runtime.seen[0]?.["relay"]).toEqual({
       ...RELAY,
       free_text: true,
-      evidence: [{ kind: "issue", ref: "acme/web#34", title: "Issue #34", command: null, note: "今週の公開に含める", url: "https://github.com/acme/web/issues/34", excerpt: "", clipped: false, redacted: false }],
+      evidence: [{ kind: "issue", ref: "acme/web#34", title: "Issue #34", command: null, note: "今週の公開に含める", url: "https://github.com/acme/web/issues/34", ...CONTENT }],
     });
   });
 
@@ -125,6 +126,9 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     expect(await relayOf({ ...RELAY, language: "klingon" }, RESOLVER)).toMatchObject({ problems: [expect.stringMatching(/^language: .+ のどれか$/) as string] });
     expect(await relayOf({ ...RELAY, summary: "前の版の要約" }, RESOLVER)).toEqual({ problems: ["資料: 知らない項目 summary があります"] });
     expect(await relayOf({ ...RELAY, evidence: [{ ...RELAY.evidence[0], url: "https://github.com/acme/web/issues/34" }] }, RESOLVER)).toEqual({ problems: ["evidence[0]: 知らない項目 url があります"] });
+    // 中身は仕組みが実物から取るので、捌く AI が書く欄は無い（#1506）
+    for (const key of ["excerpt", "content"]) expect(await relayOf({ ...RELAY, evidence: [{ ...RELAY.evidence[0], [key]: "AI が書いた抜粋" }] }, RESOLVER)).toEqual({ problems: [`evidence[0]: 知らない項目 ${key} があります`] });
+    expect(await relayOf({ ...RELAY, evidence: [{ ...RELAY.evidence[0], note: RELAY.points[0] }] }, RESOLVER)).toEqual({ problems: ["evidence[0].note: points[0] と同じ文です。この資料のどこに何が書いてあるかを書いてください"] });
     expect(await relayOf(RELAY, RESOLVER)).toMatchObject({ relay: { free_text: true, evidence: [{ kind: "issue", url: "https://github.com/acme/web/issues/34" }] } });
   });
 
@@ -151,7 +155,7 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     );
     expect(await readdir(triagesDir()).catch(() => [])).toEqual([]);
     await writeFile(file, JSON.stringify({ ...RELAY, evidence: [{ kind: "issue", ref: "devbasex/ai-plugins", title: "t", note: "n" }] }));
-    expect((await command(["escalate", DIGEST, "--file", file])).err[0]).toBe("取り次ぎの資料を直してください（場所: 直し方）:\n  evidence[0].ref: devbasex/ai-plugins を読めません。issue は owner/name#番号 か #番号 で書いてください");
+    expect((await command(["escalate", DIGEST, "--file", file])).err[0]).toBe("取り次ぎの資料を直してください（場所: 直し方）:\n  evidence[0].ref: devbasex/ai-plugins を読めません。issue は owner/name#番号[:節の見出し] か #番号[:節の見出し] で書いてください");
   });
 
   it("使い方の文に、決めること・要点・読む資料の書き方と、選択肢の word の値（承認と検証依頼）を書く", async () => {
