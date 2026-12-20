@@ -77,7 +77,7 @@ describe("Esc で応答を止める", () => {
     const { host } = render(
       <>
         <MessageComposer {...props({ stop })} />
-        <ConfirmDialog open title="確認" body="本文" confirmLabel="はい" onConfirm={() => {}} onClose={onClose} />
+        <ConfirmDialog reason="lost" open title="確認" body="本文" confirmLabel="はい" onConfirm={() => {}} onClose={onClose} />
       </>,
     );
     press(host.querySelector("dialog button")!);

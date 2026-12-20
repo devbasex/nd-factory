@@ -52,13 +52,19 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 始めたときの名前 | — | 名前を決めずに始めたセッションに API が付ける「<リポジトリの名前> <始めた時刻>」の名前。時刻は持ち主の時刻帯の YYYY-MM-DD HH:mm | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | アイドル | — | Claude セッションが、次の指示を待っている状態。キューの中の Issue がスロットの空きを待つ「待機中」とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 停止中 | — | Claude セッションのコンテナが止まっているか、会話が終わった状態。会話は読め、再開すると続けられる | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 停止に失敗 | — | Claude セッションのコンテナを止める指示が失敗した状態。コンテナと中の計画・ndf run・バトラーが動いたままのことがあるので、停止中と分けて出し、もう一度止められるようにする | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 起動に失敗 | — | Claude セッションのコンテナを始めるか再開する指示が失敗した状態。停止中と分けて出し、失敗の理由と再開を添える | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 過去のセッション | — | 停止中で、コンテナが残っている Claude セッションを 1 コンテナ 1 行で並べ、選んでまとめて削除するページ。会話の記録と同じコンテナの前の会話は並べず、つながっていない PC のコンテナは PC ごとの件数にまとめる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 標準の質問 | — | Claude Code の AskUserQuestion が出す質問。NDF の外の会話とプラグインも出す。材料を付けられないので、届いた選択肢の説明・見本と直前の本文を全部出す。`ndf ask` の質問とは分ける | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | ndf設定 | — | NDF の設定を、設定のスコープごとに読み、追加・編集・削除するページ。リポジトリの値だけは Pull Request で変える。設定の 4 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・チーム）とは別のもの | — | — | `docs/nd-factory/detail/ndf-settings.md` |
 | 設定のスコープ | — | NDF の設定の値を置く段で、効く範囲が決まる。ndf設定で変えられるのは、ユーザー・所有PC・リポジトリの 3 つ。コンテナのスコープは NDF が廃止し、ndf設定でも選べない。優先順位は NDF が決める | — | — | `docs/nd-factory/detail/ndf-settings.md` |
-| 見る場所 | — | ndf設定で、効いている値を見る所有PC とリポジトリの組。リポジトリを選ばなければ「PC だけ」になる。値を読むコンテナはフロントが裏で決め、利用者には選ばせない。値を書く先の「設定のスコープ」とは別に選ぶ | — | — | `docs/nd-factory/detail/ndf-settings.md` |
+| 見る場所 | — | ndf設定で、効いている値を見る所有PC とリポジトリの組。「設定のスコープ」を先に選び、そのスコープに要るものだけを選ぶ。ユーザーでは選ばず、所有PC では所有PC だけを選んで「PC だけ」を読み、リポジトリではリポジトリと所有PC を選ぶ。値を読むコンテナはフロントが裏で決め、利用者には選ばせない | — | — | `docs/nd-factory/detail/ndf-settings.md` |
 | 裏の作業の行 | — | Claude Code が会話ログに書く、裏で動かしたコマンド・サブエージェントの終わりと、見張りの途中経過の行。会話では人の発言にせず 1 行で出し、フロントの文言では「バックグラウンドの作業」と呼ぶ。利用者へ届ける「通知」とは別のもの | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| 相談 | — | テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない | — | — | `docs/nd-factory/mission-work.md` |
+| 相談 | — | テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない。承認済みの設計（#1573）で、ミッションのセッションに替える | — | — | `docs/nd-factory/mission-work.md` |
 | 検証用の PC | — | 検証用の利用者だけに登録し、ほかの仕事と Docker を共有しない、確認専用の PC（Linux と macOS） | — | — | `docs/nd-factory/verification-machines.md` |
-| 書く前の差分 | — | 相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者はフロントでこれを読み、「文書に書く」を押したときだけ、読んだコミットが仕事のリポジトリに書かれる | — | — | `docs/nd-factory/detail/work-repository.md` |
+| 書く前の差分 | — | 相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者はフロントでこれを読み、「文書に書く」を押したときだけ、読んだコミットがndf-home のリポジトリに書かれる | — | — | `docs/nd-factory/detail/work-repository.md` |
 | オーガナイザーの目録 | — | オーガナイザーが使うコマンドと使う時機・打たない場面の表。NDF の Skill が持ち、セッションの始めに hook が会話へ入れる。nd-factory のセッションにだけある手段は `.ndf/settings.json` の `organizer.commands` で足す | — | — | `docs/operations/develop-with-nd-factory.md` |
+| ミッションのセッション | — | 「新しいセッション」でプロジェクトの欄の「ミッションモード（リポジトリ外の作業）」を選んで始めるセッション。メインのリポジトリは ndf-home に決まり、サブのリポジトリとブランチを選ばない。1 人がいくつでも持て、セッションごとに main から起こしたブランチで進める（承認済み・これから作る。#1573） | — | — | `docs/nd-factory/mission-work.md` |
+| 設定の案 | — | ミッションのセッションの AI が書く、nd-factory の設定の変更の下書き。nd ランタイムが API へ送り、本人がフロントで読んで確定した項目だけが変わる。元に戻せて、秘密・見える人・費用・権限に関わらない変更だけは確定なしで変え、「元に戻す」を出す。PC から転送の転送の案もこの種類の 1 つ（承認済み・これから作る。#1573） | — | — | `docs/nd-factory/detail/api.md` |
+| GitHub の仲立ち | — | ミッションのセッションのコンテナの git と gh の要求を受け、PC の gh のログインで GitHub を呼ぶ nd ランタイムの機能。コンテナに GitHub のログインを置かず、書き込み先の許可と公開の範囲の規則で通すかを決める（承認済み・これから作る。#1573） | — | — | `docs/nd-factory/mission-work.md` |
+| 書き込み先の許可 | — | ミッションのセッションが ndf-home の外の private のリポジトリに書いてよいと、本人がフロントで決める操作。そのセッションの間だけ効き、会話の文や読んだファイルからは起きない（承認済み・これから作る。#1573） | — | — | `docs/nd-factory/mission-work.md` |

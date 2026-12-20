@@ -1,4 +1,4 @@
-import { CONTAINER_CONCURRENCY_DEFAULT } from "@nd-factory/contracts/rows/local";
+import { CONTAINER_CONCURRENCY_DEFAULT, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import { displayVersion } from "@nd-factory/contracts/version";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -60,6 +60,8 @@ const SUSPENDED_KEYS: Record<NonNullable<Machine["suspended_reason"]>, MessageKe
   token_reused: "screens.me.machines.suspendedReasons.token_reused",
   owner_reported: "screens.me.machines.suspendedReasons.owner_reported",
 };
+const REMOVAL_KINDS: readonly RemovalKind[] = ["no_longer_used", "compromised"];
+const REMOVAL_DEFAULT: RemovalKind = "no_longer_used";
 const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
   no_longer_used: "screens.me.machines.removalKinds.no_longer_used",
   compromised: "screens.me.machines.removalKinds.compromised",
@@ -107,7 +109,8 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const teams = frame.teams ?? stored;
   const [updating, setUpdating] = useState(false);
   const [removing, setRemoving] = useState<Machine | null>(null);
-  const [kind, setKind] = useState("");
+  // 理由の種類は「使わなくなった」を選んでおく。紛失・盗難は選び直す（fewer-actions.md の M5）
+  const [kind, setKind] = useState<RemovalKind>(REMOVAL_DEFAULT);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   // 最後に押した登録解除。残った件があるときの「新しく送る」は、この押下の値を送る
@@ -126,13 +129,13 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
 
   const close = () => {
     setRemoving(null);
-    setKind("");
+    setKind(REMOVAL_DEFAULT);
     setReason("");
     setErrors({});
   };
   const remove = () => {
     if (removing === null) return;
-    const values = { ...(kind === "" ? {} : { removal_kind: kind }), ...(reason === "" ? {} : { reason }) };
+    const values = { removal_kind: kind, ...(reason === "" ? {} : { reason }) };
     const invalid = fieldErrorsOf(checkFields("machines.delete", values));
     if (invalid !== null) {
       setErrors(invalid);
@@ -292,6 +295,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       />
       {updating ? <UpdateMachineDialog client={client} io={io} onClose={() => setUpdating(false)} /> : null}
       <ConfirmDialog
+        reason="lost"
         open={removing !== null}
         title={t("screens.me.machines.removeTitle")}
         body={t("screens.me.machines.removeBody", { name: removing?.name ?? "" })}
@@ -302,11 +306,8 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         <SelectField
           label={t("fields.machines_delete.removal_kind.label")}
           value={kind}
-          options={[
-            { value: "", label: t("screens.me.machines.removalKinds.unselected") },
-            ...(["no_longer_used", "compromised"] as const).map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) })),
-          ]}
-          onChange={setKind}
+          options={REMOVAL_KINDS.map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) }))}
+          onChange={(next) => setKind(REMOVAL_KINDS.find((v) => v === next) ?? REMOVAL_DEFAULT)}
         />
         <FieldAlert errorKey={errors["removal_kind"]} />
         <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
@@ -400,34 +401,50 @@ const TEAMS_UPDATE = "machine_teams.update";
 const usesTeams = (machine: Machine, teams: readonly Team[] | null) => teams !== null && teams.length > 0 && (machine.state === "online" || machine.state === "offline");
 const enabledTeamNames = (machine: Machine, teams: readonly Team[] | null) => (teams ?? []).filter((team) => machine.enabled_team_ids?.includes(team.team_id) ?? true).map((team) => team.name);
 
-// 使用するチーム。1 つずつ変える。オフにするときは、動いているセッションをどうするかを選ぶまで送らない（初めから選んでおかない）
+// 動いているか準備しているセッションのコンテナか。止めている途中と止まったものは数えない
+const isActiveContainer = (state: string): boolean => state !== "stopping" && !STOPPED_CONTAINER_STATES.some((stopped) => stopped === state);
+
+// 使用するチーム。1 つずつ変える。オフは戻せるので確認を出さず、チェックを外したら「終わるまで続ける」で送る。
+// そのチームのセッションがこの PC で動いていれば、結果の知らせに「今すぐ停止」を添える（fewer-actions.md の M3）
 function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: Machine; teams: readonly Team[] | null; client: RouteClient<"R19">; io: ScreenIo; frame: Frame; reload: () => void }) {
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
   const online = io.online();
-  const [turningOff, setTurningOff] = useState<{ team_id: string; name: string } | null>(null);
-  const [use, setUse] = useState("");
-  const [error, setError] = useState<MessageKey | undefined>(undefined);
-  const send = (teamId: string, values: { use?: string }) => action.run(TEAMS_UPDATE, values, { ids: { machine_id: machine.machine_id, team_id: teamId } }, "screens.me.machines.teams.saved");
-  const close = () => {
-    setTurningOff(null);
-    setUse("");
-    setError(undefined);
+  const { containers } = useContext(SessionFeedContext);
+  // オフにしたチームと、そのとき動いていたセッションの数。次の操作をするまで「今すぐ停止」を出す
+  const [running, setRunning] = useState<{ team: Team; count: number } | null>(null);
+  const send = (teamId: string, use: "on" | "off_keep" | "off_stop", onConfirmed?: () => void) =>
+    action.run(TEAMS_UPDATE, { use }, { ids: { machine_id: machine.machine_id, team_id: teamId } }, use === "off_stop" ? "screens.me.machines.teams.stopped" : "screens.me.machines.teams.saved", onConfirmed);
+  const teamOf = new Map(frame.projectTeams ?? []);
+  const runningOf = (teamId: string) => containers.filter((c) => c.machine_id === machine.machine_id && teamOf.get(c.project_id) === teamId && isActiveContainer(c.state)).length;
+  const change = (team: Team, on: boolean) => {
+    setRunning(null);
+    if (on) {
+      send(team.team_id, "on");
+      return;
+    }
+    const count = runningOf(team.team_id);
+    send(team.team_id, "off_keep", count === 0 ? undefined : () => setRunning({ team, count }));
   };
-  const turnOff = () => {
-    if (turningOff === null) return;
-    const values = use === "" ? {} : { use };
-    const invalid = fieldErrorsOf(checkFields(TEAMS_UPDATE, values));
-    setError(invalid?.["use"]);
-    if (invalid !== null) return;
-    close();
-    send(turningOff.team_id, values);
+  const stopNow = () => {
+    if (running === null) return;
+    setRunning(null);
+    send(running.team.team_id, "off_stop");
   };
   const projectsOf = (teamId: string) => [...(frame.projectTeams ?? [])].flatMap(([project, team]) => (team === teamId ? [projectNameOf(frame, project)] : []));
   return (
     <div data-part="machine-teams">
       <p className="nd-note">{t("screens.me.machines.teams.help")}</p>
+      <p className="nd-note">{t("screens.me.machines.teams.offHelp")}</p>
       <ActionNotes action={action} online={online} />
+      {running === null ? null : (
+        <div data-part="machine-teams-running">
+          <p>{t("screens.me.machines.teams.runningNote", { team: running.team.name, count: running.count })}</p>
+          <Button needsConnection={!online} disabled={action.busy} onClick={stopNow}>
+            {t("screens.me.machines.teams.stopNow")}
+          </Button>
+        </div>
+      )}
       <ul className="nd-queue">
         {(teams ?? []).map((team) => (
           <li key={team.team_id}>
@@ -437,7 +454,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
                 value={team.team_id}
                 checked={machine.enabled_team_ids?.includes(team.team_id) ?? true}
                 disabled={!online || action.busy}
-                onChange={(event) => (event.target.checked ? send(team.team_id, { use: "on" }) : setTurningOff(team))}
+                onChange={(event) => change(team, event.target.checked)}
               />
               {team.name}
             </label>
@@ -446,26 +463,6 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
         ))}
       </ul>
       <p className="nd-note">{t("screens.me.machines.teams.publicHelp")}</p>
-      <ConfirmDialog
-        open={turningOff !== null}
-        title={t("screens.me.machines.teams.offTitle")}
-        body={t("screens.me.machines.teams.offBody", { team: turningOff?.name ?? "", machine: machine.name })}
-        confirmLabel={t("screens.me.machines.teams.off")}
-        onConfirm={turnOff}
-        onClose={close}
-      >
-        <SelectField
-          label={t("fields.machine_teams_update.use.label")}
-          value={use}
-          options={[
-            { value: "", label: t("screens.me.machines.removalKinds.unselected") },
-            { value: "off_keep", label: t("screens.me.machines.teams.offKeep") },
-            { value: "off_stop", label: t("screens.me.machines.teams.offStop") },
-          ]}
-          onChange={setUse}
-        />
-        <FieldAlert errorKey={error} />
-      </ConfirmDialog>
       <AskDialog action={action} />
     </div>
   );

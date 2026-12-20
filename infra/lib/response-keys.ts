@@ -12,7 +12,7 @@ import { CHAIN_PARAMETER, DISTRIBUTION_KEY_OUTPUT, RELEASE_PARAMETER, RESPONSE_K
 
 const SIGN = ["kms:Sign", "kms:GetPublicKey"];
 
-export function addResponseKeys(stack: Stack, s: Settings, fns: { machine: NodejsFunction; user: NodejsFunction }): void {
+export function addResponseKeys(stack: Stack, s: Settings, fns: { machine: readonly NodejsFunction[]; user: NodejsFunction }): void {
   if (!s.pipeline) return;
   // 消えると、マシンが固定した配布キーを使えなくなり、すべての登録がやり直しになるので、スタックを消しても残す
   const key = (id: string, description: string) =>
@@ -43,16 +43,16 @@ export function addResponseKeys(stack: Stack, s: Settings, fns: { machine: Nodej
   );
   // 証明には応答キーの公開鍵が要る。署名は許さない
   responseKey.addToResourcePolicy(allowDeployRole(["kms:GetPublicKey"]));
-  fns.machine.addToRolePolicy(new PolicyStatement({ actions: SIGN, resources: [responseKey.keyArn] }));
+  for (const fn of fns.machine) fn.addToRolePolicy(new PolicyStatement({ actions: SIGN, resources: [responseKey.keyArn] }));
 
   const given = (id: string, description: string) => new CfnParameter(stack, id, { type: "String", default: "", allowedPattern: "[A-Za-z0-9_.,-]*", description });
   const chain = given(CHAIN_PARAMETER, "応答キーの証明。反映のステージが渡す。空なら API は応答に署名しない");
   // <版>,<配布キーで署名したマニフェスト>（runtime-release.ts）。api-fn の環境変数は上限に近いので、版だけを渡す
   const release = given(RELEASE_PARAMETER, "配る nd ランタイムの版と、署名したマニフェスト。反映のステージが渡す。空なら API は更新を勧めない");
-  fns.machine.addEnvironment("ND_RUNTIME_RELEASE", release.valueAsString);
+  for (const fn of fns.machine) fn.addEnvironment("ND_RUNTIME_RELEASE", release.valueAsString);
   fns.user.addEnvironment("ND_RUNTIME_RELEASE", Fn.select(0, Fn.split(",", release.valueAsString)));
-  fns.machine.addEnvironment("RESPONSE_KEY_ARN", responseKey.keyArn);
-  for (const fn of [fns.machine, fns.user]) fn.addEnvironment("RESPONSE_KEY_CHAIN", chain.valueAsString);
+  for (const fn of fns.machine) fn.addEnvironment("RESPONSE_KEY_ARN", responseKey.keyArn);
+  for (const fn of [...fns.machine, fns.user]) fn.addEnvironment("RESPONSE_KEY_CHAIN", chain.valueAsString);
   new CfnOutput(stack, DISTRIBUTION_KEY_OUTPUT, { value: distributionKey.keyArn });
   new CfnOutput(stack, RESPONSE_KEY_OUTPUT, { value: responseKey.keyArn });
 }

@@ -40,7 +40,7 @@ import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projec
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
 import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
-import { createSecretHandlers, type SecretModuleDeps } from "../modules/secrets/index.ts";
+import { createSecretHandlers, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
@@ -433,7 +433,11 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const cloudIssuer = readCloudIssuer(env);
   const imagesBucket = env[API_ENV.inputImagesBucket];
   const images = imagesBucket === undefined || imagesBucket === "" ? {} : { images: createImageStore(awsClient(S3Client, "aws-control"), imagesBucket) };
-  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId) };
+  const visibleProjects = (principal: Parameters<typeof visibleProjectIds>[0]) => visibleProjectIds(principal, scope);
+  const encrypt = createSecretEncryptor(secretsKeyId);
+  // PC から転送の値は、暗号化の権限を持つ受け取りの関数（secret-intake-fn）だけが登録できる。ほかの関数でも組むが、KMS が断る
+  const registerTransferred = createTransferRegister({ visibleProjects, encrypt, isPrivateRepository });
+  const localDeps = { ...images, ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred };
   const notices = {
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
     secrets: createSecretStore(secretsClient),
@@ -467,9 +471,9 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
           log,
           closeEditors: (db, userId, opener) => closeLoginEditors(endpoint.editors, db, userId, opener, log),
         },
-        { github, visibleProjects: (principal) => visibleProjectIds(principal, scope), ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
+        { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
         notices,
-        { encrypt: createSecretEncryptor(secretsKeyId), isPrivateRepository },
+        { encrypt, isPrivateRepository },
       ),
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),

@@ -55,6 +55,8 @@ import ndfSettingChangesWithdraw from "@nd-factory/contracts/generated/dummy/ndf
 import ndfSettingPullsCreate from "@nd-factory/contracts/generated/dummy/ndf_setting_pulls.create.json";
 import secretScansCreate from "@nd-factory/contracts/generated/dummy/secret_scans.create.json";
 import secretScansList from "@nd-factory/contracts/generated/dummy/secret_scans.list.json";
+import secretTransfersCreate from "@nd-factory/contracts/generated/dummy/secret_transfers.create.json";
+import secretTransfersList from "@nd-factory/contracts/generated/dummy/secret_transfers.list.json";
 import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
@@ -121,6 +123,7 @@ import consultationsHand from "@nd-factory/contracts/generated/dummy/consultatio
 import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
+import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
@@ -268,6 +271,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "consultation_diffs.list": consultationDiffsList as DummyDoc,
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,
+  "session_editors.extend": sessionEditorsExtend as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
@@ -288,6 +292,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_setting_pulls.create": ndfSettingPullsCreate as DummyDoc,
   "secret_scans.list": secretScansList as DummyDoc,
   "secret_scans.create": secretScansCreate as DummyDoc,
+  "secret_transfers.list": secretTransfersList as DummyDoc,
+  "secret_transfers.create": secretTransfersCreate as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
   "ndf_auths.update": ndfAuthsUpdate as DummyDoc,

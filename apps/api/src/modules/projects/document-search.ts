@@ -4,12 +4,12 @@ import { decodeEntities } from "@nd-factory/core/document-title";
 
 const EXCERPT_BEFORE = 40;
 const EXCERPT_AFTER = 80;
-// 中の文字を画面に出さない要素
+// 中の文字をフロントに出さない要素
 const HIDDEN = ["script", "style"];
 // 文の途中に置く要素。前後の文字をつなげて探せるようにする
 const INLINE: ReadonlySet<string> = new Set(["a", "abbr", "b", "code", "del", "em", "i", "ins", "kbd", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "u", "var", "wbr"]);
 
-// HTML の、画面に出る文字。信頼しない大きな HTML でも時間が長さに比例するよう、正規表現で組を探さず、先頭から 1 度だけ読む
+// HTML の、フロントに出る文字。信頼しない大きな HTML でも時間が長さに比例するよう、正規表現で組を探さず、先頭から 1 度だけ読む
 function htmlText(html: string): string {
   // 位置をそろえるため、長さの変わらない英字だけを小文字にする
   const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
@@ -48,7 +48,7 @@ const lowered = (text: string): string => text.replace(/\p{Lu}/gu, (letter) => (
 /** 大文字と小文字・全角と半角の違いをそろえた文字 */
 export const foldedOf = (text: string): string => lowered(normalized(text));
 
-/** 検索の対象にする本文の文字。Markdown は書いたままの文字、HTML は画面に出る文字 */
+/** 検索の対象にする本文の文字。Markdown は書いたままの文字、HTML はフロントに出る文字 */
 export const searchableOf = (format: "markdown" | "html", text: string): string => normalized(format === "html" ? htmlText(text) : text);
 
 /** 最初に当たった所と、その前後。当たらなければ null */

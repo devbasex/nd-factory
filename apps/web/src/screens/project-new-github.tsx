@@ -5,16 +5,16 @@ import type { MessageKey } from "../i18n/translate.ts";
 import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import type { ReadSpec } from "./shared/read.ts";
-import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, KeptNote } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 
 // 設定の「チーム」（R9）の GitHub との接続の項目の、GitHub App の導入を結ぶ欄。始めると GitHub へ移り、戻ると本人の読めるリポジトリを確かめて、
-// チームに許すものを選んでから結ぶ。始める・確かめる・結ぶはどれも、つながってから押す操作。
+// チームに許すものを選んでから結ぶ。GitHub で「選んだリポジトリだけ」を許して戻り、ほかのチームと結んだものが無ければ、選ばずにそのまま結ぶ
+// （fewer-actions.md の T2）。始める・確かめる・結ぶはどれも、つながってから押す操作。
 // 照合できない間の印で止めた押下は確認のダイアログを通して送り、結果の分からない件は確かめ直す操作を出す
 
 type Installation = ListRow<"github_installations.list">;
@@ -43,6 +43,17 @@ type CandidateRepository = Candidate["repositories"][number];
 // 初めのチェック。もう結んだ導入は今の結びで許したものだけ、初めて結ぶ導入はすべてを選んで出す
 const initiallyChosen = (candidate: Candidate, repo: CandidateRepository): boolean => !candidate.linked || repo.linked;
 
+/**
+ * 戻ったときに、選ぶ欄を出さずにそのまま結ぶ導入。導入が 1 つで、ほかのチームと結んだリポジトリが無く、GitHub で選んだリポジトリだけを許したとき
+ * （single なら、すべてを許したときも）。結ぶのは、GitHub で許したリポジトリのすべて。当たらなければ null で、選ぶ欄を出す
+ * @internal
+ */
+export function autoLinked(found: Pick<Verified, "installations">, single: boolean): Candidate | null {
+  const only = found.installations.length === 1 ? found.installations[0] : undefined;
+  if (only === undefined || only.repositories.length === 0 || only.repositories.some((repo) => repo.elsewhere)) return null;
+  return only.selection === "selected" || single ? only : null;
+}
+
 // 結びから外すと使えなくなるもの（「リポジトリ: プロジェクト（使い方）」の並び）
 const lostUses = (candidate: Candidate, chosen: (repo: CandidateRepository) => boolean): { repository: string; project: string; as: CandidateRepository["uses"][number]["as"] }[] =>
   candidate.repositories.filter((r) => r.linked && !chosen(r)).flatMap((r) => r.uses.map((use) => ({ repository: r.name, ...use })));
@@ -53,16 +64,27 @@ const ENTRIES = [
   { url: "authorize_url", label: "screens.projectNew.github.connect" },
 ] as const;
 
-export type GithubConnectProps = { client: RouteClient<"R9">; io: ScreenIo; teamId: string; returnTo: string; ready: boolean; onLinked: () => void };
+export type GithubConnectProps = {
+  client: RouteClient<"R9">;
+  io: ScreenIo;
+  teamId: string;
+  returnTo: string;
+  ready: boolean;
+  onLinked: () => void;
+  // GitHub から戻る先のパス。無ければ設定の「チーム」の GitHub との接続の項目。セットアップ（R18）は自分へ戻す
+  back?: string;
+  // 戻ったときに確かめた導入が 1 つなら、GitHub ですべてを許していても、選ぶ欄を出さずに結ぶ（セットアップ）
+  linkSingle?: boolean;
+};
 
-export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }: GithubConnectProps) {
+export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, back, linkSingle = false }: GithubConnectProps) {
   const { t } = useI18n();
   const online = io.online();
   const [verified, setVerified] = useState<Verified | null>(null);
   // 初めのチェックから変えたリポジトリの ID。ID は GitHub の全体で重ならない
   const [toggled, setToggled] = useState<ReadonlySet<number>>(new Set());
-  // 外すと使えなくなるものを確かめている導入。確かめていなければ null
-  const [losing, setLosing] = useState<Candidate | null>(null);
+  // キャンセルで残した選び。知らせの「入力に戻る」で開き直す。ページの状態にだけ持つ
+  const [kept, setKept] = useState<{ verified: Verified; toggled: ReadonlySet<number> } | null>(null);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.github.failed" });
   // 戻りの認可コードは 1 度しか使えないので、確かめた結果も失わない
   useUnsaved(verified !== null);
@@ -79,7 +101,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
     run("github_installations.start", {}, ids, "screens.projectNew.github.leaving", (item) => {
       const { state, [entry]: url } = item;
       if (typeof state !== "string" || typeof url !== "string") return;
-      saveGithubFlow(window.sessionStorage, teamId, state);
+      saveGithubFlow(window.sessionStorage, teamId, state, back);
       window.location.assign(url);
     });
 
@@ -92,7 +114,12 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
     }
     const { state, code, installationId } = returned;
     const values = { state, code, ...(installationId === undefined ? {} : { installation_id: installationId }) };
-    run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => setVerified(item as Verified));
+    run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => {
+      const found = item as Verified;
+      const auto = autoLinked(found, linkSingle);
+      if (auto !== null) send(found.state, auto, auto.repositories);
+      else setVerified(found);
+    });
   };
   // 戻りの受け取りは、画面の送信の口がそろった後の 1 度だけ（認可コードは送り直せない）
   const received = useRef(false);
@@ -103,35 +130,37 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
   });
 
   const chosenIn = (candidate: Candidate) => (repo: CandidateRepository) => initiallyChosen(candidate, repo) !== toggled.has(repo.repository_id);
-  const send = (candidate: Candidate) => {
-    const values = {
-      state: verified?.state,
-      installation_id: candidate.installation_id,
-      repository_ids: candidate.repositories.filter(chosenIn(candidate)).map((r) => r.repository_id),
-    };
+  const send = (state: string | undefined, candidate: Candidate, chosen = candidate.repositories.filter(chosenIn(candidate))) => {
+    const values = { state, installation_id: candidate.installation_id, repository_ids: chosen.map((r) => r.repository_id) };
     run("github_installations.link", values, ids, "screens.projectNew.github.linked", () => {
       setVerified(null);
       setToggled(new Set());
       onLinked();
     });
   };
-  // 使っているリポジトリを外すときは、何が使えなくなるかを見せてから送る
-  const link = (candidate: Candidate) => (lostUses(candidate, chosenIn(candidate)).length > 0 ? setLosing(candidate) : send(candidate));
+  // 使っているリポジトリを外すときに使えなくなるものは、押す前にボタンの上へ並べてあるので、確かめずに送る（戻すには、もう一度チェックして結ぶ）
+  const link = (candidate: Candidate) => send(verified?.state, candidate);
   const toggle = (id: number) => setToggled((before) => new Set(before.has(id) ? [...before].filter((other) => other !== id) : [...before, id]));
 
-  // 選ぶのをやめて、始めるボタンへ戻る。GitHub の側のインストールは残る
+  // 選ぶのをやめて、始めるボタンへ戻る。GitHub の側のインストールは残る。選びは残し、「入力に戻る」で開き直せる
   const entries = useRef<HTMLParagraphElement>(null);
   const cancelled = useRef(false);
   const cancel = useCancel({
-    dirty: toggled.size > 0,
     busy: action.busy,
     onCancel: () => {
       cancelled.current = true;
+      if (verified !== null) setKept({ verified, toggled });
       setVerified(null);
       setToggled(new Set());
       action.setNote(null);
     },
   });
+  const restore = () => {
+    if (kept === null) return;
+    setVerified(kept.verified);
+    setToggled(kept.toggled);
+    setKept(null);
+  };
   useEffect(() => {
     if (verified !== null || !cancelled.current) return;
     cancelled.current = false;
@@ -144,10 +173,14 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
       <ActionNotes action={{ ...action, recheck }} online={online} part="github-note" />
       {verified === null ? (
         <>
+          {kept === null ? null : <KeptNote onRestore={restore} />}
           <p>{t("screens.projectNew.github.lead")}</p>
           <p ref={entries}>
             {ENTRIES.map(({ url, label }) => (
-              <Button key={url} needsConnection={!online} disabled={action.busy} onClick={() => start(url)}>
+              <Button key={url} needsConnection={!online} disabled={action.busy} onClick={() => {
+                  setKept(null);
+                  start(url);
+                }}>
                 {t(label)}
               </Button>
             ))}
@@ -170,6 +203,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
                   ) : null}
                 </label>
               ))}
+              <LostUses candidate={candidate} chosen={chosenIn(candidate)} />
               <Button
                 variant="primary"
                 needsConnection={!online}
@@ -187,27 +221,24 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked }:
           </div>
         </div>
       )}
-      {cancel.dialog}
-      <ConfirmDialog
-        open={losing !== null}
-        title={t("screens.projectNew.github.losing.title")}
-        body={t("screens.projectNew.github.losing.body")}
-        confirmLabel={t("screens.projectNew.github.link")}
-        onConfirm={() => {
-          if (losing !== null) send(losing);
-          setLosing(null);
-        }}
-        onClose={() => setLosing(null)}
-      >
-        <ul data-part="losing">
-          {losing === null
-            ? null
-            : lostUses(losing, chosenIn(losing)).map((lost) => (
-                <li key={`${lost.repository}/${lost.project}/${lost.as}`}>{t(`screens.projectNew.github.losing.${lost.as}`, { repository: lost.repository, project: lost.project })}</li>
-              ))}
-        </ul>
-      </ConfirmDialog>
       <AskDialog action={action} />
     </section>
+  );
+}
+
+// 外すと使えなくなるもの。結ぶボタンの上に、押す前に読めるように並べる（fewer-actions.md の確認の一覧の 6）
+function LostUses({ candidate, chosen }: { candidate: Candidate; chosen: (repo: CandidateRepository) => boolean }) {
+  const { t } = useI18n();
+  const lost = lostUses(candidate, chosen);
+  if (lost.length === 0) return null;
+  return (
+    <div className="nd-note" role="note" data-part="losing">
+      <p>{t("screens.projectNew.github.losing.body")}</p>
+      <ul>
+        {lost.map((use) => (
+          <li key={`${use.repository}/${use.project}/${use.as}`}>{t(`screens.projectNew.github.losing.${use.as}`, { repository: use.repository, project: use.project })}</li>
+        ))}
+      </ul>
+    </div>
   );
 }

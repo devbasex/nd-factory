@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SESSION_IMAGE_ARG } from "@nd-factory/core/session-dockerfile";
 
 // セッションのコンテナのイメージの中身（docs/nd-factory/detail/session-images.md の「イメージ」）。
 // 土台（OS と道具）と、その上に重ねる層（Claude Code・Codex・NDF・Kiro の入口・コンテナの中の手順）の 2 段で、どちらもタグに組み立てのファイルの要約値を入れる。
@@ -13,6 +14,7 @@ import { fileURLToPath } from "node:url";
 const SESSION_FILES = {
   "base.Dockerfile": "session/base.Dockerfile",
   Dockerfile: "session/Dockerfile",
+  "project.Dockerfile": "session/project.Dockerfile",
   "clis.sh": "session/clis.sh",
   "kiro.sh": "session/kiro.sh",
   "session.sh": "session/session.sh",
@@ -87,5 +89,37 @@ export function sessionBuildArgs(context: string, tags: { readonly base: string;
   return {
     base: ["--tag", tags.base, ...freshArgs(true), "--file", join(context, "base.Dockerfile"), context],
     session: ["--tag", tags.session, ...freshArgs(false), ...buildArgs({ BASE: tags.base }), "--file", join(context, "Dockerfile"), context],
+  };
+}
+
+// ---- プロジェクトのイメージ（session-images.md の「プロジェクトのイメージ」） ----
+
+/** プロジェクトのイメージの名前。nd ランタイムだけが付け、片付けでは、この名前のタグのうち今のものでも使われているものでもないものを消す */
+export const PROJECT_IMAGE_NAME = "nd-project";
+/** セッションのコンテナに付ける、使ったプロジェクトの Dockerfile の要約値のラベル。共通のイメージで始めたときは PROJECT_DOCKERFILE_NONE */
+export const PROJECT_DOCKERFILE_LABEL = "dev.nd-factory.project-dockerfile";
+export const PROJECT_DOCKERFILE_NONE = "none";
+/** 仕上げの段が文脈から写すファイル */
+const FINISHING_FILES = ["project.Dockerfile", "clis.sh", "kiro.sh", "session.sh", "tmux.conf", "nd-relay-container-setup.sh"] as const;
+
+/** プロジェクトの Dockerfile の要約値。コンテナのラベルに付け、再開のときに今の Dockerfile と照らす */
+export const projectDockerfileDigest = (dockerfile: string): string => digest([dockerfile]);
+
+/**
+ * プロジェクトのイメージのタグ（`nd-project:<要約値>`）。共通のイメージの ID・プロジェクトの Dockerfile・仕上げの段のファイルから数える。
+ * 共通のイメージの ID を入れるので、共通のイメージを同じタグのまま組み立て直しても、プロジェクトのイメージのタグが替わる
+ */
+export function projectImageTag(commonImageId: string, dockerfile: string, files: SessionFiles): string {
+  return `${PROJECT_IMAGE_NAME}:${digest([commonImageId, dockerfile, ...FINISHING_FILES.map((name) => files[name])])}`;
+}
+
+/**
+ * プロジェクトのイメージを 2 回に分けて組み立てる `docker build` の引数。1 回目（project）は文脈を持たず、Dockerfile を標準入力から受け、
+ * 組み立ての引数は共通のイメージのタグだけにする。2 回目（finish）は、1 回目のイメージ（`stage`）の上に、文脈の置き場 `context` の仕上げの段を重ねる
+ */
+export function projectBuildArgs(context: string, common: string, stage: string, tag: string): { project: string[]; finish: string[] } {
+  return {
+    project: ["--tag", stage, "--label", `${SESSION_IMAGE_LABEL}=1`, ...buildArgs({ [SESSION_IMAGE_ARG]: common }), "-"],
+    finish: ["--tag", tag, "--label", `${SESSION_IMAGE_LABEL}=1`, ...buildArgs({ PROJECT: stage }), "--file", join(context, "project.Dockerfile"), context],
   };
 }

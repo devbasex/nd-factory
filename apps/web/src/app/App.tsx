@@ -19,6 +19,7 @@ import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
+import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { teamChoices } from "../screens/local/session-list.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
@@ -90,7 +91,7 @@ const TeamScreen = lazy(async () => ({ default: (await import("../screens/team.t
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
 
-// 仕事のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+// ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
 export type AppDeps = {
@@ -335,10 +336,12 @@ function PastSessionsRoute({ deps, state, io }: ScreenProps) {
   return <PastSessionsScreen client={client} io={io} teamId={seatedTeam(feed, teamId)} />;
 }
 
-// サインイン直後のセットアップ（R18）。ステップの状態は Ready が読み、文脈で受ける
+// サインイン直後のセットアップ（R18）。ステップの状態は Ready が読み、文脈で受ける。
+// 各ステップを R18 の中で済ませるので、GitHub App の導入とプロジェクトの作成（R9）・PC の登録（R20）・セッションの開始（R2）の口も渡す
 function SetupRoute({ deps, state, frame, io, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R18", deps.sender(state.api)));
-  return <SetupScreen client={client} io={io} frame={frame} online={online} />;
+  const [clients] = useState(() => ({ team: routeClientOf("R9", deps.sender(state.api)), machine: routeClientOf("R20", deps.sender(state.api)), session: routeClientOf("R2", deps.sender(state.api)) }));
+  return <SetupScreen client={client} clients={clients} io={io} frame={frame} online={online} />;
 }
 
 // チーム。招待の受け入れの確定を、本人の所属だけを返す枠の操作（teams.list）で確かめる口も渡す
@@ -551,8 +554,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <AccountMenu
       name={(state.self.kind === "ok" && state.self.user.display_name) || null}
       teams={feed.teams}
+      team={settingsTeam}
       projects={source.projects}
-      attention={attention.length}
+      attention={attention}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
       place={paned && !mission ? "side" : "header"}
     />
@@ -610,6 +614,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       // ミッションモードは下端の帯を置かない。つながらないことは、最初の画面の右の列が出す
       bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} />}
+      newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       banner={
         <>
           {mission ? <UrgentBand items={status.urgent} /> : null}
@@ -768,17 +773,19 @@ type SignoutEntry = { begin: (discards: string[]) => void; discardable: () => Pr
 
 const SignoutContext = createContext<SignoutEntry | null>(null);
 
-// R14 のサインアウト。確認のダイアログに、捨てる送っていない操作の数を出す
+// R14 のサインアウト。送っていない操作が無ければすぐサインアウトする。あれば、サインアウトで破棄され戻せないので、
+// 確認のダイアログにその数を出す（fewer-actions.md の「確認の一覧」31）
 function SignoutAction({ entry, online }: { entry: SignoutEntry; online: boolean }) {
   const { t } = useI18n();
   const [discards, setDiscards] = useState<string[] | null>(null);
-  const open = () => void entry.discardable().then(setDiscards, () => setDiscards([]));
+  const open = () => void entry.discardable().then((found) => (found.length === 0 ? entry.begin([]) : setDiscards(found)), () => entry.begin([]));
   return (
     <section data-part="signout">
       <Button needsConnection={!online} onClick={open}>
         {t("signout.action")}
       </Button>
       <ConfirmDialog
+        reason="lost"
         open={discards !== null}
         title={t("signout.confirmTitle")}
         body={t("signout.confirmBody", { count: discards?.length ?? 0 })}

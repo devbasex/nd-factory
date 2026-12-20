@@ -30,7 +30,7 @@ function validVerify(item: AnswerFields, material: Pick<ApprovalMaterial, "verif
   return material.verify !== undefined && item.step !== undefined && item.step <= material.verify.steps.length;
 }
 
-/** 区分の答えとして受けられるか。起票しない答え（rejected）は、起票の依頼の画面だけが使うので、ここでは区分の語として見る */
+/** 区分の答えとして受けられるか。起票しない答え（rejected）は、フロントの起票の依頼だけが使うので、ここでは区分の語として見る */
 export function validAnswer(gate: ApprovalGate, item: AnswerFields, material: Pick<ApprovalMaterial, "ask" | "verify">): boolean {
   if (!wordFits(gate, item.answer)) return false;
   if (item.answer === "reply") return validReply(item, material);

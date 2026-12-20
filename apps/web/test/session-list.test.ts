@@ -74,10 +74,10 @@ describe("一覧の状態", () => {
 
 describe("セッションのコンテナの状態", () => {
   const SES = "ses_1";
-  const held = (state: ContainerRow["state"]) => [{ machine_id: "pc", session_id: SES, project_id: "prj_a", repository: "acme/web", branch: "run/7", name: null, state, step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT }] as unknown as ContainerRow[];
+  const held = (state: ContainerRow["state"], problem: ContainerRow["problem"] = null) => [{ machine_id: "pc", session_id: SES, project_id: "prj_a", repository: "acme/web", branch: "run/7", name: null, state, step: null, problem, unsaved: null, created_at: AT, updated_at: AT }] as unknown as ContainerRow[];
   const talk = (kind: NonNullable<SessionRow["state"]>["kind"], over: Partial<SessionRow> = {}) => inState(kind, { session_id: "talk", container_id: SES, place_state: "running", ...over });
-  const stateOf = (sessions: SessionRow[], state: ContainerRow["state"], running = false) =>
-    Object.fromEntries(listed(sessions, { containers: held(state), queueRunning: new Set(running ? [`pc/${SES}`] : []) }).map((row) => [row.row.session_id, row.state]));
+  const stateOf = (sessions: SessionRow[], state: ContainerRow["state"], running = false, problem: ContainerRow["problem"] = null) =>
+    Object.fromEntries(listed(sessions, { containers: held(state, problem), queueRunning: new Set(running ? [`pc/${SES}`] : []) }).map((row) => [row.row.session_id, row.state]));
 
   it("キューに実行中の Issue があるセッションは、会話が待っていても終わっていても実行中にする。人を待つものは要対応のままにする", () => {
     expect(stateOf([talk("waiting")], "running")).toEqual({ talk: "idle" });
@@ -90,9 +90,17 @@ describe("セッションのコンテナの状態", () => {
 
   it("停止中はコンテナの状態だけで決め、会話の届いた場所の値を見ない。準備の途中は実行中にする", () => {
     expect(stateOf([talk("working")], "stopped")).toEqual({ talk: "stopped" });
-    expect(stateOf([talk("working")], "failed")).toEqual({ talk: "stopped" });
     expect(stateOf([talk("waiting", { place_state: "stopped" })], "running")).toEqual({ talk: "idle" });
     expect(stateOf([talk("ended", { place_state: "stopped" })], "resuming")).toEqual({ talk: "running" });
+  });
+
+  it("失敗したコンテナは停止中と分け、止めるのに失敗したものと始めるのに失敗したものを見分ける（#1602）", () => {
+    expect(stateOf([talk("working")], "failed", false, { code: "stop_failed", text: "" })).toEqual({ talk: "stopFailed" });
+    expect(stateOf([talk("working")], "failed", false, { code: "container_failed", text: "" })).toEqual({ talk: "startFailed" });
+    expect(stateOf([talk("working")], "failed")).toEqual({ talk: "startFailed" });
+    // 失敗したセッションは、起動中の数に数えず、停止中のまとまりにも入れない
+    const rows = listed([talk("working")], { machines: [machine("pc")], containers: held("failed", { code: "stop_failed", text: "" }) });
+    expect(byMachine([machine("pc")], rows).map((m) => [m.active, idsOf(m.live), idsOf(m.stopped)])).toEqual([[0, ["talk"], []]]);
   });
 
   it("同じコンテナで始め直した会話では、最後に始まったものだけにコンテナとキューの動きを当てる", () => {
@@ -126,10 +134,10 @@ describe("セッションのコンテナの状態", () => {
     expect(relayed.map((row) => [row.row.session_id, row.earlier.map((e) => e.session_id), row.isCurrent, row.state])).toEqual([["after", ["before"], true, "running"]]);
   });
 
-  it("会話のまだ無いセッションは、準備の途中なら実行中、失敗なら停止中の行にし、会話ができたら出さない", () => {
+  it("会話のまだ無いセッションは、準備の途中なら実行中、失敗なら始めるのに失敗した行にし、会話ができたら出さない", () => {
     const bare = (state: ContainerRow["state"], sessions: SessionRow[] = []) => containersWithoutSession({ machines: [machine("pc")], sessions, containers: held(state) });
     expect(bare("preparing").map((row) => [row.row.container_id, row.row.session_id, row.name, row.branch, row.state])).toEqual([[SES, SES, "acme/web", "run/7", "running"]]);
-    expect(bare("failed")[0]!.state).toBe("stopped");
+    expect(bare("failed")[0]!.state).toBe("startFailed");
     // 画面で名前を付けていれば、会話ができる前からその名前で出す
     const named = held("preparing").map((c) => ({ ...c, name: "ログインの改善" }));
     expect(containersWithoutSession({ machines: [machine("pc")], sessions: [], containers: named }).map((row) => row.name)).toEqual(["ログインの改善"]);

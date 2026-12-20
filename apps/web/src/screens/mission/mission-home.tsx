@@ -21,7 +21,7 @@ import { Anomalies } from "./anomalies.tsx";
 import { MaterialLine } from "./material-line.tsx";
 import { type MissionStatus, missionStatus, visibleQueues } from "./summary.ts";
 
-// ミッションモードの最初の画面（R2。docs/nd-factory/mission-mode.md の「最初の画面」）。主は自分の仕事の続き、従は動いているもの。
+// ミッションモードの最初の画面（R2。docs/nd-factory/mission-mode.md の「最初の画面」）。主は前回の仕事の続き、従は動いているもの。
 // 従に出すのは答えを待つもの・異常と、任せているものの 1 行の要約だけで、会話の流れ・ログ・Issue ごとの行は出さない。
 // 値はチャットモードと同じ枠の読み出し（承認待ち・問い合わせの一覧と同じ値）から決め、ここでは並べるだけにする
 
@@ -63,7 +63,7 @@ export function useMissionStatus(feed: SessionFeed, now: number): MissionStatus 
 
 type WorkProps = { client: RouteClient<"R2">; io: ScreenIo; feed: SessionFeed };
 
-// 自分の仕事の続きと考える材料。仕事のリポジトリが無ければ、選ぶか作る案内を出す
+// 前回の仕事の続きと考える材料。ndf-home のリポジトリが無ければ、選ぶか作る案内を出す
 function MyWorkLead({ client, io, feed }: WorkProps) {
   const { t } = useI18n();
   const spec = useMemo(

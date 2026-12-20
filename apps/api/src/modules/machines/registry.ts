@@ -103,7 +103,7 @@ export function machinesDeleteHandler(deps: Pick<MachineDeps, "connections" | "e
     const row = machineId === null ? null : await readMachine(ctx.db, owner, machineId);
     if (row === null || row.state === "deleted") return { result: NOT_FOUND, writes: [] };
     await cutConnection(deps, ctx.db, owner, row.machine_id as Id<"mch">);
-    // そのマシンのエディターをすべて閉じ、つながっている画面も切る（session-editor.md の「切るとき」）
+    // そのマシンのエディターをすべて閉じ、つながっているフロントも切る（session-editor.md の「切るとき」）
     await closeEditors(deps.editors, ctx.db, row.machine_id, () => true, deps.log);
     return { result: { ok: true, item: { machine_id: row.machine_id } }, writes: buildRetire(row, body["removal_kind"] as RemovalKind, ctx.clock.epochMs()) };
   };

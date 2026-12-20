@@ -142,6 +142,42 @@ for (const width of [360, 390]) {
   });
 }
 
+// #1540: 下端の帯に「セッションの一覧」と「新しいセッション」を並べても、帯の高さ（押せる大きさの 44 px）は 1 つのときと変わらず、幅からはみ出さない。
+// 会話では、モデルとコンテキストの行の左に並べる。会話のほかでは、幅いっぱいの帯を左右に分ける
+const BAND_PLACES = [
+  { name: "会話", open: (page: Page) => openChat(page) },
+  { name: "承認待ち", open: (page: Page) => MOBILE_SCREENS.find((s) => s.name === "承認待ち")!.open(page) },
+] as const;
+
+for (const width of [360, 390]) {
+  for (const place of BAND_PLACES) {
+    test(`下端の帯 ${place.name} ${width}: 一覧と新しいセッションが同じ高さの 1 行に並び、幅からはみ出さない`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 780 });
+      await place.open(page);
+      await expect(page.locator('[data-nav="new-session"]')).toBeVisible();
+      for (const colorScheme of SCHEMES) {
+        await page.emulateMedia({ colorScheme });
+        const band = await page.evaluate(() => {
+          const [list, add] = ['[data-nav="list"]', '[data-nav="new-session"]'].map((s) => document.querySelector<HTMLElement>(s)!);
+          const [a, b] = [list!.getBoundingClientRect(), add!.getBoundingClientRect()];
+          const cut = [list!, add!].flatMap((e) => [e, ...e.querySelectorAll<HTMLElement>("*")]).filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1);
+          const line = document.querySelector(".nd-status-line")?.getBoundingClientRect();
+          return {
+            heights: [Math.round(a.height), Math.round(b.height)],
+            sameTop: Math.round(a.top) === Math.round(b.top),
+            atBottom: Math.round(a.bottom) === window.innerHeight,
+            inside: a.left >= 0 && b.right <= document.documentElement.clientWidth && a.right <= b.left + 1,
+            clearOfLine: line === undefined || b.right <= line.left + 1,
+            cut: cut.length,
+          };
+        });
+        expect(band).toEqual({ heights: [44, 44], sameTop: true, atBottom: true, inside: true, clearOfLine: true, cut: 0 });
+        expect(await layoutFaults(page)).toEqual([]);
+      }
+    });
+  }
+}
+
 // 短い発言・返事・ツールの実行の続く会話。1 画面に見える発言とツールの実行の行を数える
 const DENSE_LINES = Array.from({ length: 12 }, (_, n) => [
   JSON.stringify({ type: "user", uuid: `u-${n}`, timestamp: "2026-12-18T02:59:00.000Z", message: { role: "user", content: `発言 ${n}。CI の結果を見てください` } }),

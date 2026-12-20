@@ -77,6 +77,7 @@ export const STALE_READS = {
   "seats.leave": ["seats.list", "teams.list", "teams.get"],
   "seats.update": ["seats.list", "teams.list", "teams.get"],
   "secret_scans.create": ["secret_scans.list"],
+  "secret_transfers.create": ["secret_transfers.list", "secrets.list"],
   "secrets.create": ["secrets.list", "given_secrets.list"],
   "secrets.delete": ["secrets.list", "given_secrets.list"],
   "secrets.update": ["secrets.list", "given_secrets.list"],
@@ -89,8 +90,11 @@ export const STALE_READS = {
   "session_secrets.give": ["session_containers.list"],
   // セッションのエディターは画面のどの読み出しにも出ない（開いたエディターはパネルが持つ）
   "session_editors.close": [],
+  "session_editors.extend": [],
   "session_editors.open": [],
   "session_queue_items.dismiss": ["session_queues.list", "waiting_counts.get"],
+  // 結果はコンテナの行（queue_order）で、NDF が受けた並びはキューで届く
+  "session_queue_order.update": ["session_containers.list", "session_queues.list"],
   "session_runs.continue": ["session_queues.list", "waiting_counts.get"],
   "session_runs.dismiss": ["session_queues.list", "waiting_counts.get"],
   "sessions.create": ["local_sessions.list", "session_containers.list"],

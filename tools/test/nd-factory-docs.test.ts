@@ -4,25 +4,22 @@ import { dirname, join, matchesGlob, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
+import { coversFindings, coversIn, NOT_COVERED, NOT_COVERED_FIX } from "../checks/src/staged-covers.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DOCS = join(ROOT, "docs", "nd-factory");
 const DETAIL = join(DOCS, "detail");
-
-// 詳細設計書が受け持たないもの: テスト・README・文書・課題の記録・ロックファイル
-const EXCLUDED = /(^|\/)(test|e2e)\/|\.test\.tsx?$|(^|\/)README\.md$|^(docs|issues)\/|(^|\/)package-lock\.json$/;
+const OPERATIONS = join(ROOT, "docs", "operations");
 
 const details = readdirSync(DETAIL).filter((name) => name.endsWith(".md"));
 
 function trackedFiles(): string[] {
   const listed = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  return listed.split("\0").filter((path) => path !== "" && !EXCLUDED.test(path) && existsSync(join(ROOT, path)));
+  return listed.split("\0").filter((path) => path !== "" && !NOT_COVERED.test(path) && existsSync(join(ROOT, path)));
 }
 
 function coversOf(name: string): string[] {
-  const front = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(join(DETAIL, name), "utf8"))?.[1];
-  const covers = (parse(front ?? "") as { covers?: unknown } | null)?.covers;
-  return Array.isArray(covers) ? covers.map(String) : [];
+  return coversIn(readFileSync(join(DETAIL, name), "utf8"));
 }
 
 /** covers の glob に当たるか。記号の無い glob はパスそのものなので、文字列で比べる（全件を matchesGlob に通すと、混んだ CI で時間の上限を超える） */
@@ -109,9 +106,37 @@ describe("文書の一式 docs/nd-factory/", () => {
     const stale = details.flatMap((name) => {
       const globs = coversOf(name);
       if (globs.length === 0) return [`${name}: covers が無い`];
-      return globs.filter((glob) => !files.some((path) => covered(path, glob))).map((glob) => `${name}: ${glob}`);
+      // 受け持たないもののパスは、下の検査が直し方とともに落とす
+      return globs.filter((glob) => !NOT_COVERED.test(glob) && !files.some((path) => covered(path, glob))).map((glob) => `${name}: ${glob}`);
     });
     expect(stale).toEqual([]);
+  });
+
+  it("covers にテスト・README・文書のパスを書かない", () => {
+    const found = details.flatMap((name) => coversFindings(`docs/nd-factory/detail/${name}`, readFileSync(join(DETAIL, name), "utf8")));
+    expect(found, NOT_COVERED_FIX).toEqual([]);
+  });
+
+  it("covers の読み方が、どの詳細設計書でも yaml で読んだ値と同じになる", () => {
+    for (const name of details) {
+      const text = readFileSync(join(DETAIL, name), "utf8");
+      const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1];
+      const covers = (parse(front ?? "") as { covers?: unknown } | null)?.covers;
+      expect(coversIn(text), name).toEqual(Array.isArray(covers) ? covers.map(String) : []);
+    }
+    expect(coversIn(["---", "covers:", "  - a.ts", "  - 'b.ts'", '  - "c/**"', "other: 1", "---", ""].join("\n"))).toEqual(["a.ts", "b.ts", "c/**"]);
+  });
+
+  it("covers に書いたテスト・README・文書のパスを、行の番号と一緒に見つける", () => {
+    const text = ['---', 'covers:', '  - "tools/checks/a.ts"', '  - "tools/test/a.test.ts"', '  - "apps/web/e2e/**"', '  - "apps/web/src/b.test.tsx"', '---', '# 見出し', ''].join("\n");
+    expect(coversFindings("detail/x.md", text)).toEqual([
+      'detail/x.md:4: - "tools/test/a.test.ts"',
+      'detail/x.md:5: - "apps/web/e2e/**"',
+      'detail/x.md:6: - "apps/web/src/b.test.tsx"',
+    ]);
+    expect(coversFindings("detail/x.md", ['---', 'covers:', '  - "tools/checks/**"', '---', ''].join("\n"))).toEqual([]);
+    expect(NOT_COVERED_FIX).toContain("covers に書かない");
+    expect(NOT_COVERED_FIX).toContain("消す");
   });
 
   it("README の機能の一覧が、すべての詳細設計書を 1 度ずつ指す", () => {
@@ -128,8 +153,11 @@ describe("文書の一式 docs/nd-factory/", () => {
     expect(oversized(Number.MAX_SAFE_INTEGER)).toEqual([]);
   });
 
-  it("一式の中の相対リンクが、あるファイルと見出しを指す", () => {
-    const docs = [...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name));
+  it("一式と運用の文書の中の相対リンクが、あるファイルと見出しを指す", () => {
+    const docs = [
+      ...[...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name)),
+      ...readdirSync(OPERATIONS).filter((name) => name.endsWith(".md")).map((name) => join(OPERATIONS, name)),
+    ];
     const broken = docs.flatMap((from) =>
       [...proseOf(from).matchAll(/\]\(([^)\s]+)\)/g)].flatMap(([, link = ""]) => {
         if (/^[a-z]+:/i.test(link)) return [];

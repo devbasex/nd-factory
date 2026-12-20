@@ -36,3 +36,13 @@ export function CopyButton({ text, labelKey, values, named = false, shown, class
     </button>
   );
 }
+
+/** useCopy の結果を、写した後の少しの間だけ読み上げにも伝える。写していなければ何も出さない */
+export function CopyResult({ result }: { result: "done" | "failed" | null }) {
+  const { t } = useI18n();
+  return result === null ? null : (
+    <p className="nd-note" role="status" data-part="copy-result">
+      {t(`copy.${result}`)}
+    </p>
+  );
+}

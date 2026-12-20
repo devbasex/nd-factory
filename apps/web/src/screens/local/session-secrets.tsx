@@ -5,7 +5,7 @@ import type { ListRow, OpNamed, RouteReply } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
-import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { FormDialog } from "../../ui/form-dialog.tsx";
 
 // 始める・再開するセッションに渡すシークレットとクラウドの 1 時間の証明の一覧と選択（docs/nd-factory/detail/secrets.md の「始める画面」「渡し方」）。
 // 値は読めないので、名前と置き場だけを出す。選んだものは、シークレットの ID とクラウドの名前を 1 つの集合に持つ（ID は sec_ で始まり、名前と重ならない）
@@ -40,7 +40,9 @@ const readOffer = async (client: SecretsClient, place: Place): Promise<Offer> =>
   return { secrets, clouds };
 };
 
-const isEmpty = ({ secrets, clouds }: Offer): boolean => secrets.length === 0 && clouds.length === 0;
+/** 選ぶものがあるか（「開始時に選んだ回だけ渡す」もの。docs/nd-factory/fewer-actions.md の S6）。読めない一覧には選ぶものが無い */
+const hasChoices = ({ secrets, clouds }: Offer): boolean =>
+  (secrets !== "unread" && secrets.some((s) => s.has_value && s.delivery === "ask")) || (clouds !== "unread" && clouds.some((c) => c.delivery === "ask"));
 
 /** 渡すシークレット。画面で「渡す」と出したものと、選んだもの */
 const givenSecrets = (secrets: ReadSecrets, asked: ReadonlySet<string>): SecretRow[] => (secrets === "unread" ? [] : secrets.filter((s) => s.has_value && (s.delivery === "always" || asked.has(s.secret_id))));
@@ -204,7 +206,7 @@ type Resume = {
   readonly dialog: ReactNode;
 };
 
-/** 再開の口。当たるシークレットとクラウドが無いか、どちらも渡さない相談なら、そのまま再開する。あれば渡るものを出して確かめる */
+/** 再開の口。選ぶもの（「開始時に選んだ回だけ渡す」もの）があるときだけ、渡るものを出して選ばせる。無いか、どちらも渡さない相談なら、そのまま再開する */
 export function useResume(client: SecretsClient, send: (values: Values) => void): Resume {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
@@ -223,7 +225,7 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
     void readOffer(client, place).then((offer) => {
       if (!alive.current) return;
       setReading(false);
-      if (isEmpty(offer)) return send({});
+      if (!hasChoices(offer)) return send(offerValues(offer, new Set()));
       setAsked(new Set());
       setAsking(offer);
     });
@@ -235,10 +237,10 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
   };
   const dialog =
     asking === null ? null : (
-      <ConfirmDialog open title={t("local.start.secrets.resumeTitle")} body={t("local.start.secrets.resumeBody")} confirmLabel={t("local.control.resume")} onConfirm={confirm} onClose={() => setAsking(null)}>
+      <FormDialog open title={t("local.start.secrets.resumeTitle")} body={t("local.start.secrets.resumeBody")} confirmLabel={t("local.control.resume")} onConfirm={confirm} onClose={() => setAsking(null)}>
         <SecretChoices secrets={asking.secrets} asked={asked} onAsk={setAsked} />
         <CloudChoices offer={asking} asked={asked} onAsk={setAsked} cloudTokens />
-      </ConfirmDialog>
+      </FormDialog>
     );
   return { reading, press, dialog };
 }
@@ -255,7 +257,7 @@ type Give = {
 const notGiven = (secrets: ReadSecrets, given: readonly string[]): ReadSecrets => (secrets === "unread" ? secrets : secrets.filter((s) => s.has_value && !given.includes(s.secret_id)));
 
 /** 動いているセッションへシークレットを後から渡す口（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」の「画面」）。
- *  始める画面と同じ一覧を読み、まだ渡していないものを選ばせる。「いつも渡す」も、ここでは選んだものだけを渡す */
+ *  始める画面と同じ一覧を読み、まだ渡していないものを選ばせる。候補が 1 件なら選んでおく。「いつも渡す」も、ここでは選んだものだけを渡す */
 // restart は、後から渡したものが再開まで届かないセッションで、ダイアログから再起動を始める口（session-containers.md の「再起動」）
 export function useGive(client: SecretsClient, send: (secretIds: string[]) => void, restart?: () => void): Give {
   const { t } = useI18n();
@@ -274,8 +276,10 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
     void readSecrets(client, place).then((secrets) => {
       if (!alive.current) return;
       setReading(false);
-      setAsked(new Set());
-      setOffer({ secrets: notGiven(secrets, secret_ids), live: live_secrets === true });
+      const offered = notGiven(secrets, secret_ids);
+      // 候補が 1 件なら選んでおく。渡すと取り戻せないので、名前を見せて「渡す」を押す手は残す（fewer-actions.md の S4）
+      setAsked(new Set(offered !== "unread" && offered.length === 1 ? [offered[0]!.secret_id] : []));
+      setOffer({ secrets: offered, live: live_secrets === true });
     });
   };
   const confirm = () => {
@@ -285,7 +289,7 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
   };
   const dialog =
     offer === null ? null : (
-      <ConfirmDialog open title={t("local.give.title")} body={t("local.give.body")} confirmLabel={t("local.give.action")} confirmDisabled={asked.size === 0} onConfirm={confirm} onClose={() => setOffer(null)}>
+      <FormDialog open title={t("local.give.title")} body={t("local.give.body")} confirmLabel={t("local.give.action")} confirmDisabled={asked.size === 0} onConfirm={confirm} onClose={() => setOffer(null)}>
         <GiveChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} />
         {offer.live ? null : (
           <p className="nd-note" data-part="give-resume">
@@ -303,7 +307,7 @@ export function useGive(client: SecretsClient, send: (secretIds: string[]) => vo
             )}
           </p>
         )}
-      </ConfirmDialog>
+      </FormDialog>
     );
   return { reading, press, dialog };
 }

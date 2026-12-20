@@ -673,6 +673,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_queue_order/update",
+    "operation": "session_queue_order.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/consultations/create",
     "operation": "consultations.create",
     "endpoint": "user"
@@ -710,6 +717,13 @@
     "method": "POST",
     "path": "/v1/session_editors/close",
     "operation": "session_editors.close",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_editors/extend",
+    "operation": "session_editors.extend",
     "endpoint": "user"
   },
 
@@ -871,6 +885,20 @@
     "method": "POST",
     "path": "/v1/secret_scans/create",
     "operation": "secret_scans.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secret_transfers/list",
+    "operation": "secret_transfers.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/secret_transfers/create",
+    "operation": "secret_transfers.create",
     "endpoint": "user"
   },
 
@@ -1137,6 +1165,27 @@
     "method": "POST",
     "path": "/v1/machine/secret_scans/update",
     "operation": "machine.secret_scans.update",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_transfers/list",
+    "operation": "machine.secret_transfers.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_transfers/deliver",
+    "operation": "machine.secret_transfers.deliver",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_transfer_plans/create",
+    "operation": "machine.secret_transfer_plans.create",
     "endpoint": "machine"
   },
 

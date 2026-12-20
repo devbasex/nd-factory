@@ -4,7 +4,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { FormDialog } from "../ui/form-dialog.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
@@ -13,7 +13,8 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 
-// R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかと、まとめて受け取るかを選ぶ
+// R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかと、まとめて受け取るかを選ぶ。
+// 詳しい内容の切り替えと削除は戻せるので、確認を出さずにすぐ行い、だれに読まれうるかと削除の影響を、押す前に読める所へいつも書く（fewer-actions.md の「確認の一覧」16・17）
 
 type Target = ListRow<"notification_targets.list">;
 
@@ -77,14 +78,13 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
   const online = io.online();
   const riskId = useId();
+  const detailsNoteId = useId();
+  const removeNoteId = useId();
   const [here, setHere] = useState<string | null>(null);
   const [adding, setAdding] = useState<"web_push" | "slack" | null>(null);
   const [url, setUrl] = useState("");
   const [details, setDetails] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [removing, setRemoving] = useState<Target | null>(null);
-  // 詳しい内容を出すかを確かめている通知先
-  const [revealing, setRevealing] = useState<Target | null>(null);
   // まとめて受け取る時刻を入れている通知先と、入れている時刻
   const [batching, setBatching] = useState<Target | null>(null);
   const [hours, setHours] = useState("");
@@ -121,7 +121,6 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
     action.run(CREATE, values, { ids: {} }, "screens.me.targets.added");
   };
   const setShown = ({ destination_id }: Target, show_details: boolean) => {
-    setRevealing(null);
     action.run(UPDATE, { show_details }, { ids: { destination_id } }, show_details ? "screens.me.targets.detailsShown" : "screens.me.targets.detailsHidden");
   };
   const openBatching = (target: Target) => {
@@ -144,10 +143,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
       if (item["sent"] === false) action.setNote({ key: "screens.me.targets.testFailed", alert: true });
       else if (item["sent"] === null) action.setNote({ key: "screens.me.targets.testUnknown", alert: false });
     });
-  const remove = () => {
-    if (removing === null) return;
-    const { destination_id, fingerprint } = removing;
-    setRemoving(null);
+  const remove = ({ destination_id, fingerprint }: Target) => {
     action.run("notification_targets.delete", undefined, { ids: { destination_id } }, "screens.me.targets.removed", () => {
       if (fingerprint === here) void currentSubscription().then((s) => s?.unsubscribe());
     });
@@ -182,35 +178,43 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
       {publicKey !== undefined && !canPush() ? <p className="nd-note">{t("screens.me.targets.noPush")}</p> : null}
       <ReadList read={read} emptyKey="screens.me.targets.empty">
         {(targets) => (
-          <ul className="nd-queue">
-            {targets.map((target) => (
-              <li key={target.destination_id} data-target={target.destination_id}>
-                <span>
-                  {t(KIND_KEYS[target.kind])} <code>…{target.last4}</code>
-                </span>
-                <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />
-                {target.fingerprint === here ? <span className="nd-note">{t("screens.me.targets.here")}</span> : null}
-                {target.state === "active" ? null : <span className="nd-note">{t(target.kind === "slack" ? "screens.me.targets.fixSlack" : "screens.me.targets.fixPush")}</span>}
-                <span className="nd-note">{t(target.show_details ? "screens.me.targets.withDetails" : "screens.me.targets.withoutDetails")}</span>
-                <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.show_details ? setShown(target, false) : setRevealing(target))}>
-                  {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
-                </Button>
-                <span className="nd-note">{target.digest ? t("screens.me.targets.digestOn", { hours: hoursText(target) }) : t("screens.me.targets.digestOff")}</span>
-                <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.digest ? setBatched(target, false) : openBatching(target))}>
-                  {t(target.digest ? "screens.me.targets.noDigest" : "screens.me.targets.digest")}
-                </Button>
-                <Button needsConnection={!online} disabled={action.busy} onClick={() => test(target)}>
-                  {t("screens.me.targets.test")}
-                </Button>
-                <Button needsConnection={!online} disabled={action.busy} onClick={() => setRemoving(target)}>
-                  {t("screens.me.targets.remove")}
-                </Button>
-              </li>
-            ))}
-          </ul>
+          <>
+            <p className="nd-note" id={detailsNoteId} data-part="details-note">
+              {t("screens.me.targets.detailsNote")}
+            </p>
+            <p className="nd-note" id={removeNoteId} data-part="remove-note">
+              {t("screens.me.targets.removeNote")}
+            </p>
+            <ul className="nd-queue">
+              {targets.map((target) => (
+                <li key={target.destination_id} data-target={target.destination_id}>
+                  <span>
+                    {t(KIND_KEYS[target.kind])} <code>…{target.last4}</code>
+                  </span>
+                  <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />
+                  {target.fingerprint === here ? <span className="nd-note">{t("screens.me.targets.here")}</span> : null}
+                  {target.state === "active" ? null : <span className="nd-note">{t(target.kind === "slack" ? "screens.me.targets.fixSlack" : "screens.me.targets.fixPush")}</span>}
+                  <span className="nd-note">{t(target.show_details ? "screens.me.targets.withDetails" : "screens.me.targets.withoutDetails")}</span>
+                  <Button needsConnection={!online} disabled={action.busy} onClick={() => setShown(target, !target.show_details)} aria-describedby={detailsNoteId}>
+                    {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
+                  </Button>
+                  <span className="nd-note">{target.digest ? t("screens.me.targets.digestOn", { hours: hoursText(target) }) : t("screens.me.targets.digestOff")}</span>
+                  <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.digest ? setBatched(target, false) : openBatching(target))}>
+                    {t(target.digest ? "screens.me.targets.noDigest" : "screens.me.targets.digest")}
+                  </Button>
+                  <Button needsConnection={!online} disabled={action.busy} onClick={() => test(target)}>
+                    {t("screens.me.targets.test")}
+                  </Button>
+                  <Button needsConnection={!online} disabled={action.busy} onClick={() => remove(target)} aria-describedby={removeNoteId}>
+                    {t("screens.me.targets.remove")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </ReadList>
-      <ConfirmDialog
+      <FormDialog
         open={adding === "web_push"}
         title={t("screens.me.targets.addDevice")}
         body={t("screens.me.targets.addDeviceBody")}
@@ -219,8 +223,8 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         onClose={close}
       >
         {detailsChoice}
-      </ConfirmDialog>
-      <ConfirmDialog
+      </FormDialog>
+      <FormDialog
         open={adding === "slack"}
         title={t("screens.me.targets.addSlack")}
         body={t("screens.me.targets.addSlackBody")}
@@ -230,16 +234,8 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
       >
         <TextField label={t("fields.notification_targets_create.webhook_url.label")} value={url} onChange={setUrl} errorKey={errors["webhook_url"]} />
         {detailsChoice}
-      </ConfirmDialog>
-      <ConfirmDialog
-        open={revealing !== null}
-        title={t("screens.me.targets.showDetailsTitle")}
-        body={t("screens.me.targets.detailsRisk")}
-        confirmLabel={t("screens.me.targets.showDetails")}
-        onConfirm={() => revealing !== null && setShown(revealing, true)}
-        onClose={() => setRevealing(null)}
-      />
-      <ConfirmDialog
+      </FormDialog>
+      <FormDialog
         open={batching !== null}
         title={t("screens.me.targets.digestTitle")}
         body={t("screens.me.targets.digestBody")}
@@ -248,15 +244,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         onClose={() => setBatching(null)}
       >
         <TextField label={t("screens.me.targets.digestHours")} value={hours} onChange={setHours} errorKey={hoursError} />
-      </ConfirmDialog>
-      <ConfirmDialog
-        open={removing !== null}
-        title={t("screens.me.targets.removeTitle")}
-        body={t("screens.me.targets.removeBody")}
-        confirmLabel={t("screens.me.targets.remove")}
-        onConfirm={remove}
-        onClose={() => setRemoving(null)}
-      />
+      </FormDialog>
       <AskDialog action={action} />
     </section>
   );

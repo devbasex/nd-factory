@@ -22,7 +22,8 @@ const JWT_SKEW_S = 60;
 type GithubRepository = { readonly repository_id: number; readonly name: string };
 // private は、GitHub で private と確かめられたか。公開・組織の内部への公開・分からないものは偽
 type InstalledRepository = GithubRepository & { readonly private: boolean };
-type UserInstallation = { readonly installation_id: number; readonly account: string; readonly repositories: readonly GithubRepository[] };
+// selection は、GitHub で App に許したリポジトリの範囲。分からなければ all とみなす（選ぶ欄を出す方に倒す）
+type UserInstallation = { readonly installation_id: number; readonly account: string; readonly selection: "all" | "selected"; readonly repositories: readonly GithubRepository[] };
 export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly InstalledRepository[] };
 
 export type GithubIssue = { readonly number: number; readonly title: string; readonly url: string; readonly author: string | null; readonly milestone: string | null; readonly updated_at: string };
@@ -324,14 +325,14 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       const found: UserInstallation[] = [];
       let left = max;
       for (const entry of visible) {
-        const { id, account, suspended_at: suspendedAt } = fieldsOf(entry);
+        const { id, account, suspended_at: suspendedAt, repository_selection: selection } = fieldsOf(entry);
         const { login } = fieldsOf(account);
         if (!isGithubId(id) || typeof login !== "string") throw new Error("GitHub の導入の形が違う");
         if (suspendedAt != null || (only !== undefined && id !== only)) continue;
         const repositories = await listAll(`/user/installations/${id}/repositories`, "repositories", userToken, left);
         if (repositories === "too_many") return "too_many";
         left -= repositories.length;
-        if (repositories.length > 0) found.push({ installation_id: id, account: login, repositories: repositoriesOf(repositories) });
+        if (repositories.length > 0) found.push({ installation_id: id, account: login, selection: selection === "selected" ? "selected" : "all", repositories: repositoriesOf(repositories) });
       }
       return found;
     },

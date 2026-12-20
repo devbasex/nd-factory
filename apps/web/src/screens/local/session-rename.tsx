@@ -2,7 +2,7 @@ import { SESSION_NAME_MAX, shortSessionId } from "@nd-factory/contracts/rows/loc
 import { useEffect, useRef, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { FormDialog } from "../../ui/form-dialog.tsx";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { MenuCopy, MenuItem } from "../../ui/menu.tsx";
@@ -78,7 +78,7 @@ function RenameDialog({ rename, initial, online, onClose }: { rename: ReturnType
     if (!blocked) rename.save(trimmed, onClose);
   };
   return (
-    <ConfirmDialog open title={t("local.rename.open")} body={t("local.rename.hint")} confirmLabel={t("local.rename.save")} confirmDisabled={blocked} onConfirm={save} onClose={onClose}>
+    <FormDialog open title={t("local.rename.open")} body={t("local.rename.hint")} confirmLabel={t("local.rename.save")} confirmDisabled={blocked} onConfirm={save} onClose={onClose}>
       <form
         data-part="rename"
         onSubmit={(event) => {
@@ -89,7 +89,7 @@ function RenameDialog({ rename, initial, online, onClose }: { rename: ReturnType
         <TextField label={t("local.rename.label")} value={name} onChange={setName} saved={saved} maxLength={SESSION_NAME_MAX} />
       </form>
       <ActionNotes action={rename.action} online={online} />
-    </ConfirmDialog>
+    </FormDialog>
   );
 }
 

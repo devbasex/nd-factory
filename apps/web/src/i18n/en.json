@@ -63,10 +63,11 @@
     "account": {
       "title": "Account",
       "settings": "Settings",
+      "secrets": "Secrets",
+      "notifications": "Notifications",
       "machines": "Machines",
       "ndf": "NDF settings",
-      "teams": "Your teams",
-      "projectsOf": "Project settings in {{team}}",
+      "team": "Team",
       "teamCount_one": "Member of {{count}} team",
       "teamCount_other": "Member of {{count}} teams"
     },
@@ -125,9 +126,9 @@
   },
   "signout": {
     "action": "Sign out",
-    "confirmTitle": "Sign out?",
-    "confirmBody_one": "You will sign out of this device. {{count}} unsent action will be discarded",
-    "confirmBody_other": "You will sign out of this device. {{count}} unsent actions will be discarded",
+    "confirmTitle": "Discard unsent actions and sign out?",
+    "confirmBody_one": "Signing out discards {{count}} unsent action on this device. It cannot be restored",
+    "confirmBody_other": "Signing out discards {{count}} unsent actions on this device. They cannot be restored",
     "ended": "This device has been signed out",
     "idpHint": "On a shared device, also sign out of Google or GitHub",
     "continue": "Continue",
@@ -335,6 +336,7 @@
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
       "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
+      "order_unavailable": "NDF in this session does not accept a waiting order. Update NDF to reorder in the progress panel",
       "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
       "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",
       "docker_too_old": "Docker on the machine is too old. Upgrade to 26 or later, then try again",
@@ -352,7 +354,7 @@
       "claude_failed": "Claude could not be started. Read the output, then resume",
       "stop_failed": "The container could not be stopped. Check Docker on the machine, then stop it again",
       "delete_failed": "The container could not be deleted. Check Docker on the machine, then delete it again",
-      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container). Update it on the machine, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container, transferring from a PC). Update it on the machine, then try again",
       "repo_not_private": "The consultation and push were stopped because the repository could not be confirmed as private on GitHub. Check its visibility, then try again",
       "push_changed": "Nothing was pushed because the work moved on after you reviewed the diff. Review the diff again",
       "push_conflict": "Nothing was pushed because the branch on GitHub has commits this consultation does not have. Bring them in, then try again",
@@ -369,11 +371,11 @@
       "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update.",
       "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen",
       "team_solo": "This team is for one person only, so you cannot invite anyone or transfer projects",
-      "team_not_solo": "You can register a work repository only in a team for one person",
-      "work_repository_exists": "You have already registered a work repository. Each person can have one",
+      "team_not_solo": "You can register an ndf-home repository only in a team for one person",
+      "work_repository_exists": "You have already registered an ndf-home repository. Each person can have one",
       "repository_not_private": "This repository cannot be used because it could not be confirmed as private on GitHub. Check its visibility",
-      "repository_in_project": "This repository is registered in a project. Your team can see it, so it cannot be a work repository or hold shared documents",
-      "repository_is_work": "This is your work repository. Adding it to another project would show it to your team",
+      "repository_in_project": "This repository is registered in a project. Your team can see it, so it cannot be an ndf-home repository or hold shared documents",
+      "repository_is_work": "This is your ndf-home repository. Adding it to another project would show it to your team",
       "name_not_allowed": "This name affects how sessions run or sign in, so it cannot be used. Choose another name",
       "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Sign in with SSO inside the session instead",
       "value_too_long": "The value is too long. Keep it within 32,768 bytes",
@@ -393,11 +395,12 @@
       "diff_incomplete": "Cannot write because the diff is not shown in full. Ask in the talk to split the changes",
       "read_changed": "The text, destination, or visibility changed after you read it. Read it again and mark it again",
       "visibility_changed": "The destination's visibility changed since you read it, so no issue was created. Check who can read it and try again",
-      "handover_blocked": "The text contains the work repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
+      "handover_blocked": "The text contains the ndf-home repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
       "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
-      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused"
+      "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
   },
   "held": {
@@ -731,26 +734,23 @@
         "title": "Sign-in methods",
         "current": "Current sign-in",
         "remove": "Remove",
-        "removeTitle": "Remove a sign-in method",
-        "removeBody": "You will no longer be able to sign in with {{idp}}. Remove it?",
-        "removeCurrentBody": "Removing {{idp}}, which you are signed in with now, signs you out of this device. Remove it?",
         "removed": "The sign-in method was removed",
         "unavailable": "This method cannot be removed now",
         "blockedByOther": "Removing the {{idp}} sign-in method stopped partway. Remove that sign-in method again first",
         "blockedBySame": "Another operation is removing this sign-in method. Wait a few minutes, check the list, and remove it again if it is still there",
-        "blockedDone": "Another operation finished removing a sign-in method. Check your current sign-in methods in the list"
+        "blockedDone": "Another operation finished removing a sign-in method. Check your current sign-in methods in the list",
+        "removeCurrentNote": "Removing the sign-in method you are signed in with now signs you out of this device"
       },
       "link": {
         "action": "Connect {{idp}}",
-        "title": "Connect a sign-in method",
-        "body": "Connect {{account}} on {{idp}}. If this is the right account, press Connect",
-        "confirm": "Connect",
+        "title": "Merge a sign-in method from another user?",
+        "confirm": "Merge",
         "linked": "The sign-in method was connected",
         "checking": "Checking the account to connect",
         "unavailable": "Sign-in methods cannot be connected now",
         "alreadyLinked": "This account is already connected. Choose another account at the IdP",
         "accountUnidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
-        "moveBody": "{{account}} on {{idp}} is connected to another user that has no teams or PCs. Press \"Connect\" to merge this sign-in method into your user and delete that user",
+        "moveBody": "{{account}} on {{idp}} is connected to another user that has no teams or PCs. Press \"Merge\" to merge this sign-in method into your user and delete that user",
         "notMovable": "This account is connected to another user. It cannot be merged because that user still has the following",
         "remaining": {
           "teams": "Teams",
@@ -762,7 +762,8 @@
         },
         "linkInvalid": "The connection is no longer valid. Start connecting again",
         "cancelled": "You stopped connecting the account",
-        "refused": "Could not connect the account. Start connecting again"
+        "refused": "Could not connect the account. Start connecting again",
+        "linkedAccount": "Connected {{account}} on {{idp}}. If this is the wrong account, press \"Remove\""
       },
       "delegations": {
         "title": "Personal access tokens",
@@ -840,13 +841,10 @@
         "withoutDetails": "Details hidden",
         "showDetails": "Show details",
         "hideDetails": "Hide details",
-        "showDetailsTitle": "Show details?",
         "detailsRisk": "With details on, notifications include the project name, the issue title, the request title (as the notification title), and a summary of the change to approve. Anyone who sees the lock screen or a Slack preview can read them. With details off, you only get what to decide, the issue number, and whether you can approve now",
         "detailsShown": "Details will appear from the next notification",
         "detailsHidden": "Details will be hidden from the next notification",
         "remove": "Remove",
-        "removeTitle": "Remove this destination?",
-        "removeBody": "Nothing will be sent here any more. Notifications stay in the approvals list",
         "removed": "Destination removed",
         "denied": "Notifications are not allowed. Allow notifications for this site in your browser settings",
         "unsupported": "This browser's notifications are not supported",
@@ -862,7 +860,9 @@
         "digestHoursInvalid": "Enter hours from 0 to 23 separated by commas, such as 9, 13, 17",
         "hour": "{{hour}}:00",
         "digestShown": "Notifications will be batched",
-        "digestHidden": "Notifications will be sent right away from the next one"
+        "digestHidden": "Notifications will be sent right away from the next one",
+        "detailsNote": "With details on, anyone who sees the lock screen or a Slack preview can read the project name and the issue title. Notifications delivered while details are on cannot be taken back by turning details off",
+        "removeNote": "Removing a destination stops sending to it. Notifications stay in the approvals list. You can add it again with \"Add this device\", or for Slack by entering the URL again"
       },
       "domains": {
         "help": "https links to these domains open in a new tab without asking",
@@ -907,7 +907,6 @@
         "removeTitle": "Unregister this local machine?",
         "removeBody": "Unregister {{name}}. Its conversations can no longer be read",
         "removalKinds": {
-          "unselected": "Select",
           "no_longer_used": "No longer used",
           "compromised": "Stolen, lost, or suspicious"
         },
@@ -916,11 +915,11 @@
           "help": "Projects of the teams turned on can be developed on this machine. Only you can start them. All your teams are on at first. After you change this, teams you join later start off",
           "publicHelp": "The queue of a public repository develops only issues created by people with write access",
           "saved": "Saved the teams to use",
-          "off": "Turn off",
-          "offTitle": "Turn this team off?",
-          "offBody": "Sessions for projects of {{team}} can no longer be started or resumed on {{machine}}",
-          "offKeep": "Continue until they finish",
-          "offStop": "Stop (conversations and work are kept)"
+          "offHelp": "Unchecking a team turns it off right away. Running sessions continue until they finish, and new sessions can't be started or resumed.",
+          "runningNote_one": "{{count}} {{team}} session is running on this machine. It continues until it finishes.",
+          "runningNote_other": "{{count}} {{team}} sessions are running on this machine. They continue until they finish.",
+          "stopNow": "Stop now",
+          "stopped": "Stopped the running sessions. The conversations and work are kept."
         },
         "concurrency": {
           "help": "The number of issues run at the same time. Issues waiting for approval and failed ones are not counted.",
@@ -1023,7 +1022,8 @@
         "sub": "Sub",
         "noTransfer": "Not moving",
         "unread": "Could not read",
-        "removeNote": "Removing a repository from the project keeps it on GitHub"
+        "removeNote": "Removing a repository from the project keeps it on GitHub",
+        "addNote": "Choosing a repository adds it. Use “Remove from project” in its row to undo"
       },
       "empty": {
         "candidates": "No repositories can be added",
@@ -1037,7 +1037,6 @@
       },
       "actions": {
         "rename": "Rename",
-        "add": "Add",
         "remove": "Remove from project",
         "transfer": "Move",
         "withdraw": "Withdraw",
@@ -1052,8 +1051,7 @@
         "body_other": "{{count}} running sessions will be stopped. Their conversations and work are kept. They can be resumed after the move finishes"
       },
       "withdraw": {
-        "title": "Withdraw the move?",
-        "body": "Stopped sessions stay stopped. Resume them to continue"
+        "note": "You can request the transfer again after canceling. Stopped sessions stay stopped. To continue, resume the sessions"
       },
       "archive": {
         "heading": "Archive the project permanently",
@@ -1123,7 +1121,6 @@
         "failed": "The GitHub App could not be connected",
         "unlinked": "Not connected",
         "losing": {
-          "title": "Remove repositories in use",
           "body": "Unchecked repositories can no longer be used in this team. The following are affected",
           "repository": "{{repository}}: a repository of the project “{{project}}”",
           "shared_documents": "{{repository}}: the location for shared documents of the project “{{project}}”"
@@ -1168,8 +1165,7 @@
       },
       "actions": {
         "rename": "Rename",
-        "invite": "Invite someone",
-        "inviteSend": "Invite",
+        "inviteAndCopy": "Invite and copy link",
         "toOwner": "Make owner",
         "toMember": "Make member",
         "remove": "Remove",
@@ -1187,11 +1183,9 @@
         "givenSecrets": "These secrets were passed to this member's sessions. Passed values cannot be taken back, so replace them with new values in the original service. Running sessions will stop"
       },
       "withdraw": {
-        "title": "Withdraw this invitation?",
-        "body": "The invitation link for {{email}} will stop working"
+        "note": "A withdrawn invitation link can no longer be used. You can invite again"
       },
       "invite": {
-        "title": "Invite someone",
         "body": "The invited person joins this team from the invitation link"
       },
       "accept": {
@@ -1212,6 +1206,8 @@
         "roleChanged": "Changed the role",
         "removed": "Removed the seat",
         "invited": "Invited",
+        "invitedCopied": "Invited. The link was copied, so send it to the person",
+        "invitedNotCopied": "Invited. The link could not be copied, so press “Copy link” in the invitation row",
         "withdrawn": "Withdrew the invitation",
         "accepted": "Accepted the assignment",
         "created": "Created the team",
@@ -1243,11 +1239,9 @@
       },
       "actions": {
         "save": "Save the cap",
-        "confirm": "Save",
         "older": "Read older records"
       },
       "below": {
-        "title": "The cap is below this month's spending",
         "body": "Work paid for by the service cannot start for the rest of this month. Sessions on your own machines continue"
       },
       "empty": {
@@ -1324,15 +1318,13 @@
         },
         "github": {
           "title": "Connect GitHub",
-          "lead": "Install the GitHub App and choose the repositories to develop in. You do this in \"GitHub connection\" in the settings, then come back with \"Setup\" on the left.",
-          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait.",
-          "action": "Connect GitHub"
+          "lead": "Install the GitHub App and choose the repositories to develop in. When you finish on GitHub, you come back here and the connection is done.",
+          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait."
         },
         "machine": {
           "title": "Register a machine",
           "lead": "Claude sessions run in containers on your machine. Register one computer or a server you can reach over SSH.",
           "terminal": "This is the only time you use a terminal: you run one command.",
-          "action": "Register a machine",
           "fix": "Fix the environment"
         },
         "auth": {
@@ -1342,8 +1334,16 @@
         },
         "session": {
           "title": "Start your first session",
-          "lead": "Choose a repository and start a session. After it starts, it suggests what to do first based on the repository.",
-          "action": "Start a session"
+          "lead": "Start a session as follows. After it starts, it suggests what to do first based on the repository.",
+          "action": "Start a session",
+          "createAction": "Create the project and start a session",
+          "createPlan": "Creates the project \"{{project}}\" (main repository {{repository}}) and starts on {{machine}}.",
+          "startPlan": "Starts the project \"{{project}}\" (main repository {{repository}}) on {{machine}}.",
+          "repository": "Main repository",
+          "change": "Change",
+          "noMachine": "no machine available",
+          "noProject": "Your team has no project yet. Once a team owner creates one, you can start here.",
+          "noRepository": "No repository is chosen in the GitHub connection. Choose repositories in \"GitHub connection\" in the settings."
         }
       },
       "later": {
@@ -1471,16 +1471,16 @@
       }
     },
     "work": {
-      "teamName": "My work",
+      "teamName": "ndf-home",
       "lead": "Register the repository where you keep your own plans and work documents to read its themes and documents here. Only you can see them",
       "storage": "Documents are read from GitHub and are not stored on the server. This device keeps only the list of themes and the themes you open, encrypted, for 14 days",
       "start": "Start registration",
-      "started": "Created the team \"My work\" for you alone",
+      "started": "Created the team \"ndf-home\" for you alone",
       "connect": "Connect the GitHub App and choose repositories",
       "connectMore": "Add a repository that is not listed",
       "new": "Create a private repository on GitHub",
       "noRepositories": "There are no repositories to register yet. Connect the GitHub App",
-      "choose": "Work repository",
+      "choose": "ndf-home repository",
       "notPrivate": "Not private, so it cannot be registered",
       "readers": {
         "one": "You are the only person who can read this repository on GitHub",
@@ -1490,7 +1490,7 @@
         "open": "Check who can read it on GitHub"
       },
       "register": "Register",
-      "registered": "Registered your work repository",
+      "registered": "Registered your ndf-home repository",
       "failed": "Something went wrong. Wait a moment and try again",
       "exposed": "{{repository}} is no longer private on GitHub. Other people can read its documents",
       "exposedOpen": "Open its GitHub settings",
@@ -1580,9 +1580,9 @@
       "material": "Show one thing to think about a day on the Mission mode home screen (this device)",
       "hand": {
         "title": "Tell an existing project",
-        "lead": "Turn what you decided into issues in an existing project. Write only what that project needs, and do not copy the theme documents. The issues never mention your work repository or the theme. Only the text you read and send is handed over",
+        "lead": "Turn what you decided into issues in an existing project. Write only what that project needs, and do not copy the theme documents. The issues never mention your ndf-home repository or the theme. Only the text you read and send is handed over",
         "draft": "Ask the AI for a draft",
-        "draftAsk": "From this theme, draft issues to hand to {{project}}. Write only what that project needs. Do not include the work repository name, the theme, folder paths, people's names, or amounts. Give a title and a body for each issue (up to 5). If the project's policy (MVV) needs revising, draft that issue separately",
+        "draftAsk": "From this theme, draft issues to hand to {{project}}. Write only what that project needs. Do not include the ndf-home repository name, the theme, folder paths, people's names, or amounts. Give a title and a body for each issue (up to 5). If the project's policy (MVV) needs revising, draft that issue separately",
         "anyProject": "an existing project",
         "asked": "Asked in the consultation",
         "askFailed": "Could not ask in the consultation. Wait a while and try again",
@@ -1605,12 +1605,12 @@
         "where": "(issue {{n}})",
         "whereMvv": "(policy revision)",
         "finding": {
-          "work_repository": "Work repository name",
-          "work_url": "Work repository URL",
+          "work_repository": "ndf-home repository name",
+          "work_url": "ndf-home repository URL",
           "theme_id": "Theme ID",
           "path": "Theme folder or document path",
           "secret": "Text shaped like a secret",
-          "repository_name": "Same name as the work repository",
+          "repository_name": "Same name as the ndf-home repository",
           "amount": "Amount of money",
           "ratio": "Ratio",
           "email": "Email address",
@@ -1628,7 +1628,7 @@
       },
       "newProject": {
         "title": "Turn into a new project",
-        "lead": "Create a new project and its first issue from what you decided. Create the repository on GitHub first and add it to the team's GitHub App. NDF takes the requirements and design from there. The issue does not mention your work repository or the theme",
+        "lead": "Create a new project and its first issue from what you decided. Create the repository on GitHub first and add it to the team's GitHub App. NDF takes the requirements and design from there. The issue does not mention your ndf-home repository or the theme",
         "team": "Team",
         "noTeam": "There is no team where you can create a project. You need to own the team",
         "repository": "Main repository",
@@ -1676,6 +1676,9 @@
         "always": "Always pass",
         "ask": "Pass only when chosen at start"
       },
+      "chooseProjects": "Choose the projects to pass this to",
+      "more": "Change type, timing, projects, description, or tool",
+      "moreProject": "Change type, timing, description, or tool",
       "add": "Register a secret",
       "create": "Register",
       "save": "Save",
@@ -1703,6 +1706,7 @@
         "notFound": "No matching tools. Choose \"Other\" to fill in the fields yourself",
         "other": "Other",
         "otherNote": "Decide the name, how to pass it, and when to pass it yourself.",
+        "pick": "Choose from tools",
         "repick": "Choose another tool",
         "addOf": "Register a secret for {{name}}",
         "how": "How to issue",
@@ -1853,6 +1857,10 @@
       "unnamed": "Candidate without a name",
       "toolLogin": "{{tool}} sign-in",
       "bytes": "{{bytes}} bytes",
+      "planTitle": "AI's plan",
+      "planLead": "This plan was made by the AI in a \"My work\" conversation. The selections and destinations below follow the plan. Review and adjust them before registering. Nothing is sent until you register.",
+      "planEntry": "{{name}}: {{note}}",
+      "projectsOf": "Projects that receive {{name}}",
       "advices": {
         "copy_one": "Copy ({{count}})",
         "copy_other": "Copy ({{count}})",
@@ -1876,6 +1884,31 @@
         "os_keychain": "Cannot copy, as the value is in the OS keychain",
         "local_setting": "Setting used only on the PC",
         "not_secret_like": "Does not look like a secret name"
+      },
+      "confirm_one": "Register the {{count}} chosen item",
+      "confirm_other": "Register the {{count}} chosen items",
+      "confirmed": "Registration confirmed. Results appear once the PC sends the values",
+      "select": "Register {{name}}",
+      "registered": "A secret with this name exists. Choosing it replaces the value",
+      "rename": "Name to register for {{name}}",
+      "deliveryOf": "How to pass {{name}}",
+      "duplicate": "Two chosen items have the same name. Change one of the names",
+      "resultsTitle": "Registration results",
+      "delivering": "Registers when the PC sends the values",
+      "expired": "The PC did not send the values in time. Look again and register",
+      "unknown": "Result unknown",
+      "registeredNow": "Registered",
+      "replaced": "Replaced",
+      "refused": "Not registered",
+      "problems": {
+        "name_not_allowed": "This name cannot be registered. Use NDF authentication",
+        "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Use SSO or your own sign-in",
+        "value_too_long": "Over the size limit. Keep only the items you need and enter them when adding a secret",
+        "name_taken": "A secret with this name exists. Change the name, then look again and register",
+        "not_found": "The place to register was not found. Check that you are still a team member",
+        "unreadable": "The PC could not read the value. Check it on the PC and enter it when adding a secret",
+        "not_copyable": "This candidate cannot be copied",
+        "conflict": "The secret changed during registration. Look again and register"
       }
     },
     "sharedDocuments": {
@@ -1933,13 +1966,13 @@
       "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain"
     },
     "mission": {
-      "title": "My work",
+      "title": "ndf-home",
       "continue": "Pick up where you left off",
       "open": "Continue",
       "others": "Other themes",
       "allThemes": "All themes",
-      "noRepository": "Choose or create a work repository, and your work will continue here",
-      "chooseRepository": "Choose a work repository",
+      "noRepository": "Choose or create an ndf-home repository, and your last work will continue here",
+      "chooseRepository": "Choose an ndf-home repository",
       "newTitle": "Start thinking about something new",
       "newLead": "Until theme consultations are available, start a new session",
       "newAction": "Start a new session",
@@ -2553,7 +2586,8 @@
         "organizers_create": "If you pressed this before, the same consultation will be created twice. Send?",
         "organizer_messages_create": "If you pressed this before, the same message will be sent twice. Send?",
         "issue_requests_create": "If you pressed this before, the same issue request will be created twice. Send?",
-        "unknown": "If you pressed this before, this operation will happen twice. Send?"
+        "unknown": "If you pressed this before, this operation will happen twice. Send?",
+        "secret_transfers_create": "If you pressed this before, the same candidates will be registered twice. The second time is refused because the names exist. Send?"
       }
     },
     "busy": "Another tab is checking the result of the same operation. Try again in a moment",
@@ -2724,6 +2758,8 @@
       "title": "Sessions",
       "state": {
         "attention": "Needs attention",
+        "stopFailed": "Stop failed",
+        "startFailed": "Start failed",
         "running": "Running",
         "idle": "Idle",
         "unknown": "Unknown state",
@@ -2813,6 +2849,7 @@
         "step": {
           "image": "Prepare the image",
           "access": "Check access to the repository",
+          "project_image": "Prepare the project image",
           "container": "Create the container",
           "repository": "Clone the repository",
           "handoff": "Place the handoff document",
@@ -2820,7 +2857,8 @@
           "claude": "Start Claude",
           "stop": "Stop",
           "delete": "Delete",
-          "push": "Push to GitHub"
+          "push": "Push to GitHub",
+          "settle": "Pause background work"
         }
       },
       "secrets": {
@@ -2834,8 +2872,8 @@
           "project": "Project",
           "team": "Team"
         },
-        "resumeTitle": "Resume the session?",
-        "resumeBody": "These secrets are passed with their current values."
+        "resumeTitle": "What to pass to the resumed session",
+        "resumeBody": "Choose what to pass on this resume. The chosen items and the items set to \"Always pass\" are passed with their current values."
       },
       "clouds": {
         "title": "One-hour cloud credentials to pass",
@@ -3086,7 +3124,8 @@
         "waiting": "Waiting {{count}}",
         "waitingUnknown": "Waiting unknown",
         "blocked": "Blocked {{count}}",
-        "none": "No runs"
+        "none": "No runs",
+        "approvalsUnreadable": "Cannot read approvals (update needed)"
       },
       "group": {
         "human_work": "Awaiting post-merge checks",
@@ -3105,6 +3144,7 @@
       "slotsNoLimit": "Running {{running}}",
       "over": "Over the limit for now because resumed Issues are running",
       "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Waiting",
+      "approvalsUnreadable": "Approvals and questions cannot be shown because this nd runtime cannot read the plan format version returned by the NDF in this session. Something may be waiting for your approval. Update NDF or the nd runtime",
       "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "beforeResume": "The session was resumed. Showing the state from when it stopped until the next read",
@@ -3112,6 +3152,8 @@
       "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and waiting Issues appear here",
       "position": "No. {{n}}",
       "releaseName": "Release ({{name}})",
+      "verify": "Check",
+      "verifyOf": "Check of #{{issue}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {
@@ -3164,6 +3206,7 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
+        "verifyQueued": "Check {{name}} is waiting",
         "conditions_one": "{{count}} thing to check",
         "conditions_other": "{{count}} things to check",
         "answer": "Answer",
@@ -3207,6 +3250,17 @@
       "cardEmpty": {
         "moving": "Nothing is running",
         "waiting": "No Issues are waiting their turn"
+      },
+      "order": {
+        "handle": "Reorder {{name}}",
+        "top": "Move to top",
+        "up": "Move up",
+        "down": "Move down",
+        "menu": "Move {{name}}",
+        "scope": "The order is kept per repository. Issues cannot be swapped with another repository's Issues",
+        "sending": "Passing the order to NDF",
+        "failed": "The order could not be changed, so it was put back. Reason: {{reason}}",
+        "unknown": "No result came back from NDF"
       }
     },
     "ask": {
@@ -3244,6 +3298,10 @@
       "noOption": "No option (reply in text only)",
       "note": "Reply text (optional)",
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
+      "restartNote": "The conversation asks to restart this session. The session does not stop until you press Restart. It then prepares, stops, and resumes",
+      "restartDecline": "Do not restart",
+      "restartAccepted": "The restart has started",
+      "restartDeclined": "The session will not be restarted",
       "answeredOption": "Chosen option"
     },
     "outline": {
@@ -3352,6 +3410,17 @@
       "answeredStep": "Step that differed"
     },
     "control": {
+      "projectImage": {
+        "title": "The project image could not be built, so the session started from the common image. Tools added in the Dockerfile are not installed",
+        "reason": {
+          "invalid": "The Dockerfile breaks the safety rules. Lines and rules:",
+          "build_failed": "The build failed. End of the output:",
+          "timed_out": "The build did not finish within the time limit",
+          "check_failed": "The session tools did not start in the built image. Output:",
+          "unreadable": "Could not read .ndf/session.Dockerfile in the main repository"
+        },
+        "next": "Fix .ndf/session.Dockerfile in the main repository. The change applies to new sessions and the next resume"
+      },
       "menuOf": "Actions for {{name}}",
       "group": {
         "view": "View",
@@ -3371,11 +3440,12 @@
       "deleteSent": "Delete requested",
       "forceStopSent": "Force stop requested. The session stops without waiting for the work to reach a good point",
       "forceRestartSent": "Force restart requested. The session stops without waiting for the work to reach a good point, then resumes",
+      "forceDeleteSent": "Switched to force delete. Stopping without waiting for development to reach a checkpoint, then deleting",
+      "cancelSent": "Stop canceled. The preparation before stopping is cut short and the session keeps running",
       "state": {
         "preparing": "Preparing",
         "stopping": "Stopping",
         "deleting": "Deleting",
-        "failed": "Failed",
         "unsaved": "Has unsaved changes"
       },
       "progress": {
@@ -3383,6 +3453,14 @@
         "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
         "restarting": "Restarting. The session resumes right after it stops",
         "deleting": "Checking for unsaved changes and deleting"
+      },
+      "prep": {
+        "settle": "Preparing to stop: pausing plans and runs at a checkpoint (up to 150 seconds)",
+        "handoff": "Preparing to stop: asking each running conversation to bring its handoff document up to date (up to 120 seconds per conversation)",
+        "push": "Preparing to stop: pushing unpushed commits to their own branches (up to 60 seconds per repository)",
+        "overdue": "Preparation has passed its time limit. Keep waiting, or switch to force",
+        "forceNow": "Switch to force",
+        "cancel": "Cancel"
       },
       "unsaved": {
         "kept": "There are unsaved changes. To delete, press “Delete” and check the counts.",
@@ -3397,7 +3475,13 @@
           "rejected": "GitHub refused the push",
           "failed": "the push failed"
         },
-        "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume."
+        "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume.",
+        "queue": "The supervisor (ndf supervisor) did not pause before stopping. It continues from where it stopped when you resume.",
+        "handoffMissed": "Conversations whose handoff document was not updated before stopping: {{names}}. The documents keep their previous contents, and resuming continues the same conversations.",
+        "handoffSkipped": {
+          "unsupported": "This session's NDF cannot update handoff documents, so the session stopped without updating them. Resuming continues the same conversations.",
+          "failed": "Could not confirm whether the handoff documents were updated before stopping. Resuming continues the same conversations."
+        }
       },
       "confirm": {
         "delete": {
@@ -3454,7 +3538,7 @@
       }
     },
     "past": {
-      "note": "Stopped sessions whose containers remain are listed here, one per container. Select them to delete in bulk. To find a finished conversation, use the search in the header or ask the AI in a conversation.",
+      "note": "Sessions that are stopped or failed to start or stop, and whose containers remain, are listed here, one per container. Select them to delete in bulk. To find a finished conversation, use the search in the header or ask the AI in a conversation.",
       "search": "Search by name, machine, branch, and more",
       "filter": {
         "label": "Filter",
@@ -3546,7 +3630,7 @@
       "leaveTitle": "Leave the team",
       "leaveBody": "You will leave {{name}}. You will no longer see the team's projects and sessions. To come back, accept a new invitation. The last owner cannot leave.",
       "left": "You left the team",
-      "work": "My work",
+      "work": "ndf-home",
       "workNone": "Not registered",
       "workRegistered": "Registered",
       "deleteAccount": "Delete account",
@@ -3671,8 +3755,6 @@
           "ndf_mismatch": "The machine could not read the result returned by NDF. Check the versions of the nd runtime and NDF."
         },
         "remove": "Remove",
-        "removeTitle": "Remove sign-in",
-        "removeBody": "This deletes the {{name}} sign-in from this machine. To use it again, sign in again.",
         "removeRunning_one": "{{count}} session is running on this machine. Work that uses this sign-in will fail once it is removed.",
         "removeRunning_other": "{{count}} sessions are running on this machine. Work that uses this sign-in will fail once it is removed.",
         "removeRunningClaude_one": "{{count}} session is running on this machine. If it uses this Claude account, the account is kept and you will be told.",
@@ -3694,7 +3776,8 @@
         "preparingValue": "Preparing",
         "reloginNeeded": "Needs sign-in",
         "removingValue": "Removing",
-        "add": "Add"
+        "add": "Add",
+        "copyAndOpen": "Copy the code and open the approval page"
       },
       "containers": "ndf containers",
       "containersLead": "Containers whose conversations you can read in nd-factory, and also send messages and answer questions from the screen: one created automatically for each new session, and the ones you created and allowed sending for.",
@@ -3760,21 +3843,15 @@
       "removalValue": "When you stop using it, or it is lost or stolen",
       "removalLead": "After removal, you can no longer start sessions on this machine."
     },
-    "cancel": {
-      "title": "Discard unsent input?",
-      "body": "What you entered will not be saved.",
-      "confirm": "Discard input",
-      "keep": "Keep editing"
+    "kept": {
+      "cancelled": "You canceled your input. You can return to what you entered until you leave this page",
+      "switched": "You switched teams. You can return to what you entered in the previous team until you leave this page",
+      "back": "Back to input"
     },
     "team": {
       "roles": {
         "owner": "Owner",
         "member": "Member"
-      },
-      "discard": {
-        "title": "Discard unsent input?",
-        "body": "Switching teams clears the unsent input on this screen.",
-        "confirm": "Discard and switch"
       },
       "ownerOnly": "Only owners can change these settings. Members see only what they can read.",
       "name": "Team name",
@@ -3796,8 +3873,8 @@
       "auditOwner": "Records of approvals, invitations, and setting changes",
       "auditMember": "Records of your own operations",
       "solo": "Just you",
-      "soloMembers": "This team is for one person only. To keep your work repository out of other people's sight, you cannot invite anyone or transfer projects",
-      "backToWork": "Go back to My work and choose a repository",
+      "soloMembers": "This team is for one person only. To keep your ndf-home repository out of other people's sight, you cannot invite anyone or transfer projects",
+      "backToWork": "Go back to ndf-home and choose a repository",
       "delete": "Delete team",
       "deleteValue": "Delete the team and its memberships",
       "deleteLead": "Deleting {{name}} removes the following. This cannot be undone.",
@@ -3820,16 +3897,22 @@
       "count_other": "{{count}} registered"
     },
     "ndf": {
-      "lead": "These are the NDF settings in effect at the selected place, and the scope that decided each value. Open a row to change it. Repository values are changed through a pull request.",
+      "lead": "Read and change NDF settings by scope. For Machine and Repository, the value in effect at the selected place and the scope that decided it are also shown. Open a row to change it. Repository values are changed through a pull request.",
       "place": "Place",
-      "pcOnly": "None (machine only)",
       "machine": "Machine",
       "repository": "Repository",
+      "noRepository": "There is no repository to choose. Add a repository to a project, or start a session for a repository.",
       "noSession": {
         "none": "Repository values for {{repository}} can't be read because this machine has no session for it. They are read from the repository inside a session. Start a session for this repository to read them.",
         "stopped": "No session for {{repository}} is running, so the last repository values received are shown. Start a session for this repository to read the current values."
       },
       "scope": "Scope",
+      "user": {
+        "definitions": "Showing the settings of NDF {{version}} on {{name}}.",
+        "note": "User values are the same on all of your machines. Machine or repository values may take precedence. Check the value in effect under the Machine or Repository scope.",
+        "unset": "Not set",
+        "unsetDefault": "Not set (default: {{value}})"
+      },
       "scopes": {
         "default": "Default",
         "user": "User",
@@ -3903,10 +3986,11 @@
       "missing": {
         "waiting": "Reading from your machine. This can take about a minute.",
         "none": "No values have arrived for this place yet.",
-        "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready."
+        "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready.",
+        "user": "No machine has sent the setting definitions yet."
       },
       "problems": {
-        "unsupported": "This version of NDF cannot show its settings. Stop and resume the session, or start a new one, to get a newer NDF.",
+        "unsupported": "This version of NDF cannot show its settings. Restart the session, or start a new one, to get a newer NDF.",
         "format_unknown": "The nd runtime on the machine cannot read the settings format of this NDF. Update the nd runtime.",
         "ndf_missing": "The ndf command was not found in this container.",
         "unreadable": "NDF cannot read a settings file. Fix the file to see the settings."
@@ -3933,10 +4017,11 @@
         "saved": "Change saved",
         "invalid": "This value cannot be set. Check the range and format",
         "remove": "Remove value",
-        "removeTitle": "Remove the {{scope}} value",
-        "removeNext": "After you remove the value of {{key}}, the {{scope}} value ({{value}}) takes effect at this place.",
-        "removeUnknown": "This removes the value of {{key}}. The next value in effect at this place appears after the change is applied.",
+        "removeNext": "After removal, the {{scope}} value ({{value}}) takes effect at this place.",
+        "removeUnknown": "The value in effect at this place after removal appears once the change is applied.",
+        "removeUser": "After removal, the machine or repository value, or the default, takes effect on all of your machines.",
         "removed": "Removal saved",
+        "undo": "Undo",
         "withdraw": "Withdraw change",
         "withdrawn": "Change withdrawn",
         "conflict": "The value changed before your change was applied. It is now {{current}}; you tried to save {{value}}.",
@@ -3947,7 +4032,7 @@
         "blocked": {
           "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
           "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
-          "noRepository": "To change {{scope}} values, choose a repository under Place and start a session (not a consultation) for it.",
+          "noRepository": "To change {{scope}} values, read them from a repository session. Start a session (not a consultation) for the repository on this machine.",
           "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
           "pending": "NDF does not use this setting yet, so it cannot be changed.",
           "runtime": "To change settings, update the nd runtime on the machine to the latest version.",
@@ -4072,7 +4157,6 @@
     "owner": {
       "banner": "The data saved on this device belongs to a different sign-in. Sign in again to save on this device",
       "action": "Sign in again",
-      "body": "You will be signed out, then sign in again",
       "discards_one": "Signing in again removes {{count}} unsent operation on this device",
       "discards_other": "Signing in again removes {{count}} unsent operations on this device"
     }

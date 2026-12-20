@@ -11,7 +11,7 @@ import { EMPTY_LIST } from "./visibility.ts";
 import { ANY } from "./rows.ts";
 
 // 相談の、push していない差分（docs/nd-factory/detail/work-repository.md の「書く前の差分」）。nd ランタイムが相談の作業場所から作って送り、
-// 本人が画面で読んでから「文書に書く」を押す。行は相談 1 つに 1 つで、最新の差分で丸ごと上書きする。本文とパスはログと記録に出さない
+// 本人がフロントで読んでから「文書に書く」を押す。行は相談 1 つに 1 つで、最新の差分で丸ごと上書きする。本文とパスはログと記録に出さない
 
 /** 差分を残す長さ（秒）。会話と同じく、最後に届いてから 7 日 */
 const DIFF_RETENTION_SECONDS = 7 * 86_400;
@@ -40,7 +40,7 @@ export async function consultationDiffsCreate(db: Db, machineId: Id<"mch">, requ
   return "recorded";
 }
 
-/** push してよい差分か。人が読んだコミットが最後に届いた差分のもので、GitHub のブランチが先へ進んでおらず、全部を画面に出せている */
+/** push してよい差分か。人が読んだコミットが最後に届いた差分のもので、GitHub のブランチが先へ進んでおらず、全部をフロントに出せている */
 export function diffRefusal(diff: ConsultationDiffRow | null, commit: string): "diff_changed" | "diff_behind" | "diff_incomplete" | null {
   if (diff === null || diff.diff.commit !== commit) return "diff_changed";
   if (diff.diff.behind) return "diff_behind";

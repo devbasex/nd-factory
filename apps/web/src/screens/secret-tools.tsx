@@ -27,7 +27,7 @@ export function ToolPicker({ Heading, onPick, onCancel }: { Heading: HeadingTag;
   const { t } = useI18n();
   const id = useId();
   const [query, setQuery] = useState("");
-  const cancel = useCancel({ dirty: false, busy: false, onCancel });
+  const cancel = useCancel({ busy: false, onCancel });
   const found = SECRET_TOOLS.filter((tool) => matches(tool, query, t));
   return (
     <div ref={cancel.box} data-part="secret-tools">
@@ -102,7 +102,7 @@ type ElsewhereProps = { tool: Exclude<SecretTool, RegisteredTool>; Heading: Head
 /** シークレットに登録しないものの行き先。値の欄は出さない */
 export function ToolElsewhere({ tool, Heading, onRepick, onCancel }: ElsewhereProps) {
   const { t } = useI18n();
-  const cancel = useCancel({ dirty: false, busy: false, onCancel });
+  const cancel = useCancel({ busy: false, onCancel });
   const name = t(secretToolKey(tool.id, "name"));
   return (
     <div ref={cancel.box} data-part="tool-elsewhere">

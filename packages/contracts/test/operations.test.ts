@@ -113,12 +113,14 @@ const SHAPED: readonly string[] = [
   "session_runs.continue",
   "session_runs.dismiss",
   "session_queue_items.dismiss",
+  "session_queue_order.update",
   "consultations.create",
   "consultations.push",
   "consultations.hand",
   "consultation_diffs.list",
   "session_editors.open",
   "session_editors.close",
+  "session_editors.extend",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",
@@ -142,6 +144,8 @@ const SHAPED: readonly string[] = [
   "given_secrets.list",
   "secret_scans.list",
   "secret_scans.create",
+  "secret_transfers.list",
+  "secret_transfers.create",
   "spend_caps.update",
   "audit_records.list",
 ];
@@ -218,12 +222,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 138 と自分向けの 26 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(138);
-    expect(SELF_ROUTES).toHaveLength(26);
-    expect(userOps).toHaveLength(138);
-    expect(selfOps).toHaveLength(26);
-    expect(OPERATIONS).toHaveLength(164);
+  it("利用者向けの 142 と自分向けの 29 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(142);
+    expect(SELF_ROUTES).toHaveLength(29);
+    expect(userOps).toHaveLength(142);
+    expect(selfOps).toHaveLength(29);
+    expect(OPERATIONS).toHaveLength(171);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -263,7 +267,7 @@ describe("OPERATIONS", () => {
     expect(new Set(OPERATIONS.map((op) => op.route)).size).toBe(OPERATIONS.length);
   });
 
-  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F17 も廃した（#1226）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）と止まった実行の操作（#865・#974）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F39 は ndf設定を読む操作（#752）、F40 は開発コンテナの一覧を読む操作（#792）、F43 は仕事のリポジトリの登録とテーマを読む操作（#813）、F44 はシークレットの操作（#754）
+  // I14 の照合の対象は F1〜F20・F24・F25（docs/nd-factory/design.md の機能一覧）。F9・F10・F13 はやめた機能で（#632）、F17 も廃した（#1226）。F21〜F23 は操作を持たない。F27 は手元の会話を読む操作（#399）、F28 は手元の問いに答える操作（#400）、F30 はセッションのコンテナの操作（#617）、F31 はセッションのキューを読む操作（#625）と止まった実行の操作（#865・#974）と待機中の並び順の操作（#1580）、F33 はコマンド 1 つの登録の操作（#619）、F35 は使用するチームと同時実行の上限の操作（#620・#628）、F34 は NDF の認証の操作（#626）、F38 は文書ビューアの操作（#721）、F39 は ndf設定を読む操作（#752）、F40 は開発コンテナの一覧を読む操作（#792）、F43 は ndf-home のリポジトリの登録とテーマを読む操作（#813）、F44 はシークレットの操作（#754）
   it("やめた F9・F10・F13・F17 を除く F1〜F20・F24・F25 のどれもが操作の表の機能にあり、ほかの機能を持たない", () => {
     const features = new Set(OPERATIONS.flatMap((op) => op.features));
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 14, 15, 16, 18, 19, 20, 24, 25]) expect(features.has(`F${n}`)).toBe(true);
@@ -403,11 +407,13 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "session_runs.continue": ["session_id", "issue"],
   "session_runs.dismiss": ["session_id", "issue"],
   "session_queue_items.dismiss": ["session_id", "repo", "name"],
+  "session_queue_order.update": ["session_id", "repo"],
   "consultations.create": "item",
   "consultations.push": ["session_id"],
   "consultations.hand": "item",
   "session_editors.open": ["session_id"],
   "session_editors.close": ["editor_id"],
+  "session_editors.extend": ["editor_id"],
   "ndf_auths.delete": "item",
   "ndf_auths.update": ["machine_id", "kind", "name"],
   "ndf_auth_logins.create": "item",
@@ -466,6 +472,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "secrets.update": ["secret_id"],
   "secrets.delete": ["secret_id"],
   "secret_scans.create": ["machine_id"],
+  "secret_transfers.create": ["machine_id"],
 };
 
 // アイテムの形の枝（オブジェクトか、オブジェクトの和の選択肢）
@@ -485,9 +492,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 87 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 90 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(87);
+    expect(shapedWrites).toHaveLength(90);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

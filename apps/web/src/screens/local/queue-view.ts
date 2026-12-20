@@ -1,6 +1,7 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { isEscalated, isGaveUpStop, isLoginStop, isStrayStop, itemOwner, type StopHolder, stopHolder, type StopOwner, strayOwner, straySince } from "@nd-factory/contracts/queue-failures";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
+import { isOrderable } from "@nd-factory/contracts/queue-order";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { sameRepository } from "./session-place.ts";
@@ -79,6 +80,10 @@ export type QueueEntry = {
   login: boolean;
   /** 計画の行が承認か回答を問うている（asking）か、実行が承認を待っている（waiting）か。オーガナイザーが先に捌くもので、人への承認待ちとは限らない（#1432） */
   asking: boolean;
+  /** マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号。ほかは null（#1580） */
+  verifies: number | null;
+  /** 待機中の並び順を変えられる行か（スロットの空きを待つ計画の Issue。#1580）。動かせるかは、ほかに持ち主・セッション・NDF の版で決まる */
+  orderable: boolean;
 };
 
 export type QueueView = {
@@ -154,11 +159,14 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
   // リリースの判断を問う行は、計画の asking と同じ組で、文言を分ける
   const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
   const running = known?.group === "running";
+  const issue = item.kind === "issue" ? issueOf(item.name) : null;
+  // 元の Issue と同じ番号で確かめを流す項目は、元の Issue の行（マージ後の確認待ち）と鍵を分ける
+  const verifying = item.verifies !== undefined && item.verifies === issue;
   return {
-    key: `${item.repo}/${item.name}`,
+    key: `${item.repo}/${item.name}${verifying ? "/verify" : ""}`,
     repo: item.repo,
     github: item.github ?? run?.github ?? null,
-    issue: item.kind === "issue" ? issueOf(item.name) : null,
+    issue,
     name: item.name,
     release: item.kind === "release",
     title: item.title ?? run?.title ?? null,
@@ -179,6 +187,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     escalated: null,
     login: isLoginStop(item),
     asking: known === ITEM_RESULTS["asking"],
+    verifies: item.verifies ?? null,
+    orderable: !resumed && isOrderable(item),
   };
 }
 
@@ -209,6 +219,8 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     escalated: null,
     login: false,
     asking: run.result === "waiting",
+    verifies: null,
+    orderable: false,
   };
 }
 
@@ -222,7 +234,7 @@ const MOVING_GROUPS: ReadonlySet<QueueGroup> = new Set(["running", "waiting", "b
 function haltedEntry(entry: QueueEntry, planned: boolean): QueueEntry {
   if (!MOVING_GROUPS.has(entry.group)) return entry;
   const order = entry.group === "running" ? {} : { position: null, waits: [], reason: null };
-  return { ...entry, ...order, group: "paused", state: { key: "local.queue.result.paused" }, interrupted: planned ? null : "stop" };
+  return { ...entry, ...order, group: "paused", state: { key: "local.queue.result.paused" }, interrupted: planned ? null : "stop", orderable: false };
 }
 
 /** 失敗したか、途中で中断して人の対処を待つ行か */
@@ -442,4 +454,39 @@ export function reasonOf({ group, reason }: Pick<QueueEntry, "group" | "reason">
   const split = group === "human_work" ? [...lead.split(" / "), ...rest] : rest;
   const conditions = split.map((text) => text.trim().replace(/。$/, "")).filter((text) => text !== "");
   return { text: group === "human_work" || lead.trim() === "" ? null : lead.trim(), conditions };
+}
+
+/** 並び順の動かし方。先頭へ・1 つ上へ・1 つ下へ（タップの操作とキーボードの操作。#1580） */
+export type OrderMove = "top" | "up" | "down";
+
+/** 名前の並びの中で、name を動かした並び。動かせない（端にある・無い）ときは同じ並びを返す */
+export function movedName(names: readonly string[], name: string, move: OrderMove): string[] {
+  const from = names.indexOf(name);
+  const to = move === "top" ? 0 : move === "up" ? from - 1 : from + 1;
+  return from < 0 || to < 0 || to >= names.length ? [...names] : movedIndex(names, from, to);
+}
+
+/** from 番目の名前を to 番目へ動かした並び（ドラッグで落とした所） */
+export function movedIndex<T>(names: readonly T[], from: number, to: number): T[] {
+  const next = [...names];
+  const [one] = next.splice(from, 1);
+  if (one !== undefined) next.splice(to, 0, one);
+  return next;
+}
+
+/** 待機中の行のうち、そのリポジトリの並べ替えられる行の名前を、出している順に */
+export const orderOf = (entries: readonly QueueEntry[], repo: string): string[] => entries.filter((entry) => entry.orderable && entry.repo === repo).map((entry) => entry.name);
+
+/**
+ * 待機中の行に、フロントで動かした並び順（リポジトリごとの名前の並び）を当てる。そのリポジトリの並べ替えられる行を、元の行のあった場所へ names の順に置き直す。
+ * NDF の結果が届くまで、動かした順をすぐ見せるのに使う。names に無い行（後から足された行）は、元の順で後ろに置く
+ */
+export function withOrders(entries: readonly QueueEntry[], orders: ReadonlyMap<string, readonly string[]>): QueueEntry[] {
+  const placed = new Map<string, QueueEntry[]>();
+  for (const [repo, names] of orders) {
+    const rows = entries.filter((entry) => entry.orderable && entry.repo === repo);
+    const rank = (entry: QueueEntry): number => (names.includes(entry.name) ? names.indexOf(entry.name) : names.length + rows.indexOf(entry));
+    placed.set(repo, [...rows].sort((a, b) => rank(a) - rank(b)));
+  }
+  return entries.map((entry) => (entry.orderable && placed.has(entry.repo) ? placed.get(entry.repo)!.shift()! : entry));
 }

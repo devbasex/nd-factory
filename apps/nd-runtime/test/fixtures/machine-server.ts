@@ -1,4 +1,4 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, type SecretScanResultsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
@@ -78,6 +78,10 @@ export type MachineServer = {
   secretScans: string[];
   /** 受けた候補の要求 */
   secretScanResults: SecretScanResultsRequest[];
+  /** まだ値を受けていない、転送の確定 */
+  secretTransfers: SecretTransferOrder[];
+  /** 受けた値の要求 */
+  secretDeliveries: SecretTransferDeliverRequest[];
   /** 503 を返し続ける経路（`/v1/machine/` の後。途中で替えられる） */
   unavailable: Set<string>;
   /** 決めた応答を返し続ける経路（`/v1/machine/` の後。途中で替えられる） */
@@ -122,6 +126,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     settingReports: [],
     secretScans: [],
     secretScanResults: [],
+    secretTransfers: [],
+    secretDeliveries: [],
     settingChanges: { user: null, changes: [] },
     settingResults: [],
     runtimeUpdate: { release: null, wanted: null },
@@ -157,7 +163,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }), ...(server.secretScans.length === 0 ? {} : { has_secret_scans: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }), ...(server.secretScans.length === 0 ? {} : { has_secret_scans: true }), ...(server.secretTransfers.length === 0 ? {} : { has_secret_transfers: true }) }, { "DPoP-Nonce": `nonce-${index}` });
     }
     if (req.path.endsWith("/secret_scans/list")) return reply(res, 200, { scans: server.secretScans.map((scan_id) => ({ scan_id })), request_interval_seconds: opts.interval ?? 2 });
     if (req.path.endsWith("/secret_scans/update")) {
@@ -165,6 +171,13 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       server.secretScanResults.push(request);
       server.secretScans = server.secretScans.filter((id) => !request.scans.some((scan) => scan.scan_id === id));
       return reply(res, 200, { results: request.scans.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/secret_transfers/list")) return reply(res, 200, { transfers: server.secretTransfers, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/secret_transfers/deliver")) {
+      const request = secretTransferDeliverRequest.parse(json);
+      server.secretDeliveries.push(request);
+      server.secretTransfers = server.secretTransfers.filter((order) => order.transfer_id !== request.transfer_id);
+      return reply(res, 200, { result: "recorded", entries: request.values.map(() => ({ status: "registered", reason: null, secret_id: null })), request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/runtime_updates/create")) {
       const { report } = runtimeUpdateRequest.parse(json);

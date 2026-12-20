@@ -4,11 +4,15 @@ import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-s
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
-// 設定の「アカウント」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」の 1・2）。PC に探すよう頼み、
-// 返った候補の名前・種類・場所・推す扱いが出て、値の欄がどこにも無いことを確かめる。候補は作り物だけを使う
+// 設定の「アカウント」と「チーム」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」）。PC に探すよう頼み、
+// 返った候補の名前・種類・場所・推す扱いが出て、値の欄がどこにも無いこと、選んで確定した分だけを送り、候補ごとの結果と、登録しなかった理由と
+// 代わりの方法が出ることを確かめる。候補は作り物だけを使う
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SCAN = "scn_01935b4e-7c2a-7d10-8f3e-00000000e901";
+const TRANSFER = "stf_01935b4e-7c2a-7d10-8f3e-00000000e911";
+const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
+const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 
 type Row = Record<string, unknown>;
 
@@ -21,23 +25,39 @@ const CANDIDATES = [
   candidate({ name: "EDITOR", advice: "unneeded", reason: "local_setting", selected: false }),
 ];
 
-// 探した結果。scanned が偽なら、まだ PC が返していない
-const scan = (scanned: boolean): Row => ({
+// 探した結果。scanned が偽なら、まだ PC が返していない。plan は「ndf-home」の会話で AI が作った案
+const scan = (scanned: boolean, plan: Row | null = null): Row => ({
   scan_id: SCAN,
   machine_id: MACHINE,
   state: scanned ? "scanned" : "requested",
   candidates: scanned ? CANDIDATES : [],
   scanned_at: scanned ? CREATED_AT : null,
+  plan,
   created_at: CREATED_AT,
   expires_at: "2099-01-01T00:00:00.000Z",
 });
 
-async function serve(page: Page, state: { scanned: boolean }): Promise<LocalWorld> {
+// PC が値を送った後の、候補の名前ごとの結果。無ければ、まだ送っていない。plan があれば、探した結果を初めから案つきで返す（セッションの中のコマンドで探した結果）
+type State = { scanned: boolean; results?: Record<string, Row>; secrets?: Row[]; plan?: Row };
+
+// 確定した転送。確定の呼び出しの入力から作る
+function transferOf(world: LocalWorld, state: State): Row[] {
+  const call = world.calls.find((c) => c.name === "secret_transfers.create");
+  if (call === undefined) return [];
+  const entries = ((call.item as Row)["entries"] as Row[]).map((target) => {
+    const found = CANDIDATES[target["candidate"] as number] ?? {};
+    return { target, kind: found["kind"], location: found["location"], source_name: found["name"], result: state.results?.[String(target["name"])] ?? null };
+  });
+  const delivered = state.results !== undefined;
+  return [{ transfer_id: TRANSFER, machine_id: MACHINE, scan_id: SCAN, state: delivered ? "delivered" : "confirmed", entries, created_at: CREATED_AT, deliver_by: "2099-01-01T00:00:00.000Z", delivered_at: delivered ? CREATED_AT : null }];
+}
+
+async function serve(page: Page, state: State): Promise<LocalWorld> {
   const world = newWorld();
   const requested = () => world.calls.some((call) => call.name === "secret_scans.create");
   world.replies = {
-    "teams.list": listOf([]),
-    "projects.list": listOf([]),
+    "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
+    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]),
     "users.get": {
       ok: true,
       item: {
@@ -53,8 +73,21 @@ async function serve(page: Page, state: { scanned: boolean }): Promise<LocalWorl
     },
     "notification_targets.list": listOf([]),
     "allowed_domains.list": listOf([]),
-    "secrets.list": listOf([]),
+    "teams.get": { ok: true, item: { team_id: TEAM, name: "acme", version: 1, created_at: CREATED_AT } },
+    "seats.list": listOf([{ team_id: TEAM, user_id: USER_ID, display_name: "acme", role: "owner", created_at: CREATED_AT, version: 1 }]),
+    "invitations.list": listOf([]),
+    "project_transfers.list": listOf([]),
+    get "secrets.list"() {
+      return listOf(state.secrets ?? []);
+    },
+    get "secret_transfers.list"() {
+      return listOf(transferOf(world, state));
+    },
+    get "secret_transfers.create"() {
+      return { ok: true, item: transferOf(world, state)[0] };
+    },
     get "secret_scans.list"() {
+      if (state.plan !== undefined) return listOf([scan(true, state.plan)]);
       return listOf(requested() ? [scan(state.scanned)] : []);
     },
     get "secret_scans.create"() {
@@ -90,8 +123,8 @@ test("PC に探すよう頼むと、PC が返した候補の名前・種類・�
   const unneeded = part(page).locator('[data-advice="unneeded"] details');
   await expect(unneeded).not.toHaveAttribute("open", "");
   await expect(unneeded.locator('[data-candidate="EDITOR"]')).toBeHidden();
-  // 値の欄は形の上で無い
-  await expect(part(page).locator("input, textarea")).toHaveCount(0);
+  // 値の欄は形の上で無い。あるのは選ぶ欄と渡し方だけ
+  await expect(part(page).locator('textarea, input:not([type="checkbox"])')).toHaveCount(0);
   await expect(part(page).getByRole("button", { name: "もう一度探す" })).toBeEnabled();
 });
 
@@ -101,6 +134,137 @@ test("候補の一覧は、幅が狭くても横にはみ出さず、文字の�
   await signIn(page, "/me?item=secrets");
   await part(page).getByRole("button", { name: "PC から探す" }).click();
   await expect(part(page).locator("[data-candidate]").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="secret-transfer"]').analyze()).violations).toEqual([]);
+});
+
+const callsOf = (world: LocalWorld, name: string) => world.calls.filter((call) => call.name === name).map((call) => call.item as Row);
+const entry = (over: Row): Row => ({ holder: "user", team_id: null, project_ids: [PROJECT], delivery: "ask", replace: false, ...over });
+
+test("選んで確定した候補だけを登録先とともに送り、候補ごとの結果と、登録しなかった理由と代わりの方法が出る", async ({ page }) => {
+  const state: State = { scanned: true };
+  const world = await serve(page, state);
+  await signIn(page, "/me?item=secrets");
+  await part(page).getByRole("button", { name: "PC から探す" }).click();
+  const copy = part(page).locator('[data-advice="copy"]');
+  // 推す候補は選んであり、SSH の鍵は選んでいない。コピーできない候補には選ぶ欄が無い
+  await expect(copy.getByRole("checkbox", { name: "ACME_API_TOKEN を登録する" })).toBeChecked();
+  await expect(copy.getByRole("checkbox", { name: "SSH_PRIVATE_KEY_FILE を登録する" })).not.toBeChecked();
+  await expect(part(page).locator('[data-advice="refused"]').getByRole("checkbox")).toHaveCount(0);
+  await expect(part(page).getByRole("button", { name: "選んだ 1 件を登録する" })).toBeVisible();
+
+  await copy.getByRole("checkbox", { name: "SSH_PRIVATE_KEY_FILE を登録する" }).check();
+  await copy.getByLabel("SSH_PRIVATE_KEY_FILE の渡し方").selectOption({ label: "いつも渡す" });
+  await part(page).getByRole("group", { name: "渡すプロジェクト" }).getByRole("checkbox", { name: "acme-web" }).check();
+  await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
+  await expect(part(page).locator('[data-part="transfer-results"]')).toContainText("PC が値を送ると登録します");
+  expect(callsOf(world, "secret_transfers.create")).toEqual([
+    expect.objectContaining({
+      machine_id: MACHINE,
+      scan_id: SCAN,
+      entries: [entry({ candidate: 0, name: "ACME_API_TOKEN" }), entry({ candidate: 1, name: "SSH_PRIVATE_KEY_FILE", delivery: "always" })],
+    }),
+  ]);
+
+  // PC が値を送ると、候補ごとの結果が出る
+  state.results = { ACME_API_TOKEN: { status: "registered", reason: null, secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401" }, SSH_PRIVATE_KEY_FILE: { status: "refused", reason: "unreadable", secret_id: null } };
+  const results = part(page).locator('[data-part="transfer-results"]');
+  await expect(results.locator('[data-result="ACME_API_TOKEN"]')).toContainText("登録しました");
+  await expect(results.locator('[data-result="SSH_PRIVATE_KEY_FILE"]')).toContainText("登録しませんでした");
+  await expect(results.locator('[data-result="SSH_PRIVATE_KEY_FILE"]')).toContainText("シークレットの登録から入力してください");
+  await expect(results).not.toContainText("PC が値を送ると登録します");
+});
+
+test("チームの「PC から転送」は、チームを登録先にし、同じ名前のシークレットは選んだときだけ置き換える", async ({ page }) => {
+  const existing = { secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f402", holder_id: TEAM, name: "ACME_API_TOKEN", description: null, kind: "env", delivery: "ask", project_ids: [], has_value: true, updated_by: USER_ID, updated_at: CREATED_AT, version: 1 };
+  const state: State = { scanned: true, secrets: [existing] };
+  const world = await serve(page, state);
+  await signIn(page, `/t/${TEAM}?item=secrets`);
+  await part(page).getByRole("button", { name: "PC から探す" }).click();
+  const token = part(page).locator('[data-advice="copy"] [data-candidate="ACME_API_TOKEN"]');
+  // 登録済みの名前は、はじめは選ばない
+  await expect(token).toContainText("同じ名前のシークレットがあります");
+  await expect(token.getByRole("checkbox")).not.toBeChecked();
+  await token.getByRole("checkbox").check();
+  await part(page).getByRole("button", { name: "選んだ 1 件を登録する" }).click();
+  await expect(part(page).locator('[data-part="transfer-results"]')).toBeVisible();
+  expect(callsOf(world, "secret_transfers.create")).toEqual([
+    expect.objectContaining({ entries: [entry({ candidate: 0, name: "ACME_API_TOKEN", holder: "team", team_id: TEAM, project_ids: [], replace: true })] }),
+  ]);
+  state.results = { ACME_API_TOKEN: { status: "replaced", reason: null, secret_id: existing.secret_id } };
+  await expect(part(page).locator('[data-result="ACME_API_TOKEN"]')).toContainText("置き換えました");
+});
+
+test("登録先と結果の欄は、幅が狭くても横にはみ出さず、文字の対比を満たす", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const state: State = { scanned: true };
+  await serve(page, state);
+  await signIn(page, "/me?item=secrets");
+  await part(page).getByRole("button", { name: "PC から探す" }).click();
+  await part(page).locator('[data-advice="copy"]').getByRole("checkbox", { name: "SSH_PRIVATE_KEY_FILE を登録する" }).check();
+  await expect(part(page).getByRole("button", { name: "選んだ 2 件を登録する" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="secret-transfer"]').analyze()).violations).toEqual([]);
+  state.results = { ACME_API_TOKEN: { status: "refused", reason: "name_taken", secret_id: null }, SSH_PRIVATE_KEY_FILE: { status: "refused", reason: "value_too_long", secret_id: null } };
+  await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
+  await expect(part(page).locator('[data-result="SSH_PRIVATE_KEY_FILE"]')).toContainText("必要な項目だけに減らして");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="secret-transfer"]').analyze()).violations).toEqual([]);
+});
+
+// 「ndf-home」の会話で AI が作った案（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。SSH の鍵を、名前を変えて、行ごとのプロジェクトで送る案
+const PLAN = {
+  session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
+  entries: [{ candidate: 1, holder: "user", team_id: null, name: "ACME_DEPLOY_KEY", project_ids: [PROJECT], delivery: "always", replace: false, note: "acme-web の反映に使う" }],
+  created_at: CREATED_AT,
+};
+
+test("「ndf-home」の会話で AI が作った案を読み、直して確定できる。確定の前には何も送らない", async ({ page }) => {
+  const state: State = { scanned: true, plan: PLAN };
+  const world = await serve(page, state);
+  await signIn(page, "/me?item=secrets");
+  // 案は一覧の上に出し、行の名前と理由を読める。探すよう頼まなくても、セッションの中のコマンドが探した結果を出す
+  const plan = part(page).locator('[data-part="transfer-plan"]');
+  await expect(plan).toContainText("AI の案");
+  await expect(plan.locator('[data-plan="ACME_DEPLOY_KEY"]')).toContainText("acme-web の反映に使う");
+  await expect(plan).toContainText("登録するまで何も送りません");
+  // 案の行だけを選び、案の名前・渡し方・渡すプロジェクトを初期値にする。案に無い推す候補は選ばない
+  const copy = part(page).locator('[data-advice="copy"]');
+  await expect(copy.getByRole("checkbox", { name: "SSH_PRIVATE_KEY_FILE を登録する" })).toBeChecked();
+  await expect(copy.getByRole("checkbox", { name: "ACME_API_TOKEN を登録する" })).not.toBeChecked();
+  await expect(copy.getByLabel("SSH_PRIVATE_KEY_FILE の登録名")).toHaveValue("ACME_DEPLOY_KEY");
+  await expect(copy.getByLabel("SSH_PRIVATE_KEY_FILE の渡し方")).toHaveValue("always");
+  await expect(copy.getByRole("group", { name: "SSH_PRIVATE_KEY_FILE を渡すプロジェクト" }).getByRole("checkbox", { name: "acme-web" })).toBeChecked();
+  // 値の欄は無い。チェックボックスのほかの入力は、案が変えた登録名の欄だけ。案を読んだだけでは、確定も探す依頼も送らない（T2・T3）
+  await expect(part(page).locator("textarea")).toHaveCount(0);
+  await expect(part(page).locator('input:not([type="checkbox"])')).toHaveCount(1);
+  expect(callsOf(world, "secret_transfers.create")).toEqual([]);
+  expect(callsOf(world, "secret_scans.create")).toEqual([]);
+
+  // 人が直して（案に無い候補を足し、渡し方を変え）確定すると、ページに出した行の明示だけを送る
+  await copy.getByRole("checkbox", { name: "ACME_API_TOKEN を登録する" }).check();
+  await copy.getByLabel("SSH_PRIVATE_KEY_FILE の渡し方").selectOption({ label: "開始時に選んだ回だけ渡す" });
+  await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
+  await expect(part(page).locator('[data-part="transfer-results"]')).toContainText("PC が値を送ると登録します");
+  expect(callsOf(world, "secret_transfers.create")).toEqual([
+    expect.objectContaining({
+      machine_id: MACHINE,
+      scan_id: SCAN,
+      entries: [entry({ candidate: 0, name: "ACME_API_TOKEN", project_ids: [] }), entry({ candidate: 1, name: "ACME_DEPLOY_KEY", delivery: "ask" })],
+    }),
+  ]);
+});
+
+test("AI の案は、幅が狭くても横にはみ出さず、文字の対比を満たす", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await serve(page, { scanned: true, plan: PLAN });
+  await signIn(page, "/me?item=secrets");
+  await expect(part(page).locator('[data-part="transfer-plan"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);

@@ -35,11 +35,11 @@ import { wakeMachines } from "./wake.ts";
 
 // 最後に届いてから残す長さ（秒）
 const RETENTION_SECONDS = 30 * 86_400;
-// 見ているとみなす長さ（ミリ秒）。画面は 30 秒ごとに読み直すので、1 回抜けても切らさない
+// 見ているとみなす長さ（ミリ秒）。フロントは 30 秒ごとに読み直すので、1 回抜けても切らさない
 const VIEW_WINDOW_MS = 75_000;
 // 見ている場所の行の期限（秒）。見ているとみなす長さを過ぎた行は使わない
 const VIEW_TTL_SECONDS = 3_600;
-// 見ている場所の行を書き直さない間隔（ミリ秒）。画面の読み直しのたびに書かない
+// 見ている場所の行を書き直さない間隔（ミリ秒）。フロントの読み直しのたびに書かない
 const VIEW_MIN_GAP = 10_000;
 
 const overwrite = (item: ReturnType<typeof rowToCreate>): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
@@ -54,7 +54,7 @@ export async function readDefinitions(db: Db, machineId: string, place: string, 
   return (await readSchema(db, machineId, values.definitions_digest))?.definitions ?? null;
 }
 
-// ---- 画面（ndf_settings.list） ----
+// ---- フロント（ndf_settings.list） ----
 
 // 見ている場所を残す。場所を変えたか、しばらく見ていなかったときは、nd ランタイムに知らせて待たずに読ませる。
 // 書けないときも、読み出しの応答は変えない

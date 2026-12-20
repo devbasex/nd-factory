@@ -26,6 +26,7 @@ push_branches() {
     base=$(quiet_git -C "$repo" symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null || true)
     base=${base#origin/}
     while IFS= read -r branch; do
+      ! interrupted || return 0
       [ -n "$branch" ] && [ "$(quiet_git -C "$repo" rev-list --count "refs/heads/$branch" --not --remotes=origin 2> /dev/null || echo 0)" != 0 ] || continue
       if [ "$branch" = develop ] || [ "$branch" = main ] || [ "$branch" = "$base" ]; then
         reason=protected
@@ -37,6 +38,37 @@ push_branches() {
       jq -cn --arg repository "${repo##*/}" --arg branch "$branch" --arg reason "$reason" '$ARGS.named'
     done < <(quiet_git -C "$repo" for-each-ref --format='%(refname:lstrip=2)' refs/heads)
   done < <(find "$work" -mindepth 2 -maxdepth 2 -name .git -type d -print0)
+}
+# 止める前の支度の引継ぎ（docs/nd-factory/detail/session-restarts.md の「できている支度」）。動いているすべての対話の会話に、会話を切り替えずに
+# 引継ぎ文書を今の状態に直させ（ndf relay handoff。devbasex/ai-plugins#6609）、会話ごとに上限 $1 秒まで待つ。応答しない会話は上限で済まなかったものにして次へ進む。
+# 支度の残りへ足す JSON を 1 行で出す。済まなかった会話は handoff_missed、口を持たない前の版の NDF は unsupported、結果を読めなければ failed。打ち切ったら 75
+handoff_all() {
+  local out code=0
+  if ! ndf relay handoff --progress > /dev/null 2>&1; then
+    echo '{"handoff_skipped":"unsupported"}'
+    return 0
+  fi
+  out=$(interruptible timeout $(($1 + 30)) ndf relay handoff --all --wait "$1" 2> /dev/null) || code=$?
+  [ "$code" != 75 ] || return 75
+  [ -n "$out" ] && jq -ce '.items | arrays | [.[] | select(.done != true) | .name | strings | select(test("^[A-Za-z0-9_.-]{1,100}$"))] | unique | .[:32] | if length == 0 then {} else {handoff_missed: .} end' <<< "$out" 2> /dev/null \
+    || echo '{"handoff_skipped":"failed"}'
+}
+# 止める手順の支度を打ち切る印。取りやめか強制への切り替えで、nd ランタイムが interrupt で置く（session-restarts.md の「支度の進みと切り替え」）
+stop_interrupt="$work/.nd/stop-interrupt"
+interrupted() { [ -e "$stop_interrupt" ]; }
+# コマンドを裏で打ち、終わるか、打ち切りの印が置かれるまで待つ。打ち切ったら 75 を返す
+interruptible() {
+  "$@" &
+  local job=$!
+  while kill -0 "$job" 2> /dev/null; do
+    if interrupted; then
+      kill "$job" 2> /dev/null || true
+      wait "$job" 2> /dev/null || true
+      return 75
+    fi
+    sleep 1
+  done
+  wait "$job"
 }
 # 停止で止めた実行を、最終更新と一緒に runs-interrupted へ残す。フロントが、人が止めたものと見分けて「中断」と出す（session-queues.ts）。
 # runs-stopping は、止める前に書く番号。書き終えるまで残すので、途中で読んでも打ち切られても見分けられる。まだ動いている実行があれば、次の起動で残す。
@@ -96,6 +128,9 @@ guide='利用者は、この会話を nd-factory の画面から見ている。�
 # 共有文書の出し方の案内（docs/nd-factory/shared-documents.md の「出す・直す」）。相談のコンテナには nd-doc を置かないので、相談には足さない
 document_guide='- 人に見せる報告・比較・図は、HTML か Markdown の 1 つのファイルにして nd-doc publish <ファイル> で出し、URL を会話に書く。artifact は使わない。直すときは nd-doc get <URL> <フォルダ> で取り出し、nd-doc publish <ファイル> --url <URL> で出す。
 - 承認待ち・問い合わせの行がフロントにどう出るか（何行か・同じ判断が重なっていないか）は、nd-approvals を打って見る。nd ランタイムがフロントへ送る承認の行が 1 行ずつ出て、同じ Issue の重なりには [重なり] が付く。確かめをオーナーが見るフロントに頼まない。'
+# 会話から再起動を頼む案内（docs/nd-factory/detail/session-restarts.md の「会話から頼む」）。区分は contracts の RESTART_ASK_SOURCE と同じ。
+# 相談のコンテナは ndf ask を使わないので、相談には足さない
+restart_guide='- 利用者が会話でこのセッションの再起動を頼んだら、自分では止めない。ndf ask open で、source を ndf-ask:session-restart にした質問を出す（question はこのセッションを再起動するか、options は「再起動する」と「再起動しない」）。利用者がフロントで「再起動」を押したときだけ、nd-factory が止める前の支度をしてから再起動する。押されるまで、このセッションは止まらない。ほかのセッションの再起動は頼まない。'
 # クラウドの CLI の使い方の案内。CLI を入れたイメージのセッションにだけ足す
 cloud_guide() {
   if [ -e "$secrets/cloud/aws-token" ]; then
@@ -136,9 +171,17 @@ EOF
   fi
 }
 # 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか、$3 は theme.md の案を置くフォルダ
+# プロジェクトの Dockerfile の案内（docs/nd-factory/detail/session-images.md の「編集のしかた」）。相談には足さない
+dockerfile_guide='- このセッションに OS の道具（apt のパッケージなど）を足すときは、主リポジトリの .ndf/session.Dockerfile（プロジェクトの Dockerfile）を Issue から ndf run で変える。FROM は ${ND_SESSION_IMAGE}（共通のイメージ）か前の段の名前に限り、秘密の値を書かない。Pull Request の前に node "$HOME/.local/state/nd-runtime/nd-runtime.mjs" session-dockerfile で、組み立ての前と同じ守りの検査を打つ。宛て先のブランチに入ると、新しいセッションと次の再開から効く。'
+# プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。nd ランタイムが始めるたびに root で置き、用意できれば消す
+project_image=${ND_PROJECT_IMAGE:-/opt/nd-session/project-image.json}
+project_image_guide() {
+  [ -s "$project_image" ] || return 0
+  jq -r '"- このセッションは、プロジェクトの Dockerfile のイメージを用意できず、共通のイメージで始まった（理由: \(.code)）。Dockerfile で足した道具は入っていない。直すときは Dockerfile を直す Issue を出す。" + (if .text == "" then "" else "理由の詳しい中身:\n" + .text end)' "$project_image" 2> /dev/null || true
+}
 session_guide() {
   echo "$guide"
-  if [ -z "$1" ]; then echo "$document_guide"; else consult_guide "$1" "$2" "${3-}"; fi
+  if [ -z "$1" ]; then printf '%s\n%s\n%s\n' "$document_guide" "$restart_guide" "$dockerfile_guide" && project_image_guide; else consult_guide "$1" "$2" "${3-}"; fi
   cloud_guide
 }
 # バトラー（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。相談のほかのセッションで、オーガナイザーと別の中継に立てる、依頼を捌く会話
@@ -364,6 +407,15 @@ editor_start() {
   exec 9>&-
 }
 
+# リポジトリ $1 の GitHub のブランチ $3（空なら既定のブランチ）の .ndf/ だけを $2 へ取り出す。シンボリックリンクは張らない
+ndf_checkout() {
+  rm -rf "$2"
+  git clone -q --depth 1 --no-tags --no-checkout -c core.symlinks=false ${3:+--branch "$3"} -- "https://github.com/$1.git" "$2" >&2 || fail 12 "git clone が失敗しました"
+  { quiet_git -C "$2" sparse-checkout set --no-cone /.ndf/ && quiet_git -C "$2" checkout -q; } >&2 || fail 12 "git checkout が失敗しました"
+}
+# `ndf settings list --scope repo` の答えから、宛て先のブランチ（project.branch_strategy の branches.base）を引く。無ければ空
+branch_base_jq='[.items[] | select(.key == "project.branch_strategy") | .value.branches.base? | strings][0] // empty'
+
 case "${1-}" in
 # root の一時のコンテナで、ボリュームの中の置き場を作る。置き場ごとに別々にマウントするので、先に要る
 init | auth-init)
@@ -477,12 +529,7 @@ settings-pull)
   repo=$2 own=$3 number='' branch='' out=''
   changes=$(cat) tree=$(mktemp -d)/repo
   answer() { jq -cn --arg state "$1" --argjson number "${2:-null}" --argjson conflicts "${3:-[]}" '$ARGS.named' && exit 0; }
-  # GitHub のブランチ（空なら既定のブランチ）の .ndf/ だけを取り出す。シンボリックリンクは張らない
-  checkout() {
-    rm -rf "$tree"
-    git clone -q --depth 1 --no-tags --no-checkout -c core.symlinks=false ${1:+--branch "$1"} -- "https://github.com/$repo.git" "$tree" >&2 || fail 12 "git clone が失敗しました"
-    { quiet_git -C "$tree" sparse-checkout set --no-cone /.ndf/ && quiet_git -C "$tree" checkout -q; } >&2 || fail 12 "git checkout が失敗しました"
-  }
+  checkout() { ndf_checkout "$repo" "$tree" "$1"; }
   settings() { out=$(cd "$tree" && ndf settings "$@" < /dev/null | tail -n 1) || fail 21 "$(jq -r '.cause.detail // .summary // empty' <<< "$out" 2> /dev/null || true)"; }
   must_be_writable "$repo"
   made=$(gh pr list --repo "$repo" --head "$own" --state all --json number,state,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.state | ascii_downcase) \(.number)"' 2>&1) || fail 22 "$made"
@@ -496,7 +543,7 @@ settings-pull)
     checkout ''
     base=$(quiet_git -C "$tree" symbolic-ref --short HEAD) default=$base
     settings list --scope repo
-    configured=$(jq -r '[.items[] | select(.key == "project.branch_strategy") | .value.branches.base? | strings][0] // empty' <<< "$out")
+    configured=$(jq -r "$branch_base_jq" <<< "$out")
     base=${configured:-$base}
     # push した後、Pull Request を作る前に落ちていれば、そのブランチを続ける
     if [ -n "$(quiet_git -C "$tree" ls-remote --heads origin "refs/heads/$own")" ]; then
@@ -548,6 +595,28 @@ settings-pull)
 settings-pull-state)
   state=$(gh pr view "$3" --repo "$2" --json state --jq '.state | ascii_downcase' 2>&1) || fail 1 "$state"
   jq -cn --arg state "$state" --argjson number "$3" '{state: $state, number: $number, conflicts: []}'
+  ;;
+
+# ---- プロジェクトの Dockerfile（docs/nd-factory/detail/session-images.md の「プロジェクトのイメージ」）。GitHub のログインだけをマウントした一時のコンテナで打つ ----
+
+# リポジトリ $2 の宛て先のブランチ（.ndf/ の project.branch_strategy の branches.base。無ければ既定のブランチ）の .ndf/session.Dockerfile を読む。
+# 開いた Pull Request のブランチとフォークのものは読まない。答えは標準出力の最後の 1 行の JSON {commit, dockerfile}（無ければ dockerfile は null）
+project-dockerfile)
+  repo=$2 tree=$(mktemp -d)/repo
+  ndf_checkout "$repo" "$tree" ''
+  if [ -d "$tree/.ndf" ]; then
+    default=$(quiet_git -C "$tree" symbolic-ref --short HEAD)
+    listed=$(cd "$tree" && ndf settings list --scope repo < /dev/null | tail -n 1) || fail 21 "ndf設定を読めません"
+    base=$(jq -r "$branch_base_jq" <<< "$listed")
+    [ -z "$base" ] || [ "$base" = "$default" ] || ndf_checkout "$repo" "$tree" "$base"
+  fi
+  file="$tree/.ndf/session.Dockerfile" commit=$(quiet_git -C "$tree" rev-parse HEAD)
+  # シンボリックリンク（git の種類 120000）は、張らずに取り出したリンク先の名前を読むことになるので、無いものとする
+  if [ "$(quiet_git -C "$tree" ls-files -s -- .ndf/session.Dockerfile | cut -c1-3)" = 100 ]; then
+    jq -cn --arg commit "$commit" --rawfile dockerfile "$file" '$ARGS.named'
+  else
+    jq -cn --arg commit "$commit" '{commit: $commit, dockerfile: null}'
+  fi
   ;;
 
 # ---- 相談のリポジトリの受け渡し。GitHub のログインのある一時のコンテナ（fetch・push）と、相談の作業場所をマウントした一時のコンテナ
@@ -844,8 +913,8 @@ clone)
   fetch_repo "$2" "$branch" || fail 12 "git clone が失敗しました"
   ! open_to_all "$2" || fail 15 "公開リポジトリの .ndf/release.json の queue.authors が all になっています"
   clone_subs
-  # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）
-  if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
+  # docker を使うリポジトリかを答える（使うときだけ、サイドカーを付ける）。プロジェクトの Dockerfile（.ndf/session.Dockerfile）は、セッションのイメージのためのもので数えない
+  if git -C "$dir" ls-files -- ':(glob)**/*compose*.y*ml' ':(glob)**/*Dockerfile*' ':(glob)**/*.Dockerfile' ':(exclude).ndf/session.Dockerfile' | grep -q .; then echo "docker: yes"; else echo "docker: no"; fi
   # NDF の設定があるかと、ブランチの候補を答える（新しいセッションのページが使う）
   if [ -n "$(git -C "$dir" ls-files -- .ndf)" ]; then echo "ndf: yes"; else echo "ndf: no"; fi
   git -C "$dir" for-each-ref --sort=-committerdate --count=31 --format='branch: %(refname:lstrip=3)' refs/remotes/origin | grep -vx 'branch: HEAD' || true
@@ -875,14 +944,18 @@ EOF
 # root で打つ。`nd-approvals` の入口を置く（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。中身は nd ランタイムの `nd-approvals` で、
 # hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しがまだ無ければ、イメージの版を使う
 approvals-entry)
-  entry=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
-  cat > "$entry.new" << EOF
+  approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
+  # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）も、同じ場所に同じ形で置く
+  for name in nd-approvals nd-secret-transfer; do
+    entry=${approvals%/*}/$name
+    cat > "$entry.new" << EOF
 #!/bin/sh
 runtime=$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs
 [ -f "\$runtime" ] || runtime=/opt/nd-session/nd-runtime.mjs
-exec node "\$runtime" nd-approvals "\$@"
+exec node "\$runtime" $name "\$@"
 EOF
-  chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
+    chmod 755 "$entry.new" && mv -f "$entry.new" "$entry" || exit 1
+  done
   ;;
 
 # root で打つ。シークレットの読み込みのスクリプトを置き、対話のシェルがプロンプトのたびに読むよう /etc/bash.bashrc の頭に 1 行足す。
@@ -1153,20 +1226,29 @@ run)
   ;;
 
 # 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒。
-# 強制でなければ、区切った後に push の支度をし、済まなかったものを「left: <JSON>」の 1 行で出す（session-restarts.md の「止める前の支度と強制」）。
+# 強制でなければ、区切った後に引継ぎ文書と push の支度をし、済まなかったものを「left: <JSON>」の 1 行で出す（session-restarts.md の「止める前の支度と強制」）。
 # $4 が force なら強制で、区切りを待たず、止めた実行の番号と会話の ID だけを残す。
 # 止めた実行は、区切らずに落ちたもの（lost）として、次の start の settle_stopping が続ける実行に回す。キューは止めずに落とし、次の start が続ける
 stop)
-  dir=$(clone_dir "$2") within=$3 force=${4-} push_within=60
+  dir=$(clone_dir "$2") within=$3 force=${4-} push_within=60 handoff_within=120
+  rm -f "$stop_interrupt"
   [ -d "$dir" ] || exit 0
   cd "$dir"
   supervisor=$(supervisor_name)
   state() { ndf "$supervisor" --status | jq -r "$1"; }
+  # 支度の段階を「step: <段階>」の 1 行で出す。nd ランタイムが読んで知らせる。打ち切りの印があれば、Claude Code を止めずに 75 で終わる
+  # （区切ったキューと実行は、続けて打つ start が続きから進める）
+  phase() { interrupted && exit 75; [ "$force" = force ] || echo "step: $1"; }
+  phase settle
+  # 上限までに中断しなかったスーパーバイザー。止めた後は、動かすプロセスの無い running として、次の始める手順が続ける
+  queue_left=false
   if [ "$force" != force ] && [ "$(state '.metrics | (.repos | length) > 0 and .state != "paused"')" = true ]; then
     touch "$work/.nd/queue-paused"
     ndf "$supervisor" --pause --within "$within" > /dev/null || true
+    queue_left=true
     for _ in $(seq $((within + 30))); do
-      [ "$(state '.metrics.state')" = paused ] && break
+      [ "$(state '.metrics.state')" = paused ] && queue_left=false && break
+      interrupted && exit 75
       sleep 1
     done
   fi
@@ -1178,18 +1260,30 @@ stop)
   mapfile -t issues < <(jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")' <<< "$runs")
   if [ "${#issues[@]}" != 0 ]; then
     printf '{"name":"#%s"}\n' "${issues[@]}" >> "$work/.nd/runs-stopping"
-    [ "$force" = force ] || timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || true
+    if [ "$force" != force ]; then
+      interruptible timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || [ $? != 75 ] || exit 75
+    fi
   fi
   settle_stopping
   last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty')
   [ -z "$last" ] || printf '%s\n' "$last" > "$work/.nd/conversation"
-  # 支度の残り。上限までに区切れなかった実行（runs-stopping に残る番号）と、push できなかったブランチを 1 行の JSON で出す。強制では支度をしない
+  # 支度の残り。上限までに区切れなかった実行（runs-stopping に残る番号）・中断しなかったスーパーバイザーと、引継ぎ文書を直さなかった会話と、
+  # push できなかったブランチを 1 行の JSON で出す。強制では支度をしない
   if [ "$force" != force ]; then
+    phase handoff
+    handoff=$(handoff_all "$handoff_within") || { [ $? != 75 ] || exit 75; handoff='{"handoff_skipped":"failed"}'; }
+    phase push
     unpushed=$(push_branches "$push_within" | jq -cs '.[:32]') || unpushed='[]'
     left=$(jq -cs '[.[] | .name | ltrimstr("#") | tonumber] | unique | .[:32]' "$work/.nd/runs-stopping" 2> /dev/null) || left='[]'
-    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "${left:-[]}" '$ARGS.named')"
+    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "${left:-[]}" --argjson queue "$queue_left" --argjson handoff "$handoff" '{unpushed: $unpushed, runs: $runs} + (if $queue then {queue: true} else {} end) + $handoff')"
   fi
+  phase stop
   ndf relay stop "$wrapper" > /dev/null || true
+  ;;
+
+# 止める手順の支度を打ち切る（取りやめか強制への切り替え）。止める手順は、次の段階の前か待つ間に印を見て、Claude Code を止めずに終わる
+interrupt)
+  touch "$stop_interrupt"
   ;;
 
 # 削除で失われるものを数える。セッションのボリュームを読むだけの一時のコンテナで打ち、リポジトリの設定が指すコマンドを動かさない

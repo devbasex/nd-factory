@@ -92,7 +92,7 @@ async function digestUser(deps: DeliverDeps, userId: string, keys: readonly RowK
       if (to !== undefined) v.now[id] = await sendTo(deps, to, message, language);
     }
   }
-  // 時刻を過ぎた通知は、通知先ごとに件数をまとめた 1 通にする。文は件数と答える画面の URL だけで、プロジェクトの名前も番号も載せない
+  // 時刻を過ぎた通知は、通知先ごとに件数をまとめた 1 通にする。文は件数と答えるページの URL だけで、プロジェクトの名前も番号も載せない
   const grouped = new Map<string, Verdict[]>();
   for (const v of verdicts.filter((v) => !v.urgent)) for (const id of v.due) grouped.set(id, [...(grouped.get(id) ?? []), v]);
   for (const [id, group] of grouped) {

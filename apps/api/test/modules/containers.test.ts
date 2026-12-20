@@ -5,7 +5,7 @@ import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
-import { containersHeartbeat, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-views.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -65,11 +65,11 @@ describe("始める・停止・再開・削除", () => {
     // マシンの API の関数の権限の中で読む（#1265。表 users の権限が抜けると、始める指示の取得が 503 になった）
     const withLanguages = async () => (await sessionInstructions(grantedDb(at.db), at.machineRow(), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withLanguages: true, nowMs: at.now.ms })).instructions;
     const session = await at.created();
-    // 選んでいなければ画面の表示の言語（既定の ja）。前の版の nd ランタイムには載せない
+    // 選んでいなければフロントの表示の言語（既定の ja）。前の版の nd ランタイムには載せない
     expect(await withLanguages()).toMatchObject([{ kind: "start", language: "ja" }]);
     expect((await at.instructions())[0]).not.toHaveProperty("language");
     await at.report(session, { kind: "running" });
-    // 動いている間に画面で選び直した（users.update が書く行）
+    // 動いている間にフロントで選び直した（users.update が書く行）
     at.table.seed("users", { ...at.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }), conversation_language: "en" });
     await at.change("stop", session);
     expect((await withLanguages())[0]).toMatchObject({ kind: "stop" });
@@ -93,18 +93,32 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.list()).toMatchObject([{ name: "ログインの改善", repository_facts: facts }]);
   });
 
+  it("プロジェクトのイメージを用意できず共通のイメージで始めた理由を一覧に返し、次に用意できて始めたら消す（#1576）", async () => {
+    const at = setup();
+    const session = await at.created();
+    const problem = { code: "build_failed", text: "E: Unable to locate package postgresql-client" };
+    await at.report(session, { kind: "running", project_image: problem });
+    expect(await at.list()).toMatchObject([{ state: "running", project_image: problem }]);
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    // 止めている間は、最後に始めたときの理由を残す
+    expect(await at.list()).toMatchObject([{ state: "stopped", project_image: problem }]);
+    await at.change("resume", session);
+    await at.report(session, { kind: "running" });
+    expect((await at.list())[0]).not.toHaveProperty("project_image");
+  });
+
   it("止めて、再開する。同じ指示の 2 回目は何も書かない", async () => {
     const at = setup();
     const session = await at.running();
     expect(await at.change("stop", session)).toMatchObject({ ok: true, item: { state: "stopping" } });
     expect(await at.change("stop", session)).toMatchObject({ ok: true, item: { state: "stopping" } });
     expect(await at.instructions()).toMatchObject([{ kind: "stop", generation: 2 }]);
-    expect(await at.change("resume", session)).toEqual(refusal(409, "state_mismatch"));
     await at.report(session, { kind: "stopped" });
     expect((await at.list())[0]).not.toHaveProperty("resumed_at");
     const resumed_at = new Date(at.now.ms).toISOString();
     expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
-    // 画面が、再開より前に届いたキューを見分ける（#932）
+    // フロントが、再開より前に届いたキューを見分ける（#932）
     expect(await at.list()).toMatchObject([{ state: "resuming", resumed_at }]);
     expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
     expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 3 }]);
@@ -208,7 +222,7 @@ describe("再起動（#1494）", () => {
   };
   const restart = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.call(principal, "session_containers.restart", { machine_id: MCH, session_id }, false);
 
-  it("1 回の操作で止めて、止まった知らせを受けたら API が再開を指示する。画面を読まなくても進み、同じ指示の 2 回目は何も書かない", async () => {
+  it("1 回の操作で止めて、止まった知らせを受けたら API が再開を指示する。フロントを読まなくても進み、同じ指示の 2 回目は何も書かない", async () => {
     const at = setup();
     const session = await at.running();
     expect(await restart(at, session)).toMatchObject({ ok: true, item: { state: "stopping" } });
@@ -349,6 +363,77 @@ describe("強制再起動・強制停止・強制削除（#1494）", () => {
     const session = await at.running();
     expect(await at.change("stop", session, { force: true }, delegation(OWNER) as never)).toMatchObject({ status: 403 });
     expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+});
+
+describe("支度の進みと切り替え（#1494）", () => {
+  const forces = async (at: ReturnType<typeof setup>) => (await sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withForces: true, nowMs: at.now.ms })).instructions;
+  const restart = (at: ReturnType<typeof setup>, session_id: string, item: object = {}) => at.call(human(OWNER), "session_containers.restart", { machine_id: MCH, session_id, ...item }, false);
+
+  it("止める支度の段階を一覧に出す。強制でなければ一覧に強制の印は無い", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "step", step: "settle" });
+    expect(await at.list()).toMatchObject([{ state: "stopping", step: "settle" }]);
+    expect((await at.list())[0]).not.toHaveProperty("force");
+    await at.report(session, { kind: "step", step: "push" });
+    expect(await at.list()).toMatchObject([{ state: "stopping", step: "push" }]);
+  });
+
+  it("支度の途中に強制停止を押すと、新しい世代の強制の停止に切り替える。2 回目は何も書かない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    expect(await forces(at)).toMatchObject([{ kind: "stop", generation: 2 }]);
+    expect((await forces(at))[0]).not.toHaveProperty("force");
+    expect(await at.change("stop", session, { force: true })).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await forces(at)).toMatchObject([{ kind: "stop", generation: 3, force: true }]);
+    expect(await at.list()).toMatchObject([{ state: "stopping", force: true }]);
+    await at.change("stop", session, { force: true });
+    expect(await forces(at)).toMatchObject([{ generation: 3 }]);
+    // 前の世代（支度をしていた停止）の知らせは受けない
+    expect(await sessionReportsCreate(at.db, MCH, [{ session_id: session, generation: 2, kind: "stopped" } as SessionReport], at.now.ms)).toEqual(["closed"]);
+    expect(await at.report(session, { kind: "stopped" })).toEqual(["recorded"]);
+    expect(await at.list()).toMatchObject([{ state: "stopped" }]);
+    expect((await at.list())[0]).not.toHaveProperty("force");
+  });
+
+  it("再起動の支度の途中に強制再起動を押すと、再開の印を残したまま強制に切り替える", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    expect(await restart(at, session, { force: true })).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect(await forces(at)).toMatchObject([{ kind: "stop", generation: 3, force: true }]);
+    expect(await at.list()).toMatchObject([{ state: "stopping", restarting: true, force: true }]);
+  });
+
+  it("削除の支度の途中に強制削除を押すと、確かめを受けた数のまま強制に切り替える", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("delete", session, { confirmed: UNSAVED });
+    expect(await at.change("delete", session, { force: true })).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect(await forces(at)).toMatchObject([{ kind: "delete", generation: 3, force: true, confirmed: UNSAVED }]);
+  });
+
+  it("支度の途中に「再開」を押すと取りやめ、今渡している組のまま始める指示に替える。再起動の途中でも、止めた後に再開を重ねない", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await forces(at)).toMatchObject([{ kind: "start", generation: 3 }]);
+    expect((await at.list())[0]).not.toHaveProperty("restarting");
+    expect(await at.report(session, { kind: "running" })).toEqual(["recorded"]);
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+
+  it("取りやめも、再開と同じ照らしを通す。使えなくなったチームのセッションは止めたままにする", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.use(TEAM, "off_keep");
+    expect(await at.change("resume", session)).toEqual(refusal(409, "team_not_enabled"));
+    expect(await at.list()).toMatchObject([{ state: "stopping" }]);
   });
 });
 
@@ -621,6 +706,47 @@ describe("ハートビート", () => {
     expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "container_missing" } }]);
   });
 
+  // 失敗の行を実際のコンテナに合わせる（#1602）。停止の docker stop が失敗し、コンテナと会話が動いたまま残ったセッション
+  const stopFailed = async (at: ReturnType<typeof setup>, conversation: { readonly startedAt: string; readonly ended?: true } | null): Promise<Id<"ses">> => {
+    const session = (await at.running()) as Id<"ses">;
+    if (conversation !== null) {
+      const { startedAt, ended } = conversation;
+      at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: session, session_id: "organizer-1", name: "", role: "organizer", started_at: startedAt, files: {}, next_seq: 1, ...(ended === true ? { state: { kind: "ended" as const, at: startedAt } } : {}), expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    }
+    await at.change("stop", session);
+    await at.report(session, { kind: "failed", step: "stop", problem: { code: "stop_failed", text: "docker stop" } });
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "stop_failed" } }]);
+    return session;
+  };
+  const started = new Date(T0 + 1000).toISOString();
+
+  it("失敗の行のコンテナが動いていて会話も動いていれば、動いている扱いに戻し、失敗の理由は知らせとして残す", async () => {
+    const at = setup();
+    const session = await stopFailed(at, { startedAt: started });
+    expect(await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running" }], T0)).toBe(false);
+    expect(await at.list()).toMatchObject([{ state: "running", problem: { code: "stop_failed" } }]);
+    // 戻った後は、もう一度止められる
+    expect(await at.change("stop", session)).toMatchObject({ ok: true, item: { state: "stopping" } });
+  });
+
+  it("失敗の行のコンテナが止まっているか消えていれば、動いている扱いにしない", async () => {
+    const at = setup();
+    const session = await stopFailed(at, { startedAt: started });
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "stopped" }], T0);
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "stop_failed" } }]);
+    await containersHeartbeat(at.db, OWNED, [], T0);
+    expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "stop_failed" } }]);
+  });
+
+  it("失敗の行のコンテナが動いていても、会話が無いか終わったか、始める前の会話なら失敗のままにする", async () => {
+    for (const conversation of [null, { startedAt: started, ended: true as const }, { startedAt: new Date(T0 - 1000).toISOString() }]) {
+      const at = setup();
+      const session = await stopFailed(at, conversation);
+      await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running" }], T0);
+      expect(await at.list()).toMatchObject([{ state: "failed" }]);
+    }
+  });
+
   it("指示の途中のセッションは変えず、指示があることを返す", async () => {
     const at = setup();
     await at.created();
@@ -862,6 +988,12 @@ describe("セッションのキュー", () => {
       expect(heartbeat.statusCode).toBe(200);
       expect(bodyOf(heartbeat)["queue_run_viewed"]).toEqual({ session_id, ...RUN });
     });
+
+    it("HTTP の経路で、待機中の並び順の結果を載せたハートビートを受ける（#1580）", async () => {
+      const e = await newEnv();
+      const results = [{ session_id: `ses_${uuid(0x77)}`, order_id: uuid(0x78), state: "failed", text: "計画が無い" }];
+      expect((await send(e, { body: heartbeatBody({ queue_order_results: results }, e.key) })).statusCode).toBe(200);
+    });
   });
 
   it("セッションを削除すると、キューも消える", async () => {
@@ -912,7 +1044,7 @@ describe("止まった実行の対処（#865）", () => {
   });
 
   it.each([
-    ["画面が見た後に動いた実行", {}, { updated_at: "2026-01-01T00:00:01.000Z" }],
+    ["フロントが見た後に動いた実行", {}, { updated_at: "2026-01-01T00:00:01.000Z" }],
     ["止まっていない実行", { result: "running" }, {}],
     ["ほかのリポジトリの実行", { repo: "other" }, {}],
     ["無い実行", {}, { issue: 1 }],
@@ -990,7 +1122,7 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
   });
 
   it.each([
-    ["画面が見た後に理由が変わった項目", { reason: "検査が落ちた" }],
+    ["フロントが見た後に理由が変わった項目", { reason: "検査が落ちた" }],
     ["無い項目", { name: "minor" }],
   ])("%sは外さない", async (_name, item) => {
     const at = await failed();
@@ -1014,6 +1146,84 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
     expect(await at.dismiss({}, human(MEMBER))).toEqual(NOT_FOUND);
     expect(await at.dismiss({}, delegation(OWNER) as never)).toMatchObject({ status: 403 });
     expect(await at.row()).toMatchObject({ dismissed_items: [] });
+  });
+});
+
+describe("待機中の並び順を変える（#1580）", () => {
+  const queuedOf = (name: string, position: number, over: object = {}) => ({ kind: "issue", repo: "web", github: "acme/web", name, result: "queued", reason: null, title: null, position, waits: [{ kind: "slot", issues: [] }], ...over });
+  const QUEUED = [queuedOf("#11", 1), queuedOf("#12", 2), queuedOf("#13", 3)];
+  const waiting = async (order: boolean | null = true, items: object[] = QUEUED) => {
+    const at = setup();
+    const session = (await at.running()) as Id<"ses">;
+    const send = (list: object[], takes: boolean | null = order) =>
+      queuesHeartbeat(at.db, MCH, [{ session_id: session, queue: { status_version: "1", state: "running", concurrency: 2, running: 0, items: list, runs: [], ...(takes === true ? { order: true } : {}) } as HeartbeatQueue["queue"] }], at.now.ms);
+    await send(items);
+    const update = (names: string[], item: object = {}, principal = human(OWNER)) => at.call(principal, "session_queue_order.update", { machine_id: MCH, session_id: session, repo: "web", names, ...item }, false);
+    const row = async () => (await at.list())[0] as Record<string, unknown>;
+    return { ...at, session, send, update, row };
+  };
+
+  it("指示を残して一覧に返し、次のハートビートの応答で nd ランタイムへ渡す。結果を受けたら渡さず、一覧に結果を出す", async () => {
+    const at = await waiting();
+    const result = await at.update(["#13", "#11", "#12"]);
+    expect(result).toMatchObject({ ok: true, item: { session_id: at.session } });
+    const orderId = result.item["order_id"] as string;
+    expect(await at.row()).toMatchObject({ state: "running", queue_order: { order_id: orderId, repo: "web", github: "acme/web", names: ["#13", "#11", "#12"], state: "pending", problem: null } });
+    // セッションのコンテナの指示は使わない（停止・再開と並んでも止めない）
+    expect(await at.instructions()).toEqual([]);
+    expect(await queueOrdersWanted(at.db, MCH)).toEqual([{ session_id: at.session, order_id: orderId, repo: "web", github: "acme/web", names: ["#13", "#11", "#12"] }]);
+    // 同じ順の 2 回目は、同じ指示を返す
+    expect((await at.update(["#13", "#11", "#12"])).item["order_id"]).toBe(orderId);
+    await queueOrderResults(at.db, MCH, [{ session_id: at.session, order_id: orderId, state: "applied", text: null }], at.now.ms);
+    expect(await at.row()).toMatchObject({ queue_order: { order_id: orderId, state: "applied" } });
+    expect(await queueOrdersWanted(at.db, MCH)).toEqual([]);
+  });
+
+  it("渡せなかった結果は、理由を伏せてから一覧に出す。前の指示の結果は、後から別の順を指示していれば捨てる", async () => {
+    const at = await waiting();
+    const first = (await at.update(["#12", "#11", "#13"])).item["order_id"] as string;
+    const second = (await at.update(["#13", "#12", "#11"])).item["order_id"] as string;
+    expect(second).not.toBe(first);
+    await queueOrderResults(at.db, MCH, [{ session_id: at.session, order_id: first, state: "applied", text: null }], at.now.ms);
+    expect(await at.row()).toMatchObject({ queue_order: { order_id: second, state: "pending" } });
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    await queueOrderResults(at.db, MCH, [{ session_id: at.session, order_id: second, state: "failed", text: `計画が止まっている\ntoken=${secret}` }], at.now.ms);
+    const order = (await at.row())["queue_order"] as { state: string; problem: string };
+    expect(order.state).toBe("failed");
+    expect(order.problem).toContain("計画が止まっている");
+    expect(order.problem).not.toContain(secret);
+  });
+
+  it.each([
+    ["見せた後に待機中の項目が変わった", ["#11", "#12"], refusal(409, "state_mismatch")],
+    ["同じ項目を 2 度並べた", ["#11", "#11", "#12"], refusal(409, "state_mismatch")],
+  ])("%sときは断る", async (_name, names, refused) => {
+    const at = await waiting();
+    expect(await at.update(names)).toEqual(refused);
+    expect(await at.row()).not.toHaveProperty("queue_order");
+  });
+
+  it("並び順を受けない前の NDF と、GitHub の owner/name の分からない項目では、order_unavailable で断る", async () => {
+    const old = await waiting(null);
+    expect(await old.update(["#13", "#11", "#12"])).toEqual(refusal(409, "order_unavailable"));
+    const unknown = await waiting(true, [queuedOf("#11", 1, { github: undefined }), queuedOf("#12", 2, { github: undefined })]);
+    expect(await unknown.update(["#12", "#11"])).toEqual(refusal(409, "order_unavailable"));
+  });
+
+  it("止まったセッションと、つながっていないマシンでは断る", async () => {
+    const at = await waiting();
+    await at.change("stop", at.session);
+    expect(await at.update(["#13", "#11", "#12"])).toEqual(refusal(409, "state_mismatch"));
+    const offline = await waiting();
+    offline.now.ms += 60 * 60_000;
+    expect(await offline.update(["#13", "#11", "#12"])).toEqual(refusal(409, "containers_unavailable"));
+  });
+
+  it("持ち主本人だけができる。ほかの人には無いときと同じに返し、委任は断る", async () => {
+    const at = await waiting();
+    expect(await at.update(["#13", "#11", "#12"], {}, human(MEMBER))).toEqual(NOT_FOUND);
+    expect(await at.update(["#13", "#11", "#12"], {}, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await at.row()).not.toHaveProperty("queue_order");
   });
 });
 
@@ -1143,7 +1353,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     expect(await targets(alone)).toEqual(["organizer-1"]);
   });
 
-  it("捌ける会話が無いセッションでは、捌く者がいないと返す（画面はすぐ人に出す）", async () => {
+  it("捌ける会話が無いセッションでは、捌く者がいないと返す（フロントはすぐ人に出す）", async () => {
     const at = await asking({ conversation: false });
     await at.send(release("衝突した"));
     expect(await row(at)).toMatchObject({ triager: null, asked: [] });

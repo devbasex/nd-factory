@@ -7,7 +7,6 @@ import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type Tone } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
@@ -20,7 +19,8 @@ import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // ndf設定の変更（#752。detail/ndf-settings.md の「変更の画面」）。1 つのキーを、ユーザー・所有PC・コンテナのスコープで追加・変更・削除する。
-// リポジトリのスコープの変更は、画面の中にためてから、まとめて 1 つの Pull Request にする。
+// リポジトリのスコープの変更は、画面の中にためてから、まとめて 1 つの Pull Request にする。1 件だけなら、値の横の「Pull Request を作成」で 1 回で出す。
+// 値の削除は戻せるので確認を出さず、次に効く値をボタンの横に書き、結果の知らせに「元に戻す」を出す（fewer-actions.md の N2・N3）。
 // 入力欄は NDF の定義の形から作り、変えられるかと値の形は、API・nd ランタイムと同じ規則（core の ndf-setting.ts）で見る
 
 const STATUS: Readonly<Record<ChangeStatus, { tone: Tone; key: MessageKey }>> = {
@@ -89,7 +89,7 @@ export type Editing = {
 };
 
 /** ユーザーの設定の正本と、最近の変更。反映を待つ変更がある間は、`reloadValues` と一緒に短い間隔で読み直す */
-export function useChanges(client: RouteClient<"R23">, io: ScreenIo, place: NdfPlace, receivedAt: string | null, reloadValues: () => void): { changes: Changes | null; reload: () => void } {
+export function useChanges(client: RouteClient<"R23">, io: ScreenIo, place: NdfPlace, scope: Scope, receivedAt: string | null, reloadValues: () => void): { changes: Changes | null; reload: () => void } {
   const { machineId, live } = place;
   const spec = useMemo(
     (): ReadSpec<"R23", Changes | null> => ({
@@ -105,7 +105,7 @@ export function useChanges(client: RouteClient<"R23">, io: ScreenIo, place: NdfP
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
   const all = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  const changes = useMemo(() => (all === null ? null : changesAt(all, place)), [all, place]);
+  const changes = useMemo(() => (all === null ? null : changesAt(all, place, scope)), [all, place, scope]);
   const isNew = (c: Change | Pull): boolean => io.clock.epochMs() - Date.parse(c.created_at) < WAIT_MAX_MS;
   const waiting = live && io.online() && receivedAt !== null && changes !== null && (changes.changes.some((c) => statusOf(c, receivedAt) === "waiting" && isNew(c)) || changes.pulls.some((p) => pullStatusOf(p) === "waiting" && isNew(p)));
   const reloadBoth = useCallback(() => {
@@ -156,26 +156,43 @@ function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope
   const { t } = useI18n();
   const { client, io, place: { machineId }, receivedAt, reload } = editing;
   const action = useSettingsAction(client, io, { returnTo: routePath("R23"), failed: "screens.me.failed", reload });
-  const [removing, setRemoving] = useState(false);
+  // 削除する前の値。削除が確定してから次の操作をするまで、知らせに「元に戻す」を出す
+  const [undo, setUndo] = useState<string | null>(null);
   const online = io.online();
   const current = currentOf(row, scope, changes, receivedAt);
   const latest = latestChange(changes, scope, row.key);
   const status = latest === undefined ? null : statusOf(latest, receivedAt);
   const show = (value: string): string => valueText(t, { value }, row.unit);
-  const send = (value: string | null, expected: string | null) =>
-    action.run("ndf_setting_changes.create", { value }, { ids: { machine_id: machineId, scope, key: row.key }, check: { expected } }, value === null ? "settings.ndf.edit.removed" : "settings.ndf.edit.saved");
+  const send = (value: string | null, expected: string | null, onConfirmed?: () => void) => {
+    setUndo(null);
+    action.run("ndf_setting_changes.create", { value }, { ids: { machine_id: machineId, scope, key: row.key }, check: { expected } }, value === null ? "settings.ndf.edit.removed" : "settings.ndf.edit.saved", onConfirmed);
+  };
+  // 戻す処理は、消す前の値を保存し直す 1 回だけにする
+  const remove = () => {
+    if (current === null) return;
+    const before = current;
+    send(null, current, () => setUndo(before));
+  };
   const inFile = valueOfScope(row, scope)?.value ?? null;
   return (
     <section className="nd-ndf-edit" data-part="ndf-edit">
       <h3>{t("settings.ndf.edit.title", { scope: scopeName(t, scope) })}</h3>
       <p className="nd-note">{t(REACH_KEYS[scope])}</p>
       {scope === "user" && status !== "waiting" && current === null && inFile !== null ? <p data-part="ndf-file-only">{t("settings.ndf.edit.fileOnly", { value: show(inFile) })}</p> : null}
-      {row.scope === scope || row.scope === "default" ? null : <p data-part="ndf-other-scope">{t("settings.ndf.edit.other", { scope: scopeName(t, row.scope) })}</p>}
+      {/* ユーザーでは、効いている値が PC とリポジトリによって違うので、ほかのスコープの値を添えない（#1571） */}
+      {scope === "user" || row.scope === scope || row.scope === "default" ? null : <p data-part="ndf-other-scope">{t("settings.ndf.edit.other", { scope: scopeName(t, row.scope) })}</p>}
       {latest === undefined || status === "done" ? null : (
         <div role="status" data-part="ndf-change">
           <ChangeLine change={latest} receivedAt={receivedAt} unit={row.unit} />
           {latest.state === "pending" ? (
-            <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("ndf_setting_changes.withdraw", {}, { ids: { machine_id: machineId, change_id: latest.change_id } }, "settings.ndf.edit.withdrawn")}>
+            <Button
+              needsConnection={!online}
+              disabled={action.busy}
+              onClick={() => {
+                setUndo(null);
+                action.run("ndf_setting_changes.withdraw", {}, { ids: { machine_id: machineId, change_id: latest.change_id } }, "settings.ndf.edit.withdrawn");
+              }}
+            >
               {t("settings.ndf.edit.withdraw")}
             </Button>
           ) : null}
@@ -190,39 +207,33 @@ function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope
         </div>
       )}
       <ActionNotes action={action} online={online} />
+      {undo === null ? null : (
+        <p data-part="ndf-undo">
+          <Button needsConnection={!online} disabled={action.busy} onClick={() => send(undo, current)}>
+            {t("settings.ndf.edit.undo")}
+          </Button>
+        </p>
+      )}
       {/* 値が変わったら、欄もその値から始める */}
-      <ValueForm key={current} rule={rule} unit={row.unit} current={current} busy={action.busy} online={online} refuses={(value) => ndfSettingRefusal(row.definition, scope, value) !== null} onSave={(value) => send(value, current)} onRemove={() => setRemoving(true)} />
-      <RemoveDialog open={removing} row={row} scope={scope} unknown={status === "waiting"} onConfirm={() => send(null, current)} onClose={() => setRemoving(false)} />
+      <ValueForm key={current} rule={rule} unit={row.unit} current={current} busy={action.busy} online={online} refuses={(value) => ndfSettingRefusal(row.definition, scope, value) !== null} onSave={(value) => send(value, current)} onRemove={remove} removeNote={removeNoteOf(t, row, scope, status === "waiting")} />
       <AskDialog action={action} />
     </section>
   );
 }
 
-/** 消す前に、次に効く値と決めるスコープを見せる。分からなければ `unknown` */
-function RemoveDialog({ open, row, scope, unknown, onConfirm, onClose }: { open: boolean; row: SettingRow; scope: Scope; unknown: boolean; onConfirm: () => void; onClose: () => void }) {
-  const { t } = useI18n();
+/** 削除のボタンの横に、いつも書く次に効く値と決めるスコープ。分からなければ `unknown` */
+function removeNoteOf(t: ReturnType<typeof useI18n>["t"], row: SettingRow, scope: Scope, unknown: boolean): string {
+  // ユーザーの値を消した後に効く値は、PC とリポジトリによって違うので、1 つを挙げない（#1571）
+  if (scope === "user") return t("settings.ndf.edit.removeUser");
   const next = unknown ? undefined : row.after_removal?.find((a) => a.removed === scope);
-  return (
-    <ConfirmDialog
-      open={open}
-      danger
-      title={t("settings.ndf.edit.removeTitle", { scope: scopeName(t, scope) })}
-      body={next === undefined ? t("settings.ndf.edit.removeUnknown", { key: row.key }) : t("settings.ndf.edit.removeNext", { key: row.key, scope: scopeName(t, next.scope), value: valueText(t, next, row.unit) })}
-      confirmLabel={t("settings.ndf.edit.remove")}
-      onConfirm={() => {
-        onClose();
-        onConfirm();
-      }}
-      onClose={onClose}
-    />
-  );
+  return next === undefined ? t("settings.ndf.edit.removeUnknown") : t("settings.ndf.edit.removeNext", { scope: scopeName(t, next.scope), value: valueText(t, next, row.unit) });
 }
 
-/** リポジトリの値の欄。ここでは変更に加えるだけで、まとめて Pull Request にするのは DraftBar */
+/** リポジトリの値の欄。値を変更に加えるか、ためた変更と一緒にその場で Pull Request にする。ためた変更だけを出すのは DraftBar */
 function RepositoryEditor({ row, rule, editing, changes }: { row: SettingRow; rule: NdfSettingRule; editing: Editing; changes: Changes }) {
   const { t } = useI18n();
   const { place, drafts, setDrafts } = editing;
-  const [removing, setRemoving] = useState(false);
+  const pulls = usePullCreate(editing);
   const base = repositoryValueOf(row, changes);
   const draft = drafts[row.key];
   const current = draft === undefined ? base : draft.value;
@@ -232,6 +243,7 @@ function RepositoryEditor({ row, rule, editing, changes }: { row: SettingRow; ru
   const conflict = latest?.conflicts.find((c) => c.key === row.key);
   const show = (value: string | null): string => (value === null ? t("settings.ndf.table.unset") : valueText(t, { value }, row.unit));
   const put = (value: string | null, expected: string | null) => setDrafts(withDraft(drafts, row.key, value, expected));
+  const expected = draft === undefined ? base : draft.expected;
   // 作れなかった変更は、値を打ち直さずにもう一度加えられる
   const again = latest !== undefined && (status === "conflict" || status === "failed" || status === "expired");
   return (
@@ -255,27 +267,53 @@ function RepositoryEditor({ row, rule, editing, changes }: { row: SettingRow; ru
           <Button onClick={() => put(draft.expected, draft.expected)}>{t("settings.ndf.repo.undo")}</Button>
         </div>
       )}
-      <ValueForm key={current} rule={rule} unit={row.unit} current={current} busy={false} online saveKey="settings.ndf.repo.add" refuses={(value) => ndfSettingRefusal(row.definition, "repo", value) !== null} onSave={(value) => put(value, draft === undefined ? base : draft.expected)} onRemove={() => setRemoving(true)} />
-      <RemoveDialog open={removing} row={row} scope="repo" unknown={base !== (valueOfScope(row, "repo")?.value ?? null)} onConfirm={() => put(null, draft === undefined ? base : draft.expected)} onClose={() => setRemoving(false)} />
+      <ActionNotes action={pulls.action} online={editing.io.online()} />
+      <ValueForm
+        key={current}
+        rule={rule}
+        unit={row.unit}
+        current={current}
+        busy={pulls.action.busy}
+        online
+        saveKey="settings.ndf.repo.add"
+        refuses={(value) => ndfSettingRefusal(row.definition, "repo", value) !== null}
+        onSave={(value) => put(value, expected)}
+        create={{ online: editing.io.online(), onCreate: (value) => pulls.create(withDraft(drafts, row.key, value, expected)) }}
+        onRemove={() => put(null, expected)}
+        removeNote={removeNoteOf(t, row, "repo", base !== (valueOfScope(row, "repo")?.value ?? null))}
+      />
+      <AskDialog action={pulls.action} />
     </section>
   );
 }
 
-/** ためたリポジトリの変更を、まとめて 1 つの Pull Request にする */
+/** ためたリポジトリの変更を、まとめて 1 つの Pull Request にする。作れたら、ためた変更を空にする */
+function usePullCreate(editing: Editing) {
+  const { client, io, place: { machineId, container, repository }, setDrafts, reload } = editing;
+  const action = useSettingsAction(client, io, { returnTo: routePath("R23"), failed: "screens.me.failed", reload });
+  const create = (drafts: Drafts) => {
+    if (repository === null) return;
+    const changes = Object.entries(drafts).map(([key, { value, expected }]) => ({ key, value, expected }));
+    action.run("ndf_setting_pulls.create", { changes }, { ids: { project_id: repository.projectId, machine_id: machineId, place: container } }, "settings.ndf.repo.created", () => setDrafts({}));
+  };
+  return { action, create };
+}
+
+/** ためたリポジトリの変更の数と、まとめて 1 つの Pull Request にするボタン */
 export function DraftBar({ editing }: { editing: Editing }) {
   const { t } = useI18n();
-  const { client, io, place: { machineId, container, repository }, drafts, setDrafts, reload } = editing;
-  const action = useSettingsAction(client, io, { returnTo: routePath("R23"), failed: "screens.me.failed", reload });
+  const { io, place: { repository }, drafts } = editing;
+  const { action, create } = usePullCreate(editing);
   const online = io.online();
-  const changes = Object.entries(drafts).map(([key, { value, expected }]) => ({ key, value, expected }));
+  const count = Object.keys(drafts).length;
   if (repository === null) return null;
   return (
-    <section aria-label={t("settings.ndf.repo.bar")} data-part="ndf-drafts" className={changes.length === 0 ? undefined : "nd-ndf-drafts"}>
+    <section aria-label={t("settings.ndf.repo.bar")} data-part="ndf-drafts" className={count === 0 ? undefined : "nd-ndf-drafts"}>
       <ActionNotes action={action} online={online} />
-      {changes.length === 0 ? null : (
+      {count === 0 ? null : (
         <>
-          <strong>{t("settings.ndf.repo.count", { count: changes.length })}</strong>
-          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={() => action.run("ndf_setting_pulls.create", { changes }, { ids: { project_id: repository.projectId, machine_id: machineId, place: container } }, "settings.ndf.repo.created", () => setDrafts({}))}>
+          <strong>{t("settings.ndf.repo.count", { count })}</strong>
+          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={() => create(drafts)}>
             {t("settings.ndf.repo.create")}
           </Button>
         </>
@@ -302,8 +340,9 @@ function PullProblem({ pull: { problem, text } }: { pull: Pull }) {
   );
 }
 
-type FormProps = { rule: NdfSettingRule; unit: string | null; current: string | null; busy: boolean; online: boolean; saveKey?: MessageKey; refuses: (value: string) => boolean; onSave: (value: string) => void; onRemove: () => void };
-function ValueForm({ rule, unit, current, busy, online, saveKey = "settings.ndf.edit.save", refuses, onSave, onRemove }: FormProps) {
+// create があれば、値の横に「Pull Request を作成」を主のボタンとして置き、保存（変更に加える）は次に並べる。removeNote は、削除のボタンの横にいつも書く
+type FormProps = { rule: NdfSettingRule; unit: string | null; current: string | null; busy: boolean; online: boolean; saveKey?: MessageKey; refuses: (value: string) => boolean; onSave: (value: string) => void; create?: { readonly online: boolean; readonly onCreate: (value: string) => void }; onRemove: () => void; removeNote: string };
+function ValueForm({ rule, unit, current, busy, online, saveKey = "settings.ndf.edit.save", refuses, onSave, create, onRemove, removeNote }: FormProps) {
   const { t } = useI18n();
   const saved = draftOf(rule, current);
   const [draft, setDraft] = useState(saved);
@@ -315,10 +354,10 @@ function ValueForm({ rule, unit, current, busy, online, saveKey = "settings.ndf.
     setDraft(text);
     setInvalid(false);
   };
-  const save = () => {
+  const submit = (to: (value: string) => void) => {
     const value = jsonOfDraft(rule, draft);
     if (value === null || refuses(value)) setInvalid(true);
-    else onSave(value);
+    else to(value);
   };
   return (
     <>
@@ -329,7 +368,12 @@ function ValueForm({ rule, unit, current, busy, online, saveKey = "settings.ndf.
       )}
       {range === "" ? null : <p className="nd-note">{range}</p>}
       <p className="nd-ndf-actions">
-        <Button variant="primary" needsConnection={!online} disabled={busy || draft === saved} onClick={save}>
+        {create === undefined ? null : (
+          <Button variant="primary" needsConnection={!create.online} disabled={busy || draft === saved} onClick={() => submit(create.onCreate)}>
+            {t("settings.ndf.repo.create")}
+          </Button>
+        )}
+        <Button variant={create === undefined ? "primary" : "normal"} needsConnection={!online} disabled={busy || draft === saved} onClick={() => submit(onSave)}>
           {t(saveKey)}
         </Button>
         {current === null ? null : (
@@ -338,6 +382,11 @@ function ValueForm({ rule, unit, current, busy, online, saveKey = "settings.ndf.
           </Button>
         )}
       </p>
+      {current === null ? null : (
+        <p className="nd-note" data-part="ndf-remove-note">
+          {removeNote}
+        </p>
+      )}
     </>
   );
 }

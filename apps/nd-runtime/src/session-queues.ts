@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName } from "@nd-factory/contracts/ndf-run";
+import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName, ndfTakesOrder } from "@nd-factory/contracts/ndf-run";
 import {
   QUEUE_ITEMS_MAX,
   QUEUE_OUTPUT_MAX,
@@ -133,6 +133,8 @@ const queueItemSchema = z.looseObject({
   reason: looseText,
   title: looseText,
   position: looseInt,
+  // 確認の Issue が確かめる元の Issue の番号（#1580）。返さない前の NDF では無い
+  verifies: looseInt,
   // 項目が無い（前の NDF）と、形の違うものを分ける
   waits: z.array(z.unknown()).optional().catch(undefined),
 });
@@ -204,7 +206,7 @@ const lastJson = (stdout: string, mask: Mask): unknown => JSON.parse(stdout.trim
 function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { kind, name, repo, result, reason, title, position, waits } = parsed.data;
+  const { kind, name, repo, result, reason, title, position, waits, verifies } = parsed.data;
   const item = queueItem.safeParse({
     kind: word(kind),
     repo: repoName(repo),
@@ -214,6 +216,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
     position: atLeast(position, 1),
+    ...(verifies != null && verifies >= 1 ? { verifies } : {}),
     waits:
       waits === undefined
         ? null
@@ -358,7 +361,17 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
       return path === null || path === "" ? [] : [[repoName(path), path] as const];
     }),
   );
-  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: planOf(command, metrics, planned) } };
+  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: planOf(command, metrics, planned, await takesOrder(exec, command, planned)) } };
+}
+
+/**
+ * 待機中の並び順を受ける版か。`--status` は受けることを知らせないので `ndf --version` で見分ける（#1580）。
+ * 受けるのは今の名前（supervisor）を受ける版だけなので、前の名前で読んだときと、動かす待機中の項目が無いときは打たない
+ */
+async function takesOrder(exec: Exec, command: NdfSupervisorName, planned: Plan["items"]): Promise<boolean> {
+  if (command !== "supervisor" || !planned.some((item) => item.result === "queued")) return false;
+  const result = await exec.run(["ndf", "--version"]);
+  return result?.code === 0 && ndfTakesOrder(result.stdout);
 }
 
 /** `ndf supervisor --status` を読む。今の名前を知らない版なら、前の名前で読み直す。読んだ名前を添える */
@@ -370,7 +383,7 @@ async function readSupervisor(exec: Exec): Promise<{ command: NdfSupervisorName;
 }
 
 /** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
-function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"]): Plan {
+function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean): Plan {
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   return {
     command,
@@ -380,6 +393,7 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     running: atLeast(metrics.running, 0),
     items: planned,
     ...withTalks(talksOf(metrics.talks, isJudgeTalk)),
+    ...(order ? { order: true as const } : {}),
   };
 }
 

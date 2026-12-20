@@ -21,9 +21,10 @@ import { useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNote, AskDialog } from "./shared/settings-parts.tsx";
 
-// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトを作る欄。名前・割り当てるチーム（今のチーム）・GitHub App の導入の状態・
-// リポジトリの候補（主を 1 つ、サブを 0 以上）（web-screens.md の「決めたことと理由」）。作るはつながってから押す操作で、
-// 確定すると作ったプロジェクトの設定（同じ項目）を開く。
+// 設定の「チーム」（R9）のプロジェクトの項目で開く、プロジェクトを作る欄。リポジトリの候補（主を 1 つ、サブを 0 以上）・名前・
+// 割り当てるチーム（今のチーム）・GitHub App の導入の状態（web-screens.md の「決めたことと理由」）。主を先に選び、その名前を名前の欄に入れておく。
+// 主にできる候補が 1 つなら選んでおく（fewer-actions.md の T3）。作るはつながってから押す操作で、確定すると作ったプロジェクトの設定（同じ項目）を開く。
+// キャンセルは確かめずに閉じ、書きかけは呼び手へ渡して「入力に戻る」で開き直す（fewer-actions.md の確認の一覧の 26）。
 // メンバーには画面への導線を出さず、直に開いたら持ち主に頼むよう案内する。
 // GitHub App を入れて結ぶ欄（project-new-github.tsx）は、登録できるリポジトリの有無によらず、GitHub との接続の項目に出す
 
@@ -32,7 +33,20 @@ const CREATE = "projects.create";
 
 type Values = { name: string; primary_repository?: string; sub_repositories?: string[] };
 
-export function ProjectNewScreen({ client, io, role, frame, params }: RouteScreenProps<"R9">) {
+/** 書きかけの入力。name は人が入れた名前で、入れていなければ null（主の名前を入れておく） */
+export type ProjectDraft = { readonly name: string | null; readonly primary: string; readonly subs: readonly string[] };
+
+/** 主のリポジトリの名前（owner/name の name）。名前の欄に入れておく @internal */
+export const nameOfRepository = (repo: string): string => repo.slice(repo.indexOf("/") + 1);
+
+type Props = RouteScreenProps<"R9"> & {
+  // 開き直す書きかけ。新しく開くなら undefined
+  initial?: ProjectDraft | undefined;
+  // 書きかけのまま閉じるときに、その入力を渡す
+  onKeep?: (draft: ProjectDraft) => void;
+};
+
+export function ProjectNewScreen({ client, io, role, frame, params, initial, onKeep }: Props) {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
@@ -47,12 +61,9 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const places = useDocumentPlaces(client, io, returnTo, action);
   const isPlace = (repo: string) => places.projectsOf(repo).length > 0;
 
-  const [name, setName] = useState("");
-  const [chosenPrimary, setPrimary] = useState("");
-  const [chosenSubs, setSubs] = useState<string[]>([]);
-  // 選んだ後に共有文書の置き場になったものは、選んでいないものとして扱う
-  const primary = isPlace(chosenPrimary) ? "" : chosenPrimary;
-  const subs = chosenSubs.filter((repo) => !isPlace(repo));
+  const [typed, setName] = useState<string | null>(initial?.name ?? null);
+  const [chosenPrimary, setPrimary] = useState(initial?.primary ?? "");
+  const [chosenSubs, setSubs] = useState<readonly string[]>(initial?.subs ?? []);
   // 最後に送ったリポジトリ。断られた理由に名前を出す
   const [sent, setSent] = useState<readonly string[]>([]);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -66,8 +77,15 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const primaryProjectOf = (repo: string) => primaryIn.get(repo.toLowerCase());
   const candidates = installations === null ? [] : availableRepositories(installations);
   const teamName = frame.teams?.find((team) => team.team_id === teamId)?.name ?? teamId;
+  // 主にできる候補。1 つなら選んでおく
+  const selectable = candidates.filter((repo) => !isPlace(repo) && primaryProjectOf(repo) === undefined);
+  // 選んだ後に共有文書の置き場になったものは、選んでいないものとして扱う
+  const primary = isPlace(chosenPrimary) ? "" : chosenPrimary !== "" ? chosenPrimary : selectable.length === 1 ? selectable[0]! : "";
+  const subs = chosenSubs.filter((repo) => !isPlace(repo) && repo !== primary);
+  const name = typed ?? (primary === "" ? "" : nameOfRepository(primary));
+  const dirty = typed !== null || chosenPrimary !== "" || chosenSubs.length > 0;
 
-  useUnsaved(primary !== "" || subs.length > 0);
+  useUnsaved(dirty);
 
   const choosePrimary = (repo: string) => {
     setPrimary(repo);
@@ -76,7 +94,7 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   const toggleSub = (repo: string, on: boolean) => setSubs((list) => (on ? [...list.filter((r) => r !== repo), repo] : list.filter((r) => r !== repo)));
 
   const submit = () => {
-    const values: Values = { name, ...(primary === "" ? {} : { primary_repository: primary }), ...(subs.length === 0 ? {} : { sub_repositories: subs }) };
+    const values: Values = { name, ...(primary === "" ? {} : { primary_repository: primary }), ...(subs.length === 0 ? {} : { sub_repositories: [...subs] }) };
     const invalid = fieldErrorsOf(checkFields(CREATE, values));
     if (invalid !== null) {
       setErrors(invalid);
@@ -95,7 +113,13 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
   };
 
   const { back } = useBackToList("projects");
-  const cancel = useCancel({ dirty: name !== "" || primary !== "" || subs.length > 0, busy: action.busy, onCancel: back });
+  const cancel = useCancel({
+    busy: action.busy,
+    onCancel: () => {
+      back();
+      if (dirty) onKeep?.({ name: typed, primary: chosenPrimary, subs: chosenSubs });
+    },
+  });
 
   // 入力の欄を出しているか。出していなければ取り消すものが無いので、「閉じる」だけを置く
   let filling = false;
@@ -136,19 +160,6 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
     const subsError = errors["sub_repositories"];
     body = (
       <div data-state="rows">
-        <TextField label={t("fields.projects_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} />
-        <DetailList items={[{ name: t("screens.projectNew.items.team"), value: teamName }]} />
-        <section aria-label={t("screens.projectNew.sections.installations")} data-section="installations">
-          <h2>{t("screens.projectNew.sections.installations")}</h2>
-          <ul className="nd-queue">
-            {installations.map((i) => (
-              <li key={i.installation_id} className="nd-queue-row" data-installation={i.account}>
-                <span>{i.account}</span>
-                <StatusBadge tone={INSTALLATION_STATES[i.state].tone} labelKey={INSTALLATION_STATES[i.state].key} />
-              </li>
-            ))}
-          </ul>
-        </section>
         <section aria-label={t("screens.projectNew.sections.repositories")} data-section="repositories">
           <fieldset className="nd-choices">
             <legend>{t("screens.projectNew.sections.repositories")}</legend>
@@ -186,6 +197,20 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
           <FieldAlert field="primary_repository" errorKey={primaryError} />
           <FieldAlert field="sub_repositories" errorKey={subsError} />
         </section>
+        {/* 主から入れておいた名前は、書きかけに数えない */}
+        <TextField label={t("fields.projects_create.name.label")} value={name} onChange={setName} errorKey={errors["name"]} {...(typed === null ? { saved: name } : {})} />
+        <DetailList items={[{ name: t("screens.projectNew.items.team"), value: teamName }]} />
+        <section aria-label={t("screens.projectNew.sections.installations")} data-section="installations">
+          <h2>{t("screens.projectNew.sections.installations")}</h2>
+          <ul className="nd-queue">
+            {installations.map((i) => (
+              <li key={i.installation_id} className="nd-queue-row" data-installation={i.account}>
+                <span>{i.account}</span>
+                <StatusBadge tone={INSTALLATION_STATES[i.state].tone} labelKey={INSTALLATION_STATES[i.state].key} />
+              </li>
+            ))}
+          </ul>
+        </section>
         {places.refused ? <PlaceRefusal repositories={sent} places={places} /> : <ActionNote action={action} />}
       </div>
     );
@@ -207,7 +232,6 @@ export function ProjectNewScreen({ client, io, role, frame, params }: RouteScree
           {t(filling ? "common.cancel" : "common.close")}
         </Button>
       </div>
-      {cancel.dialog}
       <AskDialog action={action} />
     </div>
   );

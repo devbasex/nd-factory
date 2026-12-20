@@ -33,7 +33,7 @@ export type EditorAccess = {
   readonly editorOrigin: string;
 };
 
-// 表 local の行は、結んだ接続の期限の後に消える。期限を延ばす操作は画面（#682）と一緒に足す
+// 表 local の行は、結んだ接続の期限の後に消える。期限を延ばす操作（session_editors.extend）は、行の期限も同じだけ延ばす
 const ROW_GRACE_SECONDS = 3_600;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
@@ -164,9 +164,36 @@ function closeHandler(deps: LocalDeps): Handler {
   };
 }
 
+/**
+ * フロントがパネルを開いている間、結んだ接続の期限を今から 15 分へ延ばす（10 分ごとに呼ぶ）。表 local の行も、同じだけ長く残す。
+ * もう閉じたか期限を過ぎたエディターは延ばさない（フロントは切れた知らせを受けて開き直す）
+ */
+function extendHandler(deps: LocalDeps): Handler {
+  return async (raw, ctx) => {
+    const item = raw as Target & { readonly editor_id: string };
+    const machine = await ownMachine(ctx, item.machine_id);
+    const editorId = parseId("edt", item.editor_id);
+    if (machine === null || editorId === null) return NOT_FOUND;
+    const key = sessionEditorKey({ machine_id: machine.machine_id, editor_id: editorId });
+    const stored = await ctx.db.get("local", key, true);
+    const read = stored === null ? null : readRow(sessionEditorCodec, stored);
+    if (read?.ok === true && read.row.session_id !== item.session_id) return NOT_FOUND;
+    const access = deps.editors;
+    const nowMs = ctx.clock.epochMs();
+    if (read?.ok !== true || access === undefined || !(await access.store.extend(editorId, nowMs))) return refuse(409, "editor_closed");
+    const untilMs = nowMs + EDITOR_LINK_TTL_MS;
+    const writes: TransactItem[] = [{ table: "local", op: "update", key, update: [{ kind: "set", path: "expire_at", value: Math.ceil(untilMs / 1000) + ROW_GRACE_SECONDS }], condition: cond.exists("pk"), onConflict: "fail" }];
+    return {
+      result: { ok: true, item: { editor_id: editorId, link_expires_at: new Date(untilMs).toISOString() } },
+      writes,
+    };
+  };
+}
+
 export const sessionEditorsHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "session_editors.open": openHandler(deps),
   "session_editors.close": closeHandler(deps),
+  "session_editors.extend": extendHandler(deps),
 });
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----

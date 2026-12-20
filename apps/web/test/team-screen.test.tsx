@@ -463,30 +463,34 @@ describe("チーム（R9）", () => {
     });
   });
 
-  it("人を招くダイアログで、メールの形でない値は入力欄の文言を出し、送らない。直すと送る", async () => {
+  // 招く欄は項目の中にあり、ダイアログを開かない（#1545）
+  const invite = (host: HTMLElement) => section(host, "invitations").querySelector<HTMLElement>('[data-part="invite"]')!;
+
+  it("人を招く欄は項目の中にあり、メールの形でない値は入力欄の文言を出し、送らない。直すと送る", async () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
-    click(buttonNamed(section(host, "invitations"), "メンバーを招待"));
-    type(dialog(host)?.querySelector("input"), "not-an-email");
-    click(dialogButton(host, "招待"));
-    expect(dialog(host)?.textContent).toContain("メールアドレスを入力し直してください");
+    expect(buttonNamed(section(host, "invitations"), "メンバーを招待")).toBeUndefined();
+    type(invite(host).querySelector("input"), "not-an-email");
+    click(buttonNamed(invite(host), "招待してリンクをコピー"));
+    expect(invite(host).textContent).toContain("メールアドレスを入力し直してください");
     expect(named("invitations.create")).toHaveLength(0);
-    type(dialog(host)?.querySelector("input"), "new@example.com");
-    choose(dialog(host)?.querySelector("select"), "owner");
-    click(dialogButton(host, "招待"));
+    type(invite(host).querySelector("input"), "new@example.com");
+    choose(invite(host).querySelector("select"), "owner");
+    click(buttonNamed(invite(host), "招待してリンクをコピー"));
     await until(() => expect(named("invitations.create")).toHaveLength(1));
     expect(named("invitations.create")[0]!.item).toMatchObject({ team_id: TEAM_ID, email: "new@example.com", role: "owner" });
     expect(dialog(host)).toBeNull();
   });
 
-  it("待っている招待だけに取り下げるを出し、確認の後に送る", async () => {
+  it("待っている招待だけに取り下げるを出し、確かめずにすぐ送る。もう一度招待できることを押す前に書く（#1545）", async () => {
     const { host, named } = screen(handlerOf());
     await rowsReady(host);
     const rows = [...section(host, "invitations").querySelectorAll<HTMLElement>("[data-invitation]")];
     const pending = INVITATIONS.filter((i) => i["state"] === "pending");
     expect(rows.filter((r) => buttonNamed(r, "取り下げる") !== undefined)).toHaveLength(pending.length);
+    expect(section(host, "invitations").textContent).toContain("もう一度招待できます");
     click(buttonNamed(rows.find((r) => r.dataset["invitation"] === pending[0]!["invitation_id"])!, "取り下げる"));
-    click(dialogButton(host, "取り下げる"));
+    expect(dialog(host)).toBeNull();
     await until(() => expect(named("invitations.delete")).toHaveLength(1));
     expect(named("invitations.delete")[0]!.item).toEqual({ team_id: TEAM_ID, invitation_id: pending[0]!["invitation_id"] });
   });
@@ -503,7 +507,7 @@ describe("チーム（R9）", () => {
       Reflect.deleteProperty(navigator, "clipboard");
     });
 
-    it("持ち主が招くと、その招待の行にリンクが出て、1 回押すと写せる。写したリンクを開くと受けられる", async () => {
+    it("「招待してリンクをコピー」の 1 回で招いてリンクを写し、その招待の行にもリンクが出る。写したリンクを開くと受けられる（#1545）", async () => {
       const rows = [...INVITATIONS];
       const { host } = screen(
         handlerOf({
@@ -515,15 +519,16 @@ describe("チーム（R9）", () => {
         }),
       );
       await rowsReady(host);
-      click(buttonNamed(section(host, "invitations"), "メンバーを招待"));
-      type(dialog(host)?.querySelector("input"), "new@example.com");
-      click(dialogButton(host, "招待"));
+      type(invite(host).querySelector("input"), "new@example.com");
+      click(buttonNamed(invite(host), "招待してリンクをコピー"));
+      await until(() => expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)]]));
+      await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("招待しました。リンクをコピーしたので、相手に送ってください"));
       const row = () => host.querySelector<HTMLElement>(`[data-invitation="${NEW_ID}"]`)!;
       await until(() => expect(row()).not.toBeNull());
       expect(row().querySelector('[data-part="invitation-link"]')?.textContent).toBe(linkOf(NEW_ID));
       click(buttonNamed(row(), "リンクをコピー"));
       await until(() => expect(row().querySelector('[role="status"]')?.textContent).toBe("リンクをコピーしました"));
-      expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)]]);
+      expect(writeText.mock.calls).toEqual([[linkOf(NEW_ID)], [linkOf(NEW_ID)]]);
 
       const copied = new URL(writeText.mock.calls[0]![0]);
       const invited = screen(handlerOf(), { at: `${copied.pathname}${copied.search}`, role: "unknown" });
@@ -679,37 +684,41 @@ describe("チーム（R9）のチームの切り替え", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it("書きかけの入力があるときに設定で切り替えると、捨ててよいかを確かめ、やめれば留まり、捨てれば移る", async () => {
+  const kept = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="kept"]');
+  const visibleName = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('[data-section="name"]')].find((el) => el.closest('[style*="display: none"]') === null)?.querySelector("input");
+
+  it("書きかけの入力があるときに設定で切り替えると、確かめずに移り、「入力に戻る」で元のチームの書きかけへ戻る（#1545）", async () => {
     const { host } = placed();
     await rowsReady(host);
     type(section(host, "name").querySelector("input"), "acme-renamed");
     chooseTeam(host, TEAM_B);
-    expect(dialog(host)?.textContent).toContain("入力内容を破棄しますか");
-    click(dialogButton(host, "キャンセル"));
     expect(dialog(host)).toBeNull();
-    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
-    chooseTeam(host, TEAM_B);
-    click(dialogButton(host, "破棄して切り替える"));
     await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    await until(() => expect(kept(host)?.textContent).toContain("前のチームの書きかけの入力"));
+    click(buttonNamed(kept(host)!, "入力に戻る"));
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`));
+    await until(() => expect(visibleName(host)?.value).toBe("acme-renamed"));
+    expect(kept(host)).toBeNull();
   });
 
-  it("書きかけの入力があるときにヘッダーで選ぶと、捨ててよいかを確かめ、やめればヘッダーを開いているチームへ戻す", async () => {
-    const { host, pick, select } = placed();
+  it("書きかけの入力があるときにヘッダーで選ぶと、確かめずに移り、「入力に戻る」を出す（#1545）", async () => {
+    const { host, pick } = placed();
     await rowsReady(host);
     type(section(host, "name").querySelector("input"), "acme-renamed");
     pick({ teamId: TEAM_B, count: 1 });
-    await until(() => expect(dialog(host)?.textContent).toContain("入力内容を破棄しますか"));
-    click(dialogButton(host, "キャンセル"));
-    expect(at(host)).toBe(`/t/${TEAM_ID}?item=members`);
-    expect(select).toHaveBeenLastCalledWith(TEAM_ID);
+    await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    expect(dialog(host)).toBeNull();
+    await until(() => expect(kept(host)).not.toBeNull());
   });
 
-  it("書きかけの入力が無ければ、確かめずに移る", async () => {
+  it("書きかけの入力が無ければ、確かめずに移り、「入力に戻る」も出さない", async () => {
     const { host } = placed();
     await rowsReady(host);
     chooseTeam(host, TEAM_B);
     expect(dialog(host)).toBeNull();
     await until(() => expect(at(host)).toBe(`/t/${TEAM_B}?item=members`));
+    await rowsReady(host);
+    expect(kept(host)).toBeNull();
   });
 
   it("つながらないときは、名前と役割を出したまま「チームを作る」を押せない", async () => {
@@ -785,7 +794,7 @@ describe("アプリに組み込んだチーム（R9）", () => {
     await shown(() => {
       expect(section(host, "seats")?.textContent).toContain("api-member");
       expect(section(host, "invitations").textContent).toContain("from-api@example.com");
-      expect(buttonNamed(host, "メンバーを招待") !== undefined).toBe(role === "owner");
+      expect(buttonNamed(host, "招待してリンクをコピー") !== undefined).toBe(role === "owner");
     });
     const name = section(host, "name");
     expect(name.querySelector("input")?.value ?? name.querySelector('[data-part="name"]')?.textContent).toBe("acme-from-api");
@@ -796,24 +805,24 @@ describe("アプリに組み込んだチーム（R9）", () => {
     expect(calls).toEqual(expect.arrayContaining(["teams.get", "seats.list", "invitations.list"]));
   });
 
-  it("セットアップ（R18）の GitHub との接続から R9 へ進み、端末のデータを使えなくてもダイアログを出さずに始める（#687・#688）", async () => {
+  it("セットアップ（R18）の GitHub との接続を、R9 へ移らずにその場で始め、端末のデータを使えなくてもダイアログを出さない。戻る先は R18（#687・#688・#1542）", async () => {
     const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
     const started = { state: STATE, install_url: "https://github.com/apps/acme-nd-factory/installations/new", authorize_url: "https://github.com/login/oauth/authorize" };
     const { host, calls } = await app("/setup", "owner", {
       "github_installations.list": () => list([]),
       "github_installations.start": () => ({ ok: true, item: started }),
     });
-    const link = () => [...host.querySelectorAll<HTMLAnchorElement>('[data-setup-step="github"] a')].find((a) => a.textContent === "GitHub App 連携を設定する");
-    await shown(() => expect(link()).toBeDefined());
+    const install = () => host.querySelector('[data-setup-step="github"]')?.querySelector<HTMLButtonElement>("button") ?? undefined;
+    await shown(() => expect(install()?.textContent).toBe("GitHub App インストール"));
     // 同じ画面の「PC を登録」に、通信を監視するツールをオフにする案内も出る
     expect(host.querySelector('[data-setup-step="machine"]')?.textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
-    act(() => link()!.click());
-    await shown(() => expect(buttonNamed(host, "GitHub App インストール")).toBeDefined());
-    click(buttonNamed(host, "GitHub App インストール"));
+    click(install()!);
     // 端末の記録を持たない構成でも、2 回送っても結果が増えない操作は聞かずに送る
-    await shown(() => expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "{}")).toEqual({ teamId: TEAM_ID, state: STATE }));
+    await shown(() => expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY) ?? "{}")).toEqual({ teamId: TEAM_ID, state: STATE, back: "/setup" }));
+    expect(window.location.pathname).toBe("/setup");
     expect(calls.filter((c) => c === "github_installations.start")).toHaveLength(1);
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    // PC の登録のステップは、開くと登録のコードを作るので、端末のデータを使えないと送ってよいかを聞く（R20 と同じ）。GitHub の側は聞かない
+    expect(host.querySelector('[data-setup-step="github"] [role="dialog"]')).toBeNull();
     sessionStorage.clear();
   });
 

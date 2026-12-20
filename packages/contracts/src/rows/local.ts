@@ -5,9 +5,9 @@ import { localSessionStatus } from "../local-session-status.ts";
 import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
 import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts";
-import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
-import { SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
-import { secretName } from "./secrets.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
+import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { secretDelivery, secretKind, secretName } from "./secrets.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
@@ -485,8 +485,9 @@ const inputImages = z
 
 // 会話の文の出所。無ければ人が書いた文（入力欄に打った文）。あれば、人でなく nd-factory の仕組み（エージェント）が組んだ文で、
 // 会話の見出しと Claude に届く頭の 1 行を人の文と分ける（#1085）。ask_conversation は「会話に対処を頼む」の決まった文、
-// secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）
-export const INPUT_ORIGINS = ["ask_conversation", "secrets_given"] as const;
+// secrets_given は動いているセッションへシークレットを渡したことの知らせ（secrets.md の「会話への知らせ」）。
+// secret_transfer_plan は、PC の認証情報の転送の案を受けたので、フロントで読んで確定するよう頼む知らせ（secret-transfer.md の「相談しながら送る」）
+export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
 
@@ -524,8 +525,9 @@ export const sessionContainerState = z.enum(["preparing", "running", "stopping",
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。画面の一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting"];
-// 始めるときと再開するときに順に進む段階と、止める・削除する段階
-export const sessionStep = z.enum(["image", "access", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand"]);
+// 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（session-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
+// 支度の引継ぎ文書は handoff（始めるときは引継ぎ文書を置く段階）、支度の push は push で知らせる（session-restarts.md の「支度の進みと切り替え」）
+export const sessionStep = z.enum(["image", "access", "project_image", "container", "repository", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand", "settle"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 失敗の種類。画面は、これで「何をすればよいか」の文を選ぶ
 export const sessionProblemCode = z.enum([
@@ -568,6 +570,12 @@ export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
 // text は、打ったコマンドの出力の末尾
 export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z.string().max(SESSION_PROBLEM_TEXT_MAX) });
+// プロジェクトのイメージを用意できず、共通のイメージで始めた理由（docs/nd-factory/detail/session-images.md の「組み立ての失敗」）。invalid は守りの検査に外れた（text は外れた行と決まり）、
+// build_failed は組み立てが落ちた（text は出力の末尾）、timed_out は上限の時間を過ぎた、check_failed は起動の確かめに外れた、unreadable は Dockerfile を読めなかった
+export const projectImageProblemCode = z.enum(["invalid", "build_failed", "timed_out", "check_failed", "unreadable"]);
+export type ProjectImageProblemCode = z.infer<typeof projectImageProblemCode>;
+export const projectImageProblem = z.strictObject({ code: projectImageProblemCode, text: z.string().max(SESSION_PROBLEM_TEXT_MAX) });
+export type ProjectImageProblem = z.infer<typeof projectImageProblem>;
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
 export type UnsavedWork = z.infer<typeof unsavedWork>;
@@ -633,6 +641,8 @@ export type ConsultationDiff = z.infer<typeof consultationDiff>;
 
 // キューの理由（停止の理由など）の長さ（字）の上限
 export const QUEUE_REASON_MAX = 500;
+// キューの項目の数の上限。並び順の指示（queueOrder）も使うので、ここに置く
+export const QUEUE_ITEMS_MAX = 60;
 // キューの項目のリポジトリのディレクトリの名前（パスでない）と、項目の名前
 const queueRepo = z.string().min(1).max(128).regex(/^[^/]+$/);
 // セッションのキューの実行の 1 件を指す値（queueRun の repo と issue）。進捗の画面が詳細を開いた実行を、API を通して nd ランタイムへ伝える（#1371）
@@ -661,6 +671,20 @@ export const FAILURE_TEXT_MAX = 1_000;
 export const failureText = z.string().min(1).max(FAILURE_TEXT_MAX);
 export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime });
 export type EscalatedFailure = z.infer<typeof escalatedFailure>;
+// 最後に指示した、待機中の並び順（#1580。session-queues.md の「待機中の並び順」）。repo はキューの項目のリポジトリのディレクトリの名前、github は打つ clone の owner/name、
+// names はそのリポジトリの待機中の項目の名前を先に流すものから並べたもの。state は pending（nd ランタイムへ渡す前か、打った結果を待つ）・applied（NDF が受けた）・
+// failed（渡せなかった）で、problem は渡せなかった理由（NDF の文か nd ランタイムの文）。at は state が変わった時刻
+export const queueOrderState = z.enum(["pending", "applied", "failed"]);
+export const queueOrder = z.strictObject({
+  order_id: uuid,
+  repo: queueRepo,
+  github: githubRepo,
+  names: z.array(queueItemName).min(1).max(QUEUE_ITEMS_MAX),
+  state: queueOrderState,
+  problem: z.string().max(QUEUE_REASON_MAX).nullable(),
+  at: utcDateTime,
+});
+export type QueueOrder = z.infer<typeof queueOrder>;
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const BRANCH_NAME_SHAPE = /^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/;
@@ -668,12 +692,19 @@ export const branchName = z.string().max(200).regex(BRANCH_NAME_SHAPE);
 
 // 止める前の支度で済まなかったもの（#1494。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）。unsaved は push できなかったブランチで、
 // コミットはボリュームに残る。repository は作業場所の中のリポジトリのフォルダの名前、reason は protected 保護されたブランチ（develop・main・既定のブランチ）で
-// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号
+// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号。
+// queue は、上限の時間までに中断しなかったスーパーバイザー（ndf supervisor）があったときだけ true。無ければ無い（前の版の nd ランタイムも出さない）。
+// handoff_missed は、上限の時間までに引継ぎ文書を直さなかった対話の会話（ndf relay の名前つきのラッパーの名前）。handoff_skipped は、引継ぎ文書の支度ができなかったわけで、
+// unsupported はコンテナの NDF が口（ndf relay handoff）を持たない、failed は結果を読めなかった。どちらも、無ければ無い
 export const STOP_LEFT_MAX = 32;
 export const unpushedReason = z.enum(["protected", "rejected", "failed"]);
+export const handoffSkipped = z.enum(["unsupported", "failed"]);
 export const stopLeft = z.strictObject({
   unpushed: z.array(z.strictObject({ repository: z.string().regex(/^[\w.-]{1,100}$/), branch: branchName, reason: unpushedReason })).max(STOP_LEFT_MAX),
   runs: z.array(z.int().min(1)).max(STOP_LEFT_MAX),
+  queue: z.literal(true).optional(),
+  handoff_missed: z.array(z.string().regex(/^[\w.-]{1,100}$/)).min(1).max(STOP_LEFT_MAX).optional(),
+  handoff_skipped: handoffSkipped.optional(),
 });
 export type StopLeft = z.infer<typeof stopLeft>;
 
@@ -720,6 +751,8 @@ export const sessionContainerRow = overwriteRow(1, {
   secrets_placed: z.strictObject({ revision: z.int().min(0), secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX) }).optional(),
   // 後から渡した値を、シェルが始まるたびに読む仕組み（読み込みのスクリプト）を、始めるか再開したときに置けた。無ければ、後から渡すと 1 回の再開が要る
   live_secrets: z.literal(true).optional(),
+  // 最後に始めたか再開したときに、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
+  project_image: projectImageProblem.optional(),
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
   clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い
@@ -732,6 +765,8 @@ export const sessionContainerRow = overwriteRow(1, {
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
   escalated_failures: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional(),
+  // 最後に指示した待機中の並び順。指示していなければ無い
+  queue_order: queueOrder.optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
@@ -775,7 +810,6 @@ export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" |
 
 // セッションのキュー（docs/nd-factory/detail/session-queues.md の「セッションのキュー」）。nd ランタイムがコンテナの中の `ndf supervisor --status` と
 // `ndf run --status` から決めた項目だけを写す。パス・アカウント・判断の記録は載せない。NDF の状態の語は訳さずに送り、知らない語も通す
-export const QUEUE_ITEMS_MAX = 60;
 export const QUEUE_RUNS_MAX = 30;
 export const QUEUE_STEPS_MAX = 30;
 // 題・工程の出力の末尾の長さ（字）の上限。理由の上限（QUEUE_REASON_MAX）は、コンテナの行が使うので上に置く
@@ -800,6 +834,8 @@ export const queueItem = z.strictObject({
   github: githubRepo.optional(),
   // 今の結果と理由で初めて届いた時刻。NDF は項目の時刻を返さないので、API が受けたときに付ける（nd ランタイムは送らない）。付ける前に届いたものには無い
   since: utcDateTime.optional(),
+  // マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号（同じリポジトリ）。ほかの項目と、返さない前の NDF では無い（#1580）
+  verifies: z.int().min(1).optional(),
 });
 export type QueueItem = z.infer<typeof queueItem>;
 // 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）
@@ -883,6 +919,8 @@ export const sessionQueue = z.strictObject({
   runs: z.array(queueRun).max(QUEUE_RUNS_MAX),
   // 計画の判断（`ndf supervisor`）の会話の要約。`ndf supervisor --status` が会話の対応（talks）を返さない NDF と、前の nd ランタイムでは付かない（#1458）
   talks: z.array(queueTalk).max(QUEUE_TALKS_MAX).optional(),
+  // コンテナの NDF が待機中の並び順を受ける（`ndf supervisor --order`。#1580）。受けない前の NDF と、前の nd ランタイムでは無い
+  order: z.literal(true).optional(),
 });
 export type SessionQueue = z.infer<typeof sessionQueue>;
 
@@ -1282,6 +1320,36 @@ export type SecretScanState = z.infer<typeof secretScanState>;
 // 探した結果を残す長さ（秒）。名前と場所はサーバーに 1 日だけ残す
 export const SECRET_SCAN_TTL_SECONDS = 86_400;
 
+// 確定の行の進み。confirmed 本人が確定した → delivered マシンが値を送り、候補ごとの登録を終えた
+export const secretTransferState = z.enum(["confirmed", "delivered"]);
+export type SecretTransferState = z.infer<typeof secretTransferState>;
+// 確定から、マシンが値を送れる長さ（秒）。過ぎた確定の値は受けない（secret-transfer.md の「値の届け方」）
+export const SECRET_TRANSFER_DELIVER_SECONDS = 600;
+// 1 回の確定で送れる候補の数。1 セッションへ渡すシークレットの数（SESSION_SECRETS_MAX）と同じにする（packages/contracts/test/local-operations.test.ts が確かめる）
+export const SECRET_TRANSFER_ENTRIES_MAX = 64;
+
+// 候補 1 件の登録先。candidate は探した結果の候補の並びの番号。置き場は利用者かチームで、team_id はチームの置き場のときだけ持つ。
+// replace は同じ名前の登録済みの値を置き換えるか。置き場と team_id が食い違う行は、受け取りの関数が not_found で断る（入力欄に refine を使わない決まり）
+export const secretTransferTarget = z.strictObject({
+  candidate: z.int().min(0).max(SECRET_CANDIDATES_MAX - 1),
+  holder: z.enum(["user", "team"]),
+  team_id: idOf("team").nullable(),
+  name: secretName,
+  project_ids: z.array(idOf("prj")).max(100),
+  delivery: secretDelivery,
+  replace: z.boolean(),
+});
+export type SecretTransferTarget = z.infer<typeof secretTransferTarget>;
+
+// 「ndf-home」のセッションの AI が書いた転送の案（secret-transfer.md の「相談しながら送る」）。行は候補の番号・登録先と、行ごとの理由の文だけで、値の欄を形の上で持たない。
+// 確定は、フロントが案を初期値に出した行を人が確定したときだけで、案そのものは何も送らない
+export const SECRET_PLAN_NOTE_MAX = 200;
+export const secretTransferPlanEntry = z.strictObject({ ...secretTransferTarget.shape, note: z.string().min(1).max(SECRET_PLAN_NOTE_MAX) });
+export type SecretTransferPlanEntry = z.infer<typeof secretTransferPlanEntry>;
+// session_id は案を書いたセッション
+export const secretTransferPlan = z.strictObject({ session_id: idOf("ses"), entries: z.array(secretTransferPlanEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX), created_at: utcDateTime });
+export type SecretTransferPlan = z.infer<typeof secretTransferPlan>;
+
 // 探す依頼 1 回と、マシンが返した候補（MACHINE#<マシン> / SECRET_SCAN#<依頼の ID>）。上書き。候補は名前・種類・場所・大きさ・推す扱いだけで、値の欄を形の上で持たない
 export const secretScanRow = overwriteRow(1, {
   machine_id: idOf("mch"),
@@ -1289,12 +1357,54 @@ export const secretScanRow = overwriteRow(1, {
   state: secretScanState,
   candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
   scanned_at: utcDateTime.nullable(),
+  // 「ndf-home」のセッションの AI の案。セッションの中のコマンドで探した結果だけが持つ（無ければ無い）
+  plan: secretTransferPlan.optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
   expire_at: expireAt,
 });
 export type SecretScanRow = z.infer<typeof secretScanRow>;
 export const secretScanKey = (row: Pick<SecretScanRow, "machine_id" | "scan_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_SCAN#${row.scan_id}` });
+
+
+// 候補 1 件の結果。registered は新しく登録した、replaced は登録済みの値を置き換えた、refused は登録しなかった（reason に理由）
+export const secretTransferStatus = z.enum(["registered", "replaced", "refused"]);
+// 登録しなかった理由。断る名前と値の 3 つはフロントからの登録と同じコード。name_taken は置き換えを選ばずに同じ名前があった、
+// not_found は置き場か渡すプロジェクトに書けない、unreadable は PC で値を読めなかった、not_copyable は「写す」でない候補、conflict は並んだ書き込みに外れた
+export const secretTransferProblem = z.enum(["name_not_allowed", "cloud_key_not_allowed", "value_too_long", "name_taken", "not_found", "unreadable", "not_copyable", "conflict"]);
+export type SecretTransferProblem = z.infer<typeof secretTransferProblem>;
+export const secretTransferResult = z.strictObject({ status: secretTransferStatus, reason: secretTransferProblem.nullable(), secret_id: idOf("sec").nullable() });
+export type SecretTransferResult = z.infer<typeof secretTransferResult>;
+
+// 確定した候補 1 件。kind・location・source_name は探した結果の候補から写したもので、マシンはこれで値を読む。値の欄は形の上で持たない
+export const secretTransferEntry = z.strictObject({
+  target: secretTransferTarget,
+  kind: secretKind,
+  location: secretLocation,
+  // PC での名前（環境変数の名前か、ファイルを指す名前）。登録する名前は target.name
+  source_name: secretName.nullable(),
+  result: secretTransferResult.nullable(),
+});
+export type SecretTransferEntry = z.infer<typeof secretTransferEntry>;
+
+// 本人が確定した転送 1 回（MACHINE#<マシン> / SECRET_TRANSFER#<確定の ID>）。上書き。マシンが値を送れるのは deliver_by までの 1 回だけで、
+// 受けたら delivered にして候補ごとの結果を書く。名前と場所は探した結果と同じく 1 日で消す
+export const secretTransferRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  transfer_id: idOf("stf"),
+  // 確定した本人。受け取りの関数は、この人の書ける置き場にだけ登録する
+  user_id: idOf("usr"),
+  scan_id: idOf("scn"),
+  state: secretTransferState,
+  entries: z.array(secretTransferEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
+  deliver_by: utcDateTime,
+  delivered_at: utcDateTime.nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SecretTransferRow = z.infer<typeof secretTransferRow>;
+export const secretTransferKey = (row: Pick<SecretTransferRow, "machine_id" | "transfer_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_TRANSFER#${row.transfer_id}` });
 
 // マシンが最後に知らせた開発コンテナの一覧（MACHINE#<マシン> / DEV_CONTAINERS）。上書き
 export const devContainersRow = overwriteRow(1, {
@@ -1392,6 +1502,7 @@ export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfU
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
 export const ndfPullCodec = rowCodec({ latest: { version: 1, schema: ndfPullRow }, writeVersion: 1, keyOf: ndfPullKey });
 export const secretScanCodec = rowCodec({ latest: { version: 1, schema: secretScanRow }, writeVersion: 1, keyOf: secretScanKey });
+export const secretTransferCodec = rowCodec({ latest: { version: 1, schema: secretTransferRow }, writeVersion: 1, keyOf: secretTransferKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });

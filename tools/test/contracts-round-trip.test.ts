@@ -173,6 +173,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_runs.continue",
   "session_runs.dismiss",
   "session_queue_items.dismiss",
+  "session_queue_order.update",
   "session_containers.rename",
   "consultations.create",
   "consultations.push",
@@ -180,6 +181,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "consultation_diffs.list",
   "session_editors.open",
   "session_editors.close",
+  "session_editors.extend",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",
@@ -195,6 +197,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_setting_pulls.create",
   "secret_scans.list",
   "secret_scans.create",
+  "secret_transfers.list",
+  "secret_transfers.create",
 ];
 
 /** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・プロジェクトを永久にアーカイブする）。スタックの PROJECT_OPERATIONS と同じ集まり */
@@ -227,7 +231,7 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-/** Issue の候補・文書ビューア・仕事のリポジトリ・共有文書の置き場・クラウドの連携の 10 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
+/** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携の 10 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
 const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "work_repositories.create", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [

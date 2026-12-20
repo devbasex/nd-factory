@@ -127,7 +127,7 @@ export const approvalsGetHandler =
     const cannotAnswer = !waiting ? null : (notWaited ?? (place === null ? "not_owner" : null));
     const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
     // 答えたばかりでまだ PC へ渡していなければ、その PC を起こし、次のハートビートを待たずに答えを取りに来させる（#1343）。
-    // 答える操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、画面が答えた直後に読むここで起こす
+    // 答える操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが答えた直後に読むここで起こす
     if (place !== null && ctx.principal.kind === "human" && row.state === "answered" && row.delivery === "pending" && answer !== null && nowMs - Date.parse(answer.answered_at) < WAKE_WINDOW_MS) {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "wake", machineId: place.machine_id });
     }
@@ -149,7 +149,7 @@ export const approvalsGetHandler =
           pull_titles: pullTitles,
           issue_request: null,
           answer,
-          // オーガナイザーが人へ出すときに付け直した取り次ぎの資料と、人へ出た理由（#1385）。画面は取り次ぎの資料を元の資料より先に出す
+          // オーガナイザーが人へ出すときに付け直した取り次ぎの資料と、人へ出た理由（#1385）。フロントは取り次ぎの資料を元の資料より先に出す
           relay,
           triage_reason: triageReasonOf(row, nowMs),
         },

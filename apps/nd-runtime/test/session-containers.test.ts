@@ -1,5 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
+import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
 import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -27,6 +28,7 @@ const SES2 = "ses_01890a5d-ac96-774b-bcce-0000000000a2" as const;
 const NAMES = sessionNames(SES, MACHINE_ID);
 const TEAM = "team_01890a5d-ac96-774b-bcce-000000000001" as const;
 const UNSAVED = { changes: 2, commits: 1, stashes: 0, unknown: false };
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 let root: string;
 let h: Harness | undefined;
@@ -69,7 +71,7 @@ function fakeDocker() {
     inputs: [] as { args: string[]; input: string }[],
     /** コンテナに、後から渡した値を読む読み込みのスクリプトがあるか。無いものは、この仕組みの前のコンテナとみなす */
     loader: false,
-    scripts: { clone: ok("docker: no\n"), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
+    scripts: { clone: ok("docker: no\n"), "project-dockerfile": ok(`${JSON.stringify({ commit: COMMIT, dockerfile: null })}\n`), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
     runner: (async (args, opts): Promise<CommandResult> => {
       fake.calls.push([...args]);
       if (opts?.input !== undefined) fake.inputs.push({ args: [...args], input: opts.input });
@@ -95,7 +97,8 @@ function fakeDocker() {
       if (first === "image" && second === "ls") return ok([...fake.images].map((tag) => `${tag} ${imageId(tag)}`).join("\n"));
       if (first === "image" && second === "inspect" && third === "--format") {
         const tag = String(args.at(-1));
-        const value = args[3] === "{{.Id}}" ? fake.latest.get(tag) : fake.images.has(tag) ? fake.created.get(tag) : undefined;
+        // 組み立てたイメージの ID は、組み立てた時刻ごとに替わる（同じタグで組み立て直すと替わる）
+        const value = args[3] === "{{.Id}}" ? (fake.latest.get(tag) ?? (fake.images.has(tag) ? `sha256:${fake.created.get(tag) ?? tag}` : undefined)) : fake.images.has(tag) ? fake.created.get(tag) : undefined;
         return value === undefined ? bad(1, "No such image") : ok(`${value}\n`);
       }
       if (first === "image") return fake.images.has(third) ? ok() : bad(1, "No such image");
@@ -143,6 +146,7 @@ function fakeDocker() {
         const found = [...fake.containers.entries()].filter(([, c]) => wanted.every(({ key, value }) => c.labels[key] === value));
         if (args.includes("status=running")) return ok(found.flatMap(([, c]) => (c.running ? [c.labels["dev.nd-factory.session"]] : [])).join("\n"));
         if (args.includes("{{.Names}}")) return ok(found.map(([name]) => name).join("\n"));
+        if (args.includes('{{.Label "dev.nd-factory.repository"}}')) return ok(found.map(([, c]) => c.labels["dev.nd-factory.repository"] ?? "").join("\n"));
         return ok(found.map(([, c]) => `${c.labels["dev.nd-factory.session"]} ${c.running ? "running" : "exited"}`).join("\n"));
       }
       return ok();
@@ -192,9 +196,9 @@ describe("始める・停止・再開・削除", () => {
     const steps: string[] = [];
     const m: SessionManager = manager(docker, { onReport: () => steps.push(...m.reports().flatMap((r) => (r.kind === "step" ? [r.step] : []))) });
     expect(await process(m, instruction({ branch: "feature/login" }))).toEqual([{ ...DONE, kind: "running" }]);
-    expect(steps).toEqual(["image", "access", "container", "repository", "claude"]);
+    expect(steps).toEqual(["image", "access", "project_image", "container", "repository", "claude"]);
     const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
-    expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["clone", "acme/web", "feature/login"], [expect.stringMatching(/^\d+$/)], ["update-ndf"], ["start", SES, "acme/web"]]);
+    expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["project-dockerfile", "acme/web"], ["clone", "acme/web", "feature/login"], [expect.stringMatching(/^\d+$/)], ["update-ndf"], ["start", SES, "acme/web"]]);
     expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
     expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }], free_memory_bytes: 4096 });
   });
@@ -249,6 +253,75 @@ describe("始める・停止・再開・削除", () => {
     expect(order.some((c) => c.endsWith("session.sh stop acme/web 120 force"))).toBe(true);
     expect(order).toContain(`stop ${NAMES.container}`);
     expect(problems).toEqual(["session_stop_not_clean"]);
+  });
+
+  describe("支度の進みと切り替え（#1494）", () => {
+    /** 止める手順を、出力に段階を出してから、`release` を呼ぶまで終わらない偽物にする */
+    const holdStop = (docker: FakeDocker) => {
+      let release: (result: CommandResult) => void = () => undefined;
+      const runner = docker.runner;
+      const held: FakeDocker = {
+        ...docker,
+        runner: (async (args, opts) => {
+          if (!args.includes("/opt/nd-session/session.sh") || args[args.indexOf("/opt/nd-session/session.sh") + 1] !== "stop" || args.includes("force")) return await runner(args, opts);
+          docker.calls.push([...args]);
+          opts?.onOutput?.("step: set");
+          opts?.onOutput?.("tle\nstep: push\n");
+          return await new Promise<CommandResult>((resolve) => (release = resolve));
+        }) as CommandRunner,
+      };
+      return { held, release: (result: CommandResult) => release(result) };
+    };
+    const until = async (check: () => boolean): Promise<void> => {
+      for (let n = 0; n < 500 && !check(); n += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(check()).toBe(true);
+    };
+
+    it("止める手順が出す支度の段階を、行ごとに知らせる", async () => {
+      const docker = fakeDocker();
+      const { held, release } = holdStop(docker);
+      const m = manager(held);
+      await process(m, instruction());
+      m.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
+      await until(() => m.reports().some((r) => r.kind === "step" && r.step === "push"));
+      expect(m.reports()).toEqual([{ ...DONE, generation: 2, kind: "step", step: "push" }]);
+      release(ok("step: stop\n"));
+      await m.idle();
+      expect(m.reports()).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+    });
+
+    it("支度の間に新しい世代の指示（取りやめ）が来たら、打ち切りの印を置き、コンテナを止めずに新しい指示で動かし続ける", async () => {
+      const docker = fakeDocker();
+      const { held, release } = holdStop(docker);
+      const m = manager(held);
+      await process(m, instruction());
+      m.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").includes("session.sh stop acme/web")));
+      docker.calls.length = 0;
+      m.accept([instruction({ generation: 3 })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").endsWith("session.sh interrupt")));
+      release({ code: 75, stdout: "", stderr: "" });
+      await m.idle();
+      expect(docker.calls.map((c) => c.join(" "))).not.toContain(`stop ${NAMES.container}`);
+      expect(m.reports().filter((r) => r.kind !== "step")).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+      expect(await m.state()).toMatchObject({ sessions: [{ state: "running" }] });
+    });
+
+    it("支度の間に強制の停止へ切り替えたら、支度を打ち切って強制で止める", async () => {
+      const docker = fakeDocker();
+      const { held, release } = holdStop(docker);
+      const m = manager(held);
+      await process(m, instruction());
+      m.accept([instruction({ kind: "stop", generation: 2 })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").includes("session.sh stop acme/web")));
+      m.accept([instruction({ kind: "stop", generation: 3, force: true })], [TEAM]);
+      await until(() => docker.calls.some((c) => c.join(" ").endsWith("session.sh interrupt")));
+      release({ code: 75, stdout: "", stderr: "" });
+      await m.idle();
+      expect(docker.calls.some((c) => c.join(" ").endsWith("session.sh stop acme/web 120 force"))).toBe(true);
+      expect(m.reports().filter((r) => r.kind !== "step")).toEqual([{ ...DONE, generation: 3, kind: "stopped" }]);
+      expect(await m.state()).toMatchObject({ sessions: [{ state: "stopped" }] });
+    });
   });
 
   it("続きを流す指示は、手順を今の版にしてから、指した Issue だけを流す。始められなければ出力を添えて知らせ、セッションは動いたままにする（#865）", async () => {
@@ -368,17 +441,17 @@ describe("始める・停止・再開・削除", () => {
     const inputs: string[] = [];
     const m = manager(docker, {
       docker: (async (args, opts) => {
-        if (args.includes("--user") && args[0] === "exec" && !args.includes("/opt/nd-session/language.json")) inputs.push(opts?.input ?? "");
+        if (args.includes("--user") && args[0] === "exec" && !args.includes("/opt/nd-session/language.json") && !args.includes("/opt/nd-session/project-image.json")) inputs.push(opts?.input ?? "");
         return await docker.runner(args, opts);
       }) satisfies CommandRunner,
     });
-    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("/opt/nd-session/language.json") ? ["language"] : c.includes("/opt/nd-session/clis.sh") ? ["clis"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("/opt/nd-session/language.json") ? ["language"] : c.includes("/opt/nd-session/project-image.json") ? ["project-image"] : c.includes("/opt/nd-session/clis.sh") ? ["clis"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
     await process(m, instruction());
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "project-image", "start"]);
     await process(m, instruction({ kind: "stop", generation: 2 }));
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "project-image", "start"]);
     const [tmuxConf, script, clis] = await Promise.all(["tmux.conf", "session.sh", "clis.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
     // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）。AI の CLI は、今の版の手順を置いてから root で打つ
     expect(inputs).toEqual([tmuxConf, "// runtime", clis, "", script, script, tmuxConf, "// runtime", clis, "", script]);
@@ -916,6 +989,158 @@ describe("使われなくなったイメージの片付け（#963）", () => {
   });
 });
 
+describe("プロジェクトのイメージ（#1576）", () => {
+  const TOOLS = "ARG ND_SESSION_IMAGE\nFROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y postgresql-client\n";
+  const NAMES2 = sessionNames(SES2, MACHINE_ID);
+  const DAY = 24 * 60 * 60_000;
+  const NOW = Date.parse("2026-12-20T00:00:00Z");
+  /** 主リポジトリごとの .ndf/session.Dockerfile（無いリポジトリは null）を、session.sh の project-dockerfile で答える偽の Docker。undefined なら読めない */
+  const withDockerfiles = (docker: FakeDocker, dockerfiles: Record<string, string | null | undefined>, more: (args: readonly string[]) => CommandResult | null = () => null): CommandRunner => async (args, opts) => {
+    const at = args.indexOf("project-dockerfile");
+    if (at !== -1) {
+      docker.calls.push([...args]);
+      const dockerfile = dockerfiles[String(args[at + 1])];
+      return dockerfile === undefined ? bad(12, "git clone が失敗しました") : ok(`${JSON.stringify({ commit: COMMIT, dockerfile })}\n`);
+    }
+    const answered = more(args);
+    if (answered === null) return await docker.runner(args, opts);
+    docker.calls.push([...args]);
+    return answered;
+  };
+  const projectBuilds = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "build" && String(c[c.indexOf("--tag") + 1]).startsWith("nd-project:"));
+  const imageOf = (docker: FakeDocker, container: string) => docker.containers.get(container)?.args.at(-1);
+  const labelOf = (docker: FakeDocker, container: string) => docker.containers.get(container)?.labels["dev.nd-factory.project-dockerfile"];
+  const common = async () => sessionImageTags(await readSessionFiles()).session;
+
+  it("Dockerfile のあるプロジェクトは、共通のイメージを FROM にして組み立てたイメージで始まり、Dockerfile の無いプロジェクトは共通のイメージで始まる", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker, { docker: withDockerfiles(docker, { "acme/web": TOOLS, "acme/api": null }) });
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(await process(m, instruction({ session_id: SES2, repository: "acme/api" }))).toEqual([{ session_id: SES2, generation: 1, kind: "running" }]);
+    const [first, finish] = projectBuilds(docker);
+    // 1 回目は文脈を持たず、Dockerfile を標準入力で受け、組み立ての引数は共通のイメージのタグだけ
+    expect(first?.at(-1)).toBe("-");
+    expect(first?.filter((a, i) => first[i - 1] === "--build-arg")).toEqual([`ND_SESSION_IMAGE=${await common()}`]);
+    expect(docker.inputs.find((i) => i.args === first || i.args.join(" ") === first?.join(" "))?.input).toBe(TOOLS);
+    // 2 回目は仕上げの段を重ね、そのタグからコンテナを作る
+    const tag = String(finish?.[finish.indexOf("--tag") + 1]);
+    expect(finish).toEqual(expect.arrayContaining(["--build-arg", `PROJECT=${tag}-project`]));
+    expect(String(finish?.[finish.indexOf("--file") + 1])).toMatch(/project\.Dockerfile$/);
+    // 起動の確かめは、ネットワークを外して打つ
+    expect(docker.calls).toContainEqual(expect.arrayContaining(["run", "--rm", "--network", "none", tag]));
+    expect(imageOf(docker, NAMES.container)).toBe(tag);
+    expect(labelOf(docker, NAMES.container)).toMatch(/^[0-9a-f]{12}$/);
+    // ほかのプロジェクトのセッションには入らない
+    expect(imageOf(docker, NAMES2.container)).toBe(await common());
+    expect(labelOf(docker, NAMES2.container)).toBe("none");
+    expect(projectBuilds(docker)).toHaveLength(2);
+  });
+
+  it("同じ Dockerfile のイメージは組み立て直さずに使い回す", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker, { docker: withDockerfiles(docker, { "acme/web": TOOLS, "acme/api": TOOLS }) });
+    await process(m, instruction());
+    await process(m, instruction({ session_id: SES2, repository: "acme/api" }));
+    expect(projectBuilds(docker)).toHaveLength(2);
+    expect(imageOf(docker, NAMES2.container)).toBe(imageOf(docker, NAMES.container));
+  });
+
+  it("組み立てに失敗したら、共通のイメージで始め、出力の末尾を伏せ字に通して理由を返す。30 分は組み立て直さない", async () => {
+    const docker = fakeDocker();
+    let now = NOW;
+    const token = `${"ghp_"}${"x".repeat(36)}`;
+    const failing = (args: readonly string[]) => (args[0] === "build" && args.at(-1) === "-" ? bad(1, `${Array.from({ length: 30 }, (_, n) => `line ${n}`).join("\n")}\n${token}\nE: Unable to locate package postgresql-client`) : null);
+    const m = manager(docker, { now: () => now, docker: withDockerfiles(docker, { "acme/web": TOOLS }, failing) });
+    const [report] = await process(m, instruction());
+    expect(report).toMatchObject({ kind: "running", project_image: { code: "build_failed" } });
+    const text = report?.kind === "running" ? (report.project_image?.text ?? "") : "";
+    expect(text.split("\n")).toHaveLength(20);
+    expect(text).toContain("E: Unable to locate package postgresql-client");
+    expect(text).not.toContain(token);
+    expect(imageOf(docker, NAMES.container)).toBe(await common());
+    // 会話の案内にも同じ理由を渡す
+    expect(docker.inputs.find((i) => i.args.includes("/opt/nd-session/project-image.json"))?.input).toBe(JSON.stringify(report?.kind === "running" ? report.project_image : null));
+    now += 29 * 60_000;
+    await process(m, instruction({ session_id: SES2 }));
+    expect(projectBuilds(docker)).toHaveLength(1);
+    now += 2 * 60_000;
+    await process(m, instruction({ session_id: SES2, generation: 2 }));
+    expect(projectBuilds(docker)).toHaveLength(2);
+  });
+
+  it("守りの検査に外れたら、組み立てずに共通のイメージで始め、外れた行と決まりを返す", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker, { docker: withDockerfiles(docker, { "acme/web": "FROM debian:bookworm\nRUN true\n" }) });
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running", project_image: { code: "invalid", text: "1: from" } }]);
+    expect(projectBuilds(docker)).toEqual([]);
+  });
+
+  it("起動の確かめに外れたら、そのイメージを使わずに共通のイメージで始める", async () => {
+    const docker = fakeDocker();
+    const check = (args: readonly string[]) => (args[0] === "run" && args.includes("--network") && args.at(-1)?.includes("id -un") === true ? bad(1, "claude: not found") : null);
+    const m = manager(docker, { docker: withDockerfiles(docker, { "acme/web": TOOLS }, check) });
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running", project_image: { code: "check_failed", text: "claude: not found" } }]);
+    expect(imageOf(docker, NAMES.container)).toBe(await common());
+  });
+
+  it("Dockerfile を読めなければ、前に読んだもののイメージがあればそれで始め、無ければ共通のイメージで始めて理由を返す", async () => {
+    const docker = fakeDocker();
+    const dockerfiles: Record<string, string | null | undefined> = { "acme/web": TOOLS };
+    const m = manager(docker, { docker: withDockerfiles(docker, dockerfiles) });
+    await process(m, instruction());
+    const tag = imageOf(docker, NAMES.container);
+    dockerfiles["acme/web"] = undefined;
+    expect(await process(m, instruction({ session_id: SES2 }))).toEqual([{ session_id: SES2, generation: 1, kind: "running" }]);
+    expect(imageOf(docker, NAMES2.container)).toBe(tag);
+    const fresh = fakeDocker();
+    expect(await process(manager(fresh, { docker: withDockerfiles(fresh, {}) }), instruction())).toEqual([{ ...DONE, kind: "running", project_image: { code: "unreadable", text: "" } }]);
+  });
+
+  it("変えた Dockerfile は、止めたセッションの再開でコンテナを作り直して効かせる。動いているコンテナは作り直さない", async () => {
+    const docker = fakeDocker();
+    const dockerfiles: Record<string, string | null | undefined> = { "acme/web": null };
+    const m = manager(docker, { docker: withDockerfiles(docker, dockerfiles) });
+    await process(m, instruction());
+    dockerfiles["acme/web"] = TOOLS;
+    // 動いているまま始め直しても、作り直さない
+    await process(m, instruction({ generation: 2 }));
+    expect(sessionCreates(docker)).toHaveLength(1);
+    await process(m, instruction({ generation: 3, kind: "stop" }));
+    await process(m, instruction({ generation: 4 }));
+    expect(sessionCreates(docker)).toHaveLength(2);
+    expect(String(imageOf(docker, NAMES.container))).toMatch(/^nd-project:/);
+    expect(docker.volumes.has(NAMES.work)).toBe(true);
+  });
+
+  it("共通のイメージを組み立て直したら、裏の見回りで、新しい共通のイメージからプロジェクトのイメージを作り直す。前のものは、使うコンテナが無くなってから片付ける", async () => {
+    const docker = fakeDocker();
+    let now = NOW;
+    const m = manager(docker, { now: () => now, docker: withDockerfiles(docker, { "acme/web": TOOLS }) });
+    await process(m, instruction());
+    const before = String(imageOf(docker, NAMES.container));
+    // 共通のイメージが 1 日より古くなり、裏で同じタグのまま組み立て直す（ID が替わる）
+    docker.created.set(await common(), new Date(NOW - DAY - 1).toISOString());
+    now += 2 * 60 * 60_000;
+    await m.prepareImage();
+    const rebuilt = projectBuilds(docker).slice(2);
+    const after = String(rebuilt[1]?.[rebuilt[1].indexOf("--tag") + 1]);
+    expect(rebuilt[0]).toEqual(expect.arrayContaining(["--build-arg", `ND_SESSION_IMAGE=${await common()}`]));
+    expect(after).toMatch(/^nd-project:/);
+    expect(after).not.toBe(before);
+    // 前のものは、停止中を含むコンテナが使っている間は残す
+    expect(docker.images.has(before)).toBe(true);
+    // 新しいセッションは、作り直したものを組み立てずに使う
+    await process(m, instruction({ session_id: SES2 }));
+    expect(imageOf(docker, NAMES2.container)).toBe(after);
+    expect(projectBuilds(docker)).toHaveLength(4);
+    await process(m, instruction({ generation: 2, kind: "delete", confirmed: UNSAVED }));
+    now += 2 * 60 * 60_000;
+    await m.prepareImage();
+    expect(docker.images.has(before)).toBe(false);
+    expect(docker.images.has(after)).toBe(true);
+  });
+});
+
 describe("ツールとイメージは版を固定せず、最新を使う（#1363）", () => {
   const builds = (docker: FakeDocker) => docker.calls.filter((c) => c[0] === "build");
   const DAY = 24 * 60 * 60_000;
@@ -1135,6 +1360,9 @@ describe("止める前の支度で済まなかったもの（#1494）", () => {
   const LEFT = { unpushed: [{ repository: "web", branch: "main", reason: "protected" as const }], runs: [12] };
   it.each([
     ["止める手順が出した残りを、止まった知らせに添える", ok(`left: ${JSON.stringify(LEFT)}\n`), { left: LEFT }],
+    ["中断しなかったスーパーバイザーだけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], queue: true })}\n`), { left: { unpushed: [], runs: [], queue: true } }],
+    ["引継ぎ文書を直さなかった会話だけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], handoff_missed: ["organizer"] })}\n`), { left: { unpushed: [], runs: [], handoff_missed: ["organizer"] } }],
+    ["引継ぎ文書の支度ができなかったことだけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], handoff_skipped: "unsupported" })}\n`), { left: { unpushed: [], runs: [], handoff_skipped: "unsupported" } }],
     ["残りが空なら何も添えない", ok(`left: ${JSON.stringify({ unpushed: [], runs: [] })}\n`), {}],
     ["読めない行は添えず、止めることは続ける", ok("left: {broken\n"), {}],
   ])("%s", async (_name, ended, added) => {
@@ -1263,7 +1491,7 @@ describe("前のセッションから続ける（#1162）", () => {
     };
     const m: SessionManager = manager(docker, { receiveHandoff, receiveSecrets: async () => [], onReport: () => steps.push(...m.reports().flatMap((r) => (r.kind === "step" ? [r.step] : []))) });
     expect(await process(m, instruction({ handoff: true, secrets: true }))).toEqual([{ ...DONE, kind: "running" }]);
-    expect(steps).toEqual(["image", "access", "container", "repository", "handoff", "secrets", "claude"]);
+    expect(steps).toEqual(["image", "access", "project_image", "container", "repository", "handoff", "secrets", "claude"]);
     expect(asked).toEqual([{ session_id: SES, generation: 1 }]);
     expect(placed(docker)).toEqual([{ args: ["handoff", "acme/web", "organizer-acme"], input: BODY, user: false }]);
     expect(docker.calls.flat().join(" ")).not.toContain("# 引継ぎ");
@@ -1299,7 +1527,7 @@ describe("シークレット", () => {
     const steps: string[] = [];
     const m: SessionManager = manager(docker, { receiveSecrets: async () => GIVEN, onReport: () => steps.push(...m.reports().flatMap((r) => (r.kind === "step" ? [r.step] : []))) });
     expect(await process(m, given())).toEqual([{ ...DONE, kind: "running" }]);
-    expect(steps).toEqual(["image", "access", "container", "repository", "secrets", "claude"]);
+    expect(steps).toEqual(["image", "access", "project_image", "container", "repository", "secrets", "claude"]);
     expect(placed(docker)).toEqual([GIVEN]);
     expect(docker.calls.flat().join(" ")).not.toContain(VALUE);
     expect(sessionCreates(docker)[0]).toEqual(expect.arrayContaining(["--tmpfs", "/run/nd-secrets:size=1m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]));
@@ -1866,7 +2094,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
   });
 });
 
-describe("仕事のリポジトリの相談（#818・I39）", () => {
+describe("ndf-home のリポジトリの相談（#818・I39）", () => {
   const COMMIT = "a".repeat(40);
   const consulting = (over: Partial<SessionInstruction> = {}): SessionInstruction => instruction({ repository: "acme/notes", consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false }, ...over });
   const mountsOf = (call: readonly string[]): string[] => call.flatMap((arg, i) => (arg === "--mount" ? [String(call[i + 1])] : []));
@@ -2851,6 +3079,13 @@ esac
     for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /承認.*フロントにどう出るか.*nd-approvals.*オーナーが見るフロントに頼まない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
 
+  it("start: 会話で再起動を頼まれたら、自分では止めず、再起動の区分の ndf ask で持ち主に頼む案内を渡す（#1494）", async () => {
+    const { args } = await spawned(resolved(350_000));
+    const guide = args[args.indexOf("--append-system-prompt") + 1] ?? "";
+    const line = guide.split("\n").find((text) => text.includes(RESTART_ASK_SOURCE)) ?? "";
+    for (const part of [/再起動を頼んだら、自分では止めない/, /ndf ask open/, /「再起動」を押したときだけ/, /押されるまで、このセッションは止まらない/]) expect(line).toMatch(part);
+  });
+
   it.each([
     ["GOOGLE_APPLICATION_CREDENTIALS", "/run/adc.json", {}, "/run/adc.json"],
     ["自分で決めた gcloud の設定が勝つ", "/run/adc.json", { CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: "/run/own.json" }, "/run/own.json"],
@@ -2941,7 +3176,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     // 前の版の案内。1 行目だけが今の版と同じで、画面の文の扱いが無い
     const old = "利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。\n- 前の版の案内。";
-    const oldConsult = `${old}\nこれは、仕事のリポジトリのテーマ thm_old の相談である。`;
+    const oldConsult = `${old}\nこれは、ndf-home のリポジトリのテーマ thm_old の相談である。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
         execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
@@ -3101,6 +3336,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     await sh([fileURLToPath(new URL("../session/session.sh", import.meta.url)), "approvals-entry"]);
     await mkdir(join(root, "elsewhere"));
     expect(await sh(["-c", '"$ND_APPROVALS_ENTRY"'], join(root, "elsewhere"))).toBe("nd-approvals\n");
+    // 「ndf-home」の相談で使う nd-secret-transfer も、同じ場所に置く（#1505）
+    expect(await sh([join(root, "nd-secret-transfer"), "scan"], join(root, "elsewhere"))).toBe("nd-secret-transfer scan\n");
   });
 
   it.each([

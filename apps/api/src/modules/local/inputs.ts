@@ -15,13 +15,13 @@ import { isExpired, isPcConversation, readSession } from "./rows.ts";
 import { readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
-// 手元の入力（画面からの、問いへの答え #400・会話の文 #401・応答の停止 #765）。持ち主の 4 つの操作と、エンドポイント machine の 2 つの経路の部品。
+// 手元の入力（フロントからの、問いへの答え #400・会話の文 #401・応答の停止 #765）。持ち主の 4 つの操作と、エンドポイント machine の 2 つの経路の部品。
 // 作る・取り下げるのはマシンの持ち主本人のログインだけ（I31。委任は操作の印 human_only で認可が断つ）。答えと文はログに出さない
 
 // 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
 export const INPUT_TTL_SECONDS = 86_400;
 
-// 入力・指示を残してからこの間だけ、画面が読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる。
+// 入力・指示を残してからこの間だけ、フロントが読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる。
 // 会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる。コンテナ・開発コンテナ・NDF の認証の指示も同じ長さを使う
 export const WAKE_WINDOW_MS = 10_000;
 
@@ -89,7 +89,7 @@ const moveTo = (row: LocalInputRow, { state, failure }: Pick<LocalInputRow, "sta
 });
 
 // 会話 1 つの入力を返す。本人が読み、作ったばかりの渡す前の入力があれば、そのマシンを起こす（古いものは、ハートビートの応答が知らせる）。
-// 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、画面が作った直後に読むここで起こす
+// 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが作った直後に読むここで起こす
 export function localInputsListHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const body = record(item);
@@ -114,7 +114,7 @@ type Refused = { readonly ok: false; readonly result: HandlerOutput["result"] };
 type OpenSession = { readonly ok: true; readonly machine: MachineRow; readonly session: LocalSessionRow };
 const refuse = (status: number, reason: string): Refused => ({ ok: false, result: { ok: false, status, reason } });
 
-// 画面から書いてよい会話か。持ち主本人の、画面から送ることを PC で許している、読むだけでない会話
+// フロントから書いてよい会話か。持ち主本人の、フロントから送ることを PC で許している、読むだけでない会話
 async function openSession(item: unknown, ctx: HandlerContext): Promise<OpenSession | Refused> {
   const body = record(item);
   const machine = await ownMachine(ctx, body["machine_id"]);
@@ -202,7 +202,7 @@ export function localInputsInterruptHandler(): Handler {
   };
 }
 
-// 渡す前の入力を取り下げる。渡せなかった会話の文も、画面から消せるように同じ状態へ移す
+// 渡す前の入力を取り下げる。渡せなかった会話の文も、フロントから消せるように同じ状態へ移す
 export function localInputsWithdrawHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const body = record(item);

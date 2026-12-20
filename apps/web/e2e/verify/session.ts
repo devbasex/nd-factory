@@ -131,8 +131,12 @@ async function checkAccount(page: Page, login: VerifyLogin, config: AppConfig, g
 async function signOut(page: Page, login: VerifyLogin): Promise<void> {
   await page.goto(`${login.url}/me`);
   await page.locator('main [data-part="signout"]').getByRole("button", { name: "サインアウト", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "サインアウト", exact: true }).click();
-  await page.locator('[data-state="signin"]').waitFor();
+  // 確認のダイアログは、送っていない操作があるときだけ出る。出たら、確かめの後は試験用アカウントを残さないので破棄して進む
+  const signin = page.locator('[data-state="signin"]');
+  const confirm = page.getByRole("dialog").getByRole("button", { name: "サインアウト", exact: true });
+  await signin.or(confirm).first().waitFor();
+  if (await confirm.isVisible()) await confirm.click();
+  await signin.waitFor();
 }
 
 /**

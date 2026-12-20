@@ -77,12 +77,12 @@ test("動いているセッションを確かめずに停止し、停止中の�
 
   accept(world, "resume", "resuming");
   become(world, { state: "resuming", step: "claude" });
-  // 当たるシークレットがあれば、再開の前に選ぶ
+  // 「開始時に選んだ回だけ渡す」シークレットがあれば、再開の前に選ぶ（#1539）
   const secret = (secret_id: string, name: string, delivery: "always" | "ask") => ({ secret_id, holder: "team", name, kind: "env", delivery, has_value: true });
   world.replies["session_secrets.list"] = listOf([secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f401", "ACME_REGISTRY_TOKEN", "always"), secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f402", "ACME_API_KEY", "ask")]);
   // スマートフォンの幅では、停止中の「再開」は入力欄の場所にだけ出す（#1213）
   await page.locator('[data-control="resume"]:visible').click();
-  const resume = page.getByRole("dialog", { name: "セッションを再開しますか" });
+  const resume = page.getByRole("dialog", { name: "再開するセッションに渡すもの" });
   await expect(resume.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
   await resume.getByLabel("ACME_API_KEY").check();
   expect(await smallTargets(page)).toEqual([]);
@@ -93,6 +93,31 @@ test("動いているセッションを確かめずに停止し、停止中の�
   become(world, {});
   await expect(page).toHaveURL(new RegExp(`${TALK}$`), { timeout: 10_000 });
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
+});
+
+// 止める・始めるのに失敗したセッション（#1602）。コンテナが動いたままのことがあるので、「停止中」と出さずに見分け、次にすることを添える
+test("止めるのに失敗したら「停止中」と出さず、理由の下の「停止」でもう一度止められる。始めるのに失敗したものは「起動に失敗」と出して再開できる（#1602）", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  // マシンの docker stop が失敗した
+  become(world, { state: "failed", step: "stop", problem: { code: "stop_failed", text: "" } });
+  await expect(head.locator(".nd-badge").first()).toContainText("停止に失敗", { timeout: 10_000 });
+  await expect(head.locator(".nd-badge").first()).not.toContainText("停止中");
+  const problem = head.locator('[data-part="control-problem"]');
+  await expect(problem).toContainText("コンテナを停止できませんでした");
+  // 再開でなく、もう一度止める
+  await expect(page.locator('[data-control="resume"]:visible')).toHaveCount(0);
+  accept(world, "stop", "stopping");
+  await problem.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  expect(await smallTargets(page)).toEqual([]);
+
+  // 始めるのに失敗したセッションは、停止中と見分けられ、再開を出す
+  become(world, { state: "failed", step: "claude", problem: { code: "container_failed", text: "" } });
+  await expect(head.locator(".nd-badge").first()).toContainText("起動に失敗", { timeout: 10_000 });
+  await expect(page.locator('[data-control="resume"]:visible')).toHaveCount(1);
+  await expect(problem.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
 });
 
 // 再起動（#1494。session-containers.md の「再起動」）。停止から再開までは API と nd ランタイムが進め、画面は指示を 1 回送るだけ
@@ -156,6 +181,67 @@ test("「⋯」の「強制モード」は開くたびに外れていて、入�
   await expect(forceMode).toHaveCount(0);
 });
 
+// 支度の進みと切り替え（#1494。session-restarts.md の「支度の進みと切り替え」）
+test("止める前の支度の段階を出し、支度の途中から強制に切り替えるか、取りやめられる。確かめのダイアログは出さない（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  const head = page.locator(".nd-local-head");
+  const prep = head.locator('[data-part="control-prep"]');
+  await head.getByRole("button", { name: "操作" }).click();
+  accept(world, "stop", "stopping");
+  become(world, { state: "stopping", step: "settle" });
+  await head.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(prep).toHaveAttribute("data-step", "settle", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("計画と実行を区切りのよい所で止めています");
+  await expect(prep.locator('[data-part="control-prep-overdue"]')).toHaveCount(0);
+  // 引継ぎ文書の段階は、対話の会話に直させていることを出す
+  become(world, { state: "stopping", step: "handoff" });
+  await expect(prep).toHaveAttribute("data-step", "handoff", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("引継ぎ文書を今の状態に直させています");
+
+  // 支度の途中から強制に切り替える
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "stop")).toEqual([
+    { machine_id: MACHINE, session_id: SES },
+    { machine_id: MACHINE, session_id: SES, force: true },
+  ]);
+  // 強制で止めている間は支度をしないので、支度の操作を出さない
+  become(world, { state: "stopping", step: "stop", force: true });
+  await expect(prep).toHaveCount(0, { timeout: 10_000 });
+  await expect(head.locator('[data-part="control-progress"]')).toBeVisible();
+
+  // push の段階で取りやめると、再開（取りやめ）を送り、動かし続ける
+  become(world, { state: "stopping", step: "push" });
+  await expect(prep).toHaveAttribute("data-step", "push", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("push していないコミットを自分のブランチへ push しています");
+  accept(world, "resume", "resuming");
+  await prep.getByRole("button", { name: "停止をキャンセル" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  become(world, {});
+  await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
+});
+
+test("支度が上限を過ぎたら、そう出して強制に切り替えさせる。再起動は強制再起動に、削除は強制削除に切り替える（#1494）", async ({ page }) => {
+  const world = await openTalk(page, (w) => become(w, { state: "stopping", step: "settle", restarting: true, updated_at: new Date(Date.now() - 200_000).toISOString() }));
+  const head = page.locator(".nd-local-head");
+  const prep = head.locator('[data-part="control-prep"]');
+  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-overdue"]')).toContainText("上限の時間を過ぎました");
+  accept(world, "restart", "stopping");
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+
+  // 削除の支度は、確かめを受けた数のまま強制に切り替える。削除は取りやめさせない
+  become(world, { state: "deleting", step: "push" });
+  await expect(prep).toHaveAttribute("data-step", "push", { timeout: 10_000 });
+  await expect(prep.getByRole("button", { name: "停止をキャンセル" })).toHaveCount(0);
+  accept(world, "delete", "deleting");
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => sent(world, "delete")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+});
+
 test("強制削除は、失われるものを示した確かめを通らなければ送らず、確かめた数を添えて強制で送る（#1494）", async ({ page }) => {
   const world = await openTalk(page);
   const head = page.locator(".nd-local-head");
@@ -204,6 +290,47 @@ test("止める前の支度で push できなかったブランチと、区切�
   await expect(unpushed.locator('li[data-reason="protected"]')).toContainText("web の main");
   await expect(unpushed.locator('li[data-reason="rejected"]')).toContainText("web の feature/login");
   await expect(head.locator('[data-part="control-left-runs"]')).toContainText("#12");
+  await expect(head.locator('[data-part="control-left-queue"]')).toHaveCount(0);
+});
+
+test("止める前に中断しなかったスーパーバイザーを、止めた後に出す（#1494）", async ({ page }) => {
+  const world = await openTalk(page);
+  become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], queue: true } });
+  await expect(page.locator('.nd-local-head [data-part="control-left-queue"]')).toContainText("スーパーバイザー（ndf supervisor）を中断できませんでした", { timeout: 10_000 });
+});
+
+test("引継ぎ文書の支度が上限を過ぎたら、強制に切り替えさせる。止めた後に、直さなかった会話と、支度ができなかったことを出す（#1494）", async ({ page }) => {
+  const world = await openTalk(page, (w) => become(w, { state: "stopping", step: "handoff", updated_at: new Date(Date.now() - 200_000).toISOString() }));
+  const head = page.locator(".nd-local-head");
+  const prep = head.locator('[data-part="control-prep"]');
+  await expect(prep).toHaveAttribute("data-step", "handoff", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-overdue"]')).toContainText("上限の時間を過ぎました");
+  accept(world, "stop", "stopping");
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect.poll(() => sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+
+  become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], handoff_missed: ["organizer", "butler"] } });
+  const left = head.locator('[data-part="control-left-handoff"]');
+  await expect(left).toContainText("引継ぎ文書を直せなかった会話: organizer ・ butler", { timeout: 10_000 });
+  become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], handoff_skipped: "unsupported" } });
+  await expect(left).toHaveAttribute("data-reason", "unsupported", { timeout: 10_000 });
+  await expect(left).toContainText("引継ぎ文書を直さずに止めました");
+});
+
+test("プロジェクトのイメージを組み立てられず共通のイメージで始めたら、そのことと理由を出し、用意できて始め直したら消す（#1576）", async ({ page }) => {
+  const world = await openTalk(page);
+  become(world, { state: "running", project_image: { code: "build_failed", text: "E: Unable to locate package postgresql-client" } });
+  const note = page.locator('.nd-local-head [data-part="control-project-image"]');
+  await expect(note).toHaveAttribute("data-reason", "build_failed", { timeout: 10_000 });
+  await expect(note).toContainText("プロジェクトのイメージを組み立てられず、共通のイメージで始めました");
+  await expect(note).toContainText("組み立てに失敗しました");
+  await expect(note.locator('[data-part="control-project-image-text"]')).toHaveText("E: Unable to locate package postgresql-client");
+  await expect(note).toContainText(".ndf/session.Dockerfile を直すと");
+  become(world, { state: "running", project_image: { code: "invalid", text: "1: from" } });
+  await expect(note).toHaveAttribute("data-reason", "invalid", { timeout: 10_000 });
+  await expect(note).toContainText("守りの決まりに外れています");
+  become(world, { state: "running" });
+  await expect(note).toHaveCount(0, { timeout: 10_000 });
 });
 
 // 動いているセッションへシークレットを後から渡す（#1440。docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）
@@ -234,7 +361,7 @@ test("「シークレットを渡す」の再開が要る知らせから、再�
   await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
 });
 
-test("動いているセッションに、まだ渡していないシークレットを選んで渡す（#1440）", async ({ page }) => {
+test("動いているセッションに、まだ渡していないシークレットを選んで渡す。候補が 1 件なら選んでおき、「渡す」は人が押す（#1440・#1541）", async ({ page }) => {
   const world = await openTalk(page, (at) => {
     become(at, { secret_ids: [GIVEN] });
     offered(at);
@@ -244,8 +371,9 @@ test("動いているセッションに、まだ渡していないシークレ�
   await expect(dialog.locator('[data-part="give-ask"] label')).toHaveText(["ACME_API_KEY ・ チーム"]);
   await expect(dialog.locator('[data-part="give-risk"]')).toContainText("すべて読めます");
   const pass = dialog.getByRole("button", { name: "渡す", exact: true });
-  await expect(pass).toBeDisabled();
-  await dialog.getByLabel("ACME_API_KEY").check();
+  await expect(dialog.getByLabel("ACME_API_KEY")).toBeChecked();
+  await expect(pass).toBeEnabled();
+  expect(gave(world)).toEqual([]);
   expect(await smallTargets(page)).toEqual([]);
   world.replies["session_secrets.give"] = { ok: true, item: { session_id: SES, state: "running" } };
   become(world, { secret_ids: [GIVEN, ASKED] });
@@ -314,7 +442,7 @@ test("止めたセッションと相談のセッションには、シークレ�
 
 // 狭い幅では見出しが本文と流れ、会話は一番下から開くので、停止中の案内の横に「再開」を置く（#1135）
 for (const width of [360, 390]) {
-  test(`幅 ${width} px で長い停止中の会話を開くと、スクロールせずに案内の横の「再開」が見え、押すと見出しと同じ確かめを経て再開する（#1135）`, async ({ page }) => {
+  test(`幅 ${width} px で長い停止中の会話を開くと、スクロールせずに案内の横の「再開」が見え、押すと再開する。選ぶものが無ければ確かめを出さない（#1135・#1539）`, async ({ page }) => {
     test.skip(page.viewportSize()!.width >= 640, "見出しの「再開」が上に留まらない幅だけ");
     await page.setViewportSize({ width, height: 760 });
     const world = await openTalk(page, (at) => {
@@ -335,10 +463,8 @@ for (const width of [360, 390]) {
     become(world, { state: "resuming", step: "claude" });
     world.replies["session_secrets.list"] = listOf([{ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }]);
     await button.click();
-    const dialog = page.getByRole("dialog", { name: "セッションを再開しますか" });
-    await expect(dialog.locator('[data-part="secrets-given"]')).toContainText("ACME_REGISTRY_TOKEN");
-    await dialog.getByRole("button", { name: "再開" }).click();
     await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(sent(world, "resume")).toEqual([{ machine_id: MACHINE, session_id: SES, secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] }]);
   });
 }

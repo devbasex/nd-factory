@@ -234,6 +234,7 @@ export function DecisionStatus({ decision, state, delivery, online }: StatusProp
         </p>
       )}
       <ConfirmDialog
+        reason="duplicated"
         open={confirming && decision.left !== null && state === "waiting"}
         title={t("write.resume.title")}
         body={t("write.resume.body")}

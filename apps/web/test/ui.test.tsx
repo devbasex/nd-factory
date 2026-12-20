@@ -37,15 +37,15 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(26);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(26);
+    expect(CATALOG).toHaveLength(27);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(27);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
   });
 });
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" mode="chat" modeSwitch={null} teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {} }} sideControls={null} {...over}>
+    <AppFrame view="main" mode="chat" modeSwitch={null} teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {} }} sideControls={null} newSession={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -330,11 +330,21 @@ describe("中身を出す部品", () => {
 });
 
 describe("確認のダイアログ", () => {
-  const props = { title: "取り消す", body: "2 本のレーンが止まります", confirmLabel: "スプリントを取り消す" };
+  const props = { title: "取り消す", body: "2 本のレーンが止まります", confirmLabel: "スプリントを取り消す", reason: "lost" } as const;
   const key = (target: Element, name: string, shiftKey = false) =>
     act(() => {
       target.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
     });
+
+  it("元に戻せない理由の無い確認と、一覧に無い理由は、型の検査で落ちる", () => {
+    const { reason: _reason, ...rest } = props;
+    const given = { ...rest, open: true, onClose: () => {} };
+    // @ts-expect-error 理由が無い
+    const none = <ConfirmDialog {...given} />;
+    // @ts-expect-error 一覧に無い理由
+    const unknown = <ConfirmDialog {...given} reason="なんとなく" />;
+    expect([none, unknown]).toHaveLength(2);
+  });
 
   it("確定のボタンに操作の名前を出し、Esc では確定せずに閉じる", () => {
     const onConfirm = vi.fn();

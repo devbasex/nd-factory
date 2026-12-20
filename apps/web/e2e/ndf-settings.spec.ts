@@ -1,116 +1,51 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { listOf, type LocalWorld, machineRow, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { listOf } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { signIn } from "./support/network.ts";
+import { CHANGE, change, changesOf, definition, LONG, MACHINE, PROJECT, pull, reading, type Row, SES, serveNdfSettings as serve, TURNS, value } from "./support/ndf-settings-world.ts";
 
 // ndf設定（R23。#752。docs/nd-factory/detail/ndf-settings.md）。本番の配信の画面で、効いている値と決めたスコープ・
 // PC で変えた値・オフラインの前の値を確かめる
 
-const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000c001";
-const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
-const TURNS = "implement.fix_turns";
-const LONG = "review.reviewers_that_have_a_rather_long_key_name";
-
-const CHANGE = "nsc_01935b4e-7c2a-7d10-8f3e-00000000f001";
-
-type Row = Record<string, unknown>;
-
-const changesOf = (changes: Row[] = [], over: Row = {}): Row => ({ ok: true, item: { machine_id: MACHINE, repository_writable: true, user_values: [{ key: TURNS, value: "3" }], user_problems: [], changes, pulls: [], ...over } });
-const pull = (over: Row = {}): Row => ({ change_id: CHANGE, repository: "acme/web", changes: [{ key: TURNS, value: "8" }], state: "open", number: 42, conflicts: [], problem: null, text: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over });
-const change = (over: Row = {}): Row => ({ change_id: CHANGE, scope: "pc", key: TURNS, value: "8", state: "pending", current: null, text: "", delivered: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over });
-
-const definition = (key: string, over: Row = {}): Row => ({ key, description: "", description_en: null, unit: null, class: "normal", scopes: ["user", "pc", "repo"], pending: false, ...over });
-const value = (key: string, over: Row = {}): Row => ({ key, scope: "default", value: "null", path: null, merged: [], unused: [], ...over });
-
-const reading = (over: Row = {}): Row => ({
-  machine_id: MACHINE,
-  place: SES,
-  ndf_version: "12.3.19",
-  problem: null,
-  definitions: [
-    definition(TURNS, { description: "失敗を直す回数の上限", unit: "回", settable: true, rule: { type: "integer", minimum: 1, maximum: 9 } }),
-    definition(LONG, { description: "レビューに使う AI の一覧です。長い説明でも、狭い画面の横にはみ出さずに折り返して表示します。" }),
-    definition("test.command", { class: "command", scopes: ["repo"] }),
-  ],
-  values: [
-    value(TURNS, { scope: "repo", value: "5", path: ".ndf/config.toml", unused: [{ scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml", reason: "overridden" }], after_removal: [{ removed: "user", scope: "repo", value: "5", path: ".ndf/config.toml" }, { removed: "repo", scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml" }] }),
-    value(LONG, { value: JSON.stringify(["codex", "kiro", "claude", "a-very-long-reviewer-name-without-any-break-in-it"]) }),
-    value("test.command", { scope: "repo", value: null, omitted: "command", path: ".ndf/config.toml" }),
-  ],
-  unknown: [{ key: "old.key", scope: "repo", path: ".ndf/config.toml" }],
-  read_at: new Date().toISOString(),
-  received_at: new Date().toISOString(),
-  ...over,
-});
-
-const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
-
-async function serve(page: Page, rows: Row[] = [reading()]): Promise<LocalWorld> {
-  // 自分で作成したコンテナ（dev-0）もマシンにあるが、表示する場所には出さない（#1374）
-  const world = newWorld({ session: sessionRow({ container_id: SES, session_id: SES, name: "acme-web" }), machine: machineRow({ runtime_version: "0.10.0", places: [{ container_id: "dev-0", container_name: "acme-dev", state: "running", last_seen_at: "2026-01-02T00:00:00.000Z", removed_at: null }] }) });
-  world.replies = {
-    "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
-    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]),
-    "repositories.list": listOf([
-      { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] },
-      { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022", project_id: PROJECT, github_repo: "acme/api", primary: false, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] },
-    ]),
-    "session_containers.list": listOf([
-      {
-        machine_id: MACHINE,
-        session_id: SES,
-        project_id: PROJECT,
-        repository: "acme/web",
-        branch: null,
-        state: "running",
-        step: null,
-        problem: null,
-        unsaved: null,
-        name: "画面の直し",
-        short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [],
-        consultation: null,
-        created_at: "2026-01-02T00:00:00.000Z",
-        updated_at: "2026-01-02T00:00:00.000Z",
-      },
-    ]),
-    "ndf_settings.list": listOf(rows),
-    "ndf_setting_changes.get": changesOf(),
-    "ndf_setting_changes.create": { ok: true, item: { change_id: CHANGE, state: "pending" } },
-    "ndf_setting_pulls.create": { ok: true, item: { change_id: CHANGE, state: "pending" } },
-    "ndf_setting_changes.withdraw": { ok: true, item: { change_id: CHANGE, state: "withdrawn" } },
-  };
-  await stubNetwork(page, { loginReady: true, finishLogin: true });
-  await serveLocal(page, world);
-  return world;
-}
-
 const setting = (page: Page, key: string) => page.locator(`[data-ndf-key="${key}"]`);
 const effective = (page: Page, key: string) => setting(page, key).locator('[data-part="effective"]');
+const userValue = (page: Page, key: string) => setting(page, key).locator('[data-part="user-value"]');
+const scopeButton = (page: Page, name: string) => page.getByRole("group", { name: "スコープ" }).getByRole("button", { name, exact: true });
 
-test("各行に今効いている値と決めたスコープを出し、開くと使わなかった値と理由を出す", async ({ page }) => {
+test("スコープを先に選び、ユーザーでは場所を選ばせず、リポジトリでは今効いている値と決めたスコープを出す。開くと使わなかった値と理由を出す（#1571）", async ({ page }) => {
   const world = await serve(page);
   await signIn(page, "/me");
   await page.locator('[data-tab="ndf"]').click();
-  // 表示する場所は、マシンとリポジトリを選ぶ。コンテナの名前と種類は出さない（#1374）
+  // 初めはユーザー。所有PC もリポジトリも選ばせず、効いている値も出さない
+  await expect(scopeButton(page, "ユーザー")).toHaveAttribute("aria-pressed", "true");
+  await expect(userValue(page, TURNS)).toHaveText("3 回");
+  await expect(userValue(page, LONG)).toContainText("未設定（既定:");
+  await expect(page.locator('[data-part="ndf-place"]')).toHaveCount(0);
+  await expect(page.locator('[data-part="effective"]')).toHaveCount(0);
+  await scopeButton(page, "リポジトリ").click();
+  // リポジトリ・所有PC の順に、スコープより下に出す。PC は 1 台なので名前だけを書く。コンテナの名前と種類は出さない（#1374）
   const placeBox = page.locator('[data-part="ndf-place"]');
-  await expect(page.getByLabel("所有PC", { exact: true })).toHaveValue(MACHINE);
-  await expect(page.getByLabel("リポジトリ", { exact: true })).toHaveValue(`${MACHINE}/acme/web`);
-  await expect(page.getByLabel("リポジトリ", { exact: true }).locator("option")).toHaveText(["acme/api", "acme/web", "選ばない（PC だけ）"]);
+  await expect(page.getByLabel("リポジトリ", { exact: true })).toHaveValue("acme/web");
+  await expect(page.getByLabel("リポジトリ", { exact: true }).locator("option")).toHaveText(["acme/api", "acme/web"]);
+  await expect(placeBox.locator('[data-part="ndf-only-choice"]')).toHaveText("所有PC: acme-pc");
+  const scopeBox = (await page.getByRole("group", { name: "スコープ" }).boundingBox())!;
+  const repositoryBox = (await page.getByLabel("リポジトリ", { exact: true }).boundingBox())!;
+  const machineBox = (await placeBox.locator('[data-part="ndf-only-choice"]').boundingBox())!;
+  expect([scopeBox.y < repositoryBox.y, repositoryBox.y < machineBox.y]).toEqual([true, true]);
   await expect(placeBox).not.toContainText("コンテナ");
   await expect(placeBox).not.toContainText("acme-dev");
-  await expect(placeBox).not.toContainText("画面の直し");
+  await expect(placeBox).not.toContainText("フロントの直し");
+  await expect(placeBox).not.toContainText("PC だけ");
   await expect(page.locator('[data-part="ndf-no-session"]')).toHaveCount(0);
   await expect(effective(page, TURNS)).toHaveText("5 回");
-  expect(world.calls.find((call) => call.name === "ndf_settings.list")?.item).toEqual({ machine_id: MACHINE, place: SES });
+  expect(world.calls.filter((call) => call.name === "ndf_settings.list").at(-1)?.item).toEqual({ machine_id: MACHINE, place: SES });
   await expect(setting(page, TURNS)).toContainText("リポジトリで決定");
-  await expect(setting(page, TURNS)).toContainText("ユーザー: 3 回");
   await expect(setting(page, LONG)).toContainText("既定で決定");
   // コマンドのキーは、初めは隠れている
   await expect(setting(page, "test.command")).toHaveCount(0);
   await expect(page.locator('[data-part="ndf-count"]')).toContainText("2 件 ・ ほかに設定できない項目 1 件");
-  await page.getByLabel("ユーザーで設定可能な項目だけ").uncheck();
+  await page.getByLabel("リポジトリで設定可能な項目だけ").uncheck();
   await expect(effective(page, "test.command")).toHaveText("設定あり（値は表示しません）");
   await expect(page.locator('[data-part="ndf-unknown"]')).toContainText("old.key");
 
@@ -123,7 +58,6 @@ test("各行に今効いている値と決めたスコープを出し、開く�
   await expect(table.getByRole("row", { name: /コンテナ/ })).toHaveCount(0);
 
   // スコープの絞り込みと検索
-  await page.getByRole("button", { name: "リポジトリ", exact: true }).click();
   await expect(page.locator("[data-ndf-key]")).toHaveCount(3);
   await page.getByLabel("リポジトリで設定可能な項目だけ").check();
   await expect(page.locator("[data-ndf-key]")).toHaveCount(2);
@@ -138,7 +72,7 @@ test("各行に今効いている値と決めたスコープを出し、開く�
 test("画面を使わず PC の ndf settings で変えた値も、画面を開き直さずに出る", async ({ page }) => {
   const old = new Date(Date.now() - 10 * 60_000).toISOString();
   const world = await serve(page, [reading({ read_at: old })]);
-  await signIn(page, "/me/ndf-settings");
+  await signIn(page, "/me/ndf-settings?scope=repo");
   await expect(effective(page, TURNS)).toHaveText("5 回");
   await expect(page.locator('[data-part="ndf-read"]')).toContainText("PC から読み直しています");
   // PC が読み直して送った後の値
@@ -150,7 +84,7 @@ test("画面を使わず PC の ndf settings で変えた値も、画面を開�
 
 test("オフラインでは、読み取った時刻と前の値を出す", async ({ page, context }) => {
   await serve(page);
-  await signIn(page, "/me/ndf-settings");
+  await signIn(page, "/me/ndf-settings?scope=repo");
   await expect(effective(page, TURNS)).toHaveText("5 回");
   await expect(page.locator('[data-part="ndf-old"]')).toHaveCount(0);
   // 写しが端末に入るのを待ってから切る
@@ -174,6 +108,7 @@ test("オフラインでは、読み取った時刻と前の値を出す", async
   await context.setOffline(true);
   await page.locator('[data-tab="me"]').click();
   await page.locator('[data-tab="ndf"]').click();
+  await scopeButton(page, "リポジトリ").click();
   await expect(effective(page, TURNS)).toHaveText("5 回");
   await expect(page.locator('[data-part="ndf-old"]')).toBeVisible();
   await expect(page.locator('[data-part="ndf-read"] time').first()).toHaveText(/\d{4}\/\d{2}\/\d{2}/);
@@ -182,7 +117,7 @@ test("オフラインでは、読み取った時刻と前の値を出す", async
 test("PC がオフラインのときも、時刻と前の値を出す", async ({ page }) => {
   const world = await serve(page, [reading({ read_at: "2026-01-02T00:00:00.000Z" })]);
   world.machine = { ...world.machine, state: "offline" };
-  await signIn(page, "/me/ndf-settings");
+  await signIn(page, "/me/ndf-settings?scope=repo");
   await expect(effective(page, TURNS)).toHaveText("5 回");
   await expect(page.locator('[data-part="ndf-old"]')).toContainText("PC がオフライン");
   await expect(page.locator('[data-part="ndf-read"]')).toContainText("2026/01/02");
@@ -190,28 +125,46 @@ test("PC がオフラインのときも、時刻と前の値を出す", async ({
 
 test("NDF が古いときと、まだ値が無いときは、その旨を出す", async ({ page }) => {
   const world = await serve(page, [reading({ ndf_version: "12.2.9", definitions: null, values: [], unknown: [], problem: { code: "unsupported", text: "" } })]);
-  await signIn(page, "/me/ndf-settings");
+  await signIn(page, "/me/ndf-settings?scope=repo");
   await expect(page.locator('[data-problem="unsupported"]')).toContainText("この NDF では設定を表示できません");
   world.replies["ndf_settings.list"] = listOf([]);
-  await page.getByLabel("リポジトリ", { exact: true }).selectOption(`${MACHINE}/pc`);
+  await scopeButton(page, "所有PC").click();
   await expect(page.locator('[data-part="ndf-missing"]')).toContainText("PC から読み取っています");
+});
+
+test("この NDF では設定を表示できないときは、そこから確かめずにセッションを再起動できる（#1494）", async ({ page }) => {
+  const world = await serve(page, [reading({ ndf_version: "12.2.9", definitions: null, values: [], unknown: [], problem: { code: "unsupported", text: "" } })]);
+  world.replies["session_containers.restart"] = { ok: true, item: { session_id: SES, state: "stopping" } };
+  await signIn(page, "/me/ndf-settings?scope=repo");
+  const problem = page.locator('[data-problem="unsupported"]');
+  await expect(problem).toContainText("セッションを再起動するか");
+  await problem.locator('[data-control="restart"]').click();
+  await expect(problem).toContainText("再起動を指示しました");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(world.calls.filter((call) => call.name === "session_containers.restart").map((call) => call.item)).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+  // 止まっているセッションの値には、再起動を出さない
+  world.replies["session_containers.list"] = listOf([{ ...(world.replies["session_containers.list"] as { items: Row[] }).items[0], state: "stopped" }]);
+  await page.reload();
+  await expect(page.locator('[data-problem="unsupported"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-problem="unsupported"] [data-control="restart"]')).toHaveCount(0);
 });
 
 test("選んだリポジトリに動いているセッションが無いと、repo の値を読めない理由と読む方法を出し、ユーザーと所有PC の値は読む（#1374）", async ({ page }) => {
   const world = await serve(page);
-  await signIn(page, "/me/ndf-settings");
+  await signIn(page, "/me/ndf-settings?scope=repo");
   await expect(effective(page, TURNS)).toHaveText("5 回");
   world.replies["ndf_settings.list"] = listOf([reading({ place: "pc", values: [value(TURNS, { scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml" })], unknown: [] })]);
-  await page.getByLabel("リポジトリ", { exact: true }).selectOption(`${MACHINE}/acme/api`);
+  await page.getByLabel("リポジトリ", { exact: true }).selectOption("acme/api");
   const notice = page.locator('[data-part="ndf-no-session"]');
   await expect(notice).toContainText("acme/api のセッションがこの所有PC にないため、リポジトリの値を読めません");
   await expect(notice).toContainText("このリポジトリのセッションを始めると読めます");
-  // repo の値はセッションのコンテナから読むので、セッションの無いリポジトリでは「PC だけ」の値を読む
+  // repo の値はセッションのコンテナから読むので、セッションの無いリポジトリでは「PC だけ」の値を読む。リポジトリの値を変えられないので、絞り込みを外して見る
+  await page.getByLabel("リポジトリで設定可能な項目だけ").uncheck();
   await expect(effective(page, TURNS)).toHaveText("3 回");
   expect(world.calls.filter((call) => call.name === "ndf_settings.list").at(-1)?.item).toEqual({ machine_id: MACHINE, place: "pc" });
   // 止まったセッションしか無いと、最後に届いた値を出していると添える
   world.replies["session_containers.list"] = listOf([{ ...(world.replies["session_containers.list"] as { items: Row[] }).items[0], state: "stopped" }]);
-  await page.goto(`/me/ndf-settings?place=${MACHINE}/acme/web`);
+  await page.goto(`/me/ndf-settings?scope=repo&place=${MACHINE}/acme/web`);
   await expect(page.locator('[data-part="ndf-no-session"]')).toContainText("acme/web の動いているセッションがないため、最後に届いたリポジトリの値を表示しています", { timeout: 15_000 });
 });
 
@@ -264,14 +217,53 @@ test("ユーザーの値を追加して編集でき、オフラインの PC に�
   ]);
 });
 
-test("値の削除は、次に効く値とスコープを見せてから送る（#752）", async ({ page }) => {
+test("ユーザーでは、PC ごとに NDF の版が違っても所有PC を選ばせず、いちばん新しい NDF の定義で同じ 1 つの値を出して保存できる（#1571）", async ({ page }) => {
+  const OTHER = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+  const ADDED = "review.added_in_newer";
   const world = await serve(page);
+  world.replies["machines.list"] = listOf([world.machine, { ...world.machine, machine_id: OTHER, name: "acme-note", state: "offline" }]);
+  // もう 1 台の PC（オフライン）には、前に届いた新しい NDF の定義がある
+  const base = reading();
+  const newer = reading({ machine_id: OTHER, ndf_version: "12.10.0", definitions: [...(base["definitions"] as Row[]), definition(ADDED, { settable: true, rule: { type: "integer" } })], values: [...(base["values"] as Row[]), value(ADDED, { value: "2" })] });
+  world.replies["ndf_settings.list"] = (item: Row) => listOf([item["machine_id"] === OTHER ? { ...newer, place: item["place"] } : { ...base, place: item["place"] }]);
+  await signIn(page, "/me/ndf-settings");
+  await expect(page.locator('[data-part="ndf-read"]')).toContainText("acme-note の NDF 12.10.0");
+  await expect(page.locator('[data-part="ndf-place"]')).toHaveCount(0);
+  await expect(userValue(page, TURNS)).toHaveText("3 回");
+  await expect(userValue(page, ADDED)).toHaveText("未設定（既定: 2）");
+  await setting(page, ADDED).getByRole("button").first().click();
+  const edit = setting(page, ADDED).locator('[data-part="ndf-edit"]');
+  await edit.getByLabel("値").fill("4");
+  world.replies["ndf_setting_changes.get"] = changesOf([change({ scope: "user", key: ADDED, value: "4", state: "applied", delivered: { done: 1, total: 2, here_at: null } })], { user_values: [{ key: TURNS, value: "3" }, { key: ADDED, value: "4" }] });
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(userValue(page, ADDED)).toHaveText("4");
+  expect(world.calls.find((call) => call.name === "ndf_setting_changes.create")?.item).toMatchObject({ machine_id: OTHER, scope: "user", key: ADDED, value: "4", expected: null });
+  // 読み取りは、どの PC も「PC だけ」で、リポジトリを読まない
+  expect(new Set(world.calls.filter((call) => call.name === "ndf_settings.list").map((call) => call.item["place"]))).toEqual(new Set(["pc"]));
+});
+
+test("ユーザーの値の削除は確かめずに送り、次に効く値をボタンの横にいつも書き、知らせの「元に戻す」で削除する前の値に戻す（#1544）", async ({ page }) => {
+  const world = await serve(page);
+  const sent = () => world.calls.filter((call) => call.name === "ndf_setting_changes.create").map((call) => call.item);
   await signIn(page, `/me/ndf-settings?key=${TURNS}`);
-  await page.getByRole("button", { name: "値を削除" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("リポジトリの値（5 回）が効きます");
-  await dialog.getByRole("button", { name: "値を削除" }).click();
-  await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.create")?.item).toMatchObject({ scope: "user", key: TURNS, value: null, expected: "3" });
+  const edit = page.locator('[data-part="ndf-edit"]');
+  // ユーザーの値を消した後に効く値は、PC とリポジトリによって違うので 1 つを挙げない（#1571）
+  await expect(edit.locator('[data-part="ndf-remove-note"]')).toContainText("所有PC かリポジトリの値、無ければ既定の値が効きます");
+  world.replies["ndf_setting_changes.get"] = changesOf([change({ scope: "user", value: null, state: "applied" })], { user_values: [] });
+  await edit.getByRole("button", { name: "値を削除" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(edit).toContainText("値の削除を保存しました");
+  await expect(userValue(page, TURNS)).toContainText("未設定");
+  await expect.poll(sent).toMatchObject([{ scope: "user", key: TURNS, value: null, expected: "3" }]);
+  world.replies["ndf_setting_changes.get"] = changesOf([change({ scope: "user", value: "3", state: "applied" })]);
+  await edit.getByRole("button", { name: "元に戻す" }).click();
+  await expect.poll(sent).toMatchObject([
+    { scope: "user", key: TURNS, value: null, expected: "3" },
+    { scope: "user", key: TURNS, value: "3", expected: null },
+  ]);
+  await expect(userValue(page, TURNS)).toHaveText("3 回");
+  // 戻した後は、もう一度戻すボタンを出さない
+  await expect(edit.getByRole("button", { name: "元に戻す" })).toHaveCount(0);
 });
 
 test("コンテナのスコープは選べず、そこに残っている値は使われないと読むだけで出す（#1196）", async ({ page }) => {
@@ -325,9 +317,10 @@ test("リポジトリの値の変更と削除をためて、1 つの Pull Reques
   await edit.getByRole("button", { name: "取り消す" }).click();
   await expect(bar).not.toContainText("リポジトリの変更");
   await expect(edit.getByLabel("値（回）")).toHaveValue("5");
+  // 削除は確かめずにためる。次に効く値は、ボタンの横にいつも書く
+  await expect(edit.locator('[data-part="ndf-remove-note"]')).toContainText("ユーザーの値（3 回）が効きます");
   await edit.getByRole("button", { name: "値を削除" }).click();
-  await expect(page.getByRole("dialog")).toContainText("ユーザーの値（3 回）が効きます");
-  await page.getByRole("dialog").getByRole("button", { name: "値を削除" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // 値の無いキーに足す
   await setting(page, MODE).getByRole("button").first().click();
   await setting(page, MODE).getByRole("combobox").selectOption('"high"');
@@ -360,9 +353,9 @@ test("リポジトリの値の行き違いは今の値から選び直せ、作�
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_pulls.create")?.item).toMatchObject({ changes: [{ key: TURNS, value: "8", expected: "6" }] });
   await page.locator('[data-part="ndf-pulls"]').getByRole("button", { name: "変更を取り下げる" }).click();
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.withdraw")?.item).toEqual({ machine_id: MACHINE, change_id: CHANGE.replace("f001", "f002") });
-  // リポジトリを選ばなければ、変えるリポジトリが無い
-  await page.getByLabel("リポジトリ", { exact: true }).selectOption(`${MACHINE}/pc`);
-  await expect(page.locator('[data-part="ndf-none-settable"]')).toContainText("表示する場所でリポジトリを選び");
+  // セッションの無いリポジトリでは、変えるリポジトリが無い
+  await page.getByLabel("リポジトリ", { exact: true }).selectOption("acme/api");
+  await expect(page.locator('[data-part="ndf-none-settable"]')).toContainText("セッション（相談でないもの）を始めてください");
   await page.getByLabel("リポジトリで設定可能な項目だけ").uncheck();
   await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "noRepository");
 });

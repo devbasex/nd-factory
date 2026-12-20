@@ -1,7 +1,7 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey, Translator } from "../i18n/translate.ts";
@@ -106,6 +106,31 @@ export function MachineRegisterScreen({ client, io, frame, pollMs = POLL_MS }: M
         {body}
       </section>
     </>
+  );
+}
+
+export type MachineRegisterInlineProps = { client: RouteClient<"R20">; io: ScreenIo; ready: boolean; pollMs?: number };
+
+/**
+ * セットアップ（R18）のステップの中に出す、コマンド 1 つの登録。登録の ID は URL でなくこの部品が持ち、R20 へ移らない。
+ * 前の手順だけは R20 へ移って行う
+ */
+export function MachineRegisterInline({ client, io, ready, pollMs = POLL_MS }: MachineRegisterInlineProps) {
+  const navigate = useNavigate();
+  const [codes, setCodes] = useState<Codes | null>(null);
+  return (
+    <div data-part="machine-register">
+      <CommandRegister
+        client={client}
+        io={io}
+        machineId={codes?.machineId ?? null}
+        codes={codes}
+        onCodes={setCodes}
+        onLegacy={() => void navigate(`${routePath("R20")}?legacy=1`)}
+        ready={ready}
+        pollMs={pollMs}
+      />
+    </div>
   );
 }
 
@@ -369,7 +394,7 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
       <div data-step="done">
         <p role="status">{t(value.update ? "screens.me.setup.updated" : "screens.me.setup.done", { name: value.name ?? "" })}</p>
         <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-        <Link className="nd-button" data-variant="primary" to={authSetupPath(value.update ? undefined : machineId)}>
+        <Link className="nd-button" data-variant="primary" to={authSetupPath(value.update ? undefined : machineId, true)}>
           {t("screens.me.setup.nextAuth")}
         </Link>
       </div>

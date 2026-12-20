@@ -76,9 +76,9 @@ export function machineSettingsPath(machineId: string | undefined, item: "enviro
   return `${routePath("R19")}?${new URLSearchParams({ machine: machineId, item }).toString()}`;
 }
 
-/** 設定の「アカウント」の「NDF の認証」を開く path。PC を指すと、その PC の続けて許可を開く */
-export function authSetupPath(machineId?: string): string {
-  return `${routePath("R14")}?${new URLSearchParams({ item: "auth", ...(machineId === undefined ? {} : { machine: machineId }) }).toString()}`;
+/** 設定の「アカウント」の「NDF の認証」を開く path。PC を指すと、その PC の続けて許可を開く。start なら、開いてすぐ 1 件目を始める（「次へ」から開くとき） */
+export function authSetupPath(machineId?: string, start = false): string {
+  return `${routePath("R14")}?${new URLSearchParams({ item: "auth", ...(machineId === undefined ? {} : { machine: machineId }), ...(machineId !== undefined && start ? { start: "1" } : {}) }).toString()}`;
 }
 
 /**
@@ -94,10 +94,10 @@ export function documentsPath(projectId: string, query: { readonly repo?: string
 /** 設定の「チーム」で、プロジェクトの設定を開く path */
 export const projectSettingsPath = (teamId: string, projectId: string): string => teamSettingsPath(teamId, { item: "projects", project: projectId }, "");
 
-/** 設定の「自分の仕事」を開く path */
+/** 設定の「ndf-home」を開く path */
 export const myWorkPath = `${routePath("R14")}?item=work`;
 
-/** 仕事のリポジトリのテーマを開く path */
+/** ndf-home のリポジトリのテーマを開く path */
 export const themePath = (projectId: string, themeId: string): string => routePath("R24").replace(":projectId", encodeURIComponent(projectId)).replace(":themeId", encodeURIComponent(themeId));
 
 export function isMapPath(pathname: string): boolean {

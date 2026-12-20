@@ -1,25 +1,38 @@
 import { useContext, useMemo, useState } from "react";
-import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
+import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatNumber } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { SelectField } from "../ui/select-field.tsx";
+import { StatusBadge } from "../ui/status-badge.tsx";
+import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { projectNameOf } from "./shared/decision.tsx";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// 設定の「アカウント」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」の 1・2）。PC を選んで探すよう頼み、
-// PC が返した候補の名前・種類・見つけた場所・大きさ・推す扱いを並べる。値は受け取らず、値の欄も持たない。選んで送る確定は、実装の分け方の 4・5 で足す
+// 設定の「アカウント」と「チーム」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」）。PC を選んで探すよう頼み、
+// PC が返した候補の名前・種類・見つけた場所・大きさ・推す扱いを並べ、選んだ候補の登録先（名前・渡すプロジェクト・渡し方）を決めて確定する。
+// 値は受け取らず、値の欄も持たない。値は確定の後に PC が読み、暗号化だけができる受け取りの関数へ送る。結果は候補ごとに出す。
+// 「ndf-home」の会話で AI が作った案（secret-transfer.md の「相談しながら送る」）があれば、一覧の上に出し、選択と登録先の初期値にする。案だけでは何も送らない
 
 type Scan = ListRow<"secret_scans.list">;
 type Candidate = Scan["candidates"][number];
 type Advice = Candidate["advice"];
+type Transfer = ListRow<"secret_transfers.list">;
+type Entry = Transfer["entries"][number];
+type Secret = ListRow<"secrets.list">;
+type Delivery = Candidate["delivery"];
+type PlanEntry = NonNullable<Scan["plan"]>["entries"][number];
+type TransferRoute = "R9" | "R14";
+/** 登録先の置き場。開いたページの置き場（アカウントかチーム） */
+type TransferHolder = { holder: "user" } | { holder: "team"; team_id: string };
 
-// 探し終えるまで読み直す間隔（ミリ秒）
+// 探し終えるまでと、PC が値を送るまで読み直す間隔（ミリ秒）
 const POLL_MS = 2_000;
 // 推す扱いの並びと見出し。「要らない」は畳む
 const ADVICES: readonly { advice: Advice; title: MessageKey }[] = [
@@ -29,6 +42,7 @@ const ADVICES: readonly { advice: Advice; title: MessageKey }[] = [
   { advice: "unneeded", title: "screens.secretTransfer.advices.unneeded" },
 ];
 const KIND_KEYS: Record<Candidate["kind"], MessageKey> = { env: "screens.secrets.kinds.env", file: "screens.secrets.kinds.file" };
+const DELIVERY_KEYS: Record<Delivery, MessageKey> = { always: "screens.secrets.deliveries.always", ask: "screens.secrets.deliveries.ask" };
 const REASON_KEYS: Record<Candidate["reason"], MessageKey> = {
   known_tool: "screens.secretTransfer.reasons.known_tool",
   secret_suffix: "screens.secretTransfer.reasons.secret_suffix",
@@ -43,10 +57,22 @@ const REASON_KEYS: Record<Candidate["reason"], MessageKey> = {
   local_setting: "screens.secretTransfer.reasons.local_setting",
   not_secret_like: "screens.secretTransfer.reasons.not_secret_like",
 };
+type Problem = NonNullable<NonNullable<Entry["result"]>["reason"]>;
+// 登録しなかった理由と、代わりの方法
+const PROBLEM_KEYS: Record<Problem, MessageKey> = {
+  name_not_allowed: "screens.secretTransfer.problems.name_not_allowed",
+  cloud_key_not_allowed: "screens.secretTransfer.problems.cloud_key_not_allowed",
+  value_too_long: "screens.secretTransfer.problems.value_too_long",
+  name_taken: "screens.secretTransfer.problems.name_taken",
+  not_found: "screens.secretTransfer.problems.not_found",
+  unreadable: "screens.secretTransfer.problems.unreadable",
+  not_copyable: "screens.secretTransfer.problems.not_copyable",
+  conflict: "screens.secretTransfer.problems.conflict",
+};
 
-type Props = { client: RouteClient<"R14">; io: ScreenIo; returnTo: string };
+type Props<R extends TransferRoute> = { client: RouteClient<R>; io: ScreenIo; frame: FrameState; holder: TransferHolder; returnTo: string };
 
-export function SecretTransfer({ client, io, returnTo }: Props) {
+export function SecretTransfer<R extends TransferRoute>({ client, io, frame, holder, returnTo }: Props<R>) {
   const { t } = useI18n();
   const { machines } = useContext(SessionFeedContext);
   const [picked, setPicked] = useState<string | null>(null);
@@ -65,25 +91,41 @@ export function SecretTransfer({ client, io, returnTo }: Props) {
           options={[{ value: "", label: t("screens.secretTransfer.pickMachine") }, ...machines.map((m) => ({ value: m.machine_id, label: m.name }))]}
         />
       ) : null}
-      {machineId === null ? null : <ScanPanel key={machineId} {...{ client, io, returnTo, machineId }} />}
+      {machineId === null ? null : <ScanPanel key={machineId} {...{ client, io, frame, holder, returnTo, machineId }} />}
     </section>
   );
 }
 
-function ScanPanel({ client, io, returnTo, machineId }: Props & { machineId: string }) {
+type Read = { scans: Scan[]; transfers: Transfer[]; secrets: Secret[] };
+
+function ScanPanel<R extends TransferRoute>({ client, io, frame, holder, returnTo, machineId }: Props<R> & { machineId: string }) {
   const { t } = useI18n();
+  const holderKey = holder.holder === "team" ? holder.team_id : "user";
   const spec = useMemo(
-    (): ReadSpec<"R14", Scan[]> => ({ reads: [{ op: "secret_scans.list", item: { machine_id: machineId } }], offline: "unreadable", returnTo, select: (parts) => rowsOf<Scan>(parts["secret_scans.list"]) }),
-    [machineId, returnTo],
+    (): ReadSpec<R, Read> => ({
+      // 2 つのルートはどちらもこの操作を持つが、型の引数のままでは絞れない
+      reads: [
+        { op: "secret_scans.list" as Parameters<RouteClient<R>["call"]>[0], item: { machine_id: machineId } },
+        { op: "secret_transfers.list" as Parameters<RouteClient<R>["call"]>[0], item: { machine_id: machineId } },
+        { op: "secrets.list" as Parameters<RouteClient<R>["call"]>[0], item: holder, pages: "all" },
+      ],
+      offline: "unreadable",
+      returnTo,
+      select: (parts) => ({ scans: rowsOf<Scan>(parts["secret_scans.list"]), transfers: rowsOf<Transfer>(parts["secret_transfers.list"]), secrets: rowsOf<Secret>(parts["secrets.list"]) }),
+    }),
+    // 置き場は値で比べる（呼ぶ側が毎回新しいオブジェクトを渡す）
+    [machineId, returnTo, holderKey],
   );
   const read = useScreenRead(spec, client, io);
-  const scans = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  const value = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   // 新しい順に返る。最新の 1 つだけを出す
-  const latest = scans?.[0] ?? null;
-  usePollWhile(read.reload, latest?.state === "requested", POLL_MS, io);
+  const latest = value?.scans[0] ?? null;
+  const transfer = value?.transfers.find((row) => row.scan_id === latest?.scan_id) ?? null;
+  usePollWhile(read.reload, latest?.state === "requested" || transfer?.state === "confirmed", POLL_MS, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.secretTransfer.failed", reload: read.reload });
   const online = io.online();
   const scan = () => action.run("secret_scans.create", {}, { ids: { machine_id: machineId } }, "screens.secretTransfer.requested");
+  const confirm = (fields: { scan_id: string; entries: unknown[] }) => action.run("secret_transfers.create", fields, { ids: { machine_id: machineId } }, "screens.secretTransfer.confirmed");
   return (
     <div data-part="secret-scan">
       <ActionNotes action={action} online={online} />
@@ -91,26 +133,88 @@ function ScanPanel({ client, io, returnTo, machineId }: Props & { machineId: str
       <Button onClick={scan} needsConnection={!online} disabled={action.busy || latest?.state === "requested"}>
         {t(latest === null ? "screens.secretTransfer.scan" : "screens.secretTransfer.rescan")}
       </Button>
-      {scans === null ? <p className="nd-note">{t(online ? "common.loading" : "state.offlineNotCached")}</p> : null}
+      {value === null ? <p className="nd-note">{t(online ? "common.loading" : "state.offlineNotCached")}</p> : null}
       {latest?.state === "requested" ? <WorkingNote label={t("screens.secretTransfer.waiting")} /> : null}
-      {latest?.state === "scanned" ? <Candidates candidates={latest.candidates} /> : null}
+      {latest?.state === "scanned" && value !== null ? (
+        transfer === null ? (
+          <Candidates key={latest.scan_id} scan={latest} registered={value.secrets} {...{ frame, holder, online }} busy={action.busy} onConfirm={confirm} />
+        ) : (
+          <Results transfer={transfer} />
+        )
+      ) : null}
     </div>
   );
 }
 
-function Candidates({ candidates }: { candidates: readonly Candidate[] }) {
+// 選んだ候補の登録先。名前は候補の名前が初期値で、同じ名前を 2 つ以上選んだときだけ欄を開く。
+// projects は AI の案が行ごとに決めた渡すプロジェクトで、null なら共通の欄の選択を使う
+type Draft = { selected: boolean; name: string; delivery: Delivery; projects: readonly string[] | null };
+
+/** 開いたページの置き場に当たる、AI の案の行（候補の番号ごと） */
+function planFor(scan: Scan, holder: TransferHolder): ReadonlyMap<number, PlanEntry> {
+  const entries = (scan.plan?.entries ?? []).filter((entry) => entry.holder === holder.holder && (holder.holder === "user" || entry.team_id === holder.team_id));
+  return new Map(entries.map((entry) => [entry.candidate, entry]));
+}
+
+type CandidatesProps = { scan: Scan; registered: readonly Secret[]; frame: FrameState; holder: TransferHolder; online: boolean; busy: boolean; onConfirm: (fields: { scan_id: string; entries: unknown[] }) => void };
+
+function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }: CandidatesProps) {
   const { t } = useI18n();
-  if (candidates.length === 0) return <p className="nd-note">{t("screens.secretTransfer.none")}</p>;
+  const taken = new Set(registered.map((secret) => secret.name));
+  // 渡す先に選べるプロジェクト。チームの置き場は、そのチームのものだけ
+  const projects = [...(frame.projectTeams ?? [])].flatMap(([id, teamId]) => (holder.holder === "team" && teamId !== holder.team_id ? [] : [id]));
+  const plan = planFor(scan, holder);
+  // 登録済みの名前は、置き換えを選ばなければ送らないので、はじめは選ばない。AI の案があれば、案の行だけを選び、案の名前・渡し方・渡すプロジェクトにする
+  const [drafts, setDrafts] = useState<ReadonlyMap<number, Draft>>(
+    () =>
+      new Map(
+        scan.candidates.flatMap((c, index): (readonly [number, Draft])[] => {
+          if (c.advice !== "copy" || c.name === null) return [];
+          const planned = plan.get(index);
+          if (plan.size === 0 || planned === undefined) return [[index, { selected: plan.size === 0 && c.selected && !taken.has(c.name), name: c.name, delivery: c.delivery, projects: null }]];
+          return [[index, { selected: true, name: planned.name, delivery: planned.delivery, projects: planned.project_ids.filter((id) => projects.includes(id)) }]];
+        }),
+      ),
+  );
+  const [chosen, setChosen] = useState<readonly string[]>([]);
+  if (scan.candidates.length === 0) return <p className="nd-note">{t("screens.secretTransfer.none")}</p>;
+  const change = (index: number, next: Partial<Draft>) => setDrafts((before) => new Map(before).set(index, { ...(before.get(index) as Draft), ...next }));
+  const selected = [...drafts].filter(([, draft]) => draft.selected);
+  const names = selected.map(([, draft]) => draft.name.trim());
+  const duplicated = new Set(names.filter((name, i) => names.indexOf(name) !== i));
+  const toggle = (id: string, on: boolean) => setChosen((before) => (on ? [...before, id] : before.filter((other) => other !== id)));
+  const confirm = () =>
+    onConfirm({
+      scan_id: scan.scan_id,
+      entries: selected.map(([candidate, draft]) => ({
+        candidate,
+        holder: holder.holder,
+        team_id: holder.holder === "team" ? holder.team_id : null,
+        name: draft.name.trim(),
+        project_ids: [...(draft.projects ?? chosen)],
+        delivery: draft.delivery,
+        replace: taken.has(draft.name.trim()),
+      })),
+    });
   return (
     <>
+      <p className="nd-note">{t("screens.secrets.risk")}</p>
+      {plan.size === 0 ? null : <PlanNote plan={[...plan.values()]} />}
       {ADVICES.map(({ advice, title }) => {
-        const rows = candidates.filter((c) => c.advice === advice);
+        const rows = scan.candidates.flatMap((c, index) => (c.advice === advice ? [{ c, index }] : []));
         if (rows.length === 0) return null;
         const list = (
           <ul className="nd-secret-candidates">
-            {rows.map((c, i) => (
-              <CandidateRow key={`${c.location}#${c.name ?? c.tool ?? i}`} candidate={c} />
-            ))}
+            {rows.map(({ c, index }) => {
+              const draft = drafts.get(index);
+              return (
+                <CandidateRow key={index} candidate={c}>
+                  {draft === undefined ? null : (
+                    <Choice draft={draft} taken={taken.has(draft.name.trim())} duplicated={draft.selected && duplicated.has(draft.name.trim())} label={c.name ?? ""} frame={frame} projects={projects} onChange={(next) => change(index, next)} />
+                  )}
+                </CandidateRow>
+              );
+            })}
           </ul>
         );
         const heading = t(title, { count: rows.length });
@@ -130,11 +234,88 @@ function Candidates({ candidates }: { candidates: readonly Candidate[] }) {
           </div>
         );
       })}
+      {drafts.size === 0 ? null : (
+        <>
+          <fieldset className="nd-choices" data-part="transfer-projects">
+            <legend>{t("fields.secrets_create.project_ids.label")}</legend>
+            {projects.length === 0 ? <p className="nd-note">{t("screens.secrets.noCandidates")}</p> : null}
+            {projects.map((id) => (
+              <label key={id}>
+                <input type="checkbox" checked={chosen.includes(id)} onChange={(event) => toggle(id, event.target.checked)} />
+                <span>{projectNameOf(frame, id)}</span>
+              </label>
+            ))}
+          </fieldset>
+          {duplicated.size > 0 ? (
+            <p className="nd-error" role="alert">
+              {t("screens.secretTransfer.duplicate")}
+            </p>
+          ) : null}
+          <Button onClick={confirm} needsConnection={!online} disabled={busy || selected.length === 0 || duplicated.size > 0 || names.some((name) => name === "")}>
+            {t("screens.secretTransfer.confirm", { count: selected.length })}
+          </Button>
+        </>
+      )}
     </>
   );
 }
 
-function CandidateRow({ candidate }: { candidate: Candidate }) {
+// AI の案の行と理由。案は初期値にしただけで、送るのは人が「登録する」を押したときだけ
+function PlanNote({ plan }: { plan: readonly PlanEntry[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="nd-secret-plan" data-part="transfer-plan">
+      <h3>{t("screens.secretTransfer.planTitle")}</h3>
+      <p className="nd-note">{t("screens.secretTransfer.planLead")}</p>
+      <ul>
+        {plan.map((entry) => (
+          <li key={entry.candidate} data-plan={entry.name}>
+            {t("screens.secretTransfer.planEntry", { name: entry.name, note: entry.note })}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// 「写す」候補の選択と登録先。値の欄は持たない
+type ChoiceProps = { draft: Draft; taken: boolean; duplicated: boolean; label: string; frame: FrameState; projects: readonly string[]; onChange: (next: Partial<Draft>) => void };
+
+function Choice({ draft, taken, duplicated, label, frame, projects, onChange }: ChoiceProps) {
+  const { t } = useI18n();
+  const own = draft.projects;
+  return (
+    <div className="nd-secret-choice" data-part="choice">
+      <label>
+        <input type="checkbox" checked={draft.selected} onChange={(event) => onChange({ selected: event.target.checked })} />
+        <span>{t("screens.secretTransfer.select", { name: label })}</span>
+      </label>
+      {taken ? <span className="nd-note">{t("screens.secretTransfer.registered")}</span> : null}
+      {draft.selected && (duplicated || draft.name.trim() !== label) ? <TextField label={t("screens.secretTransfer.rename", { name: label })} value={draft.name} onChange={(name) => onChange({ name })} /> : null}
+      {draft.selected ? (
+        <SelectField
+          label={t("screens.secretTransfer.deliveryOf", { name: label })}
+          value={draft.delivery}
+          options={(["always", "ask"] as const).map((d) => ({ value: d, label: t(DELIVERY_KEYS[d]) }))}
+          onChange={(next) => onChange({ delivery: next as Delivery })}
+        />
+      ) : null}
+      {draft.selected && own !== null ? (
+        <fieldset className="nd-choices" data-part="entry-projects">
+          <legend>{t("screens.secretTransfer.projectsOf", { name: label })}</legend>
+          {projects.map((id) => (
+            <label key={id}>
+              <input type="checkbox" checked={own.includes(id)} onChange={(event) => onChange({ projects: event.target.checked ? [...own, id] : own.filter((other) => other !== id) })} />
+              <span>{projectNameOf(frame, id)}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+    </div>
+  );
+}
+
+function CandidateRow({ candidate, children }: { candidate: Candidate; children?: React.ReactNode }) {
   const { t, locale } = useI18n();
   const label = candidate.name ?? (candidate.tool === null ? t("screens.secretTransfer.unnamed") : t("screens.secretTransfer.toolLogin", { tool: candidate.tool }));
   return (
@@ -144,6 +325,40 @@ function CandidateRow({ candidate }: { candidate: Candidate }) {
       <code>{candidate.location}</code>
       {candidate.bytes === null ? null : <span>{t("screens.secretTransfer.bytes", { bytes: formatNumber(candidate.bytes, locale) })}</span>}
       <span>{t(REASON_KEYS[candidate.reason])}</span>
+      {children}
     </li>
+  );
+}
+
+// 確定した転送の、候補ごとの結果。PC が値を送るまでは待ちを出し、期限を過ぎたらもう一度登録するよう出す
+function Results({ transfer }: { transfer: Transfer }) {
+  const { t } = useI18n();
+  return (
+    <div data-part="transfer-results" data-state={transfer.state}>
+      <h3>{t("screens.secretTransfer.resultsTitle")}</h3>
+      {transfer.state === "confirmed" ? <WorkingNote label={t("screens.secretTransfer.delivering")} /> : null}
+      {transfer.state === "expired" ? <p className="nd-note">{t("screens.secretTransfer.expired")}</p> : null}
+      <ul className="nd-secret-candidates">
+        {transfer.entries.map((entry, i) => (
+          <li key={i} data-result={entry.target.name}>
+            <code>{entry.target.name}</code>
+            <ResultBadge entry={entry} state={transfer.state} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ResultBadge({ entry, state }: { entry: Entry; state: Transfer["state"] }) {
+  const { t } = useI18n();
+  const { result } = entry;
+  if (result === null) return state === "delivered" ? <StatusBadge tone="waiting" labelKey="screens.secretTransfer.unknown" /> : null;
+  if (result.status !== "refused") return <StatusBadge tone="done" labelKey={result.status === "replaced" ? "screens.secretTransfer.replaced" : "screens.secretTransfer.registeredNow"} />;
+  return (
+    <>
+      <StatusBadge tone="failed" labelKey="screens.secretTransfer.refused" />
+      <span>{t(PROBLEM_KEYS[result.reason ?? "conflict"])}</span>
+    </>
   );
 }

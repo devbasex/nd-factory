@@ -9,11 +9,11 @@ import { load } from "./load.ts";
 import { buildFirstSignin, buildRelink } from "./writes.ts";
 
 // sessions.create・sessions.delete（詳細設計「利用者のモジュール」）。
-// どちらも取り消しの行を照合しない（照合は dispatch が足す）。理由のコードはどの 409 も state_mismatch にそろえる（画面の分岐を 1 つにする）
+// どちらも取り消しの行を照合しない（照合は dispatch が足す）。理由のコードはどの 409 も state_mismatch にそろえる（フロントの分岐を 1 つにする）
 
 const rejected = { ok: false, status: 409, reason: "state_mismatch" } as const;
 
-// 初めて見るログインで、まだ「新しく始める」を選んでいない。何も書かず、画面が案内を出す（#720）
+// 初めて見るログインで、まだ「新しく始める」を選んでいない。何も書かず、フロントが案内を出す（#720）
 const firstSignin = { ok: false, status: 409, reason: "first_signin" } as const;
 
 const reject = (): HandlerOutput => ({ result: rejected, writes: [] });

@@ -222,7 +222,7 @@ test("NDF の認証は、どの行も左端・状態のラベル・操作のボ�
   const github = panel.locator('[data-part="ndf-auth-github"]');
   await expect(github.locator('[data-part="ndf-auth-login"] [data-part="ndf-auth-user-code"]')).toHaveText("ABCD-1234", { timeout: 10_000 });
   await expect(github.locator(".nd-badge")).toHaveText(["▶準備中"]);
-  await expect(github.getByRole("button", { name: "許可の画面を開く" })).toBeVisible();
+  await expect(github.getByRole("button", { name: "コードをコピーして許可の画面を開く" })).toBeVisible();
   await expect(panel.locator('[data-name="third"] [data-part="working"]')).toContainText("PC に接続しています");
   await expect(rows).toHaveCount(3);
   await expect(panel.locator('[data-part="ndf-auth-account"]')).toHaveCount(3);
@@ -336,15 +336,17 @@ test("アカウントの「NDF の認証」は、足りない認証を続けて�
   await expect(setup.getByRole("button", { name: "やり直す" })).toBeVisible({ timeout: 10_000 });
   await expect(setup.getByRole("button", { name: "飛ばす" })).toBeVisible();
   await check("stopped");
+  // やり直した GitHub までは同じ ID で、その次に始める Claude アカウントは別の ID で答える
+  const claude = LOGIN.replace(/1$/, "2");
+  Object.defineProperty(w.replies, "ndf_auth_logins.create", { enumerable: true, get: () => ({ ok: true, item: { login_id: calls(w, "ndf_auth_logins.create") <= 2 ? LOGIN : claude, state: "requested" } }) });
   await setup.getByRole("button", { name: "やり直す" }).click();
 
+  // GitHub が済むと、入っている名前 main で Claude アカウントのログインを続けて始める（#1543）
   w.replies["ndf_auths.get"] = auths({ statuses: [ready("github")], logins: [githubLogin({ state: "succeeded", url: null, user_code: null })] });
-  await expect(setup.getByRole("textbox")).toHaveValue("main", { timeout: 10_000 });
-  await check("name");
-  const claude = LOGIN.replace(/1$/, "2");
-  w.replies["ndf_auth_logins.create"] = { ok: true, item: { login_id: claude, state: "requested" } };
-  await setup.getByRole("button", { name: "ログインを始める" }).click();
-  await expect.poll(() => w.calls.filter((c) => c.name === "ndf_auth_logins.create").at(-1)?.item).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "main" });
+  await expect.poll(() => w.calls.filter((c) => c.name === "ndf_auth_logins.create").at(-1)?.item, { timeout: 10_000 }).toMatchObject({ machine_id: MACHINE, kind: "claude", name: "main" });
+  w.replies["ndf_auths.get"] = auths({ statuses: [ready("github")], logins: [githubLogin({ login_id: claude, kind: "claude", name: "main", user_code: null, public_key: `B${"A".repeat(86)}` }), githubLogin({ state: "succeeded", url: null, user_code: null })] });
+  await expect(setup.getByLabel("認証コード")).toBeVisible({ timeout: 10_000 });
+  await check("claude");
   w.replies["ndf_auths.get"] = auths({ statuses: [ready("github"), ready("claude", "main")], logins: [githubLogin({ login_id: claude, kind: "claude", name: "main", state: "succeeded", url: null, user_code: null })] });
   await expect(setup).toContainText("の認証がそろいました", { timeout: 10_000 });
   await check("finished");

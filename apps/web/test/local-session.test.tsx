@@ -1571,14 +1571,13 @@ describe("R17: セッションのキュー（#625）", () => {
   it.each([
     ["入力欄の場所", composerResume],
     ["見出し", headResume],
-  ])("停止中の会話では、%sの「再開」から、渡すものの確かめを経て再開を指示する（#1135）", async (_name, pick) => {
+  ])("停止中の会話では、%sの「再開」から再開を指示する。選ぶものが無ければ確かめを出さない（#1135・#1539）", async (_name, pick) => {
     const { host, world, resumed } = await openSession([], "/", { container: "stopped", kind: "waiting" }, { containers: "ready" });
     expect(host.querySelector('.nd-composer [data-part="composer-resume"]')?.textContent).toContain("停止中のセッションです");
     expect([pick(host)?.disabled, blockOf(host)]).toEqual([false, null]);
     await act(async () => click(pick(host)));
     await advance(0);
-    expect(document.querySelector('[data-part="clouds-given"]')?.textContent).toBe("AWS");
-    await act(async () => click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === "再開")));
+    expect(document.querySelector("dialog")).toBeNull();
     await act(async () => await resumed);
     expect(world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: SES, clouds: ["aws"] }]);
   });

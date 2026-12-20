@@ -14,7 +14,7 @@ import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { createHash } from "node:crypto";
 import { human, id, INC, MCH, MCH2, OTHER_PRJ, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
-// 仕事のリポジトリの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）
+// ndf-home のリポジトリの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）
 
 const WORK = id("prj", 0x20);
 const THEME = `thm_${uuid(0xc1)}`;
@@ -118,7 +118,7 @@ describe("相談を始める", () => {
     expect((await at.instructions())[0]).not.toHaveProperty("secrets");
   });
 
-  it("仕事のリポジトリでないプロジェクトは、無いときと同じに断る", async () => {
+  it("ndf-home のリポジトリでないプロジェクトは、無いときと同じに断る", async () => {
     expect(await setup().consult({ project_id: PRJ })).toEqual(refusal(404, "not_found"));
   });
 
@@ -194,7 +194,7 @@ describe("書く前の差分（#819）", () => {
     const at = setup();
     const session = await at.running();
     await at.diff(session);
-    // 画面が差分を見せた後に、AI がもう 1 つコミットした
+    // フロントが差分を見せた後に、AI がもう 1 つコミットした
     await at.diff(session, { commit: "b".repeat(40) });
     expect(await at.push(session, COMMIT, false)).toEqual(refusal(409, "diff_changed"));
     expect(await at.instructions()).toEqual([]);
@@ -214,7 +214,7 @@ describe("書く前の差分（#819）", () => {
     expect((await at.instructions())[0]).toMatchObject({ kind: "push", commit: "d".repeat(40), base: "e".repeat(40) });
   });
 
-  it("画面に全部を出せない差分は push しない", async () => {
+  it("フロントに全部を出せない差分は push しない", async () => {
     const at = setup();
     const session = await at.running();
     await at.diff(session, { complete: false, files: [] });
@@ -368,7 +368,7 @@ describe("材料を足す（#820）", () => {
     expect((await at.instructions(true, false))[0]).not.toHaveProperty("materials");
   });
 
-  it("選べるのは今の自分に見えるプロジェクトだけで、見えないものと仕事のリポジトリは無いときと同じに断る", async () => {
+  it("選べるのは今の自分に見えるプロジェクトだけで、見えないものと ndf-home のリポジトリは無いときと同じに断る", async () => {
     const at = materialSetup();
     expect(await at.consult({ materials: [OTHER_PRJ] })).toEqual(refusal(404, "not_found"));
     expect(await at.consult({ materials: [WORK] })).toEqual(refusal(404, "not_found"));
@@ -390,7 +390,7 @@ describe("材料を足す（#820）", () => {
     await at.change("stop", session);
     await at.report({ kind: "stopped" });
     await at.unseat(TEAM, OWNER);
-    // 席を外すと仕事のリポジトリのチームも外れるので、別のチームの席で相談を続ける
+    // 席を外すと ndf-home のリポジトリのチームも外れるので、別のチームの席で相談を続ける
     at.seat(id("team", 0x20), OWNER, "owner");
     at.project(WORK, id("team", 0x20));
     at.machine({ runtime_features: ["consultation", "consultation_diff", "consultation_materials"], enabled_team_ids: undefined });

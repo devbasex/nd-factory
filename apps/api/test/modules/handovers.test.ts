@@ -39,7 +39,7 @@ const setup = () => {
     await report({ kind: "running" });
     return session;
   };
-  // 人が読んだ値の要約。画面が「読みました」に印を付けたときに作る
+  // 人が読んだ値の要約。フロントが「読みました」に印を付けたときに作る
   const digest = (over: { repository?: string; private?: boolean; texts?: HandoverTexts } = {}) => handoverDigest({ repository: "acme/Web", private: true, texts: TEXTS, ...over });
   const hand = (session_id: string, over: object = {}, read = digest()) => w.call(ME, "consultations.hand", { machine_id: MCH, session_id, project_id: PRJ, repository: "acme/Web", private: true, texts: TEXTS, read, ...over });
   const handover = async () => ((await w.read(ME, "session_containers.list", {})).items[0] as { consultation: { handover: unknown } }).consultation.handover;
@@ -92,8 +92,8 @@ describe("人が読んだ文だけを Issue にする（I39）", () => {
 
 describe("渡す前の検査", () => {
   const blocked: [string, string][] = [
-    ["仕事のリポジトリの名前", "前の話は acme/notes にある"],
-    ["仕事のリポジトリの URL", "https://github.com/acme/Notes/blob/main/x.md を見る"],
+    ["ndf-home のリポジトリの名前", "前の話は acme/notes にある"],
+    ["ndf-home のリポジトリの URL", "https://github.com/acme/Notes/blob/main/x.md を見る"],
     ["テーマの ID", `元は ${THEME} のテーマ`],
     ["秘密の形の文字", `token は ${"ghp_"}${"x".repeat(36)} です`],
   ];
@@ -105,7 +105,7 @@ describe("渡す前の検査", () => {
     expect(await at.instructions()).toEqual([]);
   });
 
-  it("送信先に仕事のリポジトリを選べない", async () => {
+  it("送信先に ndf-home のリポジトリを選べない", async () => {
     const at = setup();
     const session = await at.running();
     expect(await at.hand(session, { project_id: WORK, repository: "acme/Notes" }, at.digest({ repository: "acme/Notes" }))).toEqual(refusal(409, "repository_is_work"));

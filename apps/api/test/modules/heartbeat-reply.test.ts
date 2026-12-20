@@ -18,7 +18,9 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
         queueRunViewed: async () => (on ? { session_id: "organizer-1", repo: "acme/app", issue: 1 } : null),
         hasNdfSettingChanges: async () => on,
         hasSecretScans: async () => on,
+        hasSecretTransfers: async () => on,
         containersHeartbeat: async () => on,
+        queueOrdersWanted: async () => (on ? [{ session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e410", order_id: "01935b4e-7c2a-7d10-8f3e-000000000d01", repo: "app", github: "acme/app", names: ["#2", "#1"] }] : []),
       },
       createApprovalMachineRoutes({ github: null }),
     ),
@@ -37,8 +39,10 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       "has_auth_logins",
       "ndf_settings_viewed",
       "queue_run_viewed",
+      "queue_orders_wanted",
       "has_ndf_setting_changes",
       "has_secret_scans",
+      "has_secret_transfers",
       "shared_document_places",
       "session_numbers",
       "session_projects",
@@ -51,8 +55,10 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       has_auth_logins: true,
       ndf_settings_viewed: "pc",
       queue_run_viewed: { session_id: "organizer-1", repo: "acme/app", issue: 1 },
+      queue_orders_wanted: [{ repo: "app", github: "acme/app", names: ["#2", "#1"] }],
       has_ndf_setting_changes: true,
       has_secret_scans: true,
+      has_secret_transfers: true,
     });
   });
 

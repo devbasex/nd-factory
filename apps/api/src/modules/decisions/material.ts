@@ -114,7 +114,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   const line = (text: string): string => plain(text, 2_000);
   const orNull = (text: string | null): string | null => (text === null ? null : line(text));
   const { design_review: review, merge, behavior_change, impact, criteria, ci, review: diffReview, unverified, rollback, change_size, user_impact, included_pulls, level_reason } = material;
-  // 無い項目は無いまま残す（画面は「この NDF は知らせない」と出す）。無し・取れなかったは、その文だけを掃除する
+  // 無い項目は無いまま残す（フロントは「この NDF は知らせない」と出す）。無し・取れなかったは、その文だけを掃除する
   const told = <K extends string, T extends { readonly state: "known" | "none" | "unavailable" }>(name: K, value: T | undefined, known: (value: Extract<T, { state: "known" }>) => Extract<T, { state: "known" }>): Partial<Record<K, T>> => {
     if (value === undefined) return {};
     const explained = value as { readonly detail?: string; readonly reason?: string };

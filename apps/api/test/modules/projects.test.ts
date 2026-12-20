@@ -41,7 +41,7 @@ const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 20
 type Item = { state: string; install_url: string; authorize_url: string; project_id: Id<"prj">; installations: [{ repositories: unknown[] }] };
 type Reply = { ok: boolean; item: Item; items: Record<string, unknown>[] };
 
-type FakeInstallation = { account: string; suspended?: boolean; repositories: [number, string][] };
+type FakeInstallation = { account: string; suspended?: boolean; selection?: "all" | "selected"; repositories: [number, string][] };
 
 // 偽の GitHub。利用者の token は認可コードから決まり（code-<名前> → user-<名前>）、読めるリポジトリを利用者ごとに持つ
 function fakeGithub() {
@@ -65,7 +65,7 @@ function fakeGithub() {
       return Response.json(code.startsWith("code-") ? { access_token: code.replace("code-", "user-") } : { error: "bad_verification_code" });
     }
     const mine = users[token.replace("user-", "")] ?? {};
-    if (url.pathname === "/user/installations") return page("installations", Object.keys(mine).map((id) => ({ id: Number(id), account: { login: installations.get(Number(id))!.account }, suspended_at: null })));
+    if (url.pathname === "/user/installations") return page("installations", Object.keys(mine).map((id) => ({ id: Number(id), account: { login: installations.get(Number(id))!.account }, suspended_at: null, repository_selection: installations.get(Number(id))!.selection })));
     const ofUser = /^\/user\/installations\/(\d+)\/repositories$/.exec(url.pathname);
     if (ofUser) return page("repositories", repos(installations.get(Number(ofUser[1]))!.repositories.filter(([id]) => mine[Number(ofUser[1])]?.includes(id))));
     if (url.pathname === "/installation/repositories") return page("repositories", repos(installations.get(Number(token.replace("inst-", "")))!.repositories));
@@ -228,7 +228,7 @@ describe("GitHub App の導入を結ぶ（#259）", () => {
 });
 
 describe("GitHub App の導入を結び直す（#969）", () => {
-  type Shown = { installation_id: number; linked: boolean; repositories: { repository_id: number; name: string; linked: boolean; uses: unknown[] }[] };
+  type Shown = { installation_id: number; linked: boolean; selection: string; repositories: { repository_id: number; name: string; linked: boolean; elsewhere: boolean; uses: unknown[] }[] };
   const verifyIn = async (w: ReturnType<typeof world>, teamId: Id<"team">) => {
     const { state } = (await w.one(human(OWNER), "github_installations.start", { team_id: teamId, idempotency_key: w.key() })).item;
     const verified = await w.one(human(OWNER), "github_installations.verify", { team_id: teamId, state, code: "code-owner", installation_id: 1001, idempotency_key: w.key() });
@@ -272,6 +272,34 @@ describe("GitHub App の導入を結び直す（#969）", () => {
     expect(installation.linked).toBe(false);
     expect(installation.repositories.filter((r) => r.linked || r.uses.length > 0)).toEqual([]);
     expect(w.lines.join("\n")).not.toContain("acme-other");
+  });
+
+  it("GitHub で許した範囲を返す。選んだリポジトリだけなら selected、すべてか分からなければ all（#1545）", async () => {
+    const w = world();
+    expect((await verifyIn(w, TEAM)).installation.selection).toBe("all");
+    w.gh.installations.get(1001)!.selection = "selected";
+    expect((await verifyIn(w, TEAM)).installation.selection).toBe("selected");
+    w.gh.installations.get(1001)!.selection = "all";
+    expect((await verifyIn(w, TEAM)).installation.selection).toBe("all");
+  });
+
+  it("自分の席のあるほかのチームへ結んだリポジトリにだけ elsewhere を立てる。席の無いチームの結びは示さない（#1545）", async () => {
+    const w = world();
+    expect((await verifyIn(w, TEAM)).installation.repositories.filter((r) => r.elsewhere)).toEqual([]);
+    w.seat(OTHER_TEAM, OWNER, "owner");
+    const { state } = (await w.one(human(OWNER), "github_installations.start", { team_id: OTHER_TEAM, idempotency_key: w.key() })).item;
+    await w.one(human(OWNER), "github_installations.verify", { team_id: OTHER_TEAM, state, code: "code-owner", installation_id: 1001, idempotency_key: w.key() });
+    expect(await w.one(human(OWNER), "github_installations.link", { team_id: OTHER_TEAM, state, installation_id: 1001, repository_ids: [2002], idempotency_key: w.key() })).toMatchObject({ ok: true });
+    // 結んだチームの中では、ほかのチームの結びではない
+    const inOther = await w.one(human(OWNER), "github_installations.start", { team_id: OTHER_TEAM, idempotency_key: w.key() });
+    const again = await w.one(human(OWNER), "github_installations.verify", { team_id: OTHER_TEAM, state: inOther.item.state, code: "code-owner", installation_id: 1001, idempotency_key: w.key() });
+    expect((again.item.installations as unknown as Shown[])[0]!.repositories.filter((r) => r.elsewhere)).toEqual([]);
+
+    const { installation } = await verifyIn(w, TEAM);
+    expect(installation.repositories.filter((r) => r.elsewhere).map((r) => r.repository_id)).toEqual([2002]);
+    // 席を外れたチームの結びは、もう示さない
+    w.table.remove("teams", { pk: `TEAM#${OTHER_TEAM}`, sk: `SEAT#${OWNER}` });
+    expect((await verifyIn(w, TEAM)).installation.repositories.filter((r) => r.elsewhere)).toEqual([]);
   });
 });
 

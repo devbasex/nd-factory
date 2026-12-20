@@ -54,12 +54,15 @@ import {
   SESSION_CONTAINERS_MAX,
   SESSION_HANDOFFS_MAX,
   SESSION_SECRETS_MAX,
+  projectImageProblem,
   repositoryFacts,
   runtimeUpdateProblem,
   consultation,
   CONSULTATION_DIFF_BYTES_MAX,
   CONSULTATION_MATERIALS_MAX,
   QUEUE_ITEMS_MAX,
+  QUEUE_REASON_MAX,
+  queueOrder,
   QUEUE_RUNS_MAX,
   queueItem,
   queueRun,
@@ -79,11 +82,14 @@ import {
   stopLeft,
   unsavedWork,
   wrapperId,
+  SECRET_TRANSFER_ENTRIES_MAX,
+  secretTransferPlanEntry,
+  secretTransferResult,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
-import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
-import { SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
+import { SECRET_VALUE_MAX_BYTES, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
@@ -141,6 +147,12 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // PC の認証情報の候補を探す依頼を読み、候補を返す。どの依頼に返したかだけを操作の記録に残し、名前と場所は残さない
   selfScan("machine", "machine.secret_scans.list", "write"),
   selfScan("machine", "machine.secret_scans.update", "write", { auditKeys: ["machine_id", "scan_ids"] }),
+  // 確定した転送を読み、確定した候補の値を送る。どの確定に送ったかと、作るか置き換えたシークレットの ID だけを操作の記録に残し、名前・場所・値は残さない。
+  // 値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）である
+  selfScan("machine", "machine.secret_transfers.list", "write", { auditKeys: ["machine_id", "transfer_ids"] }),
+  selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
+  // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
+  selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -193,9 +205,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // consultation_diff は相談の push していない差分の送信と、読んだ差分の元と GitHub の先端を照らす push（#819。知らせない版のマシンでは、相談を始められない）。
 // consultation_materials は相談の「材料を足す」の写し（#820。知らせない版のマシンでは、材料を選んだ相談を始められない）。
 // handover は相談から既存のプロジェクトへ Issue を渡す指示 hand（#821。知らせない版のマシンでは、渡せない）。
+// secret_transfer は PC の認証情報を探して確定した分を送る転送（#1505。知らせない版のマシンでは、「PC から転送」で選べず、更新を案内する）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -539,8 +552,9 @@ export const sessionInstructionsResponse = z.strictObject({ instructions: z.arra
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
 export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
-  // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと
-  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional() }),
+  // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと。
+  // project_image は、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（session-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ付けない
+  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional(), project_image: projectImageProblem.optional() }),
   // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る。
   // missing_clis は、組を使うのに要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）。どれも入ったか要らなければ付けない
   z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1), missing_clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional() }),
@@ -617,6 +631,13 @@ export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
 export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
 export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
 
+// 待機中の並び順の指示（#1580。session-queues.md の「待機中の並び順」）。API が応答に載せ、nd ランタイムが github の clone で `ndf supervisor --order` を打つ
+export const queueOrderWanted = z.strictObject({ session_id: idOf("ses"), ...queueOrder.pick({ order_id: true, repo: true, github: true, names: true }).shape });
+export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
+// 打った結果。applied は NDF が受けた、failed は渡せなかった（text は理由。伏せてから切る）
+export const queueOrderResult = z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id, state: z.enum(["applied", "failed"]), text: z.string().max(QUEUE_REASON_MAX).nullable() });
+export type QueueOrderResult = z.infer<typeof queueOrderResult>;
+
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -630,6 +651,8 @@ export const heartbeatRequest = z
     containers: heartbeatContainers.optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
+    // 待機中の並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
+    queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
     // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
     // 開発コンテナの会話への画面からの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
@@ -715,12 +738,17 @@ export const heartbeatResponse = z.object({
   has_runtime_update: z.literal(true).optional(),
   // 持ち主が進捗の画面で詳細を開いている実行。開いている間だけ載せる。nd ランタイムは、そのセッションの周期の読み取りで、その 1 件の工程ごとの経過を先に読む（#1371）
   queue_run_viewed: queueRunTarget.extend({ session_id: idOf("ses") }).optional(),
+  // 持ち主が進捗のパネルで決め、まだ結果を受けていない待機中の並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
+  // nd ランタイムは、打った order_id を覚え、同じ指示を 2 回打たない
+  queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
   // 持ち主が ndf設定の画面で見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
   ndf_settings_viewed: containerId.optional(),
   // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ
   has_ndf_setting_changes: z.literal(true).optional(),
   // まだ候補を返していない、PC の認証情報を探す依頼がある。nd ランタイムは machine.secret_scans.list を呼ぶ
   has_secret_scans: z.literal(true).optional(),
+  // マシンがまだ値を送っていない、期限の内の転送の確定がある。nd ランタイムは machine.secret_transfers.list を呼ぶ
+  has_secret_transfers: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
   // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
@@ -822,6 +850,62 @@ export const secretScanResultsRequest = z
 export type SecretScanResultsRequest = z.infer<typeof secretScanResultsRequest>;
 // closed は、期限を過ぎたか、もう候補を受けた依頼
 export const secretScanResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ---- PC の認証情報の転送の確定と値（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」） ----
+
+// 1 回に渡す確定の数の上限。残りは次の回に渡す
+export const SECRET_TRANSFER_BATCH_MAX = 4;
+export const secretTransfersRequest = z.strictObject({});
+// 確定した候補 1 件の読み方。index は確定の候補の並びの番号。値は含まない
+export const secretTransferOrderEntry = z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), kind: secretKind, location: secretLocation, source_name: secretName.nullable() });
+export type SecretTransferOrderEntry = z.infer<typeof secretTransferOrderEntry>;
+export const secretTransferOrder = z.strictObject({ transfer_id: idOf("stf"), entries: z.array(secretTransferOrderEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) });
+export type SecretTransferOrder = z.infer<typeof secretTransferOrder>;
+// まだ値を送っていない、期限の内の確定
+export const secretTransfersResponse = z.strictObject({ transfers: z.array(secretTransferOrder).max(SECRET_TRANSFER_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+export type SecretTransfersResponse = z.infer<typeof secretTransfersResponse>;
+
+// 候補 1 件の値。読めなかったか上限を超えた候補は、値を持たずに problem を持つ。値の長さはバイトで数えるので、正しい上限は受け取りの関数が照らす。
+// 環境変数に入れられない NUL は受けない
+// eslint-disable-next-line no-control-regex
+const transferValue = z.string().min(1).max(SECRET_VALUE_MAX_BYTES).regex(/^[^\u0000]*$/);
+export const secretTransferValue = z.union([
+  z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), value: transferValue }),
+  z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), problem: z.enum(["unreadable", "value_too_long"]) }),
+]);
+export type SecretTransferValue = z.infer<typeof secretTransferValue>;
+// 確定 1 回の値。確定の候補の部分集合でなければ、受け取りの関数が全体を断る
+export const secretTransferDeliverRequest = z
+  .strictObject({ transfer_id: idOf("stf"), values: z.array(secretTransferValue).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) })
+  .refine((v) => new Set(v.values.map((value) => value.index)).size === v.values.length, { message: "index が重なる" });
+export type SecretTransferDeliverRequest = z.infer<typeof secretTransferDeliverRequest>;
+// recorded は登録を終えた（entries は確定の候補の並びの順の結果）。closed は、期限を過ぎたか、もう値を受けたか、無い確定で、何も登録していない
+export const secretTransferDeliverResponse = z.strictObject({
+  result: z.enum(["recorded", "closed"]),
+  entries: z.array(secretTransferResult.nullable()).max(SECRET_TRANSFER_ENTRIES_MAX),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SecretTransferDeliverResponse = z.infer<typeof secretTransferDeliverResponse>;
+
+// ---- 相談しながら送る転送の案（#1505。docs/nd-factory/secret-transfer.md の「相談しながら送る」） ----
+
+// 「ndf-home」のセッションの中の `nd-secret-transfer` が探した候補と、AI が書いた案。entries が空なら、探した候補を残すだけで案は無い。
+// 候補は nd ランタイムが PC で探したもので、コンテナの書いたものを使わない。案の行は候補の番号で指し、値の欄を形の上で持たない
+export const secretTransferPlanRequest = z.strictObject({
+  session_id: idOf("ses"),
+  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  entries: z.array(secretTransferPlanEntry).max(SECRET_TRANSFER_ENTRIES_MAX),
+});
+export type SecretTransferPlanRequest = z.infer<typeof secretTransferPlanRequest>;
+// recorded は探した結果（と案）を残した。refused の理由は、not_solo「ndf-home」のセッションでない・not_found 動いているセッションが無い・
+// not_copyable「写す」でない候補か無い候補を指した
+export const SECRET_PLAN_REFUSALS = ["not_solo", "not_found", "not_copyable"] as const;
+export const secretTransferPlanResponse = z.strictObject({
+  result: z.discriminatedUnion("result", [z.strictObject({ result: z.literal("recorded"), scan_id: idOf("scn") }), z.strictObject({ result: z.literal("refused"), reason: z.enum(SECRET_PLAN_REFUSALS) })]),
+  request_interval_seconds: requestIntervalSeconds,
+});
+export type SecretTransferPlanResponse = z.infer<typeof secretTransferPlanResponse>;
+export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
 
 // ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
 
