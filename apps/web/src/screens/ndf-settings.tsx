@@ -17,6 +17,8 @@ import { scopeName } from "./ndf-settings-scope.ts";
 import { BLOCKED_KEYS, ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
 import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPlace, placesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, unusedKeysOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { useLastOpened } from "./shared/last-opened.ts";
+import { useSettingsAction } from "./shared/settings-action.ts";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { usePollWhile } from "./shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
@@ -188,9 +190,28 @@ function PlaceSettings({ place, client, io, filter }: { place: NdfPlace; client:
         <div data-part="ndf-problem" data-problem={value.problem.code}>
           <p>{t(PROBLEM_KEYS[value.problem.code])}</p>
           {value.problem.text === "" ? null : <p className="nd-note">{value.problem.text}</p>}
+          {value.problem.code === "unsupported" && place.kind === "repository" && place.session === "running" ? <RestartSession client={client} io={io} place={place} /> : null}
         </div>
       )}
     </div>
+  );
+}
+
+// 再開が要ると出す所から、同じ再起動を始める（session-restarts.md の「再起動」）。止めてから再開までは、サーバーと nd ランタイムが続ける
+function RestartSession({ client, io, place }: { client: RouteClient<"R23">; io: ScreenIo; place: NdfPlace }) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: routePath("R23"), failed: "local.answer.actionFailed" });
+  const restart = () => action.run("session_containers.restart", {}, { ids: { machine_id: place.machineId, session_id: place.container } }, "local.control.restartSent");
+  return (
+    <>
+      <p>
+        <Button variant="primary" data-control="restart" needsConnection={!io.online()} disabled={action.busy || action.note?.alert === false} onClick={restart}>
+          {t("local.control.restart")}
+        </Button>
+      </p>
+      <ActionNotes action={action} online={io.online()} />
+      <AskDialog action={action} />
+    </>
   );
 }
 

@@ -261,7 +261,7 @@ export function UnsavedCounts({ unsaved }: { unsaved: Unsaved }) {
 
 type StopLeft = NonNullable<ContainerRow["stop_left"]>;
 
-/** 止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行。session-restarts.md の「止める前の支度と強制」） */
+/** 止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行・中断しなかったスーパーバイザー。session-restarts.md の「止める前の支度と強制」） */
 function StopLeftNotes({ left }: { left: StopLeft }) {
   const { t } = useI18n();
   return (
@@ -283,6 +283,11 @@ function StopLeftNotes({ left }: { left: StopLeft }) {
           {t("local.control.left.runs", { runs: left.runs.map((issue) => `#${issue}`).join(" ・ ") })}
         </p>
       )}
+      {left.queue === true ? (
+        <p role="status" data-part="control-left-queue">
+          {t("local.control.left.queue")}
+        </p>
+      ) : null}
     </>
   );
 }

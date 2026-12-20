@@ -27785,6 +27785,10 @@
                           "minimum": 1,
                           "maximum": 9007199254740991
                         }
+                      },
+                      "queue": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": [

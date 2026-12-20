@@ -667,12 +667,14 @@ export const branchName = z.string().max(200).regex(BRANCH_NAME_SHAPE);
 
 // 止める前の支度で済まなかったもの（#1494。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）。unsaved は push できなかったブランチで、
 // コミットはボリュームに残る。repository は作業場所の中のリポジトリのフォルダの名前、reason は protected 保護されたブランチ（develop・main・既定のブランチ）で
-// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号
+// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号。
+// queue は、上限の時間までに中断しなかったスーパーバイザー（ndf supervisor）があったときだけ true。無ければ無い（前の版の nd ランタイムも出さない）
 export const STOP_LEFT_MAX = 32;
 export const unpushedReason = z.enum(["protected", "rejected", "failed"]);
 export const stopLeft = z.strictObject({
   unpushed: z.array(z.strictObject({ repository: z.string().regex(/^[\w.-]{1,100}$/), branch: branchName, reason: unpushedReason })).max(STOP_LEFT_MAX),
   runs: z.array(z.int().min(1)).max(STOP_LEFT_MAX),
+  queue: z.literal(true).optional(),
 });
 export type StopLeft = z.infer<typeof stopLeft>;
 
