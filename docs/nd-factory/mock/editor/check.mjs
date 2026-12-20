@@ -47,7 +47,7 @@ for (const view of ["pc", "phone"]) {
 // 2. 会話のファイルの名前から、その行を開く。編集すると未保存の印が付き、保存で消える
 await page.goto(`${base}?view=pc&scene=edit`);
 await page.click('.msg a[data-open="apps/web/test/login.test.ts"]');
-check("会話のリンクでファイルを開く", (await page.locator(".status").innerText()).includes("apps/web/test/login.test.ts"));
+check("会話のリンクでファイルを開く", (await page.locator(".edstatus").innerText()).includes("apps/web/test/login.test.ts"));
 await page.click("#code");
 await page.keyboard.type("x");
 check("編集で未保存の印が付く", (await page.locator(".ftabs").innerText()).includes("●"));
@@ -69,6 +69,22 @@ await page.click('.mswitch [data-pane="side"]');
 check("スマートフォンでファイルの一覧を出す", await page.locator(".tree").isVisible());
 await page.click('.tree [data-open="README.md"]');
 check("一覧から開くと本文へ戻る", await page.locator("#code").isVisible());
+
+// 6. #1589 のパネルの配置と同じ見出し: 組のタブに「エディター: セッションの名前」、「⋯」で最大化して戻す
+await page.goto(`${base}?view=pc&scene=edit`);
+check("タブの題がエディター: セッションの名前", (await page.locator('[role=tab][aria-selected=true][data-tab="editor"]').innerText()).includes("エディター: sample-app"));
+await page.click("#gmenu");
+await page.click("#maxop");
+check("最大化で会話を隠す", !(await page.locator(".chead").isVisible()));
+await page.dblclick('[data-tab="editor"]');
+check("ダブルクリックで元の大きさに戻す", await page.locator(".chead").isVisible());
+await page.click('[data-tab="progress"]');
+check("同じ組の進捗のタブへ移る", (await page.locator("#progress").isVisible()) && !(await page.locator("#ed").isVisible()));
+
+// 7. スマートフォンでは 1 つずつ出し、題に「エディター: セッションの名前」、下端に一覧を置く
+await page.goto(`${base}?view=phone&scene=edit`);
+check("スマートフォンの題", (await page.locator(".single > .title").innerText()).includes("エディター: sample-app"));
+check("スマートフォンの下端の一覧", await page.locator(".bottom").isVisible());
 
 console.log(`NG ${failed} errors ${JSON.stringify(errors)}`);
 await browser.close();

@@ -176,11 +176,11 @@ ndf-home の流れは、次の順に押すと最後まで通せる。
 
 ## エディターのモックを見る
 
-同じサーバーで http://127.0.0.1:8000/editor/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/editor/index.html npm run mock:up` で開く。設計は [軽いエディターに替える](../detail/session-editor.md#軽いエディターに替える承認を待つ設計) にある。パネルの見出しと配置は [#1589](https://github.com/devbasex/nd-factory/issues/1589) のパネルの設計に合わせ、そちらのモックができたら見た目をそろえ直す。
+同じサーバーで http://127.0.0.1:8000/editor/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/editor/index.html npm run mock:up` で開く。設計は [軽いエディターに替える](../detail/session-editor.md#軽いエディターに替える承認を待つ設計) にある。ヘッダー・組ごとのタブの列と「⋯」・フォーカスのある組の線・状態の帯・スマートフォンの 1 つずつの形と下端の帯は、[パネルの配置](../panel-layout.md) のモック（`panels/`）にそろえてある。エディターは進捗と同じ右の組に「エディター: セッションの名前」のタブで開き、タブのダブルクリックか「⋯」の「最大化する」で広げる。
 
-上端の帯で、幅（`?view=` の後に `pc`・`phone`）・配色（`&color=` の後に `light`・`dark`）・場面（`&scene=` の後に `edit`・`search`・`conflict`・`diff`・`readonly`・`stopped`）を選ぶ。実際のフロントには、この帯を出さない。会話のファイルの名前・ツリー・検索の結果を押すとそのファイルを開き、本文を打つとタブに未保存の印が付き、「保存」か Ctrl+S で消える。
+上端の帯で、幅（`?view=` の後に `pc`・`phone`）・配色（`&color=` の後に `light`・`dark`）・場面（`&scene=` の後に `edit`・`search`・`conflict`・`diff`・`readonly`・`stopped`）と、最大化（PC だけ）を選ぶ。実際のフロントには、この帯を出さない。会話のファイルの名前・ツリー・検索の結果を押すとそのファイルを開き、本文を打つとタブに未保存の印が付き、「保存」か Ctrl+S で消える。
 
-モックを直したら、`node docs/nd-factory/mock/editor/check.mjs http://127.0.0.1:8000/editor/index.html` を打つ。2 つの幅・明暗・6 つの場面ではみ出さないこと、スマートフォンで押す所が 44 px 以上あること、上の流れを押せることを確かめる。最後の行が `NG 0 errors []` なら通っている。写しは `editor/shots/` に書き、Git には入れない。
+モックを直したら、`node docs/nd-factory/mock/editor/check.mjs http://127.0.0.1:8000/editor/index.html` を打つ。2 つの幅・明暗・6 つの場面ではみ出さないこと、スマートフォンで押す所が 44 px 以上あること、上の流れと、タブの題・最大化して戻す・進捗のタブへ移る・スマートフォンの題と下端の帯を押せることを確かめる。最後の行が `NG 0 errors []` なら通っている。写しは `editor/shots/` に書き、Git には入れない。
 
 ## 古いモック
 
