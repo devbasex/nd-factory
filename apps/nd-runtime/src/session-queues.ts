@@ -6,6 +6,7 @@ import {
   QUEUE_REASON_MAX,
   QUEUE_RUNS_MAX,
   QUEUE_STEPS_MAX,
+  QUEUE_TALKS_MAX,
   QUEUE_TITLE_MAX,
   type QueueItem,
   queueItem,
@@ -14,6 +15,8 @@ import {
   type QueueRunTarget,
   type QueueStep,
   queueStep,
+  type QueueTalk,
+  queueTalk,
   type SessionQueue,
   sessionQueue,
 } from "@nd-factory/contracts/rows/local";
@@ -112,6 +115,8 @@ const statusOutput = z.looseObject({
     concurrency: looseInt,
     running: looseInt,
     repos: z.array(z.unknown()).nullish().catch(null),
+    // 項目が無い（12.4.25 より前の NDF）と、形の違うものを分ける
+    talks: z.array(z.unknown()).optional().catch(undefined),
   }),
   items: z.array(z.unknown()),
 });
@@ -155,6 +160,19 @@ const runItemSchema = z.looseObject({
   started_at: z.iso.datetime({ offset: true }).nullish().catch(null),
   updated_at: z.iso.datetime({ offset: true }),
   step_progress: z.array(z.unknown()).optional().catch(undefined),
+});
+
+const looseTime = z.iso.datetime({ offset: true }).nullish().catch(null);
+/** NDF の `talks` の 1 件（talks.schema.json）。会話ログのパス（transcript）は、有るかだけを読む */
+const talkSchema = z.looseObject({
+  key: z.string(),
+  form: z.string(),
+  session: looseText,
+  transcript: looseText,
+  started_at: z.iso.datetime({ offset: true }),
+  ended_at: looseTime,
+  keep_until: looseTime,
+  calls: z.array(z.looseObject({ step: looseText, fallback: looseText })).catch([]),
 });
 
 /** 人の読む文。秘密の形に当たる行を伏せてから切る（切ってから伏せると、切れ目で形が崩れた秘密を見逃す） */
@@ -222,6 +240,33 @@ function stepOf(raw: unknown): QueueStep | null {
   });
   return step.success ? step.data : null;
 }
+
+/** 会話の要約の 1 件。工程は呼んだ順に重ねずに並べ、替えた理由は最後のものを取る。key が keep に当たらないか、形が違えば null */
+function queueTalkOf(raw: unknown, keep: (key: string) => boolean): QueueTalk | null {
+  const parsed = talkSchema.safeParse(raw);
+  if (!parsed.success || !keep(parsed.data.key)) return null;
+  const { form, session, transcript, started_at, ended_at, keep_until, calls } = parsed.data;
+  const iso = (at: string | null | undefined): string | null => (at == null ? null : new Date(at).toISOString());
+  const fallback = calls.findLast((call) => call.fallback != null && call.fallback !== "")?.fallback;
+  const talk = queueTalk.safeParse({
+    form: word(form),
+    session: session == null || session === "" ? null : cut(session, 128),
+    steps: [...new Set(calls.flatMap(({ step }) => (step == null || step === "" ? [] : [cut(step, 64)])))].slice(0, QUEUE_STEPS_MAX),
+    started_at: iso(started_at),
+    ended_at: iso(ended_at),
+    keep_until: iso(keep_until),
+    transcript: transcript != null && transcript !== "",
+    fallback: fallback == null ? null : word(fallback),
+  });
+  return talk.success ? talk.data : null;
+}
+
+/** 会話の要約の並び。NDF が `talks` を返さなければ null */
+const talksOf = (raw: readonly unknown[] | undefined, keep: (key: string) => boolean): QueueTalk[] | null =>
+  raw === undefined ? null : raw.flatMap((one) => queueTalkOf(one, keep) ?? []).slice(0, QUEUE_TALKS_MAX);
+
+/** 計画の判断の会話のキー（`supervisor:<リポジトリ>:judge`） */
+const isJudgeTalk = (key: string): boolean => key.startsWith("supervisor:") && key.endsWith(":judge");
 
 /** 実行のトークン量。量を返さない版と、まだ使っていない実行では undefined */
 function runTokensOf(raw: z.infer<typeof runTokensSchema> | undefined): QueueRun["tokens"] {
@@ -334,8 +379,12 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     concurrency: atLeast(metrics.concurrency, 1),
     running: atLeast(metrics.running, 0),
     items: planned,
+    ...withTalks(talksOf(metrics.talks, isJudgeTalk)),
   };
 }
+
+/** 計画の判断の会話の要約。NDF が返さなければ付けない */
+const withTalks = (talks: QueueTalk[] | null): { talks?: QueueTalk[] } => (talks === null ? {} : { talks });
 
 /** まだ読んでいない clone の origin を 1 回で読み、`origins` に覚える。読めなければ（コンテナの中で打てない）次の回に読み直す */
 async function readOrigins(exec: Exec, paths: readonly string[], origins: IssueFacts["origins"]): Promise<void> {
@@ -372,18 +421,25 @@ async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, now
   return { value: { runs: newestFirst(runs), main: output.main === true } };
 }
 
-/** 1 件の工程ごとの経過。読めなければ null。読めて、NDF が項目を返さなければ unsupported */
-async function readSteps(exec: Exec, repo: Repo, issue: number): Promise<QueueStep[] | "unsupported" | null> {
+/** 1 件を指して読んだ値。steps は工程ごとの経過で、NDF が項目を返さなければ unsupported。talks は会話の要約で、NDF が返さなければ null */
+type Detail = { readonly steps: QueueStep[] | "unsupported"; readonly talks: QueueTalk[] | null };
+
+/** 1 件の工程ごとの経過と会話の要約。読めなければ null */
+async function readDetail(exec: Exec, repo: Repo, issue: number): Promise<Detail | null> {
   const read = await readNdfIn(exec, repo, "run", "--status", String(issue));
   if (!read.ok) return null;
   const item = z.looseObject({ items: z.array(z.unknown()) }).safeParse(read.json).data?.items.find((raw) => queueRunOf(repo.name, raw)?.issue === issue);
   const run = item === undefined ? null : queueRunOf(repo.name, item);
-  return run === null ? null : (run.steps ?? "unsupported");
+  if (run === null) return null;
+  const raw = z.looseObject({ talks: z.array(z.unknown()).optional().catch(undefined) }).parse(item).talks;
+  return { steps: run.steps ?? "unsupported", talks: talksOf(raw, (key) => key.startsWith("run:")) };
 }
 
-/** 送る工程ごとの経過と、無いときの理由。読まなかったか読めなかったものは not_read */
-const stepsOf = (read: QueueStep[] | "unsupported" | null | undefined): Pick<QueueRun, "steps" | "steps_missing"> =>
-  Array.isArray(read) ? { steps: read } : { steps: null, steps_missing: read === "unsupported" ? "unsupported" : "not_read" };
+/** 送る工程ごとの経過と、無いときの理由と、会話の要約。読まなかったか読めなかったものは not_read で、会話の要約を付けない */
+const detailOf = (read: Detail | null | undefined): Pick<QueueRun, "steps" | "steps_missing" | "talks"> =>
+  read == null
+    ? { steps: null, steps_missing: "not_read" }
+    : { ...(Array.isArray(read.steps) ? { steps: read.steps } : { steps: null, steps_missing: "unsupported" as const }), talks: read.talks };
 
 /** リポジトリの GitHub から読めた値。サブリポジトリの分は、初めて読むときに作る */
 function factsOf(facts: IssueFacts, repo: Repo): RepoFacts {
@@ -522,8 +578,8 @@ export async function readSessionQueue(
     ...found.filter(isViewed),
     ...found.filter((one) => !isViewed(one) && DETAIL_RESULTS.has(one.run.result)).sort((a, b) => Number(b.run.result === "running") - Number(a.run.result === "running")),
   ].slice(0, DETAILS_MAX);
-  const steps = new Map<RepoRun, QueueStep[] | "unsupported" | null>();
-  for (const one of detailed) steps.set(one, await readSteps(exec, one.repo, one.run.issue));
+  const details = new Map<RepoRun, Detail | null>();
+  for (const one of detailed) details.set(one, await readDetail(exec, one.repo, one.run.issue));
   // 最後に読む。読む間にコンテナが止まっていれば、ここまでに読めた値も欠けているので送らない
   const marks = await readStopMarks(exec);
   if (marks === null) return null;
@@ -537,7 +593,7 @@ export async function readSessionQueue(
       ...run,
       ...githubOf(run.repo),
       title: known.titles.get(run.issue) ?? null,
-      ...stepsOf(steps.get(one)),
+      ...detailOf(details.get(one)),
       ...(main && marks.interrupted(run) ? { interrupted: true as const } : {}),
       ...(problem === undefined ? {} : { continue_problem: problem }),
       // 読めていない実行には付けない。API は、付いていない止まりを会話へ頼まない（#1307）
