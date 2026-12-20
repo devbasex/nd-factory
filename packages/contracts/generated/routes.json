@@ -631,6 +631,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_containers/restart",
+    "operation": "session_containers.restart",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_containers/rename",
     "operation": "session_containers.rename",
     "endpoint": "user"

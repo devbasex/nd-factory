@@ -32,6 +32,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.create",
   "session_containers.stop",
   "session_containers.resume",
+  "session_containers.restart",
   "session_containers.delete",
   "session_runs.continue",
   "session_runs.dismiss",

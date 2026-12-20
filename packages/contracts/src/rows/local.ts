@@ -560,6 +560,8 @@ export const sessionProblemCode = z.enum([
   "visibility_changed",
   "hand_failed",
   "hand_unknown",
+  // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
+  "resume_refused",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
@@ -714,6 +716,8 @@ export const sessionContainerRow = overwriteRow(1, {
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
+  // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
+  restart_at: utcDateTime.optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い。始める段階 handoff で、マシンがこの文書を受け取って置く
   continue_from: continueFrom.optional(),
   state: sessionContainerState,

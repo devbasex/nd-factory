@@ -52,6 +52,7 @@ describe("画面マップの表", () => {
       "session_containers.list",
       "session_containers.stop",
       "session_containers.resume",
+      "session_containers.restart",
       "session_containers.rename",
       "session_containers.delete",
       "session_secrets.list",
