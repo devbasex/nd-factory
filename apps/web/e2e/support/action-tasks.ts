@@ -11,6 +11,7 @@ export const ACTION_TASKS = [
   { name: "M5 PC の登録を解除する", actions: 5 },
   { name: "A5 通知に詳しい内容を出す", actions: 5 },
   { name: "T3 プロジェクトを作成する", actions: 5 },
+  { name: "F1 サインインから最初のセッションを始めるまで（1 人目のオーナー・リポジトリ 1 つ・GitHub と Claude 1 件）", actions: 14 },
   { name: "S1 新しいセッションを始める", actions: 2 },
   { name: "S5 セッションを停止する", actions: 2 },
   { name: "S6 停止中のセッションを再開する（いつも渡すシークレットだけ）", actions: 1 },

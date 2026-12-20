@@ -1323,15 +1323,13 @@
         },
         "github": {
           "title": "Connect GitHub",
-          "lead": "Install the GitHub App and choose the repositories to develop in. You do this in \"GitHub connection\" in the settings, then come back with \"Setup\" on the left.",
-          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait.",
-          "action": "Connect GitHub"
+          "lead": "Install the GitHub App and choose the repositories to develop in. When you finish on GitHub, you come back here and the connection is done.",
+          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait."
         },
         "machine": {
           "title": "Register a machine",
           "lead": "Claude sessions run in containers on your machine. Register one computer or a server you can reach over SSH.",
           "terminal": "This is the only time you use a terminal: you run one command.",
-          "action": "Register a machine",
           "fix": "Fix the environment"
         },
         "auth": {
@@ -1341,8 +1339,16 @@
         },
         "session": {
           "title": "Start your first session",
-          "lead": "Choose a repository and start a session. After it starts, it suggests what to do first based on the repository.",
-          "action": "Start a session"
+          "lead": "Start a session as follows. After it starts, it suggests what to do first based on the repository.",
+          "action": "Start a session",
+          "createAction": "Create the project and start a session",
+          "createPlan": "Creates the project \"{{project}}\" (main repository {{repository}}) and starts on {{machine}}.",
+          "startPlan": "Starts the project \"{{project}}\" (main repository {{repository}}) on {{machine}}.",
+          "repository": "Main repository",
+          "change": "Change",
+          "noMachine": "no machine available",
+          "noProject": "Your team has no project yet. Once a team owner creates one, you can start here.",
+          "noRepository": "No repository is chosen in the GitHub connection. Choose repositories in \"GitHub connection\" in the settings."
         }
       },
       "later": {

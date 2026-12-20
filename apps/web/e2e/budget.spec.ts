@@ -5,6 +5,7 @@ import { resetDevice } from "./support/combos.ts";
 import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
+import { CONFIRM_CODE, firstSetupWorld } from "./support/first-setup.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 手数の目標の 9 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
@@ -267,6 +268,9 @@ const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
 const CLAUDE_LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e802";
 const GITHUB_SITE = "https://github.com/login/device";
 const CLAUDE_SITE = "https://claude.ai/oauth/authorize?code=true&state=example";
+// NDF の認証で、GitHub と Claude の許可のページを開くボタンの名前（M2 と F1）。文言はほかの製品のページを指す
+const OPEN_GITHUB = "コードをコピーして許可の画面を開く";
+const OPEN_CLAUDE = "許可の画面を開く";
 
 // 押して開いた外のページの URL を、タブを開かずに記録する
 async function recordOpened(page: Page): Promise<() => Promise<string[]>> {
@@ -342,7 +346,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(next).toBeVisible({ timeout: 10_000 });
     await user.press(next);
     const setup = main(page).locator('[data-part="auth-setup-wizard"]');
-    const github = setup.getByRole("button", { name: "コードをコピーして許可の画面を開く" });
+    const github = setup.getByRole("button", { name: OPEN_GITHUB });
     await expect(github).toBeVisible({ timeout: 10_000 });
     await user.press(github);
     expect(await opened()).toEqual([GITHUB_SITE]);
@@ -350,7 +354,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // 相手のサービスで許可して戻る
     approveGithub();
-    const claude = setup.getByRole("button", { name: "許可の画面を開く", exact: true });
+    const claude = setup.getByRole("button", { name: OPEN_CLAUDE, exact: true });
     await user.waitBack(claude);
     expect(world.calls.filter((c) => c.name === "ndf_auth_logins.create").map((c) => c.item)).toMatchObject([
       { machine_id: MACHINE, kind: "github" },
@@ -424,6 +428,60 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(item.getByRole("radio", { name: "メイン" }).nth(2));
     await user.press(item.getByRole("button", { name: "作成", exact: true }));
     await expect(main(page).locator('[data-section="danger"]')).toBeVisible();
+  },
+  // サインインから、セットアップの 1 つのページで最後まで進める（fewer-actions.md の「セットアップ」）。
+  // NDF の認証だけは続けて許可（R14）へ移り、そろうとセットアップへ戻る。外の手（GitHub・ターミナル・許可のページ）は数えない
+  "F1 サインインから最初のセッションを始めるまで（1 人目のオーナー・リポジトリ 1 つ・GitHub と Claude 1 件）": async (page, user) => {
+    test.setTimeout(120_000);
+    await stubNetwork(page, { loginReady: true, finishLogin: true });
+    const world = await firstSetupWorld(page);
+    await serveLocal(page, world);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(`${PROD}/`);
+    const step = (id: string) => main(page).locator(`[data-setup-step="${id}"]`);
+    // 1. サインイン
+    await user.press(page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }));
+    // 2. チームの名前が入った欄の「作成」
+    await user.press(step("team").getByRole("button", { name: "作成", exact: true }));
+    // 3. GitHub App のインストール。戻るとセットアップへ戻り、接続まで済む
+    await user.press(step("github").getByRole("button", { name: "GitHub App インストール" }));
+    await expect(step("github")).toHaveAttribute("data-step-state", "done", { timeout: 15_000 });
+    await expect(page).toHaveURL(`${PROD}/setup`);
+    // 4. PC で打つコマンドの「コピー」。5・6. 確認コードを待つ・インストールを待つ
+    await user.press(step("machine").getByRole("button", { name: "コマンドをコピー" }));
+    world.machineSide("found");
+    await user.waitBack(step("machine").locator('[data-part="confirm-code"]').filter({ hasText: CONFIRM_CODE }));
+    world.machineSide("installed");
+    const toAuth = step("auth").getByRole("link", { name: "認証を設定する" });
+    await toAuth.waitFor({ state: "visible", timeout: 15_000 });
+    await user.waitBack(toAuth);
+    // 7. NDF の認証へ。ここから 13 までは NDF の認証の続けて許可（M2）である。移ると押さずに 1 件目が始まる
+    await user.press(toAuth);
+    const wizard = main(page).locator('[data-part="auth-setup-wizard"]');
+    // 8. GitHub はコードを写して許可のページを開く 1 つのボタン。決まった行き先なので、外のリンクの確認は出ない
+    const github = wizard.getByRole("button", { name: OPEN_GITHUB });
+    await expect(github).toBeVisible({ timeout: 10_000 });
+    await user.press(github);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // 9・10. GitHub で許可して戻ると、Claude は入っている名前で始まる。その許可のページを開く
+    world.approveGithub();
+    const claude = wizard.getByRole("button", { name: OPEN_CLAUDE, exact: true });
+    await user.waitBack(claude);
+    await user.press(claude);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // 11. Claude で許可し、認証コードを持って戻る
+    const code = wizard.getByLabel("認証コード");
+    await user.waitBack(code);
+    // 12・13. 認証コードを入れて「登録」。そろうとセットアップへ戻る
+    await user.fill(code, "example-auth-code");
+    await user.press(wizard.getByRole("button", { name: "登録", exact: true }));
+    // 14. 名前・メインのリポジトリ・使う PC を見せた「プロジェクトを作成してセッションを開始」
+    const plan = step("session").locator('[data-part="first-session-plan"]');
+    await expect(plan).toContainText("acme/web", { timeout: 15_000 });
+    await expect(plan).toContainText("acme-pc");
+    await user.press(step("session").getByRole("button", { name: "プロジェクトを作成してセッションを開始" }));
+    await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible({ timeout: 10_000 });
+    expect(world.calls.filter((c) => c.name === "projects.create").map((c) => c.item)).toEqual([expect.objectContaining({ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "web", primary_repository: "acme/web" })]);
   },
   // スマートフォンの幅では、会話の下端の帯の「新しいセッション」から、一覧へ移らずに始める。横に並べる幅では、左の列の「新しいセッション」から始める
   "S1 新しいセッションを始める": async (page, user) => {

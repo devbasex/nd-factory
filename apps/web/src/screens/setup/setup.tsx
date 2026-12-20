@@ -1,5 +1,5 @@
 import { useContext, useState } from "react";
-import { generatePath, Link } from "react-router";
+import { generatePath, Link, useNavigate } from "react-router";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -8,20 +8,25 @@ import { Button } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { SelectField } from "../../ui/select-field.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
-import { NewSessionDialog } from "../local/new-session-dialog.tsx";
+import { machineChoices } from "../local/new-session.ts";
+import { NewSessionDialog, preparingPath } from "../local/new-session-dialog.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
+import { MachineRegisterInline } from "../me-machine-setup.tsx";
+import { availableRepositories, GithubConnect } from "../project-new-github.tsx";
 import { machineNeedsAction } from "../settings/attention.ts";
 import { itemServed } from "../settings/served-items.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
-import { readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
+import { authsReady, type FirstSessionFacts, firstSession, readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
-// R18 サインイン直後のセットアップ（web-screens.md の「サインイン直後のセットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
-// チームの作成のほかは、設定と同じ画面（R9 の GitHub との接続・R20 のマシンの登録・R14 の NDF の認証）へ移る。同じ項目を 2 通りに作らない
+// R18 サインイン直後のセットアップ（web-screens.md の「サインイン直後のセットアップ」・fewer-actions.md の「セットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
+// チームの作成・GitHub App の導入（戻ると R18 へ戻り、接続まで済ませる）・PC の登録・最初のセッションは、R18 の中で済ませる。
+// 部品は設定と同じものを使い、同じ項目を 2 通りに作らない。NDF の認証だけは設定の続けて許可（R14）へ移り、そろうと R18 へ戻る
 
 const TITLES: Record<SetupStepId, MessageKey> = {
   team: "screens.setup.steps.team.title",
@@ -35,9 +40,12 @@ const TITLES: Record<SetupStepId, MessageKey> = {
 const teamPath = (teamId: string, item: string) => `${generatePath(routePath("R9"), { teamId })}?item=${item}`;
 const machinePath = (params: Record<string, string>) => `${routePath("R19")}?${new URLSearchParams(params).toString()}`;
 
-export type SetupProps = { client: RouteClient<"R18">; io: ScreenIo; frame: FrameState; online: boolean };
+// GitHub App の導入とプロジェクトの作成は設定の「チーム」（R9）の、PC の登録は R20 の、セッションの開始は枠（R2）の操作で送る
+type SetupClients = { team: RouteClient<"R9">; machine: RouteClient<"R20">; session: RouteClient<"R2"> };
 
-export function SetupScreen({ client, io, frame, online }: SetupProps) {
+export type SetupProps = { client: RouteClient<"R18">; clients: SetupClients; io: ScreenIo; frame: FrameState; online: boolean };
+
+export function SetupScreen({ client, clients, io, frame, online }: SetupProps) {
   const { t } = useI18n();
   const setup = useContext(SetupContext);
   const feed = useContext(SessionFeedContext);
@@ -46,7 +54,7 @@ export function SetupScreen({ client, io, frame, online }: SetupProps) {
   if (!online) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else if (feed.kind === "error" || feed.kind === "uncached") body = <ErrorNotice code="unavailable" onRetry={feed.reload} />;
   else if (setup.progress === null) body = <Loading />;
-  else body = <Steps progress={setup.progress} setup={setup} feed={feed} frame={frame} action={action} online={online} />;
+  else body = <Steps progress={setup.progress} setup={setup} feed={feed} frame={frame} action={action} online={online} clients={clients} io={io} />;
   return (
     <>
       <TopBar title={t("routes.setup.title")} />
@@ -64,9 +72,11 @@ type StepsProps = {
   frame: FrameState;
   action: ReturnType<typeof useSettingsAction>;
   online: boolean;
+  clients: SetupClients;
+  io: ScreenIo;
 };
 
-function Steps({ progress, setup, feed, frame, action, online }: StepsProps) {
+function Steps({ progress, setup, feed, frame, action, online, clients, io }: StepsProps) {
   const { t } = useI18n();
   const { steps, remaining, path } = progress;
   const owned = (frame.teams ?? []).filter((team) => team.my_role === "owner");
@@ -92,7 +102,7 @@ function Steps({ progress, setup, feed, frame, action, online }: StepsProps) {
               <p className="nd-note">{t("screens.setup.blocked", { step: t(TITLES[step.blockedBy]) })}</p>
             ) : null}
             {step.id === "join" ? <p className="nd-note">{t("screens.setup.steps.join.value", { teams: progress.joined.join(t("screens.setup.separator")) })}</p> : null}
-            {step.state === "open" ? <StepBody id={step.id} setup={setup} feed={feed} frame={frame} action={action} online={online} owned={owned} /> : null}
+            {step.state === "open" ? <StepBody id={step.id} setup={setup} feed={feed} frame={frame} action={action} online={online} owned={owned} clients={clients} io={io} /> : null}
           </li>
         ))}
       </ol>
@@ -135,9 +145,8 @@ function Later({ title, lead, to }: { title: MessageKey; lead: MessageKey; to: s
 
 type BodyProps = Omit<StepsProps, "progress"> & { id: SetupStepId; owned: readonly { team_id: string }[] };
 
-function StepBody({ id, setup, feed, action, online, owned }: BodyProps) {
+function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }: BodyProps) {
   const { t } = useI18n();
-  const [starting, setStarting] = useState(false);
   const go = (to: string, label: MessageKey) => (
     <p>
       <Link className="nd-button" data-variant="primary" to={to}>
@@ -150,31 +159,36 @@ function StepBody({ id, setup, feed, action, online, owned }: BodyProps) {
       return (
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.team.lead")}</p>
-          <CreateTeam action={action} online={online} defaultName={t("screens.team.defaults.name")} onCreated={setup.reload} />
+          <CreateTeam action={action} online={online} defaultName={t("screens.team.defaults.name")} onCreated={setup.reload} inline />
           <p className="nd-note">{t("screens.setup.steps.team.invited")}</p>
         </div>
       );
     case "github": {
+      // GitHub から戻ると R18 へ戻り、導入が 1 つなら選ぶ欄を出さずに結ぶ
       const teamId = owned[0]?.team_id;
       return (
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.github.lead")}</p>
           <p className="nd-note">{t("screens.setup.steps.github.approval")}</p>
-          {teamId === undefined ? null : go(teamPath(teamId, "github"), "screens.setup.steps.github.action")}
+          {teamId === undefined ? null : (
+            <GithubConnect client={clients.team} io={io} teamId={teamId} returnTo={routePath("R18")} back={routePath("R18")} ready={frame.deviceOpening !== true} onLinked={setup.reload} linkSingle />
+          )}
         </div>
       );
     }
     case "machine": {
-      // 動作環境の欠けたマシンがあれば、その項目を開く。無ければ登録
+      // 動作環境の欠けたマシンがあれば、その項目を開く。無ければ、ステップの中で登録する
       const broken = feed.machines.find(machineNeedsAction);
       return (
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.machine.lead")}</p>
           <p className="nd-note">{t("screens.setup.steps.machine.terminal")}</p>
           <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
-          {broken === undefined
-            ? go(routePath("R20"), "screens.setup.steps.machine.action")
-            : go(machinePath({ machine: broken.machine_id, item: "environment" }), "screens.setup.steps.machine.fix")}
+          {broken === undefined ? (
+            <MachineRegisterInline client={clients.machine} io={io} ready={frame.deviceOpening !== true} />
+          ) : (
+            go(machinePath({ machine: broken.machine_id, item: "environment" }), "screens.setup.steps.machine.fix")
+          )}
         </div>
       );
     }
@@ -188,20 +202,91 @@ function StepBody({ id, setup, feed, action, online, owned }: BodyProps) {
       );
     }
     case "session":
-      return (
-        <div className="nd-setup-body">
-          <p>{t("screens.setup.steps.session.lead")}</p>
-          <p>
-            <Button variant="primary" needsConnection={!online} onClick={() => setStarting(true)}>
-              {t("screens.setup.steps.session.action")}
-            </Button>
-          </p>
-          <NewSessionDialog open={starting} onClose={() => setStarting(false)} feed={feed} teamId={null} owned={owned} />
-        </div>
-      );
+      return <FirstSessionBody setup={setup} feed={feed} owned={owned} clients={clients} io={io} online={online} />;
     case "join":
       return null;
   }
+}
+
+type FirstSessionProps = Pick<BodyProps, "setup" | "feed" | "owned" | "clients" | "io" | "online">;
+
+// 最初のセッションを 1 手で始める。プロジェクトが無ければ作ってから始め、作った後に開始が失敗しても、作ったプロジェクトで始め直す（作り直さない）
+function FirstSessionBody({ setup, feed, owned, clients, io, online }: FirstSessionProps) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [created, setCreated] = useState<FirstSessionFacts["created"]>(null);
+  const [changing, setChanging] = useState(false);
+  const returnTo = routePath("R18");
+  const projectAction = useSettingsAction(clients.team, io, { returnTo, failed: "screens.projectNew.states.failed" });
+  const sessionAction = useSettingsAction(clients.session, io, { returnTo, failed: "local.answer.actionFailed", reload: feed.reload });
+  const plan = firstSession({
+    projects: feed.projects,
+    repositories: feed.repositories,
+    owned: owned.map((team) => team.team_id),
+    available: availableRepositories(setup.installations),
+    chosen,
+    created,
+  });
+  const teamId = plan.kind === "create" ? plan.teamId : plan.kind === "start" ? (feed.projects.find((p) => p.project_id === plan.projectId)?.team_id ?? created?.teamId ?? null) : null;
+  const authOf = (machineId: string) => (authsReady(setup.auths.get(machineId)) ? "ready" : setup.auths.has(machineId) ? "missing" : "reading");
+  const machine = machineChoices(feed.machines, teamId, authOf).find((choice) => choice.block === null)?.machine;
+  const busy = projectAction.busy || sessionAction.busy;
+
+  const startIn = (projectId: string, repository: string, machineId: string) =>
+    sessionAction.run("session_containers.create", { machine_id: machineId, repository }, { ids: { project_id: projectId } }, "local.start.started", (item) => {
+      const sessionId = item["session_id"];
+      if (typeof sessionId === "string") void navigate(preparingPath(machineId, sessionId));
+    });
+  const press = () => {
+    if (machine === undefined || busy || !online) return;
+    const machineId = machine.machine_id;
+    if (plan.kind === "start") startIn(plan.projectId, plan.repository, machineId);
+    else if (plan.kind === "create") {
+      const { teamId: team, projectName, repository } = plan;
+      projectAction.run("projects.create", { name: projectName, primary_repository: repository }, { ids: { team_id: team } }, "screens.projectSettings.states.created", (item) => {
+        const projectId = item["project_id"];
+        if (typeof projectId !== "string") return;
+        setCreated({ projectId, teamId: team, projectName, repository });
+        startIn(projectId, repository, machineId);
+      });
+    }
+  };
+
+  return (
+    <div className="nd-setup-body" data-part="first-session" data-plan={plan.kind}>
+      <ActionNotes action={projectAction} online={online} />
+      <ActionNotes action={sessionAction} online={online} />
+      {plan.kind === "none" ? (
+        <p className="nd-note" data-part="first-session-none">
+          {t(owned.length === 0 ? "screens.setup.steps.session.noProject" : "screens.setup.steps.session.noRepository")}
+        </p>
+      ) : (
+        <>
+          <p>{t("screens.setup.steps.session.lead")}</p>
+          {plan.kind === "create" && plan.candidates.length > 1 ? (
+            <SelectField label={t("screens.setup.steps.session.repository")} value={plan.repository} options={plan.candidates.map((repo) => ({ value: repo, label: repo }))} onChange={setChosen} />
+          ) : null}
+          <p data-part="first-session-plan">
+            {t(plan.kind === "create" ? "screens.setup.steps.session.createPlan" : "screens.setup.steps.session.startPlan", {
+              project: plan.projectName,
+              repository: plan.repository,
+              machine: machine?.name ?? t("screens.setup.steps.session.noMachine"),
+            })}
+          </p>
+          <p>
+            <Button variant="primary" needsConnection={!online} disabled={busy || machine === undefined} onClick={press}>
+              {t(plan.kind === "create" ? "screens.setup.steps.session.createAction" : "screens.setup.steps.session.action")}
+            </Button>
+            {plan.kind === "start" ? <Button onClick={() => setChanging(true)}>{t("screens.setup.steps.session.change")}</Button> : null}
+          </p>
+        </>
+      )}
+      <NewSessionDialog open={changing} onClose={() => setChanging(false)} feed={feed} teamId={null} owned={owned} />
+      <AskDialog action={projectAction} />
+      <AskDialog action={sessionAction} />
+    </div>
+  );
 }
 
 /** 左の列の「セットアップ」。途中の間だけ、残りのステップの数を出し、終わると消える */

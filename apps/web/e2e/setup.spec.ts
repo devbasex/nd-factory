@@ -1,11 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { CREATED_SESSION, firstSetupWorld, PROJECT, TEAM } from "./support/first-setup.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 
-// サインイン直後のセットアップ（#630）。最初の 1 人と招待された人の 2 つの道順を最後まで通し、途中で閉じて開き直すと続きから始まる。
+// サインイン直後のセットアップ（#630・#1542）。最初の 1 人と招待された人の 2 つの道順を通し、途中で閉じて開き直すと続きから始まる。
+// 各ステップは R18 の中で済ませ、最初のセッションは 1 手で始める。サインインから最初のセッションまでのアクションの数は budget.spec.ts の F1 が数える。
 // 済んだかは今の状態から決めるので、作り物のサーバーの答えを変えて、設定の画面で済ませた分を表す
 
-const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const OWNER = { team_id: TEAM, name: "acme", my_role: "owner" };
 const MEMBER = { team_id: TEAM, name: "globex", my_role: "member" };
 const AUTHS = (machineId: unknown) => ({
@@ -47,8 +48,8 @@ test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
 });
 
-test("最初の 1 人は、5 つのステップを今の状態から進め、終えると左の列の「セットアップ」が消える", async ({ page }) => {
-  const world = freshWorld([]);
+test("最初の 1 人は、5 つのステップを R18 の中で進め、終えると左の列の「セットアップ」が消える", async ({ page }) => {
+  const world = await firstSetupWorld(page);
   await serveLocal(page, world);
   await signIn(page, "/");
 
@@ -57,53 +58,61 @@ test("最初の 1 人は、5 つのステップを今の状態から進め、終
   await expect(page.getByRole("heading", { name: "nd-factory へようこそ" })).toBeVisible();
   await expect(page.locator("[data-setup-step]")).toHaveCount(5);
   await expect(entry(page)).toContainText("あと 5 ステップ");
-  await expect(step(page, "team")).toHaveAttribute("data-step-state", "open");
   await expect(step(page, "github")).toHaveAttribute("data-step-state", "blocked");
 
-  // 1. チームを作成（設定と同じダイアログ）。作っても R9 へ移らず、次のステップを出す
-  world.replies["teams.list"] = listOf([OWNER]);
-  await step(page, "team").getByRole("button", { name: "チームを作成" }).click();
-  await page.getByRole("dialog", { name: "チームを作成" }).getByRole("button", { name: "作成" }).click();
+  // 1. チームを作成。名前の入った欄の「作成」をその場で押し、ダイアログを開かない。作っても R9 へ移らない
+  await expect(step(page, "team").getByLabel("名前", { exact: true })).not.toHaveValue("");
+  await step(page, "team").getByRole("button", { name: "作成", exact: true }).click();
   await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
   await expect(page).toHaveURL(/\/setup$/);
   // 持ち主のチームができても、サーバーの側の無い月間上限額の入口は「あとで設定できること」に出さない（#958）
   await expect(page.locator(".nd-setup-later")).toContainText("メンバーを招待");
   await expect(page.locator(".nd-setup-later")).not.toContainText("月間上限額");
 
-  // 2. GitHub と接続。承認を待つ間も、マシンの登録へ進める。最初のセッションは待つ
-  await expect(step(page, "github")).toHaveAttribute("data-step-state", "open");
-  await expect(step(page, "github").getByRole("link", { name: "GitHub App 連携を設定する" })).toHaveAttribute("href", `/t/${TEAM}?item=github`);
+  // 2. GitHub App 連携。承認を待つ間も、PC の登録へ進める。最初のセッションは待つ
   await expect(step(page, "machine")).toHaveAttribute("data-step-state", "open");
   await expect(step(page, "session")).toContainText("「GitHub App 連携」を済ませると進められます");
-
-  // 3. マシンを登録（設定から開くのと同じ R20 へ移る）
-  await expect(step(page, "machine").getByRole("link", { name: "PC を登録する" })).toHaveAttribute("href", "/me/machines/new");
-
-  // 設定の画面で 2〜4 を済ませた後に戻ると、最初のセッションへ進める
-  world.replies["github_installations.list"] = listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web"], private_repositories: [], readers: null }]);
-  world.replies["machines.list"] = listOf([world.machine]);
-  world.replies["ndf_auths.get"] = AUTHS(world.machine["machine_id"]);
-  // 最初の画面へ戻ると、セットアップの途中なので R18 へ移り、読み直す（左の列は狭い幅では隠れるので、どの幅でも出るヘッダーから戻る）
-  await page.getByRole("banner").getByRole("link", { name: "nd-factory" }).click();
+  // GitHub から戻ると、設定でなくセットアップへ戻り、選ぶ欄を出さずに接続まで済む
+  await step(page, "github").getByRole("button", { name: "GitHub App インストール" }).click();
+  await expect(step(page, "github")).toHaveAttribute("data-step-state", "done", { timeout: 15_000 });
   await expect(page).toHaveURL(/\/setup$/);
-  await expect(step(page, "auth")).toHaveAttribute("data-step-state", "done", { timeout: 10_000 });
-  await expect(step(page, "session")).toHaveAttribute("data-step-state", "open");
-  await expect(entry(page)).toContainText("あと 1 ステップ");
+  expect(world.calls.filter((c) => c.name === "github_installations.link").map((c) => c.item)).toEqual([expect.objectContaining({ team_id: TEAM, installation_id: 1001, repository_ids: [2001] })]);
 
-  // 5. 最初のセッションを開始（「新しいセッション」と同じダイアログ）
-  await step(page, "session").getByRole("button", { name: "セッションを開始" }).click();
-  await expect(page.getByRole("dialog", { name: "新しいセッション" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  // 3. PC の登録は、R20 へ移らずにステップの中でコマンドを出す
+  await expect(step(page, "machine").locator('[data-part="machine-register"]')).toContainText("nd-runtime setup --code");
+  world.machineSide("installed");
+  await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done", { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/setup$/);
 
-  // セッションができると、セットアップは終わり、左の列から消える
-  world.replies["local_sessions.list"] = listOf([sessionRow()]);
-  await expect(page.getByRole("heading", { name: "セットアップが完了しました" })).toBeVisible({ timeout: 10_000 });
-  await expect(entry(page)).toHaveCount(0);
-  await page.goto("/");
-  await expect(page).not.toHaveURL(/\/setup$/);
+  // 4. NDF の認証は続けて許可（R14）へ移り、押さずに 1 件目を始める（start=1。そこでの操作は budget.spec.ts の F1 が通す）
+  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}&start=1`);
 });
 
-test("招待された人は、チームの作成と GitHub との接続を出さず、参加したチームを見せる", async ({ page }) => {
+test("プロジェクトを作った後にセッションを始められなくても、プロジェクトを残し、同じ所の「セッションを開始」で作り直さずに始める", async ({ page }) => {
+  const world = await firstSetupWorld(page, { sessionFails: 1, authReady: true });
+  world.machineSide("installed");
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  await expect(page).toHaveURL(/\/setup$/);
+  // PC と認証はそろっている。チームと GitHub を済ませる
+  await step(page, "team").getByRole("button", { name: "作成", exact: true }).click();
+  await step(page, "github").getByRole("button", { name: "GitHub App インストール" }).click();
+  const session = step(page, "session");
+  await expect(session).toHaveAttribute("data-step-state", "open", { timeout: 15_000 });
+  await expect(session.locator('[data-part="first-session-plan"]')).toContainText("プロジェクト「web」（メインのリポジトリは acme/web）を作成し、acme-pc で開始します。");
+
+  await session.getByRole("button", { name: "プロジェクトを作成してセッションを開始" }).click();
+  // 開始は断られた。プロジェクトは残り、同じ所に「セッションを開始」が出る
+  const again = session.getByRole("button", { name: "セッションを開始", exact: true });
+  await expect(again).toBeVisible({ timeout: 10_000 });
+  await expect(session.getByRole("button", { name: "プロジェクトを作成してセッションを開始" })).toHaveCount(0);
+  await again.click();
+  await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible({ timeout: 10_000 });
+  expect(world.calls.filter((c) => c.name === "projects.create")).toHaveLength(1);
+  expect(world.calls.filter((c) => c.name === "session_containers.create").map((c) => c.item["project_id"])).toEqual([PROJECT, PROJECT]);
+});
+
+test("招待された人は、チームの作成と GitHub との接続を出さず、チームのプロジェクトで「セッションを開始」だけを押して始める", async ({ page }) => {
   const world = freshWorld([MEMBER]);
   await serveLocal(page, world);
   await signIn(page, "/");
@@ -119,14 +128,28 @@ test("招待された人は、チームの作成と GitHub との接続を出さ
   // 持ち主のチームが無いので、GitHub の導入は読まない
   expect(world.calls.some((c) => c.name === "github_installations.list")).toBe(false);
 
-  // マシンと認証を済ませると、GitHub を待たずに最初のセッションへ進める
+  // マシンと認証を済ませると、GitHub を待たずに最初のセッションへ進める。チームのプロジェクトがあるので作らない
   world.replies["machines.list"] = listOf([world.machine]);
   world.replies["ndf_auths.get"] = AUTHS(world.machine["machine_id"]);
+  world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "globex-web", shared_document_repository: null }]);
+  world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a201", project_id: PROJECT, github_repo: "globex/web", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] }]);
+  world.replies["session_containers.create"] = { ok: true, item: { session_id: CREATED_SESSION, state: "preparing" } };
   await page.reload();
-  await expect(step(page, "session")).toHaveAttribute("data-step-state", "open", { timeout: 10_000 });
+  const session = step(page, "session");
+  await expect(session).toHaveAttribute("data-step-state", "open", { timeout: 10_000 });
+  await expect(session.locator('[data-part="first-session-plan"]')).toContainText("プロジェクト「globex-web」（メインのリポジトリは globex/web）を、acme-pc で開始します。");
+  await expect(session.getByRole("button", { name: "プロジェクトを作成してセッションを開始" })).toHaveCount(0);
+  await session.getByRole("button", { name: "セッションを開始", exact: true }).click();
+  await expect.poll(() => world.calls.filter((c) => c.name === "session_containers.create").map((c) => c.item)).toEqual([expect.objectContaining({ project_id: PROJECT, repository: "globex/web", machine_id: world.machine["machine_id"] })]);
+  expect(world.calls.some((c) => c.name === "projects.create")).toBe(false);
+
+  // セッションができると、セットアップは終わり、左の列から消える
   world.replies["local_sessions.list"] = listOf([sessionRow()]);
+  await page.goto("/setup");
   await expect(page.getByRole("heading", { name: "セットアップが完了しました" })).toBeVisible({ timeout: 10_000 });
   await expect(entry(page)).toHaveCount(0);
+  await page.goto("/");
+  await expect(page).not.toHaveURL(/\/setup$/);
 });
 
 test("途中で閉じて開き直すと、最初の画面から続きのステップが開く", async ({ page }) => {

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { reasonKey } from "../i18n/translate.ts";
@@ -12,7 +12,7 @@ import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { AddAccountForm, AddAccountResult } from "./me-ndf-auth-add.tsx";
 import { accountToAdd, type AuthTarget, connected, type MachineAuths, matchesTarget, type MissingAuth, missingAuths, type SetupRun, setupStep, withTried } from "./me-ndf-auth-steps.ts";
 import { canStopUsing, KIND_KEYS, LoginResult, type NdfAuths, OPEN_STATES, OpenLogin, POLL_MS, saveUnused, titleOf } from "./me-ndf-auths.tsx";
-import { readNdfAuths } from "./setup/setup-feed.ts";
+import { readNdfAuths, SetupContext } from "./setup/setup-feed.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { usePollTargets } from "./shared/poll.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -322,6 +322,14 @@ function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: 
     if (next !== null) startRef.current(next);
     // 始めると tried に入り、段が start でなくなる。同じ認証を 2 度始めない
   }, [next]);
+
+  // セットアップの途中なら、この PC の認証がそろったところでセットアップ（R18）へ戻す。手で戻る 1 手を無くす（fewer-actions.md の「セットアップ」）
+  const inSetup = useContext(SetupContext).active;
+  const navigate = useNavigate();
+  const backToSetup = inSetup && adding === undefined && step.kind === "finished" && !action.busy && !waiting;
+  useEffect(() => {
+    if (backToSetup) void navigate(routePath("R18"));
+  }, [backToSetup, navigate]);
 
   // 追加では、この PC が済むか飛ばすと次の PC へ進む。つながっていない PC も飛ばすが、進んでいるログインは残さない
   const passing = adding !== undefined && !action.busy && !waiting && (step.kind === "finished" || (!canStart && step.kind !== "login"));
