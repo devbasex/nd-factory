@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { SessionFeed } from "../src/screens/local/session-feed.ts";
-import { blockedOf, type Change, type Changes, changesAt, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, latestPull, matchesQuery, type NdfPlace, placesOf, type Pull, rangeText, repositoryValueOf, rowsOfReading, type Scope, SCOPES, type SettingRow, statusOf, unusedKeysOf, valueOfScope, valueText, withDraft } from "../src/screens/ndf-settings-view.ts";
+import { blockedOf, type Change, type Changes, changesAt, compareNdfVersion, currentOf, defaultPlace, draftOf, groupsOf, jsonOfDraft, latestChange, latestPull, matchesQuery, newestReading, type NdfPlace, placeOfScope, placesOf, type Pull, readersOf, repositoryNamesOf, rangeText, repositoryValueOf, rowsOfReading, type Scope, SCOPES, type SettingRow, statusOf, unusedKeysOf, userValueOf, valueOfScope, valueText, withDraft } from "../src/screens/ndf-settings-view.ts";
 
 // ndf設定（R23）の見る場所と行の組み立て（#752）
 
@@ -66,6 +66,70 @@ describe("見る場所", () => {
     expect(defaultPlace(places, { machineId: "mch_x", sessionId: "ses_x" })?.id).toBe("mch_a/acme/web");
     expect(defaultPlace(placesOf({ ...feed, containers: [] }), null)?.id).toBe("mch_a/acme/api");
     expect(defaultPlace([], null)).toBeNull();
+  });
+});
+
+describe("スコープに要る場所（#1571）", () => {
+  const running = { machine_id: "mch_b", session_id: "ses_b", project_id: REPO.projectId, repository: "acme/web", name: "直し", state: "running", consultation: null };
+  const stopped = { ...running, machine_id: "mch_a", session_id: SES, state: "stopped" };
+  const feedOf = (containers: object[]) =>
+    ({
+      machines: [
+        { machine_id: "mch_a", name: "acme-pc", state: "online", paused: false, places: [] },
+        { machine_id: "mch_b", name: "acme-note", state: "online", paused: false, places: [] },
+        { machine_id: "mch_c", name: "acme-mini", state: "online", paused: false, places: [] },
+      ],
+      repositories: [
+        { project_id: REPO.projectId, github_repo: "acme/web" },
+        { project_id: REPO.projectId, github_repo: "acme/api" },
+      ],
+      containers,
+    }) as unknown as SessionFeed;
+  const places = placesOf(feedOf([stopped, running]));
+  const none = { machineId: null, repository: null };
+
+  it("所有PC では「PC だけ」を読み、選んだ PC を保つ", () => {
+    expect(placeOfScope(places, "pc", none)?.id).toBe("mch_a/pc");
+    expect(placeOfScope(places, "pc", { machineId: "mch_b", repository: "acme/api" })?.id).toBe("mch_b/pc");
+  });
+  it("リポジトリの所有PC は、そのリポジトリのセッションのある PC から選び、初めは動いているセッションのある PC にする", () => {
+    expect(repositoryNamesOf(places)).toEqual(["acme/api", "acme/web"]);
+    expect(readersOf(places, "acme/web").map((p) => p.machineId)).toEqual(["mch_a", "mch_b"]);
+    expect(placeOfScope(places, "repo", none)?.id).toBe("mch_b/acme/web");
+    expect(placeOfScope(places, "repo", { machineId: "mch_c", repository: "acme/web" })?.id).toBe("mch_b/acme/web");
+    // 前に選んだ PC が候補にあれば保つ
+    expect(placeOfScope(places, "repo", { machineId: "mch_a", repository: "acme/web" })?.id).toBe("mch_a/acme/web");
+  });
+  it("セッションの無いリポジトリでは、すべての PC を候補にする", () => {
+    expect(readersOf(places, "acme/api").map((p) => p.machineId)).toEqual(["mch_a", "mch_b", "mch_c"]);
+    expect(placeOfScope(places, "repo", { machineId: "mch_c", repository: "acme/api" })?.id).toBe("mch_c/acme/api");
+  });
+  it("リポジトリが 1 つも無ければ、場所は無い", () => {
+    expect(placeOfScope(placesOf({ ...feedOf([]), repositories: [] }), "repo", none)).toBeNull();
+  });
+});
+
+describe("ユーザーのスコープの定義（#1571）", () => {
+  const readingOf = (machine_id: string, ndf_version: string | null, definitions: [] | null, read_at = "2026-01-02T00:00:00.000Z") => ({ machine_id, ndf_version, definitions, read_at });
+
+  it("PC ごとに NDF の版が違えば、いちばん新しい NDF の定義を使う", () => {
+    expect(newestReading([readingOf("mch_a", "12.3.19", []), readingOf("mch_b", "12.10.0", []), readingOf("mch_c", "12.4.0", [])])?.machine_id).toBe("mch_b");
+  });
+  it("定義の届いていない読み取りは使わず、1 つも無ければ null", () => {
+    expect(newestReading([readingOf("mch_a", "12.3.19", []), readingOf("mch_b", "13.0.0", null)])?.machine_id).toBe("mch_a");
+    expect(newestReading([readingOf("mch_b", "13.0.0", null)])).toBeNull();
+  });
+  it("同じ版なら、新しく読んだものを使う", () => {
+    expect(newestReading([readingOf("mch_a", "12.3.19", [], "2026-01-01T00:00:00.000Z"), readingOf("mch_b", "12.3.19", [], "2026-01-02T00:00:00.000Z")])?.machine_id).toBe("mch_b");
+  });
+  it("版は数の並びで比べ、分からない版を古いものとする", () => {
+    expect([compareNdfVersion("12.10.0", "12.9.1") > 0, compareNdfVersion("12.3", "12.3.0") < 0, compareNdfVersion(null, "0.0.1") < 0, compareNdfVersion("12.3.19", "12.3.19")]).toEqual([true, true, true, 0]);
+  });
+  it("ユーザーの値は nd-factory の正本から引き、読めなければ PC に届いた写しから引く", () => {
+    const row = { key: "flow.turns", scope: "repo", value: "5", unused: [{ scope: "user", value: "3", reason: "overridden" }] } as unknown as SettingRow;
+    expect(userValueOf(row, { user_values: [{ key: "flow.turns", value: "4" }] })).toBe("4");
+    expect(userValueOf(row, { user_values: [] })).toBeNull();
+    expect(userValueOf(row, null)).toBe("3");
   });
 });
 
@@ -208,8 +272,10 @@ describe("リポジトリの変更", () => {
     const mine = pull({});
     const all = changesOf([pull({ state: "withdrawn" }), pull({ changes: [{ key: "other", value: "1" }] }), mine, pull({ repository: "acme/api" })]);
     expect(latestPull(all, "flow.turns")).toBe(mine);
-    expect(changesAt(all, { repository: REPO }).pulls).toHaveLength(3);
-    expect(changesAt(all, { repository: null }).pulls).toEqual([]);
+    expect(changesAt(all, { repository: REPO }, "repo").pulls).toHaveLength(3);
+    expect(changesAt(all, { repository: null }, "repo").pulls).toEqual([]);
+    // ユーザーのスコープでは、リポジトリの変更を出さない（#1571）
+    expect(changesAt(all, { repository: REPO }, "user").pulls).toEqual([]);
   });
 
   it("変更をためる。見ていた値に戻したら外す", () => {
