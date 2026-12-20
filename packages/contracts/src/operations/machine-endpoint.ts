@@ -82,6 +82,7 @@ import {
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { secretDescription, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
@@ -105,6 +106,7 @@ const { self: selfSecret } = ownedBy("#754");
 const { self: selfCloud } = ownedBy("#1019");
 const { self: selfHandoff } = ownedBy("#1162");
 const { self: selfDiff } = ownedBy("#819");
+const { self: selfScan } = ownedBy("#1505");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -135,6 +137,9 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
   // 相談の push していない差分。本文とパスは記録に残さない
   selfDiff("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // PC の認証情報の候補を探す依頼を読み、候補を返す。どの依頼に返したかだけを操作の記録に残し、名前と場所は残さない
+  selfScan("machine", "machine.secret_scans.list", "write"),
+  selfScan("machine", "machine.secret_scans.update", "write", { auditKeys: ["machine_id", "scan_ids"] }),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -712,6 +717,8 @@ export const heartbeatResponse = z.object({
   ndf_settings_viewed: containerId.optional(),
   // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ
   has_ndf_setting_changes: z.literal(true).optional(),
+  // まだ候補を返していない、PC の認証情報を探す依頼がある。nd ランタイムは machine.secret_scans.list を呼ぶ
+  has_secret_scans: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
   // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
@@ -795,6 +802,24 @@ export const ndfSettingResultsRequest = z
   .refine((v) => v.results.length > 0 || v.user !== undefined || v.pulls !== undefined, { message: "results・user・pulls のどれかを載せる" });
 export type NdfSettingResultsRequest = z.infer<typeof ndfSettingResultsRequest>;
 export const ndfSettingResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_CHANGE_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+
+// ---- PC の認証情報の候補（#1505。docs/nd-factory/secret-transfer.md の「見つける場所」） ----
+
+// 1 回に渡す、探す依頼の数の上限。残りは次の回に渡す
+export const SECRET_SCAN_BATCH_MAX = 8;
+export const secretScansRequest = z.strictObject({});
+// まだ候補を返していない依頼。nd ランタイムは決めた場所を 1 回読み、どの依頼にも同じ候補を返す
+export const secretScansResponse = z.strictObject({ scans: z.array(z.strictObject({ scan_id: idOf("scn") })).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+export type SecretScansResponse = z.infer<typeof secretScansResponse>;
+// 依頼ごとの候補。候補は名前・種類・場所・大きさ・推す扱いだけで、値の欄を形の上で持たない
+export const secretScanResult = z.strictObject({ scan_id: idOf("scn"), candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX) });
+export type SecretScanResult = z.infer<typeof secretScanResult>;
+export const secretScanResultsRequest = z
+  .strictObject({ scans: z.array(secretScanResult).min(1).max(SECRET_SCAN_BATCH_MAX) })
+  .refine((v) => new Set(v.scans.map((scan) => scan.scan_id)).size === v.scans.length, { message: "scan_id が重なる" });
+export type SecretScanResultsRequest = z.infer<typeof secretScanResultsRequest>;
+// closed は、期限を過ぎたか、もう候補を受けた依頼
+export const secretScanResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 
 // ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
 

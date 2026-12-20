@@ -74,6 +74,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "ndf_setting_changes.create": ONLINE,
   "ndf_setting_changes.withdraw": ONLINE,
   "ndf_setting_pulls.create": ONLINE,
+  "secret_scans.create": ONLINE,
   "local_inputs.create": ONLINE,
   "local_input_images.create": ONLINE,
   "local_inputs.withdraw": ONLINE,

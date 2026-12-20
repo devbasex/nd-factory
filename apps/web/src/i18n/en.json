@@ -1838,6 +1838,46 @@
         }
       }
     },
+    "secretTransfer": {
+      "title": "Transfer from a PC",
+      "lead": "Look for credential candidates on a PC. The PC reads only fixed locations, and only names, kinds, locations, and suggestions are shown here. Values never leave the PC.",
+      "noMachine": "No PC is registered. Register a PC to look for candidates.",
+      "machine": "PC to look on",
+      "pickMachine": "Choose a PC",
+      "scan": "Look on the PC",
+      "rescan": "Look again",
+      "requested": "Asked the PC to look",
+      "waiting": "The PC will look when it connects",
+      "failed": "Could not ask the PC to look",
+      "none": "No candidates were found",
+      "unnamed": "Candidate without a name",
+      "toolLogin": "{{tool}} sign-in",
+      "bytes": "{{bytes}} bytes",
+      "advices": {
+        "copy_one": "Copy ({{count}})",
+        "copy_other": "Copy ({{count}})",
+        "login_one": "Sign in within the session ({{count}})",
+        "login_other": "Sign in within the session ({{count}})",
+        "refused_one": "Cannot copy ({{count}})",
+        "refused_other": "Cannot copy ({{count}})",
+        "unneeded_one": "Not needed ({{count}})",
+        "unneeded_other": "Not needed ({{count}})"
+      },
+      "reasons": {
+        "known_tool": "Name of a tool you can choose when registering",
+        "secret_suffix": "Looks like a secret name",
+        "config_file": "Configuration file of a tool",
+        "ssh_key": "SSH private key. Not selected at first, as old keys or keys for other companies may be mixed in",
+        "session_login": "Sign in again within the session instead of copying",
+        "name_not_allowed": "This name cannot be registered. Use NDF authentication",
+        "cloud_key_not_allowed": "Long-lived cloud keys cannot be registered. Use SSO or your own sign-in",
+        "value_too_long": "Over the size limit. Keep only the items you need",
+        "ndf_auth": "Set up with NDF authentication",
+        "os_keychain": "Cannot copy, as the value is in the OS keychain",
+        "local_setting": "Setting used only on the PC",
+        "not_secret_like": "Does not look like a secret name"
+      }
+    },
     "sharedDocuments": {
       "title": "Location for shared documents",
       "lead": "A dedicated private repository where the team reads reports and diagrams made by AI",

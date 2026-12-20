@@ -140,6 +140,8 @@ const SHAPED: readonly string[] = [
   "session_secrets.give",
   "session_clouds.list",
   "given_secrets.list",
+  "secret_scans.list",
+  "secret_scans.create",
   "spend_caps.update",
   "audit_records.list",
 ];
@@ -216,12 +218,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 136 と自分向けの 24 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(136);
-    expect(SELF_ROUTES).toHaveLength(24);
-    expect(userOps).toHaveLength(136);
-    expect(selfOps).toHaveLength(24);
-    expect(OPERATIONS).toHaveLength(160);
+  it("利用者向けの 138 と自分向けの 26 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(138);
+    expect(SELF_ROUTES).toHaveLength(26);
+    expect(userOps).toHaveLength(138);
+    expect(selfOps).toHaveLength(26);
+    expect(OPERATIONS).toHaveLength(164);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {
@@ -463,6 +465,7 @@ const SAME_TARGETS: Readonly<Record<string, readonly string[] | "item">> = {
   "secrets.create": "item",
   "secrets.update": ["secret_id"],
   "secrets.delete": ["secret_id"],
+  "secret_scans.create": ["machine_id"],
 };
 
 // アイテムの形の枝（オブジェクトか、オブジェクトの和の選択肢）
@@ -482,9 +485,9 @@ describe("同じ対象の決まり", () => {
     }
   });
 
-  it("形の決まった書く操作は 86 件で、決まりが表と一致する", () => {
+  it("形の決まった書く操作は 87 件で、決まりが表と一致する", () => {
     const shapedWrites = OPERATIONS.filter((op) => op.access === "write" && !isPending(op.item));
-    expect(shapedWrites).toHaveLength(86);
+    expect(shapedWrites).toHaveLength(87);
     const actual = Object.fromEntries(shapedWrites.map((op) => [op.name, op.sameTarget]));
     expect(actual).toEqual(SAME_TARGETS);
   });

@@ -22,6 +22,10 @@ import {
   sessionInstructionsResponse,
   authLoginsResponse,
   authReportsResponse,
+  SECRET_SCAN_BATCH_MAX,
+  type SecretScanResult,
+  secretScanResultsResponse,
+  secretScansResponse,
   sessionHandoffGetResponse,
   sessionHandoffsResponse,
   consultationDiffsResponse,
@@ -131,6 +135,7 @@ import { createCloudTokenKeeper } from "./session-cloud-tokens.ts";
 import { createHandoffReceiver, createHandoffSender, readHandoffNote } from "./session-handoffs.ts";
 import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
+import { scanSecretCandidates } from "./secret-scan.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
 import {
@@ -685,6 +690,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProblem: (reason) => log("ndf_auth_problem", { reason }),
   });
   let authLoginsDue = false;
+  // PC の認証情報を探す依頼があると知らされた。探した候補は、返し終えるまで持つ（値は持たない）
+  let secretScansDue = false;
+  let secretScanResults: SecretScanResult[] = [];
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
     ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
@@ -1162,6 +1170,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       consultationDiffsDue: !paused && diffSender.next() !== null,
       authLoginsDue: !paused && authLoginsDue,
       authReportsDue: !paused && (ndfAuths.reports().length > 0 || ndfAuths.statuses() !== undefined),
+      secretScansDue: !paused && secretScansDue,
+      secretScanResultsDue: !paused && secretScanResults.length > 0,
       approvalDue: !paused && nextApproval() !== null,
       runtimeUpdateDue,
       settingsDue: !paused && ndfSettings.due() !== null,
@@ -1563,6 +1573,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (response?.has_approval_answers === true) answersDue = true;
     if (response?.has_session_instructions === true) sessionInstructionsDue = true;
     if (response?.has_auth_logins === true) authLoginsDue = true;
+    if (response?.has_secret_scans === true) secretScansDue = true;
     if (response?.has_runtime_update === true) runtimeUpdateDue = true;
     if (response?.has_ndf_setting_changes === true) settingChangesDue = true;
     if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
@@ -1816,6 +1827,32 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(failed);
   };
 
+  /** PC の認証情報を探す依頼を受け取り、決めた場所を 1 回読む。候補は名前・種類・場所・大きさ・推す扱いだけで、値を読まない（secret-transfer.md の「見つける場所」） */
+  const doSecretScans = async (): Promise<Step> => {
+    secretScansDue = false;
+    const { data, failed } = await exchange("secret_scans", "secret_scans/list", {}, secretScansResponse);
+    if (failed !== null) {
+      secretScansDue = isUnanswered(failed);
+      return handleFailure(failed);
+    }
+    if (data.scans.length > 0) {
+      const candidates = await scanSecretCandidates(io.home);
+      const waiting = new Set(secretScanResults.map((result) => result.scan_id));
+      secretScanResults = [...secretScanResults, ...data.scans.filter((scan) => !waiting.has(scan.scan_id)).map((scan) => ({ scan_id: scan.scan_id, candidates }))];
+      // 数だけを残す。名前と場所は書かない
+      log("secret_scanned", { scans: data.scans.length, candidates: candidates.length });
+    }
+    return await finish(null);
+  };
+
+  /** 探した候補を返す。閉じたと返った依頼（期限切れ・もう受けたもの）も片付ける */
+  const doSecretScanResults = async (): Promise<Step> => {
+    const scans = secretScanResults.slice(0, SECRET_SCAN_BATCH_MAX);
+    const { failed } = await exchange("secret_scan_results", "secret_scans/update", { scans }, secretScanResultsResponse);
+    if (isSettled(failed)) secretScanResults = secretScanResults.filter((result) => !scans.includes(result));
+    return await finish(failed);
+  };
+
   /** 新しい版を受け取り、入れるなら入れ替えて起き直す */
   const doRuntimeUpdate = async (): Promise<Step> => {
     lastRequestKind = "runtime_update";
@@ -1888,6 +1925,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     consultation_diffs: doConsultationDiffs,
     auth_logins: doAuthLogins,
     auth_reports: doAuthReports,
+    secret_scans: doSecretScans,
+    secret_scan_results: doSecretScanResults,
     runtime_update: doRuntimeUpdate,
     settings: doSettings,
     setting_changes: doSettingChanges,

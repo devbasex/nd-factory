@@ -6,6 +6,7 @@ import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
 import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
 import { secretName } from "./secrets.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
@@ -1239,6 +1240,28 @@ export const authStatesRow = overwriteRow(1, {
 export type AuthStatesRow = z.infer<typeof authStatesRow>;
 export const authStatesKey = (row: Pick<AuthStatesRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "AUTHS" });
 
+// ---- PC の認証情報の転送（#1505。docs/nd-factory/secret-transfer.md の「操作と行」） ----
+
+// 探す依頼の進み。requested 画面が依頼した → scanned マシンが候補を返した
+export const secretScanState = z.enum(["requested", "scanned"]);
+export type SecretScanState = z.infer<typeof secretScanState>;
+// 探した結果を残す長さ（秒）。名前と場所はサーバーに 1 日だけ残す
+export const SECRET_SCAN_TTL_SECONDS = 86_400;
+
+// 探す依頼 1 回と、マシンが返した候補（MACHINE#<マシン> / SECRET_SCAN#<依頼の ID>）。上書き。候補は名前・種類・場所・大きさ・推す扱いだけで、値の欄を形の上で持たない
+export const secretScanRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  scan_id: idOf("scn"),
+  state: secretScanState,
+  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  scanned_at: utcDateTime.nullable(),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SecretScanRow = z.infer<typeof secretScanRow>;
+export const secretScanKey = (row: Pick<SecretScanRow, "machine_id" | "scan_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_SCAN#${row.scan_id}` });
+
 // マシンが最後に知らせた開発コンテナの一覧（MACHINE#<マシン> / DEV_CONTAINERS）。上書き
 export const devContainersRow = overwriteRow(1, {
   machine_id: idOf("mch"),
@@ -1334,6 +1357,7 @@ export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndf
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });
 export const ndfPullCodec = rowCodec({ latest: { version: 1, schema: ndfPullRow }, writeVersion: 1, keyOf: ndfPullKey });
+export const secretScanCodec = rowCodec({ latest: { version: 1, schema: secretScanRow }, writeVersion: 1, keyOf: secretScanKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });

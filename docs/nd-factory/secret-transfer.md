@@ -1,6 +1,6 @@
 # PC の認証情報を転送する
 
-利用者が PC で普段使っている認証情報（環境変数・設定のファイル・クラウドと会社の SSO のログイン）を、nd-factory の [シークレット](detail/secrets.md) へ移す設計である（[#1505](https://github.com/devbasex/nd-factory/issues/1505)）。入口は 2 つあり、設定の「シークレット」の「PC から転送」と、「自分の仕事」の会話での相談である。**nd-factory が回す開発のための製品の機能で、設計はオーナーが承認した（2026-12-20）。** [実装の分け方](#実装の分け方) の 1（断る決まりを `packages/contracts` へ移し、1 件 32 KB・合計 256 KB と、4 KB を超える値の AWS Encryption SDK での暗号化）までを作り、[シークレットの管理](detail/secrets.md#保管) へ移した。3 のうち、探す場所の一覧（`secret-sources.json`）・推す扱いの判定・nd ランタイムの読み手（`apps/nd-runtime/src/secret-scan.ts`）を作った。3 の API（`secret_scans.*` と `machine.secret_scans.*`）とハートビートへのつなぎ、2 と 4 から先はまだ無い。すべてを作ったら、決まったことと作りを [シークレットの管理](detail/secrets.md) へ移し、この文書を消す。
+利用者が PC で普段使っている認証情報（環境変数・設定のファイル・クラウドと会社の SSO のログイン）を、nd-factory の [シークレット](detail/secrets.md) へ移す設計である（[#1505](https://github.com/devbasex/nd-factory/issues/1505)）。入口は 2 つあり、設定の「シークレット」の「PC から転送」と、「自分の仕事」の会話での相談である。**nd-factory が回す開発のための製品の機能で、設計はオーナーが承認した（2026-12-20）。** [実装の分け方](#実装の分け方) の 1（断る決まりを `packages/contracts` へ移し、1 件 32 KB・合計 256 KB と、4 KB を超える値の AWS Encryption SDK での暗号化）までを作り、[シークレットの管理](detail/secrets.md#保管) へ移した。3（探す場所の一覧・推す扱いの判定・nd ランタイムの読み手・`secret_scans.*` と `machine.secret_scans.*`・ハートビートの `has_secret_scans`）と、5 のうち設定の「アカウント」で PC に探すよう頼み、候補を出す所までを作った。2・4・6・7 と、5 の残り（チームの置き場・行ごとの設定・確定・結果）はまだ無い。すべてを作ったら、決まったことと作りを [シークレットの管理](detail/secrets.md) へ移し、この文書を消す。
 
 「自分の仕事」は、AI が利用者の代わりに作業を進めるための 1 人のチームである（[自分の仕事を進める場](mission-work.md)）。セッションの中の AI が利用者の代わりに動くには、PC で使っている認証がセッションでも使えないといけない。今は、利用者が画面の「シークレット」に 1 件ずつ手で写すしかない。
 
@@ -265,7 +265,7 @@ sequenceDiagram
 
 | 操作 | 呼べる者 | 中身 |
 | --- | --- | --- |
-| `secret_scans.create` | 本人（人のログイン） | 自分の PC を指して探す依頼を作る。応答は依頼の行の配列 |
+| `secret_scans.create` | 本人（`human_only`） | 自分の PC を指して探す依頼を作る。まだ候補を返していない依頼があれば、新しく作らずにそれを返す。応答は依頼の行の配列 |
 | `secret_scans.list` | 本人 | 探した結果（候補）と、最新の AI の案。委任には 404 |
 | `secret_transfers.create` | 本人（`human_only`） | 確定。候補ごとの登録先を明示する |
 | `secret_transfers.list` | 本人 | 確定と、候補ごとの結果 |
@@ -322,9 +322,9 @@ sequenceDiagram
 | --- | --- | --- |
 | 1 | 断る決まりを `packages/contracts` へ移し、1 件 32 KB・合計 256 KB と AWS Encryption SDK での暗号化（暗号文の行の版を上げる）。作った | 登録できないものの理由（T6） |
 | 2 | 利用者の置き場の名前の行を、渡すプロジェクトごとにする（行の版を上げる） | 同じ名前で中身の違うもの |
-| 3 | `secret-sources.json` と nd ランタイムの読み手、`secret_scans.*` と `machine.secret_scans.*` | 候補の名前・種類・場所・推す扱い（T1・T2・T4・T5） |
+| 3 | `secret-sources.json` と nd ランタイムの読み手、`secret_scans.*` と `machine.secret_scans.*`。作った | 候補の名前・種類・場所・推す扱い（T1・T2・T4・T5） |
 | 4 | `secret_transfers.*`・`secret-intake-fn`・`machine.secret_transfers.*` | 確定した分だけの登録・AI と他人から確定と送信ができない（T2・T3） |
-| 5 | 画面の「PC から転送」と e2e | 画面の受け入れ条件 |
+| 5 | 画面の「PC から転送」と e2e。アカウントの置き場で PC を選び、候補を出す所までを作った | 画面の受け入れ条件 |
 | 6 | `nd-secret-transfer`・`machine.secret_transfer_plans.create`・会話への 1 行・画面の「AI の案」 | 相談で作った案の確定 |
 | 7 | ログと記録と会話に値が残らないことの通しのテスト | T1 |
 

@@ -21,6 +21,7 @@ import { TimeText } from "../ui/time-text.tsx";
 import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
+import { SecretTransfer } from "./secret-transfer.tsx";
 import { SecretList } from "./secrets.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
@@ -296,7 +297,12 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             id: "secrets",
             title: "settings.secrets.title",
             ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
-            body: <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />,
+            body: (
+              <>
+                <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />
+                <SecretTransfer {...{ client, io, returnTo }} />
+              </>
+            ),
           },
           {
             id: "delegations",
