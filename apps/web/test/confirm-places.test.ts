@@ -38,7 +38,6 @@ const KEPT = [
  * 条件によって残すもの（サインイン方法を別のユーザーから移す・送っていない操作があるサインアウトとサインインし直し）は、ConfirmDialog に替えて KEPT へ移した（#1546）
  */
 const RETIRING: Record<string, readonly number[]> = {
-  "screens/ndf-settings-edit.tsx settings.ndf.edit.removeTitle": [1544],
   "screens/project-new-github.tsx screens.projectNew.github.losing.title": [1545],
   "screens/project-settings.tsx screens.projectSettings.withdraw.title": [1545],
   "screens/settings/settings-pane.tsx settings.cancel.title": [1545],
@@ -93,8 +92,8 @@ describe("確認の部品を使う所", () => {
     expect(dialogsIn("x.tsx", '<><ConfirmDialog reason="lost" title="a" /><ConfirmDialog title="b" /></>').map((use) => use.reason)).toEqual(["lost", null]);
   });
 
-  it("やめた確認は、確認の部品を使う所に残っていない（#1543）", () => {
-    const retired = ["screens/me-machines.tsx screens.me.machines.teams.offTitle", "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle"];
+  it("やめた確認は、確認の部品を使う所に残っていない（#1543・#1544）", () => {
+    const retired = ["screens/me-machines.tsx screens.me.machines.teams.offTitle", "screens/me-ndf-auths.tsx settings.machines.auth.removeTitle", "screens/ndf-settings-edit.tsx settings.ndf.edit.removeTitle"];
     expect(uses.filter((use) => retired.includes(use.place))).toEqual([]);
   });
 

@@ -7,6 +7,7 @@ import { humanLine, type LocalWorld, listOf, newWorld, pushLines, serveLocal, se
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
 import { CONFIRM_CODE, firstSetupWorld } from "./support/first-setup.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { changesOf, MACHINE as NDF_MACHINE, PROJECT as NDF_PROJECT, SES as NDF_SESSION, serveNdfSettings, TURNS } from "./support/ndf-settings-world.ts";
 import { SECRETS_PROJECT, secretsWorld } from "./support/secrets-world.ts";
 
 // 手数の目標の 9 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
@@ -371,6 +372,27 @@ async function openMachineItem(page: Page, user: ActionCounter, id: string): Pro
   return item;
 }
 
+// ndf 設定の作業（N1〜N3）は、本番の配信物と作り物のサーバーで、ホームからアカウント欄の「ndf設定」を開き、キーの一部で検索する。
+// 1 件に絞れると、その行が開いて値の欄が出る
+async function searchNdfSetting(page: Page, user: ActionCounter, scope?: string): Promise<Locator> {
+  const account = page.locator(".nd-account:visible");
+  await expect(account).toBeVisible({ timeout: 10_000 });
+  await user.press(account.getByRole("button").first());
+  await user.press(account.getByRole("link", { name: "ndf設定", exact: true }));
+  if (scope !== undefined) {
+    const chosen = main(page).getByRole("group", { name: "スコープ" }).getByRole("button", { name: scope, exact: true });
+    await user.press(chosen);
+    // 人と同じく、スコープが切り替わったのを見てから検索する。切り替わる前の欄へ打つと、入れた語が切り替えで消える
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+  }
+  await user.fill(main(page).getByLabel("設定を検索"), "fix_turns");
+  const edit = main(page).locator(`[data-ndf-key="${TURNS}"] [data-part="ndf-edit"]`);
+  await expect(edit).toBeVisible();
+  return edit;
+}
+
+const sentNdfChanges = (world: LocalWorld) => world.calls.filter((c) => c.name === "ndf_setting_changes.create").map((c) => c.item);
+
 // どの作業も、会話か一覧を開いている所から始め、終わりの表示まで進める
 const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Promise<void>> = {
   // 「次へ」で続けて許可が始まり、GitHub はコードを写して開く 1 つのボタン、Claude は入っている名前 main で始まる。決まった行き先なので、外のリンクの確認は出ない
@@ -535,6 +557,37 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(secrets.getByRole("button", { name: "登録", exact: true }));
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: SECRET_NAME })]);
+  },
+  "N1 ndf 設定の値を自分のすべての PC で変える（ユーザー）": async (page, user) => {
+    const world = await serveNdfSettings(page);
+    await signIn(page, `${PROD}/`);
+    const edit = await searchNdfSetting(page, user);
+    await user.fill(edit.getByLabel("値（回）"), "4");
+    await user.press(edit.getByRole("button", { name: "保存", exact: true }));
+    await expect(edit).toContainText("変更を保存しました");
+    expect(sentNdfChanges(world)).toMatchObject([{ machine_id: NDF_MACHINE, scope: "user", key: TURNS, value: "4", expected: "3" }]);
+  },
+  // 値の横の「Pull Request を作成」で、変更に加える手を挟まずに 1 回で出す
+  "N2 ndf 設定の値をリポジトリで変える（Pull Request）": async (page, user) => {
+    const world = await serveNdfSettings(page);
+    await signIn(page, `${PROD}/`);
+    const edit = await searchNdfSetting(page, user, "リポジトリ");
+    await user.fill(edit.getByLabel("値（回）"), "8");
+    await user.press(edit.getByRole("button", { name: "Pull Request を作成", exact: true }));
+    await expect(edit).toContainText("PC が Pull Request を作成します");
+    expect(sentItems(world, "ndf_setting_pulls.create")).toMatchObject([{ project_id: NDF_PROJECT, machine_id: NDF_MACHINE, place: NDF_SESSION, changes: [{ key: TURNS, value: "8", expected: "5" }] }]);
+  },
+  // 削除は戻せるので確認を出さない。次に効く値はボタンの横に書いてある
+  "N3 ndf 設定のユーザーの値を削除する": async (page, user) => {
+    const world = await serveNdfSettings(page);
+    await signIn(page, `${PROD}/`);
+    const edit = await searchNdfSetting(page, user);
+    await expect(edit.locator('[data-part="ndf-remove-note"]')).toBeVisible();
+    world.replies["ndf_setting_changes.get"] = changesOf([], { user_values: [] });
+    await user.press(edit.getByRole("button", { name: "値を削除", exact: true }));
+    await expect(edit).toContainText("値の削除を保存しました");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(sentNdfChanges(world)).toMatchObject([{ scope: "user", key: TURNS, value: null, expected: "3" }]);
   },
   // サインインから、セットアップの 1 つのページで最後まで進める（fewer-actions.md の「セットアップ」）。
   // NDF の認証だけは続けて許可（R14）へ移り、そろうとセットアップへ戻る。外の手（GitHub・ターミナル・許可のページ）は数えない
