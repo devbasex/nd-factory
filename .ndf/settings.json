@@ -41,8 +41,8 @@
   "verify": {
     "environments": {
       "staging-screen": {
-        "about": "nd-factory の検証環境の画面（develop の反映先）。検証用の利用者でログインできる。検証用の利用者は、検証用の PC（Linux と macOS）を登録したチームと非公開のリポジトリを持ち、画面からその PC でセッションを始め・止め・再開できる。オーナーの本物のアカウントとセッションには触れない。URL はリポジトリと Issue に書かない",
-        "reach": "playwright。環境変数 VERIFY_BROWSER_LOGIN が指す JSON のファイルの url・username・password・totp_secret でログインする（値は出力・Issue・コミットに書かない）",
+        "about": "nd-factory の検証環境の画面（develop の反映先）。検証用の利用者でログインできる。検証用の利用者は、検証用の PC（Linux と macOS）を登録したチームと非公開のリポジトリを持ち、画面からその PC でセッションを始め・止め・再開できる。検証用の PC の検証用の OS ユーザーには、準備で作り物の環境変数 NDF_VERIFY_TRANSFER_TOKEN（値は ndf-verify-transfer-fake）をシェルの設定に置いてあり、PC から転送の確かめに使える。オーナーの本物のアカウントとセッションには触れない。URL はリポジトリと Issue に書かない",
+        "reach": "playwright。環境変数 VERIFY_BROWSER_LOGIN が指す JSON のファイルの url・username・password・totp_secret でログインする（値は出力・Issue・コミットに書かない）。PC から転送は、検証用の PC のシェルに入らず（SSH は使わない）、準備で置いた作り物の NDF_VERIFY_TRANSFER_TOKEN だけで確かめる。(1) メニュー: 設定の「アカウント」の「シークレット」の「PC から転送」で検証用の PC を選び、候補に NDF_VERIFY_TRANSFER_TOKEN が値を出さずに出ることを見て、その 1 行だけを選んで確定し、行の結果が登録になることを読む。(2) 相談: 検証用の利用者の「ndf-home」のセッションの会話で、NDF_VERIFY_TRANSFER_TOKEN だけを転送する案を作るよう頼み、フロントの「AI の案」を読んで確定する。確定の前にシークレットの一覧に増えていないことも見る。(3) 読めること: (1) と (2) のそれぞれの後に、名前の頭が ndf-verify- のセッションを、登録したシークレットを選んで新しく始め、会話で Claude に [ \"$NDF_VERIFY_TRANSFER_TOKEN\" = ndf-verify-transfer-fake ] && echo 一致 を打たせて出力を読む（値そのものは出させない）。次の確かめの前に、登録したシークレットと始めたセッションを消す。候補に NDF_VERIFY_TRANSFER_TOKEN が出ないとき（準備の前）は、届く手段が無いとして止める。検証用の PC のシェルの設定は変えない",
         "parallel": 1,
         "needs_env": ["VERIFY_BROWSER_LOGIN"]
       },
