@@ -807,6 +807,19 @@
         "save": "設定を保存する",
         "saved": "設定を保存しました"
       },
+      "theme": {
+        "names": {
+          "standard": "標準（OS の明暗に合わせる）",
+          "light-modern": "Light Modern（ライト）",
+          "quiet-light": "Quiet Light（ライト）",
+          "solarized-light": "Solarized Light（ライト）",
+          "dark-modern": "Dark Modern（ダーク）",
+          "monokai": "Monokai（ダーク）",
+          "solarized-dark": "Solarized Dark（ダーク）"
+        },
+        "saved": "配色テーマを保存しました",
+        "reverted": "配色テーマを保存できなかったので、前の配色テーマに戻しました。{{reason}}"
+      },
       "locales": {
         "ja": "日本語",
         "en": "English"
@@ -2365,6 +2378,10 @@
         "required": "タイムゾーンを選んでください",
         "tooLong": "タイムゾーンの名前が長すぎます",
         "invalid": "タイムゾーンを選び直してください"
+      },
+      "color_theme": {
+        "label": "配色テーマ",
+        "invalid": "配色テーマを選び直してください"
       }
     },
     "machines_create": {

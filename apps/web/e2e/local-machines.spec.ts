@@ -95,6 +95,7 @@ const USER = {
   display_name: "acme",
   locale: "ja",
   conversation_language: "ja",
+  color_theme: "standard",
   time_zone: "Asia/Tokyo",
   created_at: "2026-01-02T03:04:05.000Z",
   logins: [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false }],

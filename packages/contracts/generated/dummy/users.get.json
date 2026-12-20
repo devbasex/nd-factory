@@ -9,6 +9,7 @@
         "locale": "ja",
         "conversation_language": "ja",
         "time_zone": "Asia/Tokyo",
+        "color_theme": "standard",
         "created_at": "2026-01-02T03:04:05.000Z",
         "logins": [
           {
@@ -40,6 +41,7 @@
       "locale": "ja",
       "conversation_language": "ja",
       "time_zone": "Asia/Tokyo",
+      "color_theme": "standard",
       "created_at": "2026-01-02T03:04:05.000Z",
       "logins": [
         {
@@ -63,6 +65,7 @@
         "locale": "ja",
         "conversation_language": "ja",
         "time_zone": "Asia/Tokyo",
+        "color_theme": "standard",
         "created_at": "2026-01-02T03:04:05.000Z",
         "logins": [
           {
