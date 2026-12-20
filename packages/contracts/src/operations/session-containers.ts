@@ -226,12 +226,14 @@ const CREATE_FIELDS = z.strictObject({
   // 前のセッションの引継ぎ文書を選んで、その続きから始める。前のセッションが準備の途中か動いていれば、停止の指示を残す
   continue_from: continueFrom.optional(),
 });
-const NO_FIELDS = z.strictObject({});
 // 名前は外せない（空の名前と、自動で変わる名前を持たない）
 const RENAME_FIELDS = z.strictObject({ name: sessionName });
 const RESUME_FIELDS = z.strictObject({ secret_ids: secretIds.optional(), clouds: clouds.optional() });
 const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
-const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional() });
+// 強制（強制再起動・強制停止・強制削除）。止める前の区切りを待たず、会話の ID と止めた実行の番号だけを残して止める（session-restarts.md の「止める前の支度と強制」）
+const force = z.literal(true).optional();
+const STOP_FIELDS = z.strictObject({ force });
+const DELETE_FIELDS = z.strictObject({ confirmed: unsavedWork.optional(), force });
 
 // 実行 1 つを指す。updated_at は画面が見せた最終更新で、その後に動いていれば断る
 const RUN_ITEM = z.strictObject({ ...TARGET, issue: z.int().min(1), updated_at: at });
@@ -308,8 +310,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
     examples: { normal: CREATED.map((c) => one({ session_id: c.session_id, state: c.state })), edge: [] },
   }),
   human("session_containers.stop", ["F30"], "session_containers.list", {}, {
-    fields: NO_FIELDS,
-    item: itemWith(NO_FIELDS, TARGET),
+    fields: STOP_FIELDS,
+    item: itemWith(STOP_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
     examples: { normal: [target(1, "stopping")], edge: [] },
@@ -324,8 +326,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
   }),
   // 停止の指示を残し、止まった知らせを受けたら、今渡している組のまま再開を指示する。動いているセッションだけが受ける。止める前に再開と同じ照らしを通す
   human("session_containers.restart", ["F30"], "session_containers.list", {}, {
-    fields: NO_FIELDS,
-    item: itemWith(NO_FIELDS, TARGET),
+    fields: STOP_FIELDS,
+    item: itemWith(STOP_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
     reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],

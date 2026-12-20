@@ -10,7 +10,7 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
-import { ControlButtons, ControlGroup, ControlItems, ControlNotices, type SessionControl } from "./session-control.tsx";
+import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
@@ -210,10 +210,14 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
                   </MenuItem>
                 </MenuGroup>
                 {control === null ? null : (
-                  <>
-                    <ControlGroup labelKey="local.control.group.session" control={control} only={["restart", "stop"]} after={close} />
-                    <ControlGroup control={control} only={["delete"]} after={close} />
-                  </>
+                  <ForceMode control={control}>
+                    {(force, toggle) => (
+                      <>
+                        <ControlGroup labelKey="local.control.group.session" control={control} only={["restart", "stop"]} after={close} force={force} tail={toggle} />
+                        <ControlGroup control={control} only={["delete"]} after={close} force={force} />
+                      </>
+                    )}
+                  </ForceMode>
                 )}
               </>
             )}

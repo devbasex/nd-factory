@@ -277,6 +277,60 @@ describe("再起動（#1494）", () => {
   });
 });
 
+describe("強制再起動・強制停止・強制削除（#1494）", () => {
+  const forces = (at: ReturnType<typeof setup>, withForces = true) => sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withForces, nowMs: at.now.ms });
+
+  it("強制停止は stop に印を付けて渡し、受けられない前の版には付けない。強制でない指示を出すと印を消す", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.change("stop", session, { force: true })).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect((await forces(at)).instructions).toMatchObject([{ kind: "stop", force: true }]);
+    expect((await forces(at, false)).instructions[0]).not.toHaveProperty("force");
+    await at.report(session, { kind: "stopped" });
+    expect(await at.change("resume", session)).toMatchObject({ ok: true });
+    expect((await forces(at)).instructions[0]).not.toHaveProperty("force");
+    expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${session}` })).not.toHaveProperty("force");
+  });
+
+  it("強制再起動は強制で止め、止まった知らせの後は同じ会話のまま再開を指示する", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.call(human(OWNER), "session_containers.restart", { machine_id: MCH, session_id: session, force: true }, false)).toMatchObject({ ok: true, item: { state: "stopping" } });
+    expect((await forces(at)).instructions).toMatchObject([{ kind: "stop", force: true }]);
+    const notice = { userId: OWNER, clock: at.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(at, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds }) };
+    await sessionReportsCreate(at.db, MCH, [{ session_id: session, generation: 2, kind: "stopped" } as SessionReport], at.now.ms, undefined, notice);
+    const [start] = (await forces(at)).instructions;
+    expect(start).toMatchObject({ kind: "start", generation: 3 });
+    expect(start).not.toHaveProperty("force");
+  });
+
+  it("強制削除も、失われるものの確かめを通らなければ消さない。確かめた数を添えて強制で送り直すと消す", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.change("delete", session, { force: true })).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect((await forces(at)).instructions).toMatchObject([{ kind: "delete", force: true, confirmed: null }]);
+    await at.report(session, { kind: "unsaved", state: "running", unsaved: UNSAVED });
+    expect(await at.list()).toMatchObject([{ state: "running", unsaved: UNSAVED }]);
+    expect(await at.change("delete", session, { force: true, confirmed: UNSAVED })).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect((await forces(at)).instructions).toMatchObject([{ kind: "delete", force: true, confirmed: UNSAVED }]);
+    // 同じ確かめの 2 回目は何も書かず、強制でない削除に替えると新しい指示にする
+    const generation = (await forces(at)).instructions[0]?.generation;
+    await at.change("delete", session, { force: true, confirmed: UNSAVED });
+    expect((await forces(at)).instructions[0]?.generation).toBe(generation);
+    await at.change("delete", session, { confirmed: UNSAVED });
+    expect((await forces(at)).instructions[0]).not.toHaveProperty("force");
+    await at.report(session, { kind: "deleted" });
+    expect(await at.list()).toEqual([]);
+  });
+
+  it("委任（AI のエージェント）からの強制停止は断る", async () => {
+    const at = setup();
+    const session = await at.running();
+    expect(await at.change("stop", session, { force: true }, delegation(OWNER) as never)).toMatchObject({ status: 403 });
+    expect(await at.list()).toMatchObject([{ state: "running" }]);
+  });
+});
+
 describe("断る指示", () => {
   it("ほかの人のマシンと、ほかの人のセッションへの指示を断る。一覧にも出さない", async () => {
     const at = setup();
