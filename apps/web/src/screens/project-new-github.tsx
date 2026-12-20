@@ -46,6 +46,7 @@ const initiallyChosen = (candidate: Candidate, repo: CandidateRepository): boole
 /**
  * 戻ったときに、選ぶ欄を出さずにそのまま結ぶ導入。導入が 1 つで、ほかのチームと結んだリポジトリが無く、GitHub で選んだリポジトリだけを許したとき
  * （single なら、すべてを許したときも）。結ぶのは、GitHub で許したリポジトリのすべて。当たらなければ null で、選ぶ欄を出す
+ * @internal
  */
 export function autoLinked(found: Pick<Verified, "installations">, single: boolean): Candidate | null {
   const only = found.installations.length === 1 ? found.installations[0] : undefined;

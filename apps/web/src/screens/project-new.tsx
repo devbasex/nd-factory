@@ -36,7 +36,7 @@ type Values = { name: string; primary_repository?: string; sub_repositories?: st
 /** 書きかけの入力。name は人が入れた名前で、入れていなければ null（主の名前を入れておく） */
 export type ProjectDraft = { readonly name: string | null; readonly primary: string; readonly subs: readonly string[] };
 
-/** 主のリポジトリの名前（owner/name の name）。名前の欄に入れておく */
+/** 主のリポジトリの名前（owner/name の name）。名前の欄に入れておく @internal */
 export const nameOfRepository = (repo: string): string => repo.slice(repo.indexOf("/") + 1);
 
 type Props = RouteScreenProps<"R9"> & {
