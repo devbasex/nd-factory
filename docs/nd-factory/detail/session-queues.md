@@ -1,7 +1,6 @@
 ---
 covers:
   - "apps/nd-runtime/src/session-queues.ts"
-  - "apps/nd-runtime/test/session-queues.test.ts"
   - "apps/api/src/modules/local/queue-views.ts"
   - "apps/api/src/modules/local/queue-asks.ts"
 ---
