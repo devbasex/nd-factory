@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { approvalLines, ndApprovalsCommand, OVERLAP_MARK } from "../src/approvals-preview.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
-import { readSessionApprovals, type SessionPlace } from "../src/session-approvals.ts";
+import { readSessionApprovals, readSessionApprovalsOr, type SessionPlace, waitingPlaces } from "../src/session-approvals.ts";
 
 // コンテナの中の `nd-approvals`（#1372）。nd ランタイムが画面へ送る承認の行と同じ件数・中身を、1 行ずつ出す
 
@@ -20,11 +20,11 @@ const ASK = { version: 1, id: "0123456789abcdef0123456789abcdef", source: "ndf-a
 const VERIFY = { version: 1, id: "fedcba9876543210fedcba9876543210", kind: "verification", source: "ndf-ask:verification", request: { title: "画面で絞り込めること", target: { ref: "#6479", title: "絞り込み", version: "1.2.0" }, purpose: "済むと #6479 を閉じられる", why_you: "本物の画面が要る", cost: "約 5 分", preparation: "なし", steps: [{ open: "一覧", do: "絞り込む", expect: "1 行になる" }], rollback: "なし" }, repo: CLONE, session: null, asked_at: "2026-12-19T09:00:00+09:00", state: "waiting" };
 
 /** コンテナの中の偽のコマンド。`ndf run --status`・`ndf supervisor --status`・`ndf ask list` に、渡した行を返す */
-function inContainer({ runs = [] as unknown[], plans = [] as unknown[], asks = [] as unknown[] } = {}): SessionPlace["run"] {
+function inContainer({ runs = [] as unknown[], plans = [] as unknown[], asks = [] as unknown[], planVersion = 1 as unknown } = {}): SessionPlace["run"] {
   const ndf: CommandRunner = async (args) => {
     if (args[0] === "--version") return { code: 0, stdout: "ndf 12.4.14\n", stderr: "" };
     if (args.includes("ask")) return json({ status: "ok", items: asks, metrics: { ask_version: 1 } });
-    if (args.includes("--status")) return json({ items: args.includes("supervisor") ? plans : runs, metrics: { status_version: 1 } });
+    if (args.includes("--status")) return json({ items: args.includes("supervisor") ? plans : runs, metrics: { status_version: args.includes("supervisor") ? planVersion : 1 } });
     return json({ status: "ok", items: [], metrics: {} });
   };
   return (command) => (command === "git" ? async () => ({ code: 0, stdout: "git@github.com:acme/web.git\n", stderr: "" }) : command === "sh" ? async () => ({ code: 0, stdout: "web", stderr: "" }) : ndf);
@@ -80,6 +80,26 @@ describe("nd-approvals", () => {
     const { out } = await run(inContainer({ plans: [PLAN_SAME] }));
     expect(out.join("\n")).not.toContain(SECRET);
     expect(out.join("\n")).toContain("[redacted]");
+  });
+
+  it("計画の形の版を知らなければ、0 行と言わず、読めないことと更新が要ることを出して 1 で終わる（#1608）", async () => {
+    const { code, out, err } = await run(inContainer({ runs: [RUN], plans: [PLAN], planVersion: 3 }));
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err.join("\n")).toContain("0 行とは限りません");
+    expect(err.join("\n")).toContain("NDF か nd ランタイムを更新してください");
+  });
+
+  it("計画の形の版を知らなければ、そのコンテナを送る待ちに載せず（サーバーは前の依頼を保つ）、版を読めないと添える（#1608）", async () => {
+    const read = await readSessionApprovalsOr([{ container_id: SESSION, run: inContainer({ runs: [RUN], plans: [PLAN], planVersion: 3 }) }]);
+    expect(waitingPlaces(read.places)).toEqual([]);
+    expect(read.unread).toEqual([{ container_id: SESSION, reason: "version" }]);
+  });
+
+  it("計画の形の版 2 からも、計画の行を出す（#1608）", async () => {
+    const { code, out } = await run(inContainer({ plans: [PLAN], planVersion: 2 }));
+    expect(code).toBe(0);
+    expect(out.at(-1)).toBe("承認の行: 1 行（重なり: 0 行）");
   });
 
   it("コンテナの中のクローンを読めなければ、0 行と取り違えないよう 1 で終わる", async () => {

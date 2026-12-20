@@ -103,8 +103,10 @@ NDF は、コンテナの認証ボリュームの `gh` のログインを使う�
 | 知らない値 | その行を一覧に入れず、`nd-runtime status` に読めない行として出す | — |
 
 - `metrics.status_version` が知らない値なら、どの行も読まず、`nd-runtime status` に読めないことを出す。止まったと扱うと、動いている Issue をもう一度流せてしまう
+- 形の版は、`ndf run --status` と `ndf supervisor --status` で別の値で、別々に上がる。読める版を別々に持つ（`ndf run --status` は 1、`ndf supervisor --status` は 1 と 2。`packages/contracts/src/ndf-run.ts` の `NDF_RUN_STATUS_VERSIONS`・`NDF_SUPERVISOR_STATUS_VERSIONS`）。`ndf supervisor --status` の版 2 は `metrics.verify_slots` をやめただけで、読む項目は 1 と同じである
+- `ndf supervisor --status` の版が知らない値なら、待っている承認が無いとは読まず、読めないとする。そのコンテナを待っている承認の一覧に載せないので、サーバーは前の依頼を保つ（[セッションの承認](decisions.md#セッションの承認)）。`nd-approvals` は 0 行と言わずに、読めないことと NDF か nd ランタイムの更新が要ることを出して 1 で終わり、フロントは進捗の帯とパネルに同じことを出す。知らない版を「無い」と読むと、承認を待っているのに行が 0 になり、持ち主は待たれていることに気づけない
 - `usd` は前の起動の分を含む累計なので、足さずに上書きする。API の単価で換算した額なので、画面には出さず、代わりに [トークン量と、従量で払った額](local-conversation.md#進捗と実行の詳細) を出す
-- キューの状態は、セッションのコンテナの `ndf supervisor --status` のまま届け、画面が訳す（[セッションのキュー](session-queues.md#セッションのキュー)）。知らない値は「読めない状態」と示す
+- キューの状態は、セッションのコンテナの `ndf supervisor --status` のまま届け、画面が訳す（[セッションのキュー](session-queues.md#セッションのキュー)）。知らない値は「読めない状態」と示す。キューの `status_version` が読めない版なら、フロントは承認を読めないと示す
 
 理由の文には、検査の出力・パス・アカウントのディレクトリの名前が入りうる。伏せ字を通して送り、読めるのは持ち主本人だけにする。
 
