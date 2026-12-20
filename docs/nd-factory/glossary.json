@@ -1638,6 +1638,27 @@
       "context": "platform",
       "meaning": "版の固定の値に新しい版が出たら、値を上げる Pull Request を既定のブランチへ出し、必須の検査がすべて通ればマージする GitHub App。設定は .github/renovate.json",
       "source": "docs/nd-factory/detail/ci.md"
+    },
+    {
+      "term": "PC から転送",
+      "identifier": "secret_transfer",
+      "context": "project",
+      "meaning": "PC（手元のマシン）で使っている環境変数と設定のファイルを、nd ランタイムが決めた場所から探して候補にし、本人が画面で選んで確定した分だけをシークレットに登録すること。値は確定の後に PC で読み、暗号化だけができる関数へ送る。設計だけがあり、作っていない",
+      "source": "docs/nd-factory/secret-transfer.md"
+    },
+    {
+      "term": "転送の候補",
+      "identifier": "secret_scan",
+      "context": "project",
+      "meaning": "PC から転送で nd ランタイムが見つけたものの 1 件。名前・種類（環境変数かファイル）・見つけた場所・大きさ（ファイルだけ）・推す扱い（写す・セッションでログインする・写せない・要らない）だけを持ち、値は持たない",
+      "source": "docs/nd-factory/secret-transfer.md"
+    },
+    {
+      "term": "転送の案",
+      "identifier": "secret_transfer_plan",
+      "context": "project",
+      "meaning": "「自分の仕事」のセッションの AI が、利用者と相談して書く、どの転送の候補を・どの置き場と名前で・どの渡し方で登録するかの下書き。値を持たず、送るのは利用者が画面で読んで確定したときだけ",
+      "source": "docs/nd-factory/secret-transfer.md"
     }
   ]
 }
