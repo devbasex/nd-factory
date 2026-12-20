@@ -103,3 +103,50 @@ export function setupActive(sessions: number | null, finishedOnce: boolean | und
   if (sessions === null || finishedOnce === undefined) return false;
   return !finishedOnce && sessions === 0;
 }
+
+// 枠が読んだ形（session-feed.ts）に合わせ、名前とメインの印は省けるものとして受ける
+type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id"> & { name?: string | null };
+type RepositoryRow = Pick<ListRow<"repositories.list">, "project_id" | "github_repo"> & { primary?: boolean | null };
+
+/**
+ * 最初のセッションを始める 1 手（fewer-actions.md の「セットアップ」の 14）。
+ * start は、あるプロジェクトのメインのリポジトリで始める。create は、プロジェクトを作ってから始める。none は、始められるものが無い
+ */
+export type FirstSession =
+  | { kind: "start"; projectId: string; projectName: string; repository: string }
+  | { kind: "create"; teamId: string; projectName: string; repository: string; candidates: readonly string[] }
+  | { kind: "none" };
+
+export type FirstSessionFacts = {
+  // 見られるプロジェクトとそのリポジトリ（枠が読んだもの）
+  projects: readonly ProjectRow[];
+  repositories: readonly RepositoryRow[];
+  // 持ち主のチーム（プロジェクトを作れる）
+  owned: readonly string[];
+  // 持ち主のチームに結んだ、使えるリポジトリ
+  available: readonly string[];
+  // プロジェクトを作るときに選んだリポジトリ。選んでいなければ null（候補の先頭）
+  chosen: string | null;
+  // セットアップで作ったプロジェクト。枠の一覧に載る前でも、作り直さずにそれで始める
+  created: { projectId: string; teamId: string; projectName: string; repository: string } | null;
+};
+
+/** リポジトリの名前（owner/name の name）を、作るプロジェクトの名前にする */
+const projectNameOf = (repository: string): string => repository.slice(repository.indexOf("/") + 1);
+
+/**
+ * 最初のセッションをどう始めるかを決める。プロジェクトがあれば、作らずにそれで始める（招待された人と、作った後に開始が失敗したとき）。
+ * プロジェクトを二重に作らないよう、セットアップで作ったものは一覧に載る前から使う
+ */
+export function firstSession({ projects, repositories, owned, available, chosen, created }: FirstSessionFacts): FirstSession {
+  if (created !== null) return { kind: "start", projectId: created.projectId, projectName: created.projectName, repository: created.repository };
+  const primaryOf = (projectId: string) => repositories.find((r) => r.project_id === projectId && r.primary === true) ?? repositories.find((r) => r.project_id === projectId);
+  for (const project of projects) {
+    const repository = primaryOf(project.project_id);
+    if (repository !== undefined) return { kind: "start", projectId: project.project_id, projectName: project.name ?? project.project_id, repository: repository.github_repo };
+  }
+  const teamId = owned[0];
+  const repository = chosen !== null && available.includes(chosen) ? chosen : available[0];
+  if (teamId === undefined || repository === undefined) return { kind: "none" };
+  return { kind: "create", teamId, projectName: projectNameOf(repository), repository, candidates: available };
+}
