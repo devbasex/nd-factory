@@ -215,7 +215,7 @@ async function openDummy(page: Page): Promise<void> {
 
 const settingsItem = (page: Page, id: string) => main(page).locator(`[data-item="${id}"]`);
 
-// 停止と再開（S5・S6）は、本番の配信物と作り物のサーバーで、画面から始めたセッションの会話を開く。行の状態は、送った指示に合わせて変わる
+// 停止と再開（S5・S6）は、本番の配信物と作り物のサーバーで、フロントから始めたセッションの会話を開く。行の状態は、送った指示に合わせて変わる
 const CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const RESUME_SECRET = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
 
