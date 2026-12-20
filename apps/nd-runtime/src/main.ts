@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndApprovalsCommand } from "./approvals-preview.ts";
+import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
@@ -54,6 +55,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals                               コンテナの中で、nd ランタイムがフロントへ送る承認の行を 1 行ずつ出す（コンテナの中の nd-approvals が実行する）
   nd-approvals answer|escalate|withdraw      コンテナの中で、オーガナイザーがワーカーとレフェリーの依頼を捌く（自分で回答する・人へ出す・取り下げる）
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
+  session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -201,6 +203,13 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
         return await ndDocCommand(rest, io);
       case "nd-approvals":
         return await ndApprovalsCommand(rest, io, undefined, deps.relayRoot);
+      case "session-dockerfile": {
+        if (rest.length > 1) {
+          io.err("session-dockerfile か session-dockerfile <ファイル> の形で実行してください");
+          return EXIT_USAGE;
+        }
+        return await sessionDockerfileCommand(rest[0], io);
+      }
       case "hook-install":
       case "hook-uninstall": {
         const args = parseOrNull(rest, {}, io);

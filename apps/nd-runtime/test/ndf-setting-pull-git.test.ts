@@ -157,3 +157,42 @@ describe("settings-pull", () => {
     expect(JSON.parse(out)).toEqual({ state: "merged", number: 41, conflicts: [] });
   });
 });
+
+// プロジェクトの Dockerfile を読む手順（session.sh の project-dockerfile。docs/nd-factory/detail/session-images.md の「プロジェクトのイメージ」）。
+// 設定の Pull Request と同じ取り出し方と宛て先のブランチを使うので、同じ手元の bare のリポジトリと偽の ndf で打つ
+describe("project-dockerfile", () => {
+  const DOCKERFILE = "ARG ND_SESSION_IMAGE\nFROM ${ND_SESSION_IMAGE}\nUSER root\nRUN apt-get install -y postgresql-client\n";
+  const read = async () => {
+    const origin = gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` });
+    const { code, out, err } = await run("bash", [SCRIPT, "project-dockerfile", REPO], origin);
+    return { code, err, answer: code === 0 ? (JSON.parse(out.trim().split("\n").at(-1) ?? "") as { commit: string; dockerfile: string | null }) : null };
+  };
+  const writeDockerfile = (text: string): string => `cat > .ndf/session.Dockerfile <<'X'\n${text}X\ntrue`;
+
+  it("既定のブランチの .ndf/session.Dockerfile の中身とコミットを答える", async () => {
+    await upstream({}, "main", writeDockerfile(DOCKERFILE));
+    const { answer } = await read();
+    expect(answer).toEqual({ commit: await sh("git -C origin.git rev-parse main"), dockerfile: DOCKERFILE });
+  });
+
+  it("無ければ dockerfile を null にする", async () => {
+    expect((await read()).answer).toMatchObject({ dockerfile: null });
+  });
+
+  it("宛て先のブランチ（project.branch_strategy の branches.base）があれば、そこのものだけを読む", async () => {
+    await upstream({ "project.branch_strategy": { branches: { base: "develop" } } }, "main", writeDockerfile("# main\n"));
+    await upstream({ "project.branch_strategy": { branches: { base: "develop" } } }, "develop", writeDockerfile(DOCKERFILE));
+    const { answer } = await read();
+    expect(answer).toEqual({ commit: await sh("git -C origin.git rev-parse develop"), dockerfile: DOCKERFILE });
+  });
+
+  it("シンボリックリンクは読まない", async () => {
+    await upstream({}, "main", "ln -s ../app.txt .ndf/session.Dockerfile");
+    expect((await read()).answer).toMatchObject({ dockerfile: null });
+  });
+
+  it("GitHub から取り出せなければ、clone の失敗の終了コードで落ちる", async () => {
+    await sh("rm -rf origin.git");
+    expect((await read()).code).toBe(12);
+  });
+});

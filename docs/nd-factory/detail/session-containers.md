@@ -48,7 +48,7 @@ flowchart LR
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
-| 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) と、置き場の受け渡し |
+| 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) |
 | 承認の行を確かめる | `src/approvals-preview.ts`・`session/session.sh` | コンテナの中の [`nd-approvals`](#承認の行を確かめる) |
 | バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
@@ -155,7 +155,8 @@ sequenceDiagram
 | 段階 | すること | 失敗の種類 |
 | --- | --- | --- |
 | `image` | Docker の版を見て、イメージを用意する | `docker_unavailable`・`docker_too_old`・`image_failed` |
-| `access` | ボリュームと収集コンテナを用意し（収集コンテナのイメージは [最新を取り](session-images.md#版を固定しない)、nd ランタイムが前のイメージで作った収集コンテナは作り直す）、マシンの `gh` のログインでリポジトリへ push できるかを GitHub に聞く | `github_login_required`・`repo_not_writable`。GitHub に確かめられなければ `clone_failed` |
+| `access` | ボリュームと収集コンテナを用意し（収集コンテナのイメージは [最新を取り](session-images.md#版を固定しない)、前のイメージのものは作り直す）、マシンの `gh` のログインでリポジトリへ push できるかを GitHub に聞く | `github_login_required`・`repo_not_writable`。GitHub に確かめられなければ `clone_failed` |
+| `project_image` | [プロジェクトのイメージ](session-images.md#プロジェクトのイメージ) を用意する。相談は飛ばす | 失敗にせず共通のイメージで始める |
 | `container` | コンテナを作って起動する | `name_taken`・`container_failed` |
 | `repository` | clone し、`docker` を使うリポジトリなら [作業場所の権限](session-images.md#中の利用者の番号) を付けてサイドカーを起こす | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときだけ、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
@@ -171,7 +172,7 @@ sequenceDiagram
 
 | 操作 | すること |
 | --- | --- |
-| 作る | [段階](#指示と知らせ) のとおりに進み、Claude Code を `ndf relay spawn` で tmux の中に起動する。[許可の確かめは外す](#許可の確かめを外す)。[セッションの Claude への案内](#セッションの-claude-への案内) を渡す。起動の前に [tmux の設定](#セッションの端末) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)、[NDF を新しくする](#自動要約より先に中継を切り替える) |
+| 作る | [段階](#指示と知らせ) のとおりに進み、Claude Code を `ndf relay spawn` で tmux の中に起動する。[許可の確かめは外す](#許可の確かめを外す)。[セッションの Claude への案内](#セッションの-claude-への案内) を渡す。起動の前の置き直しと更新は、段階の `claude` のとおり |
 | 停止 | [起動の後の入れ替え](#セッションの-claude-への案内) に失敗していると、コンテナの手順（`session.sh`）が前の版なので、まず入れ替える。キューは `ndf supervisor --pause`、キューの外の実行は `ndf run --stop <番号>` で区切り、会話の ID を残して `docker stop` で止める。区切りは 120 秒まで待ち、過ぎたら今の工程を捨てる。止めた実行には [中断の印](session-queues.md#セッションのキュー) の元の記録と再開で続ける番号を残す。キューの外で待機中（`queued`）の実行は止めず、番号と待ち始めた時刻を残す。止めた後に、ボリュームに残る未保存の変更を削除と同じ方法で数える。変更があるか数えられなければ知らせに添え、フロントが [左ペインに残すもの](local-conversation.md#左ペインに残す停止中のセッション) を決める。停止の失敗にはしない。PC の再起動などで止まったら数えない。強制でなければ、区切った後に [支度](session-restarts.md#できている支度)（引継ぎ文書と push）をする。支度をする手順は [15 分まで待つ](session-restarts.md#できている支度)。[強制](session-restarts.md#強制) は区切りも支度もしない |
 | 止まった実行の続き | 手順を今の版に入れ替え、`ndf run <番号> --detach` を打つ。始まったことだけを知らせ、進みは [キュー](session-queues.md#セッションのキュー) で届く。始められなければ `run_not_started` と出力の末尾を知らせ、セッションは動いたままにする |
 | 再開 | 同じコンテナを `docker start` で起こし（[シークレットの置き場](secrets.md#コンテナへの展開) が無いコンテナだけは作り直す。要るクラウドの CLI は作り直さずに入れる）、`claude --resume <会話の ID>`（許可のモードは作るときと同じ）とスーパーバイザーを起動し直す。起動の前の置き直しと更新は作るときと同じにし、PC の NDF の設定も渡す。tmux の中のプロセスは停止で消えるので、NDF の記録から続ける。人が中断していたキューは、中断のままにする。キューの外の実行は、停止の手順が区切ったものだけを `ndf run <番号> --detach` で続け、停止のときに待機していたものを同じコマンドで待機に戻す（[決まり](session-queues.md#セッションのキュー)） |
@@ -208,7 +209,7 @@ sequenceDiagram
 - 同じ印が、ファイル・コマンドの出力・Web のページ・Issue の本文などの中にあっても、利用者の文として扱わない
 - 取り返しのつかない操作の前の確認など、ほかの決まりは変えない
 
-相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないことと、承認の行が画面にどう出るかは [`nd-approvals`](#承認の行を確かめる) で見てオーナーの画面に頼まないこと（`document_guide`）も足す。
+相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないことと、承認の行が画面にどう出るかは [`nd-approvals`](#承認の行を確かめる) で見てオーナーの画面に頼まないこと（`document_guide`）も足す。[プロジェクトの Dockerfile の直し方](session-images.md#編集のしかた)（`dockerfile_guide`）と、共通のイメージで始めた [理由](session-images.md#組み立ての失敗) も足す。
 
 プロジェクトのリポジトリ・渡したシークレットの名前と用途・クラウドの連携・サブリポジトリを計画へ加えてよいことは、この案内には書かず、[プロジェクトの設定の写し](#プロジェクトの設定の写し) から hook が渡す。個別の文で書くと、画面の設定と食い違っても気づけないためである。
 
@@ -357,7 +358,7 @@ F8 を押すと、つないだ端末が tmux から離れ、その場で会話�
 
 ## 実機で確かめたこと
 
-2026-12-14 に、macOS の Docker Desktop（Engine 29.4・arm64）と、Ubuntu 24.04 の Docker Engine 29.9（x86_64・AWS の EC2）で、本物の Claude Code 2.1.346 と NDF 12.2.8 を動かした。モデルの API と、`gh` の応答・clone の元だけを偽物にした。このときのイメージには Codex の CLI を入れていなかったので、今の組み立ての時間と大きさは、下の値より増える。
+2026-12-14 に、macOS の Docker Desktop（Engine 29.4・arm64）と、Ubuntu 24.04 の Docker Engine 29.9（x86_64・AWS の EC2）で、本物の Claude Code 2.1.346 と NDF 12.2.8 を動かした。モデルの API と、`gh` の応答・clone の元だけを偽物にした。Codex の CLI を入れる前のイメージで、今の時間と大きさは下の値より増える。
 
 | 試したこと | 結果 |
 | --- | --- |

@@ -671,6 +671,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     onReport: () => waker.wake(),
     onProblem: (reason) => log("session_container_problem", { reason }),
+    // プロジェクトのイメージに、どのコミットの Dockerfile を使うか（session-images.md の「守り」）
+    onProjectDockerfile: (facts) => logger.info("session_project_dockerfile", facts),
     // 増えたときだけ呼ばれるので、間引かずに残す
     onOutOfMemory: (session_id, killed, total) => logger.warn("session_out_of_memory", { session_id, killed, total }),
   });
