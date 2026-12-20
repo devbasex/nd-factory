@@ -94,6 +94,7 @@ import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secre
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
+import { sessionCommands } from "../session-commands.ts";
 import { commitSha, conversationLanguage, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
@@ -381,6 +382,8 @@ export const heartbeatSession = z.strictObject({
   state: z.strictObject(localSessionStateShape).optional(),
   // この会話が続きを受けた、前の会話の ID。続きでなければ省く（サーバーは前の値を残す）
   continues: wrapperId.optional(),
+  // 会話で使える命令。変わったときだけ載せ、省けばサーバーは前の値を残す。送らない版の nd ランタイムは載せない
+  commands: sessionCommands.optional(),
 });
 
 export type HeartbeatSession = z.infer<typeof heartbeatSession>;

@@ -877,7 +877,8 @@ textarea {
   font-weight: 700;
   color: var(--color-muted);
 }
-.nd-search-option {
+/* combobox の一覧の 1 行（検索・コマンドと、入力欄の命令の候補） */
+.nd-combo-option {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -886,7 +887,7 @@ textarea {
   border-radius: var(--radius-base);
   cursor: pointer;
 }
-.nd-search-option[aria-selected="true"] {
+.nd-combo-option[aria-selected="true"] {
   background: var(--color-selected);
   outline: 2px solid var(--color-focus);
   outline-offset: -2px;
@@ -3967,4 +3968,25 @@ li[data-step-state="done"] .nd-setup-no {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
   }
+}
+
+/* 会話の入力欄の命令の候補（local-conversation.md の「命令の候補」）。欄の上に開き、欄と送るボタンを隠さない。入りきらない分は一覧の中で送る */
+.nd-composer-box:has(> .nd-command-menu) {
+  position: relative;
+}
+.nd-command-menu {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: calc(100% + var(--space-1));
+  z-index: 2;
+  max-block-size: min(20rem, calc(var(--nd-visible-height, 100dvh) / 2));
+  overflow-y: auto;
+  padding: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+}
+.nd-command-name {
+  font-family: var(--font-family-mono);
 }

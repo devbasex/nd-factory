@@ -13759,6 +13759,59 @@
                           "type": "null"
                         }
                       ]
+                    },
+
+                    "commands": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "skills": {
+                              "maxItems": 300,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "pattern": "^[^\\s/]+$"
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "builtins": {
+                              "maxItems": 2,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "compact",
+                                  "clear"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "skills",
+                            "builtins"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
 
@@ -13780,7 +13833,8 @@
                     "open_questions",
                     "state",
                     "continues",
-                    "ndf_version"
+                    "ndf_version",
+                    "commands"
                   ],
 
                   "additionalProperties": false
