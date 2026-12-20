@@ -67,6 +67,7 @@ async function open(page: Page, path = SESSION): Promise<LocalWorld> {
       "session_queues.list": listOf([]),
       "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82", session_id: item["session_id"], relay_url: "wss://relay.example.com/acme-test-ws", editor_origin: EDITOR_ORIGIN, ticket: TICKET, ticket_expires_at: ago(-60) } }),
       "session_editors.close": { ok: true, item: { editor_id: "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82" } },
+      "session_editors.extend": { ok: true, item: { editor_id: "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82", link_expires_at: ago(-900) } },
     },
   });
   pushLines(world, [asked]);
@@ -126,6 +127,22 @@ test.describe("会話の横に並べる幅", () => {
     await expect(page.locator(".nd-local-main")).toBeVisible();
     expect(opens(world)).toBe(1);
     expectNothingInUrls(page, []);
+  });
+
+  test("パネルを開いている間は 10 分ごとに接続の期限を延ばし、開き直さない", async ({ page }) => {
+    await page.clock.install();
+    const world = await open(page);
+    const extends_ = () => world.calls.filter((call) => call.name === "session_editors.extend");
+    await editorButton(page).click();
+    await expect(panel(page)).toBeVisible();
+    await expect.poll(() => got(page)).toEqual([{ type: "nd-editor.ticket", ticket: TICKET }]);
+    await page.clock.runFor("09:59");
+    expect(extends_()).toEqual([]);
+    await page.clock.runFor("00:01");
+    await expect.poll(() => extends_().map((call) => call.item)).toEqual([{ machine_id: MACHINE, session_id: SES, editor_id: "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82" }]);
+    await page.clock.runFor("10:00");
+    await expect.poll(() => extends_().length).toBe(2);
+    expect(opens(world)).toBe(1);
   });
 
   test("会話のファイル名:行からパネルでその行を開き、開いていれば開き直さずに移る。GitHub へのリンクは横に残す", async ({ page }) => {

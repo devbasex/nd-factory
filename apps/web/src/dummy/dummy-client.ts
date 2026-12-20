@@ -121,6 +121,7 @@ import consultationsHand from "@nd-factory/contracts/generated/dummy/consultatio
 import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
+import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
@@ -268,6 +269,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "consultation_diffs.list": consultationDiffsList as DummyDoc,
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,
+  "session_editors.extend": sessionEditorsExtend as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,

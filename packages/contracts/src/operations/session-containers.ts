@@ -439,4 +439,13 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result: okItem(z.strictObject({ editor_id: idOf("edt") })),
     examples: { normal: [one({ editor_id: EDITOR })], edge: [] },
   }),
+  // フロントがパネルを開いている間、結んだ接続の期限を今から 15 分へ延ばす（10 分ごとに呼ぶ）。持ち主本人だけで、ほかの人とほかの人のマシンは 404。
+  // もう閉じたか期限を過ぎたエディターは editor_closed（延ばさない。フロントは開き直す）
+  humanEditor("session_editors.extend", ["F30"], "session_containers.list", {}, {
+    item: z.strictObject({ ...TARGET, editor_id: idOf("edt") }),
+    sameTarget: ["editor_id"],
+    result: okItem(z.strictObject({ editor_id: idOf("edt"), link_expires_at: at })),
+    reasons: [{ code: "editor_closed", status: 409, when: "always" }],
+    examples: { normal: [one({ editor_id: EDITOR, link_expires_at: "2026-01-03T00:15:00.000Z" })], edge: [] },
+  }),
 ] as const;

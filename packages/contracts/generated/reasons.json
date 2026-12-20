@@ -3116,6 +3116,33 @@
       }
     ],
 
+    "session_editors.extend": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "editor_closed",
+        "status": 409
+      }
+    ],
+
     "ndf_auths.get": [
       {
         "code": "item_invalid",

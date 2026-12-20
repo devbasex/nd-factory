@@ -30,6 +30,9 @@ const EDITOR_MEMORY_MIN_BYTES = 1.5 * 1024 ** 3;
 /** 開いた後に中継が切れてから、つながらないと出すまでの長さ */
 export const EDITOR_DROP_WAIT_MS = 30_000;
 
+/** パネルを開いている間に、結んだ接続の期限（15 分）を延ばす間隔（session-editor.md の「接続チケット」） */
+export const EDITOR_EXTEND_INTERVAL_MS = 10 * 60_000;
+
 /**
  * 開く前に分かる、開けない理由。セッションのコンテナが動いていない・マシンとつながっていないか一時停止中・空きのメモリが足りない（人が「それでも開く」を押していなければ）。
  * どれにも当たらなければ null
