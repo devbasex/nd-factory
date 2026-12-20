@@ -27,17 +27,16 @@ describe("並び順の動かし方", () => {
 });
 
 describe("順番待ちの行と、動かした並び", () => {
-  it("スロットの空きを待つ Issue だけを動かせる行にし、ほかの PC が実行中のもの・回答の送信待ちのものは動かさない", () => {
+  it("スロットの空きを待つ Issue だけを動かせる行にし、回答の送信待ちのものは動かさない。ほかの PC が実行中のものは順番待ちに置かない（#1658）", () => {
     const rows = waitingOf(queueOf([queued("#1", 1), queued("#2", 2, { result: "locked" }), queued("#3", 3, { result: "answered" })]));
     expect(rows.map((row) => [row.name, row.orderable])).toEqual([
       ["#1", true],
-      ["#2", false],
       ["#3", false],
     ]);
   });
 
   it("動かした並びを、そのリポジトリの動かせる行の場所へ当て、ほかのリポジトリと動かせない行はそのまま置く", () => {
-    const rows = waitingOf(queueOf([queued("#1", 1), queued("#7", 2, { repo: "docs" }), queued("#2", 3), queued("#3", 4, { result: "locked" }), queued("#4", 5)]));
+    const rows = waitingOf(queueOf([queued("#1", 1), queued("#7", 2, { repo: "docs" }), queued("#2", 3), queued("#3", 4, { result: "answered" }), queued("#4", 5)]));
     const shown = withOrders(rows, new Map([["web", ["#4", "#1", "#2"]]]));
     expect(shown.map((row) => row.name)).toEqual(["#4", "#7", "#1", "#3", "#2"]);
     expect(orderOf(shown, "web")).toEqual(["#4", "#1", "#2"]);

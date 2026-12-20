@@ -79,7 +79,7 @@ function Label({ label }: { label: StateLabel }) {
  * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。マージ後の確認待ちは、利用者の回答が要る承認待ちと
  * 見分けられるよう、急ぎでない待ちの印にする
  */
-const TONES: Readonly<Record<QueueGroup, Tone>> = { human_work: "pending", failed: "failed", running: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueGroup, Tone>> = { human_work: "pending", failed: "failed", running: "running", elsewhere: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -187,6 +187,8 @@ function useStatus(): (entry: QueueEntry) => string {
         return join(stopped ?? label, holder);
       case "running":
         return step === null ? label : join(step.label, place);
+      case "elsewhere":
+        return join(label, entry.elsewhereStep);
       case "human_work": {
         const { conditions } = reasonOf(entry);
         return conditions.length === 0 ? label : t("local.queue.summary.conditions", { count: conditions.length });

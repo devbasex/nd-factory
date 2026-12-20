@@ -256,6 +256,15 @@ describe("readSessionQueue", () => {
     expect(await readSessionQueue(old.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
   });
 
+  it("ほかのマシンが流している Issue（locked）には、ロックを持つマシンの今の工程だけを添え、マシンの名前は送らない（#1658）", async () => {
+    const locked = (name: string, step: string | null) => ({ kind: "issue", name, repo: "/work/acme-app", result: "locked", reason: "他のマシン pc-2 が流している", title: null, position: null, holder: { machine: "pc-2", step, progressed_at: null } });
+    const docker = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [...NEW_QUEUE.items, locked("#6674", "merge"), locked("#6675", null)] }) : ok(RUNS)));
+    const queue = await readSessionQueue(docker.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.items.find((item) => item.name === "#6674")?.holder).toEqual({ step: "merge" });
+    expect(queue?.items.find((item) => item.name === "#6675")?.holder).toEqual({ step: null });
+    expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("holder");
+  });
+
   describe("コンテナの既定の場所が git の外（#905）", () => {
     const outside: CommandResult = { code: 1, stdout: JSON.stringify({ status: "stopped", items: [], metrics: {}, cause: { kind: "unknown", detail: "PlaceError: not a git repository" } }), stderr: "" };
     const refused: CommandResult = { code: 2, stdout: JSON.stringify({ cause: { kind: "invalid" } }), stderr: "" };
