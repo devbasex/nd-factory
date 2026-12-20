@@ -38,6 +38,7 @@
 | Issue の実行 | — | スーパーバイザーか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す | レーン | — | `docs/nd-factory/detail/runner.md` |
 | 待機 | — | キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。フロントの状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける | 順番待ち、空き待ち | — | `docs/nd-factory/detail/web-foundation.md` |
 | 前工程待ち | — | キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない | 完了待ち | — | `docs/nd-factory/detail/web-foundation.md` |
+| CI・マージ待ち | — | `ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | マージ後の確認待ち | — | キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない | 人の作業待ち | — | `docs/nd-factory/detail/local-conversation.md` |
 | 確認の Issue | — | 「マージ後の確認待ち」の Issue に残る確認を、AI が代わりに行うために NDF が流す Issue。環境ごとに 1 つ起票され、複数の元の Issue をまとめる。キューの行に、確認する元の Issue の番号の一覧を持つ。待機中にほかの Issue と同じ行で出し、同じように並び順を変えられる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 着手の条件待ち | — | キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる | — | — | `docs/nd-factory/detail/local-conversation.md` |
