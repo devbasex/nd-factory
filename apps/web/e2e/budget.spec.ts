@@ -7,6 +7,7 @@ import { humanLine, type LocalWorld, listOf, newWorld, pushLines, serveLocal, se
 import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
 import { CONFIRM_CODE, firstSetupWorld } from "./support/first-setup.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { SECRETS_PROJECT, secretsWorld } from "./support/secrets-world.ts";
 
 // 手数の目標の 9 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
 // 始まりの画面から終わりの表示までの手数とページの数を数えて、上限を超えると落とす。
@@ -263,6 +264,32 @@ async function openTalkToStart(page: Page): Promise<LocalWorld> {
   return world;
 }
 
+// シークレットの作業（A1〜A3・T5）は、本番の配信物と作り物のサーバーで、チームとプロジェクトが 1 つずつの持ち主として、ホームから始める。
+// registered なら、自分のシークレットを 1 件登録してある
+const SECRET_NAME = "ACME_API_KEY";
+const SECRET_VALUE = "example-secret-value";
+
+async function openWithSecrets(page: Page, registered = false): Promise<LocalWorld> {
+  const world = secretsWorld();
+  if (registered) world.calls.push({ name: "secrets.create", item: { holder: "user", name: SECRET_NAME, kind: "env", delivery: "always", value: SECRET_VALUE, project_ids: [SECRETS_PROJECT] } });
+  // チームとプロジェクトの設定が読むもの（teams.get・projects.get など）は、同じ ID の見本で答える
+  await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
+  await serveLocal(page, world);
+  await signIn(page, `${PROD}/`);
+  await expect(page.locator(".nd-account:visible")).toBeVisible({ timeout: 10_000 });
+  return world;
+}
+
+// アカウント欄から、シークレットの項目を開いた形の設定へ直に移る
+async function openMySecrets(page: Page, user: ActionCounter): Promise<Locator> {
+  const account = page.locator(".nd-account:visible");
+  await user.press(account.getByRole("button").first());
+  await user.press(account.getByRole("link", { name: "シークレット", exact: true }));
+  return settingsItem(page, "secrets").locator('[data-part="secrets"]');
+}
+
+const sentItems = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
+
 // NDF の認証の許可（M2）は、本番の配信物と作り物のサーバーで、登録を終えたページから始める。認証の状態は、押した操作に合わせて変わる
 const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
 const CLAUDE_LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e802";
@@ -407,6 +434,40 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(dialog.getByRole("button", { name: "登録を解除", exact: true }));
     await expect(dialog).toHaveCount(0);
   },
+  // 登録を押すと、名前・値・「登録」がスクロールせずに並ぶ。ツールは選ばず、渡すプロジェクトは候補が 1 つなので選んである
+  "A1 自分のシークレットを 1 件登録する": async (page, user) => {
+    const world = await openWithSecrets(page);
+    const secrets = await openMySecrets(page, user);
+    await user.press(secrets.getByRole("button", { name: "シークレットを登録" }));
+    const [name, value, register] = [secrets.getByLabel("名前", { exact: true }), secrets.getByLabel("値", { exact: true }), secrets.getByRole("button", { name: "登録", exact: true })];
+    for (const target of [name, value, register]) await expect(target).toBeInViewport();
+    await user.fill(name, SECRET_NAME);
+    await user.fill(value, SECRET_VALUE);
+    await user.press(register);
+    await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
+    expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "user", name: SECRET_NAME, project_ids: [SECRETS_PROJECT] })]);
+  },
+  // 「変更」を押した行のすぐ下に値の欄が出る
+  "A2 自分のシークレットの値を変える": async (page, user) => {
+    const world = await openWithSecrets(page, true);
+    const secrets = await openMySecrets(page, user);
+    await user.press(secrets.getByRole("button", { name: `${SECRET_NAME} を変更` }));
+    const pane = secrets.locator(`[data-secret="${SECRET_NAME}"] + [data-part="secret-pane"]`);
+    await user.fill(pane.getByLabel("新しい値"), SECRET_VALUE);
+    await user.press(pane.getByRole("button", { name: "保存", exact: true }));
+    await expect(secrets.getByText("シークレットを変更しました")).toBeVisible();
+    expect(sentItems(world, "secrets.update")).toEqual([expect.objectContaining({ value: SECRET_VALUE, version: 1 })]);
+  },
+  // 値は二度と表示できず戻せないので、削除の確認は残す
+  "A3 自分のシークレットを削除する": async (page, user) => {
+    const world = await openWithSecrets(page, true);
+    const secrets = await openMySecrets(page, user);
+    await user.press(secrets.getByRole("button", { name: `${SECRET_NAME} を削除` }));
+    const dialog = page.getByRole("dialog");
+    await user.press(dialog.getByRole("button", { name: "削除", exact: true }));
+    await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toHaveCount(0);
+    expect(sentItems(world, "secrets.delete")).toHaveLength(1);
+  },
   "A5 通知に詳しい内容を出す": async (page, user) => {
     await openDummy(page);
     const account = page.locator(".nd-account:visible");
@@ -428,6 +489,20 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(item.getByRole("radio", { name: "メイン" }).nth(2));
     await user.press(item.getByRole("button", { name: "作成", exact: true }));
     await expect(main(page).locator('[data-section="danger"]')).toBeVisible();
+  },
+  // チームのプロジェクトが 1 つなので、アカウント欄の「チーム」がそのプロジェクトの設定まで開く。登録の欄は A1 と同じ
+  "T5 プロジェクトのシークレットを 1 件登録する": async (page, user) => {
+    const world = await openWithSecrets(page);
+    const account = page.locator(".nd-account:visible");
+    await user.press(account.getByRole("button").first());
+    await user.press(account.locator('[data-account="team"]'));
+    const secrets = main(page).locator('[data-section="secrets"] [data-part="secrets"]');
+    await user.press(secrets.getByRole("button", { name: "シークレットを登録" }));
+    await user.fill(secrets.getByLabel("名前", { exact: true }), SECRET_NAME);
+    await user.fill(secrets.getByLabel("値", { exact: true }), SECRET_VALUE);
+    await user.press(secrets.getByRole("button", { name: "登録", exact: true }));
+    await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
+    expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: SECRET_NAME })]);
   },
   // サインインから、セットアップの 1 つのページで最後まで進める（fewer-actions.md の「セットアップ」）。
   // NDF の認証だけは続けて許可（R14）へ移り、そろうとセットアップへ戻る。外の手（GitHub・ターミナル・許可のページ）は数えない
@@ -496,6 +571,20 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(dialog.getByRole("button", { name: "開始" }));
     await expect(page.getByRole("heading", { name: "セッションを準備しています" })).toBeVisible();
     expect(called(world, "session_containers.create")).toBe(true);
+  },
+  // 渡せる候補が 1 件なら選んである。渡すと取り戻せないので、名前を見せて「渡す」を押す手は残す
+  "S4 動いているセッションにシークレットを渡す（候補 1 件）": async (page, user) => {
+    const world = await openSessionTalk(page, () => "running");
+    world.replies["session_secrets.list"] = listOf([{ secret_id: RESUME_SECRET, holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "ask", has_value: true }]);
+    world.replies["session_secrets.give"] = { ok: true, item: { session_id: CONTAINER, state: "running" } };
+    const head = page.locator(".nd-local-head");
+    await user.press(head.getByRole("button", { name: "操作" }));
+    await user.press(head.getByRole("button", { name: "シークレットを渡す" }));
+    const dialog = page.getByRole("dialog", { name: "シークレットを渡しますか" });
+    await expect(dialog.getByLabel("ACME_REGISTRY_TOKEN")).toBeChecked();
+    await user.press(dialog.getByRole("button", { name: "渡す", exact: true }));
+    await expect(head.locator('[role="status"]').filter({ hasText: "このセッションに渡すシークレットに追加しました" })).toBeVisible();
+    expect(world.calls.filter((c) => c.name === "session_secrets.give").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: CONTAINER, secret_ids: [RESUME_SECRET] }]);
   },
   // 停止は再開すれば続けられるので確認を出さず、止まると「再開」が出る（スマートフォンの幅では入力欄の場所に出る）
   "S5 セッションを停止する": async (page, user) => {

@@ -320,7 +320,7 @@ test("「シークレットを渡す」の再開が要る知らせから、再�
   await expect.poll(() => sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
 });
 
-test("動いているセッションに、まだ渡していないシークレットを選んで渡す（#1440）", async ({ page }) => {
+test("動いているセッションに、まだ渡していないシークレットを選んで渡す。候補が 1 件なら選んでおき、「渡す」は人が押す（#1440・#1541）", async ({ page }) => {
   const world = await openTalk(page, (at) => {
     become(at, { secret_ids: [GIVEN] });
     offered(at);
@@ -330,8 +330,9 @@ test("動いているセッションに、まだ渡していないシークレ�
   await expect(dialog.locator('[data-part="give-ask"] label')).toHaveText(["ACME_API_KEY ・ チーム"]);
   await expect(dialog.locator('[data-part="give-risk"]')).toContainText("すべて読めます");
   const pass = dialog.getByRole("button", { name: "渡す", exact: true });
-  await expect(pass).toBeDisabled();
-  await dialog.getByLabel("ACME_API_KEY").check();
+  await expect(dialog.getByLabel("ACME_API_KEY")).toBeChecked();
+  await expect(pass).toBeEnabled();
+  expect(gave(world)).toEqual([]);
   expect(await smallTargets(page)).toEqual([]);
   world.replies["session_secrets.give"] = { ok: true, item: { session_id: SES, state: "running" } };
   become(world, { secret_ids: [GIVEN, ASKED] });

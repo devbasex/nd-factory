@@ -942,6 +942,10 @@ textarea {
   text-align: start;
   text-decoration: none;
 }
+/* アカウント欄の「設定」の下に並べる項目（account-menu.tsx）。設定の中の項目だと分かるよう、字下げする */
+.nd-menu-panel li.nd-menu-sub > a {
+  padding-inline-start: calc(var(--space-3) + var(--space-4));
+}
 .nd-menu-panel li > :is([aria-pressed="true"], [aria-current="page"]) {
   background: var(--color-selected);
   font-weight: 700;

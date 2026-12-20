@@ -157,12 +157,24 @@ test("スマートフォンの幅では、会話・セッションの一覧・�
     await mark.click();
     const panel = account(page).locator(".nd-menu-panel");
     // サインアウトは見本のデータでは出さない（ヘッダーに置いたときも出すことは home.test.tsx が見る）
-    // 所属チームとプロジェクトは並べず、「チーム」の 1 行にする（#1558）
+    // 所属チームとプロジェクトは並べず、「チーム」の 1 行にする（#1558）。「設定」の下に、シークレットと通知を直に開く行を並べる（#1541）
     // 見本のデータには要対応が 1 件あり、その 1 件を一番上に出す（#1543）
-    await expect(panel.getByRole("link")).toHaveText(["PC の動作環境に対応が必要です", /^設定/, "所有PC", "ndf設定", "チーム"]);
+    await expect(panel.getByRole("link")).toHaveText(["PC の動作環境に対応が必要です", /^設定/, "シークレット", "通知", "所有PC", "ndf設定", "チーム"]);
     await panel.getByRole("link", { name: /^設定/ }).click();
     await expect(page, path).toHaveURL(`${DUMMY}/me`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
+  }
+});
+
+test("アカウント欄の「シークレット」と「通知」は、設定をその項目を開いた形で、1 回で出す（#1541）", async ({ page }) => {
+  for (const [name, item] of [["シークレット", "secrets"], ["通知", "notifications"]] as const) {
+    await page.goto(`${DUMMY}/approvals`);
+    await expect(page.locator("main h1")).toBeVisible();
+    const menu = page.locator(".nd-account:visible");
+    await menu.locator(":scope > .nd-menu-button").click();
+    await menu.locator(".nd-menu-panel").getByRole("link", { name, exact: true }).click();
+    await expect(page).toHaveURL(`${DUMMY}/me?item=${item}`);
+    await expect(page.locator(`main [data-item="${item}"] > .nd-settings-head`)).toHaveAttribute("aria-expanded", "true");
   }
 });
 
@@ -201,7 +213,7 @@ test("アカウント欄は、チームが 1 つでも 20 でも、行の数と�
     await expect(teams(page).locator('[data-team^="team_"]')).toHaveCount(count);
     await page.keyboard.press("Escape");
     const panel = await openAccount(page);
-    await expect(panel.getByRole("link"), `${count} チーム`).toHaveText([/^設定/, "所有PC", "ndf設定", "チーム"]);
+    await expect(panel.getByRole("link"), `${count} チーム`).toHaveText([/^設定/, "シークレット", "通知", "所有PC", "ndf設定", "チーム"]);
     const box = (await panel.getByRole("link", { name: /^設定/ }).boundingBox())!;
     shapes.push({ rows: await panel.getByRole("link").count(), x: Math.round(box.x), y: Math.round(box.y) });
     await context.close();

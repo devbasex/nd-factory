@@ -63,6 +63,8 @@
     "account": {
       "title": "Account",
       "settings": "Settings",
+      "secrets": "Secrets",
+      "notifications": "Notifications",
       "machines": "Machines",
       "ndf": "NDF settings",
       "team": "Team",
@@ -1681,6 +1683,11 @@
         "always": "Always pass",
         "ask": "Pass only when chosen at start"
       },
+      "kept": "You canceled your input. You can return to what you entered until you leave this page",
+      "backToInput": "Back to input",
+      "chooseProjects": "Choose the projects to pass this to",
+      "more": "Change type, timing, projects, description, or tool",
+      "moreProject": "Change type, timing, description, or tool",
       "add": "Register a secret",
       "create": "Register",
       "save": "Save",
@@ -1708,6 +1715,7 @@
         "notFound": "No matching tools. Choose \"Other\" to fill in the fields yourself",
         "other": "Other",
         "otherNote": "Decide the name, how to pass it, and when to pass it yourself.",
+        "pick": "Choose from tools",
         "repick": "Choose another tool",
         "addOf": "Register a secret for {{name}}",
         "how": "How to issue",
