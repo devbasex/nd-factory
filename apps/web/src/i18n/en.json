@@ -3245,6 +3245,10 @@
       "noOption": "No option (reply in text only)",
       "note": "Reply text (optional)",
       "approvalOnly": "Merge and release approvals are not accepted by this reply. Answer them on the approval request",
+      "restartNote": "The conversation asks to restart this session. The session does not stop until you press Restart. It then prepares, stops, and resumes",
+      "restartDecline": "Do not restart",
+      "restartAccepted": "The restart has started",
+      "restartDeclined": "The session will not be restarted",
       "answeredOption": "Chosen option"
     },
     "outline": {
