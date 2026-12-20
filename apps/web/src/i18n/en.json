@@ -3389,8 +3389,8 @@
       },
       "prep": {
         "settle": "Preparing to stop: pausing plans and runs at a checkpoint (up to 150 seconds)",
+        "handoff": "Preparing to stop: asking each running conversation to bring its handoff document up to date (up to 120 seconds per conversation)",
         "push": "Preparing to stop: pushing unpushed commits to their own branches (up to 60 seconds per repository)",
-        "handoffSkipped": "Handoff documents are not updated until NDF supports it",
         "overdue": "Preparation has passed its time limit. Keep waiting, or switch to force",
         "forceNow": "Switch to force",
         "cancel": "Cancel"
@@ -3409,7 +3409,12 @@
           "failed": "the push failed"
         },
         "runs": "Runs not paused before stopping: {{runs}}. They continue from where they stopped when you resume.",
-        "queue": "The supervisor (ndf supervisor) did not pause before stopping. It continues from where it stopped when you resume."
+        "queue": "The supervisor (ndf supervisor) did not pause before stopping. It continues from where it stopped when you resume.",
+        "handoffMissed": "Conversations whose handoff document was not updated before stopping: {{names}}. The documents keep their previous contents, and resuming continues the same conversations.",
+        "handoffSkipped": {
+          "unsupported": "This session's NDF cannot update handoff documents, so the session stopped without updating them. Resuming continues the same conversations.",
+          "failed": "Could not confirm whether the handoff documents were updated before stopping. Resuming continues the same conversations."
+        }
       },
       "confirm": {
         "delete": {

@@ -167,9 +167,11 @@ test("止める前の支度の段階を出し、支度の途中から強制に�
   await head.getByRole("button", { name: "停止", exact: true }).click();
   await expect(prep).toHaveAttribute("data-step", "settle", { timeout: 10_000 });
   await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("計画と実行を区切りのよい所で止めています");
-  // 引継ぎ文書の支度は、NDF の口が届くまで飛ばすことを出す
-  await expect(prep).toContainText("引継ぎ文書の更新は、NDF が対応するまで行いません");
   await expect(prep.locator('[data-part="control-prep-overdue"]')).toHaveCount(0);
+  // 引継ぎ文書の段階は、対話の会話に直させていることを出す
+  become(world, { state: "stopping", step: "handoff" });
+  await expect(prep).toHaveAttribute("data-step", "handoff", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-step"]')).toContainText("引継ぎ文書を今の状態に直させています");
 
   // 支度の途中から強制に切り替える
   await prep.getByRole("button", { name: "強制に切り替える" }).click();
@@ -270,6 +272,24 @@ test("止める前に中断しなかったスーパーバイザーを、止め�
   const world = await openTalk(page);
   become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], queue: true } });
   await expect(page.locator('.nd-local-head [data-part="control-left-queue"]')).toContainText("スーパーバイザー（ndf supervisor）を中断できませんでした", { timeout: 10_000 });
+});
+
+test("引継ぎ文書の支度が上限を過ぎたら、強制に切り替えさせる。止めた後に、直さなかった会話と、支度ができなかったことを出す（#1494）", async ({ page }) => {
+  const world = await openTalk(page, (w) => become(w, { state: "stopping", step: "handoff", updated_at: new Date(Date.now() - 200_000).toISOString() }));
+  const head = page.locator(".nd-local-head");
+  const prep = head.locator('[data-part="control-prep"]');
+  await expect(prep).toHaveAttribute("data-step", "handoff", { timeout: 10_000 });
+  await expect(prep.locator('[data-part="control-prep-overdue"]')).toContainText("上限の時間を過ぎました");
+  accept(world, "stop", "stopping");
+  await prep.getByRole("button", { name: "強制に切り替える" }).click();
+  await expect.poll(() => sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES, force: true }]);
+
+  become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], handoff_missed: ["organizer", "butler"] } });
+  const left = head.locator('[data-part="control-left-handoff"]');
+  await expect(left).toContainText("引継ぎ文書を直せなかった会話: organizer ・ butler", { timeout: 10_000 });
+  become(world, { state: "stopped", stop_left: { unpushed: [], runs: [], handoff_skipped: "unsupported" } });
+  await expect(left).toHaveAttribute("data-reason", "unsupported", { timeout: 10_000 });
+  await expect(left).toContainText("引継ぎ文書を直さずに止めました");
 });
 
 // 動いているセッションへシークレットを後から渡す（#1440。docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）

@@ -1205,6 +1205,8 @@ describe("止める前の支度で済まなかったもの（#1494）", () => {
   it.each([
     ["止める手順が出した残りを、止まった知らせに添える", ok(`left: ${JSON.stringify(LEFT)}\n`), { left: LEFT }],
     ["中断しなかったスーパーバイザーだけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], queue: true })}\n`), { left: { unpushed: [], runs: [], queue: true } }],
+    ["引継ぎ文書を直さなかった会話だけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], handoff_missed: ["organizer"] })}\n`), { left: { unpushed: [], runs: [], handoff_missed: ["organizer"] } }],
+    ["引継ぎ文書の支度ができなかったことだけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], handoff_skipped: "unsupported" })}\n`), { left: { unpushed: [], runs: [], handoff_skipped: "unsupported" } }],
     ["残りが空なら何も添えない", ok(`left: ${JSON.stringify({ unpushed: [], runs: [] })}\n`), {}],
     ["読めない行は添えず、止めることは続ける", ok("left: {broken\n"), {}],
   ])("%s", async (_name, ended, added) => {
