@@ -13,10 +13,6 @@ import { SIDE_WIDTH } from "./side-width.ts";
 export type AppFrameProps = {
   // スマートフォンの幅で出すもの。list は左の列（一覧）も、main は画面だけを出す
   view: "list" | "main";
-  // 枠のモード。ミッションモードは左ペインとスマートフォンの「一覧」のボタンを置かない（mission-mode.md の「枠の分け方」）
-  mode: "chat" | "mission";
-  // ロゴの右に置くモードの切り替え
-  modeSwitch: ReactNode;
   // ヘッダーのチームの切り替え
   teams: ReactNode;
   // ヘッダーの検索・コマンド
@@ -43,14 +39,13 @@ export type AppFrameProps = {
 const PANELS_MEDIA = "(min-width: 1024px)";
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
   const onList = useLocation().pathname === routePath("R2");
-  const chat = mode === "chat";
-  const paneled = useMedia(PANELS_MEDIA) && chat;
+  const paneled = useMedia(PANELS_MEDIA);
   const hosts = usePanelHosts();
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
@@ -64,7 +59,7 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
   );
   const drawn = !paneled || placed;
   return (
-    <div className="nd-frame" data-mode={mode} data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
+    <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
@@ -76,13 +71,12 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
           </svg>
           <span>{t("app.name")}</span>
         </Link>
-        {modeSwitch}
         {teams}
         {search}
         {waiting}
         {account}
         {/* スマートフォンだけに出す。CSS が画面の下端に置き、高さの低い画面ではヘッダーの右端に並べる */}
-        {onList || !chat ? null : (
+        {onList ? null : (
           <>
           <Link className="nd-header-item nd-to-list" to={routePath("R2")} state={{ showList: true }} aria-label={t("nav.list")} data-nav="list">
             <Icon>
@@ -96,7 +90,7 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
           </>
         )}
       </header>
-      {chat ? (
+      {
         // 左ペインと会話（と補助パネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
         <>
           {paneled ? (
@@ -119,9 +113,7 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
             : null}
           {drawn ? createPortal(<SidePanelHostContext value={paneled ? hosts.side : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
         </>
-      ) : (
-        body
-      )}
+      }
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}
     </div>
   );

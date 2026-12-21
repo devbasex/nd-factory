@@ -1525,13 +1525,13 @@
     {
       "term": "ミッションモード",
       "context": "platform",
-      "meaning": "利用者の仕事の続きを主役にし、動いているプロジェクトは人の答えが要るときと異常のときだけ割り込ませるフロントの並べ方。プロジェクト MVV の Mission とは別のもの",
+      "meaning": "利用者の仕事の続きを主役にする使い方。「新しいセッション」のプロジェクトの欄の「ミッションモード」で、ミッションのセッションとして始める。プロジェクト MVV の Mission とは別のもの",
       "source": "docs/nd-factory/mission-mode.md"
     },
     {
       "term": "チャットモード",
       "context": "platform",
-      "meaning": "Claude セッションの会話を中心にしたフロントの並べ方。セッションの一覧・会話・補助パネルからなる",
+      "meaning": "Claude セッションの会話を中心にしたフロントの並べ方。セッションの一覧・会話・補助パネルからなる。今のフロントの並べ方はこれ 1 つで、ミッションモードとの切り替えは無い",
       "source": "docs/nd-factory/mission-mode.md"
     },
     {
@@ -1547,15 +1547,9 @@
       "source": "docs/nd-factory/mission-work.md"
     },
     {
-      "term": "相談",
-      "context": "local",
-      "meaning": "テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない。承認済みの設計（#1573）で、ミッションのセッションに替える",
-      "source": "docs/nd-factory/mission-work.md"
-    },
-    {
       "term": "材料",
       "context": "project",
-      "meaning": "利用者が選んだプロジェクトの Issue・進み・文書・MVV の写し。相談の AI が読むだけで、元のプロジェクトには書かない",
+      "meaning": "利用者が選んだプロジェクトの Issue・進み・文書・MVV の写し。テーマの相談の AI が読むだけで、元のプロジェクトには書かない。API の操作で選び、今のフロントには選ぶ欄が無い",
       "source": "docs/nd-factory/mission-work.md"
     },
     {
@@ -1741,7 +1735,7 @@
     {
       "term": "書く前の差分",
       "context": "local",
-      "meaning": "相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者はフロントでこれを読み、「文書に書く」を押したときだけ、読んだコミットがndf-home のリポジトリに書かれる",
+      "meaning": "AI がコミットし、まだ GitHub に書いていない文書の変更。テーマの相談では人が読んで push を指示したコミットだけを、ミッションのセッションでは届いたときに Pull Request で ndf-home に書く",
       "source": "docs/nd-factory/detail/work-repository.md"
     },
     {

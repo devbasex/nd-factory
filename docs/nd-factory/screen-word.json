@@ -636,12 +636,6 @@
         "pending"
       ]
     },
-    "apps/web/e2e/mission.spec.ts": {
-      "lines": 12,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/web/e2e/mobile-layout.spec.ts": {
       "lines": 7,
       "reasons": [
@@ -878,30 +872,6 @@
     },
     "apps/web/e2e/waiting.spec.ts": {
       "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/e2e/work-brief.spec.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/e2e/work-consult.spec.ts": {
-      "lines": 4,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/e2e/work-hand.spec.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/e2e/work-new-project.spec.ts": {
-      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -1531,12 +1501,6 @@
         "pending"
       ]
     },
-    "apps/web/src/screens/mission/anomalies.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/web/src/screens/mission/material-line.tsx": {
       "lines": 2,
       "reasons": [
@@ -1549,32 +1513,8 @@
         "pending"
       ]
     },
-    "apps/web/src/screens/mission/mission-home.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/screens/mission/mode-switch.tsx": {
-      "lines": 3,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/screens/mission/mode.ts": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/web/src/screens/mission/summary.ts": {
       "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/screens/mission/urgent-band.tsx": {
-      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -1795,31 +1735,7 @@
         "pending"
       ]
     },
-    "apps/web/src/screens/work/brief.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/screens/work/consult.tsx": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/screens/work/hand.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/web/src/screens/work/my-work.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/screens/work/new-project.tsx": {
       "lines": 1,
       "reasons": [
         "pending"
@@ -2379,24 +2295,6 @@
       ]
     },
     "apps/web/test/verify.test.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/test/work-brief.test.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/test/work-hand.test.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/test/work-new-project.test.tsx": {
       "lines": 1,
       "reasons": [
         "pending"
