@@ -19,7 +19,7 @@
 | ログインキャッシュ行 | — | ログインのキャッシュを置く、端末の IndexedDB の保存レコード（1 件）。消しても連携ログインは解除されない | — | — | `docs/nd-factory/detail/signin.md` |
 | 写し | — | 端末のキャッシュに置いた API のレスポンス（またはフロントの状態）1 件分 | — | — | `docs/nd-factory/detail/web-data.md` |
 | 書いた後の読み直しの表 | — | 書く操作ごとに、済んだ後に古くなる読み出しの操作を決めたフロントの表。開いているページと枠の一覧は、この表に従って読み直す | — | — | `docs/nd-factory/detail/web-data.md` |
-| 保留の件 | — | 送らないと決まり、サーバーから結果を受けていない操作。利用者が破棄を確認するまで端末に暗号化して残す | — | — | `docs/nd-factory/detail/web-data.md` |
+| 保留の件 | — | 送らないと決まった操作と、送ったが結果の分からない操作。利用者が破棄を確認するか、再確認で届いたか処理されなかったと分かるまで、端末に暗号化して残す | — | — | `docs/nd-factory/detail/web-data.md` |
 | 隔離 | — | 端末のデータベースを消すときに、持ち主が破棄を確認していない操作とそのキーを別の IndexedDB へ移して残すこと。同じ利用者がサインインしたら戻す | — | — | `docs/nd-factory/detail/web-data.md` |
 | そろえ方の回 | — | そろえ方（つながったときに端末とサーバーを合わせる処理）1 回分の実行 | — | — | `docs/nd-factory/detail/web-data.md` |
 | 錠 | — | Web Locks API で取るロック。同じ端末のタブの間で、処理を同時に 1 つに限る | — | — | `docs/nd-factory/detail/signin.md` |

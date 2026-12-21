@@ -7,8 +7,9 @@ import type { RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
 import { verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { type ClientContext, sendSigned, type SendResult } from "./client.ts";
-import { restartCommand, RUNTIME_FILE } from "./install.ts";
+import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
+import { nodeMarker, nodeSwitchDue, type NodeEnv, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
 import { REQUEST_SPACING_MS } from "./schedule.ts";
 import { isErrno, readState, writeFileAtomic } from "./state.ts";
 
@@ -21,6 +22,8 @@ import { isErrno, readState, writeFileAtomic } from "./state.ts";
 export const EXIT_RESTART = 5;
 /** 見張りを起こすコマンドの名前 */
 export const WATCH_COMMAND = "update-watch";
+/** 見張りに、書き替えた常駐サービスの設定を読み直させる引数（同梱の Node.js へ移るとき） */
+export const WATCH_RELOAD = "--reload";
 
 const NEXT_FILE = "nd-runtime.next.mjs";
 const PREVIOUS_FILE = "nd-runtime.previous.mjs";
@@ -37,8 +40,8 @@ const NO_RELEASE_POLL_MS = 600_000;
 /** 自動の更新を、進めている作業の終わりまで待つ上限 */
 const BUSY_WAIT_MS = 30 * 60_000;
 
-/** 入れ替えの印。restarting は新しい版が起きるのを待つ、rolled_back は前の版へ戻した */
-const updateMarker = z.object({ state: z.enum(["restarting", "rolled_back"]), from: z.string(), to: z.string() });
+/** 入れ替えの印。restarting は新しい版が起きるのを待つ、rolled_back は前の版へ戻した。node は Node.js を替えたときの戻し方 */
+const updateMarker = z.object({ state: z.enum(["restarting", "rolled_back"]), from: z.string(), to: z.string(), node: nodeMarker.optional() });
 type UpdateMarker = z.infer<typeof updateMarker>;
 
 async function readMarker(dir: string): Promise<UpdateMarker | null> {
@@ -94,13 +97,15 @@ export type RuntimeUpdaterDeps = {
   sleep: (ms: number) => Promise<void>;
   signal?: AbortSignal | undefined;
   /** 見張りを切り離して起こす（テストは差し替える） */
-  watch?: ((nodePath: string, script: string) => void) | undefined;
+  watch?: ((nodePath: string, script: string, args: readonly string[]) => void) | undefined;
+  /** 今動いている Node.js と束ねた同梱の版（テストが差し替える） */
+  node?: NodeEnv | undefined;
   log: (kind: string, fields?: Record<string, unknown>) => void;
 };
 
 /** 見張りは、このプロセスと常駐サービスの終了に巻き込まれないよう、別のプロセスグループで起こす */
-function spawnWatch(nodePath: string, script: string): void {
-  spawn(nodePath, [script, WATCH_COMMAND], { detached: true, stdio: "ignore" }).unref();
+function spawnWatch(nodePath: string, script: string, args: readonly string[]): void {
+  spawn(nodePath, [script, WATCH_COMMAND, ...args], { detached: true, stdio: "ignore" }).unref();
 }
 
 type Failed = Exclude<SendResult, { kind: "ok" }>;
@@ -120,6 +125,7 @@ export type RuntimeUpdater = {
 
 export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   const { dir, io, ctx } = deps;
+  const node = deps.node ?? RUNNING_NODE;
   let settled = false;
   let rolledBack: string | null = null;
   let busySinceMs: number | null = null;
@@ -140,9 +146,13 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     // 応答を受けていないか、新しい版の側が壊れている疑いがある結果では、起きたとみなさない
     if (settled || result.kind === "rejected" || (result.kind === "retry" && (result.reason === "network" || result.reason === "response_unverified"))) return;
     settled = true;
-    if ((await readMarker(dir))?.state !== "restarting") return;
+    const marker = await readMarker(dir);
+    if (marker?.state !== "restarting") return;
+    // Node.js を替えた印は、替えた先の Node.js で起きた常駐だけが消す。前の形で起こし直された常駐が消すと、見張りが戻せなくなる
+    if (marker.node !== undefined && !runningOn(marker.node, io, node)) return;
     await removeMarker(dir);
-    deps.log("runtime_updated", { version: ctx.version });
+    if (marker.node !== undefined) await settleNode(dir);
+    deps.log("runtime_updated", { version: ctx.version, ...(marker.node === undefined ? {} : { node: marker.node.version }) });
   };
 
   const install = async (release: RuntimeRelease): Promise<void> => {
@@ -175,7 +185,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     await writeFileAtomic(previous, await readFile(current), 0o600);
     await writeMarker(dir, { state: "restarting", from: ctx.version, to: version });
     await writeFileAtomic(current, content, 0o600);
-    (deps.watch ?? spawnWatch)(io.nodePath, previous);
+    (deps.watch ?? spawnWatch)(io.nodePath, previous, []);
     await report({ phase: "restarting", version });
   };
 
@@ -194,6 +204,27 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     }
   };
 
+  /**
+   * 同梱の Node.js へ移るか、同梱の版を替える（#1718）。替えたら真で、終了コード 5 で起き直す。
+   * 前の入れ替えを確かめ終えるまでは替えない。失敗しても今の形のまま動き続ける
+   */
+  const moveNode = async (): Promise<boolean> => {
+    if (!settled || (await readMarker(dir))?.state === "restarting") return false;
+    const due = await nodeSwitchDue(dir, io, node);
+    if (due === null) return false;
+    // eslint-disable-next-line no-restricted-globals -- 配布物の取得。上の download と同じ理由
+    const switched = await switchNode(dir, io, due, ctx.fetch ?? fetch, ctx.version).catch((error: unknown) => ({ ok: false as const, reason: error instanceof Error && "code" in error ? String(error.code) : "error" }));
+    if (!switched.ok) {
+      deps.log("node_switch_failed", { node: due.dist.version, reason: switched.reason });
+      return false;
+    }
+    await writeMarker(dir, { state: "restarting", from: ctx.version, to: ctx.version, node: switched.marker });
+    // 見張りは今動いている Node.js の実体で起こす（`current` はもう新しい版を指す）
+    (deps.watch ?? spawnWatch)(io.execPath, io.scriptPath, switched.marker.service === undefined ? [] : [WATCH_RELOAD]);
+    deps.log("node_switched", { node: switched.marker.version, service: switched.marker.service !== undefined });
+    return true;
+  };
+
   const step = async (): Promise<UpdateStep> => {
     const result = await exchange(rolledBack === null ? {} : { report: { phase: "failed", version: rolledBack, problem: "rolled_back" } });
     if (result.kind !== "ok") return { kind: "failed", failure: result };
@@ -204,7 +235,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     const response = runtimeUpdateResponse.safeParse(result.body).data;
     if (response === undefined) return { kind: "failed", failure: { kind: "retry", reason: "response_invalid" } };
     const { release, wanted } = response;
-    if (release === null || wanted === null) return { kind: "idle", released: release !== null };
+    if (release === null || wanted === null) return (await moveNode()) ? { kind: "restart" } : { kind: "idle", released: release !== null };
     if (wanted === "auto" && deps.busy()) {
       busySinceMs ??= deps.now();
       if (deps.now() - busySinceMs < BUSY_WAIT_MS) return { kind: "idle", released: true };
@@ -216,7 +247,8 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   return {
     begin: async () => {
       const marker = await readMarker(dir);
-      if (marker === null) return false;
+      // 同梱の Node.js へ移る要があれば、最初の受け渡しを急ぐ（応答を受けた後に移る）
+      if (marker === null) return (await nodeSwitchDue(dir, io, node)) !== null;
       if (marker.state === "rolled_back" && marker.from === ctx.version) {
         rolledBack = marker.to;
         return true;
@@ -245,14 +277,29 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   };
 }
 
-/** 見張り（`update-watch`）。新しい版が要求を送れて印を消すまで待ち、消えなければ前の版へ戻して常駐サービスを起こし直す */
-export async function watchUpdate(dir: string, io: Io, sleep: (ms: number) => Promise<void>): Promise<number> {
+/**
+ * 見張り（`update-watch`）。新しい版が要求を送れて印を消すまで待ち、消えなければ前の版へ戻して常駐サービスを起こし直す。
+ * `reload` なら、先に書き替えた常駐サービスの設定を読み直させる（同梱の Node.js へ移るとき。常駐の中からは読み直せない）
+ */
+export async function watchUpdate(dir: string, io: Io, sleep: (ms: number) => Promise<void>, reload = false): Promise<number> {
+  if (reload) {
+    // 常駐が終わるのを少し待ってから読み直させる。読み直せなくても、印が消えなければ下で前の形へ戻す
+    await sleep(WATCH_STEP_MS);
+    await reloadService(io, sleep);
+  }
   for (let i = 0; i < WATCH_STEPS; i += 1) {
     await sleep(WATCH_STEP_MS);
     if ((await readMarker(dir))?.state !== "restarting") return 0;
   }
   const marker = await readMarker(dir);
   if (marker?.state !== "restarting") return 0;
+  if (marker.node !== undefined) {
+    await rollbackNode(dir, marker.node);
+    await writeMarker(dir, { ...marker, state: "rolled_back" });
+    if (marker.node.service !== undefined) return (await reloadService(io, sleep)) ? 0 : 1;
+    const [command, args] = restartCommand(io.platform, io.uid);
+    return (await io.exec(command, args)).code === 0 ? 0 : 1;
+  }
   await writeFileAtomic(join(dir, RUNTIME_FILE), await readFile(join(dir, PREVIOUS_FILE)), 0o600);
   await writeMarker(dir, { ...marker, state: "rolled_back" });
   const [command, args] = restartCommand(io.platform, io.uid);

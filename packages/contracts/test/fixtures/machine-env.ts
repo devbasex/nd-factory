@@ -16,6 +16,9 @@ const required: readonly string[] = [
   "ND_RUNTIME_DOWNLOAD_URL",
   "ND_RUNTIME_MIN_VERSION",
   "ND_RUNTIME_SHA256",
+  // 登録のコマンドが取るスクリプト nd-setup.sh（#1718）
+  "ND_SETUP_URL",
+  "ND_SETUP_SHA256",
   API_ENV_NAMES.inputImagesBucket,
   API_ENV_NAMES.secretsKeyId,
   API_ENV_NAMES.webOrigin,

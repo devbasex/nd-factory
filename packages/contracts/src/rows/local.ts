@@ -84,8 +84,10 @@ export const placeEntry = z.object({
 });
 export type PlaceEntry = z.infer<typeof placeEntry>;
 
-// セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）
-export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old"]);
+// セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）。
+// storage_reserving は、Docker は動いているが予備タンクを確かめる前で、コンテナを起こさない。docker_not_restarted は、満杯で止まった Docker を
+// 決めた回数で起こせずに止めた（docs/nd-factory/disk-space.md の「予備タンク」「Docker が止まったときの復旧」）
+export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old", "storage_reserving", "docker_not_restarted"]);
 export type ContainerHostState = z.infer<typeof containerHostState>;
 
 // 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine-security.md の決定 163）
@@ -601,6 +603,10 @@ export const sessionProblemCode = z.enum([
   "hand_unknown",
   // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
   "resume_refused",
+  // 利用者が PC を休ませている（PC の止めた印がある）ので、始める指示を行わなかった（pc-stop.md の「自動では動き出さない」）
+  "machine_stopped",
+  // PC の予備タンクを確かめる前なので、コンテナを起こさなかった（disk-space.md の「予備タンクが無い間」）
+  "storage_reserving",
   // PC のストレージが停止の段階にあり、新しいセッションと再開を止めている（docs/nd-factory/disk-space.md の「段階と動き」）
   "storage_low",
 ]);
@@ -820,6 +826,9 @@ export const sessionContainerRow = overwriteRow(1, {
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
   restart_at: utcDateTime.optional(),
+  // 待機モードに入った時刻（#1568。session-restarts.md の「待機モード」）。nd ランタイムがハートビートで知らせ、戻ったと知らせたら null にする。
+  // 知らせない前の版の nd ランタイムでは無い。新しい指示を出したときに消す
+  standby_at: utcDateTime.nullable().optional(),
   // 強制で止める指示（#1494。強制再起動・強制停止・強制削除）。区切りを待たずに止める。強制でない指示を出したときに消す
   force: z.literal(true).optional(),
   // 最後に止めたときの、支度で済まなかったもの（#1494）。無ければ無い。次の指示を出したときに消す（再起動で再開しても、再開の後に残す）

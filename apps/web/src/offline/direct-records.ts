@@ -4,7 +4,7 @@ import { tagOf, unseal } from "./crypto.ts";
 import { type DeviceDb, type HeldRow, nextSeq } from "./db.ts";
 import { commitGuarded, type Guard, type Owner, prepareGuard, sameBytes } from "./guarded-commit.ts";
 import { type HeldItem, readable, readHeldAuthz } from "./held-store.ts";
-import { locked, type OutboxBody, outboxRowOf } from "./outbox.ts";
+import { type HeldCheck, locked, type OutboxBody, outboxRowOf } from "./outbox.ts";
 
 // 画面から直に送る書き込みの「送信中」の記録の、端末のデータを使えるときの置き場（#28 の設計書の「画面を離れた後の引き継ぎ」）。
 // 記録は #12 の保留の件（結果の分からない件）として暗号化して置き、保留の件の一覧に出る。利用者が一覧で破棄すると消える。
@@ -25,6 +25,8 @@ export type DirectWrite = {
   sentAt: number | null;
   // 送っている最中は sending。結果が分からないまま送り直しと読み直しを止めたら stopped
   phase?: "sending" | "stopped";
+  // 確かめ直して対象から読めたこと。保留の件の一覧に出す
+  checked?: HeldCheck;
 };
 
 // denied は残った記録のプロジェクトを今の権限で見られると確かめられない。中身は返さず、新しい件も置かない
@@ -97,6 +99,7 @@ export function createDirectRecords(d: { db: DeviceDb; owner: Owner; clock: Cloc
     seq,
     sendStarted: true,
     sentAt: write.sentAt,
+    ...(write.checked === undefined ? {} : { checked: write.checked }),
     direct: write,
   });
 
