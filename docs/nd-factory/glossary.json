@@ -2032,6 +2032,19 @@
       "source": "docs/nd-factory/pc-stop.md"
     },
     {
+      "term": "一時停止",
+      "identifier": "pause",
+      "context": "local",
+      "meaning": "動いているセッションのコンテナと Docker のサイドカーを docker pause で凍らせる操作（英語は Pause）。止める前の支度をせず、会話とプロセスはその場で止まったまま残り、メモリは空かない。「再開」で凍った所から続く。フロントの状態は「一時停止中」と出す。区切って止める停止・会話を送らないだけの送信の一時停止とは別のもの（設計の承認を待つ。#1847）",
+      "source": "docs/nd-factory/session-pause.md"
+    },
+    {
+      "term": "送信の一時停止",
+      "context": "local",
+      "meaning": "PC で nd-runtime pause を打ち、その PC の会話をサーバーへ送るのを止めること。セッションは動き続ける。nd-runtime resume で送り始める。セッションを凍らせる一時停止とは別のもの",
+      "source": "docs/nd-factory/session-pause.md"
+    },
+    {
       "term": "ストレージの段階",
       "context": "local",
       "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（#1715・#1761）",
