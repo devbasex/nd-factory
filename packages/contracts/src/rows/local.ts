@@ -570,6 +570,8 @@ export const sessionProblemCode = z.enum([
   "hand_unknown",
   // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
   "resume_refused",
+  // PC のストレージが停止の段階にあり、新しいセッションと再開を止めている（docs/nd-factory/disk-space.md の「段階と動き」）
+  "storage_low",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;

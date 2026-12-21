@@ -574,9 +574,15 @@
       "source": "docs/nd-factory/detail/session-images.md"
     },
     {
+      "term": "一時のサイドカー",
+      "context": "local",
+      "meaning": "止まっているセッションを起こさずに片付けるため、nd ランタイムがそのセッションの Docker のサイドカーのデータのボリュームだけをマウントして起こす、ネットワークの無い Docker のコンテナ。ビルドキャッシュと閉じた Issue のテスト用コンテナを消したら消す（#1761）",
+      "source": "docs/nd-factory/disk-space.md"
+    },
+    {
       "term": "セッションのエディター",
       "context": "execution",
-      "meaning": "セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人がフロントの補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。フロントと別のオリジンに置く",
+      "meaning": "セッションのコンテナの中のファイルを、持ち主本人がフロントの補助パネルで開いて読み書きするもの。本文は CodeMirror 6 で描き、エディターの中継でファイルの操作を運ぶ",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -600,7 +606,7 @@
     {
       "term": "エディターのオリジン",
       "context": "execution",
-      "meaning": "セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。フロントのオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ",
+      "meaning": "code-server の形のためにエディターのページだけを配る、CloudFront の既定のドメインのオリジン。フロントのパネルは使わず、エディターの中継もこのオリジンからはつながせない。消すまで資源が残る",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -2034,7 +2040,7 @@
     {
       "term": "ストレージの段階",
       "context": "local",
-      "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（段階を決めるまでができた。#1715）",
+      "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（#1715・#1761）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
