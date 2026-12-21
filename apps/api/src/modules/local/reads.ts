@@ -104,7 +104,8 @@ function nullsOf<K extends keyof LocalSessionRow>(row: LocalSessionRow, keys: re
   return Object.fromEntries(keys.map((key) => [key, row[key] ?? null])) as Record<K, LocalSessionRow[K] | null>;
 }
 
-function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>): Record<string, unknown> {
+// withCommands は、1 つの会話を指して読んだときだけ真。使える命令は長いので、一覧の読み出しには載せない
+function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: ReadonlyMap<string, StatusRow>, withCommands: boolean): Record<string, unknown> {
   // サブエージェントの会話は状態を持たない
   const status = row.agent_id === undefined ? statuses.get(`${row.container_id}#${row.session_id}`) : undefined;
   return {
@@ -122,6 +123,7 @@ function sessionView(machine: MachineRow, row: LocalSessionRow, statuses: Readon
     status_received_at: status === undefined ? null : status.received_at,
     open_questions: row.open_questions ?? [],
     ...nullsOf(row, ["state", "continues", "ndf_version"]),
+    commands: withCommands && row.agent_id === undefined ? (row.commands ?? null) : null,
   };
 }
 
@@ -160,7 +162,7 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
       const [rows, statuses, inPlace] = await Promise.all([rowsOf(ctx.db, machineId, containerId, sessionId, nowMs), readStatuses(ctx.db, machineId, nowMs), placeFilterOf(ctx.db, machine, state)]);
-      for (const row of rows) if (!hidden.has(row.container_id) && isListedConversation(row) && !isExpired(row.expire_at, nowMs) && inPlace(row.container_id)) items.push(sessionView(machine, row, statuses));
+      for (const row of rows) if (!hidden.has(row.container_id) && isListedConversation(row) && !isExpired(row.expire_at, nowMs) && inPlace(row.container_id)) items.push(sessionView(machine, row, statuses, containerId !== null && sessionId !== null));
     }
     if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };

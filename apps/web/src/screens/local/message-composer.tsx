@@ -1,4 +1,5 @@
 import { INPUT_IMAGE_TYPES } from "@nd-factory/contracts/rows/local";
+import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
@@ -11,6 +12,7 @@ import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
+import { useCommandMenu } from "./command-menu.tsx";
 import { DockLine } from "./dock-line.tsx";
 import { AttachedImages, useAttachments } from "./image-attachments.tsx";
 import { type KeptDrafts, NO_KEPT_DRAFTS } from "./kept-draft.ts";
@@ -95,6 +97,8 @@ export type MessageComposerProps = {
   activity?: ReactNode;
   // この会話の書きかけの置き場。欄が外れても、戻ったときに同じ文を出す（#1040）
   kept?: KeptDrafts;
+  // この会話で使える命令（欄の先頭の / で出す候補）。一覧を受け取れない版の nd ランタイムの会話は null で、候補を出さない
+  commands?: SessionCommands | null;
 };
 
 /** タッチの端末（指で触り、ポインターを浮かせられない）。ソフトウェアキーボードには Shift+Enter が無いので、Enter を改行にし、送るのはボタンだけにする（#1164） */
@@ -103,7 +107,7 @@ const TOUCH = "(pointer: coarse) and (hover: none)";
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
-export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, commands = null }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState(() => {
@@ -200,9 +204,20 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     if (by === -1 && !caretLine(field).first) field.setSelectionRange(0, 0);
     return true;
   };
+  // 選んだ命令を欄に入れ、続けて引数を書けるよう、カーソルを後ろに置く
+  const menu = useCommandMenu(text, commands, (next) => {
+    flushSync(() => {
+      setText(next);
+      setRecall(null);
+    });
+    box.current?.setSelectionRange(next.length, next.length);
+    box.current?.focus({ preventScroll: true });
+  });
   // Enter で送り、Shift+Enter と Alt+Enter は改行にする。タッチの端末では Enter を改行のまま通す。変換を確定する Enter では送らない（Safari は確定の後に届くので、keyCode の 229 でも見分ける）
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    // 命令の候補が開いている間は、一覧が先に受ける
+    if (menu.onKeyDown(event)) return;
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
       if (recallBy(event.currentTarget, event.key === "ArrowUp" ? -1 : 1)) event.preventDefault();
@@ -327,7 +342,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
       );
     }
     // 端末で打つときの ! と違うので知らせる。送ることは止めない
-    return text.startsWith("!") ? <DockLine part="not-command" role="status">{t("local.message.notCommand")}</DockLine> : null;
+    return text.startsWith("!") || menu.unknown ? <DockLine part="not-command" role="status">{t("local.message.notCommand")}</DockLine> : null;
   };
   // 欄の上に出すのは、当たるもののうち先に並ぶ 1 つだけ。送れなかったこととエラーを先にする
   const own = (): ReactNode => {
@@ -368,6 +383,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
         <>
           <AttachedImages attachments={attachments} />
           <div className="nd-composer-box">
+            {menu.list}
             {takesImages ? (
               <>
                 <input
@@ -405,6 +421,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
               enterKeyHint={touch ? "enter" : "send"}
               aria-invalid={error !== null}
               aria-describedby={described.length === 0 ? undefined : described.join(" ")}
+              {...(commands === null ? {} : menu.fieldProps)}
             />
             {halt === null ? (
               <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || attachments.checking || empty} title={t(touch ? "local.message.send" : "local.message.keys")}>

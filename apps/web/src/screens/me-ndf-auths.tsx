@@ -23,7 +23,7 @@ import { usePollWhile, useTicker } from "./shared/poll.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// R19 の「NDF の認証」の項目（#626。machine-auth.md の「画面からの認証」）。マシンが知らせた状態と使用率を出し、その場でログインをやり直し、認証を 1 つずつ外す。
+// R19 の「NDF の認証」の項目（#626。machine-auth.md の「フロントからの認証」）。マシンが知らせた状態と使用率を出し、その場でログインをやり直し、認証を 1 つずつ外す。
 // 認証コードは、マシンが出した公開鍵でこのブラウザーの中で暗号化してから送り、平文はこの部品の入力欄の外へ出さない（送ったら消す）。
 // 認証はどれも同じ形の行（状態・名前・補足・操作）で並べ、ログインと外す処理の途中は、その行の下に続けて出す（#712）。
 // 進めているログインと、終わったログインの結果の部品は、R14 の続けて許可（me-ndf-auth-setup.tsx）も使う（#895）

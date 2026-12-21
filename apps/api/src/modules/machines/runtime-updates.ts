@@ -9,7 +9,7 @@ import type { MachineDeps } from "./index.ts";
 import { machineWrite } from "./rows.ts";
 import { compareVersions } from "./version.ts";
 
-// nd ランタイムの更新（#700。runtime-update.md の「画面からの更新」）。持ち主が求めた更新と、自動の更新と、nd ランタイムが知らせる段階を、マシンの行の
+// nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）。持ち主が求めた更新と、自動の更新と、nd ランタイムが知らせる段階を、マシンの行の
 // runtime_update に重ねる。どの版を入れるかは、反映のステージが署名した配布のマニフェスト（RuntimeRelease）だけが決め、
 // その中身は nd ランタイムが配布キーで確かめる（API は確かめない）
 

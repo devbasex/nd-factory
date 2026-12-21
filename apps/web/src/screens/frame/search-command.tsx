@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button, Icon } from "../../ui/button.tsx";
+import { ComboboxOption } from "../../ui/combobox-option.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
 import { openModal } from "../../ui/open-modal.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
@@ -82,7 +83,6 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const active = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   useUnsaved(true);
   // 終わった会話もここで探せるよう、開いている間は止まった置き場の会話も読む（#1267）
@@ -106,9 +106,6 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
       if (previous instanceof HTMLElement) previous.focus();
     };
   }, []);
-  useEffect(() => {
-    active.current?.scrollIntoView?.({ block: "nearest" });
-  }, [current?.id]);
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     // 変換中のキーは、変換の候補を選ぶのに使う。確定の Enter でも移らない（Safari は確定の後に届くので、keyCode の 229 でも見分ける）
@@ -170,21 +167,10 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
               {t(`frame.search.kinds.${kind}`)}
             </p>
             {options.map((option) => (
-              <div
-                key={option.id}
-                ref={option === current ? active : undefined}
-                id={optionId(option)}
-                role="option"
-                aria-selected={option === current}
-                className="nd-search-option"
-                data-candidate={option.id}
-                // 押しても、フォーカスを入力欄から動かさない
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => onPick(option)}
-              >
+              <ComboboxOption key={option.id} id={optionId(option)} selected={option === current} onPick={() => onPick(option)} data-candidate={option.id}>
                 <span>{option.label}</span>
                 {option.detail === "" ? null : <span className="nd-note">{option.detail}</span>}
-              </div>
+              </ComboboxOption>
             ))}
           </div>
         ))}

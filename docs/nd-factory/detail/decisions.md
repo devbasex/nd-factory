@@ -24,9 +24,9 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 承認資料を作る | `apps/nd-runtime/src/approvals.ts`（[画面から会話へ届ける](machine-inputs.md)） | `ndf run --status` の `approval` と `ndf supervisor --status` の `asking` から、要約値と資料を作る |
-| セッションの承認を読む | `apps/nd-runtime/src/session-approvals.ts`（[画面から会話へ届ける](machine-inputs.md)） | 動いているセッションのコンテナの中で、待っている承認を読む |
-| 質問を読み、回答を渡す | `apps/nd-runtime/src/session-asks.ts`（[画面から会話へ届ける](machine-inputs.md)） | コンテナの中で `ndf ask list --all` を読んで判断資料と検証依頼の材料を作り、回答を `ndf ask answer` で渡す |
+| 承認資料を作る | `apps/nd-runtime/src/approvals.ts`（[フロントから会話へ届ける](machine-inputs.md)） | `ndf run --status` の `approval` と `ndf supervisor --status` の `asking` から、要約値と資料を作る |
+| セッションの承認を読む | `apps/nd-runtime/src/session-approvals.ts`（[フロントから会話へ届ける](machine-inputs.md)） | 動いているセッションのコンテナの中で、待っている承認を読む |
+| 質問を読み、回答を渡す | `apps/nd-runtime/src/session-asks.ts`（[フロントから会話へ届ける](machine-inputs.md)） | コンテナの中で `ndf ask list --all` を読んで判断資料と検証依頼の材料を作り、回答を `ndf ask answer` で渡す |
 | 依頼を扱う | `modules/decisions/session.ts`・`waiting.ts` | 待っている一覧に合わせて依頼を作り、閉じ、答えを渡し、渡せなかった答えの依頼を待ちへ戻す |
 | 依頼の行を組む | `modules/decisions/items.ts`・`material.ts`・`urls.ts` | 受けた資料を掃除し、依頼と一緒に書く行を作る |
 | 読む・答える | `modules/decisions/reads.ts`・`answer.ts` | 依頼の一覧と詳細、答えの確定 |
@@ -38,7 +38,7 @@ covers:
 | 通知を送る | `entries/notify-fn.ts`・`modules/notices/deliver.ts`・`send.ts`・`text.ts`・`urgency.ts` | 行ができたら、文を組んで受け取る人の通知先へ送り、結果を書く。まとめて受け取る通知先へは、急ぎだけを送り、ほかは待たせる |
 | まとめて送る | `entries/notify-digest-fn.ts`・`modules/notices/digest.ts` | 5 分ごとに、待たせた通知のうち急ぎへ変わったものを 1 件ずつ、決めた時刻を過ぎたものを通知先ごとに件数をまとめた 1 通で送る |
 | 通知と通知先を扱う | `modules/notices/index.ts`・`secrets.ts` | 一覧と既読、通知先の登録・設定・試し・外し。宛先の値は秘密の器に置く |
-| 取り次ぎの資料の決まり | `packages/contracts/src/relay-rules.ts`・`rows/decisions.ts`・`apps/nd-runtime/src/relay-documents.ts`・`relay-contents.ts`（[画面から会話へ届ける](machine-inputs.md)） | 長さと文の数の上限、読む資料の指し方と実在の確かめ、[設計の承認のモック](#設計の承認のモック) の有無、読む資料の中身、捌く者へ頼む文に載せる書き方 |
+| 取り次ぎの資料の決まり | `packages/contracts/src/relay-rules.ts`・`rows/decisions.ts`・`apps/nd-runtime/src/relay-documents.ts`・`relay-contents.ts`（[フロントから会話へ届ける](machine-inputs.md)） | 長さと文の数の上限、読む資料の指し方と実在の確かめ、[設計の承認のモック](#設計の承認のモック) の有無、読む資料の中身、捌く者へ頼む文に載せる書き方 |
 | 先に出す 5 つ | `screens/shared/decision-outline.tsx`（[業務の画面](web-screens.md)） | どの依頼も、決めることから読む資料までを同じ順で先に出す（[取り次ぎの資料の並び](#取り次ぎの資料の並び)） |
 | 判断資料 | `screens/shared/ask-material.tsx`（[業務の画面](web-screens.md)） | 5 つの後に出す、概要・選択肢の比較・根拠のタブ。文中の根拠の場所から、根拠の該当する行を開く |
 | 検証依頼の材料と答え | `screens/shared/verify-material.tsx`・`verify-marks.ts`（[業務の画面](web-screens.md)） | 5 つの後に、準備・手順・戻し方を NDF の書式の順に出し、手順の印を端末に置き、3 つの答えを受ける |
@@ -681,7 +681,7 @@ sequenceDiagram
 | --- | --- |
 | 頼むのは API で、nd ランタイムが失敗を載せたキューをハートビートで送ったとき。API がその場で会話への文の行を作り、nd ランタイムが同じハートビートの応答（`has_inputs`）から、人の文と同じ経路で会話へ渡す | 画面を開いていなくても届き、開いた端末の数だけ頼むことも無い |
 | 1 つの失敗（実行と理由の組）に、段ごとに 1 回だけ頼む。期限を過ぎるまでは頼み直さない。理由が変われば新しい失敗として段 1 から | 同じ失敗を期限の前に何度も頼むと、会話が同じ対処を繰り返す。期限を過ぎた後の頼み直しは、読み落としと切り替わりを拾うためで、段の数で止まる |
-| 送る文は「会話に対処を頼む」と同じ文の後ろに、人へ回すコマンドと期限を添えたもの。出所は `ask_conversation` で、押した人がいないので呼び名を持たない | 会話の AI と会話を読む人が、[仕組みが組んだ文](machine-inputs.md#画面から会話へ文を送る) として人の発言と見分けられる |
+| 送る文は「会話に対処を頼む」と同じ文の後ろに、人へ回すコマンドと期限を添えたもの。出所は `ask_conversation` で、押した人がいないので呼び名を持たない | 会話の AI と会話を読む人が、[仕組みが組んだ文](machine-inputs.md#フロントから会話へ文を送る) として人の発言と見分けられる |
 | 文は、人に問わずにオーガナイザーの権限で解決するよう頼み、取り返しのつかない操作だけは先に確認するよう添える。セッションの決まり（[セッションの Claude への案内](session-containers.md#セッションの-claude-への案内)）も、仕組みの組んだ文の中身をオーガナイザーが受け持つ作業として、人に問わずに対処させる | 失敗の対処を人に問われても、人は承認するしか手が無い。参考の知らせとして読ませるだけでは、オーガナイザーが対処せずに「引き取ってよいか」と人へ問い返す |
 | 頼んだことの記録は、会話への文の行と、操作の記録の 1 行（入口は手元のマシン・操作は `local_inputs.create`）だけ。新しい欄は足さない | 画面から送った文と同じ一覧・渡した結果の確かめ・操作の記録をそのまま使える |
 | 人が自動の頼みを止める設定は作らない | 頼むのは 1 つの失敗に段の数（多くて 3 回）だけで、止めたいときはセッションを止めれば頼まない |
@@ -708,7 +708,7 @@ sequenceDiagram
 
 `ndf run` の AI は、人に聞かずに進むか、進められない理由を返して止まる。実行から「問い」は出ないので、実行の問いの操作も画面も持たない（決定 72）。止まった Issue は、会話の横の実行の詳細で理由を読み、Issue の本文か環境を直して [続ける](runner.md#止まった後に続ける)。
 
-手元の会話の問いは、別の仕組みである（[画面から問いに答える](machine-inputs.md#画面から問いに答える)）。
+手元の会話の問いは、別の仕組みである（[フロントから問いに答える](machine-inputs.md#フロントから問いに答える)）。
 
 ### 承認の答えでは、Issue を外さない
 
@@ -1054,7 +1054,7 @@ sequenceDiagram
 | もの | 片付け方 | 受け持ち |
 | --- | --- | --- |
 | 承認済みの `decide:` の問い直し | 出さない | NDF |
-| 閉じた Issue の問い | nd ランタイムが、Issue を持つ `ndf ask` の質問と検証依頼の Issue の状態をキューの `settled` と同じ読み方で読み、閉じていれば `ndf ask retract` で取り下げて送らない。状態を読めなければ送る（取り下げすぎて人の判断を消すより、問いが残る方が害が小さい）。読み方は [画面から会話へ届ける](machine-inputs.md#モジュールの構成) にある | nd ランタイム |
+| 閉じた Issue の問い | nd ランタイムが、Issue を持つ `ndf ask` の質問と検証依頼の Issue の状態をキューの `settled` と同じ読み方で読み、閉じていれば `ndf ask retract` で取り下げて送らない。状態を読めなければ送る（取り下げすぎて人の判断を消すより、問いが残る方が害が小さい）。読み方は [フロントから会話へ届ける](machine-inputs.md#モジュールの構成) にある | nd ランタイム |
 | 同じ digest の繰り返し | 24 時間以内に届けた前の答えを、API が 1 回だけ送り直す。送り直した後にまた来たら、経緯を添えて捌く者へ回す（[同じ問いへ前の答えを送り直す](#同じ問いへ前の答えを送り直す)） | サーバー |
 
 ##### 同じ問いへ前の答えを送り直す

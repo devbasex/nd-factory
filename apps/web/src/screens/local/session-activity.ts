@@ -2,7 +2,7 @@ import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { STATE_FRESH_MS } from "./group-sessions.ts";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
-import { queueView, type SessionQueue } from "./queue-view.ts";
+import { movingEntries, queueView, type SessionQueue } from "./queue-view.ts";
 
 // 会話の末尾の、動いていることを示す 1 行の決め方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）。
 // PC から届いた値だけで決め、動いているかを画面の側で推さない。時刻は引数で受け、1 秒ごとに数え直すのは描く側（session-activity-view.tsx）が行う
@@ -69,7 +69,7 @@ function toolName({ name, input }: { name: string; input: unknown }): string {
 
 /** 裏で動いているもの。無ければ null */
 function backgroundOf(background: { count: number; since: string } | undefined, queue: SessionQueue | null): Background | null {
-  const running = queue === null ? [] : queueView(queue).groups.running;
+  const running = queue === null ? [] : movingEntries(queueView(queue).groups);
   if (running.length === 0) return background === undefined ? null : { kind: "background", count: background.count, since: timeOf(background.since) };
   const starts = running.flatMap(({ run }) => timeOf(run?.started_at) ?? []);
   return {
