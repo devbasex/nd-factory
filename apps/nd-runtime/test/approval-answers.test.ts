@@ -163,8 +163,8 @@ describe("セッションの承認へ答えを渡す", () => {
   });
 
   it.each([
-    ["approved", null, "MINOR で出す"],
-    ["request_changes", "来週にする", "まだ出さない。理由: 来週にする"],
+    ["approved", null, "2.4.0 で出す"],
+    ["request_changes", "来週にする", "2.4.0 はまだ出さない。理由: 来週にする"],
   ] as const)("リリースの確認の答えは、要望として 1 回だけ渡す（%s）。確認が残ったままなら、待った後に失敗にする", async (word, reason, text) => {
     const ndf = fakeNdf([{ kind: "release", name: "minor", repo: "/work/web", result: "asking", reason: "2.4.0 を出しますか", pulls: [] }]);
     const digest = (await readSupervisorApprovals(ndf.runner, "/work/web"))?.[0]?.digest as string;
@@ -192,7 +192,7 @@ describe("リリースの確認の答えと、回答の打ち直し（現状固�
     const digest = (await readSupervisorApprovals(before, "/work/web"))?.[0]?.digest as string;
     const { process } = await setup(before);
     expect(await process()(release(digest))).toEqual([]);
-    expect(ndf.calls).toEqual([["--output-format=json", "queue", "--ask=MINOR で出す"]]);
+    expect(ndf.calls).toEqual([["--output-format=json", "queue", "--ask=2.4.0 で出す"]]);
   });
 
   it("リリースの確認の要望を打てなければ、待たずに NDF の理由を添えて失敗にする", async () => {
@@ -201,7 +201,7 @@ describe("リリースの確認の答えと、回答の打ち直し（現状固�
     const digest = (await readSupervisorApprovals(ndf.runner, "/work/web"))?.[0]?.digest as string;
     const { process } = await setup(ndf.runner);
     expect(await process()(release(digest))).toMatchObject([{ state: "failed", issue: null, reason: "launch_failed", text: "キューが止まっている" }]);
-    expect(ndf.calls).toEqual([["--output-format=json", "supervisor", "--ask=MINOR で出す"]]);
+    expect(ndf.calls).toEqual([["--output-format=json", "supervisor", "--ask=2.4.0 で出す"]]);
   });
 
   it("リリースの確認を待っていなければ、打たずに渡さない。打った後に待たなくなれば何も返さない", async () => {
