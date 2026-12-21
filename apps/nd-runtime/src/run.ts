@@ -128,6 +128,7 @@ import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { createStorageMonitor, deliverHostDisk } from "./storage.ts";
+import { createStorageCleaner, startsStopped, storageCap } from "./storage-cleanup.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
 import { commandStep, commandsOf, compactedOfReads, skillsOfReads, type CommandSituation, type TypedCommand } from "./session-commands.ts";
@@ -723,6 +724,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProjectDockerfile: (facts) => logger.info("session_project_dockerfile", facts),
     // 増えたときだけ呼ばれるので、間引かずに残す
     onOutOfMemory: (session_id, killed, total) => logger.warn("session_out_of_memory", { session_id, killed, total }),
+    onTmpNotCleared: (session_id, left, kilobytes) => logger.warn("session_tmp_not_cleared", { session_id, left, kilobytes }),
+    startsStopped: () => startsStopped(storage.stage()),
+    beforeSidecar: async (sessionId) => await storageCleaner.release(sessionId),
+  });
+  /** 判断の要らない片付け（disk-space.md の「消し方」）。止まっているセッションも起こさずに片付け、サーバーに届かなくても続ける */
+  const storageCleaner = createStorageCleaner({
+    docker: sessionDocker,
+    machineId: initial.machine_id ?? "",
+    now,
+    sessions: async () => (await sessionContainers.state()).sessions ?? [],
+    logger,
   });
   let sessionInstructionsDue = false;
   /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
@@ -814,7 +826,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 同時実行の上限を割り振り、変わったコンテナのキューに伝える（runner.md の「同時実行の上限」） */
   const balanceQueues = async (read: ReadonlyMap<string, SessionQueue | null>): Promise<void> => {
     if (concurrencySettings === null || read.size === 0) return;
-    const limits = limitsOf(concurrencySettings, await readDockerMemory(collector.docker, signal));
+    const chosen = limitsOf(concurrencySettings, await readDockerMemory(collector.docker, signal));
+    // ストレージの抑制は半分、停止は今動いている数に固定する（disk-space.md の「段階と動き」）
+    const limits = { ...chosen, machine: storageCap(storage.stage(), chosen.machine) };
     // 読めなかったコンテナは、前に読めたキューの上限を使っているとみなす
     const loads = [...read].map(([id, queue]) => (queue === null ? { ...loadOf(id, null), limit: sessionQueues.get(id)?.concurrency ?? null } : loadOf(id, queue)));
     const allotted = allot(loads, limits, appliedLimits, lastAllotted);
@@ -2383,9 +2397,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted === true) break;
       try {
         await checkPause();
-        void tickStorage().catch(() => {
-          if (signal?.aborted !== true) log("host_disk_not_delivered", { reason: "error" });
-        });
+        void tickStorage()
+          .catch(() => {
+            if (signal?.aborted !== true) log("host_disk_not_delivered", { reason: "error" });
+          })
+          .then(async () => await storageCleaner.tick(storage.stage()));
         devInput = (await readDevContainerChoices(dir)).input;
         pollNdf(now());
         pollTriages(now());
