@@ -477,10 +477,14 @@ describe("行と帯の進み（#761）", () => {
   it("行は番号・題・今の状態の 1 行で、経過時間は実行中の行を開いたときだけに出し、失敗と中断には停止した工程を出す", () => {
     const at = { started_at: "2026-01-02T22:50:00.000Z", step: "check", steps };
     // 承認を待つ実行は、人への承認待ちでなく、オーガナイザーが先に捌く判断待ちとして出す（#1432）
-    const host = panel(runOnly(run(1, "running", at), run(2, "waiting", at), run(3, "stopped", at), run(4, "done", at), run(5, "lost", at)));
-    expect([1, 2, 3, 4, 5].map((n) => stateOf(host, `-/#${n}`))).toEqual(["check 2/3", "判断待ち", "対処する", "完了", "対処する"]);
-    // 手を打てる失敗と中断は、ラベルの欄が「対処する」で、停止した工程はそのツールチップで読む（#1674）
-    expect([3, 5].map((n) => fullOf(host, `-/#${n}`))).toEqual(["検査する で停止 ・ 2 / 3", "検査する で停止"]);
+    const queue = runOnly(run(1, "running", at), run(2, "waiting", at), run(3, "stopped", at), run(4, "done", at), run(5, "lost", at));
+    const host = panel(queue);
+    expect([1, 2, 3, 4, 5].map((n) => stateOf(host, `-/#${n}`))).toEqual(["check 2/3", "判断待ち", "検査する で停止 ・ 2 / 3", "完了", "検査する で停止"]);
+    // 人へ回した失敗と中断（#1656）は、ラベルの欄が「対処する」になり、停止した工程はそのツールチップで読む（#1674）
+    const escalated = [3, 5].map((issue) => ({ repo: "-", name: `#${issue}`, reason: null, why: "権限が無い", todo: "権限を付ける", at: new Date(NOW).toISOString() }));
+    const handed = render(<QueuePanelBody queue={queue} triage={{ escalated }} receivedAt={null} halted={false} search="" now={NOW} />).host;
+    expect([3, 5].map((n) => stateOf(handed, `-/#${n}`))).toEqual(["対処する", "対処する"]);
+    expect([3, 5].map((n) => fullOf(handed, `-/#${n}`))).toEqual(["検査する で停止 ・ 2 / 3", "検査する で停止"]);
     expect([...host.querySelectorAll('[data-part="row-elapsed"]')].map((e) => [e.closest("[data-entry]")?.getAttribute("data-entry"), e.textContent])).toEqual([["-/#1", "40 分"]]);
   });
 
@@ -744,25 +748,27 @@ describe("手を打てない止まりを、失敗の組に出さず、「対処�
 
   // 捌いている失敗（#1330・#1507）。since は失敗が初めて届いた時刻で、NOW の 5 分前
   const RECENT = new Date(NOW - 5 * 60_000).toISOString();
-  it("レフェリーが捌いている止まりは、失敗の組に残し、「対処する」を添えず、受け持つ者と理由を読める。期限の 20 分を過ぎれば人に出す（#1330・#1507）", () => {
+  it("レフェリーが捌いている止まりは、失敗の組に残し、「対処する」を添えず、受け持つ者と理由を読める。期限の 20 分を過ぎても人に出さない（#1330・#1507・#1656）", () => {
     const queueAt = (since: string) => queueOf({ items: [item("#8", "stuck", { reason: "検査が 3 回落ちた", since })], runs: [run(8, "stopped", { reason: "検査が 3 回落ちた", settled: false })] });
     const queue = queueAt(RECENT);
-    expect(failuresOf(rowOf(queue), false, NOW).map((f) => [f.name, f.heldUntil])).toEqual([["#8", new Date(NOW + 15 * 60_000).toISOString()]]);
+    expect(failuresOf(rowOf(queue), false, NOW).map((f) => [f.name, f.held])).toEqual([["#8", true]]);
     const host = panel(queue);
     expect([handled(host), keysIn(host, "later")]).toEqual([[], ["acme-app/#8"]]);
     expect(textOf(host, "acme-app/#8")).toContain("レフェリーが対応中");
     const detail = render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="#8" search="" now={NOW} />).host;
     expect(detail.textContent).toContain("検査が 3 回落ちた");
     expect(detail.querySelector('[data-part="run-holder"]')?.textContent).toContain("受け持ち: レフェリー");
-    expect(handled(panel(queueAt(new Date(NOW - 20 * 60_000).toISOString())))).toEqual(["acme-app/#8"]);
+    const late = queueAt(new Date(NOW - 20 * 60_000).toISOString());
+    expect([handled(panel(late)), failuresOf(rowOf(late), false, NOW).map((f) => f.held)]).toEqual([[], [true]]);
   });
 
-  it("レフェリーが直せずに上げた止まりは、失敗の組の手を打てる行に「レフェリーが直せず停止」と出す。決められなかった decide: の行は NDF の語のまま出す（#1330）", () => {
+  it("レフェリーが直せずに上げた止まりは、失敗の組に「レフェリーが直せず停止」と出す。決められなかった decide: の行は NDF の語のまま出す（#1330）", () => {
     const queue = queueOf({ items: [item("#8", "escalated", { reason: GAVE_UP }), item("#9", "escalated", { reason: "レフェリーが決められなかった: 設計の承認" })] });
     expect(queueView(queue).groups.failed.map((e) => [e.name, e.actionable])).toEqual([["#8", true]]);
     const host = panel(queue);
-    expect([handled(host), keysIn(host, "later")]).toEqual([["acme-app/#8"], ["acme-app/#8", "acme-app/#9"]]);
-    // 手を打てる行のラベルの欄は「対処する」で、状況の文はツールチップで読む（#1674）
+    // 会話へ頼む間は「対処する」を添えない（#1656）
+    expect([handled(host), keysIn(host, "later")]).toEqual([[], ["acme-app/#8", "acme-app/#9"]]);
+    // 状況の文はラベルのツールチップで読む（#1674）
     expect(fullOf(host, "acme-app/#8")).toContain("レフェリーが直せず停止");
     expect(fullOf(render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />, createI18n("en", "UTC", () => NOW)).host, "acme-app/#8")).toContain("Stopped after the referee could not fix it");
     expect(render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="#8" search="" />).host.textContent).toContain(GAVE_UP);
@@ -775,9 +781,10 @@ describe("手を打てない止まりを、失敗の組に出さず、「対処�
     expect(keysIn(panel(queue), "later")).toEqual(["acme-app/#1007"]);
   });
 
-  it("手を打てる失敗と中断は待ち・済みに並べ、行に「承認待ち・問い合わせ」の同じ行を開く「対処する」を添える（#1432）", () => {
+  it("人へ回した失敗と中断は待ち・済みに並べ、行に「承認待ち・問い合わせ」の同じ行を開く「対処する」を添える（#1432・#1656）", () => {
     const queue = queueOf({ runs: [run(5, "stopped", { step: "check" }), run(6, "lost")] });
-    const host = panel(queue);
+    const marks = [5, 6].map((issue) => ({ repo: "acme-app", name: `#${issue}`, reason: null, why: "権限が無い", todo: "権限を付ける", at: new Date(NOW).toISOString() }));
+    const host = render(<QueuePanelBody queue={queue} triage={{ escalated: marks }} receivedAt={null} halted={false} search="" now={NOW} place={{ machine_id: "mch_1", session_id: "ses_1" }} />).host;
     expect(keysIn(host, "later")).toEqual(["acme-app/#5", "acme-app/#6"]);
     expect(handled(host)).toEqual(["acme-app/#5", "acme-app/#6"]);
     const handle = (key: string) => host.querySelector(`[data-entry="${key}"] [data-part="handle"]`);
@@ -785,7 +792,7 @@ describe("手を打てない止まりを、失敗の組に出さず、「対処�
     expect(handle("acme-app/#5")?.getAttribute("href")).toBe(`/approvals?item=${encodeURIComponent("failure:mch_1/ses_1/acme-app#5")}`);
     expect(handle("acme-app/#6")).not.toBeNull();
     // 会話のコンテナが分からなければ、一覧を開く
-    const bare = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />).host;
+    const bare = render(<QueuePanelBody queue={queue} triage={{ escalated: marks }} receivedAt={null} halted={false} search="" now={NOW} />).host;
     expect(bare.querySelector('[data-entry="acme-app/#5"] [data-part="handle"]')?.getAttribute("href")).toBe("/approvals");
   });
 
@@ -797,15 +804,35 @@ describe("手を打てない止まりを、失敗の組に出さず、「対処�
     ]);
   });
 
-  it("会話へ頼んだ失敗は、頼んだ会話の期限（バトラー 10 分・オーガナイザー 20 分）まで「対処する」を添えない。コンテナが止まっているか、捌く会話が無ければ添える（#1165・#1507）", () => {
+  it("会話へ頼んだ失敗は、頼んだ会話の期限（バトラー 10 分・オーガナイザー 20 分）まで受け持つ者を出し、期限を過ぎても、コンテナが止まっていても、捌く会話が無くても「対処する」を添えない。人へ回した印があれば添える（#1165・#1507・#1656）", () => {
     const reason = "検査が落ちた";
     const queue = queueOf({ runs: [5, 6, 7].map((issue) => run(issue, "stopped", { step: "check", reason, since: new Date(NOW - 60 * 60_000).toISOString() })) });
     const at = new Date(NOW - 15 * 60_000).toISOString();
-    const triage = { triager: "butler" as const, asked: [{ repo: "acme-app", name: "#5", reason, at, by: "organizer" as const }, { repo: "acme-app", name: "#6", reason, at, by: "butler" as const }] };
+    const triage = { triager: "butler" as const, asked: [{ repo: "acme-app", name: "#5", reason, asks: [{ at, by: "organizer" as const }] }, { repo: "acme-app", name: "#6", reason, asks: [{ at, by: "butler" as const }] }] };
     const view = (halted: boolean, over: object = {}) => render(<QueuePanelBody queue={queue} triage={{ ...triage, ...over }} receivedAt={null} halted={halted} search="" now={NOW} place={{ machine_id: "mch_1", session_id: "ses_1" }} />).host;
-    expect(handled(view(false))).toEqual(["acme-app/#6", "acme-app/#7"]);
+    expect(handled(view(false))).toEqual([]);
     expect(textOf(view(false), "acme-app/#5")).toContain("オーガナイザーが対応中");
-    for (const host of [view(true), view(false, { triager: null })]) expect(handled(host)).toEqual(["acme-app/#5", "acme-app/#6", "acme-app/#7"]);
+    expect(textOf(view(false), "acme-app/#6")).not.toContain("バトラーが対応中");
+    for (const host of [view(true), view(false, { triager: null })]) expect(handled(host)).toEqual([]);
+    const escalated = [{ repo: "acme-app", name: "#7", reason, why: "権限が無い", todo: "権限を付ける", at: new Date(NOW).toISOString() }];
+    expect(handled(view(false, { escalated }))).toEqual(["acme-app/#7"]);
+  });
+});
+
+describe("段を尽くして捌けなかった失敗（#1656）", () => {
+  it("実行の詳細に、捌けなかったことと経過（いつ、だれへ頼んだか）を、人がすることと理由より先に出す", () => {
+    const queue = queueOf({ runs: [run(5, "stopped", { step: "check", reason: "検査が落ちた" })] });
+    const asks = [
+      { at: "2026-01-02T23:00:00.000Z", by: "butler" as const },
+      { at: "2026-01-02T23:10:00.000Z", by: "butler" as const },
+      { at: "2026-01-02T23:20:00.000Z", by: "organizer" as const },
+    ];
+    const escalated = [{ repo: "acme-app", name: "#5", reason: "検査が落ちた", why: "検査が落ちた", todo: "続きから実行する", at: new Date(NOW).toISOString(), kind: "unhandled" as const, asks }];
+    const host = render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="#5" search="" now={NOW} triage={{ escalated }} />).host;
+    const names = [...host.querySelectorAll(".nd-detail dt")].map((dt) => dt.textContent);
+    expect(names.slice(0, 4)).toEqual(["捌けなかった", "経過", "あなたがすること", "人に回した理由"]);
+    expect(host.querySelector('[data-part="escalated-unhandled"]')?.textContent).toBe("バトラーとオーガナイザーへ頼みましたが、捌かれませんでした");
+    expect([...host.querySelectorAll('[data-part="escalated-history"] li')].map((li) => li.textContent?.replace(/^.*? (?=\S+へ頼んだ$)/, ""))).toEqual(["バトラーへ頼んだ", "バトラーへ頼んだ", "オーガナイザーへ頼んだ"]);
   });
 });
 

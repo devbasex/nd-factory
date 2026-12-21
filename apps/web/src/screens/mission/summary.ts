@@ -51,7 +51,7 @@ export function visibleQueues(
 }
 
 /** 異常に数える種類。失敗・中断と、PC でログインし直さないと始まらない準備の失敗 */
-const ABNORMAL: ReadonlySet<BellKind> = new Set(["failure", "interrupted", "login"]);
+const ABNORMAL: ReadonlySet<BellKind> = new Set(["failure", "interrupted", "login", "resume"]);
 const isAbnormal = (item: Pick<BellItem, "kind">): boolean => ABNORMAL.has(item.kind);
 
 /**

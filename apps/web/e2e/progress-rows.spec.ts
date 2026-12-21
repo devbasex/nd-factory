@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { SessionQueue } from "@nd-factory/contracts/rows/local";
 import { expect, type Page, test } from "@playwright/test";
+import { handedToHuman } from "./support/handed.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
@@ -59,7 +60,7 @@ const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 async function open(page: Page, repos: readonly string[], narrowest = false): Promise<LocalWorld> {
   if (narrowest) await page.addInitScript(() => window.localStorage.setItem("nd-panel-width", JSON.stringify({ progress: 1 })));
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });
-  world.replies["session_queues.list"] = listOf([queueOf(repos)]);
+  world.replies["session_queues.list"] = listOf([handedToHuman(queueOf(repos))]);
   // 動いているコンテナ。待機中の行に、並び順を動かす持ち手が出る（#1580）
   const at = new Date(Date.now() - 9000_000).toISOString();
   world.replies["session_containers.list"] = listOf([
@@ -100,6 +101,8 @@ for (const [form, repos] of [
     await expect(rows.first()).toBeVisible();
     // 持ち手のある待機中の行も測る
     await expect(card(page, "waiting").locator('[data-part="order-handle"]')).toHaveCount(repos.length + 1);
+    // ラベルの欄が「対処する」になる、人へ回した失敗の行（#1656）も測る
+    await expect(card(page, "failed").locator('[data-part="handle"]')).toHaveCount(repos.length - 1);
     const measured = await rows.evaluateAll((all) =>
       all.map((row) => {
         const name = row.querySelector<HTMLElement>('[data-line="title"]')!;
