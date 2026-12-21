@@ -108,7 +108,9 @@ function Body({ entry, client, io }: { entry: Entry; client: RouteClient<"R2">; 
         ? (about.reason ?? t("screens.approvals.detail.noReason"))
         : about.type === "login"
           ? (about.reason ?? t(about.reason === undefined ? "screens.approvals.detail.login" : "screens.approvals.detail.loginExpired"))
-          : t(`screens.approvals.titles.${item.kind}`);
+          : about.type === "resume"
+            ? t("screens.approvals.detail.resume.why")
+            : t(`screens.approvals.titles.${item.kind}`);
   const recommend =
     about.type === "login" && about.reason !== undefined
       ? t("screens.mission.anomaly.recommends.loginExpired")
@@ -117,7 +119,9 @@ function Body({ entry, client, io }: { entry: Entry; client: RouteClient<"R2">; 
           (about.escalated?.todo ?? t(`screens.mission.anomaly.recommends.${about.type}`))
         : about.type === "login"
           ? t("screens.mission.anomaly.recommends.login")
-          : null;
+          : about.type === "resume"
+            ? t("screens.mission.anomaly.recommends.resume")
+            : null;
   return (
     <div data-part="anomaly">
       <DetailList

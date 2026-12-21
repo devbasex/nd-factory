@@ -19,7 +19,8 @@ export type MachineDeps = {
   readonly release: ReleasedRuntime | null;
   // API の URL（登録のコマンドと配布物の値に載せる）。無ければ null
   readonly apiUrl: string | null;
-  // 応答キーの証明と、あれば配布キーの切り替えの宣言（ヘッダ ND-Response-Chain の後ろの部分）。スタックが渡すまでは null で、応答に署名しない
+  // 応答キーの証明（ヘッダ ND-Response-Chain の 2 つ目）。登録のコマンドに入れる配布キーもここから引く。スタックが渡すまでは null で、応答に署名しない。
+  // 配布キーの切り替えの宣言は環境変数に収まらないので、ここに入れない（response-declarations.ts）
   readonly responseChain: string | null;
   // WebSocket の接続を切る要求の送り手と、そのログ。無ければ切らない
   readonly connections?: ConnectionApi;

@@ -63,10 +63,11 @@ check("差分を開く", await page.locator(".diff").isVisible());
 await page.goto(`${base}?view=phone&scene=readonly`);
 check("読むだけ", (await page.locator("#code").getAttribute("contenteditable")) === "false");
 
-// 5. スマートフォンでファイルと本文を切り替える
+// 5. スマートフォン: アイコンの列を出さず、下端の帯の「作業場所」でツリーを出し、ファイルを押すと本文へ移る
 await page.goto(`${base}?view=phone&scene=edit`);
-await page.click('.mswitch [data-pane="side"]');
-check("スマートフォンでファイルの一覧を出す", await page.locator(".tree").isVisible());
+check("スマートフォンでアイコンの列を出さない", !(await page.locator("#abar").isVisible()));
+await page.click('.bottom [data-act="ws"]');
+check("スマートフォンでファイルの一覧を出す", (await page.locator(".tree").isVisible()) && !(await page.locator("#ed").isVisible()));
 await page.click('.tree [data-open="README.md"]');
 check("一覧から開くと本文へ戻る", await page.locator("#code").isVisible());
 
@@ -80,6 +81,23 @@ await page.dblclick('[data-tab="editor"]');
 check("ダブルクリックで元の大きさに戻す", await page.locator(".chead").isVisible());
 await page.click('[data-tab="progress"]');
 check("同じ組の進捗のタブへ移る", (await page.locator("#progress").isVisible()) && !(await page.locator("#ed").isVisible()));
+
+// 8. #1679: ツリーと検索はエディターのパネルの外のサイドバーに置き、アイコンで切り替えて畳む
+await page.goto(`${base}?view=pc&scene=edit`);
+check("エディターのパネルにツリーと検索の欄が無い", (await page.locator("#ed .tree, #ed .results, #ed .find").count()) === 0);
+check("サイドバーに作業場所のツリー", (await page.locator("#side .tree").isVisible()) && (await page.locator("#sidetitle").innerText()) === "作業場所: sample-app");
+await page.click('#abar [data-ab="search"]');
+check("アイコンで検索に替わる", (await page.locator("#side .results").isVisible()) && (await page.locator('#abar [data-ab="search"]').getAttribute("aria-pressed")) === "true");
+await page.click('#side .results li[data-open="apps/web/test/login.test.ts"]');
+check("検索の結果の行でエディターに開く", (await page.locator(".edstatus").innerText()).includes("apps/web/test/login.test.ts"));
+await page.click('#abar [data-ab="search"]');
+check("今の中身のアイコンで畳む", !(await page.locator("#side").isVisible()) && (await page.locator('#abar [data-ab="search"]').getAttribute("aria-pressed")) === "false");
+await page.click('#abar [data-ab="ws"]');
+check("ほかのアイコンで開く", await page.locator("#side .tree").isVisible());
+await page.click("#code");
+await page.keyboard.press("Control+p");
+check("エディターの Ctrl+P で検索の名前の欄へ移る", (await page.evaluate(() => document.activeElement?.id)) === "qname");
+check("どのアイコンにも名前とツールチップがある", await page.evaluate(() => [...document.querySelectorAll("#abar button")].every((b) => b.getAttribute("aria-label") && b.title)));
 
 // 7. スマートフォンでは 1 つずつ出し、題に「エディター: セッションの名前」、下端に一覧を置く
 await page.goto(`${base}?view=phone&scene=edit`);

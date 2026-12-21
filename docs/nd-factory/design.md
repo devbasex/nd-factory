@@ -321,8 +321,8 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | フロント（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
-| セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を待つ） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を待つ設計) と [mock/](mock/README.md#エディターのモックを見る) |
-| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を待つ） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
+| セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を受けた） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を受けた設計) と [mock/](mock/README.md#エディターのモックを見る) |
+| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を受けた） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
@@ -340,10 +340,10 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | 手元のマシンの守り | [detail/machine-security.md](detail/machine-security.md) |
 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
-| フロントのアクションと確認のダイアログを減らす（設計の承認を待つ） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
-| 会話の入力欄の音声入力（設計の承認を待つ） | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
+| フロントのアクションと確認のダイアログを減らす（設計の承認を受けた） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
+| 会話の入力欄の音声入力（設計の承認を受けた） | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
 | フィーチャートグルと SaaS 管理ページ（設計の承認を待つ） | [feature-toggles.md](feature-toggles.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
-| フロントのパネルの配置（設計の承認を待つ） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
+| フロントのパネルの配置（設計の承認を受けた）と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を待つ） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |

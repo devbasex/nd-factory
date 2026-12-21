@@ -38,7 +38,7 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
     core = { ...(await load("response-signature.ts")), ...(await load("runtime-manifest.ts")), ...(await load("dpop.ts")) } as Core;
   });
 
-  type Over = { template?: unknown; current?: string; outputs?: boolean; fail?: string; rules?: unknown; status?: number[] };
+  type Over = { template?: unknown; current?: string; outputs?: boolean; fail?: string; rules?: unknown; status?: number[]; signWith?: typeof key };
   async function run(over: Over = {}) {
     const calls: string[] = [];
     const logs: string[] = [];
@@ -54,9 +54,10 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
         const outputs = over.outputs === false ? [] : [{ OutputKey: "DistributionKeyArn", OutputValue: `arn:aws:kms:us-west-2:${FAKE_ACCOUNT}:key/distribution` }];
         return ok({ Stacks: [{ Parameters: [{ ParameterKey: "RuntimeRelease", ParameterValue: over.current ?? "" }], Outputs: outputs }] });
       }
-      if (command === "get-public-key") return ok({ PublicKey: key.publicKey.export({ format: "der", type: "spki" }).toString("base64") });
+      const signing = over.signWith ?? key;
+      if (command === "get-public-key") return ok({ PublicKey: signing.publicKey.export({ format: "der", type: "spki" }).toString("base64") });
       const message = readFileSync(args[args.indexOf("--message") + 1]!.replace("fileb://", ""));
-      return ok({ Signature: signData("sha256", message, key.privateKey).toString("base64") });
+      return ok({ Signature: signData("sha256", message, signing.privateKey).toString("base64") });
     };
     const statuses = [...(over.status ?? [200])];
     const value = await runtimeRelease(GUARD, over.template ?? TEMPLATE, core, {
@@ -108,6 +109,15 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
     const changed = await run({ current, template: { ...TEMPLATE, Metadata: { NdRuntime: { ...MANIFEST, sha256: "cd".repeat(32) } } } });
     expect(changed.value).not.toBe(current);
     expect(changed.calls).toContain("sign");
+  });
+
+  it("配布キーを替えた後は、同じ中身でも新しい配布キーで署名し直す", async () => {
+    const other = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const { value: current } = await run({ signWith: other });
+    const after = await run({ current });
+    expect(after.value).not.toBe(current);
+    expect(after.calls).toContain("sign");
+    expect(await core.verifyRuntimeManifest(after.value.split(",")[1]!, await core.fingerprintOf(key.publicKey.export({ format: "jwk" })))).toEqual(MANIFEST);
   });
 
   it.each<[string, Over]>([

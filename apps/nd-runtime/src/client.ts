@@ -32,7 +32,7 @@ export const SEND_WINDOW_MS = 600_000;
 const NONCE_RETRY_LIMIT = 3;
 const PROOF_RETRY_LIMIT = 3;
 
-export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "approval_answers/list" | "approval_answer_results/create" | "approval_triages/create" | "session_instructions/list" | "session_reports/create" | "session_secrets/list" | "cloud_tokens/list" | "session_handoffs/create" | "session_handoffs/get" | "consultation_diffs/create" | "auth_logins/list" | "auth_reports/create" | "runtime_updates/create" | "ndf_setting_reports/create" | "ndf_settings/list" | "ndf_setting_results/create" | "secret_scans/list" | "secret_scans/update" | "secret_transfers/list" | "secret_transfers/deliver" | "secret_transfer_plans/create";
+export type MachineRoute = "heartbeats/create" | "local_messages/create" | "local_inputs/list" | "local_input_results/create" | "approvals/create" | "approval_answers/list" | "approval_answer_results/create" | "approval_triages/create" | "session_instructions/list" | "session_reports/create" | "session_secrets/list" | "cloud_tokens/list" | "session_handoffs/create" | "session_handoffs/get" | "consultation_diffs/create" | "auth_logins/list" | "auth_reports/create" | "runtime_updates/create" | "ndf_setting_reports/create" | "ndf_settings/list" | "ndf_setting_results/create" | "secret_scans/list" | "secret_scans/update" | "secret_transfers/list" | "secret_transfers/deliver" | "secret_transfer_plans/create" | "run_talk_messages/create";
 
 export type ClientContext = {
   /** 状態ディレクトリ */
