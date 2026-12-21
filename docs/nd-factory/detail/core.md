@@ -12,6 +12,7 @@ covers:
   - "packages/core/src/outbound.ts"
   - "packages/core/src/redact.ts"
   - "packages/core/src/requirements-file.ts"
+  - "packages/core/src/onboarding-answers.ts"
   - "packages/core/src/retry.ts"
   - "packages/core/src/usage-limit.ts"
 ---
@@ -31,6 +32,7 @@ covers:
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり |
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) を読み書きする。先頭の YAML は [yaml](https://github.com/eemeli/yaml) で読み、形は形の正本の `requirementsMeta` で照らす |
+| オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)）。シナリオに無い問いと、定義の問いが済む前と上限の後の掘り下げを受けない。掘り下げを終える 3 つのわけ（`none`・`limit`・`user`）を分け、残った問いと点を `ai: true` で残す。秘密の形の文字があれば、伏せ字と同じ形で見て何も足さない |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードを、マシンの公開鍵だけが開ける暗号文にする。Web Crypto だけを使う |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts` | エディターの中継の両端の運び方と、接続チケットの表、中継に載せるファイルの操作の要求と答えの形。受け持ちは [セッションのエディター](session-editor.md) と [エディターのファイルの操作](session-editor-files.md) にある。運び方は Web Crypto と CompressionStream だけを使う |
 
