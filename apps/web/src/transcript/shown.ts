@@ -1,4 +1,5 @@
 import { isAgentCall } from "./fold.ts";
+import { isSafetyCall } from "./safety.ts";
 import type { AssistantBlock, AssistantUnit, DisplayUnit, ImageRef } from "./types.ts";
 
 // 会話の流れに描く単位を選ぶ（docs/nd-factory/detail/local-conversation.md の「内部の行と思考」）。Claude Code の対話の画面に合わせ、
@@ -59,9 +60,9 @@ export function isQuestionCall(block: AssistantBlock): boolean {
   return block.type === "tool_use" && block.name === "AskUserQuestion";
 }
 
-// 1 行にまとめるツールの実行か。サブエージェントと問いは、自分のカードで出す
+// 1 行にまとめるツールの実行か。サブエージェントと問いと守りの検査の結果は、自分のカードで出す
 function isGrouped(block: AssistantBlock): boolean {
-  return block.type === "tool_use" && !isAgentCall(block) && !isQuestionCall(block);
+  return block.type === "tool_use" && !isAgentCall(block) && !isQuestionCall(block) && !isSafetyCall(block);
 }
 
 // 応答を、まとめるツールの実行だけの部分と、それ以外の部分に、出た順のまま分ける
