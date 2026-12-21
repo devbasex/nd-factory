@@ -250,3 +250,23 @@ describe("文書の一式 docs/nd-factory/", () => {
     expect(broken).toEqual([]);
   });
 });
+
+describe("NDF への設定 .ndf/", () => {
+  it("どの JSON も、同じ階層に同じ鍵を 2 度書かない（後の値だけが残り、前の値が黙って消える）", () => {
+    const files = trackedFiles().filter((path) => matchesGlob(path, ".ndf/*.json"));
+    expect(files).toContain(".ndf/project.json");
+    // JSON.parse は鍵の重なりを通す。yaml は JSON も読み、鍵が重なると例外にする
+    for (const path of files) expect(() => parse(readFileSync(join(ROOT, path), "utf8")), path).not.toThrow();
+    expect(() => parse('{ "workflow": { "a": 1 }, "workflow": { "b": 2 } }')).toThrow("unique");
+  });
+
+  it("マージで作り直すコマンドの組が、リポジトリの設計書の表と同じ順で同じである", () => {
+    const { workflow } = JSON.parse(readFileSync(join(ROOT, ".ndf", "project.json"), "utf8")) as {
+      workflow: { regenerate: { command: string }[] };
+    };
+    const [, section = ""] = readFileSync(join(DETAIL, "repository.md"), "utf8").split("\n## マージで作り直すファイル\n");
+    const [body = ""] = section.split("\n## ");
+    const documented = [...body.matchAll(/^\|.*\| `([^`]+)` \|$/gm)].map(([, command]) => command);
+    expect(documented).toEqual(workflow.regenerate.map(({ command }) => command));
+  });
+});

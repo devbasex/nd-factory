@@ -1,6 +1,7 @@
 ---
 covers:
   - "apps/nd-runtime/src/runtime-update.ts"
+  - "apps/nd-runtime/src/node-switch.ts"
   - "apps/web/src/screens/shared/runtime-update.tsx"
 ---
 # フロントからの更新
@@ -35,7 +36,10 @@ sequenceDiagram
 | 一時停止の間も、会話を送らない設定でも更新する | 更新は会話を送らない。止めている間に古くなると、再開したときに会話が届かない |
 | 止めるのは nd ランタイムのプロセスだけ。セッションのコンテナと `ndf run` は止めない | [常駐サービスの止め方](machines.md#常駐サービスの止め方) で、起こしたものを残す |
 | 自動の更新は、コンテナの準備や NDF の認証のログインの途中なら、終わるまで最長 30 分待つ。フロントで求めた更新は待たない | ログインの鍵はメモリにだけあり、入れ替えるとやり直しになる |
-| 入れ替える前に、常駐サービスの使う `node` で新しい版を試しに起こす | `node` の場所が変わったか古いときに、動かない版へ替えない。理由と打ち直しの手順をフロントに出す |
+| 入れ替える前に、常駐サービスの使う `node`（同梱の Node.js。まだ移っていなければ PC の Node.js）で新しい版を試しに起こす | `node` が見つからないか古いときに、動かない版へ替えない。理由と、決まった版の Node.js を一緒に取る登録のコマンドでの打ち直しをフロントに出す |
+| まだ PC の Node.js で動いているか、同梱の Node.js の版が束ねた版と違えば、最初の応答を受けた後に同梱の Node.js を置いて移る（[1 段目: 同梱の Node.js へ移る](../runtime-split.md#1-段目-同梱の-nodejs-へ移る)）。移った常駐が 5 分のうちに応答を受けなければ、見張りが前の形へ戻し、同じ版では移り直さない | 登録し直しも端末キーの作り直しもせずに、PC の Node.js に頼らない形へ移る |
+| PC の Node.js から移るときは、常駐の中で常駐サービスの設定を書き替えて前の中身の写しを残し、読み直しは見張りが行う | macOS の launchd は、外して読み込み直すまで前の設定で起こし直す。外すと常駐自身が止まるので、常駐の中からは読み直せない |
+| Node.js を替えた入れ替えの印は、替えた先の Node.js で起きた常駐だけが消す | 前の形で起こし直された常駐が消すと、見張りが戻せなくなる |
 | 失敗した版は、自動ではくり返さない。取得できなかったときだけ、10 分の後にやり直す | 入れ替えと戻しをくり返すと、そのたびに会話の受け渡しが途切れる |
 | 見張りは、前の版のファイルを別のプロセスで起こす | 起きられない新しい版の中に戻す仕組みを置いても、動かない |
 | 更新の受け渡しだけは、最小の版より古い nd ランタイムからも受ける | 断ると、一番更新が要るマシンが更新できない |
@@ -49,7 +53,7 @@ sequenceDiagram
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| nd ランタイムの更新 | `src/runtime-update.ts`・`modules/machines/runtime-updates.ts`・`modules/machines/features.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [フロントからの更新](runtime-update.md) の端末・API・フロントの 3 つの側 |
+| nd ランタイムの更新 | `src/runtime-update.ts`・`src/node-switch.ts`（同梱の Node.js へ移ることと戻すこと）・`modules/machines/runtime-updates.ts`・`modules/machines/features.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [フロントからの更新](runtime-update.md) の端末・API・フロントの 3 つの側 |
 
 ## 使える機能の知らせ
 

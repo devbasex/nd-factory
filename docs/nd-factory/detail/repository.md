@@ -20,7 +20,7 @@ nd-factory 自体を開発する人と AI が、何に従うかを置く。動�
 | 判断の基準 | `.ndf/mvv.md`・`.ndf/mvv.json` | 何を大事にするか、人の承認が要る操作は何か |
 | 指針 | `.ndf/policy.md`（プロジェクトの指針） | 繰り返し当たる判断の基準とやってよいこと。NDF がオーガナイザー・ワーカー・レフェリーに渡す。MVV より下に立ち、コードの書き方は持たない |
 | オーガナイザーの Skill | `.claude/skills/nd-factory-dev-guidelines/` | オーガナイザーが使う手順と文書の書き方。判断の基準は置かない |
-| NDF への設定 | `.ndf/` の JSON | テストの打ち方・レビューの観点・並列のときの検査・作業場所の用意・マージの後に確かめる環境・オーガナイザーの目録に足す手段 |
+| NDF への設定 | `.ndf/` の JSON | テストの打ち方・レビューの観点・並列のときの検査・作業場所の用意・[マージで作り直すファイル](#マージで作り直すファイル)・マージの後に確かめる環境・オーガナイザーの目録に足す手段。`.ndf/upgrades.json` は、NDF の新しいバージョンの設定の項目のどれに対応し終えたかの記録で、NDF が書く |
 | 公開の取り決め | `LICENSE`・`SECURITY.md` | 使ってよい条件と、脆弱性の知らせ方 |
 
 ## どこに何を書くか
@@ -60,7 +60,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 まとめの文書を直に変えた Pull Request は、CI の `check` が `tools/checks/src/assembled-docs.ts` で落とす。版上げ（`release/v…`）・`main` を戻す・組み立て（`assemble/…`）の Pull Request は、ブランチの名前で見分けて除く。
 
-生成物どうしの衝突は、`.ndf/project.json` の `workflow.regenerate` に書いたコマンドで、NDF が AI を呼ばずに作り直して解く。契約の生成物（`npm run generate`）と用語集の文書（`ndf records glossary render`）を書いてある。手で書いた文を含む `docs/operations/setup.md` と、作り直すと依存のバージョンが動きうる `package-lock.json` は書かない。
+作り直しだけで解ける生成物の衝突は、[マージで作り直すファイル](#マージで作り直すファイル) のとおり NDF が解く。
 
 ## バージョン
 
@@ -100,6 +100,20 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | nd ランタイムもマージのたびに変える | 関係の無い直しでも PC が更新をくり返し、常駐のプロセスが起動し直す |
 | 変わったファイルの置き場だけで見分ける | nd ランタイムと API が同じ契約のファイルを使うので、API だけの変更でも PC に更新が出る |
 
+## マージで作り直すファイル
+
+`.ndf/project.json` の `workflow.regenerate` に、生成するファイルと作り直すコマンドの組を置く。NDF は作業ブランチへ宛て先のブランチをマージして衝突したとき、衝突したファイルがすべてどれかの組に当たれば、AI を呼ばずにそのコマンドで作り直す。
+
+| 生成するファイル | 作り直すコマンド |
+| --- | --- |
+| `package-lock.json` | `npm install --package-lock-only` |
+| 契約の生成物（`packages/contracts/generated/**`・設定の JSON Schema・`infra/settings.example.json`）と、フロントの色の CSS・経路と操作の対応表 | `npm run generate` |
+| 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | `ndf records glossary render` |
+
+- **生成物の衝突は、作り直せば必ず解ける**。並んで進む Pull Request が同じ契約や依存を変えると、生成物だけがぶつかる。AI に手で合わせさせると、時間がかかるうえ、元と食い違う中身を作りうる
+- **`npm run generate` の組は、このコマンドが書くファイルと同じにする**。挙げ漏らしたファイルが衝突すると AI に回り、挙げすぎると生成物でないファイルの衝突を作り直しで上書きしてしまう。生成物を足したら、ここにも足す。古い生成物は CI の `check` が落とす（[契約の生成物](contracts.md#流れ)）
+- **手で書いた文を含むファイルは載せない**。`docs/operations/setup.md` のように一部だけを生成するファイルは、作り直しても手で書いた文の衝突が解けない
+
 ## マージの後に確かめる環境
 
 `.ndf/settings.json` の `verify.environments` に、オーガナイザーがマージの後の確かめに使える環境を置く。オーガナイザーは、ここに書いた環境と届き方で確かめる。
@@ -107,8 +121,8 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | 環境 | 何を確かめるか | 届き方 |
 | --- | --- | --- |
 | `staging-screen` | 検証環境のフロント。検証用の利用者でサインインして操作する | Playwright。サインインの値は環境変数が指すファイルにだけ置く。詳しくは [検証環境のフロントの確かめ](verify-browser.md) |
-| `ci` | GitHub Actions のワークフロー `ci` の `check` のジョブ | `gh` で実行の結果とログを読むだけ。再実行・取り消し・起動はしない |
-| `github-actions` | GitHub Actions のすべてのワークフローの実行。`e2e-shard` (1)〜(4)・まとめの `e2e` などのジョブの結果と、続けて push したときに前の実行が取り消されたか | `gh` で実行の一覧（`conclusion` が `cancelled` なら取り消し）・ジョブの結果・落ちたログを読むだけ。再実行・取り消し・起動・push はしない |
+| `ci` | GitHub Actions のワークフロー `ci` の `check` のジョブ。マージの後は `develop` の定期か手動の回、または `main` への push の回で確かめる（`develop` への push では `ci` が動かない。[develop の定期の全体の実行](ci.md#develop-の定期の全体の実行)） | `gh` で実行の結果とログを読むだけ。再実行・取り消し・起動はしない |
+| `github-actions` | GitHub Actions のすべてのワークフローの実行。`e2e-shard` (1)〜(14)・まとめの `e2e`・定期の回の `schedule-scope` と `schedule-notify` などのジョブの結果と、`develop` への push で動く `leak-check-push` などのワークフローと、続けて実行したときに前の実行が取り消されたか | `gh` で実行の一覧（`conclusion` が `cancelled` なら取り消し）・ジョブの結果・落ちたログを読むだけ。再実行・取り消し・起動・push はしない |
 | `session-approvals` | nd ランタイムがセッションのコンテナからフロントへ送る承認待ち・問い合わせの行の数と重なりを、フロントの「承認待ち・問い合わせ」と照らす。`nd-approvals answer`・`escalate`・`withdraw` の返しが `docker exec` と共有の場所 `/nd-relay` を通って API に届いたかも確かめる。サーバーの側の重ね合わせとフロントの描き方は見えない | 動いているセッションのコンテナの中で [`nd-approvals`](session-containers.md#承認の行を確かめる) を打って読むだけ。返しが届いたかは、`nd-approvals stats --days 7` の返しの種類ごとの数と、[捌きの控え](decisions.md#バトラーに替える)（`/work/.nd/triage/ledger.jsonl`）の各行の `action` と `at` を読んで確かめる。期間の中に行の無い返しは通ったことにせず、実物の例が無く確かめられなかったと書く。承認・却下・答えの送信・取り下げはしない。コンテナが無い・`nd-approvals` が見つからない（nd ランタイムが古い）・`nd-approvals` が 1 で終わるときは、届く手段が無いとして止める |
 | `session-container` | 検証用の利用者の PC（arm64 と x86_64）で動くセッションのコンテナの中で起きること。[動いているセッションへ後から渡した](secrets.md#動いているセッションへ後から渡す) シークレットと、それで本物の配布元から入る [クラウドの CLI](session-images.md#クラウドの-cli) を確かめる | `staging-screen` と同じログインでフロントからセッション（名前の頭が `ndf-verify-`）を始め、作り物の値のシークレットを「シークレットを渡す」で渡し、会話で Claude にコマンドを打たせて出力を読む。「シェルを開く」のコマンドは、会話の環境変数を引き継がない対話のシェル（`env -i … bash -i`）を作業フォルダーで起こさせて再現する。終わりに始めたセッションと登録したシークレットを消す。PC がつながっていない・2 つのアーキテクチャがそろわない・会話が答えないときは、届く手段が無いとして止める |
 | `github-leak-check` | 非公開の検査の成功のステータスと、それが無ければ `main` へマージできないこと（[main へのマージの条件](leak-check.md#main-へのマージの条件)） | `gh`。非公開リポジトリの名前は環境変数 `VERIFY_LEAK_CHECK_REPO` から受ける。書く操作は起動のワークフローの手での起動だけ |

@@ -1,0 +1,90 @@
+import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
+import { chatPanelId, PANEL_KINDS, type PanelKindId, type SessionIds, sessionOfPanel } from "../../ui/panels.ts";
+
+// チャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）を Dockview に開く・入れ替える・固定する。
+// URL が指す会話をタブで開き、無ければフォーカスのある会話の組にプレビューのタブとして足す。プレビューのタブは、次に開いた会話と入れ替わる
+
+/** チャットのタブのパラメーター。preview が真のタブは、次に開いた会話と入れ替わる */
+type ChatParams = { preview?: boolean };
+
+/** プレビューのタブか */
+export const isPreview = (panel: Pick<IDockviewPanel, "params">): boolean => (panel.params as ChatParams | undefined)?.preview === true;
+
+/** プレビューのタブを固定する。固定したタブは、次に開いた会話と入れ替わらない */
+export function pinTab(panel: Pick<IDockviewPanel, "params" | "api">): void {
+  if (isPreview(panel)) panel.api.updateParameters({ preview: false } satisfies ChatParams);
+}
+
+/** 会話の組（チャットのタブかページを持つ組）か */
+const holdsTalk = (group: DockviewGroupPanel): boolean => group.panels.some((panel) => panel.api.component === "chat" || panel.api.component === "page");
+
+/** 新しいタブを足す組。フォーカスのある組が会話の組ならそこ、無ければ最後に会話にフォーカスのあった組、それも無ければ会話の組のどれか */
+function talkGroup(api: DockviewApi, last: DockviewGroupPanel | null): DockviewGroupPanel | null {
+  const active = api.activeGroup;
+  if (active !== undefined && holdsTalk(active)) return active;
+  if (last !== null && api.groups.includes(last) && holdsTalk(last)) return last;
+  return api.groups.find(holdsTalk) ?? null;
+}
+
+/** 組の中の位置か、会話の組が無ければセッションの右 */
+const placeIn = (api: DockviewApi, group: DockviewGroupPanel | null, index?: number) =>
+  group !== null ? { referenceGroup: group, ...(index === undefined ? {} : { index }) } : api.getPanel("session") === undefined ? undefined : { referencePanel: "session", direction: "right" as const };
+
+const sizeOf = (kind: PanelKindId) => ({ minimumWidth: PANEL_KINDS[kind].minWidth });
+
+/** 準備の段階（R17 のコンテナと会話がどちらもセッションのコンテナの ID）を開いているタブのうち、動き始めた ids の会話のもの */
+function preparingFor(api: DockviewApi, ids: SessionIds): IDockviewPanel | undefined {
+  return api.panels.find((panel) => {
+    const open = sessionOfPanel(panel.id);
+    return open !== null && open.machine_id === ids.machine_id && open.container_id === open.session_id && open.container_id === ids.container_id;
+  });
+}
+
+/**
+ * URL が指す会話をタブで開く。開いていればそのタブへ移る。準備の段階のタブが動き始めた会話なら、そのタブを同じ場所で入れ替える。
+ * ほかは会話の組にプレビューのタブとして足し、その組のプレビューのタブと入れ替える。ページ（会話のほかのルートの中身）は外す
+ */
+export function showSession(api: DockviewApi, ids: SessionIds, last: DockviewGroupPanel | null, title: string): IDockviewPanel {
+  const id = chatPanelId(ids);
+  const open = api.getPanel(id);
+  if (open !== undefined) {
+    if (!open.api.isActive) open.api.setActive();
+    removePage(api);
+    return open;
+  }
+  const preparing = preparingFor(api, ids);
+  const group = preparing?.group ?? talkGroup(api, last);
+  const replaced = preparing ?? group?.panels.find(isPreview);
+  const index = replaced === undefined || group === null ? undefined : group.panels.indexOf(replaced);
+  const position = placeIn(api, group, index);
+  const panel = api.addPanel({
+    id,
+    component: "chat",
+    title,
+    ...sizeOf("chat"),
+    params: { preview: replaced === undefined ? true : isPreview(replaced) } satisfies ChatParams,
+    ...(position === undefined ? {} : { position }),
+  });
+  if (replaced !== undefined) api.removePanel(replaced);
+  removePage(api);
+  return panel;
+}
+
+/** 会話のほかのルートの中身（ページ）を、会話の組のタブで開く */
+export function showPage(api: DockviewApi, last: DockviewGroupPanel | null, title: string): void {
+  const page = api.getPanel("page");
+  if (page !== undefined) {
+    if (!page.api.isActive) page.api.setActive();
+    return;
+  }
+  const position = placeIn(api, talkGroup(api, last));
+  api.addPanel({ id: "page", component: "page", title, ...sizeOf("page"), ...(position === undefined ? {} : { position }) });
+}
+
+function removePage(api: DockviewApi): void {
+  const page = api.getPanel("page");
+  if (page !== undefined) api.removePanel(page);
+}
+
+/** 開いているチャットのタブ（左上の組から順に） */
+export const chatTabs = (api: DockviewApi): IDockviewPanel[] => api.panels.filter((panel) => panel.api.component === "chat");

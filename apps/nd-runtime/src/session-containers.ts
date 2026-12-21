@@ -25,7 +25,7 @@ import { isErrno } from "./state.ts";
 // どの手順も「済んでいれば飛ばす」形で、同じ指示を何度受けても、途中で落ちても、コンテナは 1 つのままになる。
 // 登録の token と端末キーは、この部品に渡さない（I29）。触れるのは、自分のラベルの付いたコンテナとボリュームだけ
 
-const LABEL = "dev.nd-factory";
+export const LABEL = "dev.nd-factory";
 const RELAY_VOLUME = "nd-relay";
 const WORK = "/work";
 const HOME = `${WORK}/.nd/home`;
@@ -84,7 +84,7 @@ const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
 const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
 /** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
-const REPOSITORY_LABEL = `${LABEL}.repository`;
+export const REPOSITORY_LABEL = `${LABEL}.repository`;
 /** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話とエディターの道具が起動する */
 const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V && /opt/code-server/bin/code-server --version';
 /** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
@@ -179,11 +179,15 @@ export type SessionManagerDeps = {
   forgetCloudTokens: (sessionId: string) => void;
   /** 始めるか再開するコンテナの NDF に、ユーザーと所有PC の設定を渡す。渡せなくても、セッションは始める */
   deliverSettings: (sessionId: string, container: string) => Promise<void>;
+  /** 利用者が PC を休ませているか（止めた印 stop.json がある）。真の間は、始める指示（start・run）を行わずに machine_stopped で返す。省くと休ませていない */
+  machineStopped?: () => Promise<boolean>;
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
   /** プロジェクトのイメージに使う Dockerfile を読んだ。どのコミットの、どの中身（要約値）を使うかをログに残す */
   onProjectDockerfile?: (facts: { readonly repository: string; readonly commit: string; readonly digest: string }) => void;
+  /** 通常のコンテナを動かしてよいか（storage-recovery.ts の判定）。偽の間は、始める・再開する指示をイメージの用意の前に断る。省くといつも動かす */
+  containersAllowed?: () => boolean;
   /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
@@ -299,6 +303,13 @@ export type SessionManager = {
    * 上限はサイドカーごとに 1 回だけ合わせ、失敗したら次に呼ばれたときに試し直す。投げない
    */
   checkSidecars(): Promise<void>;
+  /** 判断の要らない片付け（disk-space.md の「Docker が止まったときの復旧」の 3）。今は前の版のイメージを消す。投げない */
+  cleanup(): Promise<void>;
+  /**
+   * 収集コンテナの再起動の設定を外し（Docker と一緒に自動で起きないようにする）、止まっていれば起こす（利用者が PC を休ませている間は起こさない）。
+   * 無ければ作らない（最初のセッションが作る）。起こすのは通常のコンテナを動かしてよいときだけにする（呼び手が判定を通す）。投げない
+   */
+  keepCollector(): Promise<void>;
 };
 
 class SessionFailure extends Error {
@@ -319,6 +330,14 @@ class Stalled extends Error {}
 
 /** イメージの組み立ての失敗か。認証のログインが、初回の準備の失敗として知らせる */
 export const isImageFailure = (error: unknown): boolean => error instanceof Error && (error as { code?: unknown }).code === "image_failed";
+
+/**
+ * 止める前の支度の手順（session.sh の stop）を打つ `docker` の引数と、待つ長さ。強制なら区切りを待たずに、会話の ID と止めた実行の番号だけを残す。
+ * セッションの停止と、PC を休ませる操作（pc-stops.ts）が使う
+ */
+export function stopScript(container: string, repository: string, force: boolean): { readonly args: string[]; readonly timeoutMs: number } {
+  return { args: ["exec", container, ...SCRIPT, "stop", repository, String(STOP_WITHIN_SECONDS), ...(force ? ["force"] : [])], timeoutMs: force ? FORCE_STOP_MS : PREPARE_STOP_MS };
+}
 
 /** 手順の出力の「standby_at: <時刻>」の行から、待機モードに入った時刻。無ければ null */
 function standbyAtOf(stdout: string): string | null {
@@ -533,6 +552,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (signal?.aborted === true) throw new Superseded();
       if (isErrno(error, "ENOENT")) throw new SessionFailure("docker_unavailable", "docker のコマンドがありません");
       if (isErrno(error, "EIDLE")) throw new Stalled();
+      // 予備タンクを確かめる前なので、コンテナを起こさなかった（storage-recovery.ts）
+      if (isErrno(error, "STORAGE_RESERVING")) throw new SessionFailure("storage_reserving", "");
       // 時間切れ。途中までの結果は分からないので、失敗として返す
       return { code: 124, stdout: "", stderr: error instanceof Error ? error.message : "" };
     }
@@ -553,7 +574,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return result.stdout;
   };
 
-  const version = async (): Promise<HeartbeatContainers["state"]> => {
+  const version = async (): Promise<"ready" | "docker_unavailable" | "docker_too_old"> => {
     const result = await run(["version", "--format", "{{.Server.Version}}"]).catch(() => null);
     if (result === null || result.code !== 0) return "docker_unavailable";
     return Number.parseInt(result.stdout, 10) >= DOCKER_MIN_MAJOR ? "ready" : "docker_too_old";
@@ -1110,8 +1131,21 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       }
       await must("container_failed", ["rm", "--force", name]);
     } else if (!missing(state)) throw new SessionFailure("docker_unavailable", textOf(state));
-    const made = await launch(["run", "--detach", "--name", name, "--restart", "unless-stopped", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT), COLLECTOR_IMAGE, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && mkdir -p /opt/nd-runtime && exec sleep infinity`], LONG_MS);
+    const made = await launch(["run", "--detach", "--name", name, "--restart", "no", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT), COLLECTOR_IMAGE, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && mkdir -p /opt/nd-runtime && exec sleep infinity`], LONG_MS);
     if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+  };
+
+  const keepCollector = async (): Promise<void> => {
+    const { collectorName: name } = deps;
+    const state = await run(["container", "inspect", "--format", "{{.State.Running}} {{.HostConfig.RestartPolicy.Name}}", name]);
+    const [running, policy] = state.stdout.trim().split(" ");
+    // 無い・読めない答えでは何もしない（最初のセッションが作る）
+    if (state.code !== 0 || (running !== "true" && running !== "false")) return;
+    // 前の版が付けた `unless-stopped` を外す。予備タンクを確かめる前に、Docker と一緒に起きないようにする
+    if (policy !== undefined && policy !== "" && policy !== "no" && (await run(["update", "--restart", "no", name])).code !== 0) deps.onProblem("collector_restart_not_updated");
+    // 利用者が PC を休ませている間は起こさない（pc-stop.md の「自動では動き出さない」）
+    if (running === "true" || (await deps.machineStopped?.()) === true) return;
+    if ((await run(["start", name])).code !== 0) deps.onProblem("collector_not_started");
   };
 
   /** 作業場所を、サイドカーの中の 1000 番の利用者にも書けるようにする。前の版のイメージから作ったコンテナにも効くよう、今のイメージの一時のコンテナで打つ */
@@ -1550,6 +1584,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     step("image");
     const usable = await version();
     if (usable !== "ready") throw new SessionFailure(usable, "");
+    // 予備タンクを確かめる前は、イメージも組み立てずに断る（コンテナを起こす引数は、実行器の判定でも断る）
+    if (deps.containersAllowed?.() === false) throw new SessionFailure("storage_reserving", "");
     const tag = await ensureImage();
 
     step("access");
@@ -1640,7 +1676,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       superseded(i);
       preparing.set(i.session_id, { generation: i.generation, container: names.container });
       // 強制なら、区切りを待たずに、会話の ID と止めた実行の番号だけを残す
-      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS), ...(i.force === true ? ["force"] : [])], i.force === true ? FORCE_STOP_MS : PREPARE_STOP_MS, undefined, step === undefined ? undefined : stepsOut(step)).finally(() => {
+      const stopping = stopScript(names.container, i.repository, i.force === true);
+      const ended = await run(stopping.args, stopping.timeoutMs, undefined, step === undefined ? undefined : stepsOut(step)).finally(() => {
         if (preparing.get(i.session_id)?.generation === i.generation) preparing.delete(i.session_id);
       });
       superseded(i);
@@ -1741,6 +1778,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // 手順が落ちたときの出力には、渡した値が出ることがある
     const mask = (text: string): string => masks.get(i.session_id)?.(text) ?? text;
     try {
+      // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
+      if ((i.kind === "start" || i.kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
       report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? push(i, step) : i.kind === "hand" ? hand(i, step) : i.kind === "run" ? continueRun(i, step) : remove(i, step)));
     } catch (error) {
       if (error instanceof Superseded || signal?.aborted === true) return;
@@ -1931,6 +1970,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         if (state !== "running") numberLists.delete(session_id);
         else if (numberLists.get(session_id) !== text) void placeNumbers(session_id, text);
       }
+    },
+    cleanup: async () => {
+      try {
+        await pruneImages();
+      } catch {
+        if (signal?.aborted !== true) deps.onProblem("image_prune_failed");
+      }
+    },
+    keepCollector: async () => {
+      await keepCollector().catch(() => undefined);
     },
     checkSidecars: async () => {
       if (checkingSidecars) return;

@@ -72,6 +72,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 再起動と止める前の支度 | [detail/session-restarts.md](detail/session-restarts.md) |
 | 設置のコマンド | [detail/setup.md](detail/setup.md) |
 | サインインとログイン | [detail/signin.md](detail/signin.md) |
+| PC の予備タンクと Docker の復旧 | [detail/storage-reserve.md](detail/storage-reserve.md) |
 | 利用者とチーム | [detail/users-and-teams.md](detail/users-and-teams.md) |
 | 検証環境のフロントの確かめ | [detail/verify-browser.md](detail/verify-browser.md) |
 | 画面のオフラインとデータ | [detail/web-data.md](detail/web-data.md) |

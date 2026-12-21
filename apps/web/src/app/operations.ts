@@ -150,6 +150,9 @@ export type ScreenIo = {
   frame?: RouteClient<"frame">;
   auth: ScreenAuth;
   clock: Clock;
+  // このセッションの利用者が答えたときに、承認の依頼の答えに出る名前（表示名、無ければ利用者の ID）。
+  // 結果の分からない回答を確かめ直すとき、答えた人が自分かを照らす。読めなければ null
+  selfName?: () => string | null;
 };
 
 export type ScreenIoDeps = {
@@ -162,6 +165,7 @@ export type ScreenIoDeps = {
   clock: Clock;
   // 送り方と同じ単調な時計
   perfNow: () => number;
+  selfName?: ScreenIo["selfName"];
 };
 
 // 画面の読み書きが使う口を 1 つにまとめる。送信の口は時刻の読み出しの中に閉じ、画面へは渡さない
@@ -172,6 +176,7 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
     device: d.device,
     ...(d.deviceWaiting === undefined ? {} : { deviceWaiting: d.deviceWaiting }),
     ...(d.postForm === undefined ? {} : { postForm: d.postForm }),
+    ...(d.selfName === undefined ? {} : { selfName: d.selfName }),
     frame: frameClientOf(d.send),
     auth: d.auth,
     clock: d.clock,

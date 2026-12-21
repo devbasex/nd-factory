@@ -337,7 +337,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | 何も流していない間に計画の見張りとバトラーを止める待機モード | [detail/session-restarts.md](detail/session-restarts.md#待機モード) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方)・[mock/](mock/README.md) |
-| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ | [disk-space.md](disk-space.md) |
+| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ | [disk-space.md](disk-space.md)・[detail/storage-reserve.md](detail/storage-reserve.md) |
 | フィーチャートグルと SaaS 管理ページ | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md)・[mock/](mock/feature-toggles/README.md) |
 | フロントのアクションと確認のダイアログを減らす | [fewer-actions.md](fewer-actions.md)・[mock/](mock/fewer-actions/README.md) |
 | ndf-home とミッションのセッション・会話から行う設定 | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/work-repository.md](detail/work-repository.md#ミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ)・[mock/](mock/ndf-home/README.md) |
@@ -398,6 +398,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始めるページで渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始めるページで選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
 | F46 | 環境ごとに機能を On/Off するフィーチャートグルの、自分に効く値を読む | 本人。委任も読める | — | 土台ができた。API が評価し、フロントと nd ランタイムが受け取る。トグルで絞った機能と、値を変える SaaS 管理ページはこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md)） |
+| F47 | SaaS 管理（フィーチャートグルの値を変える・SaaS オーナーを足す・外す・SaaS 管理の操作の記録を読む） | SaaS オーナー本人。読むだけなら、その委任も | — | API の操作ができた。最初の SaaS オーナーは、その環境で最初に作られた利用者に付く。SaaS 管理ページはこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md#saas-オーナー)） |
 
 F9・F10・F13・F17 は欠番で、使い回さない（F17 は [2026-12-18 に廃した](requirements.md#廃したもの)）。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは F31 か会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 
