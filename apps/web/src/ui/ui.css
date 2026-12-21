@@ -4061,6 +4061,31 @@ li[data-step-state="done"] .nd-setup-no {
     align-items: start;
   }
 }
+/* パネルの配置の枠（Dockview）の色。Dockview の CSS の変数（--dv-*）を今の色のトークンへ当てる 1 か所（panel-layout.md の「色」）。
+   明暗と配色テーマはトークンが替えるので、枠も同じ色で替わる。Dockview の持つテーマの色は使わない。枠を描くのは #1642 から */
+.nd-panels {
+  --dv-group-view-background-color: var(--color-surface);
+  --dv-tabs-and-actions-container-background-color: var(--color-side);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--color-surface);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--color-side);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--color-surface);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--color-side);
+  --dv-activegroup-visiblepanel-tab-color: var(--color-text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--color-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--color-muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--color-muted);
+  --dv-tab-divider-color: var(--color-border);
+  --dv-separator-border: var(--color-border);
+  --dv-paneview-header-border-color: var(--color-border);
+  --dv-paneview-active-outline-color: var(--color-focus);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--color-focus);
+  --dv-drag-over-background-color: var(--color-selected);
+  --dv-drag-over-border-color: var(--color-focus);
+  --dv-edge-dock-indicator-color: var(--color-focus);
+  --dv-tabs-container-scrollbar-color: var(--color-muted);
+  --dv-icon-hover-background-color: var(--color-hover);
+}
 
 /* 会話の入力欄の命令の候補（local-conversation.md の「命令の候補」）。欄の上に開き、欄と送るボタンを隠さない。入りきらない分は一覧の中で送る */
 .nd-composer-box:has(> .nd-command-menu) {

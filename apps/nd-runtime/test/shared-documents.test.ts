@@ -5,7 +5,7 @@ import { env } from "node:process";
 import type { ProjectDocumentPlace, SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CommandResult, type CommandRunner, createCommandRunner } from "../src/command.ts";
-import { ndDocCommand } from "../src/shared-documents.ts";
+import { ndDocCommand, sharedMockRef } from "../src/shared-documents.ts";
 import { fakeIo, gitConfigEnv } from "./support.ts";
 
 // `nd-doc`（docs/nd-factory/shared-documents.md の「出す・直す」）を、本物の git で打つ。GitHub の代わりに手元の bare のリポジトリを使う
@@ -321,5 +321,23 @@ describe("開発コンテナの nd-doc（#863）", () => {
     await place(PLACE);
     expect((await ndDoc(["list", "--project", PROJECT])).code).toBe(0);
     expect((await ndDoc(["list", "--project", OTHER_PROJECT])).err).toContain("project_not_found");
+  });
+});
+
+describe("取り次ぎの資料のモック（#1698）", () => {
+  const id = "doc_01890a5d-ac96-774b-bcce-0000000000d1";
+  const url = `https://nd.example.com/p/${PROJECT}/docs?doc=${id}`;
+  const mockRef = async (target: string, answer: CommandResult) => await sharedMockRef(target, fakeIo({ home: root }).io, { placeFile: join(root, "place.json"), gh: async () => answer });
+  const ok = (stdout: string): CommandResult => ({ code: 0, stdout, stderr: "" });
+
+  it("HTML の共有文書の URL を、プロジェクトと文書の ID にする。GitHub から読めないだけなら受ける", async () => {
+    expect(await mockRef(url, ok("index.html\n"))).toEqual({ ref: `${PROJECT}/${id}` });
+    expect(await mockRef(url, { code: 1, stdout: "", stderr: "gh: Bad Gateway (HTTP 502)" })).toEqual({ ref: `${PROJECT}/${id}` });
+  });
+
+  it("ほかのプロジェクトの URL・無い文書・HTML でない文書は、理由を返す", async () => {
+    expect(await mockRef(url.replace(PROJECT, OTHER_PROJECT), ok("index.html\n"))).toEqual({ problem: expect.stringContaining("document_url_invalid") as string });
+    expect(await mockRef(url, { code: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)" })).toEqual({ problem: expect.stringContaining("document_not_found") as string });
+    expect(await mockRef(url, ok("index.md\n"))).toEqual({ problem: expect.stringContaining("HTML の共有文書ではない") as string });
   });
 });

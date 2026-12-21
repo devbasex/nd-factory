@@ -7,7 +7,7 @@ import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
 
-// F34: NDF の認証を、画面からマシンに設定する（#626。machine-auth.md の「画面からの認証」）。始めるのも読むのも、マシンの持ち主本人のログインだけ。
+// F34: NDF の認証を、画面からマシンに設定する（#626。machine-auth.md の「フロントからの認証」）。始めるのも読むのも、マシンの持ち主本人のログインだけ。
 // どれも指示を残すだけで、ログインはマシンの nd ランタイムが CLI で行う。認証コードはブラウザーで暗号化した暗号文だけを受け、平文を受けない
 const { read, human } = ownedBy("#626");
 
