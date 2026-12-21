@@ -1,0 +1,233 @@
+import { describe, expect, it } from "vitest";
+import type { CommandRunner, StreamRunner } from "../src/command.ts";
+import type { StorageTarget } from "../src/storage.ts";
+import { createDockerHost, createReserveKeeper, guardDocker, guardStream, type ReserveKeeper, startsContainer } from "../src/storage-recovery.ts";
+import type { Reserve } from "../src/storage-reserve.ts";
+
+// 予備タンクが無い間の判定と、満杯で Docker が止まったときの復旧（#1715。docs/nd-factory/disk-space.md の「予備タンクが無い間」「Docker が止まったときの復旧」）
+
+const GB = 1_000_000_000;
+const MIN = 60_000;
+const TARGET: StorageTarget = { kind: "docker_desktop_mac", paths: ["/data"], vdisk: null, estimated: false, windowsDriveUnreadable: false };
+
+type WorldOptions = {
+  free: number;
+  reserve?: boolean;
+  desktop?: boolean | null;
+  /** Docker を起こし直したら応えるようになるか */
+  restartWorks?: boolean;
+  /** 片付けで空く量 */
+  cleanupFrees?: number;
+  /** 作っても使用量で確かめられない（スパースファイルなど） */
+  sparse?: boolean;
+  userStopped?: boolean;
+};
+
+/** PC・Docker・予備タンクの偽物。起きたことを順に events に残す */
+function world(options: WorldOptions) {
+  let clock = Date.parse("2026-12-21T00:00:00.000Z");
+  let free = options.free * GB;
+  let present = options.reserve ?? false;
+  let alive = true;
+  const events: string[] = [];
+  const allowedAt: Record<string, boolean> = {};
+  let keeper: ReserveKeeper | null = null;
+  const reserve: Reserve = {
+    sizeBytes: 5 * GB,
+    verified: async () => present,
+    create: async () => {
+      free -= 5 * GB;
+      if (options.sparse === true) {
+        free += 5 * GB;
+        return "unverified";
+      }
+      present = true;
+      events.push("reserve_created");
+      return "created";
+    },
+    release: async () => {
+      present = false;
+      free += 5 * GB;
+      events.push("reserve_released");
+    },
+  };
+  keeper = createReserveKeeper({
+    reserve,
+    measure: async () => ({ target: TARGET, freeBytes: free, totalBytes: 460 * GB, atMs: clock }),
+    dockerAlive: async () => alive,
+    desktopRunning: async () => (options.desktop === undefined ? true : options.desktop),
+    restartDocker: async () => {
+      events.push("docker_restart");
+      if (options.restartWorks !== false) alive = true;
+      return true;
+    },
+    cleanup: async () => {
+      allowedAt["cleanup"] = keeper?.allowed() ?? false;
+      events.push("cleanup");
+      free += (options.cleanupFrees ?? 0) * GB;
+    },
+    runningSessions: async () => ["ses_a", "ses_b"],
+    resume: async (ids) => {
+      allowedAt["resume"] = keeper?.allowed() ?? false;
+      events.push(`resume:${ids.join(",")}`);
+    },
+    userStopped: async () => options.userStopped === true,
+    now: () => clock,
+    wait: async (ms) => {
+      clock += ms;
+    },
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+  });
+  const k = keeper;
+  return {
+    keeper: k,
+    events,
+    allowedAt,
+    /** 1 分進めて 1 回見張る */
+    tick: async (): Promise<void> => {
+      clock += MIN;
+      await k.tick();
+    },
+    /** 満杯で Docker が止まる */
+    fill: (freeGb: number): void => {
+      free = freeGb * GB;
+      alive = false;
+    },
+    setFree: (freeGb: number): void => {
+      free = freeGb * GB;
+    },
+    /** 予備タンクのファイルが手で消された */
+    dropReserve: (): void => {
+      present = false;
+    },
+  };
+}
+
+describe("満杯で Docker が止まったときの復旧", () => {
+  it("予備タンクを消して Docker を起こし、片付けてから予備タンクを作り直し、確かめてから止まる前に動いていたセッションを再開する", async () => {
+    const w = world({ free: 100, reserve: true, cleanupFrees: 40 });
+    await w.tick();
+    expect(w.keeper.allowed()).toBe(true);
+    w.fill(1);
+    // 1 分の間をあけて 3 回続けて応えないまで、消さない
+    await w.tick();
+    await w.tick();
+    expect(w.events).toEqual([]);
+    await w.tick();
+    expect(w.events).toEqual(["reserve_released", "docker_restart", "cleanup", "reserve_created", "resume:ses_a,ses_b"]);
+    // 片付けの間は通常のコンテナを動かさず、再開するのは予備タンクを確かめた後
+    expect(w.allowedAt).toEqual({ cleanup: false, resume: true });
+    expect(w.keeper.hostState("ready")).toBe("ready");
+  });
+
+  it("決めた回数で Docker が起きなければ、止めて「起こせなかった」をフロントに出し、片付けも再開もしない", async () => {
+    const w = world({ free: 100, reserve: true, restartWorks: false });
+    await w.tick();
+    w.fill(1);
+    for (let i = 0; i < 3; i += 1) await w.tick();
+    expect(w.events).toEqual(["reserve_released", "docker_restart", "docker_restart", "docker_restart"]);
+    expect(w.keeper.hostState("docker_unavailable")).toBe("docker_not_restarted");
+    expect(w.keeper.allowed()).toBe(false);
+    // 止めた後は、起こし直しを繰り返さない
+    await w.tick();
+    expect(w.events.filter((e) => e === "docker_restart")).toHaveLength(3);
+  });
+
+  it("予備タンクを作り直しても使用量で確かめられなければ、セッションを再開せず、通常のコンテナも動かさない", async () => {
+    const sparse = world({ free: 100, reserve: true, cleanupFrees: 40, sparse: true });
+    await sparse.tick();
+    sparse.fill(1);
+    for (let i = 0; i < 3; i += 1) await sparse.tick();
+    expect(sparse.events).toEqual(["reserve_released", "docker_restart", "cleanup"]);
+    expect(sparse.keeper.allowed()).toBe(false);
+    expect(sparse.keeper.hostState("ready")).toBe("storage_reserving");
+  });
+
+  it("利用者が Docker を終えた・空きがある・利用者が止めている間は、予備タンクを消さず Docker も起こさない", async () => {
+    const cases: [WorldOptions, number][] = [
+      [{ free: 100, reserve: true, desktop: false }, 1],
+      [{ free: 100, reserve: true }, 50],
+      [{ free: 100, reserve: true, userStopped: true }, 1],
+    ];
+    for (const [options, freeAfter] of cases) {
+      const w = world(options);
+      await w.tick();
+      w.fill(freeAfter);
+      for (let i = 0; i < 4; i += 1) await w.tick();
+      expect(w.events).toEqual([]);
+      expect(w.keeper.hostState("docker_unavailable")).toBe("docker_unavailable");
+    }
+  });
+});
+
+describe("予備タンクが無い間", () => {
+  it("初めての PC で空きが足りない間は、3 回片付けて待ち、通常のコンテナを動かさない。空きが戻れば作ってから許す", async () => {
+    const w = world({ free: 25 });
+    await w.tick();
+    expect(w.events).toEqual(["cleanup", "cleanup", "cleanup"]);
+    expect(w.keeper.allowed()).toBe(false);
+    expect(w.keeper.hostState("ready")).toBe("storage_reserving");
+    w.setFree(40);
+    await w.tick();
+    expect(w.events.at(-1)).toBe("reserve_created");
+    expect(w.keeper.allowed()).toBe(true);
+  });
+
+  it("置いた予備タンクが消えたら、作り直すまで通常のコンテナを動かさない", async () => {
+    const w = world({ free: 25, reserve: true });
+    await w.tick();
+    expect(w.keeper.allowed()).toBe(true);
+    w.dropReserve();
+    await w.tick();
+    expect(w.keeper.allowed()).toBe(false);
+    expect(w.keeper.hostState("ready")).toBe("storage_reserving");
+  });
+});
+
+describe("コンテナを起こす入口の判定", () => {
+  const calls: string[][] = [];
+  const runner: CommandRunner = async (args) => {
+    calls.push([...args]);
+    return { code: 0, stdout: "", stderr: "" };
+  };
+
+  it("コンテナを起こす引数（run・start・restart・unpause と container の形）だけを止め、片付けと読み取りは通す", async () => {
+    let open = false;
+    const docker = guardDocker(runner, () => open);
+    for (const args of [["run", "--rm", "img"], ["start", "nd-ses_a"], ["container", "start", "c"], ["restart", "c"], ["unpause", "c"]]) {
+      await expect(docker(args)).rejects.toMatchObject({ code: "STORAGE_RESERVING" });
+    }
+    for (const args of [["rmi", "img"], ["builder", "prune"], ["rm", "c"], ["exec", "c", "ls"], ["update", "--restart", "no", "c"], ["info"]]) await docker(args);
+    expect(calls.map((c) => c[0])).toEqual(["rmi", "builder", "rm", "exec", "update", "info"]);
+    open = true;
+    await docker(["start", "nd-ses_a"]);
+    expect(calls.at(-1)).toEqual(["start", "nd-ses_a"]);
+    expect(startsContainer(["container", "inspect", "c"])).toBe(false);
+  });
+
+  it("ログインの流す実行器も、起こせない間はコンテナを起こさない", async () => {
+    let started = 0;
+    const stream: StreamRunner = () => {
+      started += 1;
+      return { onOutput: () => undefined, write: () => undefined, kill: () => undefined, exited: Promise.resolve(0) };
+    };
+    await expect(guardStream(stream, () => false)(["run", "-i", "img"]).exited).rejects.toMatchObject({ code: "STORAGE_RESERVING" });
+    expect(started).toBe(0);
+    expect(await guardStream(stream, () => true)(["run", "-i", "img"]).exited).toBe(0);
+  });
+});
+
+describe("Docker Desktop を見て起こす", () => {
+  it("macOS はアプリのプロセスを見て、Docker Desktop の CLI が無ければアプリを開く。Linux の Docker Engine は起こさない", async () => {
+    const ran: string[] = [];
+    const host = createDockerHost("darwin", async (command, args) => {
+      ran.push([command, ...args].join(" "));
+      return command === "docker" ? 1 : 0;
+    });
+    expect(await host.desktopRunning("docker_desktop_mac")).toBe(true);
+    expect(await host.restartDocker("docker_desktop_mac")).toBe(true);
+    expect(ran).toEqual(["pgrep -x com.docker.backend", "docker desktop restart", "open -a Docker"]);
+    expect(await host.desktopRunning("docker_engine_linux")).toBeNull();
+    expect(await host.restartDocker("docker_engine_linux")).toBe(false);
+  });
+});

@@ -13,8 +13,9 @@ import { machineDownloadsListHandler, machinesCreateHandler, machinesDeleteHandl
 
 export type MachineDeps = {
   readonly limits: LocalLimits;
-  // nd ランタイムの配布物の URL と SHA-256。スタックが環境変数で渡す。無ければ null
-  readonly downloads: { readonly url: string; readonly sha256: string } | null;
+  // nd ランタイムの配布物の URL と SHA-256。スタックが環境変数で渡す。無ければ null。
+  // setup は登録のコマンドが取るスクリプト nd-setup.sh の URL と SHA-256（#1718）。無ければ登録のコマンドを出さない
+  readonly downloads: { readonly url: string; readonly sha256: string; readonly setup?: { readonly url: string; readonly sha256: string } } | null;
   // 配っている nd ランタイムの版と、配布キーで署名したマニフェスト。反映のステージが署名を始めるまでは null で、更新を勧めない
   readonly release: ReleasedRuntime | null;
   // API の URL（登録のコマンドと配布物の値に載せる）。無ければ null
@@ -37,7 +38,10 @@ export function machineDepsOf(env: Readonly<Record<string, string | undefined>>)
   };
   const url = nonEmpty("ND_RUNTIME_DOWNLOAD_URL");
   const sha256 = nonEmpty("ND_RUNTIME_SHA256");
-  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256 }, release: releaseOf(nonEmpty("ND_RUNTIME_RELEASE")), apiUrl: nonEmpty("API_URL"), responseChain: nonEmpty("RESPONSE_KEY_CHAIN") };
+  const setupUrl = nonEmpty("ND_SETUP_URL");
+  const setupSha256 = nonEmpty("ND_SETUP_SHA256");
+  const setup = setupUrl === null || setupSha256 === null ? {} : { setup: { url: setupUrl, sha256: setupSha256 } };
+  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256, ...setup }, release: releaseOf(nonEmpty("ND_RUNTIME_RELEASE")), apiUrl: nonEmpty("API_URL"), responseChain: nonEmpty("RESPONSE_KEY_CHAIN") };
 }
 
 export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string, Handler>> {

@@ -349,6 +349,7 @@
       "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
       "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",
       "docker_too_old": "Docker on the machine is too old. Upgrade to 26 or later, then try again",
+      "storage_reserving": "The container was not started because the machine is reserving free disk space. Try again once that finishes",
       "image_failed": "The image could not be prepared. Check the network and free disk space on the machine, then try again",
       "github_login_required": "The machine needs a GitHub login. Set up the login, then try again",
       "repo_not_writable": "The GitHub account on the machine cannot write to this repository. Set up an account that can, or get access, then try again",
@@ -409,6 +410,7 @@
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
       "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again",
       "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
       "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
@@ -942,7 +944,7 @@
           "token_reused": "Suspended because there are signs that the registration token was stolen",
           "owner_reported": "Removed as stolen, lost, or suspicious"
         },
-        "suspendedHelp": "To keep using it, unregister it, run `node nd-runtime.mjs init --new-key` on the machine to create a new key, and register again",
+        "suspendedHelp": "To keep using it, unregister it, run `bin/nd-runtime init --new-key` in the state directory on the machine to create a new key, and register again",
         "statusHelp": "If conversations do not appear, run `nd-runtime status` on the machine to see the sessions it finds and why some cannot be read",
         "runtimeVersion": "nd runtime version: {{version}}",
         "autoUpdate": {
@@ -1007,11 +1009,6 @@
           "linux": "Run it in a terminal on the machine to register (an SSH session works too).",
           "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
         },
-        "prereq": {
-          "macos": "Node.js 24 or later is required. If missing, install it with brew install node. No administrator rights (sudo) are used.",
-          "linux": "Node.js 24 or later is required. If missing, install it following https://nodejs.org/.",
-          "wsl": "Node.js 24 or later is required inside WSL. If missing, install it following https://nodejs.org/."
-        },
         "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",
@@ -1026,6 +1023,8 @@
         "environment": "Checking the environment. Once you fix what is missing, this view moves on by itself.",
         "dockerMissing": "is not running.",
         "dockerTooOld": "is too old (26 or later is required).",
+        "storageReserving": "is running. Reserving spare space on the machine's disk. If free space is short, clean up other files.",
+        "dockerNotRestarted": "stopped because the disk was full and could not be started automatically. Clean up other files, then start Docker.",
         "dockerFix": {
           "macos": "Install and start Docker Desktop.",
           "linux": "Install Docker Engine and make docker usable by your OS user (run sudo usermod -aG docker $USER, then sign in again).",
@@ -2704,8 +2703,8 @@
         "fetch_failed": "{{version}} could not be downloaded. Check the network of the machine, then update again",
         "signature_invalid": "{{version}} was not installed because its signature could not be verified. The current version keeps running. If this continues, tell the operator of the service",
         "digest_mismatch": "{{version}} was not installed because its contents differ from the signed value (SHA-256). The current version keeps running. If this continues, tell the operator of the service",
-        "node_missing": "Could not update to {{version}}. The location of Node.js on the machine has changed. Reinstall on the machine with the steps below",
-        "start_failed": "{{version}} was not installed because it did not run on Node.js of this machine. Update Node.js on the machine, then reinstall with the steps below",
+        "node_missing": "Could not update to {{version}}. The Node.js that the nd runtime uses was not found. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
+        "start_failed": "{{version}} was not installed because it did not run on this machine. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
         "replace_failed": "The files of {{version}} could not be written. Check the free disk space of the machine, then update again",
         "rolled_back": "{{version}} could not start or connect after the update, so the previous version was restored. It will not be retried automatically",
         "not_installed": "Could not update to {{version}} because nd runtime is not running from its installed location. Reinstall on the machine with the steps below",
@@ -2792,6 +2791,8 @@
         "dockerUnknown": "Environment unknown. Update the nd runtime",
         "dockerUnavailable": "Docker is not available",
         "dockerTooOld": "Docker is too old (26 or later is required)",
+        "storageReserving": "Reserving free disk space",
+        "dockerNotRestarted": "Docker stopped because the disk was full and could not be started automatically",
         "authReading": "Checking NDF authentication",
         "authMissing": "Required NDF authentication (GitHub and a Claude account) is incomplete",
         "teamOff": "Use for this team is turned off"
@@ -3000,6 +3001,8 @@
       "placeholder": "Reply to Claude",
       "placeholderQueued": "Reply (read at a break)",
       "placeholderQueuedShort": "Reply (next break)",
+      "placeholderTo": "Send to {{name}}",
+      "placeholderToQueued": "Send to {{name}} (read at a break)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "image": {
@@ -3131,7 +3134,9 @@
         "waitingUnknown": "Queued unknown",
         "blocked": "Blocked {{count}}",
         "none": "No runs",
-        "approvalsUnreadable": "Cannot read approvals (update needed)"
+        "approvalsUnreadable": "Cannot read approvals (update needed)",
+        "standby": "Standby (since {{time}})",
+        "standbyNote": "Send a message to resume monitoring and the butler"
       },
       "group": {
         "failed": "Failed",
@@ -3496,7 +3501,8 @@
         "preparing": "Preparing",
         "stopping": "Stopping",
         "deleting": "Deleting",
-        "unsaved": "Has unsaved changes"
+        "unsaved": "Has unsaved changes",
+        "standby": "Standby"
       },
       "progress": {
         "preparing": "Preparing the session",
