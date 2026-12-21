@@ -83,6 +83,28 @@
         ]
       },
       {
+        "name": "ci-rules",
+        "runner": "vitest",
+        "kind": "lint",
+        "command": "npx vitest run tools/test/ci-definition.test.ts tools/test/e2e-scope.test.ts tools/test/ci-schedule.test.ts",
+        "needs": [],
+        "paths": [],
+        "ci_jobs": [
+          ".github/workflows/ci.yml#check"
+        ]
+      },
+      {
+        "name": "wording-rules",
+        "runner": "vitest",
+        "kind": "lint",
+        "command": "npx vitest run apps/nd-runtime/test/wording.test.ts apps/web/test/i18n.test.ts",
+        "needs": [],
+        "paths": [],
+        "ci_jobs": [
+          ".github/workflows/ci.yml#check"
+        ]
+      },
+      {
         "name": "knip",
         "runner": "knip",
         "kind": "lint",

@@ -2078,6 +2078,12 @@
       "context": "local",
       "meaning": "nd ランタイムのコンテナが nd ランタイムの本体に頼める、Docker の操作の名前と型の決まった引数の一覧。本体のコードだけが持ち、本体が引数から docker の引数を組んで行う。コンテナからもサービスの応答からも増やせない（設計の承認を待つ。#1718）",
       "source": "docs/nd-factory/runtime-split.md"
+    },
+    {
+      "term": "定期の全体の実行",
+      "context": "platform",
+      "meaning": "既定のブランチ `develop` の先頭で、CI のワークフロー `ci` のすべてのジョブを 1 日 3 回の定期（UTC の 0・5・10 時台）と手動で流すこと。`develop` への push では流さない。先頭のコミットで既に成功していれば最初のジョブだけで終え、定期の回が落ちたら Issue を起票する",
+      "source": "docs/nd-factory/detail/ci.md"
     }
   ]
 }
