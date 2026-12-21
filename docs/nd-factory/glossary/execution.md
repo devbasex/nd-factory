@@ -62,3 +62,4 @@
 | プロジェクトの Dockerfile | — | プロジェクトの主リポジトリの `.ndf/session.Dockerfile`。共通のイメージを `FROM` にして、そのプロジェクトのセッションに要る道具を足す。宛て先のブランチに入ったものだけを使い、設定のページかオーガナイザーが Pull Request で変える | — | — | `docs/nd-factory/detail/session-images.md` |
 | プロジェクトのイメージ | — | nd ランタイムがプロジェクトの Dockerfile から PC の上で組み立てるセッションのイメージ（`nd-project:<要約値>`）。置き場には置かない。組み立てられなければ、セッションは共通のイメージで始まり、理由をフロントに出す | — | — | `docs/nd-factory/detail/session-images.md` |
 | Kiro の入口 | — | セッションのイメージの PATH に置く小さな `kiro-cli`。Kiro は再配布を許さないので本体をイメージに入れず、初めて使うときに配布元から取って照合して入れ、そのまま本体を実行する。操作の記録の「入口」とは別のもの | — | — | `docs/nd-factory/detail/session-images.md` |
+| Google の中継 | — | Google アカウントを使うと決めたプロジェクトのセッションごとに、別のコンテナで本物の gwscli を動かすもの。そのアカウントの token を持ち、セッションの gwscli から受けた引数のうち許した道具だけを打ち、Gmail は決めたラベルのメールだけを返す。セッションの AI は token を読めない。設計だけがあり、作っていない | — | — | `docs/nd-factory/google-account.md` |

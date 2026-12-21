@@ -2096,6 +2096,18 @@
       "context": "platform",
       "meaning": "既定のブランチ `develop` の先頭で、CI のワークフロー `ci` のすべてのジョブを 1 日 3 回の定期（UTC の 0・5・10 時台）と手動で流すこと。`develop` への push では流さない。先頭のコミットで既に成功していれば最初のジョブだけで終え、定期の回が落ちたら Issue を起票する",
       "source": "docs/nd-factory/detail/ci.md"
+    },
+    {
+      "term": "Google の中継",
+      "context": "execution",
+      "meaning": "Google アカウントを使うと決めたプロジェクトのセッションごとに、別のコンテナで本物の gwscli を動かすもの。そのアカウントの token を持ち、セッションの gwscli から受けた引数のうち許した道具だけを打ち、Gmail は決めたラベルのメールだけを返す。セッションの AI は token を読めない。設計だけがあり、作っていない",
+      "source": "docs/nd-factory/google-account.md"
+    },
+    {
+      "term": "自分の Google アカウント",
+      "context": "project",
+      "meaning": "プロジェクトの設定のうち、その人のセッションで使う Google アカウント・サービス・読み書き・Gmail のラベルを決める所。決めた本人にだけ見え、初めは使わない",
+      "source": "docs/nd-factory/google-account.md"
     }
   ]
 }
