@@ -317,7 +317,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | --- | --- |
 | ミッションモード（切り替えと最初のページはできた） | [mission-mode.md](mission-mode.md)・[detail/mission-mode.md](detail/mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | ndf-home で構想を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
-| ndf-home とミッションのセッション・会話から行う設定（承認済み・これから作る） | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ) と [mock/](mock/README.md#ndf-home-のモックを見る) |
+| ndf-home とミッションのセッション・会話から行う設定（承認済み。「新しいセッション」からのミッションのセッションはできた。ほかはこれから作る） | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/work-repository.md](detail/work-repository.md#ミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ) と [mock/](mock/README.md#ndf-home-のモックを見る) |
 | 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | フロント（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
@@ -347,6 +347,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。設計の承認を待つ） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（設計の承認を待つ） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
 | フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
+| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を待つ） | [disk-space.md](disk-space.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |
