@@ -37,7 +37,7 @@ function editorOpenArgs(container: string, repository: string, target: EditorFil
 
 type ConversationState = z.infer<typeof localSessionStateKind>;
 
-/** 会話が作業中（working）の間は読むだけにする。待機中・要対応・終わった会話は編集できる */
+/** 会話が作業中（working）の間は読むだけにする。指示待ち・要対応・終わった会話は編集できる */
 export const editorReadonly = (state: ConversationState): boolean => state === "working";
 
 type ReportedConversation = { readonly container_id: string; readonly role: string; readonly started_at: string; readonly state?: { readonly kind: ConversationState } | undefined };

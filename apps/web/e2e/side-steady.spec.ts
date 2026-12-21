@@ -80,7 +80,7 @@ for (const [name, width] of [
       expect(await times.evaluateAll((all) => all.map((e) => e.scrollWidth <= e.clientWidth))).toEqual([true, true]);
     });
 
-    test("アイドルと実行中の間で変わっても、並びが同じなら、どの行の位置と大きさも変わらない", async ({ page }) => {
+    test("指示待ちと実行中の間で変わっても、並びが同じなら、どの行の位置と大きさも変わらない", async ({ page }) => {
       const world = worldOf();
       const turn = (kind: string) => (world.session = first({ state: { kind, at: ago(0) } }));
       // 状態別は、後ろの組がそのまま残るよう、2 つ目を停止中にして畳んだ見出しの位置を見る

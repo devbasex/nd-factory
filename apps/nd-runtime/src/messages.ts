@@ -101,7 +101,7 @@ export function planMessages(inputs: readonly MachineInput[], states: readonly (
   const place: MachineInput[] = [];
   const seen = new Set<string>();
   for (const input of inputs) {
-    if (input.question_id !== null || input.interrupt === true) continue;
+    if (input.question_id !== null || input.interrupt === true || input.command === true) continue;
     const target = { ...input, session_id: view.currentOf(input) };
     const key = `${target.container_id} ${target.session_id}`;
     if (seen.has(key)) continue;
