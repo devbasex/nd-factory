@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { awaitsChoice, closableNotice, interruptResponse, settleTerminal, terminalAwaitsChoice } from "../src/terminal.ts";
+import { awaitsChoice, closableNotice, commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, terminalDraft, typeCommand } from "../src/terminal.ts";
 
 const DIALOG = [" Try the new fullscreen renderer?", "", "   Flicker-free output", "", " ❯ 1. Yes", "   2. Not now", ""].join("\n");
 // Claude Code 2.1.349 の、フォルダの信頼の画面
@@ -132,5 +132,51 @@ describe("応答を Esc で止める（#765）", () => {
   it("プロセスの分からない会話には、何も打たない", async () => {
     const { process: _unknown, ...rest } = notice;
     expect(await interruptResponse(async () => Promise.reject(new Error("打った")), rest)).toBeNull();
+  });
+});
+
+describe("許す命令を端末へ打ち込む（#1492）", () => {
+  // Claude Code 2.1.353 の空の入力欄（`❯` の後は NBSP）と、書きかけのある入力欄
+  const RULE_LINE = "─".repeat(40);
+  const EMPTY = [" Claude Code v2.1.353", RULE_LINE, "❯\u00a0", RULE_LINE, "  Opus 5.5 · effort medium", "  ⏵⏵ auto mode on (shift+tab to cycle)"].join("\n");
+  const DRAFT = [RULE_LINE, "❯ hello draft", RULE_LINE, "  auto mode on"].join("\n");
+  const MULTILINE = [RULE_LINE, "❯\u00a0", "  2 行目の書きかけ", RULE_LINE].join("\n");
+  const notice = { containerId: "ses_01890a5d-ac96-774b-bcce-0000000000a1", sessionId: "w-org", process: { pid: 4242, started: "900" } };
+  const screenOf = (screen: string): CommandRunner => async () => ({ code: 0, stdout: screen, stderr: "" });
+
+  it("入力欄の書きかけを見分け、欄の見つからない表示は分からないとする", () => {
+    expect(terminalDraft(EMPTY)).toBe(false);
+    expect(terminalDraft(PROMPT)).toBe(false);
+    expect(terminalDraft(DRAFT)).toBe(true);
+    expect(terminalDraft(MULTILINE)).toBe(true);
+    expect(terminalDraft(DIALOG)).toBeNull();
+  });
+
+  it("空の入力欄なら打てる。書きかけは draft、選択肢を出している表示と読めない表示は待つ", async () => {
+    expect(await commandTerminal(screenOf(EMPTY))).toBe("ready");
+    expect(await commandTerminal(screenOf(DRAFT))).toBe("draft");
+    expect(await commandTerminal(screenOf(TRUST))).toBe("wait");
+    expect(await commandTerminal(async () => ({ code: 1, stdout: "", stderr: "" }))).toBe("wait");
+  });
+
+  it("作業の印とプロセスと命令の 1 行を渡し、打った・作業の途中・端末が無い・結果が分からないを分ける", async () => {
+    let given: readonly string[] = [];
+    const result = await typeCommand(async (args) => {
+      given = args;
+      return { code: 0, stdout: "", stderr: "" };
+    }, notice, "/compact 決めたことを残す");
+    expect(result).toBe("typed");
+    expect(given.slice(-3)).toEqual([`/nd-relay/${notice.containerId}/sessions/w-org.working`, "4242", "/compact 決めたことを残す"]);
+    expect(given[1]).toContain("send-keys -t session -l --");
+    const ending = (code: number) => async () => ({ code, stdout: "", stderr: "" });
+    expect(await typeCommand(ending(3), notice, "/clear")).toBe("busy");
+    expect(await typeCommand(ending(1), notice, "/clear")).toBe("missing");
+    expect(await typeCommand(ending(4), notice, "/clear")).toBe("half");
+    expect(await typeCommand(async () => Promise.reject(new Error("ETIMEDOUT")), notice, "/clear")).toBe("half");
+  });
+
+  it("プロセスの分からない会話には、何も打たない", async () => {
+    const { process: _unknown, ...rest } = notice;
+    expect(await typeCommand(async () => Promise.reject(new Error("打った")), rest, "/clear")).toBe("missing");
   });
 });
