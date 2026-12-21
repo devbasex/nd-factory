@@ -1,8 +1,14 @@
 import { appendFile, mkdir, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, type storageReason, type StorageStage, type storageTargetKind } from "@nd-factory/contracts/rows/local";
 import type { Logger } from "@nd-factory/core/log";
+import type { z } from "zod";
+import { writeRelayFile } from "./approval-triages.ts";
 import type { CommandRunner } from "./command.ts";
 import type { Io } from "./io.ts";
+import type { SessionPlace } from "./session-approvals.ts";
+import { hostDiskFile, SESSION_LABEL, sessionNames } from "./session-containers.ts";
+import { SESSION_IMAGE_LABEL } from "./session-image.ts";
 
 // PC 本体のストレージの見張り（#1715。設計は docs/nd-factory/disk-space.md）。
 // Docker のデータを置いた PC 本体のファイルシステムの空きを 5 分ごとに測り、推移の記録（JSON Lines）に残し、
@@ -29,6 +35,8 @@ const RECOVER_HOLD_MS = 15 * MINUTE_MS;
 /** 推移の記録を残す日数 */
 const HISTORY_KEEP_MS = 30 * 24 * HOUR_MS;
 const HISTORY_DIR = "storage";
+/** Docker のサイドカーの中の Docker のソケット（session-containers.ts の dockerd の --host） */
+const SIDECAR_SOCKET = "unix:///work/.nd/run/docker.sock";
 const HISTORY_NAME = /^storage-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 
 /** 段階の下限。大きいディスクは決まった量、256 GB 未満のディスクはディスクの大きさの比で下げる */
@@ -38,16 +46,17 @@ const FLOORS = {
 } as const;
 const SMALL_DISK_BYTES = 256 * GB;
 
-/** ストレージの段階。後ろほど悪い */
-const STAGES = ["normal", "attention", "throttle", "stop"] as const;
-export type StorageStage = (typeof STAGES)[number];
-const rank = (stage: StorageStage): number => STAGES.indexOf(stage);
+/** NDF へ渡す PC 本体の空きを、測った時刻からこれだけの間だけ渡す。古くなったら消し、NDF はコンテナから見える空きだけで確かめる */
+const HOST_DISK_FRESH_MS = 15 * MINUTE_MS;
+
+/** ストレージの段階の並び（後ろほど悪い） */
+const rank = (stage: StorageStage): number => STORAGE_STAGES.indexOf(stage);
 
 /** 注意に入った理由。空きが下限を下回った・停止の下限まで 24 時間以内の見込み・内訳のどれかが急に増えた */
-type StageReason = "free" | "forecast" | "growth";
+type StageReason = z.infer<typeof storageReason>;
 
 /** 測る場所の種類（disk-space.md の「測るファイルシステム」の表の行） */
-type TargetKind = "docker_desktop_mac" | "docker_desktop_linux" | "docker_desktop_wsl" | "docker_engine_linux" | "docker_engine_wsl" | "other";
+type TargetKind = z.infer<typeof storageTargetKind>;
 
 export type StorageTarget = {
   readonly kind: TargetKind;
@@ -181,6 +190,72 @@ export function parseDockerSize(text: string): number | null {
 
 type BreakdownItem = { readonly name: string; readonly bytes: number };
 
+/** `docker system df -v` の大きさ。コンテナは `2B (virtual 1GB)` の頭の書き込みの層だけを読む */
+const sizeOf = (value: unknown): number | null => (typeof value === "string" ? parseDockerSize(value.split(" (")[0] ?? "") : null);
+/** `docker system df -v` のラベル（`k=v,k=v`）から、セッションの ID */
+const sessionOfLabels = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const found = value.split(",").find((pair) => pair.startsWith(`${SESSION_LABEL}=`));
+  return found === undefined ? null : found.slice(SESSION_LABEL.length + 1);
+};
+
+/** 同じ名前の量を足して、内訳の並びにする */
+const sumItems = (pairs: readonly (readonly [string, number])[]): BreakdownItem[] => {
+  const sums = new Map<string, number>();
+  for (const [name, bytes] of pairs) sums.set(name, (sums.get(name) ?? 0) + bytes);
+  return [...sums].map(([name, bytes]) => ({ name, bytes }));
+};
+
+/** 動いているセッション。`/tmp` とサイドカーのビルドキャッシュは、動いているものだけを読む（止まっているセッションは起こさない） */
+type VerboseBreakdown = { readonly items: BreakdownItem[]; readonly running: readonly string[] };
+
+/**
+ * `docker system df -v --format '{{json .}}'` の 1 つの JSON から、nd-factory のラベルがあるものの量と、セッションごとの作業場所（`/work` のボリューム）・
+ * サイドカーのデータのボリューム・コンテナの書き込みの層を読む。ndImages は nd-factory のラベルがあるイメージの ID。読めなければ null
+ */
+function parseVerboseDf(stdout: string, ndImages: ReadonlySet<string>): VerboseBreakdown | null {
+  let parsed: { Images?: unknown; Containers?: unknown; Volumes?: unknown };
+  try {
+    parsed = JSON.parse(stdout) as typeof parsed;
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || !Array.isArray(parsed.Volumes) || !Array.isArray(parsed.Containers)) return null;
+  const rows = (list: unknown): Record<string, unknown>[] => (Array.isArray(list) ? list.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null) : []);
+  const pairs: (readonly [string, number])[] = [];
+  const running: string[] = [];
+  // イメージは層を共有するので、ほかと共有しない分（UniqueSize）だけを足す
+  for (const image of rows(parsed.Images)) {
+    const bytes = sizeOf(image["UniqueSize"]);
+    if (bytes !== null && typeof image["ID"] === "string" && ndImages.has(image["ID"])) pairs.push(["nd:images", bytes]);
+  }
+  for (const volume of rows(parsed.Volumes)) {
+    const bytes = sizeOf(volume["Size"]);
+    const session = sessionOfLabels(volume["Labels"]);
+    if (bytes === null || session === null) continue;
+    pairs.push(["nd:volumes", bytes]);
+    const names = sessionNames(session, "");
+    if (volume["Name"] === names.work) pairs.push([`session:${session}:work`, bytes]);
+    if (volume["Name"] === names.images) pairs.push([`session:${session}:docker`, bytes]);
+  }
+  for (const container of rows(parsed.Containers)) {
+    const bytes = sizeOf(container["Size"]);
+    const session = sessionOfLabels(container["Labels"]);
+    if (bytes === null || session === null) continue;
+    pairs.push(["nd:containers", bytes]);
+    if (container["Names"] !== sessionNames(session, "").container) continue;
+    pairs.push([`session:${session}:layer`, bytes]);
+    if (container["State"] === "running") running.push(session);
+  }
+  return { items: sumItems(pairs), running };
+}
+
+/** `du -sk` の出力の最後の行の頭の数（KiB）をバイトにする。読めなければ null */
+const duBytes = (stdout: string): number | null => {
+  const kib = /^(\d+)\s/.exec(stdout.trim().split("\n").at(-1) ?? "")?.[1];
+  return kib === undefined ? null : Number(kib) * 1024;
+};
+
 /** 推移の記録の 1 行。量・名前・時刻だけを持つ */
 type HistoryLine =
   | {
@@ -262,6 +337,10 @@ export type StorageMonitor = {
   tick(): Promise<void>;
   /** 今の段階。まだ測っていなければ null */
   stage(): StorageStage | null;
+  /** ハートビートに載せる、最後に測った値と段階。まだ測っていなければ null */
+  report(): MachineStorage | null;
+  /** NDF へ渡す PC 本体の空き。まだ測っていないか、最後に測ってから 15 分を過ぎたら null */
+  hostDisk(): HostDisk | null;
 };
 
 /** 空きを 5 分ごとに測り、推移の記録に残し、段階を決める */
@@ -275,6 +354,8 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
   let breakdowns: { atMs: number; items: readonly BreakdownItem[] }[] = [];
   let memory: StageMemory = { stage: "normal", reasons: [], betterSinceMs: null };
   let measured = false;
+  /** 最後に測った値。ハートビートと NDF へ渡す */
+  let latest: { atMs: number; target: StorageTarget; free: number; total: number; vdisk: number | null; forecast: number | null } | null = null;
   /** 書けなかった行。満杯で書けない間はメモリに持ち、書けたときにまとめて書く */
   let pending: HistoryLine[] = [];
   let writeFailed = false;
@@ -374,20 +455,60 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     return s === null ? null : s.blocks * 512;
   };
 
-  const readBreakdown = async (): Promise<BreakdownItem[] | null> => {
-    const result = await deps.docker(["system", "df", "--format", "{{json .}}"], { timeoutMs: 120_000 }).catch(() => null);
-    if (result === null || result.code !== 0) return null;
+  /** `docker system df` の種類ごとの大きさ（1 行 1 件の JSON）。prefix を名前の頭に付ける */
+  const dfItems = (stdout: string, prefix: string): BreakdownItem[] => {
     const items: BreakdownItem[] = [];
-    for (const line of result.stdout.split("\n")) {
+    for (const line of stdout.split("\n")) {
       if (line.trim() === "") continue;
       try {
         const row = JSON.parse(line) as { Type?: unknown; Size?: unknown };
-        const bytes = typeof row.Size === "string" ? parseDockerSize(row.Size) : null;
-        if (typeof row.Type === "string" && bytes !== null) items.push({ name: `docker:${row.Type}`, bytes });
+        const bytes = sizeOf(row.Size);
+        if (typeof row.Type === "string" && bytes !== null) items.push({ name: `${prefix}${row.Type}`, bytes });
       } catch {
         // 形の違う行は数えない
       }
     }
+    return items;
+  };
+
+  /** 打って、終了コードが 0 なら標準出力。打てない・0 でなければ null */
+  const dockerText = async (args: readonly string[], timeoutMs: number): Promise<string | null> => {
+    const result = await deps.docker(args, { timeoutMs }).catch(() => null);
+    return result === null || result.code !== 0 ? null : result.stdout;
+  };
+
+  /** 動いているセッション 1 つの `/tmp`（コンテナの書き込みの層の中）と、Docker のサイドカーのビルドキャッシュ */
+  const runningItems = async (sessionId: string): Promise<BreakdownItem[]> => {
+    const names = sessionNames(sessionId, "");
+    const items: BreakdownItem[] = [];
+    // 読めないファイルがあると du は 0 でない終了コードで終わるが、読めた分の合計は出す。別のファイルシステム（シークレットの tmpfs）は数えない
+    const du = await deps.docker(["exec", names.container, "du", "-skx", "/tmp"], { timeoutMs: 60_000 }).catch(() => null);
+    const tmp = du === null ? null : duBytes(du.stdout);
+    if (tmp !== null) items.push({ name: `session:${sessionId}:tmp`, bytes: tmp });
+    const inner = await dockerText(["exec", names.sidecar, "docker", "--host", SIDECAR_SOCKET, "system", "df", "--format", "{{json .}}"], 60_000);
+    const cache = inner === null ? undefined : dfItems(inner, "").find((item) => item.name === "Build Cache");
+    if (cache !== undefined) items.push({ name: `session:${sessionId}:build_cache`, bytes: cache.bytes });
+    return items;
+  };
+
+  /**
+   * 内訳。PC の Docker の種類ごとの大きさ・nd-factory のラベルがあるもの・セッションごとの作業場所・`/tmp`・ビルドキャッシュ・nd-factory の外。
+   * nd-factory の外は、PC 本体の使用量から、仮想ディスクのファイルの使用量（無ければ PC の Docker の合計）を引いた残り。
+   * 細かい内訳（`docker system df -v`）を読めなくても、種類ごとの大きさと nd-factory の外は残す
+   */
+  const readBreakdown = async (usedBytes: number, vdisk: number | null): Promise<BreakdownItem[] | null> => {
+    const plain = await dockerText(["system", "df", "--format", "{{json .}}"], 120_000);
+    if (plain === null) return null;
+    const items = dfItems(plain, "docker:");
+    const ndImages = new Set((await dockerText(["image", "ls", "--all", "--filter", `label=${SESSION_IMAGE_LABEL}`, "--format", "{{.ID}}"], 60_000))?.split("\n").filter((id) => id !== "") ?? []);
+    const verboseText = await dockerText(["system", "df", "--verbose", "--format", "{{json .}}"], 120_000);
+    const verbose = verboseText === null ? null : parseVerboseDf(verboseText, ndImages);
+    if (verbose !== null) {
+      items.push(...verbose.items);
+      for (const session of verbose.running) items.push(...(await runningItems(session)));
+    }
+    const docker = items.filter((item) => item.name.startsWith("docker:")).reduce((sum, item) => sum + item.bytes, 0);
+    items.push({ name: "outside", bytes: Math.max(0, usedBytes - (vdisk ?? docker)) });
     return items;
   };
 
@@ -452,19 +573,21 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     const dropped = previous !== undefined && previous.freeBytes - smallest.free >= BREAKDOWN_DROP_BYTES;
     if (lastBreakdownAtMs === null || nowMs - lastBreakdownAtMs >= BREAKDOWN_EVERY_MS || dropped) {
       lastBreakdownAtMs = nowMs;
-      const items = await readBreakdown();
+      const items = await readBreakdown(smallest.total - smallest.free, vdisk);
       if (items !== null) {
         breakdowns = [...breakdowns.filter((b) => b.atMs >= nowMs - 2 * HOUR_MS), { atMs: nowMs, items }];
         lines.push({ type: "breakdown", at, items });
       }
     }
-    const next = nextStage(memory, { freeBytes: smallest.free, totalBytes: smallest.total, forecastMs: forecastMs(samples, nowMs, floorsOf(smallest.total).stop), growthBytes: growthOf(nowMs) }, nowMs);
+    const forecast = forecastMs(samples, nowMs, floorsOf(smallest.total).stop);
+    const next = nextStage(memory, { freeBytes: smallest.free, totalBytes: smallest.total, forecastMs: forecast, growthBytes: growthOf(nowMs) }, nowMs);
     if (next.stage !== memory.stage || !measured) {
       lines.push({ type: "stage", at, from: memory.stage, to: next.stage, reasons: next.reasons, free_bytes: smallest.free });
       deps.logger[next.stage === "normal" ? "info" : "warn"]("storage_stage_changed", { from: memory.stage, to: next.stage, reasons: next.reasons.join(","), free_bytes: smallest.free, kind: target.kind });
     }
     memory = next;
     measured = true;
+    latest = { atMs: nowMs, target, free: smallest.free, total: smallest.total, vdisk, forecast };
     await write(lines, nowMs);
   };
 
@@ -483,5 +606,42 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
       }
     },
     stage: () => (measured ? memory.stage : null),
+    report: () => {
+      if (latest === null) return null;
+      const top = [...(breakdowns.at(-1)?.items ?? [])].sort((a, b) => b.bytes - a.bytes).slice(0, STORAGE_TOP_MAX);
+      const parsed = machineStorage.safeParse({
+        stage: memory.stage,
+        reasons: memory.reasons,
+        kind: latest.target.kind,
+        ...(latest.target.estimated ? { estimated: true } : {}),
+        ...(latest.target.windowsDriveUnreadable ? { windows_drive_unreadable: true } : {}),
+        free_bytes: latest.free,
+        total_bytes: latest.total,
+        ...(latest.vdisk === null ? {} : { vdisk_bytes: latest.vdisk }),
+        forecast_seconds: latest.forecast === null ? null : Math.ceil(latest.forecast / 1000),
+        top,
+        measured_at: new Date(latest.atMs).toISOString(),
+      });
+      return parsed.success ? parsed.data : null;
+    },
+    hostDisk: () => (latest === null || deps.now() - latest.atMs > HOST_DISK_FRESH_MS ? null : { free_bytes: latest.free, measured_at: new Date(latest.atMs).toISOString(), kind: latest.target.kind }),
   };
+}
+
+/** NDF へ渡す PC 本体の空き（devbasex/ai-plugins#6751 の `NDF_HOST_DISK_FILE` のファイルの中身）。PC のパスと名前は入れない */
+export type HostDisk = { readonly free_bytes: number; readonly measured_at: string; readonly kind: TargetKind };
+
+/**
+ * 動いているセッションのコンテナの、自分の分の共有ディレクトリへ、PC 本体の空きを書く。古くなって渡せない（null）ときは消し、NDF はコンテナから見える空きだけで確かめる。
+ * 書けなかったコンテナの数を返す
+ */
+export async function deliverHostDisk(places: readonly SessionPlace[], disk: HostDisk | null): Promise<number> {
+  let failed = 0;
+  for (const place of places) {
+    const path = hostDiskFile(place.container_id);
+    const done =
+      disk === null ? (await place.run("rm")(["-f", path], { timeoutMs: 30_000 }).catch(() => null))?.code === 0 : await writeRelayFile(place, path, JSON.stringify(disk));
+    if (!done) failed += 1;
+  }
+  return failed;
 }

@@ -706,6 +706,27 @@ describe("ハートビート", () => {
     expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "container_missing" } }]);
   });
 
+  it("待機モードに入った時刻を行に残して一覧に出し、戻ったと知らされたら外す。知らせない前の版では前の値を残す。止まったセッションと、次の指示の後には出さない（#1568）", async () => {
+    const at = setup();
+    const session = (await at.running()) as Id<"ses">;
+    const AT = "2026-12-21T01:00:00.000Z";
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: AT }], T0);
+    expect(await at.list()).toMatchObject([{ state: "running", standby_at: AT }]);
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running" }], T0);
+    expect(await at.list()).toMatchObject([{ standby_at: AT }]);
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: null }], T0);
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+
+    // 待機モードのまま止めると出さず、再開の指示で印を消す
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: AT }], T0);
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+    await at.change("resume", session);
+    await at.report(session, { kind: "running" });
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+  });
+
   // 失敗の行を実際のコンテナに合わせる（#1602）。停止の docker stop が失敗し、コンテナと会話が動いたまま残ったセッション
   const stopFailed = async (at: ReturnType<typeof setup>, conversation: { readonly startedAt: string; readonly ended?: true } | null): Promise<Id<"ses">> => {
     const session = (await at.running()) as Id<"ses">;
@@ -891,6 +912,21 @@ describe("ハートビート", () => {
     expect([listed.statusCode, bodyOf(listed)["instructions"]]).toEqual([200, []]);
     const reported = await send(e, { path: "/v1/machine/session_reports/create", body: { reports: [{ session_id: `ses_${uuid(1)}`, generation: 1, kind: "running" }] }, token, nonce: serverNonceOf(listed) });
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
+  });
+
+  it("PC 本体のストレージの段階と空きを、一時停止の間も受けてマシンの行に残し、載せない前の版の nd ランタイムからは前の値を保つ（disk-space.md）", async () => {
+    const e = await newEnv();
+    const storage = { stage: "attention", reasons: ["free"], kind: "docker_desktop_mac", free_bytes: 55_000_000_000, total_bytes: 460_000_000_000, vdisk_bytes: 200_000_000_000, forecast_seconds: null, top: [{ name: "docker:Build Cache", bytes: 15_460_000_000 }], measured_at: "2026-12-21T00:00:00.000Z" };
+    const first = await send(e, { body: heartbeatBody({ paused: true, storage }, e.key) });
+    expect(first.statusCode).toBe(200);
+    const machineRow = () => e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"));
+    expect(machineRow()?.["storage"]).toEqual(storage);
+    const older = await send(e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect(older.statusCode).toBe(200);
+    expect(machineRow()?.["storage"]).toEqual(storage);
+    // 形の外の段階は、ハートビートごと断る（nd ランタイムは形を確かめてから載せる）
+    const bad = await send(e, { body: heartbeatBody({ storage: { ...storage, stage: "full" } }), token: bodyOf(older)["token"] as string, nonce: serverNonceOf(older) });
+    expect(bad.statusCode).toBe(400);
   });
 });
 

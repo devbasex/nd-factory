@@ -48,6 +48,7 @@ import {
   localRole,
   localSessionStateShape,
   machineOs,
+  machineStorage,
   OPEN_QUESTIONS_MAX,
   PLACES_MAX,
   placeState,
@@ -650,7 +651,9 @@ export type CloudTokens = z.infer<typeof cloudTokens>;
 // ハートビートに載せる、このマシンにある自分の作ったコンテナ。sessions は Docker に聞けた回だけ載せる
 export const heartbeatContainers = z.strictObject({
   state: containerHostState,
-  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]) })).max(SESSION_CONTAINERS_MAX).optional(),
+  // standby_at は、動いているセッションが待機モードに入った時刻（入っていなければ null。session-restarts.md の「待機モード」）。
+  // nd ランタイムがまだ確かめていないセッションと、この項目を知らない前の版は載せない（サーバーは前の値を残す）
+  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]), standby_at: utcDateTime.nullable().optional() })).max(SESSION_CONTAINERS_MAX).optional(),
   // マシンの空いているメモリ（バイト）。この項目を知らない前の版は載せない
   free_memory_bytes: z.int().min(0).optional(),
 });
@@ -678,6 +681,9 @@ export const heartbeatRequest = z
     approvals_waiting: z.array(waitingPlace).max(SESSION_CONTAINERS_MAX).optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
     containers: heartbeatContainers.optional(),
+    // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、
+    // この項目を知らない前の版の API は読み飛ばす（形が z.object なので、知らない項目で断らない）
+    storage: machineStorage.optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
