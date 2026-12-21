@@ -50,6 +50,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 | 並び順を受ける印（`order`） | 名前が `supervisor` で読め、待機中の行があり、`ndf --version` が 12.4.31 以上のときだけ true | 項目を付けない。フロントは [並び順を変える](local-conversation.md#待機中の並び順を変える) 持ち手を出さない |
 | ほかのマシンが流している Issue の今の工程（`holder.step`。キューの 1 件） | `items[].holder.step`（`locked` の項目だけ）。ロックを持つマシンの名前と最後に進んだ時刻は、フロントに出さないので送らない | 項目を付けない。前のバージョンの NDF が掛けたロックでは工程が null。フロントは状態の語だけを出す |
 | 確かめる元の Issue の番号の一覧（`verifies`。キューの 1 件） | `items[].verifies`（[確認の Issue](local-conversation.md#確認の-issue) だけ。確かめの Issue は待機中・流している間・待つステップのどれでも出る。版の確認の Issue は [NDF に求める口](runner.md#ndf-に求める口)）。1 以上の整数だけを、重ねず小さい順に 50 件まで写し、1 つも残らなければ付けない | 項目を付けない。NDF 12.4.33 までは出さず、フロントは普通の Issue と同じに出す |
+| スロットの状態とマージの工程の中の今（`slot`・`merge_phase`。キューの 1 件と実行） | `ndf supervisor --status` の `items[].slot`・`items[].merge_phase` と、`ndf run --status` の `items[].slot`・`items[].merge_phase`（流している間だけ）。語を訳さずに 32 字まで写す | 項目を付けない。NDF 12.4.41 までは出さず、フロントは工程で進行中と CI・マージ待ちを分ける（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
 | 工程ごとの経過（工程・状態・秒・やり直し・失敗した工程の出力の末尾） | `ndf run --status <番号>` の `step_progress` | null。画面は今の工程と状態だけを出す |
 | 工程ごとの経過が無い理由（`steps_missing`） | 経過が null のとき、1 件を指して読めて `step_progress` が無ければ `unsupported`、読まなかったか読めなかったら `not_read` | 前の nd ランタイムは送らない。画面は `not_read` とみなす |
 | 実行の会話の要約（実行の `talks`。[実行の会話の履歴](#実行の会話の履歴)） | `ndf run --status <番号>` の項目の `talks` のうち、会話のキーが `run:` で始まるもの | null（12.4.25 より前）。1 件を指して読まなかった実行と、前の nd ランタイムでは項目を付けない |
@@ -78,7 +79,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 - **片方だけ読めなければ、読めた分に `unread` を付けて送る**。古い NDF と同じ形で送ると、画面が NDF の更新を案内してしまうためである。読めなかったものと理由の種類（NDF の `cause.kind`・終了コード・応答なし・形の違い）は、nd ランタイムのログに `session_queue_not_read` として残す。同じセッションで同じ失敗が続く間は、初めの 1 回だけ書く
 - **どちらも読めないか、読む間にコンテナが止まれば送らない**。途中まで読めた値を送ると、止めた実行に中断の印が付かないまま残る。サーバーは前の値を保ち、画面は最後に読んだ時刻を添えて出す。止まったセッションのキューも、最後に届いた値のまま残る
 - 行の上限は、キューが 60 件・実行が 30 件・工程が 30 個・会話の要約が 16 件（実行ごとと計画の判断の分）、理由が 500 字・題が 256 字・出力が 4,000 字である。行は 30 日で消え、セッションを削除すると一緒に消す。行の無いセッション（削除したものと知らないもの）のキューは捨てる
-- **コンテナの起動と再開で `session.sh` が起こすスーパーバイザーには、中継の環境変数（`NDF_RELAY_DIR`・`NDF_RELAY_SESSION`）を渡さない**（#1726）。NDF は `NDF_RELAY_DIR` のある環境を中継の子とみなし、スーパーバイザーが起こす `ndf run` の会話もこの値を継ぐ。継いだ会話の hook は、活動・質問・次の会話へ切り替える印を [セッションの中継](machine-conversations.md) の保存先へ書き、オーガナイザーの会話の切り替えと質問の経路を乱す。`NDF_CLAUDE_ACCOUNT` と組めば、起動先の選び方も変わる（NDF の `adapters/claude.py` の `inherited`）。中継の記録を読む確かめの環境（devbasex/ai-plugins の `verify.environments` の `nd-factory`）は、記録を中継の名前 `session` から決まる保存先（NDF の状態の置き場の `relay/wrappers/session`）で指し、`needs_env` には、どの起動にも渡るコンテナの環境変数 `ND_RELAY_CONTAINER_NAME` だけを書く。採らなかった案は、スーパーバイザーの起動に `NDF_RELAY_DIR` を渡すことである。記録には届くが、上の乱れを NDF の側で止めるまで使えない
+- **コンテナの起動と再開で `session.sh` が起こすスーパーバイザーには、中継の環境変数（`NDF_RELAY_DIR`・`NDF_RELAY_SESSION`）を渡さない**。NDF は `NDF_RELAY_DIR` のある環境を中継の子とみなし、スーパーバイザーが起こす `ndf run` の会話もこの値を継ぐ。継いだ会話の hook は、活動・質問・次の会話へ切り替える印を [セッションの中継](machine-conversations.md) の保存先へ書き、オーガナイザーの会話の切り替えと質問の経路を乱す。`NDF_CLAUDE_ACCOUNT` と組めば、起動先の選び方も変わる（NDF の `adapters/claude.py` の `inherited`）。中継の記録を読む確かめの環境（devbasex/ai-plugins の `verify.environments` の `nd-factory`）は、記録を中継の名前 `session` から決まる保存先（NDF の状態の置き場の `relay/wrappers/session`）で指し、`needs_env` には、どの起動にも渡るコンテナの環境変数 `ND_RELAY_CONTAINER_NAME` だけを書く。採らなかった案は、スーパーバイザーの起動に `NDF_RELAY_DIR` を渡すことである。記録には届くが、上の乱れを NDF の側で止めるまで使えない
 
 ## 待機中の並び順
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { QueueBand, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
-import { failuresOf, freedSlot, GROUPS, isInterrupted, isQueueActive, queueCounts, queueView, type QueueItem, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
+import { failuresOf, freedSlot, GROUPS, isInterrupted, isQueueActive, queueCounts, queueView, type QueueItem, slotGroup, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
@@ -287,6 +287,75 @@ describe("スロットを使う実行と、CI・マージ待ち（#1674）", () 
     expect(queueView({ ...queue, state: "paused" }).groups.ci_merge).toEqual([]);
     expect(queueView(queue, true).groups.ci_merge).toEqual([]);
     expect(isQueueActive(queueOf({ runs: [runAt(2, "merge")] }))).toBe(true);
+  });
+});
+
+describe("スロットの状態で、進行中と CI・マージ待ちを分ける（#1734）", () => {
+  const ids = ["build", "check", "approve_merge", "merge", "close"];
+  const stepsAt = (at: string) => ids.map((id, i) => ({ id, label: id, state: i < ids.indexOf(at) ? "done" : id === at ? "running" : "pending", seconds: null, retries: 0, output: null }));
+  const runAt = (issue: number, at: string, over: Partial<QueueRun> = {}) => run(issue, "running", { step: at, steps: stepsAt(at), ...over });
+  // 2026-12-21 のオーナーの指摘と同じ形: NDF はスロットを使っている実行を 3 件（running_by.run）と数えるが、どれも工程 merge にいて、衝突を AI が解いているものを含む
+  const queue = queueOf({
+    concurrency: 3,
+    running: 3,
+    items: [
+      item("#1", "running", { slot: "held", merge_phase: "resolving_conflict" }),
+      item("#2", "running", { slot: "held", merge_phase: "fixing" }),
+      item("#3", "running", { slot: "held" }),
+      item("#4", "running", { slot: "freed", merge_phase: "waiting_ci" }),
+      item("#5", "running", { slot: "freed", merge_phase: "waiting_others" }),
+      item("#6", "running", { slot: "wanted", merge_phase: "waiting_slot" }),
+    ],
+    runs: [runAt(1, "merge"), runAt(2, "merge"), runAt(3, "build"), runAt(4, "merge"), runAt(5, "merge"), runAt(6, "merge")],
+  });
+
+  it("工程の名前でなく NDF のスロットの状態で分け、進行中の数が NDF のスロットを使っている数と一致する", () => {
+    const view = queueView(queue);
+    expect(view.groups.running.map((e) => e.name)).toEqual(["#1", "#2", "#3"]);
+    expect(view.groups.ci_merge.map((e) => e.name)).toEqual(["#4", "#5", "#6"]);
+    expect(view.slots.running).toBe(queue.running);
+    expect(queueCounts(queue)).toMatchObject({ running: 3, ciMerge: 3 });
+    const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
+    expect(host.querySelector('[data-part="queue-count"]')?.textContent).toBe("実行中 3 / 3");
+  });
+
+  it("スロットの状態が実行の方にだけあれば、実行の方で分ける", () => {
+    const fromRuns = queueOf({ items: [item("#1", "running"), item("#4", "running")], runs: [runAt(1, "merge", { slot: "held" }), runAt(4, "merge", { slot: "freed" })] });
+    expect(queueView(fromRuns).groups.running.map((e) => e.name)).toEqual(["#1"]);
+    expect(queueView(fromRuns).groups.ci_merge.map((e) => e.name)).toEqual(["#4"]);
+  });
+
+  it("スロットの状態を出さない前の NDF の行は、今までどおり工程で分ける", () => {
+    const old = queueOf({ items: [item("#1", "running"), item("#4", "running")], runs: [runAt(1, "build"), runAt(4, "merge")] });
+    expect(queueView(old).groups.running.map((e) => e.name)).toEqual(["#1"]);
+    expect(queueView(old).groups.ci_merge.map((e) => e.name)).toEqual(["#4"]);
+    expect(slotGroup({ slot: "unknown_word" }, { step: "merge", steps: null })).toBe("ci_merge");
+  });
+
+  it("計画の外で流した実行（スロットを持たない）は、作業しているなら進行中に、待っているなら CI・マージ待ちに入る", () => {
+    const stray = queueOf({
+      runs: [
+        runAt(11, "merge", { slot: "no_slot", merge_phase: "resolving_conflict" }),
+        runAt(12, "merge", { slot: "no_slot", merge_phase: "waiting_ci" }),
+        runAt(13, "build", { slot: "no_slot" }),
+        runAt(14, "close", { slot: "no_slot" }),
+      ],
+    });
+    const view = queueView(stray);
+    expect(view.groups.running.map((e) => e.name)).toEqual(["#11", "#13"]);
+    expect(view.groups.ci_merge.map((e) => e.name)).toEqual(["#12", "#14"]);
+  });
+
+  it("CI・マージ待ちの行は、CI を待つのか、先にマージする Issue を待つのかを語で分けて出す", () => {
+    const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />);
+    expect(["#1", "#2", "#3", "#4", "#5", "#6"].map((n) => stateOf(host, `acme-app/${n}`))).toEqual([
+      "衝突の解消 4/5",
+      "CI の失敗の直し 4/5",
+      "build 1/5",
+      "CI 待ち 4/5",
+      "先のマージ待ち 4/5",
+      "スロットの取り直し待ち 4/5",
+    ]);
   });
 });
 

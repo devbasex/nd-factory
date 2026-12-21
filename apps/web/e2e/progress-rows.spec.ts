@@ -57,10 +57,10 @@ const card = (page: Page, name: string) => panel(page).locator(`section[data-car
 const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 
 /** 進捗のパネルを開く。narrowest は、補助パネルを最も狭い幅にする（広い幅だけ。狭い幅ではパネルがウィンドウの幅いっぱいに開く） */
-async function open(page: Page, repos: readonly string[], narrowest = false): Promise<LocalWorld> {
+async function open(page: Page, repos: readonly string[], narrowest = false, shown = queueOf(repos)): Promise<LocalWorld> {
   if (narrowest) await page.addInitScript(() => window.localStorage.setItem("nd-panel-width", JSON.stringify({ progress: 1 })));
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });
-  world.replies["session_queues.list"] = listOf([handedToHuman(queueOf(repos))]);
+  world.replies["session_queues.list"] = listOf([handedToHuman(shown)]);
   // 動いているコンテナ。待機中の行に、並び順を動かす持ち手が出る（#1580）
   const at = new Date(Date.now() - 9000_000).toISOString();
   world.replies["session_containers.list"] = listOf([
@@ -184,4 +184,25 @@ test("リポジトリが増えても減っても、行の位置は枝の見出�
   await expect(panel(page).locator('[data-part="queue-count"]')).toHaveText("実行中 2 / 2");
   if (!isWide(page)) return;
   await expect(band(page).locator('[data-group="running"]')).toHaveText("実行中 2");
+});
+
+test("工程 merge の中でも、衝突を解いている実行は進行中に入り、CI・マージ待ちの行は CI を待つのか先のマージを待つのかを出す（#1734）", async ({ page }) => {
+  // NDF のスロットの状態（slot）とマージの工程の中の今（merge_phase）を持つ形。#1401 は build、#1402 は merge で衝突を解いている（どちらもスロットを使う）
+  const shown = queueOf(["web"]);
+  const facts: Readonly<Record<string, Pick<Item, "slot" | "merge_phase">>> = {
+    "#1401": { slot: "held" },
+    "#1402": { slot: "held", merge_phase: "resolving_conflict" },
+    "#1403": { slot: "freed", merge_phase: "waiting_ci" },
+    "#1404": { slot: "freed", merge_phase: "waiting_others" },
+  };
+  const queue: SessionQueue = {
+    ...shown.queue,
+    items: shown.queue.items.map((one) => ({ ...one, ...facts[one.name] })),
+    runs: shown.queue.runs.map((run) => (run.issue === 1402 ? { ...runAt("web", 1402, "merge"), ...facts["#1402"] } : run)),
+  };
+  await open(page, ["web"], false, { ...shown, queue });
+  await expect(panel(page).locator('[data-part="queue-count"]')).toHaveText("実行中 2 / 2");
+  await expect(card(page, "moving").locator('[data-entry="web/#1402"] .nd-run-label')).toHaveText("衝突の解消 4/5");
+  await expect(card(page, "ci_merge").locator('[data-entry="web/#1403"] .nd-run-label')).toHaveText("CI 待ち 4/5");
+  await expect(card(page, "ci_merge").locator('[data-entry="web/#1404"] .nd-run-label')).toHaveText("先のマージ待ち 4/5");
 });
