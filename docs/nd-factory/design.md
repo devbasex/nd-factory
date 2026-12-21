@@ -342,6 +342,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
 | フロントのアクションと確認のダイアログを減らす（設計の承認を受けた） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
 | 会話の入力欄の音声入力（設計の承認を受けた） | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
+| フィーチャートグルと SaaS 管理ページ（設計の承認を待つ） | [feature-toggles.md](feature-toggles.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
 | オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。設計の承認を待つ） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（設計の承認を待つ） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
 | フロントのパネルの配置（設計の承認を受けた）と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を待つ） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
