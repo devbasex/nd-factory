@@ -25,6 +25,15 @@ export type SessionFiles = Readonly<Record<keyof typeof SESSION_FILES, string>>;
 
 /** Docker のサイドカー（特権の無い Docker）。版を固定せず、始めるときに最新を取る */
 export const SIDECAR_IMAGE = "docker:dind-rootless";
+/** サイドカーのビルドキャッシュの上限（docs/nd-factory/disk-space.md の「溜まる元を絞る」） */
+export const BUILD_CACHE_MAX = "10GB";
+/** サイドカーの Docker の設定（`daemon.json`）。BuildKit のガベージコレクションで、ビルドキャッシュを上限の内に保つ */
+export const SIDECAR_DOCKER_CONFIG = `${JSON.stringify({ builder: { gc: { enabled: true, defaultMaxUsedSpace: BUILD_CACHE_MAX } } })}\n`;
+/** 設定を置く場所（作業場所の中。サイドカーにもセッションのコンテナにも同じ場所に見える） */
+export const SIDECAR_DOCKER_CONFIG_PATH = "/work/.nd/run/docker-daemon.json";
+/** 設定を入れたサイドカーに付けるラベルと値。設定を変えたら値を上げ、止まっている前のサイドカーを作り直させる */
+export const SIDECAR_DOCKER_CONFIG_LABEL = "dev.nd-factory.docker-config";
+export const SIDECAR_DOCKER_CONFIG_VERSION = "1";
 /** 収集コンテナ（docs/operations/nd-runtime-setup.md の 1.7 と同じもの）。版を固定せず、セッションを始めるときに最新を取る */
 export const COLLECTOR_IMAGE = "node:alpine";
 /** nd ランタイムが組み立てたセッションのイメージに付けるラベル。組み立て直して名前の外れた前のイメージを、このラベルで選んで片付ける */
