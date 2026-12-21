@@ -647,7 +647,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           <Banner online={online} />
         </>
       }
-      settings={paneled ? { body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings } : null}
+      settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}
     >
       {panels.chat === null ? <NoConversation /> : screenOf(panels.chat, panels.chatKept)}
     </AppFrame>

@@ -14,7 +14,7 @@ const shownOf = (route: RouteDef, location: Location): Shown => ({ route, locati
 
 /** パネルに描く中身 */
 export type PanelRoutes = {
-  // 会話の組に描く中身。設定のパネルを URL から直に開き、前に開いた中身が無ければ null
+  // 会話の組に描く中身。設定のパネルを URL から直に開き、前に開いた中身が無ければ null。パネルの配置で描かない幅で設定を開いている間も null
   chat: Shown | null;
   // 会話の組の中身を、今の URL でなく、残した URL で描くか
   chatKept: boolean;
@@ -31,12 +31,13 @@ export type PanelRoutes = {
 };
 
 /**
- * 会話の組と設定のパネルに描く中身を決める。paneled はパネルの配置で描く幅か。描かない幅では、今と同じく今のルートを会話の欄に 1 つ描く
+ * 会話の組と設定のパネルに描く中身を決める。paneled はパネルの配置で描く幅か。描かない幅では、今のルートの中身だけを 1 つ描く。
+ * 残す中身は幅に依らず同じに決め、幅が 1024 px を跨いでも、会話の組と設定のパネルの中身を取り違えない
  */
 export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean): PanelRoutes {
   const here = useLocation();
   const navigate = useNavigate();
-  const inSettings = paneled && SETTINGS_ROUTES.has(route.id);
+  const inSettings = SETTINGS_ROUTES.has(route.id);
   const [chat, setChat] = useState<Shown | null>(null);
   const [settings, setSettings] = useState<Shown | null>(null);
   // 閉じた操作で離れる前の URL の key。離れるまでの間に、設定のパネルを開き直さない
@@ -54,7 +55,7 @@ export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean
     else void navigate(createPath(shown.location), { replace: true, state: shown.location.state });
   };
   return {
-    chat: inSettings ? chat : { route, location: here, params },
+    chat: !inSettings ? { route, location: here, params } : paneled ? chat : null,
     chatKept: inSettings,
     settings,
     settingsKept: !inSettings,

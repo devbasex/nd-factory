@@ -111,3 +111,28 @@ test("つながらない間は、チームの項目を設定のパネルの中�
   await expect(conversation(page)).toBeVisible();
   await expect(page.locator('.nd-panels [data-panel-host="chat"] [data-state="offlineNotCached"]')).toHaveCount(0);
 });
+
+test("幅が 1024 px を跨いでも、設定の入力の途中の値とフォーカスを保ち、会話のタブは前の会話のまま残る", async ({ page }) => {
+  const chatPath = await openConversation(page);
+  await openFromAccount(page, 'a[href="/me"]');
+  await expect(settings(page).locator('.nd-settings[data-settings="me"]')).toBeVisible();
+  const name = page.locator('main [data-item="profile"]');
+  await name.locator(".nd-settings-head").click();
+  const box = name.getByRole("textbox").first();
+  await box.fill("acme-half");
+  // 作り直していないことを、要素そのものが同じかで見る
+  const before = (await box.elementHandle())!;
+  for (const width of [900, 1280, 360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.locator(".nd-panels")).toHaveCount(width >= 1024 ? 1 : 0);
+    await expect(box, `${width}`).toBeVisible();
+    await expect(box, `${width}`).toHaveValue("acme-half");
+    await expect(box, `${width}`).toBeFocused();
+    expect(await box.evaluate((element, old) => element === old, before), `${width}`).toBe(true);
+    await expect(page.locator("main")).toHaveCount(1);
+  }
+  await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "settings"]]);
+  await tab(page, "chat").click();
+  await expect.poll(() => pathOf(page)).toBe(chatPath);
+  await expect(conversation(page)).toBeVisible();
+});

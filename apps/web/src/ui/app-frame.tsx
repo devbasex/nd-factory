@@ -35,7 +35,7 @@ export type AppFrameProps = {
   // スマートフォンの幅で、一覧へ戻るボタンの右に並べる「新しいセッション」。一覧へ戻るボタンを置くときだけ出す
   newSession: ReactNode;
   banner?: ReactNode;
-  // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」）。パネルの配置で描く幅だけで使い、ほかの幅では null（設定は children に描く）
+  // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」）。パネルの配置で描かない幅では、URL が設定を指す間だけ children の代わりに描く
   settings?: SettingsPanel | null;
   children: ReactNode;
 };
@@ -154,7 +154,8 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
           ) : (
             <>
               <HostSlot host={hosts.session} />
-              <HostSlot host={hosts.chat} />
+              {/* 並べない幅では、URL が指す中身の描き先だけを付ける。設定も同じ描き先に描くので、幅が 1024 px を跨いでも入力の途中の欄を作り直さない */}
+              {settingsFocused ? <HostSlot key="settings" host={hosts.settings} /> : <HostSlot key="chat" host={hosts.chat} />}
             </>
           )}
           {drawn
@@ -170,10 +171,10 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
                 hosts.session,
               )
             : null}
-          {drawn ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
+          {drawn && (paneled || !settingsFocused) ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
           {/* 設定の本文は、会話の本文と同じ形の欄でパネルの中をスクロールする。同じ組の選んでいないタブは文書から外れる（Dockview の onlyWhenVisible）ので、
               文書にある main は 1 つで、本文へ飛ぶリンクの先（id）は URL が指すパネルの main に付ける */}
-          {drawn && paneled && settings?.body != null && (settingsFocused || settingsShown)
+          {drawn && settings?.body != null && (settingsFocused || (paneled && settingsShown))
             ? createPortal(
                 <div className="nd-body">
                   {settingsFocused ? banner : null}
