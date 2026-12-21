@@ -1963,6 +1963,33 @@
       "source": "docs/nd-factory/beginner-mode.md"
     },
     {
+      "term": "PC を休ませる",
+      "identifier": "rest",
+      "context": "local",
+      "meaning": "所有PC の操作の 1 つ。新しい着手を断り、全セッションを止める前の支度をしてから止め、nd-factory のコンテナをすべて止める。常駐は残り、「戻す」で休ませる前に動いていたセッションだけが再開する。フロントの状態は「休止中」と出す。コンテナを止めない待機モードとは別のもの（設計の承認を待つ。#1721）",
+      "source": "docs/nd-factory/pc-stop.md"
+    },
+    {
+      "term": "nd-factory を終了する",
+      "identifier": "quit",
+      "context": "local",
+      "meaning": "所有PC の操作の 1 つ。PC を休ませるのと同じに止めた後、常駐サービスも止め、OS の起動で起きないようにする。フロントからは戻せず、PC で `nd-runtime start` を打って戻す（設計の承認を待つ。#1721）",
+      "source": "docs/nd-factory/pc-stop.md"
+    },
+    {
+      "term": "PC を切り離す",
+      "identifier": "detach",
+      "context": "local",
+      "meaning": "所有PC の操作の 1 つ。止めた後、未コミット・未 push の変更の扱いを利用者がリポジトリごとに選んでから、登録の解除と、その PC の nd-factory のコンテナ・ボリューム・イメージ・認証情報・端末キー・予備タンク・常駐の削除までを 1 つの流れで行う。無くした PC はフロントだけで切り離せる（設計の承認を待つ。#1721）",
+      "source": "docs/nd-factory/pc-stop.md"
+    },
+    {
+      "term": "止めた印",
+      "context": "local",
+      "meaning": "PC を休ませる・終了する・切り離すの操作で、nd ランタイムが PC の状態ディレクトリに書く記録。種類・世代・止めた時刻・止めたセッションを持ち、正本は PC にある。印がある間は、どの入口からもセッションを始めない（設計の承認を待つ。#1721）",
+      "source": "docs/nd-factory/pc-stop.md"
+    },
+    {
       "term": "ストレージの段階",
       "context": "local",
       "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（設計の承認を待つ。#1715）",
@@ -1971,7 +1998,7 @@
     {
       "term": "予備タンク",
       "context": "local",
-      "meaning": "手元のマシンの PC 本体に平常時に作っておく、実体のある決まった大きさのファイル。満杯で Docker が止まったときだけ消し、Docker を起こす空きにする。無い間は、片付けの役のほかの nd-factory のコンテナを動かさない（設計の承認を待つ。#1715）",
+      "meaning": "手元のマシンの PC 本体に平常時に作っておく、実体のある決まった大きさのファイル。満杯で Docker が止まったときだけ消し、Docker を起こす空きにする。無い間は、片付けの役のほかの nd-factory のコンテナを動かさない。PC を休ませる間と nd-factory を終了する間は残し、PC を切り離すときに消す（設計の承認を待つ。#1715・#1721）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
