@@ -59,12 +59,36 @@ export function withOwnerCheck(me: Extract<SaasOwnerCheck, { ok: true }>, out: H
 // 読み直した印の行があるので何も足さない。印の行があれば何も書かない
 type SaasOwnerWrites = { readonly writes: readonly TransactItem[]; readonly changes: readonly AuditSaasChange[] };
 
-export async function firstSaasOwnerWrites(db: Db, userId: Id<"usr">, nowIso: string): Promise<SaasOwnerWrites> {
+async function firstSaasOwnerWrites(db: Db, userId: Id<"usr">, nowIso: string): Promise<SaasOwnerWrites> {
   if ((await readMark(db)) !== null) return { writes: [], changes: [] };
   return {
     writes: [putIfAbsent({ table: "saas", item: rowToCreate(saasOwnerMarkCodec, { owners: 1, assigned_at: nowIso, version: 1 }), onConflict: "rebuild" }), createOwner(userId, nowIso, "rebuild")],
     changes: [{ kind: "owner", user_id: userId, action: "add" }],
   };
+}
+
+// 初めてのサインインで最初の SaaS オーナーを付ける件。印の行が無く、表 users に利用者がまだ 1 人も居ないときだけ firstSaasOwnerWrites に進む。
+// すでに利用者の居る環境で、導入の時の移行（assignFirstSaasOwnerByMigration）より先に初めてサインインした人を、最初の SaaS オーナーにしない
+// （その環境の最初の SaaS オーナーは移行が、作った時刻の最も早い利用者に付ける）。印の行が無い間だけ表 users を走査し、
+// USERS_PROBE_PAGES の頁で利用者の行を見つけられないときも「居る」と見なして付けない（付けすぎるより、移行に任せる方を採る）
+const USERS_PROBE_PAGE = 100;
+const USERS_PROBE_PAGES = 5;
+
+async function hasAnyUser(db: Db): Promise<boolean> {
+  let startKey: Awaited<ReturnType<Db["scan"]>>["lastKey"] = null;
+  for (let page = 0; page < USERS_PROBE_PAGES; page += 1) {
+    const out: Awaited<ReturnType<Db["scan"]>> = await db.scan("users", { limit: USERS_PROBE_PAGE, startKey, consistent: true });
+    if (out.items.some((raw) => raw["sk"] === "USER")) return true;
+    if (out.lastKey === null) return false;
+    startKey = out.lastKey;
+  }
+  return true;
+}
+
+export async function firstSaasOwnerAtSignin(db: Db, userId: Id<"usr">, nowIso: string): Promise<SaasOwnerWrites> {
+  if ((await readMark(db)) !== null) return { writes: [], changes: [] };
+  if (await hasAnyUser(db)) return { writes: [], changes: [] };
+  return firstSaasOwnerWrites(db, userId, nowIso);
 }
 
 // 退会で、その利用者の db-saas の行を消す件。利用者の段のフラグの値を消し、SaaS オーナーなら外す。最後の SaaS オーナーなら "last_saas_owner"。

@@ -50,6 +50,17 @@ describe("パネルの配置を覚える", () => {
     expect(of({ [CHAT]: LAYOUT.panels[CHAT], "side:2": { id: "side:2", contentComponent: "side" } })).toBeNull();
   });
 
+  it("文書のパネルは、id の指す文書の URL を持つときだけ読む。ほかの行き先の URL は読まない", () => {
+    const of = (id: string, contentComponent: string, params?: unknown) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [id]: { id, contentComponent, params } } } }) }).storage);
+    const id = "document:prj_1?doc=doc_1";
+    expect(of(id, "document", { to: "/p/prj_1/docs?doc=doc_1&ref=commit:abc" })).not.toBeNull();
+    expect(of("documents", "documents", { to: "/p/prj_1/docs" })).not.toBeNull();
+    expect(of(id, "document", { to: "/p/prj_1/docs?doc=doc_2" })).toBeNull();
+    expect(of(id, "document", { to: "https://evil.example.com/p/prj_1/docs?doc=doc_1" })).toBeNull();
+    expect(of(id, "document")).toBeNull();
+    expect(of("documents", "documents", { to: "/me" })).toBeNull();
+  });
+
   it("消すと、次は初めの配置になる", () => {
     const { storage } = memoryStorage();
     keepLayout(storage, LAYOUT);

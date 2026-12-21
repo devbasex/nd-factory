@@ -1513,7 +1513,6 @@
         "unsearched_other": "The full text of {{count}} documents was not searched"
       },
       "sources": {
-        "label": "Type of documents to read",
         "shared": "Shared documents",
         "repository": "Repository documents"
       },

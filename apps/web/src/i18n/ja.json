@@ -1513,7 +1513,6 @@
         "unsearched_other": "{{count}} 件は、本文の全体を検索できていません"
       },
       "sources": {
-        "label": "読む文書の種類",
         "shared": "共有文書",
         "repository": "リポジトリの文書"
       },
