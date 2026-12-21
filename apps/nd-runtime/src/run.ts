@@ -169,10 +169,12 @@ import {
   type SnapshotContainer,
   type SnapshotSession,
 } from "./status.ts";
-import { isMachineStopped, settleStart, type StopMark, stopMarkCopy } from "./pc-stops.ts";
+import { isMachineStopped, type StopMark } from "./pc-stops.ts";
+import { createInterruptions } from "./interruptions.ts";
+import { APPLY_PENDING_FILE } from "./install.ts";
 import { watchFiles } from "./tail.ts";
 import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, type TerminalRole, terminalRoleOf, typeCommand } from "./terminal.ts";
-import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
+import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps, UPDATE_FILE } from "./runtime-update.ts";
 import { createFeatureFlagHolder } from "./feature-flags.ts";
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
@@ -200,11 +202,18 @@ const LOG_REPEAT_MS = 60_000;
 const SNAPSHOT_SESSIONS_MAX = 200;
 /** 登録のコマンドが送る時刻のファイルを作らなかったとき、最初の要求の前に待つ（ミリ秒） */
 const STARTUP_WAIT_MS = SEND_WINDOW_MS;
+/** 1 周の間に壁時計がこれより動いたら、PC がスリープしていたか、時計が直されたとみる（ハートビートの間隔の 3 倍） */
+const CLOCK_JUMP_MS = 180_000;
+/** 時計のずれ（clock_skew）で断られたら、OS が時計を合わせるのを、この間隔でこの回数（合わせて 60 秒）まで待って送り直す */
+const CLOCK_SKEW_RETRY_MS = 10_000;
+const CLOCK_SKEW_TRIES = 6;
+/** OS の終了で SIGTERM を受けてから、セッションを止めるのに使う長さ。SIGKILL まで（launchd は 20 秒、systemd は 90 秒の既定）の 3 秒前 */
+const osEndMs = (platform: NodeJS.Platform): number => (platform === "darwin" ? 17_000 : 87_000);
 
 export type RunDeps = KeyDeps & {
   /** 自分の版（ヘッダ `ND-Runtime-Version` の値） */
   version: string;
-  /** 止める合図（SIGINT・SIGTERM。`main` が作る） */
+  /** 止める合図（`main` が作る）。`reason` が SIGTERM なら、OS の終了とみてセッションを止める */
   signal?: AbortSignal;
   /** 署名器（既定は状態の保管庫から読む） */
   signer?: DpopSigner;
@@ -433,6 +442,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let limited: { kind: "request_limit" | "storage_limit"; untilMs: number } | null = null;
   /** 端末キーで署名できなかった最後の失敗（状態の写しに載せる）。要求が通ったら消す */
   let signingFailed: RuntimeSnapshot["signing_failed"] = null;
+  /** 前の周の壁時計と、時計のずれで続けて断られた回数 */
+  let lastTurnAtMs: number | null = null;
+  let clockSkews = 0;
   let stopReason = "signal";
   /** 一時停止の間か（`paused` か、再開の時刻の無い記録）。回ごとに読み直す */
   let paused = false;
@@ -761,14 +773,42 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     restartDocker: dockerHost.restartDocker,
     cleanup: sessionContainers.cleanup,
     runningSessions: async () => (await sessionContainers.state()).sessions?.filter((s) => s.state === "running").map((s) => s.session_id) ?? null,
-    // 止まる前に動いていたセッションを PC だけで再開する口は、まだ無い（disk-space.md の「Docker が止まったときの復旧」）。数だけを残し、利用者がフロントから再開する
-    resume: async (ids) => logger.warn("storage_sessions_not_resumed", { count: ids.length }),
+    // 利用者が Docker を終了した後と同じく、確かめてからサーバーに再開を頼む
+    resume: async (ids) => interruptions.add(ids),
     userStopped: async () => await isMachineStopped(dir),
     now,
     wait: async (ms) => await sleep(ms, signal),
     logger,
   });
   const keeper = reserveKeeper;
+  /** 操作せずに止まったセッションの見分けと再開（pc-stop.md の「操作せずに止まるとき」） */
+  const interruptions = createInterruptions({
+    dir,
+    machineId: initial.machine_id ?? "",
+    docker: sessionDocker,
+    stop: { machineId: initial.machine_id ?? "", docker: rawSessionDocker, out: () => undefined, now, wait: async (ms) => await sleep(ms) },
+    now,
+    onChecked: () => {
+      wakePending = true;
+      waker.wake();
+    },
+    logger,
+  });
+  /** SIGTERM を受けた後の片付け。受けたらすぐ始める（送っている途中の要求が終わるのを待つと、与えられた時間を使い切る） */
+  const endings: Promise<void>[] = [];
+  const endWithOs = async (): Promise<void> => {
+    // インストールか更新の入れ替えなら、セッションは止めない
+    if ((await exists(join(dir, APPLY_PENDING_FILE))) || (await exists(join(dir, UPDATE_FILE)))) return;
+    const done = new AbortController();
+    await interruptions.osEnding(sleep(osEndMs(io.platform), done.signal)).finally(() => done.abort());
+  };
+  signal?.addEventListener(
+    "abort",
+    () => {
+      if (signal.reason === "SIGTERM") endings.push(endWithOs().catch(() => logger.warn("sessions_not_stopped_for_os", {})));
+    },
+    { once: true },
+  );
   let sessionInstructionsDue = false;
   /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
   const editorLinks = createEditorLinks({
@@ -1398,6 +1438,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     backoffs.delete(lastRequestKind);
     lastOkAtMs = now();
     signingFailed = null;
+    clockSkews = 0;
   };
 
   type Step = { exit: number } | { exit?: undefined };
@@ -1413,6 +1454,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         return { exit: EXIT_OUTDATED };
       case "stopped":
         stopReason = result.reason;
+        if (result.reason === "clock_skew" && clockSkews < CLOCK_SKEW_TRIES) {
+          // スリープから戻った直後は、OS がまだ時計を合わせていないことがある
+          clockSkews += 1;
+          blockedUntilMs = Math.max(blockedUntilMs, at + CLOCK_SKEW_RETRY_MS);
+          log("clock_skew_waiting");
+          return {};
+        }
         log("stopped", { reason: result.reason, status: result.status });
         io.err(result.reason === "clock_skew" ? "PC の時計を合わせてください" : "フロントで登録し直してください");
         return { exit: result.exitCode };
@@ -1588,6 +1636,11 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (!("unavailable" in result)) {
       collectorLast = result;
     } else if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
+    // ハートビートの間に Docker が終わって戻ることがある。次のハートビートで、止まったセッションと収集コンテナを見直す
+    if (collectorState === "docker_unavailable") {
+      interruptions.dockerLost();
+      collectorKeptFor = null;
+    }
     devUnread = new Set(devReads.flatMap((read) => (read.fresh ? [] : [read.containerId])));
     const ofCollector = ({ container_id }: { container_id: string }): boolean => !devIds.has(container_id);
     const collected = "unavailable" in result ? { questions: questions.filter(ofCollector), messages: messageStates.filter(ofCollector) } : result;
@@ -1857,7 +1910,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const queues = paused ? [] : changedQueues();
     const orderResults = [...queueOrders.results()];
     // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
-    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, await stopMarkCopy(dir));
+    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, await interruptions.copy(containers));
     // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
     editorLinks.follow(organizerStates(body.sessions));
     const sentAt = now();
@@ -1874,7 +1927,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     observeStandby(containers);
     const response = heartbeatResponse.safeParse(result.body).data;
     // サーバーが止めたセッションの再開を受けたので、戻している途中の印を消す
-    if (response?.stop_seen !== undefined) await settleStart(dir, response.stop_seen);
+    if (response?.stop_seen !== undefined) await interruptions.settled(response.stop_seen);
     if (response !== undefined) applyHeartbeatResponse(response, containers?.sessions ?? []);
     markHeartbeatSent(body, orderResults);
     await persist();
@@ -2020,6 +2073,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
     }
+    interruptions.instructed(data.instructions);
     sessionContainers.accept(data.instructions, data.enabled_team_ids ?? []);
     editorLinks.accept(data.editors ?? []);
     // 再開した後に読んだ値は、止まる前と同じでも送る。画面は、再開の後に届くまで中断のまま出す
@@ -2376,6 +2430,32 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     paused = nowPaused;
   };
 
+  /**
+   * 前の周から壁時計が大きく動いていれば、スリープから戻ったとみて、WebSocket をつなぎ直し、すぐハートビートを送る。異常にはせず、コンテナには何もしない
+   * （コンテナは OS と一緒に止まって戻る）。時計が戻されたときは、先の時刻で覚えた待ちを、戻された分だけ早める
+   */
+  const noteClockJump = (at: number): void => {
+    const moved = lastTurnAtMs === null ? 0 : at - lastTurnAtMs;
+    lastTurnAtMs = at;
+    if (Math.abs(moved) <= CLOCK_JUMP_MS) return;
+    logger.info("clock_jumped", { moved_ms: moved });
+    socket.handle?.close();
+    socket.handle = null;
+    wsFailures = 0;
+    if (socketUrlKnown && !muted && !paused) wsRetryAtMs = at;
+    lastHeartbeatAtMs = null;
+    backoffs.clear();
+    if (moved > 0) return;
+    lastRequestAtMs = null;
+    lastRoundAtMs = null;
+    blockedUntilMs += moved;
+    chunksBlockedUntilMs += moved;
+    ndfPollAtMs = 0;
+    triagePollAtMs = 0;
+    devPollAtMs = 0;
+    settingsPollAtMs = 0;
+  };
+
   const snapshotSessions = (): SnapshotSession[] => {
     const names = new Map((containerScan?.containers ?? []).map((c) => [c.container_id, c.container_name ?? undefined]));
     const nameOf = (containerId: string): { container_name?: string } => {
@@ -2454,6 +2534,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted === true) break;
       try {
         await checkPause();
+        noteClockJump(now());
         void tickStorage()
           .catch(() => {
             if (signal?.aborted !== true) log("host_disk_not_delivered", { reason: "error" });
@@ -2512,6 +2593,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       exitCode = await updater.awaitUpdate(EXIT_OUTDATED);
     }
   } finally {
+    await Promise.all(endings);
     socket.handle?.close();
     editorLinks.closeAll();
     stopWatching();

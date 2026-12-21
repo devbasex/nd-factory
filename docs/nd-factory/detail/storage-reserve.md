@@ -20,4 +20,5 @@ nd ランタイムは、測るファイルシステムの上に 5 GB の [予備
 - **Docker が止まったとき**: 1 分ごとに `docker info` を打ち、3 回続けて応えず、Docker Desktop のアプリのプロセス（macOS と Linux は `com.docker.backend`、WSL2 は `Docker Desktop`）が残り、PC 本体の空きが予備タンクより少なく、予備タンクを確かめてあり、利用者が PC を休ませていないときだけ、予備タンクを消す。`docker desktop restart`（無ければ macOS は `open -a Docker`、WSL2 は `Docker Desktop.exe`、Linux は `systemctl --user restart docker-desktop`）で起こし、10 秒ごとに 5 分まで応えるのを待つ。3 回で応えなければ `docker_not_restarted` にし、利用者が Docker を起こすまで繰り返さない。Linux の Docker Engine とほか（OrbStack など）は起こさず、同じく `docker_not_restarted` にする
 - **起きた後**: 判断の要らない片付け（今は前の版のイメージの削除）を今の nd ランタイムが行い（[nd ランタイムのコンテナ](../runtime-split.md) が入れば、そちらへ移す）、測り直して予備タンクを作り直す。作り直せたことを使用量で確かめてから、通常のコンテナを許す
 - 段の移り変わりはログの `storage_reserve_phase`（`reserving`・`ready`・`recovering`・`docker_stopped`・`docker_not_restarted`）に残す
-- **まだ無いもの**: 止まる前に動いていたセッションを PC だけで再開する口（今はログに `storage_sessions_not_resumed` で数だけを残し、利用者がフロントから再開する）・Linux の Docker Engine のボリューム `nd-reserve` への置き場・Time Machine のスナップショットを減らすこと・判断の要らない片付けのうちビルドキャッシュとテスト用コンテナ（[作る順](../disk-space.md#作る順) の 2）
+- **再開**: 止まる前に動いていたセッションは、利用者が Docker を終了した後と同じく、作業場所を確かめてからサーバーに再開を頼む（[操作せずに止まるとき](pc-stops.md#操作せずに止まるとき)）
+- **まだ無いもの**: Linux の Docker Engine のボリューム `nd-reserve` への置き場・Time Machine のスナップショットを減らすこと・判断の要らない片付けのうちビルドキャッシュとテスト用コンテナ（[作る順](../disk-space.md#作る順) の 2）

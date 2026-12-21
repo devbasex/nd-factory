@@ -22,7 +22,6 @@ covers:
   - "apps/nd-runtime/src/socket.ts"
   - "apps/nd-runtime/src/state.ts"
   - "apps/nd-runtime/src/status.ts"
-  - "apps/nd-runtime/src/pc-stops.ts"
   - "apps/nd-runtime/src/storage.ts"
   - "apps/nd-runtime/src/storage-cleanup.ts"
   - "apps/nd-runtime/src/ndf-settings.ts"
@@ -70,7 +69,7 @@ covers:
 | --- | --- | --- |
 | nd ランタイム | `apps/nd-runtime/src/` | 登録・常駐・会話ログの読み出しと送信 |
 | NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) のフロントへ届け、フロントで変えた値を PC とコンテナへ渡し、リポジトリの値と [プロジェクトの Dockerfile](session-images.md#編集のしかた) は Pull Request にする |
-| PC を休ませる・戻す | `src/pc-stops.ts`・`src/status.ts` | PC で打つ `stop`・`start` ・止めた印・`status` の表示。決まりは [PC を休ませる](../pc-stop.md#作った所) |
+| PC を休ませる・終了する・戻す | `src/status.ts` ほか | `status` の表示。作りは [PC を休ませる・終了する・操作せずに止まるときの作り](pc-stops.md) |
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・フロントの 3 つの側。前の手順のフロントは `me-machine-legacy.tsx` |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
@@ -87,7 +86,7 @@ covers:
 
 systemd の設定に `KillMode=process` を書く。既定（`control-group`）では、サービスを止めたり起こし直したりすると、サービスが起こしたものをすべて止めてしまう。0.1 台の nd ランタイムがホストで起こした `ndf run` が残るマシンでも、入れ替えで作業を止めないためである。
 
-`uninstall` は、[PC に残る hook](machine-conversations.md#pc-に残る-hook-の外し方) とサービスを外す。コンテナとボリュームは消さない。
+`uninstall` は、[PC に残る hook](machine-conversations.md#pc-に残る-hook-の外し方) とサービスを外す。コンテナとボリュームは消さない。`quit` は [常駐を止める](pc-stops.md)。
 
 ### 道具とログイン
 
