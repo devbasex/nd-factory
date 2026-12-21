@@ -100,7 +100,6 @@ test.describe("会話の横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上で見る");
 
   test("見出しのボタンで会話の横に開き、「広げる」で画面の幅いっぱいに出し、「戻す」とブラウザーの「戻る」で並べた形へ戻る。開き直さない", async ({ page }) => {
-    // 会話の欄の下限で幅が抑えられない幅で、会話 2・エディター 3 を見る（side-panel.spec.ts と同じ）
     await page.setViewportSize({ width: 1440, height: 900 });
     const world = await open(page);
     await editorButton(page).click();
@@ -114,10 +113,10 @@ test.describe("会話の横に並べる幅", () => {
     await panel(page).getByRole("button", { name: "広げる" }).click();
     await expect(page).toHaveURL(/panel=editor&wide=1/);
     await expect(page.locator(".nd-local-main")).toBeHidden();
-    // 広げた形は左ペインの右から画面の右端まで。並べた形は、その幅を会話 2・エディター 3 に分けた幅
+    // 広げた形は、パネルの配置で補助パネルの組を最大化し、画面の右端まで広げる。並べた形より広い
     const wideBox = (await panel(page).boundingBox())!;
     expect(Math.abs(wideBox.x + wideBox.width - page.viewportSize()!.width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(besideWidth - wideBox.width * 0.6)).toBeLessThanOrEqual(2);
+    expect(wideBox.width).toBeGreaterThan(besideWidth);
     await page.goBack();
     await expect(page).toHaveURL(/\?panel=editor$/);
     await expect(page.locator(".nd-local-main")).toBeVisible();

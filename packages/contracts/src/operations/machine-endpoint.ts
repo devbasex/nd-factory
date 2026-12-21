@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LOCAL_STATUS_MAX_BYTES, type LocalSessionStatus, parseLocalSessionStatus } from "../local-session-status.ts";
+import { evaluatedFlag, FEATURE_FLAGS_MAX } from "../feature-flags.ts";
 import {
   agentId,
   authLoginPhase,
@@ -811,6 +812,9 @@ export const heartbeatResponse = z.object({
   // 受けた止めた印の世代。戻している途中（starting）の印は、Docker の状態を読めた回にだけ、止めたセッションの再開を書いてから載せる。
   // nd ランタイムは、自分の印の世代と同じなら印を消す（違えば、受けた後に印を書き換えたので残す）
   stop_seen: z.int().min(1).optional(),
+  // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
+  // この項目を知らない前の API は載せず、nd ランタイムは定義の既定値（Off）を使う
+  feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

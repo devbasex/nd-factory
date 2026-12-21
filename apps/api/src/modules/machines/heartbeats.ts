@@ -200,6 +200,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
+  // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が既定値の Off を返す
+  const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
 
@@ -235,6 +237,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...flagged("has_secret_scans", hasSecretScans),
       ...flagged("has_secret_transfers", hasSecretTransfers),
       ...activeReply,
+      ...given("feature_flags", featureFlags),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...(devRequests.length === 0 ? {} : { dev_containers_wanted: devRequests }),
       ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) !== null),

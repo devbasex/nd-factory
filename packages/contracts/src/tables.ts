@@ -12,11 +12,12 @@ import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultat
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
+import { globalFlagCodec, userFlagCodec } from "./rows/saas.ts";
 
-// サービスの 12 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
+// サービスの 13 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
 
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets"] as const;
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets", "saas"] as const;
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
 
@@ -246,6 +247,13 @@ export const TABLES = defineTables([
       { name: "secret_value", skPattern: new RegExp(`^VALUE#${ID}$`), codec: secretValueCodec, writes: "overwrite" },
       { name: "secret_name", skPattern: new RegExp(`^NAME#${ID}(?:#${ID})?$`), codec: secretNameCodec, writes: "append" },
       { name: "secret_deleted", skPattern: new RegExp(`^DELETED#${ID}$`), codec: secretDeletedCodec, writes: "append" },
+    ],
+  }),
+  // その環境を運営するための値（フィーチャートグル。#1750）。検証環境と本番環境はスタックが別なので、値は混ざらない
+  table("saas", {
+    rows: [
+      { name: "global_flag", skPattern: /^GLOBAL#[^#]+$/, codec: globalFlagCodec, writes: "overwrite" },
+      { name: "user_flag", skPattern: new RegExp(`^USER#${ID}#[^#]+$`), codec: userFlagCodec, writes: "overwrite" },
     ],
   }),
 ]);

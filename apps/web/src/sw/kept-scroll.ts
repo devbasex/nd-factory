@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { PANEL_BODY } from "../ui/panel-body.ts";
 import { keepOnSwitch, keptView } from "./kept-view.ts";
 
 // 中で送れる所と頁の位置を、新しい版への切り替えの後に戻す。会話の流れは、読み直すと上に足す量が変わるので、
@@ -22,7 +23,8 @@ export function onTouched(stop: () => void): () => void {
   };
 }
 
-const boxOf = (name: string): Element | null => (name === PAGE ? (document.querySelector(CHAT) === null ? document.scrollingElement : null) : document.querySelector(name));
+// 頁の位置。パネルの配置（1024 px 以上）では、本文のパネルの中の欄がスクロールする
+const boxOf = (name: string): Element | null => (name === PAGE ? (document.querySelector(CHAT) === null ? (document.querySelector(PANEL_BODY) ?? document.scrollingElement) : null) : document.querySelector(name));
 
 const positions = (): Record<string, number> =>
   Object.fromEntries([PAGE, ...BOXES].flatMap((name) => {
