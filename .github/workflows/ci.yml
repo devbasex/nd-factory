@@ -9,11 +9,12 @@ on:
 permissions:
   contents: read
 
-# Pull Request は新しい push で古い実行を取り消す。main・develop への push はコミットごとのグループにして取り消さない
-# （取り消すと、そのコミットの e2e が失敗に見え、デフォルトブランチの結果が定まらない）
+# Pull Request は新しい push で古い実行を取り消す。main・develop への push は動いている実行を取り消さず
+# （取り消すと、そのコミットの e2e が失敗に見え、デフォルトブランチの結果が定まらない）、
+# まだ始まっていない古い実行だけを、同じグループの新しい実行が取り消す（続けてマージしても列に溜めない。#1779）
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -90,9 +91,34 @@ jobs:
       - name: 作り物の値で合成する
         run: npm run synth
 
+  # e2e を打つかを決める。文書だけの Pull Request では false にし、シャードを動かさない（#1779）。
+  # 落ちたときは出力が空になり、シャードが飛ばされ、まとめのジョブ `e2e` が失敗にする
+  e2e-scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      e2e: ${{ steps.scope.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      # push では基点が空になり、いつも打つ
+      - name: 変わったファイルから e2e を打つかを決める
+        id: scope
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/checks/src/e2e-scope.ts "$PR_BASE_SHA" "$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
+
   # e2e を 14 のシャードに分けて打つ。必須のチェックは、下のまとめのジョブ `e2e` が報告する。
   # 3 つでは 1 つが 14 分ほどかかり、遅いランナーで時間切れになった。4 つでもスマートフォンの機種の枠を足して 1 つが 11 分を超え、表示の速さの e2e が時間切れで取り消された（#1306）。5 つでも 1 つが 10.7 分ほどになり、時間切れの 3 分の 2 を超えた（#1404）。7 つでも、遅い desktop の spec が集まった 1 つが 10 分ほどになった（#1531）。9 つでも 1 つの中央値が 10.4 分になった（#1744）。足すときは、1 つが時間切れの 3 分の 2 ほどに収まるように分ける
   e2e-shard:
+    needs: [e2e-scope]
+    if: ${{ needs.e2e-scope.outputs.e2e == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -138,10 +164,11 @@ jobs:
           retention-days: 7
 
   # 必須のチェック `e2e`。シャードが失敗・取り消し・スキップでも必ず動き、最初の手順で成功でなければ落ちる。
+  # 例外は文書だけの Pull Request（e2e-scope が false）で、このジョブごと飛ばす。GitHub と NDF は飛ばしたジョブを成功と数える。
   # どの手順にも条件と continue-on-error を付けない（tools/test/ci-definition.test.ts が確かめる）
   e2e:
-    needs: [e2e-shard]
-    if: ${{ always() }}
+    needs: [e2e-scope, e2e-shard]
+    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
