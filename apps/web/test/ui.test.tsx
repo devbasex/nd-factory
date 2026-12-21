@@ -53,7 +53,8 @@ describe("枠", () => {
   it("本文へ飛ぶリンク・ヘッダー・左の列・本文・下端の帯の順に置く", () => {
     const { host } = render(frame());
     expect(host.querySelector("a")?.getAttribute("href")).toBe("#main");
-    expect([...host.querySelector(".nd-frame")!.children].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
+    // 左の列と本文は描き先（screens/frame/panel-hosts.tsx。並べ方に箱を足さない）の中に置く
+    expect([...host.querySelectorAll(".nd-frame :is(.nd-skip, .nd-header, .nd-side, .nd-body, .nd-bar)")].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
     expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
       ["home", "/"],
     ]);
