@@ -15,7 +15,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 設定などのページのアクションを減らす直し方と、確認のダイアログの仕分け（守りの結果のカードだけを作った。ほかはこれから作る） | [アクションを減らす](fewer-actions.md) |
 | フロントのすべてのパネルを VS Code のように配置できるようにする（承認待ちの設計） | [パネルの配置](panel-layout.md) |
 | 会話の入力欄で話し、文字にして入れる | [会話の入力欄の音声入力](voice-input.md) |
-| 機能を環境ごとに On/Off するフィーチャートグルと、SaaS オーナーだけが使う SaaS 管理ページ（承認待ちの設計） | [フィーチャートグルと SaaS 管理ページ](feature-toggles.md) |
+| 機能を環境ごとに On/Off するフィーチャートグルと、SaaS オーナーだけが使う SaaS 管理ページ（承認を受け、トグルの土台を作った。ほかはこれから作る） | [フィーチャートグルと SaaS 管理ページ](feature-toggles.md) |
 | シナリオを選んで問いに答えると、リポジトリ・要件・最初の Issue まで進む（承認待ちの設計） | [オンボーディング](onboarding.md) |
 | 開発の初心者が、案内と学ぶ支援を受けながら同じことをできるようにする（承認待ちの設計） | [ビギナーモード](beginner-mode.md) |
 | セッションを動かす PC のディスクの空きを測り、早めに片付けて、満杯で Docker と全セッションが止まるのを防ぐ（承認を受けた設計。計測と段階はできた） | [PC のストレージの見張りと片付け](disk-space.md) |
@@ -76,8 +76,9 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 44 | 再起動と止める前の支度 | [detail/session-restarts.md](detail/session-restarts.md) |
 | 45 | エディターのファイルの操作 | [detail/session-editor-files.md](detail/session-editor-files.md) |
 | 46 | パネルの配置の作り | [detail/panel-layout.md](detail/panel-layout.md) |
+| 47 | SaaS 管理とフィーチャートグル | [detail/saas-admin.md](detail/saas-admin.md) |
 
-まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[ndf-home で構想を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[PC のストレージの見張りと片付け](disk-space.md)・[オーガナイザーが実機の PC で確かめる](verification-machines.md)・[パネルの配置](panel-layout.md)・[nd ランタイムを PC 本体の部分とコンテナに分ける](runtime-split.md)・[PC を休ませる・終了する・切り離す](pc-stop.md) も、受け持つコードが無いので同じである（パネルの配置のできた部分の作りは [パネルの配置の作り](detail/panel-layout.md) に書く）。[PC の認証情報を転送する](secret-transfer.md) も、承認を受けた設計のうち大半にまだコードが無いので同じで、できた部分の作りは [シークレットの管理](detail/secrets.md#保管) に書く。[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md)・[検証環境のフロントをブラウザーで確かめる](verification-browser.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[ndf-home のリポジトリとテーマ](detail/work-repository.md)・[ミッションモードの最初の画面と切り替え](detail/mission-mode.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/session-containers.md#共有文書を出す)・[続けて許可](detail/machine-auth.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[ndf-home で構想を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[PC のストレージの見張りと片付け](disk-space.md)・[オーガナイザーが実機の PC で確かめる](verification-machines.md)・[パネルの配置](panel-layout.md)・[nd ランタイムを PC 本体の部分とコンテナに分ける](runtime-split.md)・[PC を休ませる・終了する・切り離す](pc-stop.md) も、受け持つコードが無いので同じである（パネルの配置のできた部分の作りは [パネルの配置の作り](detail/panel-layout.md) に書く）。[PC の認証情報を転送する](secret-transfer.md) も、承認を受けた設計のうち大半にまだコードが無いので同じで、できた部分の作りは [シークレットの管理](detail/secrets.md#保管) に書く。[フィーチャートグルと SaaS 管理ページ](feature-toggles.md) も同じで、できた土台の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) に書く。[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md)・[検証環境のフロントをブラウザーで確かめる](verification-browser.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[ndf-home のリポジトリとテーマ](detail/work-repository.md)・[ミッションモードの最初の画面と切り替え](detail/mission-mode.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/session-containers.md#共有文書を出す)・[続けて許可](detail/machine-auth.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
 
 フロントの見た目の手本は [mock/](mock/README.md) にある。新しいページの手本は、チャットモードが `ui-v12/`、ミッションモードが `mission/`、共有文書が `documents/` である。
 

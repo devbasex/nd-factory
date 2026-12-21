@@ -8,6 +8,7 @@
     "./web-config": "./src/web-config.ts",
     "./exit-codes": "./src/exit-codes.ts",
     "./values": "./src/values.ts",
+    "./feature-flags": "./src/feature-flags.ts",
     "./ids": "./src/ids.ts",
     "./tokens": "./src/tokens.ts",
     "./reasons": "./src/reasons.ts",

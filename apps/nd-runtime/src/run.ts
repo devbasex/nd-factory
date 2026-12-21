@@ -168,6 +168,7 @@ import {
 import { watchFiles } from "./tail.ts";
 import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, type TerminalRole, terminalRoleOf, typeCommand } from "./terminal.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
+import { createFeatureFlagHolder } from "./feature-flags.ts";
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
 // 何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
@@ -763,6 +764,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 持ち主が画面で詳細を開いている実行（最後のハートビートの応答。#1371）。そのセッションの読み取りで、その 1 件の工程ごとの経過を先に読む */
   let queueViewed: HeartbeatResponse["queue_run_viewed"] = undefined;
   /** 持ち主が進捗のパネルで開いている実行の会話の会話ログを送る（#1458）。会話ログのパスは、セッションのキューの読み取りで覚えたもの */
+  // マシンの持ち主に効くフィーチャートグル。トグルで絞る機能を足すときに isOn で引く（#1750）
+  const featureFlags = createFeatureFlagHolder();
   const runTalks = createRunTalkSender({
     pathOf: (sessionId, talk) => issueFacts.get(sessionId)?.talkPaths.get(talk) ?? null,
     read: (sessionId, path, offset) => readTalkOnce(collector, sessionId, path, offset),
@@ -1725,6 +1728,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     wantedApprovals = response.approvals_wanted ?? [];
     if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
     if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
+    featureFlags.accept(response.feature_flags);
     placeInSessions(response, sessions);
     if (!muted && response.dev_container_document_places !== undefined) void devRelay.placeDocuments(devAdded, response.dev_container_document_places);
     // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
