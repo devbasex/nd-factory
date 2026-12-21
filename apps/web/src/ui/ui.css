@@ -2464,8 +2464,13 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-row[data-dragging="true"] {
   opacity: 0.6;
 }
-/* 確認の Issue に添える短い語 */
+/* 確認の Issue に添える、確かめる元の Issue の番号。行に収まらなければ省略する（全部は実行の詳細で読む） */
 .nd-queue-tag {
+  flex: 0 1 auto;
+  max-inline-size: 25%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding-inline: var(--space-1);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);

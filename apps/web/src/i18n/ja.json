@@ -3197,7 +3197,6 @@
         "approvalsUnreadable": "承認を読めません（更新が必要）"
       },
       "group": {
-        "human_work": "マージ後の確認待ち",
         "failed": "失敗",
         "running": "実行中",
         "elsewhere": "ほかの PC が実行中",
@@ -3206,9 +3205,6 @@
         "blocked": "前工程待ち",
         "other": "そのほかの状態",
         "done": "完了"
-      },
-      "groupNote": {
-        "human_work": "開発は済んでいます。実機などでの確認が残っています。急ぎの対応は必要ありません"
       },
       "slots": "実行中 {{running}} / {{limit}}",
       "slotsNoLimit": "実行中 {{running}}",
@@ -3279,9 +3275,8 @@
       "summary": {
         "stoppedAt": "{{step}} で停止",
         "blockedBy": "{{issues}} の完了を待っています",
-        "verifyQueued": "確認の Issue {{name}} が待機中",
-        "conditions_one": "確認すること {{count}} 件",
-        "conditions_other": "確認すること {{count}} 件",
+        "verifies_one": "確認 · {{count}} 件",
+        "verifies_other": "確認 · {{count}} 件",
         "answer": "回答する",
         "handle": "対処する"
       },

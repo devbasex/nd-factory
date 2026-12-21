@@ -3197,7 +3197,6 @@
         "approvalsUnreadable": "Cannot read approvals (update needed)"
       },
       "group": {
-        "human_work": "Awaiting post-merge checks",
         "failed": "Failed",
         "running": "Running",
         "elsewhere": "Running on another machine",
@@ -3206,9 +3205,6 @@
         "blocked": "Blocked",
         "other": "Other states",
         "done": "Done"
-      },
-      "groupNote": {
-        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed"
       },
       "slots": "Running {{running}} / {{limit}}",
       "slotsNoLimit": "Running {{running}}",
@@ -3279,9 +3275,8 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
-        "verifyQueued": "Check {{name}} is waiting",
-        "conditions_one": "{{count}} thing to check",
-        "conditions_other": "{{count}} things to check",
+        "verifies_one": "Check · {{count}} issue",
+        "verifies_other": "Check · {{count}} issues",
         "answer": "Answer",
         "handle": "Handle"
       },

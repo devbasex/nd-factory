@@ -183,7 +183,8 @@ function crowded(doneCount = 22) {
   const human = (count: number) => ({ reason: `${Array(count).fill(WHY).join(" / ")} / human: {{null}}。${GUIDE}` });
   const items = [
     { ...item(0, "asking", { reason: "0.0.2 を出すか。".repeat(20), title: null }), kind: "release", name: "patch" },
-    item(629, "human_work", human(5)),
+    // 版の確認の Issue（629）は待機中に並び、人の確認だけが残る元の Issue（630・631）は行に出ない（#1659）
+    item(629, "human_work", { ...human(5), verifies: [630, 631] }),
     item(630, "human_work", human(3)),
     item(631, "human_work", human(1)),
     // 人が手を打てる止まりは、レフェリーが直せずに上げたもの（#1330）
@@ -206,13 +207,13 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   const later = body.locator("section[data-later]");
   const kinds = later.locator('[data-part="card-name"]');
   // 計画が問うリリースの行・手を打てる失敗と中断も、承認待ち・問い合わせの枠を持たず、待ち・済みの組ごとのカードに並ぶ（#1432・#1433）
-  await expect(kinds).toHaveText(["失敗 1", "マージ後の確認待ち 3", "中断 1", "前工程待ち 1", "そのほかの状態 1", "完了 22"]);
-  await expect(body.locator("section[data-card]")).toHaveCount(8);
-  for (const [name, count] of [["moving", 2], ["waiting", 0]] as const) await expect(card(name).locator("[data-entry]")).toHaveCount(count);
-  await expect(later.locator("[data-entry]")).toHaveCount(29);
+  await expect(kinds).toHaveText(["失敗 1", "中断 1", "前工程待ち 1", "そのほかの状態 1", "完了 22"]);
+  await expect(body.locator("section[data-card]")).toHaveCount(7);
+  for (const [name, count] of [["moving", 2], ["waiting", 1]] as const) await expect(card(name).locator("[data-entry]")).toHaveCount(count);
+  await expect(later.locator("[data-entry]")).toHaveCount(26);
   // 進行中・待機中は開いて、待ち・済みの組は見出しと件数だけで閉じて始まる
   const folds = () => body.locator("section[data-card] > details").evaluateAll((all) => all.map((d) => (d as HTMLDetailsElement).open));
-  expect(await folds()).toEqual([true, true, false, false, false, false, false, false]);
+  expect(await folds()).toEqual([true, true, false, false, false, false, false]);
   await expect(later.locator("[data-entry]:visible")).toHaveCount(0);
   const fits = () => page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth));
   const size = await body.evaluate((el) => ({ chars: (el as HTMLElement).innerText.replace(/\s/g, "").length, height: el.getBoundingClientRect().height }));
@@ -230,11 +231,11 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   // どの見出しもキーボードで開閉でき（Enter と Space）、次の読み取りで件数が変わっても開閉が戻らない
   await card("moving").locator(":scope > details > summary").focus();
   await page.keyboard.press("Space");
-  for (const name of ["human_work", "other", "done"]) {
+  for (const name of ["other", "done"]) {
     await card(name).locator(":scope > details > summary").focus();
     await page.keyboard.press("Enter");
   }
-  expect(await folds()).toEqual([false, true, false, true, false, false, true, true]);
+  expect(await folds()).toEqual([false, true, false, false, false, true, true]);
   await expect(card("moving").locator("[data-entry]").first()).toBeHidden();
   await expect(card("done").locator("[data-entry]").first()).toBeVisible();
   // リリースの行は、何の行か分かる（#992）。状態は人への承認待ちでなく、判断待ちの語だけ（#1432）
@@ -242,11 +243,12 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await expect(card("other").locator('[data-entry="acme-app/patch"] [data-part="answer"]')).toHaveCount(0);
   world.replies["session_queues.list"] = listOf([crowded(23)]);
   await expect(card("done").locator('[data-part="card-name"]')).toHaveText("完了 23", { timeout: 15_000 });
-  expect(await folds()).toEqual([false, true, false, true, false, false, true, true]);
+  expect(await folds()).toEqual([false, true, false, false, false, true, true]);
   expect(await fits()).toBe(true);
 
-  await expect(card("human_work").locator('[data-entry="acme-app/#631"]')).toContainText("確認すること 1 件");
-  await card("human_work").getByRole("link", { name: /^#629/ }).click();
+  await expect(body.locator('[data-entry="acme-app/#631"]')).toHaveCount(0);
+  await expect(card("waiting").locator('[data-entry="acme-app/#629"] [data-line="state"]')).toHaveText("確認 · 2 件");
+  await card("waiting").locator('[data-entry="acme-app/#629"] .nd-run-line').click();
   const detail = page.getByRole("complementary", { name: "実行の詳細" });
   await expect(detail.locator('[data-part="run-conditions"] li')).toHaveCount(5);
   await expect(detail).toContainText("写しを Issue に貼る");
@@ -272,8 +274,8 @@ test("カードが枠と見出しの帯で区切られ、承認待ち・問い�
   world.replies["session_queues.list"] = listOf([handedToHuman(crowded())]);
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
   const body = panel(page).locator(".nd-panel-body");
-  await expect(body.locator("section[data-card]")).toHaveCount(8);
-  expect(await body.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "待機中", "失敗", "マージ後の確認待ち", "中断", "前工程待ち", "そのほかの状態", "完了"]);
+  await expect(body.locator("section[data-card]")).toHaveCount(7);
+  expect(await body.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "待機中", "失敗", "中断", "前工程待ち", "そのほかの状態", "完了"]);
   await expect(body).not.toContainText("承認待ち・問い合わせ");
   // 手を打てる失敗の行に、「承認待ち・問い合わせ」の同じ行を開く入口がある
   await body.locator('section[data-card="failed"] > details > summary').click();
