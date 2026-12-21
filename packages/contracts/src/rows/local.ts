@@ -601,7 +601,7 @@ export const sessionProblemCode = z.enum([
   "visibility_changed",
   "hand_failed",
   "hand_unknown",
-  // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
+  // 再起動の停止の後か、満杯で Docker が止まった後の再開を、再開の照らしで断った。text は断った理由
   "resume_refused",
   // 利用者が PC を休ませている（PC の止めた印がある）ので、始める指示を行わなかった（pc-stop.md の「自動では動き出さない」）
   "machine_stopped",
@@ -826,6 +826,9 @@ export const sessionContainerRow = overwriteRow(1, {
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
   restart_at: utcDateTime.optional(),
+  // 指示の無いまま、マシンのコンテナが止まったと分かった時刻（Docker が落ちたなど。#1762）。人が止めたセッションには無い。
+  // nd ランタイムが頼む再開は、この印のある停止中のセッションにだけ当てる。次の指示か、動いていると分かったときに消す
+  fell_at: utcDateTime.optional(),
   // 待機モードに入った時刻（#1568。session-restarts.md の「待機モード」）。nd ランタイムがハートビートで知らせ、戻ったと知らせたら null にする。
   // 知らせない前の版の nd ランタイムでは無い。新しい指示を出したときに消す
   standby_at: utcDateTime.nullable().optional(),
