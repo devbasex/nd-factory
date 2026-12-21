@@ -1,0 +1,58 @@
+import { readRow } from "@nd-factory/contracts/row-codec";
+import { auditCodec, SAAS_AUDIT_PK, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import { utcDateTime } from "@nd-factory/contracts/values";
+import type { Db } from "@nd-factory/core/db";
+import type { HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, parseId } from "@nd-factory/core/ids";
+import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
+import { displayNameOf } from "../teams/seats.ts";
+
+// SaaS 管理の操作の記録の読み出し（saas_audit_records.list。docs/nd-factory/detail/saas-admin.md の「操作の記録」）。
+// 区切り SAAS の行を新しい順に返す。呼び名は記録に書かず、読むときに利用者の行から引く
+
+type ListItem = { readonly limit?: number; readonly cursor?: string };
+
+// カーソルは並びの鍵（<時刻>#<記録の ID>#<要素の番号>）そのもの。時刻と記録の ID のほかを持たない
+function isCursor(value: string): boolean {
+  const [at = "", id = "", index, ...rest] = value.split("#");
+  return rest.length === 0 && utcDateTime.safeParse(at).success && parseId("aud", id) !== null && (index === undefined || /^\d{3}$/.test(index));
+}
+
+const sortKeyOf = (row: AuditRow): string => (row.item_index === undefined ? `${row.at}#${row.audit_id}` : `${row.at}#${row.audit_id}#${String(row.item_index).padStart(3, "0")}`);
+
+function parsed(raw: Readonly<Record<string, unknown>>): AuditRow {
+  const read = readRow(auditCodec, raw);
+  if (!read.ok) throw new Error(`操作の記録の行の形が合わない: ${read.reason}`);
+  return read.row;
+}
+
+// 人か、人の委任の記録の、その人
+const userOf = ({ actor }: AuditRow): Id<"usr"> | null => (actor.kind === "human" || actor.kind === "delegation" ? ((actor.user_id as Id<"usr"> | undefined) ?? null) : null);
+
+// 主体の行は知らない項目も持てるため、返す項目を 1 つずつ写す（I9）
+function actorOf(row: AuditRow, names: ReadonlyMap<string, string>) {
+  const userId = userOf(row);
+  if (userId !== null) return { kind: row.actor.kind as "human" | "delegation", user_id: userId, display_name: names.get(userId) ?? "" };
+  return { kind: row.actor.kind === "migration" ? ("migration" as const) : ("system" as const) };
+}
+
+export async function listSaasAuditRecords(db: Db, item: ListItem): Promise<HandlerOutput> {
+  if (item.cursor !== undefined && !isCursor(item.cursor)) return { result: failed(400, "item_invalid"), writes: [] };
+  const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
+  const sort = item.cursor === undefined ? undefined : ({ column: "sk", op: "<", value: item.cursor } as const);
+  const page = await db.query("audit", { partition: { column: "pk", value: SAAS_AUDIT_PK }, ...(sort === undefined ? {} : { sort }) }, { consistent: true, descending: true, limit: limit + 1 });
+  // 区切り SAAS の行はどれも SaaS 管理の変更を持つ
+  const rows = page.items.map(parsed);
+  const shown = rows.slice(0, limit);
+  const more = rows.length > limit;
+  const targets = shown.flatMap((row) => [userOf(row), ...(row.saas ?? []).map((c) => (c.user_id ?? null) as Id<"usr"> | null)]).filter((id): id is Id<"usr"> => id !== null);
+  const names = new Map(await Promise.all([...new Set(targets)].map(async (id) => [id, await displayNameOf(db, id)] as const)));
+  const items = shown.map((row) => ({
+    record_id: row.audit_id,
+    occurred_at: row.at,
+    actor: actorOf(row, names),
+    operation: row.operation,
+    changes: (row.saas ?? []).map((c) => (c.user_id === undefined ? c : { ...c, display_name: names.get(c.user_id as Id<"usr">) ?? "" })),
+  }));
+  return { result: { ok: true, items, next_cursor: more ? sortKeyOf(shown.at(-1)!) : null }, writes: [] };
+}

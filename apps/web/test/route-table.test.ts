@@ -100,7 +100,10 @@ describe("画面マップの表", () => {
     // 書く前の差分・push・既存のプロジェクトへ伝えるの 3 つは、テーマのページの相談の欄を #1596 でやめて呼ぶ所が無い。API から外すまでの間だけ、ここに挙げる
     const leftover = ["consultations.push", "consultations.hand", "consultation_diffs.list"];
     expect(missing.filter((name) => (name.startsWith("consultation") && !leftover.includes(name)) || name.startsWith("session_editors."))).toEqual([]);
-    const outside = missing.filter((name) => name !== "issue_requests.create" && !leftover.includes(name));
+    // SaaS 管理の操作（#1751）は、SaaS 管理ページ（R26）の Issue がルートに載せる（docs/nd-factory/feature-toggles.md の「作るときの形」）
+    const saas = missing.filter((name) => /^saas_/.test(name));
+    expect(saas.toSorted()).toEqual(["saas_audit_records.list", "saas_flags.list", "saas_flags.update", "saas_owners.add", "saas_owners.list", "saas_owners.remove"]);
+    const outside = missing.filter((name) => name !== "issue_requests.create" && !leftover.includes(name) && !saas.includes(name));
     expect(missing).toContain("issue_requests.create");
     expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
     expect(outside).toHaveLength(8);
