@@ -6,7 +6,7 @@ import type { PanelKind } from "./side-panel.tsx";
 // 端末ごとの見え方だけの値で秘密を含まないので、左ペインの幅と同じく localStorage に置き、サインアウトでも消さない
 
 export type WidthKind = PanelKind | "waiting";
-const GROUPS = { queue: "progress", run: "progress", approval: "material", question: "material", verification: "material", editor: "material", waiting: "waiting" } as const satisfies Record<WidthKind, string>;
+const GROUPS = { queue: "progress", run: "progress", talk: "progress", approval: "material", question: "material", verification: "material", editor: "material", waiting: "waiting" } as const satisfies Record<WidthKind, string>;
 type Group = (typeof GROUPS)[WidthKind];
 const GROUP_NAMES: readonly Group[] = [...new Set(Object.values(GROUPS))];
 // null は既定の幅。既定と、描く幅の下限と上限は ui.css が決める

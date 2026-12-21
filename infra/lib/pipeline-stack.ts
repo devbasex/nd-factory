@@ -194,10 +194,10 @@ export function bundleDeployGuard(): string {
       contents: `import { main } from "./deploy-guard.ts";
 import { mainChain } from "./response-key-chain.ts";
 import { mainRelease } from "./runtime-release.ts";
-import { certifyKey } from "../../packages/core/src/auth/response-signature.ts";
+import { certifyKey, declareSwitch, distributionKeyOf, fingerprintOf } from "../../packages/core/src/auth/response-signature.ts";
 import { derToRaw } from "../../packages/core/src/auth/dpop.ts";
 import { signRuntimeManifest } from "../../packages/core/src/auth/runtime-manifest.ts";
-const commands = { "response-key-chain": () => mainChain({ certifyKey, derToRaw }), "runtime-release": () => mainRelease({ signRuntimeManifest, derToRaw }) };
+const commands = { "response-key-chain": () => mainChain({ certifyKey, declareSwitch, distributionKeyOf, fingerprintOf, derToRaw }), "runtime-release": () => mainRelease({ signRuntimeManifest, derToRaw }) };
 await (commands[process.argv[3]] ?? main)();
 `,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),

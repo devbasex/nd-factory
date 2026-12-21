@@ -8,7 +8,7 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, tailCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
@@ -222,6 +222,8 @@ export const TABLES = defineTables([
       { name: "ndf_schema", skPattern: new RegExp(`^NDF_SCHEMA#${ID}$`), codec: ndfSchemaCodec, writes: "overwrite" },
       { name: "ndf_view", skPattern: /^NDF_VIEW$/, codec: ndfViewCodec, writes: "overwrite" },
       { name: "queue_view", skPattern: /^QUEUE_VIEW$/, codec: queueViewCodec, writes: "overwrite" },
+      { name: "talk_view", skPattern: /^TALK_VIEW$/, codec: talkViewCodec, writes: "overwrite" },
+      { name: "talk_chunk", skPattern: new RegExp(`^TALK#${ID}#${ID}#\\d{16}$`), codec: talkChunkCodec, writes: "append" },
       { name: "ndf_user_settings", skPattern: /^NDF_SETTINGS$/, codec: ndfUserSettingsCodec, writes: "overwrite" },
       { name: "ndf_user_receipt", skPattern: /^NDF_USER$/, codec: ndfUserReceiptCodec, writes: "overwrite" },
       { name: "ndf_change", skPattern: new RegExp(`^NDF_CHANGE(?:_IN)?#${ID}$`), codec: ndfChangeCodec, writes: "overwrite" },

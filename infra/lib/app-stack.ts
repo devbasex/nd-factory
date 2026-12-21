@@ -516,8 +516,8 @@ export class AppStack extends Stack {
     const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
     apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
     apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
-    // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない
-    addResponseKeys(this, s, { machine: [apiFunction, intake], user: userFunction });
+    // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない。切り替えの宣言は配信の置き場に置く
+    addResponseKeys(this, s, { machine: [apiFunction, intake], user: userFunction }, props.webBucket);
     // 人が呼ぶ手元のマシンと手元の会話の操作は、人の token を照らす api-fn が受ける。表 local と接続の管理の権限を足す
     const userEnvironment = { [local.envName]: local.table.tableName, ...limits, ...endpoint, MACHINE_SOCKET_ENDPOINT: socket.managementEndpoint };
     for (const [name, value] of Object.entries(userEnvironment)) userFunction.addEnvironment(name, value);

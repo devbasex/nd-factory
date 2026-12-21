@@ -5,6 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { hiddenFocus, overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { handedToHuman } from "./support/handed.ts";
 
 // 「承認待ち・問い合わせ」（#763）。2 つのセッションの、人の答えを待つものが 1 つの一覧に並び、会話を開かずに答えられる。
 // 標準の質問・許可・ブラウザーでの承認のほかは、待つ間も会話が続く
@@ -83,7 +84,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
     { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, state: "running", step: null, problem: null, unsaved: null, created_at: at, updated_at: at },
   ]);
   const failed = { repo: "web", issue: 12, result: "stopped", step: "test", reason: "テストが落ちた", pr: null, usd: 0.4, started_at: at, updated_at: "2026-01-02T06:00:00.000Z", steps: null };
-  world.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at }]);
+  world.replies["session_queues.list"] = listOf([handedToHuman({ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items: [], runs: [failed] }, received_at: at })]);
   await open(page, world, "/approvals");
   await expect(rows(page)).toHaveCount(5);
   await expect(row(page, "acme-first")).toHaveCount(2);
@@ -171,7 +172,7 @@ function haltedWorld(runs: Row[], over: Row = {}, items: Row[] = []): { world: L
   world.chunks = [];
   const container: Row = { machine_id: MACHINE, session_id: STARTED, project_id: MERGE["project_id"], repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, consultation: null, state: "running", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], created_at: at, updated_at: at, ...over };
   Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([container]) });
-  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, configurable: true, get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items, runs }, received_at: at }]) });
+  Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, configurable: true, get: () => listOf([handedToHuman({ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: null, concurrency: null, running: null, items, runs }, received_at: at })]) });
   for (const name of ["session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_containers.resume"])
     Object.defineProperty(world.replies, name, {
       enumerable: true,
@@ -326,6 +327,70 @@ test("失敗は、種類によらず出た直後は一覧にも入口の件数�
   await row(page, "patch").getByRole("link").click();
   await expect(detail(page).locator('[data-part="escalated-todo"]')).toHaveText("レジストリで権限を付ける");
   await expect(detail(page).locator('[data-part="escalated-why"]')).toHaveText("公開の権限が無い");
+  await fits(page);
+});
+
+test("期限を過ぎただけの失敗は出ず、段を尽くして捌けなかった失敗だけが、捌けなかったことと経過を添えて出る（#1656）", async ({ page }) => {
+  const now = Date.now();
+  const iso = (ms: number) => new Date(now - ms).toISOString();
+  const since = iso(3 * 3_600_000);
+  const item = (over: Row): Row => ({ kind: "issue", repo: "web", name: "#21", result: "repeated", reason: "検査が落ちた", title: null, position: null, waits: null, since, ...over });
+  const run = (issue: number): Row => halted(issue, { repo: "web", result: "stopped", reason: "検査が落ちた", updated_at: since, since, settled: false });
+  const { world } = haltedWorld([]);
+  const asks = [
+    { at: iso(170 * 60_000), by: "butler" },
+    { at: iso(160 * 60_000), by: "butler" },
+    { at: iso(150 * 60_000), by: "organizer" },
+  ];
+  // 3 時間前に止まり、バトラーとオーガナイザーへ頼んだが直っていない 2 件。片方だけ API が段を尽くした印を書いた
+  const asked = ["#21", "#22"].map((name) => ({ repo: "web", name, reason: "検査が落ちた", asks }));
+  let escalated: Row[] = [];
+  Object.defineProperty(world.replies, "session_queues.list", {
+    enumerable: true,
+    configurable: true,
+    get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [item({}), item({ name: "#22" })], runs: [run(21), run(22)] }, received_at: since, asked, triager: "butler", escalated }]),
+  });
+  await open(page, world, "/approvals");
+  const bell = entry(page).locator("[data-count]");
+  await expect.poll(() => world.calls.filter((c) => c.name === "session_queues.list").length).toBeGreaterThan(0);
+  await expect(page.locator("main")).toContainText("まだ何もありません");
+  await expect(bell).toHaveCount(0);
+
+  escalated = [{ repo: "web", name: "#21", reason: "検査が落ちた", why: "検査が落ちた", todo: "失敗の理由と実行の詳細を読み、続きから実行するか、一覧から削除してください", at: iso(130 * 60_000), kind: "unhandled", asks }];
+  await page.goto("/approvals");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(bell).toHaveText("1");
+  await row(page, "#21").getByRole("link").click();
+  await expect(detail(page).locator('[data-part="escalated-unhandled"]')).toHaveText("バトラーとオーガナイザーへ頼みましたが、捌かれませんでした");
+  await expect(detail(page).locator('[data-part="escalated-history"] li')).toHaveCount(3);
+  await expect(detail(page).locator('[data-part="escalated-history"] li').last()).toContainText("オーガナイザーへ頼んだ");
+  await expect(detail(page).locator('[data-part="escalated-todo"]')).toHaveText("失敗の理由と実行の詳細を読み、続きから実行するか、一覧から削除してください");
+  await expect(detail(page).locator('[data-part="escalated-why"]')).toHaveText("検査が落ちた");
+  await fits(page);
+});
+
+test("捌く会話が無いセッションの失敗は、1 件ずつ並べず、セッションごとに 1 行の再開の案内にまとまり、理由と人がすることと件数を出す（#1656）", async ({ page }) => {
+  const now = new Date().toISOString();
+  const item = (over: Row): Row => ({ kind: "issue", repo: "web", name: "#21", result: "repeated", reason: "検査が落ちた", title: null, position: null, waits: null, since: now, ...over });
+  const run = (issue: number): Row => halted(issue, { repo: "web", result: "stopped", reason: "検査が落ちた", updated_at: now, since: now, settled: false });
+  const { world } = haltedWorld([], { state: "stopped" });
+  const items = [item({}), item({ name: "#22" }), item({ kind: "release", name: "patch", reason: "公開できない" })];
+  Object.defineProperty(world.replies, "session_queues.list", {
+    enumerable: true,
+    configurable: true,
+    get: () => listOf([{ machine_id: MACHINE, session_id: STARTED, queue: { status_version: "1", state: "running", concurrency: null, running: null, items, runs: [run(21), run(22)] }, received_at: now, asked: [], triager: null, escalated: [] }]),
+  });
+  await open(page, world, "/approvals");
+  const bell = entry(page).locator("[data-count]");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(bell).toHaveText("1");
+  await expect(rows(page)).toContainText("失敗を捌く会話がありません");
+  await expect(rows(page)).not.toContainText("#21");
+  await rows(page).getByRole("link").click();
+  await expect(detail(page).locator('[data-part="resume-todo"]')).toHaveText("セッションを再開すると、バトラーかオーガナイザーが失敗を捌きます");
+  await expect(detail(page).locator('[data-part="resume-why"]')).toHaveText("このセッションには失敗を捌く会話がありません");
+  await expect(detail(page).locator('[data-part="resume-count"]')).toHaveText("捌かれていない失敗: 3 件");
+  await expect(detail(page).getByRole("button", { name: "再開" })).toBeVisible();
   await fits(page);
 });
 

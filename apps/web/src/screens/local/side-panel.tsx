@@ -7,13 +7,14 @@ import type { PanelWidth } from "./panel-width.ts";
 // 補助パネルの枠（docs/nd-factory/detail/web-screens.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
 
-const KINDS = ["queue", "run", "approval", "question", "verification", "editor"] as const;
+const KINDS = ["queue", "run", "talk", "approval", "question", "verification", "editor"] as const;
 export type PanelKind = (typeof KINDS)[number];
 /** 依頼の資料を出すパネル */
 export type MaterialPanel = Extract<PanelKind, "approval" | "question" | "verification">;
 
-// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠、wide はエディターを広げた形
-const PARAMS = ["panel", "repo", "issue", "name", "id", "notice", "tab", "ev", "wide"];
+// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠、wide はエディターを広げた形、
+// talk は実行の会話の ID（#1458）
+const PARAMS = ["panel", "repo", "issue", "name", "id", "talk", "notice", "tab", "ev", "wide"];
 
 /** エディターを広げた形（`&wide=1`）か */
 export const isWide = (search: string): boolean => panelOf(search) === "editor" && new URLSearchParams(search).get("wide") === "1";
@@ -42,7 +43,7 @@ export function withPanel(search: string, values: { panel: PanelKind } & Readonl
 }
 
 // 中身を指す値。タブと根拠（tab・ev）と通知（notice）は、同じ中身の中の見え方なので比べない
-const TARGET_PARAMS = ["panel", "repo", "issue", "name", "id"];
+const TARGET_PARAMS = ["panel", "repo", "issue", "name", "id", "talk"];
 
 /**
  * 2 つの URL の後ろの値が、進捗のほかの同じ中身（実行の詳細か資料）を指すか。進捗の行のうち、隣のタブで開いている中身の行に印を付けるのに使う。

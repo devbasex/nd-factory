@@ -185,6 +185,8 @@ export const settingsSchema = z.strictObject({
       check_role: checkRole.optional(),
       // 無ければセッションのイメージを置かず、PC が組み立てる
       session_image: sessionImage.optional(),
+      // 配布キーの世代。無ければ 1。上げると次の反映で新しい配布キーを作り、その次の反映で切り替えの宣言を作って替える（docs/operations/pipeline-approval.md の「配布キーを替える手順と戻し方」）
+      distribution_key_generation: z.number().int("整数にする").min(1, "1 以上にする").optional(),
     })
     .optional(),
   // ここから下はインフラの資源が読むキー。どれも任意で、無ければ INFRA_DEFAULTS を使う（infraValues）

@@ -126,6 +126,7 @@ import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_ed
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
 import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
+import runTalkMessagesList from "@nd-factory/contracts/generated/dummy/run_talk_messages.list.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
 import teamsDelete from "@nd-factory/contracts/generated/dummy/teams.delete.json";
@@ -275,6 +276,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_editors.close": sessionEditorsClose as DummyDoc,
   "session_editors.extend": sessionEditorsExtend as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
+  "run_talk_messages.list": runTalkMessagesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
   "machine_teams.update": machineTeamsUpdate as DummyDoc,
