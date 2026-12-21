@@ -1,6 +1,6 @@
 import { type ContextLevel, contextUsage, LOCAL_STATUS_STALE_SECONDS, type LocalSessionStatus, usageLevel } from "@nd-factory/contracts/local-session-status";
 
-// 手元の会話の status（会話ログの外の、モデル・使用率・費用など）の並べ方・古さ（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
+// 手元の会話の status（会話ログの外の、モデル・使用率・費用など）の並べ方・古さ（docs/nd-factory/detail/local-conversation.md の「ページの置き方」）。
 // text は値だけで、単位と言葉は描く側（session-status-view.tsx）が言語に合わせて付ける
 
 const STALE_MS = LOCAL_STATUS_STALE_SECONDS * 1000;

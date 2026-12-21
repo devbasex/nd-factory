@@ -33,7 +33,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 5 | 利用者とチーム | [detail/users-and-teams.md](detail/users-and-teams.md) |
 | 6 | データベース | [detail/database.md](detail/database.md) |
 | 7 | 手元のマシンと nd ランタイム（常駐と登録） | [detail/machines.md](detail/machines.md) |
-| 8 | 手元の会話の画面 | [detail/local-conversation.md](detail/local-conversation.md) |
+| 8 | 手元の会話のページ | [detail/local-conversation.md](detail/local-conversation.md) |
 | 9 | 画面の土台 | [detail/web-foundation.md](detail/web-foundation.md) |
 | 10 | 画面のルートと操作 | [detail/web-routes.md](detail/web-routes.md) |
 | 11 | 画面のオフラインとデータ | [detail/web-data.md](detail/web-data.md) |

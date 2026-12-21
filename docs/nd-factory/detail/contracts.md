@@ -11,6 +11,7 @@ covers:
   - "packages/contracts/src/session-commands.ts"
   - "packages/contracts/src/image-lines.ts"
   - "packages/contracts/src/local-question.ts"
+  - "packages/contracts/src/local-session-status.ts"
   - "packages/contracts/src/tables.ts"
   - "packages/contracts/src/operations/delegations.ts"
   - "packages/contracts/src/operations/dev-containers.ts"
