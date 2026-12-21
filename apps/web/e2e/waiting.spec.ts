@@ -549,10 +549,11 @@ test("一覧で答えると、会話を開かずに答えが渡って次の行�
   expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
 
+  // 会話には承認・質問の行を出さず、帯の回答待ちが残りの 1 件を数える（#1714）
   await page.goto(FIRST);
-  await expect(page.locator(`[data-approval="${ASK_ID}"]`)).toBeVisible();
-  await expect(page.locator(`[data-approval="${MERGE_ID}"]`)).toHaveCount(0);
   await expect(page.locator(".nd-queue-band")).toHaveText("回答待ち 1");
+  await expect(page.locator(".nd-queue-band [data-group='answer']")).toHaveAttribute("href", `/approvals?item=approval%3A${ASK_ID}`);
+  await expect(page.locator("[data-approval]")).toHaveCount(0);
 });
 
 test("標準の質問にも一覧の中で答えられ、答えは質問の会話へ渡る", async ({ page }) => {

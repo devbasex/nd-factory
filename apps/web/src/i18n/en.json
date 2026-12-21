@@ -3221,15 +3221,12 @@
       }
     },
     "approval": {
-      "card": "Approval request: {{title}}",
       "read": "Read the approval material",
       "ask": "Ask a question",
       "askDraft": "I have a question about the approval material for \"{{title}}\".",
       "waiting": "Waiting for approval",
       "empty": "No approval is waiting in this conversation.",
-      "noRun": "This run was not found",
-      "openList": "Answer in the list",
-      "settled": "No longer waiting for an answer"
+      "noRun": "This run was not found"
     },
     "queue": {
       "band": {
@@ -3420,7 +3417,6 @@
       }
     },
     "ask": {
-      "card": "Question: {{title}}",
       "read": "Read the decision material",
       "decide": "What to decide",
       "blocked": "Why this is asked",
@@ -3538,7 +3534,6 @@
       "timedOut": "The organizer did not handle this in time, so it is shown as it was asked"
     },
     "verify": {
-      "card": "Verification request: {{title}}",
       "read": "Read the steps",
       "target": "Target",
       "targetValue": "{{ref}} {{title}} ({{version}})",
