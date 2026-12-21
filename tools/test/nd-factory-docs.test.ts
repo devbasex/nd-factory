@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { coversFindings, coversIn, NOT_COVERED, NOT_COVERED_FIX } from "../checks/src/staged-covers.ts";
+import { fragmentsOf, indexFindings, indexRows, linkOf, type Fragment } from "./support/docs-index.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DOCS = join(ROOT, "docs", "nd-factory");
@@ -27,9 +28,18 @@ function covered(path: string, glob: string): boolean {
   return /[*?[\]{}()!\\]/.test(glob) ? matchesGlob(path, glob) : path === glob;
 }
 
+/** 断片から組み立てる文書（DOCS からの相対。拡張子なし） */
+const ASSEMBLED = ["README", "design", "mock/README"];
+
+/** 文書の本文。断片から組み立てる文書は、次の組み立てまで古いことがあるので、断片を読む */
+function textOf(path: string): string {
+  const fragments = fragmentsOf(DOCS, relative(DOCS, path).replace(/\.md$/, ""));
+  return fragments.length === 0 ? readFileSync(path, "utf8") : fragments.map(({ text }) => text).join("\n");
+}
+
 /** コードの囲みを除いた本文 */
 function proseOf(path: string): string {
-  return readFileSync(path, "utf8").replace(/^```[\s\S]*?^```$/gm, "");
+  return textOf(path).replace(/^```[\s\S]*?^```$/gm, "");
 }
 
 /** GitHub が見出しに付けるアンカー */
@@ -58,11 +68,25 @@ const OVERSIZED = ["detail/decisions.md", "detail/local-conversation.md", "detai
 /** 文書の一式の、目安を超えた文書の名前（DOCS からの相対） */
 function oversized(limit: number): string[] {
   const names = [...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)];
-  return names.filter((name) => Buffer.byteLength(readFileSync(join(DOCS, name), "utf8")) > limit);
+  return names.filter((name) => Buffer.byteLength(textOf(join(DOCS, name))) > limit);
 }
 
 type Glossary = { terms: { deprecated?: string[] }[] };
-type GlossarySettings = { source: string; check: { paths: string[]; banned: { words: string[]; paths: string[]; exclude: string[] } } };
+type GlossarySettings = { source: string; terms_dir: string; check: { paths: string[]; banned: { words: string[]; paths: string[]; exclude: string[] } } };
+
+/** 用語集のもとのデータ（`source` と、1 語 1 ファイルの `terms_dir`）の語 */
+function glossaryTerms(settings: GlossarySettings): Glossary["terms"] {
+  const read = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
+  const dir = join(ROOT, settings.terms_dir);
+  const added = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".json")) : [];
+  return [...(read(join(ROOT, settings.source)) as Glossary).terms, ...added.map((name) => read(join(dir, name)) as Glossary["terms"][number])];
+}
+
+/** 索引の表に行の無い文書（DOCS からの相対）。`rows` は README の索引の行 */
+function unlisted(rows: readonly Fragment[], documents: readonly string[]): string[] {
+  const links = rows.map(linkOf);
+  return documents.filter((path) => links.filter((link) => link === path).length !== 1);
+}
 
 /** 文の中の使わない語を「行: 語」で返す */
 function bannedIn(text: string, words: readonly string[]): string[] {
@@ -72,12 +96,11 @@ function bannedIn(text: string, words: readonly string[]): string[] {
 describe("文書の一式 docs/nd-factory/", () => {
   it("使わない語を、除外していない文書・新しいモック・フロントのコードに書かない", () => {
     const settings = JSON.parse(readFileSync(join(ROOT, ".ndf", "glossary.json"), "utf8")) as GlossarySettings;
-    const glossary = JSON.parse(readFileSync(join(ROOT, settings.source), "utf8")) as Glossary;
     const { paths, banned } = settings.check;
     const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     const files = listed.split("\0").filter((path) => path !== "" && existsSync(join(ROOT, path)) && !banned.exclude.some((glob) => matchesGlob(path, glob)));
     const found = [
-      { globs: paths, words: glossary.terms.flatMap((term) => term.deprecated ?? []) },
+      { globs: paths, words: glossaryTerms(settings).flatMap((term) => term.deprecated ?? []) },
       { globs: banned.paths, words: banned.words },
     ].flatMap(({ globs, words }) => {
       const targets = files.filter((path) => globs.some((glob) => matchesGlob(path, glob)));
@@ -139,9 +162,54 @@ describe("文書の一式 docs/nd-factory/", () => {
     expect(NOT_COVERED_FIX).toContain("消す");
   });
 
-  it("README の機能の一覧が、すべての詳細設計書を 1 度ずつ指す", () => {
-    const rows = [...readFileSync(join(DOCS, "README.md"), "utf8").matchAll(/^\| \d+ \|.*\(detail\/([^)]+)\) \|$/gm)].map((m) => m[1]);
-    expect(rows.toSorted()).toEqual(details.toSorted());
+  /** README の索引に載せる文書（DOCS からの相対）。README は索引を持つ側なので除く */
+  const documents = [...readdirSync(DOCS).filter((name) => name.endsWith(".md") && name !== "README.md"), ...details.map((name) => `detail/${name}`)];
+
+  it("README の索引が、この階層の文書とすべての詳細設計書を 1 度ずつ指す", () => {
+    expect(unlisted(indexRows(fragmentsOf(DOCS, "README")), documents)).toEqual([]);
+  });
+
+  it("モックの一覧が、すべてのモックの README.md を 1 度ずつ指す", () => {
+    const mocks = readdirSync(join(DOCS, "mock"), { withFileTypes: true }).filter((entry) => entry.isDirectory());
+    expect(unlisted(indexRows(fragmentsOf(DOCS, "mock/README")), mocks.map(({ name }) => `${name}/README.md`))).toEqual([]);
+  });
+
+  it.each(ASSEMBLED)("%s の索引の表は、名前とリンクだけを持ち、リンクのパスの順に並ぶ", (document) => {
+    const fragments = fragmentsOf(DOCS, document);
+    expect(indexRows(fragments)).not.toEqual([]);
+    expect(indexFindings(fragments)).toEqual([]);
+  });
+
+  it("索引の表に戻した進み具合・承認の状態と、順の違う行を見つける", () => {
+    const head = { name: "00300.md", text: "| 主題 | 文書 |\n| --- | --- |\n" };
+    const row = (name: string, text: string): Fragment => ({ name, text: `${text}\n` });
+    const finding = (text: string, name = "00400-a.md") => indexFindings([head, row(name, text)]);
+    expect(finding("| 名前 | [a.md](a.md)・[mock/](mock/a/README.md) |")).toEqual([]);
+    expect(finding("| 承認と通知 | [a.md](a.md) |")).toEqual([]);
+    for (const text of [
+      "| 名前（計測と段階はできた） | [a.md](a.md) |",
+      "| 名前（設計の承認を受けた） | [a.md](a.md) |",
+      "| 名前（承認待ちの設計） | [a.md](a.md) |",
+      "| 名前（これから作る） | [a.md](a.md) |",
+      "| 名前 | [a.md](a.md)。できた部分は [b.md](b.md) |",
+      "| 名前 | [a.md](a.md) | 承認済み |",
+    ]) {
+      expect(finding(text), text).toEqual([expect.stringContaining("名前とリンクだけにする")]);
+    }
+    expect(finding("| 名前 | [b.md](detail/b.md#節) |")).toEqual([expect.stringContaining("00400-detail-b-節.md にする")]);
+    expect(finding("| 名前 | [a.md](a.md) |", "00350-a.md")).toEqual([expect.stringContaining("00400-a.md にする")]);
+    // 索引でない表の行は見ない
+    expect(indexFindings([{ name: "00300.md", text: "| 項目 | 今 |\n| --- | --- |\n" }, row("00400.md", "| 名前 | できた |")])).toEqual([]);
+  });
+
+  it("文書を 1 つ足す Pull Request は、索引の行の断片を足せば、まとめの文書を変えずに通る", () => {
+    const before = fragmentsOf(DOCS, "README");
+    const added = [...documents, "new-feature.md"];
+    expect(unlisted(indexRows(before), added)).toEqual(["new-feature.md"]);
+    const at = before.findIndex(({ name }) => name === "00400-onboarding.md");
+    const after = before.toSpliced(at, 0, { name: "00400-new-feature.md", text: "| 新しい機能 | [新しい機能](new-feature.md) |\n" });
+    expect(unlisted(indexRows(after), added)).toEqual([]);
+    expect(indexFindings(after)).toEqual([]);
   });
 
   it("目安の大きさを超えた文書を、分けるのを続きに回したものだけにする", () => {
@@ -156,6 +224,8 @@ describe("文書の一式 docs/nd-factory/", () => {
   it("一式と運用の文書の中の相対リンクが、あるファイルと見出しを指す", () => {
     const docs = [
       ...[...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name)),
+      ...ASSEMBLED.filter((name) => name.includes("/")).map((name) => join(DOCS, `${name}.md`)),
+      ...readdirSync(join(DOCS, "mock"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => join(DOCS, "mock", name, "README.md")),
       ...readdirSync(OPERATIONS).filter((name) => name.endsWith(".md")).map((name) => join(OPERATIONS, name)),
     ];
     // 見出しの一覧はファイルごとに 1 度だけ作る（リンクごとに読み直すと、文書が増えて時間の上限を超える）
@@ -178,5 +248,25 @@ describe("文書の一式 docs/nd-factory/", () => {
       }),
     );
     expect(broken).toEqual([]);
+  });
+});
+
+describe("NDF への設定 .ndf/", () => {
+  it("どの JSON も、同じ階層に同じ鍵を 2 度書かない（後の値だけが残り、前の値が黙って消える）", () => {
+    const files = trackedFiles().filter((path) => matchesGlob(path, ".ndf/*.json"));
+    expect(files).toContain(".ndf/project.json");
+    // JSON.parse は鍵の重なりを通す。yaml は JSON も読み、鍵が重なると例外にする
+    for (const path of files) expect(() => parse(readFileSync(join(ROOT, path), "utf8")), path).not.toThrow();
+    expect(() => parse('{ "workflow": { "a": 1 }, "workflow": { "b": 2 } }')).toThrow("unique");
+  });
+
+  it("マージで作り直すコマンドの組が、リポジトリの設計書の表と同じ順で同じである", () => {
+    const { workflow } = JSON.parse(readFileSync(join(ROOT, ".ndf", "project.json"), "utf8")) as {
+      workflow: { regenerate: { command: string }[] };
+    };
+    const [, section = ""] = readFileSync(join(DETAIL, "repository.md"), "utf8").split("\n## マージで作り直すファイル\n");
+    const [body = ""] = section.split("\n## ");
+    const documented = [...body.matchAll(/^\|.*\| `([^`]+)` \|$/gm)].map(([, command]) => command);
+    expect(documented).toEqual(workflow.regenerate.map(({ command }) => command));
   });
 });

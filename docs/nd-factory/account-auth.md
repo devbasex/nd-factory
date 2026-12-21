@@ -2,7 +2,7 @@
 
 PC を足すたびに NDF の認証を 1 件ずつ探して始める手間を減らす設計である。**設計はオーナーが 2026-12-16 に承認した。[続けて許可](detail/machine-auth.md#続けて許可)・[「この PC では使わない」](detail/machine-auth.md#この-pc-では使わない)・[Claude アカウントをまとめて追加する操作](#claude-アカウントをまとめて追加する) は使える。**
 
-nd-factory が回す開発の機能である。見た目は [モック](mock/README.md#ndf-の認証のモックを見る) にある。
+nd-factory が回す開発の機能である。見た目は [モック](mock/account-auth/README.md) にある。
 
 ## オーナーの問いへの答え
 

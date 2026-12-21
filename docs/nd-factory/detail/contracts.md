@@ -68,7 +68,7 @@ nd-factory の部品の間でやり取りする形を、1 か所で決める。A
 | バージョンの形 | `src/version.ts`・`scripts/git-version.ts` | [日付と時刻のバージョン](repository.md#バージョン) の、比べる値と見せる形の作り方と、Git の履歴からの決め方。フロント・nd ランタイム・インフラが同じ決め方を使う。履歴を読む部品は組み立てのときだけ使うので、`src/` に置かない |
 | nd ランタイムが使える機能 | `src/operations/machine-endpoint.ts` | 要求のヘッダーで知らせる [機能の名前](runtime-update.md#使える機能の知らせ) の一覧。nd ランタイムが知らせる名前と、API が見る名前が食い違わない |
 | 言い換えた前の語 | `src/wording.ts` | 利用者に見える文で使わない語と、代わりの語の一覧。フロントの文言・通知の文・nd ランタイムの出力のテストが読む（[語](web-foundation.md#語)） |
-| オンボーディングのシナリオ | `src/onboarding.ts`・`data/scenarios/`・`data/onboarding-limits.json` | [シナリオの定義](../onboarding.md#シナリオの定義) の形と決まり・開始のページに並べる順（`SCENARIOS`）・どのシナリオでも同じ上限（`ONBOARDING_LIMITS`）・`requirements.md` の先頭の YAML の形と、どこまで進んだかの決め方（`onboardingStepOf`）。[モック](../mock/README.md#オンボーディングのモックを見る) も同じファイルを読む |
+| オンボーディングのシナリオ | `src/onboarding.ts`・`data/scenarios/`・`data/onboarding-limits.json` | [シナリオの定義](../onboarding.md#シナリオの定義) の形と決まり・開始のページに並べる順（`SCENARIOS`）・どのシナリオでも同じ上限（`ONBOARDING_LIMITS`）・`requirements.md` の先頭の YAML の形と、どこまで進んだかの決め方（`onboardingStepOf`）。[モック](../mock/onboarding/README.md) も同じファイルを読む |
 | 呼び出す側 | `src/client.ts` | 操作の表から作る API のクライアント。送り方は外から差し替える |
 | 書き込みの後の見本の選び方 | `src/after-pool.ts` | 書き込みの要素から、どの見本を読み出しに反映するかと、返せる成功の結果を決める。見本の送り手・フロントの[見本のデータ](web-foundation.md#見本で作り切る)・生成の検査が同じ規則を使い、検査を通った見本がフロントで当たらないことを防ぐ |
 | 一覧の値 | `data/*.json` | 終了コード・配布物の一覧・[登録で選べるツール](secrets.md#登録で選べるツール) などの決まった値。読み込むときに形を照合する |

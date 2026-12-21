@@ -76,8 +76,9 @@ export function scopeLine(git: GitRun, base: string, head: string): string {
   return `e2e=${String(run)}`;
 }
 
-const runGit: GitRun = (args) => {
-  const got = spawnSync("git", args, { encoding: "utf8" });
+/** 今のディレクトリで git を起動する */
+export const runGit: GitRun = (args) => {
+  const got = spawnSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return { status: got.status, stdout: got.stdout ?? "" };
 };
 

@@ -18,6 +18,7 @@ covers:
   - "tools/docs-pages/**"
   - "tools/checks/src/staged-covers.ts"
   - "tools/checks/src/e2e-scope.ts"
+  - "tools/checks/src/assembled-docs.ts"
   - "tools/checks/src/ci-schedule.ts"
 ---
 # CI と手元の検査
@@ -205,6 +206,8 @@ flowchart LR
 | NDF の版の大小を比べない | 参照の検査 |
 | 使わない語を、文書・2 つのモードのモック・フロントのコードに書かない | [使わない語の検査](repository.md#使わない語の検査) |
 | 詳細設計書の `covers:` に、受け持たないもの（テスト・README・文書など）を書かない | `tools/test/nd-factory-docs.test.ts` と、commit の前の検査 `tools/checks/src/staged-covers.ts`（`.githooks/pre-commit` が起動する）。受け持たないものの判定は `staged-covers.ts` の 1 か所に置く |
+| 索引の表は名前とリンクだけにし、パスの順に並べる。どの文書もモックも索引に載せる | `tools/test/nd-factory-docs.test.ts`。断片を読む |
+| [まとめの文書](repository.md#まとめの文書と断片) を、ふだんの Pull Request が直に変えない | `check` の `tools/checks/src/assembled-docs.ts` |
 | nd-factory の UI を「画面」と書かず、[フロント](../glossary.md) と書く | `tools/test/screen-word.test.ts`。残してよい所は `docs/nd-factory/screen-word.json` |
 
 自前のやり直しや、入口ごとの独自の認可は構文で見分けられない。外への呼び出しと認可を 1 つの部品に通すことと、その部品のテストで守る。
@@ -251,6 +254,8 @@ flowchart LR
 | 文書を HTML にできない・図を 1 枚でも描けない | `docs-build` が失敗し、公開しない。Pages には前に公開した HTML が残る |
 | 「画面」を書いた行が、`screen-word.json` に無いファイルにある・上限の行数より増えた | 単体テストが落ち、ファイルと今の行数・上限を並べる。UI を指すなら「フロント」か「ページ」に直す。物の画面やほかの製品の画面なら、一覧に理由を添えて足す |
 | ステージした詳細設計書の `covers:` にテスト・README・文書のパスがある | commit を止め、消す行（ファイル・行の番号・行の文）と「この行を消す」を出す。単体テストも同じ文で落ちる。`node` が `PATH` に無いときも、検査できないので commit を止める |
+| ふだんの Pull Request がまとめの文書を直に変えた | `check` が落ち、変えたファイルと、断片を直して起点のブランチの中身へ戻すことを出す |
+| 索引の表に進み具合を書いた・順が違う・文書の行が無い | 単体テストが落ち、断片の名前と直し方を並べる |
 | ファイルの受け持ちが無い・重なる、`covers` や一式の中のリンクの先が無い | 単体テストが落ち、当たったパスを並べる。受け持ちの決まりは [文書の入口](../README.md#機能の一覧) にある |
 
 ## 決めたことと理由
