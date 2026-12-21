@@ -2018,6 +2018,48 @@ main > [data-part="signout"] {
   border: 0;
   background: none;
 }
+/* 録音中の 1 行の赤い点と、声の大きさの棒。認識は声の大きさを返さないので、声が聞こえている間だけ棒を動かす */
+.nd-voice-dot {
+  display: inline-block;
+  inline-size: 0.625em;
+  block-size: 0.625em;
+  border-radius: 50%;
+  background: var(--color-danger-ink);
+  animation: nd-pulse 1.2s ease-in-out infinite;
+}
+.nd-voice-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  block-size: 1em;
+  vertical-align: middle;
+}
+.nd-voice-level > i {
+  inline-size: 3px;
+  block-size: 30%;
+  border-radius: 2px;
+  background: var(--color-primary-bg);
+}
+.nd-voice-level[data-speaking="true"] > i {
+  animation: nd-voice-bar 0.9s ease-in-out infinite;
+}
+.nd-voice-level > i:nth-child(2n) {
+  animation-delay: -0.3s;
+}
+.nd-voice-level > i:nth-child(3n) {
+  animation-delay: -0.6s;
+}
+@keyframes nd-voice-bar {
+  50% {
+    block-size: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nd-voice-dot,
+  .nd-voice-level[data-speaking="true"] > i {
+    animation: none;
+  }
+}
 /* 開くと、下に並ぶ文ごとにボタンがある */
 .nd-dock-line:has(> details[open]) > .nd-sent-actions {
   display: none;
