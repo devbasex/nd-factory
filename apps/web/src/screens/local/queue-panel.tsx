@@ -4,7 +4,7 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns, supervisorStatusUnreadable } from "@nd-factory/contracts/ndf-run";
 import { sameOrder } from "@nd-factory/contracts/queue-order";
-import { createContext, Fragment, type ReactNode, useContext, useRef, useState } from "react";
+import { createContext, Fragment, type ReactNode, useContext, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -42,6 +42,7 @@ import {
   reasonOf,
   repoLabel,
   type SessionQueue,
+  SLOT_FREEING_STEP,
   type StateLabel,
   stepLabel,
   stepNow,
@@ -71,6 +72,15 @@ function useGithubOf(): (entry: QueueEntry) => string | null {
   return (entry) => githubOfEntry(entry, known);
 }
 
+/**
+ * 行を置くリポジトリの枝の名前（#1674）。キューに無い実行（`-`）は、セッションのリポジトリの短い名前の枝に置く。キューの行の repo は clone のディレクトリの名前なので、
+ * 短い名前にそろえて同じ枝にまとめる。セッションのリポジトリも分からなければ `-`
+ */
+function useBranchOf(): (entry: QueueEntry) => string {
+  const known = useContext(KnownReposContext);
+  return (entry) => repoLabel(entry) ?? known.session?.split("/").pop() ?? "-";
+}
+
 function Label({ label }: { label: StateLabel }) {
   const { t } = useI18n();
   return <>{"key" in label ? t(label.key) : label.text}</>;
@@ -80,7 +90,7 @@ function Label({ label }: { label: StateLabel }) {
  * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。マージ後の確認待ちは、利用者の回答が要る承認待ちと
  * 見分けられるよう、急ぎでない待ちの印にする
  */
-const TONES: Readonly<Record<QueueGroup, Tone>> = { human_work: "pending", failed: "failed", running: "running", elsewhere: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
+const TONES: Readonly<Record<QueueGroup, Tone>> = { human_work: "pending", failed: "failed", running: "running", ci_merge: "running", elsewhere: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
 
 function StateBadge({ entry }: { entry: QueueEntry }) {
   return <StatusBadge tone={TONES[entry.group]} {...("key" in entry.state ? { labelKey: entry.state.key } : entry.state)} />;
@@ -187,6 +197,7 @@ function useStatus(): (entry: QueueEntry) => string {
       case "paused":
         return join(stopped ?? label, holder);
       case "running":
+      case "ci_merge":
         return step === null ? label : join(step.label, place);
       case "elsewhere":
         return join(label, entry.elsewhereStep);
@@ -209,13 +220,35 @@ function useStatus(): (entry: QueueEntry) => string {
   };
 }
 
+/**
+ * 行のラベル（#1674）。スロットを使う実行と CI・マージ待ちは、今の工程の ID と進み（「build 3/10」「CI 待ち 8/10」）、ほかは組ごとに決めた 1 つの短い語にする。
+ * 元の状況の文（工程の名前・待つ理由・NDF の理由の文）は full に持ち、ツールチップとラベルを開いた中で読む
+ */
+function useRowLabel(): (entry: QueueEntry, override?: string | null) => RowLabelText {
+  const { t } = useI18n();
+  const status = useStatus();
+  return (entry, override = null) => {
+    const long = override ?? status(entry);
+    const { text } = reasonOf(entry);
+    const full = [long, text ?? ""].filter((part) => part !== "").join(" ・ ");
+    const step = entry.run === null ? null : stepNow(entry.run);
+    if (override !== null || (entry.group !== "running" && entry.group !== "ci_merge") || entry.run?.step == null || step === null) return { short: long, full };
+    const name = entry.run.step === SLOT_FREEING_STEP ? t("local.queue.label.ciWait") : entry.run.step;
+    return { short: step.place === null ? name : t("local.queue.label.step", { step: name, ...step.place }), full };
+  };
+}
+
+/** 行のラベル。short は行に出す短い語、full は元の状況の文（ツールチップと、ラベルを開いた中に出す） */
+type RowLabelText = { short: string; full: string };
+
 type RowProps = {
   id: string;
   group: QueueGroup;
-  name: string | null;
-  title: string | null;
-  repo: string | null;
-  status: string;
+  /** 行の id（Issue の `#番号`）。Issue でない行（リリース・課題発見など）は null */
+  idText: string | null;
+  /** 行の名前（題）。題の無い Issue は空 */
+  name: string;
+  label: RowLabelText;
   to: string;
   action: ReactNode;
   fold: ReactNode;
@@ -231,44 +264,41 @@ type RowProps = {
 };
 
 /**
- * 一覧の 1 件。番号・題・今の状態を 1 行に収め、題を省略する。fold があれば行を押すと下に開き（実行中の工程の一覧）、無ければ実行の詳細を開く。
- * action は行の右の、次にすること（回答する・対処する）
+ * 一覧の 1 件。id・名前・ラベルの 3 つだけを 1 行に収め、折り返さずに名前を「…」で省略する（#1674）。リポジトリは行に出さず、枝の見出しに出す。
+ * fold があれば名前を押すと下に開き（実行中の工程の一覧）、無ければ実行の詳細を開く。ラベルを押すと、元の状況の文を行の下に開く。
+ * action は人が次にすること（回答する・対処する）で、あればラベルの欄に置く
  */
 // 進捗の隣のタブで開いている中身（実行の詳細か資料）を開いた URL の後ろの値。無ければ空
 const OpenedContext = createContext("");
 
-function Row({ id, group, name, title, repo, status, to, action, fold, issue = null, tag = null, handle = null, itemRef, dragging = false }: RowProps) {
-  const head = [name, title].filter((part) => part !== null).join(" ");
+function Row({ id, group, idText, name, label, to, action, fold, issue = null, tag = null, handle = null, itemRef, dragging = false }: RowProps) {
+  const head = [idText, tag, name].filter((part) => part !== null && part !== "").join(" ");
   // 隣のタブで開いている中身の行。進捗へ戻っても、どの行の詳細かが見て分かるよう印を付ける
   const current = samePanel(to, useContext(OpenedContext));
   // 番号のリンクは行の押し先（実行の詳細）の外に置き、当たり判定を分ける（a の中に a を置けない）
-  const ref =
-    issue === null ? null : (
+  const idField =
+    idText === null ? null : (
       <strong data-part="row-ref">
-        <GithubRef repo={issue.github} number={issue.number}>
-          {name}
-        </GithubRef>
+        <span data-line="id">
+          {issue === null ? idText : (
+            <GithubRef repo={issue.github} number={issue.number}>
+              {idText}
+            </GithubRef>
+          )}
+        </span>
       </strong>
     );
   const line = (
-    <>
-      <span data-line="title" title={head}>
-        {name === null || ref !== null ? null : <strong>{name}</strong>} {tag === null ? null : <span className="nd-queue-tag" data-part="verify-tag">{tag}</span>} {title}
-      </span>
-      {repo === null ? null : <span className="nd-note" data-line="repo">{repo}</span>}
-      {status === "" ? null : (
-        <span className="nd-note" data-line="state" title={status}>
-          {status}
-        </span>
-      )}
-    </>
+    <span data-line="title" title={head}>
+      {tag === null ? null : <span className="nd-queue-tag" data-part="verify-tag">{tag}</span>} {name}
+    </span>
   );
   return (
     <li ref={itemRef} className="nd-local-row nd-run-row" data-entry={id} data-group={group} data-current={current ? "true" : undefined} data-dragging={dragging ? "true" : undefined}>
       {handle}
-      {ref}
+      {idField}
       {fold === null ? (
-        <Link className="nd-run-line" to={{ search: to }} aria-current={current ? "true" : undefined}>
+        <Link className="nd-run-line" to={{ search: to }} aria-current={current ? "true" : undefined} aria-label={head === "" ? undefined : head}>
           {line}
         </Link>
       ) : (
@@ -281,8 +311,36 @@ function Row({ id, group, name, title, repo, status, to, action, fold, issue = n
           </Link>
         </details>
       )}
-      {action}
+      {action ?? <RowLabel label={label} head={head} />}
     </li>
+  );
+}
+
+/** 行のラベル。色だけで見分けさせず、短い語を持たせる。押すと元の状況の文を行の下に開き、もう一度押すと閉じる（#1674） */
+function RowLabel({ label, head }: { label: RowLabelText; head: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const text = useId();
+  if (label.short === "") return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="nd-run-label"
+        title={label.full}
+        aria-expanded={open}
+        aria-controls={open ? text : undefined}
+        aria-label={t("local.queue.label.open", { name: head, label: label.short })}
+        onClick={() => setOpen(!open)}
+      >
+        <span data-line="state">{label.short}</span>
+      </button>
+      {open ? (
+        <p id={text} className="nd-note nd-run-label-text" data-part="row-label-text">
+          {label.full}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -315,21 +373,21 @@ function RunSteps({ entry, now }: { entry: QueueEntry; now: number }) {
 }
 
 /** 止まった実行の行の「対処する」。「承認待ち・問い合わせ」の同じ行を開き、流し直すか会話に対処を頼む */
-function HandleLink({ entry, place, head }: { entry: QueueEntry; place: QueuePlace | null; head: string }) {
+function HandleLink({ entry, place, head, title }: { entry: QueueEntry; place: QueuePlace | null; head: string; title: string }) {
   const { t } = useI18n();
   const to = waitingPath(place === null ? undefined : failureKey({ ...place, repo: repoLabel(entry), name: entry.name }));
   return (
-    <Link className="nd-link-block" data-part="handle" to={to} aria-label={`${t("local.queue.summary.handle")} ${head}`}>
-      {t("local.queue.summary.handle")}
+    <Link className="nd-link-block nd-run-label" data-part="handle" to={to} title={title} aria-label={`${t("local.queue.summary.handle")} ${head}`}>
+      <span data-line="state">{t("local.queue.summary.handle")}</span>
     </Link>
   );
 }
 
-function AnswerLink({ to, head }: { to: string; head: string }) {
+function AnswerLink({ to, head, title }: { to: string; head: string; title: string }) {
   const { t } = useI18n();
   return (
-    <Link className="nd-link-block" data-part="answer" to={to} aria-label={`${t("local.queue.summary.answer")} ${head}`}>
-      {t("local.queue.summary.answer")}
+    <Link className="nd-link-block nd-run-label" data-part="answer" to={to} title={title} aria-label={`${t("local.queue.summary.answer")} ${head}`}>
+      <span data-line="state">{t("local.queue.summary.answer")}</span>
     </Link>
   );
 }
@@ -350,7 +408,6 @@ function verifyOf({ group, issue, repo }: QueueEntry, waiting: readonly Approval
 function EntryRow({
   entry,
   verify = null,
-  mixed,
   search,
   now,
   place,
@@ -361,7 +418,6 @@ function EntryRow({
 }: {
   entry: QueueEntry;
   verify?: ApprovalRow | null;
-  mixed: boolean;
   search: string;
   now: number;
   place: QueuePlace | null;
@@ -372,28 +428,30 @@ function EntryRow({
   dragging?: boolean;
 }) {
   const { t } = useI18n();
-  const status = useStatus();
+  const labelOf = useRowLabel();
   const nameOf = useEntryName();
   const githubOf = useGithubOf();
   const { group, issue } = entry;
   const github = githubOf(entry);
-  const name = nameOf(entry);
-  const title = entry.title;
-  const head = [name, title].filter((part) => part !== null).join(" ");
+  // Issue は番号を id に、題を名前にする。Issue でない行（リリース・課題発見など）は id を持たず、何の行かを名前にする
+  const idText = issue === null ? null : entry.name;
+  const name = issue === null ? [nameOf(entry), entry.title].filter((part) => part !== null).join(" ") : (entry.title ?? "");
+  const head = [idText, name].filter((part) => part !== null && part !== "").join(" ");
+  const label = labelOf(entry, verifiedBy === null ? null : t("local.queue.summary.verifyQueued", { name: verifiedBy }));
+  // 人が次にすること（回答する・対処する）がある行は、それをラベルの欄に置く。状況の文はツールチップと実行の詳細で読む（#1674）
   let action: ReactNode = null;
-  if (verify !== null) action = <AnswerLink to={waitingPath(approvalKey(verify.approval_id))} head={head} />;
-  else if (entry.actionable) action = <HandleLink entry={entry} place={place} head={head} />;
+  if (verify !== null) action = <AnswerLink to={waitingPath(approvalKey(verify.approval_id))} head={head} title={label.full} />;
+  else if (entry.actionable) action = <HandleLink entry={entry} place={place} head={head} title={label.full} />;
   return (
     <Row
       id={entry.key}
       group={group}
+      idText={idText}
       name={name}
-      title={title}
-      repo={mixed ? repoLabel(entry) : null}
-      status={verifiedBy === null ? status(entry) : t("local.queue.summary.verifyQueued", { name: verifiedBy })}
+      label={label}
       to={withPanel(search, { panel: "run", repo: entry.repo, ...(issue === null ? { name: entry.name } : { issue: String(issue) }) })}
       action={action}
-      fold={group === "running" && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
+      fold={(group === "running" || group === "ci_merge") && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
       issue={issue === null || github === null ? null : { github, number: issue }}
       tag={entry.verifies === null ? null : t("local.queue.verifyOf", { issues: entry.verifies.map((n) => `#${n}`).join("・") })}
       handle={handle}
@@ -412,22 +470,39 @@ const DRAG_SENSORS = [PointerSensor.configure({ activationConstraints: () => [ne
 const NO_SENSORS: typeof DRAG_SENSORS = [];
 
 /**
- * 待機中の行を、並び順を動かせる形で出す（#1580）。並び順は NDF がリポジトリごとに持つので、ドラッグも「先頭へ・上へ・下へ」もリポジトリの中だけで動かす。
- * リポジトリが 2 つ以上なら、リポジトリごとにまとめて、動かせる範囲が見て分かるようにする。動かしている間は、読み直した値で行が飛ばないよう、始めたときの並びのまま出す
+ * 組の中の行を、リポジトリの枝に分けて出す（#1674）。tree が偽（パネルに出すリポジトリが 1 つだけ）なら枝を出さず、行をそのまま並べる。
+ * 枝はリポジトリの名前の順に並べ、届いた順に頼らない。リポジトリが増えても減っても、ほかの枝の並びが入れ替わらないため。枝の中の行の並びは渡された順のまま
  */
-function OrderedWaiting({ entries, ordering, render }: { entries: readonly QueueEntry[]; ordering: QueueOrdering; render: RowRender }) {
+function RepoBranches({ entries, tree, rows }: { entries: readonly QueueEntry[]; tree: boolean; rows: (entries: readonly QueueEntry[]) => ReactNode }) {
+  const branchOf = useBranchOf();
+  if (!tree) return <>{rows(entries)}</>;
+  const names = [...new Set(entries.map(branchOf))].sort((a, b) => a.localeCompare(b));
+  return names.map((name) => (
+    <li key={name} className="nd-queue-repo" data-part="repo-branch" data-repo={name}>
+      <span className="nd-note" data-part="repo-name">
+        {name}
+      </span>
+      <ul className="nd-local-rows" aria-label={name}>
+        {rows(entries.filter((entry) => branchOf(entry) === name))}
+      </ul>
+    </li>
+  ));
+}
+
+/**
+ * 待機中の行を、並び順を動かせる形で出す（#1580）。並び順は NDF がリポジトリごとに持つので、ドラッグも「先頭へ・上へ・下へ」もリポジトリの中だけで動かす。
+ * リポジトリが 2 つ以上なら、ほかの組と同じくリポジトリの枝に分け、動かせる範囲が見て分かるようにする。動かしている間は、読み直した値で行が飛ばないよう、始めたときの並びのまま出す
+ */
+function OrderedWaiting({ entries, ordering, render, tree }: { entries: readonly QueueEntry[]; ordering: QueueOrdering; render: RowRender; tree: boolean }) {
   const narrow = useMedia(NARROW_MEDIA);
   const [frozen, setFrozen] = useState<readonly QueueEntry[] | null>(null);
   const held = useRef<readonly QueueEntry[] | null>(null);
   const shown = frozen ?? entries;
-  const repos = [...new Set(shown.map((entry) => entry.repo))];
-  const rowsOf = (repo: string) => {
-    const rows = shown.filter((entry) => entry.repo === repo);
-    const names = orderOf(rows, repo);
-    return rows.map((entry) =>
-      entry.orderable ? <SortableEntry key={entry.key} entry={entry} index={names.indexOf(entry.name)} names={names} ordering={ordering} render={render} /> : <Fragment key={entry.key}>{render(entry)}</Fragment>,
-    );
-  };
+  const rowsOf = (rows: readonly QueueEntry[]) =>
+    rows.map((entry) => {
+      const names = orderOf(rows, entry.repo);
+      return entry.orderable ? <SortableEntry key={entry.key} entry={entry} index={names.indexOf(entry.name)} names={names} ordering={ordering} render={render} /> : <Fragment key={entry.key}>{render(entry)}</Fragment>;
+    });
   return (
     <DragDropProvider
       sensors={narrow ? NO_SENSORS : DRAG_SENSORS}
@@ -447,16 +522,7 @@ function OrderedWaiting({ entries, ordering, render }: { entries: readonly Queue
         if (!sameOrder(names, next)) ordering.move(repo, next);
       }}
     >
-      {repos.length < 2
-        ? rowsOf(repos[0] ?? "")
-        : repos.map((repo) => (
-            <li key={repo} className="nd-queue-repo" data-part="order-repo" data-repo={repo}>
-              <span className="nd-note">{repo}</span>
-              <ul className="nd-local-rows" aria-label={repo}>
-                {rowsOf(repo)}
-              </ul>
-            </li>
-          ))}
+      <RepoBranches entries={shown} tree={tree} rows={rowsOf} />
     </DragDropProvider>
   );
 }
@@ -508,7 +574,7 @@ function OrderHandle({ entry, names, ordering, handleRef }: { entry: QueueEntry;
 }
 
 /** 見出しの下に添える 1 行。見出しだけでは、だれが何をするのか分からない種類の行があるときに置く */
-const GROUP_NOTES: Readonly<Partial<Record<QueueGroup, MessageKey>>> = { human_work: "local.queue.groupNote.human_work" };
+const GROUP_NOTES: Readonly<Partial<Record<QueueCard, MessageKey>>> = { human_work: "local.queue.groupNote.human_work", ci_merge: "local.queue.groupNote.ci_merge" };
 
 /**
  * カード 1 枚。見出しは名前と件数で、押すと開閉する（#1433）。人が動くもの（進行中・待機中）は開いて始まり、待ち・済みの組は人がすぐに動くものでないため閉じて始まる。
@@ -516,10 +582,10 @@ const GROUP_NOTES: Readonly<Partial<Record<QueueGroup, MessageKey>>> = { human_w
  */
 function Card({ card, count, children, note: extra = null }: { card: QueueCard; count: number; children: ReactNode; note?: ReactNode }) {
   const { t } = useI18n();
-  const later = card !== "moving" && card !== "waiting";
+  const later = card !== "moving" && card !== "ci_merge" && card !== "waiting";
   const [open, setOpen] = useState(!later);
   const label = later ? t(`local.queue.group.${card}`) : t(`local.queue.card.${card}`);
-  const note = later ? GROUP_NOTES[card] : undefined;
+  const note = GROUP_NOTES[card];
   return (
     <section className="nd-queue-card" data-card={card} data-later={later ? "" : undefined} aria-label={label}>
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -528,7 +594,7 @@ function Card({ card, count, children, note: extra = null }: { card: QueueCard; 
             {label} <span className="nd-note">{count}</span>
           </span>
         </summary>
-        {count === 0 && !later ? (
+        {count === 0 && (card === "moving" || card === "waiting") ? (
           <p className="nd-note" data-part="card-empty">{t(card === "moving" ? "local.queue.cardEmpty.moving" : "local.queue.cardEmpty.waiting")}</p>
         ) : (
           <>
@@ -579,6 +645,7 @@ export function QueuePanelBody({
   ordering?: QueueOrdering | null;
 }) {
   const { t } = useI18n();
+  const branchOf = useBranchOf();
   // そのコンテナの NDF が受ける名前で案内する
   const command = queue?.command ?? "supervisor";
   // 計画の形の版を読めなければ、承認と問い合わせが無いとは言わず、更新が要ると出す（#1608）
@@ -592,16 +659,19 @@ export function QueuePanelBody({
   const { slots } = view;
   // 組の並び（GROUPS）のまま、カードごとに分ける
   const inCard = (card: QueueCard): QueueEntry[] => GROUPS.flatMap((group) => view.groups[group].filter((entry) => cardOf(entry) === card));
-  // リポジトリの名前は、2 つ以上が混ざるときだけ出す
-  const mixed = new Set(GROUPS.flatMap((group) => view.groups[group]).flatMap((entry) => repoLabel(entry) ?? [])).size > 1;
+  // リポジトリは行に出さず、2 つ以上が混ざるときは組の中の枝の見出しに、1 つだけのときはパネルの頭に 1 回だけ出す（#1674。決めた理由は local-conversation.md の「進捗と実行の詳細」）
+  const branches = [...new Set(GROUPS.flatMap((group) => view.groups[group]).map(branchOf))];
+  const tree = branches.length > 1;
+  const single = branches.length === 1 && branches[0] !== "-" ? branches[0]! : null;
   // マージ後の確認待ちの元の Issue と、その確かめを流す項目の名前。同じ確かめが二重に見えて迷わないよう、元の行から確かめの行を指す（#1580）
   // 1 つの確かめが複数の元の Issue をまとめ、1 つの元の Issue を環境ごとの確かめが指すこともある
   const verifiers = new Map<string, string[]>();
   for (const entry of view.groups.waiting) for (const n of entry.verifies ?? []) verifiers.set(`${entry.repo}/#${n}`, [...(verifiers.get(`${entry.repo}/#${n}`) ?? []), entry.name]);
   const verifiedBy = (entry: QueueEntry): string | null => (entry.group === "human_work" || entry.group === "done" ? (verifiers.get(`${entry.repo}/${entry.name}`)?.join("・") ?? null) : null);
-  const render: RowRender = (entry, extra) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} mixed={mixed} search={search} now={now} place={place} verifiedBy={verifiedBy(entry)} {...extra} />;
-  const rowsOf = (entries: readonly QueueEntry[]) => entries.map((entry) => render(entry));
+  const render: RowRender = (entry, extra) => <EntryRow key={entry.key} entry={entry} verify={verifyOf(entry, waiting)} search={search} now={now} place={place} verifiedBy={verifiedBy(entry)} {...extra} />;
+  const rowsOf = (entries: readonly QueueEntry[]) => <RepoBranches entries={entries} tree={tree} rows={(rows) => rows.map((entry) => render(entry))} />;
   const moving = inCard("moving");
+  const ciMerge = inCard("ci_merge");
   // 動かした並びは、NDF の結果が届くまで、読み直した値に重ねて出す
   const queued = ordering === null ? inCard("waiting") : withOrders(inCard("waiting"), ordering.orders);
   let note: string | null = null;
@@ -612,7 +682,12 @@ export function QueuePanelBody({
     <OpenedContext value={opened}>
     <div data-part="queue">
       <p className="nd-local-meta" data-part="queue-slots">
-        <span>{slots.limit === null ? t("local.queue.slotsNoLimit", { running: slots.running }) : t("local.queue.slots", { running: slots.running, limit: slots.limit })}</span>
+        <span data-part="queue-count">{slots.limit === null ? t("local.queue.slotsNoLimit", { running: slots.running }) : t("local.queue.slots", { running: slots.running, limit: slots.limit })}</span>
+        {single === null ? null : (
+          <span className="nd-note" data-part="queue-repo">
+            {single}
+          </span>
+        )}
         {receivedAt === null ? null : (
           <span className="nd-note">
             <span className="nd-visually-hidden">{t("local.queue.received")}</span> <TimeText iso={receivedAt} mode="relative" />
@@ -626,6 +701,11 @@ export function QueuePanelBody({
       <Card key="moving" card="moving" count={moving.length}>
         {rowsOf(moving)}
       </Card>
+      {ciMerge.length === 0 ? null : (
+        <Card key="ci_merge" card="ci_merge" count={ciMerge.length}>
+          {rowsOf(ciMerge)}
+        </Card>
+      )}
       <Card
         key="waiting"
         card="waiting"
@@ -648,7 +728,7 @@ export function QueuePanelBody({
           )
         }
       >
-        {ordering === null ? rowsOf(queued) : <OrderedWaiting entries={queued} ordering={ordering} render={render} />}
+        {ordering === null ? rowsOf(queued) : <OrderedWaiting entries={queued} ordering={ordering} render={render} tree={tree} />}
       </Card>
       {LATER_GROUPS.map((group) => {
         // 行の無い組は出さない

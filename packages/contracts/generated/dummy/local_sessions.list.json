@@ -41,7 +41,16 @@
             "at": "2026-01-02T23:59:30.000Z"
           },
           "continues": null,
-          "ndf_version": "12.4.29"
+          "ndf_version": "12.4.29",
+          "commands": {
+            "skills": [
+              {
+                "name": "ndf:release",
+                "description": "Release a merged change."
+              }
+            ],
+            "builtins": []
+          }
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -67,7 +76,8 @@
             "since": "2026-01-02T23:58:00.000Z"
           },
           "continues": null,
-          "ndf_version": "12.4.29"
+          "ndf_version": "12.4.29",
+          "commands": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -89,7 +99,8 @@
           "open_questions": [],
           "state": null,
           "continues": null,
-          "ndf_version": "12.4.29"
+          "ndf_version": "12.4.29",
+          "commands": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
@@ -114,7 +125,8 @@
             "at": "2026-01-02T20:00:00.000Z"
           },
           "continues": null,
-          "ndf_version": "12.4.29"
+          "ndf_version": "12.4.29",
+          "commands": null
         }
       ],
       "next_cursor": null
