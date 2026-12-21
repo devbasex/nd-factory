@@ -30,7 +30,8 @@ export type Release = {
 export async function releases(count: number): Promise<Release[]> {
   const sw = await readFile(join(DIST, "sw.js"), "utf8");
   const version = /\b[0-9a-f]{16}\b/.exec(sw)?.[0];
-  const paths = [...new Set([...sw.matchAll(/["'`](\/[\w./-]+\.\w+)["'`]/g)].map((m) => m[1]!))].filter(
+  // 一覧が長いと、圧縮が配列を "/a.js,/b.js".split(",") の 1 つの文字列に縮めるので、コンマの区切りも読む
+  const paths = [...new Set([...sw.matchAll(/["'`,](\/[\w./-]+\.\w+)(?=["'`,])/g)].map((m) => m[1]!))].filter(
     (path) => path !== "/config.json" && path !== "/sw.js",
   );
   // 分けて読み込む設定の「チーム」（R9）のチャンク
