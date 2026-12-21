@@ -5,7 +5,7 @@ import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
-import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-views.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -706,6 +706,27 @@ describe("ハートビート", () => {
     expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "container_missing" } }]);
   });
 
+  it("待機モードに入った時刻を行に残して一覧に出し、戻ったと知らされたら外す。知らせない前の版では前の値を残す。止まったセッションと、次の指示の後には出さない（#1568）", async () => {
+    const at = setup();
+    const session = (await at.running()) as Id<"ses">;
+    const AT = "2026-12-21T01:00:00.000Z";
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: AT }], T0);
+    expect(await at.list()).toMatchObject([{ state: "running", standby_at: AT }]);
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running" }], T0);
+    expect(await at.list()).toMatchObject([{ standby_at: AT }]);
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: null }], T0);
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+
+    // 待機モードのまま止めると出さず、再開の指示で印を消す
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: AT }], T0);
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+    await at.change("resume", session);
+    await at.report(session, { kind: "running" });
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+  });
+
   // 失敗の行を実際のコンテナに合わせる（#1602）。停止の docker stop が失敗し、コンテナと会話が動いたまま残ったセッション
   const stopFailed = async (at: ReturnType<typeof setup>, conversation: { readonly startedAt: string; readonly ended?: true } | null): Promise<Id<"ses">> => {
     const session = (await at.running()) as Id<"ses">;
@@ -876,6 +897,63 @@ describe("ハートビート", () => {
     expect(await sessionNumberLists(at.db, OWNED)).toEqual([]);
   });
 
+  describe("休ませた PC を戻す（#1721）", () => {
+    // PC の stop で止めたセッション（指示は無く、ハートビートで止まったと行に当てた）
+    const rested = async (at: ReturnType<typeof setup>): Promise<Id<"ses">> => {
+      const session = (await at.running()) as Id<"ses">;
+      await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "stopped" }], T0);
+      return session;
+    };
+
+    it("印の止めたセッションだけに再開を指示し、休ませる前から止まっていたものは起こさない", async () => {
+      const at = setup();
+      const wasRunning = await rested(at);
+      const wasStopped = (await at.running()) as Id<"ses">;
+      await at.change("stop", wasStopped);
+      await at.report(wasStopped, { kind: "stopped" });
+
+      expect(await restedResumes(at.db, at.machineRow(), [wasRunning], at.now.ms)).toBe(true);
+
+      expect(await at.instructions()).toEqual([expect.objectContaining({ session_id: wasRunning, kind: "start" })]);
+      const states = Object.fromEntries((await at.list()).map((row) => [row["session_id"], row["state"]]));
+      expect(states).toEqual({ [wasRunning]: "resuming", [wasStopped]: "stopped" });
+    });
+
+    it("同じ印を 2 回受けても、指示を重ねない。休ませる間に人が削除したものは起こさない", async () => {
+      const at = setup();
+      const session = await rested(at);
+      await restedResumes(at.db, at.machineRow(), [session], at.now.ms);
+      const once = await at.instructions();
+
+      expect(await restedResumes(at.db, at.machineRow(), [session, `ses_${uuid(0x77)}`], at.now.ms)).toBe(false);
+      expect(await at.instructions()).toEqual(once);
+    });
+
+    it("休ませる間に席を失ったセッションは起こさず、停止中のまま理由を残す", async () => {
+      const at = setup();
+      const session = await rested(at);
+      await at.unseat(TEAM, OWNER);
+
+      expect(await restedResumes(at.db, at.machineRow(), [session], at.now.ms)).toBe(false);
+      expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "resume_refused" } }]);
+    });
+
+    it("HTTP の経路で、戻している途中の印を Docker の状態とともに受けたら世代を返し、Docker を読めない回と休ませている間は返さない", async () => {
+      const e = await newEnv();
+      const stop = (phase: "stopped" | "starting") => ({ kind: "rest", generation: 4, stopped_at: new Date(T0).toISOString(), from: "pc", sessions: [], phase, left: [] });
+      const first = await send(e, { body: heartbeatBody({ stop: stop("starting") }, e.key) });
+      expect(first.statusCode).toBe(200);
+      expect(bodyOf(first)["stop_seen"]).toBeUndefined();
+      const second = await send(e, { body: heartbeatBody({ stop: stop("stopped"), containers: { state: "ready", sessions: [] } }), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+      expect(bodyOf(second)["stop_seen"]).toBeUndefined();
+      // 予備タンクを確かめる前に再開を指示すると断られて止まったままになるので、確かめ終わる回まで受けない
+      const reserving = await send(e, { body: heartbeatBody({ stop: stop("starting"), containers: { state: "storage_reserving", sessions: [] } }), token: bodyOf(second)["token"] as string, nonce: serverNonceOf(second) });
+      expect([reserving.statusCode, bodyOf(reserving)["stop_seen"]]).toEqual([200, undefined]);
+      const third = await send(e, { body: heartbeatBody({ stop: stop("starting"), containers: { state: "ready", sessions: [] } }), token: bodyOf(reserving)["token"] as string, nonce: serverNonceOf(reserving) });
+      expect([third.statusCode, bodyOf(third)["stop_seen"]]).toEqual([200, 4]);
+    });
+  });
+
   it("HTTP の経路で、マシンの状態を書き、指示を受け、知らせを返す", async () => {
     const e = await newEnv();
     const heartbeat = await send(e, { body: heartbeatBody({ containers: { state: "ready", sessions: [], free_memory_bytes: 4096 } }, e.key) });
@@ -891,6 +969,21 @@ describe("ハートビート", () => {
     expect([listed.statusCode, bodyOf(listed)["instructions"]]).toEqual([200, []]);
     const reported = await send(e, { path: "/v1/machine/session_reports/create", body: { reports: [{ session_id: `ses_${uuid(1)}`, generation: 1, kind: "running" }] }, token, nonce: serverNonceOf(listed) });
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
+  });
+
+  it("PC 本体のストレージの段階と空きを、一時停止の間も受けてマシンの行に残し、載せない前の版の nd ランタイムからは前の値を保つ（disk-space.md）", async () => {
+    const e = await newEnv();
+    const storage = { stage: "attention", reasons: ["free"], kind: "docker_desktop_mac", free_bytes: 55_000_000_000, total_bytes: 460_000_000_000, vdisk_bytes: 200_000_000_000, forecast_seconds: null, top: [{ name: "docker:Build Cache", bytes: 15_460_000_000 }], measured_at: "2026-12-21T00:00:00.000Z" };
+    const first = await send(e, { body: heartbeatBody({ paused: true, storage }, e.key) });
+    expect(first.statusCode).toBe(200);
+    const machineRow = () => e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"));
+    expect(machineRow()?.["storage"]).toEqual(storage);
+    const older = await send(e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect(older.statusCode).toBe(200);
+    expect(machineRow()?.["storage"]).toEqual(storage);
+    // 形の外の段階は、ハートビートごと断る（nd ランタイムは形を確かめてから載せる）
+    const bad = await send(e, { body: heartbeatBody({ storage: { ...storage, stage: "full" } }), token: bodyOf(older)["token"] as string, nonce: serverNonceOf(older) });
+    expect(bad.statusCode).toBe(400);
   });
 });
 

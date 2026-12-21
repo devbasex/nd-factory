@@ -1,5 +1,5 @@
 import { createClock } from "@nd-factory/core/clock";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 // 画面が見えている間だけ、間隔ごとに読む（#399 の設計書の決定 11）。
 // `visibilitychange` で hidden になったらタイマーを止め、visible に戻ったらすぐ 1 回読んでから間隔の読み出しを再開する。
@@ -51,6 +51,12 @@ export function startForegroundPolling(read: () => Promise<void>, intervalMs: nu
   };
 }
 
+/**
+ * 読み直しを置いた欄が見えているか。パネルの配置で選んでいないタブ（docs/nd-factory/panel-layout.md の「見えないパネル」）は偽にし、
+ * その中の読み直しを止める。見えるようになったら、ページが見えるようになったときと同じく、すぐ 1 回読んでから続ける
+ */
+export const PollingShownContext = createContext(true);
+
 export type ForegroundPolling = {
   // 最後に読み出しに成功した時刻（端末の時計。ミリ秒）。まだ読めていなければ null
   lastReadAt: number | null;
@@ -60,6 +66,7 @@ export type ForegroundPolling = {
 
 export function useForegroundPolling(read: () => Promise<void>, intervalMs: number): ForegroundPolling {
   const [state, setState] = useState<ForegroundPolling>({ lastReadAt: null, online: true });
+  const shown = useContext(PollingShownContext);
   // 読み出しの関数が替わっても、タイマーを作り直さない
   const readRef = useRef(read);
   useEffect(() => {
@@ -68,12 +75,14 @@ export function useForegroundPolling(read: () => Promise<void>, intervalMs: numb
 
   useEffect(
     () =>
-      startForegroundPolling(
-        () => readRef.current(),
-        intervalMs,
-        (ok) => setState((prev) => (ok ? { lastReadAt: createClock().epochMs(), online: true } : { ...prev, online: false })),
-      ),
-    [intervalMs],
+      shown
+        ? startForegroundPolling(
+            () => readRef.current(),
+            intervalMs,
+            (ok) => setState((prev) => (ok ? { lastReadAt: createClock().epochMs(), online: true } : { ...prev, online: false })),
+          )
+        : undefined,
+    [intervalMs, shown],
   );
 
   return state;

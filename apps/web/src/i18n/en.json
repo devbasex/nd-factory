@@ -19,12 +19,7 @@
     "list": "Session list",
     "listShort": "List",
     "waitingList": "Waiting for you",
-    "team": "Manage team {{name}}",
-    "mode": {
-      "label": "Screen mode",
-      "mission": "Mission",
-      "chat": "Chat"
-    }
+    "team": "Manage team {{name}}"
   },
   "frame": {
     "side": {
@@ -354,6 +349,7 @@
       "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
       "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",
       "docker_too_old": "Docker on the machine is too old. Upgrade to 26 or later, then try again",
+      "storage_reserving": "The container was not started because the machine is reserving free disk space. Try again once that finishes",
       "image_failed": "The image could not be prepared. Check the network and free disk space on the machine, then try again",
       "github_login_required": "The machine needs a GitHub login. Set up the login, then try again",
       "repo_not_writable": "The GitHub account on the machine cannot write to this repository. Set up an account that can, or get access, then try again",
@@ -414,6 +410,7 @@
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
       "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again",
       "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
       "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
@@ -440,6 +437,24 @@
       "restored": "Operations made before signing out or switching accounts were not sent. Check the current state and try again if needed",
       "unknown-result": "The result could not be confirmed. Check the current state and try again if needed",
       "rejected": "The server did not accept it. Check the content and try again if needed"
+    },
+    "sent": "What was sent",
+    "answered": "Confirmed answer",
+    "open": "Open the target",
+    "items": {
+      "title": "Request",
+      "project": "Project",
+      "kind": "Kind",
+      "pressedAt": "Pressed at"
+    },
+    "noTitle": {
+      "unchecked": "The request title is not shown because the result has not been checked yet",
+      "unreadable": "The request title is not shown because the request could not be read. You may have lost access, or the connection failed"
+    },
+    "check": {
+      "answered": "A different answer was confirmed. Check the confirmed answer",
+      "withdrawn": "The request was withdrawn, so the answer is not used",
+      "waiting": "The answer did not arrive. Open the request and answer again"
     }
   },
   "operations": {
@@ -492,9 +507,7 @@
         "continueRun": "Continue the run",
         "dismissRun": "Remove from list",
         "askConversation": "Ask the conversation to fix it",
-        "markDone": "Mark as handled",
-        "sendAsk": "Send this request",
-        "cancelAsk": "Cancel the request"
+        "markDone": "Mark as handled"
       },
       "items": {
         "waiting": "Waiting for you",
@@ -592,7 +605,6 @@
           "stopped": "You continued the run, but it stopped again. Stopped at:",
           "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
         },
-        "askDraft": "Message to the conversation (you can edit it before sending)",
         "resume": {
           "why": "This session has no conversation that can handle failures",
           "todo": "Resume the session, and the butler or organizer will handle the failures",
@@ -932,7 +944,7 @@
           "token_reused": "Suspended because there are signs that the registration token was stolen",
           "owner_reported": "Removed as stolen, lost, or suspicious"
         },
-        "suspendedHelp": "To keep using it, unregister it, run `node nd-runtime.mjs init --new-key` on the machine to create a new key, and register again",
+        "suspendedHelp": "To keep using it, unregister it, run `bin/nd-runtime init --new-key` in the state directory on the machine to create a new key, and register again",
         "statusHelp": "If conversations do not appear, run `nd-runtime status` on the machine to see the sessions it finds and why some cannot be read",
         "runtimeVersion": "nd runtime version: {{version}}",
         "autoUpdate": {
@@ -997,11 +1009,6 @@
           "linux": "Run it in a terminal on the machine to register (an SSH session works too).",
           "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
         },
-        "prereq": {
-          "macos": "Node.js 24 or later is required. If missing, install it with brew install node. No administrator rights (sudo) are used.",
-          "linux": "Node.js 24 or later is required. If missing, install it following https://nodejs.org/.",
-          "wsl": "Node.js 24 or later is required inside WSL. If missing, install it following https://nodejs.org/."
-        },
         "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",
@@ -1016,6 +1023,8 @@
         "environment": "Checking the environment. Once you fix what is missing, this view moves on by itself.",
         "dockerMissing": "is not running.",
         "dockerTooOld": "is too old (26 or later is required).",
+        "storageReserving": "is running. Reserving spare space on the machine's disk. If free space is short, clean up other files.",
+        "dockerNotRestarted": "stopped because the disk was full and could not be started automatically. Clean up other files, then start Docker.",
         "dockerFix": {
           "macos": "Install and start Docker Desktop.",
           "linux": "Install Docker Engine and make docker usable by your OS user (run sudo usermod -aG docker $USER, then sign in again).",
@@ -1602,133 +1611,22 @@
       "documents": "Documents",
       "noDocuments": "This theme has no documents yet",
       "documentsOmitted": "There are {{omitted}} more documents",
-      "consult": {
-        "title": "Talk with AI",
-        "sides": "Shown side",
-        "sideDoc": "Documents",
-        "sideTalk": "Talk",
-        "lead": "Talk about this theme with AI. AI reads theme.md and the documents first, and prepares what you decide as changes to the documents. Nothing is written to GitHub until you read the diff and press Write to documents",
-        "stopped": "The talk has stopped. When you start again, AI rereads theme.md and the documents and continues",
-        "machine": "Machine for the talk",
-        "machines": "Open machine settings",
-        "noMachine": "No machine can be used for the talk.",
-        "web": "Use web search and browsing in the talk",
-        "webNote": "Search words and opened URLs leave this machine. AI is told not to include names of people, internal names, or amounts",
-        "kept": "The conversation stays only on the machine. Decisions are written to theme.md, so you can continue even after the conversation is gone",
-        "unwritten": "This theme has no theme.md yet. Read the AI’s proposal in the consultation and press “Write to documents”; it will appear here",
-        "start": "Start talking",
-        "resume": "Start the talk again",
-        "started": "Started preparing the talk",
-        "failed": "Could not start the talk. Wait a while and try again",
-        "preparing": "Preparing the talk",
-        "opening": "Opening the conversation",
-        "diff": "Diff before writing",
-        "diffLead": "Diff before writing to documents",
-        "noDiff": "Nothing to write to the documents yet",
-        "behind": "The documents on GitHub have moved past the base of this diff. Ask in the talk to bring in the changes from GitHub, and read the new diff before writing",
-        "incomplete": "The diff is too large to show in full. Ask in the talk to split the changes before writing",
-        "binary": "This file cannot be shown as text",
-        "cut": "The diff is too large; the rest is not shown",
-        "change": {
-          "added": "New file",
-          "modified": "Changed",
-          "deleted": "Deleted"
-        },
-        "write": "Write to documents",
-        "notYet": "Not yet",
-        "held": "This diff is not written yet. When you keep talking, a new diff appears",
-        "readAgain": "Read the diff again",
-        "pushSent": "Asked the machine to write to the documents",
-        "pushing": "Writing to GitHub",
-        "pushed": "Written to the documents",
+      "material": "Show one line of material to think about per day on the start page of mission sessions (this device)",
+      "mission": {
+        "continue": "Continue with this theme",
+        "continuePrompt": "Let us continue the theme \"{{name}}\" ({{path}}). Read theme.md and the documents in the same folder before you start",
         "makeTheme": "Make a theme",
-        "begin": "Start thinking about something new",
-        "beginLead": "Give a short name. A folder with the date and the name is made, and AI writes a draft of theme.md. You read the draft before it is written",
+        "makeThemePrompt": "Make the folder {{folder}} a theme. Read the documents in it and draft theme.md",
+        "begin": "Start thinking",
+        "beginLead": "Give it a short name to start a mission session. The AI creates the theme folder and theme.md and writes them to ndf-home through a pull request",
         "name": "Short name",
-        "folder": "Folder to make: {{folder}}",
-        "beginStart": "Start talking",
-        "materials": "Add materials",
-        "materialsNote": "Copies of the issues, progress, documents, and MVV of the projects you choose are made readable to the AI (up to {{max}}). Projects you do not choose cannot be read. Nothing is written to those projects",
-        "materialsRead": "Materials: {{names}} (copies read at {{at}}. Restarting the consultation reads them again)"
-      },
-      "material": "Show one thing to think about a day on the Mission mode home screen (this device)",
-      "hand": {
-        "title": "Tell an existing project",
-        "lead": "Turn what you decided into issues in an existing project. Write only what that project needs, and do not copy the theme documents. The issues never mention your ndf-home repository or the theme. Only the text you read and send is handed over",
-        "draft": "Ask the AI for a draft",
-        "draftAsk": "From this theme, draft issues to hand to {{project}}. Write only what that project needs. Do not include the ndf-home repository name, the theme, folder paths, people's names, or amounts. Give a title and a body for each issue (up to 5). If the project's policy (MVV) needs revising, draft that issue separately",
-        "anyProject": "an existing project",
-        "asked": "Asked in the consultation",
-        "askFailed": "Could not ask in the consultation. Wait a while and try again",
-        "destination": "Destination",
-        "choose": "Choose one",
-        "noDestination": "There is no project to hand to. Register a repository in a team project",
-        "checking": "Checking who can read the destination",
-        "readers": "Readers: people in team \"{{team}}\" and anyone who can read this repository on GitHub",
-        "public": "This repository is public. Anyone can read it",
-        "issue": "Issue {{n}}",
-        "issueTitle": "Title",
-        "issueBody": "Body",
-        "remove": "Remove this issue",
-        "add": "Add an issue",
-        "mvv": "Also ask to revise the policy (MVV)",
-        "mvvLegend": "Policy revision issue",
-        "mvvNote": "This issue is created first, and a line making it a prerequisite is added to the end of the other issues. Only the number in that line is replaced by the created issue number",
-        "blocked": "Some text cannot be handed over. Remove it before sending",
-        "review": "Check these yourself and decide whether to hand them over",
-        "where": "(issue {{n}})",
-        "whereMvv": "(policy revision)",
-        "finding": {
-          "work_repository": "ndf-home repository name",
-          "work_url": "ndf-home repository URL",
-          "theme_id": "Theme ID",
-          "path": "Theme folder or document path",
-          "secret": "Text shaped like a secret",
-          "repository_name": "Same name as the ndf-home repository",
-          "amount": "Amount of money",
-          "ratio": "Ratio",
-          "email": "Email address",
-          "honorific": "Name with an honorific"
-        },
-        "preview": "Text to hand over (becomes the issues as is)",
-        "read": "I read it and nothing here should be kept from others",
-        "send": "Create issues",
-        "sent": "Asked your PC to create the issues",
-        "failed": "Could not hand over. Wait a while and try again",
-        "creating": "Creating {{count}} issue(s)",
-        "created": "Created {{count}} issue(s)",
-        "handed": "Ask to add them to the theme's \"handed\" section",
-        "handedAsk": "I handed issues to an existing project. Draft an addition of these URLs to the \"handed\" section of theme.md.\n{{urls}}"
-      },
-      "newProject": {
-        "title": "Turn into a new project",
-        "lead": "Create a new project and its first issue from what you decided. Create the repository on GitHub first and add it to the team's GitHub App. NDF takes the requirements and design from there. The issue does not mention your ndf-home repository or the theme",
-        "team": "Team",
-        "noTeam": "There is no team where you can create a project. You need to own the team",
-        "repository": "Main repository",
-        "reading": "Reading the team's repositories",
-        "noRepository": "No repository to choose. Create one on GitHub and add it to the team's GitHub App",
-        "issue": "First issue",
-        "whereName": "(project name)",
-        "send": "Create the project and issue",
-        "retry": "Create only the issue again",
-        "created": "Created the project. Creating the issue",
-        "made": "The project \"{{name}}\" ({{repository}}) exists. The issue result appears under \"Tell an existing project\". If it fails, you can create only the issue again here",
-        "failed": "Could not create it. Wait a while and try again"
-      },
-      "brief": {
-        "title": "Make an explainer",
-        "lead": "Choose who will read it, and the AI drafts an explainer in Markdown from this theme and adds it to the theme's folder. The draft does not enter the documents until you read the diff above and press \"Write to documents\"",
-        "reader": "Reader",
-        "readers": {
-          "boss": "Manager",
-          "team": "Team members",
-          "customer": "Customers",
-          "executive": "Executives"
-        },
-        "draft": "Ask for a draft",
-        "ask": "From this theme, draft an explainer in Markdown for {{reader}}. Put it as a new document in the same folder as theme.md, link it from theme.md, and commit. Rephrase insider terms the reader does not know, write each decision with its reason, and say plainly what is not decided yet. Do not write people's names, amounts, or secrets until it is confirmed they belong in the document. Do not send or put the document anywhere else",
-        "handing": "nd-factory does not send the document to anyone. After it is written, copy the text in the document viewer or get the file from GitHub, and hand it over yourself"
+        "beginStart": "Start thinking",
+        "beginPrompt": "I want to start thinking about \"{{name}}\" as a new theme. Create a folder under themes/ and first decide the aim with me",
+        "machine": "PC to use",
+        "machines": "Open PC settings",
+        "noMachine": "No PC can run a mission session.",
+        "started": "Started preparing the mission session",
+        "failed": "Could not start the mission session. Wait a while and try again"
       }
     },
     "secrets": {
@@ -2040,55 +1938,13 @@
       "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain"
     },
     "mission": {
-      "title": "ndf-home",
       "continue": "Pick up where you left off",
-      "open": "Continue",
+      "open": "Continue thinking",
       "others": "Other themes",
       "allThemes": "All themes",
-      "noRepository": "Choose or create an ndf-home repository, and your last work will continue here",
-      "chooseRepository": "Choose an ndf-home repository",
       "newTitle": "Start thinking about something new",
-      "newLead": "Until theme consultations are available, start a new session",
-      "newAction": "Start a new session",
-      "side": "In progress",
-      "calm": "You can leave things to run for now",
-      "nothing": "Nothing is running",
-      "unknown": "The current state is unknown",
-      "lastReceived": "Last received: {{time}}",
-      "neverReceived": "Nothing has been received yet",
-      "lastContact": "Last contact: {{time}}",
-      "abnormal": "Problems",
-      "urgent": "Urgent",
-      "later": "Can be answered together",
-      "steady_one": "{{count}} on track",
-      "steady_other": "{{count}} on track",
-      "runs": "Handed-off work",
-      "openRuns": "Open",
-      "closeRuns": "Close",
-      "noRuns": "Nothing has been handed off",
-      "band": "Urgent decision: {{title}}",
-      "bandMore": "{{count}} more",
-      "unknownBlocks": "It is not known what this blocks",
-      "anomaly": {
-        "happened": "What happened",
-        "ifLeft": "If left alone",
-        "recommend": "Recommended action",
-        "openDetail": "Open details",
-        "recommends": {
-          "failure": "Read the reason, and continue the run if the cause is fixed. If the cause is unclear, ask the conversation to investigate and fix it",
-          "interrupted": "Continue the run. If the session is stopped, resume it first",
-          "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
-          "loginExpired": "Log in again from NDF sign-ins, or follow the steps in the reason",
-          "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects",
-          "resume": "Resume the session. The butler or organizer will handle the failures"
-        },
-        "unreachable": {
-          "title": "Cannot reach {{machine}}",
-          "happened": "Something is running, but nothing has arrived from {{machine}} for more than 3 minutes",
-          "blocks": "It is not known whether the runs on this PC are progressing. If it has stopped, none of them progress",
-          "open": "Open your machines"
-        }
-      },
+      "newLead": "Start thinking about a new theme in this conversation",
+      "newAction": "Start in this conversation",
       "material": {
         "title": "Something to think about",
         "projectIdle": "\"{{name}}\" has open issues, but nothing has moved for 7 days or more.",
@@ -2096,7 +1952,8 @@
         "openProject": "Open progress",
         "openTheme": "Open theme",
         "dismiss": "Not now"
-      }
+      },
+      "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together"
     }
   },
   "fields": {
@@ -2752,7 +2609,12 @@
       "actionFailed": "Could not send",
       "ask": "Ask about it",
       "askDraft": "A question about \"{{question}}\": ",
-      "onTerminal": "Answer in the terminal on your machine"
+      "onTerminal": "Answer in the terminal on your machine",
+      "delegate": "Leave it to AI",
+      "delegated": "Leave it to AI (decide this yourself, and mark it as decided by AI)",
+      "step": "{{index}} / {{total}}",
+      "back": "Back one",
+      "next": "Next"
     },
     "safety": {
       "title": "Safety check result",
@@ -2841,8 +2703,8 @@
         "fetch_failed": "{{version}} could not be downloaded. Check the network of the machine, then update again",
         "signature_invalid": "{{version}} was not installed because its signature could not be verified. The current version keeps running. If this continues, tell the operator of the service",
         "digest_mismatch": "{{version}} was not installed because its contents differ from the signed value (SHA-256). The current version keeps running. If this continues, tell the operator of the service",
-        "node_missing": "Could not update to {{version}}. The location of Node.js on the machine has changed. Reinstall on the machine with the steps below",
-        "start_failed": "{{version}} was not installed because it did not run on Node.js of this machine. Update Node.js on the machine, then reinstall with the steps below",
+        "node_missing": "Could not update to {{version}}. The Node.js that the nd runtime uses was not found. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
+        "start_failed": "{{version}} was not installed because it did not run on this machine. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
         "replace_failed": "The files of {{version}} could not be written. Check the free disk space of the machine, then update again",
         "rolled_back": "{{version}} could not start or connect after the update, so the previous version was restored. It will not be retried automatically",
         "not_installed": "Could not update to {{version}} because nd runtime is not running from its installed location. Reinstall on the machine with the steps below",
@@ -2929,6 +2791,8 @@
         "dockerUnknown": "Environment unknown. Update the nd runtime",
         "dockerUnavailable": "Docker is not available",
         "dockerTooOld": "Docker is too old (26 or later is required)",
+        "storageReserving": "Reserving free disk space",
+        "dockerNotRestarted": "Docker stopped because the disk was full and could not be started automatically",
         "authReading": "Checking NDF authentication",
         "authMissing": "Required NDF authentication (GitHub and a Claude account) is incomplete",
         "teamOff": "Use for this team is turned off"
@@ -3137,6 +3001,8 @@
       "placeholder": "Reply to Claude",
       "placeholderQueued": "Reply (read at a break)",
       "placeholderQueuedShort": "Reply (next break)",
+      "placeholderTo": "Send to {{name}}",
+      "placeholderToQueued": "Send to {{name}} (read at a break)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "image": {
@@ -3268,7 +3134,9 @@
         "waitingUnknown": "Queued unknown",
         "blocked": "Blocked {{count}}",
         "none": "No runs",
-        "approvalsUnreadable": "Cannot read approvals (update needed)"
+        "approvalsUnreadable": "Cannot read approvals (update needed)",
+        "standby": "Standby (since {{time}})",
+        "standbyNote": "Send a message to resume monitoring and the butler"
       },
       "group": {
         "failed": "Failed",
@@ -3633,7 +3501,8 @@
         "preparing": "Preparing",
         "stopping": "Stopping",
         "deleting": "Deleting",
-        "unsaved": "Has unsaved changes"
+        "unsaved": "Has unsaved changes",
+        "standby": "Standby"
       },
       "progress": {
         "preparing": "Preparing the session",

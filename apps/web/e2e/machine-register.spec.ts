@@ -103,6 +103,22 @@ test("登録の途中で読み直しても、同じ登録の続きから完了�
   await expect(page.locator('main [data-part="auth-setup-wizard"]')).toBeVisible();
 });
 
+test("登録のコマンドは OS を替えてもそのまま出て、どの OS でも Node.js の用意を案内しない（#1718）", async ({ page }) => {
+  const w = world();
+  await serveLocal(page, w);
+  await signIn(page, "/me/machines/new");
+  const waiting = screen(page).locator('[data-step="waiting"]');
+  await expect(waiting).toContainText(REG_CODE);
+  for (const os of ["macOS", "Linux", "Windows（WSL2）"]) {
+    await waiting.getByRole("button", { name: os, exact: true }).click();
+    await expect(waiting.getByRole("button", { name: os, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(waiting).toContainText(REG_CODE);
+    await expect(waiting).not.toContainText("Node.js");
+    await expect(waiting).not.toContainText("brew install node");
+    expect(await fits(page)).toBe(true);
+  }
+});
+
 test("NDF の認証の途中で読み直しても、同じログインのコードから続き、設定済みになる", async ({ page }) => {
   const w = world();
   w.replies["ndf_auth_logins.create"] = { ok: true, item: { login_id: LOGIN, state: "requested" } };

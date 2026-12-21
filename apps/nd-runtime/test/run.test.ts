@@ -19,6 +19,7 @@ import { DEV_DOCUMENT_PLACE_FILE } from "../src/shared-documents.ts";
 import { collectCommand, createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
+import { readStopMark, STOP_FILE } from "../src/pc-stops.ts";
 import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
 import { fakeIo, startServer, TOKEN, type FakeServer } from "./support.ts";
 
@@ -2152,8 +2153,30 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("PC 本体のストレージの段階と空きをハートビートに載せ、動いているセッションの NDF へ空きのファイルを渡す（disk-space.md）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const written: string[] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      // Docker のデータの置き場は、このテストの一時のディレクトリ（本物の statfs で測る）
+      if (args[0] === "info") return { code: 0, stdout: JSON.stringify({ OperatingSystem: "Ubuntu 24.04 LTS", DockerRootDir: h!.dir }), stderr: "" };
+      if (args[0] === "exec" && args.includes(`/nd-relay/${id}/host-disk.json`)) written.push(args.at(-1) ?? "");
+      return { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fakeDocker(root).run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => h!.server.heartbeats.some((beat) => beat.storage !== undefined) && written.length > 0);
+    const storage = h.server.heartbeats.find((beat) => beat.storage !== undefined)?.storage;
+    expect(storage).toMatchObject({ kind: "docker_engine_linux", stage: expect.any(String) });
+    expect(storage?.free_bytes).toBeGreaterThan(0);
+    expect(JSON.parse(written[0] ?? "null")).toEqual({ free_bytes: storage?.free_bytes, measured_at: storage?.measured_at, kind: "docker_engine_linux" });
+    expect(h.server.invalid).toBe(0);
+  });
+
   const SES_ID = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
-  const DIALOG = "メール ops@example.com\n ❯ Continue\n   Change login\n\n enter to confirm · esc to cancel";
+  const DIALOG ="メール ops@example.com\n ❯ Continue\n   Change login\n\n enter to confirm · esc to cancel";
   /** セッションのコンテナ 1 つで動かす。`terminal.screen` が端末の画面 */
   const sessionHarness = async () => {
     h = await createHarness({ server: { interval: 60 } });
@@ -2790,5 +2813,37 @@ describe("runCommand: 1 つの種類の送信だけが通らない（#917）", (
     const sent = server.paths.slice(before);
     expect(sent.some((p) => p.endsWith(other))).toBe(true);
     expect(sent.filter((p) => p.endsWith(broken)).length).toBeLessThanOrEqual(8);
+  });
+});
+
+describe("runCommand: 休ませた PC の印の写し（#1721）", () => {
+  const SESSION = "ses_01890a5d-ac96-774b-bcce-0000000000b1";
+  const mark = (phase: "stopped" | "starting", generation: number) => ({ kind: "rest", generation, stopped_at: "2026-12-21T03:30:00.000Z", from: "pc", sessions: [SESSION], phase, left: [] });
+
+  it("サーバーに届かない間に休ませて戻しても、つながった回のハートビートに今の印が載り、サーバーが受けたら戻している途中の印を消す", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server } = h;
+    server.unavailable.add("heartbeats/create");
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("stopped", 2)), { mode: 0o600 });
+    h.start();
+    await h.runUntil(() => server.paths.some((p) => p.endsWith("heartbeats/create")));
+    // 届かない間に戻す（start が印を starting に書き換える）
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("starting", 3)), { mode: 0o600 });
+    server.unavailable.clear();
+
+    await h.runUntil(() => server.heartbeats.length >= 1);
+    expect(server.heartbeats[0]!.stop).toMatchObject({ phase: "starting", generation: 3, sessions: [SESSION] });
+    await h.runUntil(() => !existsSync(join(h!.dir, STOP_FILE)));
+    expect(await readStopMark(h.dir)).toBeNull();
+  });
+
+  it("休ませている間は毎回印を載せ、印を消さない", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("stopped", 2)), { mode: 0o600 });
+    h.start();
+    await h.runUntil(() => h!.server.heartbeats.length >= 2, 200);
+
+    for (const beat of h.server.heartbeats) expect(beat.stop).toMatchObject({ phase: "stopped", generation: 2 });
+    expect(await readStopMark(h.dir)).toMatchObject({ phase: "stopped" });
   });
 });

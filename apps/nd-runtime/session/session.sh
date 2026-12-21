@@ -53,6 +53,26 @@ handoff_all() {
   [ -n "$out" ] && jq -ce '.items | arrays | [.[] | select(.done != true) | .name | strings | select(test("^[A-Za-z0-9_.-]{1,100}$"))] | unique | .[:32] | if length == 0 then {} else {handoff_missed: .} end' <<< "$out" 2> /dev/null \
     || echo '{"handoff_skipped":"failed"}'
 }
+# 待機モードの印（入った時刻）と、入るときに人が計画を中断していた印（session-restarts.md の「待機モード」）
+standby_mark="$work/.nd/standby"
+standby_paused="$work/.nd/standby-paused"
+standby_plan="$work/.nd/standby-plan"
+# オーガナイザーの中継の作業場所（start で渡した clone）。中継がまだ登録されていなければ空
+organizer_dir() {
+  local rows
+  rows=$(ndf relay ls) || return 1
+  jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows"
+}
+# 待機モードで止めた計画を起こす。止める前に計画が無ければ起こさない。人が中断していたら、中断の求めを先に書いてから起こす
+# （--resume を付けないので、中断のまま回る。--resume は中断の求めを消す）。起こせなければ 1
+wake_plan() {
+  local supervisor
+  [ -e "$standby_plan" ] || { rm -f "$standby_paused"; return 0; }
+  supervisor=$(supervisor_name)
+  [ ! -e "$standby_paused" ] || ndf "$supervisor" --pause > /dev/null 2>&1 || true
+  with_secrets ndf "$supervisor" --detach > "$work/.nd/queue.log" 2>&1 < /dev/null || return 1
+  rm -f "$standby_plan" "$standby_paused"
+}
 # 止める手順の支度を打ち切る印。取りやめか強制への切り替えで、nd ランタイムが interrupt で置く（session-restarts.md の「支度の進みと切り替え」）
 stop_interrupt="$work/.nd/stop-interrupt"
 interrupted() { [ -e "$stop_interrupt" ]; }
@@ -1260,6 +1280,11 @@ start)
   [ -z "$theme" ] || exit 0
   # バトラーは、オーガナイザーの起動を待たせないよう、その後に立てる。立たなくても始める。ハートビートの `butler` が立て直す
   start_butler "$dir" || true
+  # 待機モードのまま止めたセッションの再開。印を消し、人の中断を保って計画を起こす（session-restarts.md の「待機モード」の「停止・再開」）
+  if [ -e "$standby_mark" ] || [ -e "$standby_plan" ]; then
+    rm -f "$standby_mark"
+    wake_plan || fail 14 "$(tail -c 800 "$work/.nd/queue.log")"
+  fi
   # 停止で中断したキューと、区切らずに落ちて動かすプロセスの無いキューを続ける。人が中断したものは、そのままにする
   supervisor=$(supervisor_name)
   if [ -e "$work/.nd/queue-paused" ] || ndf "$supervisor" --status | jq -e '.metrics | .state == "running" and (.repos | length) > 0 and .runner == null' > /dev/null; then
@@ -1274,6 +1299,8 @@ start)
 # ハートビートごとに打つ。相談のほかのセッションで、バトラーの中継が消えていれば、オーガナイザーと同じ clone で立て直す。動いていれば何もしない。
 # オーガナイザーの中継がまだ登録されていない（始める途中）か、相談なら何もしない。オーガナイザーの会話が終わっていても立てる
 butler)
+  # 待機モードの間は立て直さず、入った時刻を知らせる（下の standby）
+  if [ -s "$standby_mark" ]; then echo "standby_at: $(cat "$standby_mark")"; exit 0; fi
   [ -e "$consultation" ] || exit 0
   read -r theme _ < "$consultation" || true
   [ -z "$theme" ] || exit 0
@@ -1282,6 +1309,49 @@ butler)
   dir=$(jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows")
   [ -n "$dir" ] || exit 0
   start_butler "$dir" || fail 14 "$(tail -c 800 "$work/.nd/butler.log")"
+  ;;
+
+# 待機モードに入る（docs/nd-factory/detail/session-restarts.md の「待機モード」）。nd ランタイムが、進行中も順番待ちも無いまま 50 分たったセッションで打つ。
+# コンテナとオーガナイザーの会話は止めない。動いているすべての対話の会話に引継ぎ文書を直させ、バトラーと計画を止め、印を置いて「standby_at: <時刻>」の 1 行を出す。
+# 動いている実行か順番を待つ実行があれば、何もせずに 3 で終わる（nd ランタイムは測り直す）。入っていれば、入った時刻を出すだけにする。相談では何もしない
+standby)
+  handoff_within=120
+  if [ -s "$standby_mark" ]; then echo "standby_at: $(cat "$standby_mark")"; exit 0; fi
+  [ -e "$consultation" ] || exit 0
+  read -r theme _ < "$consultation" || true
+  [ -z "$theme" ] || exit 0
+  dir=$(organizer_dir) && [ -d "$dir" ] || exit 0
+  cd "$dir"
+  runs=$(ndf run --status) || exit 3
+  ! jq -e 'any(.items[]?; .result | IN("running", "queued"))' <<< "$runs" > /dev/null || exit 3
+  rm -f "$stop_interrupt"
+  handoff=$(handoff_all "$handoff_within") || handoff='{"handoff_skipped":"failed"}'
+  # バトラーは引継ぎ文書を直してから止める。戻すときの新しい会話が引継ぎ文書から始まる
+  ndf relay stop "$butler" > /dev/null 2>&1 || true
+  # 計画は --stop で止める（中断の間も計画の確かめは GitHub を読むので --pause は使わない）。--stop は中断の求めを消すので、人の中断は印に残す
+  supervisor=$(supervisor_name)
+  plan=$(ndf "$supervisor" --status 2> /dev/null | jq -r '.metrics | if (.repos | length) == 0 then "none" else .state end' 2> /dev/null || true)
+  [ "$plan" = none ] || [ -z "$plan" ] || touch "$standby_plan"
+  [ "$plan" != paused ] || touch "$standby_paused"
+  ndf "$supervisor" --stop > /dev/null 2>&1 || true
+  at=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+  printf '%s\n' "$at" > "$standby_mark"
+  echo "standby_at: $at"
+  echo "left: $(jq -cn --argjson handoff "$handoff" '{unpushed: [], runs: []} + $handoff')"
+  ;;
+
+# 待機モードから戻す。印を消し、バトラーを立ててから計画を起こす（答えの依頼がバトラーへ渡る前に期限が切れないように）。
+# 人が中断していたら、中断の求めを先に書いてから起こす（--resume を付けないので、中断のまま回る）。待機モードでなければ何もしない
+wake)
+  [ -s "$standby_mark" ] || exit 0
+  dir=$(organizer_dir) || fail 14 "ndf relay ls を読めません"
+  at=$(cat "$standby_mark")
+  rm -f "$standby_mark"
+  [ -d "$dir" ] || exit 0
+  cd "$dir"
+  start_butler "$dir" || true
+  wake_plan || { printf '%s\n' "$at" > "$standby_mark"; fail 14 "$(tail -c 800 "$work/.nd/queue.log")"; }
+  join_plan
   ;;
 
 # 置き直したプロジェクトの設定の写しに合わせる。増えたサブリポジトリを取得し、計画へ加える。相談では何もしない

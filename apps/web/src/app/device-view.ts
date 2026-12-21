@@ -12,7 +12,7 @@ import { tagOf } from "../offline/crypto.ts";
 import { createDirectRecords, type DirectRecordStore, withoutSending } from "../offline/direct-records.ts";
 import { type DeviceDb, nextSeq, readOwner } from "../offline/db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sessionMatches } from "../offline/guarded-commit.ts";
-import { createHeldStore, type HeldStore, type HeldView, readHeldAuthz, visibleFieldsOf } from "../offline/held-store.ts";
+import { createHeldStore, type HeldItem, type HeldStore, type HeldView, readHeldAuthz, visibleFieldsOf } from "../offline/held-store.ts";
 import { MissingCheckError } from "../offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { unreadableQuarantine } from "../offline/quarantine.ts";
@@ -154,6 +154,9 @@ export type DeviceView = {
   heldStore: HeldStore;
   // 保留の一覧に出す項目。読む前と後にセッションを照合し、外れたら stale
   readHeld(): Promise<HeldView[] | "stale">;
+  // 保留の件の中身。送っている最中の記録を除く。セッションが端末の持ち主に合わなければ空。
+  // 結果の分からない直の送信の確かめ直し（held-recheck.ts）が読み、中身はフロントに出さない
+  heldItems(): Promise<HeldItem[]>;
   stale(): void;
   screen: ScreenDevice;
   /** @internal 起こした回と読み直しが終わるのを待つ */
@@ -450,6 +453,7 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
         if (!(await sessionMatches(db, owner))) return "stale";
         return items.map((item) => visibleFieldsOf(item, record));
       }),
+    heldItems: async () => ((await sessionMatches(db, owner)) ? settledHeld() : []),
     stale: () => d.onStale(),
     screen: {
       begin: sync.begin,

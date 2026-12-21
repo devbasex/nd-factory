@@ -11,6 +11,7 @@ covers:
   - "packages/core/src/log.ts"
   - "packages/core/src/outbound.ts"
   - "packages/core/src/redact.ts"
+  - "packages/core/src/requirements-file.ts"
   - "packages/core/src/retry.ts"
   - "packages/core/src/usage-limit.ts"
 ---
@@ -29,6 +30,7 @@ covers:
 | 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。[ndf設定の変更](api.md#操作の記録) だけは、スコープとキーも載せる。手元のマシンの主体には、依頼を捌いた会話の役（`conversation_role`。[返した者の見分け](decisions.md#バトラーに替える)）を添えることがある。要求の主体でなくサーバーが自分で決めて行ったこと（[同じ問いへ前の答えを送り直す](decisions.md#同じ問いへ前の答えを送り直す)）は、主体 `system` で残す |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり |
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
+| 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) を読み書きする。先頭の YAML は [yaml](https://github.com/eemeli/yaml) で読み、形は形の正本の `requirementsMeta` で照らす |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードを、マシンの公開鍵だけが開ける暗号文にする。Web Crypto だけを使う |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts` | エディターの中継の両端の運び方と、接続チケットの表、中継に載せるファイルの操作の要求と答えの形。受け持ちは [セッションのエディター](session-editor.md) と [エディターのファイルの操作](session-editor-files.md) にある。運び方は Web Crypto と CompressionStream だけを使う |
 
