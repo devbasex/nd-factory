@@ -1,3 +1,4 @@
+import { idOf } from "./ids.ts";
 import {
   RELAY_DECIDE_MAX,
   RELAY_DESCRIPTION_MAX,
@@ -10,7 +11,7 @@ import {
 } from "./rows/decisions.ts";
 
 // 取り次ぎの資料の書き方の決まり（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
-// 人が上から読むだけで判断できるよう、決めることは 1 文・推す理由は 2 文まで・要点は 5 つまでで 1 つ 1 文にし、読む資料は GitHub で開けるものだけを指す。
+// 人が上から読むだけで判断できるよう、決めることは 1 文・推す理由は 2 文まで・要点は 5 つまでで 1 つ 1 文にし、読む資料は GitHub で開けるものと、共有文書に出したモックだけを指す。
 // `nd-approvals escalate` が、送る前にこの決まりで確かめ、直す所を 1 行ずつ返す
 
 /** 文の数。句点（。．！？!?）と、後ろに空白か終わりの続く . で区切り、中身の無い区切りは数えない */
@@ -24,7 +25,7 @@ export function sentenceCount(text: string): number {
 const chars = (text: string): number => [...text].length;
 
 /** 取り次ぎの資料のうち、書き方の決まりで確かめる欄。読む資料は種類と説明だけを見る（指す先は documentTargetOf で確かめる） */
-export type RelayDraft = Pick<RelayMaterial, "options" | "recommendation"> & {
+export type RelayDraft = Pick<RelayMaterial, "options" | "recommendation" | "no_mock"> & {
   readonly decide: string;
   readonly points: readonly string[];
   readonly evidence: readonly { readonly kind: string; readonly note: string }[];
@@ -56,7 +57,36 @@ export function relayProblems(relay: RelayDraft): string[] {
     const same = relay.points.findIndex((point) => sameText(point) === sameText(e.note));
     if (same >= 0) problems.push(`evidence[${String(i)}].note: points[${String(same)}] と同じ文です。この資料のどこに何が書いてあるかを書いてください`);
   });
+  relay.evidence.forEach((e, i) => {
+    if (e.kind === "mock" && relay.evidence[i - 1] !== undefined && relay.evidence[i - 1]?.kind !== "mock") problems.push(`evidence[${String(i)}]: モックは、ほかの資料より先に置いてください`);
+  });
+  if (relay.no_mock !== undefined && relay.evidence.some((e) => e.kind === "mock")) problems.push("no_mock: evidence にモックがあるので、外してください");
   return problems;
+}
+
+// ---- 設計の承認のモック（#1698） ----
+
+const MOCK_REF = /^([^/]+)\/([^/]+)$/;
+
+/** モックの ref（`<プロジェクトの ID>/<共有文書の ID>`）が指す共有文書。読めなければ null */
+export function mockTargetOf(ref: string): { readonly project_id: string; readonly doc: string } | null {
+  const [, project_id = "", doc = ""] = MOCK_REF.exec(ref) ?? [];
+  return idOf("prj").safeParse(project_id).success && idOf("doc").safeParse(doc).success ? { project_id, doc } : null;
+}
+
+/** 差分が足したか変えたモック（`mock/` か `mocks/` の下の HTML）のパス。消したものは含めない */
+export const mockPathsOf = (diff: string): string[] => [...diff.matchAll(/^\+\+\+ b\/((?:[^\t\n]*\/)?mocks?\/[^\t\n]*\.html?)\t?$/gm)].flatMap(([, path]) => path ?? []);
+
+/**
+ * 設計の承認の取り次ぎの資料に、モックの扱いが書かれていなければ、直し方の文。合えば null。
+ * 読む資料の先頭にモックを置くか、モックが無い理由（no_mock）を書く。設計の差分（diff。分からなければ null）がモックを変えていれば、無いとは書けない
+ */
+export function designMockProblem(relay: { readonly evidence: readonly { readonly kind: string }[]; readonly no_mock?: string | undefined }, diff: string | null): string | null {
+  if (relay.evidence[0]?.kind === "mock") return null;
+  const [path] = mockPathsOf(diff ?? "");
+  const how = "nd-doc publish で共有文書に出し、その URL を evidence の先頭に kind を mock、ref を URL にして書いてください";
+  if (path !== undefined) return `設計の承認に、モック（${path}）を開くリンクがありません。${how}`;
+  return relay.no_mock === undefined ? `設計の承認に、モックを開くリンクがありません。モックがあれば ${how}。無ければ no_mock に、無い理由（見た目を変えない設計なら、そのこと）を書いてください` : null;
 }
 
 // ---- 読む資料の指す先 ----
@@ -122,5 +152,6 @@ export const RELAY_WRITING_RULES: readonly string[] = [
   "- 仕組みの内側の言葉（コマンド・ファイルの名前・内部の状態の名前）は使わないか、利用者の言葉に言い換える。初めて出る語は短く説明する",
   "- 同じことを 2 度書かない。Markdown の記号（` や ** など）は使わない",
   "- evidence には読む順に、kind（file・issue・commit）・ref（owner/name#番号・owner/name:パス・owner/name@SHA）・title・note（何が書いてあるかを 1 行。points と同じ文は書かない）を書く。URL と抜粋は書かない",
+  "- 設計の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして必ず置く。モックが無ければ、no_mock に無い理由（見た目を変えない設計なら、そのこと）を 1 行で書く",
   "- 資料の中身（変わるファイル・CI の結果・抜粋）は、仕組みが実物から取って画面に出す。Issue は owner/name#番号:節の見出し（例 #12:受け入れ条件）で読ませる節を、ファイルは :行-行 で読ませる行を指す",
 ];
