@@ -56,9 +56,12 @@ label.field { display: grid; gap: 4px }
 <label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
 <main id="main"></main>
 <script type="module">
-// 問い・掘り下げの観点・要件の見出しは scenarios/ の定義のファイルから読む。ここには書かない
-const scenarios = await Promise.all(['browser-game', 'phone-game', 'free'].map((id) => fetch(`scenarios/${id}.json`).then((r) => r.json())));
-const PROBE_LIMIT = { standard: 5, beginner: 3 };
+// 問い・掘り下げの観点・要件の見出しは packages/contracts/data/scenarios/ の定義のファイルから、掘り下げの上限は
+// packages/contracts/data/onboarding-limits.json から読む。ここには書かない（リポジトリの根から配る。README の「オンボーディングのモックを見る」）
+const DATA = new URL('../../../../packages/contracts/data/', import.meta.url);
+const read = (path) => fetch(new URL(path, DATA)).then((r) => r.json());
+const scenarios = await Promise.all(['browser-game', 'phone-game', 'free'].map((id) => read(`scenarios/${id}.json`)));
+const PROBE_LIMIT = (await read('onboarding-limits.json')).probes;
 const SCENES = ['start', 'repo', 'ask', 'probe', 'review', 'done'];
 
 const query = new URLSearchParams(location.search);

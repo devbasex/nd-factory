@@ -14721,7 +14721,8 @@
                                                 "hand_failed",
                                                 "hand_unknown",
                                                 "resume_refused",
-                                                "machine_stopped"
+                                                "machine_stopped",
+                                                "storage_low"
                                               ]
                                             },
                                             "text": {
@@ -14827,7 +14828,8 @@
                                                 "hand_failed",
                                                 "hand_unknown",
                                                 "resume_refused",
-                                                "machine_stopped"
+                                                "machine_stopped",
+                                                "storage_low"
                                               ]
                                             },
                                             "text": {
@@ -14970,7 +14972,8 @@
                                         "hand_failed",
                                         "hand_unknown",
                                         "resume_refused",
-                                        "machine_stopped"
+                                        "machine_stopped",
+                                        "storage_low"
                                       ]
                                     },
                                     "text": {
@@ -15270,7 +15273,8 @@
                                 "hand_failed",
                                 "hand_unknown",
                                 "resume_refused",
-                                "machine_stopped"
+                                "machine_stopped",
+                                "storage_low"
                               ]
                             },
                             "text": {

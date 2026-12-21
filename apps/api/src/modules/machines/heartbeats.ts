@@ -99,6 +99,8 @@ function machineSet(auth: MachineAuthOk, request: HeartbeatRequest, context: Hea
     ...context.runtime,
     clock_skew_seconds: Math.round(auth.accept.iat - nowMs / 1000),
     ...(request.reports?.includes("response_unverified") === true ? { response_unverified_at: new Date(nowMs).toISOString() } : {}),
+    // PC 本体のストレージは一時停止の間も受ける。載せない前の版の nd ランタイムからは、前の値を保つ
+    ...(request.storage === undefined ? {} : { storage: request.storage }),
   };
   const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;

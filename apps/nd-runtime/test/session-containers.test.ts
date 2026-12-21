@@ -71,6 +71,8 @@ function fakeDocker() {
     inputs: [] as { args: string[]; input: string }[],
     /** コンテナに、後から渡した値を読む読み込みのスクリプトがあるか。無いものは、この仕組みの前のコンテナとみなす */
     loader: false,
+    /** 止まっていたコンテナを始め直すときの `/tmp` の片付け（sh -c の手順を受け、残った数と量を返す） */
+    clearTmp: (_script: string): CommandResult => ok("0 4\n"),
     scripts: { clone: ok("docker: no\n"), "project-dockerfile": ok(`${JSON.stringify({ commit: COMMIT, dockerfile: null })}\n`), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
     runner: (async (args, opts): Promise<CommandResult> => {
       fake.calls.push([...args]);
@@ -85,6 +87,7 @@ function fakeDocker() {
       }
       if (first === "version") return ok(`${fake.version}\n`);
       if (first === "info") return ok(`${fake.memTotal}\n`);
+      if (first === "exec" && args[2] === "sh" && args[3] === "-c" && String(args[4]).includes("find /tmp")) return fake.clearTmp(String(args[4]));
       if (first === "exec" && args.at(-1) === "/opt/nd-session/secrets-env.sh") return fake.loader ? ok() : bad(1, "");
       if (first === "exec" && args.at(-1) === "/sys/fs/cgroup/memory.events") return ok(`max 9\noom 1\noom_kill ${fake.memoryKills}\noom_group_kill 0\n`);
       if (first === "update") {
@@ -656,6 +659,89 @@ describe("始める・停止・再開・削除", () => {
     expect(await process(manager(docker, { onProblem: (reason: string) => problems.push(reason) }), instruction())).toEqual([{ ...DONE, kind: "running" }]);
     expect(problems).toEqual(["session_work_not_shared"]);
     expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+  });
+});
+
+describe("PC のストレージ（#1761。docs/nd-factory/disk-space.md の「溜まる元を絞る」「段階と動き」）", () => {
+  it("サイドカーの Docker に、ビルドキャッシュを 10 GB に保つ設定を、起こす前に作業場所へ置いて渡す", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    const released: string[] = [];
+    await process(manager(docker, { beforeSidecar: async (id: string) => void released.push(id) }), instruction());
+    const { args } = docker.containers.get(NAMES.sidecar) as Made;
+    expect(args).toContain("--config-file=/work/.nd/run/docker-daemon.json");
+    const placed = docker.inputs.find((i) => i.args.includes("/work/.nd/run/docker-daemon.json"));
+    expect(JSON.parse(placed?.input ?? "{}")).toEqual({ builder: { gc: { enabled: true, defaultMaxUsedSpace: "10GB" } } });
+    expect(placed?.args).toEqual(expect.arrayContaining(["--user", "0", NAMES.container]));
+    // 片付けの一時のサイドカーを止めてから、本物を起こす
+    expect(released).toEqual([SES]);
+  });
+
+  it("設定の前に作った止まっているサイドカーは、次に始めるときに作り直す。中で取ったイメージのボリュームは残す", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    const m = manager(docker);
+    await process(m, instruction());
+    await process(m, instruction({ kind: "stop", generation: 2 }));
+    const old = docker.containers.get(NAMES.sidecar) as Made;
+    delete old.labels["dev.nd-factory.docker-config"];
+    docker.calls.length = 0;
+    await process(m, instruction({ generation: 3 }));
+    expect(docker.calls).toContainEqual(["rm", NAMES.sidecar]);
+    expect(docker.containers.get(NAMES.sidecar)?.args).toContain("--config-file=/work/.nd/run/docker-daemon.json");
+    expect(docker.volumes.has(NAMES.images)).toBe(true);
+  });
+
+  it("止まっていたセッションを始め直すと、Claude Code を起こす前に /tmp の前の残りを消す。動いているセッションの /tmp には触れない", async () => {
+    const tmp = await mkdtemp(join(tmpdir(), "nd-runtime-tmp-"));
+    try {
+      const docker = fakeDocker();
+      // コンテナの /tmp の代わりに一時のディレクトリで、本物の手順を打つ
+      docker.clearTmp = (script) => {
+        const done = spawnSync("sh", ["-c", script.replaceAll("/tmp", tmp)], { encoding: "utf8" });
+        return { code: done.status ?? 1, stdout: done.stdout, stderr: done.stderr };
+      };
+      const m = manager(docker);
+      await process(m, instruction()); // 作ったばかりのコンテナ
+      await process(m, instruction({ generation: 2 })); // 動いているまま始め直す
+      expect(docker.calls.filter((c) => String(c[4]).includes("find /tmp"))).toEqual([]);
+      await process(m, instruction({ kind: "stop", generation: 3 }));
+      await mkdir(join(tmp, "build", "cache"), { recursive: true });
+      await writeFile(join(tmp, "build", "cache", "big.bin"), "x".repeat(1024));
+      await writeFile(join(tmp, ".hidden"), "x");
+      docker.calls.length = 0;
+      expect(await process(m, instruction({ generation: 4 }))).toEqual([{ ...DONE, generation: 4, kind: "running" }]);
+      expect(await readdir(tmp)).toEqual([]);
+      const cleared = docker.calls.findIndex((c) => String(c[4]).includes("find /tmp"));
+      expect(cleared).toBeGreaterThan(docker.calls.findIndex((c) => c[0] === "start" && c[1] === NAMES.container));
+      expect(cleared).toBeLessThan(docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start")));
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("/tmp に消せないものが残っても、件数と量を残して始める", async () => {
+    const docker = fakeDocker();
+    const left: [string, number, number][] = [];
+    const m = manager(docker, { onTmpNotCleared: (id: string, count: number, kb: number) => void left.push([id, count, kb]) });
+    await process(m, instruction());
+    await process(m, instruction({ kind: "stop", generation: 2 }));
+    docker.clearTmp = () => ok("3 2048\n");
+    expect(await process(m, instruction({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+    expect(left).toEqual([[SES, 3, 2048]]);
+  });
+
+  it("停止の段階の間は新しいセッションも再開も断り、空きが戻ればまた始められる。動いているコンテナは止めない", async () => {
+    const docker = fakeDocker();
+    let stopped = false;
+    const m = manager(docker, { startsStopped: () => stopped });
+    await process(m, instruction());
+    stopped = true;
+    expect(await process(m, instruction({ session_id: SES2 }))).toMatchObject([{ session_id: SES2, kind: "failed", problem: { code: "storage_low" } }]);
+    expect(docker.containers.has(sessionNames(SES2, MACHINE_ID).container)).toBe(false);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
+    stopped = false;
+    expect(await process(m, instruction({ session_id: SES2, generation: 2 }))).toEqual([{ session_id: SES2, generation: 2, kind: "running" }]);
   });
 });
 
@@ -1455,12 +1541,13 @@ describe("コンテナに渡すもの（I29）", () => {
       expect(text).not.toContain(root);
       expect(text).not.toContain("/var/run/docker.sock");
       const values = (name: string) => args.flatMap((arg, i) => (arg === name ? [args[i + 1]] : []));
-      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web|NDF_ASK_SCREEN=1)$/);
+      // PC 本体の空きのファイルは、自分の分だけをマウントした共有ディレクトリの中（disk-space.md の「NDF との受け渡し」）
+      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web|NDF_ASK_SCREEN=1|NDF_HOST_DISK_FILE=\/nd-relay\/ses_[0-9a-f-]+\/host-disk\.json)$/);
       for (const mount of values("--mount")) expect(mount).toMatch(/^type=volume,src=nd-[A-Za-z0-9_-]+,dst=\//);
       for (const flag of ["-v", "--volume", "--privileged", "-p", "--publish", "--env-file"]) expect(args).not.toContain(flag);
     }
     const container = sessionCreates(docker)[0] ?? [];
-    expect(container).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "no-new-privileges"]));
+    expect(container).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "no-new-privileges", `NDF_HOST_DISK_FILE=/nd-relay/${instruction().session_id}/host-disk.json`]));
     const sources = container.flatMap((arg, i) => (arg === "--mount" ? [/src=([^,]+)/.exec(container[i + 1] ?? "")?.[1]] : []));
     expect(new Set(sources)).toEqual(new Set([NAMES.work, NAMES.auth, "nd-relay"]));
     // 登録の token は、exec の引数にも標準入力にも無い
