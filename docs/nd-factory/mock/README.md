@@ -15,7 +15,7 @@
 | `fewer-actions/index.html` | 設定・セットアップ・会話の主な作業を、今と直した後で並べ、アクションの数と順を番号で示したもの。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../fewer-actions.md) |
 | `voice-input/index.html` | 会話の入力欄の音声入力。マイクで話し、入力する・取り消す・使えないときの理由を押して試せる。390 px と PC の幅を切り替えられる | 承認済みで、フロントに入れた。決まりは [手元の会話の音声入力](../detail/local-conversation.md#音声入力) |
 | `feature-toggles/index.html` | 設定の「SaaS 管理」。フィーチャートグルの全体と利用者ごとの切り替え・SaaS オーナーを足す・外す・操作の記録を押して試せる。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../feature-toggles.md) |
-| `onboarding/index.html` | オンボーディング。シナリオを選ぶ・リポジトリを作る・聞き取り・掘り下げ・要件の案・作り始めるを、通常モードとビギナーモードで最後まで押して試せる。問いは `onboarding/scenarios/` のシナリオの定義から読む | 承認待ち。[設計](../onboarding.md) |
+| `onboarding/index.html` | オンボーディング。シナリオを選ぶ・リポジトリを作る・聞き取り・掘り下げ・要件の案・作り始めるを、通常モードとビギナーモードで最後まで押して試せる。問いは `packages/contracts/data/scenarios/` のシナリオの定義から読む | 承認を受けた。[設計](../onboarding.md) |
 | `beginner-mode/index.html` | ビギナーモード。進め方を選ぶ・セットアップ・学ぶ問い・守りと別の道・失敗の説明・設定での切り替えを、通常モードと切り替えて試せる。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../beginner-mode.md) |
 | `pc-stop/index.html` | 所有PC を休ませる・終了する・切り離す。止める順の進み・今すぐ止める・休止中と戻す・Docker の停止・切り離すときの変更の選び方・無くした PC・PC のコマンドを押して試せる。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../pc-stop.md) |
 | `panels/index.html` | すべてのパネルを VS Code のように配置する形。分ける・まとめる・大きさを変える・閉じる・最大化・初めの配置に戻す、セッションのタブ、会話を見たまま問い合わせ・共有文書を開く形、左端のアクティビティバーでサイドバーの中身（セッション・作業場所・検索）を切り替えて畳む形と、歯車で設定を会話の組のタブに開く形（#1679）を押して試せる。PC・タブレット・スマートフォンの幅とライト・ダークを切り替えられる | 承認済み。[設計](../panel-layout.md) |
@@ -151,7 +151,13 @@ ndf-home の流れは、次の順に押すと最後まで通せる。
 
 ## オンボーディングのモックを見る
 
-同じサーバーで http://127.0.0.1:8000/onboarding/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/onboarding/index.html npm run mock:up` で開く。設計は [オンボーディング](../onboarding.md) にある。問いと選択肢は `onboarding/scenarios/` の 3 つの定義から読むので、文を直すときは定義を直す。リポジトリも Issue も実際には作らない。掘り下げの問いは定義の例を順に出し、要件の「最初に作る範囲」と「後で足すもの」は見本の文である。実際は AI が答えに合わせて書く。
+このモックは、形の正本のシナリオの定義（`packages/contracts/data/scenarios/`）と上限（`packages/contracts/data/onboarding-limits.json`）を読むので、サーバーは `docs/nd-factory/mock` でなくリポジトリの根を配る。http://127.0.0.1:8000/docs/nd-factory/mock/onboarding/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/onboarding/index.html npm run mock:up` で開く（`mock:up` が 2 つをイメージの同じパスに焼き込む）。設計は [オンボーディング](../onboarding.md) にある。文を直すときは定義を直す。
+
+```bash
+python3 -m http.server --bind 127.0.0.1 8000
+```
+
+リポジトリも Issue も実際には作らない。掘り下げの問いは定義の例を順に出し、要件の「最初に作る範囲」と「後で足すもの」は見本の文である。実際は AI が答えに合わせて書く。
 
 上端の帯で次を選ぶ。実際のフロントには、この帯を出さない。
 
@@ -163,7 +169,7 @@ ndf-home の流れは、次の順に押すと最後まで通せる。
 | 幅 | `&view=` の後に、`phone`（390 px）・`pc` |
 | 配色 | `&color=` の後に、`light`・`dark` |
 
-モックか定義を直したら、`node docs/nd-factory/mock/onboarding/check.mjs http://127.0.0.1:8000/onboarding/index.html` を打つ。定義が設計書の決まりを守ること、360・768・1280 px と明暗とモードと場面の組ではみ出さないこと、2 つのモードと 3 つのシナリオのどれも選ぶだけで最後まで進み、問いが 1 回に 1 つで上限を超えないこと、おまかせ・1 つ戻る・ここまででまとめる、直した要件がそのまま Issue に入ること、リポジトリを後回しにできることを確認する。最後の行が `OK 0 errors []` なら通っている。末尾にディレクトリを足すと、写しをそこへ書く。
+モックか定義を直したら、`node docs/nd-factory/mock/onboarding/check.mjs http://127.0.0.1:8000/docs/nd-factory/mock/onboarding/index.html` を打つ。定義が設計書の決まりを守ることは `packages/contracts/test/onboarding.test.ts` が確かめる。check.mjs は、360・768・1280 px と明暗とモードと場面の組ではみ出さないこと、2 つのモードと 3 つのシナリオのどれも選ぶだけで最後まで進み、問いが 1 回に 1 つで上限を超えないこと、おまかせ・1 つ戻る・ここまででまとめる、直した要件がそのまま Issue に入ること、リポジトリを後回しにできることを確認する。最後の行が `OK 0 errors []` なら通っている。末尾にディレクトリを足すと、写しをそこへ書く。
 
 ## ビギナーモードのモックを見る
 
