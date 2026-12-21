@@ -3156,6 +3156,27 @@
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
         "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"
       },
+      "voice": {
+        "start": "Start voice input",
+        "cancel": "Cancel",
+        "done": "Insert",
+        "recording": "Recording {{elapsed}}",
+        "where": "Audio is sent to the browser's speech recognition",
+        "whereMore": "Audio is not sent to or kept by nd-factory. The browser may send it to its vendor's speech recognition (Google for Chrome, Microsoft for Edge, Apple for Safari). Nothing is sent when recognition runs on the device. Inserted text is not sent anywhere until you send the message.",
+        "started": "Recording started. Press \"Insert\" when you finish speaking. Press Esc to cancel",
+        "inserted": "Inserted {{count}} characters",
+        "cancelled": "Voice input cancelled",
+        "failure": {
+          "unsupported": "This browser does not support voice input. Open it in Chrome or Safari, or use the microphone on your keyboard",
+          "not-allowed": "The microphone is not allowed. Allow it in the browser's site settings, then press again",
+          "service-not-allowed": "Speech recognition is turned off on this device. Turn on dictation in the device settings",
+          "audio-capture": "No microphone was found. Connect a microphone, then press again",
+          "offline": "Voice input is not available offline. It will work once you are connected",
+          "no-speech": "No speech was heard. Press again and speak",
+          "language-not-supported": "This browser does not support voice input in your conversation language",
+          "failed": "Voice input could not start. Press again"
+        }
+      },
       "commands": {
         "label": "Commands",
         "compact": "Summarize the conversation to free up context",
@@ -3200,15 +3221,12 @@
       }
     },
     "approval": {
-      "card": "Approval request: {{title}}",
       "read": "Read the approval material",
       "ask": "Ask a question",
       "askDraft": "I have a question about the approval material for \"{{title}}\".",
       "waiting": "Waiting for approval",
       "empty": "No approval is waiting in this conversation.",
-      "noRun": "This run was not found",
-      "openList": "Answer in the list",
-      "settled": "No longer waiting for an answer"
+      "noRun": "This run was not found"
     },
     "queue": {
       "band": {
@@ -3224,7 +3242,6 @@
         "approvalsUnreadable": "Cannot read approvals (update needed)"
       },
       "group": {
-        "human_work": "Awaiting post-merge checks",
         "failed": "Failed",
         "running": "Running",
         "elsewhere": "Running on another machine",
@@ -3236,7 +3253,6 @@
         "ci_merge": "Waiting for CI and merge"
       },
       "groupNote": {
-        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed",
         "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and releases. They do not count toward the concurrency limit"
       },
       "slots": "Running {{running}} / {{limit}}",
@@ -3308,9 +3324,8 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
-        "verifyQueued": "Check {{name}} is queued",
-        "conditions_one": "{{count}} thing to check",
-        "conditions_other": "{{count}} things to check",
+        "verifies_one": "Check · {{count}} issue",
+        "verifies_other": "Check · {{count}} issues",
         "answer": "Answer",
         "handle": "Handle"
       },
@@ -3399,7 +3414,6 @@
       }
     },
     "ask": {
-      "card": "Question: {{title}}",
       "read": "Read the decision material",
       "decide": "What to decide",
       "blocked": "Why this is asked",
@@ -3517,7 +3531,6 @@
       "timedOut": "The organizer did not handle this in time, so it is shown as it was asked"
     },
     "verify": {
-      "card": "Verification request: {{title}}",
       "read": "Read the steps",
       "target": "Target",
       "targetValue": "{{ref}} {{title}} ({{version}})",

@@ -341,13 +341,17 @@ flowchart LR
 
 Dockview の CSS（`dockview.css`）は、配置を描く `screens/frame/panel-layout.tsx` が読み込む。
 
+#### 束ねた JS の量
+
+Dockview（JS が gzip で約 96 KiB）は、1024 px 以上でだけ `ui/app-frame.tsx` が `import()` で読む。4G 相当の回線（`e2e/support/measure.ts`）でサインインの LCP は Dockview 無しでも約 4.0 秒あり（2026-12-21 に 1 回）、スマートフォンの幅で増える量を 0 にした（[性能の目標](detail/web-foundation.md#性能の目標)）。描くのを待たずに読み始め、読み終えるまで中身を描かない。性能の e2e（`e2e/panel-layout-bundle.spec.ts`、並べずに流す）が、会話を開くまでに読んだ JS に Dockview が phone・tablet で無く desktop で有ることを assert する。
+
 #### 初めの配置の描き方
 
 #1642 で、上の 3 つのパネルを 1024 px 以上に限って描いた。
 
 - 中身はパネルの外の要素（`screens/frame/panel-hosts.tsx`）へ portal で描き、その要素だけを枠か Dockview のパネルへ付け替える。幅を跨いでも作り直さない
 - 並べ方と幅は、子の Issue 2 まで今の枠の格子が決める。`ui.css` の `.nd-panels-root` が Dockview の箱を並べ方に足さず（`display: contents`）、境目とタブの列を出さない。今の e2e が直さずに通る。ドラッグは止める
-- パネルの間の線は `--dv-separator-border` を `--color-border` へ当てて引く。CSP は変えない。どちらも e2e（`e2e/panel-layout.spec.ts`）が確かめる
+- パネルの間の線は `--dv-separator-border` を `--color-border` へ当てて引く。CSP は変えない。どちらも e2e（`e2e/panel-layout.spec.ts`）が確かめる。1024 px 未満は Dockview を描かない
 
 **境目の矢印キーの操作は、無償の部分に無い**。版 8.11.1 の `dockview-core` を読み、jsdom に初めの配置を置いて確かめた。境目（`.dv-sash`）は `pointerdown` だけを受け、`tabindex`・`role`・`keydown` の処理を持たないので、フォーカスが届かず矢印キーで動かない。キーボードで受けるのはタブの列（`tablist`・`tab`・`tabpanel` の役と、矢印・Home・End での移動）だけだった。そこで境目には、今の分割線の部品（`ui/side-divider.tsx`）の矢印キー・Home・End の処理と `separator` の役を当て、動かす先は Dockview の API（組の大きさを変える）で決める。作るのは子の Issue 2（動かす・覚える）である。
 
@@ -436,4 +440,3 @@ flowchart LR
 | 会話を 4 つ以上並べたときの描く時間 | 子の Issue 3 の性能の e2e | 遅ければ、見えている会話の数に上限を置く |
 | Dockview の組のタブの列を隠すことと、組を見えなくすることが無償の部分でできるか | 子の Issue 9 | できなければ、サイドバーを Dockview の外の列にし、中身を別の組へ動かすときだけパネルとして足す。動かす操作の作りが少し増える |
 | 作業場所のツリーを今見ている会話に合わせると、会話を行き来するたびにツリーの読み直しが重くならないか | 子の Issue 10 の e2e（要求の数） | 重ければ、セッションごとに開いたフォルダーの一覧を覚え、見えている所だけを読む |
-| 束ねた JS が増える量（約 104 KiB、gzip）が [性能の目標](detail/web-foundation.md#性能の目標) に収まるか | 子の Issue 1 の性能の e2e | 収まらなければ、配置を使う幅でだけ遅れて読み込む |

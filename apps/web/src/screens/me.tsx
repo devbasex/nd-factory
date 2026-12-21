@@ -56,8 +56,8 @@ export type UnlinkCurrent = (
 type Idp = "google" | "github";
 type Locale = "ja" | "en";
 
-/** 保存したアカウントの設定のうち、画面全体の出し方を決める値 */
-export type DisplaySettings = { locale: Locale; timeZone: string };
+/** 保存したアカウントの設定のうち、画面全体の出し方を決める値。conversationLanguage は音声入力の認識の言語に使う */
+export type DisplaySettings = { locale: Locale; timeZone: string; conversationLanguage?: ConversationLanguage };
 
 /** つなぐ流れの段。confirm_ready はサーバーが照合したつなぐアカウントを持つ */
 export type LinkFlow =
@@ -519,7 +519,7 @@ function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps
     setErrors(invalid ?? {});
     if (invalid !== null) return;
     action.run("users.update", values, { ids: {}, check: { version: row.version } }, "screens.me.profile.saved", () =>
-      onSettings?.({ locale, timeZone }),
+      onSettings?.({ locale, timeZone, conversationLanguage }),
     );
   };
 
