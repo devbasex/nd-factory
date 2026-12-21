@@ -11,7 +11,7 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 手元のマシンと登録 | `operations/machines.ts`・`operations/machine-registrations.ts` | マシンの一覧・登録・解除と、登録の流れの操作の形。処理とフロントは [手元のマシン](machines.md) |
+| 手元のマシンと登録 | `operations/machines.ts`・`operations/machine-registrations.ts` | マシンの一覧・登録・解除・[休ませる・戻す](../pc-stop.md#フロントと操作の形) と、登録の流れの操作の形。処理とフロントは [手元のマシン](machines.md) |
 
 実行の場所も推論のしかたも選ばないので、チームは実行の設定を持たない。推論は、所有PC に登録したマシンで、持ち主の Claude のログインを使う（[要求定義書の「廃したもの」](../requirements.md#廃したもの)）。
 

@@ -82,6 +82,12 @@ describe("停止・再開・削除のボタン", () => {
     expect(reason(show(container(), null))).toBe("オフライン");
   });
 
+  it("休ませた PC では、再開と再起動を休止中で止め、停止と削除はできる（#1769）", () => {
+    const mark = { kind: "rest", generation: 2, stopped_at: "2026-01-02T12:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [] };
+    const at = { online: true, machine: machine({ stop: { supported: true, mark, progress: null, wanted: null } }), teamId: TEAM };
+    expect((["stop", "resume", "restart", "delete"] as const).map((kind) => controlBlock(kind, at))).toEqual([null, "local.start.block.rested", "local.start.block.rested", null]);
+  });
+
   it("チームでの使用がオフでも、停止と削除はできる", () => {
     const at = { online: true, machine: machine({ enabled_team_ids: ["team_b"] }), teamId: TEAM };
     expect((["stop", "resume", "delete"] as const).map((kind) => controlBlock(kind, at))).toEqual([null, "local.start.block.teamOff", null]);

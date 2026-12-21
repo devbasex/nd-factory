@@ -23,6 +23,7 @@ covers:
   - "apps/nd-runtime/src/state.ts"
   - "apps/nd-runtime/src/status.ts"
   - "apps/nd-runtime/src/pc-stops.ts"
+  - "apps/web/src/screens/shared/machine-stop.tsx"
   - "apps/nd-runtime/src/storage.ts"
   - "apps/nd-runtime/src/storage-cleanup.ts"
   - "apps/nd-runtime/src/ndf-settings.ts"
@@ -70,7 +71,7 @@ covers:
 | --- | --- | --- |
 | nd ランタイム | `apps/nd-runtime/src/` | 登録・常駐・会話ログの読み出しと送信 |
 | NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) のフロントへ届け、フロントで変えた値を PC とコンテナへ渡し、リポジトリの値と [プロジェクトの Dockerfile](session-images.md#編集のしかた) は Pull Request にする |
-| PC を休ませる・戻す | `src/pc-stops.ts`・`src/status.ts` | PC で打つ `stop`・`start` ・止めた印・`status` の表示。決まりは [PC を休ませる](../pc-stop.md#作った所) |
+| PC を休ませる・戻す | `src/pc-stops.ts`・`src/status.ts`・`machine-stops.ts`・`machine-stop.tsx` | PC とフロントから休ませる・戻す。決まりは [PC を休ませる](../pc-stop.md#作った所) |
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・フロントの 3 つの側。前の手順のフロントは `me-machine-legacy.tsx` |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
@@ -119,8 +120,8 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 | 応答 | `queue_orders_wanted` | 持ち主が進捗のパネルで決め、まだ結果の無い [順番待ちの並び順](session-queues.md#順番待ちの並び順)。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。一時停止の間は載せない |
 | 要求 | `containers.sessions` の `standby_at` | 動いているセッションが [待機モード](session-restarts.md#待機モード) に入った時刻。入っていなければ null、nd ランタイムがまだ確かめていなければ載せない（API は前の値を残す） |
 | 要求 | `queue_order_results` | 並び順を打った結果（NDF が受けたか・理由）。API が受けるまで送り直し、一時停止の間も載せる |
-| 要求 | `stop` | [止めた印](../pc-stop.md#止めた印) の写し。印がある間は毎回載せるので、届かない間に休ませても戻しても、つながった回に届く |
-| 応答 | `stop_seen` | 戻している途中の印を受け、止めたセッションの再開を書き終えた印の世代。コンテナを起こせる（Docker の状態が `ready`）回にだけ返す。nd ランタイムは自分の印と同じ世代なら印を消し、違えば（休ませ直した）残す |
+| 要求 | `stop` | [止めた印](../pc-stop.md#止めた印) の写し。ほかの項目は [作った所](../pc-stop.md#作った所) |
+| 応答 | `stop_seen` | 戻している途中の印を受け、止めたセッションの再開を書き終えた印の世代。返す条件と印の消し方は [戻す](../pc-stop.md#作った所) |
 | 要求 | `storage` | [PC 本体のストレージ](#pc-本体のストレージを測る) の最後に測った値（段階・注意に入った理由・空き・大きさ・測る場所の種類・仮想ディスクの使用量・停止の下限までの見込み・内訳の上位 5 つ・測った時刻）。まだ測っていなければ載せない。毎回載せ、一時停止の間も載せる。API はマシンの行に最新の値だけを残し、載せない前の版の nd ランタイムからは前の値を保つ。項目を知らない前の版の API は読み飛ばす（要求の形が知らない項目で断らない） |
 
 承認資料は、求められた分を 1 件ずつ `/v1/machine/approvals/create` で送る。分ける理由は [承認と通知](decisions.md#そのほかの決定) にある。API が拒んだ（4xx）資料は、手元で覚えて、資料が変わる（要約値が変わる）か待たなくなるまで送らず、後ろの資料を先に送る。同じ資料は何度送っても拒まれ、送り直し続けると、同じコンテナで後ろに待つ承認や質問の資料がいつまでも届かないためである。拒まれたことは `approval_rejected` としてログに残す。覚えるのはメモリの中だけで、nd ランタイムを起動し直せばもう一度送る。回答の渡し方（スーパーバイザーへの返事の文と対象）は答えるときに読み直すので、手元だけで使い、送る資料に入れない。API の資料の形はこれらの欄を受けない。
@@ -300,7 +301,7 @@ nd ランタイムは、どの経路の要求も 1 本ずつ送る。前の要�
 
 | 操作 | 決まり |
 | --- | --- |
-| `machines.list` | 自分のマシンだけを返す。停止・量の上限・古い版・[検証できない応答の報告](machine-security.md#受けるかの判定) も示す。使用するチームも示し、選んでいなければ null にする。[同時実行の上限](runner.md#同時実行の上限) の 2 段も示し、決めていない段は null にする。[Docker の様子と空いているメモリ](#マシンが知らせること) は最後のハートビートの値を返し、まだ知らせていなければ null にする。[開発コンテナへの送信と回答](dev-containers.md#開発コンテナへの送信と回答) の許し（`dev_container_input`）も最後のハートビートの値で、知らせない版なら偽にする。[クラウドの 1 時間の証明](secrets.md#渡し方) を受け取れるか（`cloud_tokens`）は、最後に知らせた [使える機能](runtime-update.md#使える機能の知らせ) から決める |
+| `machines.list` | 自分のマシンだけを返す。停止・量の上限・古い版・[検証できない応答の報告](machine-security.md#受けるかの判定) も示す。使用するチームも示し、選んでいなければ null にする。[同時実行の上限](runner.md#同時実行の上限) の 2 段も示し、決めていない段は null にする。[Docker の様子と空いているメモリ](#マシンが知らせること) は最後のハートビートの値を返し、まだ知らせていなければ null にする。[開発コンテナへの送信と回答](dev-containers.md#開発コンテナへの送信と回答) の許し（`dev_container_input`）も最後のハートビートの値で、知らせない版なら偽にする。[クラウドの 1 時間の証明](secrets.md#渡し方) を受け取れるか（`cloud_tokens`）は、最後に知らせた [使える機能](runtime-update.md#使える機能の知らせ) から決める。[休ませる・戻す](../pc-stop.md#作った所) の様子（`stop`）も示す |
 | `machine_teams.update` | [使用するチーム](machine-security.md#開発してよいリポジトリの許可) を 1 つずつ変える。持ち主本人のログインだけが打て、今席を持つチームだけを受ける。外は 404 |
 | `machine_concurrency.update` | [同時実行の上限](runner.md#同時実行の上限) のコンテナごと（1〜64）とマシン全体（1〜64。null で既定に戻す）を変える。持ち主本人のログインだけが打て、ほかの人のマシンは 404。nd ランタイムへは、ハートビートの応答の `concurrency` で渡す |
 | `machine_runtime.update` | [nd ランタイムの更新](runtime-update.md) を求める。入れる版はサーバーが決める。新しい版が無いか、フロントから更新できない版なら 409 `runtime_update_unavailable`。持ち主本人のログインだけが打て、ほかの人のマシンは 404 |

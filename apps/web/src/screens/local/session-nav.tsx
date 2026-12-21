@@ -11,11 +11,13 @@ import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { PanelDockContext } from "../frame/panel-dock.ts";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
+import { StartButton } from "../shared/machine-stop.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { placementLabel } from "./group-sessions.ts";
 import { pastCount, pastListOf } from "./past-list.ts";
 import { MovingMark } from "./session-activity-view.tsx";
 import { machineNotices } from "./machine-notices.ts";
+import { restedSessions, restOf } from "./machine-rest.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-session-dialog.tsx";
 import type { SessionFeed } from "./session-feed.ts";
@@ -87,6 +89,7 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
         {feed.failedAt === null ? null : <ReloadFailedNotice at={feed.failedAt} />}
         {feed.kind === "ready" ? null : <FeedNotice feed={feed} />}
         {feed.kind === "ready" && rows.length === 0 && pastTotal === 0 ? <p className="nd-note">{t(teamId === null ? "local.list.empty" : "local.list.emptyTeam")}</p> : null}
+        {mode === "state" ? <RestedMachines feed={feed} /> : null}
         {mode === "state"
           ? byState(rows).map(({ state, sessions }) => <StateGroup key={state} state={state} sessions={sessions} feed={feed} />)
           : byMachine(feed.machines, rows).map((group) => <MachineGroup key={group.machine.machine_id} group={group} feed={feed} />)}
@@ -189,6 +192,23 @@ function StoppedSessions({ sessions, feed }: Pick<GroupProps, "sessions" | "feed
   );
 }
 
+// 状態別の並びでは PC の見出しが無いので、休ませた PC を一覧の上に帯で出す（pc-stop.md の「フロントと操作の形」）
+function RestedMachines({ feed }: { feed: SessionFeed }) {
+  const writer = useContext(NewSessionWriterContext);
+  const rested = feed.machines.filter((machine) => restOf(machine).phase === "rested");
+  return rested.map((machine) => (
+    <section key={machine.machine_id} data-machine={machine.machine_id} data-part="rested-machine">
+      <h2>
+        <MachineDot machine={machine} /> {machine.name}
+      </h2>
+      <MachineNotices
+        notices={machineNotices(machine).filter(({ kind }) => kind === "rested")}
+        action={() => (writer === null ? null : <StartButton {...writer} machine={machine} returnTo="/" reload={feed.reload} />)}
+      />
+    </section>
+  ));
+}
+
 function MachineGroup({ group, feed }: { group: MachineSessions; feed: SessionFeed }) {
   const { t } = useI18n();
   const { machine, active, live, stopped } = group;
@@ -253,7 +273,15 @@ export function SessionRow({ session, feed, team, badge, lead }: { session: List
   return (
     <li data-local-session={row.session_id} data-state={state}>
       {lead}
-      <SessionLink session={session} team={team} badge={badge} pinned={isPinned(session)} lastAgo={ago(row.last_chunk_at)} asOfAgo={ago(asOf)} />
+      <SessionLink
+        session={session}
+        team={team}
+        badge={badge}
+        pinned={isPinned(session)}
+        rested={state === "stopped" && container !== null && restedSessions(machine).has(container.session_id)}
+        lastAgo={ago(row.last_chunk_at)}
+        asOfAgo={ago(asOf)}
+      />
       <Menu className="nd-session-menu" label="⋯" name={i18n.t("local.control.menuOf", { name: nameOf(session, i18n) })}>
         {(close) => (
           <>
@@ -312,6 +340,8 @@ type SessionLinkProps = {
   team: string | null;
   badge: boolean;
   pinned: boolean;
+  // PC を休ませる操作で止めたセッション。戻すと再開する
+  rested: boolean;
   // 最後に届いた時刻と、状態を確かめた時刻の、今の表示。時刻が無ければ null
   lastAgo: string | null;
   asOfAgo: string | null;
@@ -321,7 +351,7 @@ type SessionLinkProps = {
 const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, isMoving({ machine, ...session }), session, props]);
 
 // 行の中身。一覧は受信のたびに新しい値になるので、描く値が変わった行だけを描き直す
-const SessionLink = memo(function SessionLink({ session, team, badge, pinned, lastAgo, asOfAgo }: SessionLinkProps) {
+const SessionLink = memo(function SessionLink({ session, team, badge, pinned, rested, lastAgo, asOfAgo }: SessionLinkProps) {
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
   const { row, earlier, state, machine, asOf, lastHuman, container } = session;
@@ -374,7 +404,8 @@ const SessionLink = memo(function SessionLink({ session, team, badge, pinned, la
         )}
         {note === undefined ? null : <span data-part="container-state">{t(note)}</span>}
         {(container?.unsaved ?? null) === null ? null : <span data-part="unsaved">{t("local.control.state.unsaved")}</span>}
-        {state === "stopped" && note === undefined ? (
+        {rested ? <span data-part="rested">{t("local.list.rested")}</span> : null}
+        {state === "stopped" && note === undefined && !rested ? (
           <span data-part="stopped-by">
             {t(session.containerStopped ? "local.list.containerStopped" : "local.list.ended")}
             {session.containerStopped && row.last_chunk_at !== null

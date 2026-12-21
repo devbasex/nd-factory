@@ -82,6 +82,8 @@
 | `machine_concurrency.update` | `/v1/machine_concurrency/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_runtime.update` | `/v1/machine_runtime/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_auto_update.update` | `/v1/machine_auto_update/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_stops.create` | `/v1/machine_stops/create` | F18 | ツール | — | 書く（run） |
+| `machine_starts.create` | `/v1/machine_starts/create` | F18 | ツール | — | 書く（run） |
 | `machine_registrations.get` | `/v1/machine_registrations/get` | F33 | ツール | — | 読む（read） |
 | `machine_registrations.create` | `/v1/machine_registrations/create` | F33 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_registrations.confirm_code` | `/v1/machine_registrations/confirm_code` | F33 | 依頼と材料の読み出しだけ（`machine_registrations.get`） | `human_only` | 書く |
@@ -218,6 +220,7 @@
 | F35 の使用するチーム（`machine_teams.*`） | #620 |
 | F35 の同時実行の上限（`machine_concurrency.*`） | #628 |
 | F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
+| F18 の PC を休ませる・戻す（`machine_stops.*`・`machine_starts.*`） | #1769 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |
 | F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |

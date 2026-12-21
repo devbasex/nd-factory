@@ -10,7 +10,7 @@ import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
-import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
+import { BLOCK_KEYS, machineBlock, takesStopOrders } from "./new-session.ts";
 import { useGive, useResume } from "./session-secrets.tsx";
 
 // セッションの停止・再開・再起動・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」と session-containers.md の「再起動」）と、動いているセッションへシークレットを渡す口
@@ -80,6 +80,7 @@ export function controlBlock(kind: ControlKind, { online, machine, teamId }: { o
   if (kind === "give") return null;
   if (machine === null) return BLOCK_KEYS.offline;
   // NDF の認証の不足では止めない。再開で足りなければ、準備の段階が失敗として出す
+  if ((kind === "stop" || kind === "delete") && takesStopOrders(machine)) return null;
   const block = machineBlock(machine, kind === "resume" ? teamId : null, "unknown");
   return block === null ? null : BLOCK_KEYS[block];
 }

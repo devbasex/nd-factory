@@ -39,6 +39,12 @@
           "dev_container_input": true,
           "input_images": true,
           "response_unverified_at": null,
+          "stop": {
+            "supported": true,
+            "mark": null,
+            "progress": null,
+            "wanted": null
+          },
           "runtime_update": {
             "available_version": null,
             "supported": true,
@@ -73,6 +79,12 @@
           "dev_container_input": false,
           "input_images": true,
           "response_unverified_at": null,
+          "stop": {
+            "supported": true,
+            "mark": null,
+            "progress": null,
+            "wanted": null
+          },
           "runtime_update": {
             "available_version": null,
             "supported": true,
@@ -115,6 +127,12 @@
           "dev_container_input": false,
           "input_images": true,
           "response_unverified_at": null,
+          "stop": {
+            "supported": true,
+            "mark": null,
+            "progress": null,
+            "wanted": null
+          },
           "runtime_update": {
             "available_version": null,
             "supported": true,
@@ -162,6 +180,12 @@
           "dev_container_input": false,
           "input_images": true,
           "response_unverified_at": null,
+          "stop": {
+            "supported": true,
+            "mark": null,
+            "progress": null,
+            "wanted": null
+          },
           "runtime_update": {
             "available_version": null,
             "supported": true,
@@ -220,6 +244,12 @@
         "dev_container_input": false,
         "input_images": true,
         "response_unverified_at": null,
+        "stop": {
+          "supported": true,
+          "mark": null,
+          "progress": null,
+          "wanted": null
+        },
         "runtime_update": {
           "available_version": null,
           "supported": true,
@@ -254,6 +284,12 @@
         "dev_container_input": false,
         "input_images": true,
         "response_unverified_at": null,
+        "stop": {
+          "supported": true,
+          "mark": null,
+          "progress": null,
+          "wanted": null
+        },
         "runtime_update": {
           "available_version": null,
           "supported": true,
@@ -288,6 +324,12 @@
         "dev_container_input": false,
         "input_images": true,
         "response_unverified_at": null,
+        "stop": {
+          "supported": true,
+          "mark": null,
+          "progress": null,
+          "wanted": null
+        },
         "runtime_update": {
           "available_version": null,
           "supported": true,
@@ -322,6 +364,12 @@
         "dev_container_input": false,
         "input_images": true,
         "response_unverified_at": null,
+        "stop": {
+          "supported": true,
+          "mark": null,
+          "progress": null,
+          "wanted": null
+        },
         "runtime_update": {
           "available_version": null,
           "supported": true,
@@ -356,6 +404,12 @@
         "dev_container_input": false,
         "input_images": true,
         "response_unverified_at": null,
+        "stop": {
+          "supported": true,
+          "mark": null,
+          "progress": null,
+          "wanted": null
+        },
         "runtime_update": {
           "available_version": null,
           "supported": true,

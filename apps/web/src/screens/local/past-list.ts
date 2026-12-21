@@ -1,6 +1,6 @@
 import type { ListRow } from "../../app/operations.ts";
 import { byNameOrder } from "./group-sessions.ts";
-import { machineBlock } from "./new-session.ts";
+import { takesStopOrders } from "./new-session.ts";
 import type { ListedSession } from "./session-list.ts";
 
 // 過去のセッション（R25）に並べるものの決め方（docs/nd-factory/detail/local-conversation.md の「過去のセッション」）。
@@ -27,7 +27,7 @@ const isLeftover = ({ state, isCurrent, container }: ListedSession): boolean => 
 /** 並べる行と、指示の届かない PC ごとの件数に分ける。届くかは、削除のボタンと同じくマシンだけで決める（画面の通信は削除のボタンが見る） */
 export function pastListOf(sessions: readonly ListedSession[]): PastList {
   const leftovers = sessions.filter(isLeftover);
-  const reachable = (session: ListedSession) => machineBlock(session.machine, null, "unknown") === null;
+  const reachable = (session: ListedSession) => takesStopOrders(session.machine);
   const away = new Map<string, UnreachableMachine>();
   for (const { machine } of leftovers.filter((session) => !reachable(session))) {
     const held = away.get(machine.machine_id);

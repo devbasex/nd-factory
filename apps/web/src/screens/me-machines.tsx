@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-view.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
+import { formatShortDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
@@ -29,6 +30,9 @@ import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { machineNotices } from "./local/machine-notices.ts";
+import { restOf } from "./local/machine-rest.ts";
+import { MachineStop } from "./shared/machine-stop.tsx";
 import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
@@ -317,9 +321,11 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   );
 }
 
-// 最後に受けた時刻。受けたことが無ければその旨
+// 最後に受けた時刻。受けたことが無ければその旨。休ませた PC は休ませた時刻
 function MachineSeen({ machine }: { machine: Machine }) {
-  const { t } = useI18n();
+  const { t, locale, timeZone, now } = useI18n();
+  const { phase, mark } = restOf(machine);
+  if (phase === "rested" && mark !== null) return <>{t("local.rest.state.rested", { at: formatShortDateTime(mark.stopped_at, now(), { locale, timeZone }) })}</>;
   if (machine.last_heartbeat_at === null) return <>{t("local.machines.noHeartbeat")}</>;
   return (
     <>
@@ -330,7 +336,8 @@ function MachineSeen({ machine }: { machine: Machine }) {
 
 type EnvironmentProps = { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void };
 
-// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
+// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）・休ませる・戻す（#1769）。
+// 休ませている間の状態は下の状態の行が出すので、知らせの並びからは外す
 function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps & { onUpdate: () => void }) {
   const { t } = useI18n();
   return (
@@ -353,6 +360,7 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
       )}
       <MachineAlerts
         machine={machine}
+        notices={machineNotices(machine).filter(({ kind }) => kind !== "resting" && kind !== "rested")}
         client={client}
         io={io}
         returnTo={routePath("R19")}
@@ -365,6 +373,7 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
       />
       <AutoUpdate machine={machine} client={client} io={io} reload={reload} />
       <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+      <MachineStop machine={machine} client={client} io={io} returnTo={routePath("R19")} reload={reload} />
     </div>
   );
 }

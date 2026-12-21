@@ -73,6 +73,8 @@
   "machine_concurrency.update": "machine_concurrency.update.json",
   "machine_runtime.update": "machine_runtime.update.json",
   "machine_auto_update.update": "machine_auto_update.update.json",
+  "machine_stops.create": "machine_stops.create.json",
+  "machine_starts.create": "machine_starts.create.json",
   "machine_registrations.get": "machine_registrations.get.json",
   "machine_registrations.create": "machine_registrations.create.json",
   "machine_registrations.confirm_code": "machine_registrations.confirm_code.json",

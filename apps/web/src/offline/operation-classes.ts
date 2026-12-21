@@ -69,6 +69,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "machine_teams.update": ONLINE,
   "machine_concurrency.update": ONLINE,
   "machine_runtime.update": ONLINE,
+  "machine_stops.create": ONLINE,
+  "machine_starts.create": ONLINE,
   "machine_auto_update.update": ONLINE,
   "dev_containers.update": ONLINE,
   "ndf_setting_changes.create": ONLINE,

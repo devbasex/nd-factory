@@ -343,7 +343,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台と SaaS オーナーと SaaS 管理の API を作った。SaaS 管理ページはこれから作る） | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
 | オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。承認を受け、シナリオの定義の形と `requirements.md` の形、質問のカードを 1 つずつ見せる形と「おまかせ」「1 つ戻る」を作った。ほかはこれから作る） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（守りの結果のカードだけを作った。ほかはこれから作る） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
-| 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を受けた。PC のコマンドで休ませる・戻すを作った。フロントの操作と、終了する・切り離すはこれから作る） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
+| 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を受けた。PC のコマンドとフロントで休ませる・戻すを作った。終了する・切り離すはこれから作る） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
 | フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
 | PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を受けた。計測・内訳・段階と、サービスと NDF への受け渡し・判断の要らない片付け・抑制と停止・予備タンクと Docker の起こし直しはできた） | [disk-space.md](disk-space.md)・[detail/storage-reserve.md](detail/storage-reserve.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |

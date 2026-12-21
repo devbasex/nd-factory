@@ -339,6 +339,29 @@ export function stopScript(container: string, repository: string, force: boolean
   return { args: ["exec", container, ...SCRIPT, "stop", repository, String(STOP_WITHIN_SECONDS), ...(force ? ["force"] : [])], timeoutMs: force ? FORCE_STOP_MS : PREPARE_STOP_MS };
 }
 
+/** 止める手順の出力の「step: <段階>」の行を、出るたびに `step` へ渡す読み手。`step` が投げても、出力の読みは続ける */
+export function stepsOut(step: (step: NonNullable<z.infer<typeof sessionStep>>) => void): (text: string) => void {
+  let rest = "";
+  return (text) => {
+    const lines = `${rest}${text}`.split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      const at = line.startsWith(STEP_PREFIX) ? sessionStep.safeParse(line.slice(STEP_PREFIX.length).trim()) : null;
+      try {
+        if (at?.success === true) step(at.data);
+      } catch {
+        // 新しい世代の指示に替わった。手順が終わった後に打ち切る
+      }
+    }
+  };
+}
+
+/** 止める前の支度の打ち切りの印を置く手順（session.sh の interrupt）を打つ `docker` の引数 */
+export const interruptScript = (container: string): string[] => ["exec", container, ...SCRIPT, "interrupt"];
+
+/** 動いているコンテナの中で、保存していないものを数える手順（session.sh の unsaved）を打つ `docker` の引数。読むだけで何も変えない */
+export const unsavedScript = (container: string): string[] => ["exec", container, ...SCRIPT, "unsaved"];
+
 /** 手順の出力の「standby_at: <時刻>」の行から、待機モードに入った時刻。無ければ null */
 function standbyAtOf(stdout: string): string | null {
   const line = stdout.split("\n").find((l) => l.startsWith(STANDBY_PREFIX));
@@ -1639,23 +1662,6 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
-  /** 止める手順の出力を行ごとに読み、「step: <段階>」の行を支度の段階として知らせる */
-  const stepsOut = (step: Step): ((text: string) => void) => {
-    let rest = "";
-    return (text) => {
-      const lines = `${rest}${text}`.split("\n");
-      rest = lines.pop() ?? "";
-      for (const line of lines) {
-        const at = line.startsWith(STEP_PREFIX) ? sessionStep.safeParse(line.slice(STEP_PREFIX.length).trim()) : null;
-        try {
-          if (at?.success === true) step(at.data);
-        } catch {
-          // 新しい世代の指示に替わった。手順が終わった後に打ち切る
-        }
-      }
-    };
-  };
-
   /** 新しい世代の指示が来ていれば、この指示を打ち切る */
   const superseded = (i: SessionInstruction): void => {
     if ((latest.get(i.session_id) ?? 0) > i.generation) throw new Superseded();
@@ -1844,7 +1850,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         latest.set(i.session_id, i.generation);
         // 前の世代の止める手順が支度をしていれば、打ち切りの印を置く。置けなければ、支度が終わるのを待ってから新しい指示に進む
         const prep = preparing.get(i.session_id);
-        if (prep !== undefined && prep.generation < i.generation) void run(["exec", prep.container, ...SCRIPT, "interrupt"]).catch(() => undefined);
+        if (prep !== undefined && prep.generation < i.generation) void run(interruptScript(prep.container)).catch(() => undefined);
         working.add(key);
         const before = tails.get(i.session_id) ?? Promise.resolve();
         tails.set(

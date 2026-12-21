@@ -6,10 +6,11 @@ import type { EditorAccess } from "../local/editors.ts";
 import type { ConnectionApi } from "../local/wake.ts";
 import { type LocalLimits, localLimitsOf } from "./limits.ts";
 import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler } from "./registrations.ts";
+import { machineStartsHandler, machineStopsHandler } from "./machine-stops.ts";
 import { machineAutoUpdateHandler, machineRuntimeUpdateHandler, type ReleasedRuntime, releaseOf } from "./runtime-updates.ts";
 import { machineDownloadsListHandler, machinesCreateHandler, machinesDeleteHandler, machinesListHandler } from "./registry.ts";
 
-// 手元のマシンのモジュール（#399）。この入口は 9 つの操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
+// 手元のマシンのモジュール（#399）。この入口は 11 の操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
 
 export type MachineDeps = {
   readonly limits: LocalLimits;
@@ -55,10 +56,12 @@ export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string
     "machine_registrations.confirm_code": machineRegistrationsConfirmCodeHandler(),
     "machine_runtime.update": machineRuntimeUpdateHandler(deps),
     "machine_auto_update.update": machineAutoUpdateHandler,
+    "machine_stops.create": machineStopsHandler(deps),
+    "machine_starts.create": machineStartsHandler(deps),
   };
 }
 
-const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_registrations.confirm_code", "machine_runtime.update", "machine_auto_update.update"]);
+const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_registrations.confirm_code", "machine_runtime.update", "machine_auto_update.update", "machine_stops.create", "machine_starts.create"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元のマシンの操作でなければ null（認可の読み手が、対象の無い操作として断つ）

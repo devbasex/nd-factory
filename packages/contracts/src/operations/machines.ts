@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, runtimeUpdatePhase, runtimeUpdateProblem } from "../rows/local.ts";
+import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineStopMark, machineStopProgress, runtimeUpdatePhase, runtimeUpdateProblem } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -17,6 +17,7 @@ const { read, human } = ownedBy("#7");
 const { human: humanTeams } = ownedBy("#620");
 const { human: humanConcurrency } = ownedBy("#628");
 const { human: humanUpdate } = ownedBy("#700");
+const { write: writeStop } = ownedBy("#1769");
 
 // プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開するときの理由
 export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
@@ -73,6 +74,14 @@ const machineRow = z.strictObject({
   input_images: z.boolean(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
+  // PC を休ませる（#1769。pc-stop.md の「止めた印」）。supported は、この PC の版がフロントから休ませる・戻す操作を受けられるか。
+  // mark は PC から最後に届いた印の写し（休ませていなければ null）、progress は止める途中の進み（知らせていなければ null）、wanted は PC がまだ受けていない操作
+  stop: z.strictObject({
+    supported: z.boolean(),
+    mark: machineStopMark.nullable(),
+    progress: machineStopProgress.nullable(),
+    wanted: z.enum(["rest", "start"]).nullable(),
+  }),
   // nd ランタイムの更新（#700）。available_version は、この PC の版より新しい配っている版。無ければ null。
   // supported は、この PC の版が画面の操作と自動の更新を受けられるか。auto は自動で更新するか。state は最後の更新
   runtime_update: z.strictObject({
@@ -120,6 +129,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   dev_container_input: false,
   input_images: true,
   response_unverified_at: null,
+  stop: { supported: true, mark: null, progress: null, wanted: null },
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   ...over,
 });
@@ -153,6 +163,8 @@ const CONCURRENCY_FIELDS = z.strictObject({
 
 // 更新を求める入力欄は無い。入れる版はサーバーが決める
 const NO_FIELDS = z.strictObject({});
+// 今すぐ止めるか（区切り・引継ぎ・push と Git の書き込みを待たない）
+const STOP_FIELDS = z.strictObject({ force: z.literal(true).optional() });
 // 自動の更新を使うか
 const AUTO_UPDATE_FIELDS = z.strictObject({ enabled: z.boolean() });
 
@@ -228,5 +240,24 @@ export const MACHINE_OPERATIONS = [
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled: z.boolean() })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled: false } }], edge: [] },
+  }),
+  // PC を休ませる・戻す（#1769。pc-stop.md の「フロントと操作の形」）。元に戻せるので人に限らず、持ち主が範囲に「自分の手元のマシン」を選んだ委任からも呼べる。
+  // 反映先を持たない。指示を残すだけで、止める・戻すのは PC が行い、様子は machines.list の stop で読む
+  writeStop("machine_stops.create", ["F18"], "run", IDEMPOTENT, {
+    fields: STOP_FIELDS,
+    item: itemWith(STOP_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch") })),
+    reasons: [{ code: "runtime_outdated", when: "always", status: 409 }],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
+  }),
+  // generation は、押したときに見えていた印の世代。その後に PC で操作していれば、戻さない
+  writeStop("machine_starts.create", ["F18"], "run", IDEMPOTENT, {
+    fields: NO_FIELDS,
+    item: itemWith(NO_FIELDS, { machine_id: idOf("mch"), generation: machineStopMark.shape.generation, idempotency_key: uuidValue }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch") })),
+    reasons: [{ code: "runtime_outdated", when: "always", status: 409 }],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
 ] as const;

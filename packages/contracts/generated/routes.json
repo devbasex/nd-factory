@@ -519,6 +519,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_stops/create",
+    "operation": "machine_stops.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine_starts/create",
+    "operation": "machine_starts.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_registrations/get",
     "operation": "machine_registrations.get",
     "endpoint": "user"

@@ -89,6 +89,9 @@ import {
   SECRET_TRANSFER_ENTRIES_MAX,
   secretTransferPlanEntry,
   secretTransferResult,
+  machineStopMark,
+  machineStopOrder,
+  machineStopProgress,
 } from "../rows/local.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
@@ -218,7 +221,7 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // mission はミッションのセッション（#1596。セッションごとのブランチと、区切りのコミットの Pull Request とマージ。知らせない版のマシンでは、ミッションのセッションを始められない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -670,21 +673,6 @@ export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
 export const queueOrderResult = z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id, state: z.enum(["applied", "failed"]), text: z.string().max(QUEUE_REASON_MAX).nullable() });
 export type QueueOrderResult = z.infer<typeof queueOrderResult>;
 
-// 利用者が PC を休ませた印（pc-stop.md の「止めた印」）。正本は PC の状態ディレクトリの stop.json で、ハートビートには同じ形の写しを載せる。
-// kind は休ませる・終了する・切り離す、generation は印を書き換えるたびに 1 つ進める世代、from はどこから止めたか、sessions はこの操作で止めたセッション（戻すときに起こすのはこれだけ）、
-// phase は止めている途中・止め終えた・戻している途中（starting。サーバーが sessions の再開を受けるまで）、left は止まったと確かめられなかったコンテナの名前
-export const MACHINE_STOP_LEFT_MAX = SESSION_CONTAINERS_MAX + 1;
-export const machineStopMark = z.strictObject({
-  kind: z.enum(["rest", "quit", "detach"]),
-  generation: z.int().min(1),
-  stopped_at: utcDateTime,
-  from: z.enum(["front", "pc", "os"]),
-  sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX),
-  phase: z.enum(["stopping", "stopped", "starting"]),
-  left: z.array(z.string().min(1).max(128)).max(MACHINE_STOP_LEFT_MAX),
-});
-export type MachineStopMark = z.infer<typeof machineStopMark>;
-
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -709,6 +697,10 @@ export const heartbeatRequest = z
     dev_container_input: z.boolean().optional(),
     // 利用者が PC を休ませた印の写し。印がある間は毎回載せる。この項目を知らない前の版は載せない
     stop: machineStopMark.optional(),
+    // フロントから受けた休ませる・戻す操作の、止める途中の進みと失敗。印（stop）は strictObject で前の版の API が知らない項目を断るので、分けて載せる
+    stop_progress: machineStopProgress.optional(),
+    // 応答の stop_wanted を受けた ID。サーバーは、同じ ID の指示を消す
+    stop_taken: uuid.optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -818,6 +810,8 @@ export const heartbeatResponse = z.object({
   // 受けた止めた印の世代。戻している途中（starting）の印は、Docker の状態を読めた回にだけ、止めたセッションの再開を書いてから載せる。
   // nd ランタイムは、自分の印の世代と同じなら印を消す（違えば、受けた後に印を書き換えたので残す）
   stop_seen: z.int().min(1).optional(),
+  // フロントから受けて、まだ PC が受けていない休ませる・戻す操作（pc-stop.md の「止めた印」）。受けた ID が届くまで毎回載せる
+  stop_wanted: machineStopOrder.optional(),
   // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
   // この項目を知らない前の API は載せず、nd ランタイムは定義の既定値（Off）を使う
   feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),
@@ -1048,7 +1042,7 @@ export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["r
 
 // WebSocket の通知。input は渡す前の入力があること、session はセッションのコンテナの指示があること、auth は NDF の認証のログインがあること、
 // update は持ち主が nd ランタイムの更新を求めたこと、settings は持ち主が ndf設定の画面で見る場所を開いたか、設定を変えたこと、wake は見ている人が来たことだけを知らせる
-export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth", "update", "settings"]) });
+export const socketMessage = z.strictObject({ type: z.enum(["wake", "input", "session", "auth", "update", "settings", "stop"]) });
 export type SocketMessage = z.infer<typeof socketMessage>;
 
 // ---- 収集コンテナとのやりとり（nd ランタイムと収集コンテナの間の形。サービスへは送らない） ----

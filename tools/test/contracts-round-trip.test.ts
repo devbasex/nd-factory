@@ -151,6 +151,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_concurrency.update",
   "machine_runtime.update",
   "machine_auto_update.update",
+  "machine_stops.create",
+  "machine_starts.create",
   "machine_downloads.list",
   "machine_registrations.confirm_code",
   "machine_registrations.create",

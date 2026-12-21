@@ -411,7 +411,7 @@
       "hand_failed": "Issue を作成できませんでした。出力を読み、GitHub のログインと送信先の権限を確認してから、やり直してください",
       "hand_unknown": "Issue を作成したかを確認できませんでした。二重に作成しないよう、自動ではやり直しません。送信先の GitHub で確認してください",
       "resume_refused": "再起動のために止めましたが、再開できませんでした。「再開」を押すと、断った理由を確認できます",
-      "machine_stopped": "このPC は休ませています。PC で `node nd-runtime.mjs start` を実行して戻してから、やり直してください",
+      "machine_stopped": "このPC は休ませています。所有PC の「戻す」か、PC で `node nd-runtime.mjs start` を実行して戻してから、やり直してください",
       "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます",
       "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください"
     }
@@ -2684,7 +2684,9 @@
       "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）",
       "dockerUnavailable": "コンテナの中の会話を集められません（Docker を使えません）",
       "responseUnverified": "{{at}} に、PC が署名を検証できない応答を受け、使わずに破棄しました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
-      "updateSteps": "更新の手順"
+      "updateSteps": "更新の手順",
+      "resting": "休ませています。止め終えるまで、新しいセッションは始めません",
+      "rested": "休止中（{{at}} から）"
     },
     "runtimeUpdate": {
       "action": "更新する",
@@ -2752,7 +2754,8 @@
       "pin": "左ペインに固定",
       "unpin": "固定を解除",
       "pinned": "固定",
-      "remove": "左ペインに表示しない"
+      "remove": "左ペインに表示しない",
+      "rested": "休止中"
     },
     "start": {
       "title": "新しいセッション",
@@ -2796,7 +2799,8 @@
         "dockerNotRestarted": "Docker がディスクの満杯で止まり、自動では起動できませんでした",
         "authReading": "NDF の認証を確認しています",
         "authMissing": "必須の NDF の認証（GitHub と Claude アカウント）がそろっていません",
-        "teamOff": "このチームでの使用がオフです"
+        "teamOff": "このチームでの使用がオフです",
+        "rested": "休ませています。所有PC の「戻す」で戻すと使えます"
       },
       "prep": {
         "heading": "セッションを準備しています",
@@ -2939,7 +2943,8 @@
         "offline": "オフライン",
         "paused": "一時停止中",
         "pending": "登録待ち",
-        "suspended": "利用停止中"
+        "suspended": "利用停止中",
+        "rested": "休止中"
       },
       "noHeartbeat": "PC からの接続はまだありません",
       "containerNote": "コンテナの区別は表示のためのものです。このPCの会話を読めるのは、PC を登録した人だけです",
@@ -3625,6 +3630,49 @@
       "saved": "名前を変更しました",
       "copyShortId": "短いセッション ID {{id}} をコピー",
       "copyShortIdItem": "ID {{id}} をコピー"
+    },
+    "rest": {
+      "aSession": "セッション",
+      "asked": "休ませる操作を送りました",
+      "forced": "今すぐ止める操作を送りました",
+      "started": "戻す操作を送りました",
+      "action": "このPC を休ませる",
+      "lead": "全セッションを続きから始められる形で止め、コンテナを止めます。「戻す」で、今動いているセッションだけが再開します",
+      "unsupported": "このPC の nd ランタイムは、フロントから休ませられないバージョンです。上の手順で更新すると使えます。PC では `nd-runtime stop` で休ませられます",
+      "offline": "PC に接続すると始めます",
+      "done": "完了",
+      "waiting": "待っているもの: {{session}} の {{command}}（Git の書き込みが終わるまで止めません）",
+      "failed": "止められませんでした。PC で Docker が動いているかを確認してから、もう一度休ませてください",
+      "left": "残り 最長 {{minutes}} 分の見込み。待つ間も PC は使えます",
+      "nowLead": "待てないとき: 今すぐ止めると、次のものが失われることがあります",
+      "now": "今すぐ止める",
+      "again": "もう一度休ませる",
+      "resumeOnly": "戻すと、止める前に動いていた {{sessions}} だけを再開します。休止中は異常の知らせを出しません",
+      "resumeNone": "止める前に動いていたセッションは無いので、戻しても再開するものはありません。休止中は異常の知らせを出しません",
+      "notStopped": "止まったと確認できなかったコンテナがあります: {{names}}",
+      "fromPc": "PC からは `nd-runtime start` でも戻せます",
+      "start": "戻す",
+      "state": {
+        "running": "動いています",
+        "asking": "休ませる操作を PC に伝えています",
+        "stopping": "止めています",
+        "rested": "休止中（{{at}} から）",
+        "starting": "戻しています"
+      },
+      "steps": {
+        "refuse": "新しい着手を断る",
+        "tell": "サーバーに知らせる",
+        "settle": "動いている工程を区切る",
+        "handoff": "会話と計画の引継ぎを残す",
+        "push": "変更が残ることを確認する",
+        "stop": "コンテナを止めて確認する"
+      },
+      "lost": {
+        "unsettled": "区切っていない工程: {{session}}",
+        "git": "Git の書き込みの途中: {{session}} の {{command}}",
+        "commits": "push していないコミット: {{commits}}",
+        "none": "失われうるものはありません"
+      }
     }
   },
   "externalLink": {

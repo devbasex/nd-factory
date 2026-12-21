@@ -1,6 +1,7 @@
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { isResting } from "./machine-rest.ts";
 import { containerKey } from "./session-list.ts";
 
 // 新しいセッション（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）の、画面を持たない判定。
@@ -10,7 +11,7 @@ type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 /** マシンを選べない理由。null は選べる */
-export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "storageReserving" | "dockerNotRestarted" | "authReading" | "authMissing" | "teamOff";
+export type MachineBlock = "rested" | "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "storageReserving" | "dockerNotRestarted" | "authReading" | "authMissing" | "teamOff";
 
 /** 必須の NDF の認証がそろっているか。reading は読んでいる途中、unknown は読めなかった */
 export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
@@ -18,11 +19,13 @@ export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
 export type MachineChoice = { machine: MachineRow; block: MachineBlock | null };
 
 /**
- * マシンを使えない理由。直す順（つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを返す。
+ * マシンを使えない理由。直す順（休ませている → つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを返す。
+ * 休ませている（rested）PC は、始める・再開・再起動だけを止め、停止と削除は止めない（呼ぶ側が見分ける。pc-stop.md の「自動では動き出さない」）。
  * teamId が null なら使用するチームを、auth が unknown なら NDF の認証を見ない
  */
 export function machineBlock(machine: MachineRow, teamId: string | null, auth: MachineAuth): MachineBlock | null {
   if (machine.state === "pending" || machine.state === "suspended") return machine.state;
+  if (isResting(machine) || machine.stop?.wanted === "rest") return "rested";
   if (machine.state !== "online") return "offline";
   if (machine.paused) return "paused";
   if (machine.runtime_outdated) return "outdated";
@@ -51,6 +54,7 @@ export function machineChoices(machines: readonly MachineRow[], teamId: string |
 
 /** 理由の文言のキー */
 export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
+  rested: "local.start.block.rested",
   offline: "local.start.block.offline",
   pending: "local.start.block.pending",
   suspended: "local.start.block.suspended",
@@ -64,6 +68,12 @@ export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
   authReading: "local.start.block.authReading",
   authMissing: "local.start.block.authMissing",
   teamOff: "local.start.block.teamOff",
+};
+
+/** 止める・削除するのに、マシンが指示を受けられるか。休ませている PC も、止める・削除する指示は行う */
+export const takesStopOrders = (machine: MachineRow): boolean => {
+  const block = machineBlock(machine, null, "unknown");
+  return block === null || (block === "rested" && machine.state === "online");
 };
 
 /** 空いているメモリを GB で出す（小数 1 桁）。知らせていなければ null */

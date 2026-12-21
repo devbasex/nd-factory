@@ -49,6 +49,20 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
 };
 
 describe("始める・停止・再開・削除", () => {
+  it("休ませている PC と、休ませる操作をまだ受けていない PC では、始める・再開を machine_stopped で断り、停止はできる（#1769）", async () => {
+    const at = setup();
+    const session = await at.running();
+    const mark: NonNullable<MachineRow["stop"]>["mark"] = { kind: "rest", generation: 3, stopped_at: "2026-12-21T03:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [] };
+    at.machine(MCH, OWNER, { containers: "ready", stop: { mark, progress: null, received_at: "2026-12-21T03:30:00.000Z" } });
+    expect(await at.create()).toEqual(refusal(409, "machine_stopped"));
+    expect(await at.change("stop", session)).toMatchObject({ ok: true });
+    at.machine(MCH, OWNER, { containers: "ready", stop_wanted: { order: { kind: "rest", order_id: uuid(7), force: false }, at: "2026-12-21T03:30:00.000Z" } });
+    expect(await at.create()).toEqual(refusal(409, "machine_stopped"));
+    // 戻している途中は、もう休ませていない
+    at.machine(MCH, OWNER, { containers: "ready", stop: { mark: { ...mark, phase: "starting" }, progress: null, received_at: "2026-12-21T03:30:00.000Z" } });
+    expect(await at.create()).toMatchObject({ ok: true });
+  });
+
   it("始めると指示が残り、段階が一覧に出て、終わると動いている状態になる", async () => {
     const at = setup();
     const session = await at.created();

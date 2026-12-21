@@ -169,7 +169,7 @@ import {
   type SnapshotContainer,
   type SnapshotSession,
 } from "./status.ts";
-import { isMachineStopped, settleStart, type StopMark, stopMarkCopy } from "./pc-stops.ts";
+import { createStopOrders, isMachineStopped, settleStart, type StopMark, stopMarkCopy } from "./pc-stops.ts";
 import { watchFiles } from "./tail.ts";
 import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, type TerminalRole, terminalRoleOf, typeCommand } from "./terminal.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
@@ -390,7 +390,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     dir,
     io,
     ctx,
-    busy: () => sessionContainers.busy() || ndfAuths.busy(),
+    busy: () => sessionContainers.busy() || ndfAuths.busy() || stopOrders.busy(),
     now,
     sleep: updateWaker.wait,
     signal,
@@ -769,6 +769,29 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     logger,
   });
   const keeper = reserveKeeper;
+  /** 休ませた印か、止める途中の進みが変わって、まだサーバーに知らせていない（pc-stop.md） */
+  let stopDue = false;
+  const stopChanged = (): void => {
+    stopDue = true;
+    waker.wake();
+  };
+  const stopOrders = createStopOrders(
+    {
+      dir,
+      machineId: initial.machine_id ?? "",
+      collectorName: collector.name,
+      docker: async (args, opts) => await rawSessionDocker(args, { ...opts, ...(signal === undefined ? {} : { signal }) }),
+      reserveReady: async () => keeper.allowed(),
+      // 端末へ出す文は、常駐では出さない。フロントは印と進みから文を作る
+      out: () => undefined,
+      now,
+      wait: async (ms) => await sleep(ms),
+      ...(signal === undefined ? {} : { signal }),
+    },
+    stopChanged,
+    (kind) => log("pc_stop_failed", { kind }),
+  );
+  void stopOrders.recover();
   let sessionInstructionsDue = false;
   /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
   const editorLinks = createEditorLinks({
@@ -984,6 +1007,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     else if (type === "auth") authLoginsDue = true;
     else if (type === "update") runtimeUpdateDue = true;
     else if (type === "settings") settingsAsked = true;
+    else if (type === "stop") stopDue = true;
     else wakePending = true;
     waker.wake();
   };
@@ -1331,6 +1355,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const connected = socket.handle?.connected() === true;
     const unreported =
       (!paused && changedQueues().length > 0) ||
+      stopDue ||
       devContainersDue() ||
       devInput !== sentDevInput ||
       waitingNow() !== sentWaiting ||
@@ -1794,6 +1819,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     runTalks.accept(response.run_talk_viewed);
     wantedApprovals = response.approvals_wanted ?? [];
     if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
+    if (response.stop_wanted !== undefined) stopOrders.accept(response.stop_wanted);
     if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
     featureFlags.accept(response.feature_flags);
     placeInSessions(response, sessions);
@@ -1805,10 +1831,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
   };
 
+  /** 休ませた印の写しと、止める途中の進みと、受けた指示の ID */
+  const stopFacts = (mark: StopMark | null): Pick<HeartbeatRequest, "stop" | "stop_progress" | "stop_taken"> => {
+    const progress = stopOrders.progress(mark);
+    const taken = stopOrders.taken();
+    return { ...(mark === null ? {} : { stop: mark }), ...(progress === null ? {} : { stop_progress: progress }), ...(taken === undefined ? {} : { stop_taken: taken }) };
+  };
+
   /** ハートビートの要求。変わったものと、送っていない結果だけを足す */
-  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[], stop: StopMark | null): HeartbeatRequest => ({
+  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[], stop: Pick<HeartbeatRequest, "stop" | "stop_progress" | "stop_taken">): HeartbeatRequest => ({
     ...base,
-    ...(stop === null ? {} : { stop }),
+    ...stop,
     ...(containers === undefined ? {} : { containers }),
     ...(queues.length === 0 ? {} : { queues }),
     ...(orderResults.length === 0 ? {} : { queue_order_results: orderResults }),
@@ -1857,7 +1890,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     const queues = paused ? [] : changedQueues();
     const orderResults = [...queueOrders.results()];
     // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
-    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, await stopMarkCopy(dir));
+    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults, stopFacts(await stopMarkCopy(dir)));
+    // 送る間に変わった分は、次の回で送る
+    stopDue = false;
     // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
     editorLinks.follow(organizerStates(body.sessions));
     const sentAt = now();
@@ -1867,14 +1902,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     settingsAsked = false;
     const result = await sendSigned("heartbeats/create", body, ctx);
     await updater.responded(result);
-    if (result.kind !== "ok") return handleFailure(result);
+    if (result.kind !== "ok") {
+      stopDue ||= body.stop !== undefined || body.stop_taken !== undefined;
+      return handleFailure(result);
+    }
     lastHeartbeatAtMs = sentAt;
     if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
     rememberReported(body.sessions, containers);
     observeStandby(containers);
     const response = heartbeatResponse.safeParse(result.body).data;
     // サーバーが止めたセッションの再開を受けたので、戻している途中の印を消す
-    if (response?.stop_seen !== undefined) await settleStart(dir, response.stop_seen);
+    if (response?.stop_seen !== undefined && (await settleStart(dir, response.stop_seen))) stopChanged();
+    if (body.stop_taken !== undefined) stopOrders.sent(body.stop_taken);
     if (response !== undefined) applyHeartbeatResponse(response, containers?.sessions ?? []);
     markHeartbeatSent(body, orderResults);
     await persist();

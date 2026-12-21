@@ -5,10 +5,12 @@ import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
+import { hiddenContainers } from "../local/consultations.ts";
 import { localReadAllowed } from "../local/visibility.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
+import { withoutHidden, wakeStops } from "./machine-stops.ts";
 import { wakeRequested } from "./runtime-updates.ts";
 import { closeEditors } from "../local/editors.ts";
 
@@ -85,8 +87,10 @@ export function machinesListHandler(deps: MachineDeps): Handler {
     const last = page.at(-1);
     const nowMs = ctx.clock.epochMs();
     await wakeRequested(deps, ctx, page);
+    await wakeStops(deps, ctx, page);
+    const hidden = await hiddenContainers(ctx, page.filter((row) => row.stop !== undefined).map((row) => row.machine_id));
     return {
-      result: { ok: true, items: page.map((row) => machineView(row, deps.limits, nowMs, deps.release?.version ?? null)), next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },
+      result: { ok: true, items: page.map((row) => withoutHidden(machineView(row, deps.limits, nowMs, deps.release?.version ?? null), hidden)), next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },
       writes: [],
     };
   };

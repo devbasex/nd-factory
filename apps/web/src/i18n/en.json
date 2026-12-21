@@ -411,7 +411,7 @@
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
       "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
-      "machine_stopped": "This PC is resting. Run `node nd-runtime.mjs start` on the PC to bring it back, then try again",
+      "machine_stopped": "This PC is resting. Bring it back with “Bring back” in My PCs, or run `node nd-runtime.mjs start` on the PC, then try again",
       "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
       "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
@@ -2684,7 +2684,9 @@
       "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running)",
       "dockerUnavailable": "Conversations inside containers cannot be collected (Docker is unavailable)",
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
-      "updateSteps": "How to update"
+      "updateSteps": "How to update",
+      "resting": "This PC is being rested. No new sessions start until it finishes stopping",
+      "rested": "Resting (since {{at}})"
     },
     "runtimeUpdate": {
       "action": "Update",
@@ -2752,7 +2754,8 @@
       "pin": "Pin to the left pane",
       "unpin": "Unpin",
       "pinned": "Pinned",
-      "remove": "Hide from the left pane"
+      "remove": "Hide from the left pane",
+      "rested": "Resting"
     },
     "start": {
       "title": "New session",
@@ -2796,7 +2799,8 @@
         "dockerNotRestarted": "Docker stopped because the disk was full and could not be started automatically",
         "authReading": "Checking NDF authentication",
         "authMissing": "Required NDF authentication (GitHub and a Claude account) is incomplete",
-        "teamOff": "Use for this team is turned off"
+        "teamOff": "Use for this team is turned off",
+        "rested": "This PC is resting. Bring it back with “Bring back” in My PCs to use it"
       },
       "prep": {
         "heading": "Preparing the session",
@@ -2939,7 +2943,8 @@
         "offline": "Not connected",
         "paused": "Paused",
         "pending": "Waiting for registration",
-        "suspended": "Suspended"
+        "suspended": "Suspended",
+        "rested": "Resting"
       },
       "noHeartbeat": "No connection from the machine yet",
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
@@ -3625,6 +3630,49 @@
       "saved": "Name changed",
       "copyShortId": "Copy short session ID {{id}}",
       "copyShortIdItem": "Session ID {{id}}"
+    },
+    "rest": {
+      "aSession": "a session",
+      "asked": "Sent the request to rest this PC",
+      "forced": "Sent the request to stop now",
+      "started": "Sent the request to bring this PC back",
+      "action": "Rest this PC",
+      "lead": "Stops every session so it can continue later, then stops the containers. “Bring back” resumes only the sessions running now",
+      "unsupported": "The nd runtime on this PC cannot be rested from here. Update it with the steps above to use this. On the PC, `nd-runtime stop` rests it",
+      "offline": "Starts when the PC connects",
+      "done": "done",
+      "waiting": "Waiting for: {{command}} in {{session}} (does not stop until Git finishes writing)",
+      "failed": "Could not stop. Check that Docker is running on the PC, then rest it again",
+      "left": "At most {{minutes}} min left. You can keep using the PC while waiting",
+      "nowLead": "If you cannot wait: stopping now may lose the following",
+      "now": "Stop now",
+      "again": "Rest again",
+      "resumeOnly": "Bringing it back resumes only {{sessions}}, which were running before. No problem alerts are shown while resting",
+      "resumeNone": "No sessions were running before, so bringing it back resumes nothing. No problem alerts are shown while resting",
+      "notStopped": "Some containers could not be confirmed as stopped: {{names}}",
+      "fromPc": "On the PC, `nd-runtime start` also brings it back",
+      "start": "Bring back",
+      "state": {
+        "running": "Running",
+        "asking": "Sending the rest request to the PC",
+        "stopping": "Stopping",
+        "rested": "Resting (since {{at}})",
+        "starting": "Bringing back"
+      },
+      "steps": {
+        "refuse": "Refuse new work",
+        "tell": "Tell the server",
+        "settle": "Pause running steps at a safe point",
+        "handoff": "Leave the handoff for conversations and plans",
+        "push": "Check that changes are kept",
+        "stop": "Stop the containers and confirm"
+      },
+      "lost": {
+        "unsettled": "Step not paused at a safe point: {{session}}",
+        "git": "Git write in progress: {{command}} in {{session}}",
+        "commits": "Unpushed commits: {{commits}}",
+        "none": "Nothing would be lost"
+      }
     }
   },
   "externalLink": {

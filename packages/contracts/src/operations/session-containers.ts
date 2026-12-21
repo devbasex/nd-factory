@@ -277,7 +277,10 @@ const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always
 // マシンの nd ランタイムが、相談のセッションを扱えない古い版
 const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
 
-const START_REASONS = [UNAVAILABLE, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
+// 利用者が PC を休ませている（pc-stop.md の「自動では動き出さない」）
+const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always" } as const;
+
+const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
 // セッションのエディター。開くと、ブラウザー用の接続チケットを 1 回だけ返す（サーバーは SHA-256 の要約値だけを持つ）。
 // ticket は 60 秒で切れ、エディターのページが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない

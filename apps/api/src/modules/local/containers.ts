@@ -39,6 +39,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../machines/limits.ts";
+import { isResting } from "../machines/machine-stops.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { readMachine, readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
@@ -127,6 +128,8 @@ async function startable(ctx: HandlerContext, machine: MachineRow, projectId: st
   const allowed = await allowedRepository(ctx.db, machine, projectId, repository);
   if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
   const { teamId } = allowed;
+  // 休ませている PC は、つながっていなくても、戻せば始められる
+  if (isResting(machine)) return refuse(409, "machine_stopped");
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true || machine.containers !== "ready") return refuse(409, "containers_unavailable");
   return {
     teamId,
