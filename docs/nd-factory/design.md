@@ -321,7 +321,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | フロント（チャットモード）の作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方) と [mock/](mock/README.md) |
-| セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を受けた） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を受けた設計) と [mock/](mock/README.md#エディターのモックを見る) |
+| セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を受けた。フロントのパネルと中継のファイルの操作はできた。code-server とエディターのオリジンを消すのはこれから） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を受けた設計) と [mock/](mock/README.md#エディターのモックを見る) |
 | 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を受けた） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
@@ -345,11 +345,11 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | フロントのアクションと確認のダイアログを減らす（設計の承認を受けた） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
 | 会話の入力欄の音声入力 | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
 | フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台と SaaS オーナーと SaaS 管理の API を作った。SaaS 管理ページはこれから作る） | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
-| オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。設計の承認を待つ） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
+| オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。承認を受け、シナリオの定義の形と `requirements.md` の形を作った。ほかはこれから作る） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（守りの結果のカードだけを作った。ほかはこれから作る） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
 | 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を待つ） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
 | フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
-| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を受けた。計測と段階はできた） | [disk-space.md](disk-space.md) |
+| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を受けた。計測と段階・判断の要らない片付け・抑制と停止はできた） | [disk-space.md](disk-space.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |
@@ -471,7 +471,7 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | 番号 | 文書 |
 | --- | --- |
 | 1〜10 | この文書の [主な決定と理由](#主な決定と理由)。189〜191 は 2026-12-18 に廃した。提供の段階の区切り（184）は [要求定義書](requirements.md#提供の段階) |
-| 20〜39・120〜139 | フロントの詳細設計書の本文。[ルートと手数](detail/web-routes.md)（20〜22・24・38）・[承認の確認](detail/web-screens.md#承認の流れ)（23）・[部品と幅・国際化・見本](detail/web-foundation.md)（25〜27・34〜37・39）・[オフライン](detail/web-data.md)（28〜30・32・33）・[ログイン情報の保存](detail/signin.md#ログイン情報の保存)（31）・[メンバーの見え方](detail/users-and-teams.md#画面の決まり)（120） |
+| 20〜39・120〜139 | フロントの詳細設計書の本文。[ルートと手数](detail/web-routes.md)（20〜22・24・38）・[承認の確認](detail/web-screens.md#承認の流れ)（23）・[部品と幅・国際化・見本](detail/web-foundation.md)（25〜27・34〜37・39）・[オフライン](detail/web-data.md)（28〜30・32・33）・[ログイン情報の保存](detail/signin.md#ログイン情報の保存)（31）・[メンバーの見え方](detail/users-and-teams.md#フロントの決まり)（120） |
 | 40・41・43〜47・55・56 | [スキーマの正本](detail/contracts.md) |
 | 48〜54・57・156・157 | [API の起点と認可](detail/api.md#決めたことと理由) |
 | 67 | [実行の場所](detail/execution.md)。64〜66・68・69 は 2026-12-18 に廃した |
