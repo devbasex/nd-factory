@@ -65,9 +65,15 @@ test("会話の末尾を見ている状態で、実行中の件数と今の工�
   const world = await open(page, 2);
   await expect(band(page)).toContainText("実行中 1");
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
-  const step = isWide(page) ? row(page).locator('[data-line="state"]') : band(page).locator('[data-part="band-step"]');
-  await expect(step).toContainText("コードを書く");
-  await expect(step).toContainText("2 / 4");
+  // 広い幅では行のラベル（工程の ID と進み）を、ツールチップで工程の名前を読む（#1674）
+  const step = isWide(page) ? row(page).locator(".nd-run-label") : band(page).locator('[data-part="band-step"]');
+  if (isWide(page)) {
+    await expect(step).toHaveText("step-2 2/4");
+    await expect(step).toHaveAttribute("title", /コードを書く ・ 2 \/ 4/);
+  } else {
+    await expect(step).toContainText("コードを書く");
+    await expect(step).toContainText("2 / 4");
+  }
   // スマートフォンの幅では、帯は件数だけを出し、今の工程の文は押して開く進捗のパネルで読む（#1270）
   if (page.viewportSize()!.width < 640) await expect(step).toBeHidden();
   else await expect(step).toBeInViewport({ ratio: 1 });
@@ -91,8 +97,13 @@ test("会話の末尾を見ている状態で、実行中の件数と今の工�
   expect((await new AxeBuilder({ page }).include('[data-part="queue-band"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 
   world.replies["session_queues.list"] = listOf([runOnly(3)]);
-  await expect(step).toContainText("検査する", { timeout: 15_000 });
-  await expect(step).toContainText("3 / 4");
+  if (isWide(page)) {
+    await expect(step).toHaveText("step-3 3/4", { timeout: 15_000 });
+    await expect(step).toHaveAttribute("title", /検査する ・ 3 \/ 4/);
+  } else {
+    await expect(step).toContainText("検査する", { timeout: 15_000 });
+    await expect(step).toContainText("3 / 4");
+  }
 });
 
 for (const [name, at, label] of [["今の NDF", 2, "コードを書く"], ["工程ごとの経過を返さない前の NDF", null, "step-2"]] as const) {
@@ -419,22 +430,24 @@ function elsewhere() {
   return { ...base, queue: { ...base.queue, status_version: "1", state: "running", concurrency: 2, command: "supervisor", order: true, items, runs } };
 }
 
-test("ほかの PC が流している Issue は、進行中に 1 行ずつ「ほかの PC が実行中」と工程を添えて出し、待機中と実行中の数に入れない（#1658）", async ({ page }) => {
+test("ほかの PC が流している Issue は、「ほかの PC が実行中」の組に 1 行ずつ工程を添えて出し、進行中・待機中と実行中の数に入れない（#1658・#1674）", async ({ page }) => {
   const world = await open(page, 2);
   world.replies["session_queues.list"] = listOf([elsewhere()]);
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
   const body = panel(page).locator(".nd-panel-body");
   const card = (name: string) => body.locator(`section[data-card="${name}"]`);
-  await expect(card("moving").locator("[data-entry]")).toHaveCount(3);
+  await expect(card("moving").locator("[data-entry]")).toHaveCount(1);
+  await card("elsewhere").locator(":scope > details > summary").click();
+  await expect(card("elsewhere").locator("[data-entry]")).toHaveCount(2);
   for (const n of [6674, 6675]) {
     const one = body.locator(`[data-entry="plugins/#${n}"]`);
     await expect(one).toHaveCount(1);
-    await expect(card("moving").locator(`[data-entry="plugins/#${n}"] [data-line="state"]`)).toHaveText("ほかの PC が実行中 ・ merge");
+    await expect(card("elsewhere").locator(`[data-entry="plugins/#${n}"] [data-line="state"]`)).toHaveText("ほかの PC が実行中 ・ merge");
     await expect(one.locator('[data-part="order-handle"]')).toHaveCount(0);
   }
   await expect(card("waiting").locator("[data-entry]")).toHaveCount(1);
   await expect(card("waiting").locator('[data-entry="plugins/#6680"]')).toBeVisible();
-  await expect(body.locator('[data-part="queue-slots"]')).toContainText("実行中 1 / 2");
+  await expect(body.locator('[data-part="queue-count"]')).toHaveText("実行中 1 / 2");
   await expect(body.locator('[data-part="queue-over"]')).toHaveCount(0);
   expect(await smallTargets(page)).toEqual([]);
 });

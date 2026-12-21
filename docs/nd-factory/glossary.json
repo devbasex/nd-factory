@@ -849,13 +849,13 @@
     {
       "term": "命令の候補",
       "context": "local",
-      "meaning": "会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない（承認を待つ設計）",
+      "meaning": "会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "許す命令",
       "context": "local",
-      "meaning": "フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない（承認を待つ設計）",
+      "meaning": "フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない。端末へ打ち込む道はまだ作っていない",
       "source": "docs/nd-factory/detail/machine-inputs.md"
     },
     {
@@ -1125,6 +1125,13 @@
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
+      "term": "CI・マージ待ち",
+      "identifier": "ci_merge",
+      "context": "execution",
+      "meaning": "`ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "マージ後の確認待ち",
       "identifier": "human_work",
       "context": "execution",
@@ -1316,7 +1323,7 @@
     {
       "term": "パネル",
       "context": "platform",
-      "meaning": "パネルの配置の中で、タブ 1 つで開く中身の単位。種類はセッション・チャット・進捗・問い合わせ・エディター・設定・文書（後からターミナル）と、サイドバーに出す作業場所・検索（#1679）。設計の承認を待っている",
+      "meaning": "パネルの配置の中で、タブ 1 つで開く中身の単位。種類はセッション・チャット・進捗・問い合わせ・エディター・設定・文書（後からターミナル）と、サイドバーに出す作業場所・検索（#1679）",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
@@ -1346,13 +1353,13 @@
     {
       "term": "アクティビティバー",
       "context": "platform",
-      "meaning": "1024 px と 640〜1023 px の幅で、フロントの左端に固定する縦のアイコンの列。VS Code の Activity Bar に当たり、サイドバーの中身（セッション・作業場所・検索）を切り替え、今の中身のアイコンをもう一度押すとサイドバーを畳む。下端の歯車で設定のパネルを開く。パネルの配置の外に置き、動かせない（設計の承認を待っている。#1679）",
+      "meaning": "1024 px と 640〜1023 px の幅で、フロントの左端に固定する縦のアイコンの列。VS Code の Activity Bar に当たり、サイドバーの中身（セッション・作業場所・検索）を切り替え、今の中身のアイコンをもう一度押すとサイドバーを畳む。下端の歯車で設定のパネルを開く。パネルの配置の外に置き、動かせない（#1679）",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
       "term": "サイドバー",
       "context": "platform",
-      "meaning": "アクティビティバーの右に置く、タブの列の代わりに中身の題を出すパネルの組。セッション・作業場所（今見ている会話のセッションのファイルのツリー）・検索のどれか 1 つを出し、畳むことと幅を変えることができる。中身はほかのパネルと同じく別の組へ動かせる（設計の承認を待っている。#1679）",
+      "meaning": "アクティビティバーの右に置く、タブの列の代わりに中身の題を出すパネルの組。セッション・作業場所（今見ている会話のセッションのファイルのツリー）・検索のどれか 1 つを出し、畳むことと幅を変えることができる。中身はほかのパネルと同じく別の組へ動かせる（#1679）",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
@@ -1766,7 +1773,7 @@
     {
       "term": "読む資料",
       "context": "judgment",
-      "meaning": "承認と問い合わせのページが、判断の根拠として読む順に並べるタイトルつきのリンク。取り次ぎの資料では、GitHub で開けるファイル・Issue と PR・コミットだけを指し、実物から取った中身（変わるファイル・CI の結果・抜粋など）をリンクの下に出す",
+      "meaning": "承認と問い合わせのページが、判断の根拠として読む順に並べるタイトルつきのリンク。取り次ぎの資料では、共有文書に出したモックと、GitHub で開けるファイル・Issue と PR・コミットだけを指し、実物から取った中身（変わるファイル・CI の結果・抜粋など）をリンクの下に出す",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -1891,6 +1898,66 @@
       "context": "local",
       "meaning": "会話の入力欄のマイクのボタンで話し、ブラウザーの音声認識が返した文字を欄へ入れること。自動では送らず、人が読んで直してから送る。nd-factory は音声を受け取らず残さない（設計の承認を待つ。#1605）",
       "source": "docs/nd-factory/voice-input.md"
+    },
+    {
+      "term": "フィーチャートグル",
+      "context": "platform",
+      "meaning": "機能を環境ごとに On/Off する仕組みと、その 1 つ 1 つ（フラグ）。名前・既定値（Off）・種類（リリース・運用）・片付けの期限は `packages/contracts` に、環境の値はその環境のテーブル `db-saas` に置き、API が全体と利用者の段から評価する。評価の口は OpenFeature の SDK（設計の承認を待つ。#1686）",
+      "source": "docs/nd-factory/feature-toggles.md"
+    },
+    {
+      "term": "SaaS オーナー",
+      "context": "identity",
+      "meaning": "nd-factory の 1 つの環境（設置）を運営する利用者。SaaS 管理ページを使え、ほかの利用者を SaaS オーナーにする・外すことができる。最初の SaaS オーナーはその環境で最初に作られた利用者で、最後の 1 人は外せない。チームのオーナー（席の役割）とは別のもの（設計の承認を待つ。#1686）",
+      "source": "docs/nd-factory/feature-toggles.md"
+    },
+    {
+      "term": "SaaS 管理ページ",
+      "context": "identity",
+      "meaning": "設定の区分「SaaS 管理」（R26 `/admin`）。SaaS オーナーにだけ出し、フィーチャートグル・SaaS オーナー・操作の記録の項目を持つ。ほかの人には区分があることも伝えない（設計の承認を待つ。#1686）",
+      "source": "docs/nd-factory/feature-toggles.md"
+    },
+    {
+      "term": "オンボーディング",
+      "context": "project",
+      "meaning": "シナリオを選んで問いに答えると、リポジトリの作成・聞き取り・掘り下げ・要件の案・最初の Issue まで進み、開発が始まる流れ。ミッションのセッションの会話で行う。サインイン直後の「セットアップ」とは別のもの（設計の承認を待つ。#1691）",
+      "source": "docs/nd-factory/onboarding.md"
+    },
+    {
+      "term": "シナリオ",
+      "context": "project",
+      "meaning": "オンボーディングの進め方の定義。作るものの種類（ブラウザのゲーム・スマホのゲーム・自由）ごとに 1 つのファイルで、問いの順・掘り下げの観点・要件の見出しを持つ（設計の承認を待つ。#1691）",
+      "source": "docs/nd-factory/onboarding.md"
+    },
+    {
+      "term": "掘り下げ",
+      "context": "project",
+      "meaning": "オンボーディングで、決まった問いの後に、AI が答えの全体を読み、足りない点・矛盾・作れる大きさかを見て問いを足すこと。数に上限があり、考えた過程は見せない（設計の承認を待つ。#1691）",
+      "source": "docs/nd-factory/onboarding.md"
+    },
+    {
+      "term": "要件の案",
+      "context": "project",
+      "meaning": "オンボーディングの答えを AI が整理した下書き。作るもの・遊び方（使い方）・最初に作る範囲・後で足すものの 4 つの見出しと、AI が決めたことを持つ。本人がフロントで直して確定すると、最初の Issue になる（設計の承認を待つ。#1691）",
+      "source": "docs/nd-factory/onboarding.md"
+    },
+    {
+      "term": "ビギナーモード",
+      "context": "platform",
+      "meaning": "13 歳以上で自分の GitHub のアカウントを持てる、開発の初心者のための案内の形。できることは通常モードと同じで、言葉・手順の案内・問いの形・失敗の説明を変え、学ぶ支援を足す。利用者ごとに選び、いつでも切り替えられる。GitHub のアカウントを持たない人向けのキッズモードとは別のもの（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
+    },
+    {
+      "term": "通常モード",
+      "context": "platform",
+      "meaning": "ビギナーモードを選んでいないときの案内の形。フロントの並べ方であるチャットモード・ミッションモードとは別の軸で、どちらとも組み合わせられる（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
+    },
+    {
+      "term": "学ぶ支援",
+      "context": "platform",
+      "meaning": "ビギナーモードで、機能の抜け漏れ・例外の扱い・非機能の要件・資源の管理・セキュリティの 5 つの観点を、作っているものを例に気づかせ、考えてもらうこと。1 つの段で多くて 1 つ出し、答えなくても開発は進む（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
     }
   ]
 }

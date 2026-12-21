@@ -1,10 +1,13 @@
 import {
   documentTargetOf,
   documentUrl,
+  mockPathsOf,
+  mockTargetOf,
 } from "@nd-factory/contracts/relay-rules";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey, Translator } from "../../i18n/translate.ts";
+import { documentsPath } from "../../routes/route-table.ts";
 import { GithubRepoContext, RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import {
@@ -145,7 +148,59 @@ function runPoints(material: Material | null, t: Translator): string[] {
   ].slice(0, 5);
 }
 
-/** 承認の読む資料。Pull Request・その版の文書・Issue の順 */
+/** 設計の Pull Request が変えたモックを並べる数。残りは「この Pull Request の文書を読む」から開く */
+const PULL_MOCKS_MAX = 5;
+
+/** 設計の Pull Request が変えたモック。文書ビューアで、その版を描かれた形で開く（#1698） */
+function pullMocks(approval: Approval, t: Translator): OutlineDocument[] {
+  return mockPathsOf(approval.material?.diff ?? "")
+    .slice(0, PULL_MOCKS_MAX)
+    .flatMap((path) => {
+      const to = pullDocumentsPath(approval, path);
+      return to === null
+        ? []
+        : [
+            {
+              title: t("local.outline.documents.mock", { path }),
+              note: t("local.outline.documents.mockStill"),
+              href: null,
+              to,
+            },
+          ];
+    });
+}
+
+/** 取り次ぎの資料の読む資料。モックは共有文書を開き、ほかは GitHub で開く。モックが無い設計は、無いことと理由を先頭に出す（#1698） */
+function relayDocuments(
+  relay: NonNullable<Approval["relay"]>,
+  t: Translator,
+  repo: string | null,
+): OutlineDocument[] {
+  const documents = relay.evidence.map((e) => {
+    const mock = e.kind === "mock" ? mockTargetOf(e.ref) : null;
+    return {
+      title: e.title ?? e.ref,
+      note: e.note,
+      href: e.url ?? refHref(e.kind, e.ref, repo),
+      to:
+        mock === null ? null : documentsPath(mock.project_id, { doc: mock.doc }),
+      content: e,
+    };
+  });
+  return relay.no_mock === undefined
+    ? documents
+    : [
+        {
+          title: t("local.outline.documents.noMock"),
+          note: relay.no_mock,
+          href: null,
+          to: null,
+        },
+        ...documents,
+      ];
+}
+
+/** 承認の読む資料。設計のモック・Pull Request・その版の文書・Issue の順 */
 function runDocuments(approval: Approval, t: Translator): OutlineDocument[] {
   const pr = approval.pull_request;
   const [, number] = /\/pull\/(\d+)$/.exec(pr?.url ?? "") ?? [];
@@ -154,6 +209,7 @@ function runDocuments(approval: Approval, t: Translator): OutlineDocument[] {
   )?.title;
   const documents = pullDocumentsPath(approval);
   return [
+    ...pullMocks(approval, t),
     ...(pr === null || number === undefined
       ? []
       : [
@@ -298,13 +354,7 @@ export function outlineOf(
             relay.points ??
             (relay.summary === undefined ? [] : [relay.summary]),
           options: relay.options,
-          documents: relay.evidence.map((e) => ({
-            title: e.title ?? e.ref,
-            note: e.note,
-            href: e.url ?? refHref(e.kind, e.ref, repo),
-            to: null,
-            content: e,
-          })),
+          documents: relayDocuments(relay, t, repo),
         };
   // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つの画面に 2 回出さない）
   const shown = [body.decide ?? "", ...(titled ? [approval.title] : [])].map(

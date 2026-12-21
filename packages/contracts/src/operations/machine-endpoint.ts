@@ -95,6 +95,7 @@ import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secre
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { docPaths } from "../document-outline.ts";
+import { sessionCommands } from "../session-commands.ts";
 import { commitSha, conversationLanguage, githubRepo, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
@@ -385,6 +386,8 @@ export const heartbeatSession = z.strictObject({
   state: z.strictObject(localSessionStateShape).optional(),
   // この会話が続きを受けた、前の会話の ID。続きでなければ省く（サーバーは前の値を残す）
   continues: wrapperId.optional(),
+  // 会話で使える命令。変わったときだけ載せ、省けばサーバーは前の値を残す。送らない版の nd ランタイムは載せない
+  commands: sessionCommands.optional(),
 });
 
 export type HeartbeatSession = z.infer<typeof heartbeatSession>;
@@ -790,7 +793,7 @@ export const heartbeatResponse = z.object({
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
-// ---- nd ランタイムの更新（#700。runtime-update.md の「画面からの更新」） ----
+// ---- nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」） ----
 
 // report は、進めている更新の段階か、失敗。省くと、入れる版があるかだけを聞く。
 // このルートだけは、最小の版より古い nd ランタイムからも受ける（古い版が自分を更新できるように）
@@ -935,7 +938,7 @@ export const secretTransferPlanResponse = z.strictObject({
 export type SecretTransferPlanResponse = z.infer<typeof secretTransferPlanResponse>;
 export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
 
-// ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
+// ---- NDF の認証のログイン（#626。machine-auth.md の「フロントからの認証」） ----
 
 // removals は、認証を外す指示と取り消しを受けられる nd ランタイムだけが付ける。付けない前の版には、どちらも返さない
 export const authLoginsRequest = z.strictObject({ removals: z.literal(true).optional() });

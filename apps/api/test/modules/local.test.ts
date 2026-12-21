@@ -663,9 +663,23 @@ describe("localSessionsListHandler", () => {
     const [item] = (await listSessions(e)).items;
     expect(Object.keys(item ?? {})).toEqual([
       "machine_id", "container_id", "place", "place_state", "session_id", "agent_id", "parent_file_id", "tool_use_id", "name", "role", "started_at",
-      "last_chunk_at", "status", "status_received_at", "open_questions", "state", "continues", "ndf_version",
+      "last_chunk_at", "status", "status_received_at", "open_questions", "state", "continues", "ndf_version", "commands",
     ]);
     expect(item).toMatchObject({ place: { name: null }, agent_id: null, parent_file_id: null, tool_use_id: null, status: null, status_received_at: null, open_questions: [], state: null, continues: null, ndf_version: null });
+  });
+
+  it("使える命令は、1 つの会話を指して読んだ本体の会話にだけ付け、ほかの読み方とサブエージェントの会話は null（#1492）", async () => {
+    const e = env();
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH)));
+    const commands = { skills: [{ name: "ndf:release", description: "Release a merged change." }], builtins: [] };
+    seedSession(e, { commands });
+    seedSession(e, { agent_id: "agent1", commands });
+    seedSession(e, { session_id: "organizer-2" });
+    expect((await listSessions(e)).items.map((i) => [i.session_id, i["commands"]])).toEqual([["organizer-1", null], ["organizer-2", null]]);
+    const pointed = (await listSessions(e, { machine_id: MCH, container_id: "dev-0", session_id: "organizer-1" })).items;
+    expect(pointed.map((i) => [i.agent_id, i["commands"]])).toEqual([[null, commands], ["agent1", null]]);
+    // 一覧を送らない版の nd ランタイムの会話は、指して読んでも null
+    expect((await listSessions(e, { machine_id: MCH, container_id: "dev-0", session_id: "organizer-2" })).items.map((i) => i["commands"])).toEqual([null]);
   });
 
   it("会話の NDF のバージョンを行の値のまま返す（#1570）", async () => {

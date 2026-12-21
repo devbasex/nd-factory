@@ -42,6 +42,7 @@ import {
   type HeartbeatQueue,
   type HeartbeatRequest,
   type HeartbeatResponse,
+  type QueueOrderResult,
   type HeartbeatSession,
   type InputResult,
   type NdfSettingResultsRequest,
@@ -52,6 +53,7 @@ import {
   type SocketMessage,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionCommands, SessionSkill } from "@nd-factory/contracts/session-commands";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, NDF_PC_PLACE, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { createClock } from "@nd-factory/core/clock";
@@ -127,6 +129,7 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
+import { commandsOf, skillsOfReads } from "./session-commands.ts";
 import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
@@ -183,7 +186,7 @@ const WAIT_CAP_MS = 60_000;
 const LANDING_WAIT_MS = 60_000;
 const SEND_WINDOW_MAX = 301;
 const SESSIONS_MAX = 50;
-/** 更新が要る（画面からの更新を受けられないとき） */
+/** 更新が要る（フロントからの更新を受けられないとき） */
 const EXIT_OUTDATED = 4;
 const LOG_REPEAT_MS = 60_000;
 /** 状態の写しに載せるセッションの数の上限 */
@@ -481,6 +484,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let lastSweepTriedAtMs: number | null = null;
   /** 送る対象の会話ログ。同じ手元の会話では、前の会話ログ（`containerDraining`）の残りを先に送る */
   const allConvs = (): Conv[] => [...containerDraining, ...(containerScan?.convs ?? [])];
+  /** 会話（keyOf）ごとの、会話ログの最後の `skill_listing` の行の Skill と、最後に送れた使える命令（JSON。メモリ）。起こし直した後は、サーバーが前の値を残す */
+  const sessionSkills = new Map<string, SessionSkill[]>();
+  const sentCommands = new Map<string, string>();
+  /** 会話の使える命令のうち、まだ送れていないもの。送るものが無ければ undefined */
+  const unsentCommandsOf = (notice: SessionNotice): SessionCommands | undefined => {
+    const commands = commandsOf(notice, sessionSkills.get(noticeKey(notice)));
+    return commands === null || sentCommands.get(noticeKey(notice)) === JSON.stringify(commands) ? undefined : commands;
+  };
+  /** この回に読めた会話ログの増えた分から、本体の会話の最後の Skill を覚える。会話ログを頭から読み直さない */
+  const noteSkills = (reads: CollectResult["reads"]): void => {
+    for (const { containerId, sessionId, skills } of skillsOfReads(reads, allConvs())) sessionSkills.set(keyOf(containerId, sessionId), skills);
+  };
   /** status のうち、最後に送った値から変わったもの */
   const pendingStatuses = (): ChangedStatus[] =>
     (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
@@ -563,7 +578,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         const issue = found === undefined || found.issue === null ? null : `${found.repository}#${found.issue}`;
         // 断られた取り次ぎの資料に、元の質問の使える選択肢を添える（#1489）
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
-        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels), signal);
+        const design = found?.step === "approve_design" ? { diff: found.material?.diff ?? null } : null;
+        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels, design), signal);
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       ndfPollAtMs = 0;
@@ -1180,7 +1196,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       devInput !== sentDevInput ||
       waitingNow() !== sentWaiting ||
       endedSessions().length > 0 ||
-      reportedAll().some((notice) => isUnreported(notice) && !isBlocked(notice.containerId, notice.sessionId));
+      reportedAll().some((notice) => (isUnreported(notice) || unsentCommandsOf(notice) !== undefined) && !isBlocked(notice.containerId, notice.sessionId));
     return {
       lastRequestAtMs,
       lastRequestKind,
@@ -1348,6 +1364,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const containerName = names.get(noticeKey(notice));
       const state = sessionStateOf(notice, readAt);
       const previous = notice.continues?.at(-1);
+      const commands = isGone(notice) ? undefined : unsentCommandsOf(notice);
       return {
         container_id: notice.containerId,
         ...(containerName === undefined ? {} : { container_name: containerName }),
@@ -1359,6 +1376,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         ...(questions.length === 0 ? {} : { open_questions: questions }),
         ...(state === undefined ? {} : { state }),
         ...(previous === undefined ? {} : { continues: previous }),
+        ...(commands === undefined ? {} : { commands }),
       };
     });
     const sessions = quiet ? [] : [...blocked, ...ended, ...present].slice(0, SESSIONS_MAX);
@@ -1416,6 +1434,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       for (const conv of previousConvs) conv.fetched = null;
     } else {
       await rescanContainers(previousConvs, devIds, devReads, reads);
+      noteSkills(reads);
     }
     await sweepIfDue();
   };
@@ -1572,9 +1591,98 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     ];
   };
 
-  const doHeartbeat = async (): Promise<Step> => {
-    const places = await heartbeatPlaces();
-    if (!muted && !paused) await checkProcesses(places ?? []);
+  /** 知らせた会話を覚え直す。終わったと知らせた後に消えたファイルの分は、もう覚えておかない。セッションのコンテナがある間は、再開の途中で止まったことを知らせる先として、最後の会話だけを残す */
+  const rememberReported = (sessions: HeartbeatRequest["sessions"], containers: HeartbeatContainers | undefined): void => {
+    const kept = ({ session }: ReportedSession): boolean =>
+      isSessionContainer(session.container_id) && (containers === undefined || containers.sessions?.some((s) => s.session_id === session.container_id) === true) && lastOrganizerOf(session.container_id)?.session.session_id === session.session_id;
+    for (const one of vanished()) {
+      if (one.session.state?.kind !== "ended" || kept(one)) continue;
+      const key = keyOf(one.session.container_id, one.session.session_id);
+      reported.delete(key);
+      sessionSkills.delete(key);
+      sentCommands.delete(key);
+    }
+    const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));
+    for (const session of sessions) {
+      const key = keyOf(session.container_id, session.session_id);
+      const notice = notices.get(key);
+      const blocked = isBlocked(session.container_id, session.session_id);
+      // 知らせ終えた手元の様子が無い会話は、止まりが解けたときに知らせ直す
+      const next = { session, signature: notice === undefined || blocked ? "" : signatureOf(notice) };
+      if (session.commands !== undefined) sentCommands.set(key, JSON.stringify(session.commands));
+      reported.set(key, next);
+      if (notice === undefined && !blocked && !kept(next)) reported.delete(key);
+    }
+  };
+
+  /** ハートビートの応答が知らせた、読みに行くとよいもの */
+  const takeDue = (response: HeartbeatResponse): void => {
+    if (response.has_inputs === true) inputsDue = true;
+    if (response.has_approval_answers === true) answersDue = true;
+    if (response.has_session_instructions === true) sessionInstructionsDue = true;
+    if (response.has_auth_logins === true) authLoginsDue = true;
+    if (response.has_secret_scans === true) secretScansDue = true;
+    if (response.has_secret_transfers === true) secretTransfersDue = true;
+    if (response.has_runtime_update === true) runtimeUpdateDue = true;
+    if (response.has_ndf_setting_changes === true) settingChangesDue = true;
+  };
+
+  /** ハートビートの応答が、セッションのコンテナへ置くよう知らせたもの */
+  const placeInSessions = (response: HeartbeatResponse, sessions: NonNullable<HeartbeatContainers["sessions"]>): void => {
+    if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, sessions);
+    if (response.session_numbers !== undefined) sessionContainers.placeSessionNumbers(response.session_numbers, sessions);
+    if (response.session_projects !== undefined) sessionContainers.placeSessionProjects(response.session_projects, sessions);
+    if (response.session_secrets_wanted !== undefined) sessionContainers.giveSecrets(response.session_secrets_wanted, sessions);
+  };
+
+  /** ハートビートの応答の、フロントが見ているものと、セッションのコンテナへ置くものを受ける */
+  const applyHeartbeatResponse = (response: HeartbeatResponse, sessions: NonNullable<HeartbeatContainers["sessions"]>): void => {
+    takeDue(response);
+    settingsViewed = response.ndf_settings_viewed ?? null;
+    if (settingsViewed !== null) {
+      settingsPollAtMs = 0;
+      waker.wake();
+    }
+    // 開いた実行が替わったら、画面の人が待っているので、次の間隔を待たずに読む
+    if (response.queue_run_viewed !== undefined && JSON.stringify(response.queue_run_viewed) !== JSON.stringify(queueViewed)) {
+      ndfPollAtMs = 0;
+      waker.wake();
+    }
+    queueViewed = response.queue_run_viewed;
+    runTalks.accept(response.run_talk_viewed);
+    wantedApprovals = response.approvals_wanted ?? [];
+    if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
+    if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
+    placeInSessions(response, sessions);
+    if (!muted && response.dev_container_document_places !== undefined) void devRelay.placeDocuments(devAdded, response.dev_container_document_places);
+    // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
+    if (response.dev_containers_wanted !== undefined && devRelay.want(response.dev_containers_wanted)) {
+      devPollAtMs = 0;
+      waker.wake();
+    }
+  };
+
+  /** ハートビートの要求。変わったものと、送っていない結果だけを足す */
+  const heartbeatRequestOf = (base: HeartbeatRequest, containers: HeartbeatContainers | undefined, queues: HeartbeatQueue[], orderResults: QueueOrderResult[]): HeartbeatRequest => ({
+    ...base,
+    ...(containers === undefined ? {} : { containers }),
+    ...(queues.length === 0 ? {} : { queues }),
+    ...(orderResults.length === 0 ? {} : { queue_order_results: orderResults }),
+    ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}),
+  });
+
+  /** サーバーが受けたハートビートで送ったものを、送り終えたと覚える（変わるまで送り直さない） */
+  const markHeartbeatSent = (body: HeartbeatRequest, orderResults: readonly QueueOrderResult[]): void => {
+    if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
+    markStatusesSent(pendingStatuses().slice(0, body.statuses?.length ?? 0));
+    for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
+    queueOrders.sent(orderResults);
+    sentDevInput = body.dev_container_input ?? null;
+    if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
+  };
+
+  /** ハートビートで送るセッションのコンテナ。一時停止の間は読まない。読んだら、コンテナの中の hook・バトラー・待ちを整える */
+  const heartbeatContainers = async (): Promise<HeartbeatContainers | undefined> => {
     const containers = paused ? undefined : await sessionContainers.state();
     if (containers?.state === "ready") {
       ndfAuths.refresh();
@@ -1584,9 +1692,16 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     sessionContainers.refreshHooks(containers?.sessions ?? []);
     sessionContainers.keepButlers(containers?.sessions ?? []);
     if (!muted) await checkWaits(containers?.sessions ?? []);
+    return containers;
+  };
+
+  const doHeartbeat = async (): Promise<Step> => {
+    const places = await heartbeatPlaces();
+    if (!muted && !paused) await checkProcesses(places ?? []);
+    const containers = await heartbeatContainers();
     const queues = paused ? [] : changedQueues();
     const orderResults = [...queueOrders.results()];
-    const body = { ...heartbeatBody(places, (await readState(dir))?.response_unverified === true), ...(containers === undefined ? {} : { containers }), ...(queues.length === 0 ? {} : { queues }), ...(orderResults.length === 0 ? {} : { queue_order_results: orderResults }), ...(devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}) };
+    const body = heartbeatRequestOf(heartbeatBody(places, (await readState(dir))?.response_unverified === true), containers, queues, orderResults);
     // 会話が作業中の間は、開いているエディターを読むだけにする（セッションのコンテナの、人の話す会話の状態に合わせる）
     editorLinks.follow(organizerStates(body.sessions));
     const sentAt = now();
@@ -1599,62 +1714,10 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     if (result.kind !== "ok") return handleFailure(result);
     lastHeartbeatAtMs = sentAt;
     if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
-    // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない。セッションのコンテナがある間は、再開の途中で止まったことを知らせる先として、最後の会話だけを残す
-    const kept = ({ session }: ReportedSession): boolean =>
-      isSessionContainer(session.container_id) && (containers === undefined || containers.sessions?.some((s) => s.session_id === session.container_id) === true) && lastOrganizerOf(session.container_id)?.session.session_id === session.session_id;
-    for (const one of vanished()) if (one.session.state?.kind === "ended" && !kept(one)) reported.delete(keyOf(one.session.container_id, one.session.session_id));
-    const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));
-    for (const session of body.sessions) {
-      const key = keyOf(session.container_id, session.session_id);
-      const notice = notices.get(key);
-      const blocked = isBlocked(session.container_id, session.session_id);
-      // 知らせ終えた手元の様子が無い会話は、止まりが解けたときに知らせ直す
-      const next = { session, signature: notice === undefined || blocked ? "" : signatureOf(notice) };
-      reported.set(key, next);
-      if (notice === undefined && !blocked && !kept(next)) reported.delete(key);
-    }
+    rememberReported(body.sessions, containers);
     const response = heartbeatResponse.safeParse(result.body).data;
-    if (response?.has_inputs === true) inputsDue = true;
-    if (response?.has_approval_answers === true) answersDue = true;
-    if (response?.has_session_instructions === true) sessionInstructionsDue = true;
-    if (response?.has_auth_logins === true) authLoginsDue = true;
-    if (response?.has_secret_scans === true) secretScansDue = true;
-    if (response?.has_secret_transfers === true) secretTransfersDue = true;
-    if (response?.has_runtime_update === true) runtimeUpdateDue = true;
-    if (response?.has_ndf_setting_changes === true) settingChangesDue = true;
-    if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
-    if (response !== undefined) {
-      settingsViewed = response.ndf_settings_viewed ?? null;
-      if (settingsViewed !== null) {
-        settingsPollAtMs = 0;
-        waker.wake();
-      }
-      // 開いた実行が替わったら、画面の人が待っているので、次の間隔を待たずに読む
-      if (response.queue_run_viewed !== undefined && JSON.stringify(response.queue_run_viewed) !== JSON.stringify(queueViewed)) {
-        ndfPollAtMs = 0;
-        waker.wake();
-      }
-      queueViewed = response.queue_run_viewed;
-      runTalks.accept(response.run_talk_viewed);
-      wantedApprovals = response.approvals_wanted ?? [];
-      if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
-      if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
-      if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, containers?.sessions ?? []);
-      if (response.session_numbers !== undefined) sessionContainers.placeSessionNumbers(response.session_numbers, containers?.sessions ?? []);
-      if (response.session_projects !== undefined) sessionContainers.placeSessionProjects(response.session_projects, containers?.sessions ?? []);
-      if (response.session_secrets_wanted !== undefined) sessionContainers.giveSecrets(response.session_secrets_wanted, containers?.sessions ?? []);
-      if (!muted && response.dev_container_document_places !== undefined) void devRelay.placeDocuments(devAdded, response.dev_container_document_places);
-      // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
-      if (response.dev_containers_wanted !== undefined && devRelay.want(response.dev_containers_wanted)) {
-        devPollAtMs = 0;
-        waker.wake();
-      }
-    }
-    markStatusesSent(pendingStatuses().slice(0, body.statuses?.length ?? 0));
-    for (const { session_id, queue } of body.queues ?? []) sentQueues.set(session_id, JSON.stringify(queue));
-    queueOrders.sent(orderResults);
-    sentDevInput = body.dev_container_input ?? null;
-    if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
+    if (response !== undefined) applyHeartbeatResponse(response, containers?.sessions ?? []);
+    markHeartbeatSent(body, orderResults);
     await persist();
     await afterOk();
     return {};

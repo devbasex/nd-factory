@@ -1,7 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 import { type BellItem, type BellKind } from "../frame/bell-items.ts";
 import { STATE_FRESH_MS } from "../local/group-sessions.ts";
-import { GROUPS, queuedOf, type QueueRow, queueView } from "../local/queue-view.ts";
+import { GROUPS, movingEntries, queuedOf, type QueueRow, queueView } from "../local/queue-view.ts";
 import { containerKey, type ListedSession } from "../local/session-list.ts";
 
 // ミッションモードの最初の画面の「動いているもの」の値（docs/nd-factory/mission-mode.md の「状態ごとの見せ方」と「急ぎの判断を見落とさない見せ方」）。
@@ -25,8 +25,8 @@ export function progressOf(row: QueueRow, halted: boolean): QueueProgress {
   const movedAt = open.some((entry) => entry.since === null) ? null : latest([...open.flatMap((entry) => entry.since ?? []), ...row.queue.runs.map((run) => run.updated_at)]);
   return {
     key: containerKey(row),
-    steady: groups.running.length + waiting + queuedOf(groups, "blocked").length + paused,
-    movable: groups.running.length + waiting,
+    steady: movingEntries(groups).length + waiting + queuedOf(groups, "blocked").length + paused,
+    movable: movingEntries(groups).length + waiting,
     open: open.length,
     movedAt,
   };

@@ -203,7 +203,7 @@ test("確かめの Issue と版の確認の Issue が、確認の語と件数を
   await expect(rowOf(page, "#14").locator('[data-line="state"]')).toHaveText("確認 · 2 件");
   await expect(rowOf(page, "#20").locator('[data-line="state"]')).toHaveText("確認 · 1 件");
   await expect(rowOf(page, "#14").locator('[data-part="verify-tag"]')).toHaveText("#8・#9 の確認");
-  await expect(rowOf(page, "#20").locator('[data-part="verify-tag"]').getByRole("link", { name: "#9" })).toHaveAttribute("href", "https://github.com/acme/web/issues/9");
+  await expect(rowOf(page, "#20").locator('[data-part="verify-tag"]')).toHaveText("#9 の確認");
   // 「マージ後の確認待ち」の組も、人の確認だけが残る元の Issue の行も無い
   await expect(panel(page)).not.toContainText("マージ後の確認待ち");
   await expect(panel(page).locator('[data-entry="web/#9"]')).toHaveCount(0);
@@ -221,5 +221,7 @@ test("確かめの Issue と版の確認の Issue が、確認の語と件数を
   await rowOf(page, "#20").locator(".nd-run-line").click();
   const detail = page.locator('[data-part="run-detail"]');
   await expect(detail.locator('[data-part="run-verifies"]')).toHaveText("#9 の確認");
+  // 元の Issue の番号は、実行の詳細から GitHub へのリンクでたどれる（行の名前の欄は実行の詳細を開くリンクなので、その中にリンクを置かない）
+  await expect(detail.locator('[data-part="run-verifies"]').getByRole("link", { name: "#9" })).toHaveAttribute("href", "https://github.com/acme/web/issues/9");
   await expect(detail.locator('[data-part="run-conditions"] li')).toHaveText(["実機で確かめる"]);
 });
