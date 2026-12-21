@@ -97,7 +97,10 @@ describe("画面マップの表", () => {
     // サービスが立てる AI の操作の画面は、AI を動かす課題（#10）がセッションの形で作り直す（web-routes.md の「画面マップ」）。
     // 相談の操作は、テーマの画面（R24）が呼ぶ（#819）。セッションのエディターを開く・閉じる 2 つは、会話の画面（R17・R24）のエディターのパネルが呼ぶ（#682）
     expect(missing.filter((name) => name.startsWith("consultation") || name.startsWith("session_editors."))).toEqual([]);
-    const outside = missing.filter((name) => name !== "issue_requests.create");
+    // SaaS 管理の操作（#1751）は、SaaS 管理ページ（R26）の Issue がルートに載せる（docs/nd-factory/feature-toggles.md の「作るときの形」）
+    const saas = missing.filter((name) => /^saas_/.test(name));
+    expect(saas.toSorted()).toEqual(["saas_audit_records.list", "saas_flags.list", "saas_flags.update", "saas_owners.add", "saas_owners.list", "saas_owners.remove"]);
+    const outside = missing.filter((name) => name !== "issue_requests.create" && !saas.includes(name));
     expect(missing).toContain("issue_requests.create");
     expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
     expect(outside).toHaveLength(8);

@@ -1,0 +1,47 @@
+{
+  "operation": "saas_flags.update",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "name": "notice.web_push",
+        "level": "global",
+        "on": true,
+        "version": 3
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

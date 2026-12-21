@@ -293,6 +293,7 @@
       "domain_too_broad": "That range is too broad. You cannot allow all subdomains of a domain that anyone can use",
       "allowed_domain_limit": "You have reached the limit on allowed domains. Delete the ones you no longer need",
       "last_owner": "This would leave the team with no Owner, so it cannot be done. Make someone else an Owner first",
+      "last_saas_owner": "This would leave no SaaS Owner, so it cannot be done. Make someone else a SaaS Owner first",
       "last_login": "This is your last sign-in method, so it cannot be removed. Link another one first",
       "login_delete_in_progress": "Another sign-in method is being unlinked. Try again after it finishes",
       "link_invalid": "The connection is no longer valid. Start connecting again",

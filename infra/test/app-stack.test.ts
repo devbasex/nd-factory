@@ -361,13 +361,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しの 56 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作と、フィーチャートグルの読み出しの POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しの 56 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作と、フィーチャートグルの読み出しと、SaaS 管理の 6 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(21 + 56 + 29 + 4 + 7 + 3 + 8 + 1);
+    expect(expected).toHaveLength(21 + 56 + 29 + 4 + 7 + 3 + 8 + 1 + 6);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -700,12 +700,10 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
   });
 
   it("api-fn は表ごとに使う操作だけを持ち、索引を引け、操作の記録は追記と一覧だけ", () => {
-    for (const table of ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "idempotency", "local"]) {
+    for (const table of ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "idempotency", "local", "saas"]) {
       expect(tableActions("acme-test-api-fn", table), table).toEqual(TABLE_ACTIONS);
     }
     expect(tableActions("acme-test-api-fn", "audit")).toEqual(["PutItem", "Query"]);
-    // フィーチャートグルの値は読むだけ（#1750）
-    expect(tableActions("acme-test-api-fn", "saas")).toEqual(["Query"]);
     const queries = JSON.stringify(statementsFor(built.template, functionNamed(built.template, "acme-test-api-fn"), "dynamodb:Query"));
     for (const table of ["teams", "projects", "sprints", "decisions", "local"]) {
       const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] }, "/index/*"]] };
