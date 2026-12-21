@@ -977,8 +977,8 @@ export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["re
 export const INPUT_BATCH_MAX = 16;
 
 // messages は会話の文を、interrupts は応答の停止を、origins はエージェントが組んだ会話の文（出所の付いた文）を受け取れる nd ランタイムだけが付ける。
-// 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional() });
+// 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）。commands は、許す命令を端末へ打ち込める nd ランタイムだけが付ける
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({
@@ -991,6 +991,8 @@ export const machineInput = z.strictObject({
   images: z.array(z.strictObject({ image_id: idOf("img"), ...inputImageFacts, url: z.string().min(1) })).min(1).max(INPUT_IMAGES_MAX).optional(),
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
+  // 許す命令の文にだけ付く。nd ランタイムは hook へ置かず、端末へ打ち込む（machine-inputs.md の「端末へ打ち込む決まり」）
+  command: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く。nd ランタイムは、人の印でなくエージェントの印を頭に付ける
   origin: inputOrigin.optional(),
   state: z.enum(["pending", "claimed"]),

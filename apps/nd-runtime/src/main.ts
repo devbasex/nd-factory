@@ -10,6 +10,7 @@ import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
+import { editorFilesCommand } from "./editor-files.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
 import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
@@ -58,6 +59,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
   nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、転送の案を出す（確定はブラウザーで本人が行う）
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
+  editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -270,6 +272,17 @@ const COMMANDS = new Map<string, Command>([
         return EXIT_USAGE;
       }
       return await sessionDockerfileCommand(rest[0], io);
+    },
+  ],
+  [
+    "editor-files",
+    async (rest, io, deps) => {
+      const [root] = rest;
+      if (root === undefined || rest.length !== 1) {
+        io.err("editor-files <作業場所> の形で実行してください");
+        return EXIT_USAGE;
+      }
+      return await editorFilesCommand(root, process.stdin, deps.stdout ?? process.stdout);
     },
   ],
   ["hook-install", noArgs(async (io, deps) => await hookInstallCommand(io, deps.relayRoot))],

@@ -1,0 +1,487 @@
+import { appendFile, mkdir, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { Logger } from "@nd-factory/core/log";
+import type { CommandRunner } from "./command.ts";
+import type { Io } from "./io.ts";
+
+// PC 本体のストレージの見張り（#1715。設計は docs/nd-factory/disk-space.md）。
+// Docker のデータを置いた PC 本体のファイルシステムの空きを 5 分ごとに測り、推移の記録（JSON Lines）に残し、
+// 停止の下限までの見込みとストレージの段階を決める。コンテナから見える空きと、仮想ディスクの中から見た空きは使わない。
+// AI は使わず、サーバーに届かなくても続ける。記録には量・名前・時刻だけを残し、ファイルの中身と秘密の値は残さない
+
+const GB = 1_000_000_000;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+/** 空きを測る間隔 */
+const SAMPLE_EVERY_MS = 5 * MINUTE_MS;
+/** 内訳を測る間隔と、5 分の間にこれだけ減ったら内訳を測り直す量 */
+const BREAKDOWN_EVERY_MS = HOUR_MS;
+const BREAKDOWN_DROP_BYTES = 2 * GB;
+/** 内訳のどれかが 1 時間にこれだけ増えたら注意 */
+const GROWTH_ATTENTION_BYTES = 5 * GB;
+/** 見込み時間に使う直近の長さ。これに満たない間は出さない（1 回のビルドのような一時の増減で騒がない） */
+const FORECAST_WINDOW_MS = 2 * HOUR_MS;
+/** 停止の下限までこれより短い見込みなら注意 */
+const FORECAST_ATTENTION_MS = 24 * HOUR_MS;
+/** 段階が良くなる向きに移るのは、下限よりこれだけ多い空きが HOLD の間続いたときだけ */
+const RECOVER_MARGIN_BYTES = 5 * GB;
+const RECOVER_HOLD_MS = 15 * MINUTE_MS;
+/** 推移の記録を残す日数 */
+const HISTORY_KEEP_MS = 30 * 24 * HOUR_MS;
+const HISTORY_DIR = "storage";
+const HISTORY_NAME = /^storage-(\d{4}-\d{2}-\d{2})\.jsonl$/;
+
+/** 段階の下限。大きいディスクは決まった量、256 GB 未満のディスクはディスクの大きさの比で下げる */
+const FLOORS = {
+  large: { attention: 60 * GB, throttle: 40 * GB, stop: 20 * GB },
+  small: { attention: 0.24, throttle: 0.16, stop: 0.08 },
+} as const;
+const SMALL_DISK_BYTES = 256 * GB;
+
+/** ストレージの段階。後ろほど悪い */
+const STAGES = ["normal", "attention", "throttle", "stop"] as const;
+type StorageStage = (typeof STAGES)[number];
+const rank = (stage: StorageStage): number => STAGES.indexOf(stage);
+
+/** 注意に入った理由。空きが下限を下回った・停止の下限まで 24 時間以内の見込み・内訳のどれかが急に増えた */
+type StageReason = "free" | "forecast" | "growth";
+
+/** 測る場所の種類（disk-space.md の「測るファイルシステム」の表の行） */
+type TargetKind = "docker_desktop_mac" | "docker_desktop_linux" | "docker_desktop_wsl" | "docker_engine_linux" | "docker_engine_wsl" | "other";
+
+export type StorageTarget = {
+  readonly kind: TargetKind;
+  /** 測るパス。2 つあれば少ない方を空きとする */
+  readonly paths: readonly string[];
+  /** 仮想ディスクのファイル。実際の使用量を記録する */
+  readonly vdisk: string | null;
+  /** 推定（Docker のデータの置き場が分からず、利用者のホームを測る） */
+  readonly estimated: boolean;
+  /** WSL2 で Windows のドライブを測れない */
+  readonly windowsDriveUnreadable: boolean;
+};
+
+/** 測る場所を決める材料。どれも nd ランタイムが PC の上で読める */
+export type TargetFacts = {
+  readonly os: "darwin" | "linux" | "wsl";
+  readonly home: string;
+  /** `docker info` の `OperatingSystem` と `DockerRootDir`。Docker が応えなければ null */
+  readonly operatingSystem: string;
+  readonly dockerRootDir: string;
+  /** macOS の Docker Desktop の設定から読んだデータの置き場。読めなければ null */
+  readonly macDataFolder: string | null;
+  /** WSL2 から見た、Docker Desktop の仮想ディスクを置いた Windows のドライブ（`/mnt/c` など）。読めなければ null */
+  readonly windowsDockerDrive: string | null;
+  /** WSL2 から見た、このディストリビューションの `ext4.vhdx` を置いた Windows のドライブ。読めなければ null */
+  readonly distroDrive: string | null;
+};
+
+const MAC_DEFAULT_DATA = "Library/Containers/com.docker.docker/Data/vms/0/data";
+const LINUX_DESKTOP_DATA = ".docker/desktop/vms/0/data";
+
+/** Docker のデータを置いた PC 本体のファイルシステムを決める（disk-space.md の「測るファイルシステム」） */
+export function targetOf(facts: TargetFacts): StorageTarget {
+  const desktop = /docker desktop/i.test(facts.operatingSystem);
+  const base = { vdisk: null, estimated: false, windowsDriveUnreadable: false };
+  if (facts.os === "darwin") {
+    if (!desktop) return { ...base, kind: "other", paths: [facts.home], estimated: true };
+    const data = facts.macDataFolder ?? join(facts.home, MAC_DEFAULT_DATA);
+    return { ...base, kind: "docker_desktop_mac", paths: [data], vdisk: join(data, "Docker.raw") };
+  }
+  if (facts.os === "wsl") {
+    // WSL2 は仮想ディスクなので、中から見た空きでなく Windows のドライブを主にする。読めなければ中の値だけで動き、理由を残す
+    if (desktop) {
+      return facts.windowsDockerDrive === null
+        ? { ...base, kind: "docker_desktop_wsl", paths: [facts.home], windowsDriveUnreadable: true }
+        : { ...base, kind: "docker_desktop_wsl", paths: [facts.windowsDockerDrive] };
+    }
+    return facts.distroDrive === null
+      ? { ...base, kind: "docker_engine_wsl", paths: [facts.dockerRootDir], windowsDriveUnreadable: true }
+      : { ...base, kind: "docker_engine_wsl", paths: [facts.dockerRootDir, facts.distroDrive] };
+  }
+  if (desktop) {
+    const data = join(facts.home, LINUX_DESKTOP_DATA);
+    return { ...base, kind: "docker_desktop_linux", paths: [data], vdisk: join(data, "Docker.raw") };
+  }
+  return { ...base, kind: "docker_engine_linux", paths: [facts.dockerRootDir] };
+}
+
+type Floors = { readonly attention: number; readonly throttle: number; readonly stop: number };
+
+/** ディスクの大きさから段階の下限を決める */
+export function floorsOf(totalBytes: number): Floors {
+  if (totalBytes >= SMALL_DISK_BYTES) return FLOORS.large;
+  const { attention, throttle, stop } = FLOORS.small;
+  return { attention: totalBytes * attention, throttle: totalBytes * throttle, stop: totalBytes * stop };
+}
+
+type Sample = { readonly atMs: number; readonly freeBytes: number };
+
+/**
+ * 直近 2 時間の空きに最小二乗で直線を当て、停止の下限に届くまでの時間（ミリ秒）を出す。
+ * 減っていない・2 時間に満たないときは null。すでに下回っていれば 0
+ */
+export function forecastMs(samples: readonly Sample[], nowMs: number, stopBytes: number): number | null {
+  const window = samples.filter((s) => s.atMs >= nowMs - FORECAST_WINDOW_MS && s.atMs <= nowMs);
+  const first = window[0];
+  const last = window.at(-1);
+  if (first === undefined || last === undefined || last.atMs - first.atMs < FORECAST_WINDOW_MS - SAMPLE_EVERY_MS) return null;
+  if (last.freeBytes <= stopBytes) return 0;
+  const n = window.length;
+  const meanT = window.reduce((sum, s) => sum + (s.atMs - first.atMs), 0) / n;
+  const meanF = window.reduce((sum, s) => sum + s.freeBytes, 0) / n;
+  let cov = 0;
+  let varT = 0;
+  for (const s of window) {
+    const t = s.atMs - first.atMs - meanT;
+    cov += t * (s.freeBytes - meanF);
+    varT += t * t;
+  }
+  const slope = varT === 0 ? 0 : cov / varT;
+  if (slope >= 0) return null;
+  return (last.freeBytes - stopBytes) / -slope;
+}
+
+type StageInput = { readonly freeBytes: number; readonly totalBytes: number; readonly forecastMs: number | null; readonly growthBytes: number };
+
+/** 今の値だけで決まる段階と、注意に入った理由 */
+function rawStage(input: StageInput, freeBytes: number): { stage: StorageStage; reasons: StageReason[] } {
+  const floors = floorsOf(input.totalBytes);
+  if (freeBytes < floors.stop) return { stage: "stop", reasons: ["free"] };
+  if (freeBytes < floors.throttle) return { stage: "throttle", reasons: ["free"] };
+  const reasons: StageReason[] = [];
+  if (freeBytes < floors.attention) reasons.push("free");
+  if (input.forecastMs !== null && input.forecastMs <= FORECAST_ATTENTION_MS) reasons.push("forecast");
+  if (input.growthBytes >= GROWTH_ATTENTION_BYTES) reasons.push("growth");
+  return { stage: reasons.length > 0 ? "attention" : "normal", reasons };
+}
+
+export type StageMemory = { readonly stage: StorageStage; readonly reasons: readonly StageReason[]; readonly betterSinceMs: number | null };
+
+/**
+ * 次の段階。悪くなる向きにはすぐ移り、良くなる向きには、下限より 5 GB 多い空きが 15 分続いたときだけ移る。
+ * 境目の前後で行き来して、上限の上げ下げと知らせを繰り返さないためである
+ */
+export function nextStage(prev: StageMemory, input: StageInput, nowMs: number): StageMemory {
+  const raw = rawStage(input, input.freeBytes);
+  if (rank(raw.stage) >= rank(prev.stage)) return { ...raw, betterSinceMs: null };
+  const relaxed = rawStage(input, input.freeBytes - RECOVER_MARGIN_BYTES);
+  if (rank(relaxed.stage) >= rank(prev.stage)) return { ...prev, betterSinceMs: null };
+  const since = prev.betterSinceMs ?? nowMs;
+  return nowMs - since >= RECOVER_HOLD_MS ? { ...relaxed, betterSinceMs: null } : { ...prev, betterSinceMs: since };
+}
+
+/** `docker system df` の大きさ（`15.46GB`・`0B`・`1.2kB`。Docker は 1000 の桁で書く） */
+export function parseDockerSize(text: string): number | null {
+  const m = /^([\d.]+)\s*([kMGTP]?)B$/.exec(text.trim());
+  if (m === null) return null;
+  const power = { "": 0, k: 1, M: 2, G: 3, T: 4, P: 5 }[m[2] as "" | "k" | "M" | "G" | "T" | "P"];
+  return Math.round(Number(m[1]) * 1000 ** power);
+}
+
+type BreakdownItem = { readonly name: string; readonly bytes: number };
+
+/** 推移の記録の 1 行。量・名前・時刻だけを持つ */
+type HistoryLine =
+  | {
+      readonly type: "sample";
+      readonly at: string;
+      readonly kind: TargetKind;
+      readonly free_bytes: number;
+      readonly total_bytes: number;
+      readonly estimated?: true;
+      readonly windows_drive_unreadable?: true;
+      readonly vdisk_bytes?: number;
+    }
+  | { readonly type: "breakdown"; readonly at: string; readonly items: readonly BreakdownItem[] }
+  | { readonly type: "stage"; readonly at: string; readonly from: StorageStage; readonly to: StorageStage; readonly reasons: readonly StageReason[]; readonly free_bytes: number };
+
+const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const historyDir = (dir: string): string => join(dir, HISTORY_DIR);
+const historyFile = (dir: string, date: string): string => join(historyDir(dir), `storage-${date}.jsonl`);
+
+/** 推移の記録から、指定の時刻より後の空きの値を読む（起こし直した後も見込みを続けるため） */
+async function readSamples(dir: string, sinceMs: number, nowMs: number): Promise<Sample[]> {
+  const dates = [...new Set([dateOf(sinceMs), dateOf(nowMs)])];
+  const samples: Sample[] = [];
+  for (const date of dates) {
+    const text = await readFile(historyFile(dir, date), "utf8").catch(() => "");
+    for (const line of text.split("\n")) {
+      if (line === "") continue;
+      try {
+        const row = JSON.parse(line) as { type?: unknown; at?: unknown; free_bytes?: unknown };
+        const atMs = typeof row.at === "string" ? Date.parse(row.at) : Number.NaN;
+        if (row.type === "sample" && typeof row.free_bytes === "number" && atMs >= sinceMs) samples.push({ atMs, freeBytes: row.free_bytes });
+      } catch {
+        // 満杯で途中まで書けた行は読まない
+      }
+    }
+  }
+  return samples.sort((a, b) => a.atMs - b.atMs);
+}
+
+/** 30 日を過ぎた日のファイルを消す */
+async function pruneHistory(dir: string, nowMs: number): Promise<void> {
+  const names = await readdir(historyDir(dir)).catch(() => [] as string[]);
+  const oldest = dateOf(nowMs - HISTORY_KEEP_MS);
+  for (const name of names) {
+    const date = HISTORY_NAME.exec(name)?.[1];
+    if (date !== undefined && date < oldest) await rm(join(historyDir(dir), name), { force: true });
+  }
+}
+
+/** `docker info --format '{{json .}}'` の、測る場所を決めるのに使う欄。読めなければ null */
+function parseInfo(stdout: string): { OperatingSystem?: unknown; DockerRootDir?: unknown } | null {
+  try {
+    const value: unknown = JSON.parse(stdout);
+    return typeof value === "object" && value !== null ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+type StatFs = (path: string) => Promise<{ bavail: number; bsize: number; blocks: number }>;
+
+export type StorageMonitorDeps = {
+  /** nd ランタイムの状態のディレクトリ。推移の記録は `storage/` に置く */
+  dir: string;
+  io: Pick<Io, "platform" | "home" | "env" | "exec">;
+  /** PC の Docker を打つ実行器 */
+  docker: CommandRunner;
+  now: () => number;
+  /** 段階の変わり目は info（平常でない段階へは warn）、測れない・書けないは warn で残す */
+  logger: Pick<Logger, "info" | "warn">;
+  /** テストは差し替える（既定は `fs.statfs`） */
+  statfs?: StatFs;
+  /** WSL2 かを見るファイルの中身（既定は /proc/version を読む） */
+  procVersion?: () => Promise<string>;
+};
+
+export type StorageMonitor = {
+  /** 測る時刻が来ていれば、測って記録し、段階を決め直す。前の回が終わっていなければ何もしない */
+  tick(): Promise<void>;
+  /** 今の段階。まだ測っていなければ null */
+  stage(): StorageStage | null;
+};
+
+/** 空きを 5 分ごとに測り、推移の記録に残し、段階を決める */
+export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
+  const fsStat: StatFs = deps.statfs ?? (async (path) => await statfs(path));
+  let running = false;
+  let lastSampleAtMs: number | null = null;
+  let lastBreakdownAtMs: number | null = null;
+  let lastTarget: StorageTarget | null = null;
+  let samples: Sample[] | null = null;
+  let breakdowns: { atMs: number; items: readonly BreakdownItem[] }[] = [];
+  let memory: StageMemory = { stage: "normal", reasons: [], betterSinceMs: null };
+  let measured = false;
+  /** 書けなかった行。満杯で書けない間はメモリに持ち、書けたときにまとめて書く */
+  let pending: HistoryLine[] = [];
+  let writeFailed = false;
+  let lastPruneDate: string | null = null;
+  /** WSL2 の Windows のドライブは変わらないので、1 度だけ読む */
+  let wslDrives: Promise<{ docker: string | null; distro: string | null }> | null = null;
+
+  const osOf = async (): Promise<TargetFacts["os"] | null> => {
+    if (deps.io.platform === "darwin") return "darwin";
+    if (deps.io.platform !== "linux") return null;
+    const version = await (deps.procVersion ?? (async () => await readFile("/proc/version", "utf8")))().catch(() => "");
+    return /microsoft/i.test(version) ? "wsl" : "linux";
+  };
+
+  /** Windows のパス（`C:\Users\...`）から、WSL2 で見えるドライブ（`/mnt/c`） */
+  const driveOf = (path: string): string | null => {
+    const letter = /([A-Za-z]):\\/.exec(path)?.[1];
+    return letter === undefined ? null : `/mnt/${letter.toLowerCase()}`;
+  };
+  const execText = async (command: string, args: readonly string[]): Promise<string | null> => {
+    try {
+      const result = await deps.io.exec(command, args);
+      return result.code === 0 ? result.output : null;
+    } catch {
+      return null;
+    }
+  };
+  const readWslDrives = async (): Promise<{ docker: string | null; distro: string | null }> => {
+    const local = await execText("cmd.exe", ["/c", "echo %LOCALAPPDATA%"]);
+    const distroName = deps.io.env["WSL_DISTRO_NAME"];
+    const listing = await execText("powershell.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss | ForEach-Object { $p = Get-ItemProperty $_.PSPath; \"$($p.DistributionName)`t$($p.BasePath)\" }",
+    ]);
+    const base = (listing ?? "")
+      .split(/\r?\n/)
+      .map((line) => line.split("\t"))
+      .find(([name]) => name !== undefined && name === distroName)?.[1];
+    return { docker: local === null ? null : driveOf(local), distro: base === undefined ? null : driveOf(base) };
+  };
+
+  const readMacDataFolder = async (): Promise<string | null> => {
+    const group = join(deps.io.home, "Library/Group Containers/group.com.docker");
+    for (const [file, key] of [
+      ["settings-store.json", "DataFolder"],
+      ["settings.json", "dataFolder"],
+    ] as const) {
+      try {
+        const value = (JSON.parse(await readFile(join(group, file), "utf8")) as Record<string, unknown>)[key];
+        if (typeof value === "string" && value !== "") return value;
+      } catch {
+        // 版でキーと場所が変わる。読めなければ次を見て、どれも読めなければ既定の置き場にする
+      }
+    }
+    return null;
+  };
+
+  const resolveTarget = async (): Promise<StorageTarget | null> => {
+    const os = await osOf();
+    if (os === null) return null;
+    const info = await deps.docker(["info", "--format", "{{json .}}"], { timeoutMs: 30_000 }).catch(() => null);
+    const parsed = info !== null && info.code === 0 ? parseInfo(info.stdout) : null;
+    // Docker が応えないときは、前に決めた場所を測り続ける
+    if (parsed === null) return lastTarget;
+    const operatingSystem = typeof parsed.OperatingSystem === "string" ? parsed.OperatingSystem : "";
+    const dockerRootDir = typeof parsed.DockerRootDir === "string" && parsed.DockerRootDir !== "" ? parsed.DockerRootDir : "/var/lib/docker";
+    if (os === "wsl") wslDrives ??= readWslDrives();
+    const drives = os === "wsl" ? await wslDrives : { docker: null, distro: null };
+    return targetOf({
+      os,
+      home: deps.io.home,
+      operatingSystem,
+      dockerRootDir,
+      macDataFolder: os === "darwin" ? await readMacDataFolder() : null,
+      windowsDockerDrive: drives?.docker ?? null,
+      distroDrive: drives?.distro ?? null,
+    });
+  };
+
+  /** 1 つのパスの空きと大きさ。読めなければ親を測る（Linux の `/var/lib/docker` は利用者が読めない） */
+  const measurePath = async (path: string): Promise<{ free: number; total: number } | null> => {
+    for (let current = path; ; current = dirname(current)) {
+      try {
+        const s = await fsStat(current);
+        return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
+      } catch {
+        if (dirname(current) === current) return null;
+      }
+    }
+  };
+
+  const vdiskBytes = async (path: string | null): Promise<number | null> => {
+    if (path === null) return null;
+    const s = await stat(path).catch(() => null);
+    return s === null ? null : s.blocks * 512;
+  };
+
+  const readBreakdown = async (): Promise<BreakdownItem[] | null> => {
+    const result = await deps.docker(["system", "df", "--format", "{{json .}}"], { timeoutMs: 120_000 }).catch(() => null);
+    if (result === null || result.code !== 0) return null;
+    const items: BreakdownItem[] = [];
+    for (const line of result.stdout.split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const row = JSON.parse(line) as { Type?: unknown; Size?: unknown };
+        const bytes = typeof row.Size === "string" ? parseDockerSize(row.Size) : null;
+        if (typeof row.Type === "string" && bytes !== null) items.push({ name: `docker:${row.Type}`, bytes });
+      } catch {
+        // 形の違う行は数えない
+      }
+    }
+    return items;
+  };
+
+  /** 内訳のどれかが、1 時間より前の内訳から増えた量の最大 */
+  const growthOf = (nowMs: number): number => {
+    const latest = breakdowns.at(-1);
+    const base = [...breakdowns].reverse().find((b) => b.atMs <= nowMs - HOUR_MS);
+    if (latest === undefined || base === undefined) return 0;
+    return Math.max(0, ...latest.items.map((item) => item.bytes - (base.items.find((b) => b.name === item.name)?.bytes ?? 0)));
+  };
+
+  const write = async (lines: readonly HistoryLine[], nowMs: number): Promise<void> => {
+    pending.push(...lines);
+    try {
+      await mkdir(historyDir(deps.dir), { recursive: true });
+      const byDate = new Map<string, string[]>();
+      for (const line of pending) {
+        const date = dateOf(Date.parse(line.at));
+        byDate.set(date, [...(byDate.get(date) ?? []), JSON.stringify(line)]);
+      }
+      for (const [date, rows] of byDate) await appendFile(historyFile(deps.dir, date), `${rows.join("\n")}\n`);
+      pending = [];
+      if (writeFailed) deps.logger.info("storage_history_written");
+      writeFailed = false;
+      if (lastPruneDate !== dateOf(nowMs)) {
+        lastPruneDate = dateOf(nowMs);
+        await pruneHistory(deps.dir, nowMs);
+      }
+    } catch (error) {
+      if (!writeFailed) deps.logger.warn("storage_history_write_failed", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+      writeFailed = true;
+    }
+  };
+
+  const measure = async (nowMs: number): Promise<void> => {
+    const target = await resolveTarget();
+    if (target === null) return;
+    lastTarget = target;
+    const values = (await Promise.all(target.paths.map(measurePath))).filter((v) => v !== null);
+    const smallest = values.reduce<{ free: number; total: number } | null>((min, v) => (min === null || v.free < min.free ? v : min), null);
+    if (smallest === null) {
+      deps.logger.warn("storage_unmeasured", { kind: target.kind });
+      return;
+    }
+    samples ??= await readSamples(deps.dir, nowMs - FORECAST_WINDOW_MS, nowMs);
+    const previous = samples.at(-1);
+    samples = [...samples.filter((s) => s.atMs >= nowMs - FORECAST_WINDOW_MS), { atMs: nowMs, freeBytes: smallest.free }];
+    const at = new Date(nowMs).toISOString();
+    const vdisk = await vdiskBytes(target.vdisk);
+    const lines: HistoryLine[] = [
+      {
+        type: "sample",
+        at,
+        kind: target.kind,
+        free_bytes: smallest.free,
+        total_bytes: smallest.total,
+        ...(target.estimated ? { estimated: true as const } : {}),
+        ...(target.windowsDriveUnreadable ? { windows_drive_unreadable: true as const } : {}),
+        ...(vdisk === null ? {} : { vdisk_bytes: vdisk }),
+      },
+    ];
+    const dropped = previous !== undefined && previous.freeBytes - smallest.free >= BREAKDOWN_DROP_BYTES;
+    if (lastBreakdownAtMs === null || nowMs - lastBreakdownAtMs >= BREAKDOWN_EVERY_MS || dropped) {
+      lastBreakdownAtMs = nowMs;
+      const items = await readBreakdown();
+      if (items !== null) {
+        breakdowns = [...breakdowns.filter((b) => b.atMs >= nowMs - 2 * HOUR_MS), { atMs: nowMs, items }];
+        lines.push({ type: "breakdown", at, items });
+      }
+    }
+    const next = nextStage(memory, { freeBytes: smallest.free, totalBytes: smallest.total, forecastMs: forecastMs(samples, nowMs, floorsOf(smallest.total).stop), growthBytes: growthOf(nowMs) }, nowMs);
+    if (next.stage !== memory.stage || !measured) {
+      lines.push({ type: "stage", at, from: memory.stage, to: next.stage, reasons: next.reasons, free_bytes: smallest.free });
+      deps.logger[next.stage === "normal" ? "info" : "warn"]("storage_stage_changed", { from: memory.stage, to: next.stage, reasons: next.reasons.join(","), free_bytes: smallest.free, kind: target.kind });
+    }
+    memory = next;
+    measured = true;
+    await write(lines, nowMs);
+  };
+
+  return {
+    tick: async () => {
+      const nowMs = deps.now();
+      if (running || (lastSampleAtMs !== null && nowMs - lastSampleAtMs < SAMPLE_EVERY_MS)) return;
+      running = true;
+      lastSampleAtMs = nowMs;
+      try {
+        await measure(nowMs);
+      } catch (error) {
+        deps.logger.warn("storage_unmeasured", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+      } finally {
+        running = false;
+      }
+    },
+    stage: () => (measured ? memory.stage : null),
+  };
+}
