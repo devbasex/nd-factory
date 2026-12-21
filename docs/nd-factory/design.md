@@ -345,8 +345,10 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | 会話の入力欄の音声入力（設計の承認を受けた） | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
 | フィーチャートグルと SaaS 管理ページ（設計の承認を待つ） | [feature-toggles.md](feature-toggles.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
 | オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。設計の承認を待つ） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
-| ビギナーモード（設計の承認を待つ） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
+| ビギナーモード（守りの結果のカードだけを作った。ほかはこれから作る） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
+| 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を待つ） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
 | フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
+| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を待つ） | [disk-space.md](disk-space.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |
@@ -383,7 +385,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | F28 | 手元の Claude Code の問いに答える | 持ち主本人 | S4 | できる |
 | F29 | 手元の Claude セッションへ送る・取り下げる・応答を止める | 持ち主本人 | S15 | できる |
 | F30 | セッションをコンテナで始める・停止する・再開する・再起動する・削除する | 持ち主本人 | S1・S16 | セッションの一覧と会話からできる。まとめて削除するのは [過去のセッション](detail/local-conversation.md#過去のセッション) から行う。自分のマシンのコンテナの項目はこれから |
-| F31 | セッションのキューと、実行の詳細を読む。止まった実行を続きから実行し、一覧から外す。実行の無い止まった項目を対処済みにする。待機中の Issue の並び順を変える | 読むのは F27 と同じ。続きから実行・一覧から外す・対処済みにする・並び順を変えることは、持ち主本人だけ | S2 | できる（[進捗と実行の詳細](detail/local-conversation.md#進捗と実行の詳細)） |
+| F31 | セッションのキューと、実行の詳細を読む。止まった実行を続きから実行し、一覧から外す。実行の無い止まった項目を対処済みにする。順番待ちの Issue の並び順を変える | 読むのは F27 と同じ。続きから実行・一覧から外す・対処済みにする・並び順を変えることは、持ち主本人だけ | S2 | できる（[進捗と実行の詳細](detail/local-conversation.md#進捗と実行の詳細)） |
 | F32 | `ndf ask` の質問に、判断資料を読んで答える | 持ち主本人 | S4 | できる（[質問を会話の中で受ける](detail/decisions.md#質問を会話の中で受ける)）。セッションのコンテナの会話だけ |
 | F33 | コマンド 1 つでマシンを登録し、足りない動作環境を知る | 本人 | S17 | できる。ページは R20 で、途中で読み直しても続きが出る。コンテナイメージの確かめはこれから（[コマンド 1 つの登録](detail/machines.md#コマンド-1-つの登録)） |
 | F34 | NDF の認証を、フロントからマシンに設定する | 持ち主本人 | S17 | GitHub・Claude アカウント・Codex・Kiro のログインと、取り消し、認証を外す操作を作った。ページは R14 と R19 の項目で、R14 では足りない認証を [続けて許可](detail/machine-auth.md#続けて許可) でき、新しい Claude アカウントを、選んだ PC へ [まとめて追加](detail/machine-auth.md#claude-アカウントをまとめて追加する) できる。求めない認証は、どちらのページでも PC ごとに [使わないと決められる](detail/machine-auth.md#この-pc-では使わない)。実機と本物のアカウントでの確かめ、従量課金の接続はこれから（[フロントからの認証](detail/machine-auth.md)） |

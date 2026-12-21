@@ -33,7 +33,7 @@ const runAt = (repo: string, issue: number, at: string): SessionQueue["runs"][nu
 
 /**
  * 2026-12-21 のオーナーの指摘と同じ形: 上限 2 で、スロットを使う実行 2 件（NDF の metrics.running）と、スロットを返して CI とマージを待つ実行 2 件とリリース 1 件。
- * repos は Issue を置くリポジトリで、2 つ目以降には待機中と失敗の行を置く
+ * repos は Issue を置くリポジトリで、2 つ目以降には順番待ちと失敗の行を置く
  */
 function queueOf(repos: readonly string[]): { machine_id: string; session_id: string; queue: SessionQueue; received_at: string } {
   const [main = "web", ...rest] = repos;
@@ -61,7 +61,7 @@ async function open(page: Page, repos: readonly string[], narrowest = false): Pr
   if (narrowest) await page.addInitScript(() => window.localStorage.setItem("nd-panel-width", JSON.stringify({ progress: 1 })));
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });
   world.replies["session_queues.list"] = listOf([handedToHuman(queueOf(repos))]);
-  // 動いているコンテナ。待機中の行に、並び順を動かす持ち手が出る（#1580）
+  // 動いているコンテナ。順番待ちの行に、並び順を動かす持ち手が出る（#1580）
   const at = new Date(Date.now() - 9000_000).toISOString();
   world.replies["session_containers.list"] = listOf([
     { machine_id: MACHINE, session_id: SES, project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000b001", repository: "acme/web", branch: "main", name: null, state: "running", step: null, problem: null, unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: at, updated_at: at },
@@ -99,7 +99,7 @@ for (const [form, repos] of [
     await body.locator('section[data-later] > details > summary').evaluateAll((all) => all.forEach((summary) => (summary as HTMLElement).click()));
     const rows = body.locator("[data-entry]");
     await expect(rows.first()).toBeVisible();
-    // 持ち手のある待機中の行も測る
+    // 持ち手のある順番待ちの行も測る
     await expect(card(page, "waiting").locator('[data-part="order-handle"]')).toHaveCount(repos.length + 1);
     // ラベルの欄が「対処する」になる、人へ回した失敗の行（#1656）も測る
     await expect(card(page, "failed").locator('[data-part="handle"]')).toHaveCount(repos.length - 1);

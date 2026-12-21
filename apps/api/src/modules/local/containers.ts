@@ -547,9 +547,9 @@ const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = nu
   return accepted(row, [patched(row, { dismissed_items: [...rest, { repo: shown.repo, name: shown.name, reason }].slice(-DISMISSED_RUNS_MAX) }, ctx.clock.iso())]);
 };
 
-// 待機中の並び順を変える指示を残す（#1580。session-queues.md の「待機中の並び順」）。セッションのコンテナの指示（instruction）は使わず、
+// 順番待ちの並び順を変える指示を残す（#1580。session-queues.md の「順番待ちの並び順」）。セッションのコンテナの指示（instruction）は使わず、
 // 行の queue_order に最新の 1 つを持ち、ハートビートの応答で nd ランタイムへ渡す。停止・再開などの指示と並んでも、どちらも止めない。
-// フロントが見せた待機中の項目と、最後に届いたキューのそのリポジトリの待機中の項目がそろわなければ、見せた後に変わったので断る
+// フロントが見せた順番待ちの項目と、最後に届いたキューのそのリポジトリの順番待ちの項目がそろわなければ、見せた後に変わったので断る
 const orderQueue: Change = async (row, ctx, machine, { repo, names }) => {
   if (row.consultation !== undefined || repo === undefined || names === undefined) return NOT_FOUND;
   if (row.state !== "running") return STATE_MISMATCH;
@@ -830,7 +830,7 @@ function triageMarks(container: SessionContainerRow, { marks, due }: Pick<AutoAs
   return Object.keys(patch).length === 0 ? [] : [patched(container, patch, now)];
 }
 
-// まだ結果を受けていない待機中の並び順の指示。動いているセッションの分だけを、セッションの ID の順に返す（#1580）
+// まだ結果を受けていない順番待ちの並び順の指示。動いているセッションの分だけを、セッションの ID の順に返す（#1580）
 export async function queueOrdersWanted(db: Db, machineId: string): Promise<QueueOrderWanted[]> {
   const rows = await readContainers(db, machineId);
   return rows.flatMap(({ session_id, state, queue_order: order }) => (state !== "running" || order?.state !== "pending" ? [] : [{ session_id: session_id as Id<"ses">, order_id: order.order_id, repo: order.repo, github: order.github, names: order.names }]));

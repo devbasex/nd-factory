@@ -54,7 +54,7 @@ import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
 import { samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
-// 操作は待機中の並び順を変えることだけ（#1580）。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
+// 操作は順番待ちの並び順を変えることだけ（#1580）。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
 type ApprovalRow = ListRow<"approvals.list">;
 const NONE: readonly ApprovalRow[] = [];
@@ -87,7 +87,7 @@ function Label({ label }: { label: StateLabel }) {
 }
 
 /**
- * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。待機中に並ぶ人の確認を待つ確認の Issue も、利用者の回答が
+ * 組ごとの印。動いているものを、終わった・止まった・人を待つものと、色と形と言葉で見分ける。順番待ちに並ぶ人の確認を待つ確認の Issue も、利用者の回答が
  * 要る承認待ちと見分けられるよう、急ぎでない待ちの印にする
  */
 const TONES: Readonly<Record<QueueGroup, Tone>> = { failed: "failed", running: "running", ci_merge: "running", elsewhere: "running", paused: "stopped", waiting: "pending", blocked: "pending", other: "neutral", done: "done" };
@@ -114,7 +114,7 @@ type QueueBandProps = {
 };
 
 /**
- * 実行中・回答待ち・失敗・中断・前工程待ち・待機中の件数と、最初の実行中の今の工程の帯。回答待ちを押すと答える所へ進み、ほかの所を押すと進捗のパネルを開く。
+ * 実行中・回答待ち・失敗・中断・前工程待ち・順番待ちの件数と、最初の実行中の今の工程の帯。回答待ちを押すと答える所へ進み、ほかの所を押すと進捗のパネルを開く。
  * 実行の無いセッションでは件数の代わりに無いことを出し、パネルで始め方を案内する。実行を読めない会話では、回答待ちだけを出す
  */
 export function QueueBand({ queue, halted, search, session, onOpen, answers }: QueueBandProps) {
@@ -463,7 +463,7 @@ function EntryRow({
   );
 }
 
-/** 行の描き方。待機中の並べ替えの部品が、持ち手と要素の ref を添えて描く */
+/** 行の描き方。順番待ちの並べ替えの部品が、持ち手と要素の ref を添えて描く */
 type RowRender = (entry: QueueEntry, extra?: { handle: ReactNode; itemRef: (element: Element | null) => void; dragging: boolean }) => ReactNode;
 
 /** PC のドラッグ。持ち手を 5 px 動かしてから始め、押しただけなら「先頭へ・上へ・下へ」を開く */
@@ -492,7 +492,7 @@ function RepoBranches({ entries, tree, rows }: { entries: readonly QueueEntry[];
 }
 
 /**
- * 待機中の行を、並び順を動かせる形で出す（#1580）。並び順は NDF がリポジトリごとに持つので、ドラッグも「先頭へ・上へ・下へ」もリポジトリの中だけで動かす。
+ * 順番待ちの行を、並び順を動かせる形で出す（#1580）。並び順は NDF がリポジトリごとに持つので、ドラッグも「先頭へ・上へ・下へ」もリポジトリの中だけで動かす。
  * リポジトリが 2 つ以上なら、ほかの組と同じくリポジトリの枝に分け、動かせる範囲が見て分かるようにする。動かしている間は、読み直した値で行が飛ばないよう、始めたときの並びのまま出す
  */
 function OrderedWaiting({ entries, ordering, render, tree }: { entries: readonly QueueEntry[]; ordering: QueueOrdering; render: RowRender; tree: boolean }) {
@@ -579,7 +579,7 @@ function OrderHandle({ entry, names, ordering, handleRef }: { entry: QueueEntry;
 const GROUP_NOTES: Readonly<Partial<Record<QueueCard, MessageKey>>> = { ci_merge: "local.queue.groupNote.ci_merge" };
 
 /**
- * カード 1 枚。見出しは名前と件数で、押すと開閉する（#1433）。人が動くもの（進行中・待機中）は開いて始まり、待ち・済みの組は人がすぐに動くものでないため閉じて始まる。
+ * カード 1 枚。見出しは名前と件数で、押すと開閉する（#1433）。人が動くもの（進行中・順番待ち）は開いて始まり、待ち・済みの組は人がすぐに動くものでないため閉じて始まる。
  * 開閉はカードが持つので、値の更新では変わらない
  */
 function Card({ card, count, children, note: extra = null }: { card: QueueCard; count: number; children: ReactNode; note?: ReactNode }) {
@@ -643,7 +643,7 @@ export function QueuePanelBody({
   triage?: FailureTriageRow;
   // 隣のタブで開いている中身を開いた URL の後ろの値。その行に印を付ける
   opened?: string;
-  // 待機中の並び順を動かせるときの様子と動かし方（#1580）。動かせなければ null で、動かす手を出さない
+  // 順番待ちの並び順を動かせるときの様子と動かし方（#1580）。動かせなければ null で、動かす手を出さない
   ordering?: QueueOrdering | null;
 }) {
   const { t } = useI18n();

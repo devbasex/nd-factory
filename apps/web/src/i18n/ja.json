@@ -339,7 +339,7 @@
       "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
       "team_not_enabled": "選んだ PC では、このプロジェクトのチームがオフです。設定の「所有PC」の「使用するチーム」でオンにしてください",
       "containers_unavailable": "選んだ PC に接続できないか、PC で Docker を使えません。PC の Docker（26 以降）を起動し、nd ランタイムを更新してから、接続されるのを待ってください",
-      "order_unavailable": "このセッションの NDF は待機中の並び順の変更に対応していません。NDF を更新すると、進捗のパネルで並び順を変更できます",
+      "order_unavailable": "このセッションの NDF は順番待ちの並び順の変更に対応していません。NDF を更新すると、進捗のパネルで並び順を変更できます",
       "session_containers_full": "このPCのコンテナが上限の 64 個に達しています。不要なセッションを削除してください",
       "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",
       "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
@@ -2742,6 +2742,22 @@
       "askDraft": "「{{question}}」について質問です。",
       "onTerminal": "回答は PC のターミナルで行います"
     },
+    "safety": {
+      "title": "守りの検査の結果",
+      "stopped": "この作り方は止めました。別の道を選ぶと、同じ所から続けます",
+      "cared": "気をつけることがあります。作業はこのまま進みます",
+      "stop": "止める",
+      "care": "気をつける",
+      "reason": "理由",
+      "where": "対象: {{where}}",
+      "alternatives": "別の道",
+      "nextStep": "次の一歩",
+      "choose": "この道で進める",
+      "chooseLabel": "この道で進める: {{alternative}}",
+      "chooseText": "守りの検査で止まった作り方の代わりに、別の道「{{alternative}}」で進めてください。止まった理由は「{{reason}}」です。設計の表を書き換えて、同じ所から続けてください。",
+      "chosen": "この道を選びました",
+      "sent": "選んだ道を送りました"
+    },
     "session": {
       "flow": "セッション",
       "roleConductor": "Issue の実行",
@@ -2828,7 +2844,7 @@
         "stopFailed": "停止に失敗",
         "startFailed": "起動に失敗",
         "running": "実行中",
-        "idle": "アイドル",
+        "idle": "指示待ち",
         "unknown": "状態が分からない",
         "stopped": "停止中"
       },
@@ -2915,7 +2931,7 @@
         "output": "出力の末尾",
         "done": "完了",
         "current": "実行中",
-        "waiting": "待機中",
+        "waiting": "未着手",
         "notFound": "このセッションの準備が見つかりません",
         "opening": "準備が終わりました。会話を開いています",
         "step": {
@@ -3201,8 +3217,8 @@
         "failed": "失敗 {{count}}",
         "running": "実行中 {{count}}",
         "paused": "中断 {{count}}",
-        "waiting": "待機中 {{count}}",
-        "waitingUnknown": "待機中 不明",
+        "waiting": "順番待ち {{count}}",
+        "waitingUnknown": "順番待ち 不明",
         "blocked": "前工程待ち {{count}}",
         "none": "実行はありません",
         "approvalsUnreadable": "承認を読めません（更新が必要）"
@@ -3212,7 +3228,7 @@
         "running": "実行中",
         "elsewhere": "ほかの PC が実行中",
         "paused": "中断",
-        "waiting": "待機中",
+        "waiting": "順番待ち",
         "blocked": "前工程待ち",
         "other": "そのほかの状態",
         "done": "完了",
@@ -3224,13 +3240,13 @@
       "slots": "実行中 {{running}} / {{limit}}",
       "slotsNoLimit": "実行中 {{running}}",
       "over": "再開した Issue があるため、一時的に上限を超えています",
-      "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、待機中に表示されます",
+      "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、順番待ちに表示されます",
       "approvalsUnreadable": "このセッションの NDF が返す計画の形のバージョンを読めないため、承認と問い合わせを表示できません。承認を待っているものがあるかもしれません。NDF か nd ランタイムを更新してください",
       "unread": "このセッションのキューか実行を取得できませんでした。ここに無い Issue があるかもしれません。次の読み取りで、もう一度試します",
       "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
       "beforeResume": "セッションを再開しました。次の読み取りまで、停止したときの状態を表示しています",
       "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf {{command}} --resume を実行すると、中断したところから続きます",
-      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
+      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と順番待ちの Issue がここに出ます",
       "position": "{{n}} 番目",
       "releaseName": "リリース（{{name}}）",
       "verifyOf": "{{issues}} の確認",
@@ -3238,7 +3254,7 @@
       "reason": "理由: {{reason}}",
       "result": {
         "running": "実行中",
-        "queued": "待機中",
+        "queued": "順番待ち",
         "blocked": "前工程待ち",
         "locked": "ほかの PC が実行中",
         "answered": "回答の送信待ち",
@@ -3268,7 +3284,7 @@
         "other_machine": "ほかの PC が実行中"
       },
       "holder": {
-        "plan": "計画に載るのを待機中",
+        "plan": "計画への追加待ち",
         "referee": "レフェリーが対応中",
         "butler": "バトラーが対応中",
         "organizer": "オーガナイザーが対応中"
@@ -3333,7 +3349,7 @@
       },
       "card": {
         "moving": "進行中",
-        "waiting": "待機中",
+        "waiting": "順番待ち",
         "ci_merge": "CI・マージ待ち"
       },
       "cardEmpty": {

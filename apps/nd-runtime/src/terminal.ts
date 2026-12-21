@@ -117,3 +117,65 @@ export async function interruptResponse(sh: CommandRunner, notice: Pick<SessionN
   if (result?.code === IDLE) return "failed";
   return result?.code === 0 ? "delivered" : null;
 }
+
+// ---- 許す命令を端末へ打ち込む（machine-inputs.md の「端末へ打ち込む決まり」） ----
+
+/** 入力欄の頭の印。空の欄は印の後に NBSP が続く */
+const PROMPT = /^❯[\s\u00a0]?/;
+
+/**
+ * 端末の入力欄に書きかけの文があるか。入力欄は、罫線に上下をはさまれ、頭が `❯` の行から始まる。欄が見つからなければ null（分からない）。
+ * Claude Code 2.1.353 の空の欄は `❯` と NBSP だけだった
+ */
+export function terminalDraft(screen: string): boolean | null {
+  const lines = screen.split("\n");
+  const bottom = lines.findLastIndex((line) => RULE.test(line));
+  const top = lines.findLastIndex((line, i) => i < bottom && RULE.test(line));
+  const box = lines.slice(top + 1, bottom);
+  if (top === -1 || !PROMPT.test(box[0] ?? "")) return null;
+  return box.some((line, i) => (i === 0 ? line.replace(PROMPT, "") : line).replaceAll("\u00a0", " ").trim() !== "");
+}
+
+/** 端末へ命令を打ってよいか。ready は打てる、wait は待つ（選択肢を出している・読めない・欄が分からない）、draft は人の書きかけがある */
+export type CommandTerminal = "ready" | "wait" | "draft";
+
+/** オーガナイザーの端末の今の表示から、命令を打ってよいかを決める */
+export async function commandTerminal(tmux: CommandRunner): Promise<CommandTerminal> {
+  const screen = await capture(tmux, "organizer");
+  if (screen === null || awaitsChoice(screen)) return "wait";
+  const draft = terminalDraft(screen);
+  return draft === null ? "wait" : draft ? "draft" : "ready";
+}
+
+/** 打たずに終えたときの、下の手順の終了コード。会話が作業の途中になった */
+const BUSY = 3;
+/** 命令の文を打った後、Enter を打てなかったときの終了コード */
+const HALF = 4;
+/**
+ * 会話のプロセス（$2）が `session` の端末の下にあり、作業の途中の印（$1）が無いときだけ、命令（$3）を文字のまま打ってから Enter を打つ。
+ * 打った文字がほかのキーに読まれないよう `-l` で送る。命令の候補の一覧が開いても、Enter は打った命令を選ぶ
+ */
+const TYPE_COMMAND = `
+[ -e "$1" ] && exit ${BUSY}
+t() { tmux -L ndf-lanes "$@"; }
+pane=$(t display-message -p -t session '#{pane_pid}') && [ -n "$pane" ] || exit 1
+p=$2
+while [ "$p" != "$pane" ]; do
+  p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status") && [ "\${p:-0}" -gt 1 ] || exit 1
+done
+t send-keys -t session -X cancel 2> /dev/null
+t send-keys -t session -l -- "$3" || exit 1
+sleep 0.3
+t send-keys -t session Enter || exit ${HALF}`;
+
+/**
+ * 会話の端末へ命令の 1 行を打つ。typed は打った、busy と missing は打っていない（作業の途中・端末か会話のプロセスが無い）、
+ * half は文字を打ったが Enter を打てなかったか、結果が分からない（打ち直さない）
+ */
+export async function typeCommand(sh: CommandRunner, notice: Pick<SessionNotice, "containerId" | "sessionId" | "process">, line: string): Promise<"typed" | "busy" | "missing" | "half"> {
+  if (notice.process === undefined) return "missing";
+  const marker = workingPath(join(RELAY_ROOT, notice.containerId), notice.sessionId);
+  const result = await sh(["-c", TYPE_COMMAND, "sh", marker, String(notice.process.pid), line], { timeoutMs: INTERRUPT_TIMEOUT_MS }).catch(() => null);
+  if (result === null) return "half";
+  return result.code === 0 ? "typed" : result.code === BUSY ? "busy" : result.code === 1 ? "missing" : "half";
+}

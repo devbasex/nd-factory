@@ -156,7 +156,7 @@ describe("枠のセッションの一覧", () => {
     expect(names.map((name) => name.title)).toContain(long);
   });
 
-  it("状態別は、要対応・実行中・アイドル・状態が分からないの順に出し、停止中は再開できるものを畳んで件数だけを出す（受け入れ条件 1）", async () => {
+  it("状態別は、要対応・実行中・指示待ち・状態が分からないの順に出し、停止中は再開できるものを畳んで件数だけを出す（受け入れ条件 1）", async () => {
     const stopped = inContainer(SES, "web", { session_id: "container", place_state: "stopped", state: { kind: "waiting", at: AT }, last_chunk_at: "2026-01-02T00:00:00.000Z" });
     const { host } = show({ sessions: [inState("ended"), sessionRow({ session_id: "old" }), inState("waiting"), stopped, inState("working"), inState("asking")], containers: [heldContainer()] });
     await until(() => expect(rowLinks(host)).toHaveLength(5));
@@ -167,7 +167,7 @@ describe("枠のセッションの一覧", () => {
       ["unknown", ["old"]],
       ["stopped", ["container"]],
     ]);
-    expect([...host.querySelectorAll("[data-group] h2 .nd-badge")].map((e) => e.textContent)).toEqual(["◆要対応", "▶実行中", "◌アイドル", "○状態が分からない"]);
+    expect([...host.querySelectorAll("[data-group] h2 .nd-badge")].map((e) => e.textContent)).toEqual(["◆要対応", "▶実行中", "◌指示待ち", "○状態が分からない"]);
     const folded = host.querySelector<HTMLDetailsElement>('[data-group="stopped"]')!;
     expect([folded.open, folded.querySelector("summary")!.textContent]).toEqual([false, "停止中 1 件"]);
     expect([...folded.querySelectorAll('[data-part="stopped-by"]')].map((e) => e.textContent)).toEqual(["コンテナが停止中 （2026/02/01 まで読めます）"]);

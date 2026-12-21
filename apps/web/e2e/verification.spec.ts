@@ -189,7 +189,7 @@ test("期待どおりで答えて NDF に届くと、一覧・会話・件数の
 test("進捗の確認の Issue の行から、それが確かめる元の Issue の検証依頼を開ける", async ({ page }) => {
   await open(page, worldOf([VERIFY_ID]), `${SESSION}?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
-  // 元の Issue（#123）は行に出ず、確認の Issue（#130）が待機中のカードに並ぶ（#1659）
+  // 元の Issue（#123）は行に出ず、確認の Issue（#130）が順番待ちのカードに並ぶ（#1659）
   await expect(progress.locator('[data-entry="api/#123"]')).toHaveCount(0);
   const row = progress.locator('section[data-card="waiting"] [data-entry="api/#130"]');
   await row.getByRole("link", { name: /回答する/ }).click();
