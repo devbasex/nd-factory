@@ -134,7 +134,7 @@ test("ndf-home がまだ無ければ、ダイアログの中に作る案内を�
   const guide = dialog.locator('[data-part="mission-no-home"]');
   await expect(guide).toContainText("ndf-home");
   await expect(guide.locator('[data-part="ndf-home-create"]')).toBeVisible();
-  await expect(guide.getByRole("link", { name: "ndf-home をつなぐ" })).toBeVisible();
+  await expect(guide.getByRole("link", { name: "ndf-home を接続" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "開始" })).toBeDisabled();
   expect(w.calls.filter((c) => c.name === "consultations.create")).toEqual([]);
 });
