@@ -282,10 +282,10 @@ function Related({ approval }: { approval: Approval }) {
   );
 }
 
-// 設計の承認の Pull Request の版の文書を開く path。Pull Request の無い承認と、ほかの承認は null
-export function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approval): string | null {
+// 設計の承認の Pull Request の版の文書を開く path。path を渡せば、その文書を開く。Pull Request の無い承認と、ほかの承認は null
+export function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approval, path?: string): string | null {
   const [, repo, number] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(pr?.url ?? "") ?? [];
-  return gate !== "design" || repo === undefined ? null : documentsPath(project_id, { repo, ref: `pr:${number}` });
+  return gate !== "design" || repo === undefined ? null : documentsPath(project_id, { repo, ref: `pr:${number}`, ...(path === undefined ? {} : { path }) });
 }
 
 // マージ先の文（NDF の文）から、ブランチの名前だけを取る。取れなければ文のまま出す

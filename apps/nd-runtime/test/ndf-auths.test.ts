@@ -5,7 +5,7 @@ import type { CommandResult, StreamProcess } from "../src/command.ts";
 import { codeIn, createNdfAuthManager, type NdfAuthDeps, ndfResultOf, statusesOf, urlIn } from "../src/ndf-auths.ts";
 import added from "./fixtures/ndf-account-add.json" with { type: "json" };
 
-// NDF の認証のログイン（machine-auth.md の「画面からの認証」）。docker は偽の実行器で差し替える
+// NDF の認証のログイン（machine-auth.md の「フロントからの認証」）。docker は偽の実行器で差し替える
 
 const LOGIN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
 const URL_ = "https://claude.example.com/oauth/authorize?code=true&state=example";

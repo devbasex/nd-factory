@@ -186,7 +186,7 @@ const WAIT_CAP_MS = 60_000;
 const LANDING_WAIT_MS = 60_000;
 const SEND_WINDOW_MAX = 301;
 const SESSIONS_MAX = 50;
-/** 更新が要る（画面からの更新を受けられないとき） */
+/** 更新が要る（フロントからの更新を受けられないとき） */
 const EXIT_OUTDATED = 4;
 const LOG_REPEAT_MS = 60_000;
 /** 状態の写しに載せるセッションの数の上限 */
@@ -585,7 +585,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         const issue = found === undefined || found.issue === null ? null : `${found.repository}#${found.issue}`;
         // 断られた取り次ぎの資料に、元の質問の使える選択肢を添える（#1489）
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
-        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels), signal);
+        const design = found?.step === "approve_design" ? { diff: found.material?.diff ?? null } : null;
+        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels, design), signal);
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       ndfPollAtMs = 0;

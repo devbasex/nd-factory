@@ -103,7 +103,7 @@ sequenceDiagram
 
 ### 手元の会話を読み、問いに答え、文を送る流れ
 
-コンテナの中の Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、フロントが 2 秒ごとに読んで解釈する。フロントの答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、hook へ渡す。手順は [会話が届くまで](detail/machine-conversations.md#会話が届くまで)・[フロントから問いに答える](detail/machine-inputs.md#画面から問いに答える)・[フロントから会話へ文を送る](detail/machine-inputs.md#画面から会話へ文を送る) にある。
+コンテナの中の Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、フロントが 2 秒ごとに読んで解釈する。フロントの答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、hook へ渡す。手順は [会話が届くまで](detail/machine-conversations.md#会話が届くまで)・[フロントから問いに答える](detail/machine-inputs.md#フロントから問いに答える)・[フロントから会話へ文を送る](detail/machine-inputs.md#フロントから会話へ文を送る) にある。
 
 利用者のマシンへ外から接続しない。家や会社のネットワークに穴を開けずに使えるようにするためである。
 
@@ -334,6 +334,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | セッションのコンテナ・イメージ・キュー・前のセッションから続ける | [detail/session-containers.md](detail/session-containers.md)・[detail/session-images.md](detail/session-images.md)・[detail/session-queues.md](detail/session-queues.md)・[detail/session-handoffs.md](detail/session-handoffs.md) |
 | 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
 | フロントからの認証・フロントからの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
+| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける（設計の承認を待つ） | [runtime-split.md](runtime-split.md) |
 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
 | 会話の文に画像を添える（できた。[実機の確かめ](detail/machine-inputs.md#画像で確かめていないこと) が残る） | [detail/machine-inputs.md](detail/machine-inputs.md#会話の文に画像を添える) |
@@ -342,9 +343,10 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
 | フロントのアクションと確認のダイアログを減らす（設計の承認を受けた） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
 | 会話の入力欄の音声入力（設計の承認を受けた） | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
+| フィーチャートグルと SaaS 管理ページ（設計の承認を待つ） | [feature-toggles.md](feature-toggles.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
 | オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。設計の承認を待つ） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（設計の承認を待つ） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
-| フロントのパネルの配置（設計の承認を受けた）と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を待つ） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
+| フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentTargetOf, documentUrl, type RelayDraft, relayProblems, sentenceCount } from "../src/relay-rules.ts";
+import { designMockProblem, documentTargetOf, documentUrl, mockPathsOf, mockTargetOf, type RelayDraft, relayProblems, sentenceCount } from "../src/relay-rules.ts";
 import { clipRelayExcerpt, RELAY_EXCERPT_LINES, RELAY_EXCERPT_MAX, relayMaterial } from "../src/rows/decisions.ts";
 
 // 取り次ぎの資料の書き方の決まりと、読む資料の指す先（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）
@@ -54,7 +54,7 @@ describe("取り次ぎの資料の書き方の決まり", () => {
   });
 
   it("コマンドの出力など、リンクにできない資料は、指せる種類と要点へ書くことを添えて断る", () => {
-    expect(relayProblems({ ...DRAFT, evidence: [{ kind: "output", note: "落ちた所" }] })).toEqual(["evidence[0].kind: output はリンクにできません。file・issue・commit のどれかを指すか、分かったことを points に書いてください"]);
+    expect(relayProblems({ ...DRAFT, evidence: [{ kind: "output", note: "落ちた所" }] })).toEqual(["evidence[0].kind: output はリンクにできません。mock・file・issue・commit のどれかを指すか、分かったことを points に書いてください"]);
   });
 });
 
@@ -100,6 +100,38 @@ describe("読む資料の指す先", () => {
     const commit = documentTargetOf("commit", "acme/web@0a1b2c3");
     expect(commit).toEqual({ kind: "commit", repo: "acme/web", sha: "0a1b2c3" });
     expect(documentUrl(commit!, "acme/web", SHA)).toBe(`https://github.com/acme/web/commit/${SHA}`);
+  });
+});
+
+describe("設計の承認のモック（#1698）", () => {
+  const DIFF = ["--- a/docs/mock/panels/index.html", "+++ b/docs/mock/panels/index.html", "@@ -1 +1 @@", "+<p>案</p>", "--- a/docs/mock/old/index.html", "+++ /dev/null", "--- a/docs/design.md", "+++ b/docs/design.md"].join("\n");
+  const doc = (kind: string) => ({ kind, note: "見る所" });
+
+  it("差分から、足したか変えたモックの HTML だけを取り、消したものとほかのファイルは取らない", () => {
+    expect(mockPathsOf(DIFF)).toEqual(["docs/mock/panels/index.html"]);
+    expect(mockPathsOf("+++ b/src/mock/server.ts\n+++ b/docs/hammock/index.html")).toEqual([]);
+  });
+
+  it("モックを先頭に置いた資料と、モックの無い設計で理由を書いた資料は通り、どちらも無い資料は落ちる", () => {
+    expect(designMockProblem({ evidence: [doc("mock"), doc("issue")] }, DIFF)).toBeNull();
+    expect(designMockProblem({ evidence: [doc("issue")], no_mock: "見た目を変えない設計" }, "+++ b/docs/design.md")).toBeNull();
+    expect(designMockProblem({ evidence: [doc("issue")] }, null)).toContain("no_mock");
+  });
+
+  it("差分がモックを変えていれば、無い理由を書いても、そのモックを挙げて落とす", () => {
+    expect(designMockProblem({ evidence: [doc("issue")], no_mock: "無い" }, DIFF)).toContain("モック（docs/mock/panels/index.html）を開くリンクがありません");
+  });
+
+  it("モックはほかの資料より先に置き、モックがあれば無い理由は書けない", () => {
+    expect(relayProblems({ ...DRAFT, evidence: [doc("mock"), doc("mock"), doc("issue")] })).toEqual([]);
+    expect(relayProblems({ ...DRAFT, evidence: [doc("issue"), doc("mock")] })).toEqual(["evidence[1]: モックは、ほかの資料より先に置いてください"]);
+    expect(relayProblems({ ...DRAFT, evidence: [doc("mock")], no_mock: "無い" })).toEqual(["no_mock: evidence にモックがあるので、外してください"]);
+  });
+
+  it("モックの ref は、プロジェクトと共有文書の ID だけを読む", () => {
+    const [project_id, id] = ["prj_01890a5d-ac96-774b-bcce-0000000000b1", "doc_01890a5d-ac96-774b-bcce-0000000000d1"];
+    expect(mockTargetOf(`${project_id}/${id}`)).toEqual({ project_id, doc: id });
+    for (const ref of [id, `${id}/${project_id}`, `https://nd.example.com/p/${project_id}/docs?doc=${id}`]) expect(mockTargetOf(ref)).toBeNull();
   });
 });
 
