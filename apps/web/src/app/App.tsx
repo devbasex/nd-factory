@@ -12,7 +12,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, ROUTES } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -26,7 +26,7 @@ import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
-import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
+import { type ListMode, SessionNav, sessionNameOf } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
@@ -58,6 +58,7 @@ import { AppFrame } from "../ui/app-frame.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
+import type { SessionIds } from "../ui/panels.ts";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -492,6 +493,26 @@ function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: S
   );
 }
 
+// 会話のルート（R17）。パネルの配置のチャットのタブは、URL の外でこのルートの部品を描く
+const SESSION_ROUTE = ROUTES.find((route) => route.id === "R17")!;
+
+/**
+ * チャットのタブ（パネルの配置で描く幅。docs/nd-factory/panel-layout.md の「セッションのタブ」）の 1 つの会話。
+ * URL の会話を描く R17 の部品と同じクライアント・枠の値・読み直しの境目で、タブの会話を描く
+ */
+function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: ReadyState; io: ScreenIo; ids: SessionIds }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  const source = useContext(FrameSourceContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
+  const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
+  return (
+    <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
+      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+    </GuardedScreen>
+  );
+}
+
 // 左ペインを横に並べる幅（ui.css の区切りと同じ）
 const PANED = "(min-width: 640px)";
 
@@ -527,6 +548,7 @@ function SessionCleanupProvider({ deps, state, children }: { deps: AppDeps; stat
 }
 
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
+  const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
   const { pathname, search } = useLocation();
@@ -632,6 +654,12 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // ミッションモードは下端の帯を置かない。つながらないことは、最初の画面の右の列が出す
       bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
+      sessions={{
+        current: openConversationOf(route.id, params),
+        render: (ids) => <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />,
+        nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
+        pageTitle: i18n.t(route.titleKey),
+      }}
       banner={
         <>
           {mission ? <UrgentBand items={status.urgent} /> : null}

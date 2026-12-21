@@ -3136,6 +3136,8 @@
       "placeholder": "Reply to Claude",
       "placeholderQueued": "Reply (read at a break)",
       "placeholderQueuedShort": "Reply (next break)",
+      "placeholderTo": "Send to {{name}}",
+      "placeholderToQueued": "Send to {{name}} (read at a break)",
       "keys": "Enter to send, Shift+Enter for a new line",
       "notCommand": "This does not run as a command. It is sent to Claude as a message",
       "image": {
