@@ -3205,10 +3205,12 @@
         "waiting": "Waiting",
         "blocked": "Blocked",
         "other": "Other states",
-        "done": "Done"
+        "done": "Done",
+        "ci_merge": "Waiting for CI and merge"
       },
       "groupNote": {
-        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed"
+        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed",
+        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and releases. They do not count toward the concurrency limit"
       },
       "slots": "Running {{running}} / {{limit}}",
       "slotsNoLimit": "Running {{running}}",
@@ -3285,6 +3287,11 @@
         "answer": "Answer",
         "handle": "Handle"
       },
+      "label": {
+        "ciWait": "CI wait",
+        "step": "{{step}} {{at}}/{{total}}",
+        "open": "Show the status of {{name}} ({{label}})"
+      },
       "run": {
         "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
         "back": "Back to progress",
@@ -3318,7 +3325,8 @@
       },
       "card": {
         "moving": "In progress",
-        "waiting": "Queued"
+        "waiting": "Queued",
+        "ci_merge": "Waiting for CI and merge"
       },
       "cardEmpty": {
         "moving": "Nothing is running",

@@ -3205,10 +3205,12 @@
         "waiting": "待機中",
         "blocked": "前工程待ち",
         "other": "そのほかの状態",
-        "done": "完了"
+        "done": "完了",
+        "ci_merge": "CI・マージ待ち"
       },
       "groupNote": {
-        "human_work": "開発は済んでいます。実機などでの確認が残っています。急ぎの対応は必要ありません"
+        "human_work": "開発は済んでいます。実機などでの確認が残っています。急ぎの対応は必要ありません",
+        "ci_merge": "スロットを返して CI とマージを待つ実行と、リリースです。同時実行の上限に数えません"
       },
       "slots": "実行中 {{running}} / {{limit}}",
       "slotsNoLimit": "実行中 {{running}}",
@@ -3285,6 +3287,11 @@
         "answer": "回答する",
         "handle": "対処する"
       },
+      "label": {
+        "ciWait": "CI 待ち",
+        "step": "{{step}} {{at}}/{{total}}",
+        "open": "{{name}} の状況（{{label}}）を開く"
+      },
       "run": {
         "holder": "受け持ち: {{who}}。次の時刻を過ぎても解決しなければ、「承認待ち・問い合わせ」に出ます:",
         "back": "進捗へ戻る",
@@ -3318,7 +3325,8 @@
       },
       "card": {
         "moving": "進行中",
-        "waiting": "待機中"
+        "waiting": "待機中",
+        "ci_merge": "CI・マージ待ち"
       },
       "cardEmpty": {
         "moving": "動いている実行はありません",

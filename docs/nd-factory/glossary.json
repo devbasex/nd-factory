@@ -1125,6 +1125,13 @@
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
+      "term": "CI・マージ待ち",
+      "identifier": "ci_merge",
+      "context": "execution",
+      "meaning": "`ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "マージ後の確認待ち",
       "identifier": "human_work",
       "context": "execution",

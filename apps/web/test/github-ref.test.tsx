@@ -92,7 +92,10 @@ describe("進捗の行と実行の詳細", () => {
     const { host } = render(<QueuePanelBody queue={queueOf([item("#1", "running", { title: "題" })])} receivedAt={null} halted={false} search="" now={NOW} />);
     const row = host.querySelector('[data-entry="acme-app/#1"]')!;
     expect(row.querySelector("a[data-github-ref]")).toBeNull();
-    expect(row.querySelector(".nd-run-line")?.textContent).toContain("#1");
+    // 番号の欄は、リンクのある行と同じく押し先のリンクの外に置く（#1674）
+    expect(row.querySelector('[data-part="row-ref"]')?.textContent).toBe("#1");
+    expect(row.querySelector('.nd-run-line [data-part="row-ref"]')).toBeNull();
+    expect(row.querySelector(".nd-run-line")?.getAttribute("href")).toBe("/?panel=run&repo=acme-app&issue=1");
   });
 
   it("実行の詳細の題・PR・待ちの理由・理由の文の `#番号` を、行のリポジトリへのリンクにする", () => {
