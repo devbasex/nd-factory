@@ -202,6 +202,7 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
       state: { kind: "waiting", at: updated_at },
       continues: null,
       ndf_version: null,
+      commands: null,
     };
     const facts = { containerStopped: STOPPED_STATES.includes(container.state), container, queueRunning: queueRunning.has(containerKey(container)), refused: false };
     return [{ ...dataOf(row, new Map(), new Map()), branch, machine, containerStopped: facts.containerStopped, container, isCurrent: true, queueRunning: facts.queueRunning, state: listStateOf(row, facts), asOf: null, teamId: teamOf(repository), earlier: [], expired: false }];

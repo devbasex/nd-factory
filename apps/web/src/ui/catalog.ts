@@ -2,6 +2,7 @@ import { ActionResult } from "./action-result.tsx";
 import { AppFrame } from "./app-frame.tsx";
 import { Button } from "./button.tsx";
 import { Collapsible } from "./collapsible.tsx";
+import { ComboboxOption } from "./combobox-option.tsx";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
 import { CopyButton } from "./copy-button.tsx";
 import { DataList } from "./data-list.tsx";
@@ -40,6 +41,7 @@ export const CATALOG = [
   { name: "EmptyState", file: "empty-state.tsx", component: EmptyState },
   { name: "Loading", file: "loading.tsx", component: Loading },
   { name: "ErrorNotice", file: "error-notice.tsx", component: ErrorNotice },
+  { name: "ComboboxOption", file: "combobox-option.tsx", component: ComboboxOption },
   { name: "ConfirmDialog", file: "confirm-dialog.tsx", component: ConfirmDialog },
   { name: "FormDialog", file: "form-dialog.tsx", component: FormDialog },
   { name: "ExternalLinkDialog", file: "external-link-dialog.tsx", component: ExternalLinkDialog },

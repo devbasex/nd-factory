@@ -26,8 +26,8 @@ Claude セッション・手元の会話・会話の項目・手元の入力・�
 | 裏の作業 | — | Claude Code が応答を終えた後も動き続ける、背景のコマンドやサブエージェント。nd ランタイムは数と、初めて見つけた時刻だけを会話の状態に添える。フロントの「裏で作業中」は、これと、セッションのキューで実行中の実行の両方に出す | — | — | `docs/nd-factory/detail/machine-conversations.md` |
 | 手元の入力 | — | フロントから手元の会話へ渡す答えか会話か、応答の停止。渡す先は役割がオーガナイザーの手元の会話だけ | — | — | `docs/nd-factory/detail/machine-inputs.md` |
 | 入力の履歴 | — | 会話の入力欄の上下キーでたどる、その会話で人が送った文の並び。読み込んだ会話と手元の入力から作り、別には保存しない | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| 命令の候補 | — | 会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない（承認を待つ設計） | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| 許す命令 | — | フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない（承認を待つ設計） | — | — | `docs/nd-factory/detail/machine-inputs.md` |
+| 命令の候補 | — | 会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 許す命令 | — | フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない。端末へ打ち込む道はまだ作っていない | — | — | `docs/nd-factory/detail/machine-inputs.md` |
 | 内部の行 | — | Claude Code が会話ログに書く、会話の発言でない記録の行（`attachment`・`data-flow-records`・`api-request` の系など）。会話のページでは既定で出さず、「内部の行と思考を表示」を入れたときだけ畳んで出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 送った文の行 | — | 会話のページから送った文を、押した時点で会話の末尾に出す行。送信中・送りました・Claude が読みましたと状態だけを移し、会話ログに載った後も同じ行のまま、その発言に印を添える | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 入力の出所 | — | フロントから会話へ送る文のうち、人でなく nd-factory の仕組み（エージェント）が組んだ文に付ける、どの操作から送ったかの印。付いた文は、会話では人の見出しでなく「nd-factory からの依頼」と出し、Claude に届く頭の 1 行も人の印と分ける。付いていない文は人が書いた文 | — | — | `docs/nd-factory/detail/machine-inputs.md` |
