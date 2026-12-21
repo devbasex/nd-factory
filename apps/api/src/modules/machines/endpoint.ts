@@ -53,6 +53,7 @@ const SECRET_SCAN_RESULTS_OPERATION = "machine.secret_scans.update";
 const SECRET_TRANSFERS_OPERATION = "machine.secret_transfers.list";
 const SECRET_TRANSFER_DELIVER_OPERATION = "machine.secret_transfers.deliver";
 const SECRET_TRANSFER_PLANS_OPERATION = "machine.secret_transfer_plans.create";
+const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
 
@@ -237,6 +238,17 @@ async function chunksCreate(exchange: Exchange): Promise<HttpResponse> {
   if (result.kind === "invalid") return problem(400, "body_invalid");
   if (result.kind === "limited") return problem(429, "storage_limit", { "retry-after": String(result.retryAfterSeconds) });
   return commitAndReply(exchange, [...result.writes, auditOf()], async () => ({ results: result.results, inputs: [] }), result.machineSet);
+}
+
+// 実行の会話の会話ログのチャンクの受け取り（#1458）。受けるチャンクの書き込みを、マシンの行の照合の書き込みと 1 回のトランザクションで確定させる。
+// 保存の量の上限では、手元の会話のチャンクと同じく何も書かずに 429 storage_limit。本文は記録とログに出さない
+async function runTalkChunkCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const result = await local.runTalkChunkCreate(deps.db, auth.row, json, nowMs, deps.limits.maxStoredBytes);
+  if (result.kind === "invalid") return problem(400, "body_invalid");
+  if (result.kind === "limited") return problem(429, "storage_limit", { "retry-after": String(result.retryAfterSeconds) });
+  log.info("実行の会話のチャンクを受けた", { machine_id: auth.machineId, result: result.result.result });
+  return commitAndReply(exchange, [...result.writes, auditOf()], async () => result.result, result.machineSet);
 }
 
 // 手元の入力の受け渡し。一覧は渡す入力を返し、結果は入力の状態の書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで確定させる
@@ -525,6 +537,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SECRET_TRANSFERS_OPERATION, secretTransfersList],
   [SECRET_TRANSFER_DELIVER_OPERATION, secretTransferDeliver],
   [SECRET_TRANSFER_PLANS_OPERATION, secretTransferPlansCreate],
+  [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],
 ]);
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict
