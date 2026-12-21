@@ -1960,6 +1960,30 @@
       "source": "docs/nd-factory/beginner-mode.md"
     },
     {
+      "term": "ストレージの段階",
+      "context": "local",
+      "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（設計の承認を待つ。#1715）",
+      "source": "docs/nd-factory/disk-space.md"
+    },
+    {
+      "term": "予備タンク",
+      "context": "local",
+      "meaning": "手元のマシンの PC 本体に平常時に作っておく、実体のある決まった大きさのファイル。満杯で Docker が止まったときだけ消し、Docker を起こす空きにする。無い間は、片付けの役のほかの nd-factory のコンテナを動かさない（設計の承認を待つ。#1715）",
+      "source": "docs/nd-factory/disk-space.md"
+    },
+    {
+      "term": "通常のコンテナ",
+      "context": "local",
+      "meaning": "予備タンクが無い間に動かさない、nd-factory のコンテナ。セッションのコンテナ・Docker のサイドカー・会話の収集のコンテナ・ログインの待ちのコンテナなど、片付けの役のほかのすべて（設計の承認を待つ。#1715）",
+      "source": "docs/nd-factory/disk-space.md"
+    },
+    {
+      "term": "片付けの判断のコンテナ",
+      "context": "local",
+      "meaning": "ストレージの段階が注意以上で、動いているセッションに任せられない片付けの候補があるときだけ nd ランタイムが起こし、AI に消すかを選ばせるコンテナ。AI にはツールも Docker のソケットも渡さず、決めた操作から選んだ答えを受けて nd ランタイムが実行する（設計の承認を待つ。#1715）",
+      "source": "docs/nd-factory/disk-space.md"
+    },
+    {
       "term": "nd ランタイムの本体",
       "context": "local",
       "meaning": "nd ランタイムのうち、手元のマシンの PC 本体に常駐として残す部分。同梱の Node.js で動き、端末キーの署名・サービスとの通信・PC 本体の空きの計測・Docker を起こすこと・Docker の決めた操作の実行・nd ランタイムのコンテナの起動と更新を受け持つ。PC の Node.js は使わない（設計の承認を待つ。#1718）",
