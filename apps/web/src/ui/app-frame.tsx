@@ -83,7 +83,11 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
   const drawn = !paneled || placed;
   // パネルの配置では、URL が指す会話はチャットのタブが描くので、ページに描かない
   const tabbed = paneled && sessions !== undefined;
-  const pageBody = tabbed && sessions.current !== null ? null : body;
+  const onChat = tabbed && sessions.current !== null;
+  // ページの描き先が、パネルの配置に付いているか。会話を開いている間はページのタブを外すので、会話からほかのルートへ移るたびに、付け直すまで描かない
+  const [pagePlaced, setPagePlaced] = useState(false);
+  if (onChat && pagePlaced) setPagePlaced(false);
+  const pageBody = onChat || (paneled && !pagePlaced) ? null : body;
   // チャットのタブの中身。補助パネルと、本文の上の帯（banner）と、読み飛ばしの行き先（#main）は、URL が指すチャットのタブだけが持つ
   const chatBody = (ids: SessionIds, owner: boolean) => (
     <SidePanelHostContext value={sideSlot}>
@@ -148,7 +152,10 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
                   chatBody={chatBody}
                   nameOf={sessions?.nameOf ?? (() => null)}
                   onSessionWidth={sidePane.setWidth}
-                  onPlaced={() => setPlaced(true)}
+                  onPlaced={(kind) => {
+                    setPlaced(true);
+                    if (kind === "page") setPagePlaced(true);
+                  }}
                 />
               </Suspense>
             </>

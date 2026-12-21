@@ -303,8 +303,8 @@ export type PanelLayoutProps = {
   nameOf: ChatTabs["nameOf"];
   // 左ペインの組の幅を境目で変えたときに呼ぶ。閉じて開き直したときと、初めの配置に戻したときに同じ幅で出す
   onSessionWidth: (width: number) => void;
-  // 会話の組（チャットのタブかページ）をパネルへ付けた後に 1 度呼ぶ。中身は文書に付いた描き先へ描き始め、描いた直後に大きさを測る部品が文書の外で測らないようにする
-  onPlaced: () => void;
+  // 会話の組（チャットのタブかページ）をパネルへ付けた後に、付けるたびに 1 度呼ぶ。中身は文書に付いた描き先へ描き始め、描いた直後に大きさを測る部品が文書の外で測らないようにする
+  onPlaced: (kind: "chat" | "page") => void;
 };
 
 /** 会話の組の、フォーカスのあるパネル。補助パネルをその右に足す */
@@ -323,7 +323,7 @@ export function PanelLayout({ hosts, dock, sessionOpen, widths, onClose, session
   const latest = useRef({ sessionOpen, widths, t, onPlaced, onSessionWidth, session, pageTitle, nameOf, location, navigate });
   latest.current = { sessionOpen, widths, t, onPlaced, onSessionWidth, session, pageTitle, nameOf, location, navigate };
   const placed = (kind: PanelKindId) => {
-    if (kind === "chat" || kind === "page") latest.current.onPlaced();
+    if (kind === "chat" || kind === "page") latest.current.onPlaced(kind);
   };
   // 最後に会話にフォーカスのあった組。新しいチャットのタブとページをそこへ足す
   const lastTalk = useRef<IDockviewPanel["group"] | null>(null);
