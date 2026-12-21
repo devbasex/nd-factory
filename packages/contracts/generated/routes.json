@@ -946,6 +946,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/feature_flags/get",
+    "operation": "feature_flags.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/organizers/list",
     "operation": "organizers.list",
     "endpoint": "user"

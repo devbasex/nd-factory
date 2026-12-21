@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LOCAL_STATUS_MAX_BYTES, type LocalSessionStatus, parseLocalSessionStatus } from "../local-session-status.ts";
+import { evaluatedFlag, FEATURE_FLAGS_MAX } from "../feature-flags.ts";
 import {
   agentId,
   authLoginPhase,
@@ -791,6 +792,9 @@ export const heartbeatResponse = z.object({
   // 後から渡したシークレットを、まだ置いていない動いているセッション（secrets.md の「届ける道」）。revision は届ける組の版。
   // nd ランタイムは machine.session_secrets.list で今の組を受け取って置き場を入れ替え、置けたら知らせ secrets_placed を送る。同じ版で置けなかったものは、版が上がるまで試し直さない
   session_secrets_wanted: z.array(z.strictObject({ ...containerIdent, revision: z.int().min(1) })).max(SESSION_CONTAINERS_MAX).optional(),
+  // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
+  // この項目を知らない前の API は載せず、nd ランタイムは定義の既定値（Off）を使う
+  feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 

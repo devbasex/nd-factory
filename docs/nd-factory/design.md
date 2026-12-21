@@ -340,7 +340,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
 | フロントのアクションと確認のダイアログを減らす（設計の承認を受けた） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
 | 会話の入力欄の音声入力 | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
-| フィーチャートグルと SaaS 管理ページ（設計の承認を待つ） | [feature-toggles.md](feature-toggles.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
+| フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台を作った。SaaS オーナーと SaaS 管理ページはこれから作る） | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
 | オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。設計の承認を待つ） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（守りの結果のカードだけを作った。ほかはこれから作る） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
 | 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を待つ） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
@@ -397,6 +397,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | F43 | ndf-home のリポジトリのテーマを読み、AI と考えて文書に残し、開発へ渡す | 本人 | S18・S20 | ndf-home を作る・つなぐ（[ndf-home を作る・つなぐ](detail/work-repository.md#ndf-home-を作るつなぐ)）と、登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。GitHub で名前を変えても読める。考えて文書に残すことは、「新しいセッション」かテーマのページの「このテーマで続ける」で始める [ミッションのセッション](mission-work.md#セッションとしてのミッションモード) で行い、AI が Pull Request で ndf-home に書く。開発へ渡すことも会話で頼み、ほかのリポジトリへ書く道は [作る順](mission-work.md#作る順と子の-issue) の 4 で作る |
 | F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始めるページで渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始めるページで選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
+| F46 | 環境ごとに機能を On/Off するフィーチャートグルの、自分に効く値を読む | 本人。委任も読める | — | 土台ができた。API が評価し、フロントと nd ランタイムが受け取る。トグルで絞った機能と、値を変える SaaS 管理ページはこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md)） |
 
 F9・F10・F13・F17 は欠番で、使い回さない（F17 は [2026-12-18 に廃した](requirements.md#廃したもの)）。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは F31 か会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 
@@ -465,7 +466,7 @@ C1〜C8 は NDF の共通原則、P1（決まった経路の外で AWS を変え
 | 番号 | 文書 |
 | --- | --- |
 | 1〜10 | この文書の [主な決定と理由](#主な決定と理由)。189〜191 は 2026-12-18 に廃した。提供の段階の区切り（184）は [要求定義書](requirements.md#提供の段階) |
-| 20〜39・120〜139 | フロントの詳細設計書の本文。[ルートと手数](detail/web-routes.md)（20〜22・24・38）・[承認の確認](detail/web-screens.md#承認の流れ)（23）・[部品と幅・国際化・見本](detail/web-foundation.md)（25〜27・34〜37・39）・[オフライン](detail/web-data.md)（28〜30・32・33）・[ログイン情報の保存](detail/signin.md#ログイン情報の保存)（31）・[メンバーの見え方](detail/users-and-teams.md#画面の決まり)（120） |
+| 20〜39・120〜139 | フロントの詳細設計書の本文。[ルートと手数](detail/web-routes.md)（20〜22・24・38）・[承認の確認](detail/web-screens.md#承認の流れ)（23）・[部品と幅・国際化・見本](detail/web-foundation.md)（25〜27・34〜37・39）・[オフライン](detail/web-data.md)（28〜30・32・33）・[ログイン情報の保存](detail/signin.md#ログイン情報の保存)（31）・[メンバーの見え方](detail/users-and-teams.md#フロントの決まり)（120） |
 | 40・41・43〜47・55・56 | [スキーマの正本](detail/contracts.md) |
 | 48〜54・57・156・157 | [API の起点と認可](detail/api.md#決めたことと理由) |
 | 67 | [実行の場所](detail/execution.md)。64〜66・68・69 は 2026-12-18 に廃した |

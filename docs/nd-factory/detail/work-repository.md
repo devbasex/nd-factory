@@ -13,7 +13,7 @@ covers:
 ---
 # ndf-home のリポジトリとテーマ
 
-構想や業務をためる自分のリポジトリ（ndf-home のリポジトリ）を登録し、その中のテーマの一覧と文書を読み、テーマから [ミッションのセッション](#ミッションのセッション) を始める。見られるのは、本人と、本人がこのプロジェクトを名指しで選んだ委任だけである。形と守りを決めた理由・比べた案は [ndf-home で構想を進める場](../mission-work.md) にある。ここには、できている部分の作りを書く。テーマで考えることも、開発へ渡すことも、ミッションのセッションの会話で頼む（[今のページの扱い](../mission-work.md#今のページの扱い)）。テーマごとの相談・書く前の差分・材料・既存のプロジェクトへ伝える操作は API と nd ランタイムに残り、今の画面からは呼ばない。残りは [実装の分け方](../mission-work.md#実装の分け方) にある。
+構想や業務をためる自分のリポジトリ（ndf-home のリポジトリ）を登録し、その中のテーマの一覧と文書を読み、テーマから [ミッションのセッション](#ミッションのセッション) を始める。見られるのは、本人と、本人がこのプロジェクトを名指しで選んだ委任だけである。形と守りを決めた理由・比べた案は [ndf-home で構想を進める場](../mission-work.md) にある。ここには、できている部分の作りを書く。テーマで考えることも、開発へ渡すことも、ミッションのセッションの会話で頼む（[今のページの扱い](../mission-work.md#今のページの扱い)）。テーマごとの相談・書く前の差分・材料・既存のプロジェクトへ伝える操作は API と nd ランタイムに残り、今のフロントからは呼ばない。残りは [実装の分け方](../mission-work.md#実装の分け方) にある。
 
 ## モジュールの構成
 
@@ -26,9 +26,9 @@ covers:
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
 | 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts`・`session/session.sh` の `consult-*` | [相談のコンテナ](#相談のコンテナ) の開始・push と、会話を残す長さ |
 | 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
-| 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、画面に返し、push の前に照らす |
+| 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、フロントに返し、push の前に照らす |
 | 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
-| 画面 | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマの画面（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
+| フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。テーマとフォルダからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
 GitHub の読み出し・版の解決・メモリーの控えは [文書ビューア](documents.md) の部品を、プロジェクトの作成と GitHub App の導入は [利用者とチーム](users-and-teams.md) の部品を使う。文書の本文は文書ビューア（R22）で読む。テーマの一覧の入口は、設定の項目「ndf-home」と、ミッションのセッションの開始のページの「すべてのテーマ」である。
 
@@ -37,7 +37,7 @@ GitHub の読み出し・版の解決・メモリーの控えは [文書ビュ�
 ```mermaid
 sequenceDiagram
     actor U as 利用者
-    participant W as 画面（設定の「ndf-home」）
+    participant W as フロント（設定の「ndf-home」）
     participant A as API
     participant G as GitHub
     U->>W: 登録を始める
@@ -50,7 +50,7 @@ sequenceDiagram
     A->>A: プロジェクトを作り、利用者の行にその ID を書く
 ```
 
-画面は、1 人だけのチームがあるか・導入があるか・登録済みかから今の手順を決める。手順の進みを別に覚えないので、途中で離れても続きから始まる。
+フロントは、1 人だけのチームがあるか・導入があるか・登録済みかから今の手順を決める。手順の進みを別に覚えないので、途中で離れても続きから始まる。
 
 | 決まり | 中身 |
 | --- | --- |
@@ -116,9 +116,9 @@ sequenceDiagram
 
 形の決まりは [theme.md](../mission-work.md#thememd) が正本である。読み方は次のとおりにする。
 
-- 決まった節は、ねらい・決めたことと理由・まだ決めていないこと・次に考えること・渡したものの 5 つ。画面はいつもこの順に並べ、無い節は「まだありません」と出す。ほかの節は、その後ろに書いた順で出す。同じ見出しの 2 つ目も、落とさずに出す
+- 決まった節は、ねらい・決めたことと理由・まだ決めていないこと・次に考えること・渡したものの 5 つ。フロントはいつもこの順に並べ、無い節は「まだありません」と出す。ほかの節は、その後ろに書いた順で出す。同じ見出しの 2 つ目も、落とさずに出す
 - 「前回決めたこと」は、決めたことと理由の一番上の項目の 1 行だけを取る。理由の段は含めない
-- `id` が無いか形が違うテーマと、ID が重なった後の方のテーマは、一覧に理由を出し、`theme.md` を文書として開けるようにする。テーマの画面では開けない
+- `id` が無いか形が違うテーマと、ID が重なった後の方のテーマは、一覧に理由を出し、`theme.md` を文書として開けるようにする。テーマのページでは開けない
 - `status` が無いか知らない値なら `active` とする
 
 ## 一覧と上限
@@ -140,7 +140,7 @@ sequenceDiagram
 
 ## 相談のコンテナ
 
-テーマの相談は、[セッションのコンテナ](session-containers.md) の 1 つとして動く。**AI のいるコンテナに GitHub のログインを渡さず、clone と push は別の一時のコンテナで行う**（[I39](../mission-work.md#本人のほかに見せない) の一部）。今の画面は `theme_id` を付けずに送り、ミッションのセッションだけを始める。
+テーマの相談は、[セッションのコンテナ](session-containers.md) の 1 つとして動く。**AI のいるコンテナに GitHub のログインを渡さず、clone と push は別の一時のコンテナで行う**（[I39](../mission-work.md#本人のほかに見せない) の一部）。今のフロントは `theme_id` を付けずに送り、ミッションのセッションだけを始める。
 
 | 操作 | 決まり |
 | --- | --- |
@@ -278,7 +278,7 @@ sequenceDiagram
 
 ### 材料を足す
 
-形と守りを決めた理由は [材料を足す](../mission-work.md#材料を足す) にある。`consultations.create` の `materials` で、ほかのプロジェクトを 5 件まで選ぶ。今の画面には選ぶ欄が無い。
+形と守りを決めた理由は [材料を足す](../mission-work.md#材料を足す) にある。`consultations.create` の `materials` で、ほかのプロジェクトを 5 件まで選ぶ。今のフロントには選ぶ欄が無い。
 
 ```mermaid
 sequenceDiagram
@@ -310,7 +310,7 @@ sequenceDiagram
 
 ## 既存のプロジェクトへ伝える
 
-`consultations.hand` で、決めたことを既存のプロジェクトの Issue にする。今の画面にはこの欄が無く、ミッションのセッションでは会話で頼む。形と守りを決めた理由は [開発へ渡す](../mission-work.md#開発へ渡す) にある。
+`consultations.hand` で、決めたことを既存のプロジェクトの Issue にする。今のフロントにはこの欄が無く、ミッションのセッションでは会話で頼む。形と守りを決めた理由は [開発へ渡す](../mission-work.md#開発へ渡す) にある。
 
 ```mermaid
 sequenceDiagram

@@ -157,6 +157,7 @@ const GENERATED = [
   `${DUMMY_DIR}/usage_records.list.json`,
   `${DUMMY_DIR}/spend_caps.update.json`,
   `${DUMMY_DIR}/audit_records.list.json`,
+  `${DUMMY_DIR}/feature_flags.get.json`,
   `${DUMMY_DIR}/organizers.list.json`,
   `${DUMMY_DIR}/organizers.get.json`,
   `${DUMMY_DIR}/organizers.create.json`,
