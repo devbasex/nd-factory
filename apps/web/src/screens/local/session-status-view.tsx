@@ -8,7 +8,7 @@ import { MoneyText } from "../../ui/money-text.tsx";
 import { type StatusCell, statusCells } from "./session-status.ts";
 import { useTicker } from "../shared/poll.ts";
 
-// status の描き方（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。注意と警告は、色のほかに印と言葉でも出す
+// status の描き方（docs/nd-factory/detail/local-conversation.md の「ページの置き方」）。注意と警告は、色のほかに印と言葉でも出す
 
 const REDRAW_MS = 30_000;
 

@@ -28,13 +28,13 @@ import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
-import { answerableNow, pullRequestOf, registeredOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, notWaitedOf, pullRequestOf, registeredOf, requestAnswerable } from "./answerable.ts";
 import { approvalItems, gateOf, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
 import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, triageOnCreate } from "./triage.ts";
 import { cleanText } from "./urls.ts";
-import { loadApproval } from "./waiting.ts";
+import { loadApproval, waitingApprovals } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
 // 「今どの承認を待っているか」の正は、待っている印の行（OPEN#）1 つにする。印はマシンの知らせで消える
@@ -76,6 +76,27 @@ async function close(db: Db, { open, approval }: Open, reachable: boolean, log: 
   }
   // 並んだ書き込みに外れたら、次のハートビートが同じ一覧から続ける
   await writeAtomically(db, writes, log);
+}
+
+/**
+ * 依頼を出した実行がもう待っていない依頼（待ちの行が無い・同じ承認を後から出し直した）を取り消す（#1714）。人が今答えても進まないまま「待っている」で
+ * 積み上がらないようにする。出し直された前の依頼の待ちの行は消さない。消すと、まだその要約値を載せるマシンへ資料を求め直し、同じ依頼をまた作るためである。
+ * 行は要約値が一覧から消えたときに、ハートビートが消す。取り消せなくても依頼の作成は止めない（次に作るときにまた取り消す）
+ */
+async function cancelUnwaited(db: Db, projectId: string, log: Logger): Promise<void> {
+  try {
+    const waiting = await waitingApprovals(db, projectId);
+    for (const row of waiting) {
+      if ((await notWaitedOf(db, row, waiting)) === null) continue;
+      const read = await loadApproval(db, projectId, row.approval_id);
+      if (read === null || read.row.state !== "waiting") continue;
+      const { waiting_since: _waiting, ...rest } = read.row;
+      // 並んだ書き込みに外れたら、次に依頼を作るときに同じ行から続ける
+      await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read, next: { ...rest, state: "canceled" }, onConflict: "rebuild" })], log);
+    }
+  } catch (error) {
+    log.error("待たれていない依頼を取り消せない", { project_id: projectId, error: error instanceof Error ? error.name : "unknown" });
+  }
 }
 
 export type ApprovalsHeartbeat = { readonly approvals_wanted?: WantedApproval[]; readonly has_approval_answers?: true };
@@ -251,6 +272,8 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const written = await writeAtomically(db, writes, log);
   // 本番へ出す承認を待ち始めた PR は、人が承認するまでチェックを成功にしない
   if (written.ok) await syncMergeCheckOf(github, db, { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }) }, log);
+  // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる
+  if (written.ok) await cancelUnwaited(db, project_id, log);
   // 並んだ同じ要求が先に書いていれば、印がある。どちらでもなければ、マシンに送り直させる
   if (written.ok || (await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions")) !== null) return "recorded";
   throw new Error("セッションの承認の依頼を書けない");

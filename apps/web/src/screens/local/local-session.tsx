@@ -27,7 +27,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
-import { answerablesOf, ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
+import { answerablesOf, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
 import { ContextLimitNotice, isContextFull } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
@@ -64,13 +64,14 @@ import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.
 import { useProgressPane } from "./progress-pane.ts";
 import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
+import { type SafetyChoices, SafetyChoicesContext } from "./safety-card.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
 import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx";
 import { TranscriptDetailContext, useTranscriptDetail } from "./transcript-detail.ts";
 import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 
-// R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「画面の置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
+// R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「ページの置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
 // チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、この画面は単位を受けて描くだけにする
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */
@@ -692,6 +693,17 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       kept,
     };
   }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused, kept]);
+  // 守りの検査で止まった作り方の、別の道を選ぶ入口。問いに答えられる会話でだけ選べる
+  const safetyChoices = useMemo<SafetyChoices | null>(() => {
+    if (answers === null || stopped) return null;
+    const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };
+    return {
+      inputs: s.inputs,
+      online,
+      busy: action.busy,
+      choose: (text) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids }, "local.safety.sent"),
+    };
+  }, [answers, stopped, s.inputs, online, action, machineId, containerId, currentId]);
   const hasOlder = transcript.hasOlder || s.olderMore;
   const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
   // 押してから一覧に出るまでの、送った文。確定しなかったら、入力欄が渡した戻し方で欄へ戻す
@@ -771,7 +783,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
-  // 待機中の並び順（#1580）。持ち主の、動いているセッションで、つながっていて、NDF が受けるときだけ動かせる
+  // 順番待ちの並び順（#1580）。持ち主の、動いているセッションで、つながっていて、NDF が受けるときだけ動かせる
   const ordering = useQueueOrder(client, io, {
     machineId,
     container,
@@ -1083,6 +1095,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
           <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
+          <SafetyChoicesContext value={safetyChoices}>
             <SessionRepoContext value={repo}>
             <ReadImagesContext value={readImages}>
               <ConversationFlow
@@ -1125,7 +1138,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                     <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
                   </p>
                 ) : null}
-                <ApprovalLines approvals={approvals} />
                 {refused && !stopped && (session.open_questions ?? []).length > 0 ? (
                   <p className="nd-note" data-part="answer-place">
                     {t("local.answer.onTerminal")}
@@ -1136,6 +1148,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               </ConversationFlow>
             </ReadImagesContext>
             </SessionRepoContext>
+          </SafetyChoicesContext>
           </QuestionAnswersContext>
           </TranscriptDetailContext>
           <AskDialog action={action} />

@@ -40,9 +40,10 @@ test("状態ごとにボタンが替わる。文があればいつも「送る�
 
   world.session = stateOf("working");
   await expect(button(page, "応答を止める")).toBeEnabled();
-  // 欄のボタンは、画像を添えるボタンと「応答を止める」だけ。「送る」は並べない（#1045 で画像を添えるボタンが加わった）
-  await expect(box(page).getByRole("button")).toHaveCount(2);
+  // 欄のボタンは、画像を添えるボタン・音声入力・「応答を止める」だけ。「送る」は並べない（#1045 で画像を添えるボタン、#1605 で音声入力が加わった）
+  await expect(box(page).getByRole("button")).toHaveCount(3);
   await expect(button(page, "画像を添える")).toBeVisible();
+  await expect(button(page, "音声入力を始める")).toBeVisible();
   await expect(button(page, "送る")).toHaveCount(0);
   await expect(button(page, "応答を止める")).toHaveAttribute("title", "応答を止める");
   expect(await smallTargets(page)).toEqual([]);
@@ -91,6 +92,8 @@ test("キーボードで応答を止めると、止まるまで「止めてい�
   await page.keyboard.press("Enter");
   expect(called(world, "local_inputs.interrupt")).toEqual([]);
   world.replies["local_inputs.list"] = listOf([stopOf("pending")]);
+  // 欄の次は音声入力のボタン、その次が「応答を止める」
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(button(page, "応答を止める")).toBeFocused();
   await page.keyboard.press("Enter");

@@ -133,6 +133,12 @@ const waitSchema = z.looseObject({
   kind: z.string(),
   issues: z.array(z.looseObject({ repo: z.string(), number: z.int() })).nullish().catch(null),
 });
+// スロットの状態と、マージの工程の中の今（#1734）。返さない前の NDF では無い
+const slotSchema = { slot: looseText, merge_phase: looseText };
+/** スロットの状態とマージの工程の中の今を、語として写す。無いものは項目を付けない */
+function slotOf(raw: { slot?: string | null; merge_phase?: string | null }): Pick<QueueItem, "slot" | "merge_phase"> {
+  return { ...(raw.slot == null || raw.slot === "" ? {} : { slot: word(raw.slot) }), ...(raw.merge_phase == null || raw.merge_phase === "" ? {} : { merge_phase: word(raw.merge_phase) }) };
+}
 const queueItemSchema = z.looseObject({
   kind: z.string(),
   name: z.string(),
@@ -147,6 +153,7 @@ const queueItemSchema = z.looseObject({
   waits: z.array(z.unknown()).optional().catch(undefined),
   // locked の項目の、ロックを持つマシンと今の工程。マシンの名前はフロントに出さないので読まない（#1658）
   holder: z.looseObject({ step: looseText }).optional().catch(undefined),
+  ...slotSchema,
 });
 
 const stepSchema = z.looseObject({
@@ -172,6 +179,7 @@ const runItemSchema = z.looseObject({
   started_at: z.iso.datetime({ offset: true }).nullish().catch(null),
   updated_at: z.iso.datetime({ offset: true }),
   step_progress: z.array(z.unknown()).optional().catch(undefined),
+  ...slotSchema,
 });
 
 const looseTime = z.iso.datetime({ offset: true }).nullish().catch(null);
@@ -234,6 +242,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     position: atLeast(position, 1),
     ...verifiesOf(verifies),
     ...(holder === undefined ? {} : { holder: { step: holder.step == null || holder.step === "" ? null : cut(holder.step, 64) } }),
+    ...slotOf(parsed.data),
     waits:
       waits === undefined
         ? null
@@ -346,6 +355,7 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
     started_at: started_at == null ? null : new Date(started_at).toISOString(),
     updated_at: new Date(updated_at).toISOString(),
     steps,
+    ...slotOf(parsed.data),
   });
   return run.success ? run.data : null;
 }
@@ -412,8 +422,8 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
 }
 
 /**
- * 待機中の並び順を受ける版か。`--status` は受けることを知らせないので `ndf --version` で見分ける（#1580）。
- * 受けるのは今の名前（supervisor）を受ける版だけなので、前の名前で読んだときと、動かす待機中の項目が無いときは打たない
+ * 順番待ちの並び順を受ける版か。`--status` は受けることを知らせないので `ndf --version` で見分ける（#1580）。
+ * 受けるのは今の名前（supervisor）を受ける版だけなので、前の名前で読んだときと、動かす順番待ちの項目が無いときは打たない
  */
 async function takesOrder(exec: Exec, command: NdfSupervisorName, planned: Plan["items"]): Promise<boolean> {
   if (command !== "supervisor" || !planned.some((item) => item.result === "queued")) return false;

@@ -415,7 +415,7 @@ test("計画の asking と ndf run の waiting は、オーガナイザーが人
   await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
   const progress = page.getByRole("complementary", { name: "進捗" });
   await expect(progress.locator('section[data-card="other"]')).toHaveCount(1);
-  expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "待機中", "そのほかの状態"]);
+  expect(await progress.locator("section[data-card]").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")))).toEqual(["進行中", "順番待ち", "そのほかの状態"]);
   await expect(progress).not.toContainText("承認待ち・問い合わせ");
   await progress.locator('section[data-card="other"] summary').click();
   for (const key of ["api/#34", "-/#8"]) await expect(progress.locator(`[data-entry="${key}"] [data-line="state"]`)).toHaveText("判断待ち");
@@ -549,10 +549,11 @@ test("一覧で答えると、会話を開かずに答えが渡って次の行�
   expect(world.calls.filter((c) => c.name === "approvals.answer").map((c) => c.item)).toMatchObject([{ approval_id: MERGE_ID, answer: "approved" }]);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
 
+  // 会話には承認・質問の行を出さず、帯の回答待ちが残りの 1 件を数える（#1714）
   await page.goto(FIRST);
-  await expect(page.locator(`[data-approval="${ASK_ID}"]`)).toBeVisible();
-  await expect(page.locator(`[data-approval="${MERGE_ID}"]`)).toHaveCount(0);
   await expect(page.locator(".nd-queue-band")).toHaveText("回答待ち 1");
+  await expect(page.locator(".nd-queue-band [data-group='answer']")).toHaveAttribute("href", `/approvals?item=approval%3A${ASK_ID}`);
+  await expect(page.locator("[data-approval]")).toHaveCount(0);
 });
 
 test("標準の質問にも一覧の中で答えられ、答えは質問の会話へ渡る", async ({ page }) => {

@@ -23,6 +23,7 @@
 | Docker のサイドカー | — | docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない | — | — | `docs/nd-factory/detail/session-images.md` |
 | セッションのエディター | — | セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人がフロントの補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。フロントと別のオリジンに置く | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターの中継 | — | セッションのエディターのブラウザーと nd ランタイムをつなぐ、API Gateway の WebSocket と Lambda。暗号文を分けて運び、中身を読まない | — | — | `docs/nd-factory/detail/session-editor.md` |
+| エディターのファイルの操作 | — | エディターの中継に載せる、セッションのコンテナの中のファイルの一覧・読む・書く・名前の検索・中身の検索・ファイルが変わったことを伝える合図。nd ランタイムがエディターの接続ごとに docker exec を 1 本だけ打って運び、リポジトリの作業場所の外と `.git` の中は拒む。保存は読んだときの中身の要約値が合うときだけ書く | — | — | `docs/nd-factory/detail/session-editor-files.md` |
 | 接続チケット | — | セッションのエディターを開くたびに API が発行する、ブラウザー用と nd ランタイム用の 2 つの値。60 秒で切れ、エディターの中継へ 1 回だけつなげる。URL に入れない | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターのオリジン | — | セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。フロントのオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ | — | — | `docs/nd-factory/detail/session-editor.md` |
 | エディターのページ | — | エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。フロントから接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない | — | — | `docs/nd-factory/detail/session-editor.md` |
@@ -32,15 +33,15 @@
 | 登録コード | — | 手元のマシンを登録するコマンドに入る、10 分で切れて 1 回だけ使えるコード。これだけでは登録できず、登録の token とは別のもの | — | — | `docs/nd-factory/detail/machines.md` |
 | 確認コード | — | マシンの登録で、見つかった端末が本人のものかを確認するためにフロントにだけ出す 6 桁の数字。ターミナルで打ってもらい、端末キーに結び付けて照合する | — | — | `docs/nd-factory/detail/machines.md` |
 | スーパーバイザー | — | 1 つのコンテナの中で Issue を監視し、スロットが空くたびにキューの先頭から `ndf run` で流す役。動かすコマンドは `ndf supervisor` | キューを回すプロセス、計画を回すプロセス | — | `docs/nd-factory/detail/runner.md` |
-| キュー | — | 1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。待機中・前工程待ち・着手の条件待ち・実行中・承認待ち・マージ後の確認待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの | スプリント、待ち行列 | — | `docs/nd-factory/detail/runner.md` |
+| キュー | — | 1 つのコンテナの中で、優先順に 1 本に並んだ Issue の列。順番待ち・前工程待ち・着手の条件待ち・実行中・承認待ち・マージ後の確認待ち・失敗・中断・完了の Issue を持つ。流す役は「スーパーバイザー」と呼ぶ。オフラインの操作を保持する「送る列」とは別のもの | スプリント、待ち行列 | — | `docs/nd-factory/detail/runner.md` |
 | スロット | — | Issue を同時に流せる場所。数は「同時実行の上限」で決まり、実行中の Issue だけが使う | 実行枠 | — | `docs/nd-factory/detail/runner.md` |
 | 中断 | — | Issue の実行が、工程の失敗でなく途中で終わったこと。セッションの停止で止めたものと、進めていたプロセスが消えたものを指す。人が止めたキューも「中断」と出す。止まった工程から続けられる | — | — | `docs/nd-factory/detail/web-routes.md` |
 | Issue の実行 | — | スーパーバイザーか人が起動した `ndf run` が、1 件の Issue を工程の順に進めること。紛れない所では「実行」と略す | レーン | — | `docs/nd-factory/detail/runner.md` |
-| 待機 | — | キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。フロントの状態は「待機中」と出す。先に終わるべき Issue を待つ「前工程待ち」とは分ける | 順番待ち、空き待ち | — | `docs/nd-factory/detail/web-foundation.md` |
+| 順番待ち | — | キューの中の Issue か、`ndf run` に渡してまだ始まっていない Issue が、スロットが空けば流せる状態。フロントの状態も「順番待ち」と出す（英語は Queued）。先に終わるべき Issue を待つ「前工程待ち」とは分ける。「待機」は待機モードだけに使う | 待機中、空き待ち | — | `docs/nd-factory/detail/web-foundation.md` |
 | 前工程待ち | — | キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない | 完了待ち | — | `docs/nd-factory/detail/web-foundation.md` |
-| CI・マージ待ち | — | `ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| マージ後の確認待ち | — | キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ NDF の状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない。進捗には組として出さず、確認の Issue は待機中に並べ、確認だけが残る元の Issue は行に出さない | 人の作業待ち | — | `docs/nd-factory/detail/local-conversation.md` |
-| 確認の Issue | — | マージ後に元の Issue に残った確認のために NDF が起票する Issue。`ndf verify` が環境ごとに 1 つ起票し、AI が代わりに確認する Issue と、版の確認の Issue の 2 種類で、どちらも複数の元の Issue をまとめる。キューの行に、確認する元の Issue の番号の一覧を持つ。進捗では待機中にほかの Issue と同じ行で出し、「確認」の語と残る件数を添える | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| CI・マージ待ち | — | `ndf run` がスロットを返し（NDF のスロットの状態が `freed` か `wanted`。状態を出さない前の NDF では工程 `merge` に入ったとき）、CI とマージ（とその後の工程）を待っている状態。工程 `merge` の中でも、衝突を解く間はスロットを取り直すので含めない。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| マージ後の確認待ち | — | キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ NDF の状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない。進捗には組として出さず、確認の Issue は順番待ちに並べ、確認だけが残る元の Issue は行に出さない | 人の作業待ち | — | `docs/nd-factory/detail/local-conversation.md` |
+| 確認の Issue | — | マージ後に元の Issue に残った確認のために NDF が起票する Issue。`ndf verify` が環境ごとに 1 つ起票し、AI が代わりに確認する Issue と、版の確認の Issue の 2 種類で、どちらも複数の元の Issue をまとめる。キューの行に、確認する元の Issue の番号の一覧を持つ。進捗では順番待ちにほかの Issue と同じ行で出し、「確認」の語と残る件数を添える | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 版の確認の Issue | — | 版上げの PR に含まれる元の Issue の、残った確認（`check:`・`human:`）を、バージョンごとに 1 つにまとめた Issue。NDF が起票し、ラベル `ndf: release-checks` を付ける。確認の Issue の 1 種類 | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 着手の条件待ち | — | キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 承認の前 | — | キューの Issue が承認の工程まで来たが、PR がマージ先と衝突しているなどで、計画がまだ承認を問わない状態。揃えば承認待ちになる。人が今答えられないので「承認待ち・問い合わせ」に出さず、待ち・済みに置く。キューに無い実行が承認を待っていても、答えられる承認の依頼が無ければ、こちらに出す | — | — | `docs/nd-factory/detail/local-conversation.md` |

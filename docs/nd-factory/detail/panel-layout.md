@@ -1,6 +1,7 @@
 ---
 covers:
   - "apps/web/src/screens/frame/panel-layout.tsx"
+  - "apps/web/src/screens/frame/panel-dock.ts"
   - "apps/web/src/screens/frame/panel-hosts.tsx"
   - "apps/web/src/screens/frame/kept-layout.ts"
   - "apps/web/src/ui/panels.ts"
@@ -16,6 +17,7 @@ covers:
 | --- | --- | --- |
 | 種類の表と初めの配置 | `apps/web/src/ui/panels.ts` | パネルの種類・下限の幅・閉じられるか・初めの配置 |
 | 配置 | `apps/web/src/screens/frame/panel-layout.tsx` | Dockview を描き、タブ・「⋯」・境目のキーボード・閉じ方・覚えた配置の読み書きをつなぐ |
+| 枠との口 | `apps/web/src/screens/frame/panel-dock.ts` | 枠が 1 度だけ作り、配置が Dockview を結ぶ口（補助パネルを開く・閉じる・広げる・初めの配置に戻す）。枠は 1024 px 未満でも使うので Dockview の型だけを使い、Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)） |
 | 描き先 | `apps/web/src/screens/frame/panel-hosts.tsx` | 中身を portal で描く要素と、それを付け替える部品 |
 | 覚える所 | `apps/web/src/screens/frame/kept-layout.ts` | 配置を端末に版とともに置き、読めない値を捨てる |
 | 送る欄 | `apps/web/src/ui/panel-body.ts` | パネルの中でスクロールする欄の選び方 |

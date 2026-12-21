@@ -2,8 +2,8 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 進捗のパネルの待機中の並び順を、ドラッグ（スマートフォンの幅ではタップ）で入れ替える（#1580）。作り物のサーバーが、受けた並び順をキューと
-// コンテナの行に返す。確認の Issue も待機中に並び、ほかの Issue と入れ替えられる
+// 進捗のパネルの順番待ちの並び順を、ドラッグ（スマートフォンの幅ではタップ）で入れ替える（#1580）。作り物のサーバーが、受けた並び順をキューと
+// コンテナの行に返す。確認の Issue も順番待ちに並び、ほかの Issue と入れ替えられる
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
@@ -24,8 +24,8 @@ const queued = (name: string, position: number) => ({
   ...(name === "#14" ? { verifies: [8, 9] } : {}),
 });
 
-/** 作り物のサーバーの様子。order は NDF の計画の待機中の並び、verdict は次の並び順の指示への NDF の答え */
-type Fake = { order: string[]; verdict: "applied" | "failed"; takes: boolean; state: "running" | "stopped"; last: Record<string, unknown> | null; receivedAt: string };
+/** 作り物のサーバーの様子。order は NDF の計画の順番待ちの並び、verdict は次の並び順の指示への NDF の答え */
+type Fake = { order: string[]; verdict: "applied" | "failed"; takes: boolean; state: "running" | "stopped"; last: Record<string, unknown> | null; receivedAt: string; release: boolean };
 
 const queueOf = (fake: Fake) => ({
   command: "supervisor",
@@ -38,6 +38,8 @@ const queueOf = (fake: Fake) => ({
     { kind: "issue", repo: "web", github: "acme/web", name: "#10", result: "running", reason: null, title: "CSV で書き出す", position: null, waits: null },
     { kind: "issue", repo: "web", github: "acme/web", name: "#8", result: "verifying", reason: "check: ci: 一覧が出る", title: "一覧の改善", position: null, waits: null },
     { kind: "issue", repo: "web", github: "acme/web", name: "#9", result: "human_work", reason: "human: 実機で確かめる", title: "ログインの改善", position: null, waits: null },
+    // 人の確認を待つ版の確認の Issue（#1659）
+    ...(fake.release ? [{ kind: "issue", repo: "web", github: "acme/web", name: "#20", result: "human_work", reason: "human: 実機で確かめる", title: "v1.4.0 の確認", position: null, waits: null, verifies: [9] }] : []),
     ...fake.order.map((name, i) => queued(name, i + 1)),
   ],
   runs: [],
@@ -66,7 +68,7 @@ const containerOf = (fake: Fake) => ({
 });
 
 async function open(page: Page, over: Partial<Fake> = {}): Promise<{ world: LocalWorld; fake: Fake }> {
-  const fake: Fake = { order: ["#11", "#12", "#13", "#14"], verdict: "applied", takes: true, state: "running", last: null, receivedAt: ago(5), ...over };
+  const fake: Fake = { order: ["#11", "#12", "#13", "#14"], verdict: "applied", takes: true, state: "running", last: null, receivedAt: ago(5), release: false, ...over };
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", state: { kind: "waiting", at: ago(0) } }) });
   Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([containerOf(fake)]) });
   Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: SES, received_at: fake.receivedAt, queue: queueOf(fake) }]) });
@@ -99,9 +101,9 @@ const shownOrder = async (page: Page) => (await rows(page).evaluateAll((all) => 
 const isPhone = (page: Page) => page.viewportSize()!.width < 640;
 const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 
-/** 進捗のパネルを開く。広い幅では待機中があれば初めから開いている */
+/** 進捗のパネルを開く。広い幅では順番待ちがあれば初めから開いている */
 async function openPanel(page: Page): Promise<void> {
-  await expect(page.locator(".nd-queue-band")).toContainText("待機中");
+  await expect(page.locator(".nd-queue-band")).toContainText("順番待ち");
   if (!isWide(page) || !(await panel(page).isVisible())) await page.locator(".nd-queue-open").click();
   await expect(panel(page).locator('[data-part="queue"]')).toBeVisible();
 }
@@ -118,7 +120,7 @@ async function dragTo(page: Page, from: Locator, to: Locator): Promise<void> {
   await page.mouse.up();
 }
 
-test("PC の幅で、待機中の行をドラッグで動かすと順が変わり、読み直しても残る", async ({ page }) => {
+test("PC の幅で、順番待ちの行をドラッグで動かすと順が変わり、読み直しても残る", async ({ page }) => {
   test.skip(!isWide(page), "ドラッグは PC の幅で確かめる");
   const { world } = await open(page);
   expect(await shownOrder(page)).toEqual(["#11", "#12", "#13", "#14"]);
@@ -193,17 +195,33 @@ test("止まったセッションでは、動かす手を出さない", async ({
   await expect(panel(page).locator('[data-part="order-handle"]')).toHaveCount(0);
 });
 
-test("確認の Issue が待機中に並び、ほかの Issue と入れ替えられる。確かめる元の Issue の番号の一覧が出て、どの元の行からも待機中の確かめを指す", async ({ page }) => {
-  await open(page);
+test("確かめの Issue と版の確認の Issue が、確認の語と件数を添えて順番待ちに並び、元の Issue は行に出ず番号のリンクでたどれる（#1659）", async ({ page }, info) => {
+  await open(page, { release: true });
+  // 人の確認を待つ版の確認の Issue は、動かせる行の後ろに置き、持ち手を出さない
+  expect(await shownOrder(page)).toEqual(["#11", "#12", "#13", "#14", "#20"]);
+  await expect(handleOf(page, "#20")).toHaveCount(0);
+  await expect(rowOf(page, "#14").locator('[data-line="state"]')).toHaveText("確認 · 2 件");
+  await expect(rowOf(page, "#20").locator('[data-line="state"]')).toHaveText("確認 · 1 件");
   await expect(rowOf(page, "#14").locator('[data-part="verify-tag"]')).toHaveText("#8・#9 の確認");
+  await expect(rowOf(page, "#20").locator('[data-part="verify-tag"]')).toHaveText("#9 の確認");
+  // 「マージ後の確認待ち」の組も、人の確認だけが残る元の Issue の行も無い
+  await expect(panel(page)).not.toContainText("マージ後の確認待ち");
+  await expect(panel(page).locator('[data-entry="web/#9"]')).toHaveCount(0);
+  // 帯の順番待ちは、スロットの空きを待つ行だけを数える
+  await expect(page.locator(".nd-queue-band")).toContainText("順番待ち 4");
+  // 添えた番号で行がはみ出さず、題も読める幅が残る
+  expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const name of ["#14", "#20"]) expect((await rowOf(page, name).locator('[data-line="title"]').boundingBox())!.width).toBeGreaterThanOrEqual(48);
+  await info.attach("verify-rows", { body: await page.screenshot(), contentType: "image/png" });
+  // 確かめの Issue は、ほかの Issue と入れ替えられる
   await handleOf(page, "#14").click();
   await menuItem(page, "#14", "1 つ上へ").click();
-  await expect.poll(() => shownOrder(page)).toEqual(["#11", "#12", "#14", "#13"]);
-  const done = panel(page).locator('section[data-card="human_work"]');
-  await done.locator("summary").first().click();
-  await expect(done.locator('li[data-entry="web/#9"] [data-line="state"]')).toHaveText("確認の Issue #14 が待機中");
-  // 1 つの確かめがまとめるもう 1 つの元の Issue（マージ後の確認待ち）の行からも、同じ確かめを指す
-  const finished = panel(page).locator('section[data-card="done"]');
-  await finished.locator("summary").first().click();
-  await expect(finished.locator('li[data-entry="web/#8"] [data-line="state"]')).toHaveText("確認の Issue #14 が待機中");
+  await expect.poll(() => shownOrder(page)).toEqual(["#11", "#12", "#14", "#13", "#20"]);
+  // 実行の詳細で、何を確認するかと元の Issue を読める
+  await rowOf(page, "#20").locator(".nd-run-line").click();
+  const detail = page.locator('[data-part="run-detail"]');
+  await expect(detail.locator('[data-part="run-verifies"]')).toHaveText("#9 の確認");
+  // 元の Issue の番号は、実行の詳細から GitHub へのリンクでたどれる（行の名前の欄は実行の詳細を開くリンクなので、その中にリンクを置かない）
+  await expect(detail.locator('[data-part="run-verifies"]').getByRole("link", { name: "#9" })).toHaveAttribute("href", "https://github.com/acme/web/issues/9");
+  await expect(detail.locator('[data-part="run-conditions"] li')).toHaveText(["実機で確かめる"]);
 });

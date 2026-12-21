@@ -1542,6 +1542,43 @@ describe("手元の入力（local_inputs.*）", () => {
     });
   });
 
+  describe("許す命令の印（#1492）", () => {
+    const SES = id("ses", 1);
+    const commands = { skills: [{ name: "ndf:release", description: "Release." }], builtins: ["compact", "clear"] as ("compact" | "clear")[] };
+    const sent = async (e: Env, text: string, over: Record<string, unknown> = {}) => {
+      const out = (await create(e, { ...sessionItem({ container_id: SES }), question_id: null, answers: [text], ...over })) as { item: { input_id: string } };
+      return inputRow(e, out.item.input_id);
+    };
+
+    it("会話が打てると知らせた許す命令の形の文だけに、命令の印を付ける", async () => {
+      const e = opened({ container_id: SES, commands });
+      expect(await sent(e, "/compact")).toMatchObject({ answers: ["/compact"], command: true });
+      expect(await sent(e, " /compact 決めたことを残す ")).toMatchObject({ command: true });
+      expect(await sent(e, "/clear")).toMatchObject({ command: true });
+    });
+
+    it.each([
+      ["許していない命令", "/permissions"],
+      ["Skill の文", "/ndf:release 1.2.3"],
+      ["! の文", "! touch /tmp/x"],
+      ["引数を取らない命令に引数を付けた文", "/clear すべて"],
+      ["引数に改行のある文", "/compact 1 行目\n/permissions"],
+      ["文の途中の /", "src/compact を見て"],
+    ])("%s には付けず、ふつうの文として残す", async (_name, text) => {
+      const e = opened({ container_id: SES, commands });
+      expect(await sent(e, text)).not.toHaveProperty("command");
+    });
+
+    it("一覧を送らない版の会話・builtins に無い命令・開発コンテナの会話・出所の付いた文には付けない", async () => {
+      expect(await sent(opened({ container_id: SES }), "/compact")).not.toHaveProperty("command");
+      expect(await sent(opened({ container_id: SES, commands: { skills: [], builtins: ["clear"] } }), "/compact")).not.toHaveProperty("command");
+      const dev = opened({ commands });
+      const out = (await create(dev, { question_id: null, answers: ["/compact"] })) as { item: { input_id: string } };
+      expect(inputRow(dev, out.item.input_id)).not.toHaveProperty("command");
+      expect(await sent(opened({ container_id: SES, commands }), "/compact", { origin: "ask_conversation" })).not.toHaveProperty("command");
+    });
+  });
+
   it("渡す前なら取り下げられ、渡し始めた後は 409 already_delivered、終わった後は 409 input_closed", async () => {
     const e = opened();
     const inputId = await created(e);
@@ -1739,6 +1776,15 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(await report("delivered")).toEqual(["recorded"]);
     expect(await report("pending")).toEqual(["closed"]);
     expect(ids(await list({ messages: true }))).toEqual([1, 3, 4].map(inputId));
+  });
+
+  it("命令の印の付いた入力は、印を読める版にだけ印ごと渡し、前の版には渡さない。同じ会話の次の文は命令が終わるまで待つ（#1492）", async () => {
+    const s = await online();
+    seedInput(s.e, 1, { question_id: null, answers: ["/compact"], command: true });
+    seedInput(s.e, 2, { question_id: null, answers: ["続けて"] });
+    const machine = async (body: Record<string, unknown>) => ((await s.step(INPUTS_PATH, body)).body["inputs"] as Record<string, unknown>[]).map((i) => [i["input_id"], i["command"]]);
+    expect(await machine({ messages: true, interrupts: true, origins: true })).toEqual([]);
+    expect(await machine({ messages: true, interrupts: true, origins: true, commands: true })).toEqual([[inputId(1), true]]);
   });
 
   it("フロントの操作で送った会話の文は、持ち主の呼び名と一緒に渡る。応答の停止だけなら呼び名を付けない（#944）", async () => {

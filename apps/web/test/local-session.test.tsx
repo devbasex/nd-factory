@@ -226,13 +226,15 @@ describe("LocalSession", () => {
     expect(host.querySelectorAll('[data-kind="human"]')).toHaveLength(0);
   });
 
-  it("この会話で待っている承認だけを 1 行で残し、一覧と資料へのリンクを置く。質問は入力欄に下書きを入れるだけで送らない", async () => {
+  it("会話に承認の行を出さず、帯の回答待ちは今答えられる依頼だけを数える。資料は補助パネルで読み、質問は入力欄に下書きを入れるだけで送らない（#763・#1714）", async () => {
     const samples = approvalsGetDoc as unknown as { normal: { item: Row }[] };
     const [, , merge] = samples.normal.map((r) => r.item) as [Row, Row, Row];
     const at = (container_id: string) => ({ machine_id: MACHINE, container_id, repository: "acme/api" });
     const { ci: _ci, unverified: _unverified, ...old } = merge["material"] as Row;
-    const own = { ...merge, title: "請求の一覧を絞り込む", place: at("dev-0"), pull_request: null, material: old };
-    const list = [own, { ...own, approval_id: "apr_other", title: "ほかのコンテナ", place: at("dev-9") }];
+    const own = { ...merge, title: "請求の一覧を絞り込む", place: at("dev-0"), pull_request: null, material: old, answerable: true };
+    // 出し直された前の依頼など、人が今答えても進まない依頼（answerable が偽）と、ほかのコンテナの依頼
+    const stale = { ...own, approval_id: "apr_stale", title: "出し直された前の依頼", answerable: false };
+    const list = [own, stale, { ...own, approval_id: "apr_other", title: "ほかのコンテナ", place: at("dev-9") }];
     const world = worldOf({ main: chunks([human(1)], 1), session: sessionRow({ status: { workspace: { repository: "api" } } }) });
     const base = clientOf(world);
     const client = {
@@ -240,18 +242,14 @@ describe("LocalSession", () => {
         name === "approvals.list" ? reply({ ok: true, items: list, next_cursor: null }) : name === "approvals.get" ? reply({ ok: true, item: own }) : (base.call as unknown as (n: string, i: readonly Row[]) => unknown)(name, items),
     } as unknown as RouteClient<"R17">;
     const frame = { ...FRAME, projectTeams: new Map([["prj_1", "team_1"]]) };
-    const { host } = render(<LocalSession client={client} io={io()} frame={frame} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />);
+    const id = (own as Row)["approval_id"] as string;
+    const { host } = render(<LocalSession client={client} io={io()} frame={frame} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />, {}, `/?panel=approval&id=${id}`);
     for (let i = 0; i < 6; i++) await advance(0);
-    const lines = [...host.querySelectorAll("[data-approval]")];
-    expect(lines).toHaveLength(1);
-    expect(lines[0]!.textContent).toContain("請求の一覧を絞り込む");
-    // 材料と答えの欄は会話に流さず、一覧のその行へのリンクを置く（#763）
-    expect(lines[0]!.querySelector("dl, textarea")).toBeNull();
-    const toList = `/approvals?item=${encodeURIComponent(`approval:${(own as Row)["approval_id"] as string}`)}`;
-    expect([...lines[0]!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain(toList);
-    expect(host.querySelector('.nd-queue-band [data-group="answer"]')?.getAttribute("href")).toBe(toList);
-    click([...lines[0]!.querySelectorAll("a")].find((a) => a.textContent === "承認資料を読む"));
-    for (let i = 0; i < 4; i++) await advance(0);
+    expect(host.querySelectorAll("[data-approval]")).toHaveLength(0);
+    expect(text(host)).not.toContain("出し直された前の依頼");
+    const answer = host.querySelector('.nd-queue-band [data-group="answer"]');
+    expect(answer?.textContent).toBe("回答待ち 1");
+    expect(answer?.getAttribute("href")).toBe(`/approvals?item=${encodeURIComponent(`approval:${id}`)}`);
     // 資料の先頭は、固定の文の枠でなく、マージ先と先頭のコミットの 1 行（#1095）
     const panel = host.querySelector('[data-panel="approval"] [data-material]');
     expect(panel?.textContent).not.toContain("判断すること");

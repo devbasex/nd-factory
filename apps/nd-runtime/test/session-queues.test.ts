@@ -244,7 +244,7 @@ describe("readSessionQueue", () => {
     expect(queue?.items.find((item) => item.name === "#15")).not.toHaveProperty("verifies");
     expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("verifies");
     expect((await readSessionQueue(versioned("13.0.0", NEW_QUEUE).docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))?.order).toBe(true);
-    // 受けない前の版・版を読めない版・待機中の項目が無いとき・前の名前（ndf queue）の版では送らない
+    // 受けない前の版・版を読めない版・順番待ちの項目が無いとき・前の名前（ndf queue）の版では送らない
     expect(await readSessionQueue(versioned("12.4.30", NEW_QUEUE).docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
     const plain = fakeDocker((_c, command) => (isQueue(command) ? ok(NEW_QUEUE) : ok(RUNS)));
     expect(await readSessionQueue(plain.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
@@ -263,6 +263,17 @@ describe("readSessionQueue", () => {
     expect(queue?.items.find((item) => item.name === "#6674")?.holder).toEqual({ step: "merge" });
     expect(queue?.items.find((item) => item.name === "#6675")?.holder).toEqual({ step: null });
     expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("holder");
+  });
+
+  it("流している項目と実行には、NDF のスロットの状態とマージの工程の中の今を、語のまま添える。返さない前の NDF では付けない（#1734）", async () => {
+    const items = NEW_QUEUE.items.map((item) => (item.name === "#11" ? { ...item, slot: "held", merge_phase: "resolving_conflict" } : item));
+    const runs = { ...RUNS, items: RUNS.items.map((run) => (run.name === "#11" ? { ...run, step: "merge", slot: "held", merge_phase: "resolving_conflict" } : run)) };
+    const docker = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items }) : ok(runs)));
+    const queue = await readSessionQueue(docker.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.items.find((item) => item.name === "#11")).toMatchObject({ slot: "held", merge_phase: "resolving_conflict" });
+    expect(queue?.runs.find((run) => run.issue === 11)).toMatchObject({ slot: "held", merge_phase: "resolving_conflict" });
+    expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("slot");
+    expect(queue?.runs.find((run) => run.issue === 9)).not.toHaveProperty("merge_phase");
   });
 
   describe("コンテナの既定の場所が git の外（#905）", () => {
@@ -722,7 +733,7 @@ describe("readSessionQueue", () => {
       });
     }
 
-    it("サブリポジトリの実行（実行中・待機中・止まったもの）を、その作業場所で読み、リポジトリの名前を付けて送る", async () => {
+    it("サブリポジトリの実行（実行中・順番待ち・止まったもの）を、その作業場所で読み、リポジトリの名前を付けて送る", async () => {
       const { docker } = subDocker();
       const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
       expect(queue?.runs.map((r) => [r.repo, r.issue, r.result])).toEqual([

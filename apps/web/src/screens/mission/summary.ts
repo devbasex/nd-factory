@@ -1,7 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 import { type BellItem, type BellKind } from "../frame/bell-items.ts";
 import { STATE_FRESH_MS } from "../local/group-sessions.ts";
-import { GROUPS, movingEntries, type QueueRow, queueView } from "../local/queue-view.ts";
+import { GROUPS, movingEntries, queuedOf, type QueueRow, queueView } from "../local/queue-view.ts";
 import { containerKey, type ListedSession } from "../local/session-list.ts";
 
 // ミッションモードの最初の画面の「動いているもの」の値（docs/nd-factory/mission-mode.md の「状態ごとの見せ方」と「急ぎの判断を見落とさない見せ方」）。
@@ -10,7 +10,7 @@ import { containerKey, type ListedSession } from "../local/session-list.ts";
 const latest = (times: readonly string[]): string | null => times.reduce<string | null>((a, b) => (a === null || b > a ? b : a), null);
 
 /**
- * キュー 1 つの進み。steady は順調に数える Issue（実行中・待機・前工程待ち・計画の中断で止めたもの）、movable はそのうち今進められるもの（実行中と待機）。
+ * キュー 1 つの進み。steady は順調に数える Issue（実行中・順番待ち・前工程待ち・計画の中断で止めたもの）、movable はそのうち今進められるもの（実行中と順番待ち）。
  * open はキューにある終わっていない Issue の数、movedAt はキューの項目と実行が最後に動いた時刻（考える材料の「7 日動いていない」に使う）。
  * 終わっていない Issue のどれかの時刻が分からなければ、動いていないとは言えないので null
  */
@@ -18,14 +18,15 @@ export type QueueProgress = { key: string; steady: number; movable: number; open
 
 /** セッションのキューの進み。halted は queueView と同じ（コンテナが止まっているか、再開した後の値がまだ届いていない） */
 export function progressOf(row: QueueRow, halted: boolean): QueueProgress {
-  const { groups } = queueView(row.queue, halted);
+  const { groups, hidden } = queueView(row.queue, halted);
   const paused = groups.paused.filter((entry) => entry.interrupted === null).length;
-  const open = GROUPS.filter((group) => group !== "done").flatMap((group) => groups[group]).filter((entry) => entry.planned && entry.issue !== null);
+  const waiting = queuedOf(groups, "waiting").length;
+  const open = [...GROUPS.filter((group) => group !== "done").flatMap((group) => groups[group]), ...hidden].filter((entry) => entry.planned && entry.issue !== null);
   const movedAt = open.some((entry) => entry.since === null) ? null : latest([...open.flatMap((entry) => entry.since ?? []), ...row.queue.runs.map((run) => run.updated_at)]);
   return {
     key: containerKey(row),
-    steady: movingEntries(groups).length + groups.waiting.length + groups.blocked.length + paused,
-    movable: movingEntries(groups).length + groups.waiting.length,
+    steady: movingEntries(groups).length + waiting + queuedOf(groups, "blocked").length + paused,
+    movable: movingEntries(groups).length + waiting,
     open: open.length,
     movedAt,
   };

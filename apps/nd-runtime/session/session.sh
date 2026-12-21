@@ -150,13 +150,24 @@ cloud_guide() {
 # 仕事のリポジトリの相談への案内（docs/nd-factory/mission-work.md の「相談のコンテナ」）。$1 はテーマの ID、$2 は Web を使うか（yes か no）、
 # $3 は theme.md がまだ無いテーマで theme.md の案を置くフォルダ（「.」は根。今あるテーマなら空）
 consult_guide() {
-  cat << EOF
+  if [ -s "$mission" ]; then
+    cat << EOF
+これは、ndf-home のミッションのセッションである。利用者とねらいを決めてから進める。テーマにするときは themes/ の下にフォルダを作り、ID $1 の theme.md を置く。
+- 1 回に問うのは 1 つにする。決まったことと理由を theme.md に書き、調べたことは同じフォルダの文書に書く。
+- 作業はブランチ $(cat "$mission") で行い、ほかのブランチへ移らない。区切りごとに git commit すると、nd-factory が Pull Request を作り、既定のブランチへマージする。push と gh はできない（GitHub のログインを渡していない）。
+- 区切りの commit の前に、git merge で origin の既定のブランチ（nd-factory が取り込んだもの）を取り込む。ぶつかった所は自分で選ばず、両方を見せて利用者に聞いてから commit する。
+- token・鍵・パスワードなどの秘密の値を、ファイルにも commit にも会話にも書かない。
+- Issue の作成・開発の工程・ndf supervisor は使わない。
+EOF
+  else
+    cat << EOF
 これは、仕事のリポジトリのテーマ $1 の相談である。ID の一致する theme.md を読んでから始める。無ければ、利用者とねらいを決めてから作る。
 - 1 回に問うのは 1 つにする。決まったことと理由を theme.md に書き、調べたことは同じフォルダの文書に書く。
 - 区切りごとに git commit する。push はできない（GitHub のログインを渡していない）。利用者がフロントで差分を読み、「文書に書く」を押したときだけ push される。
 - 利用者が「GitHub の変更を取り込んで」と頼んだら、git rebase で origin の同じブランチへ載せ直す。ぶつかった所は自分で選ばず、両方を見せて利用者に聞いてから commit する。
 - Issue の作成・開発の工程・ndf supervisor は使わない。
 EOF
+  fi
   if [ -n "${3-}" ]; then
     local file="$3/theme.md"
     [ "$3" != . ] || file=theme.md
@@ -215,6 +226,8 @@ start_butler() {
 }
 # 相談のテーマの ID と Web を使うかと、theme.md の案を置くフォルダ。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
 consultation=$work/.nd/consultation
+# ミッションのセッションのブランチ。ミッションのセッションでなければ無い。`start` が書き、相談の案内が読む
+mission=$work/.nd/mission
 # プロジェクトの設定の写し（docs/nd-factory/detail/session-containers.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
 project=${ND_PROJECT:-/opt/nd-session/project.json}
 # 写しにあるリポジトリ（主が先）。写しが無いか、相談なら何も出さない。$1 が sub なら、サブリポジトリだけ
@@ -662,7 +675,9 @@ consult-fetch)
   identity > "$exchange/identity" 2> /dev/null || rm -f "$exchange/identity"
   ;;
 
-# 束を相談の作業場所に取り込む。2 回目からは、手元のコミットと書きかけを変えずに進められるときだけ進める
+# 束を相談の作業場所に取り込む。2 回目からは、手元のコミットと書きかけを変えずに進められるときだけ進める。
+# $3 はミッションのセッションのブランチ（mission/<セッションの ID>）。初めて取り込むときに、取得したブランチから起こして移る。2 回目からは、
+# 取得したブランチを origin へ取り込むだけで、セッションのブランチは進めない（取り込むのは AI が git merge で行う）
 consult-import)
   dir=$(clone_dir "$2") branch=$(cat "$exchange/branch")
   if [ ! -d "$dir" ]; then
@@ -674,6 +689,7 @@ consult-import)
       git init -q -b "$branch" "$work/.nd/clone"
       git -C "$work/.nd/clone" remote add origin "https://github.com/$2.git"
     fi
+    [ -z "${3-}" ] || quiet_git -C "$work/.nd/clone" checkout -q -b "$3" 2>&1 || fail 12 "ブランチ $3 を作れませんでした"
     if [ -s "$exchange/identity" ]; then
       git config --global user.name "$(cut -f1 "$exchange/identity")"
       git config --global user.email "$(cut -f2 "$exchange/identity")"
@@ -713,6 +729,37 @@ consult-push)
     push_to "$fresh" "$3" "$branch" 1
   fi
   echo "branch: $branch"
+  ;;
+
+# ミッションのセッションのコミット $3 を、セッションのブランチ $4 へ push し、既定のブランチへの Pull Request を作ってマージする
+# （docs/nd-factory/mission-work.md の「複数のセッション」）。マージは GitHub が作るので、ほかのセッションが先に既定のブランチを進めていても、
+# 互いの変更を上書きしない。ぶつかればマージせずに止める（19）。セッションのブランチはこのセッションだけが進めるので、先へ進んでいれば止める。
+# 既定のブランチがまだ無い空のリポジトリでは、Pull Request を作れないので、最初のコミットで既定のブランチを作る。push したブランチを答える
+mission-push)
+  must_be_private "$2"
+  fresh=$(mktemp -d)/push.git
+  git clone -q --bare --no-tags -- "https://github.com/$2.git" "$fresh" 2>&1 || fail 1 "git clone が失敗しました"
+  base=$(git -C "$fresh" symbolic-ref --short HEAD)
+  if [ -f "$exchange/push.bundle" ] && [ ! -L "$exchange/push.bundle" ]; then
+    git -C "$fresh" -c fetch.fsckObjects=true fetch -q --no-tags "$exchange/push.bundle" HEAD 2>&1 || fail 19 "GitHub の $4 と、セッションの作業場所の履歴が合いません"
+  fi
+  git -C "$fresh" cat-file -e "$3^{commit}" 2> /dev/null || fail 19 "GitHub の $4 に、確かめたコミットがありません"
+  tip=
+  if tip=$(git -C "$fresh" rev-parse -q --verify "refs/heads/$4"); then
+    git -C "$fresh" merge-base --is-ancestor "$tip" "$3" || fail 19 "GitHub の $4 が、先に進んでいます"
+  fi
+  if ! git -C "$fresh" rev-parse -q --verify "refs/heads/$base" > /dev/null; then
+    push_to "$fresh" "$3" "$base" 1
+  elif ! git -C "$fresh" merge-base --is-ancestor "$3" "refs/heads/$base"; then
+    [ "$tip" = "$3" ] || push_to "$fresh" "$3" "$4" 1
+    pr=$(gh pr list --repo "$2" --head "$4" --base "$base" --state open --json number --jq '.[0].number // empty' 2>&1) || fail 1 "$pr"
+    if [ -z "$pr" ]; then
+      pr=$(gh pr create --repo "$2" --base "$base" --head "$4" --title "mission: $4" --body "nd-factory のミッションのセッションの区切り" 2>&1) || fail 1 "$pr"
+      pr=${pr##*/}
+    fi
+    merged=$(gh pr merge "$pr" --repo "$2" --merge 2>&1) || { case "$merged" in *"not mergeable"* | *conflict*) fail 19 "$merged" ;; *) fail 1 "$merged" ;; esac; }
+  fi
+  echo "branch: $4"
   ;;
 
 # 人が読んだ文（標準入力の JSON。{issues: [{title, body}], mvv: {title, body} | null}）を、リポジトリ $2 の Issue にする（docs/nd-factory/detail/work-repository.md の
@@ -762,6 +809,9 @@ if head is None:
     print("null")
     sys.exit(0)
 upstream = "refs/remotes/origin/" + branch if branch else None
+# ミッションのセッションのブランチは、最初に push するまで GitHub に無い。そのときは取得した既定のブランチと比べる
+if upstream is not None and rev(upstream) is None:
+    upstream = None
 if upstream is None:
     r = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD")
     upstream = r.stdout.decode().strip() if r.returncode == 0 else None
@@ -1167,11 +1217,12 @@ put("env.json", json.dumps(env))' "$secrets" "$2" || fail 1 "クラウドの証�
   ;;
 
 # Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、$5 は Web を使うか、
-# $6 は theme.md の案を置くフォルダ（今あるテーマなら無い）
+# $6 は theme.md の案を置くフォルダ（今あるテーマなら空）、$7 はミッションのセッションのブランチ（テーマの相談なら無い）
 start)
   id=$2 dir=$(clone_dir "$3") theme=${4-}
   cd "$dir"
   echo "$theme ${5-} ${6-}" > "$consultation"
+  if [ -n "${7-}" ]; then echo "$7" > "$mission"; else rm -f "$mission"; fi
   settle_stopping
   # 画面の置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
@@ -1349,6 +1400,15 @@ editor)
   ' "$editor_socket"
   ;;
 
+# エディターのファイルの操作（docs/nd-factory/detail/session-editor.md の「軽いエディターに替える」）。nd ランタイムがエディターの接続ごとに
+# docker exec -i で 1 本だけ打ち、リポジトリ $2 の作業場所の一覧・読む・書く・検索・変わった知らせを、標準入出力の 1 行 1 つの JSON でやり取りする。
+# hook と同じ写しを先に使い、写しがまだ無ければ、イメージの版を使う
+editor-files)
+  runtime=$work/.nd/home/.local/state/nd-runtime/nd-runtime.mjs
+  [ -f "$runtime" ] || runtime=/opt/nd-session/nd-runtime.mjs
+  exec node "$runtime" editor-files "$(clone_dir "${2:?}")"
+  ;;
+
 # 開いている VS Code に、リポジトリ $2 の作業場所からの相対の path $3 の、行 $4 を出させる（code-server の --reuse-window）。
 # Issue の番号 $5 があり、その実行の作業場所（.worktrees/run/<番号>/）にファイルが残っていればそちらを開く。開いた作業場所を書く
 editor-open)
@@ -1367,7 +1427,7 @@ editor-open)
   echo "$place"
   ;;
 
-# 会話が作業中（working）の間は、エディターを読むだけにする（on）。待機中と要対応に戻ると、編集できるようにする（off）。
+# 会話が作業中（working）の間は、エディターを読むだけにする（on）。指示待ちと要対応に戻ると、編集できるようにする（off）。
 # 読むだけの決まりはマシンの設定に置き、人の設定（User）には触らない
 editor-readonly)
   editor_defaults

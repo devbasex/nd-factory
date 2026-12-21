@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { createQueueOrderRunner } from "../src/queue-orders.ts";
 
-// フロントで決めた待機中の並び順を、コンテナの中の `ndf supervisor --order` へ渡す（#1580）
+// フロントで決めた順番待ちの並び順を、コンテナの中の `ndf supervisor --order` へ渡す（#1580）
 
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
 const ORDER = "01890a5d-ac96-774b-bcce-0000000000d1";
@@ -37,7 +37,7 @@ async function process(container: ReturnType<typeof fakeContainer> | null, ...or
   return { runner, results };
 }
 
-describe("待機中の並び順を NDF の計画へ渡す", () => {
+describe("順番待ちの並び順を NDF の計画へ渡す", () => {
   it("リポジトリのクローンで、フロントが決めた順の名前を `ndf supervisor --order` に渡し、受けたと返す", async () => {
     const container = fakeContainer();
     const { results } = await process(container, wanted());

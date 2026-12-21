@@ -350,7 +350,7 @@
       "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
       "team_not_enabled": "選んだ PC では、このプロジェクトのチームがオフです。設定の「所有PC」の「使用するチーム」でオンにしてください",
       "containers_unavailable": "選んだ PC に接続できないか、PC で Docker を使えません。PC の Docker（26 以降）を起動し、nd ランタイムを更新してから、接続されるのを待ってください",
-      "order_unavailable": "このセッションの NDF は待機中の並び順の変更に対応していません。NDF を更新すると、進捗のパネルで並び順を変更できます",
+      "order_unavailable": "このセッションの NDF は順番待ちの並び順の変更に対応していません。NDF を更新すると、進捗のパネルで並び順を変更できます",
       "session_containers_full": "このPCのコンテナが上限の 64 個に達しています。不要なセッションを削除してください",
       "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",
       "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
@@ -2753,6 +2753,22 @@
       "askDraft": "「{{question}}」について質問です。",
       "onTerminal": "回答は PC のターミナルで行います"
     },
+    "safety": {
+      "title": "守りの検査の結果",
+      "stopped": "この作り方は止めました。別の道を選ぶと、同じ所から続けます",
+      "cared": "気をつけることがあります。作業はこのまま進みます",
+      "stop": "止める",
+      "care": "気をつける",
+      "reason": "理由",
+      "where": "対象: {{where}}",
+      "alternatives": "別の道",
+      "nextStep": "次の一歩",
+      "choose": "この道で進める",
+      "chooseLabel": "この道で進める: {{alternative}}",
+      "chooseText": "守りの検査で止まった作り方の代わりに、別の道「{{alternative}}」で進めてください。止まった理由は「{{reason}}」です。設計の表を書き換えて、同じ所から続けてください。",
+      "chosen": "この道を選びました",
+      "sent": "選んだ道を送りました"
+    },
     "session": {
       "flow": "セッション",
       "roleConductor": "Issue の実行",
@@ -2839,7 +2855,7 @@
         "stopFailed": "停止に失敗",
         "startFailed": "起動に失敗",
         "running": "実行中",
-        "idle": "アイドル",
+        "idle": "指示待ち",
         "unknown": "状態が分からない",
         "stopped": "停止中"
       },
@@ -2877,6 +2893,11 @@
     "start": {
       "title": "新しいセッション",
       "project": "プロジェクト",
+      "mission": "ミッションモード（リポジトリ外の作業）",
+      "missionNote": "ndf-home で、構想・記録・設定の相談をします。セッションごとのブランチで進め、区切りごとに ndf-home へマージします。同時にいくつでも始められます",
+      "missionNoHome": "ミッションモードには ndf-home（あなた専用の private のリポジトリ）が必要です。GitHub で作成してから、設定の「アカウント」の「ndf-home」で接続してください",
+      "missionConnect": "ndf-home を接続",
+      "missionReading": "ndf-home を確認しています",
       "repository": "リポジトリ",
       "handoff": {
         "title": "前のセッションから続ける",
@@ -2921,7 +2942,7 @@
         "output": "出力の末尾",
         "done": "完了",
         "current": "実行中",
-        "waiting": "待機中",
+        "waiting": "未着手",
         "notFound": "このセッションの準備が見つかりません",
         "opening": "準備が終わりました。会話を開いています",
         "step": {
@@ -3146,6 +3167,27 @@
         "unknown": "会話の状態を確認できません。PC の nd ランタイムと会話が動いているかを確認してください",
         "asked": "質問への回答を待たずに渡します。1 分たっても渡らないときは、ターミナルで会話を確認してください"
       },
+      "voice": {
+        "start": "音声入力を始める",
+        "cancel": "取り消す",
+        "done": "入力する",
+        "recording": "録音中 {{elapsed}}",
+        "where": "音声はブラウザーの音声認識へ送られます",
+        "whereMore": "音声は nd-factory には送られず、残りません。ブラウザーが自分の会社の音声認識へ送ることがあります（Chrome は Google、Edge は Microsoft、Safari は Apple）。端末の中で認識するときは送られません。入力した文字は、送るまでどこにも送られません。",
+        "started": "録音を始めました。話し終えたら「入力する」を押してください。Esc で取り消します",
+        "inserted": "{{count}} 文字を入力しました",
+        "cancelled": "音声入力を取り消しました",
+        "failure": {
+          "unsupported": "このブラウザーは音声入力に対応していません。Chrome か Safari で開くか、キーボードのマイクで話してください",
+          "not-allowed": "マイクが許可されていません。ブラウザーのサイトの設定でマイクを許可してから、もう一度押してください",
+          "service-not-allowed": "この端末では音声認識が切られています。端末の設定で音声入力を有効にしてください",
+          "audio-capture": "マイクが見つかりません。マイクを接続してから、もう一度押してください",
+          "offline": "オフラインのため音声入力は使えません。オンラインになると使えます",
+          "no-speech": "声を認識できませんでした。もう一度押して話してください",
+          "language-not-supported": "このブラウザーは、選んだ対話の言語の音声入力に対応していません",
+          "failed": "音声入力を始められませんでした。もう一度押してください"
+        }
+      },
       "commands": {
         "label": "命令の候補",
         "compact": "会話を要約して、使っている文脈を減らします",
@@ -3190,15 +3232,12 @@
       }
     },
     "approval": {
-      "card": "承認の依頼: {{title}}",
       "read": "承認資料を読む",
       "ask": "質問する",
       "askDraft": "「{{title}}」の承認資料について質問です。",
       "waiting": "承認待ち",
       "empty": "この会話で待っている承認はありません。",
-      "noRun": "この実行は見つかりません",
-      "openList": "一覧で回答する",
-      "settled": "もう回答を待っていません"
+      "noRun": "この実行は見つかりません"
     },
     "queue": {
       "band": {
@@ -3207,38 +3246,36 @@
         "failed": "失敗 {{count}}",
         "running": "実行中 {{count}}",
         "paused": "中断 {{count}}",
-        "waiting": "待機中 {{count}}",
-        "waitingUnknown": "待機中 不明",
+        "waiting": "順番待ち {{count}}",
+        "waitingUnknown": "順番待ち 不明",
         "blocked": "前工程待ち {{count}}",
         "none": "実行はありません",
         "approvalsUnreadable": "承認を読めません（更新が必要）"
       },
       "group": {
-        "human_work": "マージ後の確認待ち",
         "failed": "失敗",
         "running": "実行中",
         "elsewhere": "ほかの PC が実行中",
         "paused": "中断",
-        "waiting": "待機中",
+        "waiting": "順番待ち",
         "blocked": "前工程待ち",
         "other": "そのほかの状態",
         "done": "完了",
         "ci_merge": "CI・マージ待ち"
       },
       "groupNote": {
-        "human_work": "開発は済んでいます。実機などでの確認が残っています。急ぎの対応は必要ありません",
         "ci_merge": "スロットを返して CI とマージを待つ実行と、リリースです。同時実行の上限に数えません"
       },
       "slots": "実行中 {{running}} / {{limit}}",
       "slotsNoLimit": "実行中 {{running}}",
       "over": "再開した Issue があるため、一時的に上限を超えています",
-      "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、待機中に表示されます",
+      "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、順番待ちに表示されます",
       "approvalsUnreadable": "このセッションの NDF が返す計画の形のバージョンを読めないため、承認と問い合わせを表示できません。承認を待っているものがあるかもしれません。NDF か nd ランタイムを更新してください",
       "unread": "このセッションのキューか実行を取得できませんでした。ここに無い Issue があるかもしれません。次の読み取りで、もう一度試します",
       "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
       "beforeResume": "セッションを再開しました。次の読み取りまで、停止したときの状態を表示しています",
       "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf {{command}} --resume を実行すると、中断したところから続きます",
-      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と待機中の Issue がここに出ます",
+      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と順番待ちの Issue がここに出ます",
       "position": "{{n}} 番目",
       "releaseName": "リリース（{{name}}）",
       "verifyOf": "{{issues}} の確認",
@@ -3246,7 +3283,7 @@
       "reason": "理由: {{reason}}",
       "result": {
         "running": "実行中",
-        "queued": "待機中",
+        "queued": "順番待ち",
         "blocked": "前工程待ち",
         "locked": "ほかの PC が実行中",
         "answered": "回答の送信待ち",
@@ -3276,7 +3313,7 @@
         "other_machine": "ほかの PC が実行中"
       },
       "holder": {
-        "plan": "計画に載るのを待機中",
+        "plan": "計画への追加待ち",
         "referee": "レフェリーが対応中",
         "butler": "バトラーが対応中",
         "organizer": "オーガナイザーが対応中"
@@ -3298,14 +3335,20 @@
       "summary": {
         "stoppedAt": "{{step}} で停止",
         "blockedBy": "{{issues}} の完了を待っています",
-        "verifyQueued": "確認の Issue {{name}} が待機中",
-        "conditions_one": "確認すること {{count}} 件",
-        "conditions_other": "確認すること {{count}} 件",
+        "verifies_one": "確認 · {{count}} 件",
+        "verifies_other": "確認 · {{count}} 件",
         "answer": "回答する",
         "handle": "対処する"
       },
       "label": {
         "ciWait": "CI 待ち",
+        "phase": {
+          "resolving_conflict": "衝突の解消",
+          "fixing": "CI の失敗の直し",
+          "waiting_slot": "スロットの取り直し待ち",
+          "waiting_others": "先のマージ待ち",
+          "waiting_ci": "CI 待ち"
+        },
         "step": "{{step}} {{at}}/{{total}}",
         "open": "{{name}} の状況（{{label}}）を開く"
       },
@@ -3342,7 +3385,7 @@
       },
       "card": {
         "moving": "進行中",
-        "waiting": "待機中",
+        "waiting": "順番待ち",
         "ci_merge": "CI・マージ待ち"
       },
       "cardEmpty": {
@@ -3389,7 +3432,6 @@
       }
     },
     "ask": {
-      "card": "質問: {{title}}",
       "read": "判断資料を読む",
       "decide": "決めること",
       "blocked": "なぜ聞いているか",
@@ -3507,7 +3549,6 @@
       "timedOut": "オーガナイザーが期限までに捌かなかったため、出された形のまま出しています"
     },
     "verify": {
-      "card": "検証依頼: {{title}}",
       "read": "手順を読む",
       "target": "対象",
       "targetValue": "{{ref}} {{title}}（{{version}}）",

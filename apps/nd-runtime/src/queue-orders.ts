@@ -2,7 +2,7 @@ import type { QueueOrderResult, QueueOrderWanted } from "@nd-factory/contracts/m
 import { orderSupervisor } from "./ndf-runs.ts";
 import { cloneFor, type SessionPlace } from "./session-approvals.ts";
 
-// フロントで決めた待機中の並び順を、セッションのコンテナの中の `ndf supervisor --order` へ渡す（#1580。docs/nd-factory/detail/session-queues.md の「待機中の並び順」）。
+// フロントで決めた順番待ちの並び順を、セッションのコンテナの中の `ndf supervisor --order` へ渡す（#1580。docs/nd-factory/detail/session-queues.md の「順番待ちの並び順」）。
 // 指示はハートビートの応答で届き、結果は次のハートビートの要求に載せる。打った指示の ID を覚え、同じ指示を 2 回打たない。
 // NDF が受けた後の並びは、周期のキューの読み取り（`ndf supervisor --status`）でフロントへ届く
 

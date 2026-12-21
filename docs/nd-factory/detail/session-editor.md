@@ -14,7 +14,7 @@ covers:
 
 セッションのページから、[セッションのコンテナ](session-containers.md) の中のファイルをツリーで見て、表示し、編集できるようにする。1 から作らず、[code-server](https://github.com/coder/code-server)（MIT）をコンテナの中でサーバーとして動かす（持ち主、2026-12-15）。[Devin の IDE](https://docs.devin.ai/work-with-devin/devin-session-tools) と同じ形で、ターミナルとデバッグも使える。開けるのは、フロントから始めたセッションを、マシンの持ち主本人が開くときだけである。委任とチームのほかの人には開かせない。
 
-code-server をやめてフロントの軽いエディター（CodeMirror 6）に替える案は、オーナーの承認を受けた（[軽いエディターに替える](#軽いエディターに替える承認を受けた設計)）。作りは [#1592](https://github.com/devbasex/nd-factory/issues/1592) の直下の Issue で進め、替わるまでは、この文書の code-server の形のまま動く。
+code-server をやめてフロントの軽いエディター（CodeMirror 6）に替える案は、オーナーの承認を受けた（[軽いエディターに替える](#軽いエディターに替える承認を受けた設計)）。作りは [#1592](https://github.com/devbasex/nd-factory/issues/1592) の直下の Issue で進め、替わるまでは、この文書の code-server の形のまま動く。中継にファイルの操作を載せる側（nd ランタイムとコンテナ）はできていて（[エディターのファイルの操作](session-editor-files.md)）、フロントはまだ使わない。
 
 中継は案 A（[比べた結果](#中継の案を比べた結果)）で作る。[要る権限](#要る権限と月額)（常時の費用は無いが、ロールを 1 つ足す）は持ち主が認めた。
 
@@ -293,7 +293,7 @@ code-server が自分で入れようとする Service Worker（`_static/out/brow
 
 Devin は、AI を止めてから触ることを勧めている。ここでも止めずに編集する形は守れない。試作では、大きさが同じ書き換えを VS Code が見逃し、人の保存が AI の変更を黙って消した。
 
-- **会話が作業中（`working`）の間は、エディターを読むだけにする**。nd ランタイムが、[会話の状態](machine-conversations.md#会話の状態) に合わせて code-server のマシンの設定（`files.readonlyInclude`）を書き換える。人の設定には触らないので、人が変えた設定と食い違わない。待機中・要対応・終わった会話では、編集できる
+- **会話が作業中（`working`）の間は、エディターを読むだけにする**。nd ランタイムが、[会話の状態](machine-conversations.md#会話の状態) に合わせて code-server のマシンの設定（`files.readonlyInclude`）を書き換える。人の設定には触らないので、人が変えた設定と食い違わない。指示待ち・要対応・終わった会話では、編集できる
 - 合わせるのは、そのセッションのコンテナの会話のうち、最後に始まったものの状態である。前の会話を続けると新しい会話が始まり、古い会話の状態は人の作業を表さない。状態の分からない会話は数えず、分からなければ切り替えない。中継へつながったときと、状態が変わったときに切り替え、切り替えている間に変わればもう一度合わせる
 - フロントは、読むだけの間、パネルの上に「Claude が作業中です。終わると編集できます」を出す。フロントから会話を止める操作は持たないので、待つか、会話で頼む
 - 編集していない開いたファイルは、VS Code が読み直す。大きさの違う書き換えと重なったときは、VS Code の比べる画面を使う
@@ -325,7 +325,7 @@ Devin は、AI を止めてから触ることを勧めている。ここでも�
 
 ## 軽いエディターに替える（承認を受けた設計）
 
-code-server は開くのに重く、PC のメモリを多く取る（オーナー、2026-12-20、[#1590](https://github.com/devbasex/nd-factory/issues/1590)）。エディターをフロントの部品として描き、コンテナの中では VS Code のサーバーを動かさない形に替える。**オーナーの承認を受けた設計で（2026-12-20、[#1650](https://github.com/devbasex/nd-factory/pull/1650)）、まだ作っていない**。下の [子の Issue](#子の-issue-の分け方) で作り、替わるまでは上の code-server の形のまま動く。モックは [mock/editor/](../mock/README.md#エディターのモックを見る) にある。
+code-server は開くのに重く、PC のメモリを多く取る（オーナー、2026-12-20、[#1590](https://github.com/devbasex/nd-factory/issues/1590)）。エディターをフロントの部品として描き、コンテナの中では VS Code のサーバーを動かさない形に替える。**オーナーの承認を受けた設計で（2026-12-20、[#1650](https://github.com/devbasex/nd-factory/pull/1650)）、中継にファイルの操作を載せる側（[エディターのファイルの操作](session-editor-files.md)）だけができている**。下の [子の Issue](#子の-issue-の分け方) で作り、替わるまでは上の code-server の形のまま動く。モックは [mock/editor/](../mock/README.md#エディターのモックを見る) にある。
 
 ### 候補を測った値
 
@@ -400,4 +400,4 @@ code-server は開くのに重く、PC のメモリを多く取る（オーナ�
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`src/editor.ts`・`session/session.sh`・`apps/web/src/editor-page/`・`apps/web/scripts/build-editor.ts`・`infra/lib/editor-headers.ts` | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、コンテナの中の code-server の起動と橋渡しとファイルの行を開くこと、エディターのページ（読み込むページ・WebSocket の置き換え・Service Worker）とその応答のヘッダー。フロントのパネルは [エディターのパネル](web-screens.md#エディターのパネル) |
+| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`src/editor.ts`・`session/session.sh`・`apps/web/src/editor-page/`・`apps/web/scripts/build-editor.ts`・`infra/lib/editor-headers.ts` | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、コンテナの中の code-server の起動と橋渡しとファイルの行を開くこと、エディターのページ（読み込むページ・WebSocket の置き換え・Service Worker）とその応答のヘッダー。フロントのパネルは [エディターのパネル](web-screens.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |

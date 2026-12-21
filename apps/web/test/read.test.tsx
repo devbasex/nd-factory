@@ -772,11 +772,12 @@ describe("useScreenRead（R16 のプロジェクトごとの読み分け）", ()
     const { host } = render(
       <Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] }))} client={client} io={io} options={{ generation: g.generation }} />,
     );
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 10));
+    // 待つ長さは実行の速さで変わるので、時間でなく結果が出るまで待つ
+    await vi.waitFor(async () => {
+      await settle();
+      expect(shownOf(host)).toBe("empty:");
     });
     expect(calls.map((c) => c.items.length)).toEqual([2, 2]);
-    expect(shownOf(host)).toBe("empty:");
   });
 
   it("続きのページも同じ project_ids と条件に cursor を足して読み、全ページの行を出す", async () => {
