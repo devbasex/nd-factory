@@ -8,6 +8,7 @@ import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts"
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { secretDelivery, secretKind, secretName } from "./secrets.ts";
+import { sessionCommands } from "../session-commands.ts";
 
 // db-local の行（手元のマシン・接続・手元の会話・チャンク・末尾・状態・削除待ち・最終閲覧時刻）。
 // 手元の会話に関わる行は、持ち主を持たず、マシンの ID だけで区切る（MACHINE#<マシン>）。ソートキーの区切りの「#」と重ならないよう、
@@ -101,7 +102,7 @@ export const MACHINE_CONCURRENCY_DEFAULT = 20;
 export const CONTAINER_CONCURRENCY_MAX = 64;
 export const MACHINE_CONCURRENCY_MAX = 64;
 
-// nd ランタイムの更新（#700。runtime-update.md の「画面からの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
+// nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）の段階。requested は持ち主が画面で求めてまだ PC が始めていない、
 // fetching は取得・verifying は確認・replacing は入れ替え・restarting は起き直しと再接続、succeeded と failed は終わり
 export const runtimeUpdatePhase = z.enum(["requested", "fetching", "verifying", "replacing", "restarting", "succeeded", "failed"]);
 export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;
@@ -372,6 +373,8 @@ export const localSessionRow = overwriteRow(1, {
   state: z.object(localSessionStateShape).optional(),
   // 中継が、同じセッションの中で新しい会話へ切り替えたときの、前の会話の ID（local-conversation.md の「続きの会話」）。つなぎはここにだけ持つ
   continues: wrapperId.optional(),
+  // 会話で使える命令（session-commands.ts）。nd ランタイムが変わったときだけ送り、最新の 1 つを残す。送らない版の nd ランタイムの会話には無い
+  commands: sessionCommands.optional(),
   expire_at: expireAt,
 });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
@@ -1251,7 +1254,7 @@ export const ndfPullRow = overwriteRow(1, {
 export type NdfPullRow = z.infer<typeof ndfPullRow>;
 export const ndfPullKey = (row: Pick<NdfPullRow, "machine_id" | "change_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_PULL#${row.change_id}` });
 
-// ---- NDF の認証（#626。machine-auth.md の「画面からの認証」） ----
+// ---- NDF の認証（#626。machine-auth.md の「フロントからの認証」） ----
 
 // 画面から暗号文を戻す種類
 export const SEALED_AUTH_KINDS: readonly NdfAuthKind[] = ["claude"];
