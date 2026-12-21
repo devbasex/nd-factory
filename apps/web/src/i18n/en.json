@@ -3242,7 +3242,6 @@
         "approvalsUnreadable": "Cannot read approvals (update needed)"
       },
       "group": {
-        "human_work": "Awaiting post-merge checks",
         "failed": "Failed",
         "running": "Running",
         "elsewhere": "Running on another machine",
@@ -3254,7 +3253,6 @@
         "ci_merge": "Waiting for CI and merge"
       },
       "groupNote": {
-        "human_work": "Development is done. Checks such as on a real device remain. No urgent action is needed",
         "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and releases. They do not count toward the concurrency limit"
       },
       "slots": "Running {{running}} / {{limit}}",
@@ -3326,9 +3324,8 @@
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
         "blockedBy": "Waiting for {{issues}} to finish",
-        "verifyQueued": "Check {{name}} is queued",
-        "conditions_one": "{{count}} thing to check",
-        "conditions_other": "{{count}} things to check",
+        "verifies_one": "Check · {{count}} issue",
+        "verifies_other": "Check · {{count}} issues",
         "answer": "Answer",
         "handle": "Handle"
       },
