@@ -2064,19 +2064,31 @@
     {
       "term": "nd ランタイムの本体",
       "context": "local",
-      "meaning": "nd ランタイムのうち、手元のマシンの PC 本体に常駐として残す部分。同梱の Node.js で動き、端末キーの署名・サービスとの通信・PC 本体の空きの計測・Docker を起こすこと・Docker の決めた操作の実行・nd ランタイムのコンテナの起動と更新を受け持つ。PC の Node.js は使わない（設計の承認を待つ。#1718）",
+      "meaning": "nd ランタイムのうち、手元のマシンの PC 本体に常駐として残す部分。同梱の Node.js で動き、端末キーの署名・サービスとの通信・PC 本体の空きの計測・Docker を起こすこと・Docker の決めた操作の実行・nd ランタイムのコンテナの起動と更新を受け持つ。PC の Node.js は使わない（設計は承認済みで、まだ作っていない。#1718）",
+      "source": "docs/nd-factory/runtime-split.md"
+    },
+    {
+      "term": "同梱の Node.js",
+      "context": "local",
+      "meaning": "nd ランタイムが動くための、決まった版の公式の Node.js。束ねるときに版と OS ごとの SHA-256 を配布物に書き込み、手元のマシンの状態ディレクトリの node/<版>/ に置く。常駐サービスは node/current を通して指し、PC の Node.js は使わない",
+      "source": "docs/nd-factory/runtime-split.md"
+    },
+    {
+      "term": "登録のスクリプト",
+      "context": "local",
+      "meaning": "フロントの登録のコマンドが取って SHA-256 を照合し、sh で動かす nd-setup.sh。同梱の Node.js と nd ランタイムの配布物を取って照合し、その Node.js で setup を起こすので、PC に Node.js が無くても登録できる",
       "source": "docs/nd-factory/runtime-split.md"
     },
     {
       "term": "nd ランタイムのコンテナ",
       "context": "local",
-      "meaning": "nd ランタイムのうち、PC 本体でなくてもできる会話の収集・セッションの組み立て・ディスクの片付けなどを受け持つ、手元のマシンの Docker の中のコンテナ。ネットワークを持たず、nd ランタイムの本体とだけ標準入出力でやりとりする。Docker のソケットと端末キーを持たず、収集コンテナに代わる（設計の承認を待つ。#1718）",
+      "meaning": "nd ランタイムのうち、PC 本体でなくてもできる会話の収集・セッションの組み立て・ディスクの片付けなどを受け持つ、手元のマシンの Docker の中のコンテナ。ネットワークを持たず、nd ランタイムの本体とだけ標準入出力でやりとりする。Docker のソケットと端末キーを持たず、収集コンテナに代わる（設計は承認済みで、まだ作っていない。#1718）",
       "source": "docs/nd-factory/runtime-split.md"
     },
     {
       "term": "Docker の決めた操作",
       "context": "local",
-      "meaning": "nd ランタイムのコンテナが nd ランタイムの本体に頼める、Docker の操作の名前と型の決まった引数の一覧。本体のコードだけが持ち、本体が引数から docker の引数を組んで行う。コンテナからもサービスの応答からも増やせない（設計の承認を待つ。#1718）",
+      "meaning": "nd ランタイムのコンテナが nd ランタイムの本体に頼める、Docker の操作の名前と型の決まった引数の一覧。本体のコードだけが持ち、本体が引数から docker の引数を組んで行う。コンテナからもサービスの応答からも増やせない（設計は承認済みで、まだ作っていない。#1718）",
       "source": "docs/nd-factory/runtime-split.md"
     }
   ]

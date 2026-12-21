@@ -16,7 +16,7 @@ import { installCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
-import { EXIT_RESTART, WATCH_COMMAND, watchUpdate } from "./runtime-update.ts";
+import { EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
 import { ndDocCommand } from "./shared-documents.ts";
 import { sleep, stateDir } from "./state.ts";
@@ -236,7 +236,7 @@ const COMMANDS = new Map<string, Command>([
     }),
   ],
   // 更新が自分で起こす（使い方には出さない）
-  [WATCH_COMMAND, async (_rest, io) => await watchUpdate(stateDirOf(io), io, sleep)],
+  [WATCH_COMMAND, async (rest, io) => await watchUpdate(stateDirOf(io), io, sleep, rest.includes(WATCH_RELOAD))],
   [
     "status",
     async (rest, io) => {

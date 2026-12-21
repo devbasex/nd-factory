@@ -223,6 +223,8 @@ export type RunDeps = KeyDeps & {
   sessionDocker?: CommandRunner;
   /** 更新の見張りを切り離して起こす（テストは差し替える） */
   updateWatch?: RuntimeUpdaterDeps["watch"];
+  /** 今動いている Node.js と束ねた同梱の版（テストが差し替える。#1718） */
+  node?: RuntimeUpdaterDeps["node"];
   /** セッションのエディターの docker exec -i を打つ（既定は、セッションのコンテナと同じ専用の設定で打つ。テストは差し替える） */
   editorExec?: EditorLinkDeps["exec"];
   /** セッションのエディターの中継へつなぐ（テストは差し替える） */
@@ -384,6 +386,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     sleep: updateWaker.wait,
     signal,
     watch: deps.updateWatch,
+    node: deps.node,
     log,
   });
   let runtimeUpdateDue = await updater.begin();

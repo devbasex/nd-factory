@@ -330,7 +330,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | セッションのコンテナ・イメージ・キュー・前のセッションから続ける | [detail/session-containers.md](detail/session-containers.md)・[detail/session-images.md](detail/session-images.md)・[detail/session-queues.md](detail/session-queues.md)・[detail/session-handoffs.md](detail/session-handoffs.md) |
 | 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
 | フロントからの認証・フロントからの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
-| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける（設計の承認を待つ） | [runtime-split.md](runtime-split.md) |
+| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける（設計の承認を受けた。同梱の Node.js で動く段はできた。コンテナへ移す段はこれから） | [runtime-split.md](runtime-split.md) |
 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | エディターのファイルの操作（中継に載せる nd ランタイムとコンテナの側） | [detail/session-editor-files.md](detail/session-editor-files.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
