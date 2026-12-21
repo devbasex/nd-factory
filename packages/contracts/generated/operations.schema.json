@@ -27590,7 +27590,8 @@
                                               "visibility_changed",
                                               "hand_failed",
                                               "hand_unknown",
-                                              "resume_refused"
+                                              "resume_refused",
+                                              "storage_low"
                                             ]
                                           },
                                           "text": {
@@ -27695,7 +27696,8 @@
                                               "visibility_changed",
                                               "hand_failed",
                                               "hand_unknown",
-                                              "resume_refused"
+                                              "resume_refused",
+                                              "storage_low"
                                             ]
                                           },
                                           "text": {
@@ -27837,7 +27839,8 @@
                                       "visibility_changed",
                                       "hand_failed",
                                       "hand_unknown",
-                                      "resume_refused"
+                                      "resume_refused",
+                                      "storage_low"
                                     ]
                                   },
                                   "text": {
@@ -28136,7 +28139,8 @@
                               "visibility_changed",
                               "hand_failed",
                               "hand_unknown",
-                              "resume_refused"
+                              "resume_refused",
+                              "storage_low"
                             ]
                           },
                           "text": {
@@ -46068,6 +46072,153 @@
             "ok",
             "items",
             "next_cursor"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 400
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "item_invalid"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "not_found"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 403
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "role_insufficient"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      ]
+    },
+
+    "feature_flags.get.item": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+
+    "feature_flags.get.result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "item": {
+              "type": "object",
+              "properties": {
+                "flags": {
+                  "maxItems": 200,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$"
+                      },
+                      "on": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "on"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "flags"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "ok",
+            "item"
           ],
           "additionalProperties": false
         },

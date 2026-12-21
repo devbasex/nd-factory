@@ -42,6 +42,7 @@ import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows
 import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretHandlers, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
+import { createSaasHandlers, featureFlagsOf } from "../modules/saas/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
@@ -376,6 +377,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
   const { responseChain } = machineDeps;
   const declarations = declarationsOf(env);
   const clock = createClock();
+  const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
   return {
     ...machineDeps,
     ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null
@@ -383,8 +385,9 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
       : { signResponse: createResponseSigner({ chain: responseChain, ...declarations, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
     ...(management === undefined || management.length === 0 ? {} : { connections: createConnectionApi(management) }),
     ...editorAccessOf(env, client),
-    db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)),
+    db,
     clock,
+    featureFlags: featureFlagsOf(db, clock, createLogger({ request_id: "-", fn: FN, endpoint: "machine" })),
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
     webOrigin: httpsUrl(env[API_ENV.webOrigin], true),
@@ -487,6 +490,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       ),
       ...createMachineHandlers(endpoint),
       ...createLocalHandlers(localDeps),
+      ...createSaasHandlers(endpoint.featureFlags ?? featureFlagsOf(db, clock, log)),
     },
     machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github })),
     scope,

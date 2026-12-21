@@ -102,7 +102,7 @@ test("前の ID の URL でも、切り替わった後の ID の URL でも、�
     await expect(flow(page)).toContainText("3 回目の続き", READ);
     // 上の端へ送ると、押さなくても古い分を読み足す。前の会話まで読み終えるまで送り直す
     await expect(async () => {
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, 0));
       await expect(flow(page)).toContainText("発言 1", { timeout: 500 });
     }).toPass(READ);
     await expect(divider(page)).toHaveCount(3);

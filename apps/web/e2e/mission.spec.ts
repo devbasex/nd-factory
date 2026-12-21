@@ -5,7 +5,7 @@ import { handedToHuman } from "./support/handed.ts";
 import { listOf, type LocalWorld, machineRow, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { goOffline, signIn, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
 
-// ミッションモードの最初の画面と切り替え（#804。docs/nd-factory/mission-mode.md）。2 つの PC とセッションの、答えを待つものと任せているものを
+// ミッションモードの最初のページと切り替え（#804。docs/nd-factory/mission-mode.md）。2 つの PC とセッションの、答えを待つものと任せているものを
 // 1 つの画面にまとめ、順調なものは 1 行にする。見えないチームのプロジェクトは、名前も件数も出さない
 
 // 枠はキューを、一覧を読み終えた後に読む。並べて流すと 5 秒を超えることがあるので、待つ上限を延ばす

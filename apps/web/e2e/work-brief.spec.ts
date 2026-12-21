@@ -96,7 +96,8 @@ test("読む人を選んで頼んだ資料の案は、書く前の差分を読�
 
   // AI が案をコミットすると、書く前の差分に出る。押すまでは書かない
   world.replies["consultation_diffs.list"] = listOf([DIFF]);
-  await expect(talk(page).locator(`[data-file="${BRIEF}"]`)).toContainText("返事の下書きは AI が作り");
+  // 差分は 5 秒ごとに読み直す（consult.tsx の DIFF_POLL_MS）。次の読み出しを待てるよう、間隔より長く待つ
+  await expect(talk(page).locator(`[data-file="${BRIEF}"]`)).toContainText("返事の下書きは AI が作り", { timeout: 10_000 });
   await page.waitForTimeout(500);
   // 読み出しのほかに送ったのは、相談へ頼んだ文だけ。Issue の作成も push も無い
   expect([...new Set(world.calls.map((c) => c.name).filter((name) => !isRead(name)))]).toEqual(["local_inputs.create"]);
