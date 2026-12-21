@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, PULL_TITLE_MAX, RELAY_DECIDE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_PART_FIRST, RELAY_PATH_MAX, RELAY_POINT_MAX, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayContent, type RelayEvidence, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, PULL_TITLE_MAX, RELAY_DECIDE_MAX, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_PART_FIRST, RELAY_PATH_MAX, RELAY_POINT_MAX, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayContent, type RelayEvidence, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
@@ -70,13 +70,14 @@ export function cleanRelay(raw: RelayMaterial): RelayMaterial {
   const line = (text: string): string => fitted(text, 2_000, cleanText).text;
   const label = (text: string): string => fitted(text, 200, cleanText).text;
   const relay = redact(raw) as RelayMaterial;
-  const { decide, points, summary } = relay;
+  const { decide, points, summary, no_mock } = relay;
   return {
     ...relay,
     title: fitted(relay.title, RELAY_TITLE_MAX, cleanText).text,
     ...(decide === undefined ? {} : { decide: fitted(decide, RELAY_DECIDE_MAX, cleanText).text }),
     ...(points === undefined ? {} : { points: points.map((point) => fitted(point, RELAY_POINT_MAX, cleanText).text) }),
     ...(summary === undefined ? {} : { summary: fitted(summary, RELAY_SUMMARY_MAX, cleanText).text }),
+    ...(no_mock === undefined ? {} : { no_mock: fitted(no_mock, RELAY_DOCUMENT_NOTE_MAX, cleanText).text }),
     options: relay.options.map((o) => ({ ...o, label: label(o.label), description: line(o.description) })),
     recommendation: { option: label(relay.recommendation.option), reason: line(relay.recommendation.reason) },
     evidence: relay.evidence.map((e, i) => {
