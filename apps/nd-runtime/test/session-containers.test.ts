@@ -2346,7 +2346,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     server.enabledTeams = [TEAM];
     server.sessionInstructions = [instruction()];
     // 予備タンクを作れない間の見張り
-    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")), reserveKeeper: { tick: async () => undefined, allowed: () => false, hostState: (state) => (state === "ready" ? "storage_reserving" : state) } });
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")), reserveKeeper: { tick: async () => undefined, allowed: () => false, hostState: (state) => (state === "ready" ? "storage_reserving" : state), reserveMissing: () => false, dockerStopped: () => false } });
     await h.runUntil(() => server.sessionReports.length > 0);
     expect(server.sessionReports).toMatchObject([{ kind: "failed", problem: { code: "storage_reserving" } }]);
     expect(server.heartbeats.at(-1)?.containers?.state).toBe("storage_reserving");

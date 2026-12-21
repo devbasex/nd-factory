@@ -63,6 +63,7 @@ import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineAutoUpdateUpdate from "@nd-factory/contracts/generated/dummy/machine_auto_update.update.json";
+import machineStorageAlertsAcknowledge from "@nd-factory/contracts/generated/dummy/machine_storage_alerts.acknowledge.json";
 import machineRuntimeUpdate from "@nd-factory/contracts/generated/dummy/machine_runtime.update.json";
 import machineConcurrencyUpdate from "@nd-factory/contracts/generated/dummy/machine_concurrency.update.json";
 import machineTeamsUpdate from "@nd-factory/contracts/generated/dummy/machine_teams.update.json";
@@ -284,6 +285,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_concurrency.update": machineConcurrencyUpdate as DummyDoc,
   "machine_runtime.update": machineRuntimeUpdate as DummyDoc,
   "machine_auto_update.update": machineAutoUpdateUpdate as DummyDoc,
+  "machine_storage_alerts.acknowledge": machineStorageAlertsAcknowledge as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,
   "machine_registrations.confirm_code": machineRegistrationsConfirmCode as DummyDoc,
   "machine_registrations.create": machineRegistrationsCreate as DummyDoc,

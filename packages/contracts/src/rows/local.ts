@@ -188,6 +188,44 @@ export const machineStorage = z.strictObject({
 });
 export type MachineStorage = z.infer<typeof machineStorage>;
 
+// ストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）。段階は後ろほど悪い。reserve_missing は予備タンクが無い。
+// notified_at は最後に知らせた時刻、acknowledged_at は利用者が確認した時刻（段階が上がれば null に戻す）、normal_since は平常に戻ってからの時刻（平常でなければ null）
+export const STORAGE_ALERT_LEVELS = ["attention", "throttle", "stop", "reserve_missing"] as const;
+export const storageAlertLevel = z.enum(STORAGE_ALERT_LEVELS);
+export type StorageAlertLevel = z.infer<typeof storageAlertLevel>;
+export const storageAlert = z.object({ level: storageAlertLevel, notified_at: utcDateTime, acknowledged_at: utcDateTime.nullable(), normal_since: utcDateTime.nullable() });
+export type StorageAlert = z.infer<typeof storageAlert>;
+// PC からの連絡が途絶える前に、nd ランタイムが送る理由
+export const offlineReason = z.enum(["user_stopped", "sleep", "shutdown"]);
+export type OfflineReason = z.infer<typeof offlineReason>;
+// 途絶えの知らせ。since は最後のハートビートの時刻。つながり直したら ended_at と、届いた推移から分かった理由を入れる（後ろほど確か）
+export const STORAGE_SILENCE_CAUSES = ["unknown", "connection", "sleep", "storage"] as const;
+export const storageSilenceCause = z.enum(STORAGE_SILENCE_CAUSES);
+export type StorageSilenceCause = z.infer<typeof storageSilenceCause>;
+export const storageSilence = z.object({ since: utcDateTime, notified_at: utcDateTime, ended_at: utcDateTime.nullable(), cause: storageSilenceCause, acknowledged_at: utcDateTime.nullable() });
+export type StorageSilence = z.infer<typeof storageSilence>;
+
+// 推移の記録のうち、nd ランタイムがハートビートで送る行。sample はサーバーに届かない間の空きだけを送る（つながっている間は storage の最新の値で足りる）。
+// どれも量・時刻・決まった語だけを持つ
+const logAt = { at: utcDateTime };
+export const STORAGE_LOG_MAX = 300;
+// 知らせの種類。silent は連絡の途絶え、was_full は途絶えの理由がストレージ不足と分かった知らせ、docker_stopped は PC の OS の通知だけが使う
+export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped"]);
+export type StorageNoticeKind = z.infer<typeof storageNoticeKind>;
+// PC の OS の通知の結果。shown は OS の通知に出した、terminal は代わりにログインした端末へ書いた、unavailable は出す方法が無い、failed は打ったが失敗した
+export const osNoticeResult = z.enum(["shown", "terminal", "unavailable", "failed"]);
+export type OsNoticeResult = z.infer<typeof osNoticeResult>;
+export const storageLogLine = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("sample"), ...logAt, free_bytes: z.int().min(0), total_bytes: z.int().min(0), stage: storageStage }),
+  z.object({ type: z.literal("stage"), ...logAt, from: storageStage, to: storageStage, reasons: z.array(storageReason).max(storageReason.options.length), free_bytes: z.int().min(0) }),
+  // 判断の要らない片付けの 1 回。消したテスト用コンテナの数と、片付けられなかったセッションの数
+  z.object({ type: z.literal("cleaned"), ...logAt, sessions: z.int().min(0), test_containers: z.int().min(0), failed: z.int().min(0) }),
+  z.object({ type: z.literal("os_notice"), ...logAt, notice: storageNoticeKind, result: osNoticeResult }),
+  // 時計の飛びから分かった、スリープしていた間（from から at まで）
+  z.object({ type: z.literal("asleep"), ...logAt, from: utcDateTime }),
+]);
+export type StorageLogLine = z.infer<typeof storageLogLine>;
+
 // 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
 // 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
 const ownerName = z.string().min(1).max(32).optional();
@@ -226,6 +264,15 @@ export const machineRow = overwriteRow(1, {
   free_memory_bytes: z.int().min(0).optional(),
   // 最後に知らせた、PC 本体のストレージ（まだ知らせていなければ無い）。出来事は持たない
   storage: machineStorage.optional(),
+  // 最後のハートビートの値。予備タンクを作れていないか、Docker を起こせずに止めている
+  reserve_missing: z.boolean().optional(),
+  // 最後のハートビートが送った、これから途絶える理由。次のハートビートで消える（null）
+  offline_reason: offlineReason.nullable().optional(),
+  // 今のストレージの通知と、最後の途絶えの知らせ（docs/nd-factory/disk-space.md の「知らせ方」）。知らせごとの記録は通知の行、確認の記録は storageRecordRow が持つ
+  storage_alert: storageAlert.nullable().optional(),
+  storage_silence: storageSilence.nullable().optional(),
+  // 途絶えを見張る行（storageWatchRow）を置いてあるか
+  storage_watched: z.boolean().optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
@@ -1539,6 +1586,39 @@ export const purgeMarkRow = versionlessRow(1, {
 export type PurgeMarkRow = z.infer<typeof purgeMarkRow>;
 export const purgeMarkKey = (row: PurgeMarkRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "PURGE" });
 
+// 段階が注意以上のマシンの見張り（MACHINE#<マシン> / STORAGE_WATCH）。定期ジョブが、連絡の途絶えたマシンを探す候補にする。段階が平常に戻ると消す。
+// 定期ジョブが拾う行だけのスパースインデックス purge-pending に相乗りし、ソートキーで削除待ちと見分ける（索引を増やさない）
+export const storageWatchRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  user_id: idOf("usr"),
+  purge_pending: z.literal(PURGE_PENDING),
+});
+export type StorageWatchRow = z.infer<typeof storageWatchRow>;
+export const storageWatchKey = (row: Pick<StorageWatchRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "STORAGE_WATCH" });
+
+// ストレージの記録（MACHINE#<マシン> / STORAGE_LOG#<時刻>#<書き手>）。追記だけで、90 日で TTL。書き手は、推移と出来事を送った nd ランタイム（machine）・
+// 知らせを確認した持ち主（owner）・途絶えの知らせを直したサーバー（server）
+export const STORAGE_RECORD_TTL_SECONDS = 90 * 86_400;
+export const storageRecordRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  at: utcDateTime,
+  source: z.enum(["machine", "owner", "server"]),
+  lines: z
+    .array(
+      z.union([
+        storageLogLine,
+        // だれがどの入口（フロントのログインか、委任）で、どの知らせを確認したか。level は途絶えの知らせだけなら null
+        z.object({ type: z.literal("acknowledged"), ...logAt, user_id: idOf("usr"), via: z.enum(["human", "delegation"]), level: storageAlertLevel.nullable(), silence: z.boolean() }),
+        z.object({ type: z.literal("silence_explained"), ...logAt, since: utcDateTime, cause: storageSilenceCause }),
+      ]),
+    )
+    .min(1)
+    .max(STORAGE_LOG_MAX),
+  expire_at: expireAt,
+});
+export type StorageRecordRow = z.infer<typeof storageRecordRow>;
+export const storageRecordKey = (row: Pick<StorageRecordRow, "machine_id" | "at" | "source">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STORAGE_LOG#${row.at}#${row.source}` });
+
 // 利用者の削除待ち（USER#<利用者> / PURGE_USER）。利用者を消すトランザクション（users.delete）が作り、定期ジョブが消し終えたら消す
 export const userPurgeMarkRow = versionlessRow(1, {
   user_id: idOf("usr"),
@@ -1569,6 +1649,8 @@ export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user
 
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない（新しい行なので旧形式の補いは要らない）
 export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
+export const storageWatchCodec = rowCodec({ latest: { version: 1, schema: storageWatchRow }, writeVersion: 1, keyOf: storageWatchKey });
+export const storageRecordCodec = rowCodec({ latest: { version: 1, schema: storageRecordRow }, writeVersion: 1, keyOf: storageRecordKey });
 export const registrationCodec = rowCodec({ latest: { version: 1, schema: registrationRow }, writeVersion: 1, keyOf: registrationKey });
 export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
 export const sessionNumberCodec = rowCodec({ latest: { version: 1, schema: sessionNumberRow }, writeVersion: 1, keyOf: sessionNumberKey });

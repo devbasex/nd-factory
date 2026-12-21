@@ -1,5 +1,5 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { HOST_CONTAINER_ID, keyStorage, machineState, containerId } from "@nd-factory/contracts/rows/local";
 import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
@@ -162,6 +162,17 @@ export async function updateState(dir: string, mutate: (state: RuntimeState) => 
 }
 
 let tmpCounter = 0;
+
+/** 小さな覚え書きを置き換える。ディレクトリが無ければ作り、満杯などで書けなければ偽を返す（覚えるのはメモリだけになる） */
+export async function writeSmall(path: string, content: string): Promise<boolean> {
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFileAtomic(path, content, 0o600);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** 同じディレクトリの一時ファイルへ書き、名前の変更で入れ替える。読む側は書きかけを見ない */
 export async function writeFileAtomic(path: string, content: string | Uint8Array, mode: number): Promise<void> {

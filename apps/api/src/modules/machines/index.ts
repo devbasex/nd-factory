@@ -6,10 +6,11 @@ import type { EditorAccess } from "../local/editors.ts";
 import type { ConnectionApi } from "../local/wake.ts";
 import { type LocalLimits, localLimitsOf } from "./limits.ts";
 import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler } from "./registrations.ts";
+import { storageAlertAcknowledgeHandler } from "./storage-alerts.ts";
 import { machineAutoUpdateHandler, machineRuntimeUpdateHandler, type ReleasedRuntime, releaseOf } from "./runtime-updates.ts";
 import { machineDownloadsListHandler, machinesCreateHandler, machinesDeleteHandler, machinesListHandler } from "./registry.ts";
 
-// 手元のマシンのモジュール（#399）。この入口は 9 つの操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
+// 手元のマシンのモジュール（#399）。この入口は 10 の操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
 
 export type MachineDeps = {
   readonly limits: LocalLimits;
@@ -55,10 +56,11 @@ export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string
     "machine_registrations.confirm_code": machineRegistrationsConfirmCodeHandler(),
     "machine_runtime.update": machineRuntimeUpdateHandler(deps),
     "machine_auto_update.update": machineAutoUpdateHandler,
+    "machine_storage_alerts.acknowledge": storageAlertAcknowledgeHandler,
   };
 }
 
-const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_registrations.confirm_code", "machine_runtime.update", "machine_auto_update.update"]);
+const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_registrations.confirm_code", "machine_runtime.update", "machine_auto_update.update", "machine_storage_alerts.acknowledge"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元のマシンの操作でなければ null（認可の読み手が、対象の無い操作として断つ）
@@ -69,3 +71,4 @@ export function machineTargetOf(op: OperationDef): Target | null {
 export { createMachineHandler } from "./endpoint.ts";
 // 定期ジョブ（entries/local-purge-fn.ts）が、消した利用者のマシンを登録解除にする書き込みとして渡す
 export { buildRetire } from "./rows.ts";
+export { noticeSilentMachines } from "./storage-alerts.ts";

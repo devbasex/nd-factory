@@ -522,13 +522,13 @@ describe("machineView", () => {
     expect(view({ state: "pending", last_heartbeat_at: undefined, suspend_reason: "owner_reported" })).toEqual({
       machine_id: id("mch", 1), name: "acme-pc-1", state: "pending", last_heartbeat_at: null, key_storage: null, collector_state: null, suspended_reason: null, runtime_version: null, clock_skew_seconds: null,
       paused: false, runtime_outdated: false, min_runtime_version: "0.1.0", cloud_tokens: false, handoff: false, quota_state: "none", stored_bytes_30d: 0, max_stored_bytes: LIMITS.maxStoredBytes, places: [],
-      enabled_team_ids: null, containers: null, free_memory_bytes: null, container_concurrency: null, machine_concurrency: null, dev_container_input: false, input_images: false, response_unverified_at: null, runtime_update: noUpdate,
+      enabled_team_ids: null, containers: null, free_memory_bytes: null, storage: null, reserve_missing: false, offline_reason: null, storage_alert: null, storage_silence: null, container_concurrency: null, machine_concurrency: null, dev_container_input: false, input_images: false, response_unverified_at: null, runtime_update: noUpdate,
     });
     const full = view({ state: "suspended", suspend_reason: "owner_reported", key_storage: "tpm", collector_state: "running", runtime_version: "0.2.0", clock_skew_seconds: 3, paused: true, enabled_team_ids: [id("team", 1)], containers: "ready", free_memory_bytes: 4096, container_concurrency: 2, machine_concurrency: 3, dev_container_input: true, response_unverified_at: "2026-12-10T00:00:00.000Z" });
     expect(full).toEqual({
       machine_id: id("mch", 1), name: "acme-pc-1", state: "suspended", last_heartbeat_at: new Date(NOW - 60_000).toISOString(), key_storage: "tpm", collector_state: "running", suspended_reason: "owner_reported", runtime_version: "0.2.0", clock_skew_seconds: 3,
       paused: true, runtime_outdated: false, min_runtime_version: "0.1.0", cloud_tokens: false, handoff: false, quota_state: "none", stored_bytes_30d: 0, max_stored_bytes: LIMITS.maxStoredBytes, places: [],
-      enabled_team_ids: [id("team", 1)], containers: "ready", free_memory_bytes: 4096, container_concurrency: 2, machine_concurrency: 3, dev_container_input: true, input_images: false, response_unverified_at: "2026-12-10T00:00:00.000Z", runtime_update: noUpdate,
+      enabled_team_ids: [id("team", 1)], containers: "ready", free_memory_bytes: 4096, storage: null, reserve_missing: false, offline_reason: null, storage_alert: null, storage_silence: null, container_concurrency: 2, machine_concurrency: 3, dev_container_input: true, input_images: false, response_unverified_at: "2026-12-10T00:00:00.000Z", runtime_update: noUpdate,
     });
     expect(view({ response_unverified_at: "2026-12-01T00:00:00.000Z" }).response_unverified_at).toBeNull();
   });
@@ -585,5 +585,49 @@ describe("compareVersions", () => {
 
   it("semver として読めない版は null", () => {
     for (const bad of ["1.0", "", "1.0.0.0", "01.0.0"]) expect(compareVersions(bad, "1.0.0")).toBeNull();
+  });
+});
+
+describe("machine_storage_alerts.acknowledge（#1763）", () => {
+  const ALERT = { level: "stop", notified_at: new Date(NOW - 600_000).toISOString(), acknowledged_at: null, normal_since: null } as const;
+  const acknowledge = (s: Setup, principal: Principal = human(OWNER), n = 1) => dispatch(call("machine_storage_alerts.acknowledge", [{ machine_id: id("mch", n) }], principal), s.deps);
+  const recordsOf = (table: FakeTable) => table.rows("local").filter((row) => String(row["sk"]).startsWith("STORAGE_LOG#"));
+
+  it("持ち主が確認すると、知らせに確認の時刻を書き、だれがどの入口で確認したかを追記の行に残す", async () => {
+    const s = setup();
+    seedMachine(s.table, machineRowOf(OWNER, 1, { storage_alert: ALERT }));
+    expect(itemsOf(await acknowledge(s))[0]).toEqual({ ok: true, item: { machine_id: id("mch", 1), acknowledged_at: new Date(NOW).toISOString() } });
+    expect(machineOf(s.table, OWNER, id("mch", 1))?.["storage_alert"]).toEqual({ ...ALERT, acknowledged_at: new Date(NOW).toISOString() });
+    expect(recordsOf(s.table)).toEqual([
+      expect.objectContaining({ pk: `MACHINE#${id("mch", 1)}`, source: "owner", lines: [{ type: "acknowledged", at: new Date(NOW).toISOString(), user_id: OWNER, via: "human", level: "stop", silence: false }] }),
+    ]);
+  });
+
+  it("範囲に自分のマシンを選んだ委任でも確認でき、入口を委任として残す", async () => {
+    const s = setup();
+    seedMachine(s.table, machineRowOf(OWNER, 1, { storage_alert: ALERT }));
+    const raw = await acknowledge(s, { kind: "delegation", userId: OWNER, delegationId: DELEGATION, scope: { projectIds: [id("prj", 5)], operations: "run", localMachines: true }, clientName: "acme-agent" });
+    expect(itemsOf(raw)[0], JSON.stringify(raw)).toMatchObject({ ok: true });
+    expect(recordsOf(s.table)[0]?.["lines"]).toEqual([expect.objectContaining({ via: "delegation" })]);
+  });
+
+  it("確認済みなら書かずに前の時刻を返し、知らせが無ければ state_mismatch、ほかの人のマシンは not_found", async () => {
+    const s = setup();
+    seedMachine(s.table, machineRowOf(OWNER, 1, { storage_alert: { ...ALERT, acknowledged_at: "2026-12-11T02:00:00.000Z" } }));
+    seedMachine(s.table, machineRowOf(OWNER, 2));
+    seedMachine(s.table, machineRowOf(OTHER, 3, { storage_alert: ALERT }));
+    expect(itemsOf(await acknowledge(s))[0]).toEqual({ ok: true, item: { machine_id: id("mch", 1), acknowledged_at: "2026-12-11T02:00:00.000Z" } });
+    expect(itemsOf(await acknowledge(s, human(OWNER), 2))[0]).toMatchObject({ ok: false, status: 409, reason: "state_mismatch" });
+    expect(itemsOf(await acknowledge(s, human(OWNER), 3))[0]).toMatchObject({ ok: false, status: 404, reason: "not_found" });
+    expect(recordsOf(s.table)).toEqual([]);
+  });
+
+  it("途絶えの知らせも、同じ操作で確認する", async () => {
+    const s = setup();
+    const silence = { since: new Date(NOW - 3_600_000).toISOString(), notified_at: new Date(NOW - 2_000_000).toISOString(), ended_at: null, cause: "unknown", acknowledged_at: null } as const;
+    seedMachine(s.table, machineRowOf(OWNER, 1, { storage_silence: silence }));
+    expect(itemsOf(await acknowledge(s))[0]).toMatchObject({ ok: true });
+    expect(machineOf(s.table, OWNER, id("mch", 1))?.["storage_silence"]).toEqual({ ...silence, acknowledged_at: new Date(NOW).toISOString() });
+    expect(recordsOf(s.table)[0]?.["lines"]).toEqual([expect.objectContaining({ level: null, silence: true })]);
   });
 });

@@ -11,6 +11,7 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
+| ストレージの通知の帯 | `screens/local/storage-banner.tsx`・`storage-notice.ts` | どのページでも本文の上に出す、所有PC のストレージの通知の帯と、所有PC の欄が使う文の材料。決まりは [PC のストレージの通知](storage-notices.md#フロント) にある |
 | 解釈 | `transcript/classify.ts`・`fold.ts` | 行の種類を見分け、表示のまとまりに組む |
 | 描くものの選び方 | `transcript/shown.ts` | 内部の行と思考を隠し、続いたツールの実行をまとめる。決まりは [内部の行と思考](#内部の行と思考) にある |
 | 行の保管 | `transcript/line-store.ts`・`read-chunk.ts` | 届いたバイト列を行に分け、量の上限まで持つ |

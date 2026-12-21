@@ -45,6 +45,7 @@ export const STALE_READS = {
   "machine_registrations.confirm_code": ["machine_registrations.get", "machines.list"],
   "machine_registrations.create": ["machine_registrations.get", "machines.list"],
   "machine_runtime.update": ["machines.list"],
+  "machine_storage_alerts.acknowledge": ["machines.list"],
   "machine_teams.update": ["machines.list"],
   "machines.create": ["machines.list"],
   "machines.delete": ["machines.list", "ndf_auths.get", "dev_containers.list"],
