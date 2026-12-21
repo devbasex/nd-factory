@@ -17,6 +17,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 会話の入力欄で話し、文字にして入れる（承認待ちの設計） | [会話の入力欄の音声入力](voice-input.md) |
 | シナリオを選んで問いに答えると、リポジトリ・要件・最初の Issue まで進む（承認待ちの設計） | [オンボーディング](onboarding.md) |
 | 開発の初心者が、案内と学ぶ支援を受けながら同じことをできるようにする（承認待ちの設計） | [ビギナーモード](beginner-mode.md) |
+| セッションを動かす PC のディスクの空きを測り、早めに片付けて、満杯で Docker と全セッションが止まるのを防ぐ（承認待ちの設計） | [PC のストレージの見張りと片付け](disk-space.md) |
 | オーガナイザーが実機の PC（Linux・macOS）で確かめる手段（承認待ちの設計） | [オーガナイザーが実機の PC で確かめる](verification-machines.md) |
 | オーガナイザーが、検証環境のフロントをブラウザーで確かめる（部品はできている。検証環境にはまだつないでいない） | [検証環境のフロントをブラウザーで確かめる](verification-browser.md) |
 
@@ -71,7 +72,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 43 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | 44 | 再起動と止める前の支度 | [detail/session-restarts.md](detail/session-restarts.md) |
 
-まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[ndf-home で構想を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[オーガナイザーが実機の PC で確かめる](verification-machines.md)・[パネルの配置](panel-layout.md) も、受け持つコードが無いので同じである。[PC の認証情報を転送する](secret-transfer.md) も、承認を受けた設計のうち大半にまだコードが無いので同じで、できた部分の作りは [シークレットの管理](detail/secrets.md#保管) に書く。[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md)・[検証環境のフロントをブラウザーで確かめる](verification-browser.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[ndf-home のリポジトリとテーマ](detail/work-repository.md)・[ミッションモードの最初の画面と切り替え](detail/mission-mode.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/session-containers.md#共有文書を出す)・[続けて許可](detail/machine-auth.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
+まだコードの無い部分の設計も、その機能の詳細設計書の「これから作るもの」に置く。[ミッションモード](mission-mode.md)・[ndf-home で構想を進める場](mission-work.md) は、大半にまだ受け持つコードの無い設計なので `covers:` を書けず、この階層に置く。[オーガナイザーが実機の PC で確かめる](verification-machines.md)・[パネルの配置](panel-layout.md)・[PC のストレージの見張りと片付け](disk-space.md) も、受け持つコードが無いので同じである。[PC の認証情報を転送する](secret-transfer.md) も、承認を受けた設計のうち大半にまだコードが無いので同じで、できた部分の作りは [シークレットの管理](detail/secrets.md#保管) に書く。[共有文書](shared-documents.md)・[NDF の認証を続けて許可する](account-auth.md)・[検証環境のフロントをブラウザーで確かめる](verification-browser.md) は、決めたことと理由だけを持ち、コードは機能ごとの詳細設計書が受け持つので、同じ階層に置く。できた部分の作りは、[ndf-home のリポジトリとテーマ](detail/work-repository.md)・[ミッションモードの最初の画面と切り替え](detail/mission-mode.md) や [共有文書を読む所](detail/documents.md#共有文書)・[共有文書を出す所](detail/session-containers.md#共有文書を出す)・[続けて許可](detail/machine-auth.md#続けて許可) のように詳細設計書に書く。用語の意味は [用語集](glossary.md) にある。
 
 フロントの見た目の手本は [mock/](mock/README.md) にある。新しいページの手本は、チャットモードが `ui-v12/`、ミッションモードが `mission/`、共有文書が `documents/` である。
 
