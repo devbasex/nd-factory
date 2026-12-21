@@ -147,7 +147,7 @@ test("キーボードだけで始め、Enter で入れ、Esc で取り消せる�
 test("ブラウザーが対応しないときは、押すと理由と次にすることを出し、文字の入力と送信はそのまま使える", async ({ page }) => {
   const world = await openChat(page, "none");
   await mic(page).click();
-  await expect(page.getByRole("alert")).toContainText("このブラウザーは音声入力に対応していません");
+  await expect(page.locator(".nd-chat-dock").getByRole("alert")).toContainText("このブラウザーは音声入力に対応していません");
   await field(page).fill("手で書いた文");
   await page.keyboard.press("Enter");
   await expect.poll(() => sent(world).map((item) => item["answers"])).toEqual([["手で書いた文"]]);
@@ -158,7 +158,7 @@ test("マイクを許可していないときは理由を出し、書きかけ�
   await field(page).fill("書きかけ");
   await mic(page).click();
   await fail(page, "not-allowed");
-  await expect(page.getByRole("alert")).toContainText("マイクが許可されていません");
+  await expect(page.locator(".nd-chat-dock").getByRole("alert")).toContainText("マイクが許可されていません");
   await expect(field(page)).toHaveValue("書きかけ");
   await expect(field(page)).not.toHaveAttribute("readonly");
   await expect(mic(page)).toBeEnabled();
