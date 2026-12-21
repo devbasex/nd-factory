@@ -341,6 +341,10 @@ flowchart LR
 
 Dockview の CSS（`dockview.css`）は、配置を描く部品（`screens/frame/panel-layout.tsx`）が読み込む。
 
+#### 束ねた JS の量
+
+Dockview（JS が gzip で約 96 KiB）は、1024 px 以上でだけ `ui/app-frame.tsx` が `import()` で読む。4G 相当の回線（`e2e/support/measure.ts`）でサインインの LCP は Dockview 無しでも約 4.0 秒あり（2026-12-21 に 1 回）、スマートフォンの幅で増える量を 0 にした（[性能の目標](detail/web-foundation.md#性能の目標)）。描くのを待たずに読み始め、読み終えるまで中身を描かない。性能の e2e（`e2e/panel-layout-bundle.spec.ts`、並べずに流す）が、会話を開くまでに読んだ JS に Dockview が phone・tablet で無く desktop で有ることを assert する。
+
 #### 初めの配置の描き方
 
 #1642 で、1024 px 以上に限り、今の左ペイン・会話・補助パネルを 3 つのパネルとして描いた。
@@ -436,4 +440,3 @@ flowchart LR
 | 会話を 4 つ以上並べたときの描く時間 | 子の Issue 3 の性能の e2e | 遅ければ、見えている会話の数に上限を置く |
 | Dockview の組のタブの列を隠すことと、組を見えなくすることが無償の部分でできるか | 子の Issue 9 | できなければ、サイドバーを Dockview の外の列にし、中身を別の組へ動かすときだけパネルとして足す。動かす操作の作りが少し増える |
 | 作業場所のツリーを今見ている会話に合わせると、会話を行き来するたびにツリーの読み直しが重くならないか | 子の Issue 10 の e2e（要求の数） | 重ければ、セッションごとに開いたフォルダーの一覧を覚え、見えている所だけを読む |
-| 束ねた JS が増える量（約 104 KiB、gzip）が [性能の目標](detail/web-foundation.md#性能の目標) に収まるか | 子の Issue 1 の性能の e2e | 収まらなければ、配置を使う幅でだけ遅れて読み込む |
