@@ -95,6 +95,23 @@ describe("鍵の切り替え", () => {
     expect(await receive(before, { ...trust, previous: { key: before.key, switched_at: NOW - 300_001 } })).toEqual({ ok: false, reason: "invalid" });
   });
 
+  it("宣言を古い順に積むと、何回かの切り替えの間止まっていたマシンも、新しい配布キーへ追いつく", async () => {
+    const first = await makeInstallation(clock);
+    const second = await makeInstallation(clock, { from: first.distribution });
+    const third = await makeInstallation(clock, { from: second.distribution, declarations: second.declarations });
+    expect(await receive(third, { key: first.key })).toEqual({ ok: true, trust: { key: third.key, previous: { key: first.key, switched_at: NOW } } });
+    // 古い宣言を外した後は、外した配布キーを固定したマシンは追いつけず、登録し直しになる
+    const trimmed = await makeInstallation(clock, { from: second.distribution });
+    expect(await receive(trimmed, { key: first.key })).toEqual({ ok: false, reason: "invalid" });
+    expect(await receive(trimmed, { key: second.key })).toMatchObject({ ok: true });
+  });
+
+  it("宣言には期限を入れない（止まっていたマシンが何年後でも追いつける）", async () => {
+    const before = await makeInstallation(clock);
+    const after = await makeInstallation(clock, { from: before.distribution });
+    expect(after.declarations.split(",").map((jws) => JSON.parse(Buffer.from(jws.split(".")[1]!, "base64url").toString())["exp"])).toEqual([undefined, undefined]);
+  });
+
   it("片方の配布キーだけが署名した宣言では切り替わらない", async () => {
     const before = await makeInstallation(clock);
     const thief = await makeInstallation(clock);

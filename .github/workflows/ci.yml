@@ -85,7 +85,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - name: 画面をビルドする
+      - name: フロントをビルドする
         run: npm run build:web
       - name: 作り物の値で合成する
         run: npm run synth
@@ -113,7 +113,7 @@ jobs:
         run: grep -rlF packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm -f --
       - name: ブラウザーを入れる
         run: npx playwright install --with-deps chromium
-      - name: 画面の e2e（利用者プールと API はネットワークの手前で差し替える）
+      - name: フロントの e2e（利用者プールと API はネットワークの手前で差し替える）
         env:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ strategy.job-total }}
@@ -172,7 +172,7 @@ jobs:
         working-directory: apps/web
         run: node e2e/support/merge-timings-cli.ts --all --ci-run "$GITHUB_RUN_ID" --dir test-results/shards/*/timings
 
-  # 主な画面のスマートフォンの機種の枠でのスクリーンショットの比べ（#1273）。文字の描き方は OS とフォントで変わるので、前のスクリーンショットを撮ったのと同じ
+  # フロントの主なページのスマートフォンの機種の枠でのスクリーンショットの比べ（#1273）。文字の描き方は OS とフォントで変わるので、前のスクリーンショットを撮ったのと同じ
   # Playwright のイメージ（要約値で固定）の中で打つ。イメージの版は apps/web/package.json の @playwright/test と同じにし、Renovate が両方を 1 つの Pull Request で上げる。
   # 差が出たら落ち、前と今のスクリーンショットと差の画像を成果物 e2e-screens-diff に残す。スクリーンショットの更新の手順は docs/nd-factory/detail/ci.md の「スクリーンショットの比べ」
   e2e-screens:
@@ -193,7 +193,7 @@ jobs:
       # イメージの中の利用者は、checkout した置き場の持ち主と違うので、git が履歴を読むのを断る。組み立てはバージョンを git の履歴から決めるので、置き場を安全と登録する
       - name: checkout した置き場を git に安全と登録する
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: 主な画面のスクリーンショットを前のスクリーンショットと比べる
+      - name: フロントの主なページのスクリーンショットを前のスクリーンショットと比べる
         run: npm run e2e:screens -w apps/web
       - name: スクリーンショットの差を上げる
         if: ${{ failure() }}

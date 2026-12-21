@@ -42,7 +42,7 @@ const ALLOWED_FILES: Record<string, string> = {
   "apps/web/src/app/compose.ts": 'import { createApiSender } from "../offline/api-transport.ts";\nexport const compose = createApiSender;\n',
   "apps/web/src/offline/send.ts": 'export const createSender = () => null;\nexport type SendEvent = unknown;\n',
   "apps/web/src/app/operations.ts": 'import { createOperationClient } from "@nd-factory/contracts/client";\nimport { createApiSender } from "../offline/api-transport.ts";\nexport const routeClientOf = [createOperationClient, createApiSender];\n',
-  // 画面は、ルートごとのクライアントの値と、送信の口の型だけを読める
+  // フロントは、ルートごとのクライアントの値と、送信の口の型だけを読める
   "apps/web/src/screens/ok-screen.ts": [
     'import { routeClientOf } from "../app/operations.ts";',
     'import type { ApiReply } from "../offline/api-transport.ts";',
@@ -138,7 +138,7 @@ const VIOLATIONS: Violation[] = [
   ]),
   ...forRule("screens-use-route-client-only", [
     { file: "apps/web/src/screens/bad-client-name.ts", code: 'import { createOperationClient } from "@nd-factory/contracts/client";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの名前の import" },
-    { file: "apps/web/src/screens/shared/bad-client-relative.ts", code: 'import { createOperationClient } from "../../../../../packages/contracts/src/client.ts";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの相対のパスの import（画面の下の置き場）" },
+    { file: "apps/web/src/screens/shared/bad-client-relative.ts", code: 'import { createOperationClient } from "../../../../../packages/contracts/src/client.ts";\nexport const c = createOperationClient;\n', note: "汎用のクライアントの相対のパスの import（フロントの下の置き場）" },
     { file: "apps/web/src/screens/bad-api-sender.ts", code: 'import { createApiSender } from "../offline/api-transport.ts";\nexport const s = createApiSender;\n', note: "API の送信の口" },
     { file: "apps/web/src/screens/bad-send.ts", code: 'import { createSender } from "../offline/send.ts";\nexport const s = createSender;\n', note: "送る列の送信" },
   ]),
@@ -234,7 +234,7 @@ describe("受け入れ条件 1・4・7: .dependency-cruiser.cjs の依存の向�
     expect(options.doNotFollow).toEqual({ path: "node_modules" });
   });
 
-  it("許された依存（形の正本から zod・core から形の正本・画面から clock 等と react・判定のモジュールから料金プランの値）には当たらない", () => {
+  it("許された依存（形の正本から zod・core から形の正本・フロントから clock 等と react・判定のモジュールから料金プランの値）には当たらない", () => {
     for (const path of Object.keys(ALLOWED_FILES)) {
       expect(hits.get(path) ?? [], path).toEqual([]);
     }

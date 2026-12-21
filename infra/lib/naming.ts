@@ -196,14 +196,14 @@ export function cdkRoleArn(
   return `arn:${t.partition}:iam::${t.account}:role/cdk-${qualifier}-${kind}-role-${t.account}-${t.region}`;
 }
 
-// nd ランタイムの配布物の置き場の名前（画面の配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
+// nd ランタイムの配布物の置き場の名前（フロントの配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
 // 事前条件: sha256Hex は 12 字以上の 16 進
 export function ndRuntimeDownloadName(sha256Hex: string): string {
   if (!/^[0-9a-f]{12,}$/.test(sha256Hex)) throw new Error("SHA-256 は 16 進の文字列にする");
   return `downloads/nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
 }
 
-// 利用者プールのドメインの URL。画面の設定の値の authority と、Google に登録する戻り先の元になる
+// 利用者プールのドメインの URL。フロントの設定の値の authority と、Google に登録する戻り先の元になる
 export function loginDomainUrl(s: Naming, region: string): string {
   return `https://${appResourceNames(s).loginDomain}.auth.${region}.amazoncognito.com`;
 }
