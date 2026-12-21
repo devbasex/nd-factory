@@ -570,6 +570,8 @@ export const sessionProblemCode = z.enum([
   "hand_unknown",
   // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
   "resume_refused",
+  // 利用者が PC を休ませている（PC の止めた印がある）ので、始める指示を行わなかった（pc-stop.md の「自動では動き出さない」）
+  "machine_stopped",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;

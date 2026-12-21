@@ -5,7 +5,7 @@ import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
-import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-views.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
@@ -874,6 +874,60 @@ describe("ハートビート", () => {
     at.session({ state: "stopped", short_id: 1 });
     at.session({ session_id: `ses_${uuid(0x86)}` as Id<"ses">, project_id: OTHER_PRJ, team_id: OTHER_TEAM, short_id: 2 });
     expect(await sessionNumberLists(at.db, OWNED)).toEqual([]);
+  });
+
+  describe("休ませた PC を戻す（#1721）", () => {
+    // PC の stop で止めたセッション（指示は無く、ハートビートで止まったと行に当てた）
+    const rested = async (at: ReturnType<typeof setup>): Promise<Id<"ses">> => {
+      const session = (await at.running()) as Id<"ses">;
+      await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "stopped" }], T0);
+      return session;
+    };
+
+    it("印の止めたセッションだけに再開を指示し、休ませる前から止まっていたものは起こさない", async () => {
+      const at = setup();
+      const wasRunning = await rested(at);
+      const wasStopped = (await at.running()) as Id<"ses">;
+      await at.change("stop", wasStopped);
+      await at.report(wasStopped, { kind: "stopped" });
+
+      expect(await restedResumes(at.db, at.machineRow(), [wasRunning], at.now.ms)).toBe(true);
+
+      expect(await at.instructions()).toEqual([expect.objectContaining({ session_id: wasRunning, kind: "start" })]);
+      const states = Object.fromEntries((await at.list()).map((row) => [row["session_id"], row["state"]]));
+      expect(states).toEqual({ [wasRunning]: "resuming", [wasStopped]: "stopped" });
+    });
+
+    it("同じ印を 2 回受けても、指示を重ねない。休ませる間に人が削除したものは起こさない", async () => {
+      const at = setup();
+      const session = await rested(at);
+      await restedResumes(at.db, at.machineRow(), [session], at.now.ms);
+      const once = await at.instructions();
+
+      expect(await restedResumes(at.db, at.machineRow(), [session, `ses_${uuid(0x77)}`], at.now.ms)).toBe(false);
+      expect(await at.instructions()).toEqual(once);
+    });
+
+    it("休ませる間に席を失ったセッションは起こさず、停止中のまま理由を残す", async () => {
+      const at = setup();
+      const session = await rested(at);
+      await at.unseat(TEAM, OWNER);
+
+      expect(await restedResumes(at.db, at.machineRow(), [session], at.now.ms)).toBe(false);
+      expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "resume_refused" } }]);
+    });
+
+    it("HTTP の経路で、戻している途中の印を Docker の状態とともに受けたら世代を返し、Docker を読めない回と休ませている間は返さない", async () => {
+      const e = await newEnv();
+      const stop = (phase: "stopped" | "starting") => ({ kind: "rest", generation: 4, stopped_at: new Date(T0).toISOString(), from: "pc", sessions: [], phase, left: [] });
+      const first = await send(e, { body: heartbeatBody({ stop: stop("starting") }, e.key) });
+      expect(first.statusCode).toBe(200);
+      expect(bodyOf(first)["stop_seen"]).toBeUndefined();
+      const second = await send(e, { body: heartbeatBody({ stop: stop("stopped"), containers: { state: "ready", sessions: [] } }), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+      expect(bodyOf(second)["stop_seen"]).toBeUndefined();
+      const third = await send(e, { body: heartbeatBody({ stop: stop("starting"), containers: { state: "ready", sessions: [] } }), token: bodyOf(second)["token"] as string, nonce: serverNonceOf(second) });
+      expect([third.statusCode, bodyOf(third)["stop_seen"]]).toEqual([200, 4]);
+    });
   });
 
   it("HTTP の経路で、マシンの状態を書き、指示を受け、知らせを返す", async () => {

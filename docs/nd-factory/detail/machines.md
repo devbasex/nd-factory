@@ -20,6 +20,7 @@ covers:
   - "apps/nd-runtime/src/socket.ts"
   - "apps/nd-runtime/src/state.ts"
   - "apps/nd-runtime/src/status.ts"
+  - "apps/nd-runtime/src/pc-stops.ts"
   - "apps/nd-runtime/src/ndf-settings.ts"
   - "apps/nd-runtime/src/ndf-setting-changes.ts"
   - "apps/nd-runtime/src/ndf-setting-pulls.ts"
@@ -65,6 +66,7 @@ covers:
 | --- | --- | --- |
 | nd ランタイム | `apps/nd-runtime/src/` | 登録・常駐・会話ログの読み出しと送信 |
 | NDF の設定 | `src/ndf-settings.ts`・`src/ndf-setting-changes.ts`・`src/ndf-setting-pulls.ts`・`modules/local/ndf-settings.ts`・`modules/local/ndf-setting-changes.ts`・`modules/local/ndf-setting-pulls.ts` | コンテナと PC の NDF の設定を読んで [ndf設定](ndf-settings.md) のフロントへ届け、フロントで変えた値を PC とコンテナへ渡し、リポジトリの値と [プロジェクトの Dockerfile](session-images.md#編集のしかた) は Pull Request にする |
+| PC を休ませる・戻す | `src/pc-stops.ts`・`src/status.ts` | PC で打つ `stop`・`start` と、止めた印の読み書き・`status` での表示。決まりは [PC を休ませる](../pc-stop.md#作った所) にある |
 | 端末キー | `apps/nd-runtime/helpers/` ほか | OS の鍵の保管庫で署名する |
 | コマンド 1 つの登録 | `src/setup.ts`・`modules/machines/registrations.ts`・`apps/web/src/screens/me-machine-setup.tsx` | [コマンド 1 つの登録](#コマンド-1-つの登録) の端末・API・フロントの 3 つの側。前の手順のフロントは `me-machine-legacy.tsx` |
 | マシンの登録と認証 | `modules/machines/` | 登録の token・署名・版の照合・盗用の判定 |
@@ -111,6 +113,8 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 | 応答 | `concurrency` | 持ち主が決めた [同時実行の上限](runner.md#同時実行の上限)（コンテナごと・マシン全体）。決めていない段は null。毎回載せ、nd ランタイムはこれを受けるまで割り振らない |
 | 応答 | `queue_orders_wanted` | 持ち主が進捗のパネルで決め、まだ結果の無い [順番待ちの並び順](session-queues.md#順番待ちの並び順)。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。一時停止の間は載せない |
 | 要求 | `queue_order_results` | 並び順を打った結果（NDF が受けたか・理由）。API が受けるまで送り直し、一時停止の間も載せる |
+| 要求 | `stop` | [止めた印](../pc-stop.md#止めた印) の写し。印がある間は毎回載せる。サーバーに届かない間に休ませても戻しても、つながった回に今の印が届く |
+| 応答 | `stop_seen` | 戻している途中の印を受け、止めたセッションの再開を書き終えた印の世代。Docker の状態が載った回にだけ返す。nd ランタイムは自分の印と同じ世代なら印を消し、違えば（受けた後に休ませ直した）残す |
 
 承認資料は、求められた分を 1 件ずつ `/v1/machine/approvals/create` で送る。分ける理由は [承認と通知](decisions.md#そのほかの決定) にある。API が拒んだ（4xx）資料は、手元で覚えて、資料が変わる（要約値が変わる）か待たなくなるまで送らず、後ろの資料を先に送る。同じ資料は何度送っても拒まれ、送り直し続けると、同じコンテナで後ろに待つ承認や質問の資料がいつまでも届かないためである。拒まれたことは `approval_rejected` としてログに残す。覚えるのはメモリの中だけで、nd ランタイムを起動し直せばもう一度送る。回答の渡し方（スーパーバイザーへの返事の文と対象）は答えるときに読み直すので、手元だけで使い、送る資料に入れない。API の資料の形はこれらの欄を受けない。
 

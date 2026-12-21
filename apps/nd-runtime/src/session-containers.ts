@@ -25,7 +25,7 @@ import { isErrno } from "./state.ts";
 // どの手順も「済んでいれば飛ばす」形で、同じ指示を何度受けても、途中で落ちても、コンテナは 1 つのままになる。
 // 登録の token と端末キーは、この部品に渡さない（I29）。触れるのは、自分のラベルの付いたコンテナとボリュームだけ
 
-const LABEL = "dev.nd-factory";
+export const LABEL = "dev.nd-factory";
 const RELAY_VOLUME = "nd-relay";
 const WORK = "/work";
 const HOME = `${WORK}/.nd/home`;
@@ -78,7 +78,7 @@ const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
 const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
 /** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
-const REPOSITORY_LABEL = `${LABEL}.repository`;
+export const REPOSITORY_LABEL = `${LABEL}.repository`;
 /** プロジェクトのイメージの起動の確かめ（session-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話とエディターの道具が起動する */
 const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V && /opt/code-server/bin/code-server --version';
 /** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
@@ -170,6 +170,8 @@ export type SessionManagerDeps = {
   forgetCloudTokens: (sessionId: string) => void;
   /** 始めるか再開するコンテナの NDF に、ユーザーと所有PC の設定を渡す。渡せなくても、セッションは始める */
   deliverSettings: (sessionId: string, container: string) => Promise<void>;
+  /** 利用者が PC を休ませているか（止めた印 stop.json がある）。真の間は、始める指示（start・run）を行わずに machine_stopped で返す。省くと休ませていない */
+  machineStopped?: () => Promise<boolean>;
   /** 送る知らせができた */
   onReport: () => void;
   onProblem: (reason: string) => void;
@@ -293,6 +295,14 @@ class Stalled extends Error {}
 
 /** イメージの組み立ての失敗か。認証のログインが、初回の準備の失敗として知らせる */
 export const isImageFailure = (error: unknown): boolean => error instanceof Error && (error as { code?: unknown }).code === "image_failed";
+
+/**
+ * 止める前の支度の手順（session.sh の stop）を打つ `docker` の引数と、待つ長さ。強制なら区切りを待たずに、会話の ID と止めた実行の番号だけを残す。
+ * セッションの停止と、PC を休ませる操作（pc-stops.ts）が使う
+ */
+export function stopScript(container: string, repository: string, force: boolean): { readonly args: string[]; readonly timeoutMs: number } {
+  return { args: ["exec", container, ...SCRIPT, "stop", repository, String(STOP_WITHIN_SECONDS), ...(force ? ["force"] : [])], timeoutMs: force ? FORCE_STOP_MS : PREPARE_STOP_MS };
+}
 
 /** コンテナの名前・ボリュームの名前・ホスト名。どれもセッションの ID だけから決め、作り直しても変えない */
 export function sessionNames(sessionId: string, machineId: string) {
@@ -1531,7 +1541,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       superseded(i);
       preparing.set(i.session_id, { generation: i.generation, container: names.container });
       // 強制なら、区切りを待たずに、会話の ID と止めた実行の番号だけを残す
-      const ended = await run(["exec", names.container, ...SCRIPT, "stop", i.repository, String(STOP_WITHIN_SECONDS), ...(i.force === true ? ["force"] : [])], i.force === true ? FORCE_STOP_MS : PREPARE_STOP_MS, undefined, step === undefined ? undefined : stepsOut(step)).finally(() => {
+      const stopping = stopScript(names.container, i.repository, i.force === true);
+      const ended = await run(stopping.args, stopping.timeoutMs, undefined, step === undefined ? undefined : stepsOut(step)).finally(() => {
         if (preparing.get(i.session_id)?.generation === i.generation) preparing.delete(i.session_id);
       });
       superseded(i);
@@ -1632,6 +1643,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // 手順が落ちたときの出力には、渡した値が出ることがある
     const mask = (text: string): string => masks.get(i.session_id)?.(text) ?? text;
     try {
+      // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
+      if ((i.kind === "start" || i.kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
       report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? push(i, step) : i.kind === "hand" ? hand(i, step) : i.kind === "run" ? continueRun(i, step) : remove(i, step)));
     } catch (error) {
       if (error instanceof Superseded || signal?.aborted === true) return;

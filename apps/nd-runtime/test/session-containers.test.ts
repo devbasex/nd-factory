@@ -241,6 +241,22 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.volumes.has(NAMES.work)).toBe(true);
   });
 
+  it("PC を休ませている間は、再開・続きの実行の指示を行わずに machine_stopped で返し、止める指示は行う（#1721）", async () => {
+    const docker = fakeDocker();
+    let stopped = false;
+    const m = manager(docker, { machineStopped: async () => stopped });
+    await process(m, instruction());
+    await process(m, instruction({ kind: "stop", generation: 2 }));
+    stopped = true;
+    docker.calls.length = 0;
+
+    const refused = await process(m, instruction({ generation: 3 }), instruction({ kind: "run", generation: 4, issue: 7 }));
+
+    expect(refused.filter((r) => r.kind === "failed").map((r) => (r.kind === "failed" ? r.problem.code : null))).toEqual(["machine_stopped", "machine_stopped"]);
+    expect(docker.calls.filter((c) => c[0] === "start" || c[0] === "create" || c[0] === "run")).toEqual([]);
+    expect(await m.state()).toMatchObject({ sessions: [{ state: "stopped" }] });
+  });
+
   it("強制で止めると、session.sh の stop に force を渡し、区切れなくてもコンテナを止める（#1494）", async () => {
     const docker = fakeDocker();
     const problems: string[] = [];

@@ -1,6 +1,6 @@
-# PC を休ませる・終了する・切り離す（設計の承認を待つ）
+# PC を休ませる・終了する・切り離す
 
-利用者が、所有PC の nd-factory をいつでも安全に止め、戻し、切り離せるようにする設計である。スリープ・通信の切断・OS の終了など、操作せずに止まるときの扱いも決める。**オーナーの承認を受けるまで作らない。**
+利用者が、所有PC の nd-factory をいつでも安全に止め、戻し、切り離せるようにする設計である。スリープ・通信の切断・OS の終了など、操作せずに止まるときの扱いも決める。設計は 2026-12-21 にオーナーが承認した（[#1724](https://github.com/devbasex/nd-factory/pull/1724)）。作った所は [作った所](#作った所) にある。
 
 nd-factory が回す開発（B）のための製品の機能である。Issue は [#1721](https://github.com/devbasex/nd-factory/issues/1721)、見た目は [モック](mock/README.md#pc-を休ませるモックを見る) にある。ディスクの片付けと満杯からの復旧は [#1715](https://github.com/devbasex/nd-factory/issues/1715)、仕事が無いときの [待機モード](detail/session-restarts.md#待機モード設計の承認を待つ) は [#1568](https://github.com/devbasex/nd-factory/issues/1568)、nd ランタイムの分割は [#1718](https://github.com/devbasex/nd-factory/issues/1718) が扱い、ここでは決めない。
 
@@ -251,6 +251,22 @@ flowchart LR
 6. 利用者向けの手順（[nd ランタイムの手順](../operations/nd-runtime-setup.md) に「止める・終了する・切り離す」の節を足す）
 
 1 は [止める前の支度](detail/session-restarts.md#止める前の支度と強制) の `session.sh` と `src/session-containers.ts` を使うので、待機モード（#1568）の 2 と同じ所を変える。先にできた方に合わせる。#1715 の予備タンクと PC 本体の空きの計測は、4 の Docker の終了の見分けと、戻すときの決まりが使う。
+
+## 作った所
+
+[実装の分け方](#実装の分け方) の 1（止めた印と `stop`・`start`・ハートビートの写し・自動で動き出さない入口）を作った（PC は `apps/nd-runtime/src/pc-stops.ts`、サーバーは `apps/api/src/modules/local/containers.ts` の `restedResumes`）。
+
+| 作ったもの | 中身 |
+| --- | --- |
+| 止めた印 | 状態ディレクトリの `stop.json`。形は contracts の `machineStopMark`（種類・世代・止めた時刻・どこから・止めたセッション・段階・止まらなかったコンテナ）で、ハートビートの写しと同じ形にする。段階は止めている途中（`stopping`）・止め終えた（`stopped`）・戻している途中（`starting`）。読めない印は、休ませている側に倒す |
+| `nd-runtime stop [--now]` | 印を書いてから、動いているセッションへ止める手順（`session.sh stop`）を並べて打ち、コンテナの中の `git` のプロセスが無くなるのを待ってから（上限の 10 分を過ぎても待ち続け、待っているコンテナを出す）サイドカーとコンテナを止め、収集コンテナを止める。最後に `docker ps` でこの PC のラベルの付いたコンテナと収集コンテナが動いていないことを見て、残れば止め直す。`--now` は今の強制を当て、Git の書き込みを待たない。サーバーを呼ばない |
+| `nd-runtime start` | 収集コンテナを起こし、印を戻している途中に書き換える（止めたセッションが無ければ印を消す）。セッションのコンテナは PC の側では起こさない |
+| ハートビートの写し | 常駐は、印がある間は毎回ハートビートの `stop` に印の写しを載せる。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く。マシンの行には、まだ写しを残さない（フロントに出す [#1769](https://github.com/devbasex/nd-factory/issues/1769) で足す） |
+| 戻す | サーバーは、戻している途中の写しを Docker の状態（`containers.sessions`）とともに受けたら、止まったことを行に当てた後、写しの止めたセッションのうち、止まっていて指示の無い行だけに再開を指示する。照らしと書く差分は [再起動](detail/session-restarts.md#再起動) の止めた後と同じで、断られたものは停止中のまま `resume_refused` と理由を残す。書き終えたら応答の `stop_seen` に世代を返し、常駐は自分の印の世代と同じなら印を消す。休ませる前から止まっていたものは印に無いので起きない |
+| 始める指示を断る | 印が止めている途中か止め終えた間、常駐はサーバーから届いた再開・続きの実行の指示を行わず、`machine_stopped` で返す。止める・削除する指示は行う。再起動・OS の再起動・自動の更新の後も、常駐は印を読んでから指示を受けるので同じに断る。収集コンテナは `docker stop` で止めたので、Docker が起きても `unless-stopped` の決まりで起きない |
+| `nd-runtime status` | 印があれば「休止中（時刻 から）。戻すには start」か「戻している途中」を出す |
+
+まだ作っていないのは、2〜6 である（[#1769](https://github.com/devbasex/nd-factory/issues/1769)・[#1770](https://github.com/devbasex/nd-factory/issues/1770)・[#1771](https://github.com/devbasex/nd-factory/issues/1771)・[#1772](https://github.com/devbasex/nd-factory/issues/1772)）。
 
 ## NDF に求めること
 
