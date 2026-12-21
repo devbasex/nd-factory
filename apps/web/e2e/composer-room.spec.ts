@@ -217,13 +217,15 @@ test.describe("進捗の帯と見出しが一緒に上に留まる画面（#1069
     const edges = () =>
       page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-        return [box(".nd-local-top").top - box(".nd-header").bottom, box(".nd-queue-band").top - box(".nd-local-head").bottom, box(".nd-queue-band").bottom - box(".nd-local-top").bottom].map(Math.round);
+        // パネルの配置（1024 px 以上）では、会話のパネルのタブの列のすぐ下に留める
+        const above = document.querySelector(".nd-panels .dv-groupview:has(.nd-local-top) > .dv-tabs-and-actions-container")?.getBoundingClientRect().bottom ?? box(".nd-header").bottom;
+        return [box(".nd-local-top").top - above, box(".nd-queue-band").top - box(".nd-local-head").bottom, box(".nd-queue-band").bottom - box(".nd-local-top").bottom].map(Math.round);
       });
-    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(500);
+    await expect.poll(() => page.evaluate(() => (document.querySelector(".nd-panels .nd-body")?.scrollTop ?? scrollY))).toBeGreaterThan(500);
     expect(await edges()).toEqual([0, 0, 0]);
-    await page.evaluate(() => scrollTo(0, 300));
+    await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, 300));
     // 行の高さが決まるとブラウザーが位置を少し直すので、途中にいることだけを見る
-    await expect.poll(() => page.evaluate(() => scrollY > 200 && scrollY < 500)).toBe(true);
+    await expect.poll(() => page.evaluate(() => (document.querySelector(".nd-panels .nd-body")?.scrollTop ?? scrollY) > 200 && (document.querySelector(".nd-panels .nd-body")?.scrollTop ?? scrollY) < 500)).toBe(true);
     expect(await edges()).toEqual([0, 0, 0]);
     await page.screenshot({ path: test.info().outputPath("sticky.png") });
   });

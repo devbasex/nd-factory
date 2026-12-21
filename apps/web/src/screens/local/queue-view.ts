@@ -97,6 +97,8 @@ export type QueueEntry = {
   orderable: boolean;
   /** ほかのマシンが流している Issue の今の工程（NDF の工程の名前）。分からなければ null。ほかの行では使わない（#1658） */
   elsewhereStep: string | null;
+  /** 流している実行が、マージの工程の中で何をしているか（NDF の merge_phase の語。#1734）。マージの工程にいないか、返さない前の NDF では null */
+  mergePhase: string | null;
 };
 
 export type QueueView = {
@@ -168,9 +170,32 @@ const issueOf = (name: string): number | null => (/^#\d+$/.test(name) ? Number(n
 
 /**
  * スロットを返す工程の ID。`ndf run` は、この工程に入るときに `ndf supervisor` のスロットを返し、その後のマージを待つ工程（デプロイを待つ・Issue を閉じる）でも
- * 取り直さない（devbasex/ai-plugins の queue_slot。#6641）。NDF はスロットを返した数（metrics.ci_waiting）だけを返し、どの Issue かを項目に付けないので、今の工程から決める
+ * 取り直さない（devbasex/ai-plugins の queue_slot。#6641）。スロットの状態（slot）を返さない前の NDF では、今の工程から決める（#1734）
  */
 export const SLOT_FREEING_STEP = "merge";
+
+/** スロットの状態（NDF の slot。#6766）ごとに、作業しているか（進行中）待っているか（CI・マージ待ち）。no_slot と知らない語は、ここに無い */
+const SLOT_GROUPS: Readonly<Record<string, "running" | "ci_merge">> = { held: "running", freed: "ci_merge", wanted: "ci_merge" };
+/** マージの工程の中で、AI が作業せずに待っている今（NDF の merge_phase）。resolving_conflict と fixing は作業している */
+const WAITING_PHASES: ReadonlySet<string> = new Set(["waiting_slot", "waiting_others", "waiting_ci"]);
+
+/** 流している実行のスロットの状態と、マージの工程の中の今。項目の方を先に読み、無ければ実行の方を読む */
+type SlotFacts = { slot?: string | undefined; merge_phase?: string | undefined };
+
+/**
+ * @internal テストが使う。流している実行を、作業している（running）か、CI とマージを待っている（ci_merge）かに分ける（#1734）。
+ * NDF がスロットの状態を出せば、それで分ける。スロットを持たない実行（計画の外で流したもの）は、マージの工程の中の今で、それも無ければ工程で分ける。
+ * スロットの状態を出さない前の NDF では、工程で分ける（freedSlot）
+ */
+export function slotGroup(facts: SlotFacts, run: Pick<QueueRun, "step" | "steps"> | null): "running" | "ci_merge" {
+  const known = facts.slot === undefined ? undefined : SLOT_GROUPS[facts.slot];
+  if (known !== undefined) return known;
+  if (facts.slot === "no_slot" && facts.merge_phase !== undefined) return WAITING_PHASES.has(facts.merge_phase) ? "ci_merge" : "running";
+  return freedSlot(run) ? "ci_merge" : "running";
+}
+
+/** 項目と実行の、スロットの状態とマージの工程の中の今。項目の方を先に使う */
+const slotFactsOf = (item: SlotFacts | null, run: SlotFacts | null): SlotFacts => ({ slot: item?.slot ?? run?.slot, merge_phase: item?.merge_phase ?? run?.merge_phase });
 
 /** @internal テストが使う。実行がスロットを返して CI とマージを待っているか。今の工程がスロットを返す工程か、工程の並びでそれより後なら真。工程を読めなければ偽（スロットを使うとみなす。NDF と同じ） */
 export function freedSlot(run: Pick<QueueRun, "step" | "steps"> | null): boolean {
@@ -196,7 +221,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
   const running = known?.group === "running";
   const issue = item.kind === "issue" ? issueOf(item.name) : null;
   // リリースの版上げは NDF のスロットを使わない（devbasex/ai-plugins の slots_used に入らない）ので、CI・マージ待ちと同じく上限の外に置く
-  const moving = running && (item.kind === "release" || freedSlot(run)) ? "ci_merge" : known?.group;
+  const facts = slotFactsOf(item, run);
+  const moving = running && (item.kind === "release" || slotGroup(facts, run) === "ci_merge") ? "ci_merge" : known?.group;
   return {
     key: `${item.repo}/${item.name}`,
     repo: item.repo,
@@ -228,6 +254,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     parked: null,
     orderable: !resumed && isOrderable(item),
     elsewhereStep: item.holder?.step ?? null,
+    mergePhase: running ? (facts.merge_phase ?? null) : null,
   };
 }
 
@@ -242,7 +269,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     name: `#${run.issue}`,
     release: false,
     title: run.title ?? null,
-    group: known?.group === "running" && freedSlot(run) ? "ci_merge" : (known?.group ?? "other"),
+    group: known?.group === "running" ? slotGroup(slotFactsOf(null, run), run) : (known?.group ?? "other"),
     state: known === undefined ? { text: run.result } : { key: known.key },
     reason: run.continue_problem ?? run.reason,
     position: run.position ?? null,
@@ -264,6 +291,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     parked: null,
     orderable: false,
     elsewhereStep: null,
+    mergePhase: known?.group === "running" ? (run.merge_phase ?? null) : null,
   };
 }
 

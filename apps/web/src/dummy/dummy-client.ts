@@ -18,6 +18,7 @@ import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.js
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import auditRecordsList from "@nd-factory/contracts/generated/dummy/audit_records.list.json";
 import delegationsCreate from "@nd-factory/contracts/generated/dummy/delegations.create.json";
+import featureFlagsGet from "@nd-factory/contracts/generated/dummy/feature_flags.get.json";
 import delegationsList from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import delegationsRevoke from "@nd-factory/contracts/generated/dummy/delegations.revoke.json";
 import githubInstallationsLink from "@nd-factory/contracts/generated/dummy/github_installations.link.json";
@@ -306,6 +307,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_auth_logins.cancel": ndfAuthLoginsCancel as DummyDoc,
   "spend_caps.update": spendCapsUpdate as DummyDoc,
   "audit_records.list": auditRecordsList as DummyDoc,
+  "feature_flags.get": featureFlagsGet as DummyDoc,
   "notices.list": noticesList as DummyDoc,
   "notices.mark_read": noticesMarkRead as DummyDoc,
   "notification_targets.list": notificationTargetsList as DummyDoc,

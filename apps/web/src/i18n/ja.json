@@ -33,6 +33,17 @@
       "resize": "左ペインの幅",
       "resizeHint": "ドラッグか左右の矢印キーで幅を変更。ダブルクリックで既定の幅に戻す"
     },
+    "panels": {
+      "menuOf": "{{name}} のパネルの操作",
+      "splitRight": "右に分ける",
+      "splitDown": "下に分ける",
+      "moveTo": "{{name}} へ移動",
+      "maximize": "最大化する",
+      "restore": "元の大きさに戻す",
+      "close": "このパネルを閉じる",
+      "reset": "初めの配置に戻す",
+      "resize": "パネルの境目"
+    },
     "teams": {
       "label": "チーム",
       "all": "すべてのチーム",
@@ -404,6 +415,7 @@
       "hand_failed": "Issue を作成できませんでした。出力を読み、GitHub のログインと送信先の権限を確認してから、やり直してください",
       "hand_unknown": "Issue を作成したかを確認できませんでした。二重に作成しないよう、自動ではやり直しません。送信先の GitHub で確認してください",
       "resume_refused": "再起動のために止めましたが、再開できませんでした。「再開」を押すと、断った理由を確認できます",
+      "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます",
       "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください"
     }
   },
@@ -3336,6 +3348,13 @@
       },
       "label": {
         "ciWait": "CI 待ち",
+        "phase": {
+          "resolving_conflict": "衝突の解消",
+          "fixing": "CI の失敗の直し",
+          "waiting_slot": "スロットの取り直し待ち",
+          "waiting_others": "先のマージ待ち",
+          "waiting_ci": "CI 待ち"
+        },
         "step": "{{step}} {{at}}/{{total}}",
         "open": "{{name}} の状況（{{label}}）を開く"
       },

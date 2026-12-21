@@ -1,6 +1,6 @@
 # PC のストレージの見張りと片付け（承認を受けた設計。一部を作った）
 
-セッションを動かす PC のディスクが満杯になり、Docker と全セッションが止まるのを防ぐ設計である。オーナーが 2026-12-21 に承認した（[PR #1723](https://github.com/devbasex/nd-factory/pull/1723)）。できた部分の作りは [手元のマシンと nd ランタイム](detail/machines.md#pc-本体のストレージを測る) の「PC 本体のストレージを測る」と「[予備タンクと Docker の復旧](detail/machines.md#予備タンクと-docker-の復旧)」にある。Issue は [#1715](https://github.com/devbasex/nd-factory/issues/1715) である。
+セッションを動かす PC のディスクが満杯になり、Docker と全セッションが止まるのを防ぐ設計である。オーナーが 2026-12-21 に承認した（[PR #1723](https://github.com/devbasex/nd-factory/pull/1723)）。できた部分の作りは [手元のマシンと nd ランタイム](detail/machines.md#pc-本体のストレージを測る) の「PC 本体のストレージを測る」と「[判断の要らない片付けと抑制と停止](detail/machines.md#判断の要らない片付けと抑制と停止)」と「[予備タンクと Docker の復旧](detail/machines.md#予備タンクと-docker-の復旧)」にある。Issue は [#1715](https://github.com/devbasex/nd-factory/issues/1715) である。
 
 nd-factory が回す開発（B）のための機能で、手元のマシンの nd ランタイムと、サービスの通知・フロントの帯を変える。作業場所を消してよいかの判断と、コンテナの中の `/tmp` の片付けは NDF が持つ（devbasex/ai-plugins#6751・devbasex/ai-plugins#6754）。nd-factory は、PC 本体の空きを測る・Docker の片付けをする・新しい作業を止める・利用者に知らせるの 4 つを受け持つ。
 
@@ -426,7 +426,7 @@ nd ランタイムは、ログインした利用者の常駐（macOS の LaunchA
 | # | 中身 | 待つもの |
 | --- | --- | --- |
 | 1 | 測るファイルシステムの選び方・5 分ごとの計測と推移の記録・段階と見込み（できた）・ハートビートの `storage`・NDF への受け渡し | 無し。NDF への受け渡しのファイルの名前は devbasex/ai-plugins#6751 |
-| 2 | ビルドキャッシュの上限・平常の片付け・止まっているセッションの片付け・`/tmp` の片付け・抑制と停止 | 1 |
+| 2 | ビルドキャッシュの上限・平常の片付け・止まっているセッションの片付け・`/tmp` の片付け・抑制と停止（できた。[#1761](https://github.com/devbasex/nd-factory/issues/1761)） | 1 |
 | 3 | 予備タンク・通常のコンテナの判定・会話の収集のコンテナの再起動の設定・Docker の起こし直し（できた。止まる前に動いていたセッションを PC だけで再開する口・#1721 の間に消さない見分け・`nd-reserve` のボリューム・Time Machine のスナップショットを減らすことはまだ無い） | 1。nd ランタイムのコンテナに 3 の削除を移すのは #1718 |
 | 4 | 帯・Web Push と Slack・OS の通知・途絶えの理由の見分けと知らせ・切断の間の推移の送り直しと知らせの直し・確認の操作 | 1。`user_stopped` は #1721 |
 | 5 | セッションへの依頼と片付けの判断のコンテナ | 2 と devbasex/ai-plugins#6751 |

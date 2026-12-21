@@ -40,7 +40,7 @@ const SMALL_DISK_BYTES = 256 * GB;
 
 /** ストレージの段階。後ろほど悪い */
 const STAGES = ["normal", "attention", "throttle", "stop"] as const;
-type StorageStage = (typeof STAGES)[number];
+export type StorageStage = (typeof STAGES)[number];
 const rank = (stage: StorageStage): number => STAGES.indexOf(stage);
 
 /** 注意に入った理由。空きが下限を下回った・停止の下限まで 24 時間以内の見込み・内訳のどれかが急に増えた */

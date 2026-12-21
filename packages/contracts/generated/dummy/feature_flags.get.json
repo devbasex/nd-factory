@@ -1,0 +1,60 @@
+{
+  "operation": "feature_flags.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "flags": [
+          {
+            "name": "notice.web_push",
+            "on": true
+          },
+          {
+            "name": "notice.slack",
+            "on": false
+          }
+        ]
+      }
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "item": {
+      "flags": []
+    }
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "flags": [
+          {
+            "name": "a.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b",
+            "on": true
+          }
+        ]
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

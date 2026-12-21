@@ -16,7 +16,7 @@ import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./share
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
 import { SESSION_LANGUAGE_FILE, sessionLanguageText } from "./session-language.ts";
-import { COLLECTOR_IMAGE, contentTag, parsePublishedImage, PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE, PROJECT_IMAGE_NAME, projectBuildArgs, projectDockerfileDigest, projectImageTag, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
+import { COLLECTOR_IMAGE, contentTag, SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONFIG_LABEL, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG_VERSION, parsePublishedImage, PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE, PROJECT_IMAGE_NAME, projectBuildArgs, projectDockerfileDigest, projectImageTag, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { isErrno } from "./state.ts";
@@ -103,6 +103,9 @@ const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && bash "$1" 
 /** `nd-doc` の入口。hook と同じ写しを使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる */
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec node "${HOOK_RUNTIME}" nd-doc "$@"`;
 
+/** `/tmp` の中身を消し、消せずに残った数と量（KB）を出す */
+const CLEAR_TMP = 'find /tmp -mindepth 1 -delete 2>/dev/null; echo "$(find /tmp -mindepth 1 2>/dev/null | wc -l) $(du -sk /tmp 2>/dev/null | cut -f1)"';
+
 /** 渡したシークレットの一覧を読む。渡していなければ何も出さない */
 const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
 
@@ -179,6 +182,12 @@ export type SessionManagerDeps = {
   containersAllowed?: () => boolean;
   /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
+  /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
+  onTmpNotCleared?: (sessionId: string, left: number, kilobytes: number) => void;
+  /** ストレージが停止の段階にあり、新しいセッションと再開を断るか（disk-space.md の「段階と動き」） */
+  startsStopped?: () => boolean;
+  /** 本物のサイドカーを起こす前に呼ぶ。片付けの一時のサイドカーが同じボリュームを使っていれば止める */
+  beforeSidecar?: (sessionId: string) => Promise<void>;
 };
 
 export type SessionManager = {
@@ -390,7 +399,7 @@ const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== nu
 // secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない
 // memory は、メモリの上限（バイト）
 // consult は、相談のリポジトリとブランチのラベルを持つか。差分を読むときに使う。この機能より前に作った相談のコンテナは持たない
-type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly dockerfile: string };
+type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
 /** セッションに使うイメージ。dockerfile はコンテナのラベルに付けるプロジェクトの Dockerfile の要約値、problem は共通のイメージに戻した理由 */
 type ProjectChoice = { readonly image: string; readonly dockerfile: string; readonly problem?: ProjectImageProblem };
 const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
@@ -543,7 +552,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
-    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE };
+    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -1088,8 +1097,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const ensureSidecar = async (names: Names, sessionId: string): Promise<void> => {
     const latest = await pullLatest(SIDECAR_IMAGE, "session_sidecar_image_not_pulled");
     let found = await inspectContainer(names.sidecar, sessionId);
-    // 止まっているサイドカーが前のイメージなら、最新で作り直す。中で取ったイメージは別のボリューム（names.images）にあるので残る
-    if (found !== null && !found.running && latest !== null && found.image !== latest) {
+    // 止まっているサイドカーが前のイメージか、ビルドキャッシュの上限の設定の前に作ったものなら、作り直す。中で取ったイメージは別のボリューム（names.images）にあるので残る
+    if (found !== null && !found.running && ((latest !== null && found.image !== latest) || found.dockerConfig !== SIDECAR_DOCKER_CONFIG_VERSION)) {
       await must("container_failed", ["rm", names.sidecar]);
       found = null;
     }
@@ -1103,6 +1112,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           "--name",
           names.sidecar,
           ...labels(sessionId, "docker"),
+          "--label",
+          `${SIDECAR_DOCKER_CONFIG_LABEL}=${SIDECAR_DOCKER_CONFIG_VERSION}`,
           // テストが localhost のポートにつなげるよう、セッションのコンテナとネットワークを共有する
           "--network",
           `container:${names.container}`,
@@ -1117,12 +1128,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           SIDECAR_IMAGE,
           "dockerd",
           `--host=unix://${WORK}/.nd/run/docker.sock`,
+          `--config-file=${SIDECAR_DOCKER_CONFIG_PATH}`,
         ],
         LONG_MS,
       );
       if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
     }
     if (found?.running !== true) {
+      // 設定は作業場所に置くので、起こすたびに置き直す（セッションの中から変えられても、次の起動で戻る）
+      if (!(await writeRootFile(names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG))) throw new SessionFailure("container_failed", "");
+      await deps.beforeSidecar?.(sessionId);
       await must("container_failed", ["start", names.sidecar]);
       // 強制終了の数は、起動のたびに 0 から始まる
       memoryKills.set(sessionId, 0);
@@ -1421,6 +1436,17 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return { session_id: i.session_id, generation: i.generation, kind: "running" };
   };
 
+  /**
+   * 止まっていたコンテナの `/tmp` を、Claude Code とスーパーバイザーを起こす前に空にする（`docker start` では消えない）。
+   * セッションの利用者で消す（コンテナは管理者の権限を持たない）。消せなかったものは件数と量を残して、止めずに始める
+   */
+  const clearTmp = async (sessionId: string, container: string): Promise<void> => {
+    const result = await run(["exec", container, "sh", "-c", CLEAR_TMP]).catch(() => null);
+    const [left = Number.NaN, kilobytes = Number.NaN] = (result?.code === 0 ? result.stdout.trim().split(/\s+/) : []).map(Number);
+    if (!Number.isFinite(left) || !Number.isFinite(kilobytes)) deps.onProblem("session_tmp_not_cleared");
+    else if (left > 0) deps.onTmpNotCleared?.(sessionId, left, kilobytes);
+  };
+
   /** 使えるコンテナを作るか見つけて起こす。running は始める前から動いていたか、keepsValues はそのコンテナが前に渡した値を持つか */
   const bringUpContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<{ running: boolean; keepsValues: boolean }> => {
     const found = await usableContainer(i, names, chosen);
@@ -1430,6 +1456,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
       if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await must("container_failed", ["stop", names.sidecar]);
       await must("container_failed", ["start", names.container]);
+      // 作ったばかりのコンテナの /tmp は空なので、止まっていたコンテナだけを片付ける
+      if (found !== null) await clearTmp(i.session_id, names.container);
     }
     return { running, keepsValues: running && found.secrets };
   };
@@ -1457,6 +1485,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const startSession = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
     if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
+    // ストレージが停止の段階なら、新しいセッションも再開も始めない。動いているものは止めない
+    if (deps.startsStopped?.() === true) throw new SessionFailure("storage_low", "");
     // 前の世代の証明は入れ替えない。渡すなら、下で受け取り直す
     deps.forgetCloudTokens(i.session_id);
     const names = sessionNames(i.session_id, machineId);

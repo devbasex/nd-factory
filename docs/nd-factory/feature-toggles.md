@@ -1,6 +1,6 @@
-# フィーチャートグルと SaaS 管理ページ（設計の承認を待つ）
+# フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台を作った）
 
-機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。**オーナーの承認を受けるまで作らない。** 承認で見てほしいのは、[ライブラリの比べ](#ライブラリの比べ)・[フラグの置き場](#フラグの置き場)・[SaaS オーナーの権限](#saas-オーナー)・[トグルの下に置く既存の機能](#トグルの下に置く既存の機能) と、[モック](mock/README.md#フィーチャートグルのモックを見る) である。
+機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。SaaS オーナー・SaaS 管理ページ・通知のトグル化・指針の更新は、まだ作っていない。
 
 nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B）の工程は変えない。NDF の側のトグルは devbasex/ai-plugins#6691 が扱う。Issue は [#1686](https://github.com/devbasex/nd-factory/issues/1686) である。
 
@@ -23,7 +23,7 @@ nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B�
 | --- | --- |
 | ライブラリ | **評価の口は OpenFeature の SDK（Apache-2.0）にし、値は自前の DynamoDB のテーブルに置く提供者（provider）から渡す。** 費用はほぼ 0 で、切り替えはすぐ効き、利用者ごとの On/Off と操作の記録を、今の認可と記録の道にそのまま載せられる。AWS AppConfig の機能フラグは、後から提供者を差し替えて移れる（[ライブラリの比べ](#ライブラリの比べ)） |
 | フラグの置き場 | 環境の値は、その環境のスタックの新しいテーブル `db-saas` だけに置く。検証環境と本番環境はスタックもテーブルも別なので、値は混ざらない。リポジトリには、フラグの名前・説明・既定値（Off）・片付けの期限だけを `packages/contracts/` に置き、環境の値は置かない（[フラグの置き場](#フラグの置き場)） |
-| 評価する所 | API の関数で評価する。フロントと nd ランタイムは、API が評価した結果だけを受け取る。フラグの名前は `packages/contracts/` の 1 か所で定義し、型で使う（[評価する所](#評価する所)） |
+| 評価する所 | API の関数で評価する（作った）。フロントと nd ランタイムは、API が評価した結果だけを受け取る。フラグの名前は `packages/contracts/` の 1 か所で定義し、型で使う（[評価する所](#評価する所)） |
 | 対象の単位 | 全体と利用者の 2 段で始める。チームの段は、データの形だけ空けておき、要るときに足す（[対象の単位と決め方](#対象の単位と決め方)） |
 | SaaS オーナー | 利用者の属性として持つ。最初の SaaS オーナーは、その環境で最初に作られた利用者に付ける。SaaS オーナーは、ほかの利用者を SaaS オーナーにする・外すことができ、最後の 1 人は外せない（[SaaS オーナー](#saas-オーナー)） |
 | SaaS 管理ページ | 設定の 5 つ目の区分「SaaS 管理」として、SaaS オーナーにだけ出す。初めは「フィーチャートグル」「SaaS オーナー」「操作の記録」の 3 項目。CDK のパラメータと共通の Dockerfile の編集は、後の Issue で項目を足す（[SaaS 管理ページ](#saas-管理ページ)） |
@@ -185,17 +185,17 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 
 ## 作るときの形
 
-承認を受けたら、次の Issue に分けて起票する（この Issue の子にしない）。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。
+次の Issue に分けて作る。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。土台はできた。
 
 | Issue | 中身 | 置き場 |
 | --- | --- | --- |
-| 土台 | フラグの定義の表、判定の関数、`db-saas` のテーブル、API の提供者と `feature_flags.get`、フロントと nd ランタイムへの受け渡し、片付けの期限の検査 | `packages/contracts/src/feature-flags.ts`・`packages/core/src/feature-flags.ts`・`apps/api/src/modules/saas/`・`infra/lib/app-stack.ts`・`apps/web/src/app/`・`apps/nd-runtime/` |
+| 土台（できた） | フラグの定義の表、判定の関数、`db-saas` のテーブル、API の提供者と `feature_flags.get`、フロントと nd ランタイムへの受け渡し、片付けの期限の検査 | `packages/contracts/src/feature-flags.ts`・`packages/core/src/feature-flags.ts`・`apps/api/src/modules/saas/`・`infra/lib/app-stack.ts`・`apps/web/src/app/`・`apps/nd-runtime/` |
 | SaaS オーナー | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守り | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts` |
 | SaaS 管理ページ | R26 と 3 つの項目・e2e（PC とスマートフォンの幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/` |
 | 通知のトグル化 | 送る関数の評価・送達の状態 `disabled`・設定の「通知」の表示・導入の時の移行 | `apps/api/src/modules/notices/`・`apps/web/src/screens/me-notifications.tsx` |
 | 指針の更新 | 上の決まりを `.ndf/policy.md` と Skill に書く | `.ndf/policy.md`・`.claude/skills/nd-factory-dev-guidelines/SKILL.md` |
 
-できたら、決まりを受け持つ詳細設計書（新しい `detail/saas-admin.md` か、[利用者とチーム](detail/users-and-teams.md)）へ移し、`covers:` に新しいファイルを当てる。
+できた部分は、決まりを受け持つ詳細設計書 [SaaS 管理とフィーチャートグル](detail/saas-admin.md) へ移し、`covers:` に新しいファイルを当てる。
 
 ## 採らなかった案
 
