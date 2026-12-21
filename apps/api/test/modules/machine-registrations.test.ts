@@ -239,10 +239,16 @@ describe("コマンド 1 つの登録", () => {
     }
   });
 
-  it("OS ごとのコマンドは、配布物の照合と setup を 1 行にする", async () => {
-    const commands = await setupCommandsOf({ downloads: { url: "https://cdn.example.com/nd-runtime.mjs", sha256: "a".repeat(64) }, apiUrl: API_URL, responseChain: null }, "ndfr_example");
-    expect(commands?.macos).toBe(`curl -fsSLo nd-runtime.mjs 'https://cdn.example.com/nd-runtime.mjs' && echo '${"a".repeat(64)}  nd-runtime.mjs' | shasum -a 256 -c - && node nd-runtime.mjs setup --api ${API_URL} --code ndfr_example`);
-    expect(commands?.linux).toContain("| sha256sum -c - && node nd-runtime.mjs setup");
+  it("OS ごとのコマンドは、nd-setup.sh の取得と照合と sh での実行を 1 行にし、PC の Node.js を使わない（#1718）", async () => {
+    const setup = { url: "https://cdn.example.com/nd-setup-bbbbbbbbbbbb.sh", sha256: "b".repeat(64) };
+    const commands = await setupCommandsOf({ downloads: { url: "https://cdn.example.com/nd-runtime.mjs", sha256: "a".repeat(64), setup }, apiUrl: API_URL, responseChain: null }, "ndfr_example");
+    expect(commands?.macos).toBe(
+      `curl -fsSLo nd-setup.sh '${setup.url}' && echo '${"b".repeat(64)}  nd-setup.sh' | shasum -a 256 -c - && sh nd-setup.sh --runtime 'https://cdn.example.com/nd-runtime.mjs' --api ${API_URL} --code ndfr_example`,
+    );
+    expect(commands?.linux).toContain("| sha256sum -c - && sh nd-setup.sh --runtime");
+    for (const line of [commands?.macos, commands?.linux]) expect(line).not.toMatch(/\bnode\b/);
+    // nd-setup.sh を配っていなければ、コマンドを出さない
+    expect(await setupCommandsOf({ downloads: { url: "https://cdn.example.com/nd-runtime.mjs", sha256: "a".repeat(64) }, apiUrl: API_URL, responseChain: null }, "ndfr_example")).toBeNull();
     expect(await setupCommandsOf({ downloads: null, apiUrl: API_URL, responseChain: null }, "ndfr_example")).toBeNull();
   });
 });

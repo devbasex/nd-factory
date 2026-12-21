@@ -196,12 +196,18 @@ export function cdkRoleArn(
   return `arn:${t.partition}:iam::${t.account}:role/cdk-${qualifier}-${kind}-role-${t.account}-${t.region}`;
 }
 
-// nd ランタイムの配布物の置き場の名前（フロントの配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
+// 配布物の置き場の名前（フロントの配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
 // 事前条件: sha256Hex は 12 字以上の 16 進
-export function ndRuntimeDownloadName(sha256Hex: string): string {
+function downloadName(stem: string, extension: string, sha256Hex: string): string {
   if (!/^[0-9a-f]{12,}$/.test(sha256Hex)) throw new Error("SHA-256 は 16 進の文字列にする");
-  return `downloads/nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
+  return `downloads/${stem}-${sha256Hex.slice(0, 12)}.${extension}`;
 }
+
+// nd ランタイムの配布物
+export const ndRuntimeDownloadName = (sha256Hex: string): string => downloadName("nd-runtime", "mjs", sha256Hex);
+
+// 登録のコマンドが取るスクリプト nd-setup.sh（#1718）
+export const ndSetupDownloadName = (sha256Hex: string): string => downloadName("nd-setup", "sh", sha256Hex);
 
 // 利用者プールのドメインの URL。フロントの設定の値の authority と、Google に登録する戻り先の元になる
 export function loginDomainUrl(s: Naming, region: string): string {

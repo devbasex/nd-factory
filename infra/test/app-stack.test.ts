@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
@@ -188,6 +188,8 @@ describe("AppStack（client_id なし）", () => {
         "ND_RUNTIME_DOWNLOAD_URL",
         "ND_RUNTIME_MIN_VERSION",
         "ND_RUNTIME_SHA256",
+        "ND_SETUP_SHA256",
+        "ND_SETUP_URL",
         "NOTICES_TABLE",
         "NOTIFY_SECRET_PREFIX",
         "PROJECTS_TABLE",
@@ -973,8 +975,15 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
     new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle(content) });
     const out = app.synth().directory;
-    const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads")))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
+    const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`)))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
     expect(readFileSync(file, "utf8")).toBe(content);
+    // 登録のスクリプト nd-setup.sh も同じ決まりで置き、URL と値を渡す（#1718）
+    const setup = readFileSync(join(dirname(tempNdRuntimeBundle(content)), "nd-setup.sh"));
+    const setupSha = createHash("sha256").update(setup).digest("hex");
+    expect(variables["ND_SETUP_SHA256"]).toBe(setupSha);
+    expect(JSON.stringify(variables["ND_SETUP_URL"])).toContain(`/downloads/nd-setup-${setupSha.slice(0, 12)}.sh`);
+    const setupFile = join(out, readdirSync(out).find((d) => existsSync(join(out, d, "downloads", `nd-setup-${setupSha.slice(0, 12)}.sh`)))!, "downloads", `nd-setup-${setupSha.slice(0, 12)}.sh`);
+    expect(readFileSync(setupFile)).toEqual(setup);
     // フロント・nd ランタイムの配布物・エディターのページの 3 つ
     const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
     expect(deployments).toHaveLength(3);

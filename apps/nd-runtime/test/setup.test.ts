@@ -1,10 +1,14 @@
-import { access, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { registrationClaimRequest } from "@nd-factory/contracts/machine-endpoint";
 import { verifyBoundProof } from "@nd-factory/core/dpop";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { hasBundledNode } from "../src/bundled-node.ts";
 import type { Io } from "../src/io.ts";
+import type { NodeEnv } from "../src/node-switch.ts";
 import { initCommand } from "../src/keys.ts";
 import { setupCommand } from "../src/setup.ts";
 import { readState, writeState } from "../src/state.ts";
@@ -81,9 +85,13 @@ async function run(opts: {
   setup?: { api?: string; code?: string; distributionKey?: string; keyStorage?: "file" };
   probe?: typeof PROBE;
   install?: (io: Io) => Promise<number>;
+  env?: NodeJS.ProcessEnv;
+  node?: NodeEnv;
+  exec?: Io["exec"];
 }) {
-  const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true });
+  const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true, ...(opts.env === undefined ? {} : { env: opts.env }) });
   fake.io.scriptPath = script;
+  if (opts.exec !== undefined) fake.io.exec = opts.exec;
   const installs: number[] = [];
   const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux", ...opts.setup }, fake.io, {
     version: "0.1.0",
@@ -92,6 +100,7 @@ async function run(opts: {
     helperSource: "// swift",
     nodeVersion: opts.nodeVersion ?? "24.1.0",
     procVersion: join(root, "no-proc-version"),
+    ...(opts.node === undefined ? {} : { node: opts.node }),
     install: async (target) => {
       installs.push(1);
       return opts.install === undefined ? 0 : await opts.install(target);
@@ -205,9 +214,45 @@ describe("setupCommand", () => {
     await registrationServer();
     const result = await run({ answers: [CONFIRM], nodeVersion: "22.0.0" });
     expect(result.code).toBe(1);
-    expect(result.err.join("\n")).toContain("Node.js 24 以上");
+    // PC の Node.js の用意を案内せず、決まった版の Node.js を一緒に取るフロントのコマンドを案内する（#1718）
+    expect(result.err.join("\n")).toContain("フロントに出たコマンド");
+    expect(result.err.join("\n")).not.toContain("brew install");
     expect(server!.requests).toHaveLength(0);
     expect(await exists(dir)).toBe(false);
+  });
+
+  it("nd-setup.sh が渡した Node.js の配布物を、照合して状態ディレクトリに置いてから常駐サービスを入れる（#1718）", async () => {
+    await registrationServer();
+    const archive = join(root, "node.tar.gz");
+    await mkdir(join(root, "src", "node-v24.0.0-linux-x64", "bin"), { recursive: true });
+    await writeFile(join(root, "src", "node-v24.0.0-linux-x64", "bin", "node"), "#!/bin/sh\necho v24.0.0\n", { mode: 0o755 });
+    expect(spawnSync("tar", ["-czf", archive, "-C", join(root, "src"), "node-v24.0.0-linux-x64"]).status).toBe(0);
+    const sha256 = createHash("sha256").update(await readFile(archive)).digest("hex");
+    const dist = { version: "24.0.0", sha256: { "darwin-arm64": sha256, "darwin-x64": sha256, "linux-x64": sha256, "linux-arm64": sha256 } };
+    const placed: boolean[] = [];
+    const exec = async (command: string, args: readonly string[]) => {
+      const done = spawnSync(command, [...args], { encoding: "utf8" });
+      return { code: done.status ?? 1, output: `${done.stdout}${done.stderr}` };
+    };
+    const result = await run({
+      answers: [CONFIRM],
+      env: { ND_RUNTIME_NODE_ARCHIVE: archive },
+      node: { dist, arch: "x64", version: "24.0.0" },
+      install: async () => {
+        placed.push(await hasBundledNode(dir));
+        return 0;
+      },
+      exec,
+    });
+    expect(result.code).toBe(0);
+    expect(placed).toEqual([true]);
+
+    // 照合が合わなければ置かず、常駐サービスを入れない
+    await rm(join(dir, "node"), { recursive: true, force: true });
+    const wrong = await run({ answers: [CONFIRM], env: { ND_RUNTIME_NODE_ARCHIVE: archive }, node: { dist: { ...dist, sha256: { ...dist.sha256, "linux-x64": "0".repeat(64), "linux-arm64": "0".repeat(64) } }, arch: "x64", version: "24.0.0" }, exec });
+    expect(wrong.code).toBe(1);
+    expect(wrong.installs).toEqual([]);
+    expect(wrong.err.join("\n")).toContain("同梱の Node.js を置けませんでした（digest_mismatch）");
   });
 
   it("別のアカウントに登録済みのマシンでは、何も変えずに止まる", async () => {

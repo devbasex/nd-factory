@@ -3,7 +3,9 @@ covers:
   - "apps/nd-runtime/package.json"
   - "apps/nd-runtime/tsconfig.json"
   - "apps/nd-runtime/helpers/**"
+  - "apps/nd-runtime/setup/nd-setup.sh"
   - "apps/nd-runtime/scripts/bundle.ts"
+  - "apps/nd-runtime/src/bundled-node.ts"
   - "apps/nd-runtime/src/client.ts"
   - "apps/nd-runtime/src/command.ts"
   - "apps/nd-runtime/src/concurrency.ts"
@@ -89,8 +91,9 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 
 | 書くもの | 決まり |
 | --- | --- |
-| `docker`・`claude`・`node` の場所 | 見つけたディレクトリを、サービスの `PATH` に入れる。`docker` と `claude` が無ければ、名前を表示して進む。常駐サービスは PC で `claude` を打たない（[会話のタイトル](machine-conversations.md#会話のタイトル) を作らない）が、探して `PATH` には入れる。`ndf`・git・gh・tmux はコンテナの中のものを使うので、PC では探さない |
+| `docker`・`claude` の場所 | 見つけたディレクトリを、サービスの `PATH` に入れる。PC の `node` の場所は、同梱の Node.js が無いマシン（前の手順で PC の Node.js から入れた）でだけ入れる。`docker` と `claude` が無ければ、名前を表示して進む。常駐サービスは PC で `claude` を打たない（[会話のタイトル](machine-conversations.md#会話のタイトル) を作らない）が、探して `PATH` には入れる。`ndf`・git・gh・tmux はコンテナの中のものを使うので、PC では探さない |
 | `CLAUDE_CONFIG_DIR` | 共有の設定のディレクトリを書く。打った端末に `NDF_SHARED_CONFIG_DIR` があれば（NDF の中継の端末）その値、無ければ `CLAUDE_CONFIG_DIR` の値にする。選んだ値が無い・空・絶対パスでないときは書かず、既定の `~/.claude` を使う。中継の端末の `CLAUDE_CONFIG_DIR` はアカウントのディレクトリなので写さない。写すと、NDF が登録簿のどのアカウントも選べない |
+| 常駐が使う Node.js | 状態ディレクトリの同梱の Node.js（`node/current/bin/node`）を書く。版を替えるときは `current` のリンクだけを替えるので、設定を書き直さない。利用者が打つコマンドの入口として、同じ Node.js で状態ディレクトリの `nd-runtime.mjs` を起こす `bin/nd-runtime` も置く。同梱の Node.js の決め方は [Node.js の同梱](../runtime-split.md#nodejs-の同梱) にある |
 | `XDG_CONFIG_HOME` | 打った端末の値が絶対パスなら書く。PC の `ndf` と同じ場所の [NDF の設定のファイル](ndf-settings.md#正本と受け渡し) を読み書きするためである |
 
 ### マシンが知らせること
@@ -154,11 +157,13 @@ macOS の Secure Enclave の鍵は `kSecAttrAccessibleAfterFirstUnlockThisDevice
 
 ## コマンド 1 つの登録
 
-設定で「マシンを登録」を押すと、登録のページ（R20 `/me/machines/new`）が開き、OS ごとのコマンドが 1 つ出る。[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ) では、同じ部品を「PC を登録」のステップの中に出し、R20 へ移らない（前の手順の登録だけは R20 で行う）。ターミナルに貼ると、配布物の取得と SHA-256 の照合・端末キー・登録・常駐サービスまでが終わる。
+設定で「マシンを登録」を押すと、登録のページ（R20 `/me/machines/new`）が開き、OS ごとのコマンドが 1 つ出る。[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ) では、同じ部品を「PC を登録」のステップの中に出し、R20 へ移らない（前の手順の登録だけは R20 で行う）。ターミナルに貼ると、配布物の取得と SHA-256 の照合・端末キー・登録・常駐サービスまでが終わる。PC に Node.js は要らない（[登録のコマンド](../runtime-split.md#登録のコマンド)）。
 
 ```bash
-curl -fsSLo nd-runtime.mjs '<配布物の URL>' && echo '<SHA-256>  nd-runtime.mjs' | shasum -a 256 -c - && node nd-runtime.mjs setup --api <API の URL> --code <登録コード>
+curl -fsSLo nd-setup.sh '<nd-setup.sh の URL>' && echo '<SHA-256>  nd-setup.sh' | shasum -a 256 -c - && sh nd-setup.sh --runtime '<配布物の URL>' --api <API の URL> --code <登録コード>
 ```
+
+`nd-setup.sh` は、束ねるときに同梱の Node.js の版と OS ごとの SHA-256 と、配布物の SHA-256 を書き込んだ POSIX のシェルのスクリプトである。決まった版の公式の Node.js と配布物を取って照合し、その Node.js で `nd-runtime.mjs setup` を起こす。`setup` は、照合した Node.js を状態ディレクトリの `node/<版>/` に置いてから常駐サービスを入れ、常駐サービスはそれを指す。配布物と同じく、名前に SHA-256 の先頭 12 字を入れて `/downloads/` に置く。
 
 コマンドの上と、[サインイン直後のセットアップ](web-screens.md#サインイン直後のセットアップ) の「PC を登録」に、Netskope などの通信を監視するツールを、最初のセッションが始まるまでオフにする案内を出す。こうしたツールは一部の接続先の証明書を差し替えるので、コンテナの中で証明書の検証に失敗し、[セッションのイメージ](session-images.md#イメージ) を組み立てられないことがある。登録そのものは通るので、失敗は NDF の認証か最初のセッションで初めて出る。
 
@@ -171,7 +176,7 @@ sequenceDiagram
     participant N as setup（端末）
     W->>A: machine_registrations.create（10 分・1 回だけ）
     A-->>W: 登録コード・確認コード 6 桁・OS ごとのコマンド
-    N->>N: Node.js 24 以上を確かめ、端末キーを作る
+    N->>N: nd-setup.sh が決まった版の Node.js と配布物を取って照合し、その Node.js で setup を起こす。端末キーを作る
     N->>A: machine.registrations.create（マシンの名前・OS・公開鍵。登録コードに結んだ proof）
     A-->>N: 登録先のアカウントの表示の名前と、更新になるか
     W->>A: machine_registrations.get（間隔ごと）
@@ -188,7 +193,7 @@ sequenceDiagram
 - **確認コードはフロントにだけ出し、ターミナルで打ってもらう**。端末には「フロントに出ている 6 桁の確認コードを入力してください」とだけ出し、値は出さない。他人のコマンドを打たされた人のフロントには、確認コードが出ない。登録コードを盗んだ人も、持ち主のフロントの確認コードが無ければ、自分のマシンを入れられない
 - 確認コードは、フロントが登録コードを作るときに一緒に作り、登録コードとコマンドと同じく、作ったときの応答で 1 回だけ返す。フロントは、マシンが見つかるまで出さない。フロントを読み直して消えた確認コードは、[出し直せる](#読み直した後の続き)。登録の行（`USER#<持ち主> / REGISTRATION#<マシン>`）は、マシンの ID を先に決めて持つ。登録が終われば、その行のマシンの ID でマシンの行を作る
 - 最初に見つけた端末キーに確認を結び、ほかのキーの要求は断る。確認コードを 3 回違えると、登録コードごと閉じる。照合と断り方は [token を持つ前の要求](machine-security.md#token-を持つ前の要求) にある
-- 何も打たずに Enter を押すと、断ったことを API に知らせ、この回に作った端末キーと打った配布物を消して終わる。常駐サービスは、token を受けた後にしか入れない。Node.js が足りなければ、何も作らずに直し方を出す
+- 何も打たずに Enter を押すと、断ったことを API に知らせ、この回に作った端末キーと打った配布物を消して終わる。常駐サービスは、token を受けた後にしか入れない。前の手順で古い Node.js から打たれたときは、何も作らずにフロントのコマンドを打ち直すよう出す
 - 標準入力が端末でなければ進まない。AI やスクリプトに打たせない
 - 登録済みのマシンで打つと、同じアカウントなら、今の端末キーでそのマシンの ID を添えて見つけ、確認コードの後に常駐サービスを入れ直す（更新）。マシンの行も token も変えない。別のアカウントなら何も変えずに止まる
 - フロントからコンテナの起動とコマンドの実行ができるようになることは、確認コードを打つ前にフロントとターミナルの両方に書く。確認コードを打つことを、その同意とみなすためである。ターミナルには、PC の Claude Code の設定に何も足さないことも書く。登録先のアカウントに表示名が無ければ、空けずに「表示名が未設定のアカウント」と書く。別の人のコマンドを打っていないかを、登録先を読んで判断してもらうためである

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { access, chmod, constants, lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { createClock } from "@nd-factory/core/clock";
+import { bundledNodePath, hasBundledNode, launcherPath, launcherScript } from "./bundled-node.ts";
 import { hookCalling, removeHook, settingsWithHook } from "./hook-settings.ts";
 import type { ExecResult, Io } from "./io.ts";
 import { orMissing, readState, readTextOrNull, sleep, stateDir, writeFileAtomic, type RuntimeState } from "./state.ts";
@@ -33,7 +34,7 @@ const systemClock = createClock();
 export type InstallStep =
   | { id: string; kind: "mkdir"; description: string; path: string; mode: number }
   | { id: string; kind: "copy"; description: string; from: string; to: string }
-  | { id: string; kind: "write"; description: string; path: string; content: string }
+  | { id: string; kind: "write"; description: string; path: string; content: string; mode?: number }
   | { id: string; kind: "remove"; description: string; path: string; recursive?: boolean }
   | { id: string; kind: "exec"; description: string; command: string; args: readonly string[] }
   | { id: string; kind: "wait-unloaded"; description: string }
@@ -53,6 +54,8 @@ type InstallCurrent = {
   serviceLoaded: boolean;
   /** 常駐サービスが動いている */
   serviceRunning: boolean;
+  /** 状態ディレクトリの `bin/nd-runtime` の中身（無ければ null） */
+  launcherFile: string | null;
   /** 状態ディレクトリに `outdated.json` がある */
   outdatedPresent: boolean;
   /**
@@ -67,6 +70,8 @@ export type InstallPaths = {
   uid: number;
   /** 常駐サービスが使う Node.js の絶対パス */
   nodePath: string;
+  /** `nodePath` が状態ディレクトリの同梱の Node.js（#1718）。真なら、利用者が打つコマンドの入口 `bin/nd-runtime` も置く */
+  bundledNode: boolean;
   /** サービスの PATH に足す、打った時の PATH で道具が見つかったディレクトリ */
   toolDirs: readonly string[];
   /** 打った時の PATH のディレクトリと、その実パス。サービスの PATH の並びだけに使う */
@@ -104,6 +109,12 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
   // 初めて入れる（写しが無い）回は「置き換え」ではない
   const copyReplaced = current.copySha256 !== paths.bundleSha256 && current.copySha256 !== null;
   steps.push(...copySteps(paths, runtimeCopy, copyReplaced));
+
+  const launcher = paths.bundledNode ? launcherScript(paths.stateDir, RUNTIME_FILE) : null;
+  if (launcher !== null && current.launcherFile !== launcher) {
+    const path = launcherPath(paths.stateDir);
+    steps.push({ id: "write-launcher", kind: "write", description: `同梱の Node.js で動かすコマンドの入口を書く: ${path}`, path, content: launcher, mode: 0o700 });
+  }
 
   const service = platform === "linux" ? linuxService(paths, runtimeCopy) : darwinService(paths, runtimeCopy);
   const serviceChanged = current.serviceFile !== service.content;
@@ -312,14 +323,17 @@ async function proceeds(opts: { yes: boolean }, io: Io): Promise<boolean> {
 
 /** 常駐サービスと hook に書く値を、打った時の環境と状態ディレクトリから集める */
 async function installPaths(io: Io, dir: string, state: RuntimeState): Promise<InstallPaths> {
-  const nodePath = await stableNodePath(io, "install");
+  // 同梱の Node.js があればそれを書き、PC の Node.js の場所を PATH に足さない（#1718）
+  const bundledNode = await hasBundledNode(dir);
+  const nodePath = bundledNode ? bundledNodePath(dir) : await stableNodePath(io, "install");
   // NDF の中継の端末では CLAUDE_CONFIG_DIR がアカウントのディレクトリを指す。写すと、NDF がどのアカウントも選べない
   const sharedConfigDir = io.env.NDF_SHARED_CONFIG_DIR ?? io.env.CLAUDE_CONFIG_DIR;
   return {
     home: io.home,
     uid: io.uid,
     nodePath,
-    toolDirs: [...(await findToolDirs(io, SERVICE_TOOLS)), dirname(nodePath)],
+    bundledNode,
+    toolDirs: [...(await findToolDirs(io, SERVICE_TOOLS)), ...(bundledNode ? [] : [dirname(nodePath)])],
     terminalDirs: await Promise.all(pathDirs(io).map(async (dir) => ({ dir, real: await realpath(dir).catch(() => dir) }))),
     claudeConfigDir: sharedConfigDir !== undefined && isAbsolute(sharedConfigDir) ? sharedConfigDir : null,
     stateDir: dir,
@@ -383,6 +397,30 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     io.out("ログアウトした後も動かすには、`loginctl enable-linger $USER` が必要です（docs/operations/nd-runtime-setup.md）");
   }
   return 0;
+}
+
+/**
+ * 常駐サービスの設定のファイルを、今の環境と状態ディレクトリから作り直した中身。同梱の Node.js へ移るときに、常駐の中から書き替えるのに使う（#1718）。
+ * `bin/nd-runtime` の中身も返す（同梱の Node.js が無ければ null）
+ */
+export async function serviceFileOf(io: Io, dir: string): Promise<{ path: string; content: string; launcher: string | null }> {
+  const paths = await installPaths(io, dir, (await readState(dir)) ?? {});
+  const runtimeCopy = join(dir, RUNTIME_FILE);
+  const service = io.platform === "linux" ? linuxService(paths, runtimeCopy) : darwinService(paths, runtimeCopy);
+  return { ...service, launcher: paths.bundledNode ? launcherScript(dir, RUNTIME_FILE) : null };
+}
+
+/** 書き替えた常駐サービスの設定を読み直させ、起こし直す。常駐の外のプロセス（見張り）から打つ。失敗したら false */
+export async function reloadService(io: Io, wait: (ms: number) => Promise<void>): Promise<boolean> {
+  if (io.platform === "linux") {
+    if ((await io.exec("systemctl", ["--user", "daemon-reload"])).code !== 0) return false;
+    const [command, args] = restartCommand("linux", io.uid);
+    return (await io.exec(command, args)).code === 0;
+  }
+  // launchd は、読み込んだときの設定で起こし直す。外してから読み込み直す（外れる前の bootstrap は失敗する）
+  await io.exec("launchctl", ["bootout", `gui/${io.uid}/${LAUNCHD_LABEL}`]);
+  await waitUnloaded(io, wait);
+  return (await io.exec("launchctl", ["bootstrap", `gui/${io.uid}`, serviceFilePath(io)])).code === 0;
 }
 
 /** 打った時の PATH にあるディレクトリ。相対パスは、サービスや hook からは別の場所になるので除く */
@@ -508,6 +546,7 @@ async function currentStatus(io: Io, dir: string): Promise<InstallCurrent> {
     serviceFile: await readTextOrNull(servicePath),
     serviceLoaded: probe.loaded,
     serviceRunning: probe.running,
+    launcherFile: await readTextOrNull(launcherPath(dir)),
     outdatedPresent: await pathExists(join(dir, "outdated.json")),
     applyPending: await pathExists(join(dir, APPLY_PENDING_FILE)),
   };
@@ -569,7 +608,7 @@ async function runStep(step: InstallStep, io: Io, deps: InstallDeps): Promise<Ex
       return null;
     case "write":
       await mkdir(dirname(step.path), { recursive: true, mode: 0o755 });
-      await writeFileAtomic(step.path, step.content, 0o644);
+      await writeFileAtomic(step.path, step.content, step.mode ?? 0o644);
       return null;
     case "remove":
       await rm(step.path, { force: true, recursive: step.recursive === true });
