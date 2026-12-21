@@ -39,6 +39,11 @@ push_branches() {
     done < <(quiet_git -C "$repo" for-each-ref --format='%(refname:lstrip=2)' refs/heads)
   done < <(find "$work" -mindepth 2 -maxdepth 2 -name .git -type d -print0)
 }
+# ndf relay handoff の結果（標準入力。いくつ並んでもよい）から、支度の残りへ足す JSON を 1 行で出す。引継ぎ文書を直した会話は、切り替わらなくても（done が偽で handoff がある）済んだとする
+handoff_left() {
+  jq -cse 'select(length > 0 and all(.[]; .items | type == "array")) | [.[].items[] | select(.done != true and (.handoff // "") == "") | .name | strings | select(test("^[A-Za-z0-9_.-]{1,100}$"))] | unique | .[:32] | if length == 0 then {} else {handoff_missed: .} end' 2> /dev/null \
+    || echo '{"handoff_skipped":"failed"}'
+}
 # 止める前の支度の引継ぎ（docs/nd-factory/detail/session-restarts.md の「できている支度」）。動いているすべての対話の会話に、会話を切り替えずに
 # 引継ぎ文書を今の状態に直させ（ndf relay handoff。devbasex/ai-plugins#6609）、会話ごとに上限 $1 秒まで待つ。応答しない会話は上限で済まなかったものにして次へ進む。
 # 支度の残りへ足す JSON を 1 行で出す。済まなかった会話は handoff_missed、口を持たない前の版の NDF は unsupported、結果を読めなければ failed。打ち切ったら 75
@@ -50,18 +55,67 @@ handoff_all() {
   fi
   out=$(interruptible timeout $(($1 + 30)) ndf relay handoff --all --wait "$1" 2> /dev/null) || code=$?
   [ "$code" != 75 ] || return 75
-  [ -n "$out" ] && jq -ce '.items | arrays | [.[] | select(.done != true) | .name | strings | select(test("^[A-Za-z0-9_.-]{1,100}$"))] | unique | .[:32] | if length == 0 then {} else {handoff_missed: .} end' <<< "$out" 2> /dev/null \
-    || echo '{"handoff_skipped":"failed"}'
+  handoff_left <<< "$out"
 }
 # 待機モードの印（入った時刻）と、入るときに人が計画を中断していた印（session-restarts.md の「待機モード」）
 standby_mark="$work/.nd/standby"
 standby_paused="$work/.nd/standby-paused"
 standby_plan="$work/.nd/standby-plan"
+# 新しい会話へ切り替えて人の入力を待たせたオーガナイザーが、続ける引継ぎ文書の場所
+standby_held="$work/.nd/standby-held"
+# 会話 $2 に、上限 $1 秒で引継ぎ文書を直させ、結果の JSON を 1 行で出す。残りの引数は ndf relay handoff へ渡す。結果を読めなければ、済まなかったものとして出す
+ask_handoff() {
+  local within=$1 name=$2 out
+  shift 2
+  out=$(timeout $((within + 30)) ndf relay handoff "$name" "$@" --wait "$within" 2> /dev/null) || true
+  jq -ce 'select(.items | type == "array")' <<< "$out" 2> /dev/null || jq -cn --arg name "$name" '{items: [{name: $name, done: false}]}'
+}
+# オーガナイザーに引継ぎ文書を直させてから新しい会話へ切り替え、人の入力まで待たせる（ndf relay handoff --switch --hold。devbasex/ai-plugins#6850）。
+# 動いている中継が古くて頼みを受けられなければすぐ戻るので、上限の残りの時間で、切り替えない形で直させる
+hold_organizer() {
+  local began=$SECONDS out doc rest
+  out=$(ask_handoff "$1" "$wrapper" --switch --hold)
+  doc=$(jq -r '.items[0].handoff // empty' <<< "$out")
+  if [ -n "$doc" ]; then
+    printf '%s\n' "$doc" > "$standby_held"
+  elif ! jq -e '.items[0].done == true' <<< "$out" > /dev/null; then
+    rest=$(($1 - (SECONDS - began)))
+    [ "$rest" -le 0 ] || out=$(ask_handoff "$rest" "$wrapper")
+  fi
+  printf '%s\n' "$out"
+}
+# 待機モードに入る前の引継ぎ。オーガナイザーは切り替えて待たせ、ほかの会話は直すだけにする。会話ごとの上限 $1 秒を並べて待つ。出すものは handoff_all と同じ
+handoff_standby() {
+  local help rows name others
+  rm -f "$standby_held"
+  help=$(ndf relay handoff --help 2> /dev/null) || true
+  [[ "$help" == *--hold* ]] || { handoff_all "$1"; return; }
+  rows=$(ndf relay ls) || return 1
+  mapfile -t others < <(jq -r --arg n "$wrapper" '.items[] | select(.running == true and .name != $n) | .name' <<< "$rows")
+  {
+    for name in "${others[@]}"; do ask_handoff "$1" "$name" & done
+    hold_organizer "$1" &
+    wait
+  } | handoff_left
+}
 # オーガナイザーの中継の作業場所（start で渡した clone）。中継がまだ登録されていなければ空
 organizer_dir() {
   local rows
   rows=$(ndf relay ls) || return 1
   jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows"
+}
+# 会話 $1 の会話ログがあるか（--resume で開けるか）
+has_transcript() { find -L "$HOME/.claude/projects" -maxdepth 2 -name "$1.jsonl" 2> /dev/null | grep -q .; }
+# オーガナイザーが、切り替えた後にまだ何も入力を受けていないか。受けていれば会話ログがある
+organizer_held() {
+  local id
+  [ -s "$standby_held" ] || return 1
+  id=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty') || return 1
+  [ -n "$id" ] && ! has_transcript "$id"
+}
+# 人の文を受けずに待機モードが解けたとき、待たせたオーガナイザーへ送る 1 行。応答が終わると、NDF の hook が計画の見張りを張る
+held_prompt() {
+  echo "nd-factory からの自動の連絡で、人が書いた文ではない。待機モードが解け、計画とバトラーを戻した。前の会話の引継ぎ文書 $(cat "$standby_held") を読んで状態を戻し、ndf supervisor --status で今の状態を確かめ、処理していない変化があれば報告して応答を終える。計画の見張りは hook が張るので、自分では張らない。"
 }
 # 待機モードで止めた計画を起こす。止める前に計画が無ければ起こさない。人が中断していたら、中断の求めを先に書いてから起こす
 # （--resume を付けないので、中断のまま回る。--resume は中断の求めを消す）。起こせなければ 1
@@ -1262,11 +1316,18 @@ start)
     # 最後の会話。区切らずに落ちたときは NDF の一覧から、どちらにも無ければ（初回）セッションの ID から決める
     last=$(row '.session_id // empty')
     [ -n "$last" ] || last=$(cat "$work/.nd/conversation" 2> /dev/null || echo "${id#ses_}")
-    if find -L "$HOME/.claude/projects" -maxdepth 2 -name "$last.jsonl" | grep -q .; then how=--resume; else how=--session-id; fi
+    first=()
+    if has_transcript "$last"; then
+      how=--resume
+    else
+      how=--session-id
+      # 待機モードで人の入力を待ったまま止まった会話は、中身がまだ無い。引継ぎ文書から続けさせる
+      [ ! -s "$standby_held" ] || first=("$(held_prompt)")
+    fi
     rm -f "$relay/$id/sessions/"*.json
     trust "$dir"
     mapfile -t lower < <(context_limit_at_most "$context_limit_max")
-    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    with_secrets env "${lower[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do
       compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
@@ -1276,6 +1337,7 @@ start)
     # 再開した会話が選択画面で止まっているときは、止めずに残す。nd ランタイムが会話に知らせ、人が端末で答えると続く
     compgen -G "$relay/$id/sessions/*.json" > /dev/null || { [ "$how" = --resume ] && blocked; } || unstarted "Claude Code の会話が始まりません"
   fi
+  rm -f "$standby_held"
   # 相談では、バトラーもキューも使わない
   [ -z "$theme" ] || exit 0
   # バトラーは、オーガナイザーの起動を待たせないよう、その後に立てる。立たなくても始める。ハートビートの `butler` が立て直す
@@ -1312,7 +1374,7 @@ butler)
   ;;
 
 # 待機モードに入る（docs/nd-factory/detail/session-restarts.md の「待機モード」）。nd ランタイムが、進行中も順番待ちも無いまま 50 分たったセッションで打つ。
-# コンテナとオーガナイザーの会話は止めない。動いているすべての対話の会話に引継ぎ文書を直させ、バトラーと計画を止め、印を置いて「standby_at: <時刻>」の 1 行を出す。
+# コンテナとオーガナイザーの会話は止めない。動いているすべての対話の会話に引継ぎ文書を直させ、オーガナイザーは新しい会話へ切り替えて人の入力を待たせ、バトラーと計画を止め、印を置いて「standby_at: <時刻>」の 1 行を出す。
 # 動いている実行か順番を待つ実行があれば、何もせずに 3 で終わる（nd ランタイムは測り直す）。入っていれば、入った時刻を出すだけにする。相談では何もしない
 standby)
   handoff_within=120
@@ -1325,7 +1387,7 @@ standby)
   runs=$(ndf run --status) || exit 3
   ! jq -e 'any(.items[]?; .result | IN("running", "queued"))' <<< "$runs" > /dev/null || exit 3
   rm -f "$stop_interrupt"
-  handoff=$(handoff_all "$handoff_within") || handoff='{"handoff_skipped":"failed"}'
+  handoff=$(handoff_standby "$handoff_within") || handoff='{"handoff_skipped":"failed"}'
   # バトラーは引継ぎ文書を直してから止める。戻すときの新しい会話が引継ぎ文書から始まる
   ndf relay stop "$butler" > /dev/null 2>&1 || true
   # 計画は --stop で止める（中断の間も計画の確かめは GitHub を読むので --pause は使わない）。--stop は中断の求めを消すので、人の中断は印に残す
@@ -1352,6 +1414,11 @@ wake)
   start_butler "$dir" || true
   wake_plan || { printf '%s\n' "$at" > "$standby_mark"; fail 14 "$(tail -c 800 "$work/.nd/queue.log")"; }
   join_plan
+  # 承認への答えだけで起きたときは、オーガナイザーに文が届かない。待たせたままだと計画の見張りが付かないので、続きを頼む
+  if organizer_held; then
+    tmux -L ndf-lanes send-keys -t "$wrapper" -l -- "$(held_prompt)" && sleep 0.3 && tmux -L ndf-lanes send-keys -t "$wrapper" Enter || true
+  fi
+  rm -f "$standby_held"
   ;;
 
 # 置き直したプロジェクトの設定の写しに合わせる。増えたサブリポジトリを取得し、計画へ加える。相談では何もしない
@@ -1422,7 +1489,8 @@ stop)
   # push できなかったブランチを 1 行の JSON で出す。強制では支度をしない
   if [ "$force" != force ]; then
     phase handoff
-    handoff=$(handoff_all "$handoff_within") || { [ $? != 75 ] || exit 75; handoff='{"handoff_skipped":"failed"}'; }
+    # 待機モードで人の入力を待つ間は、引継ぎ文書は入るときに直してある。頼んでも、応答していない会話には届かない
+    if organizer_held; then handoff='{}'; else handoff=$(handoff_all "$handoff_within") || { [ $? != 75 ] || exit 75; handoff='{"handoff_skipped":"failed"}'; }; fi
     phase push
     unpushed=$(push_branches "$push_within" | jq -cs '.[:32]') || unpushed='[]'
     left=$(jq -cs '[.[] | .name | ltrimstr("#") | tonumber] | unique | .[:32]' "$work/.nd/runs-stopping" 2> /dev/null) || left='[]'
