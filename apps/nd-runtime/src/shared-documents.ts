@@ -164,6 +164,24 @@ function documentIdIn({ place }: Desk, url: string): string {
   return id;
 }
 
+/**
+ * 共有文書に出したモックの URL を、取り次ぎの資料が指す形（`<プロジェクトの ID>/<文書の ID>`）にする（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1698）。
+ * このプロジェクトの HTML の共有文書でなければ、直し方の文。GitHub から読めないだけなら、依頼を止めずに受ける
+ */
+export async function sharedMockRef(url: string, io: Io, deps: NdDocDeps = {}): Promise<{ readonly ref: string } | { readonly problem: string }> {
+  try {
+    const desk = await deskOf({ dev: false, project: undefined }, io, deps);
+    const ref = folderOf(desk, documentIdIn(desk, url));
+    const found = await desk.gh(["api", `repos/${desk.repository}/contents/${ref}`, "--jq", ".[].name"], { timeoutMs: COMMAND_MS }).catch(() => null);
+    if (found !== null && found.code !== 0 && found.stderr.includes("HTTP 404")) throw notFound(url);
+    if (found?.code === 0 && !found.stdout.split("\n").includes(FILE_NAMES.html)) return { problem: `HTML の共有文書ではないので、モックとして開けません: ${url}` };
+    return { ref };
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return { problem: error.message };
+  }
+}
+
 /** 置き場が今も private か（I40）。確かめられなければ止める。push の前に必ず通す */
 async function mustBePrivate({ gh, repository }: Desk): Promise<void> {
   const result = await gh(["api", `repos/${repository}`, "--jq", ".visibility"], { timeoutMs: COMMAND_MS });

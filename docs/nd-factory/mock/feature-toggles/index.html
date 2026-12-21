@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SaaS 管理のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624);
+  --hover: light-dark(#ebe7db, #3a3936); --danger: light-dark(#b42318, #ff9b94);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, h3, p, ul { margin: 0 }
+ul { padding: 0; list-style: none }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 16px; background: #2b2a27; color: #f9fafb }
+.tools h1 { font-size: 14px }
+.tools label { display: flex; align-items: center; gap: 6px }
+.tools select { min-height: 32px; font: inherit }
+.tools p { flex-basis: 100%; color: #d6d3c8; font-size: 12px }
+
+#main { display: flex; justify-content: center; padding: 16px }
+.frame { display: grid; grid-template-columns: 200px 1fr; width: 1024px; max-width: 100%; min-height: 640px; border: 1px solid var(--border); background: var(--ground) }
+[data-view=phone] .frame { grid-template-columns: 1fr; grid-template-rows: auto 1fr; width: 390px }
+@media (max-width: 639px) { #main { padding: 0 } .frame { grid-template-columns: 1fr; grid-template-rows: auto 1fr; border-inline: 0 } }
+
+nav.areas { padding: 12px 8px; border-right: 1px solid var(--border); background: var(--side) }
+[data-view=phone] nav.areas { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border) }
+@media (max-width: 639px) { nav.areas { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border) } }
+nav.areas a { display: block; padding: 8px 12px; border-radius: 8px; color: var(--text); text-decoration: none; white-space: nowrap }
+nav.areas a[aria-current=page] { background: var(--hover); font-weight: 600 }
+
+.page { display: grid; align-content: start; gap: 16px; padding: 16px 24px }
+[data-view=phone] .page { padding: 16px 12px }
+.page > header { display: grid; gap: 4px }
+.page h2 { font-size: 20px }
+.kind { color: var(--muted); font-size: 13px }
+.items { display: flex; gap: 4px; flex-wrap: wrap }
+.items button { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer }
+.items button[aria-current=true] { border-color: var(--pri); color: var(--pri); font-weight: 600 }
+
+.card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface) }
+.row { display: flex; align-items: center; gap: 12px }
+.row .grow { flex: 1; display: grid; gap: 2px }
+.name { font-family: ui-monospace, monospace; font-size: 13px; overflow-wrap: anywhere }
+.note { color: var(--muted); font-size: 13px }
+.tag { display: inline-block; padding: 0 8px; border-radius: 10px; background: var(--hover); font-size: 12px }
+.warn { color: var(--muted); font-size: 13px }
+.error { color: var(--danger); font-size: 13px }
+
+.switch { flex: none; position: relative; width: 52px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer }
+.switch::before { content: ""; position: absolute; inset: 10px 4px; border-radius: 12px; background: var(--border) }
+.switch::after { content: ""; position: absolute; top: 13px; left: 7px; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); transition: left .15s }
+.switch[aria-checked=true]::before { background: var(--pri) }
+.switch[aria-checked=true]::after { left: 27px }
+@media (prefers-reduced-motion: reduce) { .switch::after { transition: none } }
+
+button.text { justify-self: start; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--pri); font: inherit; cursor: pointer }
+button.text:hover { background: var(--hover) }
+button.main { min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--pri); color: var(--onpri); font: inherit; cursor: pointer }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.pick input { flex: 1 1 200px; min-height: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--ground); color: var(--text); font: inherit }
+.pick select { min-height: 44px; font: inherit }
+.list li { display: flex; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--border) }
+.list li:first-child { border-top: 0 }
+.list li > span { flex: 1; overflow-wrap: anywhere }
+.history li { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--border) }
+.history li:first-child { border-top: 0 }
+</style>
+</head>
+<body>
+<div class="tools">
+  <h1>SaaS 管理のモック</h1>
+  <label>利用者 <select id="role">
+    <option value="owner">SaaS オーナー</option>
+    <option value="member">SaaS オーナーでない人</option>
+  </select></label>
+  <label>環境の種類 <select id="env"><option value="development">開発</option><option value="production">本番</option></select></label>
+  <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">スマートフォン（390 px）</option></select></label>
+  <label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label>
+  <p>値は作り物で、読み込み直すと戻る。利用者を指す欄は、ID「usr_alice」かメールアドレス「alice@example.com」で当たる。実際のフロントにはこの帯を出さない。設計は docs/nd-factory/feature-toggles.md にある。</p>
+</div>
+<main id="main">
+  <section class="frame" aria-label="設定">
+    <nav class="areas" aria-label="設定の区分" id="areas"></nav>
+    <div class="page" id="page"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const role = params.get("role") ?? "owner";
+const env = params.get("env") ?? "development";
+const view = params.get("view") ?? "pc";
+const color = params.get("color") ?? "light";
+let item = params.get("item") ?? "flags";
+for (const [id, value] of [["role", role], ["env", env], ["view", view], ["color", color]]) {
+  $(id).value = value;
+  $(id).onchange = () => { params.set(id, $(id).value); location.search = params.toString(); };
+}
+document.body.dataset.view = view;
+document.documentElement.dataset.color = color;
+
+// 作り物のデータ。実際は saas_flags.list・saas_owners.list・saas_audit_records.list が返す
+const PEOPLE = { usr_me: "あなた（山田）", usr_alice: "Alice", usr_bob: "Bob" };
+const EMAIL = { "alice@example.com": "usr_alice", "bob@example.com": "usr_bob" };
+const flags = [
+  { name: "notice.web_push", text: "Web Push の通知を送る", kind: "運用", global: false, users: { usr_me: true } },
+  { name: "notice.slack", text: "Slack の通知を送る", kind: "運用", global: false, users: {} },
+  { name: "voice_input", text: "会話の入力欄の音声入力", kind: "リリース", global: false, users: {}, until: "2027-03-20" },
+];
+const owners = ["usr_me", "usr_bob"];
+const records = [{ who: "移行", what: "notice.web_push: 利用者 あなた（山田） を On にした", at: "2026-12-21 09:00" }];
+let open = null;
+let message = "";
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const find = (value) => PEOPLE[value.trim()] ? value.trim() : EMAIL[value.trim().toLowerCase()] ?? null;
+const now = () => new Date().toISOString().slice(0, 16).replace("T", " ");
+const log = (what) => records.unshift({ who: PEOPLE.usr_me, what, at: now() });
+const onOff = (v) => (v ? "On" : "Off");
+
+const drawAreas = () => {
+  const areas = ["アカウント", "自分のマシン", "チーム", "ndf設定"];
+  if (role === "owner") areas.push("SaaS 管理");
+  $("areas").innerHTML = areas.map((a) => `<a href="#" ${a === "SaaS 管理" ? 'aria-current="page"' : ""}>${a}</a>`).join("");
+};
+
+const flagsHtml = () => flags.map((f, i) => {
+  const count = Object.keys(f.users).length;
+  const users = Object.entries(f.users).map(([id, v]) => `<li><span>${esc(PEOPLE[id])}: ${onOff(v)}</span><button class="text" data-unset="${i}" data-user="${id}">外す</button></li>`).join("");
+  return `<li class="card" data-flag="${esc(f.name)}">
+    <div class="row">
+      <div class="grow"><span>${esc(f.text)}</span><span class="name">${esc(f.name)}</span>
+        <span class="note"><span class="tag">${f.kind}</span> 利用者ごとの設定 ${count} 件${f.until ? ` ・片付けの期限 ${f.until}` : ""}</span></div>
+      <button class="switch" role="switch" aria-checked="${f.global}" data-flip="${i}"><span class="hidden">${esc(f.text)}（全体）</span></button>
+    </div>
+    ${f.kind === "運用" ? '<p class="warn">On の間に送った通知は取り消せません。</p>' : ""}
+    <button class="text" data-open="${i}" aria-expanded="${open === i}">${open === i ? "利用者ごとの設定を閉じる" : "利用者ごとの設定"}</button>
+    ${open === i ? `<ul class="list">${users || '<li><span class="note">ありません。全体の値が効きます。</span></li>'}</ul>
+      <form class="pick" data-add="${i}"><label class="hidden" for="who${i}">利用者の ID かメールアドレス</label>
+        <input id="who${i}" placeholder="利用者の ID かメールアドレス" autocomplete="off">
+        <label class="hidden" for="val${i}">値</label><select id="val${i}"><option value="on">On</option><option value="off">Off</option></select>
+        <button class="main">足す</button></form>` : ""}
+  </li>`;
+}).join("");
+
+const ownersHtml = () => `<div class="card"><ul class="list">${owners.map((id) => `<li><span>${esc(PEOPLE[id])}${id === "usr_me" ? " ・あなた" : ""}</span><button class="text" data-remove="${id}">外す</button></li>`).join("")}</ul>
+  <form class="pick" id="addOwner"><label class="hidden" for="owner">利用者の ID かメールアドレス</label><input id="owner" placeholder="利用者の ID かメールアドレス" autocomplete="off"><button class="main">SaaS オーナーにする</button></form></div>`;
+
+const historyHtml = () => `<ul class="card history">${records.map((h) => `<li><span>${esc(h.what)}</span><span class="note">${esc(h.who)} ・${h.at}</span></li>`).join("")}</ul>`;
+
+const draw = () => {
+  drawAreas();
+  if (role !== "owner") {
+    $("page").innerHTML = '<header><h2>アカウント</h2><p class="note">SaaS 管理の区分は、SaaS オーナーにだけ出る。URL を直に開いた人は最初のページへ移す。</p></header>';
+    return;
+  }
+  const tabs = [["flags", "フィーチャートグル"], ["owners", "SaaS オーナー"], ["history", "操作の記録"]];
+  $("page").innerHTML = `<header><h2>SaaS 管理</h2><p class="kind">この環境: ${env === "production" ? "本番" : "開発"}</p></header>
+    <div class="items" role="group" aria-label="項目">${tabs.map(([k, t]) => `<button data-item="${k}" aria-current="${item === k}">${t}</button>`).join("")}</div>
+    <p id="message" role="status" class="${message.startsWith("!") ? "error" : "note"}">${esc(message.replace(/^!/, ""))}</p>
+    ${item === "flags" ? `<ul style="display:grid;gap:8px">${flagsHtml()}</ul>` : item === "owners" ? ownersHtml() : historyHtml()}`;
+};
+
+$("page").addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  // 送るボタンは submit で扱う。ここで描き直すと、フォームが外れて送られない
+  if (!t || t.closest("form") !== null) return;
+  if (t.dataset.item) { item = t.dataset.item; message = ""; params.set("item", item); window.history.replaceState(null, "", `?${params}`); }
+  if (t.dataset.flip) { const f = flags[+t.dataset.flip]; f.global = !f.global; log(`${f.name}: 全体を ${onOff(f.global)} にした`); message = `${f.text}を全体で ${onOff(f.global)} にしました。`; }
+  if (t.dataset.open) { open = open === +t.dataset.open ? null : +t.dataset.open; }
+  if (t.dataset.unset) { const f = flags[+t.dataset.unset]; delete f.users[t.dataset.user]; log(`${f.name}: 利用者 ${PEOPLE[t.dataset.user]} の設定を外した`); message = "利用者の設定を外しました。全体の値が効きます。"; }
+  if (t.dataset.remove) {
+    if (owners.length === 1) { message = "!最後の SaaS オーナーは外せません。先に別の人を SaaS オーナーにしてください。"; }
+    else { owners.splice(owners.indexOf(t.dataset.remove), 1); log(`SaaS オーナーから ${PEOPLE[t.dataset.remove]} を外した`); message = `${PEOPLE[t.dataset.remove]} を SaaS オーナーから外しました。`; }
+  }
+  draw();
+});
+$("page").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const form = e.target;
+  if (form.dataset.add) {
+    const i = +form.dataset.add;
+    const id = find(form.querySelector("input").value);
+    if (id === null) message = "!見つかりません。利用者の ID か、確認済みのメールアドレスを入れてください。";
+    else { const v = form.querySelector("select").value === "on"; flags[i].users[id] = v; log(`${flags[i].name}: 利用者 ${PEOPLE[id]} を ${onOff(v)} にした`); message = `${PEOPLE[id]} に ${onOff(v)} を足しました。`; }
+  } else {
+    const id = find($("owner").value);
+    if (id === null) message = "!見つかりません。利用者の ID か、確認済みのメールアドレスを入れてください。";
+    else if (owners.includes(id)) message = `${PEOPLE[id]} はもう SaaS オーナーです。`;
+    else { owners.push(id); log(`${PEOPLE[id]} を SaaS オーナーにした`); message = `${PEOPLE[id]} を SaaS オーナーにしました。`; }
+  }
+  draw();
+});
+draw();
+</script>
+</body>
+</html>

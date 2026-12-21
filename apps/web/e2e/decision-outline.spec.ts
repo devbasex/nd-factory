@@ -130,6 +130,26 @@ test("取り次ぎの資料がある質問は、5 つを先に出し、元の資
   await readable(page, detail, RELAYED, relay.decide);
 });
 
+/** 取り次ぎの資料を付けた設計の承認 */
+const relayedDesign = (over: Row): Row => ({
+  ...detailOf("design"),
+  relay: { ...(RELAYED["relay"] as Row), options: [{ label: "承認する", description: "実装が始まる", word: "approved" }, { label: "直してから", description: "設計が直される", word: "request_changes" }], recommendation: { option: "承認する", reason: "モックのとおりに作れる。" }, ...over },
+});
+
+test("設計の承認の取り次ぎの資料は、読む資料の先頭に、共有文書に出したモックを開くリンクを出す（#1698）", async ({ page }) => {
+  const [project, doc] = ["prj_01890a5d-ac96-774b-bcce-0000000000b1", "doc_01890a5d-ac96-774b-bcce-0000000000d1"];
+  const mock = { kind: "mock", ref: `${project}/${doc}`, title: "パネルのモック", command: null, note: "分ける・まとめるを試せる", url: null, excerpt: "", clipped: false, redacted: false };
+  const detail = await open(page, relayedDesign({ evidence: [mock, ...(RELAYED["relay"] as { evidence: Row[] }).evidence] }));
+  const first = detail.locator('[data-outline="documents"] > ol > li').first();
+  await expect(first.getByRole("link", { name: "パネルのモック" })).toHaveAttribute("href", `/p/${project}/docs?doc=${doc}`);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test("モックの無い設計の承認の取り次ぎの資料は、読む資料の先頭に、無いことと理由を出す（#1698）", async ({ page }) => {
+  const detail = await open(page, relayedDesign({ no_mock: "見た目を変えない設計" }));
+  await expect(detail.locator('[data-outline="documents"] > ol > li').first()).toHaveText("モックはありません（見た目を変えない設計）");
+});
+
 /** 取り次ぎの資料の読む資料だけを替えた依頼 */
 const withEvidence = (evidence: readonly Row[]): Row => ({ ...RELAYED, relay: { ...(RELAYED["relay"] as Row), evidence } });
 const SHA = "0a1b2c3d".repeat(5);
