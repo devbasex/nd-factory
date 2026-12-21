@@ -47,7 +47,7 @@ flowchart LR
 | 確かめること | 合わないとき |
 | --- | --- |
 | `metrics.status_version` が、読める値か | 進みを訳さず、読めないと示す。`ndf supervisor --status` なら、承認を無いと読まず、読めないと示す（[結果の訳し方](runner.md#結果の訳し方)） |
-| `ndf --version` が、[答えを打てる版](runner.md#答えを打てる版) か | `answer_unavailable`。画面からの答えだけを打たない |
+| `ndf --version` が、[答えを打てる版](runner.md#答えを打てる版) か | `answer_unavailable`。フロントからの答えだけを打たない |
 
 ## 異常系
 
