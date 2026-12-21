@@ -503,6 +503,8 @@ const localInputColumns = {
   answers: inputAnswers,
   // 応答の停止にだけ付く
   interrupt: z.literal(true).optional(),
+  // 許す命令（session-commands.ts）の形で、会話の builtins に載っている文にだけ付く。nd ランタイムが端末へ打ち込む
+  command: z.literal(true).optional(),
   // エージェントが組んだ会話の文にだけ付く
   origin: inputOrigin.optional(),
   // 会話の文にだけ付く、送った時点の持ち主の呼び名

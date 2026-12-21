@@ -1,6 +1,7 @@
 import { INPUT_BATCH_MAX, inputResultsRequest, inputsRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { acceptsScreenInput, type InputImage, localInputCodec, localInputWithImagesCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { acceptsScreenInput, type InputImage, isSessionContainer, localInputCodec, localInputWithImagesCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -109,7 +110,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
   };
 }
 
-type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "images" | "origin">;
+type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "command" | "images" | "origin">;
 type Refused = { readonly ok: false; readonly result: HandlerOutput["result"] };
 type OpenSession = { readonly ok: true; readonly machine: MachineRow; readonly session: LocalSessionRow };
 const refuse = (status: number, reason: string): Refused => ({ ok: false, result: { ok: false, status, reason } });
@@ -172,6 +173,12 @@ async function inputImagesOf(deps: LocalDeps, ctx: HandlerContext, machine: Mach
   return images === null ? refuse(409, "image_mismatch") : { ok: true, images };
 }
 
+// 人が書いた文が許す命令の形で、その会話の nd ランタイムが打てると知らせた命令（commands.builtins）か。ほかの / の文と ! の文は、ふつうの文として渡す
+const isAllowedCommand = (session: LocalSessionRow, answers: readonly string[]): boolean => {
+  const parsed = answers.length === 1 ? parseBuiltinCommand(answers[0] ?? "") : null;
+  return parsed !== null && isSessionContainer(session.container_id) && session.commands?.builtins.includes(parsed.command) === true;
+};
+
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
 export function localInputsCreateHandler(deps: LocalDeps): Handler {
   return async (item, ctx) => {
@@ -188,7 +195,7 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
     if (!open.ok) return { result: open.result, writes: [] };
     if (questionId !== null && open.session.open_questions?.includes(questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
     if (await refusesConsultation(deps, ctx, open)) return { result: { ok: false, status: 409, reason: "repository_not_private" }, writes: [] };
-    if (imageIds.length === 0) return await createInput(ctx, open, { question_id: questionId, answers, ...withOrigin });
+    if (imageIds.length === 0) return await createInput(ctx, open, { question_id: questionId, answers, ...withOrigin, ...(questionId === null && origin === undefined && isAllowedCommand(open.session, answers) ? { command: true as const } : {}) });
     const checked = await inputImagesOf(deps, ctx, open.machine, imageIds);
     return checked.ok ? await createInput(ctx, open, { question_id: null, answers, images: checked.images, ...withOrigin }) : { result: checked.result, writes: [] };
   };
@@ -249,13 +256,15 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
       waiting.add(key);
+      // 命令の印を読めない前の版は、命令を文として hook へ置いてしまうので渡さない。入力の順を守るため、同じ会話の次の文も命令が終わるまで待つ
+      if (row.command === true && parsed.data.commands !== true) return false;
       return row.images === undefined || images !== null;
     })
     .slice(0, INPUT_BATCH_MAX);
   const ownerName = rows.findLast((row) => row.owner_name !== undefined)?.owner_name;
   const inputs = await Promise.all(
     rows.map(async (row) => {
-      const { input_id, container_id, session_id, question_id, answers, interrupt, origin, state } = row;
+      const { input_id, container_id, session_id, question_id, answers, interrupt, command, origin, state } = row;
       return {
         input_id,
         container_id,
@@ -264,6 +273,7 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
         answers,
         ...(row.images === undefined || images === null ? {} : { images: await imagesForMachine(images, row) }),
         ...(interrupt === undefined ? {} : { interrupt }),
+        ...(command === undefined ? {} : { command }),
         ...(origin === undefined ? {} : { origin }),
         state,
       };

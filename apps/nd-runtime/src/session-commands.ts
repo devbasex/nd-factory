@@ -1,4 +1,5 @@
-import { SESSION_SKILLS_MAX, SKILL_DESCRIPTION_MAX, type SessionCommands, type SessionSkill, skillName } from "@nd-factory/contracts/session-commands";
+import type { InputResult, MachineInput } from "@nd-factory/contracts/machine-endpoint";
+import { BUILTIN_COMMANDS, type BuiltinCommand, SESSION_SKILLS_MAX, SKILL_DESCRIPTION_MAX, type SessionCommands, type SessionSkill, skillName } from "@nd-factory/contracts/session-commands";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 
@@ -62,10 +63,59 @@ export function skillsOfReads(reads: readonly ReadLog[], convs: readonly LogOwne
 type Listed = { readonly containerId: string; readonly role: string };
 
 /**
- * 会話の使える命令。Skill の起動の案内が届くのは、セッションのコンテナの人が話す会話だけなので、ほかの会話と、
- * まだ `skill_listing` の行を読んでいない会話は null（送らない）。組み込みの命令は、端末へ打ち込む道ができるまで載せない
+ * 会話の使える命令。Skill の起動の案内が届き、端末へ打ち込めるのは、セッションのコンテナの人が話す会話だけなので、ほかの会話と、
+ * まだ `skill_listing` の行を読んでいない会話は null（送らない）。組み込みの命令は、許す命令のすべて
  */
 export function commandsOf({ containerId, role }: Listed, skills: readonly SessionSkill[] | undefined): SessionCommands | null {
   if (skills === undefined || role !== "organizer" || !isSessionContainer(containerId)) return null;
-  return { skills: [...skills], builtins: [] };
+  return { skills: [...skills], builtins: [...BUILTIN_COMMANDS] };
+}
+
+// ---- 許す命令を端末へ打ち込む（machine-inputs.md の「端末へ打ち込む決まり」） ----
+
+/** 会話ログの要約の区切りの行の目印 */
+const COMPACTED = '"subtype":"compact_boundary"';
+
+/** 読めた会話ログの増えた分のうち、要約の区切りの行が載った本体の会話。持ち主の結び方は skillsOfReads と同じ */
+export function compactedOfReads(reads: readonly ReadLog[], convs: readonly LogOwner[]): { containerId: string; sessionId: string }[] {
+  return reads.flatMap((read) => {
+    const conv = convs.find((one) => one.path === read.path && one.sub === undefined);
+    return conv === undefined || !Buffer.from(read.body, "base64").toString("utf8").includes(COMPACTED) ? [] : [{ containerId: conv.containerId, sessionId: conv.sessionId }];
+  });
+}
+
+/** 打った命令。at は打った時刻（ミリ秒） */
+export type TypedCommand = { readonly command: BuiltinCommand; readonly at: number };
+
+/** 打った後、動いたと見えるまで待つ長さ（ミリ秒）。要約は長くかかる */
+export const COMMAND_RESULT_WAIT_MS = 600_000;
+
+/**
+ * 命令の入力 1 つの今の様子。terminal は渡す前の入力の端末の様子（gone は渡す先の会話が無い）。claimed は、この nd ランタイムが claimed を記した入力か。
+ * compactedAt は打った会話に要約の区切りが最後に載った時刻、clearedAt は同じコンテナで新しいオーガナイザーの会話が最後に始まった時刻
+ */
+export type CommandSituation = {
+  readonly terminal: "ready" | "wait" | "draft" | "gone";
+  readonly claimed: boolean;
+  readonly typed: TypedCommand | undefined;
+  readonly compactedAt: number | undefined;
+  readonly clearedAt: number | undefined;
+  readonly now: number;
+};
+
+/**
+ * 命令の入力の次の一歩。report はサーバーへ返す結果、type は端末へ打つ、wait は何もしない。
+ * 渡す前は、打てる端末なら claimed を記す。書きかけがあれば待たずに届いていないと返す。claimed を記した後に 1 度だけ打ち、打った後は打ち直さない。
+ * 起こし直して、打ったかが分からない claimed の入力は、届いたか確かめられないと返す
+ */
+export function commandStep(input: Pick<MachineInput, "state">, s: CommandSituation): { kind: "report"; result: Omit<InputResult, "input_id"> } | { kind: "type" } | { kind: "wait" } {
+  const report = (state: InputResult["state"], failure?: InputResult["failure"]) => ({ kind: "report" as const, result: { state, ...(failure === undefined ? {} : { failure }) } });
+  if (input.state === "pending") {
+    if (s.terminal === "gone" || s.terminal === "draft") return report("failed", "not_delivered");
+    return s.terminal === "ready" ? report("claimed") : { kind: "wait" };
+  }
+  if (s.typed === undefined) return s.claimed ? { kind: "type" } : report("failed", "unconfirmed");
+  const seen = s.typed.command === "compact" ? s.compactedAt : s.clearedAt;
+  if (seen !== undefined && seen >= s.typed.at) return report("delivered");
+  return s.now - s.typed.at >= COMMAND_RESULT_WAIT_MS ? report("failed", "unconfirmed") : { kind: "wait" };
 }
