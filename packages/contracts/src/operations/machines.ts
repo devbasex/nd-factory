@@ -218,7 +218,7 @@ export const MACHINE_OPERATIONS = [
     item: itemWith(NO_FIELDS, { machine_id: idOf("mch") }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), version: z.string().min(1).max(64) })),
-    // 入れる新しい版が無いか、この PC の版が画面からの更新を受けられない
+    // 入れる新しい版が無いか、この PC の版がフロントからの更新を受けられない
     reasons: [{ code: "runtime_update_unavailable", when: "always", status: 409 }],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, version: "0.2.2" } }], edge: [] },
   }),

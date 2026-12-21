@@ -103,7 +103,7 @@ sequenceDiagram
 
 ### 手元の会話を読み、問いに答え、文を送る流れ
 
-コンテナの中の Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、フロントが 2 秒ごとに読んで解釈する。フロントの答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、hook へ渡す。手順は [会話が届くまで](detail/machine-conversations.md#会話が届くまで)・[フロントから問いに答える](detail/machine-inputs.md#画面から問いに答える)・[フロントから会話へ文を送る](detail/machine-inputs.md#画面から会話へ文を送る) にある。
+コンテナの中の Claude Code の hook が会話の始まりを知らせ、nd ランタイムが会話ログの増えた分をそのまま API へ送り、フロントが 2 秒ごとに読んで解釈する。フロントの答えと文は逆の道を通る。API が保存して WebSocket で知らせ、nd ランタイムが取りに来て、hook へ渡す。手順は [会話が届くまで](detail/machine-conversations.md#会話が届くまで)・[フロントから問いに答える](detail/machine-inputs.md#フロントから問いに答える)・[フロントから会話へ文を送る](detail/machine-inputs.md#フロントから会話へ文を送る) にある。
 
 利用者のマシンへ外から接続しない。家や会社のネットワークに穴を開けずに使えるようにするためである。
 

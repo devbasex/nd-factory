@@ -60,14 +60,14 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 32 | 検証環境の画面の確かめ | [detail/verify-browser.md](detail/verify-browser.md) |
 | 33 | ミッションモードの最初の画面と切り替え | [detail/mission-mode.md](detail/mission-mode.md) |
 | 34 | 会話が届くまで | [detail/machine-conversations.md](detail/machine-conversations.md) |
-| 35 | 画面から会話へ届ける | [detail/machine-inputs.md](detail/machine-inputs.md) |
+| 35 | フロントから会話へ届ける | [detail/machine-inputs.md](detail/machine-inputs.md) |
 | 36 | セッションのコンテナ | [detail/session-containers.md](detail/session-containers.md) |
 | 37 | セッションのイメージ | [detail/session-images.md](detail/session-images.md) |
 | 38 | ndf run の進み具合とセッションのキュー | [detail/session-queues.md](detail/session-queues.md) |
 | 39 | 前のセッションから続ける | [detail/session-handoffs.md](detail/session-handoffs.md) |
 | 40 | 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
-| 41 | 画面からの認証 | [detail/machine-auth.md](detail/machine-auth.md) |
-| 42 | 画面からの更新 | [detail/runtime-update.md](detail/runtime-update.md) |
+| 41 | フロントからの認証 | [detail/machine-auth.md](detail/machine-auth.md) |
+| 42 | フロントからの更新 | [detail/runtime-update.md](detail/runtime-update.md) |
 | 43 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | 44 | 再起動と止める前の支度 | [detail/session-restarts.md](detail/session-restarts.md) |
 
