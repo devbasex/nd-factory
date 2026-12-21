@@ -940,6 +940,20 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, options: RELAY.options.map((o) => ({ ...o, word: "approved" as const })) } })])).toEqual([{ result: "refused", status: 400, reason: "item_invalid" }]);
   });
 
+  it("設計の承認は、モックのリンクも無い理由も無い資料と、差分にモックがあるのに無いと書いた資料と、ほかのプロジェクトのモックを断り、モックを先頭に置いた資料を受ける（#1698）", async () => {
+    const design = { step: "approve_design", issuer: "worker" as const, material: { ...MATERIAL, diff: "+++ b/docs/mock/panels/index.html" } };
+    const { w, id } = await held(design);
+    const options = [{ label: "承認する", description: "実装が始まる", word: "approved" as const }, { label: "直す", description: "設計が直される", word: "request_changes" as const }];
+    const relay = { ...RELAY, options, recommendation: { option: "承認する", reason: "モックのとおり" } };
+    const mock = (project: string) => ({ ...RELAY.evidence[0]!, kind: "mock" as const, ref: `${project}/doc_01890a5d-ac96-774b-bcce-0000000000d1`, title: "モック", url: null, excerpt: "" });
+    const refused = [{ result: "refused", status: 400, reason: "item_invalid" }];
+    expect(await w.triages([triage({ action: "escalate", relay })])).toEqual(refused);
+    expect(await w.triages([triage({ action: "escalate", relay: { ...relay, no_mock: "無い" } })])).toEqual(refused);
+    expect(await w.triages([triage({ action: "escalate", relay: { ...relay, evidence: [mock(`prj_${uuid(0xfff)}`)] } })])).toEqual(refused);
+    expect(await w.triages([triage({ action: "escalate", relay: { ...relay, evidence: [mock(PRJ), ...RELAY.evidence] } })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await detail(w, id)).toMatchObject({ gate: "design", relay: { evidence: [{ kind: "mock", ref: mock(PRJ).ref }, { kind: "issue" }] } });
+  });
+
   it("質問の取り次ぎの資料は、元の質問の選択肢に当たらない選択肢があれば断り、名前が元の選択肢と同じなら当たる先を省ける（#1489）", async () => {
     const { w, id } = await held();
     const unmatched = { ...RELAY, options: [RELAY.options[0]!, { label: "待つ", description: "1 週間遅れる", option: "あとで" }] };
@@ -984,7 +998,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.triages([answer])).toEqual([{ result: "refused", status: 403, reason: "human_only" }]);
     expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: false });
     const plain = RELAY.options.map(({ label, description }) => ({ label, description }));
-    const relay = !("step" in over) ? RELAY : { ...RELAY, options: [{ ...plain[0]!, word: "approved" as const }, { ...plain[1]!, word: "request_changes" as const }] };
+    const relay = !("step" in over) ? RELAY : { ...RELAY, no_mock: "見た目を変えない設計", options: [{ ...plain[0]!, word: "approved" as const }, { ...plain[1]!, word: "request_changes" as const }] };
     expect(await w.triages([triage({ action: "escalate", relay })])).toEqual([{ result: "recorded", question_id: null }]);
     expect(await detail(w, id)).toMatchObject({ answerable: true, triage_reason: "escalated" });
   });

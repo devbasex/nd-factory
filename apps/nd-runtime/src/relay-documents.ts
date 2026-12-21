@@ -3,7 +3,9 @@ import type { RelayEvidence } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
 import { type Content, contentReader, type Git } from "./relay-contents.ts";
+import type { Io } from "./io.ts";
 import { clonePathOf, readSessionProject } from "./session-project.ts";
+import { sharedMockRef } from "./shared-documents.ts";
 
 // 取り次ぎの資料の読む資料を、GitHub で開くリンクにする（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。中身は relay-contents.ts が実物から取る（#1506）。
 // URL は ref から作る。ファイルとコミットは、セッションのコンテナの中のクローンで実在を確かめ、確かめたコミットの SHA で指す。
@@ -20,6 +22,8 @@ export type DocumentResolver = {
   readonly commitOf: (repo: string, target: Exclude<DocumentTarget, { kind: "issue" }>) => Promise<{ readonly sha: string } | { readonly problem: string }>;
   /** 指す先の中身。sha は commitOf が確かめたコミット（Issue と PR は null）。取れなければ unavailable、見せる中身が無ければ直し方の文 */
   readonly contentOf: (repo: string, target: DocumentTarget, sha: string | null) => Promise<Content | { readonly problem: string }>;
+  /** モックの共有文書の URL が指すもの（`<プロジェクトの ID>/<文書の ID>`）。指せなければ直し方の文（#1698） */
+  readonly mockOf: (url: string) => Promise<{ readonly ref: string } | { readonly problem: string }>;
 };
 
 const REF_FORMS: Readonly<Record<string, string>> = {
@@ -48,11 +52,12 @@ const shaOf = async (git: Git, dir: string, rev: string): Promise<string | null>
  * セッションのリポジトリのクローンで確かめるもの。cloneOf はリポジトリのクローンの場所（既定は /work/<名前>）。
  * セッションに無いリポジトリのファイルとコミットは、確かめられないので断る
  */
-export function documentResolver(repositories: readonly { readonly github_repo: string; readonly primary: boolean }[], deps: { cloneOf?: (repo: string) => string; gh?: CommandRunner; clock?: Clock } = {}): DocumentResolver {
+export function documentResolver(repositories: readonly { readonly github_repo: string; readonly primary: boolean }[], mockOf: DocumentResolver["mockOf"], deps: { cloneOf?: (repo: string) => string; gh?: CommandRunner; clock?: Clock } = {}): DocumentResolver {
   const git = gitOf(createCommandRunner("git"));
   const cloneOf = deps.cloneOf ?? clonePathOf;
   const known = (repo: string): boolean => repositories.some((r) => r.github_repo.toLowerCase() === repo.toLowerCase());
   return {
+    mockOf,
     primary: repositories.find((r) => r.primary)?.github_repo ?? null,
     contentOf: contentReader({ git, gh: deps.gh ?? createCommandRunner("gh"), clock: deps.clock ?? createClock(), cloneOf }),
     commitOf: async (repo, target) => {
@@ -71,13 +76,17 @@ export function documentResolver(repositories: readonly { readonly github_repo: 
 }
 
 /** コンテナに置かれたプロジェクトの設定の写しから、確かめるものを作る。写しが無ければ、リポジトリを知らないもの */
-export async function sessionDocumentResolver(): Promise<DocumentResolver> {
-  return documentResolver((await readSessionProject())?.repositories ?? []);
+export async function sessionDocumentResolver(io: Io): Promise<DocumentResolver> {
+  return documentResolver((await readSessionProject())?.repositories ?? [], async (url) => await sharedMockRef(url, io));
 }
 
 /** 読む資料 1 件を、リンクと中身を持つ形にする。できなければ、場所と直し方の 1 行 */
 async function documentOf(e: DocumentInput, index: number, resolver: DocumentResolver): Promise<RelayEvidence | string> {
   const where = `evidence[${String(index)}].ref`;
+  if (e.kind === "mock") {
+    const mock = await resolver.mockOf(e.ref);
+    return "problem" in mock ? `${where}: ${mock.problem}` : { kind: "mock", ref: mock.ref, title: e.title, command: null, note: e.note, url: null, excerpt: "", clipped: false, redacted: false };
+  }
   const target = documentTargetOf(e.kind, e.ref);
   if (target === null) return `${where}: ${e.ref} を読めません。${e.kind} は ${REF_FORMS[e.kind] ?? "決まった形"} で書いてください`;
   const repo = target.repo ?? resolver.primary;

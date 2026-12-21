@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
-import { relayProblems } from "@nd-factory/contracts/relay-rules";
+import { designMockProblem, relayProblems } from "@nd-factory/contracts/relay-rules";
 import { askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
@@ -60,6 +60,8 @@ const USAGE = `使い方:
       evidence（読む資料を読む順に。kind・ref・title・note。kind は ${RELAY_DOCUMENT_KINDS.join("・")} のどれか。
       ref は owner/name#番号[:節の見出し]・owner/name:<パス>[:行[-行]]・owner/name@<SHA>。リンクと中身（変わるファイル・CI の結果・
       節や行の抜粋）は ref から取るので、url と抜粋は書かない。note に points と同じ文は書けない）
+      設計の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして置く。
+      モックが無ければ no_mock に無い理由を書く。どちらも無ければ断られる
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   nd-approvals escalate-failure <digest> --reason <人へ回す理由> --todo <人がすること>
@@ -82,6 +84,7 @@ const relayInput = z.strictObject({
   options: z.array(relayOption).min(2).max(4),
   free_text: z.boolean().optional(),
   evidence: z.array(documentInput).max(20).optional(),
+  no_mock: relayMaterial.shape.no_mock,
 });
 
 /** 違反の場所（例: `evidence[0].kind`）。根は「資料」 */
@@ -181,7 +184,7 @@ type TriageDeps = RelayWait & { relayRoot?: string; ledgerPath?: string; clock?:
  * 終了コード: 0 受けた・1 断られたか届かなかった・2 引数の誤り
  */
 export async function ndApprovalsTriageCommand(action: string, args: readonly string[], io: Io, deps: TriageDeps = {}): Promise<number> {
-  const item = await triageOf(action, args, async () => deps.resolver ?? (await sessionDocumentResolver()));
+  const item = await triageOf(action, args, async () => deps.resolver ?? (await sessionDocumentResolver(io)));
   if (typeof item === "string") {
     io.err(item);
     io.err(USAGE);
@@ -320,7 +323,8 @@ function unmatchedRelayText(item: PlacedTriage, askLabels: readonly string[] | n
 /**
  * サーバーの結果を、コンテナへ書く結果にする。取り下げを受けたら、NDF で取り下げられたかを結果にする。
  * issue は依頼の Issue（`owner/name#番号`。分からなければ null）で、コマンドが捌きの控えに書く。
- * askLabels は依頼の元の質問の選択肢の名前（質問でなければ null）で、取り次ぎの資料が断られたときに使える選択肢を添える
+ * askLabels は依頼の元の質問の選択肢の名前（質問でなければ null）で、取り次ぎの資料が断られたときに使える選択肢を添える。
+ * design は設計の承認の差分（設計の承認でなければ null）で、モックのリンクが無くて断られたときに直し方を添える（#1698）
  */
 export async function outcomeOf(
   item: PlacedTriage,
@@ -328,10 +332,11 @@ export async function outcomeOf(
   retract: (questionId: string, reason: string) => Promise<string | null>,
   issue: string | null = null,
   askLabels: readonly string[] | null = null,
+  design: { readonly diff: string | null } | null = null,
 ): Promise<TriageOutcome> {
   if (result === undefined) return { result: "failed", text: "サーバーの応答に結果が無かった" };
   if (result.result === "refused") {
-    const text = result.reason === "item_invalid" ? unmatchedRelayText(item, askLabels) : null;
+    const text = result.reason === "item_invalid" ? (unmatchedRelayText(item, askLabels) ?? (item.action === "escalate" && design !== null ? designMockProblem(item.relay, design.diff) : null)) : null;
     return text === null ? result : { ...result, text };
   }
   if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded", issue };
