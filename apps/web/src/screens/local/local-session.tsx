@@ -2,7 +2,7 @@ import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN, type InputOrigin } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createLogger } from "@nd-factory/core/log";
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -40,7 +40,7 @@ import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { sessionPath } from "./session-nav.tsx";
 import { ControlButtons, useSessionControl } from "./session-control.tsx";
 import { isWide, panelOf, panelTabs, PanelToggle, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
-import { EditorPanel, type EditorRequest } from "./editor-panel.tsx";
+import type { EditorRequest } from "./editor-panel.tsx";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
 import { usePanelWidth } from "./panel-width.ts";
 import { keptDrafts } from "./kept-draft.ts";
@@ -70,6 +70,9 @@ import { type SubagentSource } from "./tool-view.tsx";
 import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx";
 import { TranscriptDetailContext, useTranscriptDetail } from "./transcript-detail.ts";
 import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
+
+// エディターのパネル（CodeMirror 6）は、開いたときだけ読み込む。会話を開くまでに読む JS を増やさない（web-foundation.md の「性能の目標」）
+const EditorPanel = lazy(async () => ({ default: (await import("./editor-panel.tsx")).EditorPanel }));
 
 // R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「ページの置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
 // チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、この画面は単位を受けて描くだけにする
@@ -776,10 +779,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
   // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
   const narrow = useMedia("(max-width: 1023px)");
-  // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、画面から始めたセッションのコンテナで、
-  // 幅が 640 px 以上のときだけ。スマートフォンの幅では、ツリーと本文とターミナルが詰まって読めない（web-screens.md の「エディターのパネル」）
+  // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、画面から始めたセッションのコンテナのとき。
+  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-screens.md の「エディターのパネル」）
   const phoneWidth = useMedia(NARROW_MEDIA);
-  const editorAllowed = isSession && container !== null && machine !== null && !phoneWidth;
+  const editorAllowed = isSession && container !== null && machine !== null;
   const [editorRequest, setEditorRequest] = useState<EditorRequest | null>(null);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
@@ -1050,7 +1053,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             reload={feed.reload}
             panelToggle={<PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} />}
             editorButton={
-              editorAllowed ? (
+              editorAllowed && !phoneWidth ? (
                 <Button onClick={openEditorPanel} aria-pressed={panel === "editor"} data-part="editor-open">
                   {t("local.panel.editor")}
                 </Button>
@@ -1183,7 +1186,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               queue={isSession ? <QueuePanelBody waiting={approvals.waiting} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={location.search} opened={content} now={now} ordering={ordering} /> : null}
             />
           ) : panel === "editor" && container !== null ? (
-            <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+            <Suspense fallback={null}>
+              <EditorPanel client={client} machine={machine} container={container} working={session.state?.kind === "working"} request={editorRequest} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+            </Suspense>
           ) : panel === "talk" ? (
             // 実行の会話は読むだけにする。承認待ちの行も添えない（#1458）
             isSession ? <RunTalkBody key={new URLSearchParams(location.search).get("talk") ?? ""} client={client} place={{ machine_id: machineId, session_id: containerId }} queue={queueRow?.queue ?? null} talk={new URLSearchParams(location.search).get("talk")} search={location.search} halted={halted || beforeResume} nowMs={now} /> : null

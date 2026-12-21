@@ -783,6 +783,7 @@ describe("手元の問いに画面から答える（#400）", () => {
   const asking = (over: Row = {}): World => worldOf({ main: chunks([asked], 1000), session: sessionRow({ open_questions: [QUESTION], ...over }) });
   const option = (host: HTMLElement, label: string) => [...host.querySelectorAll(".nd-choice-item label")].find((l) => l.textContent === label)?.querySelector("input");
   const texts = (host: HTMLElement) => host.querySelectorAll('.nd-question-card .nd-field input');
+  const step = (host: HTMLElement) => host.querySelector('[data-part="question-step"]')?.textContent;
   // 送信中の記録のロックの名前は、時計と関係なく解ける要約値（crypto.subtle）で決まるので、本物の時間でも待つ
   const press = async (host: HTMLElement, name: string) => {
     click(buttonNamed(host, name));
@@ -820,10 +821,17 @@ describe("手元の問いに画面から答える（#400）", () => {
     expect(host.querySelector(".nd-local-top")!.textContent).toContain("要対応");
   });
 
-  it("開いている問いのカードに選択肢と答える欄が出て、選んで送ると、問いの順の答えが手元へ渡す前として出る", async () => {
+  it("開いている問いのカードに選択肢と答える欄が 1 問ずつ出て、選んで送ると、問いの順の答えが手元へ渡す前として出る（#1811）", async () => {
     const world = asking();
     const { host } = await openWith(world);
+    expect(step(host)).toBe("1 / 2");
+    expect(option(host, "API")).toBeUndefined();
+    expect(buttonNamed(host, "回答を送信")).toBeUndefined();
+    expect(buttonNamed(host, "1 つ戻る")).toBeUndefined();
     click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
+    expect(step(host)).toBe("2 / 2");
+    expect(option(host, "案 A")).toBeUndefined();
     click(option(host, "文書"));
     click(option(host, "API"));
     await press(host, "回答を送信");
@@ -854,7 +862,9 @@ describe("手元の問いに画面から答える（#400）", () => {
     await advance(0);
     expect(box?.value).toBe("「どちらにしますか」について質問です。");
     expect(document.activeElement).toBe(box);
-    click(asks()[1]);
+    click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
+    click(asks()[0]);
     await advance(0);
     expect(box?.value).toBe("「どちらにしますか」について質問です。\n「対象は」について質問です。");
     expect(sent(world)).toEqual([]);
@@ -869,19 +879,75 @@ describe("手元の問いに画面から答える（#400）", () => {
     click(option(host, "案 B"));
     expect((texts(host)[0] as HTMLInputElement).value).toBe("");
     typeInto(texts(host)[0], "別の案");
+    click(buttonNamed(host, "次へ"));
     click(option(host, "画面"));
-    typeInto(texts(host)[1], "設定");
+    typeInto(texts(host)[0], "設定");
     await press(host, "回答を送信");
     expect(sent(world).map((item) => item["answers"])).toEqual([["別の案", "画面, 設定"]]);
   });
 
-  it("答えていない問いが残れば送らずに文言を出す", async () => {
+  it("答えていない問いからは次へ進まずに文言を出し、答えると消えて進む", async () => {
     const world = asking();
     const { host } = await openWith(world);
+    click(buttonNamed(host, "次へ"));
+    expect(host.textContent).toContain("どの質問にも回答してください");
+    expect(step(host)).toBe("1 / 2");
     click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
+    expect(step(host)).toBe("2 / 2");
+    expect(host.textContent).not.toContain("どの質問にも回答してください");
     await press(host, "回答を送信");
     expect(host.textContent).toContain("どの質問にも回答してください");
     expect(sent(world)).toEqual([]);
+  });
+
+  it("「1 つ戻る」で前の問いの答えを直せ、後の問いの答えも残ったまま、全部の答えを 1 回で送る（#1811）", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
+    click(option(host, "文書"));
+    click(buttonNamed(host, "1 つ戻る"));
+    expect(step(host)).toBe("1 / 2");
+    expect(option(host, "案 A")?.checked).toBe(true);
+    click(option(host, "案 B"));
+    click(buttonNamed(host, "次へ"));
+    expect(option(host, "文書")?.checked).toBe(true);
+    await press(host, "回答を送信");
+    expect(sent(world).map((item) => item["answers"])).toEqual([["案 B", "文書"]]);
+  });
+
+  it("「おまかせ」は選んだ答えと書いた答えと一緒に選べず、AI が決めたものと分かる文で渡る（#1811）", async () => {
+    const world = asking();
+    const { host } = await openWith(world);
+    click(option(host, "案 A"));
+    click(option(host, "おまかせ"));
+    expect(option(host, "案 A")?.checked).toBe(false);
+    click(buttonNamed(host, "次へ"));
+    click(option(host, "API"));
+    typeInto(texts(host)[0], "設定");
+    click(option(host, "おまかせ"));
+    expect(option(host, "API")?.checked).toBe(false);
+    expect((texts(host)[0] as HTMLInputElement).value).toBe("");
+    click(option(host, "文書"));
+    expect(option(host, "おまかせ")?.checked).toBe(false);
+    click(option(host, "おまかせ"));
+    await press(host, "回答を送信");
+    const delegated = "おまかせ（AI が決めてください。決めたことは、AI が決めたこととして示してください）";
+    expect(sent(world).map((item) => item["answers"])).toEqual([[delegated, delegated]]);
+  });
+
+  it("問いが 1 つなら、番号も「次へ」も出さずにそのまま送れる", async () => {
+    const single = { questions: [INPUT.questions[0]] };
+    const id = `${localQuestionDigest(localQuestionsOf(single))}-1767000000000`;
+    const line = JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input: single }] } });
+    const world = worldOf({ main: chunks([line], 1000), session: sessionRow({ open_questions: [id] }) });
+    const { host } = await openWith(world);
+    expect(step(host)).toBeUndefined();
+    expect(buttonNamed(host, "次へ")).toBeUndefined();
+    click(option(host, "案 B"));
+    await press(host, "回答を送信");
+    expect(sent(world)).toMatchObject([{ question_id: id, answers: ["案 B"] }]);
   });
 
   it("渡す前の答えを取り下げると、もう一度答えられる", async () => {
@@ -896,7 +962,8 @@ describe("手元の問いに画面から答える（#400）", () => {
       await advance(0);
     }
     expect(withdrawn()?.item).toMatchObject({ machine_id: MACHINE, input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001" });
-    expect(buttonNamed(host, "回答を送信")).toBeDefined();
+    expect(option(host, "案 A")).toBeDefined();
+    expect(step(host)).toBe("1 / 2");
   });
 
   describe("書きかけを残す（#1040）", () => {
@@ -906,25 +973,29 @@ describe("手元の問いに画面から答える（#400）", () => {
       const world = asking();
       const first = await openAs(world);
       click(option(first.host, "案 B"));
-      typeInto(texts(first.host)[1]!, "補足");
+      click(buttonNamed(first.host, "次へ"));
+      typeInto(texts(first.host)[0]!, "補足");
       unmountAll();
       const { host } = await openAs(world);
       expect(option(host, "案 B")?.checked).toBe(true);
-      expect((texts(host)[1] as HTMLInputElement).value).toBe("補足");
+      click(buttonNamed(host, "次へ"));
+      expect((texts(host)[0] as HTMLInputElement).value).toBe("補足");
     });
 
     it("送った答えを取り下げて欄が戻っても、送る前の選びは出ない", async () => {
       const world = asking();
       const first = await openAs(world);
       click(option(first.host, "案 A"));
+      click(buttonNamed(first.host, "次へ"));
       click(option(first.host, "API"));
       await press(first.host, "回答を送信");
       expect(sent(world)).toHaveLength(1);
       world.inputs = world.inputs.map((input) => ({ ...input, state: "withdrawn" }));
       unmountAll();
       const { host } = await openAs(world);
-      expect(buttonNamed(host, "回答を送信")).toBeDefined();
       expect(option(host, "案 A")?.checked).toBe(false);
+      click(option(host, "案 A"));
+      click(buttonNamed(host, "次へ"));
       expect(option(host, "API")?.checked).toBe(false);
     });
   });
@@ -933,6 +1004,7 @@ describe("手元の問いに画面から答える（#400）", () => {
     const world = asking();
     const { host } = await openWith(world);
     click(option(host, "案 A"));
+    click(buttonNamed(host, "次へ"));
     click(option(host, "API"));
     world.session = sessionRow({ open_questions: [] });
     await press(host, "回答を送信");
@@ -951,6 +1023,7 @@ describe("手元の問いに画面から答える（#400）", () => {
       const { host } = await openWith(world);
       expect(host.textContent).toContain("どちらにしますか");
       expect(buttonNamed(host, "回答を送信")).toBeUndefined();
+      expect(buttonNamed(host, "次へ")).toBeUndefined();
       unmountAll();
     }
   });

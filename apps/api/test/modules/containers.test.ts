@@ -913,6 +913,21 @@ describe("ハートビート", () => {
     const reported = await send(e, { path: "/v1/machine/session_reports/create", body: { reports: [{ session_id: `ses_${uuid(1)}`, generation: 1, kind: "running" }] }, token, nonce: serverNonceOf(listed) });
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
   });
+
+  it("PC 本体のストレージの段階と空きを、一時停止の間も受けてマシンの行に残し、載せない前の版の nd ランタイムからは前の値を保つ（disk-space.md）", async () => {
+    const e = await newEnv();
+    const storage = { stage: "attention", reasons: ["free"], kind: "docker_desktop_mac", free_bytes: 55_000_000_000, total_bytes: 460_000_000_000, vdisk_bytes: 200_000_000_000, forecast_seconds: null, top: [{ name: "docker:Build Cache", bytes: 15_460_000_000 }], measured_at: "2026-12-21T00:00:00.000Z" };
+    const first = await send(e, { body: heartbeatBody({ paused: true, storage }, e.key) });
+    expect(first.statusCode).toBe(200);
+    const machineRow = () => e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"));
+    expect(machineRow()?.["storage"]).toEqual(storage);
+    const older = await send(e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect(older.statusCode).toBe(200);
+    expect(machineRow()?.["storage"]).toEqual(storage);
+    // 形の外の段階は、ハートビートごと断る（nd ランタイムは形を確かめてから載せる）
+    const bad = await send(e, { body: heartbeatBody({ storage: { ...storage, stage: "full" } }), token: bodyOf(older)["token"] as string, nonce: serverNonceOf(older) });
+    expect(bad.statusCode).toBe(400);
+  });
 });
 
 describe("セッションのキュー", () => {
