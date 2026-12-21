@@ -70,7 +70,7 @@ function bannedIn(text: string, words: readonly string[]): string[] {
 }
 
 describe("文書の一式 docs/nd-factory/", () => {
-  it("使わない語を、除外していない文書・新しいモック・画面のコードに書かない", () => {
+  it("使わない語を、除外していない文書・新しいモック・フロントのコードに書かない", () => {
     const settings = JSON.parse(readFileSync(join(ROOT, ".ndf", "glossary.json"), "utf8")) as GlossarySettings;
     const glossary = JSON.parse(readFileSync(join(ROOT, settings.source), "utf8")) as Glossary;
     const { paths, banned } = settings.check;
