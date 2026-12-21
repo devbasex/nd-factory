@@ -2,6 +2,24 @@
   "$schema": "https://raw.githubusercontent.com/devbasex/ai-plugins/main/plugins/ndf/skills/development-workflow/schemas/project.schema.json",
   "version": 1,
   "phase": "initial",
+  "workflow": {
+    "regenerate": [
+      {
+        "paths": ["package-lock.json"],
+        "command": "npm install --package-lock-only"
+      },
+      {
+        "paths": [
+          "packages/contracts/generated/**",
+          "packages/contracts/schema/settings.schema.json",
+          "infra/settings.example.json",
+          "apps/web/src/ui/tokens.generated.css",
+          "apps/web/src/routes/route-operations.generated.ts"
+        ],
+        "command": "npm run generate"
+      }
+    ]
+  },
   "test": {
     "strategy": "local-full",
     "suites": [
