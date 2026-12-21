@@ -1439,12 +1439,13 @@ describe("コンテナに渡すもの（I29）", () => {
       expect(text).not.toContain(root);
       expect(text).not.toContain("/var/run/docker.sock");
       const values = (name: string) => args.flatMap((arg, i) => (arg === name ? [args[i + 1]] : []));
-      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web|NDF_ASK_SCREEN=1)$/);
+      // PC 本体の空きのファイルは、自分の分だけをマウントした共有ディレクトリの中（disk-space.md の「NDF との受け渡し」）
+      for (const env of values("--env")) expect(env).toMatch(/^(?:NDF_MACHINE=nd-0000000000a1|ND_RELAY_CONTAINER_NAME=web|NDF_ASK_SCREEN=1|NDF_HOST_DISK_FILE=\/nd-relay\/ses_[0-9a-f-]+\/host-disk\.json)$/);
       for (const mount of values("--mount")) expect(mount).toMatch(/^type=volume,src=nd-[A-Za-z0-9_-]+,dst=\//);
       for (const flag of ["-v", "--volume", "--privileged", "-p", "--publish", "--env-file"]) expect(args).not.toContain(flag);
     }
     const container = sessionCreates(docker)[0] ?? [];
-    expect(container).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "no-new-privileges"]));
+    expect(container).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "no-new-privileges", `NDF_HOST_DISK_FILE=/nd-relay/${instruction().session_id}/host-disk.json`]));
     const sources = container.flatMap((arg, i) => (arg === "--mount" ? [/src=([^,]+)/.exec(container[i + 1] ?? "")?.[1]] : []));
     expect(new Set(sources)).toEqual(new Set([NAMES.work, NAMES.auth, "nd-relay"]));
     // 登録の token は、exec の引数にも標準入力にも無い
