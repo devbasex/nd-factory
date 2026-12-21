@@ -78,7 +78,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "force" | "stop_left" | "consultation">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_placed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "standby_at" | "force" | "stop_left" | "consultation">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
@@ -101,7 +101,8 @@ function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" 
   const next = { ...interrupted, ...run, ...cut, problem: null, unsaved: null, confirmed: null, generation: row.generation + 1, ...patch };
   // 再起動の途中に別の指示（停止・削除など）を出したら、止まった後に再開しない。強制の印は、強制でない指示で消す
   // 前に止めたときの支度の残りは、次の指示で消す
-  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : []), ...(row.stop_left === undefined ? [] : ["stop_left" as const])];
+  // 待機モードの印は、次の指示で消す（再開の手順がコンテナの中の印を消し、nd ランタイムが知らせ直す）
+  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : []), ...(row.stop_left === undefined ? [] : ["stop_left" as const]), ...(row.standby_at === undefined ? [] : ["standby_at" as const])];
   const kept = Object.fromEntries(Object.entries(row).filter(([key]) => !(removes as string[]).includes(key))) as SessionContainerRow;
   return accepted({ ...kept, ...next }, [patched(row, next, now, removes)]);
 }
@@ -157,7 +158,7 @@ function listHandler(deps: LocalDeps): Handler {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
       if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
-    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, force, secret_ids, live_secrets, project_image, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
+    const items = rows.flat().map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, live_secrets, project_image, state, step, problem, unsaved, stop_left, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -174,6 +175,7 @@ function listHandler(deps: LocalDeps): Handler {
       ...(queue_order === undefined ? {} : { queue_order }),
       ...(resumed_at === undefined ? {} : { resumed_at }),
       ...(restart_at === undefined ? {} : { restarting: true as const }),
+      ...(state === "running" && typeof standby_at === "string" ? { standby_at } : {}),
       ...(force === true && (state === "stopping" || state === "deleting") ? { force } : {}),
       ...(secret_ids === undefined || secret_ids.length === 0 ? {} : { secret_ids }),
       ...(live_secrets === true ? { live_secrets } : {}),
@@ -659,10 +661,11 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
   let conversations: readonly LocalSessionRow[] | undefined;
   for (const row of sessions === undefined ? [] : rows) {
     if (seatless.has(row.session_id) || row.instruction !== null) continue;
-    const actual = sessions?.find((s) => s.session_id === row.session_id)?.state;
+    const reported = sessions?.find((s) => s.session_id === row.session_id);
+    const actual = reported?.state;
     if (row.state === "failed" && actual === "running") conversations ??= await readSessions(db, machineId);
-    const patch = actualPatch(row, actual, conversations ?? [], nowMs);
-    if (patch !== null) await write(db, patched(row, patch, now));
+    const patch = { ...actualPatch(row, actual, conversations ?? [], nowMs), ...standbyPatch(row, reported?.standby_at) };
+    if (Object.keys(patch).length > 0) await write(db, patched(row, patch, now));
   }
   return seatless.size > 0 || rows.some((row) => row.instruction !== null);
 }
@@ -696,6 +699,9 @@ function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | u
   if ((row.state !== "running" && row.state !== "stopped") || actual === row.state) return null;
   return actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual };
 }
+
+/** 待機モードの知らせ（#1568）を行に合わせる値。知らせていない（前の版か、まだ確かめていない）か、同じなら何もしない */
+const standbyPatch = (row: SessionContainerRow, reported: string | null | undefined): Patch | null => (reported === undefined || (row.standby_at ?? null) === reported ? null : { standby_at: reported });
 
 // 今の会話が、最後に始めるか再開した後に始まり、終わっていないか。止める前の会話は数えない
 function isConversationLive(row: SessionContainerRow, conversations: readonly LocalSessionRow[], nowMs: number): boolean {

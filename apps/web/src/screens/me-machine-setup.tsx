@@ -217,7 +217,6 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
 
 const OS_LABEL: Record<Os, MessageKey> = { macos: "screens.me.setup.os.macos", linux: "screens.me.setup.os.linux", wsl: "screens.me.setup.os.wsl" };
 const OS_HINT: Record<Os, MessageKey> = { macos: "screens.me.setup.osHint.macos", linux: "screens.me.setup.osHint.linux", wsl: "screens.me.setup.osHint.wsl" };
-const PREREQ: Record<Os, MessageKey> = { macos: "screens.me.setup.prereq.macos", linux: "screens.me.setup.prereq.linux", wsl: "screens.me.setup.prereq.wsl" };
 const DOCKER_FIX: Record<Os, MessageKey> = { macos: "screens.me.setup.dockerFix.macos", linux: "screens.me.setup.dockerFix.linux", wsl: "screens.me.setup.dockerFix.wsl" };
 
 // 登録の段。番号を付けて並べ、今の段だけ中身を出す
@@ -276,7 +275,6 @@ function waitingStep(t: Translator, { commands, os, onOs, reissue }: Pick<Progre
               ))}
             </div>
             <p className="nd-note">{t(OS_HINT[os])}</p>
-            <p className="nd-note">{t(PREREQ[os])}</p>
             <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
             <Command label={t("screens.me.setup.command")} text={os === "macos" ? commands.macos : commands.linux} />
             <p className="nd-note">{t("screens.me.setup.expires")}</p>

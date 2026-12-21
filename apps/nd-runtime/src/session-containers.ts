@@ -6,7 +6,7 @@ import { branchName, CONSULTATION_DIFF_BYTES_MAX, type ProjectImageProblem, CONS
 import { createClock } from "@nd-factory/core/clock";
 import { redact } from "@nd-factory/core/redact";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
-import { commitSha } from "@nd-factory/contracts/values";
+import { commitSha, utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
@@ -66,6 +66,12 @@ const PREPARE_STOP_MS = 15 * 60_000;
 const FORCE_STOP_MS = 30_000;
 // 止める手順が、支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）を出す行の頭（session.sh の stop）
 const LEFT_PREFIX = "left: ";
+/** 待機モードに入る手順を待つ長さ。引継ぎ（150 秒）と、バトラーと計画の停止が収まる長さにする */
+const STANDBY_MS = 5 * 60_000;
+/** 待機モードから戻す手順が続けて何回失敗したら、記録に残すか */
+const WAKE_FAILURES_TO_REPORT = 3;
+// 待機モードの手順と、バトラーを立て直す手順が、入った時刻を出す行の頭（session.sh の standby・butler。session-restarts.md の「待機モード」）
+const STANDBY_PREFIX = "standby_at: ";
 // 止める手順が、支度の段階を出す行の頭（session.sh の stop。session-restarts.md の「支度の進みと切り替え」）
 const STEP_PREFIX = "step: ";
 /** 裏で用意したイメージの組み立てが失敗したとき、次に試すまでの長さ */
@@ -258,6 +264,17 @@ export type SessionManager = {
    */
   keepButlers(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
+   * 動いているセッションを待機モードに入れる（session.sh の `standby`。docs/nd-factory/detail/session-restarts.md の「待機モード」）。そのセッションの指示の処理の後に裏で打つ。
+   * 入れたら、入った時刻を `state` のセッションの `standby_at` に載せる。手順が入る条件を満たさないと返したら何もしない。入っているか、入れる途中なら重ねない
+   */
+  standby(sessionId: string): void;
+  /**
+   * 待機モードのセッションを戻す（session.sh の `wake`）。人が文を送ったか答えたときに呼ぶ。文と答えの渡し方は変えず、終わりを待たない。
+   * 待機モードでなければ何もしない（起き直した後で、まだ確かめていないセッションでは手順を打ち、手順が何もしない）。失敗したら、次の `keepButlers` で打ち直し、
+   * 続けて `WAKE_FAILURES_TO_REPORT` 回失敗したら記録に `session_standby_not_woken` を残す
+   */
+  wake(sessionId: string): void;
+  /**
    * 動いているセッションのコンテナに、共有文書の置き場と `nd-doc` を置く（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。
    * `places` に無いセッション（相談など）からは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
@@ -311,6 +328,13 @@ export const isImageFailure = (error: unknown): boolean => error instanceof Erro
  */
 export function stopScript(container: string, repository: string, force: boolean): { readonly args: string[]; readonly timeoutMs: number } {
   return { args: ["exec", container, ...SCRIPT, "stop", repository, String(STOP_WITHIN_SECONDS), ...(force ? ["force"] : [])], timeoutMs: force ? FORCE_STOP_MS : PREPARE_STOP_MS };
+}
+
+/** 手順の出力の「standby_at: <時刻>」の行から、待機モードに入った時刻。無ければ null */
+function standbyAtOf(stdout: string): string | null {
+  const line = stdout.split("\n").find((l) => l.startsWith(STANDBY_PREFIX));
+  const at = line?.slice(STANDBY_PREFIX.length).trim();
+  return at !== undefined && utcDateTime.safeParse(at).success ? at : null;
 }
 
 /** コンテナの名前・ボリュームの名前・ホスト名。どれもセッションの ID だけから決め、作り直しても変えない */
@@ -502,6 +526,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const keepingButlers = new Set<string>();
   /** セッションごとの、バトラーの立て直しが続けて失敗した数 */
   const butlerFailures = new Map<string, number>();
+  /** 待機モードにいるセッションの、入った時刻（null は入っていない）。手順の出力で確かめたセッションだけを持つ */
+  const standbys = new Map<string, string | null>();
+  /** 待機モードに入れるか戻す手順を打っている途中のセッション */
+  const standingBy = new Set<string>();
+  /** 戻すことを頼まれ、まだ戻せていないセッションと、続けて失敗した数 */
+  const wakes = new Map<string, number>();
 
   const keyOf = (i: { session_id: string; generation: number }): string => `${i.session_id}#${i.generation}`;
 
@@ -868,16 +898,54 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     keepingButlers.add(sessionId);
     // 始める・止める途中の手順と重ねない
     await (tails.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
-    const done = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "butler"], START_MS).then((result) => result.code === 0, () => false);
+    const result = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "butler"], START_MS).catch(() => null);
     keepingButlers.delete(sessionId);
-    if (done) {
+    if (result?.code === 0) {
       butlerFailures.delete(sessionId);
+      // 待機モードの印のあるセッションでは、立て直さずに入った時刻を出す
+      if (!standingBy.has(sessionId)) standbys.set(sessionId, standbyAtOf(result.stdout));
       return;
     }
     if (signal?.aborted === true) return;
     const failures = (butlerFailures.get(sessionId) ?? 0) + 1;
     butlerFailures.set(sessionId, failures);
     if (failures === BUTLER_FAILURES_TO_REPORT) deps.onProblem("session_butler_not_started");
+  };
+
+  // ---- 待機モード ----
+
+  const enterStandby = async (sessionId: string): Promise<void> => {
+    standingBy.add(sessionId);
+    try {
+      // 始める・止める途中の手順と重ねない
+      await (tails.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
+      const result = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "standby"], STANDBY_MS).catch(() => null);
+      const at = result?.code === 0 ? standbyAtOf(result.stdout) : null;
+      if (at !== null) {
+        standbys.set(sessionId, at);
+        deps.onReport();
+      } else if (result?.code !== 0 && result?.code !== 3 && signal?.aborted !== true) deps.onProblem("session_standby_not_entered");
+    } finally {
+      standingBy.delete(sessionId);
+    }
+    // 入れる途中に人が文を送っていれば、続けて戻す
+    if (wakes.has(sessionId)) await wakeUp(sessionId);
+  };
+
+  const wakeUp = async (sessionId: string): Promise<void> => {
+    standingBy.add(sessionId);
+    const result = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "wake"], START_MS).catch(() => null);
+    standingBy.delete(sessionId);
+    if (result?.code === 0) {
+      wakes.delete(sessionId);
+      standbys.set(sessionId, null);
+      deps.onReport();
+      return;
+    }
+    if (signal?.aborted === true) return;
+    const failures = (wakes.get(sessionId) ?? 0) + 1;
+    wakes.set(sessionId, failures);
+    if (failures === WAKE_FAILURES_TO_REPORT) deps.onProblem("session_standby_not_woken");
   };
 
   // ---- 共有文書の置き場 ----
@@ -1732,9 +1800,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const format = `{{.Label "${LABEL}.session"}} {{.State}}`;
       const result = state === "docker_unavailable" ? null : await run(["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--format", format]).catch(() => null);
       if (result === null || result.code !== 0) return { state, free_memory_bytes: free };
-      const sessions = result.stdout.split("\n").flatMap((line) => {
+      const sessions = result.stdout.split("\n").flatMap((line): NonNullable<HeartbeatContainers["sessions"]> => {
         const [session_id, status] = line.trim().split(" ");
-        return session_id === undefined || session_id === "" ? [] : [{ session_id, state: status === "running" ? ("running" as const) : ("stopped" as const) }];
+        if (session_id === undefined || session_id === "") return [];
+        if (status !== "running") return [{ session_id, state: "stopped" as const }];
+        // 待機モードは、手順の出力で確かめたセッションだけを載せる（確かめる前は、サーバーが前の値を残す）
+        const standby = standbys.get(session_id);
+        return [{ session_id, state: "running" as const, ...(standby === undefined ? {} : { standby_at: standby }) }];
       });
       return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX), free_memory_bytes: free };
     },
@@ -1806,9 +1878,24 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     },
     keepButlers: (sessions) => {
       for (const { session_id, state } of sessions) {
-        if (state !== "running") butlerFailures.delete(session_id);
-        else if (!keepingButlers.has(session_id)) void keepButler(session_id);
+        if (state !== "running") {
+          butlerFailures.delete(session_id);
+          // 止まったセッションの印は、再開の手順が消す
+          standbys.delete(session_id);
+          wakes.delete(session_id);
+        } else if (standingBy.has(session_id) || keepingButlers.has(session_id)) continue;
+        else if (wakes.has(session_id)) void wakeUp(session_id);
+        else void keepButler(session_id);
       }
+    },
+    standby: (sessionId) => {
+      if (standingBy.has(sessionId) || (standbys.get(sessionId) ?? null) !== null) return;
+      void enterStandby(sessionId);
+    },
+    wake: (sessionId) => {
+      if (standbys.get(sessionId) === null && !standingBy.has(sessionId)) return;
+      wakes.set(sessionId, wakes.get(sessionId) ?? 0);
+      if (!standingBy.has(sessionId)) void wakeUp(sessionId);
     },
     placeDocuments: (places, sessions) => {
       for (const { session_id, state } of sessions) {

@@ -925,7 +925,7 @@
           "token_reused": "Suspended because there are signs that the registration token was stolen",
           "owner_reported": "Removed as stolen, lost, or suspicious"
         },
-        "suspendedHelp": "To keep using it, unregister it, run `node nd-runtime.mjs init --new-key` on the machine to create a new key, and register again",
+        "suspendedHelp": "To keep using it, unregister it, run `bin/nd-runtime init --new-key` in the state directory on the machine to create a new key, and register again",
         "statusHelp": "If conversations do not appear, run `nd-runtime status` on the machine to see the sessions it finds and why some cannot be read",
         "runtimeVersion": "nd runtime version: {{version}}",
         "autoUpdate": {
@@ -989,11 +989,6 @@
           "macos": "Run it in the terminal you usually use.",
           "linux": "Run it in a terminal on the machine to register (an SSH session works too).",
           "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
-        },
-        "prereq": {
-          "macos": "Node.js 24 or later is required. If missing, install it with brew install node. No administrator rights (sudo) are used.",
-          "linux": "Node.js 24 or later is required. If missing, install it following https://nodejs.org/.",
-          "wsl": "Node.js 24 or later is required inside WSL. If missing, install it following https://nodejs.org/."
         },
         "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
@@ -2687,8 +2682,8 @@
         "fetch_failed": "{{version}} could not be downloaded. Check the network of the machine, then update again",
         "signature_invalid": "{{version}} was not installed because its signature could not be verified. The current version keeps running. If this continues, tell the operator of the service",
         "digest_mismatch": "{{version}} was not installed because its contents differ from the signed value (SHA-256). The current version keeps running. If this continues, tell the operator of the service",
-        "node_missing": "Could not update to {{version}}. The location of Node.js on the machine has changed. Reinstall on the machine with the steps below",
-        "start_failed": "{{version}} was not installed because it did not run on Node.js of this machine. Update Node.js on the machine, then reinstall with the steps below",
+        "node_missing": "Could not update to {{version}}. The Node.js that the nd runtime uses was not found. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
+        "start_failed": "{{version}} was not installed because it did not run on this machine. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
         "replace_failed": "The files of {{version}} could not be written. Check the free disk space of the machine, then update again",
         "rolled_back": "{{version}} could not start or connect after the update, so the previous version was restored. It will not be retried automatically",
         "not_installed": "Could not update to {{version}} because nd runtime is not running from its installed location. Reinstall on the machine with the steps below",
@@ -3114,7 +3109,9 @@
         "waitingUnknown": "Queued unknown",
         "blocked": "Blocked {{count}}",
         "none": "No runs",
-        "approvalsUnreadable": "Cannot read approvals (update needed)"
+        "approvalsUnreadable": "Cannot read approvals (update needed)",
+        "standby": "Standby (since {{time}})",
+        "standbyNote": "Send a message to resume monitoring and the butler"
       },
       "group": {
         "failed": "Failed",
@@ -3479,7 +3476,8 @@
         "preparing": "Preparing",
         "stopping": "Stopping",
         "deleting": "Deleting",
-        "unsaved": "Has unsaved changes"
+        "unsaved": "Has unsaved changes",
+        "standby": "Standby"
       },
       "progress": {
         "preparing": "Preparing the session",

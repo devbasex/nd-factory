@@ -318,7 +318,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方) と [mock/](mock/README.md) |
 | セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を受けた。フロントのパネルと中継のファイルの操作はできた。code-server とエディターのオリジンを消すのはこれから） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を受けた設計) と [mock/](mock/README.md#エディターのモックを見る) |
-| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を受けた） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
+| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を受けた。オーガナイザーの会話の切り替えは NDF の口を待つ） | [detail/session-restarts.md](detail/session-restarts.md#待機モード) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
@@ -330,7 +330,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | セッションのコンテナ・イメージ・キュー・前のセッションから続ける | [detail/session-containers.md](detail/session-containers.md)・[detail/session-images.md](detail/session-images.md)・[detail/session-queues.md](detail/session-queues.md)・[detail/session-handoffs.md](detail/session-handoffs.md) |
 | 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
 | フロントからの認証・フロントからの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
-| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける（設計の承認を待つ） | [runtime-split.md](runtime-split.md) |
+| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける（設計の承認を受けた。同梱の Node.js で動く段はできた。コンテナへ移す段はこれから） | [runtime-split.md](runtime-split.md) |
 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | エディターのファイルの操作（中継に載せる nd ランタイムとコンテナの側） | [detail/session-editor-files.md](detail/session-editor-files.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
@@ -64,6 +64,7 @@ import {
   idpResponseUrl,
   loginDomainUrl,
   ndRuntimeDownloadName,
+  ndSetupDownloadName,
   resourceName as resourceNameOf,
   secretName,
 } from "./naming.ts";
@@ -108,6 +109,8 @@ const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/no
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
 // 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
 const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
+// 束ねた nd ランタイムの隣に、束ねるとき（apps/nd-runtime/scripts/bundle.ts）が書く登録のスクリプト
+const ND_SETUP_FILE = "nd-setup.sh";
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 // まとめて受け取る通知先の、待たせた通知を確かめる間隔。急ぎへ変わった通知は、遅くともこの間隔で届く
@@ -511,7 +514,7 @@ export class AppStack extends Stack {
       ...Object.fromEntries(TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(s, TABLES[purpose].suffix)])),
       ...limits,
     };
-    const endpoint = { API_URL: api.apiEndpoint, ND_RUNTIME_DOWNLOAD_URL: download.url, ND_RUNTIME_SHA256: download.sha256 };
+    const endpoint = { API_URL: api.apiEndpoint, ND_RUNTIME_DOWNLOAD_URL: download.url, ND_RUNTIME_SHA256: download.sha256, ND_SETUP_URL: download.setup.url, ND_SETUP_SHA256: download.setup.sha256 };
     const apiFunction = this.addLocalFunction("MachineApiFunction", {
       functionName: names.machineApiFunction,
       entry: API_ENTRY,
@@ -815,18 +818,27 @@ export class AppStack extends Stack {
   }
 
   // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
-  // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない
-  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string } {
+  // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない。
+  // 隣の nd-setup.sh（登録のコマンドが取るスクリプト。#1718）も同じ決まりで置く
+  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string; setup: { url: string; sha256: string } } {
     let content: Buffer;
     try {
       content = readFileSync(props.bundlePath);
     } catch {
       throw new Error(`束ねた nd ランタイムが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
     }
+    let setupContent: Buffer;
+    try {
+      setupContent = readFileSync(join(dirname(props.bundlePath), ND_SETUP_FILE));
+    } catch {
+      throw new Error(`登録のスクリプトが無い: ${join(dirname(props.bundlePath), ND_SETUP_FILE)}（npm run build:web を打ってからやり直す）`);
+    }
     const sha256 = createHash("sha256").update(content).digest("hex");
     const name = ndRuntimeDownloadName(sha256);
+    const setupSha256 = createHash("sha256").update(setupContent).digest("hex");
+    const setupName = ndSetupDownloadName(setupSha256);
     new BucketDeployment(this, "NdRuntimeDeployment", {
-      sources: [Source.data(name, content.toString("utf8"))],
+      sources: [Source.data(name, content.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
       destinationBucket: props.bucket,
       prune: false,
       contentType: "text/javascript; charset=utf-8",
@@ -836,7 +848,7 @@ export class AppStack extends Stack {
     const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
     if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
     this.addMetadata(RELEASE_METADATA, { version, sha256 });
-    return { url: `${props.webOrigin}/${name}`, sha256 };
+    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 } };
   }
 
   // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、

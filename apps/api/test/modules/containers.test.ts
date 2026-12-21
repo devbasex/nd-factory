@@ -706,6 +706,27 @@ describe("ハートビート", () => {
     expect(await at.list()).toMatchObject([{ state: "failed", problem: { code: "container_missing" } }]);
   });
 
+  it("待機モードに入った時刻を行に残して一覧に出し、戻ったと知らされたら外す。知らせない前の版では前の値を残す。止まったセッションと、次の指示の後には出さない（#1568）", async () => {
+    const at = setup();
+    const session = (await at.running()) as Id<"ses">;
+    const AT = "2026-12-21T01:00:00.000Z";
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: AT }], T0);
+    expect(await at.list()).toMatchObject([{ state: "running", standby_at: AT }]);
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running" }], T0);
+    expect(await at.list()).toMatchObject([{ standby_at: AT }]);
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: null }], T0);
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+
+    // 待機モードのまま止めると出さず、再開の指示で印を消す
+    await containersHeartbeat(at.db, OWNED, [{ session_id: session, state: "running", standby_at: AT }], T0);
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+    await at.change("resume", session);
+    await at.report(session, { kind: "running" });
+    expect((await at.list())[0]).not.toHaveProperty("standby_at");
+  });
+
   // 失敗の行を実際のコンテナに合わせる（#1602）。停止の docker stop が失敗し、コンテナと会話が動いたまま残ったセッション
   const stopFailed = async (at: ReturnType<typeof setup>, conversation: { readonly startedAt: string; readonly ended?: true } | null): Promise<Id<"ses">> => {
     const session = (await at.running()) as Id<"ses">;
