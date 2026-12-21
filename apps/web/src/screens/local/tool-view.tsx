@@ -2,11 +2,13 @@ import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "
 import { useI18n } from "../../i18n/context.ts";
 import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { isSafetyCall } from "../../transcript/safety.ts";
 import { shownUnits } from "../../transcript/shown.ts";
 import type { AgentCall } from "../../transcript/subagent.ts";
 import type { AssistantBlock, AssistantUnit, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
 import { ImageView, type ImageLoader } from "./image-view.tsx";
 import { QuestionCard } from "./question-card.tsx";
+import { SafetyCard } from "./safety-card.tsx";
 import { DiffText } from "../shared/diff-text.tsx";
 import { foldText, looksLikeDiff } from "./text-fold.ts";
 import { TranscriptDetailContext } from "./transcript-detail.ts";
@@ -162,11 +164,12 @@ function ToolInput({ block }: { block: ToolUse }) {
   );
 }
 
-/** ツールの呼び出し。要約と結果の状態を 1 行で出し、開くと入力と結果を出す。サブエージェントと問いは別のカードにする */
+/** ツールの呼び出し。要約と結果の状態を 1 行で出し、開くと入力と結果を出す。サブエージェントと問いと守りの検査の結果は別のカードにする */
 export function ToolCallCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
   const { t } = useI18n();
   if (block.name === "Agent" || block.name === "Task") return <SubagentCard block={block} images={images} subagents={subagents} />;
   if (block.name === "AskUserQuestion") return <QuestionCard block={block} />;
+  if (isSafetyCall(block)) return <SafetyCard block={block} />;
   return (
     <div className="nd-tool-card" data-tool={block.name} data-error={block.result?.isError === true}>
       <Disclosure label={toolSummary(block.name, block.input)} badge={<ResultBadge result={block.result} />}>

@@ -989,7 +989,7 @@ describe("セッションのキュー", () => {
       expect(bodyOf(heartbeat)["queue_run_viewed"]).toEqual({ session_id, ...RUN });
     });
 
-    it("HTTP の経路で、待機中の並び順の結果を載せたハートビートを受ける（#1580）", async () => {
+    it("HTTP の経路で、順番待ちの並び順の結果を載せたハートビートを受ける（#1580）", async () => {
       const e = await newEnv();
       const results = [{ session_id: `ses_${uuid(0x77)}`, order_id: uuid(0x78), state: "failed", text: "計画が無い" }];
       expect((await send(e, { body: heartbeatBody({ queue_order_results: results }, e.key) })).statusCode).toBe(200);
@@ -1149,7 +1149,7 @@ describe("実行の無い止まった項目を対処済みにする（#974）", 
   });
 });
 
-describe("待機中の並び順を変える（#1580）", () => {
+describe("順番待ちの並び順を変える（#1580）", () => {
   const queuedOf = (name: string, position: number, over: object = {}) => ({ kind: "issue", repo: "web", github: "acme/web", name, result: "queued", reason: null, title: null, position, waits: [{ kind: "slot", issues: [] }], ...over });
   const QUEUED = [queuedOf("#11", 1), queuedOf("#12", 2), queuedOf("#13", 3)];
   const waiting = async (order: boolean | null = true, items: object[] = QUEUED) => {
@@ -1195,7 +1195,7 @@ describe("待機中の並び順を変える（#1580）", () => {
   });
 
   it.each([
-    ["見せた後に待機中の項目が変わった", ["#11", "#12"], refusal(409, "state_mismatch")],
+    ["見せた後に順番待ちの項目が変わった", ["#11", "#12"], refusal(409, "state_mismatch")],
     ["同じ項目を 2 度並べた", ["#11", "#11", "#12"], refusal(409, "state_mismatch")],
   ])("%sときは断る", async (_name, names, refused) => {
     const at = await waiting();
