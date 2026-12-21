@@ -184,6 +184,8 @@ export type SessionManagerDeps = {
   onProblem: (reason: string) => void;
   /** プロジェクトのイメージに使う Dockerfile を読んだ。どのコミットの、どの中身（要約値）を使うかをログに残す */
   onProjectDockerfile?: (facts: { readonly repository: string; readonly commit: string; readonly digest: string }) => void;
+  /** 通常のコンテナを動かしてよいか（storage-recovery.ts の判定）。偽の間は、始める・再開する指示をイメージの用意の前に断る。省くといつも動かす */
+  containersAllowed?: () => boolean;
   /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
@@ -299,6 +301,13 @@ export type SessionManager = {
    * 上限はサイドカーごとに 1 回だけ合わせ、失敗したら次に呼ばれたときに試し直す。投げない
    */
   checkSidecars(): Promise<void>;
+  /** 判断の要らない片付け（disk-space.md の「Docker が止まったときの復旧」の 3）。今は前の版のイメージを消す。投げない */
+  cleanup(): Promise<void>;
+  /**
+   * 収集コンテナの再起動の設定を外し（Docker と一緒に自動で起きないようにする）、止まっていれば起こす。
+   * 無ければ作らない（最初のセッションが作る）。起こすのは通常のコンテナを動かしてよいときだけにする（呼び手が判定を通す）。投げない
+   */
+  keepCollector(): Promise<void>;
 };
 
 class SessionFailure extends Error {
@@ -533,6 +542,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (signal?.aborted === true) throw new Superseded();
       if (isErrno(error, "ENOENT")) throw new SessionFailure("docker_unavailable", "docker のコマンドがありません");
       if (isErrno(error, "EIDLE")) throw new Stalled();
+      // 予備タンクを確かめる前なので、コンテナを起こさなかった（storage-recovery.ts）
+      if (isErrno(error, "STORAGE_RESERVING")) throw new SessionFailure("storage_reserving", "");
       // 時間切れ。途中までの結果は分からないので、失敗として返す
       return { code: 124, stdout: "", stderr: error instanceof Error ? error.message : "" };
     }
@@ -553,7 +564,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return result.stdout;
   };
 
-  const version = async (): Promise<HeartbeatContainers["state"]> => {
+  const version = async (): Promise<"ready" | "docker_unavailable" | "docker_too_old"> => {
     const result = await run(["version", "--format", "{{.Server.Version}}"]).catch(() => null);
     if (result === null || result.code !== 0) return "docker_unavailable";
     return Number.parseInt(result.stdout, 10) >= DOCKER_MIN_MAJOR ? "ready" : "docker_too_old";
@@ -1110,8 +1121,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       }
       await must("container_failed", ["rm", "--force", name]);
     } else if (!missing(state)) throw new SessionFailure("docker_unavailable", textOf(state));
-    const made = await launch(["run", "--detach", "--name", name, "--restart", "unless-stopped", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT), COLLECTOR_IMAGE, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && mkdir -p /opt/nd-runtime && exec sleep infinity`], LONG_MS);
+    const made = await launch(["run", "--detach", "--name", name, "--restart", "no", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT), COLLECTOR_IMAGE, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && mkdir -p /opt/nd-runtime && exec sleep infinity`], LONG_MS);
     if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+  };
+
+  const keepCollector = async (): Promise<void> => {
+    const { collectorName: name } = deps;
+    const state = await run(["container", "inspect", "--format", "{{.State.Running}} {{.HostConfig.RestartPolicy.Name}}", name]);
+    const [running, policy] = state.stdout.trim().split(" ");
+    // 無い・読めない答えでは何もしない（最初のセッションが作る）
+    if (state.code !== 0 || (running !== "true" && running !== "false")) return;
+    // 前の版が付けた `unless-stopped` を外す。予備タンクを確かめる前に、Docker と一緒に起きないようにする
+    if (policy !== undefined && policy !== "" && policy !== "no" && (await run(["update", "--restart", "no", name])).code !== 0) deps.onProblem("collector_restart_not_updated");
+    if (running !== "true" && (await run(["start", name])).code !== 0) deps.onProblem("collector_not_started");
   };
 
   /** 作業場所を、サイドカーの中の 1000 番の利用者にも書けるようにする。前の版のイメージから作ったコンテナにも効くよう、今のイメージの一時のコンテナで打つ */
@@ -1550,6 +1572,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     step("image");
     const usable = await version();
     if (usable !== "ready") throw new SessionFailure(usable, "");
+    // 予備タンクを確かめる前は、イメージも組み立てずに断る（コンテナを起こす引数は、実行器の判定でも断る）
+    if (deps.containersAllowed?.() === false) throw new SessionFailure("storage_reserving", "");
     const tag = await ensureImage();
 
     step("access");
@@ -1931,6 +1955,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         if (state !== "running") numberLists.delete(session_id);
         else if (numberLists.get(session_id) !== text) void placeNumbers(session_id, text);
       }
+    },
+    cleanup: async () => {
+      try {
+        await pruneImages();
+      } catch {
+        if (signal?.aborted !== true) deps.onProblem("image_prune_failed");
+      }
+    },
+    keepCollector: async () => {
+      await keepCollector().catch(() => undefined);
     },
     checkSidecars: async () => {
       if (checkingSidecars) return;

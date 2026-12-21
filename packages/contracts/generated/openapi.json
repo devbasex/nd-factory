@@ -31927,7 +31927,9 @@
                           "enum": [
                             "ready",
                             "docker_unavailable",
-                            "docker_too_old"
+                            "docker_too_old",
+                            "storage_reserving",
+                            "docker_not_restarted"
                           ]
                         },
                         {
@@ -33647,7 +33649,9 @@
                         "enum": [
                           "ready",
                           "docker_unavailable",
-                          "docker_too_old"
+                          "docker_too_old",
+                          "storage_reserving",
+                          "docker_not_restarted"
                         ]
                       },
                       {
@@ -37037,6 +37041,7 @@
                                                 "hand_failed",
                                                 "hand_unknown",
                                                 "resume_refused",
+                                                "storage_reserving",
                                                 "storage_low"
                                               ]
                                             },
@@ -37143,6 +37148,7 @@
                                                 "hand_failed",
                                                 "hand_unknown",
                                                 "resume_refused",
+                                                "storage_reserving",
                                                 "storage_low"
                                               ]
                                             },
@@ -37286,6 +37292,7 @@
                                         "hand_failed",
                                         "hand_unknown",
                                         "resume_refused",
+                                        "storage_reserving",
                                         "storage_low"
                                       ]
                                     },
@@ -37592,6 +37599,7 @@
                                 "hand_failed",
                                 "hand_unknown",
                                 "resume_refused",
+                                "storage_reserving",
                                 "storage_low"
                               ]
                             },

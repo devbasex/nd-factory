@@ -349,6 +349,7 @@
       "session_containers_full": "このPCのコンテナが上限の 64 個に達しています。不要なセッションを削除してください",
       "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",
       "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
+      "storage_reserving": "PC のディスクの空き容量を確保しているため、コンテナを起動しませんでした。確保が終わってから、やり直してください",
       "image_failed": "イメージを用意できませんでした。PC のネットワークとディスクの空きを確認してから、やり直してください",
       "github_login_required": "PC の GitHub のログインが必要です。認証を設定してから、やり直してください",
       "repo_not_writable": "PC の GitHub のアカウントに、このリポジトリへの書き込みの権限がありません。権限のあるアカウントを設定するか、権限をもらってから、やり直してください",
@@ -1003,6 +1004,8 @@
         "environment": "動作環境を確認しています。足りないものを直すと、この表示は自動で進みます。",
         "dockerMissing": "が動いていません。",
         "dockerTooOld": "のバージョンが古すぎます（26 以上が必要です）。",
+        "storageReserving": "は動いています。PC のディスクに予備の領域を作っています。空き容量が足りなければ、ほかのファイルを片付けてください。",
+        "dockerNotRestarted": "がディスクの満杯で止まり、自動では起動できませんでした。ほかのファイルを片付けてから、Docker を起動してください。",
         "dockerFix": {
           "macos": "Docker Desktop をインストールして起動してください。",
           "linux": "Docker Engine をインストールし、自分の OS ユーザーで docker を実行できるようにしてください（sudo usermod -aG docker $USER の後にログインし直す）。",
@@ -2769,6 +2772,8 @@
         "dockerUnknown": "動作環境が分かりません。nd ランタイムを更新してください",
         "dockerUnavailable": "Docker を使えません",
         "dockerTooOld": "Docker が古いです（26 以降が必要です）",
+        "storageReserving": "ディスクの空き容量を確保しています",
+        "dockerNotRestarted": "Docker がディスクの満杯で止まり、自動では起動できませんでした",
         "authReading": "NDF の認証を確認しています",
         "authMissing": "必須の NDF の認証（GitHub と Claude アカウント）がそろっていません",
         "teamOff": "このチームでの使用がオフです"
