@@ -283,6 +283,7 @@ export function ResumeWaiting<R extends StoppedRoute>({ client, io, item, return
         </p>
       ) : null}
       <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
       {resume.dialog}
     </div>
   );
