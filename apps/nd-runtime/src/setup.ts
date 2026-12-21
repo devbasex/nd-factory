@@ -237,7 +237,7 @@ function missingPrerequisites(io: Io, deps: SetupDeps): string[] {
   const major = Number((deps.nodeVersion ?? process.versions.node).split(".")[0]);
   if (io.platform !== "darwin" && io.platform !== "linux") return [`この OS では動きません: ${io.platform}。macOS・Linux・Windows の WSL2 で実行してください`];
   if (!Number.isFinite(major) || major < NODE_MAJOR_MIN) {
-    lines.push(`この Node.js（${deps.nodeVersion ?? process.versions.node}）では動きません。フロントに出たコマンドをそのまま実行してください（決まった版の Node.js を一緒に取ります）`);
+    lines.push(`この Node.js（${deps.nodeVersion ?? process.versions.node}）では動きません。フロントに出たコマンドをそのまま実行してください（決まったバージョンの Node.js を一緒に取ります）`);
   }
   return lines;
 }

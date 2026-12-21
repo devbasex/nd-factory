@@ -113,7 +113,7 @@ export function installPlan(platform: NodeJS.Platform, paths: InstallPaths): rea
   const launcher = paths.bundledNode ? launcherScript(paths.stateDir, RUNTIME_FILE) : null;
   if (launcher !== null && current.launcherFile !== launcher) {
     const path = launcherPath(paths.stateDir);
-    steps.push({ id: "write-launcher", kind: "write", description: `同梱の Node.js で動かすコマンドの入口を書く: ${path}`, path, content: launcher, mode: 0o700 });
+    steps.push({ id: "write-launcher", kind: "write", description: `同梱の Node.js で動かすコマンドを書く: ${path}`, path, content: launcher, mode: 0o700 });
   }
 
   const service = platform === "linux" ? linuxService(paths, runtimeCopy) : darwinService(paths, runtimeCopy);
