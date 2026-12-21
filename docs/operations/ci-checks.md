@@ -175,9 +175,9 @@ ref: refs/heads/main
 
 | 検査 | 動く実行 | 受ける秘密 | 結果が見える人 |
 | --- | --- | --- | --- |
-| `ref-check`（`ci.yml`） | Pull Request と、main と develop への push | `REF_CHECK_TERMS`（Actions の秘密。Dependabot の Pull Request では Dependabot の秘密） | 誰でも（公開の記録） |
+| `ref-check`（`ci.yml`） | Pull Request と、main への push と、develop の 1 日 3 回の定期と手動の実行（develop への push では動かない） | `REF_CHECK_TERMS`（Actions の秘密。Dependabot の Pull Request では Dependabot の秘密） | 誰でも（公開の記録） |
 | `leak-check`（`ci.yml`） | Pull Request だけ | 受けない。既定の規則と `.gitleaks.toml` だけで、今の木と分岐点から head までを探す | 誰でも（公開の記録。必須のチェック） |
-| `leak-check-push`（`ci.yml`） | main と develop への push だけ | 環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` と変数 `LEAK_CHECK_REQUIRE_PATTERN` | 誰でも（公開の記録）。実際の値の規則 `nd-real-value` の当たりは件数の行（`leak-scan-secret: nd-real-value: <件数> 件`）だけで、場所を出さない。必須のチェックではない |
+| `leak-check-push`（`leak-check-push.yml`） | main と develop への push ごと（develop への push では全体の `ci` が動かないので、`ci.yml` と別のワークフローにしてある） | 環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` と変数 `LEAK_CHECK_REQUIRE_PATTERN` | 誰でも（公開の記録）。実際の値の規則 `nd-real-value` の当たりは件数の行（`leak-scan-secret: nd-real-value: <件数> 件`）だけで、場所を出さない。必須のチェックではない |
 | 非公開の検査（`leak-check-secret.yml`） | `<非公開リポジトリ>` の起動のワークフロー（[`leak-check-dispatch.yml`](leak-check-dispatch.yml) の写し）が、15 分ごとに、同じリポジトリのブランチから出た開いた `main` 向けの Pull Request の、まだ探していない head と世代の組ごとに起動したとき（持ち主が手で起動したときも） | `<非公開リポジトリ>` の Actions の秘密 `LEAK_CHECK_PATTERN`（必須。空なら落ちる）。報告のジョブは受けない | `<非公開リポジトリ>` に読み取りの権限を持つ人だけ。当たりは規則・`file-<番号>`・行・コミットで出し、ファイルの名前は出さない。公開の Pull Request には、探しが成功して報告の照らし合わせが通ったときだけ、検査用の GitHub App が head に成功のステータス `leak-check-secret` を付ける。失敗のステータス・当たりの値・場所・件数・理由は、チェック・コメント・通知のどこにも出ない |
 
 - 非公開の検査は、Pull Request のマージコミットの木・分岐点から head までの各コミットのパッチ・その範囲のコミットに現れたすべてのパスの名前と中身を、既定の規則と、`.gitleaks.toml` に `nd-real-value` を重ねた設定で探す。動かすのは、呼び出しのワークフローに固定したコミット（固定の SHA。検査のコードのコミットと同じでなければ探さない）のワークフロー・スクリプト・設定だけで、Pull Request のコミットは読むだけである

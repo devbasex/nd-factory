@@ -1,0 +1,6 @@
+{
+  "term": "まとめの文書",
+  "context": "platform",
+  "meaning": "断片から組み立てる文書。Git に残すが、組み立ての Pull Request と版上げの Pull Request だけが変える。次に組み立てるまで断片より古いことがある",
+  "source": "docs/nd-factory/detail/repository.md"
+}

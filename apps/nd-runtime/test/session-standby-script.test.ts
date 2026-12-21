@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
@@ -12,7 +12,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
 type Ran = { code: number; out: string };
 
+/** 切り替えた後の、まだ会話ログの無い会話の ID と、続ける引継ぎ文書 */
+const HELD = "0190a0b0-0000-7000-8000-0000000000c1";
+const SES = "ses_0190a0b0-0000-7000-8000-000000000001";
+const DOC = "/work/web/.ndf/handoff/web.md";
+
 let root: string;
+/** ndf relay ls が答える、動いている中継。作業場所は clone */
+const relayRows = async (...rows: { name: string; session_id?: string }[]) =>
+  await writeFile(join(root, "relay.json"), JSON.stringify({ items: rows.map((row) => ({ running: true, cwd: join(root, "work/web"), ...row })) }));
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "nd-standby-"));
   for (const dir of ["bin", "home", "work/.nd", "work/web"]) await mkdir(join(root, dir), { recursive: true });
@@ -23,14 +31,24 @@ case "$*" in
   "run --status") cat "${root}/runs.json" ;;
   "relay ls") cat "${root}/relay.json" ;;
   "relay handoff --progress") echo '{"items":[]}' ;;
+  "relay handoff --help") cat "${root}/handoff-help.txt" ;;
+  "relay handoff session --switch --hold --wait "*) cat "${root}/hold.json" ;;
+  "relay handoff session --wait "*) echo '{"items":[{"name":"session","done":true,"handoff":"/work/web/.ndf/handoff/web.md"}]}' ;;
+  "relay handoff butler --wait "*) cat "${root}/butler.json" ;;
   "relay handoff --all --wait "*) cat "${root}/handoff.json" ;;
   "relay context resolve") echo '{"metrics":{"limit":100000}}' ;;
+  "relay account list") echo '{"items":[{}]}' ;;
+  "relay spawn --name session "*) touch "${root}/relay/${SES}/sessions/1.json" ;;
   "supervisor --detach") [ ! -e "${root}/detach-fails" ] || { echo "計画を起こせない" >&2; exit 1; } ;;
 esac
 `;
   await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
+  await writeFile(join(root, "bin", "tmux"), `#!/bin/sh\necho "$*" >> "${root}/tmux.log"\n`, { mode: 0o755 });
   await writeFile(join(root, "runs.json"), '{"items":[]}');
-  await writeFile(join(root, "relay.json"), `{"items":[{"name":"session","running":true,"cwd":"${root}/work/web"}]}`);
+  await relayRows({ name: "session", session_id: HELD });
+  await writeFile(join(root, "handoff-help.txt"), "usage: ndf relay handoff [--all] [--switch] [--hold] [--wait WAIT] [name]\n");
+  await writeFile(join(root, "hold.json"), JSON.stringify({ items: [{ name: "session", done: true, handoff: DOC }] }));
+  await writeFile(join(root, "butler.json"), JSON.stringify({ items: [{ name: "butler", done: true, handoff: "/work/web/.ndf/handoff/butler-web.md" }] }));
   await writeFile(join(root, "handoff.json"), '{"status":"ok","items":[{"name":"session","done":true},{"name":"butler","done":true}]}');
   await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":[{"repo":"web"}],"state":"running"},"items":[]}');
   // 相談でないセッション（テーマが空）
@@ -40,26 +58,40 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-const run = async (...args: string[]): Promise<Ran> =>
+const run = async (...args: string[]): Promise<Ran> => await runScript(SCRIPT, ...args);
+const runScript = async (script: string, ...args: string[]): Promise<Ran> =>
   await new Promise((resolve) =>
-    execFile("bash", [SCRIPT, ...args], { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), ND_WORK: join(root, "work"), ND_SECRETS: join(root, "secrets"), ND_PROJECT: join(root, "project.json") } }, (error, stdout, stderr) =>
+    execFile("bash", [script, ...args], { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), ND_WORK: join(root, "work"), ND_RELAY: join(root, "relay"), ND_SECRETS: join(root, "secrets"), ND_PROJECT: join(root, "project.json") } }, (error, stdout, stderr) =>
       resolve({ code: error === null ? 0 : Number(error.code), out: `${stdout}${stderr}` }),
     ),
   );
 const log = async (): Promise<string[]> => (await readFile(join(root, "ndf.log"), "utf8").catch(() => "")).split("\n").filter((l) => l !== "");
 const exists = async (name: string): Promise<boolean> => await readFile(join(root, "work/.nd", name)).then(() => true, () => false);
+const typed = async (): Promise<string[]> => (await readFile(join(root, "tmux.log"), "utf8").catch(() => "")).split("\n").filter((l) => l.includes("send-keys"));
+/** 会話ログを置く（会話が入力を受けた） */
+const transcript = async (id: string) => {
+  await mkdir(join(root, "home/.claude/projects/-work-web"), { recursive: true });
+  await writeFile(join(root, "home/.claude/projects/-work-web", `${id}.jsonl`), "{}\n");
+};
 const standbyAt = (out: string): string | null => out.split("\n").find((l) => l.startsWith("standby_at: "))?.slice("standby_at: ".length) ?? null;
 
 describe("待機モードに入る（#1568）", () => {
-  it("すべての会話に引継ぎ文書を直させてから、バトラーと計画を止め、入った時刻の印を置く。オーガナイザーの会話は止めない", async () => {
+  it("オーガナイザーは引継ぎの後に新しい会話へ切り替えて人の入力を待たせ、バトラーには引継ぎ文書を直させてから、バトラーと計画を止め、入った時刻の印を置く", async () => {
+    await relayRows({ name: "session", session_id: HELD }, { name: "butler" });
     const ran = await run("standby");
     expect(ran.code).toBe(0);
     const at = standbyAt(ran.out);
     expect(at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z$/);
     expect((await readFile(join(root, "work/.nd/standby"), "utf8")).trim()).toBe(at);
     const calls = await log();
-    const handoff = calls.indexOf("relay handoff --all --wait 120");
-    expect(handoff).toBeGreaterThanOrEqual(0);
+    const hold = calls.indexOf("relay handoff session --switch --hold --wait 120");
+    expect(hold).toBeGreaterThanOrEqual(0);
+    const butler = calls.indexOf("relay handoff butler --wait 120");
+    expect(butler).toBeGreaterThanOrEqual(0);
+    const handoff = Math.max(hold, butler);
+    // 切り替えて待たせた会話には、もう何も頼まない
+    expect(calls.some((l) => l.startsWith("relay handoff session --wait") || l.startsWith("relay handoff --all"))).toBe(false);
+    expect(ran.out).not.toContain("handoff_missed");
     expect(calls.indexOf("relay stop butler")).toBeGreaterThan(handoff);
     expect(calls.indexOf("supervisor --stop")).toBeGreaterThan(handoff);
     expect(calls).not.toContain("relay stop session");
@@ -69,11 +101,39 @@ describe("待機モードに入る（#1568）", () => {
   });
 
   it("引継ぎ文書を直さなかった会話があっても入り、その名前を出す", async () => {
-    await writeFile(join(root, "handoff.json"), '{"status":"stopped","items":[{"name":"session","done":false},{"name":"butler","done":true}]}');
+    await relayRows({ name: "session", session_id: HELD }, { name: "butler" });
+    await writeFile(join(root, "butler.json"), '{"items":[{"name":"butler","done":false,"handoff":null}]}');
     const ran = await run("standby");
     expect(ran.code).toBe(0);
     expect(standbyAt(ran.out)).not.toBeNull();
+    expect(ran.out).toContain('"handoff_missed":["butler"]');
+  });
+
+  it("引継ぎ文書は直したが上限までに切り替わらなかったオーガナイザーは、済まなかったものに入れず、頼み直さない", async () => {
+    await writeFile(join(root, "hold.json"), JSON.stringify({ items: [{ name: "session", done: false, handoff: DOC }] }));
+    const ran = await run("standby");
+    expect(standbyAt(ran.out)).not.toBeNull();
+    expect(ran.out).not.toContain("handoff_missed");
+    expect(await log()).not.toContain("relay handoff session --wait 120");
+  });
+
+  it("動いている中継が古くて切り替えの頼みを受けなければ、切り替えずに引継ぎ文書だけを直させる", async () => {
+    await writeFile(join(root, "hold.json"), '{"items":[{"name":"session","done":false,"handoff":null}]}');
+    const ran = await run("standby");
+    expect(standbyAt(ran.out)).not.toBeNull();
+    expect(ran.out).not.toContain("handoff_missed");
+    expect((await log()).some((l) => l.startsWith("relay handoff session --wait "))).toBe(true);
+  });
+
+  it("切り替える口の無い前の版の NDF では、すべての会話に引継ぎ文書を直させる", async () => {
+    await writeFile(join(root, "handoff-help.txt"), "usage: ndf relay handoff [--all] [--wait WAIT] [name]\n");
+    await writeFile(join(root, "handoff.json"), '{"status":"stopped","items":[{"name":"session","done":false},{"name":"butler","done":true}]}');
+    const ran = await run("standby");
+    expect(standbyAt(ran.out)).not.toBeNull();
     expect(ran.out).toContain('"handoff_missed":["session"]');
+    const calls = await log();
+    expect(calls).toContain("relay handoff --all --wait 120");
+    expect(calls.some((l) => l.includes("--hold"))).toBe(false);
   });
 
   it("動いている実行か順番を待つ実行があれば、何も止めずに 3 で終わる", async () => {
@@ -168,9 +228,72 @@ describe("待機モードから戻す（#1568）", () => {
     expect((await readFile(join(root, "work/.nd/standby"), "utf8")).trim()).toBe("2026-12-21T01:00:00.000Z");
   });
 
+  it("答えだけで起きて、オーガナイザーがまだ何も受けていなければ、計画を起こした後に、引継ぎ文書から続けるよう端末へ送る", async () => {
+    await run("standby");
+    expect(await typed()).toEqual([]);
+    await run("wake");
+    const lines = await typed();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(DOC);
+    expect(lines[1]).toBe("-L ndf-lanes send-keys -t session Enter");
+  });
+
+  it("人の文を受けたオーガナイザーには、何も送らない", async () => {
+    await run("standby");
+    await transcript(HELD);
+    await run("wake");
+    expect(await typed()).toEqual([]);
+  });
+
   it("待機モードでなければ何もしない", async () => {
     const ran = await run("wake");
     expect(ran.code).toBe(0);
     expect(await log()).toEqual([]);
+  });
+});
+
+describe("待機モードのままの停止と再開（#1568）", () => {
+  it("人の入力を待つ会話には、止める前の引継ぎを頼まない（文書は入るときに直してある）", async () => {
+    await run("standby");
+    await rm(join(root, "ndf.log"));
+    await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":[],"state":"idle"},"items":[]}');
+    const ran = await run("stop", "acme/web", "1");
+    expect(ran.code).toBe(0);
+    expect((await log()).some((l) => l.startsWith("relay handoff"))).toBe(false);
+    expect(ran.out).not.toContain("handoff_");
+  });
+
+  // 手順が使うイメージの中の置き場（/opt/nd-session）を、何もしない偽物に替えて打つ
+  const start = async () => {
+    const image = join(root, "image");
+    await mkdir(image, { recursive: true });
+    await writeFile(join(image, "nd-relay-container-setup.sh"), "");
+    await writeFile(join(image, "nd-runtime.mjs"), "");
+    const copy = join(root, "session.sh");
+    await writeFile(copy, (await readFile(SCRIPT, "utf8")).replaceAll("/opt/nd-session", image));
+    // 起動した会話が書くセッションファイル（消してから待つので、中継の起動の偽物が書く）
+    await mkdir(join(root, "relay", SES, "sessions"), { recursive: true });
+    await writeFile(join(root, "home/.claude.json"), "{}");
+    await symlink("/bin/true", join(root, "bin", "claude"));
+    return await runScript(copy, "start", SES, "acme/web");
+  };
+  // 案内の文が何行もあるので、会話の指定がある最後の行を見る
+  const spawned = async () => (await log()).find((l) => /--(?:session-id|resume) /.test(l)) ?? "";
+
+  it("再開した空の会話に、引継ぎ文書から続けるよう頼む", async () => {
+    await run("standby");
+    await writeFile(join(root, "relay.json"), JSON.stringify({ items: [{ name: "session", running: false, session_id: HELD, cwd: join(root, "work/web") }] }));
+    const ran = await start();
+    expect(ran.out).toBe("");
+    expect(await spawned()).toMatch(new RegExp(`--session-id ${HELD} nd-factory .*${DOC}`));
+    expect(await exists("standby")).toBe(false);
+  });
+
+  it("人の文を受けていた会話は、同じ会話を続けるだけで、何も頼まない", async () => {
+    await run("standby");
+    await transcript(HELD);
+    await writeFile(join(root, "relay.json"), JSON.stringify({ items: [{ name: "session", running: false, session_id: HELD, cwd: join(root, "work/web") }] }));
+    await start();
+    expect(await spawned()).toMatch(new RegExp(`--resume ${HELD}$`));
   });
 });

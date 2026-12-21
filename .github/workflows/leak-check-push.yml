@@ -1,0 +1,47 @@
+name: leak-check-push
+
+# main と develop への push ごとの漏れの検査（#96 #101 の決定 8・9）。develop への push では全体の ci を流さないので、
+# ci から分けて push ごとに流す（#1824）。AWS の資格情報を持たない
+on:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+# 動いている実行は取り消さず、まだ始まっていない古い実行だけを、同じグループの新しい実行が取り消す。
+# どの実行も到達できるすべてのコミットを探すので、飛ばした push の間のコミットも漏らさない
+concurrency:
+  group: leak-check-push-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 環境 leak-scan（使えるブランチは main と develop だけ）の秘密で実際の値の規則を重ね、
+  # nd-real-value の当たりは件数だけを出す（#96 #101 の決定 8・9）。必須のチェックではない。
+  # 依存を入れない（環境の秘密を持つジョブで依存の導入の処理を動かさない。結合のテストは Pull Request の leak-check が打つ）
+  leak-check-push:
+    if: github.event_name == 'push'
+    environment: leak-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # 版と要約値は install-gitleaks.sh だけが持つ
+      - name: gitleaks を固定の版と要約値で置く
+        run: tools/checks/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
+      # 今の木と、到達できるすべてのコミットを探す。push の前後（before..after）に絞らない: 打ち消された実行・強制の push・
+      # 同じ並びの待ちの打ち切りで飛ばした push の間のコミットも漏らさないため。1 回目が失敗しても 2 回目を打つ
+      - name: 今の木と履歴のコミットを探す
+        env:
+          # 実際の値の正規表現は環境の秘密から受ける。リポジトリのファイルに置かない
+          LEAK_CHECK_PATTERN: ${{ secrets.LEAK_CHECK_PATTERN }}
+          # 変数で必須にすると、秘密が空なら落ちる
+          LEAK_CHECK_REQUIRE_PATTERN: ${{ vars.LEAK_CHECK_REQUIRE_PATTERN == '1' && '1' || '' }}
+        run: |
+          status=0
+          tools/checks/leak-scan-secret.sh dir --count-only || status=1
+          tools/checks/leak-scan-secret.sh git --count-only || status=1
+          exit "$status"

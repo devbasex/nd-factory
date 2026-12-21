@@ -1,6 +1,6 @@
-# フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台を作った）
+# フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台と SaaS オーナーを作った）
 
-機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。SaaS オーナー・SaaS 管理ページ・通知のトグル化・指針の更新は、まだ作っていない。
+機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）と SaaS オーナー（最初の SaaS オーナーの付け方・導入の時の移行・足す・外す・退会の守り）と、SaaS 管理の API の操作（[権限と記録](#権限と記録) の表の操作）はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。SaaS 管理ページ・通知のトグル化・指針の更新は、まだ作っていない。
 
 nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B）の工程は変えない。NDF の側のトグルは devbasex/ai-plugins#6691 が扱う。Issue は [#1686](https://github.com/devbasex/nd-factory/issues/1686) である。
 
@@ -111,7 +111,7 @@ SaaS オーナーは、その環境（nd-factory の 1 つの設置）を運営�
 | --- | --- |
 | 利用者の属性として持ち、行は `db-saas` に利用者ごとに 1 行（`OWNER#<利用者>`）置く。利用者の行には写さない | 一覧を 1 回の読みで引け、書き手が SaaS 管理のモジュール 1 つに収まる（決定 81・Value 10）。同じ事実を 2 か所に持たない |
 | 最初の SaaS オーナーは、その環境で最初に作られた利用者に付ける。利用者を作るトランザクションの中で、`db-saas` の「SaaS オーナーを付けた」印の行を「まだ無い」を条件に書き、通ったら同じトランザクションで SaaS オーナーの行も書く | 同時に 2 人が初めてサインインしても、1 人だけに付く。後から数え直す処理が要らない |
-| すでに利用者のいる環境（今の検証環境）では、導入の時の 1 回の移行が、作った時刻の最も早い利用者に付ける。印の行がすでにあれば何もしない | 「最初に作られた利用者」の決まりを、今ある環境にも同じく当てる。移行は記録に主体「移行」で残す |
+| すでに利用者のいる環境（今の検証環境）では、導入の時の 1 回の移行が、作った時刻の最も早い利用者に付ける。印の行がすでにあれば何もしない。印の行が無くても、表 `users` に利用者が 1 人でも居れば、初めてのサインインでは付けない | 「最初に作られた利用者」の決まりを、今ある環境にも同じく当てる。反映から移行を流すまでの間に初めてサインインした人が、最初の SaaS オーナーにならない。移行は記録に主体「移行」で残す |
 | SaaS オーナーは、ほかの利用者を SaaS オーナーにする・外すことができる。自分を外すこともできる | 運営する人の交代を、反映や手作業なしに行える |
 | 最後の 1 人は外せない（409 `last_saas_owner`）。印の行に SaaS オーナーの数と版を持ち、足す・外すたびに版を条件に数を変える | [チームの最後のオーナー](detail/users-and-teams.md#持ち主を-0-人にしない) と同じく、数えた後にほかの人が外して 0 人になることが無い |
 | 最後の SaaS オーナーは退会できない（409 `last_saas_owner`）。ほかの SaaS オーナーは、退会で行が消える | SaaS 管理を誰も行えない環境を作らない。直すには設置する人が DB を直すことになる |
@@ -185,13 +185,13 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 
 ## 作るときの形
 
-次の Issue に分けて作る。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。土台はできた。
+次の Issue に分けて作る。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。土台と SaaS オーナーはできた。
 
 | Issue | 中身 | 置き場 |
 | --- | --- | --- |
 | 土台（できた） | フラグの定義の表、判定の関数、`db-saas` のテーブル、API の提供者と `feature_flags.get`、フロントと nd ランタイムへの受け渡し、片付けの期限の検査 | `packages/contracts/src/feature-flags.ts`・`packages/core/src/feature-flags.ts`・`apps/api/src/modules/saas/`・`infra/lib/app-stack.ts`・`apps/web/src/app/`・`apps/nd-runtime/` |
-| SaaS オーナー | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守り | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts` |
-| SaaS 管理ページ | R26 と 3 つの項目・e2e（PC とスマートフォンの幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/` |
+| SaaS オーナー（できた） | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守りと、SaaS 管理の API の操作（フラグの値・SaaS オーナー・操作の記録） | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts`・`packages/contracts/src/operations/saas.ts` |
+| SaaS 管理ページ | R26 と 3 つの項目・メールアドレスで SaaS オーナーを指すこと・e2e（PC とスマートフォンの幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/` |
 | 通知のトグル化 | 送る関数の評価・送達の状態 `disabled`・設定の「通知」の表示・導入の時の移行 | `apps/api/src/modules/notices/`・`apps/web/src/screens/me-notifications.tsx` |
 | 指針の更新 | 上の決まりを `.ndf/policy.md` と Skill に書く | `.ndf/policy.md`・`.claude/skills/nd-factory-dev-guidelines/SKILL.md` |
 

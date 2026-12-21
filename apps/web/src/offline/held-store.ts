@@ -21,7 +21,7 @@ export type HeldView = {
   pressedAt?: number;
   unreadableKind?: HeldRow["kind"];
   // 対象を今の権限で見られると確かめられなければ null
-  content: Pick<OutboxBody, "input" | "targetId" | "projectId" | "check" | "transfer" | "result"> | null;
+  content: Pick<OutboxBody, "input" | "targetId" | "projectId" | "check" | "transfer" | "result" | "checked"> | null;
 };
 
 export type HeldStore = {
@@ -89,7 +89,7 @@ export function readable(body: OutboxBody, record: AuthzRecord | null): boolean 
 export function visibleFieldsOf(item: HeldItem, record: AuthzRecord | null): HeldView {
   const { answerTag, holdReason, body } = item;
   if (body === null) return { answerTag, holdReason, unreadableKind: item.kind, content: null };
-  const { operation, pressedAt, input, targetId, projectId, check, transfer, result } = body;
-  const content = readable(body, record) ? { input, targetId, projectId, check, transfer, result } : null;
+  const { operation, pressedAt, input, targetId, projectId, check, transfer, result, checked } = body;
+  const content = readable(body, record) ? { input, targetId, projectId, check, transfer, result, ...(checked === undefined ? {} : { checked }) } : null;
   return { answerTag, holdReason, operation, pressedAt, content };
 }
