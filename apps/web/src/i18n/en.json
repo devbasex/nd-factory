@@ -37,7 +37,14 @@
       "restore": "Restore size",
       "close": "Close this panel",
       "reset": "Reset to the initial layout",
-      "resize": "Panel border"
+      "resize": "Panel border",
+      "waiting": "Inquiries",
+      "progress": {
+        "open": "Open the progress panel",
+        "following": "Current conversation: {{name}}",
+        "pinned": "Pinned: {{name}}",
+        "pin": "Pin to this session"
+      }
     },
     "teams": {
       "label": "Teams",

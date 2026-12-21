@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Navigate, RouterProvider, useLocation, useParams } from "react-router";
+import { matchPath, Navigate, RouterProvider, useLocation, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
@@ -12,7 +12,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId, ROUTES } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, routePath, ROUTES } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -42,6 +42,7 @@ import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
+import { type Place, usePlace } from "../screens/shared/place.tsx";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
 import { HeldListDialog } from "../screens/held-list.tsx";
 import { FirstSigninScreen, SigninScreen } from "../screens/signin.tsx";
@@ -462,7 +463,7 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
 // ページを読み込み直す
 function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: ScreenIo; reload: () => void; children: (io: ScreenIo) => ReactNode }) {
   const { t } = useI18n();
-  const { pathname } = useLocation();
+  const { pathname } = usePlace();
   const [retried, setRetried] = useState<string | null>(null);
   const again = retried === pathname;
   const used = useMemo(() => (again && io.device !== null ? { ...io, device: withoutStored(io.device) } : io), [again, io]);
@@ -504,6 +505,26 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   return (
     <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
       {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+    </GuardedScreen>
+  );
+}
+
+/**
+ * 問い合わせのパネル（docs/nd-factory/panel-layout.md の「パネルの種類」）の中身。「承認待ち・問い合わせ」（R16）か、会話の無い承認の詳細（R6）を、
+ * ルートの画面と同じ部品で描く。URL がほかのパネルへ移っても描き続けるので、出す画面は URL でなくパネルの場所で決める
+ */
+function WaitingPanelScreen({ place, io, ...props }: Pick<ScreenProps, "deps" | "state" | "io" | "online"> & { place: Place }) {
+  const source = useContext(FrameSourceContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const detail = matchPath(routePath("R6"), place.pathname);
+  const id = detail === null ? "R16" : "R6";
+  const route = ROUTES.find((row) => row.id === id)!;
+  const params = detail?.params ?? {};
+  const Body = SCREENS[id];
+  const frame: FrameState = { ...frameStateOf(source, id, params), deviceOpening };
+  return (
+    <GuardedScreen key={id} route={route} io={io} reload={props.deps.reload}>
+      {(used) => <Body {...props} route={route} frame={frame} io={used} params={params} />}
     </GuardedScreen>
   );
 }
@@ -637,8 +658,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       sessions={{
-        current: openConversationOf(route.id, params),
         render: (ids) => <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />,
+        waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
         nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
         pageTitle: i18n.t(route.titleKey),
       }}

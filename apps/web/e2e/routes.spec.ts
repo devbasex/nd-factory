@@ -48,7 +48,8 @@ test("本番の mode でも、サインインを挟んで 14 本の path がそ�
   expect(new URL(page.url()).pathname).toBe("/");
   for (const route of ROUTES.filter((r) => r.id !== "R1")) {
     await page.goto(concrete(route.path));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES[route.id]!);
+    // パネルの配置では、開いたままの問い合わせのパネルの見出しも並ぶ
+    await expect(page.getByRole("heading", { level: 1, name: TITLES[route.id]!, exact: true })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(concrete(route.path));
   }
 });

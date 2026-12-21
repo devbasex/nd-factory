@@ -51,6 +51,7 @@ import {
 } from "./queue-view.ts";
 import { isAboutIssue } from "./session-place.ts";
 import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
+import { SearchLink } from "../shared/place.tsx";
 import { samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
@@ -139,7 +140,7 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers, sta
     <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null && !(session && standbyAt !== null)}>
       {session ? (
         <>
-          <Link className="nd-queue-open" to={{ search: withPanel(search, { panel: "queue" }) }} onClick={onOpen} aria-label={t("local.queue.band.open")} />
+          <SearchLink className="nd-queue-open" search={withPanel(search, { panel: "queue" })} onClick={onOpen} aria-label={t("local.queue.band.open")} />
           <strong>{t("local.panel.queue")}</strong>
         </>
       ) : null}
@@ -316,17 +317,17 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
       {handle}
       {idField}
       {fold === null ? (
-        <Link className="nd-run-line" to={{ search: to }} aria-current={current ? "true" : undefined} aria-label={head === "" ? undefined : head}>
+        <SearchLink className="nd-run-line" search={to} aria-current={current ? "true" : undefined} aria-label={head === "" ? undefined : head}>
           {line}
-        </Link>
+        </SearchLink>
       ) : (
         <details className="nd-run-fold">
           <summary className="nd-run-line">{line}</summary>
           {fold}
-          <Link className="nd-note" data-part="row-detail" to={{ search: to }} aria-current={current ? "true" : undefined}>
+          <SearchLink className="nd-note" data-part="row-detail" search={to} aria-current={current ? "true" : undefined}>
             {head === "" ? null : <span className="nd-visually-hidden">{head} </span>}
             <OpenDetail />
-          </Link>
+          </SearchLink>
         </details>
       )}
       {action ?? <RowLabel label={label} head={head} />}
@@ -834,7 +835,7 @@ export function RunDetailBody({ queue, halted, repo, name, search, now, triage =
   const entry = findEntry(queue, repo, name, halted, now === undefined ? null : { ...triage, nowMs: now });
   const back = (
     <p>
-      <Link to={{ search: withPanel(search, { panel: "queue" }) }}>{t("local.queue.run.back")}</Link>
+      <SearchLink search={withPanel(search, { panel: "queue" })}>{t("local.queue.run.back")}</SearchLink>
     </p>
   );
   if (entry === null) {

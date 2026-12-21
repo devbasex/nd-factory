@@ -1348,6 +1348,18 @@
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
+      "term": "進捗のパネル",
+      "context": "platform",
+      "meaning": "セッションのキューと実行の進みを出すパネル。行を押すと同じパネルで実行の詳細へ進む。最後にフォーカスのあった会話に合わせ、1 つのセッションに固定することもできる",
+      "source": "docs/nd-factory/detail/panel-layout.md"
+    },
+    {
+      "term": "問い合わせのパネル",
+      "context": "platform",
+      "meaning": "「承認待ち・問い合わせ」の一覧と、選んだ依頼の材料（承認資料・判断資料・検証依頼の手順）と答えの欄を、会話を見たまま出すパネル",
+      "source": "docs/nd-factory/detail/panel-layout.md"
+    },
+    {
       "term": "パネルの組",
       "context": "platform",
       "meaning": "パネルの配置の中で、タブの列を共有するパネルのまとまり。選んでいるタブのパネルだけを出し、組の端へタブを落とすと組が分かれ、タブの列へ落とすとまとまる",
