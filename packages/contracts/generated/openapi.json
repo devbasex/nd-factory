@@ -10218,6 +10218,11 @@
             "type": "string",
             "pattern": "^thm_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
           },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "machine_id": {
             "type": "string",
             "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -10244,7 +10249,6 @@
         },
         "required": [
           "project_id",
-          "theme_id",
           "machine_id",
           "web",
           "idempotency_key"
@@ -36911,6 +36915,10 @@
                                 "type": "string",
                                 "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                               }
+                            },
+                            "mission": {
+                              "type": "boolean",
+                              "const": true
                             },
                             "push": {
                               "anyOf": [

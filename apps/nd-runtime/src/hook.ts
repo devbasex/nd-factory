@@ -166,7 +166,7 @@ async function copyHandoffs({ place, files }: HookContext): Promise<void> {
 }
 
 async function endTurn(input: TurnInput, { place, noRelay, interactive, startedMs }: HookContext): Promise<void> {
-  // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い待機中になる
+  // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い指示待ちになる
   if (!noRelay && input.background_tasks !== undefined) await noteBackground(place.dir, input.session_id, input.background_tasks, startedMs);
   await endWorking(place.dir, input.session_id, startedMs);
   if (interactive) await endWork(place.dir, input.session_id, startedMs, input.hook_event_name === "Interrupt");
