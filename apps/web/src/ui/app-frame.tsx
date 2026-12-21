@@ -3,13 +3,14 @@ import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
-import { useMedia } from "../screens/documents/media.ts";
+import { documentUrlOf, urlTextOf } from "../screens/documents/document-url.ts";
+import { PANELS_MEDIA, useMedia } from "../screens/documents/media.ts";
 import { Icon } from "./button.tsx";
 import { HostSlot, SidePanelHostContext, usePanelHosts } from "../screens/frame/panel-hosts.tsx";
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
 import type { PanelLayout as PanelLayoutComponent } from "../screens/frame/panel-layout.tsx";
 import { keptPanelWidth } from "../screens/local/panel-width.ts";
-import type { PanelKindId, SessionIds } from "./panels.ts";
+import type { SessionIds } from "./panels.ts";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
 
@@ -38,11 +39,11 @@ export type AppFrameProps = {
   // チャットのタブ（パネルの配置で描く幅だけで使う）。current は URL が指す会話で、会話のほかのルートでは null。
   // render は 1 つの会話を描き、nameOf はタブの題と入力欄の「（名前）へ送る」に出すセッションの名前を引く。pageTitle は会話のほかのルートの題
   sessions?: { current: SessionIds | null; render: (ids: SessionIds) => ReactNode; nameOf: (ids: SessionIds) => string | null; pageTitle: string };
+  // 文書のパネル（パネルの配置で描く幅だけで使う）。render は 1 つの文書を、list は一覧を描く。list の to はリポジトリの節に出すリポジトリと版の URL、
+  // onGone はプロジェクトを見られなくなったときに呼ぶ
+  documents?: { render: (projectId: string) => ReactNode; list: (projectId: string, to: string, onGone: () => void) => ReactNode };
   children: ReactNode;
 };
-
-// パネルの配置で描く幅（ui.css の 1024 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」）
-const PANELS_MEDIA = "(min-width: 1024px)";
 
 // パネルの配置（Dockview、gzip で約 100 KiB）は、配置を使う幅でだけ遅れて読み込む。スマートフォンの幅の初めの読み込みに足さない
 // （docs/nd-factory/panel-layout.md の「束ねた JS の量」）。配置を使う幅で開いたときは、描くのを待たずに読み始める
@@ -53,22 +54,23 @@ if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) 
 const PanelLayout = lazy(loadPanelLayout);
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, sessions, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, sessions, documents, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
-  const onList = useLocation().pathname === routePath("R2");
+  const location = useLocation();
+  const onList = location.pathname === routePath("R2");
   const paneled = useMedia(PANELS_MEDIA);
   const hosts = usePanelHosts();
   const [dock] = useState(createPanelDock);
   const [sideSlot] = useState(() => ({ host: hosts.side, open: dock.openSide, wide: dock.wideSide }));
   // パネルを閉じる。左ペインは今の閉じ方にし、フォーカスを細い列の開くボタンへ移す。補助パネルは URL から外す
-  const closePanel = (kind: Exclude<PanelKindId, "chat" | "page">) => {
+  const closePanel = (kind: "session" | "side") => {
     if (kind === "session") {
       sidePane.toggle();
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.nd-side [data-part="side-toggle"]')?.focus());
-    } else if (kind === "side") dock.state.sideClose?.();
+    } else dock.state.sideClose?.();
   };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
@@ -81,24 +83,30 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
     </div>
   );
   const drawn = !paneled || placed;
-  // パネルの配置では、URL が指す会話はチャットのタブが描くので、ページに描かない
+  // パネルの配置では、URL が指す会話はチャットのタブが、文書は文書のパネルが描くので、ページに描かない
   const tabbed = paneled && sessions !== undefined;
-  const onChat = tabbed && sessions.current !== null;
-  // ページの描き先が、パネルの配置に付いているか。会話を開いている間はページのタブを外すので、会話からほかのルートへ移るたびに、付け直すまで描かない
+  const documentUrl = paneled && documents !== undefined ? documentUrlOf(urlTextOf(location)) : null;
+  const onTab = documentUrl !== null || (tabbed && sessions.current !== null);
+  // ページの描き先が、パネルの配置に付いているか。会話か文書を開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない
   const [pagePlaced, setPagePlaced] = useState(false);
-  if (onChat && pagePlaced) setPagePlaced(false);
-  const pageBody = onChat || (paneled && !pagePlaced) ? null : body;
-  // チャットのタブの中身。補助パネルと、本文の上の帯（banner）と、読み飛ばしの行き先（#main）は、URL が指すチャットのタブだけが持つ
-  const chatBody = (ids: SessionIds, owner: boolean) => (
-    <SidePanelHostContext value={sideSlot}>
-      <div className="nd-body">
-        {owner ? banner : null}
-        <main id={owner ? "main" : undefined} tabIndex={-1}>
-          {sessions?.render(ids)}
-        </main>
-      </div>
-    </SidePanelHostContext>
+  if (onTab && pagePlaced) setPagePlaced(false);
+  const pageBody = onTab || (paneled && !pagePlaced) ? null : body;
+  // チャットのタブと文書のパネルの中身。本文の上の帯（banner）と、読み飛ばしの行き先（#main）は、URL が指すタブだけが持つ
+  const tabBody = (owner: boolean, content: ReactNode) => (
+    <div className="nd-body">
+      {owner ? banner : null}
+      <main id={owner ? "main" : undefined} tabIndex={-1}>
+        {content}
+      </main>
+    </div>
   );
+  const bodies = {
+    // 補助パネルは、URL が指すチャットのタブだけが出す
+    chat: (ids: SessionIds, owner: boolean) => <SidePanelHostContext value={sideSlot}>{tabBody(owner, sessions?.render(ids))}</SidePanelHostContext>,
+    nameOf: sessions?.nameOf ?? (() => null),
+    document: (projectId: string, owner: boolean) => tabBody(owner, documents?.render(projectId)),
+    documentList: (projectId: string, to: string, owner: boolean, gone: () => void) => tabBody(owner, documents?.list(projectId, to, gone)),
+  };
   return (
     <PanelDockContext value={paneled ? dock : null}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
@@ -149,8 +157,8 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
                   onClose={closePanel}
                   session={tabbed ? sessions.current : null}
                   pageTitle={sessions?.pageTitle ?? t("local.session.flow")}
-                  chatBody={chatBody}
-                  nameOf={sessions?.nameOf ?? (() => null)}
+                  documentUrl={documentUrl}
+                  bodies={bodies}
                   onSessionWidth={sidePane.setWidth}
                   onPlaced={(kind) => {
                     setPlaced(true);

@@ -22,7 +22,7 @@ covers:
   - "apps/web/src/app/service-version.ts"
   - "apps/web/src/dummy/**"
   - "apps/web/src/i18n/**"
-  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-dock.ts|panel-hosts.tsx|kept-layout.ts|session-tabs.ts|session-tab.ts)"
+  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-dock.ts|panel-hosts.tsx|kept-layout.ts|session-tabs.ts|session-tab.ts|document-tabs.ts)"
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/!(panels.ts|panel-body.ts)"
   - "apps/web/src/ui/app-frame.tsx"
@@ -226,7 +226,7 @@ flowchart TB
 
 ### パネルの配置
 
-[パネルの配置](../panel-layout.md) を、1024 px 以上に限って描く。左ペイン・会話・補助パネルを Dockview のパネルに置き（会話はセッションごとのチャットのタブ、会話のほかのルートはページのタブ）、ページはスクロールせず、中身はパネルの中の欄でスクロールする。Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)）。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。
+[パネルの配置](../panel-layout.md) を、1024 px 以上に限って描く。左ペイン・会話・文書・補助パネルを Dockview のパネルに置く（会話はセッションごとのチャットのタブ、文書は [文書のパネル](panel-layout.md#文書のパネル)、ほかのルートはページのタブ）。ページはスクロールせず、中身はパネルの中の欄でスクロールする。Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)）。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。
 
 ## 国際化
 
