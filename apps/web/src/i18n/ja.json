@@ -2982,6 +2982,8 @@
       "placeholder": "Claude に返信",
       "placeholderQueued": "返信（区切りで読まれます）",
       "placeholderQueuedShort": "返信（次の区切りで）",
+      "placeholderTo": "{{name}} へ送る",
+      "placeholderToQueued": "{{name}} へ送る（区切りで読まれます）",
       "keys": "Enter で送信・Shift+Enter で改行",
       "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
       "image": {

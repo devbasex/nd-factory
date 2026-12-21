@@ -4172,6 +4172,10 @@ li[data-step-state="done"] .nd-setup-no {
   .nd-panels .dv-groupview.dv-active-group > .dv-tabs-and-actions-container {
     box-shadow: inset 0 2px 0 var(--color-focus);
   }
+  /* プレビューのタブは題を斜体で出す。次に一覧で選んだ会話と入れ替わる（panel-layout.md の「セッションのタブ」） */
+  .nd-panels .dv-default-tab[data-preview="true"] .dv-default-tab-content {
+    font-style: italic;
+  }
   .nd-panels .dv-default-tab-action .nd-icon {
     inline-size: 0.875rem;
     block-size: 0.875rem;

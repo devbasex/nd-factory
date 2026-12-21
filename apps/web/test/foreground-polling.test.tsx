@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useForegroundPolling } from "../src/screens/shared/foreground-polling.ts";
+import { PollingShownContext, useForegroundPolling } from "../src/screens/shared/foreground-polling.ts";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -25,10 +25,18 @@ function Harness({ read }: { read: () => Promise<void> }) {
 }
 
 let unmount: (() => void) | null = null;
-function mount(read: () => Promise<void>) {
+let showPanel: (shown: boolean) => void = () => {};
+function mount(read: () => Promise<void>, shown = true) {
   const host = document.createElement("div");
   const root = createRoot(host);
-  act(() => root.render(<Harness read={read} />));
+  const render = (value: boolean) =>
+    root.render(
+      <PollingShownContext value={value}>
+        <Harness read={read} />
+      </PollingShownContext>,
+    );
+  act(() => render(shown));
+  showPanel = (value) => act(() => render(value));
   unmount = () => act(() => root.unmount());
 }
 
@@ -146,5 +154,20 @@ describe("useForegroundPolling", () => {
     setVisibility("visible");
     await advance(0);
     expect(read).toHaveBeenCalledTimes(0);
+  });
+
+  it("置いた欄が見えない間（パネルの配置で選んでいないタブ）は読まず、見えるようになるとすぐ 1 回読んでから間隔で読む", async () => {
+    const read = vi.fn(async () => {});
+    mount(read, false);
+    await advance(6000);
+    expect(read).not.toHaveBeenCalled();
+    showPanel(true);
+    await advance(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await advance(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+    showPanel(false);
+    await advance(6000);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
