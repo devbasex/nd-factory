@@ -20,7 +20,7 @@ nd-factory 自体を開発する人と AI が、何に従うかを置く。動�
 | 判断の基準 | `.ndf/mvv.md`・`.ndf/mvv.json` | 何を大事にするか、人の承認が要る操作は何か |
 | 指針 | `.ndf/policy.md`（プロジェクトの指針） | 繰り返し当たる判断の基準とやってよいこと。NDF がオーガナイザー・ワーカー・レフェリーに渡す。MVV より下に立ち、コードの書き方は持たない |
 | オーガナイザーの Skill | `.claude/skills/nd-factory-dev-guidelines/` | オーガナイザーが使う手順と文書の書き方。判断の基準は置かない |
-| NDF への設定 | `.ndf/` の JSON | テストの打ち方・レビューの観点・並列のときの検査・作業場所の用意・[マージで作り直すファイル](#マージで作り直すファイル)・マージの後に確かめる環境・オーガナイザーの目録に足す手段。`.ndf/upgrades.json` は、NDF の新しいバージョンの設定の項目のどれに対応し終えたかの記録で、NDF が書く |
+| NDF への設定 | `.ndf/` の JSON | テストの打ち方・レビューの観点・並列のときの検査・作業場所の用意・[マージで作り直すファイル](#マージで作り直すファイル)・マージの後に確かめる環境・オーガナイザーの目録に足す手段・版上げの Pull Request で打つ手順（`.ndf/release.json`）。`.ndf/upgrades.json` は、NDF の新しいバージョンの設定の項目のどれに対応し終えたかの記録で、NDF が書く |
 | 公開の取り決め | `LICENSE`・`SECURITY.md` | 使ってよい条件と、脆弱性の知らせ方 |
 
 ## どこに何を書くか
@@ -43,22 +43,24 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 ## まとめの文書と断片
 
-どの Pull Request も触る文書は、断片に分けて置く。ふだんの Pull Request は断片だけを変え、まとめの文書は組み立ての Pull Request だけが入れる。並行する Pull Request が同じファイルを変えないので、衝突しない。
+どの Pull Request も触る文書は、断片に分けて置く。ふだんの Pull Request は断片（用語集は 1 語 1 ファイルのもとのデータ）だけを変え、まとめの文書は版上げの Pull Request だけが組み立てて入れる。並行する Pull Request が同じファイルを変えないので、衝突しない。`.ndf/project.json` の `workflow.assembled_docs` を `release` にして、NDF のこの形を使う。
 
 | まとめの文書（直に変えない） | 断片（ふだん変える） |
 | --- | --- |
 | `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
+| `docs/nd-factory/detail/` の `machines.md`・`local-conversation.md`・`web-screens.md`・`web-routes.md`・`web-foundation.md`・`decisions.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
+| 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | `docs/nd-factory/glossary.json` と `docs/nd-factory/glossary/terms/<語>.json` |
 
 - 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
 - **書き足すときは、既存の断片に行を足さず、前後の順番の間の数で `<順番>-<Issue の番号>.md` を足す**。直す・消すときは、その断片を直す・消す
 - **索引の表の行は、1 つの表のどの行も同じ順番の数にし、名前を先頭のリンクのパスから付ける**（`detail/api.md` なら `<順番>-detail-api.md`。`/` と `#` は `-` にする）。並びはパスの順に決まり、2 本の Pull Request が同じ所に足しても崩れない
 - 文書を足したら、題と概要をその文書に書き、`fragments/README/` に索引の行を足す。主題ごとの設計なら `fragments/design/` にも、モックなら `fragments/mock/README/` にも足す
-- まとめの文書は、次に組み立てるまで断片より古い。検査は断片を読み、古いことでは落とさない。最新の全体は、手元で組み立てて読み、変わったまとめの文書をコミットせずに戻す
-- 組み立ては `ndf records docs build` で行う。続けて打っても結果は変わらない。版上げの前に、オーガナイザーが `assemble/` で始まるブランチで組み立ての Pull Request を出す
-- 断片に分ける前に作った Pull Request が、まとめの文書で衝突したら、まとめの文書は起点のブランチの中身を採り、足した中身を断片へ移す
-- 用語集の文書（`glossary.md`・`glossary/*.md`）は、NDF が語を足すたびに作り直すので、直に変えない。検査の対象にはしない
+- **断片に分けた文書は、2 週間で 100 回以上変わった文書である**（2026-12-21 に履歴で数えた。`detail/contracts.md` などの次の文書は 90 回に届かない）。ほかの文書も、衝突が多くなったら `ndf records docs split <文書>` で分け、この表に足す
+- まとめの文書は、次の版上げまで断片より古い。検査は断片を読み、古いことでは落とさない。最新の全体は、手元で `ndf records docs build` と `ndf records glossary render` を打って読み、変わったまとめの文書をコミットせずに戻す。GitHub Pages へは、公開の前にその場で組み立てて出す（[文書の公開](ci.md#文書の公開)）
+- **組み立ては、版上げの Pull Request に入る**。`.ndf/release.json` の段階 `prepare` に `ndf records docs build` と `ndf records glossary render` を置き、NDF の `ndf run --release` がバージョンと同じコミットに入れる。手で組み立てる Pull Request は出さない。`main` を `develop` へ戻す Pull Request で、`develop` のまとめの文書も新しくなる
+- 断片に分ける前に作った Pull Request が、まとめの文書を変えていたら、NDF の `ndf run` がマージ先のマージで、まとめの文書への変更を断片へ移す
 
-まとめの文書を直に変えた Pull Request は、CI の `check` が `tools/checks/src/assembled-docs.ts` で落とす。版上げ（`release/v…`）・`main` を戻す・組み立て（`assemble/…`）の Pull Request は、ブランチの名前で見分けて除く。
+まとめの文書を直に変えた Pull Request は、CI の `check` が `tools/checks/src/assembled-docs.ts` で落とす。まとめの文書は、基点に断片がある文書と、基点の `.ndf/glossary.json` の `document` が指す用語集の文書である。版上げ（`release/v…`）と `main` を戻す Pull Request は、ブランチの名前で見分けて除く。
 
 作り直しだけで解ける生成物の衝突は、[マージで作り直すファイル](#マージで作り直すファイル) のとおり NDF が解く。
 
@@ -108,11 +110,11 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | --- | --- |
 | `package-lock.json` | `npm install --package-lock-only` |
 | 契約の生成物（`packages/contracts/generated/**`・設定の JSON Schema・`infra/settings.example.json`）と、フロントの色の CSS・経路と操作の対応表 | `npm run generate` |
-| 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | `ndf records glossary render` |
 
 - **生成物の衝突は、作り直せば必ず解ける**。並んで進む Pull Request が同じ契約や依存を変えると、生成物だけがぶつかる。AI に手で合わせさせると、時間がかかるうえ、元と食い違う中身を作りうる
 - **`npm run generate` の組は、このコマンドが書くファイルと同じにする**。挙げ漏らしたファイルが衝突すると AI に回り、挙げすぎると生成物でないファイルの衝突を作り直しで上書きしてしまう。生成物を足したら、ここにも足す。古い生成物は CI の `check` が落とす（[契約の生成物](contracts.md#流れ)）
 - **手で書いた文を含むファイルは載せない**。`docs/operations/setup.md` のように一部だけを生成するファイルは、作り直しても手で書いた文の衝突が解けない
+- **用語集の文書と、断片から組み立てる文書は載せない**。ふだんの Pull Request は変えず、版上げの Pull Request だけが入れるので、マージで衝突しない（[まとめの文書と断片](#まとめの文書と断片)）
 
 ## マージの後に確かめる環境
 

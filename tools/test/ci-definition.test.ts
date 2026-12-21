@@ -1728,5 +1728,15 @@ describe("CI の定義", () => {
       expect(String(build?.steps?.at(-1)?.uses)).toMatch(/^actions\/upload-pages-artifact@/);
       expect(needsOf(pages.doc.jobs?.[PAGES_DEPLOY_JOB])).toEqual(["docs-build"]);
     });
+
+    it("HTML にする前に、まとめの文書を断片と用語集のもとのデータから組み立てる（develop のまとめの文書は古いことがある。#1838）", () => {
+      const runs = runsOf(pages.doc.jobs?.["docs-build"]);
+      const at = (pattern: RegExp) => runs.findIndex((run) => pattern.test(run));
+      const html = at(/ndf records docs html /);
+      expect(at(/ndf" records docs build/)).toBeGreaterThan(-1);
+      expect(at(/ndf" records docs build/)).toBeLessThan(html);
+      expect(at(/ndf" records glossary render/)).toBeLessThan(html);
+      expect(at(/ndf" records glossary render/)).toBeGreaterThan(-1);
+    });
   });
 });
