@@ -202,6 +202,27 @@
     },
     "verify": null
   },
+  "workflow": {
+    "regenerate": [
+      {
+        "paths": [
+          "packages/contracts/generated/**",
+          "packages/contracts/schema/settings.schema.json",
+          "infra/settings.example.json",
+          "apps/web/src/ui/tokens.generated.css",
+          "apps/web/src/routes/route-operations.generated.ts"
+        ],
+        "command": "npm run generate"
+      },
+      {
+        "paths": [
+          "docs/nd-factory/glossary.md",
+          "docs/nd-factory/glossary/*.md"
+        ],
+        "command": "ndf records glossary render"
+      }
+    ]
+  },
   "analysis": {
     "written": {
       "test": "4fc8724e51bbb06136e7c9cfeb66992027d1cbfb94918899b59c4ddc9f6cf7b3",

@@ -2,7 +2,7 @@
 
 nd-factory のフロントの並びを、VS Code のように動かせるパネルの配置に変える設計である（[#1589](https://github.com/devbasex/nd-factory/issues/1589)。まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592)）。**nd-factory が回す開発のための製品のフロントの話で、オーナーの承認を受けた設計である（配置は [#1623](https://github.com/devbasex/nd-factory/pull/1623)、左端のアイコンの列とサイドバーは [#1684](https://github.com/devbasex/nd-factory/pull/1684)）。** 作りは [子の Issue](#子の-issue-の分け方) に分けて行う。
 
-押して動かせるモックは [mock/panels/](mock/README.md#パネルの配置のモックを見る) にある。左端のアイコンの列とサイドバー（[#1679](https://github.com/devbasex/nd-factory/issues/1679)）も、同じモックと [エディターのモック](mock/README.md#エディターのモックを見る) で押して試せる。
+押して動かせるモックは [mock/panels/](mock/panels/README.md) にある。左端のアイコンの列とサイドバー（[#1679](https://github.com/devbasex/nd-factory/issues/1679)）も、同じモックと [エディターのモック](mock/editor/README.md) で押して試せる。
 
 ## 承認で決めること
 

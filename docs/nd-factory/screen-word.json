@@ -2565,12 +2565,24 @@
       ]
     },
     "docs/nd-factory/mock/README.md": {
-      "lines": 36,
+      "lines": 4,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/account-auth/README.md": {
+      "lines": 5,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/mock/account-auth/index.html": {
+      "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/documents/README.md": {
       "lines": 3,
       "reasons": [
         "pending"
@@ -2584,6 +2596,12 @@
     },
     "docs/nd-factory/mock/documents/index.html": {
       "lines": 7,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/fewer-actions/README.md": {
+      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -2606,8 +2624,20 @@
         "pending"
       ]
     },
+    "docs/nd-factory/mock/layout/README.md": {
+      "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
     "docs/nd-factory/mock/layout/index.html": {
       "lines": 3,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/mission/README.md": {
+      "lines": 5,
       "reasons": [
         "pending"
       ]
@@ -2620,6 +2650,12 @@
     },
     "docs/nd-factory/mock/mission/index.html": {
       "lines": 2,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/progress/README.md": {
+      "lines": 3,
       "reasons": [
         "pending"
       ]
@@ -2822,6 +2858,12 @@
         "pending"
       ]
     },
+    "docs/nd-factory/mock/project/README.md": {
+      "lines": 9,
+      "reasons": [
+        "pending"
+      ]
+    },
     "docs/nd-factory/mock/project/Redirects.dc.html": {
       "lines": 1,
       "reasons": [
@@ -2852,8 +2894,20 @@
         "pending"
       ]
     },
+    "docs/nd-factory/mock/session-head/README.md": {
+      "lines": 1,
+      "reasons": [
+        "pending"
+      ]
+    },
     "docs/nd-factory/mock/session-head/index.html": {
       "lines": 6,
+      "reasons": [
+        "pending"
+      ]
+    },
+    "docs/nd-factory/mock/ui-v12/README.md": {
+      "lines": 5,
       "reasons": [
         "pending"
       ]
