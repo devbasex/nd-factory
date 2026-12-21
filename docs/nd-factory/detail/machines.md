@@ -21,6 +21,8 @@ covers:
   - "apps/nd-runtime/src/state.ts"
   - "apps/nd-runtime/src/status.ts"
   - "apps/nd-runtime/src/storage.ts"
+  - "apps/nd-runtime/src/storage-reserve.ts"
+  - "apps/nd-runtime/src/storage-recovery.ts"
   - "apps/nd-runtime/src/ndf-settings.ts"
   - "apps/nd-runtime/src/ndf-setting-changes.ts"
   - "apps/nd-runtime/src/ndf-setting-pulls.ts"
@@ -100,7 +102,7 @@ LaunchAgent も systemd も、端末の `PATH` と環境変数を受け継がな
 
 | 項目 | 使うところ |
 | --- | --- |
-| セッションのコンテナを動かせるか（Docker が使えるか・版が足りるか） | [新しいセッション](web-screens.md#セッションを始めてから指示するまで) で、使えないマシンを、理由を添えて選べなくする |
+| セッションのコンテナを動かせるか（Docker が使えるか・版が足りるか・[予備タンク](#予備タンクと-docker-の復旧) を確かめたか・満杯で止まった Docker を起こせたか） | [新しいセッション](web-screens.md#セッションを始めてから指示するまで) で、使えないマシンを、理由を添えて選べなくする |
 | 空いているメモリ。nd ランタイムの動く OS の値で、Docker に割り当てた量ではない | 新しいセッションで、マシンを勧める順。目安に使うだけで、足りなくても断らない |
 
 承認の受け渡し・同時実行の上限・順番待ちの並び順については、ハートビートでほかに次をやりとりする。
@@ -127,6 +129,22 @@ nd ランタイムは、Docker のデータを置いた PC 本体のファイル
 - 起こし直した後も見込み時間を続けられるよう、直近の空きは推移の記録から読み直す。記録には量・名前・時刻だけを残し、ファイルの中身と秘密の値は残さない
 - 段階の変わり目は `storage_stage_changed`（平常でない段階へは warn）、測れないときは `storage_unmeasured`、書けないときは `storage_history_write_failed` でログに残す
 - 決めた段階はまだ nd ランタイムの中だけにある。ハートビートで送ること・段階に応じた片付け・抑制・停止・知らせ・NDF への受け渡しはまだ無い（[作る順](../disk-space.md#作る順)）
+
+### 予備タンクと Docker の復旧
+
+nd ランタイムは、測るファイルシステムの上に 5 GB の [予備タンク](../disk-space.md#予備タンク) を置き、使用量（`blocks × 512`）で確かめるまで通常のコンテナを起こさない。満杯で Docker が止まったときだけ予備タンクを消して Docker を起こす。どれもサーバーと AI に頼らない。
+
+- **置き場**: 状態のディレクトリの `storage/nd-reserve.bin`。測るファイルシステムと `stat` の `dev` が違えば、Docker のデータの置き場の隣か中の書ける所。置いた場所は `storage/reserve.json` に覚え、Docker が応えない間も見つけられるようにする。どこにも書けなければ作らず、ログに `storage_reserve_not_created`（`unplaceable`）を残す
+- **作り方**: 圧縮も重複の排除もできない中身（秘密でも ID でもないので乱数の生成器でなく、AES-CTR の鍵の流れ）を 16 MiB ずつ書いて `fsync` し、書き終えてから名前を替える。使用量が大きさに届かなければ（スパースファイルなど）消して `unverified` とし、作れたとしない
+- **作る条件**: 作った後の空きが停止の下限より 5 GB 以上多く残るとき。足りなければ判断の要らない片付けを 3 回まで行い、それでも足りなければログに `storage_reserve_short`（足りない量）を残して、1 分ごとに測り直す
+- **判定**: 「通常のコンテナを動かしてよいか」は、予備タンクを使用量で確かめた後だけ真になる。nd ランタイムがコンテナを起こす `docker` の引数（`run`・`start`・`restart`・`unpause` と `container` の形）は、セッションのコンテナ・収集コンテナ・ログイン・設定を読む一時のコンテナのどの実行器でもこの判定を通り、偽の間は打たない。始める・再開する指示は、イメージを用意する前に `storage_reserving` で断る。片付け（イメージの削除など）と読み取り・`docker exec` は通す
+- **今動いているコンテナ**: 判定は起こす入口に掛け、すでに動いているコンテナは止めない。満杯で Docker が止まったときは、すべてのコンテナが止まっているので、起こす入口を閉じれば足りる
+- **ハートビートの Docker の状態**: Docker は動いているが予備タンクを確かめる前は `storage_reserving`、満杯で止まった Docker を起こせずに止めたら `docker_not_restarted` を送る。フロントは新しいセッションでそのマシンを選べなくし、理由を出す。API は `ready` でないマシンへの新しいセッションを断る
+- **収集コンテナ**: 再起動の設定を持たせない（`--restart no`）。前の版が付けた `unless-stopped` は、Docker が動いている見回りのたびに `docker update --restart no` で外し、止まっていれば判定を通してから起こす
+- **Docker が止まったとき**: 1 分ごとに `docker info` を打ち、3 回続けて応えず、Docker Desktop のアプリのプロセス（macOS と Linux は `com.docker.backend`、WSL2 は `Docker Desktop`）が残り、PC 本体の空きが予備タンクより少なく、予備タンクを確かめてあるときだけ、予備タンクを消す。`docker desktop restart`（無ければ macOS は `open -a Docker`、WSL2 は `Docker Desktop.exe`、Linux は `systemctl --user restart docker-desktop`）で起こし、10 秒ごとに 5 分まで応えるのを待つ。3 回で応えなければ `docker_not_restarted` にし、利用者が Docker を起こすまで繰り返さない。Linux の Docker Engine とほか（OrbStack など）は起こさず、同じく `docker_not_restarted` にする
+- **起きた後**: 判断の要らない片付け（今は前の版のイメージの削除）を今の nd ランタイムが行い（[nd ランタイムのコンテナ](../runtime-split.md) が入れば、そちらへ移す）、測り直して予備タンクを作り直す。作り直せたことを使用量で確かめてから、通常のコンテナを許す
+- 段の移り変わりはログの `storage_reserve_phase`（`reserving`・`ready`・`recovering`・`docker_stopped`・`docker_not_restarted`）に残す
+- **まだ無いもの**: 止まる前に動いていたセッションを PC だけで再開する口（今はログに `storage_sessions_not_resumed` で数だけを残し、利用者がフロントから再開する）・[PC を休ませる・終了する](../pc-stop.md) 間に消さない見分け（操作がまだ無い）・Linux の Docker Engine のボリューム `nd-reserve` への置き場・Time Machine のスナップショットを減らすこと・判断の要らない片付けのうちビルドキャッシュとテスト用コンテナ（[作る順](../disk-space.md#作る順) の 2）
 
 ## 設定の値
 
@@ -204,7 +222,7 @@ sequenceDiagram
 - 標準入力が端末でなければ進まない。AI やスクリプトに打たせない
 - 登録済みのマシンで打つと、同じアカウントなら、今の端末キーでそのマシンの ID を添えて見つけ、確認コードの後に常駐サービスを入れ直す（更新）。マシンの行も token も変えない。別のアカウントなら何も変えずに止まる
 - フロントからコンテナの起動とコマンドの実行ができるようになることは、確認コードを打つ前にフロントとターミナルの両方に書く。確認コードを打つことを、その同意とみなすためである。ターミナルには、PC の Claude Code の設定に何も足さないことも書く。登録先のアカウントに表示名が無ければ、空けずに「表示名が未設定のアカウント」と書く。別の人のコマンドを打っていないかを、登録先を読んで判断してもらうためである
-- フロントは、待っている → 見つかった → 常駐サービスを入れている → 動作環境の確認 → 終わり、と自分で進む。動作環境は、常駐サービスが知らせる Docker の様子（[セッションのコンテナ](session-containers.md) と同じ値）と、nd ランタイムの版を見る。足りなければ名前と直し方を OS（macOS・Linux・WSL2）ごとに出し、直れば次の読み直しで終わりへ進む
+- フロントは、待っている → 見つかった → 常駐サービスを入れている → 動作環境の確認 → 終わり、と自分で進む。動作環境は、常駐サービスが知らせる Docker の様子（[セッションのコンテナ](session-containers.md) と同じ値）と、nd ランタイムの版を見る。足りなければ名前と直し方を OS（macOS・Linux・WSL2）ごとに出し、直れば次の読み直しで終わりへ進む。予備タンクを作っている間と、満杯で止まった Docker を起こせなかったときは、Docker を入れ直す手順を出さず、ほかのファイルを片付けるよう出す。Docker は入っているので、入れ直す手順は的外れになる
 - 常駐サービスを入れた後、常駐から要求がサービスに届いたことを確かめてから「終わりました」と出す。届かなければ理由と直し方を出す（[画面ログインの無い常駐](#画面ログインの無い常駐)）
 - 登録コード・確認コード・token は、API のログにも、端末の表示にも出さない（`machine-registrations.test.ts`・`setup.test.ts`）
 

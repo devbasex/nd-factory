@@ -21737,6 +21737,7 @@
 
             "items": {
               "type": "array",
+
               "items": {
                 "type": "object",
                 "properties": {
@@ -21953,7 +21954,9 @@
                         "enum": [
                           "ready",
                           "docker_unavailable",
-                          "docker_too_old"
+                          "docker_too_old",
+                          "storage_reserving",
+                          "docker_not_restarted"
                         ]
                       },
                       {
@@ -23836,7 +23839,9 @@
                       "enum": [
                         "ready",
                         "docker_unavailable",
-                        "docker_too_old"
+                        "docker_too_old",
+                        "storage_reserving",
+                        "docker_not_restarted"
                       ]
                     },
                     {
@@ -27590,7 +27595,8 @@
                                               "visibility_changed",
                                               "hand_failed",
                                               "hand_unknown",
-                                              "resume_refused"
+                                              "resume_refused",
+                                              "storage_reserving"
                                             ]
                                           },
                                           "text": {
@@ -27695,7 +27701,8 @@
                                               "visibility_changed",
                                               "hand_failed",
                                               "hand_unknown",
-                                              "resume_refused"
+                                              "resume_refused",
+                                              "storage_reserving"
                                             ]
                                           },
                                           "text": {
@@ -27837,7 +27844,8 @@
                                       "visibility_changed",
                                       "hand_failed",
                                       "hand_unknown",
-                                      "resume_refused"
+                                      "resume_refused",
+                                      "storage_reserving"
                                     ]
                                   },
                                   "text": {
@@ -28136,7 +28144,8 @@
                               "visibility_changed",
                               "hand_failed",
                               "hand_unknown",
-                              "resume_refused"
+                              "resume_refused",
+                              "storage_reserving"
                             ]
                           },
                           "text": {

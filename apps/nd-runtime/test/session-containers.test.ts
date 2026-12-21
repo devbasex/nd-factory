@@ -15,6 +15,7 @@ import { sealCode } from "@nd-factory/core/sealed-code";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
+import { guardDocker } from "../src/storage-recovery.ts";
 import { buildStepIn, buildSteps, createSessionManager, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
@@ -200,6 +201,8 @@ describe("始める・停止・再開・削除", () => {
     const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
     expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["project-dockerfile", "acme/web"], ["clone", "acme/web", "feature/login"], [expect.stringMatching(/^\d+$/)], ["update-ndf"], ["start", SES, "acme/web"]]);
     expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
+    // 収集コンテナは Docker と一緒に自動で起きない。nd ランタイムが予備タンクを確かめてから起こす（disk-space.md の「予備タンクが無い間」）
+    expect(docker.containers.get("nd-relay-collector")?.args.join(" ")).toContain("--restart no");
     expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }], free_memory_bytes: 4096 });
   });
 
@@ -586,6 +589,46 @@ describe("始める・停止・再開・削除", () => {
     const none = manager(docker, { docker: async () => Promise.reject(Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" })) });
     expect(await none.state()).toEqual({ state: "docker_unavailable", free_memory_bytes: 4096 });
     expect(await process(none, instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "docker_unavailable" } }]);
+  });
+
+  it("予備タンクを確かめる前は、始める・再開する指示を、イメージを用意する前に storage_reserving で断る", async () => {
+    const docker = fakeDocker();
+    expect(await process(manager(docker, { containersAllowed: () => false }), instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "storage_reserving" } }]);
+    expect(docker.calls.filter((c) => ["build", "run", "create", "start", "pull"].includes(c[0] ?? ""))).toEqual([]);
+  });
+
+  it("コンテナを起こす実行器が断ったら、始める指示は storage_reserving で失敗にする", async () => {
+    const docker = fakeDocker();
+    expect(await process(manager(docker, { docker: guardDocker(docker.runner, () => false) }), instruction())).toMatchObject([{ kind: "failed", problem: { code: "storage_reserving" } }]);
+    expect(docker.containers.has(NAMES.container)).toBe(false);
+  });
+
+  it("前の版が付けた収集コンテナの再起動の設定を外し、止まっていれば、起こしてよいときだけ起こす", async () => {
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: false, labels: {}, args: ["run", "--detach", "--name", "nd-relay-collector", "--restart", "unless-stopped", COLLECTOR_IMAGE, "sh"] });
+    let open = false;
+    const runner: CommandRunner = async (args, opts) => {
+      if (args[0] === "container" && args.some((a) => a.includes("RestartPolicy"))) {
+        const found = docker.containers.get("nd-relay-collector");
+        docker.calls.push([...args]);
+        return ok(`${found?.running} ${found?.args.includes("unless-stopped") ? "unless-stopped" : "no"}\n`);
+      }
+      if (args[0] === "update" && args[1] === "--restart") {
+        docker.calls.push([...args]);
+        const found = docker.containers.get("nd-relay-collector") as Made;
+        found.args = found.args.filter((a) => a !== "unless-stopped");
+        return ok();
+      }
+      return await docker.runner(args, opts);
+    };
+    const m = manager(docker, { docker: guardDocker(runner, () => open) });
+    await m.keepCollector();
+    expect(docker.calls).toContainEqual(["update", "--restart", "no", "nd-relay-collector"]);
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(false);
+    open = true;
+    await m.keepCollector();
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
+    expect(docker.calls.filter((c) => c[0] === "update")).toHaveLength(1);
   });
 
   it("新しい指示が来たら、始める途中の指示をやめる", async () => {
@@ -2091,6 +2134,20 @@ describe("runCommand: セッションのコンテナの指示", () => {
     await h.runUntil(() => server.sessionReports.length > 0);
     expect(server.sessionReports).toMatchObject([{ kind: "failed", problem: { code: "team_not_enabled" } }]);
     expect(docker.containers.has(NAMES.container)).toBe(false);
+  });
+
+  it("予備タンクを確かめる前は、ハートビートで storage_reserving を送り、フロントからの再開の指示もコンテナを起こさずに断る", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    server.enabledTeams = [TEAM];
+    server.sessionInstructions = [instruction()];
+    // 予備タンクを作れない間の見張り
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")), reserveKeeper: { tick: async () => undefined, allowed: () => false, hostState: (state) => (state === "ready" ? "storage_reserving" : state) } });
+    await h.runUntil(() => server.sessionReports.length > 0);
+    expect(server.sessionReports).toMatchObject([{ kind: "failed", problem: { code: "storage_reserving" } }]);
+    expect(server.heartbeats.at(-1)?.containers?.state).toBe("storage_reserving");
+    expect(docker.calls.filter((c) => c[0] === "run" || c[0] === "start" || c[0] === "build")).toEqual([]);
   });
 });
 
