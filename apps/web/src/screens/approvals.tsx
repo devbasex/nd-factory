@@ -43,9 +43,10 @@ const KIND_KEYS = {
   failure: "frame.bell.kinds.failure",
   interrupted: "frame.bell.kinds.interrupted",
   login: "frame.bell.kinds.login",
+  resume: "frame.bell.kinds.resume",
 } as const satisfies Record<BellKind, MessageKey>;
 
-const KIND_TONES = { approval: "waiting", question: "waiting", verification: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed" } as const satisfies Record<BellKind, string>;
+const KIND_TONES = { approval: "waiting", question: "waiting", verification: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed", resume: "stopped" } as const satisfies Record<BellKind, string>;
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
 export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
@@ -136,7 +137,7 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
     estimate: null,
     projectId: containerProject(item.place?.container_id),
     // 実行の無い項目（リリースの失敗など）は、止まった時刻が同じでも理由が変われば新しい失敗なので、理由も含める
-    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : "",
+    mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : about.type === "resume" ? String(about.count) : "",
     approval: null,
   };
 }

@@ -28,6 +28,8 @@
 | フロントの殻 | — | フロントの HTML・JS・CSS・アイコン・翻訳のファイルの 1 揃い。Service Worker が保存する | 画面の殻 | — | `docs/nd-factory/detail/web-data.md` |
 | アプリの窓 | — | ブラウザーへインストールした nd-factory を、タブでなくアドレスバーの無い専用の窓で開いたもの。同じプロファイルのタブと保存（IndexedDB・Cookie）を共有し、受け取るのは URL だけ。フロントでは Chrome の語（「インストール」「アプリで開く」）のままにする | — | — | `docs/nd-factory/detail/web-foundation.md` |
 | 配布キー | — | 設置した人の AWS の KMS に置き、配布のマニフェストと応答キーの証明に署名するキー。nd ランタイムが登録で固定する信頼の起点 | — | — | `docs/nd-factory/detail/machine-security.md` |
+| 切り替えの宣言 | — | 配布キーを替えるときに、古い配布キーが新しい配布キーを、新しい配布キーが古い配布キーを証明した組。期限を持たず、応答に古い順に付け、nd ランタイムがたどって固定した配布キーを替える | — | — | `docs/nd-factory/detail/machine-security.md` |
+| 配布キーの世代 | — | 設定の pipeline.distribution_key_generation の値。1 つ上げると、次の反映で新しい配布キーを作り、その次の反映で切り替えの宣言を作って替える | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 応答キー | — | 設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 短命キー | — | API の関数がメモリの中で作り、応答ごとの署名に使うキー。応答キーが 24 時間の期限で証明する | — | — | `docs/nd-factory/detail/machine-security.md` |
 | 配布のマニフェスト | — | nd ランタイムのバージョンと配布物の SHA-256 を、配布キーで署名したもの。反映のステージが作り、nd ランタイムが自分を更新する前に検証する。ランナーのイメージはこれから載せる | — | — | `docs/nd-factory/detail/machine-security.md` |
@@ -48,7 +50,7 @@
 | 実行の詳細 | — | 補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出す。従量で払った実行には費用も出す | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 実行の会話 | — | `ndf run` と `ndf supervisor` が工程の中で呼ぶ AI の会話のうち、NDF が会話の対応（`talks`）に出すもの（`claude -p --resume` で続ける会話と、tmux に常駐する対話の会話）。人が話す手元の会話と別のもので、進捗のパネルから読むだけの形で開け、セッションの一覧・検索・通知・承認待ちには出さない | — | — | `docs/nd-factory/detail/session-queues.md` |
 | 進捗 | — | 補助パネルの 1 つ。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる | — | — | `docs/nd-factory/detail/local-conversation.md` |
-| 進捗のカード | — | 進捗のパネルの区切り。「進行中」は実行中だけ、「待機中」は順番を待つ Issue（並び順に並べる）、ほか（待ち・済み）は組ごとに 1 枚ずつ（失敗・マージ後の確認待ち・中断・前工程待ち・そのほかの状態・完了。行の無い組は出さない）。どのカードも見出し（名前と件数）を押して開閉でき、進行中・待機中は開いて、待ち・済みの組は閉じて始まる。どれに入れるかは、行の組だけで決める | — | — | `docs/nd-factory/detail/local-conversation.md` |
+| 進捗のカード | — | 進捗のパネルの区切り。「進行中」は実行中だけ、「待機中」は順番を待つ Issue（並び順に並べる）、ほか（待ち・済み）は組ごとに 1 枚ずつ（失敗・中断・前工程待ち・そのほかの状態・完了。行の無い組は出さない）。どのカードも見出し（名前と件数）を押して開閉でき、進行中・待機中は開いて、待ち・済みの組は閉じて始まる。どれに入れるかは、行の組だけで決める | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 回答待ち | — | 1 つの会話で、人の答えを待っている承認・質問・ツールの許可・ブラウザーでの承認の合計。進捗の帯に件数を出す。失敗と中断は含めない | — | — | `docs/nd-factory/detail/local-conversation.md` |
 | 進捗の帯 | — | Claude セッションの会話の見出しの下に留める、実行中・回答待ち・失敗・前工程待ち・待機中の件数と今の工程。押すと進捗のパネルを、回答待ちを押すと答える所を開く。実行の無いセッションでは、無いことを出す | キューの帯 | — | `docs/nd-factory/detail/local-conversation.md` |
 | 検索・コマンド | — | ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄 | — | — | `docs/nd-factory/detail/web-foundation.md` |

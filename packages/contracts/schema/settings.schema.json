@@ -201,6 +201,11 @@
             "repository"
           ],
           "additionalProperties": false
+        },
+        "distribution_key_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
         }
       },
       "required": [
