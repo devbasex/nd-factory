@@ -43,7 +43,8 @@ const ghOf =
     const found = Object.entries(answers).find(([start]) => args.join(" ").startsWith(start));
     return found === undefined ? { code: 1, stdout: "", stderr: "HTTP 404" } : { code: 0, stdout: JSON.stringify(found[1]), stderr: "" };
   };
-const resolver = (gh: CommandRunner = ghOf({})) => documentResolver(REPOSITORIES, { cloneOf: (repo) => join(root, repo.slice(repo.indexOf("/") + 1)), gh, clock: createClock(() => Date.parse(AS_OF)) });
+const NO_MOCK = async () => ({ problem: "モックは使わない" });
+const resolver = (gh: CommandRunner = ghOf({})) => documentResolver(REPOSITORIES, NO_MOCK, { cloneOf: (repo) => join(root, repo.slice(repo.indexOf("/") + 1)), gh, clock: createClock(() => Date.parse(AS_OF)) });
 const doc = (kind: string, ref: string) => ({ kind, ref, title: "タイトル", note: "何が書いてあるか" });
 
 describe("読む資料の指す先を確かめてリンクにする", () => {
@@ -71,7 +72,7 @@ describe("読む資料の指す先を確かめてリンクにする", () => {
   });
 
   it("プロジェクトの設定の写しが無く、メインリポジトリが分からなければ、owner/name を付けるよう断る", async () => {
-    expect(await documentsOf([doc("issue", "#12")], documentResolver([]))).toEqual({ problems: ["evidence[0].ref: メインリポジトリが分からないので、owner/name を付けてください"] });
+    expect(await documentsOf([doc("issue", "#12")], documentResolver([], NO_MOCK))).toEqual({ problems: ["evidence[0].ref: メインリポジトリが分からないので、owner/name を付けてください"] });
   });
 });
 

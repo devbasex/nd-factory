@@ -3,7 +3,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { SIDE_WIDTH } from "./side-width.ts";
 
 // パネルの配置の土台（docs/nd-factory/panel-layout.md の「パネルの種類」「初めの配置」）。
-// 今のフロントはまだこれを描かない。#1642 で、今の左ペイン・会話・補助パネルを Dockview のパネルとして描くときに使う
+// 1024 px 以上で、今の左ペイン・会話・補助パネルを Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
 
 /** 幅の区切り（ui.css の 640 px と 1024 px）で分けた端末の幅。phone は 640 px 未満、tablet は 640〜1023 px、desktop は 1024 px 以上 */
 type DeviceWidth = "phone" | "tablet" | "desktop";
@@ -20,14 +20,14 @@ type PanelKind = {
 
 const ALL_WIDTHS: readonly DeviceWidth[] = ["phone", "tablet", "desktop"];
 
-/** パネルの種類の表。種類を足すときは、ここに 1 行を足す @internal */
+/** パネルの種類の表。種類を足すときは、ここに 1 行を足す */
 export const PANEL_KINDS = {
   session: { title: "nav.list", draws: "side-pane", widths: ALL_WIDTHS },
   chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS },
   side: { title: "local.sidePanel.name", draws: "side-panel", widths: ALL_WIDTHS },
 } as const satisfies Record<string, PanelKind>;
 
-type PanelKindId = keyof typeof PANEL_KINDS;
+export type PanelKindId = keyof typeof PANEL_KINDS;
 
 /** 補助パネルの既定の幅（px）。tokens.json の size.panel と同じ値（単体テストが照合する） @internal */
 export const PANEL_WIDTH_DEFAULT = 360;
@@ -42,7 +42,7 @@ type InitialPanel = Pick<AddPanelOptions, "initialWidth"> & {
 
 /**
  * 初めの配置。今の並びと同じく、左にセッション（左ペイン）、真ん中に会話、右に補助パネルを置く。
- * 並べた順に Dockview の addPanel へ渡す。会話を先に置き、ほかはその左右へ足す @internal
+ * 並べた順に Dockview の addPanel へ渡す。会話を先に置き、ほかはその左右へ足す
  */
 export const INITIAL_LAYOUT: readonly InitialPanel[] = [
   { id: "chat", component: "chat" },

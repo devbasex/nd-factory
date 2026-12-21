@@ -1,6 +1,8 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
+import { SidePanelHostContext } from "../frame/panel-hosts.tsx";
 import { PaneDivider } from "../../ui/side-divider.tsx";
 import type { PanelWidth } from "./panel-width.ts";
 
@@ -101,7 +103,7 @@ export function panelTabs(search: string, content: string): PanelTab[] {
 }
 
 /**
- * 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。stay は、開いてもフォーカスを移さないか。
+ * 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。パネルの配置で描く幅（1024 px 以上）では、補助パネルのパネルの描き先へ描く。stay は、開いてもフォーカスを移さないか。
  * tabFocus は、見出しのタブで移ってきたか。そのときは、選んでいるタブへフォーカスを置く
  */
 export function SidePanel({
@@ -130,6 +132,7 @@ export function SidePanel({
   children: ReactNode;
 }) {
   const { t } = useI18n();
+  const host = useContext(SidePanelHostContext);
   const panel = useRef<HTMLElement>(null);
   const moves = useRef(!stay);
   const toTab = useRef(tabFocus);
@@ -152,7 +155,7 @@ export function SidePanel({
     event.preventDefault();
     if (to !== selected) onTab(tabs[to]!.search);
   };
-  return (
+  const content = (
     <>
       <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" />
       <aside ref={panel} id={PANEL_ID} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind} data-wide={wide}>
@@ -186,4 +189,5 @@ export function SidePanel({
       </aside>
     </>
   );
+  return host === null ? content : createPortal(content, host);
 }
