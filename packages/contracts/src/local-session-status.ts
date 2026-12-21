@@ -3,7 +3,7 @@ import { utcDateTime } from "./values.ts";
 
 // セッションの状態の形（LocalSessionStatus）。書くのは Claude Code の statusLine が呼ぶ nd ランタイムの
 // `statusline`（apps/nd-runtime/src/statusline.ts）で、送る側の nd ランタイム・サーバー・フロントエンドの 3 者が読む。
-// 項目はどれも省け、欠けた項目は画面に出さない（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。
+// 項目はどれも省け、欠けた項目は画面に出さない（docs/nd-factory/detail/local-conversation.md の「ページの置き方」）。
 // 会話の中身・フルパス・メールアドレスは入れない（書かないのは nd ランタイムの `statusline` の責務で、形では見分けない）
 
 // status のファイルの大きさの上限（バイト）。超えたファイルは nd ランタイムが読まない
