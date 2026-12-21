@@ -12,8 +12,8 @@ import { hashTicket, linkAlive, otherSide } from "./tickets.ts";
 export type RelayDeps = {
   readonly store: EditorStore;
   readonly connections: ConnectionApi;
-  /** エディターのオリジン（https://<CloudFront の既定のドメイン>）。ブラウザーの `Origin` と照らす */
-  readonly editorOrigin: string;
+  /** フロントのオリジン（WEB_ORIGIN）。エディターのパネルはフロントのオリジンから中継へつなぐので、ブラウザーの `Origin` と照らす */
+  readonly appOrigin: string;
   readonly clock: Clock;
   readonly log: Logger;
 };
@@ -60,8 +60,8 @@ async function connect(event: RelayEvent, deps: RelayDeps): Promise<RelayResult>
   }
   // ほかのサイトのページから、拾ったチケットでつながせない。nd ランタイムはブラウザーではないので Origin を送らない
   const origin = headerOf(event.headers, "origin");
-  if (presented.side === "browser" ? origin !== deps.editorOrigin : origin !== undefined) {
-    deps.log.warn("エディターのオリジンでない接続を断った", { reason: "origin", side: presented.side });
+  if (presented.side === "browser" ? origin !== deps.appOrigin : origin !== undefined) {
+    deps.log.warn("フロントのオリジンでない接続を断った", { reason: "origin", side: presented.side });
     return { statusCode: 403 };
   }
   const used = await deps.store.consume({ hash: hashTicket(presented.ticket), side: presented.side, connectionId: event.connectionId, nowMs: deps.clock.epochMs() });

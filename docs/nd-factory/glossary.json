@@ -576,7 +576,7 @@
     {
       "term": "セッションのエディター",
       "context": "execution",
-      "meaning": "セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人がフロントの補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。フロントと別のオリジンに置く",
+      "meaning": "セッションのコンテナの中のファイルを、持ち主本人がフロントの補助パネルで開いて読み書きするもの。本文は CodeMirror 6 で描き、エディターの中継でファイルの操作を運ぶ",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -600,7 +600,7 @@
     {
       "term": "エディターのオリジン",
       "context": "execution",
-      "meaning": "セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。フロントのオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ",
+      "meaning": "code-server の形のためにエディターのページだけを配る、CloudFront の既定のドメインのオリジン。フロントのパネルは使わず、エディターの中継もこのオリジンからはつながせない。消すまで資源が残る",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
