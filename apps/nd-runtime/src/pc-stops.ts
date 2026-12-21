@@ -198,7 +198,7 @@ export async function startMachine(deps: PcStopDeps): Promise<number> {
     return 0;
   }
   await writeStopMark(deps.dir, { ...mark, generation: mark.generation + 1, phase: "starting", left: [] });
-  deps.out(`戻しました。休ませる前に動いていた ${mark.sessions.length} 個のセッションは、サーバーにつながると再開します（休ませる前から止まっていたものは起こしません）:`);
+  deps.out(`戻しました。休ませる前に動いていた ${mark.sessions.length} 個のセッションは、サーバーに接続すると再開します（休ませる前から止まっていたものは起こしません）:`);
   for (const id of mark.sessions) deps.out(`  ${id}`);
   return 0;
 }

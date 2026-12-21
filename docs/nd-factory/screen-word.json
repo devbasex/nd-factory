@@ -583,7 +583,7 @@
       ]
     },
     "apps/web/e2e/local-offline.spec.ts": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -1322,13 +1322,7 @@
       ]
     },
     "apps/web/src/screens/local/local-session.tsx": {
-      "lines": 21,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/screens/local/machine-notices.ts": {
-      "lines": 1,
+      "lines": 20,
       "reasons": [
         "pending"
       ]
@@ -1448,12 +1442,6 @@
       ]
     },
     "apps/web/src/screens/local/session-status-view.tsx": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/web/src/screens/local/session-status.ts": {
       "lines": 1,
       "reasons": [
         "pending"
@@ -2415,7 +2403,7 @@
       ]
     },
     "docs/nd-factory/README.md": {
-      "lines": 8,
+      "lines": 7,
       "reasons": [
         "pending"
       ]
@@ -2497,9 +2485,11 @@
       ]
     },
     "docs/nd-factory/detail/local-conversation.md": {
-      "lines": 89,
+      "lines": 15,
       "reasons": [
-        "pending"
+        "physical",
+        "other_product",
+        "old_mark"
       ]
     },
     "docs/nd-factory/detail/machine-auth.md": {
@@ -2634,31 +2624,31 @@
       ]
     },
     "docs/nd-factory/detail/web-data.md": {
-      "lines": 48,
+      "lines": 47,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 83,
+      "lines": 82,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/web-routes.md": {
-      "lines": 57,
+      "lines": 56,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/web-screens.md": {
-      "lines": 57,
+      "lines": 54,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/work-repository.md": {
-      "lines": 32,
+      "lines": 31,
       "reasons": [
         "pending"
       ]
@@ -2760,7 +2750,7 @@
       ]
     },
     "docs/nd-factory/mock/README.md": {
-      "lines": 37,
+      "lines": 36,
       "reasons": [
         "pending"
       ]

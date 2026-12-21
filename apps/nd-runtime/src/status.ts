@@ -384,7 +384,7 @@ async function pauseState(dir: string): Promise<{ paused: { paused_at: string } 
 /** status の「休ませる」の行 */
 function restLine(rest: { unreadable: true } | { stopped_at: string; phase: string; sessions: number; left: string[] }): string {
   if ("unreadable" in rest) return "休ませる: 止めた印を読めないので、休ませているとみなしています。戻すには start";
-  if (rest.phase === "starting") return `休ませる: 戻している途中（止めたセッション ${rest.sessions} 個を、サーバーにつながると再開します）`;
+  if (rest.phase === "starting") return `休ませる: 戻している途中（止めたセッション ${rest.sessions} 個を、サーバーに接続すると再開します）`;
   const left = rest.left.length > 0 ? `・止まらなかったコンテナ ${rest.left.join(", ")}` : "";
   return `休ませる: ${rest.phase === "stopped" ? "休止中" : "止めている途中"}（${rest.stopped_at} から。止めたセッション ${rest.sessions} 個${left}）。戻すには start`;
 }
