@@ -765,7 +765,7 @@ export const heartbeatResponse = z.object({
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
-// ---- nd ランタイムの更新（#700。runtime-update.md の「画面からの更新」） ----
+// ---- nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」） ----
 
 // report は、進めている更新の段階か、失敗。省くと、入れる版があるかだけを聞く。
 // このルートだけは、最小の版より古い nd ランタイムからも受ける（古い版が自分を更新できるように）
@@ -910,7 +910,7 @@ export const secretTransferPlanResponse = z.strictObject({
 export type SecretTransferPlanResponse = z.infer<typeof secretTransferPlanResponse>;
 export type SecretTransferPlanOutcome = SecretTransferPlanResponse["result"];
 
-// ---- NDF の認証のログイン（#626。machine-auth.md の「画面からの認証」） ----
+// ---- NDF の認証のログイン（#626。machine-auth.md の「フロントからの認証」） ----
 
 // removals は、認証を外す指示と取り消しを受けられる nd ランタイムだけが付ける。付けない前の版には、どちらも返さない
 export const authLoginsRequest = z.strictObject({ removals: z.literal(true).optional() });

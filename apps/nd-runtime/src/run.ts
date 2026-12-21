@@ -180,7 +180,7 @@ const WAIT_CAP_MS = 60_000;
 const LANDING_WAIT_MS = 60_000;
 const SEND_WINDOW_MAX = 301;
 const SESSIONS_MAX = 50;
-/** 更新が要る（画面からの更新を受けられないとき） */
+/** 更新が要る（フロントからの更新を受けられないとき） */
 const EXIT_OUTDATED = 4;
 const LOG_REPEAT_MS = 60_000;
 /** 状態の写しに載せるセッションの数の上限 */
