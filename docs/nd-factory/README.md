@@ -61,7 +61,7 @@ nd-factory が何をし、どう作られているかを読むための一式で
 | 29 | シークレットの管理 | [detail/secrets.md](detail/secrets.md) |
 | 30 | ndf-home のリポジトリとテーマ | [detail/work-repository.md](detail/work-repository.md) |
 | 31 | ndf設定 | [detail/ndf-settings.md](detail/ndf-settings.md) |
-| 32 | 検証環境の画面の確かめ | [detail/verify-browser.md](detail/verify-browser.md) |
+| 32 | 検証環境のフロントの確かめ | [detail/verify-browser.md](detail/verify-browser.md) |
 | 33 | ミッションのセッションの開始のページと考える材料 | [detail/mission-mode.md](detail/mission-mode.md) |
 | 34 | 会話が届くまで | [detail/machine-conversations.md](detail/machine-conversations.md) |
 | 35 | フロントから会話へ届ける | [detail/machine-inputs.md](detail/machine-inputs.md) |
