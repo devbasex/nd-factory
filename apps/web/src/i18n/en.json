@@ -57,7 +57,8 @@
         "login": "Log in again",
         "permission": "Permission",
         "browser": "Browser approval",
-        "interrupted": "Interrupted"
+        "interrupted": "Interrupted",
+        "resume": "Resume"
       }
     },
     "account": {
@@ -508,7 +509,8 @@
         "browser": "A command is waiting for approval in a browser",
         "failure": "Failed issue",
         "login": "Log in again",
-        "interrupted": "Interrupted run"
+        "interrupted": "Interrupted run",
+        "resume": "No conversation to handle failures"
       },
       "blocks": {
         "design": "Work on this issue does not start until you answer",
@@ -525,7 +527,8 @@
         "failure": "This issue does not continue until you act. The conversation can continue",
         "login": "The session cannot start until you log in again",
         "loginExpired": "The plan does not start new work until you log in again",
-        "interrupted": "This issue does not continue until you act. The conversation can continue"
+        "interrupted": "This issue does not continue until you act. The conversation can continue",
+        "resume": "Failures in this session will not be handled until you resume it"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
@@ -577,7 +580,12 @@
           "stopped": "You continued the run, but it stopped again. Stopped at:",
           "same": "It stopped at the same step for the same reason. The cause is still there. Ask the conversation to fix it"
         },
-        "askDraft": "Message to the conversation (you can edit it before sending)"
+        "askDraft": "Message to the conversation (you can edit it before sending)",
+        "resume": {
+          "why": "This session has no conversation that can handle failures",
+          "todo": "Resume the session, and the butler or organizer will handle the failures",
+          "count": "Unhandled failures: {{count}}"
+        }
       }
     },
     "decision": {
@@ -2059,7 +2067,8 @@
           "interrupted": "Continue the run. If the session is stopped, resume it first",
           "login": "Follow the steps on the preparing screen and sign in to Claude or GitHub again on the PC",
           "loginExpired": "Log in again from NDF sign-ins, or follow the steps in the reason",
-          "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects"
+          "unreachable": "Check that the PC is awake and the nd runtime is running. This notice clears itself once the PC connects",
+          "resume": "Resume the session. The butler or organizer will handle the failures"
         },
         "unreachable": {
           "title": "Cannot reach {{machine}}",
@@ -3261,7 +3270,11 @@
       },
       "escalated": {
         "todo": "What you need to do",
-        "why": "Why it was passed to you"
+        "why": "Why it was passed to you",
+        "unhandled": "Not handled",
+        "unhandledNote": "Asked the butler and organizer, but the failure was not handled",
+        "history": "History",
+        "asked": "Asked {{who}}"
       },
       "summary": {
         "stoppedAt": "Stopped at {{step}}",
