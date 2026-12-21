@@ -849,13 +849,13 @@
     {
       "term": "命令の候補",
       "context": "local",
-      "meaning": "会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない（承認を待つ設計）",
+      "meaning": "会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "許す命令",
       "context": "local",
-      "meaning": "フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない（承認を待つ設計）",
+      "meaning": "フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない。端末へ打ち込む道はまだ作っていない",
       "source": "docs/nd-factory/detail/machine-inputs.md"
     },
     {

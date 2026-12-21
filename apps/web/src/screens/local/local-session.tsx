@@ -987,6 +987,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       alert={alert}
       activity={activityLine}
       kept={kept}
+      commands={session.commands ?? null}
     />
   );
   const notices = machine === null ? [] : machineNotices(machine);

@@ -107,6 +107,25 @@ describe("続きの会話（#811）", () => {
   });
 });
 
+describe("会話で使える命令（#1492）", () => {
+  it("載せた一覧を会話の行に残し、載せないハートビートでは前の一覧を残す", async () => {
+    const e = await newEnv();
+    const commands = { skills: [{ name: "ndf:release", description: "Release a merged change." }], builtins: [] };
+    const first = await send(e, { body: heartbeatBody({ sessions: [{ ...DEV_SESSION, commands }] }, e.key) });
+    expect(first.statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ commands });
+    expect((await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [DEV_SESSION] }) })).statusCode).toBe(200);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ commands, version: 2 });
+  });
+
+  it("許す一覧に無い組み込みの命令を載せたハートビートは、形の誤りとして受けない", async () => {
+    const e = await newEnv();
+    const response = await send(e, { body: heartbeatBody({ sessions: [{ ...DEV_SESSION, commands: { skills: [], builtins: ["permissions"] } }] }, e.key) });
+    expect(response.statusCode).toBe(400);
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toBeUndefined();
+  });
+});
+
 describe("会話の NDF のバージョン（#1570）", () => {
   it("NDF を更新した後のハートビートで新しい値に替わり、載せなくなれば前の値を残さない", async () => {
     const e = await newEnv();

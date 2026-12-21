@@ -3134,6 +3134,12 @@
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
         "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"
+      },
+      "commands": {
+        "label": "Commands",
+        "compact": "Summarize the conversation to free up context",
+        "compactHint": "[instructions for the summary]",
+        "clear": "Start a new conversation without the current context"
       }
     },
     "panel": {
