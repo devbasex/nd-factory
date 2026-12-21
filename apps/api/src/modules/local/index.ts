@@ -79,7 +79,7 @@ export type LocalMachineRoutes = {
   // セッションのコンテナとキュー（containers.ts）。この 4 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly containersHeartbeat: typeof containersHeartbeat;
   readonly queuesHeartbeat: typeof queuesHeartbeat;
-  // 待機中の並び順の指示（#1580）。渡すのは読むだけ。結果の受け取りは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
+  // 順番待ちの並び順の指示（#1580）。渡すのは読むだけ。結果の受け取りは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly queueOrdersWanted: typeof queueOrdersWanted;
   readonly queueOrderResults: typeof queueOrderResults;
   // 読むだけ

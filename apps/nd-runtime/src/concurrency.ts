@@ -4,11 +4,11 @@ import type { CommandRunner } from "./command.ts";
 
 // 同時実行の上限（docs/nd-factory/detail/runner.md の「同時実行の上限」。#628）。
 // 上限は、コンテナごと（ふだん調整する値）とマシン全体（使いすぎを防ぐ安全弁）の 2 段。数えるのは実行中の `ndf run` だけで、
-// 承認待ちと止まったものは数えない。nd ランタイムは、待機中の Issue があるコンテナに 1 つずつ順にスロットを渡し、各コンテナの `ndf supervisor` に数を伝える。
+// 承認待ちと止まったものは数えない。nd ランタイムは、順番待ちの Issue があるコンテナに 1 つずつ順にスロットを渡し、各コンテナの `ndf supervisor` に数を伝える。
 // 割り当ては覚えておかず、読むたびに各コンテナの `ndf supervisor --status` から数え直す（起こし直しても同じ結果になる）
 
 const GIB = 1024 ** 3;
-/** マシン全体の既定から引く、待機中のセッションと OS の分（GB） */
+/** マシン全体の既定から引く、指示待ちのセッションと OS の分（GB） */
 const MEMORY_RESERVE_GB = 4;
 /** 1 回の `ndf supervisor` を待つ上限（ミリ秒） */
 const APPLY_TIMEOUT_MS = 30_000;
@@ -28,7 +28,7 @@ export type ContainerLoad = {
   readonly id: string;
   /** 実行中の `ndf run` の数。今回読めなかったコンテナは null */
   readonly running: number | null;
-  /** キューで待機中（スロットの空きを待つ）の Issue の数 */
+  /** キューで順番待ち（スロットの空きを待つ）の Issue の数 */
   readonly waiting: number;
   /** スーパーバイザーが今使っている上限（`metrics.concurrency`）。知らなければ null */
   readonly limit: number | null;
@@ -73,7 +73,7 @@ export type Allotment = {
  * 2 段の上限から、コンテナごとの上限を決める。
  * - 読めたコンテナは、実行中の数（キューの計画があれば最低 1）を持つ。上限より多く動いているもの（承認・回答・見回りで再開したもの）は止めず、その数を上限にして新しく始めさせない
  * - 読めなかったコンテナは、前に渡した数（知らなければキューの上限、それも無ければコンテナごとの上限）だけ使っているとみなし、変えない
- * - マシン全体の残りのスロットを、待機中の Issue のあるコンテナに 1 つずつ順に渡す。コンテナごとの上限と、待っている数を超えては渡さない。
+ * - マシン全体の残りのスロットを、順番待ちの Issue のあるコンテナに 1 つずつ順に渡す。コンテナごとの上限と、待っている数を超えては渡さない。
  *   順は `last` の次のコンテナから始めるので、1 つのコンテナだけがスロットを取り続けない
  */
 export function allot(loads: readonly ContainerLoad[], limits: { container: number; machine: number }, previous: ReadonlyMap<string, number>, last: string | null): Allotment {

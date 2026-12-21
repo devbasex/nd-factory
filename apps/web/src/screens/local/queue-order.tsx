@@ -6,7 +6,7 @@ import { type SettingsAction, useSettingsAction } from "../shared/settings-actio
 import { AskDialog } from "../shared/settings-parts.tsx";
 import type { SessionQueue } from "./queue-view.ts";
 
-// 進捗のパネルの待機中の並び順（#1580。docs/nd-factory/detail/local-conversation.md の「待機中の並び順」）。動かした順をすぐ見せ、API と nd ランタイムを通して
+// 進捗のパネルの順番待ちの並び順（#1580。docs/nd-factory/detail/local-conversation.md の「順番待ちの並び順」）。動かした順をすぐ見せ、API と nd ランタイムを通して
 // NDF の計画へ渡す。NDF が受けたら、届いたキューの並び（NDF が返した並び）に合わせる。渡せなければ元の順へ戻し、理由を出す。
 // 戻せる操作なので、確認のダイアログを出さない（.ndf/policy.md）。照合できない間の押下で人に聞くダイアログ（#687）だけは、進捗のパネルに置く
 

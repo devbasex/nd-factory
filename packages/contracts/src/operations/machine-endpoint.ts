@@ -213,9 +213,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // handover は相談から既存のプロジェクトへ Issue を渡す指示 hand（#821。知らせない版のマシンでは、渡せない）。
 // secret_transfer は PC の認証情報を探して確定した分を送る転送（#1505。知らせない版のマシンでは、「PC から転送」で選べず、更新を案内する）。
 // session_dockerfile はリポジトリの変更でのプロジェクトの Dockerfile の書き込み（#1576。知らせない版のマシンには、Dockerfile の変更を受けない）。
+// mission はミッションのセッション（#1596。セッションごとのブランチと、区切りのコミットの Pull Request とマージ。知らせない版のマシンでは、ミッションのセッションを始められない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -658,7 +659,7 @@ export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
 export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
 export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
 
-// 待機中の並び順の指示（#1580。session-queues.md の「待機中の並び順」）。API が応答に載せ、nd ランタイムが github の clone で `ndf supervisor --order` を打つ
+// 順番待ちの並び順の指示（#1580。session-queues.md の「順番待ちの並び順」）。API が応答に載せ、nd ランタイムが github の clone で `ndf supervisor --order` を打つ
 export const queueOrderWanted = z.strictObject({ session_id: idOf("ses"), ...queueOrder.pick({ order_id: true, repo: true, github: true, names: true }).shape });
 export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
 // 打った結果。applied は NDF が受けた、failed は渡せなかった（text は理由。伏せてから切る）
@@ -678,7 +679,7 @@ export const heartbeatRequest = z
     containers: heartbeatContainers.optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
-    // 待機中の並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
+    // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
     queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
     // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
@@ -768,7 +769,7 @@ export const heartbeatResponse = z.object({
   // 持ち主が進捗のパネルで開いている実行の会話と、サーバーが次に受ける会話ログの位置。開いている間だけ載せる。nd ランタイムは、
   // その会話ログの offset からの続きを machine.run_talk_messages.create で送る（#1458）
   run_talk_viewed: z.strictObject({ session_id: idOf("ses"), talk: talkId, offset: z.int().min(0) }).optional(),
-  // 持ち主が進捗のパネルで決め、まだ結果を受けていない待機中の並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
+  // 持ち主が進捗のパネルで決め、まだ結果を受けていない順番待ちの並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
   // nd ランタイムは、打った order_id を覚え、同じ指示を 2 回打たない
   queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
   // 持ち主が ndf設定の画面で見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
