@@ -32,6 +32,7 @@
 | `pipeline.repository` | `pipeline` があれば必須 | 起点のリポジトリ（`<組織>/<名前>`） | 同上 |
 | `pipeline.branch` | `pipeline` があれば必須 | 起点のブランチ。英数字と `.` `_` `-` `/` だけを使う | 同上 |
 | `pipeline.notify_emails` | 任意 | 実行の失敗の通知の宛先 | 同上 |
+| `pipeline.distribution_key_generation` | 任意 | 配布キーの世代（1 以上の整数）。無ければ 1。1 つ上げると、次の反映で新しい配布キーを作り、その次の反映で手元のマシンを登録し直さずに替える。2 つ以上一度に上げず、替えた後は下げない（[pipeline-approval.md の「配布キーを替える手順と戻し方」](pipeline-approval.md#配布キーを替える手順と戻し方)） | アプリのスタック（配布キー・応答の署名） |
 | `pipeline.check_role` | 任意 | オーガナイザーのセッションが反映の結果を読む[確認のロール](../nd-factory/detail/pipeline.md#確認のロール)を作る。無ければ作らない。本番の環境には書かない。1 時間の証明の発行者が公開されてから書く | 同上 |
 | `pipeline.check_role.issuer_url` | `pipeline.check_role` があれば必須 | 1 時間の証明の発行者の URL。`https://` で始まり、末尾に `/` を付けない。同じ URL の ID プロバイダは、アカウントに 1 つしか作れない | 同上 |
 | `pipeline.check_role.subject` | `pipeline.check_role` があれば必須 | 使えるチームとプロジェクト（`<チームの ID>:<プロジェクトの ID>`） | 同上 |

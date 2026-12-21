@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect as baseExpect, type Page, test } from "@playwright/test";
 import { snapshotKinds } from "./support/device-db.ts";
+import { handedToHuman } from "./support/handed.ts";
 import { listOf, type LocalWorld, machineRow, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { goOffline, signIn, signInSaved, stubNetwork, USER_ID } from "./support/network.ts";
 
@@ -57,12 +58,14 @@ const container = (machine_id: string, session_id: string, project_id: unknown):
   updated_at: at,
 });
 const item = (name: string, result: string): Row => ({ kind: "issue", repo: "acme-api", name, result, reason: null, title: `${name} の題`, position: null, waits: null });
-const queue = (machine_id: string, session_id: string, items: Row[], runs: Row[] = []): Row => ({
-  machine_id,
-  session_id,
-  queue: { status_version: "1", state: "running", concurrency: 3, running: null, items, runs },
-  received_at: new Date().toISOString(),
-});
+// 失敗は、捌く者が人へ回した形で届く（#1656）
+const queue = (machine_id: string, session_id: string, items: Row[], runs: Row[] = []): Row =>
+  handedToHuman({
+    machine_id,
+    session_id,
+    queue: { status_version: "1", state: "running", concurrency: 3, running: null, items, runs },
+    received_at: new Date().toISOString(),
+  });
 
 type Options = {
   // 待っている承認。答えを待つものが無い世界では空にする
@@ -309,7 +312,7 @@ test.describe("異常と対策", () => {
   const failed = (page: Page) => anomalies(page).filter({ hasText: "請求の画面" });
   const unreachable = (page: Page) => anomalies(page).filter({ hasText: "acme-laptop と接続できません" });
 
-  // 1 台目の PC の実行が止まり、2 台目の PC（待機の Issue がある）から 10 分届いていない世界
+  // 1 台目の PC の実行が止まり、2 台目の PC（順番待ちの Issue がある）から 10 分届いていない世界
   function troubledWorld(): { world: LocalWorld; firstContainer: Row; runs: Row[] } {
     const runs = [stoppedRun()];
     const world = worldOf({ approvals: [], asking: false, firstItems: [], firstRuns: runs, laptopHeartbeat: new Date(Date.now() - 10 * 60_000).toISOString() });

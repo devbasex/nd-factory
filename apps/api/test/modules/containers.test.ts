@@ -1227,7 +1227,7 @@ describe("順番待ちの並び順を変える（#1580）", () => {
   });
 });
 
-describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507）", () => {
+describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507・#1656）", () => {
   // レフェリーが同じ止まりを 2 回捌いても直らずに上げた項目の理由（devbasex/ai-plugins#6488 の `ndf supervisor --status` の形）
   const REASON = "止まりが直らない（build: 検査が 3 回落ちた）: レフェリーが 2 回捌いても同じ止まりが直らなかった";
   const stoppedRun = (over: Partial<HeartbeatQueue["queue"]["runs"][number]>): HeartbeatQueue["queue"]["runs"][number] => ({
@@ -1264,10 +1264,12 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     }
     const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
     const send = (queue: HeartbeatQueue["queue"]) => queuesHeartbeat(w.db, MCH, [{ session_id: SES, queue }], w.now.ms, { clock: w.clock, audit });
+    // キューの変わらないハートビート。段の期限を過ぎていれば、キューを読んで次の段へ頼む
+    const beat = () => queuesHeartbeat(w.db, MCH, [], w.now.ms, { clock: w.clock, audit });
     const asks = async () => (await readInputs(w.db, MCH, w.now.ms)).map(({ container_id, session_id, question_id, answers, origin, state }) => ({ container_id, session_id, question_id, answers, origin, state }));
     const audits = () => w.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create");
     const listed = async () => (await w.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0]!["asked"];
-    return { ...w, send, asks, audits, listed };
+    return { ...w, send, beat, asks, audits, listed };
   };
   const text = (reason: string, digest = digestOf("#102", reason)) => `${ask(reason)}\n画面にはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
   const digestOf = (name: string, reason: string | null) => createHash("sha256").update(JSON.stringify(["web", name, reason])).digest("hex");
@@ -1281,7 +1283,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     expect(await at.asks()).toEqual([{ container_id: SES, session_id: "organizer-1", question_id: null, answers: [text(REASON)], origin: "ask_conversation", state: "pending" }]);
     expect(at.audits()).toHaveLength(1);
     expect(at.audits()[0]).toMatchObject({ channel: "machine", operation: "local_inputs.create" });
-    expect(await at.listed()).toEqual([{ repo: "web", name: "#102", reason: REASON, at: new Date(T0).toISOString(), by: "organizer" }]);
+    expect(await at.listed()).toEqual([{ repo: "web", name: "#102", reason: REASON, asks: [{ at: new Date(T0).toISOString(), by: "organizer" }] }]);
     // 失敗は通知の行も作らない
     expect(at.table.rows("notices")).toEqual([]);
   });
@@ -1305,7 +1307,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
   it.each([
     ["会話が無い", { conversation: false }],
     ["セッションが止まっている", { container: "stopped" as const }],
-  ])("%sときは頼まず、頼んだ失敗にもしない（人に出す）", async (_name, options) => {
+  ])("%sときは頼まず、頼んだ失敗にもしない（フロントはセッションごとに再開を案内する）", async (_name, options) => {
     const at = await asking(options);
     await at.send(stuck(REASON));
     expect(await at.asks()).toEqual([]);
@@ -1344,7 +1346,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     await at.send(release("衝突した"));
     expect(await targets(at)).toEqual(["butler-1"]);
     expect((await at.asks())[0]!.answers[0]).toContain("10 分のうちに直らなければ");
-    expect(await row(at)).toMatchObject({ triager: "butler", asked: [{ name: "patch", by: "butler" }], escalated: [] });
+    expect(await row(at)).toMatchObject({ triager: "butler", asked: [{ name: "patch", asks: [{ by: "butler" }] }], escalated: [] });
     const gaveUp = await asking({ butler: true });
     await gaveUp.send(stuck(REASON));
     expect(await targets(gaveUp)).toEqual(["organizer-1"]);
@@ -1401,6 +1403,81 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     const item = { action: "escalate-failure" as const, request_id: uuid(0x92), container_id: SES, digest: digestOf("patch", "別の理由"), reason: "わけ", todo: "すること" };
     expect(await at.triages([item])).toEqual([{ result: "refused", status: 404, reason: "not_found" }]);
     expect(await at.triages([{ ...item, digest: digestOf("patch", "衝突した") }], MEMBER_MCH, MEMBER)).toEqual([{ result: "refused", status: 404, reason: "not_found" }]);
+  });
+
+  const MINUTE = 60_000;
+  const answers = async (at: Awaited<ReturnType<typeof asking>>) => (await at.asks()).map((input) => [input.session_id, input.answers[0]!.split("\n")[0]]);
+
+  it("期限を過ぎただけの失敗は人に出さず、キューが変わらなくても、ハートビートで同じ会話へ頼み直す（#1656）", async () => {
+    const at = await asking();
+    await at.send(stuck(REASON));
+    at.now.ms += 20 * MINUTE - 1;
+    await at.beat();
+    expect(await at.asks()).toHaveLength(1);
+    at.now.ms += 1;
+    await at.beat();
+    await at.beat();
+    expect(await answers(at)).toEqual([
+      ["organizer-1", ask(REASON).split("\n")[0]],
+      ["organizer-1", "20 分前に頼みましたが、まだ直っていません。"],
+    ]);
+    expect((await at.asks())[1]!.answers[0]).toBe(`20 分前に頼みましたが、まだ直っていません。\n${text(REASON)}`);
+    expect(await row(at)).toMatchObject({ escalated: [] });
+    expect(at.table.rows("notices")).toEqual([]);
+  });
+
+  it("バトラーへ頼んだ失敗は、頼み直し・オーガナイザーへ上げる（バトラーへ手を止める知らせ）の後、それでも捌かれなければ、捌けなかった印と経過を添えて人に出す（#1656）", async () => {
+    const at = await asking({ butler: true });
+    await at.send(release("衝突した"));
+    at.now.ms += 10 * MINUTE;
+    await at.beat();
+    at.now.ms += 10 * MINUTE;
+    await at.beat();
+    expect(await answers(at)).toEqual([
+      ["butler-1", "「webpatch」が止まっています。"],
+      ["butler-1", "10 分前に頼みましたが、まだ直っていません。"],
+      ["organizer-1", `${new Date(T0).toISOString()} にバトラーへ、${new Date(T0 + 10 * MINUTE).toISOString()} にバトラーへ頼みましたが、まだ直っていないので、オーガナイザーへ上げます。`],
+      ["butler-1", "「webpatch」の失敗はオーガナイザーへ移しました。手を止めてください。"],
+    ]);
+    expect(await row(at)).toMatchObject({ escalated: [] });
+    at.now.ms += 20 * MINUTE - 1;
+    await at.beat();
+    expect(await row(at)).toMatchObject({ escalated: [] });
+    at.now.ms += 1;
+    await at.beat();
+    const asks = [
+      { at: new Date(T0).toISOString(), by: "butler" },
+      { at: new Date(T0 + 10 * MINUTE).toISOString(), by: "butler" },
+      { at: new Date(T0 + 20 * MINUTE).toISOString(), by: "organizer" },
+    ];
+    expect((await row(at))["escalated"]).toEqual([{ repo: "web", name: "patch", reason: "衝突した", why: "衝突した", todo: "失敗の理由と実行の詳細を読み、続きから実行するか、一覧から削除してください", at: new Date(at.now.ms).toISOString(), kind: "unhandled", asks }]);
+    // 人に出した後は、もう頼まない
+    at.now.ms += 60 * MINUTE;
+    await at.beat();
+    expect(await at.asks()).toHaveLength(4);
+    expect(at.table.rows("notices")).toEqual([]);
+  });
+
+  it("レフェリーが捌いている止まりは、20 分を過ぎたら人に出さず、会話へ頼む（#1656）", async () => {
+    const at = await asking();
+    await at.send(stuck("検査が落ちた", { result: "stuck" }));
+    at.now.ms += 20 * MINUTE - 1;
+    await at.beat();
+    expect(await at.asks()).toEqual([]);
+    at.now.ms += 1;
+    await at.beat();
+    expect(await answers(at)).toEqual([["organizer-1", ask("検査が落ちた").split("\n")[0]]]);
+  });
+
+  it("捌く会話が無い間は頼まず、会話ができたらハートビートで初めの段から頼む（#1656）", async () => {
+    const at = await asking({ conversation: false });
+    await at.send(release("衝突した"));
+    await at.beat();
+    expect(await at.asks()).toEqual([]);
+    at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(at.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
+    at.now.ms += MINUTE;
+    await at.beat();
+    expect(await answers(at)).toEqual([["organizer-1", "「webpatch」が止まっています。"]]);
   });
 
   it("取り下げた文は、頼んだ失敗にしない", async () => {

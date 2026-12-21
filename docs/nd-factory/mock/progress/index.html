@@ -111,9 +111,10 @@ const WAIT = [
   { mark: "◌", name: "#409", title: "請求書の宛名を複数行にする", sub: "1 番目" },
   { mark: "◌", name: "#410", title: "一覧の検索を前方一致にする", sub: "2 番目" },
   { mark: "◌", name: "#411", title: "設定の画面の説明を短くする", sub: "3 番目" },
+  // 確認の Issue は、動かせる行の後に「確認」の語と残る元の Issue の数を添えて並べる（元の Issue は行に出さない）
+  { mark: "◌", name: "#412", title: "v1.4.0 の確認", sub: "確認 · 2 件（#398・#401 の確認）" },
 ];
 const QUIET = [
-  { mark: "◌", label: "マージ後の確認待ち", count: 16, sub: "確認すること 2 件" },
   { mark: "◌", label: "前工程待ち", count: 1, sub: "#406 の完了を待っています" },
   { mark: "◌", label: "そのほかの状態", count: 2, sub: "判断待ち" },
   { mark: "✓", label: "完了", count: 22, sub: "" },

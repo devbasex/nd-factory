@@ -669,7 +669,12 @@ export const dismissedItem = z.strictObject({ repo: queueRepo, name: queueItemNa
 // 捌く者が人へ回した失敗（#1507）。項目と理由で失敗を指し、why は人へ回すわけ、todo は人がすること、at は回した時刻
 export const FAILURE_TEXT_MAX = 1_000;
 export const failureText = z.string().min(1).max(FAILURE_TEXT_MAX);
-export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime });
+// 失敗への対処の頼み 1 つ（#1656）。at は頼んだ時刻、by は頼んだ会話の役（会話の行がもう無ければ無い）。頼むのは段の数（多くて 3 回）だけ
+export const FAILURE_ASKS_MAX = 3;
+export const failureAsk = z.strictObject({ at: utcDateTime, by: z.enum(["butler", "organizer"]).optional() });
+export type FailureAsk = z.infer<typeof failureAsk>;
+// kind は、捌く者が回した（escalated。無ければこれ）か、段を尽くしても捌かれず API が書いた（unhandled）か。asks は unhandled の経過（頼んだ順）
+export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime, kind: z.enum(["escalated", "unhandled"]).optional(), asks: z.array(failureAsk).max(FAILURE_ASKS_MAX).optional() });
 export type EscalatedFailure = z.infer<typeof escalatedFailure>;
 // 最後に指示した、順番待ちの並び順（#1580。session-queues.md の「順番待ちの並び順」）。repo はキューの項目のリポジトリのディレクトリの名前、github は打つ clone の owner/name、
 // names はそのリポジトリの順番待ちの項目の名前を先に流すものから並べたもの。state は pending（nd ランタイムへ渡す前か、打った結果を待つ）・applied（NDF が受けた）・
@@ -765,6 +770,8 @@ export const sessionContainerRow = overwriteRow(1, {
   dismissed_runs: z.array(dismissedRun).max(DISMISSED_RUNS_MAX).optional(),
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX).optional(),
   escalated_failures: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional(),
+  // キューの失敗の段の期限のうち最も早いもの（#1656）。ハートビートのたびに今の時刻と比べ、過ぎたときだけキューを読んで次の段へ頼む。受け持たれている失敗が無ければ無い
+  failure_due: utcDateTime.nullable().optional(),
   // 最後に指示した順番待ちの並び順。指示していなければ無い
   queue_order: queueOrder.optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い

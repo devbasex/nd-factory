@@ -2433,11 +2433,15 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   text-overflow: ellipsis;
   color: var(--color-tone-failed-text);
 }
-/* 進捗の行。番号・題・今の状態を 1 行に収め、題だけを省略する。行は枠で囲まず、カードの中の線で分ける */
+/*
+ * 進捗の行。id・名前・ラベルの 3 つを折り返さずに 1 行に収め、名前に最も幅を渡して名前だけを「…」で省略する（#1674）。ラベルは短い語の幅に留める。
+ * パネルを最も狭くしても名前が 10 文字以上読めるよう、間を詰める。ラベルを開いた文だけが、行の下の 2 段目に出る。行は枠で囲まず、カードの中の線で分ける
+ */
 .nd-run-row {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 var(--space-1);
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -2471,10 +2475,19 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   border-radius: var(--radius-base);
   font-size: var(--font-size-note);
 }
-/* リポジトリが 2 つ以上のときの、順番待ちのリポジトリごとのまとまり。並び順はこの中だけで動かす */
+/* リポジトリが 2 つ以上のときの、組の中のリポジトリの枝。見出しの下に、字下げを付けずに行を並べる。順番待ちの並び順はこの中だけで動かす（#1674） */
 .nd-queue-repo {
   display: grid;
-  gap: var(--space-1);
+  gap: 0;
+}
+.nd-queue-repo + .nd-queue-repo {
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-queue-repo > [data-part="repo-name"] {
+  padding-block: var(--space-1) 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* 隣のタブで詳細を開いている行。「承認待ち・問い合わせ」の選んだ行と同じ印にする */
 .nd-run-row[data-current="true"] {
@@ -2486,11 +2499,43 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   flex: 1 1 0;
   min-inline-size: 0;
 }
+/* ラベル。色に頼らず短い語を持つ。押すと元の状況の文を行の下に開く */
+.nd-run-label {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-inline-size: var(--size-target-min);
+  max-inline-size: 7.5em;
+  min-block-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: var(--font-size-note);
+  cursor: pointer;
+}
+.nd-run-label > [data-line="state"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-run-label[aria-expanded="true"] {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+.nd-run-row > .nd-run-label-text {
+  flex: 1 0 100%;
+  margin: 0 0 var(--space-1);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .nd-run-line {
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-inline-size: 0;
   min-block-size: var(--size-target-min);
   color: inherit;
@@ -2519,20 +2564,15 @@ summary.nd-run-line::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 名前は、ほかの欄より先に 10 文字分を取る。ラベルが先に縮む */
 .nd-run-line > [data-line="title"] {
   flex: 1 1 0;
-  min-inline-size: 0;
+  min-inline-size: 10em;
 }
-.nd-run-line > [data-line="state"] {
-  flex: 0 1 auto;
-  max-inline-size: 50%;
-}
-.nd-run-line > [data-line="repo"] {
-  flex: 0 1 auto;
-  max-inline-size: 25%;
-}
+
 .nd-run-row > .nd-link-block {
   flex: none;
+  color: var(--color-link);
 }
 /* 番号の GitHub へのリンク。行の押し先（実行の詳細）の外に置き、別の当たり判定にする（#1153） */
 .nd-run-row > [data-part="row-ref"] {
@@ -2540,6 +2580,8 @@ summary.nd-run-line::after {
   flex: none;
   align-items: center;
   min-block-size: var(--size-target-min);
+  font-size: var(--font-size-note);
+  font-weight: 400;
 }
 [data-part="row-steps"] {
   padding-inline-start: var(--space-3);
@@ -2591,6 +2633,14 @@ summary.nd-run-line::after {
 }
 .nd-queue-card > details > p + ul {
   padding-block-start: 0;
+}
+/* 行の名前に幅を渡すため、行の並びの左右の余白を詰める（#1674） */
+.nd-queue-card > details > ul {
+  padding-inline: var(--space-1);
+}
+/* 進捗のパネルは、カードの外の左右の余白も詰める */
+.nd-panel[data-panel="queue"] > .nd-panel-body {
+  padding-inline: var(--space-1);
 }
 /* 長い題で行が広がらないよう、列の幅をカードの幅に留める */
 .nd-queue-card .nd-local-rows {

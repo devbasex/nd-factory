@@ -682,6 +682,18 @@
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
+      "term": "切り替えの宣言",
+      "context": "platform",
+      "meaning": "配布キーを替えるときに、古い配布キーが新しい配布キーを、新しい配布キーが古い配布キーを証明した組。期限を持たず、応答に古い順に付け、nd ランタイムがたどって固定した配布キーを替える",
+      "source": "docs/nd-factory/detail/machine-security.md"
+    },
+    {
+      "term": "配布キーの世代",
+      "context": "platform",
+      "meaning": "設定の pipeline.distribution_key_generation の値。1 つ上げると、次の反映で新しい配布キーを作り、その次の反映で切り替えの宣言を作って替える",
+      "source": "docs/nd-factory/detail/machine-security.md"
+    },
+    {
       "term": "応答キー",
       "context": "platform",
       "meaning": "設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー",
@@ -1116,10 +1128,17 @@
       "source": "docs/nd-factory/detail/web-foundation.md"
     },
     {
+      "term": "CI・マージ待ち",
+      "identifier": "ci_merge",
+      "context": "execution",
+      "meaning": "`ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "マージ後の確認待ち",
       "identifier": "human_work",
       "context": "execution",
-      "meaning": "キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない",
+      "meaning": "キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ NDF の状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない。進捗には組として出さず、確認の Issue は順番待ちに並べ、確認だけが残る元の Issue は行に出さない",
       "deprecated": [
         "人の作業待ち"
       ],
@@ -1129,7 +1148,13 @@
       "term": "確認の Issue",
       "identifier": "verifies",
       "context": "execution",
-      "meaning": "「マージ後の確認待ち」の Issue に残る確認を、AI が代わりに行うために NDF が流す Issue。環境ごとに 1 つ起票され、複数の元の Issue をまとめる。キューの行に、確認する元の Issue の番号の一覧を持つ。順番待ちにほかの Issue と同じ行で出し、同じように並び順を変えられる",
+      "meaning": "マージ後に元の Issue に残った確認のために NDF が起票する Issue。`ndf verify` が環境ごとに 1 つ起票し、AI が代わりに確認する Issue と、版の確認の Issue の 2 種類で、どちらも複数の元の Issue をまとめる。キューの行に、確認する元の Issue の番号の一覧を持つ。進捗では順番待ちにほかの Issue と同じ行で出し、「確認」の語と残る件数を添える",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "版の確認の Issue",
+      "context": "execution",
+      "meaning": "版上げの PR に含まれる元の Issue の、残った確認（`check:`・`human:`）を、バージョンごとに 1 つにまとめた Issue。NDF が起票し、ラベル `ndf: release-checks` を付ける。確認の Issue の 1 種類",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1361,7 +1386,7 @@
     {
       "term": "進捗のカード",
       "context": "platform",
-      "meaning": "進捗のパネルの区切り。「進行中」は実行中だけ、「順番待ち」は順番を待つ Issue（並び順に並べる）、ほか（待ち・済み）は組ごとに 1 枚ずつ（失敗・マージ後の確認待ち・中断・前工程待ち・そのほかの状態・完了。行の無い組は出さない）。どのカードも見出し（名前と件数）を押して開閉でき、進行中・順番待ちは開いて、待ち・済みの組は閉じて始まる。どれに入れるかは、行の組だけで決める",
+      "meaning": "進捗のパネルの区切り。「進行中」は実行中だけ、「順番待ち」は順番を待つ Issue（並び順に並べる）、ほか（待ち・済み）は組ごとに 1 枚ずつ（失敗・中断・前工程待ち・そのほかの状態・完了。行の無い組は出さない）。どのカードも見出し（名前と件数）を押して開閉でき、進行中・順番待ちは開いて、待ち・済みの組は閉じて始まる。どれに入れるかは、行の組だけで決める",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1876,6 +1901,24 @@
       "context": "local",
       "meaning": "会話の入力欄のマイクのボタンで話し、ブラウザーの音声認識が返した文字を欄へ入れること。自動では送らず、人が読んで直してから送る。nd-factory は音声を受け取らず残さない（設計の承認を待つ。#1605）",
       "source": "docs/nd-factory/voice-input.md"
+    },
+    {
+      "term": "ビギナーモード",
+      "context": "platform",
+      "meaning": "13 歳以上で自分の GitHub のアカウントを持てる、開発の初心者のための案内の形。できることは通常モードと同じで、言葉・手順の案内・問いの形・失敗の説明を変え、学ぶ支援を足す。利用者ごとに選び、いつでも切り替えられる。GitHub のアカウントを持たない人向けのキッズモードとは別のもの（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
+    },
+    {
+      "term": "通常モード",
+      "context": "platform",
+      "meaning": "ビギナーモードを選んでいないときの案内の形。フロントの並べ方であるチャットモード・ミッションモードとは別の軸で、どちらとも組み合わせられる（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
+    },
+    {
+      "term": "学ぶ支援",
+      "context": "platform",
+      "meaning": "ビギナーモードで、機能の抜け漏れ・例外の扱い・非機能の要件・資源の管理・セキュリティの 5 つの観点を、作っているものを例に気づかせ、考えてもらうこと。1 つの段で多くて 1 つ出し、答えなくても開発は進む（設計の承認を待つ。#1689）",
+      "source": "docs/nd-factory/beginner-mode.md"
     }
   ]
 }
