@@ -2193,7 +2193,7 @@
       ]
     },
     "apps/web/test/queue-panel.test.tsx": {
-      "lines": 3,
+      "lines": 2,
       "reasons": [
         "pending"
       ]
@@ -2416,7 +2416,7 @@
       ]
     },
     "docs/nd-factory/design.md": {
-      "lines": 5,
+      "lines": 4,
       "reasons": [
         "pending",
         "physical"
@@ -2512,14 +2512,8 @@
         "other_product"
       ]
     },
-    "docs/nd-factory/detail/machine-security.md": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/machines.md": {
-      "lines": 10,
+      "lines": 9,
       "reasons": [
         "physical",
         "pending"
@@ -2543,12 +2537,6 @@
         "pending"
       ]
     },
-    "docs/nd-factory/detail/ndf-settings.md": {
-      "lines": 46,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/organizer.md": {
       "lines": 5,
       "reasons": [
@@ -2556,7 +2544,7 @@
       ]
     },
     "docs/nd-factory/detail/runner.md": {
-      "lines": 16,
+      "lines": 15,
       "reasons": [
         "pending"
       ]
@@ -2569,9 +2557,10 @@
       ]
     },
     "docs/nd-factory/detail/session-containers.md": {
-      "lines": 28,
+      "lines": 3,
       "reasons": [
-        "pending"
+        "old_mark",
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/session-editor.md": {
@@ -2581,28 +2570,10 @@
         "other_product"
       ]
     },
-    "docs/nd-factory/detail/session-handoffs.md": {
-      "lines": 5,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/detail/session-images.md": {
       "lines": 7,
       "reasons": [
         "other_product"
-      ]
-    },
-    "docs/nd-factory/detail/session-queues.md": {
-      "lines": 23,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/session-restarts.md": {
-      "lines": 9,
-      "reasons": [
-        "pending"
       ]
     },
     "docs/nd-factory/detail/signin.md": {
@@ -2612,8 +2583,9 @@
       ]
     },
     "docs/nd-factory/detail/users-and-teams.md": {
-      "lines": 38,
+      "lines": 2,
       "reasons": [
+        "physical",
         "pending"
       ]
     },
@@ -2642,15 +2614,15 @@
       ]
     },
     "docs/nd-factory/detail/web-screens.md": {
-      "lines": 54,
+      "lines": 53,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/work-repository.md": {
-      "lines": 31,
+      "lines": 1,
       "reasons": [
-        "pending"
+        "physical"
       ]
     },
     "docs/nd-factory/feature-toggles.md": {
@@ -2742,7 +2714,7 @@
       ]
     },
     "docs/nd-factory/mission-work.md": {
-      "lines": 3,
+      "lines": 2,
       "reasons": [
         "other_product",
         "physical",
@@ -3379,7 +3351,7 @@
       ]
     },
     "packages/contracts/src/queue-failures.ts": {
-      "lines": 5,
+      "lines": 4,
       "reasons": [
         "pending"
       ]
