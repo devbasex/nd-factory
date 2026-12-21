@@ -49,6 +49,7 @@ import {
   withOrders,
 } from "./queue-view.ts";
 import { isAboutIssue } from "./session-place.ts";
+import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
 import { samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
@@ -658,6 +659,7 @@ export function QueuePanelBody({
           </Card>
         );
       })}
+      <JudgeTalksCard talks={queue.talks} search={search} />
     </div>
     </OpenedContext>
   );
@@ -694,9 +696,29 @@ function Reason({ entry, github }: { entry: QueueEntry; github: string | null })
 /** 捌く者が失敗を人へ回したわけと、人がすること */
 export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
   const { t } = useI18n();
+  // 段を尽くしても捌かれなかったものは、捌けなかったことと経過（いつ、だれへ頼んだか）を、人がすることと理由より先に出す（#1656）
+  const unhandled =
+    note.unhandled === undefined
+      ? []
+      : [
+          { name: t("local.queue.escalated.unhandled"), value: <span data-part="escalated-unhandled">{t("local.queue.escalated.unhandledNote")}</span> },
+          {
+            name: t("local.queue.escalated.history"),
+            value: (
+              <ol data-part="escalated-history">
+                {note.unhandled.map(({ at, by }) => (
+                  <li key={at}>
+                    <TimeText iso={at} mode="absolute" /> {t("local.queue.escalated.asked", { who: by === undefined ? "" : t(`local.queue.holderName.${by}`) })}
+                  </li>
+                ))}
+              </ol>
+            ),
+          },
+        ];
   return (
     <DetailList
       items={[
+        ...unhandled,
         { name: t("local.queue.escalated.todo"), value: <span className="nd-plain" data-part="escalated-todo">{note.todo}</span> },
         { name: t("local.queue.escalated.why"), value: <span className="nd-plain" data-part="escalated-why">{note.why}</span> },
       ]}
@@ -816,6 +838,7 @@ export function RunDetailBody({ queue, halted, repo, name, search, now, triage =
           </ol>
         </section>
       )}
+      {run === null || entry.issue === null ? null : <RunTalkRows talks={run.talks} steps={(run.steps ?? []).filter((step) => step.state !== "pending").map((step) => step.id)} repo={run.repo} issue={entry.issue} search={search} />}
     </div>
   );
 }

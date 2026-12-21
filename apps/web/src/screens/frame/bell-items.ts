@@ -22,10 +22,11 @@ type ContainerRow = ListRow<"session_containers.list">;
 type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name" | "dev_container_input">;
 
 /**
- * 並べる種類。この 8 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、verification は `ndf ask` の検証依頼、
- * permission は端末で選ぶ許可など、browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行
+ * 並べる種類。この 9 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、verification は `ndf ask` の検証依頼、
+ * permission は端末で選ぶ許可など、browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行、
+ * resume は捌く会話が無いセッションの失敗をまとめた再開の案内（#1656）
  */
-export const BELL_KINDS = ["approval", "question", "verification", "permission", "browser", "failure", "interrupted", "login"] as const;
+export const BELL_KINDS = ["approval", "question", "verification", "permission", "browser", "failure", "interrupted", "login", "resume"] as const;
 export type BellKind = (typeof BELL_KINDS)[number];
 
 /** 答えるまで会話が進まない種類。`ndf ask` の質問・承認・失敗・中断を待つ間は、会話を続けられる */
@@ -50,7 +51,9 @@ type BellAbout =
   | { type: "failure"; reason: string | null; run: WaitingRun | null; item: WaitingItem | null; recordAt?: string | null; escalated?: EscalatedNote | null }
   | { type: "interrupted"; cause: "stop" | "lost"; continueProblem: string | null; run: WaitingRun | null; item: WaitingItem | null; recordAt?: string | null; escalated?: EscalatedNote | null }
   // reason は、計画が認証切れで止まったわけ。セッションを始められない準備の失敗では無い
-  | { type: "login"; reason?: string | null };
+  | { type: "login"; reason?: string | null }
+  // 捌く会話が無いセッションの、捌かれていない失敗の数と、そのセッションのコンテナ（#1656）
+  | { type: "resume"; count: number; machineId: string; containerId: string };
 
 export type BellItem = {
   kind: BellKind;
@@ -240,16 +243,18 @@ function placeOfQueue(failure: QueueFailure, container: ContainerRow | undefined
   return { session: container.name ?? container.repository, machine, to: waitingPath(failureKey(failure)), sessionKey: null, place: null };
 }
 
+/** 捌く会話が無いセッションの失敗をまとめる行の鍵 */
+const resumeKey = ({ machine_id, session_id }: Pick<QueueFailure, "machine_id" | "session_id">): string => `resume:${machine_id}/${session_id}`;
+
 function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], context: BellContext): BellItem[] {
-  return failures.flatMap((failure): BellItem[] => {
-    const { machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, github = null, heldUntil = null, escalated = null, login = false } = failure;
+  const orphans = new Map<string, { item: BellItem; count: number }>();
+  const items = failures.flatMap((failure): BellItem[] => {
+    const { machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, github = null, held = false, escalated = null, login = false, orphan = false } = failure;
     const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
     const place = placeOfQueue(failure, container, context);
     if (place === null) return [];
-    const live = place.sessionKey === null ? container?.state === "running" : context.answerable.some((row) => row.key === place.sessionKey);
-    const handed = heldUntil !== null && live && context.now < Date.parse(heldUntil);
-    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・計画かレフェリーか会話が受け持つもの）は出さない。承認と同じ判定を使う
-    if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed })) return [];
+    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・計画かレフェリーか会話が受け持つもの・人へ回した印の無いもの）は出さない。承認と同じ判定を使う
+    if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed: held })) return [];
     const run = stoppedRunOf(container, { repo, issue, step, run: stopped });
     if (run !== null && isDismissedRun(container, run)) return [];
     // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ
@@ -258,6 +263,14 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
     const base = { key: failureKey(failure), title: itemTitle(repo, name, title), ...place, since };
     // 認証切れは失敗としてでなく、ログインし直す所へ送る
     if (login) return [{ ...base, kind: "login", to: machineSettingsPath(machine_id, "auth"), about: { type: "login", reason } }];
+    // 捌く会話が無いセッションの失敗は 1 件ずつ並べず、セッションごとに 1 行の再開の案内にまとめる。いつからかは最も古い失敗
+    if (orphan) {
+      const key = resumeKey(failure);
+      const found = orphans.get(key);
+      const earliest = found === undefined || (since !== null && (found.item.since === null || since < found.item.since)) ? since : found.item.since;
+      orphans.set(key, { item: { ...base, key, title: null, since: earliest, kind: "resume", to: place.sessionKey === null ? waitingPath(key) : place.to.split("?")[0]!, about: { type: "resume", count: (found?.count ?? 0) + 1, machineId: machine_id, containerId: session_id } }, count: (found?.count ?? 0) + 1 });
+      return [];
+    }
     return [
       {
         ...base,
@@ -266,6 +279,7 @@ function failureItems(failures: readonly QueueFailure[], containers: readonly Co
       },
     ];
   });
+  return [...items, ...[...orphans.values()].map(({ item }) => item)];
 }
 
 function loginItems(containers: readonly ContainerRow[], { machineName, heldProject }: BellContext): BellItem[] {

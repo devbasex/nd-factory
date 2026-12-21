@@ -4,7 +4,7 @@ import ja from "../src/i18n/ja.json";
 import type { ListRow } from "../src/app/operations.ts";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { withGivenName } from "../src/screens/local/group-sessions.ts";
-import { failuresOf, type QueueRow } from "../src/screens/local/queue-view.ts";
+import { failuresOf, type QueueRow, queueView } from "../src/screens/local/queue-view.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
 import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
 import { render, unmountAll } from "./support/render.tsx";
@@ -22,6 +22,8 @@ const AT = "2026-01-02T12:00:00.000Z";
 const NOW = Date.parse(AT);
 // 失敗を捌く期限（最長 20 分）を過ぎた時刻
 const LATE = NOW + 60 * 60_000;
+/** 捌く者が人へ回した印（#1507）。印のある失敗だけが人に出る（#1656） */
+const markOf = (repo: string, name: string, reason: string | null) => ({ repo, name, reason, why: "人の判断が要る", todo: "権限を付ける", at: AT });
 const PC = "mch_00000000-0000-4000-8000-000000000001";
 const OTHER_PC = "mch_00000000-0000-4000-8000-000000000002";
 const machine = (id: string, name: string, input = true) => ({ machine_id: id, name, state: "online", paused: false, places: [], dev_container_input: input }) as unknown as MachineRow;
@@ -255,7 +257,7 @@ describe("ベルに並べるもの", () => {
     // `ndf supervisor --status` のリリースの質問（asking）と失敗したリリース（stuck）。どちらもリポジトリと版の種別の名前を持ち、Issue を持たない
     const item = (result: string, reason: string) => ({ kind: "release", repo: "plugins", name: "patch", result, reason, title: null, position: null, waits: null, since: "2026-01-02T09:30:00.000Z" });
     const queue = { status_version: "1", state: "running", concurrency: null, running: null, items: [item("asking", "patch を出すか"), item("stuck", NDF_RELEASE_REASON)], runs: [] };
-    const row = { machine_id: PC, session_id: "ses_1", queue, received_at: AT } as unknown as QueueRow;
+    const row = { machine_id: PC, session_id: "ses_1", queue, received_at: AT, escalated: [markOf("plugins", "patch", NDF_RELEASE_REASON)] } as unknown as QueueRow;
     const items = (dismissed: { repo: string; name: string; reason: string | null }[]) =>
       bellItems(sourceOf([own], { failures: failuresOf(row, false, LATE), containers: [container("ses_1", { repository: "acme/web", state: "running", problem: null, dismissed_items: dismissed })] }))!;
     const failure = items([]).find((found) => found.kind === "failure");
@@ -507,7 +509,7 @@ describe("人が今答えればそのまま進むものだけを出す（#1107�
 
   // `ndf supervisor --status` の止まった Issue（#1103 の 3 件と同じ形）
   const queueRow = (items: object[], runs: object[]) =>
-    ({ machine_id: PC, session_id: "ses_1", queue: { status_version: "1", state: "running", concurrency: null, running: null, items, runs }, received_at: AT }) as unknown as QueueRow;
+    ({ machine_id: PC, session_id: "ses_1", queue: { status_version: "1", state: "running", concurrency: null, running: null, items, runs }, received_at: AT, escalated: [markOf("web", "#3", "止まった")] }) as unknown as QueueRow;
   const run = (issue: number, step: string, over: object = {}) => ({ repo: "web", issue, title: null, result: "stopped", step, reason: "止まった", pr: null, usd: 0, started_at: AT, updated_at: AT, steps: null, ...over });
   const stuck = (name: string, waits: object[] | null) => ({ kind: "issue", repo: "web", name, result: "stuck", reason: "止まった", title: null, position: null, waits, since: AT });
 
@@ -522,11 +524,11 @@ describe("人が今答えればそのまま進むものだけを出す（#1107�
     expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#3"]]);
   });
 
-  it("レフェリーが捌いている止まりは期限まで出さず、会話が無くて捌けない、レフェリーが直せずに上げた止まりだけを出す（#1330・#1507）", () => {
+  it("レフェリーが捌いている止まりは期限まで出さず、会話が無くて捌けない、レフェリーが直せずに上げた止まりは、失敗としてでなくセッションの再開として出す（#1330・#1507・#1656）", () => {
     const gaveUp = { ...stuck("#2", null), result: "escalated", reason: "止まりが直らない（build: 止まった）: レフェリーが 2 回捌いても同じ止まりが直らなかった" };
-    const row = { ...queueRow([stuck("#1", null), gaveUp], [run(1, "build", { settled: false }), run(2, "build", { settled: false })]), triager: null } as QueueRow;
+    const row = { ...queueRow([stuck("#1", null), gaveUp], [run(1, "build", { settled: false }), run(2, "build", { settled: false })]), triager: null, escalated: [] } as QueueRow;
     const items = bellItems(sourceOf([own], { containers, failures: failuresOf(row, false, NOW) }))!;
-    expect(items.map((item) => [item.kind, item.title])).toEqual([["failure", "web#2"]]);
+    expect(items.map((item) => [item.kind, item.title, item.about])).toEqual([["resume", null, { type: "resume", count: 1, machineId: PC, containerId: "ses_1" }]]);
   });
 });
 
@@ -534,7 +536,7 @@ describe("ほかの人の PC の止まった実行（#805）", () => {
   const containers = [container("ses_1", { repository: "acme/web", state: "running", problem: null }), container("ses_1", { machine_id: OTHER_PC, repository: "acme/web", state: "running", problem: null } as never)];
   const run = { repo: "web", issue: 3, title: null, result: "stopped", step: "build", reason: "止まった", pr: null, usd: 0, started_at: AT, updated_at: AT, steps: null };
   const queueRow = (machineId: string) =>
-    ({ machine_id: machineId, session_id: "ses_1", queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [], runs: [run] }, received_at: AT }) as unknown as QueueRow;
+    ({ machine_id: machineId, session_id: "ses_1", queue: { status_version: "1", state: "running", concurrency: null, running: null, items: [], runs: [run] }, received_at: AT, escalated: [markOf("web", "#3", "止まった")] }) as unknown as QueueRow;
   // 同じチームの人の PC の会話が届いても、自分のマシンの一覧に無い PC のものは数えない
   const sessions = [session("web", "waiting", { container_id: "ses_1", place: { name: "web" } } as never), session("other", "waiting", { machine_id: OTHER_PC, container_id: "ses_1", place: { name: "web" } } as never)];
 
@@ -544,7 +546,7 @@ describe("ほかの人の PC の止まった実行（#805）", () => {
   });
 });
 
-describe("失敗は、捌く者が人へ回すまで出さない（#1084・#1507）", () => {
+describe("失敗は、捌く者が人へ回すか、段を尽くして捌けなかったときだけ出す（#1084・#1507・#1656）", () => {
   const MINUTE = 60_000;
   const at = (ms: number) => new Date(NOW + ms).toISOString();
   const own = (placeState = "running") => session("web", "waiting", { container_id: "ses_1", place: { name: "web" }, place_state: placeState } as never);
@@ -566,23 +568,34 @@ describe("失敗は、捌く者が人へ回すまで出さない（#1084・#1507
     ["計画の無いセッションの止まった実行", rowOf([], [run()], {}, { state: null }), "web#3"],
     ["計画を読めなかった間の止まった実行", rowOf([], [run()], {}, { unread: true }), "web#3"],
   ];
-  it.each(FAILURES)("%sは、出た直後に一覧にもベルにも出ず、会話を要対応にしない。期限を過ぎれば出る", (_name, row, title) => {
+  it.each(FAILURES)("%sは、出た直後も期限を過ぎた後も、一覧にもベルにも出ず、会話を要対応にしない。捌けなかった印が付けば、経過を添えて出る", (_name, row, title) => {
     const source = sourceAt(row);
     expect(bellItems(source)).toEqual([]);
     expect(withAttention(source.rows, []).map((found) => found.state)).not.toContain("attention");
-    expect(kinds(row, 20 * MINUTE)).toEqual([["failure", title]]);
+    expect(kinds(row, 20 * MINUTE)).toEqual([]);
+    expect(kinds(row, 24 * 60 * MINUTE)).toEqual([]);
+    const { repo, name, reason } = (row.queue.items[0] ?? { repo: "web", name: "#3", reason: "止まった" }) as { repo: string; name: string; reason: string };
+    const asks = [{ at: at(20 * MINUTE), by: "butler" as const }];
+    const marked = { ...row, escalated: [{ repo, name, reason, why: reason, todo: "続きから実行する", at: at(40 * MINUTE), kind: "unhandled" as const, asks }] } as QueueRow;
+    expect(items(marked, 40 * MINUTE)).toMatchObject([{ kind: "failure", title, about: { escalated: { why: reason, todo: "続きから実行する", unhandled: asks } } }]);
   });
 
-  it("捌く会話が無い失敗と、セッションが止まっている失敗は、待たせずに出す", () => {
-    const release = (over: object = {}) => rowOf([item({ kind: "release", name: "patch" })], [], over);
-    expect(kinds(release({ triager: null }))).toEqual([["failure", "webpatch"]]);
-    expect(kinds(release(), 0, [own("stopped")], true)).toEqual([["failure", "webpatch"]]);
-    expect(kinds(rowOf([item({})], [run()]), 0, [own("stopped")], true)).toEqual([["failure", "web#3"]]);
+  it("捌く会話が無い失敗と、セッションが止まっている失敗は、1 件ずつ並べず、セッションごとに 1 行の再開の案内にまとめる", () => {
+    const failing = (over: object = {}) => rowOf([item({ kind: "release", name: "patch", since: at(2 * MINUTE) }), item({ result: "repeated" })], [run()], over);
+    const resume = (count: number, since: string) => [{ kind: "resume", key: `resume:${PC}/ses_1`, title: null, since, about: { type: "resume", count, machineId: PC, containerId: "ses_1" } }];
+    expect(items(failing({ triager: null }))).toMatchObject(resume(2, AT));
+    expect(items(failing(), 0, [own("stopped")], true)).toMatchObject(resume(2, AT));
+    // 人へ回した印のある失敗は、印の行として別に出す
+    const marked = failing({ triager: null, escalated: [{ repo: "web", name: "#3", reason: "止まった", why: "権限が無い", todo: "権限を付ける", at: AT }] });
+    expect(kinds(marked)).toEqual([
+      ["failure", "web#3"],
+      ["resume", null],
+    ]);
   });
 
-  it("会話が一覧に 1 つも無いセッションの失敗も、落とさずに出す", () => {
+  it("会話が一覧に 1 つも無いセッションの失敗も、落とさずに再開の案内として出す", () => {
     const [found] = items(rowOf([item({ kind: "release", name: "patch" })], [], { triager: null }), 0, []);
-    expect(found).toMatchObject({ kind: "failure", title: "webpatch", place: null, sessionKey: null, to: expect.stringContaining("/approvals?item=") });
+    expect(found).toMatchObject({ kind: "resume", title: null, place: null, sessionKey: null, to: expect.stringContaining("/approvals?item=") });
   });
 
   it("止まった実行が計画に載る前から、載ってレフェリーが捌き、直せずに会話へ頼まれるまで、一度も出ない", () => {
@@ -594,16 +607,19 @@ describe("失敗は、捌く者が人へ回すまで出さない（#1084・#1507
       [3 * MINUTE - 1, rowOf([], [run()])],
       [3 * MINUTE, rowOf([item({ since: listed })], [run()])],
       [15 * MINUTE - 1, rowOf([item({ since: listed })], [run()])],
-      [15 * MINUTE, rowOf([item({ result: "escalated", reason, since: gaveUpAt })], [run()], { asked: [{ repo: "web", name: "#3", reason, at: gaveUpAt, by: "organizer" }] })],
-      [35 * MINUTE - 1, rowOf([item({ result: "escalated", reason, since: gaveUpAt })], [run()], { asked: [{ repo: "web", name: "#3", reason, at: gaveUpAt, by: "organizer" }] })],
+      [15 * MINUTE, rowOf([item({ result: "escalated", reason, since: gaveUpAt })], [run()], { asked: [{ repo: "web", name: "#3", reason, asks: [{ at: gaveUpAt, by: "organizer" }] }] })],
+      [35 * MINUTE - 1, rowOf([item({ result: "escalated", reason, since: gaveUpAt })], [run()], { asked: [{ repo: "web", name: "#3", reason, asks: [{ at: gaveUpAt, by: "organizer" }] }] })],
+      // 期限を過ぎても、頼み直す間は出ない
+      [35 * MINUTE, rowOf([item({ result: "escalated", reason, since: gaveUpAt })], [run()], { asked: [{ repo: "web", name: "#3", reason, asks: [{ at: gaveUpAt, by: "organizer" }] }] })],
     ];
     for (const [after, row] of steps) expect([after, kinds(row, after)]).toEqual([after, []]);
   });
 
-  it("期限は、頼んだ会話の役ごとに数える（バトラー 10 分・オーガナイザー 20 分）", () => {
-    const asked = (by: string) => rowOf([item({ kind: "release", name: "patch" })], [], { asked: [{ repo: "web", name: "patch", reason: "止まった", at: AT, by }] });
-    expect([kinds(asked("butler"), 10 * MINUTE - 1), kinds(asked("butler"), 10 * MINUTE).length]).toEqual([[], 1]);
-    expect([kinds(asked("organizer"), 20 * MINUTE - 1), kinds(asked("organizer"), 20 * MINUTE).length]).toEqual([[], 1]);
+  it("受け持つ期限は、頼んだ会話の役ごとに数える（バトラー 10 分・オーガナイザー 20 分）。期限を過ぎても人に出さない", () => {
+    const asked = (by: "butler" | "organizer") => rowOf([item({ kind: "release", name: "patch" })], [], { asked: [{ repo: "web", name: "patch", reason: "止まった", asks: [{ at: AT, by }] }] });
+    const holder = (row: QueueRow, after: number) => queueView(row.queue, false, { ...row, nowMs: NOW + after }).groups.failed.map((entry) => entry.holder?.by ?? null);
+    expect([holder(asked("butler"), 10 * MINUTE - 1), holder(asked("butler"), 10 * MINUTE), kinds(asked("butler"), 10 * MINUTE)]).toEqual([["butler"], [null], []]);
+    expect([holder(asked("organizer"), 20 * MINUTE - 1), holder(asked("organizer"), 20 * MINUTE), kinds(asked("organizer"), 20 * MINUTE)]).toEqual([["organizer"], [null], []]);
   });
 
   it("捌く者が人へ回した失敗は、期限を待たずに、わけと人がすることを添えて出す。印の後に同じ理由でまた起きた失敗は、捌き直す", () => {

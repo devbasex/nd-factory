@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askFixText, autoAskFixText, isAskAbout, isAskFixFor, PLAN_PICKUP_MS, queueFailures, stopHolder } from "../src/queue-failures.ts";
+import { againAskFixText, askFixText, autoAskFixText, failureStage, handOverText, isAskAbout, isAskFixFor, PLAN_PICKUP_MS, queueFailures, raiseAskFixText, stopHolder } from "../src/queue-failures.ts";
 import type { QueueItem, QueueRun, SessionQueue } from "../src/rows/local.ts";
 
 // 会話へ対処を頼む止まりの見分け方と、会話へ送る対処の依頼の文（#1084・#1330）
@@ -31,11 +31,12 @@ describe("会話へ対処を頼む止まり（#1330）", () => {
     expect(queueFailures({ ...queue([], [run(3)]), state: null }, NOW).map(({ name }) => name)).toEqual(["#3"]);
   });
 
+  it("レフェリーが捌いている止まりも、期限を過ぎたら会話へ頼むので候補に入れる（#1656）", () => {
+    expect(queueFailures(queue([item("#1")], [run(1)]), NOW).map(({ name, owner }) => [name, owner])).toEqual([["#1", "referee"]]);
+  });
+
   it.each([
-    ["レフェリーが捌いている止まり", queue([item("#1")], [run(1)])],
     ["認証切れ", queue([item("#1", { kind: "auth", name: "claude", result: "auth_stopped" })], [])],
-    ["止まった直後の、計画に載っていない実行", queue([], [run(3, { reason: "理由" })])],
-    ["計画を読めなかった間の実行", { ...queue([], [run(3)]), state: null, unread: true as const }],
     ["人が止めた実行", { ...queue([], [run(3, { result: "stopped_by_user" })]), state: null }],
     ["セッションの停止で止めた実行", { ...queue([], [run(3, { interrupted: true })]), state: null }],
     ["レフェリーが決められなかった decide: の行", queue([item("#1", { result: "escalated", reason: "レフェリーが決められなかった: 設計の承認" })], [run(1)])],
@@ -88,9 +89,62 @@ describe("会話へ対処を頼む止まり（#1330）", () => {
   });
 
   it("同じ理由で後からまた起きた失敗は、起きた時刻から期限を数え直す（#1507）", () => {
-    const facts = { owner: "conversation" as const, triager: "butler" as const, asked: { at: AT, by: "butler" as const }, escalatedAt: null };
+    const facts = { owner: "conversation" as const, triager: "butler" as const, asks: [{ at: AT, by: "butler" as const }], escalatedAt: null };
     const again = new Date(NOW + 60 * 60_000).toISOString();
     expect(stopHolder({ ...facts, since: AT }, NOW + 60 * 60_000)).toBeNull();
     expect(stopHolder({ ...facts, since: again }, NOW + 60 * 60_000)).toEqual({ by: "butler", until: new Date(NOW + 70 * 60_000).toISOString() });
+  });
+
+  it("頼み直しと上げる文も、同じ失敗への頼みと見分けられ、手を止める知らせは頼みに数えない（#1656）", () => {
+    const fact = { repo: "web", github: "acme/web", name: "#7", title: "絞り込み", reason: "落ちた" };
+    const again = againAskFixText(fact, "a".repeat(64), "butler", 10);
+    const raised = raiseAskFixText(fact, "a".repeat(64), [{ at: AT, by: "butler" }]);
+    expect(again.split("\n")[0]).toBe("10 分前に頼みましたが、まだ直っていません。");
+    expect(raised.split("\n")[0]).toBe(`${AT} にバトラーへ頼みましたが、まだ直っていないので、オーガナイザーへ上げます。`);
+    expect([isAskFixFor(again, fact), isAskFixFor(raised, fact), isAskFixFor(handOverText(fact), fact)]).toEqual([true, true, false]);
+    expect([isAskAbout(again, fact), isAskAbout(raised, fact), isAskAbout(handOverText(fact), fact)]).toEqual([true, true, false]);
+  });
+});
+
+describe("期限を過ぎた失敗の段（#1656）", () => {
+  const MINUTE = 60_000;
+  const at = (ms: number): string => new Date(NOW + ms).toISOString();
+  const base = { owner: "conversation" as const, since: AT, triager: "butler" as const, asks: [], escalatedAt: null };
+
+  it("会話が受け持つ失敗は、初めに頼み、期限を過ぎたら同じ会話へ頼み直し、バトラーなら次にオーガナイザーへ上げ、それも過ぎたら捌けなかったとする", () => {
+    expect(failureStage(base, NOW)).toEqual({ kind: "ask", to: "first" });
+    const one = { ...base, asks: [{ at: AT, by: "butler" as const }] };
+    expect(failureStage(one, NOW + 10 * MINUTE - 1)).toEqual({ kind: "held", holder: { by: "butler", until: at(10 * MINUTE) } });
+    expect(failureStage(one, NOW + 10 * MINUTE)).toEqual({ kind: "ask", to: "again" });
+    const two = { ...one, asks: [...one.asks, { at: at(10 * MINUTE), by: "butler" as const }] };
+    expect(failureStage(two, NOW + 20 * MINUTE - 1)).toMatchObject({ kind: "held" });
+    expect(failureStage(two, NOW + 20 * MINUTE)).toEqual({ kind: "ask", to: "organizer" });
+    const three = { ...two, asks: [...two.asks, { at: at(20 * MINUTE), by: "organizer" as const }] };
+    expect(failureStage(three, NOW + 40 * MINUTE - 1)).toEqual({ kind: "held", holder: { by: "organizer", until: at(40 * MINUTE) } });
+    expect(failureStage(three, NOW + 40 * MINUTE)).toEqual({ kind: "unhandled" });
+  });
+
+  it("オーガナイザーへ頼んだ失敗と、オーガナイザーの会話が無いセッションの失敗は、上げる段を飛ばす", () => {
+    const organizer = { ...base, triager: "organizer" as const, asks: [{ at: AT, by: "organizer" as const }, { at: at(20 * MINUTE), by: "organizer" as const }] };
+    expect(failureStage(organizer, NOW + 40 * MINUTE)).toEqual({ kind: "unhandled" });
+    const butler = { ...base, organizer: false, asks: [{ at: AT, by: "butler" as const }, { at: at(10 * MINUTE), by: "butler" as const }] };
+    expect(failureStage(butler, NOW + 20 * MINUTE)).toEqual({ kind: "unhandled" });
+  });
+
+  it("レフェリーと計画の受け持ちは、20 分を過ぎたら人に出さず会話へ頼む", () => {
+    expect(failureStage({ ...base, owner: "referee" }, NOW + 20 * MINUTE - 1)).toEqual({ kind: "held", holder: { by: "referee", until: at(20 * MINUTE) } });
+    expect(failureStage({ ...base, owner: "referee" }, NOW + 20 * MINUTE)).toEqual({ kind: "ask", to: "first" });
+    expect(failureStage({ ...base, owner: "plan" }, NOW + 20 * MINUTE)).toEqual({ kind: "ask", to: "first" });
+  });
+
+  it("捌く会話が無ければ、頼む段は orphan にする。レフェリーの受け持ちの間はそのまま", () => {
+    expect(failureStage({ ...base, triager: null }, NOW)).toEqual({ kind: "orphan" });
+    expect(failureStage({ ...base, triager: null, asks: [{ at: AT, by: "butler" }] }, NOW)).toEqual({ kind: "orphan" });
+    expect(failureStage({ ...base, owner: "referee", triager: null }, NOW)).toMatchObject({ kind: "held" });
+  });
+
+  it("人へ回した印があれば、段に依らず escalated。印の後にまた起きた失敗は捌き直す", () => {
+    expect(failureStage({ ...base, triager: null, escalatedAt: at(MINUTE) }, NOW)).toEqual({ kind: "escalated" });
+    expect(failureStage({ ...base, since: at(2 * MINUTE), escalatedAt: at(MINUTE) }, NOW + 2 * MINUTE)).toEqual({ kind: "ask", to: "first" });
   });
 });
