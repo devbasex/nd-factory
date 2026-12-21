@@ -195,6 +195,27 @@ describe("計測と推移の記録", () => {
     expect(monitor.stage()).toBe("attention");
   });
 
+  it("増えた原因は、1 時間に増えた内訳の多いものから出し、片付けの判断は同じ推移の記録に追記で残す（#1764）", async () => {
+    const fake: Fake = { now: T0, free: new Map([["/var/lib/docker", 100 * GB]]), info: linuxEngine, df };
+    const { monitor } = monitorOf(fake);
+    await monitor.tick();
+    // 1 時間前の内訳が無い間は、今の量の多いもの
+    expect(monitor.causes()).toEqual([
+      { name: "docker:Build Cache", bytes: 15_460_000_000 },
+      { name: "docker:Images", bytes: 12 * GB },
+    ]);
+    fake.now = T0 + 60 * MIN;
+    fake.df = [JSON.stringify({ Type: "Images", Size: "13GB" }), JSON.stringify({ Type: "Build Cache", Size: "21.46GB" })].join("\n");
+    await monitor.tick();
+    expect(monitor.causes()).toEqual([
+      { name: "docker:Build Cache", bytes: 6 * GB },
+      { name: "docker:Images", bytes: 1 * GB },
+    ]);
+    const line = { type: "decision", at: new Date(fake.now).toISOString(), by: "session", session_id: "ses_x", kind: "worktree", name: "/work/a/.worktrees/run/1", bytes: GB, operation: "kept", outcome: "recorded", reason: "作業中", causes: monitor.causes() } as const;
+    await monitor.record(line);
+    expect((await history()).at(-1)).toEqual(line);
+  });
+
   it("空きが減り続けていれば、固定の下限より多いうちに見込みで注意に入る。起こし直しても記録から続ける", async () => {
     const fake: Fake = { now: T0, free: new Map(), info: linuxEngine, df };
     let monitor = monitorOf(fake).monitor;

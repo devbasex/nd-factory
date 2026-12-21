@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Logger } from "@nd-factory/core/log";
 import type { CommandRunner } from "./command.ts";
 import type { Io } from "./io.ts";
+import type { Cause, StorageDecisionLine } from "./storage-asks.ts";
 
 // PC 本体のストレージの見張り（#1715。設計は docs/nd-factory/disk-space.md）。
 // Docker のデータを置いた PC 本体のファイルシステムの空きを 5 分ごとに測り、推移の記録（JSON Lines）に残し、
@@ -194,7 +195,8 @@ type HistoryLine =
       readonly vdisk_bytes?: number;
     }
   | { readonly type: "breakdown"; readonly at: string; readonly items: readonly BreakdownItem[] }
-  | { readonly type: "stage"; readonly at: string; readonly from: StorageStage; readonly to: StorageStage; readonly reasons: readonly StageReason[]; readonly free_bytes: number };
+  | { readonly type: "stage"; readonly at: string; readonly from: StorageStage; readonly to: StorageStage; readonly reasons: readonly StageReason[]; readonly free_bytes: number }
+  | StorageDecisionLine;
 
 const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const historyDir = (dir: string): string => join(dir, HISTORY_DIR);
@@ -262,6 +264,10 @@ export type StorageMonitor = {
   tick(): Promise<void>;
   /** 今の段階。まだ測っていなければ null */
   stage(): StorageStage | null;
+  /** 片付けの判断（消したもの・残したものと理由）を推移の記録に足す（storage-asks.ts） */
+  record(line: StorageDecisionLine): Promise<void>;
+  /** 増えた原因。内訳のうち 1 時間に増えた量の多いもの 3 つ。1 時間前の内訳が無ければ、今の量の多いもの 3 つ */
+  causes(): readonly Cause[];
 };
 
 /** 空きを 5 分ごとに測り、推移の記録に残し、段階を決める */
@@ -483,5 +489,16 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
       }
     },
     stage: () => (measured ? memory.stage : null),
+    record: async (line) => await write([line], deps.now()),
+    causes: () => {
+      const latest = breakdowns.at(-1);
+      if (latest === undefined) return [];
+      const base = [...breakdowns].reverse().find((b) => b.atMs <= latest.atMs - HOUR_MS);
+      const grown = latest.items.map((item) => ({ name: item.name, bytes: base === undefined ? item.bytes : item.bytes - (base.items.find((b) => b.name === item.name)?.bytes ?? 0) }));
+      return grown
+        .filter((c) => c.bytes > 0)
+        .sort((a, b) => b.bytes - a.bytes)
+        .slice(0, 3);
+    },
   };
 }

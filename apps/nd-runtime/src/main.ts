@@ -7,6 +7,7 @@ import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndApprovalsCommand } from "./approvals-preview.ts";
 import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
+import { ndStorageCommand } from "./storage-asks.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
@@ -58,6 +59,8 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals answer|escalate|withdraw      コンテナの中で、オーガナイザーがワーカーとレフェリーの依頼を捌く（自分で回答する・人へ出す・取り下げる）
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
   nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、転送の案を出す（確定はブラウザーで本人が行う）
+  nd-storage removed|kept <候補> --reason <理由>
+                                             コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
   editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
@@ -264,6 +267,7 @@ const COMMANDS = new Map<string, Command>([
   ["nd-doc", async (rest, io) => await ndDocCommand(rest, io)],
   ["nd-approvals", async (rest, io, deps) => await ndApprovalsCommand(rest, io, undefined, deps.relayRoot)],
   ["nd-secret-transfer", async (rest, io, deps) => await ndSecretTransferCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-storage", async (rest, io, deps) => await ndStorageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   [
     "session-dockerfile",
     async (rest, io) => {
