@@ -12,7 +12,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -55,6 +55,10 @@ import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
 import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { PANELS_MEDIA } from "../ui/panels.ts";
+import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
+import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
@@ -537,7 +541,6 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const signout = useContext(SignoutContext);
   const stale = useContext(StaleContext);
   const deviceOpening = useContext(DeviceOpeningContext);
-  const frame: FrameState = { ...frameStateOf(source, route.id, params), deviceOpening };
   const io = useScreenIo(deps, state);
   // 「新しいセッション」の書き込みは、枠の一覧と同じ R2 の操作で送る
   const [frameWriterClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
@@ -548,6 +551,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const frameMode = frameModeOf(modeChoice.mode, route.id);
   const mission = frameMode === "mission";
   const status = useMissionStatus(feed, io.clock.epochMs());
+  // 1024 px 以上のチャットモードでは、設定を会話の組のタブ（設定のパネル）に開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
+  const paneled = useMedia(PANELS_MEDIA) && !mission;
+  const panels = usePanelRoutes(route, params, paneled);
   // 会話からミッションモードへ戻すときに開く、ミッションモードの枠で最後に開いた画面
   useEffect(() => {
     if (mission) modeChoice.lastMission.current = `${pathname}${search}`;
@@ -555,7 +561,27 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   if (route.id === "R1") return <SigninScreen idps={state.idps} offline={!online} onSignin={(idp) => void state.relogin(idp)} />;
   // ?open=notices は、前にヘッダーのベルの短い一覧を開いていた URL。今は「承認待ち・問い合わせ」を開く（web-routes.md の「承認待ち・問い合わせ」）
   if (new URLSearchParams(search).get("open") === "notices") return <Navigate to={waitingPath()} replace />;
-  const Body = SCREENS[route.id];
+  // パネルに描く中身。kept なら、今の URL でなく、そのパネルで開いた URL のまま描く
+  const screenOf = (shown: Shown, kept: boolean) => {
+    const Body = SCREENS[shown.route.id as Exclude<RouteId, "R1">];
+    const shownFrame: FrameState = { ...frameStateOf(source, shown.route.id, shown.params), deviceOpening };
+    return (
+      <PanelLocation location={kept ? shown.location : null}>
+        <GuardedScreen key={shown.route.id} route={shown.route} io={io} reload={deps.reload}>
+          {(used) => (
+            <Suspense fallback={<Loading />}>
+              <DocumentSideContext value={documentSide}>
+                <Body route={shown.route} deps={deps} state={state} frame={shownFrame} online={online} io={used} params={shown.params} />
+              </DocumentSideContext>
+            </Suspense>
+          )}
+        </GuardedScreen>
+      </PanelLocation>
+    );
+  };
+  const chatRoute = panels.chat?.route.id ?? route.id;
+  // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
+  const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} /> : screenOf(panels.settings, panels.settingsKept);
   const teamId = seatedTeam(feed, choice.teamId);
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
@@ -618,7 +644,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // 同じメニューの入口は 1 か所だけに出す。左ペインを並べない幅では、一覧の末尾でなくヘッダーに置く
       account={paned && !mission ? null : account}
       side={
-        route.id === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
+        chatRoute === "R22" ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
           teamId={teamId}
           onAllTeams={() => choice.setTeam(null)}
@@ -630,7 +656,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         />
       }
       // ミッションモードは下端の帯を置かない。つながらないことは、最初の画面の右の列が出す
-      bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, openConversationOf(route.id, params))} />}
+      bar={mission ? null : <StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params))} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       banner={
         <>
@@ -640,19 +666,25 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           <Banner online={online} />
         </>
       }
+      settings={paneled ? { body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings } : null}
     >
-      <GuardedScreen key={route.id} route={route} io={io} reload={deps.reload}>
-        {(used) => (
-          <Suspense fallback={<Loading />}>
-            <DocumentSideContext value={documentSide}>
-              <Body route={route} deps={deps} state={state} frame={frame} online={online} io={used} params={params} />
-            </DocumentSideContext>
-          </Suspense>
-        )}
-      </GuardedScreen>
+      {panels.chat === null ? <NoConversation /> : screenOf(panels.chat, panels.chatKept)}
     </AppFrame>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
+  );
+}
+
+// 設定のパネルを URL から直に開き、会話の組に前に開いた中身が無いときの会話の組。会話のタブを選ぶと、最初のページ（最後に開いた会話）へ移る
+function NoConversation() {
+  const { t } = useI18n();
+  return (
+    <>
+      <TopBar title={t("routes.home.title")} />
+      <p className="nd-note" data-guide="choose">
+        {t("screens.home.choose")}
+      </p>
+    </>
   );
 }
 

@@ -9,7 +9,7 @@ import { HostSlot, SidePanelHostContext, usePanelHosts } from "../screens/frame/
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
 import type { PanelLayout as PanelLayoutComponent } from "../screens/frame/panel-layout.tsx";
 import { keptPanelWidth } from "../screens/local/panel-width.ts";
-import type { PanelKindId } from "./panels.ts";
+import { type PanelKindId, PANELS_MEDIA } from "./panels.ts";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
 
@@ -39,11 +39,20 @@ export type AppFrameProps = {
   // スマートフォンの幅で、一覧へ戻るボタンの右に並べる「新しいセッション」。一覧へ戻るボタンを置くときだけ出す
   newSession: ReactNode;
   banner?: ReactNode;
+  // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」）。パネルの配置で描く幅だけで使い、ほかの幅では null（設定は children に描く）
+  settings?: SettingsPanel | null;
   children: ReactNode;
 };
 
-// パネルの配置で描く幅（ui.css の 1024 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」）
-const PANELS_MEDIA = "(min-width: 1024px)";
+/** 設定のパネルの中身と、開閉・フォーカスの口 */
+type SettingsPanel = {
+  // 中身。閉じていれば null
+  body: ReactNode;
+  // 今の URL が指すパネル
+  focus: "chat" | "settings";
+  onFocus: (kind: "chat" | "settings") => void;
+  onClose: () => void;
+};
 
 // パネルの配置（Dockview、gzip で約 100 KiB）は、配置を使う幅でだけ遅れて読み込む。スマートフォンの幅の初めの読み込みに足さない
 // （docs/nd-factory/panel-layout.md の「束ねた JS の量」）。配置を使う幅で開いたときは、描くのを待たずに読み始める
@@ -54,7 +63,7 @@ if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) 
 const PanelLayout = lazy(loadPanelLayout);
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, children }: AppFrameProps) {
+export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, settings = null, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
@@ -71,13 +80,20 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
       sidePane.toggle();
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.nd-side [data-part="side-toggle"]')?.focus());
     } else if (kind === "side") dock.state.sideClose?.();
+    else if (kind === "settings") settings?.onClose();
   };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
+  // 知らせの帯は、URL が指すパネルの本文の上に出す。同じ組の選んでいないタブは文書から外れるので、隠れたパネルに出すと見えない
+  const settingsFocused = settings?.focus === "settings";
+  // 設定のパネルが見えているか。URL が会話を指している間の設定（前に開いた URL のまま残した中身）は、見えている間だけ描く。
+  // 見えないパネルは描かず（docs/nd-factory/panel-layout.md の「見えないパネル」）、隠れた設定が自分の操作の続きで URL を移すなどの動きをしない。
+  // 会話は、今と同じく隠れている間も描き続け、つながらない間も戻れば同じ会話を出す
+  const [settingsShown, setSettingsShown] = useState(true);
   const body = (
     <div className="nd-body">
-      {banner}
-      <main id="main" tabIndex={-1}>
+      {settingsFocused ? null : banner}
+      <main id={settingsFocused ? undefined : "main"} tabIndex={-1}>
         {children}
       </main>
     </div>
@@ -131,6 +147,10 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
                   dock={dock}
                   sessionOpen={sidePane.open}
                   widths={{ session: sidePane.width, side: keptPanelWidth("queue") }}
+                  settingsOpen={settings?.body != null}
+                  focus={settings?.focus ?? "chat"}
+                  onFocus={(kind) => settings?.onFocus(kind)}
+                  onSettingsShown={setSettingsShown}
                   onClose={closePanel}
                   onSessionWidth={sidePane.setWidth}
                   onPlaced={() => setPlaced(true)}
@@ -157,6 +177,19 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
               )
             : null}
           {drawn ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
+          {/* 設定の本文は、会話の本文と同じ形の欄でパネルの中をスクロールする。同じ組の選んでいないタブは文書から外れる（Dockview の onlyWhenVisible）ので、
+              文書にある main は 1 つで、本文へ飛ぶリンクの先（id）は URL が指すパネルの main に付ける */}
+          {drawn && paneled && settings?.body != null && (settingsFocused || settingsShown)
+            ? createPortal(
+                <div className="nd-body">
+                  {settingsFocused ? banner : null}
+                  <main id={settingsFocused ? "main" : undefined} tabIndex={-1} data-panel-main="settings">
+                    {settings.body}
+                  </main>
+                </div>,
+                hosts.settings,
+              )
+            : null}
         </>
       ) : (
         body

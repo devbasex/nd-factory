@@ -1,5 +1,6 @@
 import type { AddPanelOptions } from "dockview-react";
 import type { MessageKey } from "../i18n/translate.ts";
+import type { RouteId } from "../routes/route-table.ts";
 import { SIDE_WIDTH } from "./side-width.ts";
 
 // パネルの配置の土台（docs/nd-factory/panel-layout.md の「パネルの種類」「初めの配置」）。
@@ -13,7 +14,7 @@ type PanelKind = {
   // タブの題
   title: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）
-  draws: "side-pane" | "conversation" | "side-panel";
+  draws: "side-pane" | "conversation" | "side-panel" | "settings";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // これより狭くしない幅（px）。会話は欄が tokens.json の size.chat.min より狭くならない幅、左ペインは今の分割線の下限、ほかは size.panel-min
@@ -36,9 +37,17 @@ export const PANEL_KINDS = {
   session: { title: "nav.list", draws: "side-pane", widths: ALL_WIDTHS, minWidth: SIDE_WIDTH.min, closable: true },
   chat: { title: "local.session.flow", draws: "conversation", widths: ALL_WIDTHS, minWidth: CHAT_MIN_WIDTH + CHAT_ROOM, closable: false },
   side: { title: "local.sidePanel.name", draws: "side-panel", widths: ALL_WIDTHS, minWidth: PANEL_MIN_WIDTH, closable: true },
+  // 設定。初めの配置には置かず、設定のルートを開いたときに会話の組のタブで開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
+  settings: { title: "settings.title", draws: "settings", widths: ["desktop"], minWidth: PANEL_MIN_WIDTH, closable: true },
 } as const satisfies Record<string, PanelKind>;
 
 export type PanelKindId = keyof typeof PANEL_KINDS;
+
+/** パネルの配置で描く幅（ui.css の 1024 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」） */
+export const PANELS_MEDIA = "(min-width: 1024px)";
+
+/** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・チーム・ndf設定 */
+export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R9", "R23"]);
 
 export const isPanelKind = (id: string): id is PanelKindId => Object.hasOwn(PANEL_KINDS, id);
 

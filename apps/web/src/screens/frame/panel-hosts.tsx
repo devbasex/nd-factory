@@ -16,7 +16,7 @@ export function usePanelHosts(): PanelHosts {
       host.dataset["panelHost"] = kind;
       return host;
     };
-    return { session: hostOf("session"), chat: hostOf("chat"), side: hostOf("side") };
+    return { session: hostOf("session"), chat: hostOf("chat"), side: hostOf("side"), settings: hostOf("settings") };
   });
   return hosts;
 }

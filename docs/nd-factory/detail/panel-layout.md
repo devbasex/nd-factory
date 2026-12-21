@@ -4,12 +4,13 @@ covers:
   - "apps/web/src/screens/frame/panel-dock.ts"
   - "apps/web/src/screens/frame/panel-hosts.tsx"
   - "apps/web/src/screens/frame/kept-layout.ts"
+  - "apps/web/src/screens/frame/panel-routes.ts"
   - "apps/web/src/ui/panels.ts"
   - "apps/web/src/ui/panel-body.ts"
 ---
 # パネルの配置の作り
 
-承認を受けた設計 [パネルの配置](../panel-layout.md) のうち、できた部分の作りを書く。チャットモードの枠で 1024 px 以上に限り、左ペイン・会話・補助パネルを Dockview の 3 つのパネルに置き、利用者がドラッグ・「⋯」・キーボードで動かせる。1024 px 未満は Dockview を描かず、今の枠（[フロントの土台](web-foundation.md#パネルの配置)）のまま描く。
+承認を受けた設計 [パネルの配置](../panel-layout.md) のうち、できた部分の作りを書く。チャットモードの枠で 1024 px 以上に限り、左ペイン・会話・補助パネルを Dockview のパネルに置き、設定のルートを開くと設定のパネルを会話の組のタブに足す。利用者はドラッグ・「⋯」・キーボードで動かせる。1024 px 未満は Dockview を描かず、今の枠（[フロントの土台](web-foundation.md#パネルの配置)）のまま描く。
 
 ## モジュールの構成
 
@@ -19,6 +20,7 @@ covers:
 | 配置 | `apps/web/src/screens/frame/panel-layout.tsx` | Dockview を描き、タブ・「⋯」・境目のキーボード・閉じ方・覚えた配置の読み書きをつなぐ |
 | 枠との口 | `apps/web/src/screens/frame/panel-dock.ts` | 枠が 1 度だけ作り、配置が Dockview を結ぶ口（補助パネルを開く・閉じる・広げる・初めの配置に戻す）。枠は 1024 px 未満でも使うので Dockview の型だけを使い、Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)） |
 | 描き先 | `apps/web/src/screens/frame/panel-hosts.tsx` | 中身を portal で描く要素と、それを付け替える部品 |
+| パネルの中身と URL | `apps/web/src/screens/frame/panel-routes.ts` | 会話の組と設定のパネルに描く中身（ルートと URL）を決め、タブの選択と閉じた操作を URL へ移す |
 | 覚える所 | `apps/web/src/screens/frame/kept-layout.ts` | 配置を端末に版とともに置き、読めない値を捨てる |
 | 送る欄 | `apps/web/src/ui/panel-body.ts` | パネルの中でスクロールする欄の選び方 |
 
@@ -28,7 +30,7 @@ covers:
 
 | 置いたもの | 場所 | 中身 |
 | --- | --- | --- |
-| パネルの種類の表 | `apps/web/src/ui/panels.ts` の `PANEL_KINDS` | 種類の id（Dockview の部品の名前にも使う）・題（翻訳のキー）・今どの部品を描くか・開ける幅（phone・tablet・desktop）。今は左ペイン（`session`）・会話（`chat`）・補助パネル（`side`）の 3 つで、[パネルの種類](../panel-layout.md#パネルの種類) の 7 つへは子の Issue で分ける |
+| パネルの種類の表 | `apps/web/src/ui/panels.ts` の `PANEL_KINDS` | 種類の id（Dockview の部品の名前にも使う）・題（翻訳のキー）・今どの部品を描くか・開ける幅（phone・tablet・desktop）。今は左ペイン（`session`）・会話（`chat`）・補助パネル（`side`）・設定（`settings`）の 4 つで、[パネルの種類](../panel-layout.md#パネルの種類) の 7 つへは分けていく。設定のパネルに描くルート（R14・R19・R9・R23）は同じファイルの `SETTINGS_ROUTES` に、配置で描く幅の条件（1024 px 以上）は `PANELS_MEDIA` に置く |
 | 初めの配置 | 同じファイルの `initialLayout` | Dockview の `addPanel` へ順に渡す定義。会話を置き、その左にセッション（今の左ペインの幅。既定は 270 px）、右に補助パネル（今の進捗の幅。既定は `size.panel` の 360 px）を足す。単体テスト（`apps/web/test/panels.test.ts`）が本物の Dockview に置き、左から 3 つの組の並びを assert する |
 | 色の当て方 | `apps/web/src/ui/ui.css` の `.nd-panels` | Dockview の色の CSS の変数を今の色のトークン（`--color-*`）へ当てる（[色](../panel-layout.md#色)） |
 
@@ -57,3 +59,17 @@ Dockview の CSS（`dockview.css`）は、配置を描く部品（`screens/frame
 - **配置は `nd-panel-layout` に、版（`PANEL_LAYOUT_VERSION`）とともに置く**（`screens/frame/kept-layout.ts`）。Dockview の JSON からタブの題を除いた値で、知らない種類や会話の無い値・版の違う値・読めない値は捨てて初めの配置にする。サインアウトでメモリと一緒に消す。初めの配置の大きさは、今の左ペインの幅（`nd-side-pane`）と補助パネルの幅（`nd-panel-width` の進捗）を引き継ぐ。境目で左ペインの幅を変えたら `nd-side-pane` にも書き、閉じて開き直したときに同じ幅で出す。窓の大きさで縮んだ幅は書かない
 
 **境目の矢印キーの操作は、無償の部分に無い**。版 8.11.1 の `dockview-core` を読み、jsdom に初めの配置を置いて確かめた。境目（`.dv-sash`）は `pointerdown` だけを受け、`tabindex`・`role`・`keydown` の処理を持たないので、フォーカスが届かず矢印キーで動かない。キーボードで受けるのはタブの列（`tablist`・`tab`・`tabpanel` の役と、矢印・Home・End での移動）だけだった。そこで、上のとおり境目にフォーカスと `separator` の役を付け、キーをドラッグと同じ事象に置き換えた。今の分割線の部品（`ui/side-divider.tsx`）は、1024 px 未満の左ペインと「承認待ち・問い合わせ」の右のパネルで使い続ける。
+
+## 設定のパネル
+
+[設定のパネル](../panel-layout.md#設定のパネル) の作りは次のとおりである。中身は今の設定のページ（区分のタブと項目の行）をそのまま描く。上に探す欄・左に分類を置く形はまだ無い。
+
+- **設定のルートを開くと、設定のパネルを会話の組のタブで開く**。初めの配置には置かない。アカウント欄の行・通知のリンク・URL の直の入力は、どれも今の URL（`/me?item=secrets` など）へ移るだけで、同じパネルのその区分と項目を開く。開いていればそのタブを選ぶ
+- **URL はフォーカスのあるパネルの中身を指す**。設定のルートの間も、会話の組は前に開いた中身の URL のまま描き続ける。人が会話か設定のタブを選ぶと、URL をそのパネルの前の URL へ置き換える（履歴は積まない）。設定のタブを閉じると、URL を会話の組の中身へ置き換える。設定を URL から直に開き、会話の組に前の中身が無いときは「一覧からセッションを選んでください」を出し、会話のタブを選ぶと最初のページ（最後に開いた会話）へ移る。最初のページ（R2）は残さない。一覧を読み終えると最後に開いた会話へ自分で移り、設定を指す URL を替えるためである
+- **パネルの中身は、そのパネルで開いた URL を読む**（`screens/shared/location-at.tsx` の `PanelLocation`）。React Router の場所とルートの文脈を差し替え、中の `useSearchParams` と移動をその URL から解く。ルートの文脈は、今の URL を描くときも切り離したものにする。`useNavigate` はこの文脈で使うフックを替えるので、描いている間に替えるとフックの並びが崩れ、フォーカスを戻したときに中身を作り直すことにもなるためである
+- **URL が会話を指している間の設定は、見えている間だけ描く**（[見えないパネル](../panel-layout.md#見えないパネル)）。隠れた設定（NDF の認証の続けて許可など）が、自分の操作の続きで URL を移さないためである。会話は今と同じく隠れている間も描き続ける
+- **本文へ飛ぶリンクの先（`#main`）と知らせの帯は、URL が指すパネルの本文に置く**。同じ組の選んでいないタブは文書から外れる（Dockview の `onlyWhenVisible`）ので、文書にある `main` は組を分けない限り 1 つである
+- **つながっていないと開けないルート（ルートの表の `offline` が偽の R9）は、設定のパネルの中だけに「オンラインになると表示できます」を出す**。会話のパネルはそのまま使える
+- 1024 px 未満とミッションモードでは、設定のパネルを使わず、今と同じく設定のページを 1 つで描く
+
+e2e（`e2e/panel-settings.spec.ts`）が、アカウント欄の「設定」「シークレット」「通知」で会話のタブを残したまま設定のパネルのその項目が開く・今の設定の URL が直に開ける・つながらない間のチームの項目がパネルの中だけで開けないと出る、を確かめる。

@@ -9,7 +9,7 @@ import {
   type IDockviewPanelHeaderProps,
   type IDockviewPanelProps,
 } from "dockview-react";
-import { createContext, type FunctionComponent, type MouseEvent as ReactMouseEvent, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type FunctionComponent, type MouseEvent as ReactMouseEvent, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { I18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
@@ -39,7 +39,7 @@ function Slot({ api }: IDockviewPanelProps) {
   return <HostSlot host={hosts[kind]} onPlaced={() => placed(kind)} />;
 }
 
-const COMPONENTS: Record<PanelKindId, FunctionComponent<IDockviewPanelProps>> = { session: Slot, chat: Slot, side: Slot };
+const COMPONENTS: Record<PanelKindId, FunctionComponent<IDockviewPanelProps>> = { session: Slot, chat: Slot, side: Slot, settings: Slot };
 
 // パネルを閉じる操作。種類ごとに、今の閉じ方（左ペインを閉じる・補助パネルを閉じる）へつなぐ
 const CloseContext = createContext<(kind: PanelKindId) => void>(() => {});
@@ -213,16 +213,34 @@ export type PanelLayoutProps = {
   onClose: (kind: PanelKindId) => void;
   // 左ペインの組の幅を境目で変えたときに呼ぶ。閉じて開き直したときと、初めの配置に戻したときに同じ幅で出す
   onSessionWidth: (width: number) => void;
+  // 設定のパネルを開いているか。開いている間は会話の組のタブに置き、閉じている間は配置から外す
+  settingsOpen: boolean;
+  // 今の URL が指すパネル。変わったら、そのパネルのタブを選ぶ
+  focus: "chat" | "settings";
+  // 人が会話か設定のタブを選んだ
+  onFocus: (kind: "chat" | "settings") => void;
+  // 設定のパネルが見えているか（組で選んでいるタブか）が変わった
+  onSettingsShown: (shown: boolean) => void;
   // 会話の描き先をパネルへ付けた後に 1 度呼ぶ。中身は文書に付いた描き先へ描き始め、描いた直後に大きさを測る部品が文書の外で測らないようにする
   onPlaced: () => void;
 };
 
 /** パネルの配置 */
-export function PanelLayout({ hosts, dock, sessionOpen, widths, onClose, onSessionWidth, onPlaced }: PanelLayoutProps) {
+export function PanelLayout({ hosts, dock, sessionOpen, widths, settingsOpen, focus, onFocus, onSettingsShown, onClose, onSessionWidth, onPlaced }: PanelLayoutProps) {
   const { t } = useI18n();
   const root = useRef<HTMLDivElement>(null);
-  const latest = useRef({ sessionOpen, widths, t, onPlaced, onSessionWidth });
-  latest.current = { sessionOpen, widths, t, onPlaced, onSessionWidth };
+  const latest = useRef({ sessionOpen, widths, settingsOpen, focus, onFocus, onSettingsShown, t, onPlaced, onSessionWidth });
+  latest.current = { sessionOpen, widths, settingsOpen, focus, onFocus, onSettingsShown, t, onPlaced, onSessionWidth };
+  // 設定のパネルが見えているかを、変わったときだけ知らせる
+  const shownBefore = useRef<boolean | null>(null);
+  const reportShown = (api: DockviewApi) => {
+    const shown = api.getPanel("settings")?.api.isVisible ?? false;
+    if (shownBefore.current === shown) return;
+    shownBefore.current = shown;
+    latest.current.onSettingsShown(shown);
+  };
+  // 配置を自分で変えている間か。その間に選ばれたタブは、人が選んだものとして URL へ伝えない
+  const syncing = useRef(false);
   const placed = (kind: PanelKindId) => {
     if (kind === "chat") latest.current.onPlaced();
   };
@@ -259,18 +277,50 @@ export function PanelLayout({ hosts, dock, sessionOpen, widths, onClose, onSessi
     const content = panel.view.content.element;
     if (!content.contains(hosts.side)) content.append(hosts.side);
   };
+  // 設定のパネルを、開閉に合わせて出し入れする。足すときは会話の組のタブにする（panel-layout.md の「設定のパネル」）
+  const syncSettings = (api: DockviewApi) => {
+    const panel = api.getPanel("settings");
+    if (!latest.current.settingsOpen) {
+      if (panel !== undefined) api.removePanel(panel);
+      return;
+    }
+    const shown =
+      panel ??
+      api.addPanel({ id: "settings", component: "settings", minimumWidth: PANEL_KINDS.settings.minWidth, position: { referencePanel: "chat", direction: "within" }, title: latest.current.t(PANEL_KINDS.settings.title), inactive: true });
+    // 中身が描く前に文書へ付くよう、描き先をすぐにパネルへ付ける（補助パネルと同じ）
+    const content = shown.view.content.element;
+    if (!content.contains(hosts.settings)) content.append(hosts.settings);
+  };
+  // 今の URL が指すパネルのタブを選ぶ
+  const syncFocus = (api: DockviewApi) => {
+    const panel = api.getPanel(latest.current.focus);
+    if (panel !== undefined && !panel.api.isActive) panel.api.setActive();
+  };
+  const quietly = (change: () => void) => {
+    const before = syncing.current;
+    syncing.current = true;
+    try {
+      change();
+    } finally {
+      syncing.current = before;
+    }
+  };
   // 初めの配置を置く。左ペインと補助パネルは、開いているときだけ置く
-  dock.state.layout = (api) => {
+  dock.state.layout = (api) => quietly(() => layout(api));
+  const layout = (api: DockviewApi) => {
     api.clear();
     for (const panel of initialLayout(latest.current.widths)) {
       if (panel.id === "chat") api.addPanel({ ...panel, title: latest.current.t(PANEL_KINDS.chat.title) });
     }
     syncSession(api);
     if (dock.state.sideOpen) dock.state.showSide(api);
+    syncSettings(api);
     api.getPanel("chat")?.api.setActive();
+    syncFocus(api);
   };
 
-  const onReady = ({ api }: DockviewReadyEvent) => {
+  const onReady = ({ api }: DockviewReadyEvent) => quietly(() => ready(api));
+  const ready = (api: DockviewApi) => {
     const kept = keptLayout(storage);
     let restored = false;
     if (kept !== null) {
@@ -286,9 +336,20 @@ export function PanelLayout({ hosts, dock, sessionOpen, widths, onClose, onSessi
       syncSession(api);
       if (dock.state.sideOpen) dock.state.showSide(api);
       else hideSide(api);
+      syncSettings(api);
+      syncFocus(api);
     } else dock.state.layout(api);
     dock.state.api = api;
+    reportShown(api);
+    // 人が会話か設定のタブを選んだら、URL をそのパネルの中身へ移す
+    api.onDidActivePanelChange(({ panel }) => {
+      reportShown(api);
+      const kind = panel?.id;
+      if (syncing.current || (kind !== "chat" && kind !== "settings")) return;
+      if (kind !== latest.current.focus) latest.current.onFocus(kind);
+    });
     api.onDidLayoutChange(() => {
+      reportShown(api);
       // 大きさを測る前（幅 0）の値は覚えない
       if (api.width > 0) keepLayout(storage, api.toJSON());
       // 人が境目で変えた左ペインだけの組の幅は、今の左ペインの幅（nd-side-pane）にも覚える。窓の大きさで縮んだ幅は覚えない
@@ -304,6 +365,13 @@ export function PanelLayout({ hosts, dock, sessionOpen, widths, onClose, onSessi
     const api = dock.state.api;
     if (api !== null) syncSession(api);
   }, [sessionOpen]);
+  // 設定の中身が描かれる前に描き先をパネルへ付けるよう、描いた直後（中身の部品の後の兄弟より先）に合わせる
+  useLayoutEffect(() => {
+    const api = dock.state.api;
+    if (api === null) return;
+    quietly(() => (syncSettings(api), syncFocus(api)));
+    reportShown(api);
+  }, [settingsOpen, focus]);
   useEffect(() => {
     const api = dock.state.api;
     if (api === null) return;
