@@ -2476,6 +2476,15 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-queue-band > [data-group="failed"] {
   color: var(--color-tone-failed-text);
 }
+/* 待機モード（#1568）。狭い幅でも件数を押し出さないよう、縮めて省略する。補足（文を送れば戻ること）は title でも読める */
+.nd-queue-band > [data-group="standby"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nd-queue-band > [data-group="standby"] > [data-part="standby-note"] {
+  margin-inline-start: var(--space-2);
+}
 /* 承認を読めない知らせ（#1608）。狭い幅でも件数を押し出さないよう、縮めて省略する。全文は進捗のパネルで読む */
 .nd-queue-band > [data-group="approvals-unreadable"] {
   min-inline-size: 0;
