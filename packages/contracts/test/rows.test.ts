@@ -50,6 +50,8 @@ const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval", "answered_digest"];
 // シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
 const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
+// フィーチャートグルの値（#1750）
+const SAAS_ROWS = ["global_flag", "user_flag"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -79,7 +81,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SAAS_ROWS].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -415,7 +417,7 @@ describe("行の形（受け入れ条件 8）", () => {
 });
 
 describe("TABLES", () => {
-  it("12 の表の名前の末尾・鍵・TTL の列が詳細設計と一致する", () => {
+  it("13 の表の名前の末尾・鍵・TTL の列が詳細設計と一致する", () => {
     expect(Object.keys(TABLES)).toEqual([...TABLE_PURPOSES]);
     for (const spec of Object.values(TABLES)) {
       expect(spec.suffix).toBe(`db-${spec.purpose}`);

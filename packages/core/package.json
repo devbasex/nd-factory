@@ -27,6 +27,7 @@
     "./session-dockerfile": "./src/session-dockerfile.ts",
     "./authorize": "./src/authorize.ts",
     "./usage-limit": "./src/usage-limit.ts",
+    "./feature-flags": "./src/feature-flags.ts",
     "./dispatch": "./src/dispatch/dispatch.ts"
   },
   "scripts": {

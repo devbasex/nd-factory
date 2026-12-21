@@ -66,6 +66,7 @@ import { useKeptScroll } from "../sw/kept-scroll.ts";
 import { useKeptState } from "../sw/kept-state.ts";
 import type { AppUpdate } from "../sw/update.ts";
 import { type AllowedDomainsState, useAllowedDomains } from "./allowed-domains.ts";
+import { FeatureFlagsContext, useFeatureFlags } from "./feature-flags.ts";
 import { type ApiSource, type BootState, type IdpError, SELF_OFFLINE } from "./boot.ts";
 import type { DEVICE_PARTS } from "./device.ts";
 import { type DeviceProblem, DeviceProblemBanner, keepOpening } from "./device-problem.tsx";
@@ -677,6 +678,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const marks = useSessionMarks(device?.screen ?? null);
+  const flags = useFeatureFlags(linkClient, device?.screen ?? null, routeId === "R1", online);
   const side = useSidePane();
   const modeChoice = useMode();
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
@@ -734,7 +736,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                       <SessionCleanupProvider deps={deps} state={state}>
                         <ThemeSaver deps={deps} state={state}>
                           <SessionMarksContext value={marks}>
-                            <RouterProvider router={router} />
+                            <FeatureFlagsContext value={flags}>
+                              <RouterProvider router={router} />
+                            </FeatureFlagsContext>
                           </SessionMarksContext>
                         </ThemeSaver>
                       </SessionCleanupProvider>
