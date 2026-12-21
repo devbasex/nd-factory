@@ -233,10 +233,13 @@ const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
   deleting: "local.control.state.deleting",
 };
 
-/** 行に添える、コンテナの途中の状態か、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
+/** 行に添える、コンテナの途中の状態か待機モードか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
 function noteOf(container: ContainerRow | null): MessageKey | undefined {
   const failed = failedStateOf(container);
-  return failed !== null ? STATE_BADGES[failed].labelKey : container === null ? undefined : CONTAINER_NOTES[container.state];
+  if (failed !== null) return STATE_BADGES[failed].labelKey;
+  if (container === null) return undefined;
+  // 待機モード（#1568）。動いているが、計画の見張りとバトラーを止めて休んでいる
+  return container.state === "running" && container.standby_at !== undefined ? "local.control.state.standby" : CONTAINER_NOTES[container.state];
 }
 
 /** 一覧の 1 行。lead は行の頭に置くもの（過去のセッションの、選ぶ欄） */

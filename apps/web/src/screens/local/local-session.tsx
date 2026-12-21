@@ -1068,6 +1068,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             session={isSession}
             onOpen={onOpenQueue}
             answers={answerable === undefined ? null : { count: answerables.length, path: answerable.path }}
+            standbyAt={container?.state === "running" ? (container.standby_at ?? null) : null}
           />
         </div>
         {machine === null ? null : (

@@ -142,6 +142,7 @@ import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
 import { createNdfSettingsReader, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
+import { createStandby } from "./session-standby.ts";
 import { createRunTalkSender } from "./run-talks.ts";
 import { createDiffSender } from "./consultation-diffs.ts";
 import { createCloudTokenKeeper } from "./session-cloud-tokens.ts";
@@ -795,6 +796,12 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     outside: (sessionId, talk) => issueFacts.get(sessionId)?.talksOutside.add(talk),
     now,
   });
+  /** 待機モード（session-restarts.md の「待機モード」）。一時停止の間は測らない */
+  const standby = createStandby(sessionContainers);
+  const observeStandby = (containers: HeartbeatContainers | undefined): void => {
+    if (paused || containers?.sessions === undefined) return;
+    standby.observe(containers.sessions, sessionQueues, [...reported.values()].map(({ session }) => session), now());
+  };
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
   let concurrencySettings: ConcurrencySettings | null = null;
@@ -1819,6 +1826,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     lastHeartbeatAtMs = sentAt;
     if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
     rememberReported(body.sessions, containers);
+    observeStandby(containers);
     const response = heartbeatResponse.safeParse(result.body).data;
     if (response !== undefined) applyHeartbeatResponse(response, containers?.sessions ?? []);
     markHeartbeatSent(body, orderResults);
@@ -1838,6 +1846,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     }
     inputs = data.inputs;
     ownerName = data.owner_name ?? null;
+    standby.touched(inputs.map((i) => i.container_id));
     return await finish(null);
   };
 
@@ -1909,6 +1918,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       return handleFailure(failed);
     }
     answerRunner.accept(data.answers);
+    standby.touched(data.answers.map((a) => a.container_id));
     return await finish(null);
   };
 

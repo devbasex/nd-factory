@@ -3113,7 +3113,9 @@
         "waitingUnknown": "順番待ち 不明",
         "blocked": "前工程待ち {{count}}",
         "none": "実行はありません",
-        "approvalsUnreadable": "承認を読めません（更新が必要）"
+        "approvalsUnreadable": "承認を読めません（更新が必要）",
+        "standby": "待機モード（{{time}} から）",
+        "standbyNote": "メッセージを送ると、見張りとバトラーが戻ります"
       },
       "group": {
         "failed": "失敗",
@@ -3478,7 +3480,8 @@
         "preparing": "準備しています",
         "stopping": "停止しています",
         "deleting": "削除しています",
-        "unsaved": "未保存の変更があります"
+        "unsaved": "未保存の変更があります",
+        "standby": "待機モード"
       },
       "progress": {
         "preparing": "セッションを準備しています",

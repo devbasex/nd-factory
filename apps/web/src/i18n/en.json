@@ -3113,7 +3113,9 @@
         "waitingUnknown": "Queued unknown",
         "blocked": "Blocked {{count}}",
         "none": "No runs",
-        "approvalsUnreadable": "Cannot read approvals (update needed)"
+        "approvalsUnreadable": "Cannot read approvals (update needed)",
+        "standby": "Standby (since {{time}})",
+        "standbyNote": "Send a message to resume monitoring and the butler"
       },
       "group": {
         "failed": "Failed",
@@ -3478,7 +3480,8 @@
         "preparing": "Preparing",
         "stopping": "Stopping",
         "deleting": "Deleting",
-        "unsaved": "Has unsaved changes"
+        "unsaved": "Has unsaved changes",
+        "standby": "Standby"
       },
       "progress": {
         "preparing": "Preparing the session",

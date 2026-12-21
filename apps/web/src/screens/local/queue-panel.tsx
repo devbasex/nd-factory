@@ -8,7 +8,7 @@ import { createContext, Fragment, type ReactNode, useContext, useId, useRef, use
 import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatElapsed } from "../../i18n/format.ts";
+import { formatElapsed, formatShortDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { Icon } from "../../ui/button.tsx";
@@ -111,14 +111,16 @@ type QueueBandProps = {
   onOpen: () => void;
   // この会話の回答待ちの件数と、押したときに開く答える所。無ければ null
   answers: { count: number; path: string } | null;
+  // セッションが待機モードに入った時刻（#1568）。待機モードでなければ null
+  standbyAt?: string | null;
 };
 
 /**
  * 実行中・回答待ち・失敗・中断・前工程待ち・順番待ちの件数と、最初の実行中の今の工程の帯。回答待ちを押すと答える所へ進み、ほかの所を押すと進捗のパネルを開く。
  * 実行の無いセッションでは件数の代わりに無いことを出し、パネルで始め方を案内する。実行を読めない会話では、回答待ちだけを出す
  */
-export function QueueBand({ queue, halted, search, session, onOpen, answers }: QueueBandProps) {
-  const { t } = useI18n();
+export function QueueBand({ queue, halted, search, session, onOpen, answers, standbyAt = null }: QueueBandProps) {
+  const { t, now, locale, timeZone } = useI18n();
   const counts = session ? queueCounts(queue, halted) : null;
   if (!session && answers === null) return null;
   // 計画の形の版を読めなければ、承認を待つものが無いとは言えない（#1608）
@@ -134,7 +136,7 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers }: Q
       </Link>
     );
   return (
-    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null}>
+    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null && !(session && standbyAt !== null)}>
       {session ? (
         <>
           <Link className="nd-queue-open" to={{ search: withPanel(search, { panel: "queue" }) }} onClick={onOpen} aria-label={t("local.queue.band.open")} />
@@ -142,6 +144,15 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers }: Q
         </>
       ) : null}
       {unreadable}
+      {/* 待機モード（#1568）。押すものは置かず、文を送れば戻ることだけを添える */}
+      {session && standbyAt !== null ? (
+        <span role="status" data-group="standby" title={t("local.queue.band.standbyNote")}>
+          {t("local.queue.band.standby", { time: formatShortDateTime(standbyAt, now(), { locale, timeZone }) })}
+          <span className="nd-note" data-part="standby-note">
+            {t("local.queue.band.standbyNote")}
+          </span>
+        </span>
+      ) : null}
       {counts === null ? (
         <>
           {session && unreadable === null ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : null}
