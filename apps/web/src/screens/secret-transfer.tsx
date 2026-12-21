@@ -9,7 +9,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { projectNameOf } from "./shared/decision.tsx";
+import { ProjectChoices } from "./secrets.tsx";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -239,12 +239,7 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
           <fieldset className="nd-choices" data-part="transfer-projects">
             <legend>{t("fields.secrets_create.project_ids.label")}</legend>
             {projects.length === 0 ? <p className="nd-note">{t("screens.secrets.noCandidates")}</p> : null}
-            {projects.map((id) => (
-              <label key={id}>
-                <input type="checkbox" checked={chosen.includes(id)} onChange={(event) => toggle(id, event.target.checked)} />
-                <span>{projectNameOf(frame, id)}</span>
-              </label>
-            ))}
+            <ProjectChoices frame={frame} projects={projects} chosen={chosen} onToggle={toggle} />
           </fieldset>
           {duplicated.size > 0 ? (
             <p className="nd-error" role="alert">
@@ -303,12 +298,7 @@ function Choice({ draft, taken, duplicated, label, frame, projects, onChange }: 
       {draft.selected && own !== null ? (
         <fieldset className="nd-choices" data-part="entry-projects">
           <legend>{t("screens.secretTransfer.projectsOf", { name: label })}</legend>
-          {projects.map((id) => (
-            <label key={id}>
-              <input type="checkbox" checked={own.includes(id)} onChange={(event) => onChange({ projects: event.target.checked ? [...own, id] : own.filter((other) => other !== id) })} />
-              <span>{projectNameOf(frame, id)}</span>
-            </label>
-          ))}
+          <ProjectChoices frame={frame} projects={projects} chosen={own} onToggle={(id, on) => onChange({ projects: on ? [...own, id] : own.filter((other) => other !== id) })} />
         </fieldset>
       ) : null}
     </div>

@@ -690,11 +690,18 @@ textarea {
   background: none;
   color: var(--color-muted);
 }
-.nd-question-card {
+.nd-question-card,
+.nd-safety-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
+}
+/* 守りの検査の結果は、当たった決まりごとに区切る */
+.nd-safety-finding + .nd-safety-finding {
+  border-block-start: 1px solid var(--color-border);
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-2);
 }
 .nd-image-button {
   padding: 0;
@@ -1069,7 +1076,7 @@ textarea {
   background: var(--color-side);
   padding: var(--space-3);
 }
-[data-view="main"] > .nd-side {
+[data-view="main"] .nd-side {
   display: none;
 }
 .nd-sessions h2 {
@@ -1205,7 +1212,7 @@ textarea {
   justify-items: end;
   white-space: nowrap;
 }
-/* 状態が変わっても行と見出しの大きさを変えない。アイドルだけが持つ枠線の分と、印の幅をそろえる */
+/* 状態が変わっても行と見出しの大きさを変えない。指示待ちだけが持つ枠線の分と、印の幅をそろえる */
 .nd-sessions .nd-badge:not([data-tone="pending"]) {
   border: 1px solid transparent;
 }
@@ -1639,7 +1646,7 @@ main > [data-part="signout"] {
     padding-inline: var(--space-3);
   }
   .nd-side,
-  [data-view="main"] > .nd-side {
+  [data-view="main"] .nd-side {
     position: sticky;
     inset-block-start: var(--nd-top-space);
     align-self: start;
@@ -1649,7 +1656,7 @@ main > [data-part="signout"] {
     padding: var(--space-2);
     border-inline-end: 1px solid var(--color-border);
   }
-  .nd-frame[data-side="closed"] > .nd-side {
+  .nd-frame[data-side="closed"] .nd-side {
     padding-inline: var(--space-1);
     border: 0;
     background: none;
@@ -1657,7 +1664,7 @@ main > [data-part="signout"] {
   .nd-frame[data-side="closed"] .nd-side-controls {
     flex-direction: column;
   }
-  .nd-frame[data-side="closed"] > .nd-side > :not(.nd-side-controls) {
+  .nd-frame[data-side="closed"] .nd-side > :not(.nd-side-controls) {
     display: none;
   }
   /* 細い列では、印の右上に件数を重ねる */
@@ -1678,7 +1685,7 @@ main > [data-part="signout"] {
     position: absolute;
   }
   /* 細い列が余白を兼ねるので、本文の側の余白を詰める */
-  .nd-frame[data-side="closed"] > .nd-body > main {
+  .nd-frame[data-side="closed"] .nd-body > main {
     padding-inline-start: var(--space-2);
   }
   /* つかめる範囲は、左ペインと本文の余白にまたがらせる。見える線は左ペインの縁と同じ所に出す */
@@ -2450,7 +2457,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-row + .nd-run-row {
   border-block-start: 1px solid var(--color-border);
 }
-/* 待機中の行の左端の、並び順を動かす持ち手（#1580）。PC ではドラッグの持ち手で、押すと「先頭へ・上へ・下へ」を開く */
+/* 順番待ちの行の左端の、並び順を動かす持ち手（#1580）。PC ではドラッグの持ち手で、押すと「先頭へ・上へ・下へ」を開く */
 .nd-order-handle {
   flex: none;
 }
@@ -2476,7 +2483,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   border-radius: var(--radius-base);
   font-size: var(--font-size-note);
 }
-/* リポジトリが 2 つ以上のときの、組の中のリポジトリの枝。見出しの下に、字下げを付けずに行を並べる。待機中の並び順はこの中だけで動かす（#1674） */
+/* リポジトリが 2 つ以上のときの、組の中のリポジトリの枝。見出しの下に、字下げを付けずに行を並べる。順番待ちの並び順はこの中だけで動かす（#1674） */
 .nd-queue-repo {
   display: grid;
   gap: 0;
@@ -2601,7 +2608,7 @@ summary.nd-run-line::after {
   padding-inline-start: var(--space-3);
 }
 /*
- * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で待機中を分け、#1432 で「承認待ち・問い合わせ」を外し、#1433 で待ち・済みを組ごとに分けた。#992 の案 A「余白と濃さ」の範囲に収める）。
+ * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で順番待ちを分け、#1432 で「承認待ち・問い合わせ」を外し、#1433 で待ち・済みを組ごとに分けた。#992 の案 A「余白と濃さ」の範囲に収める）。
  * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。人が答える所は「承認待ち・問い合わせ」のパネルだけなので、強い色は置かない。
  * どのカードも見出しを押して開閉する。待ち・済みの組は閉じて始まり、見出しを薄い普通の文字にする
  */
@@ -3057,7 +3064,7 @@ input.nd-head-name {
   .nd-queue-band[data-empty="false"] {
     flex-wrap: nowrap;
   }
-  /* 今の工程の幅を残す。中断・待機中・前工程待ちの件数は、実行中・回答待ち・失敗の件数があればパネルで読む。中断があれば、待機中と前工程待ちもパネルで読む */
+  /* 今の工程の幅を残す。中断・順番待ち・前工程待ちの件数は、実行中・回答待ち・失敗の件数があればパネルで読む。中断があれば、順番待ちと前工程待ちもパネルで読む */
   .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="answer"], [data-group="failed"]) ~ [data-group="paused"], :is([data-group="running"], [data-group="answer"], [data-group="failed"], [data-group="paused"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
     display: none;
   }
@@ -4018,6 +4025,53 @@ li[data-step-state="done"] .nd-setup-no {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
   }
+}
+/* パネルの配置の枠（Dockview）の色。Dockview の CSS の変数（--dv-*）を今の色のトークンへ当てる 1 か所（panel-layout.md の「色」）。
+   明暗と配色テーマはトークンが替えるので、枠も同じ色で替わる。Dockview の持つテーマの色は使わない（screens/frame/panel-layout.tsx がテーマの名前に当てる） */
+.nd-panels {
+  --dv-group-view-background-color: var(--color-surface);
+  --dv-tabs-and-actions-container-background-color: var(--color-side);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--color-surface);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--color-side);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--color-surface);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--color-side);
+  --dv-activegroup-visiblepanel-tab-color: var(--color-text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--color-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--color-muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--color-muted);
+  --dv-tab-divider-color: var(--color-border);
+  --dv-separator-border: var(--color-border);
+  --dv-paneview-header-border-color: var(--color-border);
+  --dv-paneview-active-outline-color: var(--color-focus);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--color-focus);
+  --dv-drag-over-background-color: var(--color-selected);
+  --dv-drag-over-border-color: var(--color-focus);
+  --dv-edge-dock-indicator-color: var(--color-focus);
+  --dv-tabs-container-scrollbar-color: var(--color-muted);
+  --dv-icon-hover-background-color: var(--color-hover);
+}
+/* パネルの中身の描き先（screens/frame/panel-hosts.tsx）は、並べ方に箱を足さない */
+.nd-slot {
+  display: contents;
+}
+/* 初めの配置（1024 px 以上。screens/frame/panel-layout.tsx）。動かせるようにするまで（子の Issue 2）は、並べ方と幅を今の枠の格子（--nd-side・--nd-panel-space）が決める。
+   描き先を囲む Dockview の箱は並べ方に箱を足さず、描き先は枠の格子へそのまま並ぶ。境目・タブの列・読み上げの欄など、ほかの箱は出さない */
+.nd-panels-root,
+.nd-panels-root :has(.nd-slot) {
+  display: contents !important;
+}
+.nd-panels-root :not(:has(.nd-slot), .nd-slot, .nd-slot *),
+.nd-panels-root :has(.nd-slot)::before,
+.nd-panels-root :has(.nd-slot)::after {
+  display: none !important;
+}
+/* パネルの間の線は、Dockview の境目の色で引く */
+.nd-panels .nd-side {
+  border-inline-end-color: var(--dv-separator-border);
+}
+.nd-panels .nd-panel {
+  border-inline-start-color: var(--dv-separator-border);
 }
 
 /* 会話の入力欄の命令の候補（local-conversation.md の「命令の候補」）。欄の上に開き、欄と送るボタンを隠さない。入りきらない分は一覧の中で送る */

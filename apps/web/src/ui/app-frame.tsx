@@ -1,8 +1,12 @@
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type CSSProperties, lazy, type ReactNode, Suspense, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { routePath } from "../routes/route-table.ts";
+import { useMedia } from "../screens/documents/media.ts";
 import { Icon } from "./button.tsx";
+import { HostSlot, SidePanelHostContext, usePanelHosts } from "../screens/frame/panel-hosts.tsx";
+import type { PanelLayout as PanelLayoutComponent } from "../screens/frame/panel-layout.tsx";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
 
@@ -35,7 +39,18 @@ export type AppFrameProps = {
   children: ReactNode;
 };
 
-// 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS だけが変える（web-routes.md の「ナビゲーション」）
+// パネルの配置で描く幅（ui.css の 1024 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」）
+const PANELS_MEDIA = "(min-width: 1024px)";
+
+// パネルの配置（Dockview、gzip で約 100 KiB）は、配置を使う幅でだけ遅れて読み込む。スマートフォンの幅の初めの読み込みに足さない
+// （docs/nd-factory/panel-layout.md の「束ねた JS の量」）。配置を使う幅で開いたときは、描くのを待たずに読み始める
+// 読み始めた 1 つの読み込みを、描くときの lazy も使う
+let panelLayoutModule: Promise<{ default: typeof PanelLayoutComponent }> | undefined;
+const loadPanelLayout = () => (panelLayoutModule ??= import("../screens/frame/panel-layout.tsx").then((m) => ({ default: m.PanelLayout })));
+if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) void loadPanelLayout();
+const PanelLayout = lazy(loadPanelLayout);
+
+// 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
 export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
@@ -43,6 +58,19 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
   const width = dragging ?? sidePane.width;
   const onList = useLocation().pathname === routePath("R2");
   const chat = mode === "chat";
+  const paneled = useMedia(PANELS_MEDIA) && chat;
+  const hosts = usePanelHosts();
+  // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
+  const [placed, setPlaced] = useState(false);
+  const body = (
+    <div className="nd-body">
+      {banner}
+      <main id="main" tabIndex={-1}>
+        {children}
+      </main>
+    </div>
+  );
+  const drawn = !paneled || placed;
   return (
     <div className="nd-frame" data-mode={mode} data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
@@ -77,18 +105,34 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
         )}
       </header>
       {chat ? (
-        <div className="nd-side" id="side">
-          <div className="nd-side-controls">{sideControls}</div>
-          {side}
-          <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
-        </div>
-      ) : null}
-      <div className="nd-body">
-        {banner}
-        <main id="main" tabIndex={-1}>
-          {children}
-        </main>
-      </div>
+        // 左ペインと会話（と補助パネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
+        <>
+          {paneled ? (
+            // 読み込むまでは描き先を付けないので、中身も描かない（drawn が偽のまま）
+            <Suspense fallback={null}>
+              <PanelLayout hosts={hosts} onPlaced={() => setPlaced(true)} />
+            </Suspense>
+          ) : (
+            <>
+              <HostSlot host={hosts.session} />
+              <HostSlot host={hosts.chat} />
+            </>
+          )}
+          {drawn
+            ? createPortal(
+                <div className="nd-side" id="side">
+                  <div className="nd-side-controls">{sideControls}</div>
+                  {side}
+                  <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
+                </div>,
+                hosts.session,
+              )
+            : null}
+          {drawn ? createPortal(<SidePanelHostContext value={paneled ? hosts.side : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
+        </>
+      ) : (
+        body
+      )}
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}
     </div>
   );

@@ -1,7 +1,9 @@
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 外部ではなく、docker exec の標準入出力の上でコンテナの中の code-server へ HTTP を送る（横断の部品の外部の呼び出しは、ネットワークの宛先だけを扱う）
 import { type IncomingHttpHeaders, request as httpRequestOf, type RequestOptions } from "node:http";
+import { createInterface } from "node:readline";
 import type { Duplex } from "node:stream";
 import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
+import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileReply, editorFileRequest } from "@nd-factory/core/editor-files";
 import { isSessionContainer, type localSessionStateKind } from "@nd-factory/contracts/rows/local";
 import { createRelayEndpoint, decodeHttp, EDITOR_TICKET_HEADER, editorFileTarget, type EditorFileTarget, encodeHttp, RELAY_KINDS, RELAY_LIMITS, RelayProtocolError, type RelayEndpoint, type RelayEndpointOptions, type RelayItem } from "@nd-factory/core/editor-relay";
 import WebSocket, { type ClientOptions } from "ws";
@@ -28,6 +30,14 @@ export function editorExecArgs(container: string, repository: string): string[] 
 }
 
 /**
+ * ファイルの操作（一覧・読む・書く・名前の検索・中身の検索・変わった知らせ）の docker の引数。エディターの接続ごとに 1 本だけ打ち、
+ * 標準入出力でコンテナの中の nd ランタイムの editor-files と 1 行 1 つの JSON をやり取りする
+ */
+export function editorFilesArgs(container: string, repository: string): string[] {
+  return ["exec", "--interactive", container, ...SCRIPT, "editor-files", repository];
+}
+
+/**
  * 開いている VS Code に、ファイルのその行を出させる docker の引数。issue があれば、実行の作業場所（`.worktrees/run/<番号>/`）に
  * そのファイルが残っていればそちらを開く。手順は開いた作業場所（worktree か main）を標準出力に書く
  */
@@ -37,7 +47,7 @@ function editorOpenArgs(container: string, repository: string, target: EditorFil
 
 type ConversationState = z.infer<typeof localSessionStateKind>;
 
-/** 会話が作業中（working）の間は読むだけにする。待機中・要対応・終わった会話は編集できる */
+/** 会話が作業中（working）の間は読むだけにする。指示待ち・要対応・終わった会話は編集できる */
 export const editorReadonly = (state: ConversationState): boolean => state === "working";
 
 type ReportedConversation = { readonly container_id: string; readonly role: string; readonly started_at: string; readonly state?: { readonly kind: ConversationState } | undefined };
@@ -261,6 +271,67 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
         },
       );
     };
+    // ファイルの操作。コンテナの中のプログラムを 1 本だけ打ち（最初の要求のときに打つ）、要求の番号（channel）で答えを返す。
+    // 中身は運び方が暗号化して送り、ログには理由のコードだけを書く
+    let files: { readonly exec: Promise<EditorExec>; readonly waiting: Set<number> } | null = null;
+    const fileReply = (id: number, reply: EditorFileReply | Record<string, unknown>): void => {
+      if (!closed) send({ channel: id, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(reply)) });
+    };
+    const filesLink = (): { readonly exec: Promise<EditorExec>; readonly waiting: Set<number> } => {
+      if (files !== null) return files;
+      const link = { exec: deps.exec(editorFilesArgs(deps.container(editor.session_id), editor.repository)), waiting: new Set<number>() };
+      files = link;
+      // 止まったら、待っている要求に失敗を返し、次の要求で打ち直す
+      const fail = (reason: string): void => {
+        if (files !== link) return;
+        files = null;
+        if (!closed) deps.log("editor_files_failed", { reason });
+        for (const id of link.waiting) fileReply(id, { ok: false, error: "failed" });
+        link.waiting.clear();
+        link.exec.then(
+          (exec) => exec.kill(),
+          () => undefined,
+        );
+      };
+      link.exec.then(
+        ({ stream }) => {
+          createInterface({ input: stream, crlfDelay: Infinity }).on("line", (line) => {
+            let value: Record<string, unknown>;
+            try {
+              value = JSON.parse(line) as Record<string, unknown>;
+            } catch {
+              return;
+            }
+            const { id, ...reply } = value;
+            if (typeof id === "number" && link.waiting.delete(id)) fileReply(id, reply);
+            else if (id === undefined && reply["event"] === "changed") fileReply(EDITOR_FILE_EVENT_CHANNEL, reply);
+          });
+          stream.on("close", () => fail("closed"));
+          stream.on("end", () => fail("closed"));
+          stream.on("error", () => fail("stream"));
+        },
+        () => fail("spawn"),
+      );
+      return link;
+    };
+    const fileOp = (id: number, data: Uint8Array): void => {
+      let request: ReturnType<typeof editorFileRequest>;
+      try {
+        request = editorFileRequest(JSON.parse(utf8(data)));
+      } catch {
+        request = null;
+      }
+      if (request === null || id === EDITOR_FILE_EVENT_CHANNEL) return fileReply(id, { ok: false, error: "invalid" });
+      const link = filesLink();
+      if (link.waiting.has(id) || link.waiting.size >= CHANNELS_MAX) return fileReply(id, { ok: false, error: "busy" });
+      link.waiting.add(id);
+      const line = `${JSON.stringify({ id, ...request })}\n`;
+      link.exec.then(
+        ({ stream }) => void stream.write(line),
+        () => undefined,
+      );
+    };
+
     // 答えを返す項目の種類。上限で断るときも、答えの形で返す
     const answers = (kind: number): boolean => kind === RELAY_KINDS.httpRequest || kind === RELAY_KINDS.openFile;
 
@@ -273,7 +344,8 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
           const data = Buffer.from(item.data);
           if (channel?.socket?.readyState === WebSocket.OPEN) channel.socket.send(data, { binary });
           else channel?.queue.push({ data, binary });
-        } else if (channel !== undefined) continue;
+        } else if (item.kind === RELAY_KINDS.files) fileOp(item.channel, item.data);
+        else if (channel !== undefined) continue;
         else if (channels.size >= CHANNELS_MAX) send({ channel: item.channel, kind: answers(item.kind) ? RELAY_KINDS.httpResponse : RELAY_KINDS.close, data: answers(item.kind) ? encodeHttp({ status: 503, headers: {} }, new Uint8Array()) : new Uint8Array() });
         else if (item.kind === RELAY_KINDS.open) {
           const path = utf8(item.data);
@@ -289,6 +361,11 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       if (closed) return;
       closed = true;
       for (const id of [...channels.keys()]) dropChannel(id, false);
+      files?.exec.then(
+        (exec) => exec.kill(),
+        () => undefined,
+      );
+      files = null;
       endpoint.close();
       socket?.terminate();
       links.delete(editor.editor_id);

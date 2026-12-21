@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>PC を休ませる・終了する・切り離すのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../ndf-home/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warnbg: light-dark(#fff6da, #2f2812);
+  --danger: light-dark(#b91c1c, #f87171);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0 }
+h1 { font-size: 20px } h2 { font-size: 16px } h3 { font-size: 14px }
+small, .mute { color: var(--mute); font-size: 13px }
+button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px; cursor: pointer }
+button:disabled { opacity: .5; cursor: not-allowed }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.danger { border-color: var(--danger); color: var(--danger); font-weight: 600 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+.mockop { border-style: dashed; font-size: 12px }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px }
+main[data-view=phone] { max-width: 390px }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.warn { background: var(--warnbg) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.state { font-weight: 700 }
+.rows { list-style: none; padding: 0; display: grid; gap: 6px }
+.rows li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.steps { padding-left: 20px; display: grid; gap: 4px }
+.steps li.done { color: var(--ok) }
+.steps li.now { font-weight: 700 }
+.steps li.todo { color: var(--mute) }
+.ops { display: grid; gap: 8px }
+.ops button { text-align: left }
+.ops b { display: block }
+pre { margin: 0; padding: 10px; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 12px }
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: grid; gap: 4px }
+legend { font-weight: 700; padding: 0 4px }
+.radio { display: flex; gap: 8px; align-items: flex-start; min-height: 32px }
+.radio input { margin-top: 6px }
+dialog { max-width: min(480px, 92vw); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink) }
+dialog form { display: grid; gap: 10px }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"><option value="running">1 動いている</option><option value="stopping">2 止めている</option><option value="rested">3 休止中</option><option value="quit">4 終了した</option><option value="docker">5 Docker が止まった</option><option value="detach">6 切り離す</option><option value="lost">7 無くした PC</option><option value="terminal">8 PC のコマンド</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<dialog id="confirm"><form method="dialog"><h2>この PC から nd-factory を消します</h2>
+<p>消すもの: セッションのコンテナ 3・ボリューム 5（合計 41 GB）・認証情報・端末キー・予備タンク・常駐。元に戻せません。</p>
+<p class="mute">残すもの: 書き出したフォルダ ~/nd-factory-export/2026-12-21/・あなたが作ったほかのコンテナ</p>
+<div class="acts"><button value="cancel">やめる</button><button class="pri" value="ok">消して切り離す</button></div></form></dialog>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const main = $("main");
+for (const id of ["scene", "view", "color"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => draw();
+}
+const go = (scene) => { $("scene").value = scene; draw(); };
+
+// セッション。rested は「休ませる操作で止めた」印。戻すときは、これが付いたものだけを起こす
+const SESSIONS = [
+  { id: "S3", repo: "acme/web", state: "running" },
+  { id: "S5", repo: "acme/api", state: "running" },
+  { id: "S7", repo: "acme/docs", state: "stopped" },
+];
+const S = { step: 0, now: false, picks: {}, detached: false, resumed: false };
+const STATE = { running: "動いています", stopped: "停止中", rested: "休止中" };
+const STEPS = ["新しい着手を断る", "動いている工程を区切る", "変更が残ることを確かめる", "会話と計画の引継ぎを残す", "サーバーに知らせる", "コンテナを止めて確かめる"];
+const LIMITS = [0, 600, 60, 150, 0, 30];
+const CHANGES = [
+  { repo: "acme/web（S3）", text: "未コミットの変更 4・push していないコミット 0・stash 0" },
+  { repo: "acme/api（S5）", text: "未コミットの変更 0・push していないコミット 2・stash 1" },
+];
+
+const sessionRows = () => `<ul class="rows" aria-label="この PC のセッション">${SESSIONS.map((s) => `<li data-session="${s.id}"><span>${s.id} ${s.repo}</span><span>${STATE[s.state]}</span></li>`).join("")}</ul>`;
+const head = (state, note = "") => `<h1>所有PC: MacBook Pro</h1><section class="card"><h2>動作環境</h2><p class="state" role="status">${state}</p>${note}`;
+const minutes = (from) => Math.ceil(LIMITS.slice(from).reduce((a, b) => a + b, 0) / 60);
+
+const VIEWS = {
+  running: () => `${head("動いています")}
+    <div class="ops">
+      <button data-op="rest"><b>この PC を休ませる</b>全セッションを続きから始められる形で止め、コンテナを止めます。「戻す」で、今動いているセッションだけが再開します。</button>
+      <button data-op="quit"><b>nd-factory を終了する</b>上に加えて常駐も止めます。PC を再起動しても始まりません。PC で nd-runtime start を打つと戻ります。</button>
+      <button data-op="detach" class="danger"><b>この PC を切り離す</b>登録を解除し、この PC から nd-factory のコンテナ・ボリューム・認証情報を消します。</button>
+    </div></section>${sessionRows()}`,
+  stopping: () => {
+    const waiting = S.step === 1 ? `<p>待っているもの: S5 acme/api の <code>git push</code>（Git の書き込みが終わるまで止めません）</p>` : "";
+    return `${head("止めています", `<ol class="steps">${STEPS.map((name, i) => `<li class="${i < S.step ? "done" : i === S.step ? "now" : "todo"}" ${i === S.step ? 'aria-current="step"' : ""}>${i < S.step ? "✓ " : ""}${name}</li>`).join("")}</ol>
+    ${waiting}<p class="mute">残り 最長 ${minutes(S.step)} 分の見込み。待つ間も PC は使えます。</p>
+    <div class="acts"><button class="mockop" data-advance>（モック）次の段へ進める</button></div></section>
+    <section class="card warn" aria-label="今すぐ止める"><h2>待てないとき</h2><p>今すぐ止めると、失われうるもの:</p>
+    <ul><li>区切っていない工程: S5 acme/api #128 の push（次に戻すとき、Git を確かめます）</li><li>直していない引継ぎ文書: S3 のオーガナイザー</li><li>push していないコミット: 2</li></ul>
+    <div class="acts"><button data-now>今すぐ止める</button></div></section>`)}${sessionRows()}`;
+  },
+  rested: () => `${head("休止中（12:30 から）", `<p>止める前に動いていた S3・S5 だけを再開します。異常の知らせは出しません。</p>
+    ${S.now ? `<p class="mute">今すぐ止めたので、戻すときに S5 acme/api の Git を確かめます。</p>` : ""}
+    <div class="acts"><button class="pri" data-op="back">戻す</button></div><p class="mute">PC からは <code>nd-runtime start</code> でも戻せます。</p>`)}</section>${sessionRows()}
+    ${S.resumed ? `<p role="status" class="state">S3・S5 を再開しました。S7 は停止中のままです。</p>` : ""}`,
+  quit: () => `${head("終了しました（12:30）", `<p>常駐も止まっているので、ここからは戻せません。PC のターミナルで次の 1 行を打ってください。</p><pre>nd-runtime start</pre><p class="mute">PC を再起動しても、自動では始まりません。</p>`)}</section>${sessionRows()}`,
+  docker: () => `${head("Docker が止まっています", `<p>Docker を起動すると続きます。nd-factory からは Docker を起動しません。ディスクの空きは足りています。</p>`)}</section>${sessionRows()}`,
+  detach: () => {
+    if (S.detached) return `<h1>切り離しました</h1><section class="card"><p role="status" class="state">この PC に nd-factory のものは残っていません。</p>
+      <p>残したもの: ~/nd-factory-export/2026-12-21/（書き出した変更）</p><p class="mute">あなたが作ったほかのコンテナとファイルには触れていません。使うときは、もう一度登録してください。</p></section>`;
+    const all = CHANGES.every((c) => S.picks[c.repo]);
+    return `<h1>この PC を切り離す</h1><section class="card"><p>全セッションを止めました。消す前に、残っている変更の扱いを選んでください。選ぶまで消しません。</p>
+      ${CHANGES.map((c, i) => `<fieldset><legend>${c.repo}</legend><small>${c.text}</small>
+        ${[["push", "push する（新しいブランチ nd-detach/macbook/2026-12-21 へ）"], ["export", "PC に書き出す（~/nd-factory-export/ に残す）"], ["discard", "捨てる"]].map(([v, label]) => `<label class="radio"><input type="radio" name="pick${i}" value="${v}" data-repo="${c.repo}" ${S.picks[c.repo] === v ? "checked" : ""}><span>${label}</span></label>`).join("")}</fieldset>`).join("")}
+      <p class="mute">推す扱い: コミット済みは push、未コミットは書き出す（書きかけのファイルに秘密が混ざりうるため）</p>
+      <div class="acts"><button class="pri" data-detach ${all ? "" : "disabled"}>選んだとおりに残して、消す</button></div>${all ? "" : `<small>選んでいないリポジトリがあります。</small>`}</section>`;
+  },
+  lost: () => `<h1>所有PC: 古い MacBook Air</h1><section class="card"><p class="state">オフライン（最後の接続 12 月 3 日）</p>
+    <p>無くした・壊れた PC も、ここから切り離せます。PC に届かないので、サーバーの側で登録を解除し、その PC の資格情報を使えなくします。</p>
+    <div class="acts"><button class="danger" data-lost>この PC を切り離す</button></div></section>
+    ${S.detached ? `<section class="card warn" aria-label="残りの手順"><p role="status" class="state">登録を解除しました。この PC からの接続は断ります。</p><h2>残りの手順（あなたが行います）</h2>
+    <ol><li>Claude: claude.ai の設定で、この PC のログインを外す</li><li>GitHub: Settings の Sessions と Applications で、この PC の gh のトークンを取り消す</li><li>Codex とクラウドの CLI のログインを外す</li>
+    <li>この PC に渡したシークレットの値を替える: AWS_PROFILE_CONFIG・NPM_TOKEN</li></ol><p class="mute">後で見つかったら、PC の nd-factory は何も始めずに止まります。PC で nd-runtime detach を打つと消せます。</p></section>` : ""}`,
+  terminal: () => `<h1>PC のコマンド</h1><section class="card"><p>フロントに届かないときも、PC だけで止められます。</p>
+    <pre>$ nd-runtime stop
+新しい着手を断りました
+工程を区切っています（S5 acme/api の git push を待っています。残り 最長 14 分）
+引継ぎ文書を直しました（2 つの会話）
+サーバーに届きません。つながったら知らせます
+安全に止まりました（12:30）。戻すには nd-runtime start
+
+$ nd-runtime start
+S3・S5 を再開しました（S7 は停止中のまま）</pre>
+    <p class="mute">ほかに nd-runtime quit（終了する）・nd-runtime detach（切り離す）・nd-runtime stop --now（今すぐ止める）</p></section>`,
+};
+
+const on = (selector, handle) => main.querySelectorAll(selector).forEach((el) => { el.onclick = () => handle(el); });
+function draw() {
+  const { value: scene } = $("scene");
+  main.dataset.view = $("view").value;
+  document.documentElement.dataset.color = $("color").value;
+  main.innerHTML = VIEWS[scene]();
+  on("[data-op]", (el) => {
+    const op = el.dataset.op;
+    if (op === "rest") { S.step = 0; S.now = false; go("stopping"); }
+    if (op === "quit") { for (const s of SESSIONS) if (s.state === "running") s.state = "stopped"; go("quit"); }
+    if (op === "detach") { S.detached = false; go("detach"); }
+    if (op === "back") { for (const s of SESSIONS) if (s.state === "rested") s.state = "running"; S.resumed = true; draw(); }
+  });
+  const rest = () => { for (const s of SESSIONS) if (s.state === "running") s.state = "rested"; S.resumed = false; go("rested"); };
+  on("[data-advance]", () => { S.step += 1; if (S.step >= STEPS.length) rest(); else draw(); });
+  on("[data-now]", () => { S.now = true; rest(); });
+  main.querySelectorAll("[data-repo]").forEach((el) => { el.onchange = () => { S.picks[el.dataset.repo] = el.value; draw(); }; });
+  on("[data-detach]", () => $("confirm").showModal());
+  on("[data-lost]", () => { S.detached = true; draw(); });
+}
+// 休止中を直に開いたときは、動いていたものを休ませた形で始める
+if ($("scene").value === "rested") for (const s of SESSIONS) if (s.state === "running") s.state = "rested";
+$("confirm").onclose = () => { if ($("confirm").returnValue === "ok") { S.detached = true; draw(); } };
+draw();
+</script>
+</body>
+</html>

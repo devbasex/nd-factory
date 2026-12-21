@@ -53,4 +53,34 @@ describe("main", () => {
     expect(await main(["resume"], fake.io.env, { io: fake.io, uid: 1000 })).toBe(0);
     await expect(stat(paused)).rejects.toThrow();
   });
+
+  // 現状固定: コマンドの振り分けと、各コマンドの引数の検査（#1662 の振り分けの表への置き換えの前）
+  it("コマンドが無いか、知らないコマンドなら、使い方を出して終了コード 2", async () => {
+    const fake = fakeIo({ home });
+    expect(await main([], {}, { io: fake.io, uid: 1000 })).toBe(2);
+    expect(fake.err.join("\n")).toContain("コマンドを指定してください");
+    expect(await main(["bogus"], {}, { io: fake.io, uid: 1000 })).toBe(2);
+    expect(fake.err.join("\n")).toContain("未対応のコマンドです: bogus");
+    expect(fake.err.join("\n")).toContain("使い方: node nd-runtime.mjs");
+  });
+
+  it("init・register・setup の欠けた引数と誤った --key-storage は終了コード 2", async () => {
+    const fake = fakeIo({ home, env: { XDG_STATE_HOME: join(home, "state") } });
+    const run = (args: string[]) => main(args, fake.io.env, { io: fake.io, uid: 1000 });
+    expect(await run(["init", "--key-storage", "keychain"])).toBe(2);
+    expect(fake.err.join("\n")).toContain("--key-storage に指定できるのは file だけです");
+    expect(await run(["register"])).toBe(2);
+    expect(fake.err.join("\n")).toContain("--api で接続先を指定してください");
+    expect(await run(["setup", "--api", "https://api.example.test"])).toBe(2);
+    expect(fake.err.join("\n")).toContain("--api と --code を指定してください");
+    expect(await run(["setup", "--api", "https://api.example.test", "--code", "c", "--key-storage", "x"])).toBe(2);
+  });
+
+  it("引数を受けないコマンドに余計な引数を付けると終了コード 2", async () => {
+    const fake = fakeIo({ home, env: { XDG_STATE_HOME: join(home, "state") } });
+    for (const args of [["pause", "--bogus"], ["resume", "--bogus"], ["uninstall", "--bogus"], ["hook-install", "--bogus"], ["hook-uninstall", "--bogus"], ["session-dockerfile", "a", "b"]]) {
+      expect(await main(args, fake.io.env, { io: fake.io, uid: 1000 })).toBe(2);
+    }
+    expect(fake.err.join("\n")).toContain("session-dockerfile か session-dockerfile <ファイル> の形で実行してください");
+  });
 });
