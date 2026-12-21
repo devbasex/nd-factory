@@ -48,6 +48,7 @@ export function sessionRow(over: Row = {}): Row {
     state: { kind: "waiting", at: new Date().toISOString() },
     continues: null,
     ndf_version: null,
+    commands: null,
     ...over,
   };
 }

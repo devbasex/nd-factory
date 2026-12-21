@@ -13,7 +13,7 @@ import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { type PastKind, usePastSessions, withPast } from "./past-feed.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
-import { failuresOf, isInterrupted, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
+import { failuresOf, hasMoving, isInterrupted, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
 import { useForgetRemovedMachines } from "./session-cache.ts";
 import { type BarFacts, barFacts, containerKey, containersWithoutSession, isBeforeResume, isHalted, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
 import { useStatusTick } from "./session-status-view.tsx";
@@ -236,7 +236,7 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
         const place = places.get(containerKey(row));
         return place !== undefined && (place.halted || isBeforeResume(place, row.received_at));
       };
-      const running = [...new Set(found.filter((row) => (queueCounts(row.queue, isRowHalted(row))?.running ?? 0) > 0).map(containerKey))].sort();
+      const running = [...new Set(found.filter((row) => hasMoving(queueCounts(row.queue, isRowHalted(row)))).map(containerKey))].sort();
       const interrupted = found.filter((row) => isRowHalted(row) && isInterrupted(row.queue)).map(containerKey).sort();
       const failures = found.flatMap((row) => failuresOf(row, isRowHalted(row), clock.epochMs()));
       const progress = found.map((row) => progressOf(row, isRowHalted(row)));
