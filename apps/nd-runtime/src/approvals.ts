@@ -205,19 +205,33 @@ export type SupervisorApproval = Approval & { pr: number | null; reply: Supervis
 /** NDF の文の語を、画面の語にそろえる。NDF の「版上げ」は、画面では「リリース」と呼ぶ */
 export const inScreenWords = (value: string): string => value.replaceAll("版上げ", "リリース");
 
-const releaseSchema = z.looseObject({ name: text.min(1), reason: text.min(1), pulls: z.array(z.unknown()).nullish() });
+const releaseSchema = z.looseObject({ name: text.min(1), reason: text.min(1), pulls: z.array(z.unknown()).nullish(), version: z.string().nullish() });
+
+/** 問いの文の「バージョン 12.5.0 を出すか」の、出すバージョン。前のバージョン（`ndf--v12.4.49 から`）は「を出」が続かないので取らない */
+const ASKED_VERSION = /(?<![\d.])(\d+\.\d+\.\d+)(?!\.?\d)\s*を出/;
+
+/**
+ * リリースの確認への回答の文。NDF は問いのバージョンを挙げない回答を受け取らないので、項目 `version` か問いの文から読んだバージョンを挙げる。
+ * どちらからも読めなければ、バージョンを持たない前の版の NDF の形で答える
+ */
+function releaseReply(level: string, reason: string, version: string | null | undefined): SupervisorReply {
+  const asked = version?.trim() || ASKED_VERSION.exec(reason)?.[1];
+  return asked === undefined
+    ? { approved: `${level.toUpperCase()} で出す`, rejected: "まだ出さない。理由: " }
+    : { approved: `${asked} で出す`, rejected: `${asked} はまだ出さない。理由: ` };
+}
 
 /** バージョンを出すかを人に聞いている項目（`ndf supervisor --status`）の資料。読めない形なら null */
 function releaseOf(item: unknown): SupervisorApproval | null {
   const read = releaseSchema.safeParse(item).data;
   if (read === undefined) return null;
-  const { name, reason, pulls, user_impact, level_reason, rollback } = read;
+  const { name, reason, pulls, version, user_impact, level_reason, rollback } = read;
   // 材料を持たない前の版でも、含む PR の番号と題は出している
   const included_pulls = read["included_pulls"] ?? (pulls == null || pulls.length === 0 ? undefined : { state: "known", items: pulls });
   const told = Object.fromEntries(Object.entries({ user_impact, level_reason, included_pulls, rollback }).filter(([, value]) => value !== undefined));
   const approval = approvalOf(null, RELEASE_STEP, { what: inScreenWords(reason), ...told });
   if (approval === null) return null;
-  return { ...approval, pr: null, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), reply: { approved: `${name.toUpperCase()} で出す`, rejected: "まだ出さない。理由: " }, target: null };
+  return { ...approval, pr: null, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), reply: releaseReply(name, reason, version), target: null };
 }
 
 const askingSchema = z.looseObject({ kind: z.enum(["release", "issue"]), name: text.min(1), reason: z.string().nullish(), approval: z.unknown().optional() });

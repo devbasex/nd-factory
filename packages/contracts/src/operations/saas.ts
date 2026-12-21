@@ -1,0 +1,142 @@
+import { z } from "zod";
+import { flagName } from "../feature-flags.ts";
+import { idOf } from "../ids.ts";
+import { okItem, okList } from "../operation.ts";
+import { uuid as uuidValue } from "../rows/common.ts";
+import { at, version } from "./fields.ts";
+import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { pageItem } from "./paging.ts";
+import { list, one, uuid } from "./samples.ts";
+
+// F47: SaaS 管理（#1751。docs/nd-factory/detail/saas-admin.md）。SaaS オーナーと、その委任の読み出しだけが呼べる。
+// SaaS オーナーでない人には 404 not_found を返し、操作の先に何かがあることを伝えない。書く操作は人だけ（human_only）
+const { read, human } = ownedBy("#1751");
+
+// 最後の SaaS オーナーを外す・退会する要求の拒み（docs/nd-factory/feature-toggles.md の「SaaS オーナー」）
+export const LAST_SAAS_OWNER = { code: "last_saas_owner", status: 409, when: "always" } as const;
+
+const SELF = `usr_${uuid(0xb001)}`;
+const OTHER = `usr_${uuid(0xb002)}`;
+const displayName = z.string().max(32);
+
+// SaaS オーナーの 1 行。呼び名は利用者の行から引く
+const ownerRow = z.strictObject({ user_id: idOf("usr"), display_name: displayName, added_at: at });
+
+const OWNERS = [
+  { user_id: SELF, display_name: "acme", added_at: "2026-01-02T00:00:00.000Z" },
+  { user_id: OTHER, display_name: "acme-dev", added_at: "2026-01-03T00:00:00.000Z" },
+];
+
+// 段の値。行が無いことは null
+const levelValue = z.strictObject({ on: z.boolean(), version });
+const userValue = z.strictObject({ user_id: idOf("usr"), display_name: displayName, on: z.boolean(), version });
+
+// フラグの 1 行。定義（種類・片付けの期限）・全体の値・利用者の段の一覧
+const flagRow = z.strictObject({
+  name: flagName,
+  kind: z.enum(["release", "ops"]),
+  remove_by: z.iso.date().nullable(),
+  global: levelValue.nullable(),
+  users: z.array(userValue).max(1_000),
+});
+
+const FLAGS = [
+  { name: "notice.web_push", kind: "ops", remove_by: null, global: { on: false, version: 2 }, users: [{ user_id: SELF, display_name: "acme", on: true, version: 1 }] },
+  { name: "notice.slack", kind: "ops", remove_by: null, global: null, users: [] },
+] as const;
+
+// 変える段。全体か、利用者の段（user_id を持つ）
+const level = z.enum(["global", "user"]);
+// On・Off・段の値を外す
+const flagValue = z.enum(["on", "off", "unset"]);
+
+// SaaS 管理の変更の 1 件（rows/audit.ts の auditSaasChange に、対象の利用者の呼び名を足したもの）
+const change = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("owner"), user_id: idOf("usr"), display_name: displayName, action: z.enum(["add", "remove"]) }),
+  z.strictObject({
+    kind: z.literal("flag"),
+    name: flagName,
+    level,
+    user_id: idOf("usr").optional(),
+    display_name: displayName.optional(),
+    before: z.boolean().nullable(),
+    after: z.boolean().nullable(),
+  }),
+]);
+
+// 記録の主体。人か委任か、運用者が起こした移行か、利用者を作った初めてのサインイン（人として残る）
+const actor = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("human"), user_id: idOf("usr"), display_name: displayName }),
+  z.strictObject({ kind: z.literal("delegation"), user_id: idOf("usr"), display_name: displayName }),
+  z.strictObject({ kind: z.literal("migration") }),
+  z.strictObject({ kind: z.literal("system") }),
+]);
+
+const auditRow = z.strictObject({
+  record_id: idOf("aud"),
+  occurred_at: at,
+  actor,
+  operation: z.string().regex(/^(?:[a-z_]+\.[a-z_]+)?$/),
+  changes: z.array(change).min(1).max(100),
+});
+
+export const SAAS_OPERATIONS = [
+  read("saas_flags.list", ["F47"], {
+    item: z.strictObject({}),
+    result: okList(flagRow),
+    rowId: "name",
+    examples: { normal: [list([...FLAGS])], edge: [list([{ ...FLAGS[1], name: `a${".b".repeat(31)}` }])] },
+  }),
+  human("saas_flags.update", ["F47"], "saas_flags.list", {}, {
+    // version は読んだ段の行の版。行が無かったときは null
+    item: z.strictObject({ name: flagName, level, user_id: idOf("usr").optional(), value: flagValue, version: version.nullable() }),
+    sameTarget: ["name", "level", "user_id"],
+    result: okItem(z.strictObject({ name: flagName, level, user_id: idOf("usr").optional(), on: z.boolean().nullable(), version: version.nullable() })),
+    examples: { normal: [one({ name: "notice.web_push", level: "global", on: true, version: 3 })], edge: [] },
+  }),
+  read("saas_owners.list", ["F47"], {
+    item: z.strictObject({}),
+    result: okList(ownerRow),
+    rowId: "user_id",
+    examples: { normal: [list(OWNERS)], edge: [list([{ ...OWNERS[0]!, display_name: "o".repeat(32) }])] },
+  }),
+  human("saas_owners.add", ["F47"], "saas_owners.list", IDEMPOTENT, {
+    item: z.strictObject({ user_id: idOf("usr"), idempotency_key: uuidValue }),
+    sameTarget: ["user_id"],
+    result: okItem(z.strictObject({ user_id: idOf("usr") })),
+    reasons: [{ code: "already_saas_owner", status: 409, when: "always" }],
+    examples: { normal: [one({ user_id: OTHER })], edge: [] },
+  }),
+  // 自分を外すこともできる。最後の 1 人は外せない
+  human("saas_owners.remove", ["F47"], "saas_owners.list", {}, {
+    item: z.strictObject({ user_id: idOf("usr") }),
+    sameTarget: ["user_id"],
+    result: okItem(z.strictObject({ user_id: idOf("usr") })),
+    reasons: [LAST_SAAS_OWNER],
+    examples: { normal: [one({ user_id: OTHER })], edge: [] },
+  }),
+  read("saas_audit_records.list", ["F47"], {
+    item: z.strictObject(pageItem),
+    result: okList(auditRow),
+    rowId: "record_id",
+    examples: {
+      normal: [
+        list([
+          { record_id: `aud_${uuid(0xf201)}`, occurred_at: "2026-01-03T00:00:00.000Z", actor: { kind: "human", user_id: SELF, display_name: "acme" }, operation: "saas_owners.add", changes: [{ kind: "owner", user_id: OTHER, display_name: "acme-dev", action: "add" }] },
+          { record_id: `aud_${uuid(0xf200)}`, occurred_at: "2026-01-02T00:00:00.000Z", actor: { kind: "migration" }, operation: "", changes: [{ kind: "owner", user_id: SELF, display_name: "acme", action: "add" }] },
+        ]),
+      ],
+      edge: [
+        list([
+          {
+            record_id: `aud_${uuid(0xf202)}`,
+            occurred_at: "2026-01-04T00:00:00.000Z",
+            actor: { kind: "human", user_id: SELF, display_name: "o".repeat(32) },
+            operation: "saas_flags.update",
+            changes: [{ kind: "flag", name: "notice.web_push", level: "user", user_id: OTHER, display_name: "acme-dev", before: null, after: true }],
+          },
+        ]),
+      ],
+    },
+  }),
+] as const;

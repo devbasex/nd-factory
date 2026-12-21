@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { agentMarkOf } from "@nd-factory/contracts/hook-notice";
+import type { StorageStage } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
@@ -15,7 +16,7 @@ import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { sessionNames } from "./session-containers.ts";
-import { parseDockerSize, type StorageStage } from "./storage.ts";
+import { parseDockerSize } from "./storage.ts";
 
 // 判断の要る片付け（#1764。設計は docs/nd-factory/disk-space.md の「判断する AI」「片付けの判断のコンテナ」）。
 // 注意以上の段階で、スクリプトの決まりでは消せない候補（作業場所・目印の無いコンテナ・閉じていない Issue のテスト用コンテナ・ビルドキャッシュ）を集め、
@@ -528,8 +529,20 @@ export type JudgeRunnerDeps = {
   image: () => Promise<string | null>;
 };
 
-/** 判断のコンテナの名前と、Claude の資格情報だけを写す一時のボリュームの名前 */
+/** 判断のコンテナの名前と、Claude の access token だけを置く一時のボリュームの名前 */
 const judgeNames = (machineId: string) => ({ container: `nd-storage-judge-${machineId.slice(-12)}`, volume: `nd-storage-judge-${machineId.slice(-12)}` });
+
+/**
+ * 期限が判断の時間より先まで残る Claude のアカウントを 1 つ選び、access token だけを取り出す。無ければ 3 で終わる。
+ * refresh token は出さない。判断のコンテナが更新すると、認証ボリュームに残る元の refresh token が使用済みになり、セッションのログインが切れる
+ */
+const ACCESS_TOKEN_SCRIPT = `umask 077
+for f in /auth/*/.credentials.json; do
+  t=$(jq -er '.claudeAiOauth | select((.expiresAt | type) == "number" and .expiresAt > now * 1000 + ${JUDGE_TIMEOUT_MS + 5 * MINUTE_MS}) | .accessToken | strings | select(. != "")' "$f" 2>/dev/null) || continue
+  printf '%s' "$t" > /judge/access-token && chmod 444 /judge/access-token && exit 0
+  exit 1
+done
+exit 3`;
 
 /** 判断のコンテナの引数。Docker のソケット・セッションのボリューム・会話の記録・シークレット・GitHub の token を渡さず、ツールを 1 つも許さない */
 export function judgeArgs(machineId: string, image: string): string[] {
@@ -559,13 +572,13 @@ export function judgeArgs(machineId: string, image: string): string[] {
     "sh",
     image,
     "-c",
-    `mkdir -p /tmp/claude && cp /judge/.credentials.json /tmp/claude/ && CLAUDE_CONFIG_DIR=/tmp/claude exec ${CLAUDE_BIN} -p --tools "" --strict-mcp-config --no-session-persistence --output-format text`,
+    `CLAUDE_CODE_OAUTH_TOKEN=$(cat /judge/access-token) && export CLAUDE_CODE_OAUTH_TOKEN && mkdir -p /tmp/claude && CLAUDE_CONFIG_DIR=/tmp/claude exec ${CLAUDE_BIN} -p --tools "" --strict-mcp-config --no-session-persistence --output-format text`,
   ];
 }
 
 /**
- * 判断のコンテナを起こし、指示を標準入力で渡して AI の出力を返す。認証ボリュームからは Claude のアカウントの資格情報のファイル 1 つだけを、
- * ネットワークの無い一時のコンテナで一時のボリュームに写して渡す（アカウントの置き場の会話の記録は渡さない）。終わったら一時のボリュームを消す
+ * 判断のコンテナを起こし、指示を標準入力で渡して AI の出力を返す。認証ボリュームからは Claude のアカウント 1 つの access token だけを、
+ * ネットワークの無い一時のコンテナで一時のボリュームに取り出して渡す（refresh token と会話の記録は渡さない）。期限の残る access token が無ければ起こさない。終わったら一時のボリュームを消す
  */
 export function createJudgeRunner(deps: JudgeRunnerDeps): (prompt: string) => Promise<string | null> {
   const run = async (args: readonly string[], opts: { timeoutMs: number; input?: string }): Promise<CommandResult | null> => await deps.docker(args, opts).catch(() => null);
@@ -597,7 +610,7 @@ export function createJudgeRunner(deps: JudgeRunnerDeps): (prompt: string) => Pr
           "sh",
           image,
           "-c",
-          'f=$(ls /auth/*/.credentials.json 2>/dev/null | sort | head -n 1); [ -n "$f" ] || exit 3; cp "$f" /judge/.credentials.json && chmod 444 /judge/.credentials.json',
+          ACCESS_TOKEN_SCRIPT,
         ],
         { timeoutMs: SHORT_MS },
       );

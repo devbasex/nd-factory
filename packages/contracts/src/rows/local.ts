@@ -84,8 +84,10 @@ export const placeEntry = z.object({
 });
 export type PlaceEntry = z.infer<typeof placeEntry>;
 
-// セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）
-export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old"]);
+// セッションのコンテナを動かすための、マシンの Docker の状態（too_old は、ボリュームの一部だけをマウントできない 26 より前）。
+// storage_reserving は、Docker は動いているが予備タンクを確かめる前で、コンテナを起こさない。docker_not_restarted は、満杯で止まった Docker を
+// 決めた回数で起こせずに止めた（docs/nd-factory/disk-space.md の「予備タンク」「Docker が止まったときの復旧」）
+export const containerHostState = z.enum(["ready", "docker_unavailable", "docker_too_old", "storage_reserving", "docker_not_restarted"]);
 export type ContainerHostState = z.infer<typeof containerHostState>;
 
 // 登録の token の要約値の組。使用中の値・送った未使用の値・退いた値（新しい順に最大 5 つ。machine-security.md の決定 163）
@@ -157,6 +159,35 @@ export const unusableAuthKind = ndfAuthKind.exclude(["github"]);
 export const unusedAuth = z.strictObject({ kind: unusableAuthKind, name: ndfAccountName.nullable() });
 export type UnusedAuth = z.infer<typeof unusedAuth>;
 
+// PC 本体のストレージ（docs/nd-factory/disk-space.md）。nd ランタイムが 5 分ごとに測った最新の値を、ハートビートで送る。
+// 段階は後ろほど悪い。理由は注意に入った条件（空き・見込み・内訳の急な増え方）。測る場所の種類は「測るファイルシステム」の表の行
+export const STORAGE_STAGES = ["normal", "attention", "throttle", "stop"] as const;
+export const storageStage = z.enum(STORAGE_STAGES);
+export type StorageStage = z.infer<typeof storageStage>;
+export const storageReason = z.enum(["free", "forecast", "growth"]);
+export const storageTargetKind = z.enum(["docker_desktop_mac", "docker_desktop_linux", "docker_desktop_wsl", "docker_engine_linux", "docker_engine_wsl", "other"]);
+// 内訳の上位の数と、内訳の名前の長さの上限（`session:<セッションの ID>:work` など）
+export const STORAGE_TOP_MAX = 5;
+export const storageItem = z.strictObject({ name: z.string().min(1).max(100), bytes: z.int().min(0) });
+export const machineStorage = z.strictObject({
+  stage: storageStage,
+  reasons: z.array(storageReason).max(storageReason.options.length),
+  kind: storageTargetKind,
+  // 推定（Docker のデータの置き場が分からず、利用者のホームを測った）・WSL2 で Windows のドライブを測れない
+  estimated: z.literal(true).optional(),
+  windows_drive_unreadable: z.literal(true).optional(),
+  free_bytes: z.int().min(0),
+  total_bytes: z.int().min(0),
+  // 仮想ディスクのファイルの実際の使用量。仮想ディスクの無い環境と、読めないときは無い
+  vdisk_bytes: z.int().min(0).optional(),
+  // 停止の下限に届くまでの見込み（秒）。減っていない・2 時間に満たないときは null
+  forecast_seconds: z.int().min(0).nullable(),
+  // 最後に測った内訳の、大きい順の上位。まだ測っていなければ空
+  top: z.array(storageItem).max(STORAGE_TOP_MAX),
+  measured_at: utcDateTime,
+});
+export type MachineStorage = z.infer<typeof machineStorage>;
+
 // 行を作った時点の、持ち主の呼び名（上限は利用者の行の display_name と同じ）。マシンの API の関数は利用者のテーブルを読めないので、
 // 人の操作を受ける api-fn が残す（#944）。後から変えても書き換えない。呼び名の無い人の行と、前に書いた行には無い
 const ownerName = z.string().min(1).max(32).optional();
@@ -193,6 +224,8 @@ export const machineRow = overwriteRow(1, {
   containers: containerHostState.optional(),
   // 最後に知らせた、空いているメモリ（バイト。まだ知らせていなければ無い）
   free_memory_bytes: z.int().min(0).optional(),
+  // 最後に知らせた、PC 本体のストレージ（まだ知らせていなければ無い）。出来事は持たない
+  storage: machineStorage.optional(),
   // 使用するチーム。持ち主がまだ選んでいなければ無く、所属するすべてのチームを使用する。席を失ったチームが残っていてもよい（席は判定のたびに見る）
   enabled_team_ids: z.array(idOf("team")).optional(),
   // 同時実行の上限（#628）。コンテナごととマシン全体。持ち主が決めていなければ無く、nd ランタイムが既定を使う
@@ -570,6 +603,10 @@ export const sessionProblemCode = z.enum([
   "hand_unknown",
   // 再起動の停止の後に、再開の照らし（席・プロジェクト・使用するチーム）で断った。text は断った理由
   "resume_refused",
+  // 利用者が PC を休ませている（PC の止めた印がある）ので、始める指示を行わなかった（pc-stop.md の「自動では動き出さない」）
+  "machine_stopped",
+  // PC の予備タンクを確かめる前なので、コンテナを起こさなかった（disk-space.md の「予備タンクが無い間」）
+  "storage_reserving",
   // PC のストレージが停止の段階にあり、新しいセッションと再開を止めている（docs/nd-factory/disk-space.md の「段階と動き」）
   "storage_low",
 ]);
@@ -789,6 +826,9 @@ export const sessionContainerRow = overwriteRow(1, {
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）
   restart_at: utcDateTime.optional(),
+  // 待機モードに入った時刻（#1568。session-restarts.md の「待機モード」）。nd ランタイムがハートビートで知らせ、戻ったと知らせたら null にする。
+  // 知らせない前の版の nd ランタイムでは無い。新しい指示を出したときに消す
+  standby_at: utcDateTime.nullable().optional(),
   // 強制で止める指示（#1494。強制再起動・強制停止・強制削除）。区切りを待たずに止める。強制でない指示を出したときに消す
   force: z.literal(true).optional(),
   // 最後に止めたときの、支度で済まなかったもの（#1494）。無ければ無い。次の指示を出したときに消す（再起動で再開しても、再開の後に残す）

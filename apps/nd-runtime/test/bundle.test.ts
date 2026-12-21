@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { bundle } from "../scripts/bundle.ts";
+import { FAKE_NODE_DIST } from "./support.ts";
 
 let out: string;
 beforeEach(async () => {
@@ -14,12 +16,12 @@ afterEach(async () => {
 
 it("bundle は main.ts を ESM の 1 ファイルに束ね、日付と時刻のバージョンを定数と 1 行目に入れる。2 回束ねても同じ中身になる", async () => {
   const outfile = join(out, "nd-runtime.mjs");
-  const version = await bundle({ outfile });
+  const version = await bundle({ outfile, nodeDist: FAKE_NODE_DIST });
   expect(version).toMatch(/^\d{4}\.\d{3,4}\.\d{1,4}$/);
   const text = await readFile(outfile, "utf8");
   expect(text).toContain(`"${version}"`);
   expect(text.startsWith(`// nd-runtime ${version}\n`)).toBe(true);
-  await bundle({ outfile: join(out, "again.mjs") });
+  await bundle({ outfile: join(out, "again.mjs"), nodeDist: FAKE_NODE_DIST });
   expect(await readFile(join(out, "again.mjs"), "utf8")).toBe(text);
   expect(text).not.toContain("__ND_RUNTIME_VERSION__");
   // Swift のヘルパーのソースが文字列として入っている（束ねた後はファイルを読まない）
@@ -27,4 +29,16 @@ it("bundle は main.ts を ESM の 1 ファイルに束ね、日付と時刻の�
   expect(text).toContain("SecureEnclave.P256.Signing.PrivateKey");
   // 束ねた後は相対の import を持たない（1 ファイルで動く）
   expect(text).not.toMatch(/from\s+["']\.\.?\//);
+});
+
+it("bundle は、同梱の Node.js の版と SHA-256 を nd-runtime.mjs に入れ、その隣に、値を埋めた nd-setup.sh を書く（#1718）", async () => {
+  const outfile = join(out, "nd-runtime.mjs");
+  await bundle({ outfile, nodeDist: FAKE_NODE_DIST });
+  const text = await readFile(outfile, "utf8");
+  expect(text).toContain(FAKE_NODE_DIST.sha256["darwin-arm64"]);
+  const script = await readFile(join(out, "nd-setup.sh"), "utf8");
+  expect(script).toContain(`NODE_VERSION='${FAKE_NODE_DIST.version}'`);
+  expect(script).toContain(`RUNTIME_SHA256='${createHash("sha256").update(text).digest("hex")}'`);
+  for (const sum of Object.values(FAKE_NODE_DIST.sha256)) expect(script).toContain(`echo '${sum}'`);
+  expect(script).not.toMatch(/__[A-Z0-9_-]+__/);
 });

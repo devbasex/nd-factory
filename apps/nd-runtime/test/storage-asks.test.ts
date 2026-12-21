@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -243,9 +244,12 @@ describe("専用のコンテナの AI は、決めた操作のほかは実行で
     expect(args).toContain(`type=volume,src=nd-storage-judge-${MACHINE_ID.slice(-12)},dst=/judge,readonly`);
     expect(args).toEqual(expect.arrayContaining(["--cap-drop", "ALL", "--read-only", "--rm"]));
     expect(args.at(-1)).toContain('-p --tools ""');
+    // 認証は access token だけで、更新に使える資格情報のファイルを置かない
+    expect(args.at(-1)).toContain("CLAUDE_CODE_OAUTH_TOKEN=$(cat /judge/access-token)");
+    expect(text).not.toContain(".credentials.json");
   });
 
-  it("認証ボリュームからは Claude の資格情報のファイル 1 つだけを、ネットワークの無い一時のコンテナで写し、終わったら一時のボリュームを消す", async () => {
+  it("認証ボリュームからは Claude の access token だけを、ネットワークの無い一時のコンテナで取り出し、終わったら一時のボリュームを消す", async () => {
     const calls: { args: string[]; input?: string }[] = [];
     const docker: CommandRunner = async (args, opts) => {
       calls.push({ args: [...args], ...(opts?.input === undefined ? {} : { input: String(opts.input) }) });
@@ -256,12 +260,62 @@ describe("専用のコンテナの AI は、決めた操作のほかは実行で
     const copy = calls.find((c) => c.args.some((a) => a.includes(`src=nd-auth-${MACHINE_ID}`)));
     expect(copy?.args).toEqual(expect.arrayContaining(["--network", "none"]));
     expect(copy?.args).toContain(`type=volume,src=nd-auth-${MACHINE_ID},dst=/auth,volume-subpath=claude-accounts,readonly`);
-    expect(copy?.args.at(-1)).toContain(".credentials.json");
-    // 写すのは資格情報だけで、アカウントの置き場（会話の記録の projects を含む）をそのまま写さない
-    expect(copy?.args.at(-1)).not.toMatch(/cp -r|cp -a|projects/);
     const judged = calls.find((c) => c.args.includes("--interactive"));
     expect(judged?.input).toBe("指示");
     expect(calls.at(-1)?.args).toEqual(["volume", "rm", "--force", `nd-storage-judge-${MACHINE_ID.slice(-12)}`]);
+  });
+
+  describe("判断のコンテナに渡す Claude の認証", () => {
+    let root: string;
+    beforeEach(async () => {
+      root = await mkdtemp(join(tmpdir(), "nd-judge-auth-"));
+      await mkdir(join(root, "judge"));
+      await mkdir(join(root, "auth"));
+    });
+    afterEach(async () => {
+      await rm(root, { recursive: true, force: true });
+    });
+
+    const account = async (name: string, expiresInMs: number): Promise<void> => {
+      await mkdir(join(root, "auth", name, "projects"), { recursive: true });
+      await writeFile(join(root, "auth", name, "projects", "talk.jsonl"), "会話");
+      const claudeAiOauth = { accessToken: `access-${name}`, refreshToken: `refresh-${name}`, expiresAt: Date.now() + expiresInMs, scopes: ["user:inference"] };
+      await writeFile(join(root, "auth", name, ".credentials.json"), JSON.stringify({ claudeAiOauth, mcpOauth: { acme: { refreshToken: "refresh-mcp" } } }));
+    };
+    /** 取り出しのコンテナのコマンドを、マウントの場所だけを一時のディレクトリに替えて本当に打つ */
+    const judgeWithAuth = async (): Promise<{ answer: string | null; judged: boolean; handed: Record<string, string> }> => {
+      let judged = false;
+      const docker: CommandRunner = async (args) => {
+        if (args.includes("--interactive")) {
+          judged = true;
+          return ok("{}");
+        }
+        if (args[0] !== "run") return ok();
+        const script = (args.at(-1) ?? "").replaceAll("/auth/", `${root}/auth/`).replaceAll("/judge/", `${root}/judge/`);
+        const done = spawnSync("sh", ["-c", script], { encoding: "utf8" });
+        return { code: done.status ?? 1, stdout: done.stdout, stderr: done.stderr };
+      };
+      const answer = await createJudgeRunner({ docker, machineId: MACHINE_ID, image: async () => "sha256:session" })("指示");
+      const names = await readdir(join(root, "judge"));
+      const handed = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await readFile(join(root, "judge", n), "utf8")] as const)));
+      return { answer, judged, handed };
+    };
+
+    it("期限の残るアカウントの access token だけを渡し、refresh token も会話の記録も渡さない", async () => {
+      await account("a-expired", -MIN);
+      await account("b-valid", 60 * MIN);
+      expect(await judgeWithAuth()).toEqual({ answer: "{}", judged: true, handed: { "access-token": "access-b-valid" } });
+    });
+
+    it("どのアカウントも期限が切れているか判断の途中で切れるなら、何も渡さず、判断のコンテナを起こさない", async () => {
+      await account("a-expired", -MIN);
+      await account("b-soon", 10 * MIN);
+      expect(await judgeWithAuth()).toEqual({ answer: null, judged: false, handed: {} });
+    });
+
+    it("アカウントが無ければ、判断のコンテナを起こさない", async () => {
+      expect(await judgeWithAuth()).toEqual({ answer: null, judged: false, handed: {} });
+    });
   });
 });
 

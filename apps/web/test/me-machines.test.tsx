@@ -270,7 +270,9 @@ describe("R19 の自分のマシン", () => {
     expect(text).toContain("収集コンテナが動いていません");
     expect(text).toContain("nd ランタイムを更新してください（0.2.0 以上が必要です）");
     expect(text).toContain("盗まれた兆候");
-    expect(text).toContain("init --new-key");
+    // 鍵の作り直しは同梱の Node.js で動く入口で打ち、PC の Node.js を前提にしない（#1718）
+    expect(text).toContain("`bin/nd-runtime init --new-key`");
+    expect(text).not.toContain("node nd-runtime.mjs");
     // 版の文言から更新の手順（配布物と install）へ進める
     click(buttonNamed(machineItem(host)!, "更新の手順"));
     await until(() => expect(dialog()?.textContent).toContain(DOWNLOAD.sha256));
@@ -480,7 +482,7 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
     ["digest_mismatch", "署名された値（SHA-256）と違うため、更新しませんでした", false],
     ["rolled_back", "起動か接続ができなかったため、前のバージョンに戻しました", false],
     ["no_response", "10 分進んでいません", false],
-    ["node_missing", "Node.js の場所が変わっています", true],
+    ["node_missing", "nd ランタイムが使う Node.js が見つかりません", true],
   ])("%s で失敗したら理由とやり直すボタンを出し、PC での打ち直しが要るときだけ手順を添える", async (problem, reason, manual) => {
     const { host } = await open(update({ state: at("failed", { problem }) }));
     expect(part(host)!.querySelector('[role="alert"]')!.textContent).toContain(reason);

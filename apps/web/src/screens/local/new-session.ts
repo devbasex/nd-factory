@@ -10,7 +10,7 @@ type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 /** マシンを選べない理由。null は選べる */
-export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "authReading" | "authMissing" | "teamOff";
+export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "storageReserving" | "dockerNotRestarted" | "authReading" | "authMissing" | "teamOff";
 
 /** 必須の NDF の認証がそろっているか。reading は読んでいる途中、unknown は読めなかった */
 export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
@@ -31,6 +31,8 @@ export function machineBlock(machine: MachineRow, teamId: string | null, auth: M
   if (containers === null) return "dockerUnknown";
   if (containers === "docker_unavailable") return "dockerUnavailable";
   if (containers === "docker_too_old") return "dockerTooOld";
+  if (containers === "storage_reserving") return "storageReserving";
+  if (containers === "docker_not_restarted") return "dockerNotRestarted";
   // 読めなかったときは止めない。足りなければ、準備の段階が失敗として出す
   if (auth === "reading") return "authReading";
   if (auth === "missing") return "authMissing";
@@ -57,6 +59,8 @@ export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
   dockerUnknown: "local.start.block.dockerUnknown",
   dockerUnavailable: "local.start.block.dockerUnavailable",
   dockerTooOld: "local.start.block.dockerTooOld",
+  storageReserving: "local.start.block.storageReserving",
+  dockerNotRestarted: "local.start.block.dockerNotRestarted",
   authReading: "local.start.block.authReading",
   authMissing: "local.start.block.authMissing",
   teamOff: "local.start.block.teamOff",

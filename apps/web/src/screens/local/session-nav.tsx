@@ -1,5 +1,5 @@
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
-import { memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { memo, type MouseEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -9,6 +9,7 @@ import { machineSettingsPath, routePath, titleKeyOf } from "../../routes/route-t
 import { Button } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
+import { PanelDockContext } from "../frame/panel-dock.ts";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { placementLabel } from "./group-sessions.ts";
@@ -233,10 +234,13 @@ const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
   deleting: "local.control.state.deleting",
 };
 
-/** 行に添える、コンテナの途中の状態か、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
+/** 行に添える、コンテナの途中の状態か待機モードか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
 function noteOf(container: ContainerRow | null): MessageKey | undefined {
   const failed = failedStateOf(container);
-  return failed !== null ? STATE_BADGES[failed].labelKey : container === null ? undefined : CONTAINER_NOTES[container.state];
+  if (failed !== null) return STATE_BADGES[failed].labelKey;
+  if (container === null) return undefined;
+  // 待機モード（#1568）。動いているが、計画の見張りとバトラーを止めて休んでいる
+  return container.state === "running" && container.standby_at !== undefined ? "local.control.state.standby" : CONTAINER_NOTES[container.state];
 }
 
 /** 一覧の 1 行。lead は行の頭に置くもの（過去のセッションの、選ぶ欄） */
@@ -294,6 +298,15 @@ function MarkItems({ session, close }: { session: ListedSession; close: () => vo
 
 export const nameOf = (session: ListedSession, options: FormatOpts): string => (session.nameIsStartedAt ? formatDateTime(session.name, options) : session.name);
 
+type SessionPlace = { machine_id: string; container_id: string; session_id: string };
+
+/** 会話（R17 の 3 つの値）の、一覧と同じ名前。中継で切り替わる前の会話も、今の会話の名前にする。一覧に無ければ null */
+export function sessionNameOf(rows: readonly ListedSession[], ids: SessionPlace, options: FormatOpts): string | null {
+  const same = (one: SessionPlace) => one.machine_id === ids.machine_id && one.container_id === ids.container_id && one.session_id === ids.session_id;
+  const listed = rows.find(({ row, earlier }) => same(row) || earlier.some(same));
+  return listed === undefined ? null : nameOf(listed, options);
+}
+
 type SessionLinkProps = {
   session: ListedSession;
   team: string | null;
@@ -317,8 +330,14 @@ const SessionLink = memo(function SessionLink({ session, team, badge, pinned, la
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);
   const place = placementLabel(row.container_id, row.place?.name ?? null);
+  // パネルの配置で、そのチャットのタブが開いていれば、新しく開かずにそのタブへ移る（URL は置き換える。docs/nd-factory/panel-layout.md の「URL と戻る」）
+  const dock = useContext(PanelDockContext);
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (dock?.focusSession(row) === true) event.preventDefault();
+  };
   return (
-    <Link className="nd-session" to={`${to}${withoutPanel(search)}`} aria-current={[row, ...earlier].some((one) => pathname === sessionPath(one)) ? "page" : undefined}>
+    <Link className="nd-session" to={`${to}${withoutPanel(search)}`} onClick={onClick} aria-current={[row, ...earlier].some((one) => pathname === sessionPath(one)) ? "page" : undefined}>
       {isMoving(session) ? (
         <span data-part="moving" role="img" aria-label={t("local.activity.moving")}>
           <MovingMark />

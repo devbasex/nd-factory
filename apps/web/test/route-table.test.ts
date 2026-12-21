@@ -36,12 +36,13 @@ describe("画面マップの表", () => {
     expect(documented).toHaveLength(14);
     expect(ROUTES.map((r) => [r.id, r.path])).toEqual(documented);
   });
-  it("R17 は手元の会話の path で、nd ランタイムの更新と、会話を読む 3 つと問いに答える 3 つと、セッションのコンテナの 5 つと、渡すシークレットを読む操作と動いているセッションへ渡す操作と、セッションのキューを読む操作と順番待ちの並び順を変える操作と実行の会話を読む操作と、エディターを開く・閉じる 2 つと、開始のページが読む Issue の候補と、承認の 4 つの操作を持つ", () => {
+  it("R17 は手元の会話の path で、nd ランタイムの更新と、会話を読む 3 つと問いに答える 3 つと、セッションのコンテナの 5 つと、渡すシークレットを読む操作と動いているセッションへ渡す操作と、セッションのキューを読む操作と順番待ちの並び順を変える操作と実行の会話を読む操作と、エディターを開く・閉じる 2 つと、開始のページが読む Issue の候補と ndf-home のテーマと、承認の 4 つの操作を持つ", () => {
     const route = ROUTES.find((r) => r.id === "R17");
     expect(route?.path).toBe("/m/:machineId/c/:containerId/sessions/:sessionId");
     expect(route?.operations).toEqual([
       "machines.list",
       "machine_runtime.update",
+      "themes.list",
       "local_sessions.list",
       "local_messages.list",
       "local_inputs.list",
@@ -95,9 +96,14 @@ describe("画面マップの表", () => {
     const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !used.has(op.name)).map((op) => op.name);
     // 画面を持たないのは、オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）と、サービスが立てる AI の操作である。
     // サービスが立てる AI の操作の画面は、AI を動かす課題（#10）がセッションの形で作り直す（web-routes.md の「画面マップ」）。
-    // 相談の操作は、テーマの画面（R24）が呼ぶ（#819）。セッションのエディターを開く・閉じる 2 つは、会話の画面（R17・R24）のエディターのパネルが呼ぶ（#682）
-    expect(missing.filter((name) => name.startsWith("consultation") || name.startsWith("session_editors."))).toEqual([]);
-    const outside = missing.filter((name) => name !== "issue_requests.create");
+    // ミッションのセッションを始める操作は、テーマのページ（R24）と「新しいセッション」が呼ぶ。セッションのエディターを開く・閉じる 2 つは、会話（R17）のエディターのパネルが呼ぶ（#682）。
+    // 書く前の差分・push・既存のプロジェクトへ伝えるの 3 つは、テーマのページの相談の欄を #1596 でやめて呼ぶ所が無い。API から外すまでの間だけ、ここに挙げる
+    const leftover = ["consultations.push", "consultations.hand", "consultation_diffs.list"];
+    expect(missing.filter((name) => (name.startsWith("consultation") && !leftover.includes(name)) || name.startsWith("session_editors."))).toEqual([]);
+    // SaaS 管理の操作（#1751）は、SaaS 管理ページ（R26）の Issue がルートに載せる（docs/nd-factory/feature-toggles.md の「作るときの形」）
+    const saas = missing.filter((name) => /^saas_/.test(name));
+    expect(saas.toSorted()).toEqual(["saas_audit_records.list", "saas_flags.list", "saas_flags.update", "saas_owners.add", "saas_owners.list", "saas_owners.remove"]);
+    const outside = missing.filter((name) => name !== "issue_requests.create" && !leftover.includes(name) && !saas.includes(name));
     expect(missing).toContain("issue_requests.create");
     expect(outside.filter((name) => !/^organizer(s|_messages)\./.test(name))).toEqual([]);
     expect(outside).toHaveLength(8);
