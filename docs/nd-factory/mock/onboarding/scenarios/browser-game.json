@@ -1,0 +1,501 @@
+{
+  "id": "browser-game",
+  "version": 1,
+  "name": {
+    "ja": "ブラウザのゲーム"
+  },
+  "summary": {
+    "ja": "URL を開けばすぐ遊べるゲーム"
+  },
+  "repository": {
+    "name": "my-game"
+  },
+  "questions": [
+    {
+      "id": "play",
+      "topic": {
+        "ja": "遊び"
+      },
+      "fills": "what",
+      "text": {
+        "standard": {
+          "ja": "どんな遊びにしますか"
+        },
+        "beginner": {
+          "ja": "どんなゲームを作りたいですか"
+        }
+      },
+      "options": [
+        {
+          "id": "dodge",
+          "label": {
+            "ja": "よける"
+          },
+          "example": {
+            "ja": "上から落ちる岩を左右によける"
+          }
+        },
+        {
+          "id": "collect",
+          "label": {
+            "ja": "集める"
+          },
+          "example": {
+            "ja": "時間内にコインを集める"
+          }
+        },
+        {
+          "id": "shoot",
+          "label": {
+            "ja": "打ち落とす"
+          },
+          "example": {
+            "ja": "敵が近づく前に打つ"
+          }
+        },
+        {
+          "id": "puzzle",
+          "label": {
+            "ja": "パズル"
+          },
+          "example": {
+            "ja": "同じ色を 3 つそろえる"
+          }
+        }
+      ]
+    },
+    {
+      "id": "look",
+      "topic": {
+        "ja": "主役と世界"
+      },
+      "fills": "what",
+      "text": {
+        "standard": {
+          "ja": "主役と世界はどんな感じですか"
+        },
+        "beginner": {
+          "ja": "主役はだれですか"
+        }
+      },
+      "options": [
+        {
+          "id": "animal",
+          "label": {
+            "ja": "動物"
+          },
+          "example": {
+            "ja": "ねこが街を走る"
+          }
+        },
+        {
+          "id": "space",
+          "label": {
+            "ja": "宇宙"
+          },
+          "example": {
+            "ja": "小さなロケットが飛ぶ"
+          }
+        },
+        {
+          "id": "shape",
+          "label": {
+            "ja": "図形"
+          },
+          "example": {
+            "ja": "丸や四角だけのすっきりした見た目"
+          }
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "topic": {
+        "ja": "操作"
+      },
+      "fills": "usage",
+      "text": {
+        "standard": {
+          "ja": "どう操作しますか"
+        }
+      },
+      "options": [
+        {
+          "id": "both",
+          "label": {
+            "ja": "キーボードとタップの両方"
+          },
+          "example": {
+            "ja": "PC でもスマートフォンでも遊べる"
+          }
+        },
+        {
+          "id": "keyboard",
+          "label": {
+            "ja": "キーボードだけ"
+          },
+          "example": {
+            "ja": "矢印キーとスペース"
+          }
+        },
+        {
+          "id": "mouse",
+          "label": {
+            "ja": "マウスだけ"
+          },
+          "example": {
+            "ja": "ねらって押す"
+          }
+        }
+      ]
+    },
+    {
+      "id": "goal",
+      "topic": {
+        "ja": "終わり方"
+      },
+      "fills": "usage",
+      "text": {
+        "standard": {
+          "ja": "1 回の遊びはどう終わりますか"
+        },
+        "beginner": {
+          "ja": "どうなったら終わりにしますか"
+        }
+      },
+      "options": [
+        {
+          "id": "score",
+          "label": {
+            "ja": "ぶつかるまで続け、点数を競う"
+          },
+          "example": {
+            "ja": "1 回 1 分くらい"
+          }
+        },
+        {
+          "id": "clear",
+          "label": {
+            "ja": "ゴールに着いたらクリア"
+          },
+          "example": {
+            "ja": "ステージが 1 つ"
+          }
+        },
+        {
+          "id": "time",
+          "label": {
+            "ja": "決まった時間で終わる"
+          },
+          "example": {
+            "ja": "60 秒でいくつ集めたか"
+          }
+        }
+      ]
+    },
+    {
+      "id": "save",
+      "topic": {
+        "ja": "記録"
+      },
+      "fills": "first",
+      "text": {
+        "standard": {
+          "ja": "記録を残しますか"
+        }
+      },
+      "options": [
+        {
+          "id": "device",
+          "label": {
+            "ja": "その端末にだけ残す"
+          },
+          "example": {
+            "ja": "最高点を次も見られる"
+          }
+        },
+        {
+          "id": "none",
+          "label": {
+            "ja": "残さない"
+          },
+          "example": {
+            "ja": "閉じたら消える"
+          }
+        },
+        {
+          "id": "ranking",
+          "label": {
+            "ja": "みんなの順位を出す"
+          },
+          "example": {
+            "ja": "サーバーとデータの置き場が要る"
+          }
+        }
+      ]
+    },
+    {
+      "id": "share",
+      "topic": {
+        "ja": "遊ぶ人"
+      },
+      "fills": "first",
+      "text": {
+        "standard": {
+          "ja": "だれに遊んでもらいますか"
+        },
+        "beginner": {
+          "ja": "だれに遊んでもらいますか"
+        }
+      },
+      "options": [
+        {
+          "id": "link",
+          "label": {
+            "ja": "URL を知っている人"
+          },
+          "example": {
+            "ja": "友だちに送る"
+          }
+        },
+        {
+          "id": "self",
+          "label": {
+            "ja": "まず自分だけ"
+          },
+          "example": {
+            "ja": "できてから見せる"
+          }
+        },
+        {
+          "id": "public",
+          "label": {
+            "ja": "だれでも"
+          },
+          "example": {
+            "ja": "検索で見つかる"
+          }
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "id": "restart",
+      "topic": {
+        "ja": "負けた後"
+      },
+      "viewpoint": "gap",
+      "look_for": {
+        "ja": "遊びの始まり・負けたとき・もう一度遊ぶ流れがあるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "ぶつかった後は、どう続けますか"
+          },
+          "beginner": {
+            "ja": "負けたあとは、どうしますか"
+          }
+        },
+        "why": {
+          "ja": "負けた後の動きがまだ決まっていません"
+        },
+        "options": [
+          {
+            "id": "again",
+            "label": {
+              "ja": "点数を見せて「もう一度」を出す"
+            }
+          },
+          {
+            "id": "auto",
+            "label": {
+              "ja": "すぐに最初から始める"
+            }
+          },
+          {
+            "id": "menu",
+            "label": {
+              "ja": "最初のページへ戻る"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "size",
+      "topic": {
+        "ja": "最初の版"
+      },
+      "viewpoint": "size",
+      "look_for": {
+        "ja": "最初に作る範囲が、Issue 5 件までに収まるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "最初の版は、ステージ 1 つに絞りますか"
+          },
+          "beginner": {
+            "ja": "最初は小さく作って、早く遊べるようにしますか"
+          }
+        },
+        "why": {
+          "ja": "全部を一度に作ると、遊べるまでが長くなります"
+        },
+        "options": [
+          {
+            "id": "one",
+            "label": {
+              "ja": "ステージ 1 つだけで遊べるようにする"
+            }
+          },
+          {
+            "id": "three",
+            "label": {
+              "ja": "3 つまで作る"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "touch",
+      "topic": {
+        "ja": "相手の端末"
+      },
+      "viewpoint": "conflict",
+      "look_for": {
+        "ja": "操作・見せる相手・端末の答えが食い違わないか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "URL を送る相手がスマートフォンで開いたら、どうしますか"
+          },
+          "beginner": {
+            "ja": "友だちがスマートフォンで開いたら、どうしますか"
+          }
+        },
+        "why": {
+          "ja": "送る相手の端末で遊べないと、見せられません"
+        },
+        "options": [
+          {
+            "id": "tap",
+            "label": {
+              "ja": "タップでも遊べるようにする"
+            }
+          },
+          {
+            "id": "notice",
+            "label": {
+              "ja": "PC で開いてくださいと出す"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "hard",
+      "topic": {
+        "ja": "難しさ"
+      },
+      "viewpoint": "quality",
+      "look_for": {
+        "ja": "難しさの変わり方と、動きの滑らかさの目安があるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "難しさはどう変えますか"
+          },
+          "beginner": {
+            "ja": "だんだん難しくしますか"
+          }
+        },
+        "why": {
+          "ja": "同じ難しさのままだと、すぐに飽きられます"
+        },
+        "options": [
+          {
+            "id": "speed",
+            "label": {
+              "ja": "だんだん速くする"
+            }
+          },
+          {
+            "id": "same",
+            "label": {
+              "ja": "ずっと同じ"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sound",
+      "topic": {
+        "ja": "音"
+      },
+      "viewpoint": "gap",
+      "look_for": {
+        "ja": "音・色だけに頼らずに遊べるか"
+      },
+      "example": {
+        "text": {
+          "standard": {
+            "ja": "音はどうしますか"
+          },
+          "beginner": {
+            "ja": "音は付けますか"
+          }
+        },
+        "why": {
+          "ja": "ブラウザは、押すまで音を鳴らせません"
+        },
+        "options": [
+          {
+            "id": "later",
+            "label": {
+              "ja": "後で足す"
+            }
+          },
+          {
+            "id": "effect",
+            "label": {
+              "ja": "ぶつかった音だけ付ける"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "id": "what",
+      "heading": {
+        "ja": "作るもの"
+      }
+    },
+    {
+      "id": "usage",
+      "heading": {
+        "ja": "遊び方"
+      }
+    },
+    {
+      "id": "first",
+      "heading": {
+        "ja": "最初に作る範囲"
+      }
+    },
+    {
+      "id": "later",
+      "heading": {
+        "ja": "後で足すもの"
+      }
+    }
+  ]
+}

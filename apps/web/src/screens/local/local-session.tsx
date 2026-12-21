@@ -57,8 +57,8 @@ import { DockLine } from "./dock-line.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
+import { hasMoving, isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
 import { RunTalkBody } from "./run-talks.tsx";
-import { isQueueActive, queueCounts, type QueueRow } from "./queue-view.ts";
 import { activityOf } from "./session-activity.ts";
 import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.tsx";
 import { useProgressPane } from "./progress-pane.ts";
@@ -902,7 +902,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const listed = listStateOf(session, {
     containerStopped,
     container: isCurrent ? container : null,
-    queueRunning: (queueCounts(queueRow?.queue ?? null, halted || beforeResume)?.running ?? 0) > 0,
+    queueRunning: hasMoving(queueCounts(queueRow?.queue ?? null, halted || beforeResume)),
     refused,
   });
   // つながりを見分けられなかった切り替えの、前の会話。同じセッションで別の会話が動いているので、止まったものとして再開を勧めない
@@ -987,6 +987,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       alert={alert}
       activity={activityLine}
       kept={kept}
+      commands={session.commands ?? null}
     />
   );
   const notices = machine === null ? [] : machineNotices(machine);

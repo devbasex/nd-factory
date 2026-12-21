@@ -64,22 +64,10 @@
         "other_product"
       ]
     },
-    "apps/api/src/modules/local/ndf-auths.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/api/src/modules/local/queue-asks.ts": {
       "lines": 1,
       "reasons": [
         "other_product"
-      ]
-    },
-    "apps/api/src/modules/machines/runtime-updates.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
       ]
     },
     "apps/api/src/modules/notices/text.ts": {
@@ -113,12 +101,6 @@
         "other_product"
       ]
     },
-    "apps/api/test/modules/ndf-auths.test.ts": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/nd-runtime/session/Dockerfile": {
       "lines": 1,
       "reasons": [
@@ -132,7 +114,7 @@
       ]
     },
     "apps/nd-runtime/session/session.sh": {
-      "lines": 12,
+      "lines": 11,
       "reasons": [
         "pending"
       ]
@@ -288,13 +270,7 @@
       ]
     },
     "apps/nd-runtime/src/run.ts": {
-      "lines": 24,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "apps/nd-runtime/src/runtime-update.ts": {
-      "lines": 1,
+      "lines": 23,
       "reasons": [
         "pending"
       ]
@@ -420,7 +396,7 @@
       ]
     },
     "apps/nd-runtime/test/ndf-auths.test.ts": {
-      "lines": 4,
+      "lines": 3,
       "reasons": [
         "pending"
       ]
@@ -583,7 +559,7 @@
       ]
     },
     "apps/web/e2e/frame.spec.ts": {
-      "lines": 5,
+      "lines": 4,
       "reasons": [
         "pending"
       ]
@@ -679,7 +655,7 @@
       ]
     },
     "apps/web/e2e/ndf-settings.spec.ts": {
-      "lines": 5,
+      "lines": 2,
       "reasons": [
         "pending"
       ]
@@ -751,7 +727,7 @@
       ]
     },
     "apps/web/e2e/setup.spec.ts": {
-      "lines": 5,
+      "lines": 3,
       "reasons": [
         "pending"
       ]
@@ -1538,7 +1514,7 @@
       ]
     },
     "apps/web/src/screens/me-ndf-auths.tsx": {
-      "lines": 3,
+      "lines": 2,
       "reasons": [
         "pending"
       ]
@@ -1657,12 +1633,6 @@
         "pending"
       ]
     },
-    "apps/web/src/screens/setup/setup.tsx": {
-      "lines": 1,
-      "reasons": [
-        "pending"
-      ]
-    },
     "apps/web/src/screens/shared/approval-answer.tsx": {
       "lines": 3,
       "reasons": [
@@ -1736,7 +1706,7 @@
       ]
     },
     "apps/web/src/screens/shared/runtime-update.tsx": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
         "pending"
       ]
@@ -2445,20 +2415,20 @@
       ]
     },
     "docs/nd-factory/README.md": {
-      "lines": 11,
+      "lines": 8,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/account-auth.md": {
-      "lines": 11,
+      "lines": 9,
       "reasons": [
         "other_product",
         "pending"
       ]
     },
     "docs/nd-factory/design.md": {
-      "lines": 6,
+      "lines": 5,
       "reasons": [
         "pending",
         "physical"
@@ -2478,8 +2448,9 @@
       ]
     },
     "docs/nd-factory/detail/contracts.md": {
-      "lines": 30,
+      "lines": 2,
       "reasons": [
+        "old_mark",
         "pending"
       ]
     },
@@ -2502,25 +2473,19 @@
       ]
     },
     "docs/nd-factory/detail/decisions.md": {
-      "lines": 95,
+      "lines": 87,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/dev-containers.md": {
-      "lines": 19,
+      "lines": 17,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/documents.md": {
       "lines": 25,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/execution.md": {
-      "lines": 8,
       "reasons": [
         "pending"
       ]
@@ -2532,38 +2497,41 @@
       ]
     },
     "docs/nd-factory/detail/local-conversation.md": {
-      "lines": 95,
+      "lines": 89,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/machine-auth.md": {
-      "lines": 44,
+      "lines": 8,
       "reasons": [
-        "pending"
+        "other_product",
+        "physical"
       ]
     },
     "docs/nd-factory/detail/machine-conversations.md": {
-      "lines": 31,
+      "lines": 7,
       "reasons": [
-        "pending"
+        "other_product",
+        "physical"
       ]
     },
     "docs/nd-factory/detail/machine-inputs.md": {
-      "lines": 51,
+      "lines": 3,
       "reasons": [
-        "pending"
+        "other_product"
       ]
     },
     "docs/nd-factory/detail/machine-security.md": {
-      "lines": 18,
+      "lines": 1,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/machines.md": {
-      "lines": 58,
+      "lines": 10,
       "reasons": [
+        "physical",
         "pending"
       ]
     },
@@ -2598,26 +2566,20 @@
       ]
     },
     "docs/nd-factory/detail/runner.md": {
-      "lines": 17,
-      "reasons": [
-        "pending"
-      ]
-    },
-    "docs/nd-factory/detail/runtime-update.md": {
-      "lines": 11,
+      "lines": 16,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/secrets.md": {
-      "lines": 3,
+      "lines": 2,
       "reasons": [
         "pending",
         "other_product"
       ]
     },
     "docs/nd-factory/detail/session-containers.md": {
-      "lines": 37,
+      "lines": 28,
       "reasons": [
         "pending"
       ]
@@ -2636,9 +2598,8 @@
       ]
     },
     "docs/nd-factory/detail/session-images.md": {
-      "lines": 12,
+      "lines": 7,
       "reasons": [
-        "pending",
         "other_product"
       ]
     },
@@ -2649,7 +2610,7 @@
       ]
     },
     "docs/nd-factory/detail/session-restarts.md": {
-      "lines": 11,
+      "lines": 9,
       "reasons": [
         "pending"
       ]
@@ -2661,7 +2622,7 @@
       ]
     },
     "docs/nd-factory/detail/users-and-teams.md": {
-      "lines": 40,
+      "lines": 38,
       "reasons": [
         "pending"
       ]
@@ -2679,19 +2640,19 @@
       ]
     },
     "docs/nd-factory/detail/web-foundation.md": {
-      "lines": 85,
+      "lines": 83,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/web-routes.md": {
-      "lines": 61,
+      "lines": 57,
       "reasons": [
         "pending"
       ]
     },
     "docs/nd-factory/detail/web-screens.md": {
-      "lines": 58,
+      "lines": 57,
       "reasons": [
         "pending"
       ]
@@ -3122,12 +3083,6 @@
         "definition"
       ]
     },
-    "docs/nd-factory/secret-transfer.md": {
-      "lines": 2,
-      "reasons": [
-        "pending"
-      ]
-    },
     "docs/nd-factory/verification-browser.md": {
       "lines": 3,
       "reasons": [
@@ -3350,7 +3305,7 @@
       ]
     },
     "packages/contracts/src/operations/machine-endpoint.ts": {
-      "lines": 19,
+      "lines": 17,
       "reasons": [
         "pending"
       ]
@@ -3362,7 +3317,7 @@
       ]
     },
     "packages/contracts/src/operations/machines.ts": {
-      "lines": 7,
+      "lines": 6,
       "reasons": [
         "pending"
       ]
@@ -3452,7 +3407,7 @@
       ]
     },
     "packages/contracts/src/rows/local.ts": {
-      "lines": 47,
+      "lines": 46,
       "reasons": [
         "pending"
       ]

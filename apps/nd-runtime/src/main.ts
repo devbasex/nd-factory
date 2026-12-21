@@ -77,159 +77,204 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, deps
   const io = deps.io ?? createIo(env);
   const [command, ...rest] = argv;
 
-  if (command === "--version") {
-    io.out(ND_RUNTIME_VERSION);
-    return 0;
-  }
-  // 会話を止めないよう、引数の形も root かどうかも見ない
-  if (command === "hook") {
-    const startedMs = Math.floor(performance.timeOrigin);
-    return await withStopSignal((signal) => hookCommand(io, deps.relayRoot, signal, { wait: rest[0] === "wait", startedMs }));
-  }
-  if (command === "statusline") return await statuslineCommand(io, deps.relayRoot, rest);
-  const uid = deps.uid ?? process.getuid?.();
-  const isHookSetup = command === "hook-install" || command === "hook-uninstall";
-  // コンテナの中では、root で Claude Code を動かすことがある
-  const rootAllowed = command === "collect" || (isHookSetup && (await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT)) !== null);
-  if (!rootAllowed && uid === 0) {
+  const unchecked = command === undefined ? undefined : UNCHECKED.get(command);
+  if (unchecked !== undefined) return await unchecked(rest, io, deps);
+  if (!(await rootAllowed(command, io, deps)) && (deps.uid ?? process.getuid?.()) === 0) {
     io.err("root（sudo）では動かしません。自分の OS ユーザーで、sudo を付けずに実行してください");
     return EXIT_USAGE;
   }
 
+  const run = command === undefined ? undefined : COMMANDS.get(command);
   try {
-    switch (command) {
-      case "collect": {
-        // 収集コンテナの中で docker exec から root で呼ばれる。状態ディレクトリ・端末キー・token に触れない
-        // `--dev` は画面から表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
-        const args = parseOrNull(rest, { dev: { type: "boolean" }, "user-root": { type: "string" } }, io);
-        if (args === null) return EXIT_USAGE;
-        const stdout = deps.stdout ?? process.stdout;
-        if (args.dev === true) return await collectDevCommand(join(dirname(io.scriptPath), DEV_RELAY_DIR), io.stdin, stdout, runAsUser(io));
-        if (args["user-root"] !== undefined) return await collectUserCommand(args["user-root"], io.stdin, stdout);
-        const root = deps.relayRoot ?? RELAY_ROOT;
-        const info = await stat(root).catch(() => null);
-        if (info === null || !info.isDirectory()) {
-          io.err(`名前つきボリューム nd-relay が ${root} にマウントされていません`);
-          return EXIT_USAGE;
-        }
-        return await collectCommand(root, io.stdin, stdout);
-      }
-      case "install": {
-        const args = parseOrNull(rest, { yes: { type: "boolean" } }, io);
-        if (args === null) return EXIT_USAGE;
-        // 起こし直した常駐から要求が届くまで確かめる（#1129）
-        return await installCommand({ yes: args.yes === true }, io, {
-          confirmReached: (dir, sinceMs) => confirmServiceReached(dir, sinceMs, io),
-        });
-      }
-      case "uninstall": {
-        const args = parseOrNull(rest, { yes: { type: "boolean" }, purge: { type: "boolean" } }, io);
-        if (args === null) return EXIT_USAGE;
-        return await uninstallCommand({ yes: args.yes === true, purge: args.purge === true }, io);
-      }
-      case "init": {
-        const args = parseOrNull(rest, { "new-key": { type: "boolean" }, force: { type: "boolean" }, "key-storage": { type: "string" } }, io);
-        if (args === null) return EXIT_USAGE;
-        if (args.force === true && args["new-key"] !== true) {
-          io.err("--force は --new-key と一緒に使います");
-          return EXIT_USAGE;
-        }
-        const keyStorage = keyStorageOrNull(args["key-storage"], io);
-        if (keyStorage === null) return EXIT_USAGE;
-        return await initCommand(stateDir(io.platform, io.env, io.home), { newKey: args["new-key"] === true, force: args.force === true, ...keyStorage }, io);
-      }
-      case "register": {
-        const args = parseOrNull(rest, { api: { type: "string" }, "distribution-key": { type: "string" }, yes: { type: "boolean" } }, io);
-        if (args === null) return EXIT_USAGE;
-        if (args.api === undefined) {
-          io.err("--api で接続先を指定してください");
-          return EXIT_USAGE;
-        }
-        const distributionKey = args["distribution-key"];
-        return await registerCommand(stateDir(io.platform, io.env, io.home), { api: args.api, yes: args.yes === true, ...(distributionKey === undefined ? {} : { distributionKey }) }, io, {
-          version: ND_RUNTIME_VERSION,
-        });
-      }
-      case "setup": {
-        const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" }, "key-storage": { type: "string" } }, io);
-        if (args === null) return EXIT_USAGE;
-        if (args.api === undefined || args.code === undefined) {
-          io.err("--api と --code を指定してください。フロントのコマンドをそのままコピーしてください");
-          return EXIT_USAGE;
-        }
-        const keyStorage = keyStorageOrNull(args["key-storage"], io);
-        if (keyStorage === null) return EXIT_USAGE;
-        const distributionKey = args["distribution-key"];
-        return await setupCommand(
-          stateDir(io.platform, io.env, io.home),
-          { api: args.api, code: args.code, name: args.name ?? hostname(), ...(distributionKey === undefined ? {} : { distributionKey }), ...keyStorage },
-          io,
-          { version: ND_RUNTIME_VERSION },
-        );
-      }
-      case "run": {
-        const args = parseOrNull(rest, {}, io);
-        if (args === null) return EXIT_USAGE;
-        const code = await withStopSignal((signal) => runCommand(stateDir(io.platform, io.env, io.home), io, { version: ND_RUNTIME_VERSION, signal }));
-        // 裏で進めている作業（docker の子プロセスなど）を待たずに終わり、常駐サービスに新しい版を起こさせる
-        if (code === EXIT_RESTART) process.exit(code);
-        return code;
-      }
-      // 更新が自分で起こす（使い方には出さない）
-      case WATCH_COMMAND:
-        return await watchUpdate(stateDir(io.platform, io.env, io.home), io, sleep);
-      case "status": {
-        const args = parseOrNull(rest, { json: { type: "boolean" } }, io);
-        if (args === null) return EXIT_USAGE;
-        return await statusCommand(stateDir(io.platform, io.env, io.home), { json: args.json === true }, io);
-      }
-      case "pause":
-      case "resume": {
-        const args = parseOrNull(rest, {}, io);
-        if (args === null) return EXIT_USAGE;
-        const dir = stateDir(io.platform, io.env, io.home);
-        return command === "pause" ? await pauseCommand(dir, io) : await resumeCommand(dir, io);
-      }
-      case "dev-containers": {
-        if (rest[0] === "input" && rest.length === 2 && (rest[1] === "on" || rest[1] === "off")) {
-          return await devContainersInputCommand(stateDir(io.platform, io.env, io.home), rest[1] === "on", io);
-        }
-        const add = rest[0] === "add" ? rest[1] : null;
-        if (add === undefined || rest.length !== (add === null ? 0 : 2)) {
-          io.err("dev-containers か dev-containers add <名前> か dev-containers input <on|off> の形で実行してください");
-          return EXIT_USAGE;
-        }
-        return await devContainersCommand(stateDir(io.platform, io.env, io.home), add, io);
-      }
-      case "nd-doc":
-        return await ndDocCommand(rest, io);
-      case "nd-approvals":
-        return await ndApprovalsCommand(rest, io, undefined, deps.relayRoot);
-      case "nd-secret-transfer":
-        return await ndSecretTransferCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot });
-      case "session-dockerfile": {
-        if (rest.length > 1) {
-          io.err("session-dockerfile か session-dockerfile <ファイル> の形で実行してください");
-          return EXIT_USAGE;
-        }
-        return await sessionDockerfileCommand(rest[0], io);
-      }
-      case "hook-install":
-      case "hook-uninstall": {
-        const args = parseOrNull(rest, {}, io);
-        if (args === null) return EXIT_USAGE;
-        return command === "hook-install" ? await hookInstallCommand(io, deps.relayRoot) : await hookUninstallCommand(io, deps.relayRoot);
-      }
-      default:
-        io.err(command === undefined ? "コマンドを指定してください" : `未対応のコマンドです: ${command}`);
-        io.err(USAGE);
-        return EXIT_USAGE;
+    if (command === undefined || run === undefined) {
+      io.err(command === undefined ? "コマンドを指定してください" : `未対応のコマンドです: ${command}`);
+      io.err(USAGE);
+      return EXIT_USAGE;
     }
+    return await run(rest, io, deps);
   } catch (error) {
     io.err(`失敗しました: ${error instanceof Error ? error.message : String(error)}`);
     return EXIT_FAILURE;
   }
 }
+
+/** 1 つのコマンド。`rest` はコマンドの後の引数 */
+type Command = (rest: readonly string[], io: Io, deps: MainDeps) => Promise<number>;
+
+/** root で動いていても止めないコマンドか。コンテナの中では、root で Claude Code を動かすことがある */
+async function rootAllowed(command: string | undefined, io: Io, deps: MainDeps): Promise<boolean> {
+  if (command === "collect") return true;
+  const isHookSetup = command === "hook-install" || command === "hook-uninstall";
+  return isHookSetup && (await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT)) !== null;
+}
+
+/** 引数の形も root かどうかも見ずに振り分けるコマンド。hook・statusline は会話を止めないよう、失敗の文も足さない */
+const UNCHECKED = new Map<string, Command>([
+  [
+    "--version",
+    async (_rest, io) => {
+      io.out(ND_RUNTIME_VERSION);
+      return 0;
+    },
+  ],
+  [
+    "hook",
+    async (rest, io, deps) => {
+      const startedMs = Math.floor(performance.timeOrigin);
+      return await withStopSignal((signal) => hookCommand(io, deps.relayRoot, signal, { wait: rest[0] === "wait", startedMs }));
+    },
+  ],
+  ["statusline", async (rest, io, deps) => await statuslineCommand(io, deps.relayRoot, rest)],
+]);
+
+const stateDirOf = (io: Io): string => stateDir(io.platform, io.env, io.home);
+
+/** 引数を受けないコマンド。余計な引数があれば使い方を出して止める */
+const noArgs =
+  (run: (io: Io, deps: MainDeps) => Promise<number>): Command =>
+  async (rest, io, deps) =>
+    parseOrNull(rest, {}, io) === null ? EXIT_USAGE : await run(io, deps);
+
+/** `--version`・`hook`・`statusline` のほかのコマンドの振り分け。root で動いていないかは、振り分けの前に確かめる */
+const COMMANDS = new Map<string, Command>([
+  [
+    "collect",
+    async (rest, io, deps) => {
+      // 収集コンテナの中で docker exec から root で呼ばれる。状態ディレクトリ・端末キー・token に触れない
+      // `--dev` は画面から表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
+      const args = parseOrNull(rest, { dev: { type: "boolean" }, "user-root": { type: "string" } }, io);
+      if (args === null) return EXIT_USAGE;
+      const stdout = deps.stdout ?? process.stdout;
+      if (args.dev === true) return await collectDevCommand(join(dirname(io.scriptPath), DEV_RELAY_DIR), io.stdin, stdout, runAsUser(io));
+      if (args["user-root"] !== undefined) return await collectUserCommand(args["user-root"], io.stdin, stdout);
+      const root = deps.relayRoot ?? RELAY_ROOT;
+      const info = await stat(root).catch(() => null);
+      if (info === null || !info.isDirectory()) {
+        io.err(`名前つきボリューム nd-relay が ${root} にマウントされていません`);
+        return EXIT_USAGE;
+      }
+      return await collectCommand(root, io.stdin, stdout);
+    },
+  ],
+  [
+    "install",
+    async (rest, io) => {
+      const args = parseOrNull(rest, { yes: { type: "boolean" } }, io);
+      if (args === null) return EXIT_USAGE;
+      // 起こし直した常駐から要求が届くまで確かめる（#1129）
+      return await installCommand({ yes: args.yes === true }, io, {
+        confirmReached: (dir, sinceMs) => confirmServiceReached(dir, sinceMs, io),
+      });
+    },
+  ],
+  [
+    "uninstall",
+    async (rest, io) => {
+      const args = parseOrNull(rest, { yes: { type: "boolean" }, purge: { type: "boolean" } }, io);
+      if (args === null) return EXIT_USAGE;
+      return await uninstallCommand({ yes: args.yes === true, purge: args.purge === true }, io);
+    },
+  ],
+  [
+    "init",
+    async (rest, io) => {
+      const args = parseOrNull(rest, { "new-key": { type: "boolean" }, force: { type: "boolean" }, "key-storage": { type: "string" } }, io);
+      if (args === null) return EXIT_USAGE;
+      if (args.force === true && args["new-key"] !== true) {
+        io.err("--force は --new-key と一緒に使います");
+        return EXIT_USAGE;
+      }
+      const keyStorage = keyStorageOrNull(args["key-storage"], io);
+      if (keyStorage === null) return EXIT_USAGE;
+      return await initCommand(stateDirOf(io), { newKey: args["new-key"] === true, force: args.force === true, ...keyStorage }, io);
+    },
+  ],
+  [
+    "register",
+    async (rest, io) => {
+      const args = parseOrNull(rest, { api: { type: "string" }, "distribution-key": { type: "string" }, yes: { type: "boolean" } }, io);
+      if (args === null) return EXIT_USAGE;
+      if (args.api === undefined) {
+        io.err("--api で接続先を指定してください");
+        return EXIT_USAGE;
+      }
+      const distributionKey = args["distribution-key"];
+      return await registerCommand(stateDirOf(io), { api: args.api, yes: args.yes === true, ...(distributionKey === undefined ? {} : { distributionKey }) }, io, {
+        version: ND_RUNTIME_VERSION,
+      });
+    },
+  ],
+  [
+    "setup",
+    async (rest, io) => {
+      const args = parseOrNull(rest, { api: { type: "string" }, code: { type: "string" }, "distribution-key": { type: "string" }, name: { type: "string" }, "key-storage": { type: "string" } }, io);
+      if (args === null) return EXIT_USAGE;
+      if (args.api === undefined || args.code === undefined) {
+        io.err("--api と --code を指定してください。フロントのコマンドをそのままコピーしてください");
+        return EXIT_USAGE;
+      }
+      const keyStorage = keyStorageOrNull(args["key-storage"], io);
+      if (keyStorage === null) return EXIT_USAGE;
+      const distributionKey = args["distribution-key"];
+      return await setupCommand(
+        stateDirOf(io),
+        { api: args.api, code: args.code, name: args.name ?? hostname(), ...(distributionKey === undefined ? {} : { distributionKey }), ...keyStorage },
+        io,
+        { version: ND_RUNTIME_VERSION },
+      );
+    },
+  ],
+  [
+    "run",
+    noArgs(async (io) => {
+      const code = await withStopSignal((signal) => runCommand(stateDirOf(io), io, { version: ND_RUNTIME_VERSION, signal }));
+      // 裏で進めている作業（docker の子プロセスなど）を待たずに終わり、常駐サービスに新しい版を起こさせる
+      if (code === EXIT_RESTART) process.exit(code);
+      return code;
+    }),
+  ],
+  // 更新が自分で起こす（使い方には出さない）
+  [WATCH_COMMAND, async (_rest, io) => await watchUpdate(stateDirOf(io), io, sleep)],
+  [
+    "status",
+    async (rest, io) => {
+      const args = parseOrNull(rest, { json: { type: "boolean" } }, io);
+      if (args === null) return EXIT_USAGE;
+      return await statusCommand(stateDirOf(io), { json: args.json === true }, io);
+    },
+  ],
+  ["pause", noArgs(async (io) => await pauseCommand(stateDirOf(io), io))],
+  ["resume", noArgs(async (io) => await resumeCommand(stateDirOf(io), io))],
+  [
+    "dev-containers",
+    async (rest, io) => {
+      if (rest[0] === "input" && rest.length === 2 && (rest[1] === "on" || rest[1] === "off")) {
+        return await devContainersInputCommand(stateDirOf(io), rest[1] === "on", io);
+      }
+      const add = rest[0] === "add" ? rest[1] : null;
+      if (add === undefined || rest.length !== (add === null ? 0 : 2)) {
+        io.err("dev-containers か dev-containers add <名前> か dev-containers input <on|off> の形で実行してください");
+        return EXIT_USAGE;
+      }
+      return await devContainersCommand(stateDirOf(io), add, io);
+    },
+  ],
+  ["nd-doc", async (rest, io) => await ndDocCommand(rest, io)],
+  ["nd-approvals", async (rest, io, deps) => await ndApprovalsCommand(rest, io, undefined, deps.relayRoot)],
+  ["nd-secret-transfer", async (rest, io, deps) => await ndSecretTransferCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  [
+    "session-dockerfile",
+    async (rest, io) => {
+      if (rest.length > 1) {
+        io.err("session-dockerfile か session-dockerfile <ファイル> の形で実行してください");
+        return EXIT_USAGE;
+      }
+      return await sessionDockerfileCommand(rest[0], io);
+    },
+  ],
+  ["hook-install", noArgs(async (io, deps) => await hookInstallCommand(io, deps.relayRoot))],
+  ["hook-uninstall", noArgs(async (io, deps) => await hookUninstallCommand(io, deps.relayRoot))],
+]);
 
 /** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる） */
 async function withStopSignal(run: (signal: AbortSignal) => Promise<number>): Promise<number> {
