@@ -47,7 +47,7 @@ flowchart LR
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | [コンテナ](session-containers.md) を作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
+| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) |
 | 承認の行を確かめる | `src/approvals-preview.ts`・`session/session.sh` | コンテナの中の [`nd-approvals`](#承認の行を確かめる) |
 | バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
@@ -163,7 +163,7 @@ sequenceDiagram
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときだけ、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
 | `claude` | [tmux の設定](#セッションの端末) と [hook の元になる nd ランタイム](machine-inputs.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claude_login_required`・`claude_failed` |
 
-相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
+相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。[GitHub の仲立ち](work-repository.md#github-の仲立ち) も、このラベルでミッションのセッションを見分ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
 
 使用するチームの写しに無い指示は、段階に進まず `team_not_enabled` の失敗にする。
 
@@ -365,10 +365,9 @@ F8 を押すと、つないだ端末が tmux から離れ、その場で会話�
 | --- | --- |
 | 始める | 初回はイメージの組み立てに、macOS で約 2 分、Linux で 78 秒。2 回目からは、始めてから Claude Code が起動するまで 10〜30 秒。イメージは展開して 1.7 GB、そのうち土台が 0.9 GB |
 | `docker compose` を使うテスト | 両方で、`/work` のマウント・`localhost` のポート・`compose run` が動いた。Linux では、2 つのセッションが同じポートを同時に使えた |
-| 停止して再開 | 両方で、前の発言を持ったまま会話が続き、スーパーバイザーも同じホスト名で起動し直した |
-| 落ちた後（`docker kill`）の再開 | Linux で、会話・スーパーバイザー・サイドカーの Docker が続いた |
+| 停止して再開 | 両方で、前の発言を持ったまま会話が続き、スーパーバイザーも同じホスト名で起動し直した。Linux では `docker kill` の後も同じで、サイドカーも続いた |
 | 未保存の変更がある削除 | macOS で、数を返して消さず、同じ数を確かめた後だけ消した |
 | サイドカーからの脱出 | Linux で、`--privileged` のコンテナは起動できず、`/` のマウントに見えるのはサイドカーの中だけだった |
 | メモリ | Linux で何も流していないとき、セッションのコンテナが約 155 MB、サイドカーが 40〜98 MB |
 
-Ubuntu の検証機は、利用者の名前空間を AppArmor で止めない設定だった。止める設定のままの Ubuntu では確かめていない。
+利用者の名前空間を AppArmor で止める設定のままの Ubuntu では、確かめていない。

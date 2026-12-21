@@ -203,7 +203,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
 
-  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers] = await Promise.all([
+  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
     local.hasInputs(deps.db, auth.machineId, nowMs),
     local.hasAuthLogins(deps.db, auth.machineId, nowMs),
@@ -214,6 +214,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     local.hasNdfSettingChanges(deps.db, row, nowMs),
     local.hasSecretScans(deps.db, auth.machineId, nowMs),
     local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
+    local.hasGithubRequests(deps.db, auth.machineId, nowMs),
   ]);
   return {
     kind: "ok",
@@ -232,6 +233,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(ordersWanted.length === 0 ? {} : { queue_orders_wanted: ordersWanted }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),
+      ...flagged("has_github_requests", hasGithubRequests),
       ...flagged("has_secret_transfers", hasSecretTransfers),
       ...activeReply,
       ...given("feature_flags", featureFlags),

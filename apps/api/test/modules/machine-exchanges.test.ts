@@ -33,6 +33,7 @@ const CASES: readonly Case[] = [
   { route: "session_handoffs/get", body: CONTAINER, reply: '{"handoff":null,"request_interval_seconds":60}', reasons: ["handoff_unavailable"], targets: [idOf("ses")] },
   { route: "auth_logins/list", body: {}, reply: '{"logins":[],"request_interval_seconds":60}' },
   { route: "auth_reports/create", body: { reports: [], statuses: [] }, reply: '{"results":[],"request_interval_seconds":60}' },
+  { route: "github_requests/update", body: { asks: [], results: [], writes: [] }, reply: '{"grants":[],"publications":[],"request_interval_seconds":60}', targets: ["mch_01890a5d-ac96-774b-bcce-000000000001"] },
   { route: "runtime_updates/create", body: {}, reply: '{"release":null,"wanted":null,"request_interval_seconds":60}' },
   { route: "ndf_setting_reports/create", body: { reading: READING }, reply: '{"result":"recorded","definitions_wanted":true,"request_interval_seconds":60}' },
   { route: "ndf_settings/list", body: {}, reply: '{"user":null,"changes":[],"request_interval_seconds":60}' },

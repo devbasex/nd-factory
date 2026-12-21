@@ -3,7 +3,7 @@ import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditRow, type AuditSetting } from "@nd-factory/contracts/rows/audit";
+import { auditCodec, type AuditGithub, type AuditRow, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
@@ -57,6 +57,8 @@ export type AuditEntry = {
   // ndf設定の変更の要素だけが持つ
   readonly setting?: AuditSetting;
   readonly settings?: readonly AuditSetting[];
+  // GitHub の仲立ちの記録の要素だけが持つ
+  readonly github?: AuditGithub;
 };
 
 // まだ利用者へ結んでいない人（newcomer）が利用者を作った要素（sessions.create の初回）の記録の主体。作った利用者の人の主体に替え、
@@ -145,6 +147,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.itemIndex === null ? {} : { item_index: entry.itemIndex }),
     ...(entry.setting === undefined ? {} : { setting: entry.setting }),
     ...(entry.settings === undefined ? {} : { settings: entry.settings }),
+    ...(entry.github === undefined ? {} : { github: entry.github }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,
