@@ -52,6 +52,7 @@ import {
   type SocketMessage,
   type WantedApproval,
 } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionCommands, SessionSkill } from "@nd-factory/contracts/session-commands";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, type BrowserApproval, type DevContainer, isSessionContainer, NDF_AUTHS_MAX, NDF_PC_PLACE, OPEN_QUESTIONS_MAX, PLACES_MAX, SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { createClock } from "@nd-factory/core/clock";
@@ -127,6 +128,7 @@ import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
+import { commandsOf, skillsOfReads } from "./session-commands.ts";
 import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
@@ -481,6 +483,18 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let lastSweepTriedAtMs: number | null = null;
   /** 送る対象の会話ログ。同じ手元の会話では、前の会話ログ（`containerDraining`）の残りを先に送る */
   const allConvs = (): Conv[] => [...containerDraining, ...(containerScan?.convs ?? [])];
+  /** 会話（keyOf）ごとの、会話ログの最後の `skill_listing` の行の Skill と、最後に送れた使える命令（JSON。メモリ）。起こし直した後は、サーバーが前の値を残す */
+  const sessionSkills = new Map<string, SessionSkill[]>();
+  const sentCommands = new Map<string, string>();
+  /** 会話の使える命令のうち、まだ送れていないもの。送るものが無ければ undefined */
+  const unsentCommandsOf = (notice: SessionNotice): SessionCommands | undefined => {
+    const commands = commandsOf(notice, sessionSkills.get(noticeKey(notice)));
+    return commands === null || sentCommands.get(noticeKey(notice)) === JSON.stringify(commands) ? undefined : commands;
+  };
+  /** この回に読めた会話ログの増えた分から、本体の会話の最後の Skill を覚える。会話ログを頭から読み直さない */
+  const noteSkills = (reads: CollectResult["reads"]): void => {
+    for (const { containerId, sessionId, skills } of skillsOfReads(reads, allConvs())) sessionSkills.set(keyOf(containerId, sessionId), skills);
+  };
   /** status のうち、最後に送った値から変わったもの */
   const pendingStatuses = (): ChangedStatus[] =>
     (containerScan?.statuses ?? []).filter((s) => sentStatuses.find((r) => r.container_id === s.containerId && r.session_id === s.sessionId)?.sha256 !== s.sha256);
@@ -1180,7 +1194,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       devInput !== sentDevInput ||
       waitingNow() !== sentWaiting ||
       endedSessions().length > 0 ||
-      reportedAll().some((notice) => isUnreported(notice) && !isBlocked(notice.containerId, notice.sessionId));
+      reportedAll().some((notice) => (isUnreported(notice) || unsentCommandsOf(notice) !== undefined) && !isBlocked(notice.containerId, notice.sessionId));
     return {
       lastRequestAtMs,
       lastRequestKind,
@@ -1348,6 +1362,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const containerName = names.get(noticeKey(notice));
       const state = sessionStateOf(notice, readAt);
       const previous = notice.continues?.at(-1);
+      const commands = isGone(notice) ? undefined : unsentCommandsOf(notice);
       return {
         container_id: notice.containerId,
         ...(containerName === undefined ? {} : { container_name: containerName }),
@@ -1359,6 +1374,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         ...(questions.length === 0 ? {} : { open_questions: questions }),
         ...(state === undefined ? {} : { state }),
         ...(previous === undefined ? {} : { continues: previous }),
+        ...(commands === undefined ? {} : { commands }),
       };
     });
     const sessions = quiet ? [] : [...blocked, ...ended, ...present].slice(0, SESSIONS_MAX);
@@ -1416,6 +1432,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       for (const conv of previousConvs) conv.fetched = null;
     } else {
       await rescanContainers(previousConvs, devIds, devReads, reads);
+      noteSkills(reads);
     }
     await sweepIfDue();
   };
@@ -1602,7 +1619,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     // 終わったと知らせた後に消えたファイルの分は、もう覚えておかない。セッションのコンテナがある間は、再開の途中で止まったことを知らせる先として、最後の会話だけを残す
     const kept = ({ session }: ReportedSession): boolean =>
       isSessionContainer(session.container_id) && (containers === undefined || containers.sessions?.some((s) => s.session_id === session.container_id) === true) && lastOrganizerOf(session.container_id)?.session.session_id === session.session_id;
-    for (const one of vanished()) if (one.session.state?.kind === "ended" && !kept(one)) reported.delete(keyOf(one.session.container_id, one.session.session_id));
+    for (const one of vanished()) {
+      if (one.session.state?.kind !== "ended" || kept(one)) continue;
+      const key = keyOf(one.session.container_id, one.session.session_id);
+      reported.delete(key);
+      sessionSkills.delete(key);
+      sentCommands.delete(key);
+    }
     const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));
     for (const session of body.sessions) {
       const key = keyOf(session.container_id, session.session_id);
@@ -1610,6 +1633,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       const blocked = isBlocked(session.container_id, session.session_id);
       // 知らせ終えた手元の様子が無い会話は、止まりが解けたときに知らせ直す
       const next = { session, signature: notice === undefined || blocked ? "" : signatureOf(notice) };
+      if (session.commands !== undefined) sentCommands.set(key, JSON.stringify(session.commands));
       reported.set(key, next);
       if (notice === undefined && !blocked && !kept(next)) reported.delete(key);
     }
