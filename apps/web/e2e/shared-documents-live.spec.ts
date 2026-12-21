@@ -67,7 +67,7 @@ test("押すまでスクリプトは動かず、押した間だけ動く。文�
   await live.getByRole("button", { name: "切り替え" }).click();
   await expect(live.locator("#out")).toHaveText("案 B");
   const bar = page.getByText(`「${TITLE}」が動いています`);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, (document.querySelector(".nd-panels .nd-body") ?? document.documentElement).scrollHeight));
   await expect(bar).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole("button", { name: "止める" }).click();

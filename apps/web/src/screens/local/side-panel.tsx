@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
@@ -132,8 +132,14 @@ export function SidePanel({
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const host = useContext(SidePanelHostContext);
+  const slot = useContext(SidePanelHostContext);
   const panel = useRef<HTMLElement>(null);
+  const closing = useRef(onClose);
+  closing.current = onClose;
+  // パネルの配置で描く幅では、開いている間だけ配置に補助パネルを出す。中のフォーカスを移す前（useEffect の前）に出す
+  useLayoutEffect(() => slot?.open(() => closing.current()), [slot]);
+  // エディターを広げた形（&wide=1）は、パネルの配置では補助パネルの組を最大化する
+  useLayoutEffect(() => slot?.wide(wide), [slot, wide]);
   const moves = useRef(!stay);
   const toTab = useRef(tabFocus);
   // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない。初めから開いたときは、入力の途中かもしれないので移さない。
@@ -157,7 +163,8 @@ export function SidePanel({
   };
   const content = (
     <>
-      <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" />
+      {/* パネルの配置では、幅は配置の境目で変える */}
+      {slot === null ? <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" /> : null}
       <aside ref={panel} id={PANEL_ID} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind} data-wide={wide}>
         <header className="nd-panel-head">
           <div className="nd-panel-tabs" role="tablist" aria-label={t("local.sidePanel.name")} onKeyDown={onKeyDown}>
@@ -189,5 +196,5 @@ export function SidePanel({
       </aside>
     </>
   );
-  return host === null ? content : createPortal(content, host);
+  return slot === null ? content : createPortal(content, slot.host);
 }

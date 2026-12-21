@@ -6,7 +6,9 @@ import { routePath } from "../routes/route-table.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { Icon } from "./button.tsx";
 import { HostSlot, SidePanelHostContext, usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { PanelLayout } from "../screens/frame/panel-layout.tsx";
+import { createPanelDock, PanelDockContext, PanelLayout } from "../screens/frame/panel-layout.tsx";
+import { keptPanelWidth } from "../screens/local/panel-width.ts";
+import type { PanelKindId } from "./panels.ts";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
 
@@ -27,8 +29,8 @@ export type AppFrameProps = {
   account?: ReactNode;
   // 左ペイン（セッションの一覧とアカウント欄）
   side: ReactNode;
-  // 左ペインの開閉と幅（px）。スマートフォンの幅では CSS が使わない
-  sidePane: { open: boolean; width: number; setWidth: (width: number) => void };
+  // 左ペインの開閉と幅（px）。スマートフォンの幅では CSS が使わない。パネルの配置では、開いている間だけセッションのパネルを出し、幅は初めの配置の大きさにだけ使う
+  sidePane: { open: boolean; width: number; setWidth: (width: number) => void; toggle: () => void };
   // 左ペインの上端に置く、開閉する操作。閉じている間は、これだけを本文の左の細い列に残す
   sideControls: ReactNode;
   // 下端の帯。出す値が無ければ null
@@ -52,6 +54,15 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
   const chat = mode === "chat";
   const paneled = useMedia(PANELS_MEDIA) && chat;
   const hosts = usePanelHosts();
+  const [dock] = useState(createPanelDock);
+  const [sideSlot] = useState(() => ({ host: hosts.side, open: dock.openSide, wide: dock.wideSide }));
+  // パネルを閉じる。左ペインは今の閉じ方にし、フォーカスを細い列の開くボタンへ移す。補助パネルは URL から外す
+  const closePanel = (kind: PanelKindId) => {
+    if (kind === "session") {
+      sidePane.toggle();
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.nd-side [data-part="side-toggle"]')?.focus());
+    } else if (kind === "side") dock.state.sideClose?.();
+  };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
   const body = (
@@ -64,6 +75,7 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
   );
   const drawn = !paneled || placed;
   return (
+    <PanelDockContext value={paneled ? dock : null}>
     <div className="nd-frame" data-mode={mode} data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
@@ -100,7 +112,19 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
         // 左ペインと会話（と補助パネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
         <>
           {paneled ? (
-            <PanelLayout hosts={hosts} onPlaced={() => setPlaced(true)} />
+            <>
+              {/* 左ペインを閉じている間は、開くボタンだけの細い列を配置の外に置く */}
+              {sidePane.open ? null : <HostSlot host={hosts.session} />}
+              <PanelLayout
+                hosts={hosts}
+                dock={dock}
+                sessionOpen={sidePane.open}
+                widths={{ session: sidePane.width, side: keptPanelWidth("queue") }}
+                onClose={closePanel}
+                onSessionWidth={sidePane.setWidth}
+                onPlaced={() => setPlaced(true)}
+              />
+            </>
           ) : (
             <>
               <HostSlot host={hosts.session} />
@@ -112,17 +136,21 @@ export function AppFrame({ view, mode, modeSwitch, teams, search, waiting, accou
                 <div className="nd-side" id="side">
                   <div className="nd-side-controls">{sideControls}</div>
                   {side}
-                  <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
+                  {/* パネルの配置では、幅は配置の境目で変える */}
+                  {paneled ? null : (
+                    <SideDivider side="left" labelKey="frame.side.resize" controls="side" width={width} range={SIDE_WIDTH} onDrag={setDragging} onWidth={sidePane.setWidth} onReset={() => sidePane.setWidth(SIDE_WIDTH.default)} />
+                  )}
                 </div>,
                 hosts.session,
               )
             : null}
-          {drawn ? createPortal(<SidePanelHostContext value={paneled ? hosts.side : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
+          {drawn ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
         </>
       ) : (
         body
       )}
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}
     </div>
+    </PanelDockContext>
   );
 }

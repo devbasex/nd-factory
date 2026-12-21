@@ -27,7 +27,7 @@ export type Candidate = {
   // セッションの短いセッション ID の番号。付いていないセッションとほかの候補には無い
   shortId?: number;
   // 移る先の URL か、その場で開くもの・切り替えるもの。teamList は、そのチームのセッションの一覧
-  go: { to: string } | { open: "newSession" } | { teamList: string } | { toggle: "side" };
+  go: { to: string } | { open: "newSession" } | { teamList: string } | { toggle: "side" } | { layout: "reset" };
 };
 
 type Team = { team_id: string; name: string };
@@ -42,6 +42,8 @@ export type CandidateSource = {
   sideOpen: boolean | null;
   // 会話へ移るときに残す URL の後ろの値
   search: string;
+  // パネルの配置を描いているか（1024 px 以上）。偽の間は「初めの配置に戻す」を出さない
+  layout?: boolean;
 };
 
 const servedOnly = (items: readonly { id: string; title: MessageKey }[]) => items.filter(({ id }) => itemServed(id));
@@ -73,7 +75,7 @@ const withQuery = (path: string, query: Readonly<Record<string, string>>): strin
 const join = (parts: readonly (string | null)[]): string => parts.filter((part) => part !== null && part !== "").join(" ・ ");
 
 /** 選んだチームの候補のすべて。席の無いチームのプロジェクトと設定は入れず、チームの分からない会話は「すべてのチーム」のときだけ入れる */
-export function candidatesOf({ feed, teamId, owned, sideOpen, search }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
+export function candidatesOf({ feed, teamId, owned, sideOpen, search, layout = false }: CandidateSource, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): readonly Candidate[] {
   const chosen = (id: string | null) => teamId === null || id === teamId;
   const teams = [...(feed.teams ?? [])].filter((team) => chosen(team.team_id)).sort(byNameOrder);
   const teamNames = new Map(teams.map((team) => [team.team_id, team.name]));
@@ -139,6 +141,7 @@ export function candidatesOf({ feed, teamId, owned, sideOpen, search }: Candidat
     { id: "action:approvals", kind: "action", label: t("nav.waitingList"), detail: "", go: { to: routePath("R16") } },
     { id: "action:past-sessions", kind: "action", label: t(titleKeyOf("R25")), detail: "", go: { to: routePath("R25") } },
     ...(sideOpen === null ? [] : [{ id: "action:toggle-side", kind: "action", label: t(sideOpen ? "frame.side.close" : "frame.side.open"), detail: "", go: { toggle: "side" } } satisfies Candidate]),
+    ...(layout ? [{ id: "action:reset-layout", kind: "action", label: t("frame.panels.reset"), detail: "", go: { layout: "reset" } } satisfies Candidate] : []),
   ];
 }
 

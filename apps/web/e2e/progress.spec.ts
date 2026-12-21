@@ -64,7 +64,7 @@ async function open(page: Page, at: number | null, queue: ReturnType<typeof runO
 test("会話の末尾を見ている状態で、実行中の件数と今の工程が見え、工程が進むと操作なしで変わる", async ({ page }) => {
   const world = await open(page, 2);
   await expect(band(page)).toContainText("実行中 1");
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  await expect.poll(() => page.evaluate(() => (document.querySelector(".nd-panels .nd-body")?.scrollTop ?? window.scrollY))).toBeGreaterThan(1000);
   // 広い幅では行のラベル（工程の ID と進み）を、ツールチップで工程の名前を読む（#1674）
   const step = isWide(page) ? row(page).locator(".nd-run-label") : band(page).locator('[data-part="band-step"]');
   if (isWide(page)) {
@@ -173,11 +173,13 @@ test("古い版の知らせが留まっている間も、会話の末尾で、�
   await page.reload();
   await expect(page.locator("main .nd-chat-flow")).toContainText("発言 39");
   await expect(page.locator(".nd-update")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  await expect.poll(() => page.evaluate(() => (document.querySelector(".nd-panels .nd-body")?.scrollTop ?? window.scrollY))).toBeGreaterThan(1000);
   const edges = () =>
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-      return [box(".nd-header").top, box(".nd-update").top - box(".nd-header").bottom, box(".nd-queue-band").top - box(".nd-update").bottom].map(Math.round);
+      // パネルの配置（1024 px 以上）では、知らせは会話のパネルのタブの列のすぐ下に留まる
+      const above = document.querySelector(".nd-panels .dv-groupview:has(.nd-update) > .dv-tabs-and-actions-container")?.getBoundingClientRect().bottom ?? box(".nd-header").bottom;
+      return [box(".nd-header").top, box(".nd-update").top - above, box(".nd-queue-band").top - box(".nd-update").bottom].map(Math.round);
     });
   await expect.poll(edges).toEqual([0, 0, 0]);
 });

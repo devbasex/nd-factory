@@ -22,9 +22,10 @@ covers:
   - "apps/web/src/app/service-version.ts"
   - "apps/web/src/dummy/**"
   - "apps/web/src/i18n/**"
-  - "apps/web/src/screens/frame/**"
+  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-hosts.tsx|kept-layout.ts)"
   - "apps/web/src/screens/shared/error-boundary.tsx"
-  - "apps/web/src/ui/**"
+  - "apps/web/src/ui/!(panels.ts|panel-body.ts)"
+  - "apps/web/src/ui/themes/**"
 ---
 # 画面の土台
 
@@ -223,13 +224,7 @@ flowchart TB
 
 ### パネルの配置
 
-[パネルの配置](../panel-layout.md) の初めの配置を、チャットモードの枠で 1024 px 以上に限って描く。左ペイン・会話・補助パネルを Dockview の 3 つのパネルに置く。
-
-- **`dockview-react` の無償の部分（MIT）だけを使う**。境目の矢印キーの処理は無償の部分に無いので、今の分割線（`ui/side-divider.tsx`）の処理を当てる
-- **パネルの種類と初めの配置は `ui/panels.ts` の表に置く**。並びと幅は今の枠のまま
-- **中身はパネルの外の描き先へ portal で描き、描き先だけを枠か Dockview のパネルへ付け替える**（`screens/frame/panel-hosts.tsx`）。幅が 1024 px を跨いでも作り直さず、会話の状態とフォーカスが残る。付け終えるまで中身を描かない。描いた直後に大きさを測る部品が、文書の外で測るためである
-- **並べ方と幅は、パネルを動かせるようにするまで今の枠の格子が決める**。`ui.css` の `.nd-panels-root` が Dockview の箱を並べ方に足さず（`display: contents`）、境目とタブの列を出さない。ドラッグも止める。見た目と e2e を変えずに入れ替えられる
-- **枠の色は `ui.css` の `.nd-panels` で色のトークンへ当てる**。明暗と[配色テーマ](#配色テーマ)に従う。パネルの間の線は `--dv-separator-border` で引く。CSP は緩めない
+[パネルの配置](../panel-layout.md) を、チャットモードの枠で 1024 px 以上に限って描く。左ペイン・会話・補助パネルを Dockview の 3 つのパネルに置き、ページはスクロールせず、中身はパネルの中の欄でスクロールする。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。
 
 ## 国際化
 
