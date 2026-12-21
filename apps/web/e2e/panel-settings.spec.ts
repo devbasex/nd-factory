@@ -90,8 +90,8 @@ test("今の設定の URL（?item= など）を直に開くと、設定のパネ
     await page.goto(`${DUMMY}${path}`);
     await expect(settings(page).locator(`.nd-settings[data-settings="${tabOf}"]`)).toBeVisible();
     if (item !== null) await expect(itemBody(page, item)).toBeVisible();
-    // 設定のパネルは会話の組のタブに開き、URL は開いたまま変えない
-    await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "settings"]]);
+    // 設定のパネルは会話の組のタブに開き、URL は開いたまま変えない。開いた会話が無いので、会話の組には案内のページを置く
+    await expect.poll(() => groups(page)).toEqual([["session"], ["page", "settings"]]);
     expect(pathOf(page)).toBe(path);
   }
 });

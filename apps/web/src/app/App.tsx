@@ -12,7 +12,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ApiSender, sameSession } from "../offline/api-transport.ts";
 import { WITHDRAW } from "../offline/conversation.ts";
 import type { Connectivity } from "../offline/connectivity.ts";
-import { movedPath, type RouteDef, type RouteId, routePath } from "../routes/route-table.ts";
+import { movedPath, type RouteDef, type RouteId, routePath, ROUTES } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
 import { ApprovalDetailScreen } from "../screens/approval-detail.tsx";
 import { ApprovalsScreen } from "../screens/approvals.tsx";
@@ -26,7 +26,7 @@ import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
 import { PastSessionsScreen } from "../screens/local/past-sessions.tsx";
 import { SessionMarksContext, useSessionMarks } from "../screens/local/session-marks.ts";
 import { SessionCleanupContext, SessionKeptNotice, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
-import { type ListMode, SessionNav } from "../screens/local/session-nav.tsx";
+import { type ListMode, SessionNav, sessionNameOf } from "../screens/local/session-nav.tsx";
 import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
@@ -52,12 +52,13 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { PANELS_MEDIA } from "../ui/panels.ts";
+import { chatPanelId, PANELS_MEDIA } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
+import type { SessionIds } from "../ui/panels.ts";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
@@ -491,6 +492,26 @@ function GuardedScreen({ route, io, reload, children }: { route: RouteDef; io: S
   );
 }
 
+// 会話のルート（R17）。パネルの配置のチャットのタブは、URL の外でこのルートの部品を描く
+const SESSION_ROUTE = ROUTES.find((route) => route.id === "R17")!;
+
+/**
+ * チャットのタブ（パネルの配置で描く幅。docs/nd-factory/panel-layout.md の「セッションのタブ」）の 1 つの会話。
+ * URL の会話を描く R17 の部品と同じクライアント・枠の値・読み直しの境目で、タブの会話を描く
+ */
+function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: ReadyState; io: ScreenIo; ids: SessionIds }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  const source = useContext(FrameSourceContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
+  const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
+  return (
+    <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
+      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+    </GuardedScreen>
+  );
+}
+
 // 左ペインを横に並べる幅（ui.css の区切りと同じ）
 const PANED = "(min-width: 640px)";
 
@@ -526,6 +547,7 @@ function SessionCleanupProvider({ deps, state, children }: { deps: AppDeps; stat
 }
 
 function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
+  const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
   const { search } = useLocation();
@@ -567,6 +589,10 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     );
   };
   const chatRoute = panels.chat?.route.id ?? route.id;
+  // 会話の組で見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
+  const talk = panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params);
+  // ページのタブに描く中身。パネルの配置では会話をチャットのタブが描くので、ページには描かない
+  const pageShown = paneled && talk !== null ? null : panels.chat;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
   const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
   const teamId = seatedTeam(feed, choice.teamId);
@@ -638,8 +664,19 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           account={paned ? account : null}
         />
       }
-      bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params))} />}
+      bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, talk)} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
+      sessions={{
+        current: talk,
+        // 設定のパネルにフォーカスがある間も、前に見ていた会話は開いたときの URL（?panel= など）のまま描く
+        render: (ids) => (
+          <PanelLocation location={panels.chatKept && talk !== null && chatPanelId(talk) === chatPanelId(ids) ? panels.chat!.location : null}>
+            <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />
+          </PanelLocation>
+        ),
+        nameOf: (ids) => sessionNameOf(feed.rows, ids, i18n),
+        pageTitle: i18n.t(pageShown?.route.titleKey ?? "routes.home.title"),
+      }}
       banner={
         <>
           {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
@@ -649,7 +686,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}
     >
-      {panels.chat === null ? <NoConversation /> : screenOf(panels.chat, panels.chatKept)}
+      {pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
     </NewSessionWriterContext>
     </SettingsPlaceContext>
@@ -667,7 +704,7 @@ function SettingsOffline() {
   );
 }
 
-// 設定のパネルを URL から直に開き、会話の組に前に開いた中身が無いときの会話の組。会話のタブを選ぶと、最初のページ（最後に開いた会話）へ移る
+// 設定のパネルを URL から直に開き、会話の組に開いているチャットのタブも前に開いた中身も無いときのページのタブ。そのタブを選ぶと、最初のページ（最後に開いた会話）へ移る
 function NoConversation() {
   const { t } = useI18n();
   return (

@@ -14,7 +14,7 @@ import { SEND_AT_FILE } from "../src/client.ts";
 import { createDeviceKey } from "../src/keystore.ts";
 import { writeState } from "../src/state.ts";
 import { type MachineServer, startMachineServer } from "./fixtures/machine-server.ts";
-import { MACHINE_ID, TOKEN } from "./support.ts";
+import { FAKE_NODE_DIST, MACHINE_ID, TOKEN } from "./support.ts";
 
 // 束ねた実物の nd ランタイムを、常駐サービスの役のテストが起こし、偽の API から新しい版を受けて入れ替わるまでを通す（#700）。
 // docker と本物の常駐サービスには触れない（PATH を空のディレクトリにする）
@@ -38,7 +38,7 @@ it.skipIf(process.platform !== "linux")("束ねた実物が、求めた更新を
   const dir = join(root, "xdg", "nd-runtime");
   const script = join(dir, "nd-runtime.mjs");
   await mkdir(join(root, "bin"));
-  await bundle({ outfile: script });
+  await bundle({ outfile: script, nodeDist: FAKE_NODE_DIST });
   const old = await readFile(script, "utf8");
   const version = spawnSync(process.execPath, [script, "--version"], { encoding: "utf8" }).stdout.trim();
   const updated = old.replaceAll(`"${version}"`, '"9999.101.0"');

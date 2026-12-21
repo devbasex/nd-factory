@@ -22,10 +22,11 @@ covers:
   - "apps/web/src/app/service-version.ts"
   - "apps/web/src/dummy/**"
   - "apps/web/src/i18n/**"
-  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-dock.ts|panel-hosts.tsx|kept-layout.ts|panel-routes.ts)"
+  - "apps/web/src/screens/frame/!(panel-layout.tsx|panel-dock.ts|panel-hosts.tsx|kept-layout.ts|panel-routes.ts|session-tabs.ts|session-tab.ts)"
   - "apps/web/src/screens/shared/error-boundary.tsx"
-  - "apps/web/src/ui/app-frame.tsx"
   - "apps/web/src/ui/!(panels.ts|panel-body.ts)"
+  - "apps/web/src/ui/app-frame.tsx"
+  - "apps/web/src/ui/ui.css"
   - "apps/web/src/ui/themes/**"
 ---
 # 画面の土台
@@ -225,7 +226,7 @@ flowchart TB
 
 ### パネルの配置
 
-[パネルの配置](../panel-layout.md) を、1024 px 以上に限って描く。左ペイン・会話・補助パネルを Dockview のパネルに置き、ページはスクロールせず、中身はパネルの中の欄でスクロールする。設定（R14・R19・R9・R23）は会話の欄に置き換えず、会話の組のタブ（[設定のパネル](panel-layout.md#設定のパネル)）に開き、会話を描き続ける。Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)）。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。
+[パネルの配置](../panel-layout.md) を、1024 px 以上に限って描く。左ペイン・会話・補助パネルを Dockview のパネルに置き（会話はセッションごとのチャットのタブ、会話のほかのルートはページのタブ）、ページはスクロールせず、中身はパネルの中の欄でスクロールする。設定（R14・R19・R9・R23）は会話の欄に置き換えず、会話の組のタブ（[設定のパネル](panel-layout.md#設定のパネル)）に開き、チャットのタブを残す。Dockview は 1024 px 以上でだけ遅れて読み込む（[束ねた JS の量](../panel-layout.md#束ねた-js-の量)）。作りは [パネルの配置の作り](panel-layout.md) にある。枠の色は `ui.css` の `.nd-panels` で色のトークンへ当て、明暗と[配色テーマ](#配色テーマ)に従う。
 
 ## 国際化
 
@@ -372,7 +373,7 @@ Chrome がインストールできると判じる条件と、nd-factory の値�
 | 操作の記録・使える量 | 監査ログ・実行者・操作元・利用量 | 操作の記録・主体・入口・使える量 |
 | 入力の途中の内容・送っていない操作・処理の途中のものを、残さずに消すこと | 破棄。確認の題は「この操作を破棄しますか」のように、何を破棄するかを書く | 捨てる（くだけた言い方で、フロントのほかの所の「破棄」と語が分かれるため） |
 
-「順番待ち」は、スロットの空きを待つ Issue だけに使う。キューの Issue と、`ndf run` に渡してまだ始まっていない Issue がこれに当たる。先に終わるべき Issue を待つものは「前工程待ち」にする。本文の着手の条件を待つものは、人の作業が残れば行に出さず（その確認は [確認の Issue](local-conversation.md#確認の-issue) の行で順番待ちに「確認」と添えて出す）、残らなければ「着手の条件待ち」にする（[組の分け方](local-conversation.md#進捗と実行の詳細)）。セッションが次の指示を待つ状態は「指示待ち」にする。同じ語だと、待っているのが人なのかスロットなのかが分からない。「待機」は、セッションの [待機モード](session-restarts.md#待機モード設計の承認を待つ) だけに使う。
+「順番待ち」は、スロットの空きを待つ Issue だけに使う。キューの Issue と、`ndf run` に渡してまだ始まっていない Issue がこれに当たる。先に終わるべき Issue を待つものは「前工程待ち」にする。本文の着手の条件を待つものは、人の作業が残れば行に出さず（その確認は [確認の Issue](local-conversation.md#確認の-issue) の行で順番待ちに「確認」と添えて出す）、残らなければ「着手の条件待ち」にする（[組の分け方](local-conversation.md#進捗と実行の詳細)）。セッションが次の指示を待つ状態は「指示待ち」にする。同じ語だと、待っているのが人なのかスロットなのかが分からない。「待機」は、セッションの [待機モード](session-restarts.md#待機モード) だけに使う。
 
 並べて出す状態の名前は、「停止」「完了」「取り下げ済み」のように形をそろえ、文にしない。1 つだけ単独で出る文には、何を待つのか・何が起きたのかを省かずに書く。
 

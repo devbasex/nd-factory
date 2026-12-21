@@ -9,7 +9,7 @@ import { HostSlot, SidePanelHostContext, usePanelHosts } from "../screens/frame/
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
 import type { PanelLayout as PanelLayoutComponent } from "../screens/frame/panel-layout.tsx";
 import { keptPanelWidth } from "../screens/local/panel-width.ts";
-import { type PanelKindId, PANELS_MEDIA } from "./panels.ts";
+import { PANELS_MEDIA, type SessionIds, type TalkTarget } from "./panels.ts";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
 
@@ -37,6 +37,9 @@ export type AppFrameProps = {
   banner?: ReactNode;
   // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」）。パネルの配置で描かない幅では、URL が設定を指す間だけ children の代わりに描く
   settings?: SettingsPanel | null;
+  // チャットのタブ（パネルの配置で描く幅だけで使う）。current は会話の組で見ている会話で、会話のほかのルートでは null。設定のパネルにフォーカスがある間は、前に見ていた会話のままにする。
+  // render は 1 つの会話を描き、nameOf はタブの題と入力欄の「（名前）へ送る」に出すセッションの名前を引く。pageTitle はページのタブの題
+  sessions?: { current: SessionIds | null; render: (ids: SessionIds) => ReactNode; nameOf: (ids: SessionIds) => string | null; pageTitle: string };
   children: ReactNode;
 };
 
@@ -45,9 +48,11 @@ type SettingsPanel = {
   // 中身。閉じていれば null
   body: ReactNode;
   // 今の URL が指すパネル
-  focus: "chat" | "settings";
-  onFocus: (kind: "chat" | "settings") => void;
-  onClose: () => void;
+  focus: "talk" | "settings";
+  // 人がタブを選んだ。target は選んだタブ
+  onFocus: (target: TalkTarget | "settings") => void;
+  // 設定のタブを閉じた。next は、その後に見る会話の組のタブ
+  onClose: (next: TalkTarget) => void;
 };
 
 // パネルの配置（Dockview、gzip で約 100 KiB）は、配置を使う幅でだけ遅れて読み込む。スマートフォンの幅の初めの読み込みに足さない
@@ -59,7 +64,7 @@ if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) 
 const PanelLayout = lazy(loadPanelLayout);
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
-export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, settings = null, children }: AppFrameProps) {
+export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, settings = null, sessions, children }: AppFrameProps) {
   const { t } = useI18n();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。画面の中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
@@ -70,12 +75,11 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
   const [dock] = useState(createPanelDock);
   const [sideSlot] = useState(() => ({ host: hosts.side, open: dock.openSide, wide: dock.wideSide }));
   // パネルを閉じる。左ペインは今の閉じ方にし、フォーカスを細い列の開くボタンへ移す。補助パネルは URL から外す
-  const closePanel = (kind: PanelKindId) => {
+  const closePanel = (kind: "session" | "side") => {
     if (kind === "session") {
       sidePane.toggle();
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.nd-side [data-part="side-toggle"]')?.focus());
-    } else if (kind === "side") dock.state.sideClose?.();
-    else if (kind === "settings") settings?.onClose();
+    } else dock.state.sideClose?.();
   };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
@@ -83,7 +87,7 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
   const settingsFocused = settings?.focus === "settings";
   // 設定のパネルが見えているか。URL が会話を指している間の設定（前に開いた URL のまま残した中身）は、見えている間だけ描く。
   // 見えないパネルは描かず（docs/nd-factory/panel-layout.md の「見えないパネル」）、隠れた設定が自分の操作の続きで URL を移すなどの動きをしない。
-  // 会話は、今と同じく隠れている間も描き続け、つながらない間も戻れば同じ会話を出す
+  // 会話のタブの部品は隠れている間も残り、つながらない間も戻れば同じ会話を出す
   const [settingsShown, setSettingsShown] = useState(true);
   const body = (
     <div className="nd-body">
@@ -94,6 +98,24 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
     </div>
   );
   const drawn = !paneled || placed;
+  // パネルの配置では、URL が指す会話はチャットのタブが描くので、ページに描かない
+  const tabbed = paneled && sessions !== undefined;
+  const onChat = tabbed && sessions.current !== null && !settingsFocused;
+  // ページの描き先が、パネルの配置に付いているか。会話を開いている間はページのタブを外すので、会話からほかのルートへ移るたびに、付け直すまで描かない
+  const [pagePlaced, setPagePlaced] = useState(false);
+  if (onChat && pagePlaced) setPagePlaced(false);
+  const pageBody = onChat || (paneled && !pagePlaced) ? null : body;
+  // チャットのタブの中身。本文の上の帯（banner）と、読み飛ばしの行き先（#main）は、URL が指すチャットのタブだけが持つ
+  const chatBody = (ids: SessionIds, focused: boolean) => (
+    <SidePanelHostContext value={sideSlot}>
+      <div className="nd-body">
+        {focused ? banner : null}
+        <main id={focused ? "main" : undefined} tabIndex={-1}>
+          {sessions?.render(ids)}
+        </main>
+      </div>
+    </SidePanelHostContext>
+  );
   return (
     <PanelDockContext value={paneled ? dock : null}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
@@ -142,12 +164,20 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
                   sessionOpen={sidePane.open}
                   widths={{ session: sidePane.width, side: keptPanelWidth("queue") }}
                   settingsOpen={settings?.body != null}
-                  focus={settings?.focus ?? "chat"}
-                  onFocus={(kind) => settings?.onFocus(kind)}
+                  focus={settings?.focus ?? "talk"}
+                  onFocus={(target) => settings?.onFocus(target)}
+                  onCloseSettings={(next) => settings?.onClose(next)}
                   onSettingsShown={setSettingsShown}
                   onClose={closePanel}
+                  session={tabbed ? sessions.current : null}
+                  pageTitle={sessions?.pageTitle ?? t("local.session.flow")}
+                  chatBody={chatBody}
+                  nameOf={sessions?.nameOf ?? (() => null)}
                   onSessionWidth={sidePane.setWidth}
-                  onPlaced={() => setPlaced(true)}
+                  onPlaced={(kind) => {
+                    setPlaced(true);
+                    if (kind === "page") setPagePlaced(true);
+                  }}
                 />
               </Suspense>
             </>
@@ -155,7 +185,7 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
             <>
               <HostSlot host={hosts.session} />
               {/* 並べない幅では、URL が指す中身の描き先だけを付ける。設定も同じ描き先に描くので、幅が 1024 px を跨いでも入力の途中の欄を作り直さない */}
-              {settingsFocused ? <HostSlot key="settings" host={hosts.settings} /> : <HostSlot key="chat" host={hosts.chat} />}
+              {settingsFocused ? <HostSlot key="settings" host={hosts.settings} /> : <HostSlot key="page" host={hosts.page} />}
             </>
           )}
           {drawn
@@ -171,7 +201,7 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
                 hosts.session,
               )
             : null}
-          {drawn && (paneled || !settingsFocused) ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{body}</SidePanelHostContext>, hosts.chat) : null}
+          {drawn && (paneled || !settingsFocused) ? createPortal(<SidePanelHostContext value={paneled ? sideSlot : null}>{pageBody}</SidePanelHostContext>, hosts.page) : null}
           {/* 設定の本文は、会話の本文と同じ形の欄でパネルの中をスクロールする。同じ組の選んでいないタブは文書から外れる（Dockview の onlyWhenVisible）ので、
               文書にある main は 1 つで、本文へ飛ぶリンクの先（id）は URL が指すパネルの main に付ける */}
           {drawn && settings?.body != null && (settingsFocused || (paneled && settingsShown))

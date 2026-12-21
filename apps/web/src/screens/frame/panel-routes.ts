@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { createPath, type Location, matchPath, type Params, useLocation, useNavigate } from "react-router";
-import type { RouteDef } from "../../routes/route-table.ts";
-import { SETTINGS_ROUTES } from "../../ui/panels.ts";
+import { type RouteDef, routePath } from "../../routes/route-table.ts";
+import { SETTINGS_ROUTES, type TalkTarget } from "../../ui/panels.ts";
+import { sessionPath } from "../local/session-nav.tsx";
 
 // 会話の組と設定のパネルに描く中身（docs/nd-factory/panel-layout.md の「設定のパネル」「URL と戻る」）。
 // URL はフォーカスのあるパネルの中身を指す。設定のルート（R14・R19・R9・R23）を開くと、設定のパネルを会話の組のタブで開き、
@@ -23,11 +24,11 @@ export type PanelRoutes = {
   // 設定のパネルの中身を、残した URL で描くか
   settingsKept: boolean;
   // 今の URL が指すパネル
-  focus: "chat" | "settings";
-  // 人がタブを選んだ。URL をそのパネルの中身へ置き換える
-  onFocus: (kind: "chat" | "settings") => void;
-  // 設定のパネルを閉じた。設定を指していた URL は、会話の組の中身へ置き換える
-  onCloseSettings: () => void;
+  focus: "talk" | "settings";
+  // 会話の組と設定のパネルの間で、人がタブを選んだ。URL をそのタブの中身へ置き換える
+  onFocus: (target: TalkTarget | "settings") => void;
+  // 設定のパネルを閉じた。設定を指していた URL は、次に見る会話の組のタブの中身へ置き換える
+  onCloseSettings: (next: TalkTarget) => void;
 };
 
 /**
@@ -49,26 +50,33 @@ export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean
     if (keep ? chat?.location !== here : chat !== null) setChat(keep ? shownOf(route, here) : null);
   }
   if (inSettings && closing !== here.key && settings?.location !== here) setSettings(shownOf(route, here));
-  // 残した中身の URL へ、履歴を積まずに移る。会話の組に残したものが無ければ、最初のページ（最後に開いた会話）へ移る
-  const focusOn = (shown: Shown | null) => {
-    if (shown === null) void navigate("/", { replace: true });
-    else void navigate(createPath(shown.location), { replace: true, state: shown.location.state });
+  // 残した中身の URL へ、履歴を積まずに移る
+  const focusOn = (shown: Shown) => void navigate(createPath(shown.location), { replace: true, state: shown.location.state });
+  // 会話の組のタブの URL へ、履歴を積まずに移る。残した中身と同じタブなら、開いたときの URL（?panel= など）へ戻す
+  const focusTalk = (target: TalkTarget) => {
+    if (target !== "page") {
+      const path = sessionPath(target);
+      if (chat?.location.pathname === path) focusOn(chat);
+      else void navigate(path, { replace: true });
+    } else if (chat !== null && chat.route.id !== "R17") focusOn(chat);
+    // 残した中身が無ければ、最初のページ（最後に開いた会話）へ移る。残した会話のタブを閉じた後なら、その会話を開き直さず一覧の案内を出す
+    else void navigate(routePath("R2"), { replace: true, state: chat === null ? null : { showList: true } });
   };
   return {
     chat: !inSettings ? { route, location: here, params } : paneled ? chat : null,
     chatKept: inSettings,
     settings,
     settingsKept: !inSettings,
-    focus: inSettings ? "settings" : "chat",
-    onFocus(kind) {
-      if (kind === "chat" && inSettings) focusOn(chat);
-      else if (kind === "settings" && !inSettings && settings !== null) focusOn(settings);
+    focus: inSettings ? "settings" : "talk",
+    onFocus(target) {
+      if (target !== "settings") focusTalk(target);
+      else if (!inSettings && settings !== null) focusOn(settings);
     },
-    onCloseSettings() {
+    onCloseSettings(next) {
       setSettings(null);
       if (!inSettings) return;
       setClosing(here.key);
-      focusOn(chat);
+      focusTalk(next);
     },
   };
 }

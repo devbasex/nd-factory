@@ -15,6 +15,7 @@ import { sealCode } from "@nd-factory/core/sealed-code";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
+import { guardDocker } from "../src/storage-recovery.ts";
 import { buildStepIn, buildSteps, createSessionManager, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
@@ -203,6 +204,8 @@ describe("始める・停止・再開・削除", () => {
     const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
     expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["project-dockerfile", "acme/web"], ["clone", "acme/web", "feature/login"], [expect.stringMatching(/^\d+$/)], ["update-ndf"], ["start", SES, "acme/web"]]);
     expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
+    // 収集コンテナは Docker と一緒に自動で起きない。nd ランタイムが予備タンクを確かめてから起こす（disk-space.md の「予備タンクが無い間」）
+    expect(docker.containers.get("nd-relay-collector")?.args.join(" ")).toContain("--restart no");
     expect(await m.state()).toEqual({ state: "ready", sessions: [{ session_id: SES, state: "running" }], free_memory_bytes: 4096 });
   });
 
@@ -242,6 +245,22 @@ describe("始める・停止・再開・削除", () => {
     expect(await process(m, instruction({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
     expect(sessionCreates(docker)).toEqual([]);
     expect(docker.volumes.has(NAMES.work)).toBe(true);
+  });
+
+  it("PC を休ませている間は、再開・続きの実行の指示を行わずに machine_stopped で返し、止める指示は行う（#1721）", async () => {
+    const docker = fakeDocker();
+    let stopped = false;
+    const m = manager(docker, { machineStopped: async () => stopped });
+    await process(m, instruction());
+    await process(m, instruction({ kind: "stop", generation: 2 }));
+    stopped = true;
+    docker.calls.length = 0;
+
+    const refused = await process(m, instruction({ generation: 3 }), instruction({ kind: "run", generation: 4, issue: 7 }));
+
+    expect(refused.filter((r) => r.kind === "failed").map((r) => (r.kind === "failed" ? r.problem.code : null))).toEqual(["machine_stopped", "machine_stopped"]);
+    expect(docker.calls.filter((c) => c[0] === "start" || c[0] === "create" || c[0] === "run")).toEqual([]);
+    expect(await m.state()).toMatchObject({ sessions: [{ state: "stopped" }] });
   });
 
   it("強制で止めると、session.sh の stop に force を渡し、区切れなくてもコンテナを止める（#1494）", async () => {
@@ -431,6 +450,93 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
   });
 
+  describe("待機モード（#1568）", () => {
+    const AT = "2026-12-21T01:00:00.000Z";
+    const scriptCalls = (docker: FakeDocker, name: string) => docker.calls.filter((c) => c[0] === "exec" && c.at(-1) === name);
+    const standbyOf = async (m: SessionManager) => (await m.state()).sessions?.find((s) => s.session_id === SES);
+    const settle = async () => await new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("入れたら入った時刻を載せ、人が文を送るか答えると戻して null を載せる。戻す手順はコンテナもオーガナイザーの会話も起動し直さない", async () => {
+      const docker = fakeDocker();
+      docker.scripts["standby"] = ok(`standby_at: ${AT}\nleft: {"unpushed":[],"runs":[]}\n`);
+      const reported: string[] = [];
+      const m = manager(docker, { onReport: () => reported.push("report") });
+      await process(m, instruction());
+      // 確かめる前は載せない（サーバーが前の値を残す）
+      expect(await standbyOf(m)).toEqual({ session_id: SES, state: "running" });
+      m.standby(SES);
+      await vi.waitFor(async () => expect(await standbyOf(m)).toEqual({ session_id: SES, state: "running", standby_at: AT }));
+      expect(reported).toContain("report");
+      // 入っている間は重ねない
+      m.standby(SES);
+      await settle();
+      expect(scriptCalls(docker, "standby")).toHaveLength(1);
+
+      const started = docker.calls.filter((c) => c[0] === "start" || c[0] === "stop").length;
+      m.wake(SES);
+      await vi.waitFor(async () => expect((await standbyOf(m))?.standby_at).toBeNull());
+      expect(scriptCalls(docker, "wake")).toHaveLength(1);
+      expect(docker.calls.filter((c) => c[0] === "start" || c[0] === "stop")).toHaveLength(started);
+      // 待機モードでなければ、戻す手順を打たない
+      m.wake(SES);
+      await settle();
+      expect(scriptCalls(docker, "wake")).toHaveLength(1);
+    });
+
+    it("待機モードの間は、ハートビートのバトラーの手順が印を見て立て直さず、その時刻を知らせる。nd ランタイムを起動し直した後も、そこで待機モードと分かる", async () => {
+      const docker = fakeDocker();
+      docker.scripts["butler"] = ok(`standby_at: ${AT}\n`);
+      const m = manager(docker);
+      await process(m, instruction());
+      m.keepButlers([{ session_id: SES, state: "running" }]);
+      await vi.waitFor(async () => expect((await standbyOf(m))?.standby_at).toBe(AT));
+      // 待機モードのセッションへの文は、戻す手順を打つ
+      m.wake(SES);
+      await vi.waitFor(() => expect(scriptCalls(docker, "wake")).toHaveLength(1));
+    });
+
+    it("手順が入る条件を満たさない（3）と返したら、入らず、記録にも残さない", async () => {
+      const docker = fakeDocker();
+      const problems: string[] = [];
+      docker.scripts["standby"] = bad(3, "");
+      const m = manager(docker, { onProblem: (reason: string) => problems.push(reason) });
+      await process(m, instruction());
+      m.standby(SES);
+      await vi.waitFor(() => expect(scriptCalls(docker, "standby")).toHaveLength(1));
+      await settle();
+      expect((await standbyOf(m))?.standby_at).toBeUndefined();
+      expect(problems).toEqual([]);
+    });
+
+    it("戻せなければ、次のハートビートでバトラーの手順の代わりに戻す手順を打ち直し、3 回続けて失敗したら記録に残す", async () => {
+      const docker = fakeDocker();
+      const problems: string[] = [];
+      let fail = true;
+      docker.scripts["standby"] = ok(`standby_at: ${AT}\n`);
+      docker.scripts["wake"] = () => (fail ? bad(14, "計画を起こせない") : ok());
+      const m = manager(docker, { onProblem: (reason: string) => problems.push(reason) });
+      await process(m, instruction());
+      m.standby(SES);
+      await vi.waitFor(async () => expect((await standbyOf(m))?.standby_at).toBe(AT));
+      m.wake(SES);
+      await vi.waitFor(() => expect(scriptCalls(docker, "wake")).toHaveLength(1));
+      await settle();
+      const running = [{ session_id: SES, state: "running" as const }];
+      m.keepButlers(running);
+      await vi.waitFor(() => expect(scriptCalls(docker, "wake")).toHaveLength(2));
+      await settle();
+      expect(problems).toEqual([]);
+      m.keepButlers(running);
+      await vi.waitFor(() => expect(problems).toEqual(["session_standby_not_woken"]));
+      expect(scriptCalls(docker, "butler")).toHaveLength(0);
+      // 文と答えは止めないので、待機モードのまま次に打ち直す
+      expect((await standbyOf(m))?.standby_at).toBe(AT);
+      fail = false;
+      m.keepButlers(running);
+      await vi.waitFor(async () => expect((await standbyOf(m))?.standby_at).toBeNull());
+    });
+  });
+
   it("再開では、前のイメージの hook に戻す手順の後で、今の版に入れ替える（#764）", async () => {
     const docker = fakeDocker();
     await process(manager(docker), instruction());
@@ -589,6 +695,59 @@ describe("始める・停止・再開・削除", () => {
     const none = manager(docker, { docker: async () => Promise.reject(Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" })) });
     expect(await none.state()).toEqual({ state: "docker_unavailable", free_memory_bytes: 4096 });
     expect(await process(none, instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "docker_unavailable" } }]);
+  });
+
+  it("予備タンクを確かめる前は、始める・再開する指示を、イメージを用意する前に storage_reserving で断る", async () => {
+    const docker = fakeDocker();
+    expect(await process(manager(docker, { containersAllowed: () => false }), instruction())).toMatchObject([{ kind: "failed", step: "image", problem: { code: "storage_reserving" } }]);
+    expect(docker.calls.filter((c) => ["build", "run", "create", "start", "pull"].includes(c[0] ?? ""))).toEqual([]);
+  });
+
+  it("コンテナを起こす実行器が断ったら、始める指示は storage_reserving で失敗にする", async () => {
+    const docker = fakeDocker();
+    expect(await process(manager(docker, { docker: guardDocker(docker.runner, () => false) }), instruction())).toMatchObject([{ kind: "failed", problem: { code: "storage_reserving" } }]);
+    expect(docker.containers.has(NAMES.container)).toBe(false);
+  });
+
+  it("前の版が付けた収集コンテナの再起動の設定を外し、止まっていれば、起こしてよいときだけ起こす", async () => {
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: false, labels: {}, args: ["run", "--detach", "--name", "nd-relay-collector", "--restart", "unless-stopped", COLLECTOR_IMAGE, "sh"] });
+    let open = false;
+    const runner: CommandRunner = async (args, opts) => {
+      if (args[0] === "container" && args.some((a) => a.includes("RestartPolicy"))) {
+        const found = docker.containers.get("nd-relay-collector");
+        docker.calls.push([...args]);
+        return ok(`${found?.running} ${found?.args.includes("unless-stopped") ? "unless-stopped" : "no"}\n`);
+      }
+      if (args[0] === "update" && args[1] === "--restart") {
+        docker.calls.push([...args]);
+        const found = docker.containers.get("nd-relay-collector") as Made;
+        found.args = found.args.filter((a) => a !== "unless-stopped");
+        return ok();
+      }
+      return await docker.runner(args, opts);
+    };
+    const m = manager(docker, { docker: guardDocker(runner, () => open) });
+    await m.keepCollector();
+    expect(docker.calls).toContainEqual(["update", "--restart", "no", "nd-relay-collector"]);
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(false);
+    open = true;
+    await m.keepCollector();
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
+    expect(docker.calls.filter((c) => c[0] === "update")).toHaveLength(1);
+  });
+
+  it("PC を休ませている間は、止めた収集コンテナを起こさない（#1721）", async () => {
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: false, labels: {}, args: [] });
+    const runner: CommandRunner = async (args, opts) => (args[0] === "container" && args.some((a) => a.includes("RestartPolicy")) ? ok(`${docker.containers.get("nd-relay-collector")?.running} no\n`) : await docker.runner(args, opts));
+    let stopped = true;
+    const m = manager(docker, { docker: runner, machineStopped: async () => stopped });
+    await m.keepCollector();
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(false);
+    stopped = false;
+    await m.keepCollector();
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
   });
 
   it("新しい指示が来たら、始める途中の指示をやめる", async () => {
@@ -2178,6 +2337,37 @@ describe("runCommand: セッションのコンテナの指示", () => {
     await h.runUntil(() => server.sessionReports.length > 0);
     expect(server.sessionReports).toMatchObject([{ kind: "failed", problem: { code: "team_not_enabled" } }]);
     expect(docker.containers.has(NAMES.container)).toBe(false);
+  });
+
+  it("予備タンクを確かめる前は、ハートビートで storage_reserving を送り、フロントからの再開の指示もコンテナを起こさずに断る", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    server.enabledTeams = [TEAM];
+    server.sessionInstructions = [instruction()];
+    // 予備タンクを作れない間の見張り
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")), reserveKeeper: { tick: async () => undefined, allowed: () => false, hostState: (state) => (state === "ready" ? "storage_reserving" : state) } });
+    await h.runUntil(() => server.sessionReports.length > 0);
+    expect(server.sessionReports).toMatchObject([{ kind: "failed", problem: { code: "storage_reserving" } }]);
+    expect(server.heartbeats.at(-1)?.containers?.state).toBe("storage_reserving");
+    expect(docker.calls.filter((c) => c[0] === "run" || c[0] === "start" || c[0] === "build")).toEqual([]);
+  });
+});
+
+describe("PC を休ませている間の常駐（#1721）", () => {
+  it("起動し直しても収集コンテナを起こさず、戻したら起こす", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server, dir } = h;
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: false, labels: {}, args: [] });
+    const runner: CommandRunner = async (args, opts) => (args[0] === "container" && args.some((a) => a.includes("RestartPolicy")) ? ok(`${docker.containers.get("nd-relay-collector")?.running} no\n`) : await docker.runner(args, opts));
+    const stopFile = join(dir, "stop.json");
+    await writeFile(stopFile, JSON.stringify({ kind: "rest", generation: 2, stopped_at: "2026-12-21T03:30:00.000Z", from: "pc", sessions: [], phase: "stopped", left: [] }));
+    h.start({ collector: createCollectorContext(runner, {}, join(dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.heartbeats.length >= 2);
+    expect(docker.containers.get("nd-relay-collector")?.running).toBe(false);
+    await rm(stopFile);
+    await h.runUntil(() => docker.containers.get("nd-relay-collector")?.running === true);
   });
 });
 

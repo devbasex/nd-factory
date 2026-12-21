@@ -1,6 +1,6 @@
 import { INPUT_IMAGE_TYPES } from "@nd-factory/contracts/rows/local";
 import type { SessionCommands } from "@nd-factory/contracts/session-commands";
-import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
@@ -10,6 +10,7 @@ import { useDraft, useUnsaved } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
+import { SessionTabContext } from "../frame/session-tab.ts";
 import { checkFields } from "../shared/form.ts";
 import { caretLine } from "./caret-line.ts";
 import { useCommandMenu } from "./command-menu.tsx";
@@ -131,6 +132,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   const touch = useMedia(TOUCH);
   // スマートフォンの幅では、案内文を短くし、止めるボタンの下に潜らせない
   const narrow = useMedia(NARROW_MEDIA);
+  // パネルの配置のチャットのタブ。並べた会話へ取り違えて送らないよう、空の欄にセッションの名前を出す（docs/nd-factory/panel-layout.md の「セッションのタブ」）
+  const tab = useContext(SessionTabContext);
   const [error, setError] = useState<ReturnType<typeof problemOf>>(null);
   // 履歴をたどっている間だけ持つ
   const [recall, setRecall] = useState<Recall | null>(null);
@@ -264,7 +267,8 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
           : null;
   // Esc で、停止のボタンと同じ停止を送る（#1163。Claude Code と同じ）。書きかけの文は残す。
   // window で受けるのは、document と画面の中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
-  const escStop = online && !busy && !stopping && !voice.recording ? stop : null;
+  // チャットのタブを並べているときは、URL が指す会話（フォーカスのある会話）だけが Esc を受ける。見えない会話の応答を止めない
+  const escStop = online && !busy && !stopping && !voice.recording && (tab?.focused ?? true) ? stop : null;
   useEffect(() => {
     if (escStop === null) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -425,7 +429,11 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
               id={id}
               rows={2}
               value={text}
-              placeholder={t(working ? (narrow ? "local.message.placeholderQueuedShort" : "local.message.placeholderQueued") : "local.message.placeholder")}
+              placeholder={
+                tab?.name != null
+                  ? t(working ? "local.message.placeholderToQueued" : "local.message.placeholderTo", { name: tab.name })
+                  : t(working ? (narrow ? "local.message.placeholderQueuedShort" : "local.message.placeholderQueued") : "local.message.placeholder")
+              }
               onChange={(event) => setText(event.target.value)}
               onFocus={voice.touch}
               readOnly={voice.recording}

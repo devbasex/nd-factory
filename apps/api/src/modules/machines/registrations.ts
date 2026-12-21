@@ -45,14 +45,16 @@ function sameDigest(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
 }
 
-// フロントに出す OS ごとのコマンド。配布物の取得と SHA-256 の照合・setup を 1 行にする。値がそろわなければ null
+// フロントに出す OS ごとのコマンド。登録のスクリプト nd-setup.sh の取得と SHA-256 の照合・sh での実行を 1 行にする（#1718）。
+// nd-setup.sh が決まった版の Node.js と配布物を取って照合するので、PC に Node.js は要らない。値がそろわなければ null
 export async function setupCommandsOf(deps: Pick<MachineDeps, "downloads" | "apiUrl" | "responseChain">, code: string): Promise<{ macos: string; linux: string } | null> {
-  if (deps.downloads === null || deps.apiUrl === null) return null;
+  const setup = deps.downloads?.setup;
+  if (deps.downloads === null || setup === undefined || deps.apiUrl === null) return null;
   const pin = deps.responseChain === null ? "" : ` --distribution-key ${await distributionKeyOf(deps.responseChain)}`;
-  const fetchPart = `curl -fsSLo nd-runtime.mjs '${deps.downloads.url}'`;
-  const setup = `node nd-runtime.mjs setup --api ${deps.apiUrl}${pin} --code ${code}`;
-  const check = (tool: string) => `echo '${deps.downloads?.sha256 ?? ""}  nd-runtime.mjs' | ${tool} -c -`;
-  return { macos: `${fetchPart} && ${check("shasum -a 256")} && ${setup}`, linux: `${fetchPart} && ${check("sha256sum")} && ${setup}` };
+  const fetchPart = `curl -fsSLo nd-setup.sh '${setup.url}'`;
+  const run = `sh nd-setup.sh --runtime '${deps.downloads.url}' --api ${deps.apiUrl}${pin} --code ${code}`;
+  const check = (tool: string) => `echo '${setup.sha256}  nd-setup.sh' | ${tool} -c -`;
+  return { macos: `${fetchPart} && ${check("shasum -a 256")} && ${run}`, linux: `${fetchPart} && ${check("sha256sum")} && ${run}` };
 }
 
 async function readRegistration(db: Db, userId: Id<"usr">, machineId: Id<"mch">): Promise<RegistrationRow | null> {

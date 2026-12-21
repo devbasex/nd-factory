@@ -318,7 +318,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方) と [mock/](mock/README.md) |
 | セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を受けた。フロントのパネルと中継のファイルの操作はできた。code-server とエディターのオリジンを消すのはこれから） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を受けた設計) と [mock/](mock/README.md#エディターのモックを見る) |
-| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を受けた） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
+| 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を受けた。オーガナイザーの会話の切り替えは NDF の口を待つ） | [detail/session-restarts.md](detail/session-restarts.md#待機モード) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |
 | サービスが立てるオーガナイザー | [detail/organizer.md](detail/organizer.md) |
 | 実行の場所 | [detail/execution.md](detail/execution.md) |
@@ -330,7 +330,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | セッションのコンテナ・イメージ・キュー・前のセッションから続ける | [detail/session-containers.md](detail/session-containers.md)・[detail/session-images.md](detail/session-images.md)・[detail/session-queues.md](detail/session-queues.md)・[detail/session-handoffs.md](detail/session-handoffs.md) |
 | 開発コンテナ | [detail/dev-containers.md](detail/dev-containers.md) |
 | フロントからの認証・フロントからの更新 | [detail/machine-auth.md](detail/machine-auth.md)・[detail/runtime-update.md](detail/runtime-update.md) |
-| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける（設計の承認を待つ） | [runtime-split.md](runtime-split.md) |
+| nd ランタイムを、Node.js を同梱した PC 本体の小さな常駐とコンテナに分ける（設計の承認を受けた。同梱の Node.js で動く段はできた。コンテナへ移す段はこれから） | [runtime-split.md](runtime-split.md) |
 | セッションのエディター | [detail/session-editor.md](detail/session-editor.md) |
 | エディターのファイルの操作（中継に載せる nd ランタイムとコンテナの側） | [detail/session-editor-files.md](detail/session-editor-files.md) |
 | 前に届いた PC の会話の後片付け | [detail/machines.md](detail/machines.md#会話を扱う範囲をコンテナの中だけにする) |
@@ -343,9 +343,9 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台を作った。SaaS オーナーと SaaS 管理ページはこれから作る） | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
 | オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。承認を受け、シナリオの定義の形と `requirements.md` の形、質問のカードを 1 つずつ見せる形と「おまかせ」「1 つ戻る」を作った。ほかはこれから作る） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（守りの結果のカードだけを作った。ほかはこれから作る） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
-| 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を待つ） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
+| 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を受けた。PC のコマンドで休ませる・戻すを作った。フロントの操作と、終了する・切り離すはこれから作る） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
 | フロントのパネルの配置と、左端のアクティビティバーとサイドバー（#1679）（設計の承認を受けた） | [panel-layout.md](panel-layout.md) と [mock/](mock/README.md#パネルの配置のモックを見る) |
-| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を受けた。計測・内訳・段階と、サービスと NDF への受け渡し・判断の要らない片付け・抑制と停止はできた） | [disk-space.md](disk-space.md) |
+| PC のディスクの空きを測り、早めに片付け、満杯で Docker が止まるのを防ぐ（設計の承認を受けた。計測・内訳・段階と、サービスと NDF への受け渡し・判断の要らない片付け・抑制と停止・予備タンクと Docker の起こし直しはできた） | [disk-space.md](disk-space.md)・[detail/storage-reserve.md](detail/storage-reserve.md) |
 | インフラ・反映・費用・検査 | [AWS のスタック](detail/app-stack.md)・[反映のパイプライン](detail/pipeline.md)・[費用](detail/cost.md)・[CI](detail/ci.md) |
 | 割り当てを移すときにオーガナイザーで足すもの・チームの設定 | [detail/users-and-teams.md](detail/users-and-teams.md#これから作るもの) |
 | 進行テーブルの DB の使い道 | [detail/database.md](detail/database.md#これから作るもの) |

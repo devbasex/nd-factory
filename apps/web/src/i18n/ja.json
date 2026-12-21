@@ -349,6 +349,7 @@
       "session_containers_full": "このPCのコンテナが上限の 64 個に達しています。不要なセッションを削除してください",
       "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",
       "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
+      "storage_reserving": "PC のディスクの空き容量を確保しているため、コンテナを起動しませんでした。確保が終わってから、やり直してください",
       "image_failed": "イメージを用意できませんでした。PC のネットワークとディスクの空きを確認してから、やり直してください",
       "github_login_required": "PC の GitHub のログインが必要です。認証を設定してから、やり直してください",
       "repo_not_writable": "PC の GitHub のアカウントに、このリポジトリへの書き込みの権限がありません。権限のあるアカウントを設定するか、権限をもらってから、やり直してください",
@@ -409,6 +410,7 @@
       "hand_failed": "Issue を作成できませんでした。出力を読み、GitHub のログインと送信先の権限を確認してから、やり直してください",
       "hand_unknown": "Issue を作成したかを確認できませんでした。二重に作成しないよう、自動ではやり直しません。送信先の GitHub で確認してください",
       "resume_refused": "再起動のために止めましたが、再開できませんでした。「再開」を押すと、断った理由を確認できます",
+      "machine_stopped": "このPC は休ませています。PC で `node nd-runtime.mjs start` を実行して戻してから、やり直してください",
       "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます",
       "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください"
     }
@@ -924,7 +926,7 @@
           "token_reused": "登録トークンが盗まれた兆候があるため、停止しました",
           "owner_reported": "盗難・紛失・不正利用の疑いがあるため、停止しました"
         },
-        "suspendedHelp": "使い続けるには、登録を解除してから、PC で `node nd-runtime.mjs init --new-key` を実行してキーを再作成し、登録し直してください",
+        "suspendedHelp": "使い続けるには、登録を解除してから、PC で状態ディレクトリの `bin/nd-runtime init --new-key` を実行してキーを再作成し、登録し直してください",
         "statusHelp": "会話が出ないときは、PC で `nd-runtime status` を実行すると、見えているセッションと読めないセッションの理由が出ます",
         "runtimeVersion": "nd ランタイムのバージョン: {{version}}",
         "autoUpdate": {
@@ -989,11 +991,6 @@
           "linux": "登録する PC のターミナルで実行してください（SSH で接続しても実行できます）。",
           "wsl": "PowerShell ではなく、WSL の Ubuntu のターミナルで実行してください。"
         },
-        "prereq": {
-          "macos": "Node.js 24 以上が必要です。無ければ brew install node でインストールしてください。管理者の権限（sudo）は使いません。",
-          "linux": "Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。",
-          "wsl": "WSL の中に Node.js 24 以上が必要です。無ければ https://nodejs.org/ の手順でインストールしてください。"
-        },
         "monitoring": "Netskope など、通信を監視するツールが PC で動いている場合は、登録から最初のセッションが始まるまでオフにしてください。オンのままだと、セッションの準備に必要なファイルを取得できず、失敗することがあります。",
         "command": "このコマンドを 1 つ実行すると、nd ランタイムの取得と照合・端末キーの作成・登録・常駐サービスのインストールまでが終わります",
         "expires": "このコマンドは 10 分の間、1 回だけ使えます。",
@@ -1008,6 +1005,8 @@
         "environment": "動作環境を確認しています。足りないものを直すと、この表示は自動で進みます。",
         "dockerMissing": "が動いていません。",
         "dockerTooOld": "のバージョンが古すぎます（26 以上が必要です）。",
+        "storageReserving": "は動いています。PC のディスクに予備の領域を作っています。空き容量が足りなければ、ほかのファイルを片付けてください。",
+        "dockerNotRestarted": "がディスクの満杯で止まり、自動では起動できませんでした。ほかのファイルを片付けてから、Docker を起動してください。",
         "dockerFix": {
           "macos": "Docker Desktop をインストールして起動してください。",
           "linux": "Docker Engine をインストールし、自分の OS ユーザーで docker を実行できるようにしてください（sudo usermod -aG docker $USER の後にログインし直す）。",
@@ -2686,8 +2685,8 @@
         "fetch_failed": "{{version}} を取得できませんでした。PC のネットワークを確認してから、もう一度更新してください",
         "signature_invalid": "{{version}} の署名を確認できなかったため、更新しませんでした。今のバージョンのまま動いています。続くときは、サービスの運用者に知らせてください",
         "digest_mismatch": "{{version}} の中身が、署名された値（SHA-256）と違うため、更新しませんでした。今のバージョンのまま動いています。続くときは、サービスの運用者に知らせてください",
-        "node_missing": "{{version}} に更新できませんでした。PC の Node.js の場所が変わっています。次の手順で、PC でインストールし直してください",
-        "start_failed": "{{version}} がこのPCの Node.js で動かなかったため、更新しませんでした。PC の Node.js を新しくしてから、次の手順でインストールし直してください",
+        "node_missing": "{{version}} に更新できませんでした。nd ランタイムが使う Node.js が見つかりません。次の手順で、PC でインストールし直してください（決まったバージョンの Node.js を一緒に取ります）",
+        "start_failed": "{{version}} がこのPCで動かなかったため、更新しませんでした。次の手順で、PC でインストールし直してください（決まったバージョンの Node.js を一緒に取ります）",
         "replace_failed": "{{version}} のファイルを置けませんでした。PC のディスクの空きを確認してから、もう一度更新してください",
         "rolled_back": "{{version}} に更新した後、起動か接続ができなかったため、前のバージョンに戻しました。自動ではもう一度更新しません",
         "not_installed": "決まった場所にインストールした nd ランタイムで動いていないため、{{version}} に更新できません。次の手順で、PC でインストールし直してください",
@@ -2774,6 +2773,8 @@
         "dockerUnknown": "動作環境が分かりません。nd ランタイムを更新してください",
         "dockerUnavailable": "Docker を使えません",
         "dockerTooOld": "Docker が古いです（26 以降が必要です）",
+        "storageReserving": "ディスクの空き容量を確保しています",
+        "dockerNotRestarted": "Docker がディスクの満杯で止まり、自動では起動できませんでした",
         "authReading": "NDF の認証を確認しています",
         "authMissing": "必須の NDF の認証（GitHub と Claude アカウント）がそろっていません",
         "teamOff": "このチームでの使用がオフです"
@@ -2982,6 +2983,8 @@
       "placeholder": "Claude に返信",
       "placeholderQueued": "返信（区切りで読まれます）",
       "placeholderQueuedShort": "返信（次の区切りで）",
+      "placeholderTo": "{{name}} へ送る",
+      "placeholderToQueued": "{{name}} へ送る（区切りで読まれます）",
       "keys": "Enter で送信・Shift+Enter で改行",
       "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
       "image": {
@@ -3113,7 +3116,9 @@
         "waitingUnknown": "順番待ち 不明",
         "blocked": "前工程待ち {{count}}",
         "none": "実行はありません",
-        "approvalsUnreadable": "承認を読めません（更新が必要）"
+        "approvalsUnreadable": "承認を読めません（更新が必要）",
+        "standby": "待機モード（{{time}} から）",
+        "standbyNote": "メッセージを送ると、見張りとバトラーが戻ります"
       },
       "group": {
         "failed": "失敗",
@@ -3478,7 +3483,8 @@
         "preparing": "準備しています",
         "stopping": "停止しています",
         "deleting": "削除しています",
-        "unsaved": "未保存の変更があります"
+        "unsaved": "未保存の変更があります",
+        "standby": "待機モード"
       },
       "progress": {
         "preparing": "セッションを準備しています",
