@@ -3331,6 +3331,13 @@
       },
       "label": {
         "ciWait": "CI wait",
+        "phase": {
+          "resolving_conflict": "Resolving conflict",
+          "fixing": "Fixing CI failure",
+          "waiting_slot": "Waiting to retake a slot",
+          "waiting_others": "Waiting for earlier merges",
+          "waiting_ci": "CI wait"
+        },
         "step": "{{step}} {{at}}/{{total}}",
         "open": "Show the status of {{name}} ({{label}})"
       },

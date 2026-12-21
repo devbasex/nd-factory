@@ -265,6 +265,17 @@ describe("readSessionQueue", () => {
     expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("holder");
   });
 
+  it("流している項目と実行には、NDF のスロットの状態とマージの工程の中の今を、語のまま添える。返さない前の NDF では付けない（#1734）", async () => {
+    const items = NEW_QUEUE.items.map((item) => (item.name === "#11" ? { ...item, slot: "held", merge_phase: "resolving_conflict" } : item));
+    const runs = { ...RUNS, items: RUNS.items.map((run) => (run.name === "#11" ? { ...run, step: "merge", slot: "held", merge_phase: "resolving_conflict" } : run)) };
+    const docker = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items }) : ok(runs)));
+    const queue = await readSessionQueue(docker.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.items.find((item) => item.name === "#11")).toMatchObject({ slot: "held", merge_phase: "resolving_conflict" });
+    expect(queue?.runs.find((run) => run.issue === 11)).toMatchObject({ slot: "held", merge_phase: "resolving_conflict" });
+    expect(queue?.items.find((item) => item.name === "#12")).not.toHaveProperty("slot");
+    expect(queue?.runs.find((run) => run.issue === 9)).not.toHaveProperty("merge_phase");
+  });
+
   describe("コンテナの既定の場所が git の外（#905）", () => {
     const outside: CommandResult = { code: 1, stdout: JSON.stringify({ status: "stopped", items: [], metrics: {}, cause: { kind: "unknown", detail: "PlaceError: not a git repository" } }), stderr: "" };
     const refused: CommandResult = { code: 2, stdout: JSON.stringify({ cause: { kind: "invalid" } }), stderr: "" };

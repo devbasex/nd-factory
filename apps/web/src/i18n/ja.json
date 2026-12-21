@@ -3331,6 +3331,13 @@
       },
       "label": {
         "ciWait": "CI 待ち",
+        "phase": {
+          "resolving_conflict": "衝突の解消",
+          "fixing": "CI の失敗の直し",
+          "waiting_slot": "スロットの取り直し待ち",
+          "waiting_others": "先のマージ待ち",
+          "waiting_ci": "CI 待ち"
+        },
         "step": "{{step}} {{at}}/{{total}}",
         "open": "{{name}} の状況（{{label}}）を開く"
       },
