@@ -868,8 +868,12 @@ export const queueTalk = z.strictObject({
   keep_until: utcDateTime.nullable(),
   transcript: z.boolean(),
   fallback: queueWord.nullable(),
+  // 会話ログのパスが、そのコンテナの会話ログの置き場の外を指していた（nd ランタイムは読まない）。置き場の中なら付かない。前の nd ランタイムは送らない
+  outside: z.literal(true).optional(),
 });
 export type QueueTalk = z.infer<typeof queueTalk>;
+// 実行の会話の ID（NDF の `talks` の `session`。Claude Code の会話の ID）。行のキーに入れるので、区切りの # を含まない形に限る
+export const talkId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 // 実行（ndf run）の 1 件。steps は、工程ごとの経過を返さない前の NDF と、詳しく読まなかった Issue では null
 // title は、キューの行に題が無いとき（キューに無い実行と、題を返さない前の NDF）に nd ランタイムが GitHub から読んだ題。前の nd ランタイムは送らない
 export const queueRun = z.strictObject({
@@ -1111,6 +1115,31 @@ export const ndfViewKey = (row: Pick<NdfViewRow, "machine_id">): RowKey => ({ pk
 export const queueViewRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), ...queueRunTarget.shape, viewed_at: utcDateTime, expire_at: expireAt });
 export type QueueViewRow = z.infer<typeof queueViewRow>;
 export const queueViewKey = (row: Pick<QueueViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "QUEUE_VIEW" });
+
+// 持ち主が進捗のパネルで開いている実行の会話と、最後に読んだ時刻の行（MACHINE#<マシン> / TALK_VIEW。#1458）。開いている間だけ、nd ランタイムにその会話ログを送るよう頼む
+export const talkViewRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), talk: talkId, viewed_at: utcDateTime, expire_at: expireAt });
+export type TalkViewRow = z.infer<typeof talkViewRow>;
+export const talkViewKey = (row: Pick<TalkViewRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "TALK_VIEW" });
+
+// 実行の会話ログの位置の桁（バイトの位置が入る）
+const TALK_OFFSET_DIGITS = 16;
+/** 実行の会話ログのチャンクの行のソートキーの頭（この後ろに位置が付く） */
+export const talkChunkPrefix = (sessionId: string, talk: string): string => `TALK#${sessionId}#${talk}#`;
+// 実行の会話ログのチャンク（MACHINE#<マシン> / TALK#<セッションの ID>#<会話の ID>#<位置>。#1458）。手元の会話の行とは別に置き、手元の会話を読む所は読まない。
+// 作った後に書き換えない。本文はバイト列のまま持つ（会話を加工しない）。次に受ける位置は、最後のチャンクの終わり
+export const talkChunkRow = versionlessRow(1, {
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  talk: talkId,
+  offset: z.int().min(0),
+  length: z.int().min(1),
+  sha256: sha256Hex,
+  received_at: utcDateTime,
+  body: z.instanceof(Uint8Array),
+  expire_at: expireAt,
+});
+export type TalkChunkRow = z.infer<typeof talkChunkRow>;
+export const talkChunkKey = (row: Pick<TalkChunkRow, "machine_id" | "session_id" | "talk" | "offset">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${talkChunkPrefix(row.session_id, row.talk)}${String(row.offset).padStart(TALK_OFFSET_DIGITS, "0")}` });
 
 // PC の 2 つのファイルが持ち、各コンテナへ渡すスコープ。画面から 1 つのキーずつ変える先でもある。
 // コンテナのスコープは NDF が廃止したので（#1196）、ここに無い
@@ -1515,6 +1544,8 @@ export const ndfValuesCodec = rowCodec({ latest: { version: 1, schema: ndfValues
 export const ndfSchemaCodec = rowCodec({ latest: { version: 1, schema: ndfSchemaRow }, writeVersion: 1, keyOf: ndfSchemaKey });
 export const ndfViewCodec = rowCodec({ latest: { version: 1, schema: ndfViewRow }, writeVersion: 1, keyOf: ndfViewKey });
 export const queueViewCodec = rowCodec({ latest: { version: 1, schema: queueViewRow }, writeVersion: 1, keyOf: queueViewKey });
+export const talkViewCodec = rowCodec({ latest: { version: 1, schema: talkViewRow }, writeVersion: 1, keyOf: talkViewKey });
+export const talkChunkCodec = rowCodec({ latest: { version: 1, schema: talkChunkRow }, writeVersion: 1, keyOf: talkChunkKey });
 export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });

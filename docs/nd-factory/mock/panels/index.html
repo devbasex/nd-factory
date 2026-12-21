@@ -17,6 +17,7 @@
 :root[data-color=light] { color-scheme: light }
 :root[data-color=dark] { color-scheme: dark }
 * { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
 html, body { height: 100% }
 body { margin: 0; display: flex; flex-direction: column; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0 }
@@ -76,6 +77,36 @@ button { font: inherit; color: inherit }
 .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--border) }
 .empty { display: grid; place-content: center; gap: 8px; height: 100%; padding: 16px; color: var(--muted); text-align: center }
 
+/* アクティビティバーとサイドバー（#1679）。アクティビティバーは配置の外に置き、動かせない */
+.work { flex: 1; display: flex; min-height: 0 }
+.work > .dock { flex: 1 }
+.abar { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 48px; padding: 4px 0; background: var(--side); border-right: 1px solid var(--border) }
+.abar button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted) }
+.abar button:hover { color: var(--text) }
+.abar button[aria-pressed=true] { border-left-color: var(--pri); color: var(--text) }
+.abar .sep { width: 28px; margin: 4px 0; border-top: 1px solid var(--border) }
+.abar .grow { flex: 1 }
+.abar .badge { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--pri) }
+.phone .abar { display: none }
+.shead { display: flex; align-items: center; min-height: 36px; padding-left: 12px; background: var(--side); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted); cursor: grab }
+.shead > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.group.side { background: var(--side) }
+.tree { display: grid; font-size: 13px }
+.tree [role=treeitem] { display: flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border: 0; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.phone .tree [role=treeitem] { min-height: 44px }
+.tree [role=treeitem]:hover { background: var(--hover) }
+.tree .ai { margin-left: auto; font-size: 11px; color: var(--pri) }
+.field { width: 100%; min-height: 32px; margin-bottom: 6px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit }
+.results { display: grid; gap: 2px; margin-top: 6px }
+.results button { display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; text-align: left; font-size: 12px }
+.results button:hover { background: var(--hover) }
+.results code { font: 12px ui-monospace, monospace; color: var(--muted) }
+.settings { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; min-height: 100% }
+.settings nav { padding: 8px; border-right: 1px solid var(--border) }
+.settings nav button { display: block; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; text-align: left }
+.settings nav button[aria-pressed=true] { background: var(--hover); font-weight: 700 }
+.settings .find { grid-column: 1 / -1; padding: 8px 12px 0 }
+
 /* パネルの中身 */
 .pad { padding: 10px 12px }
 .row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left }
@@ -111,7 +142,7 @@ button { font: inherit; color: inherit }
 .phone .phone-only { display: flex }
 .phone-only { display: none }
 .bottom { gap: 0; border-top: 1px solid var(--border); background: var(--surface) }
-.bottom button { flex: 1; min-height: 48px; border: 0; background: transparent }
+.bottom button { flex: 1; min-height: 48px; padding: 0 4px; border: 0; background: transparent; white-space: nowrap; font-size: 13px }
 .bottom button + button { border-left: 1px solid var(--border) }
 .single { flex: 1; display: flex; flex-direction: column; min-height: 0 }
 .single > .title { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; border-bottom: 1px solid var(--border) }
@@ -133,6 +164,9 @@ button { font: inherit; color: inherit }
     <option value="settings">会話を見たまま設定を開く</option>
     <option value="doc">会話の横で共有文書を読む</option>
     <option value="terminal">下にターミナル（#1591）</option>
+    <option value="workspace">作業場所からファイルを開く（#1679）</option>
+    <option value="search">作業場所を検索する（#1679）</option>
+    <option value="folded">サイドバーを畳む（#1679）</option>
   </select></label>
   <button type="button" id="broken">読めない配置を入れて読み直す</button>
 </div>
@@ -146,8 +180,8 @@ button { font: inherit; color: inherit }
     <button type="button" data-act="settings" aria-label="アカウント"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></button>
   </header>
   <div class="urlbar" data-part="url"><button type="button" id="back" aria-label="ブラウザーの戻る">←</button><output id="url"></output></div>
-  <div class="dock" id="dock"></div>
-  <div class="bottom phone-only" id="bottom"><button type="button" data-act="list">一覧</button><button type="button" data-act="new">＋ 新しいセッション</button></div>
+  <div class="work"><nav class="abar" id="abar" role="toolbar" aria-orientation="vertical" aria-label="アクティビティバー"></nav><div class="dock" id="dock"></div></div>
+  <div class="bottom phone-only" id="bottom"><button type="button" data-act="list">セッション</button><button type="button" data-act="ws">作業場所</button><button type="button" data-act="new">＋ 新しいセッション</button></div>
   <footer class="status" id="status"><span>つながっています</span><span>my-pc 起動中 3</span><span>使用率 42%</span></footer>
 </div></div>
 <script>
@@ -170,9 +204,19 @@ const DOCS = [
 ];
 const sessionOf = (id) => SESSIONS.find((s) => s.id === id);
 
-// ---- パネルの種類。足すときはここへ 1 行を足す（ターミナルは #1591） ----
+const FILES = ["apps/web/src/panels.ts", "apps/web/src/layout.ts", "apps/web/test/panels.test.ts", "README.md"];
+
+// ---- パネルの種類。足すときはここへ 1 行を足す（ターミナルは #1591）。side はサイドバーに置く種類で、アクティビティバーのアイコンになる ----
+const ICON = {
+  sessions: '<path d="M4 5h16M4 12h16M4 19h10"/>',
+  workspace: '<path d="M3 6h7l2 2h9v11H3z"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+};
+const followed = () => S.panels[S.lastChat]?.p.sid;
 const KINDS = {
-  sessions: { single: true, title: () => "セッション" },
+  sessions: { single: true, side: true, title: () => "セッション" },
+  workspace: { single: true, side: true, title: () => (followed() ? `作業場所: ${sessionOf(followed()).name}` : "作業場所") },
+  search: { single: true, side: true, title: () => "検索" },
   chat: { single: false, title: (p) => sessionOf(p.sid).name },
   progress: { single: true, title: (p) => (p.pin ? `進捗: ${sessionOf(p.pin).name}` : "進捗") },
   inbox: { single: true, title: () => "承認待ち・問い合わせ" },
@@ -183,19 +227,19 @@ const KINDS = {
 };
 
 // ---- 配置の形（版 1）。木の葉が「組」で、組がタブを持つ ----
-const VERSION = 1;
+const VERSION = 2; // 版 2 でサイドバー（side）を足した
 const STORE = "nd-mock-panels";
 let seq = 0;
 const newId = (p) => `${p}${++seq}`;
 let S; // 状態
 
 function initial() {
-  seq = 3;
-  const panels = { p1: { k: "sessions", p: {} }, p2: { k: "chat", p: { sid: "s1" } }, p3: { k: "progress", p: {} } };
+  seq = 5;
+  const panels = { p1: { k: "sessions", p: {} }, p2: { k: "chat", p: { sid: "s1" } }, p3: { k: "progress", p: {} }, p4: { k: "workspace", p: {} }, p5: { k: "search", p: {} } };
   return {
-    v: VERSION, panels, seq: 3,
-    root: { t: "row", s: [22, 50, 28], c: [{ t: "g", id: "gL", tabs: ["p1"], a: "p1" }, { t: "g", id: "gM", tabs: ["p2"], a: "p2" }, { t: "g", id: "gR", tabs: ["p3"], a: "p3" }] },
-    focus: "gM", max: null, lastChat: "p2", hist: [], phone: "p2",
+    v: VERSION, panels, seq: 5,
+    root: { t: "row", s: [22, 50, 28], c: [{ t: "g", id: "gL", side: true, tabs: ["p1", "p4", "p5"], a: "p1" }, { t: "g", id: "gM", tabs: ["p2"], a: "p2" }, { t: "g", id: "gR", tabs: ["p3"], a: "p3" }] },
+    focus: "gM", max: null, lastChat: "p2", hist: [], phone: "p2", side: { open: true },
   };
 }
 function load() {
@@ -217,7 +261,7 @@ function parentOf(target, n = S.root) {
   return null;
 }
 function prune(n) {
-  if (n.t === "g") return n.tabs.length ? n : null;
+  if (n.t === "g") return n.tabs.length || n.side ? n : null; // サイドバーは中身が無くても残す
   const keep = [];
   n.c.forEach((c, i) => { const r = prune(c); if (r) keep.push([r, n.s[i]]); });
   if (!keep.length) return null;
@@ -278,8 +322,10 @@ function activate(pid) {
 // 新しく開くときの置き場。会話は主の組へ、ほかは右の組へ（無ければ会話の右に分ける）
 function homeGroup(k) {
   const chatG = S.lastChat && groupOf(S.lastChat);
-  if (k === "chat") return chatG ?? groups().find((g) => !g.tabs.some((t) => S.panels[t].k === "sessions")) ?? groups()[0];
-  const side = groups().find((g) => g.tabs.some((t) => ["progress", "inbox", "docs", "settings", "editor"].includes(S.panels[t].k)));
+  // 設定は VS Code の Settings と同じく、会話の組（中央の領域）のタブで開く（#1679）
+  if (k === "chat" || k === "settings") return chatG ?? groups().find((g) => !g.side) ?? null;
+  if (KINDS[k].side) return sideGroup();
+  const side = groups().find((g) => !g.side && g.tabs.some((t) => ["progress", "inbox", "docs", "editor"].includes(S.panels[t].k)));
   return side ?? null;
 }
 function open(k, p = {}, { push = true, preview = false } = {}) {
@@ -293,7 +339,8 @@ function open(k, p = {}, { push = true, preview = false } = {}) {
     S.panels[pid] = { k, p, preview: preview && prefPreview() };
     if (pv) { const i = g0.tabs.indexOf(pv); g0.tabs[i] = pid; delete S.panels[pv]; if (S.lastChat === pv) S.lastChat = null; }
     else if (g0) place(pid, g0.id, "center");
-    else { const cg = (S.lastChat && groupOf(S.lastChat)) ?? groups()[groups().length - 1]; place(pid, cg.id, "right"); }
+    else if (!KINDS[k].side) { const cg = (S.lastChat && groupOf(S.lastChat)) ?? groups()[groups().length - 1]; place(pid, cg.id, "right"); }
+    else { ensureSide().tabs.push(pid); }
   }
   activate(pid);
   if (push) S.hist.push({ k, p });
@@ -316,20 +363,52 @@ function back() {
   open(prev.k, prev.p, { push: false });
 }
 
+// ---- サイドバー（#1679） ----
+const sideGroup = () => groups().find((g) => g.side) ?? null;
+function ensureSide() {
+  let g = sideGroup();
+  if (!g) { g = { t: "g", id: newId("g"), side: true, tabs: [], a: null }; S.root = { t: "row", s: [22, 78], c: [g, S.root] }; }
+  return g;
+}
+// アイコンを押す: 出ている中身なら畳む、ほかの中身なら替えて開く、別の組へ移した中身ならその組へ移る
+function abPress(k) {
+  if (k === "settings") { open("settings", {}); return; }
+  let pid = find(k);
+  if (!pid) { pid = newId("p"); S.panels[pid] = { k, p: {} }; ensureSide().tabs.push(pid); }
+  const g = sideGroup();
+  if (g && g.tabs.includes(pid)) {
+    if (S.side.open && g.a === pid && mode() !== "phone") S.side.open = false;
+    else { g.a = pid; S.side.open = true; S.focus = g.id; S.phone = pid; }
+  } else activate(pid);
+  render();
+}
+function toSide(pid) { detach(pid); const g = ensureSide(); g.tabs.push(pid); g.a = pid; S.side.open = true; S.focus = g.id; }
+function abarHtml() {
+  const g = sideGroup();
+  const need = SESSIONS.some((x) => x.state === "need");
+  const btn = (k, label) => {
+    const pid = find(k);
+    const on = Boolean(pid && g && S.side.open && g.a === pid);
+    return `<button type="button" data-ab="${k}" aria-label="${label}" title="${label}${k === "sessions" ? "（Ctrl B で開閉）" : ""}" aria-pressed="${on}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg>${k === "sessions" && need ? '<span class="badge" aria-hidden="true"></span>' : ""}</button>`;
+  };
+  return `${btn("sessions", "セッション")}${btn("workspace", "作業場所")}${btn("search", "検索")}<span class="sep" aria-hidden="true"></span>
+    <button type="button" data-act="new" aria-label="新しいセッション" title="新しいセッション">＋</button><span class="grow"></span>
+    <button type="button" data-ab="settings" aria-label="設定" title="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></button>`;
+}
+
 // ---- URL（主のパネルの中身を出す） ----
 const chatPath = (sid) => `/m/my-pc/c/devc/sessions/${sid}`;
 function urlOf(pid) {
   const x = S.panels[pid];
   if (!x) return "/";
-  const followed = () => S.panels[S.lastChat]?.p.sid ?? "s1";
   switch (x.k) {
     case "chat": return chatPath(x.p.sid);
-    case "progress": return `${chatPath(x.p.pin ?? followed())}?panel=queue`;
+    case "progress": return `${chatPath(x.p.pin ?? followed() ?? "s1")}?panel=queue`;
     case "editor": return `${chatPath(x.p.sid)}?panel=editor`;
     case "inbox": return x.p.item ? `/approvals?id=${x.p.item}` : "/approvals";
     case "settings": return `/me?item=${x.p.item ?? "account"}`;
     case "docs": return x.p.doc ? `/p/acme/docs?doc=${x.p.doc}` : "/p/acme/docs";
-    case "terminal": return `${chatPath(followed())}?panel=terminal`;
+    case "terminal": return `${chatPath(followed() ?? "s1")}?panel=terminal`;
     default: return null;
   }
 }
@@ -380,17 +459,34 @@ function content(pid) {
           <button type="button" class="btn">質問する</button> <button type="button" class="btn">却下</button> <button type="button" class="btn pri">承認</button></div>`;
       return `<div class="pad">${INBOX.map((a) => `<button type="button" class="row" data-item="${a.id}"><span class="dot need"></span><span>${esc(a.title)}<br><small>${esc(sessionOf(a.sid).name)}</small></span></button>`).join("")}</div>`;
     }
-    case "editor": return `<div class="follow">固定: <b>${esc(sessionOf(p.sid).name)}</b></div><pre class="code">src/
-  panels.ts
-  layout.ts
+    case "workspace": {
+      const sid = followed();
+      if (!sid) return `<div class="pad"><p class="note">会話を開くと、そのセッションの作業場所を出します</p><button type="button" class="btn" data-ab="sessions">セッションを選ぶ</button></div>`;
+      const dirs = new Set(FILES.flatMap((f) => f.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
+      const rows = [...dirs, ...FILES].sort().map((f) => {
+        const depth = f.split("/").length - 1; const isFile = FILES.includes(f);
+        return `<button type="button" role="treeitem" ${isFile ? `data-file="${f}"` : 'aria-expanded="true"'} style="padding-left:${8 + depth * 12}px">${isFile ? "" : "▾ "}${esc(f.split("/").pop())}${isFile && f.endsWith("panels.ts") ? '<span class="ai">AI が変更</span>' : ""}</button>`;
+      }).join("");
+      return `${mode() === "phone" ? `<div class="pad"><button type="button" class="btn" data-ab="search">検索</button></div>` : ""}<div class="tree" role="tree" aria-label="作業場所のファイル">${rows}</div>`;
+    }
+    case "search": {
+      const sid = followed();
+      if (!sid) return `<div class="pad"><p class="note">会話を開くと、そのセッションの作業場所を探します</p><button type="button" class="btn" data-ab="sessions">セッションを選ぶ</button></div>`;
+      return `<div class="pad"><input class="field" aria-label="ファイルの名前" placeholder="ファイルの名前"><input class="field" aria-label="中身" placeholder="中身" value="KINDS">
+        <p class="note">${esc(sessionOf(sid).name)} の作業場所の中だけ</p>
+        <div class="results"><button type="button" data-file="apps/web/src/panels.ts" data-line="3"><b>panels.ts</b><br><code>3: export const KINDS = …</code></button>
+        <button type="button" data-file="apps/web/test/panels.test.ts" data-line="8"><b>panels.test.ts</b><br><code>8: expect(KINDS).toContain(…)</code></button></div></div>`;
+    }
+    case "editor": return `<div class="follow">固定: <b>${esc(sessionOf(p.sid).name)}</b></div><div class="inner-tabs" data-part="files">${(p.files ?? []).map((f) => `<button type="button" aria-pressed="${f === p.file}"${f === p.preview ? ' style="font-style:italic"' : ""}>${esc(f.split("/").pop())}</button>`).join("") || '<span class="note">作業場所でファイルを選ぶ</span>'}</div><pre class="code">${p.file ? `${esc(p.file)}${p.line ? `:${p.line}` : ""}
 
-// 中身（ライブラリ・ファイルの運び方）は #1590 で決める
-export const KINDS = ["sessions", "chat", …];</pre>`;
+// 中身（ライブラリ・ファイルの運び方）は #1590 で決める。ツリーと検索はサイドバーに置く
+export const KINDS = ["sessions", "chat", …];` : ""}</pre>`;
     case "settings": {
       const items = [["account", "アカウント"], ["machines", "自分のマシン"], ["team", "チーム"], ["ndf", "ndf設定"]];
       const cur = p.item ?? "account";
-      return `<div class="inner-tabs">${items.map(([id, t]) => `<button type="button" data-setting="${id}" aria-pressed="${cur === id}">${t}</button>`).join("")}</div>
-        <div class="pad"><p>${items.find((i) => i[0] === cur)[1]}の項目。今の設定のページの中身をそのまま出す。</p></div>`;
+      return `<div class="settings"><div class="find"><input class="field" aria-label="設定を探す" placeholder="設定を探す"></div>
+        <nav aria-label="設定の分類">${items.map(([id, t]) => `<button type="button" data-setting="${id}" aria-pressed="${cur === id}">${t}</button>`).join("")}</nav>
+        <div class="pad" data-part="setting-items"><h3>${items.find((i) => i[0] === cur)[1]}</h3><p>${items.find((i) => i[0] === cur)[1]}の項目。今の設定のページの中身をそのまま出す。</p></div></div>`;
     }
     case "docs": {
       if (!p.doc) return `<div class="pad">${["共有文書", "リポジトリの文書"].map((k) => `<p class="sec">${k}</p>${DOCS.filter((d) => d.kind === k).map((d) => `<button type="button" class="row" data-doc="${d.id}">${esc(d.title)}</button>`).join("")}`).join("")}</div>`;
@@ -410,7 +506,19 @@ function tabHtml(g, pid) {
   const title = esc(KINDS[x.k].title(x.p));
   return `<div class="tab${sel ? " on" : ""}${x.preview ? " preview" : ""}" draggable="true" data-drag="panel:${pid}" role="presentation"><button type="button" role="tab" aria-selected="${sel}" tabindex="${sel ? 0 : -1}" data-tab="${pid}" title="${title}">${dot}<span>${title}</span></button><button type="button" class="x" aria-label="${title} を閉じる" data-close="${pid}">×</button></div>`;
 }
+function sideHtml(g) {
+  const x = g.a && S.panels[g.a];
+  return `<section class="group side${S.focus === g.id ? " focus" : ""}" data-group="${g.id}" aria-label="サイドバー">
+    <div class="shead" data-tabbar="${g.id}" ${x ? `draggable="true" data-drag="panel:${g.a}"` : ""}><span data-part="side-title">${x ? esc(KINDS[x.k].title(x.p)) : "サイドバー"}</span>
+      <button type="button" class="gmenu" aria-haspopup="menu" aria-label="サイドバーの操作" data-menu="${g.id}">⋯</button></div>
+    <div class="body" data-body="${g.id}">${x ? content(g.a) : `<div class="empty">中身がありません<button type="button" class="btn" data-op="side-back">サイドバーへ戻す</button></div>`}</div>
+    ${openMenu === g.id ? `<div class="menu" role="menu" data-part="menu">
+      <button type="button" role="menuitem" data-op="detach" ${x && mode() === "wide" ? "" : "disabled"}>独立したパネルにする</button>
+      <button type="button" role="menuitem" data-op="fold">サイドバーを畳む</button></div>` : ""}
+  </section>`;
+}
 function groupHtml(g) {
+  if (g.side) return sideHtml(g);
   const m = mode();
   const maxed = S.max === g.id;
   return `<section class="group${S.focus === g.id ? " focus" : ""}" data-group="${g.id}">
@@ -427,6 +535,7 @@ function menuHtml(g, m, maxed) {
     <button type="button" role="menuitem" data-op="down" ${can && g.tabs.length > 1 ? "" : "disabled"}>下に分ける</button>
     <button type="button" role="menuitem" data-op="max" ${m === "wide" ? "" : "disabled"}>${maxed ? "元の大きさに戻す" : "最大化する"}</button>
     <button type="button" role="menuitem" data-op="close" ${g.a ? "" : "disabled"}>このパネルを閉じる</button>
+    ${g.a && KINDS[S.panels[g.a].k].side ? `<button type="button" role="menuitem" data-op="toside">サイドバーへ戻す</button>` : ""}
     <hr><button type="button" role="menuitem" data-op="terminal">下にターミナルを開く（#1591）</button>
     <button type="button" role="menuitem" data-op="reset">初めの配置に戻す</button>
     ${m === "wide" ? "" : `<p class="note pad">1024 px 未満では分けずに、同じ組のタブで開く</p>`}
@@ -434,17 +543,18 @@ function menuHtml(g, m, maxed) {
 }
 function nodeHtml(n) {
   if (n.t === "g") return groupHtml(n);
-  return `<div class="split ${n.t === "col" ? "col" : ""}">${n.c.map((c, i) => `${i ? `<div class="sash" role="separator" tabindex="0" aria-orientation="${n.t === "row" ? "vertical" : "horizontal"}" aria-label="パネルの境目" data-sash="${i}"></div>` : ""}<div class="cell" style="flex:${n.s[i]} 1 0">${nodeHtml(c)}</div>`).join("")}</div>`;
+  // 畳んだサイドバーは、その列と隣の境目を隠す（覚えた幅は変えない）
+  const folded = (c) => c.t === "g" && c.side && !S.side.open;
+  return `<div class="split ${n.t === "col" ? "col" : ""}">${n.c.map((c, i) => `${i ? `<div class="sash" role="separator" tabindex="0" aria-orientation="${n.t === "row" ? "vertical" : "horizontal"}" aria-label="パネルの境目" data-sash="${i}"${folded(c) || folded(n.c[i - 1]) ? " hidden" : ""}></div>` : ""}<div class="cell" style="flex:${n.s[i]} 1 0"${folded(c) ? " hidden" : ""}>${nodeHtml(c)}</div>`).join("")}</div>`;
 }
 // 1024 px 未満: セッションと、ほかのすべてを 1 つの組にまとめて描く（覚えた配置は変えない）
 function mediumRoot() {
-  const all = groups().flatMap((g) => g.tabs);
-  const left = all.filter((t) => S.panels[t].k === "sessions");
-  const rest = all.filter((t) => S.panels[t].k !== "sessions");
+  const sg = sideGroup();
+  const rest = groups().filter((g) => !g.side).flatMap((g) => g.tabs);
   const fg = groupById(S.focus);
   const a = fg && rest.includes(fg.a) ? fg.a : rest.includes(S.lastChat) ? S.lastChat : rest[0] ?? null;
   const main = { t: "g", id: "gMedium", tabs: rest, a };
-  return left.length ? { t: "row", s: [32, 68], c: [{ t: "g", id: "gSide", tabs: left, a: left[0] }, main] } : main;
+  return sg ? { t: "row", s: [32, 68], c: [sg, main] } : main;
 }
 
 let openMenu = null;
@@ -455,6 +565,9 @@ function setFocus(el) {
   S.focus = g.id;
   if (S.panels[g.a]?.k === "chat" && S.lastChat !== g.a) {
     S.lastChat = g.a;
+    // 作業場所と検索も今見ている会話に合わせる
+    const sg = sideGroup();
+    if (sg?.a && ["workspace", "search"].includes(S.panels[sg.a].k)) { const b = dock.querySelector(`[data-body="${sg.id}"]`); if (b) b.innerHTML = content(sg.a); const t = dock.querySelector("[data-part=side-title]"); if (t) t.textContent = KINDS[S.panels[sg.a].k].title({}); }
     // 今見ている会話に合わせる進捗だけを描き直す
     const pg = groupOf(find("progress") ?? "");
     const body = pg && pg.a === find("progress") ? dock.querySelector(`[data-body="${pg.id}"]`) : null;
@@ -475,10 +588,12 @@ function render() {
   const u = m === "phone" ? urlOf(S.phone) : focused && urlOf(focused.a);
   if (u) document.getElementById("url").value = u;
   document.getElementById("bellCount").textContent = String(INBOX.length);
+  document.getElementById("abar").innerHTML = abarHtml();
   save();
 }
 function renderPhone() {
   const pid = S.panels[S.phone] && S.panels[S.phone].k !== "sessions" ? S.phone : null;
+  if (pid && KINDS[S.panels[pid].k].side) { dock.innerHTML = `<div class="single" data-single="${S.panels[pid].k}"><div class="title"><strong>${esc(KINDS[S.panels[pid].k].title({}))}</strong></div><div class="body">${content(pid)}</div></div>`; return; }
   if (!pid) { dock.innerHTML = `<div class="single" data-single="list"><div class="body">${content(find("sessions") ?? ensureSessions())}</div></div>`; return; }
   const x = S.panels[pid];
   dock.innerHTML = `<div class="single" data-single="${x.k}"><div class="title"><button type="button" class="btn" data-act="phone-back" aria-label="戻る">←</button><strong>${esc(KINDS[x.k].title(x.p))}</strong></div><div class="body">${content(pid)}</div></div>`;
@@ -493,6 +608,9 @@ function scene(name) {
   if (name === "settings") open("settings", { item: "account" });
   if (name === "doc") open("docs", { doc: "d1" });
   if (name === "terminal") openTerminal();
+  if (name === "workspace") { abPress("workspace"); openFile("apps/web/src/panels.ts"); }
+  if (name === "search") abPress("search");
+  if (name === "folded") { S.side.open = false; }
   render();
 }
 function openTerminal() {
@@ -501,6 +619,17 @@ function openTerminal() {
   S.panels[id] = { k: "terminal", p: {} };
   const main = groupOf(S.lastChat) ?? groups()[0];
   place(id, main.id, "bottom");
+  render();
+}
+// 作業場所と検索でファイルを押すと、そのセッションのエディターのパネルでプレビューのタブとして開く
+function openFile(file, line) {
+  const sid = followed(); if (!sid) return;
+  const pid = open("editor", { sid }, { push: true });
+  const p = S.panels[pid].p;
+  const files = (p.files ?? []).filter((f) => f !== p.preview);
+  if (!files.includes(file)) files.push(file);
+  Object.assign(p, { files, file, line, preview: (p.files ?? []).includes(file) && p.preview !== file ? undefined : file });
+  if (mode() === "phone") S.phone = pid;
   render();
 }
 dock.addEventListener("click", (e) => {
@@ -514,7 +643,9 @@ dock.addEventListener("click", (e) => {
   if (d.tab && groupOf(d.tab)?.a === d.tab && S.focus === groupOf(d.tab).id) return; // 選び済みのタブは描き直さない（ダブルクリックを受けるため）
   if (d.tab) { activate(d.tab); openMenu = null; const x = S.panels[d.tab]; S.hist.push({ k: x.k, p: x.p }); render(); return; }
   if (d.menu) { openMenu = openMenu === d.menu ? null : d.menu; render(); dock.querySelector("[data-part=menu] button:not(:disabled)")?.focus(); return; }
-  if (d.op) { menuOp(d.op, gEl?.querySelector("[role=tab][aria-selected=true]")?.dataset.tab ?? groupById(S.focus)?.a); return; }
+  if (d.op) { menuOp(d.op, gEl?.querySelector("[role=tab][aria-selected=true]")?.dataset.tab ?? (gid && groupById(gid).a) ?? groupById(S.focus)?.a); return; }
+  if (d.ab) { abPress(d.ab); return; }
+  if (d.file) { openFile(d.file, d.line); return; }
   if (d.session) { open("chat", { sid: d.session }, { preview: true }); return; }
   if (d.doc) { open("docs", { doc: d.doc }); return; }
   if (d.item) { open("inbox", { item: d.item }); return; }
@@ -525,7 +656,7 @@ dock.addEventListener("click", (e) => {
   else if (act === "inbox-list") { S.panels[find("inbox")].p.item = undefined; render(); }
   else if (act === "pin") { const pid = find("progress"); const x = S.panels[pid]; x.p.pin = x.p.pin ? undefined : S.panels[S.lastChat]?.p.sid; render(); }
   else if (act === "reset") { S = initial(); render(); }
-  else if (act === "phone-back") { S.phone = null; render(); }
+  else if (act === "phone-back") { S.phone = S.panels[S.phone]?.k === "editor" ? find("workspace") ?? null : null; render(); } // エディターからは作業場所へ戻る
 });
 // プレビューのタブは、ダブルクリック・文字を入れる・送るで固定する
 dock.addEventListener("dblclick", (e) => {
@@ -543,11 +674,29 @@ function menuOp(op, pid) {
   else if (op === "max" && g) S.max = S.max === g.id ? null : g.id;
   else if (op === "close" && pid) { close(pid); return; }
   else if (op === "terminal") { openTerminal(); return; }
+  else if (op === "toside" && pid) toSide(pid);
+  else if (op === "detach" && pid) { const cg = (S.lastChat && groupOf(S.lastChat)) ?? groups().find((x) => !x.side); if (cg) { detach(pid); place(pid, cg.id, "right"); activate(pid); } }
+  else if (op === "fold") S.side.open = false;
+  else if (op === "side-back") Object.keys(S.panels).filter((id) => KINDS[S.panels[id].k].side).forEach((id) => toSide(id));
   else if (op === "reset") S = initial();
   render();
 }
 document.addEventListener("click", (e) => { if (openMenu && !e.target.closest("[data-part=menu], [data-menu]")) { openMenu = null; render(); } });
+// アクティビティバー: 押す・上下の矢印と Home・End で移る。Ctrl B でサイドバーを開閉する
+const abar = document.getElementById("abar");
+abar.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.ab) { const k = b.dataset.ab; abPress(k); abar.querySelector(`[data-ab="${k}"]`)?.focus(); }
+  else if (b.dataset.act === "new") open("chat", { sid: "s4" });
+});
+abar.addEventListener("keydown", (e) => {
+  const all = [...abar.querySelectorAll("button")]; const i = all.indexOf(document.activeElement);
+  if (i < 0 || !["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+  const j = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length;
+  all[j].focus(); e.preventDefault();
+});
 document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { S.side.open = !S.side.open; render(); e.preventDefault(); return; }
   if (e.key === "Escape" && openMenu) { const g = openMenu; openMenu = null; render(); dock.querySelector(`[data-menu="${g}"]`)?.focus(); return; }
   const tab = e.target.closest?.("[data-tab]");
   if (tab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
@@ -564,7 +713,7 @@ let dragging = null;
 dock.addEventListener("dragstart", (e) => { const el = e.target.closest("[data-drag]"); if (!el || mode() === "phone") return; dragging = el.dataset.drag; e.dataTransfer.setData("text/plain", dragging); e.dataTransfer.effectAllowed = "move"; });
 dock.addEventListener("dragend", () => { dragging = null; clearDrop(); });
 function zoneOf(e, el) {
-  if (el.matches("[data-tabbar]") || mode() !== "wide") return "center";
+  if (el.matches("[data-tabbar]") || mode() !== "wide" || groupById(el.dataset.body ?? el.dataset.tabbar)?.side) return "center";
   const r = el.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
   const near = Math.min(x, 1 - x, y, 1 - y);
   if (near > 0.25) return "center";
@@ -581,11 +730,15 @@ function showDrop(el, zone) {
   dock.appendChild(o);
 }
 const clearDrop = () => dock.querySelectorAll(".drop").forEach((o) => o.remove());
-dock.addEventListener("dragover", (e) => { const el = e.target.closest("[data-body], [data-tabbar]"); if (!el || !dragging) return; e.preventDefault(); showDrop(el, zoneOf(e, el)); });
+// サイドバーへは、サイドバーの種類のパネルだけを落とせる
+const sideRefuses = (el, what) => groupById(el.dataset.body ?? el.dataset.tabbar)?.side && !(what?.startsWith("panel:") && KINDS[S.panels[what.slice(6)]?.k]?.side);
+dock.addEventListener("dragover", (e) => { const el = e.target.closest("[data-body], [data-tabbar]"); if (!el || !dragging || sideRefuses(el, dragging)) { clearDrop(); return; } e.preventDefault(); showDrop(el, zoneOf(e, el)); });
 dock.addEventListener("drop", (e) => {
   const el = e.target.closest("[data-body], [data-tabbar]"); if (!el) return; e.preventDefault();
   const zone = zoneOf(e, el); const gid = el.dataset.body ?? el.dataset.tabbar; const what = e.dataTransfer.getData("text/plain") || dragging;
   clearDrop(); dragging = null;
+  if (sideRefuses(el, what)) return;
+  if (what.startsWith("panel:") && groupById(gid)?.side) { toSide(what.slice(6)); render(); return; }
   const real = groupById(gid) ? gid : null;
   if (what.startsWith("panel:")) { const pid = what.slice(6); if (real) move(pid, real, zone); else activate(pid); S.panels[pid].preview = false; }
   if (what.startsWith("session:")) { const sid = what.slice(8); let pid = find("chat", { sid }); if (pid) { if (real) move(pid, real, zone); } else { pid = newId("p"); S.panels[pid] = { k: "chat", p: { sid } }; place(pid, real ?? groups()[0].id, zone); } activate(pid); }
@@ -630,6 +783,7 @@ document.querySelector(".top").addEventListener("click", (e) => {
 document.getElementById("bottom").addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "list") { S.phone = null; render(); }
+  if (act === "ws") abPress("workspace");
 });
 document.getElementById("back").addEventListener("click", back);
 document.getElementById("color").addEventListener("change", (e) => { document.documentElement.dataset.color = e.target.value; });

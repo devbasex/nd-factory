@@ -199,12 +199,14 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
 
-  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers] = await Promise.all([
+  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
     local.hasInputs(deps.db, auth.machineId, nowMs),
     local.hasAuthLogins(deps.db, auth.machineId, nowMs),
     local.ndfSettingsViewed(deps.db, auth.machineId, nowMs),
     local.queueRunViewed(deps.db, auth.machineId, nowMs),
+    // 一時停止の間は会話ログを送らないので、開いた会話を知らせない
+    request.paused ? null : local.runTalkViewed(deps.db, auth.machineId, nowMs),
     local.hasNdfSettingChanges(deps.db, row, nowMs),
     local.hasSecretScans(deps.db, auth.machineId, nowMs),
     local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
@@ -222,6 +224,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),
+      ...given("run_talk_viewed", talkViewed),
       ...(ordersWanted.length === 0 ? {} : { queue_orders_wanted: ordersWanted }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),

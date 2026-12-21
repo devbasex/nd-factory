@@ -59,6 +59,7 @@ import { afterRestartStop, isRestarting, restartStart } from "./session-restarts
 import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
 import { materialsFor, materialsVisible } from "./consultation-materials.ts";
 import { markQueueViewed } from "./queue-views.ts";
+import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 import { closeEditors, closeSessionEditors, type EditorAccess } from "./editors.ts";
@@ -967,6 +968,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
     }
     // 相談は会話も消す。行を先に消すと、途中で止まったときに続きから消せない
     if (after === "deleted" && row.consultation !== undefined) await purgeConversation(db, machineId, row.session_id);
+    // 実行の会話の会話ログも、セッションと一緒に消す（#1458）
+    if (after === "deleted") await purgeTalks(db, machineId, row.session_id);
     // 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す
     const items: TransactItem[] =
       after === "deleted"

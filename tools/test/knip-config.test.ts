@@ -34,7 +34,7 @@ const WORKSPACES: { dir: string; manifest: Record<string, unknown> }[] = [
   { dir: "tools", manifest: {} },
 ];
 
-/** 生成した操作の一覧で操作を絞る、ルートごとのクライアントの置き場（画面の設計の「API へ送る部品」） */
+/** 生成した操作の一覧で操作を絞る、ルートごとのクライアントの置き場（フロントの設計の「API へ送る部品」） */
 const GENERATED = "apps/web/src/app/operations.ts";
 const GENERATED_BASE = "export const usedCall = 1;\n";
 
@@ -43,7 +43,7 @@ const BASE_FILES: Record<string, string> = {
   // exports の入口から使う書き出し（当たらない）
   "packages/contracts/src/schema.ts": 'import { used } from "./internal.ts";\nexport const schema = used;\n',
   "packages/contracts/src/internal.ts": "export const used = 1;\n",
-  // 画面の起点と、起点が使うルートごとのクライアント
+  // フロントの起点と、起点が使うルートごとのクライアント
   "apps/web/src/main.ts": 'import { usedCall } from "./app/operations.ts";\nconsole.log(usedCall);\n',
   [GENERATED]: GENERATED_BASE,
   "infra/setup/nd-setup.ts": "export const setup = 1;\n",
@@ -203,7 +203,7 @@ describe("buildTree が置くワークスペースの package.json", () => {
 describe("受け入れ条件 1・5・12: knip.jsonc の使っていないものの検出（決定 4・8）", () => {
   const config = readConfig();
 
-  it("設定の手掛かりを誤りにし、タグで除外せず、画面のワークスペースは入口の書き出しも照らす", () => {
+  it("設定の手掛かりを誤りにし、タグで除外せず、フロントのワークスペースは入口の書き出しも照らす", () => {
     expect(config.treatConfigHintsAsErrors).toBe(true);
     expect(config.tags).toBeUndefined();
     expect(config.workspaces["apps/web"]?.includeEntryExports).toBe(true);
@@ -255,7 +255,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
     KNIP_TIMEOUT,
   );
 
-  // テストが呼び出しを import していても、画面の入口から呼ばなければ使われない書き出しとして落とす
+  // テストが呼び出しを import していても、フロントの入口から呼ばなければ使われない書き出しとして落とす
   const testOf = (call: string) => `import { expect, it } from "vitest";\nimport { ${call} } from "../src/app/operations.ts";\nit("calls", () => expect(${call}).toBeDefined());\n`;
   const testOnlyCall = {
     ...unusedCall,
@@ -265,7 +265,7 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
     dir === "apps/web" ? { ...m, devDependencies: { ...(m.devDependencies as object), vitest: "0.0.0" } } : m;
 
   it(
-    "スクリプト knip は、テストだけが呼ぶ書き出しを、画面の入口から使われないものとして落とす",
+    "スクリプト knip は、テストだけが呼ぶ書き出しを、フロントの入口から使われないものとして落とす",
     () => {
       const run = runKnipScript(buildTree({ config, manifest: withVitest, files: testOnlyCall }));
       expect(run.status).toBe(1);

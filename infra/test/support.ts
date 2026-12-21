@@ -36,7 +36,7 @@ export function withClientId(s: Settings): Settings {
   return { ...s, login: { google: { client_id: GOOGLE_CLIENT_ID } } };
 }
 
-// 画面のビルドの出力の代わり。index.html が 1 つだけある一時のディレクトリ
+// フロントのビルドの出力の代わり。index.html が 1 つだけある一時のディレクトリ
 export function tempWebDist(): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-web-dist-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>test</title>\n");
@@ -164,7 +164,7 @@ function refsIn(value: unknown, out: Set<string>): void {
   for (const v of Array.isArray(value) ? value : Object.values(value)) refsIn(v, out);
 }
 
-// 置き場の CORS の許すオリジン（画面のディストリビューションの名前）は値の写しで、参照先が消えても残した置き場は読める。
+// 置き場の CORS の許すオリジン（フロントのディストリビューションの名前）は値の写しで、参照先が消えても残した置き場は読める。
 // 残す資源から辿る参照に数えない
 function withoutCors(r: Resource): unknown {
   if (r.Type !== "AWS::S3::Bucket" || r.Properties === undefined) return r.Properties;
@@ -199,7 +199,7 @@ function pitrEnabled(r: Resource): boolean {
   return replicas.length > 0 && replicas.every((rep) => on(rep.PointInTimeRecoverySpecification));
 }
 
-// 画面の配信: 既定の振る舞いは画面のルートを書き換える関数を持ち、/assets/* は関数を持たず、
+// フロントの配信: 既定の振る舞いはフロントのルートを書き換える関数を持ち、/assets/* は関数を持たず、
 // 403・404 を差し替えるエラーレスポンスを置かない（決定 141・#177）
 function distributionViolations(id: string, p: Record<string, unknown>): StackRuleViolation[] {
   const out: StackRuleViolation[] = [];
@@ -220,7 +220,7 @@ function distributionViolations(id: string, p: Record<string, unknown>): StackRu
   return out;
 }
 
-// 画面の配信か（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）は画面のルートを持たないので、配信の決まりを当てない
+// フロントの配信か（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）はフロントのルートを持たないので、配信の決まりを当てない
 function isWebDistribution(p: Record<string, unknown>): boolean {
   const comment = (p.DistributionConfig as { Comment?: unknown } | undefined)?.Comment;
   return typeof comment === "string" && comment.endsWith("-web");

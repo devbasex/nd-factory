@@ -66,9 +66,9 @@ function onlyResource(template: Template, type: string): FoundResource {
   return soleResource(template, type, (r) => r.Type === type);
 }
 
-// 画面の配信（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）と分ける
+// フロントの配信（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）と分ける
 function webDistribution(template: Template): FoundResource {
-  return soleResource(template, "画面の配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown } | undefined)?.Comment === "acme-test-web");
+  return soleResource(template, "フロントの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown } | undefined)?.Comment === "acme-test-web");
 }
 
 type CacheBehavior = {
@@ -160,7 +160,7 @@ describe("AppStack（client_id なし）", () => {
     expect(JSON.stringify(built.template.toJSON())).not.toContain("UsersFunction");
   });
 
-  it("api-fn は表の名前と Cognito・画面の値と、表 local と手元のマシンの値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
+  it("api-fn は表の名前と Cognito・フロントの値と、表 local と手元のマシンの値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
     const fn = apiFunction(built.template);
     const vars = (fn.props.Environment as { Variables: Record<string, unknown> }).Variables;
     expect(Object.keys(vars).sort()).toEqual(
@@ -222,7 +222,7 @@ describe("AppStack（client_id なし）", () => {
     expect(vars.COGNITO_TOKEN_URL).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/token`);
     expect(vars.WEB_ORIGIN).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] });
     expect(JSON.parse(String(vars.IDP_NAMES))).toEqual({ google: "Google", github: "github" });
-    // GitHub の client ID の無い設置は Google だけ。画面の設定の idps と同じ値から作る
+    // GitHub の client ID の無い設置は Google だけ。フロントの設定の idps と同じ値から作る
     expect(vars.ENABLED_IDPS).toBe("google");
     expect(built.stack.webConfig.idps).toEqual(["google"]);
   });
@@ -316,7 +316,7 @@ describe("AppStack（client_id なし）", () => {
     expect(built.stack.webConfig.login_ready).toBe(false);
   });
 
-  // 画面のサインアウト（apps/web の signout.ts）は /logout の logout_uri と、続く /oauth2/authorize の redirect_uri に
+  // フロントのサインアウト（apps/web の signout.ts）は /logout の logout_uri と、続く /oauth2/authorize の redirect_uri に
   // /signed-out を渡す。設計（docs/nd-factory/detail/app-stack.md）は戻り先に 3 つを、ログアウト先に /signed-out だけを登録する
   it("戻り先は配信の頁の根・ログインをつなぐ戻り先・サインアウトの戻り先、ログアウト先はサインアウトの戻り先だけ", () => {
     const { props } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
@@ -333,8 +333,8 @@ describe("AppStack（client_id なし）", () => {
   });
 
   // サインアウトの確認（prompt=none）と連携の prompt は managed login でだけ効く。設計（docs/nd-factory/detail/app-stack.md）は
-  // ドメインの版を 2 にし、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶと決めている
-  it("利用者プールのドメインは managed login（版 2）で、画面のアプリのクライアントに managed login のスタイルを 1 件結ぶ", () => {
+  // ドメインの版を 2 にし、フロントのアプリのクライアントに managed login のスタイルを 1 件結ぶと決めている
+  it("利用者プールのドメインは managed login（版 2）で、フロントのアプリのクライアントに managed login のスタイルを 1 件結ぶ", () => {
     built.template.hasResourceProperties("AWS::Cognito::UserPoolDomain", { Domain: LOGIN_DOMAIN, ManagedLoginVersion: 2 });
     const { id: clientId } = onlyResource(built.template, "AWS::Cognito::UserPoolClient");
     const brandings = built.template.findResources("AWS::Cognito::ManagedLoginBranding");
@@ -344,12 +344,12 @@ describe("AppStack（client_id なし）", () => {
     expect(branding?.Properties.UseCognitoProvidedValues).toBe(true);
   });
 
-  it("画面の設定の値は利用者プールのドメインの URL・API の URL・クライアントの ID を持つ", () => {
+  it("フロントの設定の値は利用者プールのドメインの URL・API の URL・クライアントの ID を持つ", () => {
     const cfg = built.stack.resolve(built.stack.webConfig) as Record<string, unknown>;
     expect(cfg.authority).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com`);
     expect(JSON.stringify(cfg.api_url)).toContain("ApiEndpoint");
     expect(JSON.stringify(cfg.client_id)).toContain("Ref");
-    // 画面の配信の置き換え（SourceMarkers に config.json を持つもの）。nd ランタイムの配布物の置き換えは別に 1 つある
+    // フロントの配信の置き換え（SourceMarkers に config.json を持つもの）。nd ランタイムの配布物の置き換えは別に 1 つある
     const deploy = soleResource(built.template, "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined && JSON.stringify(r.Properties?.DestinationBucketName).includes("WebBucket"));
     expect(deploy.props.SourceMarkers).toBeDefined();
     expect(deploy.props.DistributionPaths).toEqual(["/*"]);
@@ -359,13 +359,13 @@ describe("AppStack（client_id なし）", () => {
     expect(deploy.props.Prune).toBe(false);
   });
 
-  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定の 55 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は利用者とチームの 21 の操作と、手元のマシンと手元の会話とセッションのコンテナとセッションのキューと相談とコマンド 1 つの登録と使用するチームと同時実行の上限と nd ランタイムの更新と NDF の認証と開発コンテナと ndf設定と引継ぎ文書の一覧とセッションのエディターと相談の差分と既存のプロジェクトへ伝える操作と PC の認証情報の候補を探す操作と転送の確定と実行の会話の履歴の読み出しの 56 の操作と、プロジェクトと ndf-home のリポジトリと共有文書とクラウドの連携の 29 の操作と、待ちの数と承認の 4 の操作と、通知の 7 の操作と、許可されたドメインの 3 の操作と、シークレットの 8 の操作の POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は「手元のマシンと手元の会話の資源」のテストが照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
     const expected = routesData.filter((r) => [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS].includes(r.operation)).map((r) => `POST ${r.path}`);
-    expect(expected).toHaveLength(21 + 55 + 29 + 4 + 7 + 3 + 8);
+    expect(expected).toHaveLength(21 + 56 + 29 + 4 + 7 + 3 + 8);
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual([...expected].sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -388,11 +388,11 @@ describe("AppStack（client_id なし）", () => {
     expect(cors.AllowOrigins).toHaveLength(1);
     expect(JSON.stringify(cors.AllowOrigins)).toContain("DomainName");
     expect(cors.AllowMethods).toEqual(["POST"]);
-    // 画面が API の時刻と、呼びすぎのときに待つ長さを読む
+    // フロントが API の時刻と、呼びすぎのときに待つ長さを読む
     expect(cors.ExposeHeaders).toEqual(["date", "retry-after"]);
   });
 
-  it("画面の置き場は公開せず、配信は OAC で読む", () => {
+  it("フロントの置き場は公開せず、配信は OAC で読む", () => {
     built.template.hasResourceProperties("AWS::S3::Bucket", {
       PublicAccessBlockConfiguration: {
         BlockPublicAcls: true,
@@ -490,7 +490,7 @@ describe("AppStack（client_id なし）", () => {
     expect(stackRuleViolations(built.template)).toEqual([]);
   });
 
-  it("サービスの表は PITR を持ち、表と画面の置き場はスタックを消しても残る", () => {
+  it("サービスの表は PITR を持ち、表とフロントの置き場はスタックを消しても残る", () => {
     for (const name of ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-audit", "acme-test-db-idempotency"]) {
       const { resource } = tableNamed(built.template, name);
       expect(resource.Properties?.Replicas).toEqual([
@@ -519,7 +519,7 @@ describe("AppStack（client_id あり）", () => {
     expect(JSON.stringify(built.template.toJSON())).not.toContain('"SecretString"');
   });
 
-  it("アプリのクライアントは Google だけを受け、画面はログインの準備ができている", () => {
+  it("アプリのクライアントは Google だけを受け、フロントはログインの準備ができている", () => {
     built.template.hasResourceProperties("AWS::Cognito::UserPoolClient", { SupportedIdentityProviders: ["Google"] });
     // クライアントは IdP ができた後に作る。先に作ると Google を受けられない
     const idp = onlyResource(built.template, "AWS::Cognito::UserPoolIdentityProvider");
@@ -642,7 +642,7 @@ describe("AppStack の通知（#286）", () => {
     expect(JSON.stringify(statementsOf(roleOf(digestId!)))).toContain("/index/digest-pending");
   });
 
-  it("web_push: {} では秘密鍵の器だけを作り、公開鍵を書くと送る 2 つの関数と画面の設定へ渡す", () => {
+  it("web_push: {} では秘密鍵の器だけを作り、公開鍵を書くと送る 2 つの関数とフロントの設定へ渡す", () => {
     const empty = build({ ...BASE_SETTINGS, web_push: {} });
     secretNamed(empty.template, PRIVATE_KEY);
     expect(variablesOf(notifyFunction(empty).props)).not.toHaveProperty("VAPID_PUBLIC_KEY");
@@ -751,7 +751,7 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     expect(given.filter((name) => ![...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional].includes(name))).toEqual([]);
   });
 
-  it("マシンの API の関数に渡す WEB_ORIGIN は、画面の URL と同じ（#943）", () => {
+  it("マシンの API の関数に渡す WEB_ORIGIN は、フロントの URL と同じ（#943）", () => {
     const webUrl = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] };
     expect(variablesOf(functionNamed(built.template, "acme-test-machine-api"))["WEB_ORIGIN"]).toEqual(webUrl);
   });
@@ -871,7 +871,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
-  it("本文の S3 の保存先を作らない（置き場は画面の配信と、画像の一時置き場と、エディターのページだけ）", () => {
+  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場と、エディターのページだけ）", () => {
     built.template.resourceCountIs("AWS::S3::Bucket", 3);
   });
 
@@ -886,7 +886,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(props["LifecycleConfiguration"]).toEqual({ Rules: [{ Id: "expire-input-images", Status: "Enabled", ExpirationInDays: 1, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }] });
   });
 
-  it("画像の一時置き場の CORS は、画面のオリジンからの POST だけを許す", () => {
+  it("画像の一時置き場の CORS は、フロントのオリジンからの POST だけを許す", () => {
     const webOrigin = { "Fn::Join": ["", ["https://", { "Fn::GetAtt": [webDistribution(built.template).id, "DomainName"] }]] };
     expect(imagesBucket().props["CorsConfiguration"]).toEqual({ CorsRules: [{ AllowedOrigins: [webOrigin], AllowedMethods: ["POST"], MaxAge: 3600 }] });
   });
@@ -975,7 +975,7 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     const out = app.synth().directory;
     const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads")))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
     expect(readFileSync(file, "utf8")).toBe(content);
-    // 画面・nd ランタイムの配布物・エディターのページの 3 つ
+    // フロント・nd ランタイムの配布物・エディターのページの 3 つ
     const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
     expect(deployments).toHaveLength(3);
     // 古い版のファイルを消さない
@@ -1064,7 +1064,7 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(props["KeySchema"]).toEqual([{ AttributeName: "pk", KeyType: "HASH" }]);
   });
 
-  it("エディターのオリジンは既定のドメインの別の配信で、画面の置き場と別の置き場を読み、中継の関数がそのオリジンを受ける", () => {
+  it("エディターのオリジンは既定のドメインの別の配信で、フロントの置き場と別の置き場を読み、中継の関数がそのオリジンを受ける", () => {
     const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
     const config = editor.props["DistributionConfig"] as { Aliases?: unknown; Origins: { DomainName: unknown }[]; DefaultCacheBehavior: { ViewerProtocolPolicy: string } };
     expect(config.Aliases).toBeUndefined();
@@ -1074,7 +1074,7 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(variablesOf(relay())["EDITOR_ORIGIN"]).toEqual({ "Fn::Join": ["", ["https://", { "Fn::GetAtt": [editor.id, "DomainName"] }]] });
   });
 
-  it("エディターのオリジンの応答には、viewer response の関数が画面のオリジンと中継の URL を入れた CSP を付ける", () => {
+  it("エディターのオリジンの応答には、viewer response の関数がフロントのオリジンと中継の URL を入れた CSP を付ける", () => {
     const editor = soleResource(built.template, "エディターの配信", (r) => r.Type === "AWS::CloudFront::Distribution" && (r.Properties?.["DistributionConfig"] as { Comment?: unknown }).Comment === "acme-test-editor");
     const associations = (editor.props["DistributionConfig"] as { DefaultCacheBehavior: { FunctionAssociations?: { EventType: string; FunctionARN: unknown }[] } }).DefaultCacheBehavior.FunctionAssociations ?? [];
     const fn = soleResource(built.template, "ヘッダーの関数", (r) => r.Type === "AWS::CloudFront::Function" && r.Properties?.["Name"] === "acme-test-editor-headers");
@@ -1086,7 +1086,7 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(code).toContain("https://open-vsx.org");
   });
 
-  it("エディターのページは画面の置き場に載せず、エディターの置き場へ設定の値（画面のオリジンと中継の URL）とともに載せる", () => {
+  it("エディターのページはフロントの置き場に載せず、エディターの置き場へ設定の値（フロントのオリジンと中継の URL）とともに載せる", () => {
     const deployments = Object.values(resources(built.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
     const editor = deployments.filter((r) => JSON.stringify(r.Properties?.["DestinationBucketName"]).includes("EditorBucket"));
     expect(editor).toHaveLength(1);
@@ -1100,7 +1100,7 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(props["WaitForDistributionInvalidation"]).toBe(false);
   });
 
-  it("画面のアセットには editor/ を入れず、エディターのアセットはそのページだけを持つ", () => {
+  it("フロントのアセットには editor/ を入れず、エディターのアセットはそのページだけを持つ", () => {
     // アセットの写しを見るので、写しを飛ばす newApp は使わない
     const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
     new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
