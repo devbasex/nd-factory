@@ -53,31 +53,24 @@ export type EditorFileEvent = { readonly event: "changed"; readonly path: string
 const SHA256 = /^[0-9a-f]{64}$/;
 const isQuery = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= EDITOR_FILE_LIMITS.maxQueryChars && ![...value].some((char) => char.charCodeAt(0) < 0x20);
 
+const isBase = (value: unknown): value is string | null => value === null || (typeof value === "string" && SHA256.test(value));
+
+/** 操作ごとの、要求の欄の読み方。形が違えば null */
+const REQUEST_OF: { readonly [Op in EditorFileRequest["op"]]: (one: Record<string, unknown>) => EditorFileRequest | null } = {
+  list: ({ path }) => (path === "" || isWorkspacePath(path) ? { op: "list", path: path as string } : null),
+  read: ({ path }) => (isWorkspacePath(path) ? { op: "read", path } : null),
+  write: ({ path, content, base }) => (isWorkspacePath(path) && typeof content === "string" && isBase(base) ? { op: "write", path, content, base } : null),
+  find: ({ query }) => (isQuery(query) ? { op: "find", query } : null),
+  grep: ({ query }) => (isQuery(query) ? { op: "grep", query } : null),
+  watch: ({ paths }) => (Array.isArray(paths) && paths.length <= EDITOR_FILE_LIMITS.maxWatched && paths.every(isWorkspacePath) ? { op: "watch", paths } : null),
+};
+
 /** 受けた値が、ファイルの操作の要求の形なら返す。形の違うもの・作業場所の外を指す path は null */
 export function editorFileRequest(value: unknown): EditorFileRequest | null {
   if (typeof value !== "object" || value === null) return null;
   const one = value as Record<string, unknown>;
-  switch (one["op"]) {
-    case "list":
-      return one["path"] === "" || isWorkspacePath(one["path"]) ? { op: "list", path: one["path"] as string } : null;
-    case "read":
-      return isWorkspacePath(one["path"]) ? { op: "read", path: one["path"] } : null;
-    case "write": {
-      const { path, content, base } = one;
-      if (!isWorkspacePath(path) || typeof content !== "string" || !(base === null || (typeof base === "string" && SHA256.test(base)))) return null;
-      return { op: "write", path, content, base };
-    }
-    case "find":
-    case "grep":
-      return isQuery(one["query"]) ? { op: one["op"], query: one["query"] } : null;
-    case "watch": {
-      const paths = one["paths"];
-      if (!Array.isArray(paths) || paths.length > EDITOR_FILE_LIMITS.maxWatched || !paths.every(isWorkspacePath)) return null;
-      return { op: "watch", paths };
-    }
-    default:
-      return null;
-  }
+  const op = one["op"];
+  return typeof op === "string" && Object.hasOwn(REQUEST_OF, op) ? REQUEST_OF[op as EditorFileRequest["op"]](one) : null;
 }
 
 /** 秘密を含みうるファイルの名前。持ち主本人は開けるが、中身の検索の結果には出さない */

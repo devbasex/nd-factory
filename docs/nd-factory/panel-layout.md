@@ -347,11 +347,11 @@ Dockview（JS が gzip で約 96 KiB）は、1024 px 以上でだけ `ui/app-fra
 
 #### 初めの配置の描き方
 
-#1642 で、1024 px 以上に限り、今の左ペイン・会話・補助パネルを 3 つのパネルとして描いた。
+#1642 で、上の 3 つのパネルを 1024 px 以上に限って描いた。
 
 - 中身はパネルの外の要素（`screens/frame/panel-hosts.tsx`）へ portal で描き、その要素だけを枠か Dockview のパネルへ付け替える。幅を跨いでも作り直さない
 - 並べ方と幅は、子の Issue 2 まで今の枠の格子が決める。`ui.css` の `.nd-panels-root` が Dockview の箱を並べ方に足さず（`display: contents`）、境目とタブの列を出さない。今の e2e が直さずに通る。ドラッグは止める
-- パネルの間の線は `--dv-separator-border` を `--color-border` へ当てて引く。CSP は変えない。どちらも e2e（`e2e/panel-layout.spec.ts`）が確かめる
+- パネルの間の線は `--dv-separator-border` を `--color-border` へ当てて引く。CSP は変えない。どちらも e2e（`e2e/panel-layout.spec.ts`）が確かめる。1024 px 未満は Dockview を描かない
 
 **境目の矢印キーの操作は、無償の部分に無い**。版 8.11.1 の `dockview-core` を読み、jsdom に初めの配置を置いて確かめた。境目（`.dv-sash`）は `pointerdown` だけを受け、`tabindex`・`role`・`keydown` の処理を持たないので、フォーカスが届かず矢印キーで動かない。キーボードで受けるのはタブの列（`tablist`・`tab`・`tabpanel` の役と、矢印・Home・End での移動）だけだった。そこで境目には、今の分割線の部品（`ui/side-divider.tsx`）の矢印キー・Home・End の処理と `separator` の役を当て、動かす先は Dockview の API（組の大きさを変える）で決める。作るのは子の Issue 2（動かす・覚える）である。
 

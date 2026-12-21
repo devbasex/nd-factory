@@ -2518,7 +2518,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-row[data-dragging="true"] {
   opacity: 0.6;
 }
-/* 確認の Issue に添える短い語 */
+/* 確認の Issue の題の前に添える、確かめる元の Issue の番号。行に収まらなければ名前の欄ごと省略する（全部はツールチップと実行の詳細で読む） */
 .nd-queue-tag {
   padding-inline: var(--space-1);
   border: 1px solid var(--color-border);
@@ -3377,16 +3377,6 @@ input.nd-head-name {
 }
 .nd-decide h3 {
   margin-block-start: 0;
-}
-.nd-approval-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  margin-block: var(--space-2);
-  padding-inline-start: var(--space-3);
-  border-inline-start: 3px solid var(--color-border);
-  overflow-wrap: anywhere;
 }
 .nd-context-limit {
   border-radius: var(--radius-base);

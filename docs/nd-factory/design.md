@@ -316,7 +316,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | ndf-home とミッションのセッション・会話から行う設定（承認済み。「新しいセッション」からのミッションのセッションはできた。ほかはこれから作る） | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/work-repository.md](detail/work-repository.md#ミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ) と [mock/](mock/README.md#ndf-home-のモックを見る) |
 | 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
-| フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#画面の置き方) と [mock/](mock/README.md) |
+| フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方) と [mock/](mock/README.md) |
 | セッションのエディターを軽いエディター（CodeMirror 6）に替える（設計の承認を受けた） | [detail/session-editor.md](detail/session-editor.md#軽いエディターに替える承認を受けた設計) と [mock/](mock/README.md#エディターのモックを見る) |
 | 何も流していない間に計画の見張りとバトラーを止める待機モード（設計の承認を受けた） | [detail/session-restarts.md](detail/session-restarts.md#待機モード設計の承認を待つ) |
 | MCP・CLI・委任・人の確定の段階・記録の読み出し | [detail/api.md](detail/api.md#これから作るもの) |

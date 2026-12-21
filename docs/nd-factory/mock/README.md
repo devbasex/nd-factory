@@ -237,7 +237,7 @@ ndf-home の流れは、次の順に押すと最後まで通せる。
 | B 面 | 淡い色の面と塗ったボタン | 白い面と、工程の進みの細い線 | 面の無い薄い文字で 1 組 1 行 |
 | C 1 件だけ大きく | 先頭の 1 件だけをカードにする | 題と工程を 1 行 | 全部を 1 行にまとめる。開くと組に分かれる |
 
-オーナーは A を選んだ。強い色を回答が要る所だけに使うので派手にならず、行の枠が消えて文章の壁に見えにくい。B は組の境がいちばん分かりやすいが、面が増える。C はいちばん短いが、マージ後の確認待ちや順番待ちの件数を見るのに 1 回多く押す。
+オーナーは A を選んだ。強い色を回答が要る所だけに使うので派手にならず、行の枠が消えて文章の壁に見えにくい。B は組の境がいちばん分かりやすいが、面が増える。C はいちばん短いが、前工程待ちや完了の件数を見るのに 1 回多く押す。
 
 上端の帯で次を選ぶ。実際の画面には出さない。
 
@@ -264,7 +264,7 @@ ndf-home の流れは、次の順に押すと最後まで通せる。
 
 ## 古いモック
 
-画面のモックのコード（Claude の Design のキャンバスの `project/` の下のファイル）の正本である。公開先のキャンバスは https://claude.ai/artifact/Vo1wCNvE9cYfPTtVWSoAdR である。設計の正本は [業務の画面](../detail/web-screens.md)・[画面のルートと操作](../detail/web-routes.md)・[手元の会話の画面](../detail/local-conversation.md) と [オーガナイザー](../detail/organizer.md) で、モックはそれを描いたサンプルにすぎない。
+画面のモックのコード（Claude の Design のキャンバスの `project/` の下のファイル）の正本である。公開先のキャンバスは https://claude.ai/artifact/Vo1wCNvE9cYfPTtVWSoAdR である。設計の正本は [業務の画面](../detail/web-screens.md)・[画面のルートと操作](../detail/web-routes.md)・[手元の会話のページ](../detail/local-conversation.md) と [オーガナイザー](../detail/organizer.md) で、モックはそれを描いたサンプルにすぎない。
 
 | ファイル | 中身 |
 | --- | --- |
@@ -272,7 +272,7 @@ ndf-home の流れは、次の順に押すと最後まで通せる。
 | `project/*.dc.html` | 1 枚ずつの画面 |
 | `project/R<番号><幅>.dc.html` | ページ「画面の基盤（#12）」の枚。ルートを幅ごと（`Phone`・`Tablet`・`Pc`）に 1 枚ずつ描く（例: `R06Pc.dc.html`） |
 | `project/R14Register<幅>.dc.html` | 同じページの R14 の行の右の 3 枚。手元のマシンを登録するダイアログ |
-| `project/R17<幅>.dc.html`・`project/R17Offline<幅>.dc.html` | 同じページの R17 の行。手元の Claude セッションの会話と、マシンとつながっていない間（設計の正本は [手元の会話の画面](../detail/local-conversation.md#画面の置き方)） |
+| `project/R17<幅>.dc.html`・`project/R17Offline<幅>.dc.html` | 同じページの R17 の行。手元の Claude セッションの会話と、マシンとつながっていない間（設計の正本は [手元の会話のページ](../detail/local-conversation.md#ページの置き方)） |
 | `project/State<状態><幅>.dc.html` | 同じページの共通の状態の見本（`Loading`・`Empty`・`Error`・`NotFound`・`Offline`）。R16 で描く |
 | `project/foundation.css` | ページ「画面の基盤（#12）」の枚が読む共通の見た目（ナビゲーション・状態のバッジ・一覧など） |
 | `viewer.html` | 手元の閲覧のページ。`project/canvas.json` を読み、枚の並び・ページ・付箋をキャンバスと同じ位置に出す |
