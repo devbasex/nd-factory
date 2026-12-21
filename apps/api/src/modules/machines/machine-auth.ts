@@ -12,6 +12,7 @@ import { machineKey, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { MachineDeps } from "./index.ts";
 import { timingSafeEqual } from "node:crypto";
 import { buildKeyRetire, decodeJtis, fitsStoredJti, readMachine, sha256Hex, type MachineAccept } from "./rows.ts";
+import type { FeatureFlags } from "../saas/flags.ts";
 
 // エンドポイント machine の照合（HTTP の要求と WebSocket の $connect の両方から呼ぶ）。
 // token の頭から持ち主とマシンの ID を読み、マシンの行を 1 回で引き、DPoP の判定表（verifyDpopRequest）に当てる。
@@ -28,6 +29,8 @@ export type MachineEndpointDeps = MachineDeps & {
   readonly webOrigin: string | null;
   // 応答に署名する関数。無ければ署名しない
   readonly signResponse?: ResponseSigner;
+  // ハートビートの応答に載せる、マシンの持ち主に効くフィーチャートグル（#1750）。無ければ載せず、nd ランタイムは既定値を使う
+  readonly featureFlags?: FeatureFlags;
 };
 
 export type MachineRequestInput = {

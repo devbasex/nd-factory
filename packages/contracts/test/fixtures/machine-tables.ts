@@ -20,6 +20,8 @@ export const MACHINE_API_GRANTS: TableGrants = {
   secrets: ["GetItem", "Query"],
   // 始める指示に載せる持ち主の対話の言語（#1265）
   users: ["GetItem"],
+  // ハートビートの応答に載せる、持ち主に効くフィーチャートグル（#1750）
+  saas: ["Query"],
 };
 
 // PC から転送の値を受ける関数（secret-intake-fn。#1505）が触ってよいテーブルと操作。マシンの要求の照合（表 local と記録）と、

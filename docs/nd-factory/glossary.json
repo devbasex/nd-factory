@@ -574,6 +574,12 @@
       "source": "docs/nd-factory/detail/session-images.md"
     },
     {
+      "term": "一時のサイドカー",
+      "context": "local",
+      "meaning": "止まっているセッションを起こさずに片付けるため、nd ランタイムがそのセッションの Docker のサイドカーのデータのボリュームだけをマウントして起こす、ネットワークの無い Docker のコンテナ。ビルドキャッシュと閉じた Issue のテスト用コンテナを消したら消す（#1761）",
+      "source": "docs/nd-factory/disk-space.md"
+    },
+    {
       "term": "セッションのエディター",
       "context": "execution",
       "meaning": "セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人がフロントの補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。フロントと別のオリジンに置く",
@@ -1137,7 +1143,7 @@
       "term": "CI・マージ待ち",
       "identifier": "ci_merge",
       "context": "execution",
-      "meaning": "`ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す",
+      "meaning": "`ndf run` がスロットを返し（NDF のスロットの状態が `freed` か `wanted`。状態を出さない前の NDF では工程 `merge` に入ったとき）、CI とマージ（とその後の工程）を待っている状態。工程 `merge` の中でも、衝突を解く間はスロットを取り直すので含めない。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1345,6 +1351,12 @@
       "term": "パネルの配置",
       "context": "platform",
       "meaning": "パネルの組の並び・大きさ・タブの順。1024 px 以上で利用者が VS Code のように動かせ、端末ごとに版つきで覚える",
+      "source": "docs/nd-factory/panel-layout.md"
+    },
+    {
+      "term": "パネルの境目",
+      "context": "platform",
+      "meaning": "パネルの配置の中で、隣り合うパネルの組の間の線。ドラッグか、フォーカスして矢印キー・Home・End で動かし、ダブルクリックで両隣を半分ずつにする",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
@@ -1911,19 +1923,31 @@
     {
       "term": "フィーチャートグル",
       "context": "platform",
-      "meaning": "機能を環境ごとに On/Off する仕組みと、その 1 つ 1 つ（フラグ）。名前・既定値（Off）・種類（リリース・運用）・片付けの期限は `packages/contracts` に、環境の値はその環境のテーブル `db-saas` に置き、API が全体と利用者の段から評価する。評価の口は OpenFeature の SDK（設計の承認を待つ。#1686）",
-      "source": "docs/nd-factory/feature-toggles.md"
+      "meaning": "機能を環境ごとに On/Off する仕組みと、その 1 つ 1 つ（フラグ）。名前・既定値（Off）・種類（リリース・運用）・片付けの期限は `packages/contracts` に、環境の値はその環境のテーブル `db-saas` に置き、API が全体と利用者の段から評価する。評価の口は OpenFeature の SDK",
+      "source": "docs/nd-factory/detail/saas-admin.md"
+    },
+    {
+      "term": "提供者",
+      "context": "platform",
+      "meaning": "OpenFeature の SDK へフラグの値を渡す部品（provider）。nd-factory の提供者は `db-saas` の区切り `FLAGS` を読み、判定の関数で利用者・全体・既定値の順に決める",
+      "source": "docs/nd-factory/detail/saas-admin.md"
+    },
+    {
+      "term": "片付けの期限",
+      "context": "platform",
+      "meaning": "種類がリリースのフィーチャートグルを外す期限。足した日から 90 日で、過ぎると CI の検査が落ちる。運用のフラグは持たない",
+      "source": "docs/nd-factory/detail/saas-admin.md"
     },
     {
       "term": "SaaS オーナー",
       "context": "identity",
-      "meaning": "nd-factory の 1 つの環境（設置）を運営する利用者。SaaS 管理ページを使え、ほかの利用者を SaaS オーナーにする・外すことができる。最初の SaaS オーナーはその環境で最初に作られた利用者で、最後の 1 人は外せない。チームのオーナー（席の役割）とは別のもの（設計の承認を待つ。#1686）",
+      "meaning": "nd-factory の 1 つの環境（設置）を運営する利用者。SaaS 管理ページを使え、ほかの利用者を SaaS オーナーにする・外すことができる。最初の SaaS オーナーはその環境で最初に作られた利用者で、最後の 1 人は外せない。チームのオーナー（席の役割）とは別のもの（承認を受けた設計。まだ作っていない）",
       "source": "docs/nd-factory/feature-toggles.md"
     },
     {
       "term": "SaaS 管理ページ",
       "context": "identity",
-      "meaning": "設定の区分「SaaS 管理」（R26 `/admin`）。SaaS オーナーにだけ出し、フィーチャートグル・SaaS オーナー・操作の記録の項目を持つ。ほかの人には区分があることも伝えない（設計の承認を待つ。#1686）",
+      "meaning": "設定の区分「SaaS 管理」（R26 `/admin`）。SaaS オーナーにだけ出し、フィーチャートグル・SaaS オーナー・操作の記録の項目を持つ。ほかの人には区分があることも伝えない（承認を受けた設計。まだ作っていない）",
       "source": "docs/nd-factory/feature-toggles.md"
     },
     {
@@ -2010,7 +2034,7 @@
     {
       "term": "ストレージの段階",
       "context": "local",
-      "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（段階を決めるまでができた。#1715）",
+      "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（#1715・#1761）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {

@@ -71,8 +71,11 @@ test("30 MB の会話を、応答を受けてから 2 秒以内に末尾から�
     const list = document.querySelector("main .nd-chat-flow")!;
     // 利用者の操作で送る。末尾へなめらかに送っている途中なら、それを止める
     window.dispatchEvent(new WheelEvent("wheel"));
-    window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 200);
-    const visible = [...list.querySelectorAll("article")].find((a) => a.getBoundingClientRect().top >= 0 && a.getBoundingClientRect().top < window.innerHeight);
+    // パネルの配置（1024 px 以上）では、ページでなく本文のパネルの中の欄が送られる
+    const box = document.querySelector(".nd-panels .nd-body");
+    const [edge, bottom] = box === null ? [0, window.innerHeight] : [box.getBoundingClientRect().top, box.getBoundingClientRect().bottom];
+    (box ?? window).scrollBy(0, list.getBoundingClientRect().top - edge - 200);
+    const visible = [...list.querySelectorAll("article")].find((a) => a.getBoundingClientRect().top >= edge && a.getBoundingClientRect().top < bottom);
     return { id: /(発言|画像の行) \d+/.exec(visible?.textContent ?? "")?.[0] ?? "", top: visible?.getBoundingClientRect().top ?? 0 };
   });
   expect(marker.id).not.toBe("");

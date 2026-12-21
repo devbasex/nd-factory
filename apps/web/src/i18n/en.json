@@ -33,6 +33,17 @@
       "resize": "Left pane width",
       "resizeHint": "Drag or use the left and right arrow keys to resize. Double-click to reset"
     },
+    "panels": {
+      "menuOf": "Panel actions for {{name}}",
+      "splitRight": "Split right",
+      "splitDown": "Split down",
+      "moveTo": "Move to {{name}}",
+      "maximize": "Maximize",
+      "restore": "Restore size",
+      "close": "Close this panel",
+      "reset": "Reset to the initial layout",
+      "resize": "Panel border"
+    },
     "teams": {
       "label": "Teams",
       "all": "All teams",
@@ -403,6 +414,7 @@
       "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
       "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub",
       "resume_refused": "Stopped the session to restart it, but could not resume it. Press \"Resume\" to see why it was refused",
+      "storage_low": "New sessions and resuming are paused because the PC is low on storage. You can start again once space is freed",
       "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
     }
   },
@@ -3333,6 +3345,13 @@
       },
       "label": {
         "ciWait": "CI wait",
+        "phase": {
+          "resolving_conflict": "Resolving conflict",
+          "fixing": "Fixing CI failure",
+          "waiting_slot": "Waiting to retake a slot",
+          "waiting_others": "Waiting for earlier merges",
+          "waiting_ci": "CI wait"
+        },
         "step": "{{step}} {{at}}/{{total}}",
         "open": "Show the status of {{name}} ({{label}})"
       },

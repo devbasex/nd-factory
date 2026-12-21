@@ -158,12 +158,22 @@ describe("文書の一式 docs/nd-factory/", () => {
       ...[...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name)),
       ...readdirSync(OPERATIONS).filter((name) => name.endsWith(".md")).map((name) => join(OPERATIONS, name)),
     ];
+    // 見出しの一覧はファイルごとに 1 度だけ作る（リンクごとに読み直すと、文書が増えて時間の上限を超える）
+    const anchorCache = new Map<string, Set<string>>();
+    const anchorsCached = (path: string): Set<string> => {
+      let anchors = anchorCache.get(path);
+      if (anchors === undefined) {
+        anchors = anchorsOf(path);
+        anchorCache.set(path, anchors);
+      }
+      return anchors;
+    };
     const broken = docs.flatMap((from) =>
       [...proseOf(from).matchAll(/\]\(([^)\s]+)\)/g)].flatMap(([, link = ""]) => {
         if (/^[a-z]+:/i.test(link)) return [];
         const [path = "", anchor] = decodeURIComponent(link).split("#");
         const to = path === "" ? from : resolve(dirname(from), path);
-        const ok = existsSync(to) && (anchor === undefined || anchorsOf(to).has(anchor));
+        const ok = existsSync(to) && (anchor === undefined || anchorsCached(to).has(anchor));
         return ok ? [] : [`${relative(ROOT, from)}: ${link}`];
       }),
     );

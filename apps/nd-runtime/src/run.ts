@@ -128,6 +128,7 @@ import { createRelayedSessions } from "./relay-switch.ts";
 import { RUNS_POLL_MS } from "./ndf-runs.ts";
 import { planAnswers, type AnswerInput, type QuestionAnswer } from "./questions.ts";
 import { createStorageMonitor } from "./storage.ts";
+import { createStorageCleaner, startsStopped, storageCap } from "./storage-cleanup.ts";
 import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type SendBackoff, type SendView } from "./schedule.ts";
 import type { SessionNotice } from "./sessions.ts";
 import { commandStep, commandsOf, compactedOfReads, skillsOfReads, type CommandSituation, type TypedCommand } from "./session-commands.ts";
@@ -169,6 +170,7 @@ import {
 import { watchFiles } from "./tail.ts";
 import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, type TerminalRole, terminalRoleOf, typeCommand } from "./terminal.ts";
 import { compareVersions, createRuntimeUpdater, EXIT_RESTART, type RuntimeUpdaterDeps } from "./runtime-update.ts";
+import { createFeatureFlagHolder } from "./feature-flags.ts";
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
 // 何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
@@ -723,6 +725,17 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     onProjectDockerfile: (facts) => logger.info("session_project_dockerfile", facts),
     // 増えたときだけ呼ばれるので、間引かずに残す
     onOutOfMemory: (session_id, killed, total) => logger.warn("session_out_of_memory", { session_id, killed, total }),
+    onTmpNotCleared: (session_id, left, kilobytes) => logger.warn("session_tmp_not_cleared", { session_id, left, kilobytes }),
+    startsStopped: () => startsStopped(storage.stage()),
+    beforeSidecar: async (sessionId) => await storageCleaner.release(sessionId),
+  });
+  /** 判断の要らない片付け（disk-space.md の「消し方」）。止まっているセッションも起こさずに片付け、サーバーに届かなくても続ける */
+  const storageCleaner = createStorageCleaner({
+    docker: sessionDocker,
+    machineId: initial.machine_id ?? "",
+    now,
+    sessions: async () => (await sessionContainers.state()).sessions ?? [],
+    logger,
   });
   let sessionInstructionsDue = false;
   /** セッションのエディターの中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
@@ -764,6 +777,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 持ち主が画面で詳細を開いている実行（最後のハートビートの応答。#1371）。そのセッションの読み取りで、その 1 件の工程ごとの経過を先に読む */
   let queueViewed: HeartbeatResponse["queue_run_viewed"] = undefined;
   /** 持ち主が進捗のパネルで開いている実行の会話の会話ログを送る（#1458）。会話ログのパスは、セッションのキューの読み取りで覚えたもの */
+  // マシンの持ち主に効くフィーチャートグル。トグルで絞る機能を足すときに isOn で引く（#1750）
+  const featureFlags = createFeatureFlagHolder();
   const runTalks = createRunTalkSender({
     pathOf: (sessionId, talk) => issueFacts.get(sessionId)?.talkPaths.get(talk) ?? null,
     read: (sessionId, path, offset) => readTalkOnce(collector, sessionId, path, offset),
@@ -807,7 +822,9 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   /** 同時実行の上限を割り振り、変わったコンテナのキューに伝える（runner.md の「同時実行の上限」） */
   const balanceQueues = async (read: ReadonlyMap<string, SessionQueue | null>): Promise<void> => {
     if (concurrencySettings === null || read.size === 0) return;
-    const limits = limitsOf(concurrencySettings, await readDockerMemory(collector.docker, signal));
+    const chosen = limitsOf(concurrencySettings, await readDockerMemory(collector.docker, signal));
+    // ストレージの抑制は半分、停止は今動いている数に固定する（disk-space.md の「段階と動き」）
+    const limits = { ...chosen, machine: storageCap(storage.stage(), chosen.machine) };
     // 読めなかったコンテナは、前に読めたキューの上限を使っているとみなす
     const loads = [...read].map(([id, queue]) => (queue === null ? { ...loadOf(id, null), limit: sessionQueues.get(id)?.concurrency ?? null } : loadOf(id, queue)));
     const allotted = allot(loads, limits, appliedLimits, lastAllotted);
@@ -1732,6 +1749,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     wantedApprovals = response.approvals_wanted ?? [];
     if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
     if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
+    featureFlags.accept(response.feature_flags);
     placeInSessions(response, sessions);
     if (!muted && response.dev_container_document_places !== undefined) void devRelay.placeDocuments(devAdded, response.dev_container_document_places);
     // 画面の人が待っているので、次の間隔を待たずに調べて、置くか消す
@@ -2375,7 +2393,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       if (signal?.aborted === true) break;
       try {
         await checkPause();
-        void storage.tick();
+        void storage.tick().then(async () => await storageCleaner.tick(storage.stage()));
         devInput = (await readDevContainerChoices(dir)).input;
         pollNdf(now());
         pollTriages(now());

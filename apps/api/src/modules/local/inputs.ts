@@ -179,25 +179,39 @@ const isAllowedCommand = (session: LocalSessionRow, answers: readonly string[]):
   return parsed !== null && isSessionContainer(session.container_id) && session.commands?.builtins.includes(parsed.command) === true;
 };
 
+// 受けた入力の欄。画像は会話の文にだけ添えられる。答えが空でよいのは、画像だけの文。形が違えば null
+type InputFields = { readonly questionId: string | null; readonly answers: string[]; readonly imageIds: string[]; readonly withOrigin: Pick<SessionInput, "origin"> };
+const inputFieldsOf = (item: unknown): InputFields | null => {
+  const body = record(item);
+  const questionId = body["question_id"] === null ? null : String(body["question_id"]);
+  const answers = body["answers"] as string[];
+  const imageIds = (body["images"] ?? []) as string[];
+  if (questionId === null ? answers.length === 0 && imageIds.length === 0 : answers.length === 0 || imageIds.length > 0) return null;
+  // 出所は会話の文にだけ持たせる。問いへの答えは人の答えなので付けない
+  const origin = questionId === null ? (body["origin"] as LocalInputRow["origin"]) : undefined;
+  return { questionId, answers, imageIds, withOrigin: origin === undefined ? {} : { origin } };
+};
+
+// 画像の無い入力。命令の印は、出所の無い会話の文が許す命令の形のときだけ付ける
+const textInputOf = ({ questionId, answers, withOrigin }: InputFields, session: LocalSessionRow): SessionInput => ({
+  question_id: questionId,
+  answers,
+  ...withOrigin,
+  ...(questionId === null && withOrigin.origin === undefined && isAllowedCommand(session, answers) ? { command: true as const } : {}),
+});
+
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
 export function localInputsCreateHandler(deps: LocalDeps): Handler {
   return async (item, ctx) => {
-    const body = record(item);
-    const questionId = body["question_id"] === null ? null : String(body["question_id"]);
-    const answers = body["answers"] as string[];
-    const imageIds = (body["images"] ?? []) as string[];
-    // 画像は会話の文にだけ添えられる。答えが空でよいのは、画像だけの文
-    if (questionId === null ? answers.length === 0 && imageIds.length === 0 : answers.length === 0 || imageIds.length > 0) return { result: { ok: false, status: 400, reason: "item_invalid" }, writes: [] };
-    // 出所は会話の文にだけ持たせる。問いへの答えは人の答えなので付けない
-    const origin = questionId === null ? (body["origin"] as LocalInputRow["origin"]) : undefined;
-    const withOrigin = origin === undefined ? {} : { origin };
+    const fields = inputFieldsOf(item);
+    if (fields === null) return { result: { ok: false, status: 400, reason: "item_invalid" }, writes: [] };
     const open = await openSession(item, ctx);
     if (!open.ok) return { result: open.result, writes: [] };
-    if (questionId !== null && open.session.open_questions?.includes(questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
+    if (fields.questionId !== null && open.session.open_questions?.includes(fields.questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
     if (await refusesConsultation(deps, ctx, open)) return { result: { ok: false, status: 409, reason: "repository_not_private" }, writes: [] };
-    if (imageIds.length === 0) return await createInput(ctx, open, { question_id: questionId, answers, ...withOrigin, ...(questionId === null && origin === undefined && isAllowedCommand(open.session, answers) ? { command: true as const } : {}) });
-    const checked = await inputImagesOf(deps, ctx, open.machine, imageIds);
-    return checked.ok ? await createInput(ctx, open, { question_id: null, answers, images: checked.images, ...withOrigin }) : { result: checked.result, writes: [] };
+    if (fields.imageIds.length === 0) return await createInput(ctx, open, textInputOf(fields, open.session));
+    const checked = await inputImagesOf(deps, ctx, open.machine, fields.imageIds);
+    return checked.ok ? await createInput(ctx, open, { question_id: null, answers: fields.answers, images: checked.images, ...fields.withOrigin }) : { result: checked.result, writes: [] };
   };
 }
 

@@ -228,6 +228,15 @@ function useStatus(): (entry: QueueEntry) => string {
   };
 }
 
+/** マージの工程の中の今（NDF の merge_phase）の短い語。CI を待つのか、先にマージする Issue を待つのかを分けて出す（#1734）。知らない語は工程の ID で出す */
+const MERGE_PHASES: Readonly<Record<string, MessageKey>> = {
+  resolving_conflict: "local.queue.label.phase.resolving_conflict",
+  fixing: "local.queue.label.phase.fixing",
+  waiting_slot: "local.queue.label.phase.waiting_slot",
+  waiting_others: "local.queue.label.phase.waiting_others",
+  waiting_ci: "local.queue.label.phase.waiting_ci",
+};
+
 /**
  * 行のラベル（#1674）。スロットを使う実行と CI・マージ待ちは、今の工程の ID と進み（「build 3/10」「CI 待ち 8/10」）、ほかは組ごとに決めた 1 つの短い語にする。
  * 元の状況の文（工程の名前・待つ理由・NDF の理由の文）は full に持ち、ツールチップとラベルを開いた中で読む
@@ -241,7 +250,8 @@ function useRowLabel(): (entry: QueueEntry, override?: string | null) => RowLabe
     const full = [long, text ?? ""].filter((part) => part !== "").join(" ・ ");
     const step = entry.run === null ? null : stepNow(entry.run);
     if (override !== null || (entry.group !== "running" && entry.group !== "ci_merge") || entry.run?.step == null || step === null) return { short: long, full };
-    const name = entry.run.step === SLOT_FREEING_STEP ? t("local.queue.label.ciWait") : entry.run.step;
+    const phase = entry.mergePhase === null ? undefined : MERGE_PHASES[entry.mergePhase];
+    const name = phase !== undefined ? t(phase) : entry.run.step === SLOT_FREEING_STEP ? t("local.queue.label.ciWait") : entry.run.step;
     return { short: step.place === null ? name : t("local.queue.label.step", { step: name, ...step.place }), full };
   };
 }
