@@ -3428,7 +3428,10 @@
         "title": "Documents to read",
         "pull": "Pull Request #{{number}}",
         "issue": "Issue {{ref}}",
-        "excerpt": "View the excerpt"
+        "excerpt": "View the excerpt",
+        "mock": "Mock {{path}}",
+        "mockStill": "Shown with scripts turned off",
+        "noMock": "There is no mock"
       },
       "content": {
         "changes": "Changed files: {{count}} (+{{additions}} −{{deletions}})",

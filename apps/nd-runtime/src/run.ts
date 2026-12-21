@@ -563,7 +563,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         const issue = found === undefined || found.issue === null ? null : `${found.repository}#${found.issue}`;
         // 断られた取り次ぎの資料に、元の質問の使える選択肢を添える（#1489）
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
-        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels), signal);
+        const design = found?.step === "approve_design" ? { diff: found.material?.diff ?? null } : null;
+        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels, design), signal);
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       ndfPollAtMs = 0;

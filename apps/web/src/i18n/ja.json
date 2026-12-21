@@ -3428,7 +3428,10 @@
         "title": "読む資料",
         "pull": "Pull Request #{{number}}",
         "issue": "Issue {{ref}}",
-        "excerpt": "抜粋を見る"
+        "excerpt": "抜粋を見る",
+        "mock": "モック {{path}}",
+        "mockStill": "スクリプトを止めて表示します",
+        "noMock": "モックはありません"
       },
       "content": {
         "changes": "変わるファイル {{count}} 件（+{{additions}} −{{deletions}}）",

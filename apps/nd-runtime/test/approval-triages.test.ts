@@ -31,7 +31,8 @@ const RELAY = {
 // 読む資料の指す先を確かめるもの。メインリポジトリは acme/web で、ファイルとコミットは確かめずに決まった SHA で指す
 const HEAD_SHA = "0a1b2c3d".repeat(5);
 const CONTENT = { content: { kind: "issue" as const, title: "月で絞る" }, excerpt: "- [ ] 月で絞れる", clipped: false, redacted: false };
-const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }), contentOf: async () => CONTENT };
+const MOCK_REF = "prj_01890a5d-ac96-774b-bcce-0000000000b1/doc_01890a5d-ac96-774b-bcce-0000000000d1";
+const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }), contentOf: async () => CONTENT, mockOf: async () => ({ ref: MOCK_REF }) };
 
 let home: string;
 let relayRoot: string;
@@ -96,6 +97,13 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     });
   });
 
+  it("モックは共有文書を指す形にして先頭に置き、URL を持たせない。モックの無い理由はそのまま送る（#1698）", async () => {
+    const mock = { kind: "mock", ref: "https://nd.example.com/p/x/docs?doc=y", title: "パネルのモック", note: "分ける・まとめるを試せる" };
+    expect(await relayOf({ ...RELAY, evidence: [mock, ...RELAY.evidence] }, RESOLVER)).toMatchObject({ relay: { evidence: [{ kind: "mock", ref: MOCK_REF, title: mock.title, url: null }, { kind: "issue" }] } });
+    expect(await relayOf({ ...RELAY, evidence: [mock] }, { ...RESOLVER, mockOf: async () => ({ problem: "見つかりません" }) })).toEqual({ problems: ["evidence[0].ref: 見つかりません"] });
+    expect(await relayOf({ ...RELAY, no_mock: "見た目を変えない設計" }, RESOLVER)).toMatchObject({ relay: { no_mock: "見た目を変えない設計" } });
+  });
+
   it("取り下げる返しの結果が断られたら、理由を出して 1 で終わる", async () => {
     const runtime = fakeRuntime({ result: "refused", status: 409, reason: "cannot_withdraw" });
     const { code, out } = await command(["withdraw", DIGEST, "--reason", "自分で決めた"], { sleep: runtime.sleep });
@@ -157,7 +165,7 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
         "取り次ぎの資料を直してください（場所: 直し方）:",
         "  decide: 1 文にしてください（今は 2 文）",
         "  points[0]: 150 文字までにしてください（今は 151 文字）",
-        "  evidence[0].kind: output はリンクにできません。file・issue・commit のどれかを指すか、分かったことを points に書いてください",
+        "  evidence[0].kind: output はリンクにできません。mock・file・issue・commit のどれかを指すか、分かったことを points に書いてください",
       ].join("\n"),
     );
     expect(await readdir(triagesDir()).catch(() => [])).toEqual([]);
@@ -170,7 +178,7 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     const usage = err.join("\n");
     expect(usage).toContain("decide（決めること。1 文）");
     expect(usage).toContain("points（要点。1〜5 個で 1 つ 1 文）");
-    expect(usage).toContain("kind は file・issue・commit のどれか");
+    expect(usage).toContain("kind は mock・file・issue・commit のどれか");
     expect(usage).toContain("承認は word に approved・request_changes");
     expect(usage).toContain("検証依頼は as_expected・cannot のどれか");
   });
@@ -293,6 +301,14 @@ describe("nd ランタイムが返しを受け渡す", () => {
     const mapped = { ...escalate, relay: { ...(escalate as { relay: object }).relay, options: [options[0], { ...options[1], option: "変更要求" }] } } as unknown as PlacedTriage;
     expect(await outcomeOf(mapped, refused, async () => null, null, asked)).toEqual(refused);
     expect(await outcomeOf(escalate, refused, async () => null, null, null)).toEqual(refused);
+  });
+
+  it("モックのリンクの無い設計の承認の資料が断られたら、直し方を添える。設計でない依頼には添えない（#1698）", async () => {
+    const escalate = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "escalate", relay: { ...RELAY, free_text: true, evidence: [] } } as unknown as PlacedTriage;
+    const refused = { result: "refused", status: 400, reason: "item_invalid" } as const;
+    const text = expect.stringContaining("モック（docs/mock/index.html）を開くリンクがありません") as string;
+    expect(await outcomeOf(escalate, refused, async () => null, null, null, { diff: "+++ b/docs/mock/index.html" })).toEqual({ ...refused, text });
+    expect(await outcomeOf(escalate, refused, async () => null)).toEqual(refused);
   });
 
   it("断られた結果に添えた文は、コマンドが理由に続けて出す", async () => {
