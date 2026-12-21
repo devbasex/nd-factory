@@ -55,7 +55,7 @@ const ids = (rows: readonly { id: string }[], prefix = "") => rows.map((row) => 
 const toOf = (id: string, rows = all()) => {
   const go = rows.find((row) => row.id === id)?.go;
   if (go === undefined) return undefined;
-  return "to" in go ? go.to : "open" in go ? go.open : "toggle" in go ? go.toggle : `team:${go.teamList}`;
+  return "to" in go ? go.to : "open" in go ? go.open : "toggle" in go ? go.toggle : "layout" in go ? `layout:${go.layout}` : `team:${go.teamList}`;
 };
 
 afterEach(unmountAll);
@@ -239,6 +239,10 @@ describe("開いた面", () => {
     press(input()!, "Enter");
     expect(toggle).toHaveBeenCalledOnce();
     expect(input()).toBeNull();
+  });
+  it("初めの配置に戻すは、パネルの配置を描いている幅だけに出す", () => {
+    const of = (layout: boolean) => all({ layout }).filter((row) => row.id === "action:reset-layout").map((row) => [row.label, toOf(row.id, all({ layout }))]);
+    expect([of(true), of(false)]).toEqual([[["初めの配置に戻す", "layout:reset"]], []]);
   });
   it("プロジェクトを選ぶと、そのチームのセッションの一覧にする（#632）", () => {
     const { host, onTeamList, input } = show();

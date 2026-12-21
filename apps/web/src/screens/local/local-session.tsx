@@ -74,7 +74,7 @@ import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";
 // エディターのパネル（CodeMirror 6）は、開いたときだけ読み込む。会話を開くまでに読む JS を増やさない（web-foundation.md の「性能の目標」）
 const EditorPanel = lazy(async () => ({ default: (await import("./editor-panel.tsx")).EditorPanel }));
 
-// R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「画面の置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
+// R17 手元の会話（docs/nd-factory/detail/local-conversation.md の「表示の流れ」「ページの置き方」）。末尾の 1 ページから開き、2 秒ごとに新しい方へ読んで末尾に足す。
 // チャンクを解析して表示単位にまとめるのは Web Worker（useTranscript）で、この画面は単位を受けて描くだけにする
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */

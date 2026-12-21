@@ -20,6 +20,8 @@
     "@aws-sdk/s3-request-presigner": "3.1170.0",
     "@nd-factory/contracts": "*",
     "@nd-factory/core": "*",
+    "@openfeature/core": "1.12.0",
+    "@openfeature/server-sdk": "1.23.0",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm": "3.1.0",
     "mdast-util-to-markdown": "2.2.4",

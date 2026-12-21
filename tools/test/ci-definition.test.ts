@@ -188,9 +188,10 @@ function isReadOnly(value: unknown): boolean {
 
 /**
  * Pull Request で起動するワークフローにあっても、必須のチェックに数えないジョブの鍵。
- * main への push だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3）
+ * leak-check-push は main への push だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3）。
+ * e2e-scope は e2e を打つかを決めるだけで、落ちればまとめのジョブ `e2e` が失敗にする（#1779）
  */
-const NOT_REQUIRED_JOBS = ["leak-check-push"];
+const NOT_REQUIRED_JOBS = ["leak-check-push", "e2e-scope"];
 
 /** `needs` の 2 つの書き方（文字列・配列）を、ジョブの鍵の並びにそろえる */
 export function needsOf(job: Job | null | undefined): string[] {
@@ -214,6 +215,14 @@ export function shardGroups(doc: Workflow): ShardGroup[] {
   });
 }
 
+/** e2e を打つかを決めるジョブの鍵と、文書だけの Pull Request でシャードとまとめのジョブを飛ばす条件（#1779） */
+const E2E_SCOPE_JOB = "e2e-scope";
+const E2E_SHARD_IF = "${{ needs.e2e-scope.outputs.e2e == 'true' }}";
+const E2E_GATE_IF = "${{ always() && needs.e2e-scope.outputs.e2e != 'false' }}";
+
+/** まとめのジョブに許す if。どれも取り消し・失敗では動き、文書だけの Pull Request のほかでは飛ばない */
+const GATE_IFS = ["${{ always() }}", E2E_GATE_IF];
+
 /** シャードの結果を判定する手順の名前 */
 const SHARD_JUDGE_STEP = "シャードの結果を判定する";
 
@@ -226,8 +235,9 @@ export function shardGroupViolations(workflow: LoadedWorkflow): string[] {
     const shardJob = workflow.doc.jobs?.[shard];
     const steps = gateJob?.steps ?? [];
     const found: string[] = [];
-    if (JSON.stringify(needsOf(gateJob)) !== JSON.stringify([shard])) found.push(`jobs.${gate}#needs`);
-    if (gateJob?.if !== "${{ always() }}") found.push(`jobs.${gate}#if`);
+    // まとめのジョブが待つのは、シャードと、シャードが待つジョブ（シャードを飛ばすかを決めるもの）だけ
+    if (JSON.stringify([...needsOf(gateJob)].sort()) !== JSON.stringify([...needsOf(shardJob), shard].sort())) found.push(`jobs.${gate}#needs`);
+    if (typeof gateJob?.if !== "string" || !GATE_IFS.includes(gateJob.if)) found.push(`jobs.${gate}#if`);
     const first = steps[0];
     if (
       first?.name !== SHARD_JUDGE_STEP ||
@@ -272,6 +282,38 @@ export function e2eGateViolations(ci: LoadedWorkflow): string[] {
   const lines = runsOf(ci.doc.jobs?.e2e).flatMap((run) => run.split("\n"));
   if (!lines.some((line) => line.includes("executed-tests-cli.ts --list ") && line.includes("--report "))) found.push("jobs.e2e#executed");
   if (!lines.some((line) => line.includes("merge-timings-cli.ts --all --ci-run "))) found.push("jobs.e2e#timings");
+  found.push(...e2eScopeViolations(ci, group.shard));
+  return found;
+}
+
+/** e2e を打つかを決める手順の run（基点と先端は Pull Request の値を環境の変数で渡す） */
+const E2E_SCOPE_RUN = 'node tools/checks/src/e2e-scope.ts "$PR_BASE_SHA" "$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"';
+
+/**
+ * 文書だけの Pull Request でシャードを飛ばす形（#1779）を確認し、外れた所を返す。シャードは e2e-scope の出力が 'true' のときだけ動き、
+ * まとめのジョブは出力が 'false' のときだけ飛ぶ（e2e-scope が落ちて出力が空なら、まとめのジョブが動いて失敗にする）
+ */
+function e2eScopeViolations(ci: LoadedWorkflow, shard: string): string[] {
+  const found: string[] = [];
+  const shardJob = ci.doc.jobs?.[shard];
+  if (JSON.stringify(needsOf(shardJob)) !== JSON.stringify([E2E_SCOPE_JOB]) || shardJob?.if !== E2E_SHARD_IF) found.push(`jobs.${shard}#scope`);
+  if (ci.doc.jobs?.e2e?.if !== E2E_GATE_IF) found.push("jobs.e2e#scope");
+  const scope = ci.doc.jobs?.[E2E_SCOPE_JOB] as (Job & { outputs?: Record<string, unknown> }) | null | undefined;
+  const steps = scope?.steps ?? [];
+  const run = steps.find((step) => step.run === E2E_SCOPE_RUN);
+  const checkout = steps.find((step) => typeof step.uses === "string" && step.uses.startsWith("actions/checkout@"));
+  if (
+    !scope ||
+    scope.if !== undefined ||
+    scope.outputs?.e2e !== "${{ steps.scope.outputs.e2e }}" ||
+    (run as (Step & { id?: unknown }) | undefined)?.id !== "scope" ||
+    run?.env?.PR_BASE_SHA !== "${{ github.event.pull_request.base.sha }}" ||
+    run.env.PR_HEAD_SHA !== "${{ github.event.pull_request.head.sha }}" ||
+    steps.some((step) => hasConditions(step)) ||
+    checkout?.with?.["fetch-depth"] !== 0
+  ) {
+    found.push(`jobs.${E2E_SCOPE_JOB}#run`);
+  }
   return found;
 }
 
@@ -280,17 +322,23 @@ export function judgeStatus(run: string, result: string): number | null {
   return spawnSync("bash", ["-e", "-c", run], { env: { PATH: process.env.PATH ?? "", SHARD_RESULT: result }, encoding: "utf8" }).status;
 }
 
-/** Pull Request は ref ごと、push は ref とコミットごとのグループ */
-const CONCURRENCY_GROUP = "ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}";
+/** Pull Request も main・develop への push も ref ごとのグループ。同じグループのまだ始まっていない古い実行は、新しい実行が取り消す */
+const CONCURRENCY_GROUP = "ci-${{ github.ref }}";
 
-/** Pull Request は新しい push で古い実行を取り消し、main・develop への push はコミットごとに分けて取り消さない形かを確認し、外れた所を `concurrency#<印>` で返す */
+/** 動いている実行を取り消すのは Pull Request だけ（main・develop の動いている実行を取り消すと、そのコミットの e2e が失敗に見える） */
+const CONCURRENCY_CANCEL = "${{ github.event_name == 'pull_request' }}";
+
+/**
+ * Pull Request は新しい push で古い実行を取り消し、main・develop への push は動いている実行を取り消さず、
+ * まだ始まっていない古い実行だけを列から除く形（#1779）かを確認し、外れた所を `concurrency#<印>` で返す
+ */
 export function concurrencyViolations(workflow: LoadedWorkflow): string[] {
   const concurrency = workflow.doc.concurrency;
   const { group, "cancel-in-progress": cancel } =
     concurrency !== null && typeof concurrency === "object" ? (concurrency as Record<string, unknown>) : {};
   const found: string[] = [];
   if (group !== CONCURRENCY_GROUP) found.push("concurrency#group");
-  if (cancel !== true) found.push("concurrency#cancel");
+  if (cancel !== CONCURRENCY_CANCEL) found.push("concurrency#cancel");
   return found;
 }
 
@@ -1085,6 +1133,9 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
 describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   const ci = () => loadWorkflowFile(ROOT, CI_PATH);
   const MATRIX = "      matrix:\n        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]\n";
+  const GATE_NEEDS_LINE = "    needs: [e2e-scope, e2e-shard]\n";
+  const GATE_IF_LINE = "    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' }}\n";
+  const SHARD_IF_LINE = "    if: ${{ needs.e2e-scope.outputs.e2e == 'true' }}\n";
   const SHARD_MATRIX_WORKFLOW = [
     "on: pull_request",
     "jobs:",
@@ -1132,8 +1183,9 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   });
 
   it.each<[string, [string | RegExp, string][], string[]]>([
-    ["まとめのジョブの if を消す", [["    if: ${{ always() }}\n", ""]], ["jobs.e2e#if"]],
-    ["まとめのジョブの if を !cancelled() にする", [["    if: ${{ always() }}\n", "    if: ${{ !cancelled() }}\n"]], ["jobs.e2e#if"]],
+    ["まとめのジョブの if を消す", [[GATE_IF_LINE, ""]], ["jobs.e2e#if"]],
+    ["まとめのジョブの if を !cancelled() にする", [[GATE_IF_LINE, "    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e#if"]],
+    ["まとめのジョブを出力が true でないときに飛ばす（e2e-scope が落ちると e2e が飛んで通る）", [[GATE_IF_LINE, "    if: ${{ always() && needs.e2e-scope.outputs.e2e == 'true' }}\n"]], ["jobs.e2e#if"]],
     [
       "判定を 2 番目の手順にする",
       [["      - name: シャードの結果を判定する\n", "      - run: echo\n      - name: シャードの結果を判定する\n"]],
@@ -1150,11 +1202,12 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
       [["      - name: 実行した件数を突き合わせる\n", "      - name: 実行した件数を突き合わせる\n        continue-on-error: true\n"]],
       ["jobs.e2e#conditions"],
     ],
-    ["まとめのジョブに continue-on-error を付ける", [["    needs: [e2e-shard]\n", "    needs: [e2e-shard]\n    continue-on-error: true\n"]], ["jobs.e2e#conditions"]],
+    ["まとめのジョブに continue-on-error を付ける", [[GATE_NEEDS_LINE, `${GATE_NEEDS_LINE}    continue-on-error: true\n`]], ["jobs.e2e#conditions"]],
     ["fail-fast を消す", [["      fail-fast: false\n", ""]], ["jobs.e2e-shard#fail-fast"]],
     ["fail-fast を true にする", [["      fail-fast: false\n", "      fail-fast: true\n"]], ["jobs.e2e-shard#fail-fast"]],
     ["シャードに continue-on-error を付ける", [[/( {2}e2e-shard:\n)/, "$1    continue-on-error: true\n"]], ["jobs.e2e-shard#continue-on-error"]],
-    ["まとめのジョブの needs にほかのジョブを足す", [["    needs: [e2e-shard]\n", "    needs: [e2e-shard, synth]\n"]], ["jobs.e2e#needs"]],
+    ["まとめのジョブの needs にほかのジョブを足す", [[GATE_NEEDS_LINE, "    needs: [e2e-scope, e2e-shard, synth]\n"]], ["jobs.e2e#needs"]],
+    ["まとめのジョブの needs を、シャードの needs を除いてシャードだけにする", [[GATE_NEEDS_LINE, "    needs: [e2e-shard]\n"]], ["jobs.e2e#needs"]],
   ])("%s と、その印だけが出る（まとめのジョブの組）", (_label, replacements, expected) => {
     expect(shardGroupViolations(ciWith(...replacements))).toEqual(expected);
   });
@@ -1166,7 +1219,13 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
     ["突き合わせの手順を外す", [["executed-tests-cli.ts", "other-cli.ts"]], ["jobs.e2e#executed"]],
     ["集める手順の --all を外す", [["merge-timings-cli.ts --all --ci-run", "merge-timings-cli.ts --ci-run"]], ["jobs.e2e#timings"]],
     ["集める手順を外す", [["merge-timings-cli.ts", "other-timings-cli.ts"]], ["jobs.e2e#timings"]],
-    ["まとめのジョブの needs を外す", [["    needs: [e2e-shard]\n", ""]], ["jobs.e2e#needs"]],
+    ["まとめのジョブの needs を外す", [[GATE_NEEDS_LINE, ""]], ["jobs.e2e#needs"]],
+    ["シャードの if を消す（文書だけでも e2e を打つ）", [[SHARD_IF_LINE, ""]], ["jobs.e2e-shard#scope"]],
+    ["シャードを出力が false でないときに動かす", [[SHARD_IF_LINE, "    if: ${{ needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e-shard#scope"]],
+    ["まとめのジョブを always() だけにする（文書だけでもシャードの飛ばしで落ちる）", [[GATE_IF_LINE, "    if: ${{ always() }}\n"]], ["jobs.e2e#scope"]],
+    ["e2e を打つかを決める手順の基点を push の値にする", [["PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}", "PR_BASE_SHA: ${{ github.event.before }}"]], ["jobs.e2e-scope#run"]],
+    ["e2e を打つかを決めるジョブの履歴を浅くする", [[/( {2}e2e-scope:\n(?:.*\n)*? {10})fetch-depth: 0\n/, "$1fetch-depth: 1\n"]], ["jobs.e2e-scope#run"]],
+    ["e2e を打つかを決める手順に条件を付ける", [["        id: scope\n", "        id: scope\n        if: github.event_name == 'pull_request'\n"]], ["jobs.e2e-scope#run"]],
   ])("%s と、その印だけが出る（e2e の組）", (_label, replacements, expected) => {
     expect(e2eGateViolations(ciWith(...replacements))).toEqual(expected);
   });
@@ -1210,10 +1269,11 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   });
 
   it("matrix のジョブを needs から外すと、行列の値つきの名前が必須のチェックに加わる", () => {
-    const changed = ciWith(["    needs: [e2e-shard]\n", ""]);
+    const changed = ciWith([GATE_NEEDS_LINE, "    needs: [e2e-scope]\n"]);
     expect(pullRequestChecks([changed])).toContain("e2e-shard (行列の値つき)");
     expect(pullRequestChecks([ci()])).not.toContain("e2e-shard (行列の値つき)");
     expect(pullRequestChecks([ci()])).toContain("e2e");
+    expect(pullRequestChecks([ci()])).not.toContain("e2e-scope");
   });
 
   it("concurrency は、今の ci.yml で違反が無い", () => {
@@ -1221,10 +1281,15 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   });
 
   it.each<[string, [string | RegExp, string][], string[]]>([
-    ["cancel-in-progress を消す", [["  cancel-in-progress: true\n", ""]], ["concurrency#cancel"]],
+    ["cancel-in-progress を消す", [[/ {2}cancel-in-progress: .*\n/, ""]], ["concurrency#cancel"]],
+    ["cancel-in-progress を true にする（develop の動いている実行も取り消す）", [[/ {2}cancel-in-progress: .*\n/, "  cancel-in-progress: true\n"]], ["concurrency#cancel"]],
     ["グループを実行ごとにする（Pull Request でも取り消さない）", [[/group: .*\n/, "group: ci-${{ github.ref }}-${{ github.run_id }}\n"]], ["concurrency#group"]],
-    ["グループを ref だけにする（develop への push も取り消す）", [[/group: .*\n/, "group: ci-${{ github.ref }}\n"]], ["concurrency#group"]],
-    ["concurrency を消す", [[/concurrency:\n {2}group: .*\n {2}cancel-in-progress: true\n\n/, ""]], ["concurrency#group", "concurrency#cancel"]],
+    [
+      "push のグループをコミットごとにする（続けてマージすると古い push の実行が列に残る）",
+      [[/group: .*\n/, "group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}\n"]],
+      ["concurrency#group"],
+    ],
+    ["concurrency を消す", [[/concurrency:\n {2}group: .*\n {2}cancel-in-progress: .*\n\n/, ""]], ["concurrency#group", "concurrency#cancel"]],
   ])("%s と当たる", (_label, replacements, expected) => {
     expect(concurrencyViolations(ciWith(...replacements))).toEqual(expected);
   });
@@ -1318,7 +1383,7 @@ describe("CI の定義", () => {
     expect(checks).toHaveLength(declared.ci.required_checks.length);
   });
 
-  it("まとめのジョブの組と e2e の組が、失敗・取り消し・スキップを成功にしない形で、concurrency は Pull Request の古い実行だけを取り消す", () => {
+  it("まとめのジョブの組と e2e の組が、失敗・取り消し・スキップを成功にしない形で、concurrency は Pull Request の動いている実行と、push のまだ始まっていない古い実行だけを取り消す", () => {
     if (!ci) throw new Error("ci.yml を読めない");
     expect(workflows.flatMap((workflow) => shardGroupViolations(workflow).map((mark) => `${workflow.path}#${mark}`))).toEqual([]);
     expect(e2eGateViolations(ci)).toEqual([]);

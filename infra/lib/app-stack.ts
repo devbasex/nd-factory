@@ -152,6 +152,11 @@ function grantTables(fn: NodejsFunction, tables: readonly ServiceTable[]): void 
   fn.addToRolePolicy(new PolicyStatement({ actions: TABLE_ACTIONS, resources }));
 }
 
+// フィーチャートグルの値を読む許可（apps/api/src/modules/saas の readFlagRows。区切り FLAGS を 1 回の強整合の読みで引くだけ）
+function grantFlagReads(fn: NodejsFunction, saas: ServiceTable): void {
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [saas.table.tableArn] }));
+}
+
 // 人が値を入れた秘密の器の読み取りの許可を、1 文で与える
 function grantSecrets(fn: NodejsFunction, secrets: readonly Secret[]): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: secrets.map((s) => s.secretArn) }));
@@ -199,6 +204,8 @@ export class AppStack extends Stack {
     const notices = new ServiceTable(this, "DbNotices", { purpose: "notices", names: s, stream: true });
     const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
     const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
+    // フィーチャートグルの環境の値の表（#1750）。関数はまだ読むだけで、書き手は SaaS 管理ページが足す
+    const saas = new ServiceTable(this, "DbSaas", { purpose: "saas", names: s });
     const secrets = addSecretStore(this, s);
 
     const { webBucket, distribution } = this.addWeb(names, s.domain);
@@ -223,6 +230,8 @@ export class AppStack extends Stack {
 
     fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
     grantSecretEncrypt(fn, secrets.key);
+    fn.addEnvironment(saas.envName, saas.table.tableName);
+    grantFlagReads(fn, saas);
     this.addGithubApp(names, s.github_app, fn);
     const senders = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users, decisions } });
     this.addNotificationTargets(names, fn, senders);
@@ -255,8 +264,10 @@ export class AppStack extends Stack {
       });
     }
     const { machineApi, local, localKey } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, editorDistPath: join(props.webDistPath, EDITOR_DIST_DIR), ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
+    grantFlagReads(machineApi, saas);
 
-    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table], localKey });
+    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas], localKey });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });

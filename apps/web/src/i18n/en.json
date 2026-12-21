@@ -33,6 +33,17 @@
       "resize": "Left pane width",
       "resizeHint": "Drag or use the left and right arrow keys to resize. Double-click to reset"
     },
+    "panels": {
+      "menuOf": "Panel actions for {{name}}",
+      "splitRight": "Split right",
+      "splitDown": "Split down",
+      "moveTo": "Move to {{name}}",
+      "maximize": "Maximize",
+      "restore": "Restore size",
+      "close": "Close this panel",
+      "reset": "Reset to the initial layout",
+      "resize": "Panel border"
+    },
     "teams": {
       "label": "Teams",
       "all": "All teams",
@@ -3348,6 +3359,13 @@
       },
       "label": {
         "ciWait": "CI wait",
+        "phase": {
+          "resolving_conflict": "Resolving conflict",
+          "fixing": "Fixing CI failure",
+          "waiting_slot": "Waiting to retake a slot",
+          "waiting_others": "Waiting for earlier merges",
+          "waiting_ci": "CI wait"
+        },
         "step": "{{step}} {{at}}/{{total}}",
         "open": "Show the status of {{name}} ({{label}})"
       },

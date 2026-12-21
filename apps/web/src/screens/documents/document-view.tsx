@@ -5,6 +5,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { PANEL_BODY } from "../../ui/panel-body.ts";
 import type { ScreenReadView } from "../shared/read.ts";
 import { HtmlFrame, RunnableHtmlFrame } from "./html-frame.tsx";
 import { ID_PREFIX, type OpenDocument } from "./links.ts";
@@ -82,7 +83,7 @@ export function DocumentView({ text, format, title, source, open, documentTo, ru
     }
     const target = slug === "" ? null : document.getElementById(`${ID_PREFIX}${slug}`);
     if (target !== null) target.scrollIntoView();
-    else if (slug === "") window.scrollTo(0, 0);
+    else if (slug === "") (document.querySelector(PANEL_BODY) ?? window).scrollTo(0, 0);
   }, [path, location.hash, location.key]);
 
   return (
