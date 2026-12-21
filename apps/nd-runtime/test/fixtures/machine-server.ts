@@ -71,7 +71,7 @@ export type MachineServer = {
   settingChanges: Pick<NdfSettingsResponse, "user" | "changes" | "repositories">;
   settingResults: NdfSettingResultsRequest[];
   /** nd ランタイムの更新。release が null でない間は入れる版を返し、wanted があればハートビートで知らせる。終わりの知らせを受けると wanted を消す */
-  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted">;
+  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted" | "auto_update">;
   /** 受けた更新の段階と、要求に付いた版 */
   updateReports: (NonNullable<RuntimeUpdateRequest["report"]> & { from: string })[];
   /** まだ候補を返していない、PC の認証情報を探す依頼の ID */
