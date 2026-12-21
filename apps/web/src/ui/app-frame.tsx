@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type CSSProperties, lazy, type ReactNode, Suspense, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router";
 import { useI18n } from "../i18n/context.ts";
@@ -6,7 +6,7 @@ import { routePath } from "../routes/route-table.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { Icon } from "./button.tsx";
 import { HostSlot, SidePanelHostContext, usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { PanelLayout } from "../screens/frame/panel-layout.tsx";
+import type { PanelLayout as PanelLayoutComponent } from "../screens/frame/panel-layout.tsx";
 import { SideDivider } from "./side-divider.tsx";
 import { SIDE_WIDTH } from "./side-width.ts";
 
@@ -37,6 +37,14 @@ export type AppFrameProps = {
 
 // パネルの配置で描く幅（ui.css の 1024 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」）
 const PANELS_MEDIA = "(min-width: 1024px)";
+
+// パネルの配置（Dockview、gzip で約 100 KiB）は、配置を使う幅でだけ遅れて読み込む。スマートフォンの幅の初めの読み込みに足さない
+// （docs/nd-factory/panel-layout.md の「束ねた JS の量」）。配置を使う幅で開いたときは、描くのを待たずに読み始める
+// 読み始めた 1 つの読み込みを、描くときの lazy も使う
+let panelLayoutModule: Promise<{ default: typeof PanelLayoutComponent }> | undefined;
+const loadPanelLayout = () => (panelLayoutModule ??= import("../screens/frame/panel-layout.tsx").then((m) => ({ default: m.PanelLayout })));
+if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) void loadPanelLayout();
+const PanelLayout = lazy(loadPanelLayout);
 
 // 枠。上のヘッダー・左の列・画面・下端の帯を置く。幅ごとの並べ方は CSS が変え、1024 px 以上では左の列・画面・補助パネルをパネルの配置に描く（web-routes.md の「ナビゲーション」）
 export function AppFrame({ view, teams, search, waiting, account, side, sidePane, sideControls, bar, newSession, banner, children }: AppFrameProps) {
@@ -94,7 +102,10 @@ export function AppFrame({ view, teams, search, waiting, account, side, sidePane
         // 左ペインと会話（と補助パネル）を描き先へ描き、描き先を幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
         <>
           {paneled ? (
-            <PanelLayout hosts={hosts} onPlaced={() => setPlaced(true)} />
+            // 読み込むまでは描き先を付けないので、中身も描かない（drawn が偽のまま）
+            <Suspense fallback={null}>
+              <PanelLayout hosts={hosts} onPlaced={() => setPlaced(true)} />
+            </Suspense>
           ) : (
             <>
               <HostSlot host={hosts.session} />

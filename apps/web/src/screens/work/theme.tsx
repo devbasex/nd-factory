@@ -12,7 +12,7 @@ import { markdownTree } from "../documents/markdown.ts";
 import { MarkdownView } from "../documents/markdown-view.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { Button } from "../../ui/button.tsx";
-import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes } from "../shared/settings-parts.tsx";
 import { useMissionStart } from "./mission-start.tsx";
 import { STATUS_TONES } from "./theme-list.tsx";
 import { Exposed, Unread } from "./work-notes.tsx";
@@ -81,7 +81,7 @@ export function ThemeScreen({ client, io, params }: RouteScreenProps<"R24">) {
               </Button>
             </p>
             <ActionNotes action={starter.action} online={online} />
-            <AskDialog action={starter.action} />
+            {starter.dialog}
           </section>
           <p className="nd-note">
             <StatusBadge tone={STATUS_TONES[theme.status]} labelKey={`screens.work.status.${theme.status}`} />{" "}

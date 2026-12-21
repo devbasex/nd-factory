@@ -12,7 +12,7 @@ const queueOf = (items: QueueItem[]): SessionQueue => ({ status_version: "1", st
 const rowOf = (items: QueueItem[], session = "ses_1"): QueueRow => ({ machine_id: "mch_1", session_id: session, queue: queueOf(items), received_at: RECENT }) as unknown as QueueRow;
 
 describe("キューの進み", () => {
-  it("実行中・待機・前工程待ちを順調に数え、承認待ちと失敗は数えない", () => {
+  it("実行中・順番待ち・前工程待ちを順調に数え、承認待ちと失敗は数えない", () => {
     const progress = progressOf(rowOf([item("#1", "running"), item("#2", "queued"), item("#3", "asking"), item("#4", "stuck")]), false);
     expect(progress).toMatchObject({ key: "mch_1/ses_1", steady: 2, movable: 2 });
   });

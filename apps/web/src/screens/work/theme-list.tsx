@@ -8,7 +8,7 @@ import { TextField } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
-import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { ActionNotes } from "../shared/settings-parts.tsx";
 import { useMissionStart } from "./mission-start.tsx";
 import { Exposed, Unread } from "./work-notes.tsx";
 
@@ -115,7 +115,7 @@ export function ThemeList({ client, io, projectId }: { client: RouteClient<"R14"
         </p>
       </section>
       <ActionNotes action={starter.action} online={online} />
-      <AskDialog action={starter.action} />
+      {starter.dialog}
     </div>
   );
 }

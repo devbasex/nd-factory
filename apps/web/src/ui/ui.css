@@ -690,11 +690,18 @@ textarea {
   background: none;
   color: var(--color-muted);
 }
-.nd-question-card {
+.nd-question-card,
+.nd-safety-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
+}
+/* 守りの検査の結果は、当たった決まりごとに区切る */
+.nd-safety-finding + .nd-safety-finding {
+  border-block-start: 1px solid var(--color-border);
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-2);
 }
 .nd-image-button {
   padding: 0;
@@ -1205,7 +1212,7 @@ textarea {
   justify-items: end;
   white-space: nowrap;
 }
-/* 状態が変わっても行と見出しの大きさを変えない。アイドルだけが持つ枠線の分と、印の幅をそろえる */
+/* 状態が変わっても行と見出しの大きさを変えない。指示待ちだけが持つ枠線の分と、印の幅をそろえる */
 .nd-sessions .nd-badge:not([data-tone="pending"]) {
   border: 1px solid transparent;
 }
@@ -2011,6 +2018,48 @@ main > [data-part="signout"] {
   border: 0;
   background: none;
 }
+/* 録音中の 1 行の赤い点と、声の大きさの棒。認識は声の大きさを返さないので、声が聞こえている間だけ棒を動かす */
+.nd-voice-dot {
+  display: inline-block;
+  inline-size: 0.625em;
+  block-size: 0.625em;
+  border-radius: 50%;
+  background: var(--color-danger-ink);
+  animation: nd-pulse 1.2s ease-in-out infinite;
+}
+.nd-voice-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  block-size: 1em;
+  vertical-align: middle;
+}
+.nd-voice-level > i {
+  inline-size: 3px;
+  block-size: 30%;
+  border-radius: 2px;
+  background: var(--color-primary-bg);
+}
+.nd-voice-level[data-speaking="true"] > i {
+  animation: nd-voice-bar 0.9s ease-in-out infinite;
+}
+.nd-voice-level > i:nth-child(2n) {
+  animation-delay: -0.3s;
+}
+.nd-voice-level > i:nth-child(3n) {
+  animation-delay: -0.6s;
+}
+@keyframes nd-voice-bar {
+  50% {
+    block-size: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nd-voice-dot,
+  .nd-voice-level[data-speaking="true"] > i {
+    animation: none;
+  }
+}
 /* 開くと、下に並ぶ文ごとにボタンがある */
 .nd-dock-line:has(> details[open]) > .nd-sent-actions {
   display: none;
@@ -2450,7 +2499,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-row + .nd-run-row {
   border-block-start: 1px solid var(--color-border);
 }
-/* 待機中の行の左端の、並び順を動かす持ち手（#1580）。PC ではドラッグの持ち手で、押すと「先頭へ・上へ・下へ」を開く */
+/* 順番待ちの行の左端の、並び順を動かす持ち手（#1580）。PC ではドラッグの持ち手で、押すと「先頭へ・上へ・下へ」を開く */
 .nd-order-handle {
   flex: none;
 }
@@ -2476,7 +2525,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   border-radius: var(--radius-base);
   font-size: var(--font-size-note);
 }
-/* リポジトリが 2 つ以上のときの、組の中のリポジトリの枝。見出しの下に、字下げを付けずに行を並べる。待機中の並び順はこの中だけで動かす（#1674） */
+/* リポジトリが 2 つ以上のときの、組の中のリポジトリの枝。見出しの下に、字下げを付けずに行を並べる。順番待ちの並び順はこの中だけで動かす（#1674） */
 .nd-queue-repo {
   display: grid;
   gap: 0;
@@ -2601,7 +2650,7 @@ summary.nd-run-line::after {
   padding-inline-start: var(--space-3);
 }
 /*
- * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で待機中を分け、#1432 で「承認待ち・問い合わせ」を外し、#1433 で待ち・済みを組ごとに分けた。#992 の案 A「余白と濃さ」の範囲に収める）。
+ * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で順番待ちを分け、#1432 で「承認待ち・問い合わせ」を外し、#1433 で待ち・済みを組ごとに分けた。#992 の案 A「余白と濃さ」の範囲に収める）。
  * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。人が答える所は「承認待ち・問い合わせ」のパネルだけなので、強い色は置かない。
  * どのカードも見出しを押して開閉する。待ち・済みの組は閉じて始まり、見出しを薄い普通の文字にする
  */
@@ -3057,7 +3106,7 @@ input.nd-head-name {
   .nd-queue-band[data-empty="false"] {
     flex-wrap: nowrap;
   }
-  /* 今の工程の幅を残す。中断・待機中・前工程待ちの件数は、実行中・回答待ち・失敗の件数があればパネルで読む。中断があれば、待機中と前工程待ちもパネルで読む */
+  /* 今の工程の幅を残す。中断・順番待ち・前工程待ちの件数は、実行中・回答待ち・失敗の件数があればパネルで読む。中断があれば、順番待ちと前工程待ちもパネルで読む */
   .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="answer"], [data-group="failed"]) ~ [data-group="paused"], :is([data-group="running"], [data-group="answer"], [data-group="failed"], [data-group="paused"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
     display: none;
   }

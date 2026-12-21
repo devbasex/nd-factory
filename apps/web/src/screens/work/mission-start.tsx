@@ -9,6 +9,7 @@ import { preparingPath } from "../local/new-session-dialog.tsx";
 import { BLOCK_KEYS, machineChoices } from "../local/new-session.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
+import { AskDialog } from "../shared/settings-parts.tsx";
 
 // テーマとフォルダから、ndf-home のミッションのセッションを始める（docs/nd-factory/mission-work.md の「今のページの扱い」）。
 // テーマを指さずに consultations.create を送り、いつも新しいセッションを始める。始めたら準備の場所へ移り、会話が開くと、頼む文を入力欄に入れる（送らない）
@@ -63,5 +64,7 @@ export function useMissionStart<R extends RouteId>(client: RouteClient<R>, io: S
         ) : null}
       </div>
     );
-  return { start, fields, ready: picked !== null && !action.busy, action };
+  // 照合できない間に聞くダイアログ。使う部品は必ず置く（置き忘れると押しても何も起きない。#687）
+  const dialog = <AskDialog action={action} />;
+  return { start, fields, dialog, ready: picked !== null && !action.busy, action };
 }
