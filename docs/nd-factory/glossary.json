@@ -682,6 +682,18 @@
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
+      "term": "切り替えの宣言",
+      "context": "platform",
+      "meaning": "配布キーを替えるときに、古い配布キーが新しい配布キーを、新しい配布キーが古い配布キーを証明した組。期限を持たず、応答に古い順に付け、nd ランタイムがたどって固定した配布キーを替える",
+      "source": "docs/nd-factory/detail/machine-security.md"
+    },
+    {
+      "term": "配布キーの世代",
+      "context": "platform",
+      "meaning": "設定の pipeline.distribution_key_generation の値。1 つ上げると、次の反映で新しい配布キーを作り、その次の反映で切り替えの宣言を作って替える",
+      "source": "docs/nd-factory/detail/machine-security.md"
+    },
+    {
       "term": "応答キー",
       "context": "platform",
       "meaning": "設置した人の AWS の KMS に置き、API の関数が応答の署名に使う短命キーを証明するキー",

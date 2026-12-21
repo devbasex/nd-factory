@@ -5,7 +5,7 @@ import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 画像の一時置き場のポートへ渡す S3 のクライアントを作る（#1045。横断の部品に S3 の呼び出しは無い）
 import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
-import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
+import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
 import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
@@ -29,6 +29,7 @@ import { closeLoginEditors, type EditorAccess } from "../modules/local/editors.t
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
+import { s3Declarations } from "../modules/machines/response-declarations.ts";
 import { kmsResponseKey } from "../modules/machines/response-key.ts";
 import { createAllowedDomainHandlers } from "../modules/allowed-domains/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/index.ts";
@@ -360,6 +361,12 @@ export function editorAccessOf(env: Readonly<Record<string, string | undefined>>
   return { editors: { store: createEditorStore(client ?? dynamoDocumentClient(), table), relay: createConnectionApi(endpoint), relayUrl, editorOrigin: origin } };
 }
 
+// 配布キーの切り替えの宣言の読み手。バケットの環境変数が無い設置（パイプラインの無い設置・宣言を置く前のスタック）では、宣言を付けない
+function declarationsOf(env: Readonly<Record<string, string | undefined>>): { declarations?: () => Promise<string> } {
+  const bucket = env[API_ENV.responseChainBucket];
+  return bucket === undefined || bucket === "" ? {} : { declarations: s3Declarations(awsClient(S3Client, "aws-control"), bucket, RESPONSE_CHAIN_OBJECT_KEY) };
+}
+
 // エンドポイント machine の依存（HTTP の関数と WebSocket の関数が同じ形で使う）。管理 API の端点の環境変数が無ければ、接続を切らず・起こさない
 export function machineEndpointDepsOf(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient): MachineEndpointDeps {
   const management = env["MACHINE_SOCKET_ENDPOINT"];
@@ -367,10 +374,13 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
   const responseKeyArn = env["RESPONSE_KEY_ARN"];
   const machineDeps = machineDepsOf(env);
   const { responseChain } = machineDeps;
+  const declarations = declarationsOf(env);
   const clock = createClock();
   return {
     ...machineDeps,
-    ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null ? {} : { signResponse: createResponseSigner({ chain: responseChain, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
+    ...(responseKeyArn === undefined || responseKeyArn.length === 0 || responseChain === null
+      ? {}
+      : { signResponse: createResponseSigner({ chain: responseChain, ...declarations, responseKey: () => kmsResponseKey(responseKeyArn), clock }) }),
     ...(management === undefined || management.length === 0 ? {} : { connections: createConnectionApi(management) }),
     ...editorAccessOf(env, client),
     db: createDb(client ?? dynamoDocumentClient(), tableNamesOf(env)),
