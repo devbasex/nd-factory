@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, projectImageProblem, queueOrder, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, projectImageProblem, queueOrder, repositoryFacts, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -29,6 +29,8 @@ const { read: readDiff } = ownedBy("#819");
 const { human: humanHand } = ownedBy("#821");
 // F30: セッションのエディター（#681。session-editor.md の「セッションのエディター」）。開く・閉じるのは、マシンの持ち主本人のログインだけ
 const { human: humanEditor } = ownedBy("#681");
+// F31: 進捗のパネルで、実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）を読むだけの形で開く（#1458。session-queues.md の「実行の会話の履歴」）
+const { read: readTalk } = ownedBy("#1458");
 // F30: 前のセッションから続ける（#1162。session-handoffs.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
 const { read: readHandoffs } = ownedBy("#1162");
 
@@ -150,6 +152,11 @@ const askedFailure = dismissedItem.extend({ asks: z.array(failureAsk).min(1).max
 // セッションのキュー。received_at は nd ランタイムから受けた時刻。asked は、そのキューの失敗のうち会話へ対処を頼んだもの。
 // triager は今失敗を捌ける会話の役（無ければ null）、escalated は捌く者が人へ回した失敗（#1507）
 const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at, asked: z.array(askedFailure).max(QUEUE_ITEMS_MAX + QUEUE_RUNS_MAX).optional(), triager: triager.nullable().optional(), escalated: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional() });
+
+// run_talk_messages.list の 1 ページの上限（チャンクの数）
+export const RUN_TALK_MESSAGES_PAGE_MAX = 50;
+// 実行の会話の会話ログのチャンク 1 つ。offset は会話ログの中のバイトの位置、body は本文のバイト列の base64（手を加えない）
+const runTalkMessage = z.strictObject({ offset: z.int().min(0), length: z.int().min(1), received_at: at, body: z.string().min(1) });
 
 const QUEUE: SessionQueue = {
   command: "supervisor",
@@ -306,6 +313,17 @@ export const SESSION_CONTAINER_OPERATIONS = [
     rowId: "session_id",
     examples: {
       normal: [list([{ machine_id: MACHINE, session_id: container(1, {}).session_id, queue: QUEUE, received_at: "2026-01-02T23:59:00.000Z", asked: [{ repo: "web", name: "#102", reason: "検査が 3 回落ちた", asks: [{ at: "2026-01-02T23:41:00.000Z", by: "butler" }] }] }])],
+      edge: [list([])],
+    },
+  }),
+  // 自分のマシンの 1 つのセッションの、実行の会話 1 つの会話ログを、古い順に 50 チャンクか本文の合計 4 MB の早い方まで返す。cursor は前のページの next_cursor。
+  // 人が読むと、nd ランタイムにその会話ログの続きを送るよう頼む（開いた会話だけを届ける）。届いていなければ空の一覧。
+  // 入力・停止の操作は無い（読むだけ）。手元の会話の行を作らないので、セッションの一覧・検索・通知・承認待ちには出ない
+  readTalk("run_talk_messages.list", ["F31"], {
+    item: z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), talk: talkId, limit: z.int().min(1).max(RUN_TALK_MESSAGES_PAGE_MAX).optional(), cursor: z.string().regex(/^\d{1,16}$/).optional() }),
+    result: okList(runTalkMessage),
+    examples: {
+      normal: [list([{ offset: 0, length: 4, received_at: "2026-01-02T23:59:00.000Z", body: "eyJ9" }])],
       edge: [list([])],
     },
   }),

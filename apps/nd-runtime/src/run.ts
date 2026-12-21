@@ -33,6 +33,7 @@ import {
   sessionHandoffGetResponse,
   sessionHandoffsResponse,
   consultationDiffsResponse,
+  runTalkChunkResponse,
   sessionReportsResponse,
   sessionSecretsResponse,
   STATUS_BATCH_MAX,
@@ -76,6 +77,7 @@ import {
   dockerContainerStates,
   imageOnce,
   messageOnce,
+  readTalkOnce,
   sizeCursor,
   splitProbes,
   sweepOnce,
@@ -135,6 +137,7 @@ import { createNdfSettingPulls } from "./ndf-setting-pulls.ts";
 import { createNdfSettingsDelivery, createNdfSettingsWriter } from "./ndf-setting-changes.ts";
 import { createNdfSettingsReader, devSettingsReceiver, devSettingsRunner, pcSettingsPath, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, sessionSettingsRunner, type SettingsPlace } from "./ndf-settings.ts";
 import { type IssueFacts, newIssueFacts, readSessionQueue } from "./session-queues.ts";
+import { createRunTalkSender } from "./run-talks.ts";
 import { createDiffSender } from "./consultation-diffs.ts";
 import { createCloudTokenKeeper } from "./session-cloud-tokens.ts";
 import { createHandoffReceiver, createHandoffSender, readHandoffNote } from "./session-handoffs.ts";
@@ -733,6 +736,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const issueFacts = new Map<string, IssueFacts>();
   /** 持ち主が画面で詳細を開いている実行（最後のハートビートの応答。#1371）。そのセッションの読み取りで、その 1 件の工程ごとの経過を先に読む */
   let queueViewed: HeartbeatResponse["queue_run_viewed"] = undefined;
+  /** 持ち主が進捗のパネルで開いている実行の会話の会話ログを送る（#1458）。会話ログのパスは、セッションのキューの読み取りで覚えたもの */
+  const runTalks = createRunTalkSender({
+    pathOf: (sessionId, talk) => issueFacts.get(sessionId)?.talkPaths.get(talk) ?? null,
+    read: (sessionId, path, offset) => readTalkOnce(collector, sessionId, path, offset),
+    outside: (sessionId, talk) => issueFacts.get(sessionId)?.talksOutside.add(talk),
+    now,
+  });
   const changedQueues = (): HeartbeatQueue[] => [...sessionQueues].flatMap(([session_id, queue]) => (sentQueues.get(session_id) === JSON.stringify(queue) ? [] : [{ session_id, queue }]));
   /** 持ち主が決めた同時実行の上限（ハートビートの応答）。受けるまでは割り振らない */
   let concurrencySettings: ConcurrencySettings | null = null;
@@ -1211,6 +1221,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       settingsAsked: !paused && settingsAsked,
       settingChangesDue: !paused && settingChangesDue,
       settingResultsDue: !paused && settingResults() !== null,
+      runTalkDue: !paused && !muted && runTalks.due(),
       intervalMs: connected ? intervalMs : Math.min(intervalMs, DISCONNECTED_INTERVAL_MS),
       lastRoundAtMs,
     };
@@ -1624,6 +1635,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
         waker.wake();
       }
       queueViewed = response.queue_run_viewed;
+      runTalks.accept(response.run_talk_viewed);
       wantedApprovals = response.approvals_wanted ?? [];
       if (!paused && response.queue_orders_wanted !== undefined) queueOrders.accept(response.queue_orders_wanted);
       if (response.concurrency !== undefined) concurrencySettings = response.concurrency;
@@ -1867,6 +1879,15 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(failed);
   };
 
+  /** 開いている実行の会話の会話ログを、サーバーが次に受ける位置から 1 チャンク送る。増えていなければ何も送らない */
+  const doRunTalk = async (): Promise<Step> => {
+    const request = await runTalks.next();
+    if (request === null) return {};
+    const { data, failed } = await exchange("run_talk", "run_talk_messages/create", request, runTalkChunkResponse);
+    runTalks.sent(data);
+    return await finish(failed);
+  };
+
   /** NDF の認証のログイン・取り消し・認証を外す指示を受け取り、裏で進める */
   const doAuthLogins = async (): Promise<Step> => {
     authLoginsDue = false;
@@ -2019,6 +2040,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     settings: doSettings,
     setting_changes: doSettingChanges,
     setting_results: doSettingResults,
+    run_talk: doRunTalk,
   };
 
   const doChunkStep = async (): Promise<Step> => {
