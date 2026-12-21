@@ -56,7 +56,7 @@ async function checkGithubApp(ctx: MissingContext): Promise<MissingItem[]> {
   return [{ key: "github_app", text: `リポジトリの GitHub App の設定が無い。プロジェクトを作れない。${next}` }];
 }
 
-// web_push があっても public_key が無い間は、スタックは秘密鍵の器だけを作り、画面はこの端末を通知先に足せない
+// web_push があっても public_key が無い間は、スタックは秘密鍵の器だけを作り、フロントはこの端末を通知先に足せない
 async function checkWebPush(ctx: MissingContext): Promise<MissingItem[]> {
   const webPush = ctx.settings.web_push;
   // 書いていなければ Web Push を使わない設置

@@ -150,7 +150,7 @@ describe("シークレットを控えから戻すコマンド", () => {
     expect(rowsOf(CURRENT)).toEqual(tableOf([...changed, ...all(A, "TOKEN_A")]));
   });
 
-  it("画面から消したシークレットは、消した記録を外して戻す", async () => {
+  it("フロントから消したシークレットは、消した記録を外して戻す", async () => {
     setTables(all(A, "TOKEN_A"), [deleted(A, "TOKEN_A")]);
     await diffAndCopy();
     expect(rowsOf(CURRENT)).toEqual(tableOf(all(A, "TOKEN_A")));

@@ -835,6 +835,18 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
+      "term": "命令の候補",
+      "context": "local",
+      "meaning": "会話の入力欄の先頭で `/` を打つと出る、その会話で使える Skill と許す命令の一覧。nd ランタイムが会話ごとに送り、届かない会話では出さない（承認を待つ設計）",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
+      "term": "許す命令",
+      "context": "local",
+      "meaning": "フロントから送ったときに、nd ランタイムがセッションのコンテナの端末へ打ち込んでよい Claude Code の組み込みの命令の一覧（`/compact`・`/clear`）。contracts の 1 か所に置く。ほかの `/` の文と `!` の文は打ち込まない（承認を待つ設計）",
+      "source": "docs/nd-factory/detail/machine-inputs.md"
+    },
+    {
       "term": "内部の行",
       "context": "local",
       "meaning": "Claude Code が会話ログに書く、会話の発言でない記録の行（`attachment`・`data-flow-records`・`api-request` の系など）。会話のページでは既定で出さず、「内部の行と思考を表示」を入れたときだけ畳んで出す",

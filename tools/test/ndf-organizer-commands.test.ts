@@ -10,7 +10,7 @@ const KEYS = new Set(["when", "command", "avoid", "window", "events"]);
 const EVENTS = new Set(["approval", "escalated", "human_work", "newer_version"]);
 
 describe("organizer.commands", () => {
-  it.each(Object.entries(commands))("%s は NDF の形の行で、nd-factory の画面の会話にだけ出す", (_name, row) => {
+  it.each(Object.entries(commands))("%s は NDF の形の行で、nd-factory のフロントの会話にだけ出す", (_name, row) => {
     expect(Object.keys(row).filter((key) => !KEYS.has(key))).toEqual([]);
     expect(row["when"]).toEqual(expect.stringMatching(/\S/));
     expect(row["command"]).toEqual(expect.stringMatching(/\S/));

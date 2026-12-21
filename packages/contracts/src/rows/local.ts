@@ -846,6 +846,9 @@ export const queueItem = z.strictObject({
   // マージ後の確かめを流す項目（確認の Issue）なら、確かめる元の Issue の番号の一覧（同じリポジトリ。重ねず小さい順）。1 つの確かめが環境ごとに
   // 複数の Issue をまとめる。ほかの項目と、返さない前の NDF では無い（#1580）
   verifies: z.array(z.int().min(1)).min(1).max(QUEUE_VERIFIES_MAX).optional(),
+  // ほかのマシンが流している Issue（result が locked）の今の工程。工程が分からない（前のバージョンの NDF が掛けたロック）なら null。
+  // ほかの項目と、返さない前の NDF・前の nd ランタイムでは無い（#1658）
+  holder: z.strictObject({ step: z.string().min(1).max(64).nullable() }).optional(),
 });
 export type QueueItem = z.infer<typeof queueItem>;
 // 工程ごとの経過の 1 行。output は失敗した工程の出力の末尾（伏せてから切る）

@@ -6,10 +6,10 @@
 
 | 置き場 | 中身 |
 | --- | --- |
-| `packages/contracts/` | 形の正本。設定のファイル・API の経路・画面の設定の値・設置のコマンドの終了コードの形を zod で持ち、JSON Schema と見本と文書の表を作る |
-| `packages/core/` | 横断の部品（時計・ID・伏せ字・ログなど）。`packages/contracts/` だけに依存し、`apps/*` が使う。画面が使うモジュールは `node:` の組み込みを読まない。中身は [詳細設計](docs/nd-factory/detail/core.md) |
+| `packages/contracts/` | 形の正本。設定のファイル・API の経路・フロントの設定の値・設置のコマンドの終了コードの形を zod で持ち、JSON Schema と見本と文書の表を作る |
+| `packages/core/` | 横断の部品（時計・ID・伏せ字・ログなど）。`packages/contracts/` だけに依存し、`apps/*` が使う。フロントが使うモジュールは `node:` の組み込みを読まない。中身は [詳細設計](docs/nd-factory/detail/core.md) |
 | `apps/api/` | API の経路（Lambda） |
-| `apps/web/` | 画面（React と TypeScript、Vite で束ねる）と e2e |
+| `apps/web/` | フロント（React と TypeScript、Vite で束ねる）と e2e |
 | `infra/` | AWS CDK のスタック（アプリのスタック・反映のパイプライン）と設置のコマンド |
 | `tools/` | 参照の検査と CI の定義のテスト |
 | `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方・シークレットを控えから戻す手順 |
@@ -22,7 +22,7 @@
 
 ## コードの決まり
 
-- 言語・画面の組み方・TypeScript の書き方・テストの置き方・NDF の版の扱いの細則は、[CI と手元の検査の言語と書き方の決まり](docs/nd-factory/detail/ci.md#言語と書き方の決まり) に従う
+- 言語・フロントの組み方・TypeScript の書き方・テストの置き方・NDF の版の扱いの細則は、[CI と手元の検査の言語と書き方の決まり](docs/nd-factory/detail/ci.md#言語と書き方の決まり) に従う
 - 形を変えるときは `packages/contracts/` を直し、`npm run generate` で生成物を作り直してコミットする。CI の `check` が生成物の古さを落とす
 - CI と開発の道具・イメージ・GitHub Actions・Node.js・NDF の版は、常に最新を使う。固定の値は Renovate（`.github/renovate.json`）が Pull Request で上げ、手で書き換えない。版の固定を足すときは Renovate が読む形にするか、理由を添えて例外に足す（[道具とイメージの版](docs/nd-factory/detail/ci.md#道具とイメージの版)。`tools/test/version-pins.test.ts` が落とす）
 - 手元の確かめは `npm run check`（lint・型検査・生成物の差・単体テスト）と `npm run e2e`
