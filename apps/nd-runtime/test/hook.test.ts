@@ -10,7 +10,15 @@ import { main } from "../src/main.ts";
 import { listQuestions, putAnswer } from "../src/questions.ts";
 import { listSessions } from "../src/sessions.ts";
 import { processStart } from "../src/processes.ts";
+import type * as SessionLanguageModule from "../src/session-language.ts";
+import type * as SessionNumbersModule from "../src/session-numbers.ts";
+import type * as SessionProjectModule from "../src/session-project.ts";
 import { fakeIo, homebrewNode, type FakeIo } from "./support.ts";
+
+// セッションのコンテナの中でテストを流すと、既定の置き場にその会話の本物のファイルがある。読むと結果が変わるので、無いパスにする
+vi.mock("../src/session-language.ts", async (importOriginal) => ({ ...(await importOriginal<typeof SessionLanguageModule>()), SESSION_LANGUAGE_FILE: "/nonexistent/language.json" }));
+vi.mock("../src/session-numbers.ts", async (importOriginal) => ({ ...(await importOriginal<typeof SessionNumbersModule>()), SESSION_NUMBERS_FILE: "/nonexistent/session-numbers.json" }));
+vi.mock("../src/session-project.ts", async (importOriginal) => ({ ...(await importOriginal<typeof SessionProjectModule>()), SESSION_PROJECT_FILE: "/nonexistent/project.json" }));
 
 const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
 
@@ -761,7 +769,7 @@ describe("hook: セッションのコンテナで、中継の外から始めた�
     expect(await listed()).toEqual([REAL]);
   });
 
-  it("試行の会話が後から始まっても、本物の会話は一覧に 1 つだけで、作業中・待機中の状態を保つ", async () => {
+  it("試行の会話が後から始まっても、本物の会話は一覧に 1 つだけで、作業中・指示待ちの状態を保つ", async () => {
     const env = realEnv();
     await hookOf(REAL, "SessionStart", env);
     await hookOf(REAL, "UserPromptSubmit", env, { prompt: "進めて" });
