@@ -64,7 +64,7 @@ function mustRead<L>(codec: Parameters<typeof readRow<L>>[0], raw: StoredRow) {
 }
 
 export const usersGetHandler =
-  (_deps: UserModuleDeps): Handler =>
+  (deps: UserModuleDeps): Handler =>
   async (_item, ctx) => {
     const userId = selfOf(ctx);
     const rows = await partitionOf(ctx.db, userId);
@@ -80,6 +80,7 @@ export const usersGetHandler =
     if (user === null || logins.length === 0) throw new Error("利用者の行かログインの組が無い");
     // 委任には、選んだ範囲の外にあるかもしれない仕事のリポジトリを知らせない（I36）
     const work = ctx.principal.kind === "human" && user.work_project_id !== undefined ? await workProjectOf(ctx.db, userId) : null;
+    const saasAdmin = (await deps.saasOwners?.admin(ctx.db, userId)) ?? null;
     const currentSub = ctx.principal.kind === "human" ? ctx.principal.cognitoSub : null;
     logins.sort((a, b) => (a.linked_at < b.linked_at ? -1 : a.linked_at > b.linked_at ? 1 : a.subject < b.subject ? -1 : 1));
     return {
@@ -103,6 +104,7 @@ export const usersGetHandler =
             delete_pending: reservation !== null && reservation.idp === l.idp && reservation.subject === l.subject,
           })),
           ...(work === null ? {} : { work_project_id: work.row.project_id }),
+          ...(saasAdmin === null ? {} : { saas_admin: saasAdmin }),
           version: user.version,
         },
       },

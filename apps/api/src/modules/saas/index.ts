@@ -7,13 +7,13 @@ import { failed } from "../teams/rules.ts";
 import { listSaasAuditRecords } from "./audit-records.ts";
 import { listFlagValues, updateFlagValue } from "./flag-values.ts";
 import type { FeatureFlags } from "./flags.ts";
-import { addSaasOwner, readOwners, removeSaasOwner, requireSaasOwner, type SaasOwnerCheck } from "./owners.ts";
+import { addSaasOwner, getSaasUser, readOwners, removeSaasOwner, requireSaasOwner, type SaasOwnerCheck } from "./owners.ts";
 
 // SaaS 管理のモジュール（docs/nd-factory/detail/saas-admin.md）。フィーチャートグルの評価と読み出し、Off の機能の操作を断る部品、
 // SaaS オーナーだけが呼べる SaaS 管理の操作（フラグの値・SaaS オーナー・操作の記録）
 
 export { featureFlagsOf, type FeatureFlags } from "./flags.ts";
-export { firstSaasOwnerWrites, releaseSaasOwnerOf } from "./owners.ts";
+export { firstSaasOwnerWrites, releaseSaasOwnerOf, saasAdminOf } from "./owners.ts";
 
 // トグルが Off の機能の操作を、呼んだ人（委任なら委任した人）に効く値で 404 feature_disabled で断る。On ならそのまま handler へ渡す
 export function whenFlagOn(flags: FeatureFlags, name: FeatureFlagName, handler: Handler): Handler {
@@ -33,6 +33,7 @@ const userIdOf = (item: unknown): Id<"usr"> => (item as { readonly user_id: Id<"
 export function createSaasHandlers(flags: FeatureFlags): Readonly<Record<string, Handler>> {
   return {
     "feature_flags.get": async (_item, ctx) => ({ result: { ok: true, item: { flags: await flags.valuesFor(personOf(ctx)) } }, writes: [] }),
+    "saas_users.get": ownersOnly((item, ctx) => getSaasUser(ctx.db, item as Parameters<typeof getSaasUser>[1])),
     "saas_flags.list": ownersOnly((_item, ctx) => listFlagValues(ctx.db)),
     "saas_flags.update": ownersOnly((item, ctx, me) => updateFlagValue(ctx, me, item as Parameters<typeof updateFlagValue>[2])),
     "saas_owners.list": ownersOnly(async (_item, ctx) => {

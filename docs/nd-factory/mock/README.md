@@ -14,7 +14,7 @@
 | `ndf-home/index.html` | ndf-home を作る（セットアップ）・「新しいセッション」でミッションモードを始める・会話で設定を変える流れ | 承認済み。[設計](../mission-work.md#ndf-home-とミッションのセッション) |
 | `fewer-actions/index.html` | 設定・セットアップ・会話の主な作業を、今と直した後で並べ、アクションの数と順を番号で示したもの。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../fewer-actions.md) |
 | `voice-input/index.html` | 会話の入力欄の音声入力。マイクで話し、入力する・取り消す・使えないときの理由を押して試せる。390 px と PC の幅を切り替えられる | 承認済みで、フロントに入れた。決まりは [手元の会話の音声入力](../detail/local-conversation.md#音声入力) |
-| `feature-toggles/index.html` | 設定の「SaaS 管理」。フィーチャートグルの全体と利用者ごとの切り替え・SaaS オーナーを足す・外す・操作の記録を押して試せる。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../feature-toggles.md) |
+| `feature-toggles/index.html` | 設定の「SaaS 管理」。フィーチャートグルの全体と利用者ごとの切り替え・SaaS オーナーを足す・外す・操作の記録を押して試せる。390 px と PC の幅を切り替えられる | 承認済み。`apps/web/src/screens/admin/` に作った。[設計](../feature-toggles.md) |
 | `onboarding/index.html` | オンボーディング。シナリオを選ぶ・リポジトリを作る・聞き取り・掘り下げ・要件の案・作り始めるを、通常モードとビギナーモードで最後まで押して試せる。問いは `packages/contracts/data/scenarios/` のシナリオの定義から読む | 承認を受けた。[設計](../onboarding.md) |
 | `beginner-mode/index.html` | ビギナーモード。進め方を選ぶ・セットアップ・学ぶ問い・守りと別の道・失敗の説明・設定での切り替えを、通常モードと切り替えて試せる。390 px と PC の幅を切り替えられる | 承認待ち。[設計](../beginner-mode.md) |
 | `pc-stop/index.html` | 所有PC を休ませる・終了する・切り離す。止める順の進み・今すぐ止める・休止中と戻す・Docker の停止・切り離すときの変更の選び方・無くした PC・PC のコマンドを押して試せる。390 px と PC の幅を切り替えられる | 承認済み。フロントにはまだ入れていない。[設計](../pc-stop.md) |

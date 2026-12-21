@@ -6,9 +6,10 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { type Attention, attentionCounts, type SettingsTab, SettingsPlaceContext } from "./attention.ts";
+import { SaasAdminContext } from "../admin/saas-admin.ts";
 import { itemServed } from "./served-items.ts";
 
-// 設定の 4 つの区分（アカウント・自分のマシン・チーム・ndf設定）の共通の枠。区分のタブ・次にする対応・項目の行を出す（web-screens.md の「設定」）。
+// 設定の区分（アカウント・自分のマシン・チーム・ndf設定と、SaaS オーナーにだけ出す SaaS 管理）の共通の枠。区分のタブ・次にする対応・項目の行を出す（web-screens.md の「設定」）。
 // 項目の行は、状態（設定済み・未設定・要対応）と今の値を出し、押すとその場で開く。開いた項目は ?item= に載せ、
 // 「対応する」と通知からも同じ項目を開けるようにする
 
@@ -39,6 +40,7 @@ const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
   { tab: "machines", key: "settings.tabs.machines" },
   { tab: "team", key: "settings.tabs.team" },
   { tab: "ndf", key: "settings.tabs.ndf" },
+  { tab: "saas", key: "settings.tabs.saas" },
 ];
 
 /** 要対応の項目を開く URL。アカウント欄の一番上の 1 件も使う */
@@ -70,6 +72,8 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
   const { attention } = place;
   const teamId = shown ?? place.teamId;
   const counts = attentionCounts(attention);
+  // SaaS 管理の区分は、SaaS オーナーでなければ区分があることも伝えない
+  const saasOwner = useContext(SaasAdminContext) !== null;
   const service = serviceVersion();
   const [search, setSearch] = useSearchParams();
   const open = search.get("item");
@@ -87,7 +91,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
       { replace: true },
     );
   // チームの区分は、開くチームが無ければ null
-  const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23") };
+  const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
 
   return (
     <div className="nd-settings" data-settings={tab}>
@@ -117,7 +121,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
       </section>
       <nav className="nd-settings-tabs" aria-label={t("settings.tabs.label")}>
         <ul>
-          {TABS.map(({ tab: target, key }) => {
+          {TABS.filter(({ tab: target }) => target !== "saas" || saasOwner).map(({ tab: target, key }) => {
             const to = paths[target];
             const count = counts[target];
             const label = (

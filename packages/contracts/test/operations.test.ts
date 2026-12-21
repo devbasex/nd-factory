@@ -151,6 +151,7 @@ const SHAPED: readonly string[] = [
   "spend_caps.update",
   "audit_records.list",
   "feature_flags.get",
+  "saas_users.get",
   "saas_flags.list",
   "saas_flags.update",
   "saas_owners.list",
@@ -231,12 +232,12 @@ const userOps = OPERATIONS.filter((op) => op.endpoint === "user");
 const selfOps = OPERATIONS.filter((op) => op.endpoint !== "user");
 
 describe("OPERATIONS", () => {
-  it("利用者向けの 151 と自分向けの 30 を登録する", () => {
-    expect(USER_ROWS).toHaveLength(151);
+  it("利用者向けの 152 と自分向けの 30 を登録する", () => {
+    expect(USER_ROWS).toHaveLength(152);
     expect(SELF_ROUTES).toHaveLength(30);
-    expect(userOps).toHaveLength(151);
+    expect(userOps).toHaveLength(152);
     expect(selfOps).toHaveLength(30);
-    expect(OPERATIONS).toHaveLength(181);
+    expect(OPERATIONS).toHaveLength(182);
   });
 
   it("全体の設計の一覧の順に、利用者向け・自分向けの順で並ぶ", () => {

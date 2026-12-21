@@ -340,7 +340,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | PC の認証情報を転送する（承認を受け、作っている途中） | [secret-transfer.md](secret-transfer.md) |
 | フロントのアクションと確認のダイアログを減らす（設計の承認を受けた） | [fewer-actions.md](fewer-actions.md) と [mock/](mock/README.md#アクションを減らすモックを見る) |
 | 会話の入力欄の音声入力 | [voice-input.md](voice-input.md) と [mock/](mock/README.md#音声入力のモックを見る) |
-| フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台と SaaS オーナーと SaaS 管理の API を作った。SaaS 管理ページはこれから作る） | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
+| フィーチャートグルと SaaS 管理ページ（承認を受け、トグルの土台と SaaS オーナーと SaaS 管理の API と SaaS 管理ページを作った） | [feature-toggles.md](feature-toggles.md)・[detail/saas-admin.md](detail/saas-admin.md) と [mock/](mock/README.md#フィーチャートグルのモックを見る) |
 | オンボーディング（シナリオに沿って、作りたいものの聞き取りから最初の Issue まで進める。承認を受け、シナリオの定義の形と `requirements.md` の形、質問のカードを 1 つずつ見せる形と「おまかせ」「1 つ戻る」を作った。ほかはこれから作る） | [onboarding.md](onboarding.md) と [mock/](mock/README.md#オンボーディングのモックを見る) |
 | ビギナーモード（守りの結果のカードだけを作った。ほかはこれから作る） | [beginner-mode.md](beginner-mode.md) と [mock/](mock/README.md#ビギナーモードのモックを見る) |
 | 所有PC を休ませる・終了する・切り離す、操作せずに止まるときの扱い（設計の承認を受けた。PC のコマンドで休ませる・戻すを作った。フロントの操作と、終了する・切り離すはこれから作る） | [pc-stop.md](pc-stop.md) と [mock/](mock/README.md#pc-を休ませるモックを見る) |
@@ -397,8 +397,8 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | F43 | ndf-home のリポジトリのテーマを読み、AI と考えて文書に残し、開発へ渡す | 本人 | S18・S20 | ndf-home を作る・つなぐ（[ndf-home を作る・つなぐ](detail/work-repository.md#ndf-home-を作るつなぐ)）と、登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。GitHub で名前を変えても読める。考えて文書に残すことは、「新しいセッション」かテーマのページの「このテーマで続ける」で始める [ミッションのセッション](mission-work.md#セッションとしてのミッションモード) で行い、AI が Pull Request で ndf-home に書く。開発へ渡すことも会話で頼み、ほかのリポジトリへ書く道は [作る順](mission-work.md#作る順と子の-issue) の 4 で作る |
 | F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始めるページで渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始めるページで選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
-| F46 | 環境ごとに機能を On/Off するフィーチャートグルの、自分に効く値を読む | 本人。委任も読める | — | 土台ができた。API が評価し、フロントと nd ランタイムが受け取る。トグルで絞った機能と、値を変える SaaS 管理ページはこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md)） |
-| F47 | SaaS 管理（フィーチャートグルの値を変える・SaaS オーナーを足す・外す・SaaS 管理の操作の記録を読む） | SaaS オーナー本人。読むだけなら、その委任も | — | API の操作ができた。最初の SaaS オーナーは、その環境で最初に作られた利用者に付く。SaaS 管理ページはこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md#saas-オーナー)） |
+| F46 | 環境ごとに機能を On/Off するフィーチャートグルの、自分に効く値を読む | 本人。委任も読める | — | 土台ができた。API が評価し、フロントと nd ランタイムが受け取る。値は SaaS 管理ページで変える。トグルで絞った機能はこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md)） |
+| F47 | SaaS 管理（フィーチャートグルの値を変える・SaaS オーナーを足す・外す・SaaS 管理の操作の記録を読む） | SaaS オーナー本人。読むだけなら、その委任も | — | API の操作ができた。最初の SaaS オーナーは、その環境で最初に作られた利用者に付く。設定の区分「SaaS 管理」（R26）を SaaS オーナーにだけ出す（[SaaS 管理とフィーチャートグル](detail/saas-admin.md#saas-管理ページ)） |
 
 F9・F10・F13・F17 は欠番で、使い回さない（F17 は [2026-12-18 に廃した](requirements.md#廃したもの)）。進みは F27・F31 で読み、止めるのは F30、止まった課題の続きは F31 か会話で頼む。F24・F25 は、[#10](https://github.com/devbasex/nd-factory/issues/10) がセッションの形で設計し直す。
 

@@ -15,4 +15,5 @@ export const ROUTE_OPERATIONS = {
   R23: ["ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "session_containers.restart"],
   R24: ["themes.get", "consultations.create"],
   R25: ["session_containers.list", "session_containers.delete"],
+  R26: ["saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_users.get", "saas_audit_records.list"],
 } as const;

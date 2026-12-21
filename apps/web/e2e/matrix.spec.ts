@@ -45,6 +45,8 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R23: "feed",
   // 枠の一覧の停止中のセッションを並べる
   R25: "feed",
+  // 開いて最初に出す項目（フィーチャートグル）の一覧
+  R26: "list",
 };
 
 const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset" };

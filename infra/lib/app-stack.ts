@@ -234,6 +234,8 @@ export class AppStack extends Stack {
     fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
     grantSecretEncrypt(fn, secrets.key);
     fn.addEnvironment(saas.envName, saas.table.tableName);
+    // SaaS 管理ページに出す環境の種類。書いていない設置では持たない（#1752）
+    if (s.environment_kind !== undefined) fn.addEnvironment(API_ENV_NAMES.environmentKind, s.environment_kind);
     // フラグの値と SaaS オーナーを読み書きする（apps/api/src/modules/saas。#1751）
     grantTables(fn, [saas]);
     this.addGithubApp(names, s.github_app, fn);

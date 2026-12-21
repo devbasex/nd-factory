@@ -220,6 +220,9 @@
     },
     "pastSessions": {
       "title": "過去のセッション"
+    },
+    "admin": {
+      "title": "SaaS 管理"
     }
   },
   "state": {
@@ -413,7 +416,8 @@
       "resume_refused": "再起動のために止めましたが、再開できませんでした。「再開」を押すと、断った理由を確認できます",
       "machine_stopped": "このPC は休ませています。PC で `node nd-runtime.mjs start` を実行して戻してから、やり直してください",
       "storage_low": "PC のストレージの空きが少ないため、新しいセッションと再開を止めています。空きが戻ると、また始められます",
-      "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください"
+      "not_copyable": "コピーできない候補を選んでいます。もう一度探してから選んでください",
+      "already_saas_owner": "この人はもう SaaS オーナーです"
     }
   },
   "held": {
@@ -3657,7 +3661,8 @@
       "me": "アカウント",
       "machines": "所有PC",
       "team": "チーム",
-      "ndf": "ndf設定"
+      "ndf": "ndf設定",
+      "saas": "SaaS 管理"
     },
     "states": {
       "done": "設定済み",
@@ -4199,6 +4204,67 @@
       "addLeftNotConnected": "{{machine}}: 接続されていません",
       "addLeftSkipped": "{{machine}}: まだ許可していません",
       "addAnother": "もう 1 つ追加"
+    },
+    "saas": {
+      "environment": {
+        "development": "この環境: 開発",
+        "production": "この環境: 本番",
+        "unknown": "この環境: 種類が設定されていません"
+      },
+      "items": {
+        "label": "項目",
+        "flags": "フィーチャートグル",
+        "owners": "SaaS オーナー",
+        "history": "監査ログ"
+      },
+      "failed": "保存できませんでした。もう一度試してください",
+      "who": "ユーザー ID かメールアドレス",
+      "notFound": "見つかりません。ユーザー ID か、確認済みのメールアドレスを入力してください。",
+      "flags": {
+        "empty": "フィーチャートグルはありません",
+        "kind": {
+          "release": "リリース",
+          "ops": "運用"
+        },
+        "usersCount": "利用者ごとの設定 {{count}} 件",
+        "removeBy": "片付けの期限 {{date}}",
+        "globalOf": "{{name}}（全体）",
+        "opsWarning": "On の間に送った通知は取り消せません。",
+        "users": "利用者ごとの設定",
+        "usersClose": "利用者ごとの設定を閉じる",
+        "usersEmpty": "ありません。全体の値が効きます。",
+        "userValue": "{{name}}: {{value}}",
+        "unset": "削除",
+        "unsetOf": "{{name}} の設定を削除",
+        "value": "値",
+        "add": "追加",
+        "switched": "{{name}}を全体で {{value}} にしました。",
+        "added": "{{name}} に {{value}} を追加しました。",
+        "removed": "利用者の設定を削除しました。全体の値が効きます。"
+      },
+      "owners": {
+        "empty": "SaaS オーナーはいません",
+        "you": "あなた",
+        "remove": "削除",
+        "removeOf": "{{name}} を SaaS オーナーから削除",
+        "add": "SaaS オーナーにする",
+        "added": "{{name}} を SaaS オーナーにしました。",
+        "already": "{{name}} はもう SaaS オーナーです。",
+        "removed": "{{name}} を SaaS オーナーから削除しました。"
+      },
+      "history": {
+        "empty": "記録はありません",
+        "more": "さらに読み込む",
+        "global": "{{flag}}: 全体を {{before}} → {{after}}",
+        "user": "{{flag}}: 利用者 {{name}} を {{before}} → {{after}}",
+        "ownerAdd": "{{name}} を SaaS オーナーにした",
+        "ownerRemove": "SaaS オーナーから {{name}} を削除した",
+        "unset": "未設定",
+        "when": "{{who}}・{{at}}",
+        "migration": "初回の自動設定",
+        "system": "システム",
+        "delegation": "{{name}}（Personal Access Token）"
+      }
     }
   },
   "copy": {
@@ -4219,5 +4285,9 @@
       "discards_one": "サインインし直すと、この端末にある送っていない操作 {{count}} 件が消えます",
       "discards_other": "サインインし直すと、この端末にある送っていない操作 {{count}} 件が消えます"
     }
+  },
+  "feature_flag": {
+    "notice_web_push": "Web Push の通知を送る",
+    "notice_slack": "Slack の通知を送る"
   }
 }

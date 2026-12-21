@@ -142,6 +142,13 @@ import teamsUpdate from "@nd-factory/contracts/generated/dummy/teams.update.json
 import usageGet from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
+import saasAuditRecordsList from "@nd-factory/contracts/generated/dummy/saas_audit_records.list.json";
+import saasFlagsList from "@nd-factory/contracts/generated/dummy/saas_flags.list.json";
+import saasFlagsUpdate from "@nd-factory/contracts/generated/dummy/saas_flags.update.json";
+import saasOwnersAdd from "@nd-factory/contracts/generated/dummy/saas_owners.add.json";
+import saasOwnersList from "@nd-factory/contracts/generated/dummy/saas_owners.list.json";
+import saasOwnersRemove from "@nd-factory/contracts/generated/dummy/saas_owners.remove.json";
+import saasUsersGet from "@nd-factory/contracts/generated/dummy/saas_users.get.json";
 import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import {
   AFTER_ROWS,
@@ -240,6 +247,13 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "themes.list": themesList as DummyDoc,
   "themes.get": themesGet as DummyDoc,
   "users.get": usersGet as DummyDoc,
+  "saas_users.get": saasUsersGet as DummyDoc,
+  "saas_flags.list": saasFlagsList as DummyDoc,
+  "saas_flags.update": saasFlagsUpdate as DummyDoc,
+  "saas_owners.list": saasOwnersList as DummyDoc,
+  "saas_owners.add": saasOwnersAdd as DummyDoc,
+  "saas_owners.remove": saasOwnersRemove as DummyDoc,
+  "saas_audit_records.list": saasAuditRecordsList as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
   "allowed_domains.list": allowedDomainsList as DummyDoc,
   "allowed_domains.create": allowedDomainsCreate as DummyDoc,
@@ -680,8 +694,8 @@ const CONFIG = {
   idps: ["google", "github"],
 };
 
-// サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする
-const SELF = { ...(usersGet as { normal: { item: object }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID, created_at: DUMMY_EPOCH };
+// サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする。設定の「SaaS 管理」を見られるよう、SaaS オーナーにする
+const SELF = { ...(usersGet as { normal: { item: object }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID, created_at: DUMMY_EPOCH, saas_admin: { environment_kind: "development" } };
 
 // 起動が読むログインのキャッシュのダミー。いつもサインイン済みで、端末には何も置かない
 const DUMMY_LOGIN: BootDeps["loginStore"] = {

@@ -52,6 +52,8 @@ const userOnly: readonly string[] = [
   API_ENV_NAMES.notifySecretPrefix,
   API_ENV_NAMES.vapidPublicKey,
   API_ENV_NAMES.vapidPrivateKeyId,
+  // SaaS 管理ページに出す環境の種類（#1752）
+  API_ENV_NAMES.environmentKind,
 ];
 
 export const MACHINE_API_ENV = { required, optional, userOnly };

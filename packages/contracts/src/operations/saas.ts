@@ -3,6 +3,7 @@ import { flagName } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { emailLabel } from "../rows/users.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -11,6 +12,7 @@ import { list, one, uuid } from "./samples.ts";
 // F47: SaaS 管理（#1751。docs/nd-factory/detail/saas-admin.md）。SaaS オーナーと、その委任の読み出しだけが呼べる。
 // SaaS オーナーでない人には 404 not_found を返し、操作の先に何かがあることを伝えない。書く操作は人だけ（human_only）
 const { read, human } = ownedBy("#1751");
+const { read: readForPage } = ownedBy("#1752");
 
 // 最後の SaaS オーナーを外す・退会する要求の拒み（docs/nd-factory/feature-toggles.md の「SaaS オーナー」）
 export const LAST_SAAS_OWNER = { code: "last_saas_owner", status: 409, when: "always" } as const;
@@ -81,6 +83,12 @@ const auditRow = z.strictObject({
 });
 
 export const SAAS_OPERATIONS = [
+  // 利用者を ID か、確認済みのメールアドレスの完全一致で 1 人だけ指す（#1752）。当たらないか、同じアドレスを複数の利用者が持てば 404 not_found
+  readForPage("saas_users.get", ["F47"], {
+    item: z.union([z.strictObject({ user_id: idOf("usr") }), z.strictObject({ email: emailLabel })]),
+    result: okItem(z.strictObject({ user_id: idOf("usr"), display_name: displayName })),
+    examples: { normal: [one({ user_id: OTHER, display_name: "acme-dev" })], edge: [one({ user_id: OTHER, display_name: "" })] },
+  }),
   read("saas_flags.list", ["F47"], {
     item: z.strictObject({}),
     result: okList(flagRow),

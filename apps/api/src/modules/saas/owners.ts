@@ -1,9 +1,12 @@
+import { readRow } from "@nd-factory/contracts/row-codec";
 import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
 import { FLAGS_PK, OWNERS_PK, SAAS_OWNER_MARK_SK, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec, userFlagCodec, type SaasOwnerMarkRow, type SaasOwnerRow } from "@nd-factory/contracts/rows/saas";
+import { loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import type { EnvironmentKind } from "@nd-factory/contracts/values";
 import { auditItem } from "@nd-factory/core/audit";
 import type { Clock } from "@nd-factory/core/clock";
 import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, writeAtomically, type ConflictRule, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db } from "@nd-factory/core/db";
+import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, type Id } from "@nd-factory/core/ids";
 import { load, loadAll, personOf, type Loaded } from "../projects/rows.ts";
@@ -35,6 +38,42 @@ const countBy = (mark: Loaded<SaasOwnerMarkRow>, by: 1 | -1, onConflict: Conflic
 
 const createOwner = (userId: Id<"usr">, nowIso: string, onConflict: ConflictRule): TransactItem =>
   putIfAbsent({ table: "saas", item: rowToCreate(saasOwnerCodec, { user_id: userId, added_at: nowIso }), onConflict });
+
+// users.get に載せる、SaaS オーナーだけに見せる値（docs/nd-factory/detail/saas-admin.md の「SaaS 管理ページ」）。SaaS オーナーでなければ null
+export async function saasAdminOf(db: Db, userId: Id<"usr">, environmentKind: EnvironmentKind | null): Promise<{ readonly environment_kind: EnvironmentKind | null } | null> {
+  return (await readOwner(db, userId)) === null ? null : { environment_kind: environmentKind };
+}
+
+// 確認済みのメールアドレスが完全に一致する利用者の ID。索引は候補を出すだけで、ログインの組を強い整合で読み直して照らす（決定 14）。
+// 居ないか、同じアドレスを複数の利用者が持つ（どの人か決められない）ときは null
+async function userIdByEmail(db: Db, email: string): Promise<Id<"usr"> | null> {
+  const candidates = new Set<Id<"usr">>();
+  let startKey: StoredRow | null = null;
+  do {
+    const page = await db.queryIndex("users", "account-labels", { partition: { column: "account_label", value: email } }, { startKey });
+    // 索引には、ログインをつなぐ流れの行（確認済みの印を持たない）も載る
+    for (const row of page.items) if (row["email_verified"] === true) candidates.add(row["user_id"] as Id<"usr">);
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  const found: Id<"usr">[] = [];
+  for (const userId of candidates) {
+    const logins = await db.query("users", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "LOGIN#" } }, { consistent: true });
+    const matches = logins.items.some((raw) => {
+      const read = readRow(loginCodec, raw);
+      return read.ok && read.row.email_verified && read.row.account_label === email;
+    });
+    if (matches) found.push(userId);
+  }
+  return found.length === 1 ? found[0]! : null;
+}
+
+// saas_users.get。利用者の ID か確認済みのメールアドレスの完全一致で 1 人を引く。当たらなければ 404 not_found だけを返す
+export async function getSaasUser(db: Db, item: { readonly user_id: Id<"usr"> } | { readonly email: string }): Promise<HandlerOutput> {
+  const userId = "email" in item ? await userIdByEmail(db, item.email) : item.user_id;
+  const user = userId === null ? null : await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users");
+  if (user === null) return { result: NOT_FOUND, writes: [] };
+  return { result: { ok: true, item: { user_id: user.row.user_id, display_name: user.row.display_name } }, writes: [] };
+}
 
 // 呼び出し元（委任なら委任した人）が SaaS オーナーであること。違えば 404 not_found（操作の先に何かがあることを伝えない）。
 // check は、確定のときも SaaS オーナーのままであることの照らしで、外れると 404 not_found（外された直後の人の要求を通さない）。

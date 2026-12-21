@@ -38,7 +38,7 @@ covers:
 | --- | --- | --- |
 | 会話の枠 | `conversation.tsx` | 会話の項目の並べ方・最新へ送る動き・上端に近づいたときの古い分の読み足し・読んでいた位置の保ち方・下に固定する領域。読み足す量と理由は [手元の会話のページ](local-conversation.md#表示の流れ) にある。1024 px 以上は[パネルの欄](panel-layout.md#動かす覚える)で送る |
 | 承認 | `approvals.tsx`・`waiting-detail.tsx`・`waiting-run.tsx`・`approval-detail.tsx`・`shared/decision.tsx`・`shared/approval-material.tsx`・`shared/approval-answer.tsx`・`shared/decision-outline.tsx`・`shared/document-content.tsx`・`shared/relay-material.tsx` | 待っているものの一覧、承認資料を読んで決める。どの依頼も同じ並びの 5 つを先に出す。オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える。資料と答えの部品は、[会話の横のパネル](#補助パネル) と共有する。答えの中身の並べ方は、[保留の一覧](web-data.md#送らない操作と別の利用者)とも共有する |
-| 設定の枠 | `settings/settings-frame.tsx`・`settings/settings-pane.tsx`・`settings/attention.ts`・`settings/served-items.ts` | 4 つの区分のタブ・次に必要な対応・項目の行・サーバーの側の無い項目を隠す判定・中身を入れ替えて開く欄の戻り方・要対応の数え方 |
+| 設定の枠 | `settings/settings-frame.tsx`・`settings/settings-pane.tsx`・`settings/attention.ts`・`settings/served-items.ts` | 4 つの区分（SaaS オーナーには 5 つ）のタブ・次に必要な対応・項目の行・サーバーの側の無い項目を隠す判定・中身を入れ替えて開く欄の戻り方・要対応の数え方 |
 | 自分のマシン | `me-machines.tsx`・`me-ndf-auths.tsx` | マシンを選び、動作環境（送信の一時停止・[nd ランタイムの更新](runtime-update.md)）・NDF の認証（状態・[Claude アカウントの欄](machine-auth.md#claude-アカウントの欄)・ログインのやり直し・外す・[使わないと決める](machine-auth.md#この-pc-では使わない)）・使用するチーム・同時実行の上限（2 段。マシン全体を空にすると既定に戻す）・登録の解除。登録の画面（R20）は [コマンド 1 つの登録](machines.md#コマンド-1-つの登録) が受け持つ |
 | プロジェクト | `project-new.tsx`・`project-settings.tsx` | 作る・リポジトリ・共有文書の置き場・[セッションのイメージ](session-images.md#編集のしかた)・[クラウドの連携](secrets.md#渡し方)・割り当ての移し・永久にアーカイブ（設定の「チーム」の「プロジェクト」の項目の中） |
 | チームの管理 | `usage.tsx`・`audit.tsx` | 利用量と上限・監査ログ（設定の「チーム」の項目の中） |
@@ -111,7 +111,7 @@ GitHub App の導入を結ぶ欄（`project-new-github.tsx`）・非公開リポ
 
 ## 設定
 
-設定は「アカウント」「自分のマシン」「チーム」「ndf設定」の 4 つの区分に分け、上のタブで移る。「ndf設定」は項目の行を持たず、[NDF の設定の一覧](ndf-settings.md) を出す。残りの 3 つは次の形にする。だれのもので、変えるとだれに効くかで分けると、探す場所が決まる。マシンの設定をチームに置くと、チームの人が使えるマシンだと誤解される。「アカウント」には、どの PC にも効くものを置く。
+設定は「アカウント」「自分のマシン」「チーム」「ndf設定」の 4 つの区分に分け、上のタブで移る。SaaS オーナーには、5 つ目に「SaaS 管理」（R26）を出す。中身は [SaaS 管理ページ](saas-admin.md#saas-管理ページ) にある。「ndf設定」は項目の行を持たず、[NDF の設定の一覧](ndf-settings.md) を出す。残りの 3 つは次の形にする。だれのもので、変えるとだれに効くかで分けると、探す場所が決まる。マシンの設定をチームに置くと、チームの人が使えるマシンだと誤解される。「アカウント」には、どの PC にも効くものを置く。
 
 | 区分 | ルート | 項目 |
 | --- | --- | --- |
