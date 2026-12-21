@@ -88,7 +88,7 @@ PC とタブレットでは、上にヘッダー、左にセッションの一�
 
 ### 承認待ち・問い合わせ
 
-自分の答えを待つものを、すべてのセッションとプロジェクトから 1 つの一覧に集め、その場で答える画面（R16）である。会話に流れたものは読み落とすので、ここを見れば足りるようにする。名前が「承認待ち」だけだと質問が入っていると分からないので、問い合わせも名前に出す。
+自分の答えを待つものを、すべてのセッションとプロジェクトから 1 つの一覧に集め、その場で答える画面（R16）である。会話には承認・質問・検証依頼の行を出さないので、ここを見れば足りるようにする。名前が「承認待ち」だけだと質問が入っていると分からないので、問い合わせも名前に出す。
 
 | 種類 | 元になる値 | 右に出すもの | 答えないと止まるもの |
 | --- | --- | --- | --- |
@@ -255,9 +255,8 @@ R19 は、マシンと会話の一覧の写しを端末に置き、つながら�
 | 会話・ターミナル | R17 | `local_sessions.list`・`local_messages.list`・`local_inputs.list`・`local_inputs.create`・`local_input_images.create`・`local_inputs.withdraw`・`local_inputs.interrupt` | — | 読める |
 | 停止・再開・削除 | 枠・R17・R19 | `session_containers.stop`・`session_containers.resume`・`session_containers.restart`・`session_containers.delete`・`session_secrets.list`・`session_clouds.list` | —。R19 の画面はこれから | 押せない |
 | 名前の変更・短いセッション ID のコピー | 枠・R17 | `session_containers.rename`・`session_containers.list` | — | 名前は変えられない。短いセッション ID は写しにあれば出し、コピーできる |
-| 会話に残す承認の行 | R17 | `approvals.list`・`approvals.get`・`approvals.answer` | — | 読める |
+| 進捗の帯の回答待ち（承認・`ndf ask` の質問・検証依頼の件数） | R17 | `approvals.list` | — | 読める |
 | 標準の質問のカード | R17 | `local_messages.list`・`local_inputs.create`・`local_inputs.withdraw` | —（選択肢の説明と見本は会話ログから読む） | 読める |
-| 会話に残す `ndf ask` の質問の行 | R17 | `approvals.list`・`approvals.get`・`approvals.answer`（区分 `ask`・答えの語 `reply`） | — | 読める |
 | 承認資料（概要・差分・確認結果） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | — | 開いたことのあるものは読める |
 | リリースの確認（概要・含まれる PR） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | —。質問の操作では受けない | 同上 |
 | 判断資料（概要・選択肢の比較・根拠） | R17 のパネル・R6 | `approvals.get`・`approvals.answer`・`notices.mark_read` | — | 同上 |

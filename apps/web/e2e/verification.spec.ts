@@ -170,18 +170,20 @@ test("できない・後では「後で」と入力して答えられる", async
 test("期待どおりで答えて NDF に届くと、一覧・会話・件数の全部から消える", async ({ page }) => {
   const world = worldOf([VERIFY_ID]);
   await open(page, world, SESSION);
-  const card = page.locator(`[data-approval="${VERIFY_ID}"]`);
-  await expect(card).toContainText("本物の SSO の設定で");
-  await expect(card.getByRole("link", { name: "一覧で回答する" })).toHaveAttribute("href", ITEM);
+  // 会話には検証依頼の行を出さず、帯の回答待ちから一覧のその行へ進む（#1714）
+  const band = page.locator(".nd-queue-band [data-group='answer']");
+  await expect(band).toHaveText("回答待ち 1");
+  await expect(page.locator(`[data-approval="${VERIFY_ID}"]`)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveText("1");
-  await card.getByRole("link", { name: "一覧で回答する" }).click();
+  await band.click();
+  await expect(page).toHaveURL(ITEM);
   await detail(page).getByRole("button", { name: "期待どおり", exact: true }).click();
   await expect.poll(() => answersOf(world)).toEqual([expect.objectContaining({ approval_id: VERIFY_ID, answer: "as_expected" })]);
   await expect(rows(page)).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
   await page.goto(SESSION);
   await expect(page.locator(".nd-queue-band")).toBeVisible();
-  await expect(page.locator(`[data-approval="${VERIFY_ID}"][data-waiting="true"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-approval="${VERIFY_ID}"]`)).toHaveCount(0);
   await expect(page.locator(".nd-queue-band [data-group='answer']")).toHaveCount(0);
   await expect(entry(page).locator("[data-count]")).toHaveCount(0);
 });
@@ -200,9 +202,7 @@ test("進捗のマージ後の確認待ちの行に検証依頼が出ていれ�
 });
 
 test("会話の横に手順を開いたまま会話を見返せ、はみ出さない", async ({ page }) => {
-  await open(page, worldOf([VERIFY_ID]), SESSION);
-  await page.locator(`[data-approval="${VERIFY_ID}"]`).getByRole("link", { name: "手順を読む" }).click();
-  await expect(page).toHaveURL(new RegExp(`panel=verification&id=${VERIFY_ID}`));
+  await open(page, worldOf([VERIFY_ID]), `${SESSION}?panel=verification&id=${VERIFY_ID}`);
   const panel = page.getByRole("complementary", { name: "検証依頼" });
   await expect(panel.locator('[data-step="1"] [data-line="expect"]')).toContainText("一覧に 1 行増える");
   expect(await fits(page)).toBe(true);

@@ -27,7 +27,7 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
-import { answerablesOf, ApprovalLines, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
+import { answerablesOf, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { conversationWith, createChainReader, type MessagePage, withEarlier } from "./session-chain.ts";
 import { ContextLimitNotice, isContextFull } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
@@ -1125,7 +1125,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                     <Button onClick={() => void s.backToLatest()}>{t("local.session.latest")}</Button>
                   </p>
                 ) : null}
-                <ApprovalLines approvals={approvals} />
                 {refused && !stopped && (session.open_questions ?? []).length > 0 ? (
                   <p className="nd-note" data-part="answer-place">
                     {t("local.answer.onTerminal")}
