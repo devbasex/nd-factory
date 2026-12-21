@@ -918,6 +918,27 @@
 
   {
     "method": "POST",
+    "path": "/v1/setting_plans/list",
+    "operation": "setting_plans.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/setting_plans/apply",
+    "operation": "setting_plans.apply",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/setting_plans/revert",
+    "operation": "setting_plans.revert",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"
@@ -1207,6 +1228,13 @@
     "method": "POST",
     "path": "/v1/machine/secret_transfer_plans/create",
     "operation": "machine.secret_transfer_plans.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/setting_plans/create",
+    "operation": "machine.setting_plans.create",
     "endpoint": "machine"
   },
 

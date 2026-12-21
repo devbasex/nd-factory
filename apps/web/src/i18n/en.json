@@ -2942,6 +2942,38 @@
       "ndfVersion": "NDF {{version}}",
       "account": "Account {{account}}"
     },
+    "settingPlans": {
+      "title": "Proposed settings",
+      "lead": "Claude wrote this proposal. Nothing changes until you confirm it.",
+      "changes": {
+        "team_create": "Create the team “{{name}}”",
+        "team_rename": "Rename the team “{{team}}” to “{{name}}”",
+        "project_create": "Create the project “{{name}}” in the team “{{team}}” (main {{repository}})",
+        "project_create_with": "Create the project “{{name}}” in the team “{{team}}” (main {{repository}}, sub {{others}})",
+        "project_rename": "Rename the project “{{project}}” to “{{name}}”",
+        "account": "Change your account settings",
+        "machine_team_on": "Use the PC “{{machine}}” for the team “{{team}}”",
+        "machine_team_off": "Stop using the PC “{{machine}}” for the team “{{team}}”",
+        "machine_concurrency": "Change the concurrency limits of the PC “{{machine}}”"
+      },
+      "unknown": "(name unavailable)",
+      "teamName": "Team name",
+      "projectName": "Project name",
+      "value": "{{label}}: {{before}} → {{after}}",
+      "auto": "Auto",
+      "assignNote": "To move a project to another team, use “Team” in Settings. Claude cannot do this.",
+      "confirm": "Confirm ({{count}})",
+      "confirmed": "Settings changed",
+      "failed": "Could not change the settings",
+      "applied": "Changed",
+      "direct": "Claude changed your account settings",
+      "revert": "Undo",
+      "reverted": "Undone",
+      "transfer_one": "Claude proposed {{count}} item to transfer from a PC. Review and register it on the “Secrets” page.",
+      "transfer_other": "Claude proposed {{count}} items to transfer from a PC. Review and register them on the “Secrets” page.",
+      "transferOpen": "Open Transfer from a PC",
+      "transferOpenTeam": "Open the team’s Transfer from a PC"
+    },
     "contextLimit": {
       "title": "At the size limit. Not a malfunction ({{used}})",
       "relayed": "Waiting to switch to a new conversation. It switches automatically once the handover is done, and you can continue on this screen. Until then, Claude may be unable to do anything else.",

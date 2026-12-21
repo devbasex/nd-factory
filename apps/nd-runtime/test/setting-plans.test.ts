@@ -1,0 +1,107 @@
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createRelayQueue } from "../src/approval-triages.ts";
+import type { Io } from "../src/io.ts";
+import type { SessionPlace } from "../src/session-approvals.ts";
+import { ndSettingsCommand, type PlacedSettingPlan, readSettingPlanRequests, writeSettingPlanResult } from "../src/setting-plans.ts";
+
+// 会話から設定を変える `nd-settings`（#1598。docs/nd-factory/detail/api.md の「設定の案」）。共有の場所へ依頼を書き、nd ランタイムの結果を待つまで
+
+const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
+const PLAN = "spl_01890a5d-ac96-774b-bcce-000000000002";
+const REQUEST_ID = "01890a5d-ac96-474b-8cce-000000000001";
+const CHANGE = { kind: "team_create", name: "acme-sales" };
+
+let home: string;
+let relayRoot: string;
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "nd-runtime-settings-")));
+  relayRoot = join(home, "relay");
+  await mkdir(join(home, ".config", "nd-relay"), { recursive: true });
+  await writeFile(join(home, ".config", "nd-relay", "container-id"), SESSION);
+  await mkdir(join(relayRoot, SESSION), { recursive: true });
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+const plansDir = () => join(relayRoot, SESSION, "setting-plans");
+
+/** nd ランタイムの代わりに、置かれた依頼を読み、決めた結果を書く */
+async function command(args: string[], outcome?: object) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const seen: unknown[] = [];
+  const io = { home, out: (line: string) => out.push(line), err: (line: string) => err.push(line) } as unknown as Io;
+  const sleep = async () => {
+    if (outcome === undefined) return;
+    for (const name of (await readdir(plansDir()).catch(() => [])).filter((file) => file.endsWith(".request"))) {
+      seen.push(JSON.parse(await readFile(join(plansDir(), name), "utf8")));
+      await writeFile(join(plansDir(), name.replace(/\.request$/, ".result")), JSON.stringify(outcome));
+    }
+  };
+  const code = await ndSettingsCommand(args, io, { relayRoot, pollMs: 1, waitMs: 5, sleep });
+  return { code, out: out.join("\n"), err: err.join("\n"), seen };
+}
+const planFile = async (body: unknown): Promise<string> => {
+  const path = join(home, "plan.json");
+  await writeFile(path, typeof body === "string" ? body : JSON.stringify(body));
+  return path;
+};
+
+describe("コンテナの中の nd-settings", () => {
+  it("show は変更の無い依頼を出し、今の設定を JSON で出す", async () => {
+    const settings = { account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" }, teams: [], projects: [], machines: [], plans: [] };
+    const shown = await command(["show"], { result: "settings", settings });
+    expect([shown.code, JSON.parse(shown.out)]).toEqual([0, settings]);
+    expect(shown.seen).toEqual([{ request_id: expect.any(String), changes: [] }]);
+  });
+
+  it("plan は案を出し、確定を待つか、その場で変わったかを伝える。確定する下位のコマンドは無い", async () => {
+    const file = await planFile({ changes: [CHANGE] });
+    const planned = await command(["plan", "--file", file], { result: "planned", plan_id: PLAN });
+    expect([planned.code, planned.out]).toEqual([0, expect.stringContaining("確定するまで何も変わりません")]);
+    expect(planned.seen).toEqual([{ request_id: expect.any(String), changes: [CHANGE] }]);
+    await rm(plansDir(), { recursive: true });
+    expect((await command(["plan", "--file", file], { result: "applied", plan_id: PLAN })).out).toContain("元に戻す");
+    for (const action of ["apply", "confirm", "revert"]) expect((await command([action])).code).toBe(2);
+  });
+
+  it("断られた理由と、断られた変更の番号を出して 1 で終わる。届かなければ、届かなかったことを出す", async () => {
+    const file = await planFile({ changes: [CHANGE] });
+    const refused = await command(["plan", "--file", file], { result: "refused", reason: "role_insufficient", index: 0 });
+    expect([refused.code, refused.err]).toEqual([1, expect.stringMatching(/changes\[0\]: .*持ち主/)]);
+    await rm(plansDir(), { recursive: true });
+    expect((await command(["show"], { result: "refused", reason: "some_new_reason", index: null })).err).toContain("some_new_reason");
+    await rm(plansDir(), { recursive: true });
+    expect((await command(["show"])).code).toBe(1);
+  });
+
+  it("人に限ったままの操作・知らない欄・壊れたファイルは、依頼を書かずに 2 で断る", async () => {
+    for (const body of [{ changes: [{ kind: "project_transfer", project_id: "x", team_id: "y" }] }, { changes: [{ ...CHANGE, value: "x" }] }, { changes: [] }, "{"]) {
+      expect((await command(["plan", "--file", await planFile(body)])).code).toBe(2);
+    }
+    expect(await readdir(plansDir()).catch(() => [])).toEqual([]);
+  });
+});
+
+describe("nd ランタイムが依頼を受け渡す", () => {
+  it("コンテナの結果の無い依頼を読み、そのコンテナのものにする。形の違う依頼は読まない。結果は同じ置き場へ書き、同じ依頼を 2 回送らない", async () => {
+    const other = "01890a5d-ac96-474b-8cce-000000000002";
+    const stdout = [`${REQUEST_ID}.request\t${JSON.stringify({ request_id: REQUEST_ID, changes: [CHANGE] })}`, `${other}.request\t${JSON.stringify({ request_id: other, changes: [{ kind: "team_delete" }] })}`].join("\n");
+    const calls: (readonly string[])[] = [];
+    const place: SessionPlace = { container_id: SESSION as SessionPlace["container_id"], run: () => async (args) => (calls.push(args), { code: 0, stdout, stderr: "" }) };
+    const found = await readSettingPlanRequests(place);
+    expect(found).toEqual([{ request_id: REQUEST_ID, changes: [CHANGE], container_id: SESSION }]);
+    expect(calls[0]?.at(-1)).toBe(`/nd-relay/${SESSION}/setting-plans`);
+
+    const queue = createRelayQueue<PlacedSettingPlan>();
+    expect([queue.add(found), queue.add(found)]).toEqual([true, false]);
+    expect(await writeSettingPlanResult(place, REQUEST_ID, { result: "planned", plan_id: PLAN })).toBe(true);
+    expect(calls[1]?.at(-2)).toBe(`/nd-relay/${SESSION}/setting-plans/${REQUEST_ID}.result`);
+    queue.settle(found[0]!);
+    expect([queue.next(), queue.add(found)]).toEqual([null, false]);
+  });
+});

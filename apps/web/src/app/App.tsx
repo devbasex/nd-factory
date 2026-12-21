@@ -145,7 +145,7 @@ const DeviceContext = createContext<DeviceView | undefined>(undefined);
 const DeviceOpeningContext = createContext(false);
 // 帯で示す、端末のデータを使えない理由
 const DeviceProblemContext = createContext<DeviceProblem | null>(null);
-// R14 が保存した言語と時刻帯を、画面全体へ反映する口
+// R14 と設定の案（R17）が変えた言語と時刻帯を、画面全体へ反映する口
 const SettingsContext = createContext<((settings: DisplaySettings) => void) | undefined>(undefined);
 // R14 のつなぐ入口。起動が受けた連携の戻りは 1 度だけ使うので、ログインの間に 1 つだけ作る
 const LinkContext = createContext<LinkLogin | undefined>(undefined);
@@ -357,6 +357,11 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
+// 手元の会話。設定の案でアカウントの言語などが変わったら、フロント全体へ反映する
+function SessionBody(props: RouteScreenProps<"R17">) {
+  return <LocalSessionScreen {...props} onSettings={useContext(SettingsContext)} />;
+}
+
 // アカウントの設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
 // 本番は、今のログインの連携の解除とサインアウトを、起動が渡したサインアウトの部品で行う
 function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
@@ -398,7 +403,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R9: (p) => <TeamRoute {...p} />,
   R14: (p) => <MeRoute {...p} />,
   R16: (p) => <ApprovalsRoute {...p} />,
-  R17: routed("R17", LocalSessionScreen),
+  R17: routed("R17", SessionBody),
   R18: (p) => <SetupRoute {...p} />,
   R19: routed("R19", MachinesScreen),
   R20: routed("R20", MachineRegisterScreen),

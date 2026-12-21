@@ -28,6 +28,7 @@ import {
   secretScansResponse,
   secretTransferDeliverResponse,
   secretTransferPlanResponse,
+  settingPlanResponse,
   type SecretTransferOrder,
   secretTransfersResponse,
   sessionHandoffGetResponse,
@@ -135,7 +136,7 @@ import { DISCONNECTED_INTERVAL_MS, nextSend, pickBatch, REQUEST_SPACING_MS, type
 import type { SessionNotice } from "./sessions.ts";
 import { commandStep, commandsOf, compactedOfReads, skillsOfReads, type CommandSituation, type TypedCommand } from "./session-commands.ts";
 import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "./session-approvals.ts";
-import { createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
+import { createRelayQueue, createTriageQueue, outcomeOf, type PlacedTriage, readTriages, retractAsk, TRIAGE_POLL_MS, writeTriageOutcome } from "./approval-triages.ts";
 import { createSessionManager, sessionNames } from "./session-containers.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
 import { createEditorLinks, type EditorLinkDeps, organizerStates } from "./editor.ts";
@@ -153,6 +154,7 @@ import { createSecretReceiver } from "./session-secrets.ts";
 import { createNdfAuthManager } from "./ndf-auths.ts";
 import { scanSecretCandidates } from "./secret-scan.ts";
 import { createSecretPlanQueue, readSecretPlanRequests, writeSecretPlanOutcome } from "./secret-transfer-plans.ts";
+import { type PlacedSettingPlan, readSettingPlanRequests, writeSettingPlanResult } from "./setting-plans.ts";
 import { loginShellReader, readTransferValues, type ShellReader } from "./secret-read.ts";
 import { connectWake, wakeBackoffMs, type WakeHandle } from "./socket.ts";
 import { acquireLock, orMissing, readState, updateState, withoutHostRecords, type PausedRange, type RuntimeState, type ReportedSession, type StatusRecord, type TranscriptRecord } from "./state.ts";
@@ -562,6 +564,8 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
   const triages = createTriageQueue();
   /** 「ndf-home」のセッションの中の `nd-secret-transfer scan|plan` の依頼（secret-transfer.md の「相談しながら送る」）。返しと同じ間隔で見に行く */
   const secretPlans = createSecretPlanQueue(() => scanSecretCandidates(io.home));
+  /** ミッションのセッションの中の `nd-settings` の依頼（docs/nd-factory/detail/api.md の「設定の案」）。返しと同じ間隔で見に行く */
+  const settingPlans = createRelayQueue<PlacedSettingPlan>();
   let triagePollAtMs = 0;
   let triagePolling = false;
   const pollTriages = (at: number): void => {
@@ -574,6 +578,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       for (const place of await sessionPlaces()) {
         found.push(...(await readTriages(place, signal)));
         if (secretPlans.add(await readSecretPlanRequests(place, signal))) planned = true;
+        if (settingPlans.add(await readSettingPlanRequests(place, signal))) planned = true;
       }
       if (triages.add(found) || planned) waker.wake();
     })()
@@ -1356,6 +1361,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
       answerResultsDue: !paused && answerRunner.results().length > 0,
       triagesDue: !paused && triages.next().length > 0,
       secretPlansDue: !paused && secretPlans.next() !== null,
+      settingPlansDue: !paused && settingPlans.next() !== null,
       sessionInstructionsDue: !paused && sessionInstructionsDue,
       sessionReportsDue: !paused && sessionContainers.reports().length > 0,
       sessionSecretsDue: !paused && secretReceiver.due(),
@@ -2006,6 +2012,21 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     return await finish(failed);
   };
 
+  /** セッションの中の `nd-settings` の依頼を 1 件送り、結果をコンテナへ書き戻す。拒まれた要求は、送れなかったとしてコマンドへ返す。ログには数と種類だけを残す */
+  const doSettingPlans = async (): Promise<Step> => {
+    const item = settingPlans.next();
+    if (item === null) return {};
+    const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes }, settingPlanResponse);
+    const result = data !== null ? data.result : failed.kind === "rejected" ? { result: "failed" as const, text: `サーバーが受けませんでした（${failed.status}）` } : null;
+    if (result !== null) {
+      const place = (await sessionPlaces()).find((p) => p.container_id === item.container_id);
+      if (place !== undefined) await writeSettingPlanResult(place, item.request_id, result, signal);
+      settingPlans.settle(item);
+      log("settings_planned", { kinds: item.changes.map((change) => change.kind), result: result.result });
+    }
+    return await finish(failed);
+  };
+
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
@@ -2249,6 +2270,7 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     answer_results: doAnswerResults,
     triages: doTriages,
     secret_plans: doSecretPlans,
+    setting_plans: doSettingPlans,
     session_instructions: doSessionInstructions,
     session_reports: doSessionReports,
     session_secrets: doSessionSecrets,

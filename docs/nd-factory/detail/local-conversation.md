@@ -20,6 +20,7 @@ covers:
 | 左ペインに残すもの | `screens/local/session-marks.ts` | 停止中のうち左ペインに残すものの決め方と、固定したもの・外したものの記憶。決まりは [左ペインに残す停止中のセッション](#左ペインに残す停止中のセッション) にある |
 | 過去のセッション | `screens/local/past-sessions.tsx`・`past-list.ts` | 片付けられるコンテナを 1 つ 1 行で並べるページと、並べるものの決め方。決まりは [過去のセッション](#過去のセッション) にある |
 | 会話 | `screens/local/local-session.tsx`・`session-head.tsx`・`message-composer.tsx` ほか | 見出し・本文・ツールの入出力・画像・問いのカード・入力欄 |
+| 設定の案のカード | `screens/local/setting-plans.tsx` | ミッションのセッションの会話の末尾に、AI が書いた [設定の案](api.md#設定の案) を出し、直して選んだ変更を確定する |
 | 守りの検査の結果 | `transcript/safety.ts`・`screens/local/safety-card.tsx` | NDF の `ndf safety check` の結果のうち「気をつける」と「止める」をカードにし、止めた作り方の別の道を選ぶ文を会話へ送る。決まりは [結果をフロントで出す形](../beginner-mode.md#結果をフロントで出す形) にある |
 | 命令の候補 | `screens/local/command-candidates.ts`・`command-menu.tsx` | 入力欄の先頭の `/` で出す命令の一覧の、出すもの・絞り込み・キーの受け方。決まりは [命令の候補](#命令の候補) にある |
 | 送った文の履歴と照合 | `screens/local/message-history.ts` | [入力の履歴](#入力の履歴) の並びとたどり方、[渡した文の照合](#渡した文の照合) |

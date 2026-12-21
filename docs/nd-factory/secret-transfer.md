@@ -239,7 +239,7 @@ sequenceDiagram
     A->>C: 会話へ「フロントで案を読んで確定してください」の 1 行
     S->>A: secret_scans.list（案つき）
     U->>S: 案を読んで直し、確定する
-    S->>A: secret_transfers.create（human_only）
+    S->>A: setting_plans.apply（human_only）
 ```
 
 | 決まり | 理由 |
@@ -250,7 +250,7 @@ sequenceDiagram
 | 案は候補の ID・登録先の置き場・名前・渡し方と、行ごとの理由の文だけを持つ。値の欄は形の上で無い。知らない候補の ID や「写せない」の候補を含む案は、受けるときに断る | 案から値は作れない。断られる案をフロントに出さない |
 | 案の渡すプロジェクトに書けるのは、その相談で人が [材料](mission-work.md#材料を足す) に選んだプロジェクトと、「ndf-home」のプロジェクトだけ。ほかは空にし、フロントで人が選ぶ | AI が読めるのは人が選んだプロジェクトだけという [承認で決めたこと](mission-work.md#承認で決めたこと) の 4 を変えない |
 | 案は探した結果ごとに最新の 1 つだけを持ち、探した結果と同じ 1 日で消える | 古い案で確定させない |
-| 確定は、フロントでの `secret_transfers.create` だけ。案の ID は記録のために添えるだけで、送る範囲はフロントが出した行の明示で決める | 案を読んだ後に案が書き換わっても、読んでいない行は送られない（[始めるページ](detail/secrets.md#始めるとき) の `secret_ids` と同じ考え） |
+| 確定は、フロントでの本人の操作だけ。案を初期値にした一覧は [設定の案](detail/api.md#設定の案) の `setting_plans.apply` で確定し、その中で `secret_transfers.create` と同じ処理を通す。案が無いか、もう確定した案の一覧は `secret_transfers.create` で確定する。送る範囲は、どちらもフロントが出した行の明示で決める | 案を読んだ後に案が書き換わっても、読んでいない行は送られない（[始めるページ](detail/secrets.md#始めるとき) の `secret_ids` と同じ考え） |
 
 - AI は候補の名前を会話に書いてよい。名前は値ではなく、本人だけが読める会話である。値を会話に貼るよう頼まないことを、コマンドの案内（`--help` と最初の出力）に書く
 - 案を受けたら、API が会話へ「フロントで案を読んで確定してください」と 1 行を送り、フロントの「PC から転送」を開くリンクを添える（[仕組みが組んだ文](detail/machine-inputs.md#フロントから会話へ文を送る) と同じ道）
@@ -271,6 +271,7 @@ sequenceDiagram
 | `secret_scans.create` | 本人（`human_only`） | 自分の PC を指して探す依頼を作る。まだ候補を返していない依頼があれば、新しく作らずにそれを返す。応答は依頼の行の配列 |
 | `secret_scans.list` | 本人 | 探した結果（候補）と、最新の AI の案。委任には 404 |
 | `secret_transfers.create` | 本人（`human_only`） | 確定。候補ごとの登録先を明示する |
+| `setting_plans.apply` | 本人（`human_only`） | AI の案の確定。登録先の明示は `secret_transfers.create` と同じ |
 | `secret_transfers.list` | 本人 | 確定と、候補ごとの結果 |
 | `machine.secret_scans.list`・`machine.secret_scans.update` | その PC の nd ランタイム | 探す依頼を読み、候補を返す |
 | `machine.secret_transfer_plans.create` | その PC の nd ランタイム | 「ndf-home」のセッションで探した候補と、案を出す。探した結果の行を新しく作り、案があれば会話へ 1 行を送る |
@@ -278,7 +279,7 @@ sequenceDiagram
 | `machine.secret_transfers.deliver` | その PC の nd ランタイム | 値を送る。`secret-intake-fn` が受ける |
 
 - 取得・作成・更新とも配列で受け渡す（[Value 2](../../.ndf/mvv.md)）
-- 探した結果・案・確定の行は、テーブル `local` に利用者ごとに置き、1 日の TTL で消す。シークレットそのものは今のテーブル `secrets` に置く。同じ事実を 2 か所に持たない（[Value 10](../../.ndf/mvv.md)）
+- 探した結果と確定の行はテーブル `local` に PC ごとに、案は [設定の案](detail/api.md#設定の案) の行として利用者ごとに置き、1 日の TTL で消す。シークレットそのものは今のテーブル `secrets` に置く。同じ事実を 2 か所に持たない（[Value 10](../../.ndf/mvv.md)）
 - [操作の記録](detail/api.md#操作の記録) には、だれが・どの PC へ・何件を探したか、どの確定で・どのシークレットの ID を作るか置き換えたかを残す。名前・場所・値は書かない
 - 転送を扱えない nd ランタイムは、[使える機能](detail/runtime-update.md#使える機能の知らせ) に `secret_transfer` を入れない。`secret_transfers.create` は、その PC に 409 `runtime_outdated` を返し、フロントが更新を案内する
 

@@ -2942,6 +2942,38 @@
       "ndfVersion": "NDF {{version}}",
       "account": "アカウント {{account}}"
     },
+    "settingPlans": {
+      "title": "設定の案",
+      "lead": "AI が書いた案です。確定するまで何も変わりません。",
+      "changes": {
+        "team_create": "チーム「{{name}}」を作成",
+        "team_rename": "チーム「{{team}}」の名前を「{{name}}」にする",
+        "project_create": "チーム「{{team}}」に、プロジェクト「{{name}}」を作成（メイン {{repository}}）",
+        "project_create_with": "チーム「{{team}}」に、プロジェクト「{{name}}」を作成（メイン {{repository}}・サブ {{others}}）",
+        "project_rename": "プロジェクト「{{project}}」の名前を「{{name}}」にする",
+        "account": "アカウントの設定を変更",
+        "machine_team_on": "PC「{{machine}}」をチーム「{{team}}」で使う",
+        "machine_team_off": "PC「{{machine}}」をチーム「{{team}}」で使わない",
+        "machine_concurrency": "PC「{{machine}}」の同時実行の上限を変更"
+      },
+      "unknown": "（名前を読めません）",
+      "teamName": "チームの名前",
+      "projectName": "プロジェクトの名前",
+      "value": "{{label}}: {{before}} → {{after}}",
+      "auto": "自動",
+      "assignNote": "プロジェクトのほかのチームへの移管は、設定の「チーム」で行います（AI は行いません）。",
+      "confirm": "確定する（{{count}} 件）",
+      "confirmed": "設定を変更しました",
+      "failed": "設定を変更できませんでした",
+      "applied": "変更しました",
+      "direct": "AI がアカウントの設定を変更しました",
+      "revert": "元に戻す",
+      "reverted": "元に戻しました",
+      "transfer_one": "PC から転送の案が {{count}} 件あります。確認と登録は「シークレット」のページで行います。",
+      "transfer_other": "PC から転送の案が {{count}} 件あります。確認と登録は「シークレット」のページで行います。",
+      "transferOpen": "PC から転送を開く",
+      "transferOpenTeam": "チームの PC から転送を開く"
+    },
     "contextLimit": {
       "title": "会話の量が上限です。故障ではありません（{{used}}）",
       "relayed": "新しい会話へ切り替わるのを待っています。引継ぎが終わると自動で切り替わり、このページのまま続けられます。それまで、Claude はほかの操作をできないことがあります。",

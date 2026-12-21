@@ -19,7 +19,8 @@ export const MACHINE_API_GRANTS: TableGrants = {
   projects: ["GetItem", "Query", "QueryIndex", "UpdateItem", "ConditionCheckItem"],
   secrets: ["GetItem", "Query"],
   // 始める指示に載せる持ち主の対話の言語（#1265）
-  users: ["GetItem"],
+  // 会話から確定なしで変えたアカウントの表示の好みを、users.update と同じ書き込みで書く（#1598）
+  users: ["GetItem", "PutItem"],
   // ハートビートの応答に載せる、持ち主に効くフィーチャートグル（#1750）
   saas: ["Query"],
 };

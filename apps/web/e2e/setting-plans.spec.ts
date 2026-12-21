@@ -1,0 +1,166 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
+
+// ミッションのセッションの会話の末尾に出る、AI が書いた設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」）。
+// 案を読み、直し、選んだ変更だけを確定すること、読んだだけでは何も送らないこと、権限の無い変更は理由を出して止まること、
+// 確定なしで変えたものを「元に戻す」で戻すことを確かめる
+
+type Row = Record<string, unknown>;
+
+const id = (prefix: string, tail: string) => `${prefix}_01935b4e-7c2a-7d10-8f3e-00000000${tail}`;
+const MACHINE = id("mch", "e201");
+const SESSION = id("ses", "e421");
+const TALK = "organizer-1";
+const TEAM = id("team", "a001");
+const WORK = id("prj", "a102");
+const PLAN = id("spl", "f601");
+const DIRECT = id("spl", "f602");
+const URL_OF = `/m/${MACHINE}/c/${SESSION}/sessions/${TALK}`;
+
+const NAMES = { team: null, project: null, machine: null };
+const entry = (change: Row, over: Row = {}): Row => ({ change, before: {}, names: NAMES, state: "open", ...over });
+const planOf = (plan_id: string, changes: Row[], over: Row = {}): Row => ({
+  plan_id,
+  machine_id: MACHINE,
+  session_id: SESSION,
+  direct: false,
+  changes,
+  created_at: "2026-01-02T23:59:00.000Z",
+  expires_at: "2099-01-01T00:00:00.000Z",
+  ...over,
+});
+
+const TEAM_CREATE = { kind: "team_create", name: "acme-lab" };
+const PROJECT_CREATE = { kind: "project_create", team_id: TEAM, name: "acme-docs", primary_repository: "acme/docs" };
+const CONCURRENCY = { kind: "machine_concurrency", machine_id: MACHINE, container: 4, machine: null };
+const CHANGES = () => [
+  entry(TEAM_CREATE),
+  entry(PROJECT_CREATE, { names: { ...NAMES, team: "acme" } }),
+  entry(CONCURRENCY, { before: { container: 2, machine: null }, names: { ...NAMES, machine: "acme-pc" } }),
+];
+
+type State = { plans: Row[]; refuse?: { index: number; status: number; reason: string } };
+
+async function open(page: Page, state: State, mission = true): Promise<LocalWorld> {
+  const w = newWorld({ session: sessionRow({ container_id: SESSION, place: { name: SESSION } }) });
+  w.replies["session_containers.list"] = listOf([
+    {
+      machine_id: MACHINE,
+      session_id: SESSION,
+      project_id: WORK,
+      repository: "acme/ndf-home",
+      branch: `mission/${SESSION}`,
+      name: "設定の相談",
+      short_id: null,
+      repository_facts: null,
+      continued_run: null,
+      dismissed_runs: [],
+      dismissed_items: [],
+      consultation: mission ? { theme_id: id("thm", "c421"), web: false, mission: true, push: null } : null,
+      state: "running",
+      step: null,
+      problem: null,
+      unsaved: null,
+      created_at: "2026-01-02T23:00:00.000Z",
+      updated_at: "2026-01-02T23:59:00.000Z",
+    },
+  ]);
+  w.replies["setting_plans.list"] = () => listOf(state.plans);
+  // サーバーと同じく、確定した変更の状態を案に残す
+  w.replies["setting_plans.apply"] = (item: Row) => {
+    const { refuse } = state;
+    if (refuse !== undefined && refuse.index === item["index"]) return { ok: false, status: refuse.status, reason: refuse.reason };
+    state.plans = state.plans.map((plan) =>
+      plan["plan_id"] === item["plan_id"] ? { ...plan, changes: (plan["changes"] as Row[]).map((one, i) => (i === item["index"] ? { ...one, change: item["change"], state: "applied" } : one)) } : plan,
+    );
+    return { ok: true, item: { plan_id: item["plan_id"], index: item["index"] } };
+  };
+  w.replies["setting_plans.revert"] = (item: Row) => {
+    state.plans = state.plans.map((plan) => (plan["plan_id"] === item["plan_id"] ? { ...plan, changes: (plan["changes"] as Row[]).map((one) => ({ ...one, state: "reverted" })) } : plan));
+    return { ok: true, item: { plan_id: item["plan_id"] } };
+  };
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, w);
+  await signIn(page, URL_OF);
+  // 開くまでに、サインインと会話の読み込みを挟む
+  await expect(page.locator(".nd-local-session")).toBeVisible({ timeout: 15_000 });
+  return w;
+}
+
+const card = (page: Page) => page.locator('[data-part="setting-plans"]');
+const callsOf = (w: LocalWorld, name: string) => w.calls.filter((call) => call.name === name).map((call) => call.item);
+
+test("AI が書いた案を読み、名前を直し、選んだ変更だけを確定できる。確定の前には何も送らない", async ({ page }) => {
+  const w = await open(page, { plans: [planOf(PLAN, CHANGES())] });
+  await expect(card(page)).toContainText("確定するまで何も変わりません");
+  await expect(card(page).getByRole("checkbox", { name: "チーム「acme-lab」を作成" })).toBeChecked();
+  await expect(card(page).getByRole("checkbox", { name: "チーム「acme」に、プロジェクト「acme-docs」を作成（メイン acme/docs）" })).toBeChecked();
+  await expect(card(page).locator('[data-change="machine_concurrency"]')).toContainText("コンテナごと: 2 → 4");
+  // プロジェクトをチームへ移すのは人だけ
+  await expect(card(page)).toContainText("AI は行いません");
+  expect(callsOf(w, "setting_plans.list")[0]).toMatchObject({ machine_id: MACHINE, session_id: SESSION });
+  expect(callsOf(w, "setting_plans.apply")).toEqual([]);
+
+  await card(page).getByLabel("チームの名前").fill("acme-research");
+  await card(page).getByRole("checkbox", { name: "PC「acme-pc」の同時実行の上限を変更" }).uncheck();
+  await card(page).getByRole("button", { name: "確定する（2 件）" }).click();
+  await expect(card(page)).toContainText("設定を変更しました");
+  await expect(card(page).locator('[data-state="applied"]')).toHaveCount(2);
+  expect(callsOf(w, "setting_plans.apply")).toEqual([
+    expect.objectContaining({ plan_id: PLAN, index: 0, change: { ...TEAM_CREATE, name: "acme-research" } }),
+    expect.objectContaining({ plan_id: PLAN, index: 1, change: PROJECT_CREATE }),
+  ]);
+  // 選ばなかった変更は案のまま残る
+  await expect(card(page).locator('[data-change="machine_concurrency"]')).toHaveAttribute("data-state", "open");
+});
+
+test("権限の無い変更は、理由を出してそこで止まり、残りを送らない", async ({ page }) => {
+  const w = await open(page, { plans: [planOf(PLAN, CHANGES())], refuse: { index: 1, status: 403, reason: "role_insufficient" } });
+  await card(page).getByRole("button", { name: "確定する（3 件）" }).click();
+  await expect(card(page).getByRole("alert")).toContainText("この操作をする役割がありません");
+  expect(callsOf(w, "setting_plans.apply").map((item) => item["index"])).toEqual([0, 1]);
+  await expect(card(page).locator('[data-state="open"]')).toHaveCount(2);
+});
+
+test("確定なしで変えた表示の言語はその場でフロントに当たり、「元に戻す」で前の値に戻る", async ({ page }) => {
+  const state: State = { plans: [] };
+  const w = await open(page, state);
+  await expect.poll(() => callsOf(w, "setting_plans.list").length).toBeGreaterThan(0);
+  await expect(card(page)).toHaveCount(0);
+  // 会話で頼んだ返事の中で、AI が変えた
+  state.plans = [planOf(DIRECT, [entry({ kind: "account", locale: "en" }, { before: { locale: "ja" }, state: "applied" })], { direct: true })];
+  await expect(page.locator("html")).toHaveAttribute("lang", "en", { timeout: 15_000 });
+  await card(page).getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  await expect(card(page)).toContainText("元に戻しました");
+  expect(callsOf(w, "setting_plans.revert")).toEqual([expect.objectContaining({ plan_id: DIRECT })]);
+  expect(callsOf(w, "setting_plans.apply")).toEqual([]);
+});
+
+test("PC から転送の案は件数だけを出し、「シークレット」のページで確かめる", async ({ page }) => {
+  const target = { candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [], delivery: "ask", replace: false, note: "acme-web で使う" };
+  await open(page, { plans: [planOf(PLAN, [entry({ kind: "secret_transfer", machine_id: MACHINE, scan_id: id("scn", "e901"), entries: [target] })])] });
+  await expect(card(page)).toContainText("PC から転送の案が 1 件あります");
+  await expect(card(page).getByRole("link", { name: "PC から転送を開く" })).toHaveAttribute("href", "/me?item=secrets");
+  await expect(card(page).getByRole("button")).toHaveCount(0);
+});
+
+test("ミッションのセッションでなければ、案を読まない", async ({ page }) => {
+  const w = await open(page, { plans: [planOf(PLAN, CHANGES())] }, false);
+  await expect.poll(() => callsOf(w, "local_messages.list").length).toBeGreaterThan(2);
+  await expect(card(page)).toHaveCount(0);
+  expect(callsOf(w, "setting_plans.list")).toEqual([]);
+});
+
+test("案のカードは、幅が狭くても横にはみ出さず、文字の対比を満たす", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page, { plans: [planOf(PLAN, CHANGES())] });
+  await expect(card(page).getByRole("button", { name: "確定する（3 件）" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="setting-plans"]').analyze()).violations).toEqual([]);
+});

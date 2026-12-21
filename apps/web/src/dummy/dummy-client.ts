@@ -59,6 +59,9 @@ import secretScansCreate from "@nd-factory/contracts/generated/dummy/secret_scan
 import secretScansList from "@nd-factory/contracts/generated/dummy/secret_scans.list.json";
 import secretTransfersCreate from "@nd-factory/contracts/generated/dummy/secret_transfers.create.json";
 import secretTransfersList from "@nd-factory/contracts/generated/dummy/secret_transfers.list.json";
+import settingPlansApply from "@nd-factory/contracts/generated/dummy/setting_plans.apply.json";
+import settingPlansList from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
+import settingPlansRevert from "@nd-factory/contracts/generated/dummy/setting_plans.revert.json";
 import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
@@ -299,6 +302,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secret_scans.create": secretScansCreate as DummyDoc,
   "secret_transfers.list": secretTransfersList as DummyDoc,
   "secret_transfers.create": secretTransfersCreate as DummyDoc,
+  "setting_plans.list": settingPlansList as DummyDoc,
+  "setting_plans.apply": settingPlansApply as DummyDoc,
+  "setting_plans.revert": settingPlansRevert as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
   "ndf_auths.update": ndfAuthsUpdate as DummyDoc,

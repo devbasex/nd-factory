@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { localSessionStatus } from "../local-session-status.ts";
 import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { rowCodec } from "../row-codec.ts";
-import { commitSha, githubRepo, repoDirectory, utcDateTime } from "../values.ts";
+import { colorTheme, commitSha, conversationLanguage, githubRepo, repoDirectory, timeZone, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { secretDelivery, secretKind, secretName } from "./secrets.ts";
@@ -1466,7 +1466,7 @@ export const secretScanRow = overwriteRow(1, {
   state: secretScanState,
   candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
   scanned_at: utcDateTime.nullable(),
-  // 「ndf-home」のセッションの AI の案。セッションの中のコマンドで探した結果だけが持つ（無ければ無い）
+  // 前の版が書いた、「ndf-home」のセッションの AI の案。今は設定の案の行（settingPlanRow）に書き、この列は期限で消えるまで読むだけ
   plan: secretTransferPlan.optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
@@ -1514,6 +1514,72 @@ export const secretTransferRow = overwriteRow(1, {
 });
 export type SecretTransferRow = z.infer<typeof secretTransferRow>;
 export const secretTransferKey = (row: Pick<SecretTransferRow, "machine_id" | "transfer_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `SECRET_TRANSFER#${row.transfer_id}` });
+
+// ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
+
+// 1 つの案の変更の数の上限と、案を残す秒数
+export const SETTING_PLAN_CHANGES_MAX = 10;
+export const SETTING_PLAN_TTL_SECONDS = 86_400;
+// プロジェクトに足すサブのリポジトリの数の上限（projects.create と同じ）
+export const SETTING_SUB_REPOSITORIES_MAX = 10;
+const settingName = z.string().min(1).max(100);
+
+// 会話の AI が書ける変更の種類。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
+// 移し・席・招待・削除・PC の登録と解除・シークレットの値の種類は無い（人に限ったままにするもの）
+export const SESSION_SETTING_CHANGES = [
+  z.strictObject({ kind: z.literal("team_create"), name: settingName }),
+  z.strictObject({ kind: z.literal("team_rename"), team_id: idOf("team"), name: settingName }),
+  z.strictObject({ kind: z.literal("project_create"), team_id: idOf("team"), name: settingName, primary_repository: githubRepo, sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional() }),
+  z.strictObject({ kind: z.literal("project_rename"), project_id: idOf("prj"), name: settingName }),
+  z.strictObject({
+    kind: z.literal("account"),
+    display_name: z.string().min(1).max(32).optional(),
+    locale: z.enum(["ja", "en"]).optional(),
+    conversation_language: conversationLanguage.optional(),
+    time_zone: timeZone.optional(),
+    color_theme: colorTheme.optional(),
+  }),
+  z.strictObject({ kind: z.literal("machine_team"), machine_id: idOf("mch"), team_id: idOf("team"), use: z.enum(["on", "off_keep", "off_stop"]) }),
+  z.strictObject({ kind: z.literal("machine_concurrency"), machine_id: idOf("mch"), container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX), machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable() }),
+] as const;
+export const sessionSettingChange = z.discriminatedUnion("kind", SESSION_SETTING_CHANGES);
+export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
+// PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは nd-secret-transfer の経路だけ。note は案の行ごとの理由の文で、確定では送らない
+export const secretTransferChange = z.strictObject({
+  kind: z.literal("secret_transfer"),
+  machine_id: idOf("mch"),
+  scan_id: idOf("scn"),
+  entries: z.array(secretTransferTarget.extend({ note: z.string().min(1).max(SECRET_PLAN_NOTE_MAX).optional() })).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
+});
+export type SecretTransferChange = z.infer<typeof secretTransferChange>;
+export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretTransferChange]);
+export type SettingChange = z.infer<typeof settingChange>;
+
+// 変更 1 件。before は案を書いたときの値（確定のときに今の値と照らす。作るものと転送は空）、names は対象の呼び名（フロントに出す）
+export const settingPlanChange = z.strictObject({
+  change: settingChange,
+  before: z.record(z.string(), z.union([z.string(), z.int(), z.null()])),
+  names: z.strictObject({ team: z.string().nullable(), project: z.string().nullable(), machine: z.string().nullable() }),
+  // open は確定を待つ、applied は変えた、reverted は「元に戻す」で戻した
+  state: z.enum(["open", "applied", "reverted"]),
+});
+export type SettingPlanChange = z.infer<typeof settingPlanChange>;
+
+// 会話の AI が書いた設定の案 1 つ（USER#<利用者> / SETTING_PLAN#<案の ID>）。上書き。確定するまで何も変えない。
+// direct は、確定なしで変えたもの（戻せる表示の好みだけ）。フロントに「元に戻す」を出す
+export const settingPlanRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  plan_id: idOf("spl"),
+  machine_id: idOf("mch"),
+  session_id: idOf("ses"),
+  direct: z.boolean(),
+  changes: z.array(settingPlanChange).min(1).max(SETTING_PLAN_CHANGES_MAX),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type SettingPlanRow = z.infer<typeof settingPlanRow>;
+export const settingPlanKey = (row: Pick<SettingPlanRow, "user_id" | "plan_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `SETTING_PLAN#${row.plan_id}` });
 
 // マシンが最後に知らせた開発コンテナの一覧（MACHINE#<マシン> / DEV_CONTAINERS）。上書き
 export const devContainersRow = overwriteRow(1, {
@@ -1614,6 +1680,7 @@ export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChange
 export const ndfPullCodec = rowCodec({ latest: { version: 1, schema: ndfPullRow }, writeVersion: 1, keyOf: ndfPullKey });
 export const secretScanCodec = rowCodec({ latest: { version: 1, schema: secretScanRow }, writeVersion: 1, keyOf: secretScanKey });
 export const secretTransferCodec = rowCodec({ latest: { version: 1, schema: secretTransferRow }, writeVersion: 1, keyOf: secretTransferKey });
+export const settingPlanCodec = rowCodec({ latest: { version: 1, schema: settingPlanRow }, writeVersion: 1, keyOf: settingPlanKey });
 export const authLoginCodec = rowCodec({ latest: { version: 1, schema: authLoginRow }, writeVersion: 1, keyOf: authLoginKey });
 export const authStatesCodec = rowCodec({ latest: { version: 1, schema: authStatesRow }, writeVersion: 1, keyOf: authStatesKey });
 export const devContainersCodec = rowCodec({ latest: { version: 1, schema: devContainersRow }, writeVersion: 1, keyOf: devContainersKey });

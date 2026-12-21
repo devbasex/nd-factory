@@ -148,7 +148,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 利用者とチーム（`identity`） | 利用者・ログイン・セッションの取り消し・チーム・席・招待 | ある。委任はこれから |
 | 実行（`execution`） | 手元のマシンと登録 | ある |
-| 手元の会話（`local`） | 会話ログとその続きの位置、セッションのキュー、フロントからの答えと文、NDF の設定の写しとユーザーの設定の正本・変更の結果 | 読み出し・問いへの答え・会話の送信・NDF の設定の変更 |
+| 手元の会話（`local`） | 会話ログとその続きの位置、セッションのキュー、フロントからの答えと文、NDF の設定の写しとユーザーの設定の正本・変更の結果、[設定の案](detail/api.md#設定の案) | 読み出し・問いへの答え・会話の送信・NDF の設定の変更・設定の案の確定 |
 | 操作の記録（`audit`） | だれが・いつ・どの入口から・何をしたか。追記だけ | プロジェクトの記録を読める。チームの操作の記録の読み出しはこれから |
 | プラットフォーム（`platform`） | DB の用意・共通のカラム・配布物 | 一部 |
 | プロジェクト（`project`） | プロジェクト・リポジトリ・割り当て・GitHub App の導入 | ある |
@@ -210,8 +210,8 @@ sequenceDiagram
 | I43 | ndf-home の控えに、秘密の値と端末・PC に固有の値を書かず、取り込みでも受け取らない | これから（承認済み） | [ndf-home](mission-work.md#変える決まりと代わりの守り) |
 | I44 | ミッションのセッションのコンテナに、GitHub のログインと nd-factory の token を置かない | これから（承認済み） | 同上 |
 | I45 | GitHub の仲立ちが ndf-home の外へ通す書き込みは、本人が許可したリポジトリのものだけ。既定のブランチへの push と ndf-home の外のマージは通さない | これから（承認済み） | 同上 |
-| I46 | 会話から変える設定は、本人がフロントでできる範囲を超えない | これから（承認済み） | 同上 |
-| I47 | 書き込み先の許可・公開の宛先への出力・設定の確定は、フロントの本人の操作だけで起きる | これから（承認済み） | 同上 |
+| I46 | 会話から変える設定は、本人がフロントでできる範囲を超えない | 守る | [設定の案](detail/api.md#設定の案) |
+| I47 | 書き込み先の許可・公開の宛先への出力・設定の確定は、フロントの本人の操作だけで起きる | 設定の確定は守る。許可と出力はこれから（承認済み） | [ndf-home](mission-work.md#変える決まりと代わりの守り)・[設定の案](detail/api.md#設定の案) |
 
 ## 主な決定と理由
 
@@ -313,7 +313,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | --- | --- |
 | ミッションのセッションの開始のページと考える材料（できた。ヘッダーで切り替える前の並べ方の設計は記録として残す） | [detail/mission-mode.md](detail/mission-mode.md)・[mission-mode.md](mission-mode.md) と [mock/](mock/README.md#ミッションモードのモックを見る) |
 | ndf-home で構想を進める場 | [mission-work.md](mission-work.md)。できた部分は [detail/work-repository.md](detail/work-repository.md) |
-| ndf-home とミッションのセッション・会話から行う設定（承認済み。「新しいセッション」からのミッションのセッションはできた。ほかはこれから作る） | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/work-repository.md](detail/work-repository.md#ミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ) と [mock/](mock/README.md#ndf-home-のモックを見る) |
+| ndf-home とミッションのセッション・会話から行う設定（承認済み。「新しいセッション」からのミッションのセッションと、[設定の案](detail/api.md#設定の案でまだ作っていないもの) の一部はできた。ほかはこれから作る） | [mission-work.md](mission-work.md#ndf-home-とミッションのセッション)・[detail/work-repository.md](detail/work-repository.md#ミッションのセッション)・[detail/api.md](detail/api.md#設定の案)・[detail/work-repository.md](detail/work-repository.md#ndf-home-の控えと引継ぎ) と [mock/](mock/README.md#ndf-home-のモックを見る) |
 | 共有文書（置き場を決める所・読む所・セッションと開発コンテナから出す所・HTML を動かす所ができている） | [shared-documents.md](shared-documents.md)。できた部分は [detail/documents.md](detail/documents.md#共有文書) と [detail/session-containers.md](detail/session-containers.md#共有文書を出す) と [mock/](mock/README.md#共有文書のモックを見る) |
 | NDF の認証を続けて許可する（できた） | [account-auth.md](account-auth.md) と [mock/](mock/README.md#ndf-の認証のモックを見る) |
 | フロントの作り直し | [ルートと操作](detail/web-routes.md#画面の作り直し)・[ページごとの振る舞い](detail/web-screens.md#画面の作り直し)・[見た目と語](detail/web-foundation.md#画面の作り直し)・[会話](detail/local-conversation.md#ページの置き方) と [mock/](mock/README.md) |
@@ -394,7 +394,7 @@ Web Push は承認のページを直に開ける。Slack は Incoming Webhook �
 | F40 | 自分のマシンの開発コンテナを、会話を表示していないものも含めて一覧で読み、作り直さずに会話の表示を始める・やめる。PC で許せば、フロントから送信と回答もできる | F27 と同じ | S17 | 使える（[開発コンテナを作り直さずに表示する](detail/dev-containers.md#開発コンテナを作り直さずに表示する)） |
 | F41 | 仕事の続きから始まるページ | 本人 | S18・S19 | できた。ミッションのセッションの開始のページに出す（[ミッションのセッションの開始のページと考える材料](detail/mission-mode.md)） |
 | F42 | 動いているプロジェクトの異常を見つけ、推奨の対策を選ぶ | F27 と同じ | S19 | できた。「承認待ち・問い合わせ」の失敗と中断の行で選ぶ（[止まった実行の対処](detail/web-routes.md#止まった実行の対処)） |
-| F43 | ndf-home のリポジトリのテーマを読み、AI と考えて文書に残し、開発へ渡す | 本人 | S18・S20 | ndf-home を作る・つなぐ（[ndf-home を作る・つなぐ](detail/work-repository.md#ndf-home-を作るつなぐ)）と、登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。GitHub で名前を変えても読める。考えて文書に残すことは、「新しいセッション」かテーマのページの「このテーマで続ける」で始める [ミッションのセッション](mission-work.md#セッションとしてのミッションモード) で行い、AI が Pull Request で ndf-home に書く。開発へ渡すことも会話で頼み、ほかのリポジトリへ書く道は [作る順](mission-work.md#作る順と子の-issue) の 4 で作る |
+| F43 | ndf-home のリポジトリのテーマを読み、AI と考えて文書に残し、開発へ渡す | 本人 | S18・S20 | ndf-home を作る・つなぐ（[ndf-home を作る・つなぐ](detail/work-repository.md#ndf-home-を作るつなぐ)）と、登録と、テーマの一覧・文書を読むことはできる（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）。GitHub で名前を変えても読める。考えて文書に残すことは、「新しいセッション」かテーマのページの「このテーマで続ける」で始める [ミッションのセッション](mission-work.md#セッションとしてのミッションモード) で行い、AI が Pull Request で ndf-home に書く。開発へ渡すことも会話で頼み、ほかのリポジトリへ書く道は [作る順](mission-work.md#作る順と子の-issue) の 4 で作る。会話で頼んだ設定の変更は、AI の [設定の案](detail/api.md#設定の案) を会話の末尾で読んで確定する |
 | F44 | API キーや token をシークレットとして登録し、選んだプロジェクトのセッションへ渡す | A1〜A3。チームとプロジェクトの分の登録は持ち主だけ | — | 動く。始めるページで渡るものを確かめ、選べる。AWS か Google Cloud の設定を渡すと、その CLI も入る。プロジェクトの設定でクラウドの連携を決めると、始めるページで選んだセッションに 1 時間の証明が渡る。本物のアカウントでの確かめはこれから（[シークレットの管理](detail/secrets.md)） |
 | F45 | `ndf ask` の検証依頼を、手順に印を付けながら進め、結果を答える | 持ち主本人 | S4 | できる（[検証依頼](detail/decisions.md#検証依頼)）。セッションのコンテナの会話だけ。Issue に結果を書くのは NDF |
 | F46 | 環境ごとに機能を On/Off するフィーチャートグルの、自分に効く値を読む | 本人。委任も読める | — | 土台ができた。API が評価し、フロントと nd ランタイムが受け取る。トグルで絞った機能と、値を変える SaaS 管理ページはこれから（[SaaS 管理とフィーチャートグル](detail/saas-admin.md)） |

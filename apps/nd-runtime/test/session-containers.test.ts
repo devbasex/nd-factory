@@ -3592,6 +3592,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh(["-c", '"$ND_APPROVALS_ENTRY"'], join(root, "elsewhere"))).toBe("nd-approvals\n");
     // 「ndf-home」の相談で使う nd-secret-transfer も、同じ場所に置く（#1505）
     expect(await sh([join(root, "nd-secret-transfer"), "scan"], join(root, "elsewhere"))).toBe("nd-secret-transfer scan\n");
+    // ミッションのセッションで使う nd-settings も、同じ場所に置く（#1598）
+    expect(await sh([join(root, "nd-settings"), "show"], join(root, "elsewhere"))).toBe("nd-settings show\n");
   });
 
   it.each([

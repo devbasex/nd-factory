@@ -26,6 +26,7 @@ covers:
   - "apps/web/src/screens/shared/error-boundary.tsx"
   - "apps/web/src/ui/!(panels.ts|panel-body.ts)"
   - "apps/web/src/ui/themes/**"
+  - "apps/web/src/ui/ui.css"
 ---
 # 画面の土台
 

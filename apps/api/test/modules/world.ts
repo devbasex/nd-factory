@@ -27,7 +27,9 @@ import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-a
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
 import { createSecretHandlers } from "../../src/modules/secrets/index.ts";
+import { createOperate } from "../../src/modules/operate.ts";
 import { createTeamHandlers } from "../../src/modules/teams/index.ts";
+import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
@@ -109,18 +111,21 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
       : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }), ...(options.pullTitles === undefined ? {} : { pullTitles: options.pullTitles }) } as GithubApp));
   const isPrivateRepository = async () => options.isPrivate?.() ?? true;
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
+  const operate = createOperate({ scope, handlers: () => handlers });
+  const handlers: DispatchDeps["handlers"] = {
+    ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
+    ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
+    ...createTeamHandlers({ clock, log }),
+    "users.update": usersUpdateHandler({ log } as never),
+    ...createAllowedDomainHandlers(),
+    ...createSaasHandlers(featureFlagsOf(db, clock, log)),
+    ...createLocalHandlers({ operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
+    ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
+    ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
+  };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: {
-      ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
-      ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
-      ...createTeamHandlers({ clock, log }),
-      ...createAllowedDomainHandlers(),
-      ...createSaasHandlers(featureFlagsOf(db, clock, log)),
-      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
-      ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
-      ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
-    },
+    handlers,
     scope,
     auth: {} as AuthSetup,
     db,
@@ -160,7 +165,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approvals.create", status: 200, reasons, outcome: "ok", targetIds: { approval_id: approvalId }, system: { projectId } });
   const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log, resentAudit);
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
-  return { waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
+  return { operate, machineDb, waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });
