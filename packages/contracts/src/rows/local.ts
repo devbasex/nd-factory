@@ -974,6 +974,9 @@ export const queueRun = z.strictObject({
   // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue が閉じたか PR がマージされたか。nd ランタイムが GitHub から読めたときだけ付き、
   // 読めていない実行（再起動の直後・読む数の上限で後に回した・読めなかった）と、ほかの結果の実行には無い。前の nd ランタイムは true だけを送る（#1307）
   settled: z.boolean().optional(),
+  // 止まった実行（NDF_UNFINISHED_RESULTS）の Issue を計画が待たせているか（NDF が付ける条件待ちのラベル `ndf: waiting` か、切り出した Issue のラベル
+  // `ndf: watch` がある）。settled と同じ読み方で読めて、ラベルがあるときだけ付く。前の nd ランタイムは送らない（#1864）
+  held: z.literal(true).optional(),
   // 止まったまま計画に載っていない実行が、今の結果と理由で初めて届いた時刻。queueItem の since と同じく API が付ける（#1507）
   since: utcDateTime.optional(),
   ...queueSlotShape,
