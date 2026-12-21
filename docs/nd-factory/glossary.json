@@ -1861,6 +1861,24 @@
       "context": "local",
       "meaning": "会話の入力欄のマイクのボタンで話し、ブラウザーの音声認識が返した文字を欄へ入れること。自動では送らず、人が読んで直してから送る。nd-factory は音声を受け取らず残さない（設計の承認を待つ。#1605）",
       "source": "docs/nd-factory/voice-input.md"
+    },
+    {
+      "term": "フィーチャートグル",
+      "context": "platform",
+      "meaning": "機能を環境ごとに On/Off する仕組みと、その 1 つ 1 つ（フラグ）。名前・既定値（Off）・種類（リリース・運用）・片付けの期限は `packages/contracts` に、環境の値はその環境のテーブル `db-saas` に置き、API が全体と利用者の段から評価する。評価の口は OpenFeature の SDK（設計の承認を待つ。#1686）",
+      "source": "docs/nd-factory/feature-toggles.md"
+    },
+    {
+      "term": "SaaS オーナー",
+      "context": "identity",
+      "meaning": "nd-factory の 1 つの環境（設置）を運営する利用者。SaaS 管理ページを使え、ほかの利用者を SaaS オーナーにする・外すことができる。最初の SaaS オーナーはその環境で最初に作られた利用者で、最後の 1 人は外せない。チームのオーナー（席の役割）とは別のもの（設計の承認を待つ。#1686）",
+      "source": "docs/nd-factory/feature-toggles.md"
+    },
+    {
+      "term": "SaaS 管理ページ",
+      "context": "identity",
+      "meaning": "設定の区分「SaaS 管理」（R26 `/admin`）。SaaS オーナーにだけ出し、フィーチャートグル・SaaS オーナー・操作の記録の項目を持つ。ほかの人には区分があることも伝えない（設計の承認を待つ。#1686）",
+      "source": "docs/nd-factory/feature-toggles.md"
     }
   ]
 }
