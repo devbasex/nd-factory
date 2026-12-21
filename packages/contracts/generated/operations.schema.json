@@ -18163,7 +18163,8 @@
                                   "file",
                                   "issue",
                                   "output",
-                                  "commit"
+                                  "commit",
+                                  "mock"
                                 ]
                               },
 
@@ -18503,6 +18504,12 @@
 
                             "additionalProperties": false
                           }
+                        },
+
+                        "no_mock": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
                         }
                       },
 
